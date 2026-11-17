@@ -2,9 +2,10 @@
 
 // Auditing a baked city: what it holds counted as the bake holds it -- every piece once, by mesh, slot, source and cell, each
 // cell as many as the cells the bake splits the city into hold -- and what no one can see found: a crate shut inside each
-// building and one sunk under each lot, and nothing else.
+// building and one sunk under each lot, and nothing else; and a city that drops what is hidden baked and grown without it.
 
 #include "DreamCityAudit.h"
+#include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
@@ -45,9 +46,14 @@ namespace DreamCityAuditTests
 
 	/** The small town with its streets dressed, its lots built with Building and Kit, baked: the street kit's post's mesh there,
 	 *  every other missing. */
-	FBaked Bake(FAutomationTestBase& Test, const TCHAR* Building, const TCHAR* Kit)
+	FBaked Bake(FAutomationTestBase& Test, const TCHAR* Building, const TCHAR* Kit, const bool bDropHidden = false)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::DressedFiles();
+		if (bDropHidden)
+		{
+			FString& City = Files.Texts[TEXT("Cities/Small.dct")];
+			City = City.Replace(TEXT("    Boundary ="), TEXT("    DropHidden = true;\n    Boundary ="), ESearchCase::CaseSensitive);
+		}
 		if (Building)
 		{
 			Files.Texts[TEXT("Lib/grammars/Box.dcg")] = Building;
@@ -224,6 +230,74 @@ bool FDreamCityAuditHiddenTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d walls between two buildings hidden"), Walls));
 	TestEqual(TEXT("and nothing else but a wall two buildings stand against: the rest of the walls, the roofs and the posts are seen"), Else, 0);
 	TestEqual(TEXT("each piece looked into once"), Audit.Looked, Audit.Pieces.Pieces);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAuditDropTest, "DreamCity.Audit.ACityThatDropsWhatIsHiddenIsBakedAndGrownWithoutIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAuditDropTest::RunTest(const FString& Parameters)
+{
+	const FBaked Plain = Bake(*this, Hiding, HidingKit);
+	const FBaked Dropping = Bake(*this, Hiding, HidingKit, /*bDropHidden=*/true);
+	if (!TestTrue(TEXT("both baked"), Plain.Data && Dropping.Data))
+	{
+		return false;
+	}
+	TestTrue(TEXT("the city says it"), Dropping.City.Definition.bDropHidden && !Plain.City.Definition.bDropHidden);
+	TSet<FDreamCityId> Hidden;
+	for (const FDreamCityAuditHidden& Each : DreamCity::Project::AuditCity(*Plain.Data).Hidden)
+	{
+		Hidden.Add(Each.Instance);
+	}
+	const auto PiecesBy = [](const UDreamCityData& Data)
+	{
+		TMap<FDreamCityId, FTransform> Out;
+		for (const TArray<FDreamCityInstanceGroup>* Groups : { &Data.Instances, &Data.StreetPieces })
+		{
+			for (const FDreamCityInstanceGroup& Group : *Groups)
+			{
+				for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+				{
+					Out.Add(Group.Instances[Index], Group.Transforms[Index]);
+				}
+			}
+		}
+		return Out;
+	};
+	const TMap<FDreamCityId, FTransform> Before = PiecesBy(*Plain.Data);
+	const TMap<FDreamCityId, FTransform> After = PiecesBy(*Dropping.Data);
+	int32 Kept = 0;
+	int32 Wrong = 0;
+	for (const TPair<FDreamCityId, FTransform>& Each : Before)
+	{
+		const FTransform* Now = After.Find(Each.Key);
+		if (Hidden.Contains(Each.Key) ? Now != nullptr : !(Now && Now->Equals(Each.Value, 0.0)))
+		{
+			++Wrong;
+		}
+		Kept += Now ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("baked without the %d hidden, the other %d where they were"), Hidden.Num(), Kept), Hidden.Num() > 3 && Wrong == 0);
+	TestEqual(TEXT("and nothing more"), After.Num(), Before.Num() - Hidden.Num());
+	TArray<FDreamCityId> Culled = Hidden.Array();
+	Culled.Sort();
+	TestTrue(TEXT("each kept by identity"), Dropping.Data->Expansion.Culled == Culled);
+	TestTrue(TEXT("none kept so where nothing is dropped"), Plain.Data->Expansion.Culled.IsEmpty());
+
+	// Grown again, a lot lays none of what was dropped, and all else.
+	int32 Grown = 0;
+	int32 Laid = 0;
+	for (const FDreamCityLot& Lot : Dropping.Data->Lots)
+	{
+		const FDreamCityBuilding Building = DreamCity::GrowBuilding(Lot, Dropping.Data->Expansion);
+		for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
+		{
+			++Grown;
+			Laid += Hidden.Contains(Piece.Instance) ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("its lots grown again lay none of it (%d of %d)"), Laid, Grown), Grown > 0 && Laid == 0);
 	return true;
 }
 

@@ -841,6 +841,18 @@ namespace DreamCity::Dct
 								City->SettlePosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("DropHidden"))
+						{
+							// The bake leaves out what no one can see, as an audit finds it.
+							if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+							{
+								City->bDropHidden = ExprAt(Statement.Value).bBool;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("DropHidden is true, the bake leaving out what no one can see -- a piece shut in a building, one sunk under the ground -- or false"));
+							}
+						}
 						else if (Statement.Name == TEXT("Season"))
 						{
 							// The season the city is dressed for: what its grammars read as season.<Season>, and its kits' slots are drawn for.
@@ -904,7 +916,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle and Season"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 

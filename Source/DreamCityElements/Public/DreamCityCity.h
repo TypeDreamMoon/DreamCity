@@ -617,6 +617,10 @@ struct FDreamCityDefinition
 	 *  its grammars read as season.<Season> and its kits' slots are drawn for; none for none, the city dressed as ever. */
 	FName Season;
 
+	/** The bake leaves out what no one can see -- a piece shut in a building, one sunk under the ground -- as an audit finds it
+	 *  (DropHidden; Project.md, Auditing a city), and a lot grown again lays none of it. */
+	bool bDropHidden = false;
+
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;
 

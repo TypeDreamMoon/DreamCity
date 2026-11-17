@@ -2012,6 +2012,12 @@ const FDreamCityInstanceOverride* FDreamCityExpansion::FindPiece(const FDreamCit
 	return Pieces.IsValidIndex(Index) && Pieces[Index].Instance == Instance ? &Pieces[Index] : nullptr;
 }
 
+bool FDreamCityExpansion::IsCulled(const FDreamCityId& Instance) const
+{
+	const int32 Index = Algo::LowerBound(Culled, Instance);
+	return Culled.IsValidIndex(Index) && Culled[Index] == Instance;
+}
+
 bool FDreamCityExpansion::MeshExists(const FString& Mesh) const
 {
 	const int32 Index = Algo::LowerBound(MissingMeshes, Mesh, [](const FString& Missing, const FString& Value) { return Missing.Compare(Value, ESearchCase::IgnoreCase) < 0; });
@@ -2024,6 +2030,7 @@ void FDreamCityExpansion::Sort()
 	Kits.StableSort([](const FDreamCityKit& A, const FDreamCityKit& B) { return A.Name.Compare(B.Name, ESearchCase::IgnoreCase) < 0; });
 	Pieces.StableSort([](const FDreamCityInstanceOverride& A, const FDreamCityInstanceOverride& B) { return A.Instance < B.Instance; });
 	MissingMeshes.StableSort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::IgnoreCase) < 0; });
+	Culled.Sort();
 }
 
 void UDreamCityData::RebuildRuntimeAssets()

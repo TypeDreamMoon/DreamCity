@@ -384,6 +384,12 @@ what the cells draw, to the piece (`DreamCity.Audit.WhatACityHoldsIsCountedAsThe
   may not be found. **Under the ground**: a lot's piece whose top lies 2 cm or more under the lot's base, and a
   piece of the dressing whose top lies so under the surface of the streets or the ground at its foot nearest its origin.
 
+A city that says `DropHidden = true;` is baked without what an audit finds hidden: the pieces shut in its buildings and sunk
+under its ground are taken out of its lots' pieces and its dressing's, said in the log, and kept by identity in its asset
+(`FDreamCityExpansion::Culled`), so a lot grown again at run time lays none of them either; everything else is baked as it
+would be without (`DreamCity.Audit.ACityThatDropsWhatIsHiddenIsBakedAndGrownWithoutIt`). A lot let go of is the hands', and
+keeps all it has.
+
 What no one walking the city sees -- a piece on a roof, in a closed yard -- is not looked for. Finding it means looking from
 every place people walk, a few metres apart at eye height, at every piece within reach past every building: some 10^11 steps
 of a ray through the voxels for the island's hundred thousand pieces and few hundred places each, unless pieces are looked at a

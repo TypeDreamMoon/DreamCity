@@ -386,6 +386,11 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FString> MissingMeshes;
 
+	/** The pieces of the lots a city that drops what no one can see (DropHidden; Project.md, Auditing a city) was baked
+	 *  without, by identity, sorted: a lot grown again lays none of them. */
+	UPROPERTY()
+	TArray<FDreamCityId> Culled;
+
 	/** The words signs are written with (DreamCity::LetterSigns): the city's, its district invalid, and each district's that
 	 *  gives its own. */
 	UPROPERTY()
@@ -407,6 +412,9 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	TConstArrayView<FString> WordsFor(const FDreamCityLot& Lot) const;
 	const FDreamCityInstanceOverride* FindPiece(const FDreamCityId& Instance) const;
 	bool MeshExists(const FString& Mesh) const;
+
+	/** Whether the bake dropped the piece as no one can see it (Culled). */
+	bool IsCulled(const FDreamCityId& Instance) const;
 
 	/** Puts every array in the order the finds above search: grammars, kits and meshes by name, pieces by identity. */
 	void Sort();

@@ -391,6 +391,11 @@ namespace DreamCity
 		FDreamCityGrammarOutput Expanded = Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoKit);
 		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
 			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
+		// What the bake dropped as no one can see it, left out as it was.
+		if (!Expansion.Culled.IsEmpty())
+		{
+			Building.Pieces.RemoveAll([&Expansion](const FDreamCityPlacedPiece& Piece) { return Expansion.IsCulled(Piece.Instance); });
+		}
 		Building.Polygons = MoveTemp(Expanded.Polygons);
 		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot));
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
