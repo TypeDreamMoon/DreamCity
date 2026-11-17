@@ -49,6 +49,7 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const ZoneDistrictNotFound = TEXT("DCT7001");
 	inline const TCHAR* const ZoneGrammarNotFound = TEXT("DCT7002");
 	inline const TCHAR* const ZoneWithoutArea = TEXT("DCT7003");
+	inline const TCHAR* const ZoneYardNotFound = TEXT("DCT7004");
 
 	// Hand edits.
 	inline const TCHAR* const OverriddenLotGone = TEXT("DCT6001");

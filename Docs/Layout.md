@@ -270,7 +270,8 @@ either side changes with it, and the lots meet edge to edge, to the last bit, wi
 across an edge is the region of the mesh across it. The land no lot holds once they are finished is kept as the mesh has
 it (`FDreamCityLayout::OpenLand`, each block's from its westmost corner): a ring each, and across each of its edges what a
 lot's edge there would face -- a lot, a street, open public ground, or nothing. It changes nothing of the lots; the yards
-are laid on it (`City.md`, Yards), and the asset does not keep it.
+are laid on it, with the yard grammar zoning chose for its block (`FDreamCityOpenLand::Yard`; `City.md`, Yards), and the asset
+does not keep it.
 
 A block's lots are then tidied, so that none is a shape no one would build on. A lot no wider than `MinWidth` -- the diameter of the largest circle that fits in it, so a strip is thin however
 long it is, and a lot with a thin tail is as wide as its body -- joins a lot beside it, the thinnest first: of the lots

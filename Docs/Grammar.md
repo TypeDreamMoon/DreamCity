@@ -337,7 +337,7 @@ pieces on its footprint without a mass covers nothing of it.
 ## Yard grammars
 
 A grammar whose header says `Yard = true` dresses the ground round buildings instead of building on lots: each yard, way
-out and piece of a block's open land a district lays out (`City.md`, Yards). It has no `Lot`: each piece of ground starts
+out and piece of a block's open land a district, a zone or a landmark lays out (`City.md`, Yards). It has no `Lot`: each piece of ground starts
 as the symbol of its kind, and a kind it has no symbol for is left bare.
 
 | Symbol | Starts |

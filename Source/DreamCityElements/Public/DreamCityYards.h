@@ -64,6 +64,10 @@ struct DREAMCITYELEMENTS_API FDreamCityYard
 	UPROPERTY()
 	FDreamCityId Block;
 
+	/** The yard grammar it is dressed with, as zoning chose it: its lot's (FDreamCityLot::Yard), a block's land its block's. */
+	UPROPERTY()
+	FName Grammar;
+
 	UPROPERTY()
 	EDreamCityYardKind Kind = EDreamCityYardKind::Front;
 
@@ -138,8 +142,9 @@ namespace DreamCity::YardEdgeTags
 /** What the yards are laid from, of one lot of the layout. */
 struct FDreamCityYardLot
 {
-	/** Its district dresses its yards. */
-	bool bYards = false;
+	/** The yard grammar its ground is dressed with: its lot's, as zoning chose it, when that is a yard grammar the city
+	 *  holds. None, its ground is not laid out. */
+	FName Yard;
 
 	/** Its grammar built nothing on it at all: all of it is spare. */
 	bool bEmpty = false;
@@ -161,18 +166,18 @@ namespace DreamCity::Yards
 	/** The symbol a yard grammar starts a piece of ground of this kind as. */
 	DREAMCITYELEMENTS_API FName StartOf(EDreamCityYardKind Kind);
 
-	/** Whether a lot's ground is laid out as yards at all: not a block reserved whole, a landmark, a field, a town wall's
-	 *  stretch, gate or tower, a lot claimed for a building made by hand, nor a piece of a building a way passes through. */
+	/** Whether a lot's ground is laid out as yards at all: not a block reserved whole, a field, a town wall's stretch, gate or
+	 *  tower, a lot claimed for a building made by hand, nor a piece of a building a way passes through or over a street. */
 	DREAMCITYELEMENTS_API bool HasYards(const FDreamCityLot& Lot);
 
 	/**
 	 * The ground round the buildings, once they have grown and their ways out are met to the streets (Layout.Connections):
-	 * of each lot Lots says has yards and HasYards allows, its building's ground, its ways out and its yards; of each block in
-	 * Blocks, its land no lot holds (Layout.OpenLand), less any lot and the ways that open onto it. Each lot's on its own, the
-	 * lots in parallel, every boolean on the layout's one grid: the same layout and buildings give the same yards to the bit,
-	 * sorted by identity. Lots is in the layout's order. Each identity made is recorded in OutIdentities when given.
+	 * of each lot Lots gives a yard grammar and HasYards allows, its building's ground, its ways out and its yards; of each block
+	 * Blocks gives one, its land no lot holds (Layout.OpenLand), less any lot and the ways that open onto it -- each yard to be
+	 * dressed with the grammar given (FDreamCityYard::Grammar). Each lot's on its own, the lots in parallel, every boolean on
+	 * the layout's one grid: the same layout and buildings give the same yards to the bit, sorted by identity. Lots is in the layout's order. Each identity made is recorded in OutIdentities when given.
 	 */
-	DREAMCITYELEMENTS_API TArray<FDreamCityYard> Lay(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityYardLot> Lots, const TSet<FDreamCityId>& Blocks,
+	DREAMCITYELEMENTS_API TArray<FDreamCityYard> Lay(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityYardLot> Lots, const TMap<FDreamCityId, FName>& Blocks,
 		TArray<FDreamCityIdentityRecord>* OutIdentities = nullptr);
 
 	/** The values a yard grammar reads of a yard as yard.<name> (DreamCity::YardValues). */
@@ -180,14 +185,13 @@ namespace DreamCity::Yards
 
 	/**
 	 * Each of the layout's yards, ways out and pieces of open land dressed as ground of its own (DreamCity::DressGround) with the
-	 * yard grammar YardOf names for it -- its district's -- starting as the symbol of its kind; one whose grammar GrammarOf does
+	 * yard grammar it was laid for (FDreamCityYard::Grammar), starting as the symbol of its kind; one whose grammar GrammarOf does
 	 * not hold as a yard grammar, or that has no symbol of its kind, is not dressed. It is a lot of its own: the yard's identity,
 	 * seed, polygon, edges and base, and its lot's values, district and use -- a block's land, its area alone -- read as lot.*,
 	 * with its yard.*. What it places stands on the ground of its lot's yards, never on a building, a way or another lot -- a
 	 * block's land on itself -- or is left out; a block's land follows the ground where the city stands on ground of its own.
 	 * Each piece of dressing is the yard's lot's (FDreamCityDressedStreet::Lot), a block's land its own; in the yards' order.
 	 */
-	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> Dress(const FDreamCityLayout& Layout, TFunctionRef<FName(const FDreamCityYard& Yard)> YardOf,
-		TFunctionRef<const FDreamCityGrammarIR*(FName Grammar)> GrammarOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
-		const FDreamCityExpandOptions& Options);
+	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> Dress(const FDreamCityLayout& Layout, TFunctionRef<const FDreamCityGrammarIR*(FName Grammar)> GrammarOf,
+		TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options);
 }

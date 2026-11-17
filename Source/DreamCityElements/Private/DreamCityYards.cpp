@@ -525,7 +525,7 @@ namespace DreamCity::Yards
 	bool HasYards(const FDreamCityLot& Lot)
 	{
 		using namespace DreamCity::LotValues;
-		for (const FName& Name : { Reserved, Landmark, Field, Wall, Gate, Tower, Claimed, Through, Over })
+		for (const FName& Name : { Reserved, Field, Wall, Gate, Tower, Claimed, Through, Over })
 		{
 			const double* Value = Lot.Values.Find(Name);
 			if (Value && *Value != 0.0)
@@ -536,7 +536,7 @@ namespace DreamCity::Yards
 		return Lot.Polygon.Num() >= 3 && Lot.Edges.Num() == Lot.Polygon.Num();
 	}
 
-	TArray<FDreamCityYard> Lay(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityYardLot> Lots, const TSet<FDreamCityId>& Blocks,
+	TArray<FDreamCityYard> Lay(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityYardLot> Lots, const TMap<FDreamCityId, FName>& Blocks,
 		TArray<FDreamCityIdentityRecord>* OutIdentities)
 	{
 		TArray<FDreamCityYard> Yards;
@@ -550,12 +550,12 @@ namespace DreamCity::Yards
 		for (int32 Index = 0; Index < LotCount; ++Index)
 		{
 			LotGrounds[Index].Lot = Index;
-			LotGrounds[Index].bLaid = Lots[Index].bYards && HasYards(Layout.Lots[Index]);
+			LotGrounds[Index].bLaid = !Lots[Index].Yard.IsNone() && HasYards(Layout.Lots[Index]);
 			bAny |= LotGrounds[Index].bLaid;
 		}
-		for (const FDreamCityId& Block : Blocks)
+		for (const TPair<FDreamCityId, FName>& Block : Blocks)
 		{
-			bAny |= Layout.OpenLand.ContainsByPredicate([&Block](const FDreamCityOpenLand& Land) { return Land.Block == Block; });
+			bAny |= Layout.OpenLand.ContainsByPredicate([&Block](const FDreamCityOpenLand& Land) { return Land.Block == Block.Key; });
 		}
 		if (!bAny)
 		{
@@ -672,7 +672,8 @@ namespace DreamCity::Yards
 			FDreamCityId Block;
 			TArray<FVector2D> Ring;
 		};
-		TArray<FDreamCityId> OpenBlocks = Blocks.Array();
+		TArray<FDreamCityId> OpenBlocks;
+		Blocks.GetKeys(OpenBlocks);
 		OpenBlocks.Sort();
 		TArray<TArray<FOpen>> OpenOf;
 		OpenOf.SetNum(OpenBlocks.Num());
@@ -834,6 +835,7 @@ namespace DreamCity::Yards
 				Yard.Id = Made.Id;
 				Yard.Lot = Lot.Id;
 				Yard.Block = Lot.Face;
+				Yard.Grammar = Lots[Index].Yard;
 				Yard.Kind = Cuts[At].Kind;
 				Yard.Polygon = Cuts[At].Ring;
 				Yard.BaseZ = Lot.BaseZ;
@@ -855,6 +857,7 @@ namespace DreamCity::Yards
 					Yard.Id = Made.Id;
 					Yard.Lot = Lot.Id;
 					Yard.Block = Lot.Face;
+					Yard.Grammar = Lots[Index].Yard;
 					Yard.Kind = Connection.Kind == EDreamCityConnectionKind::Vehicle ? EDreamCityYardKind::Drive : EDreamCityYardKind::Door;
 					Yard.Polygon = Rings[Piece];
 					Yard.BaseZ = Lot.BaseZ;
@@ -931,6 +934,7 @@ namespace DreamCity::Yards
 				OpenRecipes[At].Add(Made.Recipe);
 				Yard.Id = Made.Id;
 				Yard.Block = OpenBlocks[At];
+				Yard.Grammar = Blocks.FindRef(OpenBlocks[At]);
 				Yard.Kind = EDreamCityYardKind::Courtyard;
 				Yard.Polygon = MoveTemp(Rings[Piece]);
 				Yard.BaseZ = BaseZ;
@@ -1347,9 +1351,8 @@ namespace DreamCity::Yards
 		};
 	}
 
-	TArray<FDreamCityDressedStreet> Dress(const FDreamCityLayout& Layout, const TFunctionRef<FName(const FDreamCityYard& Yard)> YardOf,
-		const TFunctionRef<const FDreamCityGrammarIR*(FName Grammar)> GrammarOf, const TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
-		const FDreamCityExpandOptions& Options)
+	TArray<FDreamCityDressedStreet> Dress(const FDreamCityLayout& Layout, const TFunctionRef<const FDreamCityGrammarIR*(FName Grammar)> GrammarOf,
+		const TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
 	{
 		static const FDreamCityKit NoKit;
 		TArray<FDreamCityDressedStreet> Out;
@@ -1369,7 +1372,7 @@ namespace DreamCity::Yards
 		for (int32 Index = 0; Index < Layout.Yards.Num(); ++Index)
 		{
 			const FDreamCityYard& Yard = Layout.Yards[Index];
-			const FName Name = YardOf(Yard);
+			const FName Name = Yard.Grammar;
 			const FDreamCityGrammarIR* Grammar = Name.IsNone() ? nullptr : GrammarOf(Name);
 			if (!Grammar || !Grammar->bYard || Grammar->FindSymbol(StartOf(Yard.Kind)) == INDEX_NONE)
 			{

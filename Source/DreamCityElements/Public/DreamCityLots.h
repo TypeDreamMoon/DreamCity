@@ -182,6 +182,10 @@ struct DREAMCITYELEMENTS_API FDreamCityOpenLand
 	 *  its parent edge), open public ground (Front, tagged open and its kind), or nothing (Side, tagged boundary or wall where
 	 *  the city's edge or a town wall is across). */
 	TArray<FDreamCityLotEdge> Edges;
+
+	/** The yard grammar it is dressed with, as zoning chose it for its block: a zone's over the block, else its district's.
+	 *  None leaves it as it is. */
+	FName Yard;
 };
 
 struct DREAMCITYELEMENTS_API FDreamCityLotsResult

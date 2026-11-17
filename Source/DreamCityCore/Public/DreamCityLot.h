@@ -135,6 +135,11 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	FName Grammar;
 
+	/** The yard grammar the ground round its building is dressed with (DreamCityYards.h), as chosen by zoning: a zone's over
+	 *  it, else its district's; a landmark's own. None leaves that ground as it is. */
+	UPROPERTY()
+	FName Yard;
+
 	/** The lot.* values a grammar reads: those in DreamCity::LotValues, and whatever zoning adds. Centimetres and
 	 *  square centimetres for lengths and areas. */
 	UPROPERTY()

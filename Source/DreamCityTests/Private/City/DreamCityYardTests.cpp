@@ -4,11 +4,13 @@
 // out and its yards, meeting edge to edge; each yard is of its place round the building -- before it, beside it, behind it,
 // at a corner -- and each edge says what lies across it; the land of a block no lot holds is a courtyard that knows the
 // buildings round it. A district that dresses none is built as it was; a yard keeps its identity when the roads are nudged,
-// and a door moved moves only the ground beside it.
+// and a door moved moves only the ground beside it. A zone says the yard grammar of what it covers in its district's place,
+// and a landmark says its own.
 
 #include "Curve/PolygonIntersectionUtils.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
+#include "DreamCityDctCodes.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
 #include "DreamCityOverrides.h"
@@ -893,6 +895,251 @@ bool FDreamCityYardsBakeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each is baked with the streets' pieces, under its lot"), Baked, Placed);
 	const FDreamCitySurfaceMesh* Grass = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == TEXT("/Game/M_Grass"); });
 	TestTrue(TEXT("their lawns drawn with the streets' pieces"), Grass && Grass->Kind == EDreamCitySurfaceKind::StreetPiece && !Grass->Indices.IsEmpty());
+	return true;
+}
+
+namespace DreamCityYardTests
+{
+	/** Zones from a table, as a level's zone actors give them. */
+	struct FZoneTable final : public IDreamCityZoneSource
+	{
+		TArray<FDreamCityZone> Zones;
+
+		virtual void ReadZones(TArray<FDreamCityZone>& OutZones) const override
+		{
+			OutZones = Zones;
+		}
+	};
+
+	/** The blocks north of the main street: west of the cross street, and east of it. */
+	const FBox2D NorthWest(FVector2D(-1000.0, 8000.0), FVector2D(12000.0, 17000.0));
+	const FBox2D NorthEast(FVector2D(12000.0, 8000.0), FVector2D(25000.0, 17000.0));
+
+	FDreamCityZone YardZone(const FString& Path, const FBox2D& Box, const FName Yard)
+	{
+		FDreamCityZone Zone;
+		Zone.Path = Path;
+		Zone.Object = TEXT("/Temp/Zones.") + Path.Replace(TEXT("/"), TEXT("_"));
+		Zone.Ring = { Box.Min, FVector2D(Box.Max.X, Box.Min.Y), Box.Max, FVector2D(Box.Min.X, Box.Max.Y) };
+		Zone.Rules.bYard = true;
+		Zone.Rules.Yard = Yard;
+		return Zone;
+	}
+
+	FDreamCityCompiledCity CompileZoned(const TArray<FDreamCityZone>& Zones)
+	{
+		const DreamCityTests::FFileTable Table = Files(true);
+		FZoneTable Source;
+		Source.Zones = Zones;
+		FDreamCityProjectSources Sources = DreamCityTests::SmallSources(Table);
+		Sources.Zones = &Source;
+		return DreamCity::Project::CompileCity(TEXT("Cities/Yarded.dct"), Sources);
+	}
+
+	FVector2D MiddleOf(const TArray<FVector2D>& Ring)
+	{
+		FVector2D Sum = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Ring)
+		{
+			Sum += Point / FMath::Max(Ring.Num(), 1);
+		}
+		return Sum;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsZoneTest, "DreamCity.Yards.Zones.AZoneSaysTheYardOfTheLotsAndTheBlockLandItCoversInTheDistrictsPlace",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityYardsZoneTest::RunTest(const FString& Parameters)
+{
+	// The west dresses its yards and the east does not; a zone over the north-west takes them away, one over the north-east
+	// gives them.
+	const FDreamCityBuiltCity Plain = DreamCity::Project::BuildCity(CompileZoned({}));
+	const FDreamCityCompiledCity City = CompileZoned({ YardZone(TEXT("Zones/Bare"), NorthWest, NAME_None), YardZone(TEXT("Zones/Gardened"), NorthEast, TEXT("Gardens")) });
+	TestEqual(TEXT("both zones are heard"), City.Definition.Zones.Num(), 2);
+	TestEqual(TEXT("nothing said"), City.Diagnostics.Num(), 0);
+	const FDreamCityBuiltCity Zoned = DreamCity::Project::BuildCity(City);
+	int32 Wrong = 0;
+	for (const FDreamCityLot& Lot : Zoned.Layout.Lots)
+	{
+		const FVector2D Middle = MiddleOf(Lot.Polygon);
+		const FName Expected = NorthWest.IsInside(Middle) ? NAME_None : NorthEast.IsInside(Middle) || Middle.X < 12000.0 ? FName(TEXT("Gardens")) : NAME_None;
+		Wrong += Lot.Yard != Expected ? 1 : 0;
+	}
+	TestEqual(TEXT("each lot's yard grammar is its zone's, else its district's"), Wrong, 0);
+
+	int32 InBare = 0;
+	int32 NorthEastLand = 0;
+	int32 NotGardens = 0;
+	TSet<FDreamCityId> NorthEastLots;
+	for (const FDreamCityYard& Yard : Zoned.Layout.Yards)
+	{
+		const FVector2D Middle = MiddleOf(Yard.Polygon);
+		InBare += NorthWest.IsInside(Middle) ? 1 : 0;
+		if (NorthEast.IsInside(Middle))
+		{
+			if (Yard.Lot.IsValid())
+			{
+				NorthEastLots.Add(Yard.Lot);
+			}
+			else
+			{
+				++NorthEastLand;
+			}
+		}
+		NotGardens += Yard.Grammar != TEXT("Gardens") ? 1 : 0;
+	}
+	TestEqual(TEXT("the zone that says none leaves its lots and its block's land as they are"), InBare, 0);
+	TestTrue(FString::Printf(TEXT("the one that names a yard grammar lays out its lots' yards (%d lots)"), NorthEastLots.Num()), NorthEastLots.Num() >= 8);
+	TestTrue(FString::Printf(TEXT("and its block's courtyard (%d)"), NorthEastLand), NorthEastLand >= 1);
+	TestEqual(TEXT("each yard dressed with the grammar it was laid for"), NotGardens, 0);
+	TSet<FDreamCityId> DressedLots;
+	for (const FDreamCityDressedStreet& Street : Zoned.Streets)
+	{
+		if (Street.Source == EDreamCityDressingSource::Yard && NorthEastLots.Contains(Street.Lot))
+		{
+			DressedLots.Add(Street.Lot);
+		}
+	}
+	TestEqual(TEXT("and dressed with it"), DressedLots.Num(), NorthEastLots.Num());
+
+	// Where no zone lies, the yards are as they were.
+	const auto SouthWest = [](const FDreamCityLayout& Layout)
+	{
+		TMap<FDreamCityId, const FDreamCityYard*> Out;
+		for (const FDreamCityYard& Yard : Layout.Yards)
+		{
+			const FVector2D Middle = MiddleOf(Yard.Polygon);
+			if (Middle.X < 12000.0 && Middle.Y < 8000.0)
+			{
+				Out.Add(Yard.Id, &Yard);
+			}
+		}
+		return Out;
+	};
+	const TMap<FDreamCityId, const FDreamCityYard*> Before = SouthWest(Plain.Layout);
+	const TMap<FDreamCityId, const FDreamCityYard*> After = SouthWest(Zoned.Layout);
+	int32 Same = 0;
+	for (const TPair<FDreamCityId, const FDreamCityYard*>& Was : Before)
+	{
+		const FDreamCityYard* const* Is = After.Find(Was.Key);
+		Same += Is && (*Is)->Polygon == Was.Value->Polygon && (*Is)->Edges.Num() == Was.Value->Edges.Num() ? 1 : 0;
+	}
+	TestTrue(TEXT("the south-west has yards"), Before.Num() >= 20);
+	TestEqual(TEXT("and the zones leave them as they were"), Same, Before.Num());
+	TestEqual(TEXT("no more, no fewer"), After.Num(), Before.Num());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsWrongZoneTest, "DreamCity.Yards.Zones.AZoneWhoseYardIsNoYardGrammarIsLeftOut",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityYardsWrongZoneTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityBuiltCity Plain = DreamCity::Project::BuildCity(CompileZoned({}));
+	const FDreamCityZone Housed = YardZone(TEXT("Zones/House"), NorthEast, TEXT("House"));
+	const FDreamCityZone Nowhere = YardZone(TEXT("Zones/Nowhere"), NorthEast, TEXT("Nowhere"));
+	FDreamCityZone Built = YardZone(TEXT("Zones/Built"), NorthWest, NAME_None);
+	Built.Rules.bYard = false;
+	Built.Rules.bGrammar = true;
+	Built.Rules.Grammars = { { TEXT("Gardens"), 1.0 } };
+	const FDreamCityCompiledCity City = CompileZoned({ Housed, Nowhere, Built });
+	TestFalse(TEXT("a zone left out is a warning"), City.HasErrors());
+	TestEqual(TEXT("and all three are left out"), City.Definition.Zones.Num(), 0);
+	const auto Said = [&City](const TCHAR* Code, const FDreamCityZone& Zone)
+	{
+		return City.Diagnostics.ContainsByPredicate([Code, &Zone](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == Code && Diagnostic.Object == Zone.Object; });
+	};
+	TestTrue(TEXT("a zone whose Yard is a building's grammar (DCT7004)"), Said(DreamCity::DctCodes::ZoneYardNotFound, Housed));
+	TestTrue(TEXT("or a grammar no import holds (DCT7004)"), Said(DreamCity::DctCodes::ZoneYardNotFound, Nowhere));
+	TestTrue(TEXT("a zone that builds its lots with a yard grammar (DCT7002)"), Said(DreamCity::DctCodes::ZoneGrammarNotFound, Built));
+	TestEqual(TEXT("and the city is laid out as with none"), DreamCity::Project::BuildCity(City).Layout.Yards.Num(), Plain.Layout.Yards.Num());
+	return true;
+}
+
+namespace DreamCityYardTests
+{
+	/** A hall standing six metres in from each edge of its footprint, its door to the front. */
+	const TCHAR* const Hall = TEXT(R"DCG(
+grammar Hall(Kit = "@dreamcity/kits/Box")
+{
+    Lot    -> offset(-6m) extrude(12m) Mass
+    Mass   -> comp(Faces) { Front: Facade  Side: Wall  Back: Wall  Top: Roof }
+    Facade -> Wall Door
+    Wall   -> mesh(Kit.Panel, Fit = Stretch)
+    Door   -> point("door")
+    Roof   -> poly(Material = "/Game/M_Roof")
+}
+)DCG");
+
+	/** The town with two halls in the east, which dresses no yards: one north of the main street that names its yard grammar
+	 *  -- or says YardOfHall in its place -- and one south of it that names none. */
+	FDreamCityCompiledCity CompileHalls(const FString& YardOfHall = TEXT("Yard = Gardens;"))
+	{
+		DreamCityTests::FFileTable Table = Files(true);
+		Table.Texts[TEXT("Lib/grammars/House.dcg")] = FString(House) + Hall;
+		const FString Halls = FString::Printf(TEXT("\n    landmark Hall { Footprint = rect(Size = (40m, 30m), Center = (180m, 101m)); Grammar = Hall; %s }\n")
+			TEXT("    landmark Annex { Footprint = rect(Size = (40m, 30m), Center = (180m, 59m)); Grammar = Hall; }\n"), *YardOfHall);
+		FString& Text = Table.Texts[TEXT("Cities/Yarded.dct")];
+		Text = Text.LeftChop(2) + Halls + TEXT("}\n");
+		return DreamCity::Project::CompileCity(TEXT("Cities/Yarded.dct"), DreamCityTests::SmallSources(Table));
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsLandmarkTest, "DreamCity.Yards.Landmarks.ALandmarksYardsAreTheGroundOfItsFootprintItsBuildingLeaves",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityYardsLandmarkTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = CompileHalls();
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		AddError(Diagnostic.ToString());
+	}
+	const FDreamCityLandmark* Named = City.Definition.Landmarks.FindByPredicate([](const FDreamCityLandmark& Landmark) { return Landmark.Name == TEXT("Hall"); });
+	TestTrue(TEXT("a landmark names its yard grammar"), Named && Named->Yard == TEXT("Gardens"));
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const int32 HallLot = Layout.FindLot(DreamCity::LandmarkId(Layout.City, TEXT("Hall")));
+	const int32 AnnexLot = Layout.FindLot(DreamCity::LandmarkId(Layout.City, TEXT("Annex")));
+	if (!TestTrue(TEXT("each hall has its lot"), HallLot != INDEX_NONE && AnnexLot != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityLot& Lot = Layout.Lots[HallLot];
+	TestEqual(TEXT("its lot is dressed with it"), Lot.Yard, FName(TEXT("Gardens")));
+	const TArray<const FDreamCityYard*> Yards = YardsOf(Layout, Lot.Id);
+	TArray<FPolygon> Ground;
+	TSet<EDreamCityYardKind> Kinds;
+	int32 NotGardens = 0;
+	for (const FDreamCityYard* Yard : Yards)
+	{
+		Ground.Add(PolygonOf(Yard->Polygon));
+		Kinds.Add(Yard->Kind);
+		NotGardens += Yard->Grammar != TEXT("Gardens") ? 1 : 0;
+	}
+	const TArray<FPolygon> Building = BuildingOf(Built, HallLot);
+	const double LotArea = AreaOf(Lot.Polygon);
+	TestTrue(TEXT("the hall stands on its ground"), AreaOf(Building) > 0.3 * LotArea);
+	TestTrue(TEXT("a yard before it, behind it, beside it, and its door's way"), Kinds.Contains(EDreamCityYardKind::Front) && Kinds.Contains(EDreamCityYardKind::Back)
+		&& Kinds.Contains(EDreamCityYardKind::Side) && Kinds.Contains(EDreamCityYardKind::Door));
+	TestEqual(TEXT("all dressed with its yard grammar"), NotGardens, 0);
+	TestTrue(FString::Printf(TEXT("its footprint is its hall's ground and its yards, nothing left over (%.0f of %.0f cm2)"), AreaOf(Building) + AreaOf(Ground), LotArea),
+		FMath::Abs(AreaOf(Building) + AreaOf(Ground) - LotArea) < 10000.0);
+	TestTrue(TEXT("its yards all on its footprint"), FMath::Abs(AreaOf(Meet(Join(Ground), { PolygonOf(Lot.Polygon) })) - AreaOf(Ground)) < 100.0);
+	TestTrue(TEXT("a landmark that names none has none"), YardsOf(Layout, Layout.Lots[AnnexLot].Id).IsEmpty());
+	int32 Dressed = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		Dressed += Street.Source == EDreamCityDressingSource::Yard && Street.Lot == Lot.Id && !Street.Output.Polygons.IsEmpty() ? 1 : 0;
+	}
+	TestTrue(TEXT("its yards are dressed, as its lot's"), Dressed >= 3);
+
+	// Naming a building's grammar is an error; one no import holds, a warning.
+	const auto Says = [](const FDreamCityCompiledCity& Said, const TCHAR* Code)
+	{
+		return Said.Diagnostics.ContainsByPredicate([Code](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == Code; });
+	};
+	TestTrue(TEXT("a landmark's Yard that is no yard grammar is DCT2095"), Says(CompileHalls(TEXT("Yard = House;")), TEXT("DCT2095")));
+	TestTrue(TEXT("one no import holds is DCT2092"), Says(CompileHalls(TEXT("Yard = Nowhere;")), TEXT("DCT2092")));
+	TestTrue(TEXT("and none says nothing"), CompileHalls(TEXT("Yard = none;")).Diagnostics.IsEmpty());
 	return true;
 }
 

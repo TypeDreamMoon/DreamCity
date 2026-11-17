@@ -63,6 +63,9 @@ districts:
   lot does; `lot.landmark` is 1. An edge is a front when a ground road's centreline lies outward of its middle within
   the setback, the road's half width and sidewalk, and two metres more; the polygon starts at the front facing the
   road with the smallest identity.
+- A landmark that says `Yard = Gardens;` has the ground of its footprint its building does not stand on laid out and
+  dressed as a district's lot's is, with that yard grammar ([Yards](#yards)): a yard before its building, behind it, beside
+  it, the courts it closes round and its ways out, all on its footprint. One that says none leaves that ground as it is.
 
 Roads drawn by hand are the author's: a landmark on one, or within its setback of one, is reported, not moved -- unless it
 arches over the streets: `Arch = 8m`, 3 m to 100 m, stands it that high over the roads on the ground under it, their
@@ -126,8 +129,8 @@ of it is in a game.
 ## Zones
 
 A **zone** (`FDreamCityZone`) is an area laid over a city that says, where it lies, what a district says: which district a
-block is, whether it is reserved, whether its lots are built against each other, and a lot's height, setbacks, coverage
-and grammar. It is how a person marks an area out and gives it rules on the spot, instead of writing a `Where` for it.
+block is, whether it is reserved, whether its lots are built against each other, and a lot's height, setbacks, coverage,
+grammar, use and yards. It is how a person marks an area out and gives it rules on the spot, instead of writing a `Where` for it.
 A zone is in no `.dct`; the definition holds the zones that belong to the city (`FDreamCityDefinition::Zones`). It is a
 ring in the plane (X and Y, heights ignored) and `FDreamCityZoneRules`, each rule only where its box is ticked:
 
@@ -141,6 +144,7 @@ ring in the plane (X and Y, heights ignored) and `FDreamCityZoneRules`, each rul
 | `Coverage` | a span of percentages, from which each lot draws `lot.coverage` | a lot |
 | `Grammar` | a weighted set of grammars, drawn as a district's is; ticked in and empty, the lots are left without a building | a lot |
 | `Use` | a weighted set of uses, drawn as a district's `Use` is | a lot |
+| `Yard` | a yard grammar, the ground round the lots' buildings dressed with it in place of the district's `Yard` ([Yards](#yards)); ticked in and none, that ground is left as it is | a lot; and a block, for its land no lot holds |
 
 - **Where a zone is heard.** A block is in a zone when the ring takes in its centroid, as `Where` asks a block; a lot,
   when it takes in the lot's centre (the centroid of its footprint). The ring is even-odd: a ring that crosses itself
@@ -164,7 +168,8 @@ ring in the plane (X and Y, heights ignored) and `FDreamCityZoneRules`, each rul
 - **Reserve.** It is settled before the districts' reservations, which leave the blocks a zone has reserved, or declared
   not reserved, out of what they count and share; a share is of what is left.
 
-A zone that names a district the city does not have, or has no area, is not heard.
+A zone that names a district the city does not have, or has no area, is not heard; nor is one that names a yard grammar as
+a lot's `Grammar`, or as its `Yard` anything but a yard grammar the city imports.
 
 ### Zone actors
 
@@ -186,8 +191,8 @@ moving the zone moves it; reshaping, ruling or renaming draws it again.
 A city compiled in a level reads the zones the level holds that are for it, as it reads its splines, and no `.dct` names
 them (`FDreamCityLevelZones`; `Project.md`): the editor does, and so does a headless compile of a map that holds them
 (`dcc.ps1 compile -Map`, which compiles for the city actor it finds in the map, as for plots). A compile that is not about
-one city actor takes every zone. A zone with a district or a grammar the city does not have is a warning, said once against the
-city's file and naming the zone, and is left out whole; so is one that covers no ground, its points fewer than three or in a
+one city actor takes every zone. A zone with a district or a grammar the city does not have, or a `Yard` that is no yard
+grammar it imports, is a warning, said once against the city's file and naming the zone, and is left out whole; so is one that covers no ground, its points fewer than three or in a
 line. Each such warning carries the zone (`FDreamCityDiagnostic::Object`). In the editor, every compile of a city -- the
 quiet ones that follow an edit too -- says it on the zone: its name in the viewport reads `left out` and why, in a warm
 colour, and its details show the whole message under the rules; the message log of a compile asked for links to it.
@@ -292,7 +297,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }`; bus and tram lines, `bus Name { Title, Vehicles, Stop, StopBox, stop Name = (x, y) or stop Name { At, Title } ... }` and `tram Name { ... }` ([Transit.md](Transit.md#buses-and-trams)) |
 | `district Name` | `Where`, `Fill`, `Infill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `SignWords` (its own words for its signs, in place of the city's), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)), `Reserve`, `Party = Shared \| None`, a value for each of the city's fields, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges`, `Spans`, `Grammar`, `Use` and `Reserve`, each of which it may say again, and from its `Party` |
-| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)) |
+| `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Yard` (a yard grammar, or `none`: [Yards](#yards)), `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
 | `megastructure Name` | `Footprint = shape`, `Podium` (its roof's height; 18 m), `Arch` (8 m), `Grammar`, `Towers = towers(Count, Size, Height, Grammar)` or `none`, `Stairs` (a class on foot), `Entrances` (60 m), `Use` ([below](#megastructures)) |
 | `skybridge Name` | `From = (x, y)` and `To = (x, y)`, a point in each of the two buildings' lots it joins; `Floor` (2), `FloorHeight` (3.5 m), `Width` (4 m), `Profile` (a street profile its floor is dressed with) ([below](#skybridges)) |
@@ -813,7 +818,10 @@ garages yet, and a door's path is not a way of the walk graph.
 A district that says `Yard = Gardens;` has the ground round its buildings laid out and dressed with the yard grammar
 `Gardens` (`Grammar.md`, Yard grammars), once the buildings have grown and their ways out are met to the streets
 ([Ways out](#ways-out)), before the streets are dressed (`DreamCity::Yards::Lay`, `DreamCityYards.h`). A district that says
-none lays nothing out, and is built as it was.
+none lays nothing out, and is built as it was. Which yard grammar a lot's ground is dressed with is zoning's, as its grammar
+is (`FDreamCityLot::Yard`): a zone's `Yard` over the lot's centre, else its district's; a landmark's own `Yard`
+([Landmarks](#landmarks)). A zone's says none where its district says one, and one where its district says none
+([Zones](#zones)).
 
 Each of its lots is three kinds of ground that meet edge to edge, with nothing over and nothing left out:
 
@@ -834,12 +842,13 @@ Each of its lots is three kinds of ground that meet edge to edge, with nothing o
   **courtyard** of the lot's. The ways are taken out of the yards: a door's path parts its front yard in two.
 
 A yard no wider than 10 cm -- the largest circle in it -- is no yard: it is left to the building. A lot reserved whole, a
-landmark, a field, a town wall's stretch, gate or tower, a lot claimed for a building made by hand or let go of, and a piece
-of a building a way passes through have no yards; a lot whose grammar builds nothing on it is all **spare** land, one yard,
+field, a town wall's stretch, gate or tower, a lot claimed for a building made by hand or let go of, and a piece of a
+building a way passes through or that stands over a street have no yards; a lot whose grammar builds nothing on it is all **spare** land, one yard,
 and one built on without a mass on its ground is its grammar's, all of it.
 
 The land of a block no lot holds (`FDreamCityLayout::OpenLand`) -- what `Inner = Courtyard` leaves, a scrap no lot took --
-is laid out too, where the block's lots are of a district with a `Yard`, less the landings on it: a **courtyard** where it
+is laid out too, where the block says a `Yard` -- a zone's over its centroid, else its district's (`FDreamCityOpenLand::Yard`)
+-- less the landings on it: a **courtyard** where it
 faces no street, shut in by the lots round it, **spare** land where it does.
 
 Every yard, way and piece of open land knows what lies across each of its edges, its edge parted where that changes, as a
@@ -874,8 +883,8 @@ nudged by a tenth of a millimetre leaves the yards of the lots it leaves with th
 The layout keeps them (`FDreamCityLayout::Yards`), and the asset (`UDreamCityData::Yards`, data version 34): where each yard
 is, of which lot and what kind, for a game, the places people go to and whatever else is laid on them.
 
-Each is then dressed with its district's yard grammar -- a lot's yards and ways with its lot's district's, a block's land with
-the district of its block's lots -- as ground of its own (`DreamCity::Yards::Dress`, by `DreamCity::DressGround`), once the
+Each is then dressed with the yard grammar it was laid out for (`FDreamCityYard::Grammar`) -- a lot's yards and ways with
+its lot's, a block's land with its block's -- as ground of its own (`DreamCity::Yards::Dress`, by `DreamCity::DressGround`), once the
 open ground is: a lot of its own, its identity, seed, polygon, edges and base the yard's, its `lot.*` its lot's values -- a
 block's land has only its area -- and its `yard.*` its own, starting as the symbol of its kind; a kind the grammar has no
 symbol for is left bare. What it places stands on the ground of its lot's yards -- all of them, so that a bed by a door's way
@@ -1131,7 +1140,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning) |
 | DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
 | | | DCT2093 | a profile no import holds, or a grammar and a profile named one for the other (project compile) |
-| | | DCT2095 | a district's `Yard` names no yard grammar, or lots are to be built with a yard grammar (project compile) |
+| | | DCT2095 | a district's or a landmark's `Yard` names no yard grammar, or lots are to be built with a yard grammar (project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
@@ -1145,8 +1154,9 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |
 | | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |
-| | | DCT7002 | a zone names a grammar no import holds: left out (warning; project compile) |
+| | | DCT7002 | a zone names a grammar no import holds, or a yard grammar to build its lots with: left out (warning; project compile) |
 | | | DCT7003 | a zone covers no ground -- fewer than three points, or points in a line: left out (warning; project compile) |
+| | | DCT7004 | a zone's `Yard` names no yard grammar an import holds: left out (warning; project compile) |
 
 Each is said at the line and column it is about. A project compile says `DCT8002` and `DCT8003` at the `import`, or
 at the grammar's `Kit`; `DCT2092` and `DCT2093` where a district, a landmark or a wall first names the grammar;

@@ -4126,6 +4126,19 @@ namespace DreamCity::Dct
 				}
 			}
 
+			/** Yard = Name, one yard grammar by name, or none. */
+			void ReadYard(const FDctStatement& Statement, FName& OutYard, FDreamCitySourcePosition& OutPosition)
+			{
+				const FString Word = WordOf(Statement);
+				if (Word.IsEmpty() || (!FChar::IsUpper(Word[0]) && Word != TEXT("none")))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Yard is the name of a yard grammar, as in Yard = Gardens, or none"));
+					return;
+				}
+				OutYard = Word == TEXT("none") ? NAME_None : FName(Word);
+				OutPosition = PositionOf(Statement.Pos);
+			}
+
 			// -------------------------------------------------------------- landmarks
 
 			void CompileLandmark(const FDctStatement& Block)
@@ -4143,7 +4156,7 @@ namespace DreamCity::Dct
 					const FDctStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Height, Setback, Arch and Use, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a landmark holds Footprint, Grammar, Yard, Height, Setback, Arch, Use and Title, not %s"), *Describe(Statement)));
 						continue;
 					}
 					if (!Once(Given, Statement))
@@ -4168,6 +4181,10 @@ namespace DreamCity::Dct
 					{
 						CompileGrammar(Statement, Landmark.Grammars);
 						Landmark.GrammarPosition = PositionOf(Statement.Pos);
+					}
+					else if (Name == TEXT("Yard"))
+					{
+						ReadYard(Statement, Landmark.Yard, Landmark.YardPosition);
 					}
 					else if (Name == TEXT("Height"))
 					{
@@ -4217,7 +4234,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Height, Setback, Arch, Use and Title"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a landmark has no %s; it takes Footprint, Grammar, Yard, Height, Setback, Arch, Use and Title"), *Name));
 					}
 				}
 				if (!Given.Contains(TEXT("Footprint")))
@@ -4370,17 +4387,8 @@ namespace DreamCity::Dct
 					}
 					else if (Name == TEXT("Yard"))
 					{
-						// One yard grammar, by name, or none: a patch that keeps none of its district's yards.
-						const FString Word = WordOf(Statement);
-						if (Word.IsEmpty() || (!FChar::IsUpper(Word[0]) && Word != TEXT("none")))
-						{
-							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Yard is the name of a yard grammar, as in Yard = Gardens, or none"));
-						}
-						else
-						{
-							Rules.Yard = Word == TEXT("none") ? NAME_None : FName(Word);
-							Rules.YardPosition = PositionOf(Statement.Pos);
-						}
+						// None: a patch that keeps none of its district's yards.
+						ReadYard(Statement, Rules.Yard, Rules.YardPosition);
 					}
 					else if (Name == TEXT("SignWords"))
 					{

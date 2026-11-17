@@ -1291,27 +1291,35 @@ namespace DreamCity::Project
 			}
 		}
 
-		// The yard grammars the districts name, said where each first names one.
+		// The yard grammars the districts and the landmarks name, said where each first names one.
 		TSet<FName> YardsSaid;
-		for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+		const auto SayYard = [&](const FName Yard, const FDreamCitySourcePosition& Position, const TCHAR* Whose)
 		{
-			if (District.Yard.IsNone() || YardsSaid.Contains(District.Yard))
+			if (Yard.IsNone() || YardsSaid.Contains(Yard))
 			{
-				continue;
+				return;
 			}
-			YardsSaid.Add(District.Yard);
-			const FDreamCityGrammarIR* Grammar = Out.Grammars.Find(District.Yard);
+			YardsSaid.Add(Yard);
+			const FDreamCityGrammarIR* Grammar = Out.Grammars.Find(Yard);
 			if (!Grammar)
 			{
 				Report(Out.Diagnostics, GrammarNotFound, EDreamCityDiagnosticSeverity::Warning, File,
-					FString::Printf(TEXT("no import holds yard grammar %s: the ground round its buildings is left as it is"), *District.Yard.ToString()), District.YardPosition);
+					FString::Printf(TEXT("no import holds yard grammar %s: the ground round its buildings is left as it is"), *Yard.ToString()), Position);
 			}
 			else if (!Grammar->bYard)
 			{
 				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
-					FString::Printf(TEXT("%s is not a yard grammar: a district's Yard names one written grammar %s(..., Yard = true)"), *District.Yard.ToString(), *District.Yard.ToString()),
-					District.YardPosition);
+					FString::Printf(TEXT("%s is not a yard grammar: a %s's Yard names one written grammar %s(..., Yard = true)"), *Yard.ToString(), Whose, *Yard.ToString()),
+					Position);
 			}
+		};
+		for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+		{
+			SayYard(District.Yard, District.YardPosition, TEXT("district"));
+		}
+		for (const FDreamCityLandmark& Landmark : Out.Definition.Landmarks)
+		{
+			SayYard(Landmark.Yard, Landmark.YardPosition, TEXT("landmark"));
 		}
 
 		// The profiles the road classes name, said where each class names it: a street profile for its roads, a corner profile
@@ -1756,25 +1764,28 @@ namespace DreamCity::Project
 			}
 			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
 		}
-		// The ground round the buildings where their districts dress it (DreamCityYards.h): each lot's yards and ways out, and its
-		// block's land no lot holds. A lot let go of is the hands' now, all of it.
-		TMap<FDreamCityId, FName> YardOf;
-		TMap<FDreamCityId, FName> BlockYardOf;
+		// The ground round the buildings where zoning dresses it (DreamCityYards.h): each lot's yards and ways out, with the yard
+		// grammar its district, a zone over it or its landmark names, and each block's land no lot holds, with its block's. A lot
+		// let go of is the hands' now, all of it.
 		{
-			for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+			const auto IsYard = [&City](const FName Name)
 			{
-				const FDreamCityGrammarIR* Grammar = District.Yard.IsNone() ? nullptr : City.Grammars.Find(District.Yard);
-				if (Grammar && Grammar->bYard)
+				const FDreamCityGrammarIR* Grammar = Name.IsNone() ? nullptr : City.Grammars.Find(Name);
+				return Grammar && Grammar->bYard;
+			};
+			TMap<FDreamCityId, FName> YardBlocks;
+			for (const FDreamCityOpenLand& Land : Out.Layout.OpenLand)
+			{
+				if (IsYard(Land.Yard))
 				{
-					YardOf.Add(DreamCity::DistrictId(Out.Layout.City, District.Name), District.Yard);
+					YardBlocks.Add(Land.Block, Land.Yard);
 				}
 			}
-			if (!YardOf.IsEmpty())
+			if (!YardBlocks.IsEmpty() || Lots.ContainsByPredicate([&IsYard](const FDreamCityLot& Lot) { return IsYard(Lot.Yard); }))
 			{
 				const TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
 				TArray<FDreamCityYardLot> YardLots;
 				YardLots.SetNum(Lots.Num());
-				TSet<FDreamCityId> YardBlocks;
 				for (int32 Index = 0; Index < Lots.Num(); ++Index)
 				{
 					const FDreamCityLot& Lot = Lots[Index];
@@ -1784,15 +1795,13 @@ namespace DreamCity::Project
 					{
 						Yard.Footprints.Add(Footprint.Points);
 					}
-					if (!YardOf.Contains(Lot.District))
+					const FDreamCityId* Was = FollowedBy.Find(Lot.Id);
+					const FDreamCityLotOverride* Override = LotOverrides.FindRef(Was ? *Was : Lot.Id);
+					if (!IsYard(Lot.Yard) || (Override && Override->bDetached))
 					{
 						continue;
 					}
-					YardBlocks.Add(Lot.Face);
-					BlockYardOf.FindOrAdd(Lot.Face, YardOf[Lot.District]);
-					const FDreamCityId* Was = FollowedBy.Find(Lot.Id);
-					const FDreamCityLotOverride* Override = LotOverrides.FindRef(Was ? *Was : Lot.Id);
-					Yard.bYards = !(Override && Override->bDetached);
+					Yard.Yard = Lot.Yard;
 					Yard.bEmpty = Building.Instances.IsEmpty() && Building.Polygons.IsEmpty() && Building.Footprints.IsEmpty();
 				}
 				TArray<FDreamCityIdentityRecord> Records;
@@ -1875,14 +1884,11 @@ namespace DreamCity::Project
 			}
 			Out.Streets.Append(MoveTemp(Grounds));
 		}
-		// And the ground round the buildings, each yard, way out and piece of a block's open land with its district's yard grammar.
+		// And the ground round the buildings, each yard, way out and piece of a block's open land with the yard grammar it was laid
+		// for.
 		if (!Out.Layout.Yards.IsEmpty())
 		{
-			Out.Streets.Append(DreamCity::Yards::Dress(Out.Layout, [&YardOf, &BlockYardOf, &Out](const FDreamCityYard& Yard)
-			{
-				const int32 Lot = Yard.Lot.IsValid() ? Out.Layout.FindLot(Yard.Lot) : INDEX_NONE;
-				return Lot != INDEX_NONE ? YardOf.FindRef(Out.Layout.Lots[Lot].District) : BlockYardOf.FindRef(Yard.Block);
-			}, ProfileOf, KitOf, Dressing));
+			Out.Streets.Append(DreamCity::Yards::Dress(Out.Layout, ProfileOf, KitOf, Dressing));
 		}
 		for (FDreamCityDressedStreet& Street : Out.Streets)
 		{
