@@ -5,16 +5,18 @@
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
 
+struct FDreamCityLotMesh;
+
 // Lots as a block is cut into them can be shapes no one would build on: strips a few metres across, footprints with
-// notches and steps, corners like a knife's edge. What follows tidies the lots of one block once they are cut and
-// conformed -- every edge shared whole with one lot, or with nothing -- so that the lots still tile the land they
-// tiled: a lot too thin to build on joins the lot beside it, the shared boundaries between lots are straightened where
-// a step or a notch is too small to mean anything, and the tip of a sharp corner is cut off. Lengths in centimetres,
-// angles in degrees.
+// notches and steps, corners like a knife's edge. What follows tidies the lots of one block once they are cut, on the mesh
+// they and the land among them make (FDreamCityLotMesh), so that they still tile the land they tiled: a lot too thin to
+// build on joins the lot beside it, the shared boundaries between lots are straightened where a step or a notch is too
+// small to mean anything, and the tip of a sharp corner is cut off. Whatever moves a boundary moves it for both sides.
+// Lengths in centimetres, angles in degrees.
 
 namespace DreamCityLotTidy
 {
-	/** Corners closer than this are one corner, and a point this near an edge lies on it, cm. */
+	/** Corners closer than this are one corner, and a run of corners straight to within this is straight, cm. */
 	constexpr double MatchTolerance = 1.0;
 
 	struct FRules
@@ -35,9 +37,11 @@ namespace DreamCityLotTidy
 		}
 	};
 
+	/** A lot as tidying knows it. On a mesh, the region whose Owner is a lot's index is that lot; a region of no lot is land
+	 *  no lot holds, open ground. */
 	struct FLot
 	{
-		/** Counter-clockwise. */
+		/** Counter-clockwise: the lot's shape, where lots are tidied as rings rather than on a mesh. */
 		TArray<FVector2D> Ring;
 
 		/** Breaks ties, so the same lots are always tidied the same way. */
@@ -49,7 +53,7 @@ namespace DreamCityLotTidy
 		/** A lot left as it is -- and its boundaries with the lots round it: a flag lot, whose pole is no sliver. */
 		bool bFrozen = false;
 
-		/** Joined to another lot, or given up to open ground. */
+		/** Joined to another lot, or given up to open ground: as rings, once tidied. */
 		bool bGone = false;
 	};
 
@@ -60,10 +64,9 @@ namespace DreamCityLotTidy
 	/**
 	 * Each lot narrower than Rules.MinWidth, the thinnest first, joins the lot it shares the longest boundary with when
 	 * the two together are wide enough -- preferring a lot on its own street -- and is given up to open ground when no
-	 * such lot is there. The lot it joins keeps its identity.
-	 * Returns whether any lot changed.
+	 * such lot is there. The lot it joins keeps its identity. Returns whether any lot changed.
 	 */
-	DREAMCITYELEMENTS_API bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules);
+	DREAMCITYELEMENTS_API bool JoinSlivers(FDreamCityLotMesh& Mesh, TConstArrayView<FLot> Lots, const FRules& Rules);
 
 	/**
 	 * Folds away what is too small to mean anything on the boundaries lots share with each other, and on the edges they
@@ -73,11 +76,17 @@ namespace DreamCityLotTidy
 	 * (where a third lot, a street or open ground meets it) never moves, and neither does anything of a frozen lot. A
 	 * lot's own edge borders on open ground only gives up land, never takes it. Returns whether any lot changed.
 	 */
-	DREAMCITYELEMENTS_API bool Regularise(TArray<FLot>& Lots, const FRules& Rules, FAlongStreet AlongStreet);
+	DREAMCITYELEMENTS_API bool Regularise(FDreamCityLotMesh& Mesh, TConstArrayView<FLot> Lots, const FRules& Rules, FAlongStreet AlongStreet);
 
 	/**
 	 * Cuts off the tip of each corner sharper than Rules.MinCorner, across, about as wide as a notch: the land goes to
 	 * open ground. Returns whether any lot changed.
 	 */
+	DREAMCITYELEMENTS_API bool TrimSpikes(FDreamCityLotMesh& Mesh, TConstArrayView<FLot> Lots, const FRules& Rules);
+
+	/** The same on lots given as rings: tidied on the mesh of their rings, then read back into them, bGone where no land is
+	 *  left a lot. */
+	DREAMCITYELEMENTS_API bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules);
+	DREAMCITYELEMENTS_API bool Regularise(TArray<FLot>& Lots, const FRules& Rules, FAlongStreet AlongStreet);
 	DREAMCITYELEMENTS_API bool TrimSpikes(TArray<FLot>& Lots, const FRules& Rules);
 }

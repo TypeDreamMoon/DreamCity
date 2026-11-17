@@ -141,8 +141,8 @@ bool FDreamCityLotTidyStreetTest::RunTest(const FString& Parameters)
 	};
 	TArray<FLot> Bump = Stepped();
 	TestTrue(TEXT("a bump on an edge against open ground is cut"), DreamCityLotTidy::Regularise(Bump, OnlyNotch(200.0), NoStreet));
-	// Its two corners on the straight edge stay, for the cleaning of rings to take.
-	TestEqual(TEXT("it is a rectangle again"), Bump[0].Ring.Num(), 6);
+	// The two corners left on the straight edge are no corners, and cleaned away.
+	TestEqual(TEXT("it is a rectangle again"), Bump[0].Ring.Num(), 4);
 	TestEqual(TEXT("with the bump's land gone"), RingArea(Bump[0].Ring), 2000.0 * 2000.0, 1.0);
 
 	TArray<FLot> Street = Stepped();
@@ -191,7 +191,8 @@ bool FDreamCityLotTidySliverTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("it is gone"), Lots[1].bGone);
 	TestFalse(TEXT("the lot it shares most with stays"), Lots[0].bGone);
 	TestEqual(TEXT("and has its land"), RingArea(Lots[0].Ring), Area, 1.0);
-	TestEqual(TEXT("as a plain rectangle 12 m wide"), Lots[0].Ring.Num(), 4);
+	// Its far side has a corner where the other lot along it ends: the neighbour across changes there.
+	TestEqual(TEXT("as a rectangle 12 m wide"), Lots[0].Ring.Num(), 5);
 	TestEqual(TEXT("the other lot is as it was"), RingArea(Lots[2].Ring), 1000.0 * 1200.0, 1.0);
 	TestEqual(TEXT("they do not overlap"), CoverageOf(Standing(Lots), 50.0).Overlapped, 0);
 

@@ -2,19 +2,14 @@
 
 #include "DreamCityLotTidy.h"
 
-#include "Algo/Reverse.h"
 #include "DreamCityFootprint.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityLotMesh.h"
 
 namespace DreamCityLotTidy
 {
 	namespace
 	{
-		using DreamCityGeometry::FPolygon;
-
-		/** A lot corner this close to the line through its neighbours is no corner, cm. */
-		constexpr double StraightDeviation = 0.05;
-
 		/** Lots sharing less boundary than this touch at a corner, they do not border each other, cm. */
 		constexpr double LeastShared = 50.0;
 
@@ -30,76 +25,6 @@ namespace DreamCityLotTidy
 		/** A bay or a bulge no wider than the notch size is folded away when it covers no more than this many notch sizes
 		 *  squared. */
 		constexpr double BayAreaInNotches = 6.0;
-
-		/** A ring without hairline cracks, vertices closer than a centimetre, and vertices that are no corner: as the
-		 *  lots' own rings are cleaned when they are cut. */
-		TArray<FVector2D> Cleaned(const TArray<FVector2D>& Ring)
-		{
-			TArray<FVector2D> Current = Ring;
-			for (int32 Pass = 0; Pass < 16; ++Pass)
-			{
-				TArray<FVector2D> Next = DreamCityGeometry::RemoveCracks(DreamCityGeometry::SimplifyRing(Current, MatchTolerance, StraightDeviation), MatchTolerance);
-				if (Next.Num() == Current.Num())
-				{
-					return Next;
-				}
-				Current = MoveTemp(Next);
-			}
-			return Current;
-		}
-
-		TArray<FVector2D> OuterOf(const FPolygon& Polygon)
-		{
-			TArray<FVector2D> Ring = Polygon.GetOuter().GetVertices();
-			if (DreamCityGeometry::SignedArea(Ring) < 0)
-			{
-				Algo::Reverse(Ring);
-			}
-			return Cleaned(Ring);
-		}
-
-		FBox2D BoundsOf(const TArray<FVector2D>& Ring)
-		{
-			FBox2D Box(ForceInit);
-			for (const FVector2D& Point : Ring)
-			{
-				Box += Point;
-			}
-			return Box;
-		}
-
-		/** How much boundary two rings share: where an edge of one runs the other way along an edge of the other. */
-		double SharedLength(const TArray<FVector2D>& A, const TArray<FVector2D>& B)
-		{
-			double Total = 0;
-			for (int32 Index = 0; Index < A.Num(); ++Index)
-			{
-				const FVector2D& From = A[Index];
-				const FVector2D Along = A[(Index + 1) % A.Num()] - From;
-				const double Length = Along.Size();
-				if (Length < MatchTolerance)
-				{
-					continue;
-				}
-				const FVector2D Direction = Along / Length;
-				for (int32 Other = 0; Other < B.Num(); ++Other)
-				{
-					const FVector2D ToStart = B[Other] - From;
-					const FVector2D ToEnd = B[(Other + 1) % B.Num()] - From;
-					if (FMath::Abs(FVector2D::CrossProduct(Direction, ToStart)) > MatchTolerance || FMath::Abs(FVector2D::CrossProduct(Direction, ToEnd)) > MatchTolerance)
-					{
-						continue;
-					}
-					const double Start = FVector2D::DotProduct(Direction, ToStart);
-					const double End = FVector2D::DotProduct(Direction, ToEnd);
-					if (End < Start)
-					{
-						Total += FMath::Max(0.0, FMath::Min(Length, Start) - FMath::Max(0.0, End));
-					}
-				}
-			}
-			return Total;
-		}
 
 		/** Whether two segments cross each other, at a point that is an end of neither. */
 		bool Crosses(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
@@ -122,27 +47,6 @@ namespace DreamCityLotTidy
 				FMath::Min(DreamCityGeometry::DistanceToSegment(C, A, B, T), DreamCityGeometry::DistanceToSegment(D, A, B, T)));
 		}
 
-		/** Whether no two edges of a ring cross each other. */
-		bool IsSimple(const TArray<FVector2D>& Ring)
-		{
-			const int32 Count = Ring.Num();
-			for (int32 First = 0; First < Count; ++First)
-			{
-				for (int32 Second = First + 2; Second < Count; ++Second)
-				{
-					if (First == 0 && Second == Count - 1)
-					{
-						continue;
-					}
-					if (Crosses(Ring[First], Ring[(First + 1) % Count], Ring[Second], Ring[(Second + 1) % Count]))
-					{
-						return false;
-					}
-				}
-			}
-			return true;
-		}
-
 		/** The interior angle at a corner of a counter-clockwise ring, degrees: 180 or more where it is straight or reflex. */
 		double CornerAngle(const TArray<FVector2D>& Ring, const int32 Index)
 		{
@@ -156,138 +60,101 @@ namespace DreamCityLotTidy
 			return 180.0 - FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(In, Out), FVector2D::DotProduct(In, Out)));
 		}
 
-		// ---------------------------------------------------------------------------------------------------------
-		// The lots as one mesh: every distinct corner once, every lot a ring of corners, so what two lots share can be
-		// found, and moved for both.
-
-		struct FMesh
+		/** The lot a region is, or INDEX_NONE for land no lot holds. */
+		int32 LotOf(const FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const int32 Region)
 		{
-			TArray<FVector2D> Points;
+			if (!Mesh.IsLive(Region))
+			{
+				return INDEX_NONE;
+			}
+			const int32 Owner = Mesh.Regions[Region].Owner;
+			return Lots.IsValidIndex(Owner) ? Owner : INDEX_NONE;
+		}
 
-			/** By lot, parallel to the lot's ring. */
-			TArray<TArray<int32>> Rings;
+		/** The region of a lot whose ring runs from corner From to corner To, or INDEX_NONE where that is land of no lot. */
+		int32 LotRegionAlong(const FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const int32 From, const int32 To)
+		{
+			const int32 Region = Mesh.RegionAlong(From, To);
+			return LotOf(Mesh, Lots, Region) != INDEX_NONE ? Region : INDEX_NONE;
+		}
 
-			/** The lot an edge from one corner to another belongs to. */
-			TMap<uint64, int32> EdgeLot;
-			TArray<TArray<int32>> Neighbours;
+		// ---------------------------------------------------------------------------------------------------------
+		// The mesh as straightening boundaries reads it: where a boundary ends, and every edge once.
+
+		struct FView
+		{
+			TArray<TArray<int32>> Around;
+
+			/** The lots' regions at each corner. */
 			TArray<TArray<int32>> Holders;
 
-			/** Corners where a boundary ends: more than two edges meet, or the edges are no ordinary boundary, or a lot
-			 *  that is left as it is holds the corner. */
+			/** Corners where a boundary ends: more than two edges meet, or the edges are no ordinary boundary, or a lot that
+			 *  is left as it is holds the corner. */
 			TArray<bool> Pinned;
 
 			/** Every edge once, from the smaller corner to the larger. */
 			TArray<TPair<int32, int32>> Segments;
 
-			static uint64 Key(const int32 From, const int32 To)
+			void Build(const FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const FAlongStreet AlongStreet)
 			{
-				return (static_cast<uint64>(static_cast<uint32>(From)) << 32) | static_cast<uint32>(To);
-			}
-
-			bool HasEdge(const int32 From, const int32 To) const
-			{
-				return EdgeLot.Contains(Key(From, To));
-			}
-
-			int32 CornerAt(const FVector2D& Point, TMap<FIntPoint, TArray<int32>>& Grid)
-			{
-				constexpr double Cell = 2.0;
-				const FIntPoint At(FMath::FloorToInt32(Point.X / Cell), FMath::FloorToInt32(Point.Y / Cell));
-				for (int32 DX = -1; DX <= 1; ++DX)
-				{
-					for (int32 DY = -1; DY <= 1; ++DY)
-					{
-						if (const TArray<int32>* Found = Grid.Find(FIntPoint(At.X + DX, At.Y + DY)))
-						{
-							for (const int32 Corner : *Found)
-							{
-								if (FVector2D::Distance(Points[Corner], Point) <= MatchTolerance)
-								{
-									return Corner;
-								}
-							}
-						}
-					}
-				}
-				Grid.FindOrAdd(At).Add(Points.Num());
-				return Points.Add(Point);
-			}
-
-			void Build(const TArray<FLot>& Lots, const FAlongStreet AlongStreet)
-			{
-				TMap<FIntPoint, TArray<int32>> Grid;
-				Rings.SetNum(Lots.Num());
-				for (int32 Lot = 0; Lot < Lots.Num(); ++Lot)
-				{
-					if (!Lots[Lot].bGone)
-					{
-						for (const FVector2D& Point : Lots[Lot].Ring)
-						{
-							Rings[Lot].Add(CornerAt(Point, Grid));
-						}
-					}
-				}
-				Neighbours.SetNum(Points.Num());
-				Holders.SetNum(Points.Num());
-				// A ring that comes by the same corner twice, or an edge two lots both walk the same way, is no tiling of
-				// land: cutting has left one lot round another. Whatever corner it touches is left as it is.
-				TArray<bool> Unsound;
-				Unsound.Init(false, Points.Num());
+				const int32 Count = Mesh.Points.Num();
+				Around.SetNum(Count);
+				Holders.SetNum(Count);
 				TSet<uint64> Seen;
-				for (int32 Lot = 0; Lot < Lots.Num(); ++Lot)
+				for (int32 Region = 0; Region < Mesh.Regions.Num(); ++Region)
 				{
-					const TArray<int32>& Ring = Rings[Lot];
+					if (!Mesh.IsLive(Region))
+					{
+						continue;
+					}
+					const bool bLot = LotOf(Mesh, Lots, Region) != INDEX_NONE;
+					const TArray<int32>& Ring = Mesh.Regions[Region].Ring;
 					for (int32 Index = 0; Index < Ring.Num(); ++Index)
 					{
 						const int32 From = Ring[Index];
 						const int32 To = Ring[(Index + 1) % Ring.Num()];
-						if (Holders[From].Contains(Lot))
+						Around[From].AddUnique(To);
+						Around[To].AddUnique(From);
+						if (bLot)
 						{
-							Unsound[From] = true;
+							Holders[From].AddUnique(Region);
 						}
-						Holders[From].AddUnique(Lot);
-						if (From == To)
-						{
-							continue;
-						}
-						if (EdgeLot.Contains(Key(From, To)))
-						{
-							Unsound[From] = true;
-							Unsound[To] = true;
-						}
-						EdgeLot.Add(Key(From, To), Lot);
-						Neighbours[From].AddUnique(To);
-						Neighbours[To].AddUnique(From);
+						const int32 Low = FMath::Min(From, To);
+						const int32 High = FMath::Max(From, To);
 						bool bAgain = false;
-						Seen.Add(Key(FMath::Min(From, To), FMath::Max(From, To)), &bAgain);
+						Seen.Add((static_cast<uint64>(static_cast<uint32>(Low)) << 32) | static_cast<uint32>(High), &bAgain);
 						if (!bAgain)
 						{
-							Segments.Emplace(FMath::Min(From, To), FMath::Max(From, To));
+							Segments.Emplace(Low, High);
 						}
 					}
 				}
-
-				Pinned.Init(false, Points.Num());
-				for (int32 Corner = 0; Corner < Points.Num(); ++Corner)
+				Pinned.Init(false, Count);
+				for (int32 Corner = 0; Corner < Count; ++Corner)
 				{
-					const TArray<int32>& Around = Neighbours[Corner];
-					bool bPin = Around.Num() != 2 || Holders[Corner].Num() > 2 || Unsound[Corner];
+					const TArray<int32>& Ends = Around[Corner];
+					if (Ends.IsEmpty())
+					{
+						continue;
+					}
+					bool bPin = Ends.Num() != 2 || Holders[Corner].Num() > 2;
 					for (int32 Index = 0; !bPin && Index < Holders[Corner].Num(); ++Index)
 					{
-						bPin = Lots[Holders[Corner][Index]].bFrozen;
+						bPin = Lots[Mesh.Regions[Holders[Corner][Index]].Owner].bFrozen;
 					}
 					if (!bPin)
 					{
-						const int32 A = Around[0];
-						const int32 B = Around[1];
-						const bool AV = HasEdge(A, Corner);
-						const bool VA = HasEdge(Corner, A);
-						const bool VB = HasEdge(Corner, B);
-						const bool BV = HasEdge(B, Corner);
+						const int32 A = Ends[0];
+						const int32 B = Ends[1];
+						const bool AV = LotRegionAlong(Mesh, Lots, A, Corner) != INDEX_NONE;
+						const bool VA = LotRegionAlong(Mesh, Lots, Corner, A) != INDEX_NONE;
+						const bool VB = LotRegionAlong(Mesh, Lots, Corner, B) != INDEX_NONE;
+						const bool BV = LotRegionAlong(Mesh, Lots, B, Corner) != INDEX_NONE;
 						const bool bShared = AV && VA && VB && BV;
 						const bool bAlone = (AV && VB && !VA && !BV) || (BV && VA && !AV && !VB);
-						// A boundary with nothing across is only an ordinary one where no street runs along it.
-						bPin = !(bShared || bAlone) || (bAlone && (AlongStreet(Points[A], Points[Corner]) || AlongStreet(Points[Corner], Points[B])));
+						// A boundary with no lot across is only an ordinary one where no street runs along it.
+						bPin = !(bShared || bAlone)
+							|| (bAlone && (AlongStreet(Mesh.Points[A], Mesh.Points[Corner]) || AlongStreet(Mesh.Points[Corner], Mesh.Points[B])));
 					}
 					Pinned[Corner] = bPin;
 				}
@@ -295,7 +162,7 @@ namespace DreamCityLotTidy
 		};
 
 		/** A run of a lot's boundary from one pinned corner to the next, in the lot's order, with nothing between but
-		 *  corners that only it and the lot across share. */
+		 *  corners that only it and what lies across share. */
 		struct FChain
 		{
 			int32 Lot = INDEX_NONE;
@@ -303,21 +170,21 @@ namespace DreamCityLotTidy
 			TArray<int32> Corners;
 		};
 
-		TArray<FChain> ChainsOf(const TArray<FLot>& Lots, const FMesh& Mesh)
+		TArray<FChain> ChainsOf(const FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const FView& View)
 		{
 			TArray<FChain> Chains;
-			for (int32 Lot = 0; Lot < Lots.Num(); ++Lot)
+			for (int32 Region = 0; Region < Mesh.Regions.Num(); ++Region)
 			{
-				const TArray<int32>& Ring = Mesh.Rings[Lot];
-				const int32 Count = Ring.Num();
-				if (Count < 3)
+				if (LotOf(Mesh, Lots, Region) == INDEX_NONE)
 				{
 					continue;
 				}
+				const TArray<int32>& Ring = Mesh.Regions[Region].Ring;
+				const int32 Count = Ring.Num();
 				TArray<int32> Ends;
 				for (int32 Index = 0; Index < Count; ++Index)
 				{
-					if (Mesh.Pinned[Ring[Index]])
+					if (View.Pinned[Ring[Index]])
 					{
 						Ends.Add(Index);
 					}
@@ -332,7 +199,7 @@ namespace DreamCityLotTidy
 					const int32 From = Ends[End];
 					const int32 To = Ends[(End + 1) % Ends.Num()];
 					FChain Chain;
-					Chain.Lot = Lot;
+					Chain.Lot = Region;
 					int32 Index = From;
 					Chain.Corners.Add(Ring[Index]);
 					do
@@ -344,12 +211,9 @@ namespace DreamCityLotTidy
 					{
 						continue;
 					}
-					if (const int32* Across = Mesh.EdgeLot.Find(FMesh::Key(Chain.Corners[1], Chain.Corners[0])))
-					{
-						Chain.Other = *Across;
-					}
+					Chain.Other = LotRegionAlong(Mesh, Lots, Chain.Corners[1], Chain.Corners[0]);
 					// A boundary two lots share is looked at once, from the lot that comes first.
-					if (Chain.Other == INDEX_NONE || Chain.Other > Lot)
+					if (Chain.Other == INDEX_NONE || Chain.Other > Region)
 					{
 						Chains.Add(MoveTemp(Chain));
 					}
@@ -369,7 +233,7 @@ namespace DreamCityLotTidy
 
 		/** Whether a straight edge from the chain's corner From to its corner To touches nothing: no other edge, no
 		 *  corner inside what it closes off with the chain. */
-		bool IsClear(const FMesh& Mesh, const FChain& Chain, const int32 From, const int32 To)
+		bool IsClear(const FDreamCityLotMesh& Mesh, const FView& View, const FChain& Chain, const int32 From, const int32 To)
 		{
 			const int32 Start = Chain.Corners[From];
 			const int32 End = Chain.Corners[To];
@@ -378,7 +242,7 @@ namespace DreamCityLotTidy
 			const int32 FirstInside = Chain.Corners[From + 1];
 			const int32 LastInside = Chain.Corners[To - 1];
 			double T = 0;
-			for (const TPair<int32, int32>& Segment : Mesh.Segments)
+			for (const TPair<int32, int32>& Segment : View.Segments)
 			{
 				const int32 U = Segment.Key;
 				const int32 V = Segment.Value;
@@ -415,60 +279,86 @@ namespace DreamCityLotTidy
 			}
 			for (int32 Corner = 0; Corner < Mesh.Points.Num(); ++Corner)
 			{
-				if (Box.IsInside(Mesh.Points[Corner]) && !Chain.Corners.Contains(Corner) && DreamCityGeometry::PointInRing(Mesh.Points[Corner], Loop))
+				if (!View.Around[Corner].IsEmpty() && Box.IsInside(Mesh.Points[Corner]) && !Chain.Corners.Contains(Corner)
+					&& DreamCityGeometry::PointInRing(Mesh.Points[Corner], Loop))
 				{
 					return false;
 				}
 			}
 			return true;
 		}
+
+		/** The mesh of lots given as rings, region I lot I. */
+		FDreamCityLotMesh MeshOf(const TArray<FLot>& Lots)
+		{
+			TArray<TArray<FVector2D>> Rings;
+			TArray<int32> Owners;
+			for (int32 Index = 0; Index < Lots.Num(); ++Index)
+			{
+				Rings.Add(Lots[Index].bGone ? TArray<FVector2D>() : Lots[Index].Ring);
+				Owners.Add(Index);
+			}
+			return FDreamCityLotMesh::Build(Rings, Owners, nullptr, MatchTolerance);
+		}
+
+		/** A lot corner this close to the line through its neighbours is no corner, cm: as cut lots are cleaned. */
+		constexpr double StraightDeviation = 0.05;
+
+		/** Each lot's ring as the mesh has it now, cleaned as cut lots are, or gone. */
+		void ReadBack(FDreamCityLotMesh& Mesh, TArray<FLot>& Lots)
+		{
+			Mesh.Clean(MatchTolerance, StraightDeviation);
+			for (int32 Index = 0; Index < Lots.Num(); ++Index)
+			{
+				const int32 Region = Mesh.RegionOf(Index);
+				Lots[Index].bGone = Region == INDEX_NONE;
+				Lots[Index].Ring = Mesh.RingOf(Region);
+			}
+		}
 	}
 
-	bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules)
+	bool JoinSlivers(FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const FRules& Rules)
 	{
 		if (Rules.MinWidth <= 0)
 		{
 			return false;
 		}
-		const int32 Count = Lots.Num();
-		TArray<double> Width;
-		Width.Init(TNumericLimits<double>::Max(), Count);
-		TArray<FBox2D> Bounds;
-		Bounds.Init(FBox2D(ForceInit), Count);
-		const auto Measure = [&](const int32 Index)
+		TMap<int32, double> Widths;
+		const auto WidthOf = [&Mesh, &Widths](const int32 Region)
 		{
-			Width[Index] = DreamCity::FootprintWidth(Lots[Index].Ring);
-			Bounds[Index] = BoundsOf(Lots[Index].Ring).ExpandBy(MatchTolerance);
-		};
-		for (int32 Index = 0; Index < Count; ++Index)
-		{
-			if (!Lots[Index].bGone && Lots[Index].Ring.Num() >= 3)
+			if (const double* Known = Widths.Find(Region))
 			{
-				Measure(Index);
+				return *Known;
 			}
-		}
+			return Widths.Add(Region, DreamCity::FootprintWidth(Mesh.RingOf(Region)));
+		};
+		const auto IsLot = [&Mesh, &Lots](const int32 Region)
+		{
+			const int32 Lot = LotOf(Mesh, Lots, Region);
+			return Lot != INDEX_NONE && !Lots[Lot].bFrozen;
+		};
 
 		bool bChanged = false;
-		for (int32 Guard = 0; Guard < 4 * Count + 8; ++Guard)
+		for (int32 Guard = 0; Guard < 4 * Mesh.Regions.Num() + 8; ++Guard)
 		{
 			// The thinnest first, and of equally thin lots the one with the smaller identity.
 			int32 Thin = INDEX_NONE;
-			for (int32 Index = 0; Index < Count; ++Index)
+			for (int32 Region = 0; Region < Mesh.Regions.Num(); ++Region)
 			{
-				if (Lots[Index].bGone || Lots[Index].bFrozen || Lots[Index].Ring.Num() < 3 || Width[Index] >= Rules.MinWidth)
+				if (!IsLot(Region) || WidthOf(Region) >= Rules.MinWidth)
 				{
 					continue;
 				}
 				if (Thin == INDEX_NONE)
 				{
-					Thin = Index;
+					Thin = Region;
 					continue;
 				}
-				const int64 Mine = FMath::RoundToInt64(Width[Index]);
-				const int64 Theirs = FMath::RoundToInt64(Width[Thin]);
-				if (Mine != Theirs ? Mine < Theirs : Lots[Index].Id < Lots[Thin].Id)
+				const int64 Mine = FMath::RoundToInt64(WidthOf(Region));
+				const int64 Theirs = FMath::RoundToInt64(WidthOf(Thin));
+				if (Mine != Theirs ? Mine < Theirs : Lots[Mesh.Regions[Region].Owner].Id < Lots[Mesh.Regions[Thin].Owner].Id)
 				{
-					Thin = Index;
+					Thin = Region;
 				}
 			}
 			if (Thin == INDEX_NONE)
@@ -478,35 +368,34 @@ namespace DreamCityLotTidy
 
 			// The lot it joins: one that, together with it, is wide enough; of those one on its own street, then the one
 			// it shares the most boundary with.
-			const FPolygon Sliver = DreamCityGeometry::RingPolygon(Lots[Thin].Ring);
+			const FLot& ThinLot = Lots[Mesh.Regions[Thin].Owner];
 			int32 Best = INDEX_NONE;
 			bool bBestSame = false;
 			double BestShared = 0;
-			double BestWidth = 0;
-			TArray<FVector2D> BestRing;
-			for (int32 Other = 0; Other < Count; ++Other)
+			for (const TPair<int32, double>& Across : Mesh.Neighbours(Thin))
 			{
-				if (Other == Thin || Lots[Other].bGone || Lots[Other].bFrozen || Lots[Other].Ring.Num() < 3 || !Bounds[Other].Intersect(Bounds[Thin]))
+				const int32 Other = Across.Key;
+				const double Shared = Across.Value;
+				if (!IsLot(Other) || Shared < LeastShared)
 				{
 					continue;
 				}
-				const double Shared = SharedLength(Lots[Thin].Ring, Lots[Other].Ring);
-				if (Shared < LeastShared)
+				TArray<int32> Joined;
+				if (!Mesh.JoinedRing(Other, Thin, Joined))
 				{
 					continue;
 				}
-				const TArray<FPolygon> Joined = DreamCityGeometry::Union({ Sliver, DreamCityGeometry::RingPolygon(Lots[Other].Ring) });
-				if (Joined.Num() != 1 || Joined[0].HasHoles())
+				TArray<FVector2D> Ring;
+				for (const int32 Corner : Joined)
+				{
+					Ring.Add(Mesh.Points[Corner]);
+				}
+				if (DreamCity::FootprintWidth(Ring) < Rules.MinWidth)
 				{
 					continue;
 				}
-				TArray<FVector2D> Ring = OuterOf(Joined[0]);
-				const double Wide = DreamCity::FootprintWidth(Ring);
-				if (Wide < Rules.MinWidth)
-				{
-					continue;
-				}
-				const bool bSame = Lots[Thin].Street != INDEX_NONE && Lots[Other].Street == Lots[Thin].Street;
+				const FLot& OtherLot = Lots[Mesh.Regions[Other].Owner];
+				const bool bSame = ThinLot.Street != INDEX_NONE && OtherLot.Street == ThinLot.Street;
 				bool bBetter = Best == INDEX_NONE;
 				if (!bBetter)
 				{
@@ -520,7 +409,7 @@ namespace DreamCityLotTidy
 					}
 					else
 					{
-						bBetter = Lots[Other].Id < Lots[Best].Id;
+						bBetter = OtherLot.Id < Lots[Mesh.Regions[Best].Owner].Id;
 					}
 				}
 				if (bBetter)
@@ -528,23 +417,24 @@ namespace DreamCityLotTidy
 					Best = Other;
 					bBestSame = bSame;
 					BestShared = Shared;
-					BestWidth = Wide;
-					BestRing = MoveTemp(Ring);
 				}
 			}
-			Lots[Thin].bGone = true;
-			if (Best != INDEX_NONE)
+			if (Best != INDEX_NONE && Mesh.Join(Best, Thin))
 			{
-				Lots[Best].Ring = MoveTemp(BestRing);
-				Measure(Best);
-				Width[Best] = BestWidth;
+				Widths.Remove(Best);
 			}
+			else
+			{
+				// Given up to open ground.
+				Mesh.Regions[Thin].Owner = INDEX_NONE;
+			}
+			Widths.Remove(Thin);
 			bChanged = true;
 		}
 		return bChanged;
 	}
 
-	bool Regularise(TArray<FLot>& Lots, const FRules& Rules, const FAlongStreet AlongStreet)
+	bool Regularise(FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const FRules& Rules, const FAlongStreet AlongStreet)
 	{
 		if (Rules.Notch <= 0)
 		{
@@ -552,23 +442,22 @@ namespace DreamCityLotTidy
 		}
 		const double Shallow = Rules.Notch;
 		const double BayArea = BayAreaInNotches * Rules.Notch * Rules.Notch;
-		TArray<double> Widths;
-		Widths.Init(-1.0, Lots.Num());
-		const auto WidthOf = [&](const int32 Lot)
+		TMap<int32, double> Widths;
+		const auto WidthOf = [&Mesh, &Widths](const int32 Region)
 		{
-			if (Widths[Lot] < 0)
+			if (const double* Known = Widths.Find(Region))
 			{
-				Widths[Lot] = DreamCity::FootprintWidth(Lots[Lot].Ring);
+				return *Known;
 			}
-			return Widths[Lot];
+			return Widths.Add(Region, DreamCity::FootprintWidth(Mesh.RingOf(Region)));
 		};
 
 		bool bChanged = false;
 		for (int32 Round = 0; Round < 512; ++Round)
 		{
-			FMesh Mesh;
-			Mesh.Build(Lots, AlongStreet);
-			const TArray<FChain> Chains = ChainsOf(Lots, Mesh);
+			FView View;
+			View.Build(Mesh, Lots, AlongStreet);
+			const TArray<FChain> Chains = ChainsOf(Mesh, Lots, View);
 
 			TArray<FRun> Runs;
 			for (int32 Index = 0; Index < Chains.Num(); ++Index)
@@ -596,7 +485,7 @@ namespace DreamCityLotTidy
 						{
 							const FVector2D& A = Mesh.Points[Chain.Corners[Step]];
 							const FVector2D& B = Mesh.Points[Chain.Corners[Step == To ? From : Step + 1]];
-							Twice += FVector2D::CrossProduct(A, B);
+							Twice += FVector2D::CrossProduct(A - P, B - P);
 							if (Step > From && Step < To)
 							{
 								double T = 0;
@@ -604,7 +493,7 @@ namespace DreamCityLotTidy
 							}
 						}
 						const double Area = FMath::Abs(Twice) * 0.5;
-						// A run already straight to within a centimetre has nothing to fold: it is the booleans' arithmetic.
+						// A run already straight to within a centimetre has nothing to fold.
 						if (Deviation < MatchTolerance)
 						{
 							continue;
@@ -613,7 +502,7 @@ namespace DreamCityLotTidy
 						{
 							continue;
 						}
-						// Which lot gives land up: the lot the chain bulges out of. A boundary with nothing across may only
+						// Which lot gives land up: the lot the chain bulges out of. A boundary with no lot across may only
 						// give land up, never take it.
 						const int32 Giving = Twice > 0 ? Chain.Lot : Chain.Other;
 						if (Giving == INDEX_NONE)
@@ -621,7 +510,7 @@ namespace DreamCityLotTidy
 							continue;
 						}
 						const int32 Removed = To - From - 1;
-						if (Mesh.Rings[Chain.Lot].Num() - Removed < 3 || (Chain.Other != INDEX_NONE && Mesh.Rings[Chain.Other].Num() - Removed < 3))
+						if (Mesh.Regions[Chain.Lot].Ring.Num() - Removed < 3 || (Chain.Other != INDEX_NONE && Mesh.Regions[Chain.Other].Ring.Num() - Removed < 3))
 						{
 							continue;
 						}
@@ -645,7 +534,7 @@ namespace DreamCityLotTidy
 			for (const FRun& Run : Runs)
 			{
 				const FChain& Chain = Chains[Run.Chain];
-				if (!IsClear(Mesh, Chain, Run.From, Run.To))
+				if (!IsClear(Mesh, View, Chain, Run.From, Run.To))
 				{
 					continue;
 				}
@@ -654,21 +543,10 @@ namespace DreamCityLotTidy
 				{
 					Gone.Add(Chain.Corners[Step]);
 				}
-				for (const int32 Lot : { Chain.Lot, Chain.Other })
-				{
-					if (Lot == INDEX_NONE)
-					{
-						continue;
-					}
-					for (int32 Index = Lots[Lot].Ring.Num() - 1; Index >= 0; --Index)
-					{
-						if (Gone.Contains(Mesh.Rings[Lot][Index]))
-						{
-							Lots[Lot].Ring.RemoveAt(Index);
-						}
-					}
-					Widths[Lot] = -1.0;
-				}
+				// For whatever lies on either side of the run, at once.
+				Mesh.RemoveCorners(Gone);
+				Widths.Remove(Chain.Lot);
+				Widths.Remove(Chain.Other);
 				bFolded = true;
 				break;
 			}
@@ -681,26 +559,28 @@ namespace DreamCityLotTidy
 		return bChanged;
 	}
 
-	bool TrimSpikes(TArray<FLot>& Lots, const FRules& Rules)
+	bool TrimSpikes(FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const FRules& Rules)
 	{
 		if (Rules.MinCorner <= 0)
 		{
 			return false;
 		}
 		bool bChanged = false;
-		for (FLot& Lot : Lots)
+		const int32 Count = Mesh.Regions.Num();
+		for (int32 Region = 0; Region < Count; ++Region)
 		{
-			if (Lot.bGone || Lot.bFrozen)
+			const int32 Lot = LotOf(Mesh, Lots, Region);
+			if (Lot == INDEX_NONE || Lots[Lot].bFrozen)
 			{
 				continue;
 			}
-			for (int32 Guard = 0; Guard < 32 && Lot.Ring.Num() >= 3; ++Guard)
+			for (int32 Guard = 0; Guard < 32 && Mesh.IsLive(Region); ++Guard)
 			{
-				const TArray<FVector2D>& Ring = Lot.Ring;
-				const int32 Count = Ring.Num();
+				const TArray<FVector2D> Ring = Mesh.RingOf(Region);
+				const int32 Corners = Ring.Num();
 				int32 Sharpest = INDEX_NONE;
 				double Angle = Rules.MinCorner;
-				for (int32 Index = 0; Index < Count; ++Index)
+				for (int32 Index = 0; Index < Corners; ++Index)
 				{
 					const double Here = CornerAngle(Ring, Index);
 					if (Here < Angle)
@@ -714,36 +594,61 @@ namespace DreamCityLotTidy
 					break;
 				}
 
-				// Across the tip, square to the corner's bisector, where the tip is about TipWidth wide; if an edge
-				// ends before that, the corner is cut off whole, to the corners beside it.
-				const FVector2D& Tip = Ring[Sharpest];
-				const FVector2D& Before = Ring[(Sharpest + Count - 1) % Count];
-				const FVector2D& After = Ring[(Sharpest + 1) % Count];
-				const double LengthBefore = FVector2D::Distance(Tip, Before);
-				const double LengthAfter = FVector2D::Distance(Tip, After);
+				// Across the tip, square to the corner's bisector, where the tip is about TipWidth wide; if an edge ends
+				// before that, the corner is cut off whole, to the corners beside it. What is cut off is open ground, and so
+				// is what lies across the cut from whatever shares the corner's edges.
+				const TArray<int32> Ids = Mesh.Regions[Region].Ring;
+				const int32 Tip = Ids[Sharpest];
+				const int32 Before = Ids[(Sharpest + Corners - 1) % Corners];
+				const int32 After = Ids[(Sharpest + 1) % Corners];
+				const FVector2D& TipPoint = Ring[Sharpest];
+				const FVector2D& BeforePoint = Ring[(Sharpest + Corners - 1) % Corners];
+				const FVector2D& AfterPoint = Ring[(Sharpest + 1) % Corners];
+				const double LengthBefore = FVector2D::Distance(TipPoint, BeforePoint);
+				const double LengthAfter = FVector2D::Distance(TipPoint, AfterPoint);
 				const double Reach = TipWidth * 0.5 / FMath::Sin(FMath::DegreesToRadians(Angle * 0.5));
-				TArray<FVector2D> Trimmed;
-				for (int32 Index = 0; Index < Count; ++Index)
+				int32 Made = INDEX_NONE;
+				if (Reach < FMath::Min(LengthBefore, LengthAfter) - MatchTolerance)
 				{
-					if (Index != Sharpest)
-					{
-						Trimmed.Add(Ring[Index]);
-						continue;
-					}
-					if (Reach < FMath::Min(LengthBefore, LengthAfter) - MatchTolerance)
-					{
-						Trimmed.Add(Tip + (Before - Tip) / LengthBefore * Reach);
-						Trimmed.Add(Tip + (After - Tip) / LengthAfter * Reach);
-					}
+					const int32 Near = Mesh.InsertCorner(Before, Tip, TipPoint + (BeforePoint - TipPoint) / LengthBefore * Reach);
+					const int32 Far = Mesh.InsertCorner(Tip, After, TipPoint + (AfterPoint - TipPoint) / LengthAfter * Reach);
+					Made = Mesh.Split(Region, Far, Near, INDEX_NONE);
 				}
-				if (Trimmed.Num() < 3 || !IsSimple(Trimmed) || DreamCityGeometry::SignedArea(Trimmed) <= 0)
+				else
+				{
+					Made = Mesh.Split(Region, After, Before, INDEX_NONE);
+				}
+				if (Made == INDEX_NONE)
 				{
 					break;
 				}
-				Lot.Ring = Cleaned(Trimmed);
 				bChanged = true;
 			}
 		}
+		return bChanged;
+	}
+
+	bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules)
+	{
+		FDreamCityLotMesh Mesh = MeshOf(Lots);
+		const bool bChanged = JoinSlivers(Mesh, Lots, Rules);
+		ReadBack(Mesh, Lots);
+		return bChanged;
+	}
+
+	bool Regularise(TArray<FLot>& Lots, const FRules& Rules, const FAlongStreet AlongStreet)
+	{
+		FDreamCityLotMesh Mesh = MeshOf(Lots);
+		const bool bChanged = Regularise(Mesh, Lots, Rules, AlongStreet);
+		ReadBack(Mesh, Lots);
+		return bChanged;
+	}
+
+	bool TrimSpikes(TArray<FLot>& Lots, const FRules& Rules)
+	{
+		FDreamCityLotMesh Mesh = MeshOf(Lots);
+		const bool bChanged = TrimSpikes(Mesh, Lots, Rules);
+		ReadBack(Mesh, Lots);
 		return bChanged;
 	}
 }
