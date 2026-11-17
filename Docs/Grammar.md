@@ -445,7 +445,17 @@ a crossing, a stop or a junction; 200 m where there is none so near, and everywh
 what the city made before its streets were dressed, never the dressing itself, so a profile's choice turns on nothing it or
 another lays: `RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> ...` stands a bench by the
 stops and the crossings alone (`DreamCity.Settle.NearReadsHowFarTheCityMadeThingsAre`). A grammar cannot read it
-(`DCG2040`).
+(`DCG2040`). Each is read from the layout as it stands when the streets are dressed (`FDreamCityNodes`, built once for the
+city), on the layer of the road the profile dresses:
+
+| | measured to | read from |
+| --- | --- | --- |
+| `near.door` | each way out of a building on foot, from where its path crosses the street line across the sidewalk to the nearer edge of its road's carriageway | `FDreamCityLayout::Connections` of kind `Foot` that are connected, the kerb end by `DreamCity::Connections::Kerb` |
+| `near.drive` | each driveway, from the street line to the carriageway's edge | `Connections` of kind `Vehicle`: `StreetLine` to `To` |
+| `near.crossing` | each crossing's paint, at a junction or between two; 0 on it | `FDreamCityLayout::Streets.Roads`: each road's `StartCrossing`, `EndCrossing` and `MidCrossings` |
+| `near.stop` | the stretch of sidewalk each bus or tram stop takes, street line to kerb; 0 on it | each stop of `Traffic.Lines`, by `DreamCity::StopPiece` and `DreamCity::StopGround` |
+| `near.junction` | each junction's paved face; 0 on it | `Streets.Junctions`, each one's `Polygon`, on its node's layer |
+| `near.station` | each lift's door at the street, and each station's middle on its line, on any layer | `FDreamCityLayout::Lifts` (`Street`), and `Transit.Stations` at their `Along` on `Transit.Lines`' `Points` |
 
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A

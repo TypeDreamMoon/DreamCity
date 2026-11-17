@@ -1093,4 +1093,6 @@ Each is said at the line and column it is about. A project compile says `DCT8002
 at the grammar's `Kit`; `DCT2092` and `DCT2093` where a district, a landmark or a wall first names the grammar;
 `DCT8005` at `Ground`; and what the layout finds -- `DCT5304` and the landmarks' codes above, `Layout.md`'s, `Roads.md`'s
 and `Transit.md`'s -- at the statement making what it is about: a road at the line drawing it, a street a fill laid at its
-district's `Fill`, a block or a lot at its district's `Lots` (`Project.md`, Compiling).
+district's `Fill`, a block or a lot at its district's `Lots` (`Project.md`, Compiling). `DCT2094` and `DCT9001` are said at the
+city's `Settle`. The codes `DCT9001`-`DCT9999` are kept for what settling the city's dressing says ([Settling](#settling)):
+`DCT9001`, the summary of what it kept, moved and left out, and why.
