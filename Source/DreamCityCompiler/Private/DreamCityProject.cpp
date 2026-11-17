@@ -16,6 +16,7 @@
 #include "DreamCityLines.h"
 #include "DreamCityLog.h"
 #include "DreamCityLotReshape.h"
+#include "DreamCityNodes.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
@@ -1773,6 +1774,9 @@ namespace DreamCity::Project
 		Openings.Append(DreamCity::Connections::CrossingStamps(Out.Layout));
 		const FDreamCityFields Fields(City.Definition, Out.Layout, Openings);
 		Dressing.Fields = Fields.IsEmpty() ? nullptr : &Fields;
+		// What the profiles read as near.<what>: the ways out, crossings, stops, junctions and stations made so far.
+		const FDreamCityNodes Nodes(Out.Layout, City.Definition.bKeepRight);
+		Dressing.Nodes = Nodes.IsEmpty() ? nullptr : &Nodes;
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
 		Out.Streets.Append(DreamCity::DressGores(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));

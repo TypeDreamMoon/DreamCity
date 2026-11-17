@@ -816,6 +816,20 @@ namespace DreamCityGrammarVMPrivate
 			return Value;
 		}
 
+		/** near.<what>: how far in plan the middle of the scope's box, laid on the road, lies from the nearest of it; as far as
+		 *  NearReach, which it reads where the city made none. */
+		double NearNumber(const FDreamCityExprNode& Node, const FScope* Scope) const
+		{
+			if (!Scope || !Section || !Options.Nodes)
+			{
+				return DreamCity::NearReach;
+			}
+			const FVector Straight = Scope->Geo.Frame.ToWorld(Scope->Geo.Size * 0.5);
+			const FVector OnRoad = Section->Road.IsEmpty() ? Straight : Section->Road.Map(FVector(Straight.Y, Section->Right - Straight.X, Straight.Z));
+			const int32 What = FMath::Clamp(Node.Index, 0, static_cast<int32>(EDreamCityNear::Station));
+			return Options.Nodes->Near(static_cast<EDreamCityNear>(What), OnRoad, Section->Layer);
+		}
+
 		/** Less of its lot than this a building does not shrink to for its district's setbacks. */
 		static constexpr double SmallestEnvelope = 0.1;
 
@@ -1011,6 +1025,8 @@ namespace DreamCityGrammarVMPrivate
 						return Self.RoadNumber(Node.Name, Line, Column);
 					case EDreamCityExprOp::Field:
 						return Self.FieldNumber(Node, Scope, Line, Column);
+					case EDreamCityExprOp::Near:
+						return Self.NearNumber(Node, Scope);
 					case EDreamCityExprOp::ScopeSize:
 						return Scope ? Scope->Geo.Size[FMath::Clamp(Node.Index, 0, 2)] : 0.0;
 					case EDreamCityExprOp::ScopeIndex:

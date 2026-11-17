@@ -3,8 +3,8 @@
 // The city's dressing settled among itself (DreamCity::Settle): a table read as it is written; any two pieces it keeps as far
 // apart as their classes say; nothing a zone forbids standing in it; an anchor never pushed out by a filler, and of one stage
 // the larger kept; the same city settled the same, to the bit, whatever order its dressing comes in; a change somewhere
-// changing only what stands near it; a piece moved along its row before it is left out; a limit and a cap holding; and a
-// city that names no table dressed as it always was.
+// changing only what stands near it; a piece moved along its row before it is left out; a limit and a cap holding; a city
+// that names no table dressed as it always was; and how far near.* reads it is from what the city made.
 
 #include "DreamCityCeilings.h"
 #include "DreamCityConnections.h"
@@ -13,7 +13,9 @@
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityGroundDressing.h"
 #include "DreamCityLayout.h"
+#include "DreamCityNodes.h"
 #include "DreamCityProject.h"
+#include "DreamCityRoadSurface.h"
 #include "DreamCitySettle.h"
 #include "DreamCityTerrain.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -762,6 +764,63 @@ bool FDreamCitySettleNamedTest::RunTest(const FString& Parameters)
 	}));
 	const FDreamCityBuiltCity Built = BuildTown(*this, TEXT("Settle = Test;"));
 	TestTrue(FString::Printf(TEXT("a table it names settles it (%s)"), *Built.Settled.Summary()), Built.Settled.Table == TEXT("Test") && Built.Settled.Pieces > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleNearTest, "DreamCity.Settle.NearReadsHowFarTheCityMadeThingsAre",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleNearTest::RunTest(const FString& Parameters)
+{
+	FDreamCityCompiledCity City;
+	const FDreamCityBuiltCity Built = BuildTown(*this, FString(), &City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const FDreamCityNodes Nodes(Layout, City.Definition.bKeepRight);
+	// On the middle of each way out across its sidewalk, of each crossing and of each stop's stretch: nothing between.
+	int32 Doors = 0;
+	int32 Drives = 0;
+	int32 Off = 0;
+	for (const FDreamCityConnection& Way : Layout.Connections)
+	{
+		if (!Way.bConnected)
+		{
+			continue;
+		}
+		const bool bFoot = Way.Kind == EDreamCityConnectionKind::Foot;
+		(bFoot ? Doors : Drives) += 1;
+		const FVector Middle = (Way.StreetLine + (bFoot ? DreamCity::Connections::Kerb(Layout, Way) : Way.To)) * 0.5;
+		Off += Nodes.Near(bFoot ? EDreamCityNear::Door : EDreamCityNear::Drive, Middle, 0) < 1.0 ? 0 : 1;
+	}
+	TestTrue(FString::Printf(TEXT("the town has doors and driveways (%d, %d)"), Doors, Drives), Doors > 0 && Drives > 0);
+	TestEqual(TEXT("each on its way out"), Off, 0);
+	int32 Crossings = 0;
+	for (const FDreamCityRoadSurface& Road : Layout.Streets.Roads)
+	{
+		if (Road.StartCrossing.Left.Num() >= 2 && Road.StartCrossing.Right.Num() >= 2)
+		{
+			++Crossings;
+			const FVector Middle = (Road.StartCrossing.Left[0] + Road.StartCrossing.Left.Last() + Road.StartCrossing.Right[0] + Road.StartCrossing.Right.Last()) * 0.25;
+			Off += Nodes.Near(EDreamCityNear::Crossing, Middle, 0) == 0.0 ? 0 : 1;
+		}
+	}
+	int32 Stops = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		FDreamCityStreetPiece Piece;
+		if (Street.IsStop() && DreamCity::StopPiece(Layout, Street.Line, Street.Stop, City.Definition.bKeepRight, Piece) && Piece.Stations.Num() >= 2)
+		{
+			++Stops;
+			const FVector Middle = Piece.Bend(FTransform(FVector(Piece.Right * 0.5, Piece.Stations.Last() * 0.5, 0.0))).GetLocation();
+			Off += Nodes.Near(EDreamCityNear::Stop, Middle, 0) == 0.0 ? 0 : 1;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the town has crossings and stops (%d, %d)"), Crossings, Stops), Crossings > 0 && Stops > 0);
+	TestEqual(TEXT("each read as 0 on it"), Off, 0);
+	TestEqual(TEXT("on a junction's face it is 0 to the junction"), Nodes.Near(EDreamCityNear::Junction, FVector(0, 0, 0), 0), 0.0);
+	// From a stop's middle out along the road, as far as it goes.
+	const double Near = Nodes.Near(EDreamCityNear::Stop, FVector(10000.0, 6000.0, 0.0), 0);
+	TestTrue(FString::Printf(TEXT("a block's middle is some way from the nearest stop (%.0f cm)"), Near), Near > 500.0 && Near < DreamCity::NearReach);
+	TestEqual(TEXT("and far out of town, as far as it looks"), Nodes.Near(EDreamCityNear::Door, FVector(100000.0, 100000.0, 0.0), 0), DreamCity::NearReach);
 	return true;
 }
 

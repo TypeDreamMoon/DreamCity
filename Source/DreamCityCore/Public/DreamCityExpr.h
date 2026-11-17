@@ -103,6 +103,9 @@ enum class EDreamCityExprOp : uint8
 	/** Index: how far the outline turns where the face the scope is of begins (0) or ends (1), degrees: 90 at a square
 	 *  outside corner, -90 at an inside one; 0 for a scope that is of no side face or edge. */
 	EdgeTurn,
+	/** Index: near.<what>, in a street, corner or gore profile -- how far in plan the middle of the scope's box, laid on the
+	 *  road, lies from the nearest of what EDreamCityNear names (IDreamCityNodes), cm. */
+	Near,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

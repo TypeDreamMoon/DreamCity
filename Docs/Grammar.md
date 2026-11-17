@@ -430,6 +430,15 @@ with a warning (DCG5052), and a building's grammar cannot read one (DCG2040): wh
     Post -> nil
 ```
 
+**Near.** A street, corner or gore profile reads `near.door`, `near.drive`, `near.crossing`, `near.stop`, `near.junction`
+and `near.station` -- how far in plan the middle of its scope's box, laid on the road, lies from the nearest way out on foot
+across its sidewalk, driveway, crossing, stretch of sidewalk a stop takes, junction's face, or lift's door and station: 0 on
+a crossing, a stop or a junction; 200 m where there is none so near, and everywhere where the city made none. All of it is
+what the city made before its streets were dressed, never the dressing itself, so a profile's choice turns on nothing it or
+another lays: `RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> ...` stands a bench by the
+stops and the crossings alone (`DreamCity.Settle.NearReadsHowFarTheCityMadeThingsAre`). A grammar cannot read it
+(`DCG2040`).
+
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so

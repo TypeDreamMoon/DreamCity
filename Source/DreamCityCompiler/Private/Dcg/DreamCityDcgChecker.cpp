@@ -246,8 +246,8 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return IR && IR->bCorner ? TEXT("corner, field, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, scope and Kit")
-					: IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, scope, edge and Kit");
+				return IR && IR->bCorner ? TEXT("corner, field, near, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, near, scope and Kit")
+					: IR && IR->bProfile ? TEXT("road, field, near, scope and Kit") : TEXT("lot, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -315,6 +315,32 @@ namespace DreamCity::Dcg
 					const int32 Node = Emit(EDreamCityExprOp::Field);
 					IR->Expressions[Node].Name = FName(Parts[1]);
 					IR->Expressions[Node].Index = !bWhere ? 0 : Parts[2].Equals(TEXT("max"), ESearchCase::CaseSensitive) ? 1 : 2;
+					return Node;
+				}
+
+				// How far the scope lies from the city's ways out, crossings, stops, junctions and stations: near.<what> at the
+				// middle of its box, in plan, laid on the road.
+				if (Root.Equals(TEXT("near"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("near.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					// In the order EDreamCityNear has them.
+					const TCHAR* const Things[] = { TEXT("door"), TEXT("drive"), TEXT("crossing"), TEXT("stop"), TEXT("junction"), TEXT("station") };
+					int32 Thing = INDEX_NONE;
+					for (int32 Index = 0; Parts.Num() == 2 && Index < UE_ARRAY_COUNT(Things); ++Index)
+					{
+						Thing = Parts[1].Equals(Things[Index], ESearchCase::CaseSensitive) ? Index : Thing;
+					}
+					if (Thing == INDEX_NONE)
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: near.<what> is how far it is to the nearest %s"), *Joined, *JoinWords(Things)));
+						return INDEX_NONE;
+					}
+					Dim = EDim::Length;
+					const int32 Node = Emit(EDreamCityExprOp::Near);
+					IR->Expressions[Node].Index = Thing;
 					return Node;
 				}
 

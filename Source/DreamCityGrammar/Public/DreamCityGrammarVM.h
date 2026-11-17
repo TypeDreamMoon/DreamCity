@@ -23,6 +23,42 @@ public:
 	virtual bool Sample(FName Field, const FVector& Point, FName Class, int32 Layer, double& OutValue) const = 0;
 };
 
+/** What near.<what> measures to, in a street, corner or gore profile. */
+enum class EDreamCityNear : uint8
+{
+	/** The stretch of sidewalk a way out of a building on foot crosses, street line to kerb. */
+	Door,
+	/** A driveway, street line to carriageway. */
+	Drive,
+	/** A crossing, at a junction or between two: 0 on it. */
+	Crossing,
+	/** The stretch of sidewalk a bus or tram stop takes: 0 on it. */
+	Stop,
+	/** A junction's face: 0 on it. */
+	Junction,
+	/** Where a station's way down or up meets the street: a lift's door, or the station itself. */
+	Station,
+};
+
+/**
+ * What a profile reads as near.<what>: how far in plan a place is from the nearest of what the city made before its streets
+ * were dressed -- ways out, crossings, stops, junctions, stations -- as a road on Layer sees them, cm; NearReach where none is
+ * nearer. Read from any thread while roads are dressed.
+ */
+class IDreamCityNodes
+{
+public:
+	virtual ~IDreamCityNodes() = default;
+
+	virtual double Near(EDreamCityNear What, const FVector& Point, int32 Layer) const = 0;
+};
+
+namespace DreamCity
+{
+	/** How far near.<what> looks, and what it reads with nothing so near, cm. */
+	inline constexpr double NearReach = 20000.0;
+}
+
 struct FDreamCityExpandOptions
 {
 	/** The symbol the lot starts as; none means the grammar's own start symbol (Lot). */
@@ -48,6 +84,10 @@ struct FDreamCityExpandOptions
 
 	/** The city's fields, for a profile's field.<Name>; none, and every field reads 0 with a warning. Not owned. */
 	const IDreamCityFields* Fields = nullptr;
+
+	/** What the city made before its streets were dressed, for a profile's near.<what>; none, and each reads
+	 *  DreamCity::NearReach. Not owned. */
+	const IDreamCityNodes* Nodes = nullptr;
 };
 
 /** What a street profile reads of the road it dresses, as road.<name>: centimetres for lengths. */
