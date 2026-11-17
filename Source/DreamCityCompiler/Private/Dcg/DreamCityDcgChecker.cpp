@@ -1228,28 +1228,18 @@ namespace DreamCity::Dcg
 					}
 				};
 
-				if (Call.Name == TEXT("point"))
+				// Words, one or a tuple of them, each letters, digits and underscores: what a point is, or a mesh besides its slot.
+				const auto ReadTags = [this](const FAstArg& Arg, const TCHAR* Usage, TArray<FName>& Out)
 				{
-					Terminal.Kind = EDreamCityTerminalKind::Point;
-					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material") }, Bound))
-					{
-						return;
-					}
-					const TCHAR* const TagsUsage = TEXT("point says what it is in words, as in point(\"door\") or point((\"seat\", \"shade\"))");
-					if (!Bound[0] || Bound[0]->bBraced || !File.Exprs.IsValidIndex(Bound[0]->Expr))
-					{
-						Error(Codes::MissingArgument, Call.Pos, TagsUsage);
-						return;
-					}
-					const FAstExpr& Tags = ExprAt(Bound[0]->Expr);
+					const FAstExpr* Tags = !Arg.bBraced && File.Exprs.IsValidIndex(Arg.Expr) ? &ExprAt(Arg.Expr) : nullptr;
 					TArray<int32> Words;
-					if (Tags.Kind == EAstExpr::String)
+					if (Tags && Tags->Kind == EAstExpr::String)
 					{
-						Words.Add(Bound[0]->Expr);
+						Words.Add(Arg.Expr);
 					}
-					else if (Tags.Kind == EAstExpr::Tuple)
+					else if (Tags && Tags->Kind == EAstExpr::Tuple)
 					{
-						Words = Tags.Children;
+						Words = Tags->Children;
 					}
 					for (const int32 Word : Words)
 					{
@@ -1261,16 +1251,94 @@ namespace DreamCity::Dcg
 						}
 						if (!bWord)
 						{
-							Error(Codes::WrongArgument, Each.Pos, TagsUsage);
-							return;
+							Error(Codes::WrongArgument, Each.Pos, Usage);
+							return false;
 						}
-						Terminal.Tags.AddUnique(FName(Each.Text));
+						Out.AddUnique(FName(Each.Text));
 					}
-					if (Terminal.Tags.IsEmpty())
+					if (Out.IsEmpty())
 					{
-						Error(Codes::WrongArgument, Bound[0]->Pos, TagsUsage);
+						Error(Codes::WrongArgument, Arg.Pos, Usage);
+						return false;
+					}
+					return true;
+				};
+
+				// What a mesh or a point says for settling the city's dressing, from its arguments Footprint, Stage, Slide and
+				// Limit, in that order from First.
+				const auto ReadSettle = [this, &Allowed, &Bound, &Terminal](const int32 First)
+				{
+					if (const FAstArg* Footprint = Bound[First])
+					{
+						const TCHAR* const Usage = TEXT("Footprint is the ground it takes along the scope's X and Y, as in Footprint = (1.5m, 1.5m), one length for a square, or 0 for none");
+						const FAstExpr* Value = !Footprint->bBraced && File.Exprs.IsValidIndex(Footprint->Expr) ? &ExprAt(Footprint->Expr) : nullptr;
+						if (Value && Value->Kind == EAstExpr::Tuple)
+						{
+							if (Value->Children.Num() != 2)
+							{
+								Error(Codes::WrongArgument, Footprint->Pos, Usage);
+							}
+							else
+							{
+								for (const int32 Child : Value->Children)
+								{
+									Terminal.Footprint.Add(CompileAs(Child, Allowed, EDim::Length, TEXT("a Footprint")));
+								}
+							}
+						}
+						else if (Value)
+						{
+							const int32 Side = ReadValue(Footprint, Allowed, EDim::Length, TEXT("Footprint"));
+							Terminal.Footprint = { Side, Side };
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Footprint->Pos, Usage);
+						}
+					}
+					if (Bound[First + 1])
+					{
+						// In the order EDreamCitySettleStage has them.
+						const int32 Stage = ReadWord(Bound[First + 1], { TEXT("Anchor"), TEXT("Fixture"), TEXT("Filler"), TEXT("Clutter"), TEXT("Decal") }, TEXT("a Stage"));
+						Terminal.Stage = Stage == INDEX_NONE ? EDreamCitySettleStage::Unset : static_cast<EDreamCitySettleStage>(Stage);
+					}
+					if (Bound[First + 2])
+					{
+						Terminal.Slide = ReadValue(Bound[First + 2], Allowed, EDim::Length, TEXT("Slide"));
+					}
+					if (const FAstArg* Limit = Bound[First + 3])
+					{
+						const FAstExpr* Name = !Limit->bBraced && File.Exprs.IsValidIndex(Limit->Expr) ? &ExprAt(Limit->Expr) : nullptr;
+						if (Name && Name->Kind == EAstExpr::Name)
+						{
+							Terminal.Limit = FName(Name->Text);
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Limit->Pos, TEXT("Limit names a limit of the city's settle table, as in Limit = Kiosk"));
+						}
+					}
+				};
+
+				if (Call.Name == TEXT("point"))
+				{
+					Terminal.Kind = EDreamCityTerminalKind::Point;
+					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
+						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit") }, Bound))
+					{
 						return;
 					}
+					const TCHAR* const TagsUsage = TEXT("point says what it is in words, as in point(\"door\") or point((\"seat\", \"shade\"))");
+					if (!Bound[0] || Bound[0]->bBraced || !File.Exprs.IsValidIndex(Bound[0]->Expr))
+					{
+						Error(Codes::MissingArgument, Call.Pos, TagsUsage);
+						return;
+					}
+					if (!ReadTags(*Bound[0], TagsUsage, Terminal.Tags))
+					{
+						return;
+					}
+					ReadSettle(7);
 					if (Bound[1])
 					{
 						Terminal.Place = ReadValue(Bound[1], Allowed, EDim::Scalar, TEXT("Place"));
@@ -1320,7 +1388,8 @@ namespace DreamCity::Dcg
 				}
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
-				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset") }, Bound))
+				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset"),
+					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit") }, Bound))
 				{
 					return;
 				}
@@ -1379,6 +1448,11 @@ namespace DreamCity::Dcg
 				{
 					ReadAxes(*Bound[6], EDim::Length, TEXT("an Offset"), TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"), Terminal.Offset);
 				}
+				if (Bound[7])
+				{
+					ReadTags(*Bound[7], TEXT("a mesh's Tags are words, as in Tags = \"tree\" or Tags = (\"bin\", \"recycling\")"), Terminal.Tags);
+				}
+				ReadSettle(8);
 			}
 
 			/** Tint = Rust, palette(Rust, Slate) or { Rust: 3, Slate }: the kit's colours each piece draws one of. */

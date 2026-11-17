@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityDeform.h"
 #include "DreamCityGrammarCodes.h"
+#include "DreamCityGrammarIR.h"
 #include "DreamCityId.h"
 #include "DreamCityRoof.h"
 #include "DreamCityGrammarOutput.generated.h"
@@ -145,6 +146,52 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	FName Material;
 };
 
+/**
+ * What a rule said of a piece or a point it laid for the city to settle its dressing by (DreamCity::Settle): its mesh's
+ * Tags, its Footprint, Stage, Slide and Limit. Only a terminal that says one of them makes one, so the output keeps them in
+ * a table, each naming the piece or the point it is of by its identity -- which holds while others are left out round it.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarSettle
+{
+	GENERATED_BODY()
+
+	/** The instance identity of the piece or the point it is of, and which of the two. */
+	UPROPERTY()
+	FDreamCityId Of;
+
+	UPROPERTY()
+	bool bPoint = false;
+
+	/** A piece's: what it is besides what its slot's Tags say. A point is what its own tags say. */
+	UPROPERTY()
+	TArray<FName> Tags;
+
+	/** How much ground it takes, cm, along Across and the way square to it, centred on where it stands: (0, 0) none;
+	 *  negative where the rule gave none -- a piece then takes its slot's box, a point none. */
+	UPROPERTY()
+	FVector2D Footprint = FVector2D(-1.0, -1.0);
+
+	/** The way its footprint's first size runs, in the output's frame: its scope's X there. */
+	UPROPERTY()
+	FVector Across = FVector::XAxisVector;
+
+	UPROPERTY()
+	EDreamCitySettleStage Stage = EDreamCitySettleStage::Unset;
+
+	/** How far along its row it may move to make room, cm; and that row's way in the output's frame: the axis of the split
+	 *  whose cell it stands in -- along the road in a street profile's split(Y) -- or its scope's X in none. */
+	UPROPERTY()
+	double Slide = 0.0;
+
+	UPROPERTY()
+	FVector Along = FVector::ZeroVector;
+
+	/** The limit of the city's settle table it counts against; none where its rule names none. */
+	UPROPERTY()
+	FName Limit;
+};
+
 /** One procedural polygon, from poly(...), or a tiling drawn flat or cut at its polygon's edge. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
@@ -255,6 +302,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	/** The places the rules marked, in the order they were marked. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarPoint> Points;
+
+	/** What the rules said of the pieces and the points they laid for settling the city's dressing, in the order they were
+	 *  laid; only those whose rule said any of it. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarSettle> Settles;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;

@@ -179,6 +179,24 @@ enum class EDreamCityMeshFit : uint8
 	Deform,
 };
 
+/**
+ * When a piece of dressing is placed as the city settles what its streets and its open ground hold (DreamCity::Settle):
+ * what is placed later makes way for what is placed sooner. Posts, lamps, signals, stops and hydrants first; then fixtures;
+ * then trees, benches and bins; then clutter; and last what lies on the ground and takes no room.
+ */
+UENUM()
+enum class EDreamCitySettleStage : uint8
+{
+	Anchor,
+	Fixture,
+	Filler,
+	Clutter,
+	/** Lies on the ground: makes way for nothing and keeps nothing away. */
+	Decal,
+	/** Not said: the settle table's word for its tags, else Filler. */
+	Unset = 255 UMETA(Hidden),
+};
+
 /** mesh(...), poly(...) or point(...). */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
@@ -225,9 +243,28 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	TArray<int32> Offset;
 
-	/** Point: what it is, as words -- door, seat, stop. */
+	/** Point: what it is, as words -- door, seat, stop. Mesh: what the piece is besides what its kit slot's Tags say, as
+	 *  the city settles its dressing -- tree, bench. */
 	UPROPERTY()
 	TArray<FName> Tags;
+
+	/** Mesh and point: two expressions, how much ground the piece or the point takes along the scope's X and Y, centred on
+	 *  where it stands; empty where the source gives none -- a piece then takes its slot's box, a point none. */
+	UPROPERTY()
+	TArray<int32> Footprint;
+
+	/** Mesh and point: when it is placed as the city settles its dressing; Unset where the source says not. */
+	UPROPERTY()
+	EDreamCitySettleStage Stage = EDreamCitySettleStage::Unset;
+
+	/** Mesh and point: an expression, how far along the row it stands in it may move to make room; INDEX_NONE where the
+	 *  source gives none. */
+	UPROPERTY()
+	int32 Slide = INDEX_NONE;
+
+	/** Mesh and point: the limit of the city's settle table it counts against; none where the source names none. */
+	UPROPERTY()
+	FName Limit;
 
 	/** Point: three expressions, the way it faces along the scope's axes; empty faces out of a side face, along Y on a level
 	 *  scope. */

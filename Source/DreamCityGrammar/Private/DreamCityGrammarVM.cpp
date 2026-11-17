@@ -305,6 +305,9 @@ namespace DreamCityGrammarVMPrivate
 		int32 Record = INDEX_NONE;
 		int32 ParentRecord = INDEX_NONE;
 		TOptional<FDreamCityRandom> Random;
+		/** The way the row it stands in runs, world space: the axis of the split whose cell it is or is in; zero in none.
+		 *  What is laid in it moves along it to make room as the city settles its dressing (FDreamCityGrammarSettle). */
+		FVector Row = FVector::ZeroVector;
 	};
 
 	struct FEdgeContext
@@ -1101,6 +1104,7 @@ namespace DreamCityGrammarVMPrivate
 			Child.bLast = Parent.bLast;
 			Child.Depth = Parent.Depth + 1;
 			Child.ParentRecord = Parent.Record;
+			Child.Row = Parent.Row;
 			return Child;
 		}
 
@@ -2495,6 +2499,7 @@ namespace DreamCityGrammarVMPrivate
 			}
 
 			const bool bVertical = Geo.Shape == EShape::Mass ? Axis == 2 : Axis == 1;
+			const FVector Row = (Axis == 0 ? Geo.Frame.X : Axis == 1 ? Geo.Frame.Y : Geo.Frame.Z).GetSafeNormal();
 			const int32 Count = Fitted.Pieces.Num();
 			for (int32 Index = 0; Index < Count; ++Index)
 			{
@@ -2511,6 +2516,7 @@ namespace DreamCityGrammarVMPrivate
 				Child.Count = Count;
 				Child.bFirst = Index == 0;
 				Child.bLast = Index == Count - 1;
+				Child.Row = Row;
 				if (bVertical)
 				{
 					Child.Level = Index;
@@ -2829,6 +2835,51 @@ namespace DreamCityGrammarVMPrivate
 		}
 
 		/**
+		 * What a mesh or a point says for the city to settle its dressing by -- a mesh's Tags, a Footprint, a Stage, a Slide, a
+		 * Limit -- evaluated in its scope, for each piece or point it lays to take with its identity and its ways; false where
+		 * it says none of it, which is nearly every terminal.
+		 */
+		bool SettleOf(const FDreamCityGrammarRule& Rule, FScope& Scope, FDreamCityGrammarSettle& Out)
+		{
+			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
+			const bool bPoint = Terminal.Kind == EDreamCityTerminalKind::Point;
+			if ((bPoint || Terminal.Tags.IsEmpty()) && Terminal.Footprint.IsEmpty() && Terminal.Stage == EDreamCitySettleStage::Unset
+				&& Terminal.Slide == INDEX_NONE && Terminal.Limit.IsNone())
+			{
+				return false;
+			}
+			Out.bPoint = bPoint;
+			if (!bPoint)
+			{
+				Out.Tags = Terminal.Tags;
+			}
+			for (int32 Axis = 0; Axis < 2 && Terminal.Footprint.Num() == 2; ++Axis)
+			{
+				const double Given = Terminal.Footprint[Axis] == INDEX_NONE ? 0.0 : Eval(Terminal.Footprint[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				Out.Footprint[Axis] = FMath::IsFinite(Given) ? FMath::Max(Given, 0.0) : 0.0;
+			}
+			Out.Stage = Terminal.Stage;
+			if (Terminal.Slide != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Slide, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				Out.Slide = FMath::IsFinite(Given) ? FMath::Max(Given, 0.0) : 0.0;
+			}
+			Out.Limit = Terminal.Limit;
+			return true;
+		}
+
+		/** A terminal's settling for one piece or point it laid in Frame -- carried onto the bend by Onto where its scope is
+		 *  bent -- its row the scope's, else the frame's X. */
+		void AddSettle(const FDreamCityGrammarSettle& Said, const FDreamCityId& Of, const FScope& Scope, const FFrame& Frame, const FTransform* Onto)
+		{
+			FDreamCityGrammarSettle& Settle = Output.Settles.Add_GetRef(Said);
+			Settle.Of = Of;
+			const FVector Along = Scope.Row.IsNearlyZero() ? Frame.X : Scope.Row;
+			Settle.Across = Onto ? Onto->TransformVectorNoScale(Frame.X) : Frame.X;
+			Settle.Along = Onto ? Onto->TransformVectorNoScale(Along) : Along;
+		}
+
+		/**
 		 * point(...): a point on the ground of each box of the scope -- at the foot of a side face, at the middle of a level
 		 * one -- Place of the way across it (the middle where none is given), moved by Offset along the scope's axes, facing
 		 * out of a side face or along a level scope's Y unless Facing says otherwise; upright, its way made level. In a bent
@@ -2879,6 +2930,8 @@ namespace DreamCityGrammarVMPrivate
 			}
 			const FName Material = Terminal.Material.IsNone() || Kit.FindPalette(Terminal.Material) == INDEX_NONE ? Terminal.Material : PaletteChoice(Terminal.Material);
 			const FName RuleName = Grammar.Symbols[Scope.Symbol].Name;
+			FDreamCityGrammarSettle Settle;
+			const bool bSettle = SettleOf(Rule, Scope, Settle);
 			int32 Ordinal = 0;
 			for (const FTarget& Target : TargetsOf(Scope, false))
 			{
@@ -2887,12 +2940,13 @@ namespace DreamCityGrammarVMPrivate
 				const FVector Way = Facing.IsNearlyZero() ? (bLevel ? FVector::YAxisVector : FVector::ZAxisVector) : Facing.GetSafeNormal();
 				FVector Where = Target.Frame.ToWorld(Local);
 				FVector Forward = Target.Frame.Direction(Way);
+				TOptional<FTransform> Onto;
 				if (Scope.Geo.Bend)
 				{
 					const FTransform Placed(Target.Frame.Rotation(), Where);
-					const FTransform Onto = OntoBend(Scope, Target.Frame, FVector::ZeroVector, Target.Size, Placed, nullptr, true);
-					Where = Onto.TransformPosition(Where);
-					Forward = Onto.TransformVectorNoScale(Forward);
+					Onto = OntoBend(Scope, Target.Frame, FVector::ZeroVector, Target.Size, Placed, nullptr, true);
+					Where = Onto->TransformPosition(Where);
+					Forward = Onto->TransformVectorNoScale(Forward);
 				}
 				FVector Level(Forward.X, Forward.Y, 0.0);
 				if (!Level.Normalize())
@@ -2912,6 +2966,10 @@ namespace DreamCityGrammarVMPrivate
 				if (Options.bRecordPaths)
 				{
 					Point.Path = Path;
+				}
+				if (bSettle)
+				{
+					AddSettle(Settle, Point.Instance, Scope, Target.Frame, Onto.GetPtrOrNull());
 				}
 			}
 		}
@@ -3012,6 +3070,8 @@ namespace DreamCityGrammarVMPrivate
 			// own size stands clear of the bend; a piece laid with Fit = Deform carries the bend's curve besides, for its
 			// mesh to be bent along.
 			const bool bClears = Terminal.Fit == EDreamCityMeshFit::None || Terminal.Fit == EDreamCityMeshFit::Center;
+			FDreamCityGrammarSettle Settle;
+			const bool bSettle = SettleOf(Rule, Scope, Settle);
 			const auto Emit = [&](const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& Placed, TArray<FVector> Clip = {})
 			{
 				const FTransform Onto = OntoBend(Scope, Frame, BoxOrigin, BoxSize, Placed, Slot, bClears);
@@ -3053,6 +3113,10 @@ namespace DreamCityGrammarVMPrivate
 				if (Options.bRecordPaths)
 				{
 					Instance.Path = Path;
+				}
+				if (bSettle)
+				{
+					AddSettle(Settle, Instance.Instance, Scope, Frame, Scope.Geo.Bend ? &Onto : nullptr);
 				}
 			};
 

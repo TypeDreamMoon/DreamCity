@@ -38,7 +38,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Flip` | `true` turns the mesh's `Forward` the other way: `Forward = Y; Flip = true;` is `Forward = -Y;`, in whichever order they are written |
 | `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
 | `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
-| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools |
+| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
 or facing the other way is measured as it will stand. Without a mesh, or with nothing to read meshes from, `auto` is

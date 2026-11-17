@@ -110,9 +110,9 @@ local Z:
 | `comp(Faces, Bend, Wrap) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `comp(Edges) { ... }` | footprint, mass | each edge -- of a mass, round its top -- a line in its edge's category: see below |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
-| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset)` | any | places a kit piece in the scope's box (each face of a roof) |
+| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit)` | any | places a kit piece in the scope's box (each face of a roof) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
-| `point(Tags, Place, Offset, Facing, Size, Word, Material)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
 setbacks and splits. Edges a split cuts count as Side.
@@ -204,6 +204,20 @@ city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garag
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
+
+**Settling.** What the street profiles and the grammars of open ground lay is the city's dressing, gathered in one list
+(City.md, Dressing open ground), and a terminal says how what it lays is to be settled among the rest of it: `Tags = "tree"`
+or `Tags = ("bin", "recycling")`, what a mesh's piece is besides what its kit slot's `Tags` say -- a point is what its own
+tags say; `Footprint = (x, y)`, the ground it takes along its scope's X and Y, centred on where it stands -- one length for a
+square, `0` for none; a piece that gives none takes its slot's box, a point none; `Stage = Anchor | Fixture | Filler |
+Clutter | Decal`, when it is placed -- posts, lamps, signals, stops and hydrants first, then fixtures, then trees, benches and
+bins, then clutter, and last what lies on the ground; `Slide = 2m`, how far along its row it may move to make room -- the
+row is the axis of the split whose cell it stands in, along the road in a street profile's `split(Y)`, or its scope's X in
+none; and `Limit = Kiosk`, a limit it counts against. None of it moves or draws anything: the output keeps what each terminal
+said in a table, `FDreamCityGrammarOutput::Settles` -- an `FDreamCityGrammarSettle` for each piece or point whose terminal
+said any of it, by the identity of what it laid, with the way its footprint lies and the way its row runs, turned with the
+road where a profile's is bent onto one -- and a terminal that says none of it keeps nothing
+(`DreamCity.Grammar.Settle.WhatATerminalSaysForSettlingIsKeptWithWhatItLays`).
 
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
