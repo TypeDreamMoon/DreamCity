@@ -37,6 +37,8 @@ namespace DreamCity::KitMeshes
 		/** How much of a piece's grime it takes (the master's grime: FDreamCityInstanceGroup::Grimes), 1 for all of it; a lens,
 		 *  a lamp or a sign's lit letters none. */
 		float Grimy = 1.0f;
+		/** How much of the weather it takes (DreamCity::Weather: wet, snow), 1 for all of it; water none. */
+		float Weathered = 1.0f;
 	};
 
 	/** The master every library material instance is made from. */
@@ -110,9 +112,10 @@ namespace DreamCity::KitMeshes
 	/**
 	 * A decal master for the paint on the streets (DreamCity::RoadPaint): drawn on whatever lies under it, colouring it and
 	 * making it smoother but leaving its bumps, and casting no shadow. Its colour mottled finely over the world by Grain; as
-	 * much of it there as Opacity says, less where Wear wears it away in patches a few metres across, flecked finer.
+	 * much of it there as Opacity says, less where Wear wears it away in patches a few metres across, flecked finer. Under
+	 * Parameters' weather (DreamCity::Weather) darker and smoother when wet, and gone where snow lies over the carriageway.
 	 */
-	UMaterial* CreatePaintMaster(UObject* Outer, FName Name);
+	UMaterial* CreatePaintMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	UMaterialInstanceConstant* CreatePaintInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FPaintLook& Look);
 
@@ -136,6 +139,8 @@ namespace DreamCity::KitMeshes
 		float Streak = 0.0f;
 		float Softness = 0.4f;
 		float Ragged = 0.45f;
+		/** 1 for a puddle, which spreads as the weather's Puddles says (DreamCity::Weather); 0 for what does not. */
+		float Pool = 0.0f;
 	};
 
 	/** The ground's decals, by their paths under /DreamCity/Kits/Materials: oil (the Stain surface's), grime, an asphalt
@@ -151,7 +156,8 @@ namespace DreamCity::KitMeshes
 	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
 	 * Night says, none by default; and a piece's grime, as its custom data 3 and 4 say -- darker and rougher at its foot
 	 * up to GrimeHeight over its ground, dust on what faces up, blotched over the world -- none for a piece without, which
-	 * is drawn as it was, to the pixel.
+	 * is drawn as it was, to the pixel; and Parameters' weather (DreamCity::Weather) -- wet, darker and smoother, glossy
+	 * where it faces up; snow on what faces up, the flatter the sooner -- none while it is 0, drawn as it was to the pixel.
 	 */
 	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
@@ -164,9 +170,11 @@ namespace DreamCity::KitMeshes
 	 * modelled from its corner, its texture running a unit to the metre, so its middle is at (0.5, -0.5): it colours what lies
 	 * under it and changes its roughness, leaving its bumps, and casts no shadow, as the paint does. Its shape and look are
 	 * an FDecalLook's; each piece's edge is ragged where it lies in the world, so two stretched alike differ. Drawn by
-	 * instanced meshes, never Nanite, which draws no decal.
+	 * instanced meshes, never Nanite, which draws no decal. Under Parameters' weather (DreamCity::Weather) it is as smooth as
+	 * the wet ground round it, gone where snow lies over the ground, and a puddle's (Pool 1) spreads from its middle out to
+	 * the piece's edge as Puddles says, each piece as far as a draw of its own.
 	 */
-	UMaterial* CreateDecalMaster(UObject* Outer, FName Name);
+	UMaterial* CreateDecalMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	UMaterialInstanceConstant* CreateDecalInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FDecalLook& Look);
 

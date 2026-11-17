@@ -508,7 +508,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   solid at the middle, fading to nothing at the edge, which a coarser noise over the world makes ragged, so that two stains
   stretched alike are not one shape. Stretched to any size, a piece stays a stain. `Patch`, `Puddle` and `Gutter` are the
   same square in the master's other instances: a patch of fresher asphalt, square and nearly sharp-edged (`MI_Patch`); a
-  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`); and a gutter's grime, solid along X = 0 and fading out across
+  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`), which alone of them spreads in the rain, out to the square's
+  edge as the weather's `Puddles` says (`Environment.md`, The weather it is drawn in); and a gutter's grime, solid along X = 0 and fading out across
   X, to lay along a gutter with `Fit = Deform` (`MI_Gutter`). What lies in the ground: `Manhole`, a cover 68 cm across in its
   frame, 80 cm, 2 cm proud; `Drain`, a gully's grate 45 cm across and 75 cm along, its bars along Y over the dark under it;
   and `Cover`, a cover in a sidewalk 60 cm across and 80 cm along, framed and filled with stone as the paving round it is --
@@ -560,7 +561,9 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   by `Ragged` of a noise over the world, its colour mottled by `Grain`; `Opacity` is how much of it there is. It is marked
   for instanced meshes, which draw the decals the kits lay as pieces (`Decal = true` above), never Nanite ones.
 - One opaque master material, `/DreamCity/Materials/M_Surface`, takes a base colour, roughness, metallic and specular,
-  and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It is marked for instanced and Nanite meshes,
+  and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It,
+  `M_RoofTiles`, the decal master and the paint's draw the weather `MPC_DreamCity` holds -- wet, snow, puddles spreading --
+  as much as an instance's `Weathered` says, water's none (`Environment.md`, The weather it is drawn in). It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
