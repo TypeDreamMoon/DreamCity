@@ -272,9 +272,10 @@ none; and `Limit = Kiosk`, a limit it counts against. None of it moves or draws 
 said in a table, `FDreamCityGrammarOutput::Settles` -- an `FDreamCityGrammarSettle` for each piece or point whose terminal
 said any of it, by the identity of what it laid, with the way its footprint lies and the way its row runs, turned with the
 road where a profile's is bent onto one -- and a terminal that says none of it keeps nothing
-(`DreamCity.Grammar.Settle.WhatATerminalSaysForSettlingIsKeptWithWhatItLays`). What a scatter strews is settled whether its
-terminal says so or not: a piece of it whose terminal gives no `Stage` is `Clutter`, a decal's `Decal`, with its terminal's
-`Tags`.
+(`DreamCity.Grammar.Settle.WhatATerminalSaysForSettlingIsKeptWithWhatItLays`). What a scatter strews belongs to the piece of
+the dressing whose profile or grammar strewed it -- a street's, a corner's, a square's -- as the rest of what that lays does,
+a street's keeping where it stood along its street; and it is settled whether its terminal says so or not: a piece of it
+whose terminal gives no `Stage` is `Clutter`, a decal's `Decal`, with its terminal's `Tags`.
 
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
