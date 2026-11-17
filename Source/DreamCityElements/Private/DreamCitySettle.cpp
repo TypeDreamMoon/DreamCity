@@ -183,8 +183,23 @@ namespace DreamCitySettlePrivate
 		return Height;
 	}
 
-	/** Of a terminal at Path, the cell of a split it stands in: the nearest of its scope and the scope's ancestors that is a
-	 *  split's cell -- whose name ends with its index in the split -- or its scope where none is. */
+	/** Whether a scope's selector, what its name says between its brackets, is a split's cell's -- its index in the split --
+	 *  or a side of a door occupy holds the ground by -- the door's way out and which side of it, "<way>.<0 or 1>". */
+	bool IsCell(const FStringView Selector)
+	{
+		int32 Dot = INDEX_NONE;
+		FDreamCityId Way;
+		const FStringView Index = Selector.FindLastChar(TEXT('.'), Dot) && FDreamCityId::Parse(Selector.Left(Dot), Way) ? Selector.RightChop(Dot + 1) : Selector;
+		bool bIndex = !Index.IsEmpty();
+		for (const TCHAR Char : Index)
+		{
+			bIndex &= FChar::IsDigit(Char);
+		}
+		return bIndex;
+	}
+
+	/** Of a terminal at Path, the cell it stands in: the nearest of its scope and the scope's ancestors that is a split's cell
+	 *  or a side of a door (IsCell), or its scope where none is. */
 	FStringView GroupOf(const FStringView Path)
 	{
 		int32 Slash = INDEX_NONE;
@@ -203,17 +218,9 @@ namespace DreamCitySettlePrivate
 			}
 			const FStringView Name = Here.RightChop(Start + 1);
 			int32 Open = INDEX_NONE;
-			if (Name.EndsWith(TEXT(']')) && Name.FindLastChar(TEXT('['), Open) && Open + 2 < Name.Len())
+			if (Name.EndsWith(TEXT(']')) && Name.FindLastChar(TEXT('['), Open) && IsCell(Name.Mid(Open + 1, Name.Len() - Open - 2)))
 			{
-				bool bIndex = true;
-				for (int32 Char = Open + 1; Char + 1 < Name.Len(); ++Char)
-				{
-					bIndex &= FChar::IsDigit(Name[Char]);
-				}
-				if (bIndex)
-				{
-					return Here;
-				}
+				return Here;
 			}
 			if (Start == INDEX_NONE)
 			{

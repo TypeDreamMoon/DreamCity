@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A city's shops holding ground in front of their doors (occupy(Of = Shop)), settled: no two grounds overlap, none lies on a
-// walk or where a door's way is kept clear, and how deep each reaches from the frontage follows how wide its sidewalk is --
-// the sidewalk less its furniture and the walk, the walk half the sidewalk at least.
+// walk or where a door's way is kept clear, how deep each reaches from the frontage follows how wide its sidewalk is -- the
+// sidewalk less its furniture and the walk, the walk half the sidewalk at least -- and what is set out either side of a door
+// is settled on its own, kept or left out apart from the next side's.
 
 #include "DreamCityConnections.h"
 #include "DreamCityProject.h"
@@ -231,6 +232,24 @@ bool FDreamCityHeldTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("walks and doors' ways to keep clear (%d)"), Clear.Num()), Clear.Num() > 10);
 	TestEqual(TEXT("no ground on a walk or a door's way"), OnClear, 0);
+
+	// Each side of each door a piece of its own to settle, its seat: kept, or left out alone.
+	int32 Sides = 0;
+	int32 Seats = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		for (const FDreamCityGrammarTerritory& Each : Street.Output.Territories)
+		{
+			Sides += Each.Kind == EDreamCityTerritoryKind::Door ? 1 : 0;
+		}
+		for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+		{
+			Seats += Point.Tags.Contains(TEXT("seat")) ? 1 : 0;
+		}
+	}
+	const int32 SeatsLeft = Built.Settled.Left.FilterByPredicate([](const FDreamCitySettleLeft& Each) { return Each.Tags.Contains(TEXT("seat")); }).Num();
+	TestTrue(FString::Printf(TEXT("as many pieces settled as sides of doors (%d, %d)"), Built.Settled.Pieces, Sides), Sides > 10 && Built.Settled.Pieces == Sides);
+	TestEqual(FString::Printf(TEXT("each side's seat kept or left out alone (%d kept, %d left)"), Seats, SeatsLeft), Seats + SeatsLeft, Sides);
 
 	// As deep as each sidewalk spares: 6 m less 1 m and 3 m on the main street, 4 m less 1 m and 2.44 m on the side street.
 	double Deepest[2] = { 0.0, 0.0 };
