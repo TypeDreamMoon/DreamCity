@@ -506,7 +506,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine, a traffic light, a
   street name plate and a stain on the ground -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
-  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The kerb stone is the
+  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The tree is drawn for the
+  city's season (Seasons above): in autumn its crown in `MI_LeavesAutumn`, rust going to ochre, and in winter
+  `SM_TreeBare`, its grate, trunk and bare boughs in the same box; and `SnowPile` is snow shovelled into a heap along a kerb,
+  40 cm across, 1.2 m down Y and 25 cm high, in `MI_Snow`. The kerb stone is the
   piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
   mesh is cut at every joint of the road, so one with few triangles follows a curve as well as one with many. The lamp's arm reaches
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
@@ -585,7 +588,7 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
-  modelled in it), Leaves, Lens, Litter (a matte card for a kit's colours to tint), and a modern city's Ceramic (nearly white,
+  modelled in it), Leaves, LeavesAutumn (a street tree's crown in autumn), Lens, Litter (a matte card for a kit's colours to tint), Snow (a heap of it by a kerb), and a modern city's Ceramic (nearly white,
   for a kit's colours to tint), PaleGlass and Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
   `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture

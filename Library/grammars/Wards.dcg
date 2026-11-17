@@ -5,7 +5,9 @@
 //     field Age    = amount(Default = 0.5);  -- how old what stands is: 0 new, 1 old
 // A piece none of these rules gives a Grime is as grimy as its place is let go, 1 - Upkeep: the walls, the lamps and the
 // benches of a ward let go are dirty at their foot and on their ledges, a kept ward's clean (Kits.md, Grime). Spacing,
-// stages and sizes are the street kit's (Street.dck) and the tower kit's (Tower.dck).
+// stages and sizes are the street kit's (Street.dck) and the tower kit's (Tower.dck). Dressed for a season (City.md, Seasons),
+// their streets and squares are strewn with more leaves in autumn, a kept ward's with nothing but them, and their gutters
+// heaped with snow in winter; their trees are the street kit's, drawn for the season.
 
 // A collector's, as the library's Street but lived in. On each sidewalk a footpath with a bench every 30 m or so, a verge
 // of lamps and a cover in the paving every 24 m on its 50 cm courses; on the carriageway a gutter along each kerb -- its
@@ -20,8 +22,8 @@ profile Lived(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Floor -> split(X) "[RightGutter][Lanes][LeftGutter]"
 
     // The gutter: the kerb on its right at X = 0, on the left at its end.
-    RightGutter(Size = 45cm) -> RightSilt Gullies Wet Dropped
-    LeftGutter(Size = 45cm)  -> LeftSilt Gullies Wet Dropped
+    RightGutter(Size = 45cm) -> RightSilt Gullies Wet Dropped Heaped
+    LeftGutter(Size = 45cm)  -> LeftSilt Gullies Wet Dropped Heaped
     RightSilt when field.Upkeep < 0.85 -> split(Y) "[RightGrimed]*"
     RightSilt -> nil
     LeftSilt when field.Upkeep < 0.85 -> split(Y) "[LeftGrimed]*"
@@ -43,15 +45,24 @@ profile Lived(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Puddle -> mesh(Kit.Puddle, Fit = Stretch)
     NoPool -> nil
 
-    // Kept 9 cm in from the gutter's edges, so that a clump's leaves, up to 9 cm from its place, lie in the gutter too.
-    Dropped -> scatter(Spacing = 22cm, Density = 0.9 * (1 - field.Upkeep) * lerp(1, 0.2, dist.kerb / 45cm), Margin = 9cm) Litter
+    // Kept 9 cm in from the gutter's edges, so that a clump's leaves, up to 9 cm from its place, lie in the gutter too. In
+    // autumn leaves fall in every ward, kept or not: more of them, and in a kept ward nothing but them.
+    Dropped -> scatter(Spacing = 22cm, Density = (0.9 * (1 - field.Upkeep) + 0.45 * season.Autumn) * lerp(1, 0.2, dist.kerb / 45cm), Margin = 9cm) Litter
     // A leaf 5 cm to 12 cm, or a clump of them about as wide as the place; paper 8 cm to 25 cm; a butt 3 cm to 8 cm: each
     // its own size, way round and colour, dull.
-    Litter -> { Leaf: 5, Clump: 1, Paper: 1, Butt: 2 }
+    Litter -> { Leaf: 5 + 20 * season.Autumn, Clump: 1 + 3 * season.Autumn, Paper: 1 - season.Autumn * field.Upkeep, Butt: 2 - 2 * season.Autumn * field.Upkeep }
     Clump -> scatter(Spacing = 6cm, Density = 0.7, Margin = 2cm) Leaf
     Leaf  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Leaf, Fit = Center, Scale = 0.45 .. 1.0, Tint = { Umber: 3, Rust: 2, Ochre: 2, Sere })
     Paper -> rotate(Z, 0deg .. 360deg) mesh(Kit.Paper, Fit = Center, Scale = 0.4 .. 1.2, Tint = { Chalk: 2, Bone: 1 })
     Butt  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Butt, Fit = Center, Scale = 1 .. 2.5)
+
+    // In winter, snow shovelled into heaps along the kerb, one in most 1.4 m of the gutter between thawed stretches.
+    Heaped when season.Winter > 0 -> split(Y) "[Thaw, Heap]*[Thaw]"
+    Heaped -> nil
+    Thaw(Size = 4m, Scalable) -> nil
+    Heap(Size = 1.4m) -> { Pile: 3, NoPile: 1 }
+    Pile -> mesh(Kit.SnowPile, Fit = Center, Scale = 0.8 .. 1.1)
+    NoPile -> nil
 
     // The lanes, half each way: the right half's traffic runs to the road's end and stops there, the left half's to its start.
     Lanes(Size = 1m, Scalable) -> Halves Patches
@@ -176,8 +187,8 @@ grammar WornSquare(Kit = "@dreamcity/kits/Street")
     Seat -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center)
 
     Ground -> Dropped Spilt
-    Dropped -> scatter(Spacing = 40cm, Density = 0.45 * (1 - field.Upkeep), Margin = 50cm) Litter
-    Litter -> { Leaf: 7, Clump: 1, Paper: 2, Butt: 3 }
+    Dropped -> scatter(Spacing = 40cm, Density = 0.45 * (1 - field.Upkeep) + 0.3 * season.Autumn, Margin = 50cm) Litter
+    Litter -> { Leaf: 7 + 20 * season.Autumn, Clump: 1 + 3 * season.Autumn, Paper: 2 - 2 * season.Autumn * field.Upkeep, Butt: 3 - 3 * season.Autumn * field.Upkeep }
     Clump -> scatter(Spacing = 6cm, Density = 0.7, Margin = 2cm) Leaf
     Leaf  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Leaf, Fit = Center, Scale = 0.45 .. 1.0, Tint = { Umber: 3, Rust: 2, Ochre: 2, Sere })
     Paper -> rotate(Z, 0deg .. 360deg) mesh(Kit.Paper, Fit = Center, Scale = 0.4 .. 1.2, Tint = { Chalk: 2, Bone: 1 })

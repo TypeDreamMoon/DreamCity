@@ -303,6 +303,13 @@ namespace DreamCity::KitMeshes
 			// Card left on the ground: an off-white, quite matte, each piece a little brighter or dimmer than the next, for a
 			// kit's colours to make a leaf of it or a carton.
 			return Look(FColor(226, 222, 210), 0.92f, 0.0f, 0.1f, 0.0f, 0.08f);
+		case ESurface::LeavesAutumn:
+			// The crown in autumn: a muted rust going to ochre, each tree warmer or duller than the next and drifting over the
+			// street, as matte as in leaf.
+			return Look(FColor(146, 92, 46), 0.9f, 0.0f, 0.2f, 0.15f, 0.2f);
+		case ESurface::Snow:
+			// Snow heaped by a kerb: white a little blue, rough, a fine grain in it.
+			return Look(FColor(226, 230, 236), 0.75f, 0.0f, 0.03f, 0.04f, 0.1f);
 		default:
 			return FSurfaceLook();
 		}

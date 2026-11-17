@@ -69,6 +69,10 @@ namespace DreamCity::KitMeshes
 		/** What lies dropped on the ground -- paper, fallen leaves, a cigarette's end -- a matte off-white card a kit's colours
 		 *  tint. */
 		Litter,
+		/** A street tree's crown in autumn: rust and ochre, each tree a little warmer or duller than the next. */
+		LeavesAutumn,
+		/** Snow shovelled into a heap: white a little blue, rough. */
+		Snow,
 		Num,
 	};
 

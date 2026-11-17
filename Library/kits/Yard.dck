@@ -8,7 +8,9 @@ kit "@dreamcity/kits/Yard"
 {
     palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" };
 
-    Tree      { Mesh = "/DreamCity/Kits/Street/SM_Tree";  Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; }
+    Tree      { Mesh = "/DreamCity/Kits/Street/SM_Tree";  Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y;
+                Autumn { Materials = ("", "", "/DreamCity/Kits/Materials/MI_LeavesAutumn"); }
+                Winter { Mesh = "/DreamCity/Kits/Street/SM_TreeBare"; } }
     Bench     { Mesh = "/DreamCity/Kits/Street/SM_Bench"; Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); }
     Bin       { Mesh = "/DreamCity/Kits/Street/SM_Bin";   Size = (50cm, 50cm, 90cm);    Pivot = (25cm, 25cm, 0);   Up = Y; Materials = ("", Paint); }
 
