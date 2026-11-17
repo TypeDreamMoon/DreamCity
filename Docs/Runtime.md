@@ -11,8 +11,11 @@ every piece, for the bake and for everything after it.
 `UDreamCityData::Points` holds the places people and vehicles go to (`FDreamCityPoint`): every point a grammar or a street
 profile marked (`Grammar.md`, Points), on its lot or its road; and, on every lot that is built, or for something, and
 marked no door, a door the bake made in the middle of its front, at the line its building stands back to -- an inner lot's
-on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Each lot keeps what it is
-for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
+on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Among them is what is no
+place to go to, which what reads them tells by its tags: a rail along a kerb (`barrier`), a signal head (`signal`), and a
+lamp (`light`), a street's or, on its lot, one over a shop's front, which the night lights (By night, below). A city grown at
+run time grows its buildings' meshes again but keeps the points the bake kept, so its lamps are the bake's. Each lot keeps
+what it is for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
 
 `UDreamCityData::StreetDoors` holds how many doors and driveways open onto each side of each road on the ground, by what the
 doors open into -- shops, homes, anything else -- with how long its street line runs (`FDreamCityStreetDoors`,

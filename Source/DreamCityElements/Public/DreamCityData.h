@@ -657,7 +657,9 @@ public:
 	TArray<FDreamCityInstanceGroup> StreetPieces;
 
 	/** The places people and vehicles go to (FDreamCityPoint): what the grammars and street profiles marked with point(...),
-	 *  and the doors and entries the bake made where they marked none. */
+	 *  and the doors and entries the bake made where they marked none. Among them what is no place to go to, which what
+	 *  reads them tells by its tags: a rail along a kerb (barrier), a signal head (signal), and a lamp (light) -- a street's,
+	 *  or one over a shop's front, on its lot -- that the night lights (UDreamCityNightComponent). */
 	UPROPERTY()
 	TArray<FDreamCityPoint> Points;
 

@@ -34,7 +34,9 @@ the rule's answer is the one taken; where none does, the game's policy's, or the
 ## Places
 
 `FDreamCityPlaces` (`DreamCityPlaces.h`), made with the city's graphs (`GraphsOf`), is where people and vehicles go: each
-point of the asset (`Runtime.md`, What the asset keeps) as a place, with the lot it is on and what that is for, where it is
+point of the asset (`Runtime.md`, What the asset keeps) as a place -- but a rail along a kerb and a lamp, a street's or one
+over a shop's front, which are no place to go to (`DreamCity.Agents.Places.ALampOverAShopOrAStreetIsNoPlaceToGoTo`) --
+with the lot it is on and what that is for, where it is
 reached on foot -- the nearest walkway at its level within 40 m that is not a crossing -- and, a lot's, by road -- the
 nearest lane within 60 m. Places are found by what their lot is for (`OfUse`), by tag (`WithTag`), by the story their lot is
 in (`OfStory`), or by a goal, a use or else a tag (`OfGoal`); `Choose` draws one of the nearest few to someone, the nearer

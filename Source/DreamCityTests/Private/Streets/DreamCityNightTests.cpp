@@ -161,6 +161,43 @@ bool FDreamCityNightLampsTest::RunTest(const FString& Parameters)
 		Shops += Point.HasTag(DreamCity::PointTags::Light) && Point.Lot.IsValid() ? 1 : 0;
 	}
 	TestTrue(FString::Printf(TEXT("the shops' fronts have lights over them (%d)"), Shops), Shops > 20);
+
+	// A lot grown again from the asset, as a city grown at run time grows it, marks the lights the bake kept for it.
+	TMap<FDreamCityId, TArray<FVector>> LotLights;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		if (Point.HasTag(DreamCity::PointTags::Light) && Point.Lot.IsValid())
+		{
+			LotLights.FindOrAdd(Point.Lot).Add(Point.Location);
+		}
+	}
+	int32 Grown = 0;
+	int32 Unlike = 0;
+	for (const FDreamCityLot& Lot : Data->Lots)
+	{
+		const TArray<FVector>* Baked = LotLights.Find(Lot.Id);
+		const FDreamCityGrammarIR* Grammar = Baked ? Data->Expansion.FindGrammar(Lot.Grammar) : nullptr;
+		const FDreamCityKit* Kit = Grammar ? Data->Expansion.FindKit(Grammar->Kit) : nullptr;
+		if (!Kit)
+		{
+			continue;
+		}
+		TArray<FVector> Again;
+		for (const FDreamCityGrammarPoint& Point : DreamCity::Grammar::Expand(Lot, *Grammar, *Kit).Points)
+		{
+			if (Point.Tags.Contains(DreamCity::PointTags::Light))
+			{
+				Again.Add(Point.Transform.GetLocation());
+			}
+		}
+		++Grown;
+		Unlike += Again.Num() == Baked->Num() && !Again.ContainsByPredicate([Baked](const FVector& At)
+		{
+			return !Baked->ContainsByPredicate([&At](const FVector& Was) { return FVector::Dist(At, Was) < 0.01; });
+		}) ? 0 : 1;
+	}
+	TestEqual(TEXT("every lot with lights grown again"), Grown, LotLights.Num());
+	TestEqual(TEXT("with the lights the bake kept"), Unlike, 0);
 	return true;
 }
 

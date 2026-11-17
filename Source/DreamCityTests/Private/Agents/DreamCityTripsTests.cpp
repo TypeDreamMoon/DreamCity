@@ -173,6 +173,39 @@ bool FDreamCityPlacesIndexTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlacesLightTest, "DreamCity.Agents.Places.ALampOverAShopOrAStreetIsNoPlaceToGoTo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPlacesLightTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(BakeUses(*this));
+	const FDreamCityLot* Shop = City->Lots.FindByPredicate([](const FDreamCityLot& Lot) { return Lot.Use == TEXT("Shop") && !Lot.Polygon.IsEmpty(); });
+	if (!TestNotNull(TEXT("a shop"), Shop))
+	{
+		return true;
+	}
+	// A lamp over its front, on its lot, as a building's grammar marks one; and one over the street, on none, as a profile does.
+	const int32 First = City->Points.Num();
+	FDreamCityPoint& OverShop = City->Points.AddDefaulted_GetRef();
+	OverShop.Tags = { DreamCity::PointTags::Light };
+	OverShop.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 360.0);
+	OverShop.Lot = Shop->Id;
+	FDreamCityPoint& OverStreet = City->Points.AddDefaulted_GetRef();
+	OverStreet.Tags = { DreamCity::PointTags::Light };
+	OverStreet.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 830.0);
+	++City->Revision;
+	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*City);
+	if (!TestTrue(TEXT("the city has its places"), Graphs.IsValid()))
+	{
+		return true;
+	}
+	const FDreamCityPlaces& Places = *Graphs.Places;
+	TestFalse(TEXT("neither lamp is a place"), Places.GetPlaces().ContainsByPredicate([First](const FDreamCityPlace& Place) { return Place.Point >= First; }));
+	TestTrue(TEXT("nor found by its tag"), Places.WithTag(DreamCity::PointTags::Light).IsEmpty());
+	TestTrue(TEXT("the shop's places are still its own"), !Places.OfUse(TEXT("Shop")).IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdGoalTest, "DreamCity.Crowd.Sim.SomeoneSentSomewhereWalksTheShortestWayThereAndStands",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
