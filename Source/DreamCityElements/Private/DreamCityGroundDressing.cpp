@@ -23,6 +23,119 @@ namespace DreamCityGroundDressingPrivate
 		return Ring.IsEmpty() ? Sum : Sum / Ring.Num();
 	}
 
+	/** How far a polygon's pole is found to, cm, and how many cells it looks at at the most. */
+	constexpr double PolePrecision = 1.0;
+	constexpr int32 PoleCells = 4096;
+
+	/** How far Point lies inside a ring, cm, seen from above: below nought outside it (even-odd). */
+	double InsideBy(const TArray<FVector2D>& Ring, const FVector2D& Point)
+	{
+		bool bInside = false;
+		double Nearest = TNumericLimits<double>::Max();
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Previous];
+			const FVector2D& B = Ring[Index];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+			{
+				bInside = !bInside;
+			}
+			const FVector2D Ab = B - A;
+			const double Length = Ab.SizeSquared();
+			const double T = Length > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Ab) / Length, 0.0, 1.0) : 0.0;
+			Nearest = FMath::Min(Nearest, FVector2D::DistSquared(Point, A + Ab * T));
+		}
+		return (bInside ? 1.0 : -1.0) * FMath::Sqrt(Nearest);
+	}
+
+	/**
+	 * A point surely inside a polygon, seen from above: the point of it farthest from its edges, its pole of inaccessibility,
+	 * to a centimetre (polylabel): square cells over its box, the one that may hold a farther point split first, until none can
+	 * by more than the precision. It lies in an arm of a U, in the long leg of an L, never in the gap of a ring. A polygon with
+	 * no area seen from above -- a wall's face -- is the mean of its points.
+	 */
+	FVector2D InsidePoint(const TArray<FVector>& Points)
+	{
+		TArray<FVector2D> Ring;
+		FVector2D Sum = FVector2D::ZeroVector;
+		FBox2D Box(ForceInit);
+		for (const FVector& Point : Points)
+		{
+			Ring.Add(FVector2D(Point));
+			Sum += FVector2D(Point);
+			Box += FVector2D(Point);
+		}
+		const FVector2D Mean = Ring.IsEmpty() ? Sum : Sum / Ring.Num();
+		const FVector2D Size = Box.bIsValid ? Box.GetSize() : FVector2D::ZeroVector;
+		double Twice = 0.0;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			Twice += FVector2D::CrossProduct(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+		}
+		const double CellSize = FMath::Min(Size.X, Size.Y);
+		if (Ring.Num() < 3 || CellSize <= PolePrecision || FMath::Abs(Twice) * 0.5 < PolePrecision * PolePrecision)
+		{
+			return Mean;
+		}
+		struct FCell
+		{
+			FVector2D Centre;
+			double Half = 0.0;
+			double Inside = 0.0;
+			/** The farthest inside any point of the cell can be. */
+			double Most = 0.0;
+			int32 Order = 0;
+		};
+		int32 Made = 0;
+		const auto MakeCell = [&Ring, &Made](const FVector2D& Centre, const double Half)
+		{
+			FCell Cell;
+			Cell.Centre = Centre;
+			Cell.Half = Half;
+			Cell.Inside = InsideBy(Ring, Centre);
+			Cell.Most = Cell.Inside + Half * UE_SQRT_2;
+			Cell.Order = Made++;
+			return Cell;
+		};
+		// The heap's top is the cell that may hold the farthest point; of two alike, the one made first.
+		const auto Before = [](const FCell& A, const FCell& B)
+		{
+			return A.Most != B.Most ? A.Most > B.Most : A.Order < B.Order;
+		};
+		TArray<FCell> Heap;
+		const double Half = CellSize * 0.5;
+		for (double X = Box.Min.X; X < Box.Max.X; X += CellSize)
+		{
+			for (double Y = Box.Min.Y; Y < Box.Max.Y; Y += CellSize)
+			{
+				Heap.HeapPush(MakeCell(FVector2D(X + Half, Y + Half), Half), Before);
+			}
+		}
+		// Start from the better of the box's middle and the mean of the points.
+		FCell Best = MakeCell(Box.GetCenter(), 0.0);
+		const FCell AtMean = MakeCell(Mean, 0.0);
+		Best = AtMean.Inside > Best.Inside ? AtMean : Best;
+		while (!Heap.IsEmpty() && Made < PoleCells)
+		{
+			FCell Cell;
+			Heap.HeapPop(Cell, Before, EAllowShrinking::No);
+			if (Cell.Inside > Best.Inside)
+			{
+				Best = Cell;
+			}
+			if (Cell.Most - Best.Inside <= PolePrecision)
+			{
+				continue;
+			}
+			const double Quarter = Cell.Half * 0.5;
+			for (const FVector2D& Step : { FVector2D(-1.0, -1.0), FVector2D(1.0, -1.0), FVector2D(-1.0, 1.0), FVector2D(1.0, 1.0) })
+			{
+				Heap.HeapPush(MakeCell(Cell.Centre + Step * Quarter, Quarter), Before);
+			}
+		}
+		return Best.Inside > 0.0 ? Best.Centre : Mean;
+	}
+
 	/** A ring's area, cm2: above nought where it winds counter-clockwise. */
 	double RingArea(const TArray<FVector2D>& Ring)
 	{
@@ -60,14 +173,12 @@ namespace DreamCity
 			return Ground.Holds(FVector2D(At));
 		};
 
+		// A polygon by a point surely inside it, so that one that bends round what is not ground -- a yard round a way's
+		// landing -- is not taken for lying on it.
 		TArray<FDreamCityGrammarPolygon> Polygons;
 		for (FDreamCityGrammarPolygon& Polygon : Output.Polygons)
 		{
-			FVector Middle = FVector::ZeroVector;
-			for (const FVector& Point : Polygon.Points)
-			{
-				Middle += Point / FMath::Max(Polygon.Points.Num(), 1);
-			}
+			const FVector Middle(InsidePoint(Polygon.Points), 0.0);
 			if (!OnIt(Middle))
 			{
 				continue;
