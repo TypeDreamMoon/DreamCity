@@ -616,7 +616,9 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   coordinates are positions projected along a face's main axis, in metres.
 - Both masters give light of their own as `Emissive` says -- a traffic light's lamps, a tunnel's -- and at night as
   `/DreamCity/Materials/MPC_DreamCity` says, its `Night` from 0 by day to 1 (`Runtime.md`, By night): `NightColour`
-  times `NightGlow`, in `NightShare` of the pieces drawn in it, each a little brighter or dimmer than the next where not
+  times `NightGlow` -- times the city's factor of what it lights as, `NightGroup`: 0 a window (the collection's
+  `WindowGlow`, or `ShopGlow` for a shop's front), 1 a street lamp (`LampGlow`), 2 a shop's sign (`ShopGlow`) -- in
+  `NightShare` of the pieces drawn in it, each a little brighter or dimmer than the next where not
   all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
   gives its corners, from its identity, in their colour's alpha -- white otherwise; a building's window as the hour and what it
   is for say instead, in a colour of its own (Lit windows, above). A street lamp's `Lens` lights at night, every one; two windows in five
@@ -627,7 +629,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - A third master, `/DreamCity/Materials/M_Screen`, is a screen on a wall: dark glossy glass showing a picture of its own that
   changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
   sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's
-  random; lit `Day` by day (2) and `AtNight` at night (6), as the collection's `Night` says. Positions in the world say where on
+  random; lit `Day` by day (2) and `AtNight` at night (6) -- times the city's shops' factor, the collection's `ShopGlow` -- as
+  the collection's `Night` says. Positions in the world say where on
   the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`; a
   shelter's advertisements are another, `MI_Lightbox`, in their `Lightbox` slot: their pictures in full colour, lit 0.8 by
   day, as a poster lit from behind is, and 4 at night, each held 12 s.

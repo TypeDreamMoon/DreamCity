@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityNight.h"
 #include "KitMeshes/DreamCityKitPieceBuilder.h"
 
 class UMaterial;
@@ -35,6 +36,9 @@ namespace DreamCity::KitMeshes
 		float NightGlow = 0.0f;
 		float NightShare = 1.0f;
 		FColor NightColour = FColor(255, 214, 160);
+		/** What it lights at night is, for how brightly a city has it lit (DreamCity::Night::GlowOf): a window, a street lamp,
+		 *  a shop's sign. */
+		float NightGroup = DreamCity::Night::WindowGroup;
 		/** How much of a piece's grime it takes (the master's grime: FDreamCityInstanceGroup::Grimes), 1 for all of it; a lens,
 		 *  a lamp or a sign's lit letters none. */
 		float Grimy = 1.0f;

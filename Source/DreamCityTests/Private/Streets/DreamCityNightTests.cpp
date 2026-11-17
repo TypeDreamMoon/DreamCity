@@ -48,6 +48,18 @@ namespace DreamCityNightTests
 		}
 	};
 
+	float NightGroupOf(const TCHAR* Path)
+	{
+		const FString Object = FString(Path) + TEXT(".") + FPackageName::GetShortName(Path);
+		const UMaterialInstance* Material = LoadObject<UMaterialInstance>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		float Group = -1.0f;
+		if (Material && !Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGroup")), Group))
+		{
+			Group = DreamCity::Night::WindowGroup;
+		}
+		return Group;
+	}
+
 	float NightGlowOf(const TCHAR* Path)
 	{
 		const FString Object = FString(Path) + TEXT(".") + FPackageName::GetShortName(Path);
@@ -132,15 +144,23 @@ bool FDreamCityNightLampsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a light for each"), Lights, Lamps);
 	TestEqual(TEXT("each under a lamp's lens"), Astray, 0);
 
-	// Kept by the bake, where the night component reads them.
+	// Kept by the bake, where the night component reads them: on no lot, as the lights over the shops' fronts are.
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	int32 Kept = 0;
 	for (const FDreamCityPoint& Point : Data->Points)
 	{
-		Kept += Point.HasTag(DreamCity::PointTags::Light) ? 1 : 0;
+		Kept += Point.HasTag(DreamCity::PointTags::Light) && !Point.Lot.IsValid() ? 1 : 0;
 	}
 	TestEqual(TEXT("every light kept"), Kept, Lights);
+
+	// And the lights the island's buildings mark over their shops' fronts, on their lots.
+	int32 Shops = 0;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		Shops += Point.HasTag(DreamCity::PointTags::Light) && Point.Lot.IsValid() ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("the shops' fronts have lights over them (%d)"), Shops), Shops > 20);
 	return true;
 }
 
@@ -154,7 +174,28 @@ bool FDreamCityNightMaterialsTest::RunTest(const FString& Parameters)
 	{
 		const FCollectionScalarParameter* Night = Collection->GetScalarParameterByName(DreamCity::Night::Parameter);
 		TestTrue(TEXT("its Night, day unless set"), Night && Night->DefaultValue == 0.0f);
+		// How brightly a city has its shops, windows and lamps lit, as made unless it says; their identities fixed.
+		const TPair<FName, FGuid> Glows[] = {
+			{ DreamCity::Night::ShopGlowParameter, FGuid(0x4E697465, 0x53686F70, 0x476C6F77, 0x44726561) },
+			{ DreamCity::Night::WindowGlowParameter, FGuid(0x4E697465, 0x57696E64, 0x476C6F77, 0x44726561) },
+			{ DreamCity::Night::LampGlowParameter, FGuid(0x4E697465, 0x4C616D70, 0x476C6F77, 0x44726561) },
+		};
+		for (const TPair<FName, FGuid>& Each : Glows)
+		{
+			const FCollectionScalarParameter* Glow = Collection->GetScalarParameterByName(Each.Key);
+			TestTrue(FString::Printf(TEXT("its %s, as made unless set"), *Each.Key.ToString()), Glow && Glow->DefaultValue == 1.0f && Glow->Id == Each.Value);
+		}
 	}
+	// What each lights as: a street lamp's lens and a column of light the lamps, a sign's neon the shops, glass a window.
+	for (const TCHAR* Lamp : { TEXT("/DreamCity/Kits/Materials/MI_Lens"), TEXT("/DreamCity/Kits/Materials/MI_LightStrip") })
+	{
+		TestEqual(FString::Printf(TEXT("%s lights as a lamp"), Lamp), NightGroupOf(Lamp), DreamCity::Night::LampGroup);
+	}
+	for (const TCHAR* Sign : { TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), TEXT("/DreamCity/Kits/Materials/MI_Timetable") })
+	{
+		TestEqual(FString::Printf(TEXT("%s lights as a shop's sign"), Sign), NightGroupOf(Sign), DreamCity::Night::ShopGroup);
+	}
+	TestEqual(TEXT("glass as a window"), NightGroupOf(TEXT("/DreamCity/Kits/Materials/MI_Glass")), DreamCity::Night::WindowGroup);
 	for (const TCHAR* Lit : { TEXT("/DreamCity/Kits/Materials/MI_Lens"), TEXT("/DreamCity/Kits/Materials/MI_Glass"), TEXT("/DreamCity/Kits/Materials/MI_PaleGlass"),
 		TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"),
 		TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), TEXT("/DreamCity/Kits/Materials/MI_NeonWhite") })

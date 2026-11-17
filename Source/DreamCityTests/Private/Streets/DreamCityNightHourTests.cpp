@@ -275,6 +275,7 @@ bool FDreamCityNightMastersTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(FString::Printf(TEXT("%s lights a window as the library does"), Path), CodeOf(Master->GetExpressions(), TEXT("Lit at night")).StartsWith(LitCode));
 			TestTrue(FString::Printf(TEXT("%s colours it so"), Path), CodeOf(Master->GetExpressions(), TEXT("Night colour")).StartsWith(ColourCode));
+			TestTrue(FString::Printf(TEXT("%s lights it as brightly as the city has what it is"), Path), CodeOf(Master->GetExpressions(), TEXT("Night glow")) == DreamCity::Night::GlowCode());
 		}
 	}
 
@@ -293,6 +294,7 @@ bool FDreamCityNightMastersTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("its outputs"), Outputs == TArray<FName>({ TEXT("Lit"), TEXT("Colour") }));
 		TestTrue(TEXT("lit as the masters"), CodeOf(Function->GetExpressions(), TEXT("Window lit")).StartsWith(LitCode));
 		TestTrue(TEXT("coloured as they are"), CodeOf(Function->GetExpressions(), TEXT("Window colour")).StartsWith(ColourCode));
+		TestTrue(TEXT("as brightly as the city has its windows"), CodeOf(Function->GetExpressions(), TEXT("Night glow")) == DreamCity::Night::GlowCode());
 	}
 	return true;
 }

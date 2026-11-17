@@ -269,11 +269,32 @@ windows are lit by: a city's night and its agents keep one time
 turns `bSetMaterials` off, and sets `Hour` and `Night` together as `FromHour` does.
 
 A street profile marks where a street light sheds light with `point("light")` under its lamp, and the bake keeps the
-place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. While it is dark the component
-stands a light of its own at each of the `MaxLights` street lights nearest the view (32, up to 256), within `Reach`
-(120 m): point lights, the `ShadowedLights` nearest of them casting shadows (none unless asked: each costs a shadow of its
-own), `Intensity` candelas times `Night`, `Radius` far, moved every `Interval` (a quarter of a second)
-as the view moves (`DreamCity::Night::Nearest`). The rest of the lamps are lit by their lenses alone.
+place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. A building's grammar marks a
+light over a shop's front the same way, and the bake keeps it on its lot: the library's towers over each shop front onto a
+street, its machiya under the eaves over each way in, its medieval houses over each shop. While it is dark the component
+stands a light of its own at each of the `MaxLights` lights nearest the view (32, up to 256), within `Reach` (120 m),
+moved every `Interval` (a quarter of a second) as the view moves (`DreamCity::Night::Nearest`): as many of the shops' as
+the city says (`ShopLights`, below), nearest first, and the street lights' the rest. They are point lights: a street
+light's `Intensity` candelas times `Night`, `Radius` far, the `ShadowedLights` nearest of them casting shadows (none unless
+asked: each costs a shadow of its own); a shop's warmer, `ShopIntensity` candelas, `ShopRadius` far, casting none. The rest
+of the lamps are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareTheBudget`).
+
+How brightly the city gives light at night is its own: in its `.dct`, `Night = night(Shops = 1, Windows = 1, Lamps = 1,
+ShopLights = 8)` -- what it does not say as here -- kept by the bake (`UDreamCityData::NightLight`, `FDreamCityNightLight`,
+`DreamCityNightLight.h`). The component gives the materials each factor, as the collection's `ShopGlow`, `WindowGlow` and
+`LampGlow`, and its lights as much:
+
+| | Lit by it |
+| --- | --- |
+| `Shops` | a shop's front -- a window whose light says it is one (`Kits.md`, Lit windows) -- the neon of its sign, its screen and its lightbox, and the lights over the shops' fronts |
+| `Windows` | the buildings' other windows, and glass lit at night that is no window's |
+| `Lamps` | a street lamp's lens, a column of light, and the lights standing under the street lamps |
+| `ShopLights` | how many of the lights near the view are the shops' fronts', 0 to 256 |
+
+Each is a factor, 0 or more, of the light the library gives it (`DreamCity::Night::GlowOf`; a library material says what it
+lights as with `NightGroup`, `Kits.md`), so a city that says nothing is lit as the library lights it
+(`DreamCity.Night.Light.ACityLightsItsShopsWindowsAndLampsAsItSays`). A negative factor, a count that is no whole number
+from 0 to 256, or anything else said in `night(...)` is an error (DCT2006, DCT2004).
 
 ## Not yet
 

@@ -785,6 +785,10 @@ namespace DreamCity::Dct
 								City->Outskirts = Outskirts;
 							}
 						}
+						else if (Statement.Name == TEXT("Night"))
+						{
+							CompileNight(Statement);
+						}
 						else if (Statement.Name == TEXT("PierLights"))
 						{
 							// A panel of light on each face of every pier holding a raised road or rail line up.
@@ -890,7 +894,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar and Settle"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar and Settle"), *Statement.Name));
 						}
 						break;
 
@@ -1173,6 +1177,40 @@ namespace DreamCity::Dct
 						continue;
 					}
 					City->StreetMaterials.Add(FName(Statement.Name), Street);
+				}
+			}
+
+			/** Night = night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8): how brightly the city gives light at night, each
+			 *  not negative, and how many of the lights near the view are its shops', up to 256; what is not given as it was. */
+			void CompileNight(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("night"))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Night is night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8): how brightly the shops, the windows and the street lamps give light at night, and how many of the lights near the view are the shops'"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Shops"), TEXT("Windows"), TEXT("Lamps"), TEXT("ShopLights") }, Bound))
+				{
+					return;
+				}
+				Bound.SetNumZeroed(4);
+				FDreamCityNightLight& Light = City->NightLight;
+				float* const Factors[] = { &Light.Shops, &Light.Windows, &Light.Lamps };
+				const TCHAR* const Names[] = { TEXT("Shops"), TEXT("Windows"), TEXT("Lamps") };
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					double Value = 0;
+					if (Bound[Index] && ReadBetween(Bound[Index], EDim::Scalar, Names[Index], 0.0, TNumericLimits<double>::Max(), Value))
+					{
+						*Factors[Index] = static_cast<float>(Value);
+					}
+				}
+				int64 ShopLights = 0;
+				if (Bound[3] && ReadWhole(ArgExpr(*Bound[3], TEXT("ShopLights")), TEXT("ShopLights"), 0, ShopLights, 256))
+				{
+					Light.ShopLights = static_cast<int32>(ShopLights);
 				}
 			}
 

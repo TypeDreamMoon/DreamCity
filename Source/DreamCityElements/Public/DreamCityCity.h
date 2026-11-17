@@ -7,6 +7,7 @@
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
 #include "DreamCityKeptStreets.h"
+#include "DreamCityNightLight.h"
 #include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
 #include "DreamCityThrough.h"
@@ -596,6 +597,9 @@ struct FDreamCityDefinition
 
 	/** Each pier holding a raised road or rail line up carries a panel of light on each face, lit at night (PierLights). */
 	bool bPierLights = false;
+
+	/** How brightly it gives light at night: its shops, its windows, its street lamps (Night = night(...)). */
+	FDreamCityNightLight NightLight;
 
 	/** On ground of its own, a park on a slope is cut into level terraces this far apart in height, cm (ParkTerraces); 0 for
 	 *  none. */

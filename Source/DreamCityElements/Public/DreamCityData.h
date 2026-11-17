@@ -11,6 +11,7 @@
 #include "DreamCityGrammarIR.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
+#include "DreamCityNightLight.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityTraffic.h"
@@ -616,6 +617,11 @@ public:
 	/** How finely the meshes a bake makes of its cells build their distance fields (DistanceFields in the .dct). */
 	UPROPERTY()
 	EDreamCityDistanceFields DistanceFields = EDreamCityDistanceFields::Full;
+
+	/** How brightly it gives light at night (Night = night(...) in the .dct): what its night component gives the materials and
+	 *  the lights it stands (UDreamCityNightComponent). */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityNightLight NightLight;
 
 	/** The root every seed of the city derives from (DreamCity::SeedFor), for what draws its randomness from identities
 	 *  at run time as the bake did. */

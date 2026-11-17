@@ -30,7 +30,10 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     DoorLeaf                           -> mesh(Kit.Door)
     Way                                -> point("door")
     GroundWall(Size = auto, Scalable)  -> mesh(Kit.GroundWall)
-    Shop(Size = auto, Scalable)        -> mesh(Kit.Shop)
+    // A shop front with a lantern over it at night (Runtime.md, By night).
+    Shop(Size = Kit.Shop.Size.x, Scalable) -> ShopFront ShopLight
+    ShopFront                          -> mesh(Kit.Shop)
+    ShopLight                          -> point("light", Offset = (0, Ground - 40cm, 60cm))
     Panel(Size = auto, Scalable)       -> mesh(Kit.Panel)
     PanelWindow(Size = auto, Scalable) -> mesh(Kit.PanelWindow)
 

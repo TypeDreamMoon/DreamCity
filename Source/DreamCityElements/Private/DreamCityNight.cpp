@@ -217,6 +217,28 @@ namespace DreamCity::Night
 		return Code;
 	}
 
+	float GlowOf(const FDreamCityNightLight& Light, const float Group, const FVector3f& WindowLight)
+	{
+		if (Group >= 1.5f)
+		{
+			return Light.Shops;
+		}
+		if (Group >= 0.5f)
+		{
+			return Light.Lamps;
+		}
+		return WindowLight.X >= 1.5f && WindowLight.X < 2.5f ? Light.Shops : Light.Windows;
+	}
+
+	FString GlowCode()
+	{
+		// As GlowOf.
+		return TEXT(
+			"if (Group >= 1.5) { return ShopGlow; }\n"
+			"if (Group >= 0.5) { return LampGlow; }\n"
+			"return Light.x >= 1.5 && Light.x < 2.5 ? ShopGlow : WindowGlow;\n");
+	}
+
 	TArray<int32> Nearest(const TConstArrayView<FVector> Points, const FVector& From, const int32 Count, const double Reach)
 	{
 		TArray<TPair<double, int32>> Near;
@@ -259,11 +281,13 @@ void UDreamCityNightComponent::ReadLights()
 	LightsOf = Data;
 	PointsRead = Points;
 	Lights.Reset();
+	ShopFronts.Reset();
 	for (const FDreamCityPoint& Point : Data ? Data->Points : TArray<FDreamCityPoint>())
 	{
+		// A street profile's on no lot, a building's over its shop's front.
 		if (Point.HasTag(DreamCity::PointTags::Light))
 		{
-			Lights.Add(Point.Location);
+			(Point.Lot.IsValid() ? ShopFronts : Lights).Add(Point.Location);
 		}
 	}
 }
@@ -321,7 +345,10 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 		Clock->SetClockHour(Hour);
 	}
 	Night = static_cast<float>(DreamCity::Night::FromHour(Hour));
-	if (bSetMaterials && World && (!FMath::IsNearlyEqual(Night, NightSet) || !FMath::IsNearlyEqual(Hour, HourSet, 1.0f / 3600.0f)))
+	// How brightly the city has its shops, windows and lamps lit.
+	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
+	const FDreamCityNightLight Glow = Owner && Owner->City ? Owner->City->NightLight : FDreamCityNightLight();
+	if (bSetMaterials && World && (!FMath::IsNearlyEqual(Night, NightSet) || !FMath::IsNearlyEqual(Hour, HourSet, 1.0f / 3600.0f) || !GlowSet.IsSet() || !(GlowSet.GetValue() == Glow)))
 	{
 		if (!Collection)
 		{
@@ -331,20 +358,29 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 		{
 			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, DreamCity::Night::Parameter, Night);
 			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, DreamCity::Night::HourParameter, Hour);
+			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, DreamCity::Night::ShopGlowParameter, Glow.Shops);
+			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, DreamCity::Night::WindowGlowParameter, Glow.Windows);
+			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, DreamCity::Night::LampGlowParameter, Glow.Lamps);
 			NightSet = Night;
 			HourSet = Hour;
+			GlowSet = Glow;
 		}
 	}
 
-	// The street lights nearest the view, each a light of its own while it is dark.
+	// The lights nearest the view, each a light of its own while it is dark: as many of the shops' fronts' as the city says,
+	// the street lamps' the rest.
 	ReadLights();
 	const FTransform& CitySpace = GetOwner() ? GetOwner()->GetActorTransform() : FTransform::Identity;
+	TArray<int32> NearShops;
 	TArray<int32> Near;
-	if (Night > 0.01f && MaxLights > 0 && !Lights.IsEmpty())
+	if (Night > 0.01f && MaxLights > 0)
 	{
-		Near = DreamCity::Night::Nearest(Lights, CitySpace.InverseTransformPosition(View), MaxLights, Reach);
+		const FVector From = CitySpace.InverseTransformPosition(View);
+		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxLights), Reach);
+		Near = DreamCity::Night::Nearest(Lights, From, MaxLights - NearShops.Num(), Reach);
 	}
-	while (Pool.Num() < Near.Num())
+	const int32 Standing = Near.Num() + NearShops.Num();
+	while (Pool.Num() < Standing)
 	{
 		UPointLightComponent* Light = NewObject<UPointLightComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
 		Light->SetMobility(EComponentMobility::Movable);
@@ -357,23 +393,32 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 	for (int32 Index = 0; Index < Pool.Num(); ++Index)
 	{
 		UPointLightComponent* Light = Pool[Index];
-		const bool bOn = Near.IsValidIndex(Index);
-		if (bOn)
+		const bool bStreet = Near.IsValidIndex(Index);
+		const bool bShop = !bStreet && NearShops.IsValidIndex(Index - Near.Num());
+		if (bStreet)
 		{
 			Light->SetWorldLocation(CitySpace.TransformPosition(Lights[Near[Index]]));
 			Light->SetLightColor(LightColour);
-			Light->SetIntensity(Intensity * Night);
+			Light->SetIntensity(Intensity * Night * Glow.Lamps);
 			Light->SetAttenuationRadius(Radius);
-			// The nearest cast shadows, as many as asked: Nearest gives them nearest first.
-			const bool bShadow = Index < ShadowedLights;
-			if (Light->CastShadows != bShadow)
-			{
-				Light->SetCastShadows(bShadow);
-			}
 		}
-		Light->SetVisibility(bOn);
+		else if (bShop)
+		{
+			Light->SetWorldLocation(CitySpace.TransformPosition(ShopFronts[NearShops[Index - Near.Num()]]));
+			Light->SetLightColor(ShopLightColour);
+			Light->SetIntensity(ShopIntensity * Night * Glow.Shops);
+			Light->SetAttenuationRadius(ShopRadius);
+		}
+		// The nearest street lights cast shadows, as many as asked: Nearest gives them nearest first.
+		const bool bShadow = bStreet && Index < ShadowedLights;
+		if ((bStreet || bShop) && Light->CastShadows != bShadow)
+		{
+			Light->SetCastShadows(bShadow);
+		}
+		Light->SetVisibility(bStreet || bShop);
 	}
-	Shown = Near.Num();
+	Shown = Standing;
+	ShopsShown = NearShops.Num();
 }
 
 void UDreamCityNightComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -415,5 +460,6 @@ void UDreamCityNightComponent::OnUnregister()
 	}
 	Pool.Reset();
 	Shown = 0;
+	ShopsShown = 0;
 	Super::OnUnregister();
 }

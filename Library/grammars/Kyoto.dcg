@@ -30,11 +30,13 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     // The noren hangs in the house's way out (City.md, Ways out), and the garage's lattice door in the way its car drives
     // out by.
     Post(Size = auto)              -> mesh(Kit.Post)
-    Noren(Size = Kit.NorenDoor.Size.x) -> NorenDoor Way
-    WideNoren(Size = Kit.NorenDoor.Size.x, Scalable) -> WideDoor Way
+    Noren(Size = Kit.NorenDoor.Size.x) -> NorenDoor Way ShopLight
+    WideNoren(Size = Kit.NorenDoor.Size.x, Scalable) -> WideDoor Way ShopLight
     NorenDoor                      -> mesh(Kit.NorenDoor)
     WideDoor                       -> mesh(Kit.NorenDoor, Fit = Stretch)
     Way                            -> point("door")
+    // A light under the eaves over the shop's way in at night (Runtime.md, By night).
+    ShopLight                      -> point("light", Offset = (0, FloorH - 40cm, 70cm))
     Garage(Size = 3 * Kit.KoshiWindow.Size.x) -> GarageDoor Drive
     GarageDoor                     -> mesh(Kit.KoshiWindow, Fit = Stretch)
     Drive                          -> point("drive")

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "DreamCityNightLight.h"
 #include "DreamCityNight.generated.h"
 
 class ADirectionalLight;
@@ -47,6 +48,25 @@ namespace DreamCity::Night
 
 	/** The collection's hour of the day, 0 to 24. */
 	inline const FName HourParameter(TEXT("Hour"));
+
+	/** The collection's factors of the light the shops, the windows and the street lamps give at night: a city's
+	 *  FDreamCityNightLight, 1 where none says. */
+	inline const FName ShopGlowParameter(TEXT("ShopGlow"));
+	inline const FName WindowGlowParameter(TEXT("WindowGlow"));
+	inline const FName LampGlowParameter(TEXT("LampGlow"));
+
+	/** What a library material's NightGroup says what it lights at night is: a window -- a shop's front where its window light
+	 *  says so (FDreamCityGrammarInstance::Light) -- a street lamp, or a shop's sign, screen or lightbox. */
+	inline constexpr float WindowGroup = 0.0f;
+	inline constexpr float LampGroup = 1.0f;
+	inline constexpr float ShopGroup = 2.0f;
+
+	/** The factor of Light a piece lit at night gives its light by: Lamps for a lamp, Shops for a shop's sign and a shop's front,
+	 *  Windows for any other window. */
+	DREAMCITYELEMENTS_API float GlowOf(const FDreamCityNightLight& Light, float Group, const FVector3f& WindowLight);
+
+	/** The same as material code: with inputs Group, Light (float3), ShopGlow, WindowGlow and LampGlow it returns the factor. */
+	DREAMCITYELEMENTS_API FString GlowCode();
 
 	/** How high the sun stands at Hour, degrees: its day's path, 90 at noon and 15 an hour lower either side, on the horizon at
 	 *  6 and at 18. */
@@ -94,8 +114,10 @@ namespace DreamCity::Night
 
 /**
  * Lights a city at night: sets the library materials' Hour and Night -- the hour from the sun, from the world's city clock,
- * or as Hour says, and Night from the hour -- and, while it is dark, stands a light at each of the street lights nearest the
- * view. A city's actor has one; a level whose own day and night sets the collection turns bSetMaterials off and leaves it be.
+ * or as Hour says, and Night from the hour -- and how brightly its shops, windows and street lamps are lit, as the city says
+ * (UDreamCityData::NightLight); and, while it is dark, stands a light at each of the street lights and the shops' fronts
+ * nearest the view. A city's actor has one; a level whose own day and night sets the collection turns bSetMaterials off and
+ * leaves it be.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent))
 class DREAMCITYELEMENTS_API UDreamCityNightComponent : public USceneComponent
@@ -132,11 +154,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Night")
 	bool bSetMaterials = true;
 
-	/** How many street lights near the view shed light at once; 0 for none, the lamps still lit. */
+	/** How many lights near the view shed light at once -- the street lamps', and of them as many over the shops' fronts as
+	 *  the city says (FDreamCityNightLight::ShopLights) -- 0 for none, the lamps still lit. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 256))
 	int32 MaxLights = 32;
 
-	/** How many of those, the nearest the view, cast shadows; 0 for none. Each that does costs a shadow of its own. */
+	/** How many of the street lights, the nearest the view, cast shadows; 0 for none. Each that does costs a shadow of its own. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 64))
 	int32 ShadowedLights = 0;
 
@@ -144,7 +167,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
 	float Reach = 12000.0f;
 
-	/** Each street light's light at night: its colour, its brightness and how far it reaches. */
+	/** Each street light's light at night: its colour, its brightness -- times the city's Lamps -- and how far it reaches. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night")
 	FLinearColor LightColour = FLinearColor(1.0f, 0.78f, 0.55f);
 
@@ -154,15 +177,29 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
 	float Radius = 1800.0f;
 
+	/** Each light over a shop's front at night (a building's point("light")): warmer, dimmer and nearer than a street light's,
+	 *  its brightness times the city's Shops. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night")
+	FLinearColor ShopLightColour = FLinearColor(1.0f, 0.70f, 0.42f);
+
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "Candela"))
+	float ShopIntensity = 120.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
+	float ShopRadius = 900.0f;
+
 	/** How often the lights are moved to the street lights nearest the view, seconds. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Dream City|Night", meta = (ClampMin = 0.05))
 	float Interval = 0.25f;
 
-	/** The street lights, in the city's space, as the city's data marks them; read again when the data changes. */
+	/** The street lights -- a street profile's point("light") -- and the lights over the shops' fronts -- a building's -- in the
+	 *  city's space, as the city's data marks them; read again when the data changes. */
 	const TArray<FVector>& StreetLights() const { return Lights; }
+	const TArray<FVector>& ShopLights() const { return ShopFronts; }
 
-	/** The lights standing now. */
+	/** The lights standing now, and how many of them are over the shops' fronts. */
 	int32 LightsShown() const { return Shown; }
+	int32 ShopLightsShown() const { return ShopsShown; }
 
 	/** Reads Night and moves the lights, as a tick does when Interval has passed; View in the world. */
 	void Refresh(const FVector& View);
@@ -182,7 +219,12 @@ private:
 	TWeakObjectPtr<const UDreamCityData> LightsOf;
 	int32 PointsRead = 0;
 	TArray<FVector> Lights;
+	TArray<FVector> ShopFronts;
 	int32 Shown = 0;
+	int32 ShopsShown = 0;
+
+	/** How brightly the collection was last set to light the shops, the windows and the lamps; none before. */
+	TOptional<FDreamCityNightLight> GlowSet;
 	float SinceRefresh = 0.0f;
 	float NightSet = -1.0f;
 	float HourSet = -1.0f;
