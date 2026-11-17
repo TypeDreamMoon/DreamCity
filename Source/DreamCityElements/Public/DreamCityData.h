@@ -256,6 +256,11 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	bool bDecal = false;
 
+	/** When its pieces are drawn: by day alone, by night alone, or always; switched as the city's night falls and lifts
+	 *  (UDreamCityShownSubsystem). */
+	UPROPERTY()
+	EDreamCityShown Shown = EDreamCityShown::Always;
+
 	UPROPERTY()
 	TArray<FTransform> Transforms;
 
@@ -898,6 +903,10 @@ namespace DreamCity
 	/** Draws an instanced mesh as a group's pieces are drawn where it says they are decals: nothing collides with it and it
 	 *  casts no shadow. */
 	DREAMCITYELEMENTS_API void ApplyDecal(UInstancedStaticMeshComponent& Component, bool bDecal);
+
+	/** An instanced mesh of pieces drawn by day alone or by night alone: switched with its world's night
+	 *  (UDreamCityShownSubsystem) from now on, as it is now, and kept out of HLODs, which cannot switch. Always: nothing. */
+	DREAMCITYELEMENTS_API void ApplyShown(UPrimitiveComponent& Component, EDreamCityShown Shown);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys

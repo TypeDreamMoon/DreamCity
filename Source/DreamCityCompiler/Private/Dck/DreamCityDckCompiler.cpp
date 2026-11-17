@@ -418,9 +418,23 @@ namespace DreamCity::Dck
 							ReadThree(Statement, EDim::Scalar, TEXT("Scale is a factor, or three, as in Scale = 0.8 or Scale = (1, 1, 1.2)"), Member.Scale);
 						}
 					}
+					else if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Shown"))
+					{
+						// In the order EDreamCityShown has them.
+						const FString Word = WordOf(Statement);
+						const int32 When = Word == TEXT("Always") ? 0 : Word == TEXT("Day") ? 1 : Word == TEXT("Night") ? 2 : INDEX_NONE;
+						if (When == INDEX_NONE)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Shown is when the piece is drawn: Day, Night or Always"));
+						}
+						else
+						{
+							Member.Shown = static_cast<EDreamCityShown>(When);
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a piece of a pack takes At, Rotation and Scale"));
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a piece of a pack takes At, Rotation, Scale and Shown"));
 					}
 				}
 				return true;

@@ -3,6 +3,7 @@
 #include "DreamCityNight.h"
 
 #include "Components/DirectionalLightComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/PointLightComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
@@ -104,17 +105,20 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 		FollowSun();
 	}
 	UWorld* World = GetWorld();
-	if (bSetMaterials && World && !FMath::IsNearlyEqual(Night, NightSet))
+	if (World && !Collection)
 	{
-		if (!Collection)
-		{
-			Collection = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
-		}
-		if (Collection)
-		{
-			UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, DreamCity::Night::Parameter, Night);
-			NightSet = Night;
-		}
+		Collection = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
+	}
+	if (bSetMaterials && World && Collection && !FMath::IsNearlyEqual(Night, NightSet))
+	{
+		UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, DreamCity::Night::Parameter, Night);
+		NightSet = Night;
+	}
+	// What is set out by day and packed away by night, as dark as it is: as this says, or as the collection does where
+	// something else sets it.
+	if (UDreamCityShownSubsystem* Switch = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr)
+	{
+		Switch->SetNight(bSetMaterials || !Collection ? Night : UKismetMaterialLibrary::GetScalarParameterValue(World, Collection, DreamCity::Night::Parameter));
 	}
 
 	// The street lights nearest the view, each a light of its own while it is dark.
@@ -197,4 +201,65 @@ void UDreamCityNightComponent::OnUnregister()
 	Pool.Reset();
 	Shown = 0;
 	Super::OnUnregister();
+}
+
+void UDreamCityShownSubsystem::Add(UPrimitiveComponent& Component, const EDreamCityShown Shown)
+{
+	if (Shown == EDreamCityShown::Always)
+	{
+		return;
+	}
+	FShownComponent* Entry = Components.FindByPredicate([&Component](const FShownComponent& Each) { return Each.Component.Get() == &Component; });
+	if (!Entry)
+	{
+		Entry = &Components.AddDefaulted_GetRef();
+		Entry->Component = &Component;
+	}
+	Entry->Shown = Shown;
+	Show(*Entry);
+}
+
+void UDreamCityShownSubsystem::Remove(const UPrimitiveComponent* Component)
+{
+	Components.RemoveAll([Component](const FShownComponent& Each) { return !Each.Component.IsValid() || Each.Component.Get() == Component; });
+}
+
+void UDreamCityShownSubsystem::SetNight(const double Night)
+{
+	const bool bWas = bNight;
+	bNight = bNight ? Night > DayFrom : Night >= NightFrom;
+	if (bNight == bWas)
+	{
+		return;
+	}
+	Components.RemoveAll([](const FShownComponent& Each) { return !Each.Component.IsValid(); });
+	for (FShownComponent& Entry : Components)
+	{
+		Show(Entry);
+	}
+}
+
+void UDreamCityShownSubsystem::Show(FShownComponent& Entry) const
+{
+	UPrimitiveComponent* Component = Entry.Component.Get();
+	if (!Component)
+	{
+		return;
+	}
+	const bool bShown = (Entry.Shown == EDreamCityShown::Night) == bNight;
+	if (bShown == !Entry.bHidden)
+	{
+		return;
+	}
+	if (bShown)
+	{
+		Component->SetCollisionEnabled(Entry.Collision);
+	}
+	else
+	{
+		Entry.Collision = Component->GetCollisionEnabled();
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	Component->SetVisibility(bShown);
+	Entry.bHidden = !bShown;
 }

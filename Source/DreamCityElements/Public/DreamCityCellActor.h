@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
+#include "DreamCityKit.h"
 #include "GameFramework/Actor.h"
 #include "DreamCityCellActor.generated.h"
 
@@ -58,6 +59,10 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	/** Its pieces are decals: nothing collides with them, and they cast no shadow. */
 	UPROPERTY()
 	bool bDecal = false;
+
+	/** When its pieces are drawn: by day alone, by night alone, or always (FDreamCityInstanceGroup::Shown). */
+	UPROPERTY()
+	EDreamCityShown Shown = EDreamCityShown::Always;
 };
 
 /**
@@ -78,6 +83,11 @@ public:
 #if WITH_EDITOR
 	virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
 #endif
+
+	/** Its pieces drawn by day or by night alone switched with its world's night while it is in one; loaded, streamed in or
+	 *  baked, as it is now. */
+	virtual void PostRegisterAllComponents() override;
+	virtual void PostUnregisterAllComponents() override;
 
 	/** The city this cell belongs to: its asset's path. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")

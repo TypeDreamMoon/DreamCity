@@ -10,6 +10,7 @@
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
+#include "DreamCityNight.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
@@ -351,6 +352,11 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 		{
 			if (Pieces.Component)
 			{
+				// Hidden for good: no night shows it again.
+				if (UDreamCityShownSubsystem* Switch = GetWorld() ? GetWorld()->GetSubsystem<UDreamCityShownSubsystem>() : nullptr)
+				{
+					Switch->Remove(Pieces.Component);
+				}
 				Pieces.Component->SetVisibility(false);
 				Pieces.Component->SetCanEverAffectNavigation(false);
 				Doomed.Add(Pieces.Component);
@@ -509,6 +515,7 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 	DreamCity::ApplyMaterials(*Component, Group.Materials);
 	DreamCity::ApplyDecal(*Component, Group.bDecal);
 	Component->RegisterComponent();
+	DreamCity::ApplyShown(*Component, Group.Shown);
 	return Component;
 }
 
@@ -677,6 +684,7 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Pieces.Mesh = Group.Mesh;
 		Pieces.Materials = Group.Materials;
 		Pieces.bDecal = Group.bDecal;
+		Pieces.Shown = Group.Shown;
 		Pieces.Component = NewPieces(Group);
 		if (Pieces.Component)
 		{
@@ -739,7 +747,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		{
 			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each)
 			{
-				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal;
+				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown;
 			});
 			if (!Pieces)
 			{
@@ -747,6 +755,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Pieces->Mesh = Group.Mesh;
 				Pieces->Materials = Group.Materials;
 				Pieces->bDecal = Group.bDecal;
+				Pieces->Shown = Group.Shown;
 				Pieces->Component = NewPieces(Group);
 				++Phases.NewComponents;
 			}

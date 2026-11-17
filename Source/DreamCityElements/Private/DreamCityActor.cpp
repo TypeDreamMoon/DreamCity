@@ -255,6 +255,10 @@ namespace DreamCityActorPrivate
 		{
 			Key += TEXT("|decal");
 		}
+		if (Group.Shown != EDreamCityShown::Always)
+		{
+			Key += Group.Shown == EDreamCityShown::Day ? TEXT("|day") : TEXT("|night");
+		}
 		return Key;
 	}
 
@@ -641,6 +645,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		DreamCity::ApplyDecal(*Piece, Group.bDecal);
 		Piece->RegisterComponent();
+		DreamCity::ApplyShown(*Piece, Group.Shown);
 		if (!Group.bDecal)
 		{
 			Unsettled.Add(Piece);

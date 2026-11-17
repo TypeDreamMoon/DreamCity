@@ -91,6 +91,7 @@ namespace DreamCityBakePrivate
 			Fingerprint.Put(Instance.Instance);
 			Fingerprint.Put(Instance.Materials);
 			Fingerprint.Put(Instance.bTinted);
+			Fingerprint.Put(static_cast<uint8>(Instance.Shown));
 			Fingerprint.Put(Instance.Tint);
 			Fingerprint.Put(Instance.Grime);
 			Fingerprint.Put(Instance.Rise);

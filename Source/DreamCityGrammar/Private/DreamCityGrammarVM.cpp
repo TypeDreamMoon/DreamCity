@@ -3730,6 +3730,7 @@ namespace DreamCityGrammarVMPrivate
 					Instance.Slot = Own ? Own->Name : NAME_None;
 					Instance.Asset = Own ? Own->Mesh : Member ? Member->Mesh : Terminal.Asset;
 					Instance.Transform = Member ? Member->Transform() * Transform : Transform;
+					Instance.Shown = Member && Member->Shown != EDreamCityShown::Always ? Member->Shown : Terminal.Shown;
 					Instance.Rule = RuleName;
 					Instance.Material = Terminal.Material;
 					Instance.Materials = MaterialsOf(Own, Terminal.Material);

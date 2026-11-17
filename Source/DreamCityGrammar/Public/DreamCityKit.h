@@ -5,6 +5,16 @@
 #include "CoreMinimal.h"
 #include "DreamCityKit.generated.h"
 
+/** When a piece is drawn (Grammar.md, Terminals: Shown): always, by day alone -- set out, a cafe's tables -- or by night
+ *  alone -- packed away, its chairs stacked. */
+UENUM()
+enum class EDreamCityShown : uint8
+{
+	Always,
+	Day,
+	Night,
+};
+
 /**
  * One piece of a pack (a .dck's `pack`): a slot of the kit, or a mesh by its path, and where it stands in the pack -- its
  * slot's pivot At, cm; turned by Rotation; scaled by Scale -- in the pack's axes, which are the scope's it is laid in, as a
@@ -31,6 +41,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitPackMember
 
 	UPROPERTY()
 	FVector Scale = FVector::OneVector;
+
+	/** When it is drawn, whatever the rule laying the pack says: Always takes the rule's. */
+	UPROPERTY()
+	EDreamCityShown Shown = EDreamCityShown::Always;
 
 	/** Where it stands in the pack, as a piece laid in a scope stands in it. */
 	FTransform Transform() const

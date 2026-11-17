@@ -80,8 +80,9 @@ pack CafeSet
 ```
 
 `At` is where the piece's slot's pivot stands, three lengths in the pack's axes -- the scope's it is laid in, as a slot's
-box is measured; `Rotation` how it is turned, pitch, yaw and roll, kept as written; `Scale` one factor or three; a slot as
-often as it stands there. `Tags` are what each of its pieces is besides what its own slot says. Its box is its pieces'
+box is measured; `Rotation` how it is turned, pitch, yaw and roll, kept as written; `Scale` one factor or three; `Shown`
+when it is drawn, `Day` or `Night` alone or `Always`, whatever the rule laying the pack says unless `Always` -- a parasol up
+by day and furled by night in one pack; a slot as often as it stands there. `Tags` are what each of its pieces is besides what its own slot says. Its box is its pieces'
 boxes taken together as they stand -- a mesh by its path measured where meshes can be read, a point elsewhere -- and its
 pivot where its own origin is from that box's minimum corner, so a grammar reads `Kit.CafeSet.Size.x` as of any slot. A
 grammar lays it with `mesh(Kit.CafeSet, Fit = None)` or `Center`: the pack is placed as a slot of its box would be,

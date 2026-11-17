@@ -44,6 +44,9 @@ namespace DreamCity::PieceAttributes
 	 *  custom data 3 and 4, which the plugin's surfaces darken its foot by (Kits.md, Grime). */
 	inline const FName Grime = TEXT("DC/Grime");
 	inline const FName Rise = TEXT("DC/Rise");
+	/** When the piece is drawn: 0 always, 1 by day alone, 2 by night alone (EDreamCityShown); a spawner shows what the time
+	 *  of day shows. */
+	inline const FName Shown = TEXT("DC/Shown");
 }
 
 /**

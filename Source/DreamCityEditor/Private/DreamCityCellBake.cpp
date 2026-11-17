@@ -556,7 +556,7 @@ namespace DreamCityCellBakePrivate
 			const FDreamCityCellPieces& Have = Pieces[Index];
 			const FDreamCityInstanceGroup& Want = Groups[Index];
 			if (!Have.Component || Have.Mesh != Want.Mesh || Have.Materials != Want.Materials || Have.Instances != Want.Instances
-				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Grimes != Want.Grimes || Have.bDecal != Want.bDecal
+				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Grimes != Want.Grimes || Have.bDecal != Want.bDecal || Have.Shown != Want.Shown
 				|| Have.Baked.Num() != Want.Transforms.Num()
 				|| Have.Component->GetInstanceCount() != Want.Transforms.Num())
 			{
@@ -589,7 +589,7 @@ namespace DreamCityCellBakePrivate
 			}
 			const int32 Reused = Old.IndexOfByPredicate([&Group](const FDreamCityCellPieces& Pieces)
 			{
-				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Component;
+				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown && Pieces.Component;
 			});
 			UInstancedStaticMeshComponent* Component = nullptr;
 			if (Reused != INDEX_NONE)
@@ -616,6 +616,7 @@ namespace DreamCityCellBakePrivate
 			MarkForInstancing(*Component);
 			Component->AddInstances(Group.Transforms, false, true);
 			DreamCity::ApplyCustomData(*Component, 0, Group.Tints, Group.Grimes);
+			DreamCity::ApplyShown(*Component, Group.Shown);
 			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
 			Added.Component = Component;
 			Added.Mesh = Group.Mesh;
@@ -626,6 +627,7 @@ namespace DreamCityCellBakePrivate
 			Added.Tints = Group.Tints;
 			Added.Grimes = Group.Grimes;
 			Added.bDecal = Group.bDecal;
+			Added.Shown = Group.Shown;
 		}
 		for (const FDreamCityCellPieces& Unused : Old)
 		{

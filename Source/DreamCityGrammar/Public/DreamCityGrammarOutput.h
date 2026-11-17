@@ -78,6 +78,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	UPROPERTY()
 	bool bTinted = false;
 
+	/** When it is drawn: by day alone, by night alone, or always (mesh's Shown, a pack's piece's own). */
+	UPROPERTY()
+	EDreamCityShown Shown = EDreamCityShown::Always;
+
 	UPROPERTY()
 	FLinearColor Tint = FLinearColor::White;
 

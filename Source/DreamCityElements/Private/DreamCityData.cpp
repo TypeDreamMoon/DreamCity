@@ -2,6 +2,8 @@
 
 #include "DreamCityData.h"
 
+#include "DreamCityNight.h"
+
 #include "Algo/BinarySearch.h"
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
@@ -9,6 +11,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "TextureResource.h"
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityArrows.h"
@@ -1636,8 +1639,10 @@ namespace DreamCityDataVersion
 		Wear = 37,
 		/** How many doors open onto each side of each street, and what each way out's door opens into. */
 		Night = 39,
+		/** When an instance group's pieces are drawn: by day, by night or always. */
+		Life = 41,
 
-		Latest = Night,
+		Latest = Life,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1766,13 +1771,23 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 	// on its lots.
 	bool bMadePieces = false;
 	bool bReadsFields = false;
+	// A grammar or a pack that draws a piece by day or by night alone.
+	bool bShown = false;
 	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
 	{
 		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
 		{
 			bMadePieces |= Rule.Terminal.Fit == EDreamCityMeshFit::Deform || Rule.Terminal.Fit == EDreamCityMeshFit::Tile;
+			bShown |= Rule.Terminal.Shown != EDreamCityShown::Always;
 		}
 		bReadsFields |= !DreamCity::Grammar::FieldsRead(Grammar).IsEmpty();
+	}
+	for (const FDreamCityKit& Kit : Expansion.Kits)
+	{
+		for (const FDreamCityKitSlot& Slot : Kit.Slots)
+		{
+			bShown |= Slot.Members.ContainsByPredicate([](const FDreamCityKitPackMember& Member) { return Member.Shown != EDreamCityShown::Always; });
+		}
 	}
 	struct FAdded
 	{
@@ -1807,6 +1822,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Fills, !Blocks.IsEmpty(), TEXT("what its fills laid, for keeping its small roads") },
 		{ Version::Settled, !StreetPieces.IsEmpty(), TEXT("its dressing settled among itself") },
 		{ Version::Wear, bReadsFields, TEXT("the fields its lots' grammars read") },
+		{ Version::Life, bShown, TEXT("which of its pieces it draws by day alone and which by night") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -1939,6 +1955,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	{
 		Ar << Grimes;
 		Ar << bDecal;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Life)
+	{
+		Ar << Shown;
 	}
 	return true;
 }
@@ -2296,6 +2316,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			Added.Mesh = Group.Mesh;
 			Added.Materials = Group.Materials;
 			Added.bDecal = Group.bDecal;
+			Added.Shown = Group.Shown;
 			for (const int32 Index : *Here)
 			{
 				Added.Transforms.Add(Group.Transforms[Index]);
@@ -2455,6 +2476,20 @@ namespace DreamCity
 		}
 		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Component.SetCastShadow(false);
+	}
+
+	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown)
+	{
+		if (Shown == EDreamCityShown::Always)
+		{
+			return;
+		}
+		Component.bEnableAutoLODGeneration = false;
+		UWorld* World = Component.GetWorld();
+		if (UDreamCityShownSubsystem* Switch = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr)
+		{
+			Switch->Add(Component, Shown);
+		}
 	}
 
 	void AddWire(FDreamCitySurfaceMesh& Mesh, const FDreamCityWire& Wire)

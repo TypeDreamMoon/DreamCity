@@ -4,12 +4,16 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "DreamCityKit.h"
+#include "Engine/EngineTypes.h"
+#include "Subsystems/WorldSubsystem.h"
 #include "DreamCityNight.generated.h"
 
 class ADirectionalLight;
 class UDreamCityData;
 class UMaterialParameterCollection;
 class UPointLightComponent;
+class UPrimitiveComponent;
 
 // A city by night. The library's materials read the time of day from one collection of parameters, Night: 0 by day, 1 at
 // night, between at dusk and dawn. What gives light at night gives it then -- a street lamp's lens, a lit window, a neon
@@ -31,6 +35,47 @@ namespace DreamCity::Night
 	/** The indices of the Count points nearest From, no farther than Reach, nearest first. */
 	DREAMCITYELEMENTS_API TArray<int32> Nearest(TConstArrayView<FVector> Points, const FVector& From, int32 Count, double Reach);
 }
+
+/**
+ * What a city sets out by day and packs away by night: every instanced mesh in the world whose pieces are drawn by day
+ * alone or by night alone (EDreamCityShown), each shown -- and colliding as it did -- while its time is, hidden and colliding
+ * with nothing while it is not. Night falls once the city's Night reaches NightFrom, and lifts once it is down to DayFrom,
+ * so a dusk lingering between switches nothing back and forth. A world with no night component in it stays day. Meshes are
+ * added as they are drawn (DreamCity::ApplyShown) and taken off as they go.
+ */
+UCLASS()
+class DREAMCITYELEMENTS_API UDreamCityShownSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr double NightFrom = 0.6;
+	static constexpr double DayFrom = 0.4;
+
+	/** Shows or hides Component as Shown and the time of day say, now and as the night falls and lifts. */
+	void Add(UPrimitiveComponent& Component, EDreamCityShown Shown);
+	void Remove(const UPrimitiveComponent* Component);
+
+	/** How dark it is, 0 by day to 1 at night (UDreamCityNightComponent): switches what is shown when night falls or lifts. */
+	void SetNight(double Night);
+
+	bool IsNight() const { return bNight; }
+
+private:
+	struct FShownComponent
+	{
+		TWeakObjectPtr<UPrimitiveComponent> Component;
+		EDreamCityShown Shown = EDreamCityShown::Always;
+		/** What it collided with while it was shown, to collide with again. */
+		ECollisionEnabled::Type Collision = ECollisionEnabled::NoCollision;
+		bool bHidden = false;
+	};
+
+	void Show(FShownComponent& Entry) const;
+
+	TArray<FShownComponent> Components;
+	bool bNight = false;
+};
 
 /**
  * Lights a city at night: sets the library materials' Night -- from the sun, or as Night says -- and, while it is dark,
@@ -90,7 +135,9 @@ public:
 	/** The lights standing now. */
 	int32 LightsShown() const { return Shown; }
 
-	/** Reads Night and moves the lights, as a tick does when Interval has passed; View in the world. */
+	/** Reads Night and moves the lights, as a tick does when Interval has passed; View in the world. Sets out or packs away
+	 *  what the city shows by day or by night alone (UDreamCityShownSubsystem), as dark as it is: the collection's Night
+	 *  where something else sets it. */
 	void Refresh(const FVector& View);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;

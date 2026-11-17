@@ -103,7 +103,7 @@ with.
 trees, bollards, kerbs, which the bake keeps apart from the lots' pieces in `UDreamCityData::StreetPieces`, with what the
 open ground's and the yards' grammars placed (`City.md`, Yards) -- as the same
 points Expand Building gives, so one spawner draws both: a point per piece at the transform the bake gave it, with
-`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/Grime`, `DC/Rise`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it
+`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/Grime`, `DC/Rise`, `DC/Shown`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it
 stands on -- a yard's piece its lot --
 (`DreamCityPieceData.h` writes them for both nodes). They are not grown again, so there is nothing to feed it: it takes
 the pieces whose origins lie in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y
@@ -256,6 +256,18 @@ stands a light of its own at each of the `MaxLights` street lights nearest the v
 (120 m): point lights, the `ShadowedLights` nearest of them casting shadows (none unless asked: each costs a shadow of its
 own), `Intensity` candelas times `Night`, `Radius` far, moved every `Interval` (a quarter of a second)
 as the view moves (`DreamCity::Night::Nearest`). The rest of the lamps are lit by their lenses alone.
+
+A piece laid `Shown = Day` or `Shown = Night` (`Grammar.md`, Terminals) is drawn by day alone or by night alone: a cafe's
+tables set out, its chairs stacked. Its instance group is its own (`FDreamCityInstanceGroup::Shown`, data version 41), and
+every path that draws one -- the cell bake, a city grown at run time, the preview -- hands its instanced mesh to its world's
+`UDreamCityShownSubsystem` (`DreamCity::ApplyShown`), which keeps it out of HLODs, which cannot switch, and shows it while
+its time is, hidden and colliding with nothing while it is not. The world's night is the night component's: `Night`, or
+the collection's where `bSetMaterials` is off and the level sets it -- one time of day for the lamps, the windows and what
+is set out -- falling once it reaches 0.6 and lifting once it is down to 0.4, so a dusk lingering between switches nothing
+back and forth; a world with no night component stays day. A baked cell hands over its meshes as it is loaded or streamed
+in, and takes them back as it goes; a cell a city grown at run time drops is hidden for good. In PCG each piece says
+`DC/Shown`, 0 always, 1 by day, 2 by night, for a spawner to show as the time of day does
+(`DreamCity.Life.Night.ByNightWhatIsPackedAwayShowsAndByDayAsItWas`).
 
 ## Not yet
 

@@ -116,10 +116,10 @@ FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Mater
 	return (*Surfaces)[*Found];
 }
 
-FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials, const bool bDecal)
+FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials, const bool bDecal, const EDreamCityShown Shown)
 {
-	// A group is a mesh made of given materials, drawn as a decal or not: the key holds them all, a character no path has
-	// between them.
+	// A group is a mesh made of given materials, drawn as a decal or not, by day, by night or always: the key holds them all,
+	// a character no path has between them.
 	FString Key = Mesh;
 	for (const FString& Material : Materials)
 	{
@@ -130,6 +130,10 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 	{
 		Key += TEXT("|decal");
 	}
+	if (Shown != EDreamCityShown::Always)
+	{
+		Key += Shown == EDreamCityShown::Day ? TEXT("|day") : TEXT("|night");
+	}
 	int32* Found = GroupOf.Find(Key);
 	if (!Found)
 	{
@@ -137,6 +141,7 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 		Added.Mesh = Mesh;
 		Added.Materials = TArray<FString>(Materials.GetData(), Materials.Num());
 		Added.bDecal = bDecal;
+		Added.Shown = Shown;
 		if (const int32* Expected = ExpectedPieces.Find(Key))
 		{
 			Added.Transforms.Reserve(*Expected);
@@ -150,7 +155,7 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 
 void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
 {
-	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials, Piece.bDecal);
+	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials, Piece.bDecal, Piece.Shown);
 	Group.Transforms.Add(Piece.Transform);
 	Group.Instances.Add(Piece.Instance);
 	Group.Lots.Add(Lot);
@@ -192,7 +197,7 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 	}
 	for (const FDreamCityInstanceGroup& Part : OtherGroups)
 	{
-		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials, Part.bDecal);
+		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials, Part.bDecal, Part.Shown);
 		const int32 Before = Group.Transforms.Num();
 		Group.Transforms.Append(Part.Transforms);
 		Group.Instances.Append(Part.Instances);
@@ -317,6 +322,7 @@ namespace DreamCity
 				Piece.Clip = Instance.Clip;
 				const int32 SlotOf = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
 				Piece.bDecal = SlotOf != INDEX_NONE && Kit->Slots[SlotOf].bDecal;
+				Piece.Shown = Instance.Shown;
 				if (Deform && !Piece.Mesh.IsEmpty())
 				{
 					const TSharedRef<FDreamCityPlacedBend> Bend = MakeShared<FDreamCityPlacedBend>();

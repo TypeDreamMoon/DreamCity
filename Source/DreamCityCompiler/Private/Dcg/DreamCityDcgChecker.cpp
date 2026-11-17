@@ -1624,7 +1624,7 @@ namespace DreamCity::Dcg
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
 				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset"),
-					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank") }, Bound))
+					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank"), TEXT("Shown") }, Bound))
 				{
 					return;
 				}
@@ -1690,6 +1690,12 @@ namespace DreamCity::Dcg
 				ReadSettle(8, 14);
 				Terminal.Scale = ReadValue(Bound[12], Allowed, EDim::Scalar, TEXT("Scale"));
 				Terminal.Grime = ReadValue(Bound[13], Allowed, EDim::Scalar, TEXT("Grime"));
+				if (Bound[15])
+				{
+					// In the order EDreamCityShown has them.
+					const int32 Shown = ReadWord(Bound[15], { TEXT("Always"), TEXT("Day"), TEXT("Night") }, TEXT("when it is shown"));
+					Terminal.Shown = Shown == INDEX_NONE ? EDreamCityShown::Always : static_cast<EDreamCityShown>(Shown);
+				}
 			}
 
 			/** Tint = Rust, palette(Rust, Slate) or { Rust: 3, Slate }: the kit's colours each piece draws one of. */

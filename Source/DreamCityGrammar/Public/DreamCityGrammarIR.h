@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityExpr.h"
 #include "DreamCityFit.h"
+#include "DreamCityKit.h"
 #include "DreamCityGrammarIR.generated.h"
 
 /**
@@ -309,6 +310,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	 *  source gives none. */
 	UPROPERTY()
 	int32 Rank = INDEX_NONE;
+
+	/** Mesh: when what it lays is drawn, by day, by night or always. */
+	UPROPERTY()
+	EDreamCityShown Shown = EDreamCityShown::Always;
 
 	/** Point: three expressions, the way it faces along the scope's axes; empty faces out of a side face, along Y on a level
 	 *  scope. */

@@ -114,6 +114,7 @@ namespace DreamCityStreetPiecesPrivate
 				View.Grime = Group.Grimes[Index].X;
 				View.Rise = Group.Grimes[Index].Y;
 			}
+			View.Shown = Group.Shown;
 			return View;
 		});
 		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
@@ -145,6 +146,7 @@ namespace DreamCity
 					Into->Mesh = Group.Mesh;
 					Into->Materials = Group.Materials;
 					Into->bDecal = Group.bDecal;
+					Into->Shown = Group.Shown;
 				}
 				Into->Transforms.Add(Group.Transforms[Index]);
 				if (Group.Instances.IsValidIndex(Index))

@@ -1002,6 +1002,10 @@ namespace DreamCity::Dck
 			{
 				Piece += TEXT(" Scale = ") + (Member.Scale.X == Member.Scale.Y && Member.Scale.Y == Member.Scale.Z ? NumberText(Member.Scale.X) : Three(Member.Scale, TEXT(""))) + TEXT(";");
 			}
+			if (Member.Shown != EDreamCityShown::Always)
+			{
+				Piece += Member.Shown == EDreamCityShown::Day ? TEXT(" Shown = Day;") : TEXT(" Shown = Night;");
+			}
 			Text += Piece + TEXT(" }") + Break;
 		}
 		Text += Indent + TEXT("}");

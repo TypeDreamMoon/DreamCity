@@ -76,7 +76,8 @@ older data version that lacks what a bake now would give it (`UDreamCityData::La
 for every city -- its lanes, its kerbs, how its roads come into junctions, ... -- and what they bake from what it has --
 the lamps of its tunnels, the crossings of its rail lines on the ground, the portals of those under it, the places people
 wait at its bus stops, what it read of its level, the ways out of its lots, what its fills laid in its blocks, its streets'
-dressing settled among itself (`City.md`, Settling). What a later
+dressing settled among itself (`City.md`, Settling), which of its pieces it draws by day alone and which by night
+(`Runtime.md`, By night). What a later
 version bakes only for a city whose sources ask for it, an asset whose sources are as they were does not lack: they could
 not have asked for it then. An asset is made at the data version it was saved at while it is as it was read, and at this
 build's once it is baked again in the editor (`UDreamCityData::MadeVersion`). An older asset that lacks nothing is up to
