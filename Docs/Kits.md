@@ -590,6 +590,15 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   wider, and amber (`MI_Hazard`) and dark bands in turn over its upper part (`Grammar.md`, Corner profiles, `corner.posts`).
 - A column of light for a walk or a square, `LightColumn`: a dark plinth 30 cm square and 50 cm high, a shaft 16 cm square
   up to 3.2 m in `LightStrip` -- a milky white by day, every one lit a cool white at night -- and a dark cap, 3.4 m high.
+- The life kit, `@dreamcity/kits/Life`, models nothing of its own: its furniture -- `Lamp`, `Tree`, `Bench`, `Bin`,
+  `LightColumn` -- names
+  the street kit's meshes, and what people set out and what tales are told with are boxes of their sizes in the library's
+  materials -- wood, canvas, green paint, hazard amber -- for a project's kit of its own with these slots to give meshes, as a
+  street profile's section has its axes: a cafe's tables and chairs,
+  `CafeSet`, and `CafeSetStacked`, the same stacked against the wall by night; its `Parasol`; a cart, `CartStall`, and
+  `CartCovered`, covered by night; `CrateStack`; `PotGroup`; a `LaundryRack` and the washing on it, `LaundryCloth`; and what
+  the tales are told with -- cartons, a sofa, a mattress, cones, barriers, flowers, candles, a photograph, sand and a works
+  sign -- arranged as the packs `Moving`, `Accident`, `Memorial` and `Works` (Packs above), each tagged `story`.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.

@@ -439,6 +439,22 @@ settle EastAsia
     zone Sight    { Reach = 6m; Height = 1m; Allow = ("lamp", "signal", "sign", "stop", "post", "bollard"); }
     zone Stop     { Allow = ("shelter", "bench", "bin", "tree"); }
     zone Painted  { Field = Opening; Above = 0.5; Allow = ("rail", "post"); Anchors = Clear; }
+
+    // What people set out (Life.dcg): each occupant arranges its own ground, kept clear of all but the uprights; of the tales
+    // a district tells, two at most and each once.
+    class "cafe"    { Clear = 0; Stage = Fixture; }
+    class "parasol" { Clear = 0; Stage = Fixture; }
+    class "cart"    { Stage = Fixture; }
+    class "crates"  { Clear = 0; Stage = Filler; }
+    class "pots"    { Clear = 0; Stage = Filler; }
+    class "laundry" { Clear = 0; Stage = Filler; }
+    class "story"   { Stage = Fixture; }
+    zone Territory  { Allow = ("lamp", "signal", "sign", "post", "bollard"); }
+    limit Story     { Count = 2; Per = District; }
+    limit Moving    { Count = 1; Per = District; }
+    limit Accident  { Count = 1; Per = District; }
+    limit Memorial  { Count = 1; Per = District; }
+    limit Works     { Count = 1; Per = District; }
 }
 
 // New York's (its street design manual): a hydrant 10 ft clear of anything, a lamp 4 ft, a tree 25 ft from a lamp and 5 ft
@@ -472,4 +488,20 @@ settle NYC
     zone Painted  { Field = Opening; Above = 0.5; Allow = ("rail", "post"); Anchors = Clear; }
 
     cap Uprights { Of = ("lamp", "signal", "sign", "stop"); Count = 4; Within = 30m; }
+
+    // What people set out (Life.dcg): each occupant arranges its own ground, kept clear of all but the uprights; of the tales
+    // a district tells, two at most and each once.
+    class "cafe"    { Clear = 0; Stage = Fixture; }
+    class "parasol" { Clear = 0; Stage = Fixture; }
+    class "cart"    { Stage = Fixture; }
+    class "crates"  { Clear = 0; Stage = Filler; }
+    class "pots"    { Clear = 0; Stage = Filler; }
+    class "laundry" { Clear = 0; Stage = Filler; }
+    class "story"   { Stage = Fixture; }
+    zone Territory  { Allow = ("lamp", "signal", "sign", "post", "bollard"); }
+    limit Story     { Count = 2; Per = District; }
+    limit Moving    { Count = 1; Per = District; }
+    limit Accident  { Count = 1; Per = District; }
+    limit Memorial  { Count = 1; Per = District; }
+    limit Works     { Count = 1; Per = District; }
 }

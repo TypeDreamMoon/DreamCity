@@ -15,9 +15,11 @@ drawn point by point, its grammars (`@dreamcity/grammars/Kyoto.dcg`, `NY_Tower.d
 (`@dreamcity/grammars/Yards.dcg`, from `@dreamcity/kits/Yard`); `@dreamcity/cities/Medieval`, a walled market town with
 its fields, built by `@dreamcity/grammars/Medieval.dcg` from `@dreamcity/kits/Medieval`, its old town's yards dressed with the
 same yards; and `@dreamcity/cities/Wards`, two wards on one grid, one kept and one let go, their streets, buildings and
-squares by `@dreamcity/grammars/Wards.dcg` (`City.md`, The district's character). The kits' slots name meshes and materials
-in the
-plugin's own content, made by `dcc.ps1 kitmeshes` (`Kits.md`).
+squares by `@dreamcity/grammars/Wards.dcg` (`City.md`, The district's character). Beside them, what people set out and the
+tales a street tells, `@dreamcity/grammars/Life.dcg` from `@dreamcity/kits/Life` (`Grammar.md`, Street profiles), which a city
+imports to name `CafeStreet` as a class's profile, `Washing` as a district's yard grammar and `MarketSquare` as its
+`PlazaGrammar`. The kits' slots name meshes and materials in the
+plugin's own content, made by `dcc.ps1 kitmeshes` (`Kits.md`); the life kit's are boxes of their sizes but for its furniture.
 
 ## Compiling
 

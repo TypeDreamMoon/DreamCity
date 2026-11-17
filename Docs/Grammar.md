@@ -671,6 +671,23 @@ where the road starts (`road.u`); `Walkup` builds walk-ups on the tower kit, a f
 `WornSquare` dresses a square with trees and benches and strews it as it is kept. A ward kept to 1 is clean; a ward let go is
 littered and grimy (`DreamCity.Library.Wards.AWardLetGoIsStrewnAndGrimyAndAKeptOneLiesClean`).
 
+`@dreamcity/grammars/Life.dcg`, over `@dreamcity/kits/Life`, dresses what people set out and what tells what happened
+(Occupying above). `CafeStreet`, a street of shops' profile, holds the ground before the shops either side of each shop's door
+where a side has five shops' doors or more to 100 m (`road.shop_doors`), as deep as the sidewalk spares beyond its strip and
+a walk half its width, 2.44 m at the least, and sets out on each side a cafe's tables, stacked by night, under a parasol by
+day, where they have room, else pots or crates, each side its own draw; along its strip, lamps and trees, and in place of a
+tree within 15 m of a stop or 10 m of a crossing a stall, its stretch of the strip its own, covered by night. `Washing`, a yard
+grammar, hangs washing on a drying rack in a back yard 2 m deep or a side yard 1.2 m wide, the yard its household's ground,
+the washing taken in by night. `MarketSquare`, for a city's `PlazaGrammar`, stands a cart, covered by night, on each pitch along
+a square's edge within 30 m of a stop or 15 m of a crossing, and a column of light, a tree, a bench or nothing on the rest,
+and a column of light every 12 m or so over the rest of the square, lit at night; and where the square
+is conspicuous, `vista` more than 20 m, a tale on ground of its own -- a family moving out, an accident, a memorial, works,
+each a pack (Kits.md, Packs) -- ranked by how conspicuous its place is. Both of the library's settle tables class what is set
+out, keep each occupant's ground clear of all but the uprights (`zone Territory`), and tell two tales in a district at most,
+each once (`limit Story`, and a limit of one for each tale): the shops of a town set out on their own ground, its carts stand
+where people come by, its yards hang washing, and its square tells the two most conspicuous of the tales it could
+(`DreamCity.Library.Life.ShopsSetOutAndASquareTellsTwoTalesAtMostNoneTwice`).
+
 `DreamCity::Grammar::ExpandProfile(Section, Profile, Kit)` expands one piece of road as `Expand` does a lot, a pure
 function of its inputs. The section (`FDreamCityRoadSection`) is the piece straightened: a rectangle footprint, X
 across the road from the street line on a driver's right to the one on the left -- so the sidewalks and the
