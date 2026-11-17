@@ -246,7 +246,7 @@ namespace DreamCity::Dcg
 			virtual const TCHAR* MemberRoots() const override
 			{
 				return IR && IR->bCorner ? TEXT("corner, field, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, scope and Kit")
-					: IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, scope, edge and Kit");
+					: IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, field, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -296,11 +296,12 @@ namespace DreamCity::Dcg
 					return Node;
 				}
 
-				// The city's fields where the scope lies along the road: field.Name at the middle of its box, field.Name.max and
-				// field.Name.min the most and least along its Y. Which fields there are is the city's to say, not the grammar's.
+				// The city's fields: in a profile where the scope lies along the road -- field.Name at the middle of its box,
+				// field.Name.max and field.Name.min the most and least along its Y -- and in a grammar as its lot has them, all
+				// three alike. Which fields there are is the city's to say, not the grammar's.
 				if (Root.Equals(TEXT("field"), ESearchCase::CaseSensitive))
 				{
-					if (!Allow(Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("field.*"), Allowed))
+					if (!Allow(Allowed.bLot || Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("field.*"), Allowed))
 					{
 						return INDEX_NONE;
 					}

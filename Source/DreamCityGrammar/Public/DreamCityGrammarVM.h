@@ -214,6 +214,10 @@ namespace DreamCity::Grammar
 	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
 
+	/** The city's fields a grammar reads, each once, sorted: what a lot it grows must have in FDreamCityLot::Fields before
+	 *  it grows. */
+	DREAMCITYGRAMMAR_API TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar);
+
 	/** The identity of a scope: H(Scope, root, path), root being the building, a shared wall or a road. */
 	DREAMCITYGRAMMAR_API FDreamCityId ScopeId(const FDreamCityId& Root, FStringView Path);
 

@@ -760,7 +760,8 @@ carriageway at a sharp corner; a corner's sidewalk is drawn without the face and
 
 What the pieces along a street are, where they stand -- whether a rail is broken, a verge gravel or grass,
 how busy a sidewalk is -- is a field of the city's, which a street or corner profile reads as `field.<Name>` where it
-lays each piece (`Grammar.md`, Street profiles). The city declares each:
+lays each piece (`Grammar.md`, Street profiles), and a building's grammar, or a plaza's or a park's, as its lot has it.
+The city declares each:
 
 ```text
 field Damage   = amount(Default = 0);
@@ -780,6 +781,30 @@ damage, no shoulder -- holds that 0 against what the city would give, while rubb
 show again: the two are not the same. A paint layer of a field's name holding the wrong thing -- weights, or amounts for
 kinds -- is not read, with a warning (`DCT8006`). A field cannot take the name of a class's or a district's own value
 (`Width`, `Height`, ...), and a value of one the city does not declare, or a kind it does not name, is an error.
+
+A lot reads the fields its grammar reads once, before it grows, at the centre of its footprint -- where a zone asks of a
+lot -- on the ground (`FDreamCityFields::SampleLot`): what a hand painted there, over what its own district gives -- a lot
+in no district, a plaza or a park or a landmark's, takes the district of the lot nearest as a street does -- else the
+default; neither a road's class nor what stands there, which are the streets'. The values are kept on the lot
+(`FDreamCityLot::Fields`), with the asset, so the same lot grows the same building in the bake, the Expand Building node and
+a city grown at run time; a district's field changed, or paint laid, grows again only the lots whose value it changes
+(`DreamCity.Grammar.Fields.ADistrictsFieldChangedGrowsOnlyItsLotsAgain`).
+
+#### The district's character
+
+How kept, how well off, how old and how busy a place is are fields like any other, which a city declares if it wants them.
+The library's grammars and profiles read these four by these names, each an amount:
+
+```text
+field Upkeep   = amount(Default = 1);    // how well it is kept: 0 let go, 1 kept
+field Wealth   = amount(Default = 0.5);  // how well off: 0 poor, 1 rich
+field Age      = amount(Default = 0.5);  // how old what stands is: 0 new, 1 old
+field Commerce = amount(Default = 0);    // how much trade: 0 none, 1 the busiest
+```
+
+A district gives each its value -- `district Docks { ...; Upkeep = 0.2; Wealth = 0.3; Age = 0.8; }` -- a hand paints them
+over it, and a zone that names a district gives the district's. Nothing in the city itself reads any of them.
+
 
 ### Ways out
 

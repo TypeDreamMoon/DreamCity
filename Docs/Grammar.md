@@ -39,6 +39,7 @@ any dimension. Readable values:
 | `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on); the layout tags an edge `boundary` along the city's edge or a shore, `wall` along a town wall, and `open` with `plaza`, `park` or `water` an edge that faces open public ground, which is `Front` (`Layout.md`, Open ground) |
 | `edge.start_turn`, `edge.end_turn` | how far the outline turns where the side face the scope is of -- or the edge `comp(Edges)` gave -- begins and where it ends, degrees: 90 at a square outside corner, -90 at an inside one, 0 for a scope of no side face or edge; so a corner piece tells the two apart (`DreamCity.Grammar.Comp.AFaceReadsHowItsOutlineTurnsWhereItBeginsAndEnds`) |
 | `Kit.<Slot>.Size.x/y/z` | a kit slot's size |
+| `field.<Name>` | the city's field (`City.md`, Fields) as the lot has it: read once, at the centre of its footprint, before it grows -- what a hand painted there over what its district gives it, else the field's default -- and kept on the lot (`FDreamCityLot::Fields`), so a city grown at run time reads what the bake read; `field.<Name>.max` and `.min` are the same. A profile reads it where it lays a piece instead ([below](#street-profiles)) |
 
 A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are
 evaluated in, left to right.
@@ -379,7 +380,9 @@ A profile reads the city's fields (`City.md`, Fields) where it lays a piece: `fi
 box, carried from the straightened section onto the road, and `field.Damage.max` and `field.Damage.min` the most and the
 least of it along the box's Y, looked at every 10 cm and at both ends -- so a rail does not run on across an opening
 narrower than itself whose middle it missed. A corner profile reads them too. A field the city does not declare reads 0,
-with a warning (DCG5052), and a building's grammar cannot read one (DCG2040): what a lot is grown from is its own.
+with a warning (DCG5052), in a profile and a grammar alike. A building's grammar reads a field as its lot has it, once for
+the whole lot ([Expressions](#expressions)): what a lot is grown from is its own, and the openings the streets read are not
+its. A const reads none (DCG2040).
 
 ```text
     Post(Size = 40cm) when field.Damage > 0.5 -> mesh(Kit.BrokenPost, Fit = Center, Place = 0.5)

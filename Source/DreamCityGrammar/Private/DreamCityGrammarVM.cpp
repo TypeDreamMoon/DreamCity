@@ -772,13 +772,24 @@ namespace DreamCityGrammarVMPrivate
 		static constexpr double FieldStep = 10.0;
 
 		/**
-		 * field.<Name>: the city's field where the scope lies, its straightened place carried onto the road -- at the
-		 * middle of its box, or the most or the least of it along the box's Y, every FieldStep and at both ends. 0, with a
-		 * warning, where the city has no such field or the piece of road no fields at all.
+		 * field.<Name>: on a lot, the city's field as the lot has it (FDreamCityLot::Fields), its most and least alike; along a
+		 * road, where the scope lies, its straightened place carried onto the road -- at the middle of its box, or the most or
+		 * the least of it along the box's Y, every FieldStep and at both ends. 0, with a warning, where the city has no such
+		 * field or the piece of road no fields at all.
 		 */
 		double FieldNumber(const FDreamCityExprNode& Node, const FScope* Scope, const int32 Line, const int32 Column)
 		{
-			const IDreamCityFields* Fields = Section ? Options.Fields : nullptr;
+			if (!Section)
+			{
+				if (const double* Found = Lot.Fields.Find(Node.Name))
+				{
+					return *Found;
+				}
+				Report(Codes::MissingField, EDreamCityDiagnosticSeverity::Warning, Line, Column,
+					FString::Printf(TEXT("field.%s: the city has no field %s: 0 is used"), *Node.Name.ToString(), *Node.Name.ToString()));
+				return 0;
+			}
+			const IDreamCityFields* Fields = Options.Fields;
 			if (!Scope)
 			{
 				return 0;
@@ -3320,6 +3331,20 @@ namespace DreamCity::Grammar
 		Piece.Edges.SetNum(Piece.Polygon.Num());
 		DreamCityGrammarVMPrivate::FExpander Expander(Piece, Section, Profile, Kit, Options);
 		return Expander.Run();
+	}
+
+	TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar)
+	{
+		TArray<FName> Read;
+		for (const FDreamCityExprNode& Node : Grammar.Expressions)
+		{
+			if (Node.Op == EDreamCityExprOp::Field)
+			{
+				Read.AddUnique(Node.Name);
+			}
+		}
+		Read.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+		return Read;
 	}
 
 	FDreamCityId ScopeId(const FDreamCityId& Root, const FStringView Path)

@@ -174,14 +174,21 @@ city Wrong(Seed = 1)
 	Fails(TEXT("field Damage = noise();"), TEXT(""), TEXT("a field that is neither amount() nor kinds()"));
 	Fails(TEXT(""), TEXT("Damage = 0.5;"), TEXT("a class giving a field the city does not declare"));
 
-	// Profiles read fields; a building's grammar does not.
+	// Profiles read fields, and so does a building's grammar, as its lot has them (DreamCity.Grammar.Fields); a const cannot.
 	const FDreamCityDcgResult Grammar = DreamCity::Dcg::Compile(TEXT(R"DCG(grammar Plain(Kit = "@test/kits/Street")
 {
     Lot when field.Damage > 0 -> nil
     Lot -> nil
 }
 )DCG"), TEXT("Plain.dcg"));
-	TestTrue(TEXT("a grammar cannot read a field"), HasErrors(Grammar.Diagnostics));
+	TestFalse(TEXT("a grammar reads a field"), HasErrors(Grammar.Diagnostics));
+	const FDreamCityDcgResult Const = DreamCity::Dcg::Compile(TEXT(R"DCG(grammar Fixed(Kit = "@test/kits/Street")
+{
+    const Worn = field.Damage;
+    Lot -> nil
+}
+)DCG"), TEXT("Fixed.dcg"));
+	TestTrue(TEXT("a const does not"), HasErrors(Const.Diagnostics));
 	const FDreamCityDcgResult Profile = DreamCity::Dcg::Compile(Profiles, TEXT("Profiles.dcg"));
 	TestFalse(TEXT("a profile can, and its most or least along a scope"), HasErrors(Profile.Diagnostics));
 	return true;

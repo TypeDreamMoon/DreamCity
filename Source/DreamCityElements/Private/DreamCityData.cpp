@@ -1626,8 +1626,10 @@ namespace DreamCityDataVersion
 		WaysOut = 32,
 		/** What its fills laid, for keeping its small roads. */
 		Fills = 33,
+		/** The fields its lots' grammars read, kept on each lot. */
+		Wear = 36,
 
-		Latest = Fills,
+		Latest = Wear,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1747,14 +1749,17 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 	const bool bGroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer == 0; });
 	const bool bUndergroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer < 0; });
 	const bool bBusLines = !Traffic.Lines.IsEmpty();
-	// A grammar that bends or tiles its pieces may have made some of triangles.
+	// A grammar that bends or tiles its pieces may have made some of triangles; one that reads the city's fields needs them
+	// on its lots.
 	bool bMadePieces = false;
+	bool bReadsFields = false;
 	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
 	{
 		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
 		{
 			bMadePieces |= Rule.Terminal.Fit == EDreamCityMeshFit::Deform || Rule.Terminal.Fit == EDreamCityMeshFit::Tile;
 		}
+		bReadsFields |= !DreamCity::Grammar::FieldsRead(Grammar).IsEmpty();
 	}
 	struct FAdded
 	{
@@ -1787,6 +1792,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::WaysOut, !Lots.IsEmpty(), TEXT("the ways from its garages and doors to its streets") },
 		// Fills are as old as blocks: one could have laid roads in any of them.
 		{ Version::Fills, !Blocks.IsEmpty(), TEXT("what its fills laid, for keeping its small roads") },
+		{ Version::Wear, bReadsFields, TEXT("the fields its lots' grammars read") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

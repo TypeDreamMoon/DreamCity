@@ -328,6 +328,7 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.BaseZ);
 		Fingerprint.Put(Lot.Grammar);
 		Fingerprint.Put(Lot.Values);
+		Fingerprint.Put(Lot.Fields);
 		Fingerprint.Put(Lot.Use);
 		Fingerprint.Put(Lot.Story);
 		Fingerprint.Put(Grammar);
@@ -1556,6 +1557,31 @@ namespace DreamCity::Project
 
 		// Ground placement and hand-edited heights change the shared interval both neighbours build against.
 		ResolvePartyTops(Out.Layout.Lots);
+
+		// The city's fields, each lot given those its grammar reads before it grows, as it has them: a pure function of the
+		// lot, so a city grown at run time reads what the bake read. The streets read them later, with what the buildings'
+		// ways out open among them.
+		FDreamCityFields Fields(City.Definition, Out.Layout);
+		if (!Fields.IsEmpty())
+		{
+			TMap<FName, TArray<FName>> ReadBy;
+			for (const TPair<FName, FDreamCityGrammarIR>& Each : City.Grammars)
+			{
+				if (!Each.Value.bProfile)
+				{
+					ReadBy.Add(Each.Key, Grammar::FieldsRead(Each.Value));
+				}
+			}
+			ParallelFor(Out.Layout.Lots.Num(), [&Out, &Fields, &ReadBy](const int32 Index)
+			{
+				FDreamCityLot& Lot = Out.Layout.Lots[Index];
+				const TArray<FName>* Read = ReadBy.Find(Lot.Grammar);
+				if (Read && !Read->IsEmpty())
+				{
+					Fields.FillLot(Lot, *Read);
+				}
+			});
+		}
 		Out.LayoutSeconds = FPlatformTime::Seconds() - Started;
 		Started = FPlatformTime::Seconds();
 
@@ -1730,7 +1756,7 @@ namespace DreamCity::Project
 		// junctions open among them.
 		TArray<FDreamCityFieldStamp> Openings = DreamCity::Connections::OpeningStamps(Out.Layout.Connections);
 		Openings.Append(DreamCity::Connections::CrossingStamps(Out.Layout));
-		const FDreamCityFields Fields(City.Definition, Out.Layout, Openings);
+		Fields.AddStamps(MoveTemp(Openings));
 		Dressing.Fields = Fields.IsEmpty() ? nullptr : &Fields;
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));

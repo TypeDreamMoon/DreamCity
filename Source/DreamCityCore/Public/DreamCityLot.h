@@ -140,6 +140,12 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	TMap<FName, double> Values;
 
+	/** The city's fields as the lot has them, for its grammar's field.<Name>: each field its grammar reads that the city
+	 *  declares, read once at the lot's centre (FDreamCityFields::SampleLot) before it grows. A field not here is one the
+	 *  city does not have. */
+	UPROPERTY()
+	TMap<FName, double> Fields;
+
 	/** What the lot is for -- Home, Shop, Office, a reservation's name, a landmark's own -- as zoning chose it from its
 	 *  district's or zone's Use; none where nothing says. People and vehicles go to lots by it. */
 	UPROPERTY()
