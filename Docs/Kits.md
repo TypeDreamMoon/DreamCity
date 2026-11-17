@@ -144,9 +144,11 @@ How worn a piece is (`Grammar.md`, Terminals: `mesh(..., Grime = ...)`, by defau
 as the instance's custom data 3, from 0, clean, to 1, and how high the piece's origin stands over the ground it stands on, cm,
 as 4 -- Per Instance Custom Data nodes with those indices and a default of 0 read them. A group of pieces carries five floats
 of custom data an instance once one of them has grime, its tint white where it has none; three once one is tinted; else none,
-as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) darken a grimy piece towards
-`DirtColour` and roughen it: most at its foot, fading out `GrimeHeight` (1.8 m) over its ground -- higher here and lower there
-over the world -- with dust on what faces up, sills and ledges, in blots over the world; an instance's `Grimy` says how much
+as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) grey a grimy piece's colour by
+`GrimeWash` of it and darken it towards `DirtColour`, a dull grey-brown, before it is lit -- so that it shows in the sun and in
+the shade alike -- and roughen it: all of it at its foot, up to a fifth of `GrimeHeight` (1.7 m) over its ground, then fading
+smoothly out by it --
+higher here and lower there over the world -- with dust on what faces up, sills and ledges, in blots over the world; an instance's `Grimy` says how much
 of it a surface takes (glass half, a lamp's lens, a light's shaft and a sign's lit letters none). A piece with no grime is
 drawn as it always was, to the pixel. A piece the bake makes of triangles -- bent, or cut where its tiling ends -- and a
 grammar's polygons carry none: a surface has no custom data, and its corners' colour is the tint's and the night's.

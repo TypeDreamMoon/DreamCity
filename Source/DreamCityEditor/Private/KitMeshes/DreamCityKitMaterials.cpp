@@ -10,6 +10,7 @@
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDesaturation.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
@@ -64,19 +65,18 @@ namespace DreamCity::KitMeshes
 		const FName LedgeDustName(TEXT("LedgeDust"));
 		const FName DirtColourName(TEXT("DirtColour"));
 
-		// How much of a piece's grime shows at a point (FDreamCityInstanceGroup::Grimes): none where it has none; else most at
-		// its foot, fading up to GrimeHeight over the ground it stands on -- higher here and lower there over the world --
-		// and dust on what faces up, ledges and sills, in blots over the world. Rel is the point from the instance's origin,
-		// Rise how high that stands over its ground.
+		// How much of a piece's grime shows at a point (FDreamCityInstanceGroup::Grimes): none where it has none; else all of it
+		// at its foot, up to a fifth of GrimeHeight over the ground it stands on, then fading smoothly out by GrimeHeight --
+		// higher here and lower there over the world -- a little blotted, and dust on what faces up, ledges and sills, in blots over the world. Rel is the point from
+		// the instance's origin, Rise how high that stands over its ground.
 		const TCHAR* const GrimeMask = TEXT(
 			"if (Grime <= 0.0) { return 0.0; }\n"
 			"float h = Rel.z + Rise;\n"
-			"float reach = max(GrimeHeight * (1.0 + 0.4 * Patch), 1.0);\n"
-			"float foot = saturate(1.0 - h / reach);\n"
-			"foot *= foot;\n"
+			"float reach = max(GrimeHeight * (1.0 + 0.3 * Patch), 1.0);\n"
+			"float foot = 1.0 - smoothstep(0.2 * reach, reach, h);\n"
 			"float up = saturate(Normal.z);\n"
 			"float ledge = up * up * up * LedgeDust;\n"
-			"return saturate(Grime * Grimy) * saturate((foot + ledge) * (0.65 + 0.35 * Blot));\n");
+			"return saturate(Grime * Grimy) * saturate(foot * (0.85 + 0.15 * Blot) + ledge * (0.65 + 0.35 * Blot));\n");
 
 		// How lit a piece is at night, as Night darkens: lit or not at random by its instance -- a grammar's polygon by the
 		// random its corners carry in their colour's alpha, an instanced piece's colour white -- Share of them lit, and where
@@ -607,7 +607,7 @@ namespace DreamCity::KitMeshes
 				{ TEXT("Patch"), Noise(0.006f, 2) },
 				{ TEXT("Blot"), Noise(0.03f, 2) },
 				{ GrimyName, Scalar(GrimyName, 1.0f) },
-				{ GrimeHeightName, Scalar(GrimeHeightName, 180.0f) },
+				{ GrimeHeightName, Scalar(GrimeHeightName, 170.0f) },
 				{ LedgeDustName, Scalar(LedgeDustName, 0.45f) },
 			};
 			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
@@ -617,14 +617,19 @@ namespace DreamCity::KitMeshes
 				Added.Input.Connect(0, Input.Value);
 			}
 		}
+		// Grime works on the colour before it is lit, so it shows in the sun and in the shade alike: greyed by GrimeWash of it,
+		// then darkened towards DirtColour, a dull grey-brown.
+		UMaterialExpressionDesaturation* Washed = CastChecked<UMaterialExpressionDesaturation>(Make(UMaterialExpressionDesaturation::StaticClass()));
+		Washed->Input.Connect(0, BaseColour);
+		Washed->Fraction.Connect(0, Product(Grimed, Scalar(TEXT("GrimeWash"), 0.65f)));
 		UMaterialExpressionVectorParameter* Dirt = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
 		Dirt->ParameterName = DirtColourName;
-		Dirt->DefaultValue = FLinearColor(0.42f, 0.37f, 0.3f);
+		Dirt->DefaultValue = FLinearColor(0.36f, 0.33f, 0.29f);
 		UMaterialExpressionLinearInterpolate* Darken = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
 		Darken->ConstA = 1.0f;
 		Connect(Dirt, Darken, TEXT("B"));
 		Connect(Grimed, Darken, TEXT("Alpha"));
-		BaseColour = Product(BaseColour, Darken);
+		BaseColour = Product(Washed, Darken);
 		UMaterialExpressionLinearInterpolate* Rougher = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
 		Connect(Scalar(RoughnessName, 0.8f), Rougher, TEXT("A"));
 		Rougher->ConstB = 1.0f;
