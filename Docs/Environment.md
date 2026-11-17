@@ -52,7 +52,7 @@ unless something sets them (`DreamCity::Weather`, `DreamCityWeather.h`).
 | --- | --- |
 | `Wetness` | how wet what lies open to the sky is: all of what faces up, half of a wall, none of what faces down -- darker by `WetDarken` (0.6 at the most) and smoother, and glossy under a film of water, in sheets, where it faces up; the streets' paint and the ground's decals as smooth as the wet carriageway |
 | `Snow` | how much snow lies on what faces up: the flattest first -- none steeper than about 57 degrees, so a steep roof sheds it -- in drifts some metres across, and sooner at the foot of a piece that carries how high it stands (`Kits.md`, Grime); `SnowColour` and rougher; the paint and the decals gone where it lies over the ground |
-| `Puddles` | how far each puddle has spread: from its middle, its deepest part, out to the edge of the piece laid for it (`Kits.md`, the decal `MI_Puddle`), each as far as a draw of its own, so some fill sooner than others |
+| `Puddles` | how far each puddle has spread: from its middle, its deepest part, out towards the edge of the piece laid for it (`Kits.md`, the decal `MI_Puddle`), each as far as a draw of its own, so some fill sooner than others; even full it stops at a ragged line short of that edge and never shows the piece's square |
 
 A surface takes as much of it as its material's `Weathered` says: water none. It is all in the materials, before they are lit:
 nothing a bake keeps changes with it, and with all three at 0 every step is a lerp by nothing, so the city is drawn as it was, to

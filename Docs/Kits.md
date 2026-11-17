@@ -529,8 +529,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   solid at the middle, fading to nothing at the edge, which a coarser noise over the world makes ragged, so that two stains
   stretched alike are not one shape. Stretched to any size, a piece stays a stain. `Patch`, `Puddle` and `Gutter` are the
   same square in the master's other instances: a patch of fresher asphalt, square and nearly sharp-edged (`MI_Patch`); a
-  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`), which alone of them spreads in the rain, out to the square's
-  edge as the weather's `Puddles` says (`Environment.md`, The weather it is drawn in); and a gutter's grime, solid along X = 0 and fading out across
+  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`), which alone of them spreads in the rain, towards the square's
+  edge as the weather's `Puddles` says but never to it, its own ragged edge kept (`Environment.md`, The weather it is drawn in); and a gutter's grime, solid along X = 0 and fading out across
   X, to lay along a gutter with `Fit = Deform` (`MI_Gutter`). What lies in the ground: `Manhole`, a cover 68 cm across in its
   frame, 80 cm, 2 cm proud; `Drain`, a gully's grate 45 cm across and 75 cm along, its bars along Y over the dark under it;
   and `Cover`, a cover in a sidewalk 60 cm across and 80 cm along, framed and filled with stone as the paving round it is --

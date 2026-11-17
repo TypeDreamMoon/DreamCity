@@ -926,18 +926,22 @@ namespace DreamCity::KitMeshes
 		// How much of it there is: Opacity inside its shape -- round, square or a strip across X, from the piece's texture,
 		// solid to Softness of the way from its edge and gone at it -- the edge ragged by a noise over the world, and flecked
 		// finer within, so no two pieces are the same shape. A puddle (Pool) spreads as the collection's Puddles says, from its
-		// deepest part, its middle, out to the piece's edge, each piece as far as a draw of its own; and where snow lies over the
-		// ground (SnowCover) none of it shows. None of that while the weather is 0: the shape is as it was, to the pixel.
+		// deepest part, its middle, outwards, each piece as far as a draw of its own -- filling most of the piece but no further
+		// than a line round its corners and short of its edge, ragged as its own edge is, so that however far it spreads it never
+		// shows the piece's square; what it covered dry it covers still. Where snow lies over the ground (SnowCover) none of it
+		// shows. None of that while the weather is 0: the shape is as it was, to the pixel.
 		const FString Shaped = FString(TEXT(
 			"float2 p = float2(UV.x, -UV.y) * 2.0 - 1.0;\n"
 			"float r = lerp(length(p), max(abs(p.x), abs(p.y)), Square);\n"
 			"r = lerp(r, abs(p.x), Streak);\n"
 			"float edge = 1.0 - r + Ragged * Coarse * 0.5;\n"
+			"float fleck = 1.0 - 0.25 * Ragged * saturate(Fine);\n"
+			"float a = saturate(edge / max(Softness, 0.01)) * fleck;\n"
 			"float spread = Pool * saturate(Puddles) * (0.7 + 0.6 * Random);\n"
-			"edge += spread;\n"
-			"float a = saturate(edge / max(Softness, 0.01));\n"
-			"a *= 1.0 - 0.25 * Ragged * saturate(Fine);\n"
-			"a *= lerp(1.0, saturate((1.0 - max(abs(p.x), abs(p.y))) / 0.08), saturate(spread * 8.0));\n"
+			"float2 q = p * p;\n"
+			"float rounded = sqrt(sqrt(q.x * q.x + q.y * q.y));\n"
+			"float reach = 0.9 + 0.06 * Coarse + 0.04 * Fine;\n"
+			"a = max(a, saturate((edge + spread) / max(Softness, 0.01)) * fleck * saturate((reach - rounded) / 0.1));\n"
 			"float Up = 1.0;\n"
 			"float Foot = 0.0;\n"))
 			+ SnowCover + TEXT(
