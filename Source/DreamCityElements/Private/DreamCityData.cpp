@@ -1631,8 +1631,11 @@ namespace DreamCityDataVersion
 		Settled = 35,
 		/** The ground round its buildings: each lot's yards and ways out, and its blocks' courtyards and spare land. */
 		Yards = 36,
+		/** The fields its lots' grammars read, kept on each lot; the grime of an instance group's instances, and whether they
+		 *  are decals. */
+		Wear = 37,
 
-		Latest = Yards,
+		Latest = Wear,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1752,14 +1755,17 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 	const bool bGroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer == 0; });
 	const bool bUndergroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer < 0; });
 	const bool bBusLines = !Traffic.Lines.IsEmpty();
-	// A grammar that bends or tiles its pieces may have made some of triangles.
+	// A grammar that bends or tiles its pieces may have made some of triangles; one that reads the city's fields needs them
+	// on its lots.
 	bool bMadePieces = false;
+	bool bReadsFields = false;
 	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
 	{
 		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
 		{
 			bMadePieces |= Rule.Terminal.Fit == EDreamCityMeshFit::Deform || Rule.Terminal.Fit == EDreamCityMeshFit::Tile;
 		}
+		bReadsFields |= !DreamCity::Grammar::FieldsRead(Grammar).IsEmpty();
 	}
 	struct FAdded
 	{
@@ -1793,6 +1799,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Fills are as old as blocks: one could have laid roads in any of them.
 		{ Version::Fills, !Blocks.IsEmpty(), TEXT("what its fills laid, for keeping its small roads") },
 		{ Version::Settled, !StreetPieces.IsEmpty(), TEXT("its dressing settled among itself") },
+		{ Version::Wear, bReadsFields, TEXT("the fields its lots' grammars read") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -1920,6 +1927,11 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::GroupTints)
 	{
 		Ar << Tints;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Wear)
+	{
+		Ar << Grimes;
+		Ar << bDecal;
 	}
 	return true;
 }
@@ -2276,6 +2288,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			FDreamCityInstanceGroup& Added = Into.AddDefaulted_GetRef();
 			Added.Mesh = Group.Mesh;
 			Added.Materials = Group.Materials;
+			Added.bDecal = Group.bDecal;
 			for (const int32 Index : *Here)
 			{
 				Added.Transforms.Add(Group.Transforms[Index]);
@@ -2290,6 +2303,10 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 				if (!Group.Tints.IsEmpty())
 				{
 					Added.Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+				}
+				if (!Group.Grimes.IsEmpty())
+				{
+					Added.Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
 				}
 				Cell.Bounds += Group.Transforms[Index].GetLocation();
 			}
@@ -2387,28 +2404,50 @@ namespace DreamCity
 		}
 	}
 
-	void ApplyTints(UInstancedStaticMeshComponent& Component, const int32 First, const TConstArrayView<FVector3f> Tints)
+	void ApplyCustomData(UInstancedStaticMeshComponent& Component, const int32 First, const TConstArrayView<FVector3f> Tints, const TConstArrayView<FVector2f> Grimes)
 	{
-		if (Tints.IsEmpty() && Component.NumCustomDataFloats == 0)
+		if (Tints.IsEmpty() && Grimes.IsEmpty() && Component.NumCustomDataFloats == 0)
 		{
 			return;
 		}
-		int32 From = First;
-		if (Component.NumCustomDataFloats < 3)
-		{
-			// Every instance's custom data starts again at zero, black: the ones it had are white again.
-			Component.SetNumCustomDataFloats(3);
-			From = 0;
-		}
+		const int32 Had = Component.NumCustomDataFloats;
+		const int32 Wanted = FMath::Max(Grimes.IsEmpty() ? 3 : 5, Had);
 		const int32 Count = Component.GetInstanceCount();
-		for (int32 Index = FMath::Max(From, 0); Index < Count; ++Index)
+		if (Had < Wanted)
+		{
+			// Every instance's custom data starts again at zero, black: the ones it had keep what they carried, white and clean
+			// past it.
+			const TArray<float> Old = Component.PerInstanceSMCustomData;
+			Component.SetNumCustomDataFloats(Wanted);
+			for (int32 Index = 0; Index < FMath::Min(First, Count); ++Index)
+			{
+				float Floats[5] = { 1.0f, 1.0f, 1.0f, 0.0f, 0.0f };
+				for (int32 Kept = 0; Kept < Had && Old.IsValidIndex(Index * Had + Kept); ++Kept)
+				{
+					Floats[Kept] = Old[Index * Had + Kept];
+				}
+				Component.SetCustomData(Index, MakeArrayView(Floats, Wanted), false);
+			}
+		}
+		for (int32 Index = FMath::Max(First, 0); Index < Count; ++Index)
 		{
 			const int32 Entry = Index - First;
 			const FVector3f Tint = Entry >= 0 && Tints.IsValidIndex(Entry) ? Tints[Entry] : FVector3f::OneVector;
-			const float Floats[3] = { Tint.X, Tint.Y, Tint.Z };
-			Component.SetCustomData(Index, MakeArrayView(Floats), false);
+			const FVector2f Grime = Entry >= 0 && Grimes.IsValidIndex(Entry) ? Grimes[Entry] : FVector2f::ZeroVector;
+			const float Floats[5] = { Tint.X, Tint.Y, Tint.Z, Grime.X, Grime.Y };
+			Component.SetCustomData(Index, MakeArrayView(Floats, Wanted), false);
 		}
 		Component.MarkRenderStateDirty();
+	}
+
+	void ApplyDecal(UInstancedStaticMeshComponent& Component, const bool bDecal)
+	{
+		if (!bDecal)
+		{
+			return;
+		}
+		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component.SetCastShadow(false);
 	}
 
 	void AddWire(FDreamCitySurfaceMesh& Mesh, const FDreamCityWire& Wire)

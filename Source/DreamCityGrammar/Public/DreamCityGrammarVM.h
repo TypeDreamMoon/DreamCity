@@ -11,7 +11,8 @@
 /**
  * What a street or corner profile reads as field.<Name>: a city's fields where a place is, as a road of a class on a layer
  * sees them -- what was painted over them, what stands there, the road's class, the block, each field's default
- * (FDreamCityFields). Read from any thread while roads are dressed.
+ * (FDreamCityFields); and what ground dressed as a lot of its own reads, as the lot has them. Read from any thread while
+ * roads are dressed.
  */
 class IDreamCityFields
 {
@@ -21,6 +22,10 @@ public:
 	/** The field's value at a point of the world for a road of Class on Layer: an amount, or a kind's number. False for a
 	 *  field the city does not have. */
 	virtual bool Sample(FName Field, const FVector& Point, FName Class, int32 Layer, double& OutValue) const = 0;
+
+	/** The field's value as a lot has it, for a grammar to read as field.<Name> (FDreamCityLot::Fields). False for a field the
+	 *  city does not have. */
+	virtual bool SampleLot(FName Field, const FDreamCityLot& Lot, double& OutValue) const = 0;
 };
 
 /** What near.<what> measures to, in a street, corner or gore profile. */
@@ -118,6 +123,27 @@ namespace DreamCity::RoadValues
 
 	/** 1 where the road has a title to write on its name plates, else 0. */
 	inline const FName Titled = TEXT("titled");
+
+	/** How wide the strip by each kerb cars park in is, as the road's class says; 0 where nobody parks. */
+	inline const FName Parking = TEXT("parking");
+
+	/** How steeply the piece of road climbs the way the profile runs along it, from its start to its end, per cent. */
+	inline const FName Grade = TEXT("grade");
+
+	/** How far along the road, the way the profile runs along it, the piece starts from where the road does: what paving laid
+	 *  along the whole road is measured from, and the scatters over the piece are laid from. */
+	inline const FName U = TEXT("u");
+}
+
+/** What a street profile measures from the middle of a scope's box across its road, as dist.<name>, cm. A grammar measures
+ *  in plan to the nearest edge of its lot of a face category or with a tag, as dist.Front or dist.wall. */
+namespace DreamCity::ScopeDistances
+{
+	/** To the nearer kerb: an edge of the carriageway, or the kerb a corner or a stop runs along. */
+	inline const FName Kerb = TEXT("kerb");
+
+	/** To the nearer street line. */
+	inline const FName Line = TEXT("line");
 }
 
 /**
@@ -302,6 +328,14 @@ namespace DreamCity::Grammar
 	 */
 	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
+	/** The field a piece that says no Grime is as grimy as its place is let go by: 1 - field.Upkeep (City.md, The district's
+	 *  character). */
+	inline const FName UpkeepField = TEXT("Upkeep");
+
+	/** The city's fields a grammar reads, each once, sorted -- Upkeep too where one of its meshes says no Grime: what a lot it
+	 *  grows must have in FDreamCityLot::Fields before it grows. */
+	DREAMCITYGRAMMAR_API TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar);
 
 	/** The identity of a scope: H(Scope, root, path), root being the building, a shared wall or a road. */
 	DREAMCITYGRAMMAR_API FDreamCityId ScopeId(const FDreamCityId& Root, FStringView Path);

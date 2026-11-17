@@ -507,6 +507,7 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 		Component->SetMaterial(0, MaterialFor(DreamCityDrawing::BoxKind, FString()));
 	}
 	DreamCity::ApplyMaterials(*Component, Group.Materials);
+	DreamCity::ApplyDecal(*Component, Group.bDecal);
 	Component->RegisterComponent();
 	return Component;
 }
@@ -597,9 +598,12 @@ int32 UDreamCityRuntimeComponent::AddPending(const int32 Budget)
 		const int32 Count = FMath::Min(Left, Budget - Added);
 		const int32 First = Component->GetInstanceCount();
 		Component->AddInstances(TArray<FTransform>(Front.Transforms.GetData() + Front.Next, Count), /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
-		if (Front.Tints.Num() >= Front.Next + Count)
+		const bool bTints = Front.Tints.Num() >= Front.Next + Count;
+		const bool bGrimes = Front.Grimes.Num() >= Front.Next + Count;
+		if (bTints || bGrimes)
 		{
-			DreamCity::ApplyTints(*Component, First, MakeArrayView(Front.Tints.GetData() + Front.Next, Count));
+			DreamCity::ApplyCustomData(*Component, First, bTints ? MakeArrayView(Front.Tints.GetData() + Front.Next, Count) : TConstArrayView<FVector3f>(),
+				bGrimes ? MakeArrayView(Front.Grimes.GetData() + Front.Next, Count) : TConstArrayView<FVector2f>());
 		}
 		Front.Next += Count;
 		Added += Count;
@@ -672,15 +676,17 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		FDreamCityCellPieces& Pieces = Cell.StreetPieces.AddDefaulted_GetRef();
 		Pieces.Mesh = Group.Mesh;
 		Pieces.Materials = Group.Materials;
+		Pieces.bDecal = Group.bDecal;
 		Pieces.Component = NewPieces(Group);
 		if (Pieces.Component)
 		{
 			Pieces.Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
-			DreamCity::ApplyTints(*Pieces.Component, 0, Group.Tints);
+			DreamCity::ApplyCustomData(*Pieces.Component, 0, Group.Tints, Group.Grimes);
 		}
 		Pieces.Instances = Group.Instances;
 		Pieces.Lots = Group.Lots;
 		Pieces.Tints = Group.Tints;
+		Pieces.Grimes = Group.Grimes;
 		Pieces.Baked = Group.Transforms;
 	}
 	return true;
@@ -731,12 +737,16 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		FDreamCityRuntimeCell& Cell = Cells.FindChecked(Batch.Key);
 		for (FDreamCityInstanceGroup& Group : Batch.Value->Groups)
 		{
-			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each) { return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials; });
+			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each)
+			{
+				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal;
+			});
 			if (!Pieces)
 			{
 				Pieces = &Cell.Pieces.AddDefaulted_GetRef();
 				Pieces->Mesh = Group.Mesh;
 				Pieces->Materials = Group.Materials;
+				Pieces->bDecal = Group.bDecal;
 				Pieces->Component = NewPieces(Group);
 				++Phases.NewComponents;
 			}
@@ -747,6 +757,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Add.Component = Pieces->Component;
 				Add.Transforms = Group.Transforms;
 				Add.Tints = Group.Tints;
+				Add.Grimes = Group.Grimes;
 				PendingCount += Group.Transforms.Num();
 			}
 			// Tints run beside the pieces once one is tinted, the others white.
@@ -759,6 +770,15 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
 				{
 					Pieces->Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+				}
+			}
+			// And grime once one has some, the others none.
+			if (!Group.Grimes.IsEmpty() || !Pieces->Grimes.IsEmpty())
+			{
+				Pieces->Grimes.SetNumZeroed(Pieces->Baked.Num());
+				for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+				{
+					Pieces->Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
 				}
 			}
 			Pieces->Instances.Append(Group.Instances);

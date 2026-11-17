@@ -50,6 +50,14 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	/** Each piece's tint, linear, once one of them is tinted; empty when none is. */
 	UPROPERTY()
 	TArray<FVector3f> Tints;
+
+	/** Each piece's grime and how high it stands over its ground, once one of them has grime; empty when none has. */
+	UPROPERTY()
+	TArray<FVector2f> Grimes;
+
+	/** Its pieces are decals: nothing collides with them, and they cast no shadow. */
+	UPROPERTY()
+	bool bDecal = false;
 };
 
 /**

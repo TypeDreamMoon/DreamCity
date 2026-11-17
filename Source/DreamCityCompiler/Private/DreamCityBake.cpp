@@ -92,6 +92,8 @@ namespace DreamCityBakePrivate
 			Fingerprint.Put(Instance.Materials);
 			Fingerprint.Put(Instance.bTinted);
 			Fingerprint.Put(Instance.Tint);
+			Fingerprint.Put(Instance.Grime);
+			Fingerprint.Put(Instance.Rise);
 			Fingerprint.Put(Instance.Clip);
 			// What bends its mesh, if anything: by what it is, not by where the table holds it.
 			const bool bBent = Building.Deforms.IsValidIndex(Instance.Deform);

@@ -323,13 +323,13 @@ bool FDreamCityTintCustomDataTest::RunTest(const FString& Parameters)
 {
 	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>();
 	Component->AddInstances({ FTransform(FVector(0, 0, 0)), FTransform(FVector(100, 0, 0)) }, false);
-	DreamCity::ApplyTints(*Component, 0, {});
+	DreamCity::ApplyCustomData(*Component, 0, {});
 	TestEqual(TEXT("no tints, no custom data"), Component->NumCustomDataFloats, 0);
 
 	// Two more, the first of them red: the two there before are white.
 	const int32 First = Component->GetInstanceCount();
 	Component->AddInstances({ FTransform(FVector(200, 0, 0)), FTransform(FVector(300, 0, 0)) }, false);
-	DreamCity::ApplyTints(*Component, First, { FVector3f(0.5f, 0.1f, 0.05f) });
+	DreamCity::ApplyCustomData(*Component, First, { FVector3f(0.5f, 0.1f, 0.05f) });
 	const TArray<float> Expected = { 1, 1, 1, 1, 1, 1, 0.5f, 0.1f, 0.05f, 1, 1, 1 };
 	TestEqual(TEXT("three floats an instance"), Component->NumCustomDataFloats, 3);
 	TestTrue(TEXT("the red one red, the others white"), Component->PerInstanceSMCustomData == Expected);
@@ -337,9 +337,17 @@ bool FDreamCityTintCustomDataTest::RunTest(const FString& Parameters)
 	// One more without a tint, once the mesh carries them: white, not black.
 	const int32 Then = Component->GetInstanceCount();
 	Component->AddInstance(FTransform(FVector(400, 0, 0)));
-	DreamCity::ApplyTints(*Component, Then, {});
+	DreamCity::ApplyCustomData(*Component, Then, {});
 	TestTrue(TEXT("an untinted one added later is white"), Component->PerInstanceSMCustomData.Num() == 15
 		&& Component->PerInstanceSMCustomData[12] == 1.0f && Component->PerInstanceSMCustomData[13] == 1.0f && Component->PerInstanceSMCustomData[14] == 1.0f);
+
+	// One with grime: five floats an instance from then on, its tint white, the others white and clean as they were.
+	const int32 Grimed = Component->GetInstanceCount();
+	Component->AddInstance(FTransform(FVector(500, 0, 0)));
+	DreamCity::ApplyCustomData(*Component, Grimed, {}, { FVector2f(0.8f, 120.0f) });
+	const TArray<float> WithGrime = { 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0.5f, 0.1f, 0.05f, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0.8f, 120.0f };
+	TestEqual(TEXT("five floats an instance once one has grime"), Component->NumCustomDataFloats, 5);
+	TestTrue(TEXT("its grime and rise in 3 and 4, and the tints the others had kept"), Component->PerInstanceSMCustomData == WithGrime);
 	return true;
 }
 

@@ -230,13 +230,13 @@ namespace DreamCityActorPrivate
 
 	/** A fingerprint of how a piece is drawn: where it stands, and its tint. Component by component: a transform's own
 	 *  memory holds lanes nothing reads. */
-	uint64 PieceFingerprintOf(const FTransform& Transform, const FVector3f* Tint)
+	uint64 PieceFingerprintOf(const FTransform& Transform, const FVector3f* Tint, const FVector2f* Grime)
 	{
 		const FVector Location = Transform.GetLocation();
 		const FQuat Rotation = Transform.GetRotation();
 		const FVector Scale = Transform.GetScale3D();
 		const double Values[] = { Location.X, Location.Y, Location.Z, Rotation.X, Rotation.Y, Rotation.Z, Rotation.W, Scale.X, Scale.Y, Scale.Z,
-			Tint ? Tint->X : -1.0, Tint ? Tint->Y : -1.0, Tint ? Tint->Z : -1.0 };
+			Tint ? Tint->X : -1.0, Tint ? Tint->Y : -1.0, Tint ? Tint->Z : -1.0, Grime ? Grime->X : -1.0, Grime ? Grime->Y : -1.0 };
 		return FXxHash64::HashBuffer(Values, sizeof(Values)).Hash;
 	}
 
@@ -250,6 +250,10 @@ namespace DreamCityActorPrivate
 		{
 			Key += TEXT('|');
 			Key += Material;
+		}
+		if (Group.bDecal)
+		{
+			Key += TEXT("|decal");
 		}
 		return Key;
 	}
@@ -509,16 +513,18 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 {
 	using namespace DreamCityActorPrivate;
 	const bool bTinted = !Group.Tints.IsEmpty();
+	const bool bGrimed = !Group.Grimes.IsEmpty();
 	TArray<uint64> Wanted;
 	Wanted.Reserve(Group.Transforms.Num());
 	for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
 	{
-		Wanted.Add(PieceFingerprintOf(Group.Transforms[Index], bTinted && Group.Tints.IsValidIndex(Index) ? &Group.Tints[Index] : nullptr));
+		Wanted.Add(PieceFingerprintOf(Group.Transforms[Index], bTinted && Group.Tints.IsValidIndex(Index) ? &Group.Tints[Index] : nullptr,
+			bGrimed && Group.Grimes.IsValidIndex(Index) ? &Group.Grimes[Index] : nullptr));
 	}
 
 	// What is drawn already and still wanted stays; what is not wanted any more goes; what is new is added. A group whose
-	// pieces came to be tinted, or no longer are, is drawn again whole.
-	if (Out.Component && Out.bTinted != bTinted)
+	// pieces came to be tinted or grimed, or no longer are, is drawn again whole.
+	if (Out.Component && (Out.bTinted != bTinted || Out.bGrimed != bGrimed))
 	{
 		LastDraw.Removed += Out.Drawn.Num();
 		DestroyPieces(Out);
@@ -575,11 +581,12 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 			const int32 Slot = Gone[Gone.Num() - 1 - Move];
 			const int32 Index = Fresh[Move];
 			Out.Component->UpdateInstanceTransform(Slot, Group.Transforms[Index], /*bWorldSpace=*/false, /*bMarkRenderStateDirty=*/false, /*bTeleport=*/true);
-			if (bTinted)
+			if (bTinted || bGrimed)
 			{
 				const FVector3f Tint = Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector;
-				const float Floats[3] = { Tint.X, Tint.Y, Tint.Z };
-				Out.Component->SetCustomData(Slot, MakeArrayView(Floats), false);
+				const FVector2f Grime = Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector;
+				const float Floats[5] = { Tint.X, Tint.Y, Tint.Z, Grime.X, Grime.Y };
+				Out.Component->SetCustomData(Slot, MakeArrayView(Floats, bGrimed ? 5 : 3), false);
 			}
 			Out.Drawn[Slot] = Wanted[Index];
 		}
@@ -630,15 +637,21 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 			Piece->SetMaterial(0, PreviewMaterial(DreamCityDrawing::BoxKind, FString()));
 		}
 		DreamCity::ApplyMaterials(*Piece, Group.Materials);
-		// Its collision comes once the city stops changing.
+		// Its collision comes once the city stops changing; a decal's never.
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		DreamCity::ApplyDecal(*Piece, Group.bDecal);
 		Piece->RegisterComponent();
-		Unsettled.Add(Piece);
+		if (!Group.bDecal)
+		{
+			Unsettled.Add(Piece);
+		}
 		Out.Component = Piece;
 		Out.bTinted = bTinted;
+		Out.bGrimed = bGrimed;
 	}
 	TArray<FTransform> Transforms;
 	TArray<FVector3f> Tints;
+	TArray<FVector2f> Grimes;
 	Transforms.Reserve(Fresh.Num());
 	for (const int32 Index : Fresh)
 	{
@@ -648,9 +661,13 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 		{
 			Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
 		}
+		if (bGrimed)
+		{
+			Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
+		}
 	}
 	const int32 First = Out.Component->GetInstanceCount();
 	Out.Component->AddInstances(Transforms, false);
-	DreamCity::ApplyTints(*Out.Component, First, Tints);
+	DreamCity::ApplyCustomData(*Out.Component, First, Tints, Grimes);
 	LastDraw.Added += Fresh.Num();
 }

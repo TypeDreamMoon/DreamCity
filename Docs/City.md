@@ -246,7 +246,9 @@ are its district's when it gives none), each landmark and its `Grammar`, the `Gr
 `Tests/City/Island.dct`, the modern island city the demo test builds and draws, is a whole city written this way;
 `Library/cities/Island.dct` is the same city with its splines drawn point by point. `Library/cities/Medieval.dct` is
 a walled market town: four roads enter it through the gates of its wall, an organic old town inside holds a market, a
-castle and a cathedral reserved by place, and fields lie outside. `Project.md` compiles a city together with the
+castle and a cathedral reserved by place, and fields lie outside. `Library/cities/Wards.dct` is two wards side by side on
+one grid, one kept and well off, the other let go, poorer and old: the same streets and buildings, the one's clean and the
+other's strewn, stained and grimy (The district's character, below). `Project.md` compiles a city together with the
 grammars and kits it names.
 
 ```text
@@ -767,7 +769,8 @@ carriageway at a sharp corner; a corner's sidewalk is drawn without the face and
 
 What the pieces along a street are, where they stand -- whether a rail is broken, a verge gravel or grass,
 how busy a sidewalk is -- is a field of the city's, which a street or corner profile reads as `field.<Name>` where it
-lays each piece (`Grammar.md`, Street profiles). The city declares each:
+lays each piece (`Grammar.md`, Street profiles), and a building's grammar, or a plaza's or a park's, as its lot has it.
+The city declares each:
 
 ```text
 field Damage   = amount(Default = 0);
@@ -787,6 +790,33 @@ damage, no shoulder -- holds that 0 against what the city would give, while rubb
 show again: the two are not the same. A paint layer of a field's name holding the wrong thing -- weights, or amounts for
 kinds -- is not read, with a warning (`DCT8006`). A field cannot take the name of a class's or a district's own value
 (`Width`, `Height`, ...), and a value of one the city does not declare, or a kind it does not name, is an error.
+
+A lot reads the fields its grammar reads once, before it grows, at the centre of its footprint -- where a zone asks of a
+lot -- on the ground (`FDreamCityFields::SampleLot`): what a hand painted there, over what its own district gives -- a lot
+in no district, a plaza or a park or a landmark's, takes the district of the lot nearest as a street does -- else the
+default; neither a road's class nor what stands there, which are the streets'. The values are kept on the lot
+(`FDreamCityLot::Fields`), with the asset, so the same lot grows the same building in the bake, the Expand Building node and
+a city grown at run time; a district's field changed, or paint laid, grows again only the lots whose value it changes
+(`DreamCity.Grammar.Fields.ADistrictsFieldChangedGrowsOnlyItsLotsAgain`).
+
+#### The district's character
+
+How kept, how well off, how old and how busy a place is are fields like any other, which a city declares if it wants them.
+The library's grammars and profiles read these four by these names, each an amount:
+
+```text
+field Upkeep   = amount(Default = 1);    // how well it is kept: 0 let go, 1 kept
+field Wealth   = amount(Default = 0.5);  // how well off: 0 poor, 1 rich
+field Age      = amount(Default = 0.5);  // how old what stands is: 0 new, 1 old
+field Commerce = amount(Default = 0);    // how much trade: 0 none, 1 the busiest
+```
+
+A district gives each its value -- `district Docks { ...; Upkeep = 0.2; Wealth = 0.3; Age = 0.8; }` -- a hand paints them
+over it, and a zone that names a district gives the district's. The city itself reads one of them: a piece whose rule says
+no `Grime` is as grimy as its place is let go, `1 - Upkeep` -- its lot's, or along a road where it is laid (`Grammar.md`,
+Terminals) -- so a city that declares `Upkeep` has its let-go districts drawn dirtier at the foot of their walls and on their
+ledges, and one that does not is drawn as it was.
+
 
 ### Ways out
 
@@ -1141,7 +1171,9 @@ lot of its own, in no block's lots (its `Use` `Plaza` or `Park`, its edges all s
 its own -- a piece after the largest `H(Lot, the ground's identity, "piece", k)`; a sliver under a square metre is none), at
 the height it is drawn at;
 where it follows ground of its own, each piece it places, each polygon and each place it marks stands on the ground where it
-lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
+lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. It reads
+the city's fields as a building's lot does, once, at its middle, the district of the lot nearest giving it theirs (Fields
+above), so a square in a let-go district is strewn with more litter and its benches are grimier. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
 (`DreamCity.City.Parks.OpenGroundIsDressedWithTheCitysGrammars`). A grammar no import holds is said (`DCT2092`, a warning).
 
 The open ground is dressed as the city is built, after its streets (`DreamCity::DressOpenGround`, `DreamCityGroundDressing.h`):

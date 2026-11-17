@@ -149,18 +149,26 @@ bool FDreamCityPreviewRedrawTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("drawn again, the city is what drawing it afresh is"), Different, 0);
 
-	// Collision, once settled.
+	// Collision, once settled -- but for decals, which nothing collides with.
 	Actor->SettleCollision(MAX_int32);
 	TestTrue(TEXT("settled, every piece has its collision"), Actor->HasCollision());
 	bool bAllCollide = true;
+	bool bDecalsDoNot = true;
 	for (const TPair<FIntPoint, FDreamCityPreviewCell>& Cell : Actor->GetPreviewCells())
 	{
 		for (const TPair<FString, FDreamCityPreviewPieces>& Each : Cell.Value.Pieces)
 		{
-			bAllCollide &= !Each.Value.Component || Each.Value.Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision;
+			const bool bCollides = Each.Value.Component && Each.Value.Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision;
+			if (Each.Key.EndsWith(TEXT("|decal")))
+			{
+				bDecalsDoNot &= !bCollides;
+				continue;
+			}
+			bAllCollide &= !Each.Value.Component || bCollides;
 		}
 	}
 	TestTrue(TEXT("and every instanced mesh says so"), bAllCollide);
+	TestTrue(TEXT("but a decal's, which nothing collides with"), bDecalsDoNot);
 
 	// The ground is there to drop actors on from the start: its surfaces collide as they are.
 	bool bGroundCollides = true;

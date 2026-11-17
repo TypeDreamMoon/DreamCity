@@ -105,17 +105,28 @@ bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 			{
 				Box += Slot.MeshRotation.RotateVector(FVector((Corner & 1) ? Bounds.Max.X : Bounds.Min.X, (Corner & 2) ? Bounds.Max.Y : Bounds.Min.Y, (Corner & 4) ? Bounds.Max.Z : Bounds.Min.Z));
 			}
-			TestTrue(*FString::Printf(TEXT("%s fills its box: %s about %s, the mesh %s"), *What, *Slot.Size.ToString(), *Slot.Pivot.ToString(), *Box.ToString()),
-				Box.GetSize().Equals(Slot.Size, 0.01) && Box.Min.Equals(-Slot.Pivot, 0.01));
+			// A decal is a flat piece facing up out of its box's top.
+			if (Slot.bDecal)
+			{
+				TestTrue(*FString::Printf(TEXT("%s lies flat on its box's top: %s about %s, the mesh %s"), *What, *Slot.Size.ToString(), *Slot.Pivot.ToString(), *Box.ToString()),
+					FMath::IsNearlyEqual(Box.GetSize().X, Slot.Size.X, 0.01) && FMath::IsNearlyEqual(Box.GetSize().Y, Slot.Size.Y, 0.01) && Box.GetSize().Z < 0.01
+					&& FVector2D(Box.Min).Equals(-FVector2D(Slot.Pivot), 0.01) && FMath::IsNearlyEqual(Box.Min.Z, Slot.Size.Z - Slot.Pivot.Z, 0.01));
+			}
+			else
+			{
+				TestTrue(*FString::Printf(TEXT("%s fills its box: %s about %s, the mesh %s"), *What, *Slot.Size.ToString(), *Slot.Pivot.ToString(), *Box.ToString()),
+					Box.GetSize().Equals(Slot.Size, 0.01) && Box.Min.Equals(-Slot.Pivot, 0.01));
+			}
 
-			// Drawn with the library's materials, and as Nanite, which keeps the faces of mirrored pieces out.
+			// Drawn with the library's materials, and as Nanite, which keeps the faces of mirrored pieces out -- but a decal, which
+			// Nanite does not draw.
 			for (const FStaticMaterial& Material : Mesh->GetStaticMaterials())
 			{
 				TestTrue(*FString::Printf(TEXT("%s's %s is a library material"), *What, *Material.MaterialSlotName.ToString()),
 					Material.MaterialInterface && Material.MaterialInterface->GetPathName().StartsWith(TEXT("/DreamCity/")));
 			}
 #if WITH_EDITORONLY_DATA
-			TestTrue(*FString::Printf(TEXT("%s is Nanite"), *What), Mesh->GetNaniteSettings().bEnabled);
+			TestTrue(*FString::Printf(TEXT("%s is Nanite but for a decal"), *What), Mesh->GetNaniteSettings().bEnabled != Slot.bDecal);
 #endif
 		}
 	}

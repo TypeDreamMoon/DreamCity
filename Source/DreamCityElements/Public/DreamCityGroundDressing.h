@@ -22,8 +22,10 @@ namespace DreamCity
 	 * there, against the lot's BaseZ -- a polygon by a point surely inside it, the point of it farthest from its edges seen from
 	 * above (its pole, to a centimetre; one with no area seen from above, the mean of its points), and a piece by where its
 	 * mesh stands; what it places off Ground -- in none of its rings, or in one of its holes -- is left out, judged at the
-	 * same places. Its Source is Source, its Lot the lot's identity, its Profile the grammar's name; the grammar's diagnostics
-	 * are kept in its Output. A pure function of its inputs.
+	 * same places. Where Options carry the city's fields the lot has them as a building's lot does
+	 * (IDreamCityFields::SampleLot), each its grammar reads; else it keeps its own. Its Source is Source, its Lot the lot's
+	 * identity, its Profile the grammar's name; the grammar's diagnostics are kept in its Output. A pure function of its
+	 * inputs.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityDressedStreet DressGround(const FDreamCityLayout& Layout, const FDreamCityFittedGround& Fitted, const FDreamCityLot& Lot,
 		FDreamCityDressingGround Ground, int32 Block, bool bFollow, EDreamCityDressingSource Source, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit,

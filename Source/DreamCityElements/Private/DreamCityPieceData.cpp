@@ -23,6 +23,8 @@ namespace DreamCity
 		FPCGMetadataAttribute<int64>* Instances = Domain.CreateAttribute<int64>(InstanceId, 0, false, false);
 		FPCGMetadataAttribute<int64>* Lots = Domain.CreateAttribute<int64>(LotId, 0, false, false);
 		FPCGMetadataAttribute<FVector>* Tints = Domain.CreateAttribute<FVector>(Tint, FVector::OneVector, false, false);
+		FPCGMetadataAttribute<float>* Grimes = Domain.CreateAttribute<float>(Grime, 0.0f, false, false);
+		FPCGMetadataAttribute<float>* Rises = Domain.CreateAttribute<float>(Rise, 0.0f, false, false);
 		TArray<FPCGMetadataAttribute<FSoftObjectPath>*> Materials;
 		int32 Slots = MinimumMaterialAttributes;
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -57,6 +59,11 @@ namespace DreamCity
 			if (Piece.bTinted)
 			{
 				Tints->SetValue(Entries[Index], FVector(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B));
+			}
+			if (Piece.Grime > 0.0f)
+			{
+				Grimes->SetValue(Entries[Index], Piece.Grime);
+				Rises->SetValue(Entries[Index], Piece.Rise);
 			}
 		}
 	}

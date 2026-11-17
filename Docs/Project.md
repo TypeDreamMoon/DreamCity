@@ -12,9 +12,11 @@ The library holds cities to start from: `@dreamcity/cities/Island`, the modern i
 drawn point by point, its grammars (`@dreamcity/grammars/Kyoto.dcg`, `NY_Tower.dcg`) and their kits
 (`@dreamcity/kits/Kyoto_A`, `Tower`), the street profiles its arterials and collectors are dressed with
 (`@dreamcity/grammars/Streets.dcg`, from `@dreamcity/kits/Street`) and the yards its homes are dressed with
-(`@dreamcity/grammars/Yards.dcg`, from `@dreamcity/kits/Yard`); and `@dreamcity/cities/Medieval`, a walled market town with
+(`@dreamcity/grammars/Yards.dcg`, from `@dreamcity/kits/Yard`); `@dreamcity/cities/Medieval`, a walled market town with
 its fields, built by `@dreamcity/grammars/Medieval.dcg` from `@dreamcity/kits/Medieval`, its old town's yards dressed with the
-same yards. The kits' slots name meshes and materials in the
+same yards; and `@dreamcity/cities/Wards`, two wards on one grid, one kept and one let go, their streets, buildings and
+squares by `@dreamcity/grammars/Wards.dcg` (`City.md`, The district's character). The kits' slots name meshes and materials
+in the
 plugin's own content, made by `dcc.ps1 kitmeshes` (`Kits.md`).
 
 ## Compiling

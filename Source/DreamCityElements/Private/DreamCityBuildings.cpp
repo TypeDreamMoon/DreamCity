@@ -116,14 +116,19 @@ FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Mater
 	return (*Surfaces)[*Found];
 }
 
-FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials)
+FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials, const bool bDecal)
 {
-	// A group is a mesh made of given materials: the key holds both, a character no path has between them.
+	// A group is a mesh made of given materials, drawn as a decal or not: the key holds them all, a character no path has
+	// between them.
 	FString Key = Mesh;
 	for (const FString& Material : Materials)
 	{
 		Key += TEXT('|');
 		Key += Material;
+	}
+	if (bDecal)
+	{
+		Key += TEXT("|decal");
 	}
 	int32* Found = GroupOf.Find(Key);
 	if (!Found)
@@ -131,6 +136,7 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 		FDreamCityInstanceGroup& Added = Instances->AddDefaulted_GetRef();
 		Added.Mesh = Mesh;
 		Added.Materials = TArray<FString>(Materials.GetData(), Materials.Num());
+		Added.bDecal = bDecal;
 		if (const int32* Expected = ExpectedPieces.Find(Key))
 		{
 			Added.Transforms.Reserve(*Expected);
@@ -144,11 +150,12 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 
 void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
 {
-	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials);
+	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials, Piece.bDecal);
 	Group.Transforms.Add(Piece.Transform);
 	Group.Instances.Add(Piece.Instance);
 	Group.Lots.Add(Lot);
-	// Tints run beside the transforms once a piece of the group has one, the pieces without white.
+	// Tints run beside the transforms once a piece of the group has one, the pieces without white; and grime once one has
+	// some, the pieces without none.
 	if (Piece.bTinted || !Group.Tints.IsEmpty())
 	{
 		while (Group.Tints.Num() < Group.Transforms.Num() - 1)
@@ -156,6 +163,14 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 			Group.Tints.Add(FVector3f::OneVector);
 		}
 		Group.Tints.Add(Piece.bTinted ? FVector3f(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B) : FVector3f::OneVector);
+	}
+	if (Piece.Grime > 0.0f || !Group.Grimes.IsEmpty())
+	{
+		while (Group.Grimes.Num() < Group.Transforms.Num() - 1)
+		{
+			Group.Grimes.Add(FVector2f::ZeroVector);
+		}
+		Group.Grimes.Add(Piece.Grime > 0.0f ? FVector2f(Piece.Grime, Piece.Rise) : FVector2f::ZeroVector);
 	}
 }
 
@@ -177,7 +192,7 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 	}
 	for (const FDreamCityInstanceGroup& Part : OtherGroups)
 	{
-		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials);
+		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials, Part.bDecal);
 		const int32 Before = Group.Transforms.Num();
 		Group.Transforms.Append(Part.Transforms);
 		Group.Instances.Append(Part.Instances);
@@ -199,6 +214,18 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 			else
 			{
 				Group.Tints.Append(Part.Tints);
+			}
+		}
+		if (!Part.Grimes.IsEmpty() || !Group.Grimes.IsEmpty())
+		{
+			Group.Grimes.SetNumZeroed(Before);
+			if (Part.Grimes.IsEmpty())
+			{
+				Group.Grimes.AddZeroed(Part.Transforms.Num());
+			}
+			else
+			{
+				Group.Grimes.Append(Part.Grimes);
 			}
 		}
 	}
@@ -284,7 +311,12 @@ namespace DreamCity
 				Piece.Instance = Instance.Instance;
 				Piece.bTinted = Instance.bTinted;
 				Piece.Tint = Instance.Tint;
+				Piece.Grime = Instance.Grime;
+				// A piece moved by hand stands as much higher over its ground as it was moved up.
+				Piece.Rise = Instance.Rise + (Override ? static_cast<float>(Piece.Transform.GetLocation().Z - Instance.Transform.GetLocation().Z) : 0.0f);
 				Piece.Clip = Instance.Clip;
+				const int32 SlotOf = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
+				Piece.bDecal = SlotOf != INDEX_NONE && Kit->Slots[SlotOf].bDecal;
 				if (Deform && !Piece.Mesh.IsEmpty())
 				{
 					const TSharedRef<FDreamCityPlacedBend> Bend = MakeShared<FDreamCityPlacedBend>();

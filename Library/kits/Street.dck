@@ -33,9 +33,9 @@ kit "@dreamcity/kits/Street"
     DirectionArm   { Mesh = "/DreamCity/Kits/Street/SM_DirectionArm";   Size = (600cm, 18cm, 18cm);  Pivot = (0, 0, 0); Up = Y; Material = Paint; Tags = "sign"; }
     DirectionPlate { Mesh = "/DreamCity/Kits/Street/SM_DirectionPlate"; Size = (440cm, 12cm, 240cm); Pivot = (0, 0, 0); Up = Y; Material = Paint; Tags = "sign"; }
 
-    // A stain on the ground, a slab a metre square and a centimetre thick, solid at its middle and ragged to nothing at its edge: oil or
-    // grime, drawn once per road. Stretch it to the size of the stain.
-    Stain { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = Grime; Tags = ("stain", "decal"); }
+    // A stain on the ground, a decal a metre square laid a centimetre up, solid at its middle and ragged to nothing at its edge:
+    // oil or grime, drawn once per road. Stretch it to the size of the stain.
+    Stain { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = Grime; Tags = "stain"; Decal = true; }
 
     // Traffic signs on their posts, as the traffic lights face: a stop sign, an octagon with STOP across it, and a give-way
     // sign, a triangle point down -- Start's facing back along -Y, for traffic coming along +Y by a corner's start, and
@@ -73,4 +73,30 @@ kit "@dreamcity/kits/Street"
     // A short post that keeps vehicles off a corner's sidewalk, 80 cm high: dark, amber and dark bands in turn over its upper
     // part. The library's corner profiles stand a row of them along the kerb where corner.posts says.
     HazardPost { Mesh = "/DreamCity/Kits/Street/SM_HazardPost"; Size = (16cm, 16cm, 80cm); Pivot = (8cm, 8cm, 0); Up = Y; Tags = "post"; }
+
+    // More decals on the ground, the stain's flat square in other materials: a patch of fresher asphalt, square and nearly
+    // sharp-edged; a puddle, dark and mirror-smooth; and a gutter's grime, solid along the kerb's side, X = 0, and fading out
+    // across X, to lay along a gutter with Fit = Deform.
+    Patch  { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Patch"; Decal = true; }
+    Puddle { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Puddle"; Decal = true; }
+    Gutter { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Gutter"; Decal = true; }
+
+    // What lies in the ground: a manhole's cover in its frame, 80 cm across; a gully's grate by the kerb, 45 cm across and
+    // 75 cm along; and a cover in a sidewalk, 60 cm across and 80 cm along, filled with stone as its paving is.
+    Manhole { Mesh = "/DreamCity/Kits/Street/SM_Manhole"; Size = (80cm, 80cm, 2cm);   Pivot = (40cm, 40cm, 0);     Up = Y; }
+    Drain   { Mesh = "/DreamCity/Kits/Street/SM_Drain";   Size = (45cm, 75cm, 2cm);   Pivot = (22.5cm, 37.5cm, 0); Up = Y; }
+    Cover   { Mesh = "/DreamCity/Kits/Street/SM_Cover";   Size = (60cm, 80cm, 1.5cm); Pivot = (30cm, 40cm, 0);     Up = Y; }
+
+    // What is dropped and blows about, for a grammar to scatter: a fallen leaf, a sheet of paper folded across, a cigarette's
+    // end -- matte card each, a leaf tinted with the dull browns and ochres of fallen leaves, paper grey-white or beige.
+    Leaf  { Mesh = "/DreamCity/Kits/Street/SM_Leaf";  Size = (12cm, 8cm, 1.5cm);   Pivot = (6cm, 4cm, 0);      Up = Y; }
+    Paper { Mesh = "/DreamCity/Kits/Street/SM_Paper"; Size = (16cm, 21cm, 2cm);    Pivot = (8cm, 10.5cm, 0);   Up = Y; }
+    Butt  { Mesh = "/DreamCity/Kits/Street/SM_Butt";  Size = (3.2cm, 0.8cm, 0.8cm); Pivot = (1.6cm, 0.4cm, 0); Up = Y; }
+
+    color Rust  = "#6F5440";
+    color Ochre = "#8A7550";
+    color Umber = "#5E4E3C";
+    color Sere  = "#857B62";
+    color Chalk = "#D6D4CE";
+    color Bone  = "#CEC4AE";
 }

@@ -18,7 +18,7 @@ profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m
     Bare -> nil
     RightGrime -> translate(0.8m .. max(0.8m, (road.width - road.median) * 0.5 - 2.4m), 0, 0) size(1m .. 1.6m, 1.2m .. 2.4m, 1cm) Stain
     LeftGrime  -> translate(min(road.width - 2.4m, (road.width + road.median) * 0.5 + 0.8m) .. road.width - 2.4m, 0, 0) size(1m .. 1.6m, 1.2m .. 2.4m, 1cm) Stain
-    Stain -> mesh(Kit.Stain, Fit = Deform)
+    Stain -> mesh(Kit.Stain, Fit = Stretch)
     RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Edge]"
     LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][Path]"
     Edge(Size = 30cm) -> nil
@@ -101,7 +101,7 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Grime(Size = 2.4m) -> { Spot: 1, Bare: 3 }
     Bare -> nil
     Spot -> translate(0.6m .. max(0.6m, road.width - 2.2m), 0, 0) size(0.8m .. 1.4m, 1m .. 2.2m, 1cm) Stain
-    Stain -> mesh(Kit.Stain, Fit = Deform)
+    Stain -> mesh(Kit.Stain, Fit = Stretch)
     RightWalk(Size = road.sidewalk) -> split(X) "[RightPath][RightVerge][Edge]"
     LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][LeftPath]"
     Edge(Size = 30cm) -> nil

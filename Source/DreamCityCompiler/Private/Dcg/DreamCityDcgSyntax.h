@@ -37,6 +37,7 @@ namespace DreamCity::Dcg
 		Split,
 		Terminal,
 		Nil,
+		Scatter,
 	};
 
 	struct FAstAttr
@@ -61,9 +62,9 @@ namespace DreamCity::Dcg
 		TArray<int32> Ops;
 		EAstTail Tail = EAstTail::None;
 		FSourcePos TailPos;
-		/** Successors: the symbols. Weighted: the entries with their weights. */
+		/** Successors: the symbols. Weighted: the entries with their weights. Scatter: the symbol it strews. */
 		TArray<FAstItem> Successors;
-		/** Comp, Split and Terminal: the call. */
+		/** Comp, Split, Scatter and Terminal: the call. */
 		int32 TailCall = INDEX_NONE;
 		/** Split: the fit string. */
 		FString Pattern;

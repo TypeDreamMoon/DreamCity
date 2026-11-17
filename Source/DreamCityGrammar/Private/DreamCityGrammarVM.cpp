@@ -5,6 +5,7 @@
 #include "DreamCityPolygon.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoof.h"
+#include "DreamCityScatter.h"
 #include "Misc/Optional.h"
 
 // Scopes. A scope is a frame (origin and three unit axes in world space, a proper rotation) plus geometry in that
@@ -25,6 +26,10 @@ namespace DreamCityGrammarVMPrivate
 
 	/** A piece at its own size in a bend is not moved out by less than this, cm, nor by a joint this close to the end of its box. */
 	constexpr double Flush = 1e-3;
+
+	/** A scope whose normal is within half a degree of up is level: a scatter over it is laid from the world's origin, and a
+	 *  decal lies on it. */
+	constexpr double LevelCosine = 0.99996;
 
 	struct FFrame
 	{
@@ -308,6 +313,9 @@ namespace DreamCityGrammarVMPrivate
 		/** The way the row it stands in runs, world space: the axis of the split whose cell it is or is in; zero in none.
 		 *  What is laid in it moves along it to make room as the city settles its dressing (FDreamCityGrammarSettle). */
 		FVector Row = FVector::ZeroVector;
+		/** It is a place a scatter strewed, or in one: what is laid in it is settled as clutter, or last as a decal, unless its
+		 *  terminal says when. */
+		bool bScattered = false;
 	};
 
 	struct FEdgeContext
@@ -317,12 +325,15 @@ namespace DreamCityGrammarVMPrivate
 		bool bValid = false;
 	};
 
-	/** A place a terminal puts something: a box in a frame, and the polygon inside it when there is one. */
+	/** A place a terminal puts something: a box in a frame, and the polygon inside it when there is one; and how high the
+	 *  ground it stands on is -- its lot's base, along a road the carriageway or a sidewalk -- for how high what it lays
+	 *  stands over it. */
 	struct FTarget
 	{
 		FFrame Frame;
 		FVector Size = FVector::ZeroVector;
 		TArray<FVector2D> Polygon;
+		double Ground = 0.0;
 	};
 
 	/** Less of a tiled cell than this, cm², is not cut off it, and a cut piece smaller is not drawn. */
@@ -777,21 +788,28 @@ namespace DreamCityGrammarVMPrivate
 		static constexpr double FieldStep = 10.0;
 
 		/**
-		 * field.<Name>: the city's field where the scope lies, its straightened place carried onto the road -- at the
-		 * middle of its box, or the most or the least of it along the box's Y, every FieldStep and at both ends. 0, with a
-		 * warning, where the city has no such field or the piece of road no fields at all.
+		 * field.<Name>: on a lot, the city's field as the lot has it (FDreamCityLot::Fields), its most and least alike; along a
+		 * road, where the scope lies, its straightened place carried onto the road -- at the middle of its box, or the most or
+		 * the least of it along the box's Y, every FieldStep and at both ends. 0, with a warning, where the city has no such
+		 * field or the piece of road no fields at all.
 		 */
 		double FieldNumber(const FDreamCityExprNode& Node, const FScope* Scope, const int32 Line, const int32 Column)
 		{
-			const IDreamCityFields* Fields = Section ? Options.Fields : nullptr;
+			if (!Section)
+			{
+				if (const double* Found = Lot.Fields.Find(Node.Name))
+				{
+					return *Found;
+				}
+				Report(Codes::MissingField, EDreamCityDiagnosticSeverity::Warning, Line, Column,
+					FString::Printf(TEXT("field.%s: the city has no field %s: 0 is used"), *Node.Name.ToString(), *Node.Name.ToString()));
+				return 0;
+			}
+			const IDreamCityFields* Fields = Options.Fields;
 			if (!Scope)
 			{
 				return 0;
 			}
-			const auto OnRoad = [this](const FVector& Straight)
-			{
-				return Section->Road.IsEmpty() ? Straight : Section->Road.Map(FVector(Straight.Y, Section->Right - Straight.X, Straight.Z));
-			};
 			const FFrame& Frame = Scope->Geo.Frame;
 			const FVector& Size = Scope->Geo.Size;
 			const auto Read = [&](const double Along, double& OutValue)
@@ -829,10 +847,87 @@ namespace DreamCityGrammarVMPrivate
 			{
 				return DreamCity::NearReach;
 			}
-			const FVector Straight = Scope->Geo.Frame.ToWorld(Scope->Geo.Size * 0.5);
-			const FVector OnRoad = Section->Road.IsEmpty() ? Straight : Section->Road.Map(FVector(Straight.Y, Section->Right - Straight.X, Straight.Z));
 			const int32 What = FMath::Clamp(Node.Index, 0, static_cast<int32>(EDreamCityNear::Station));
-			return Options.Nodes->Near(static_cast<EDreamCityNear>(What), OnRoad, Section->Layer);
+			return Options.Nodes->Near(static_cast<EDreamCityNear>(What), OnRoad(Scope->Geo.Frame.ToWorld(Scope->Geo.Size * 0.5)), Section->Layer);
+		}
+
+		/** What dist.<Name> reads where there is nothing of the kind to be near: 10 km. */
+		static constexpr double Afar = 1e6;
+
+		/** The middle of a scope's box, in the world -- along a road, in its straightened frame -- carried onto its bend. */
+		static FVector MiddleOf(const FScope& Scope)
+		{
+			const FVector Middle = Scope.Geo.Frame.ToWorld(Scope.Geo.Size * 0.5);
+			return Scope.Geo.Bend ? Scope.Geo.Bend->Bent(Middle) : Middle;
+		}
+
+		/**
+		 * dist.<Name>, from the middle of the scope's box. On a lot: how far in plan to the nearest edge of the lot's footprint
+		 * of the face category Index, or carrying the tag Name where Index is INDEX_NONE. Along a road: how far across to the
+		 * nearer kerb -- the carriageway's edges, or, on a piece with none that runs along a kerb, a corner's or a stop's, its
+		 * line -- or to the nearer street line. Afar where there is none.
+		 */
+		double DistanceNumber(const FDreamCityExprNode& Node, const FScope* Scope) const
+		{
+			if (!Scope)
+			{
+				return Afar;
+			}
+			const FVector Middle = MiddleOf(*Scope);
+			if (Section)
+			{
+				const double X = Middle.X;
+				if (Node.Name == DreamCity::ScopeDistances::Line)
+				{
+					return FMath::Max(0.0, FMath::Min(X, Section->Width - X));
+				}
+				if (Section->RoadTo > Section->RoadFrom)
+				{
+					return FMath::Min(FMath::Abs(X - Section->RoadFrom), FMath::Abs(X - Section->RoadTo));
+				}
+				return Section->Kerb > 0.0 ? FMath::Abs(X - Section->Width) : Afar;
+			}
+			const FVector2D Point(Middle.X, Middle.Y);
+			double Least = Afar;
+			for (int32 Edge = 0; Edge < Lot.Polygon.Num() && Edge < Lot.Edges.Num(); ++Edge)
+			{
+				const FDreamCityLotEdge& Of = Lot.Edges[Edge];
+				const bool bOfKind = Node.Index == INDEX_NONE ? Of.Tags.Contains(Node.Name) : static_cast<int32>(FromLotCategory(Of.Category)) == Node.Index;
+				if (bOfKind)
+				{
+					const FVector2D& A = Lot.Polygon[Edge];
+					const FVector2D& B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
+					const FVector Nearest = FMath::ClosestPointOnSegment(FVector(Point, 0.0), FVector(A, 0.0), FVector(B, 0.0));
+					Least = FMath::Min(Least, FVector2D::Distance(Point, FVector2D(Nearest)));
+				}
+			}
+			return Least;
+		}
+
+		/**
+		 * How grimy a piece is that says no Grime: as its place is let go, 1 - field.Upkeep -- on a lot as the lot has the field,
+		 * along a road where the middle of the scope's box lies -- and clean, with nothing said, where the city has no Upkeep.
+		 */
+		double UpkeepGrime(const FScope& Scope) const
+		{
+			double Upkeep = 1.0;
+			if (!Section)
+			{
+				const double* Found = Lot.Fields.Find(DreamCity::Grammar::UpkeepField);
+				Upkeep = Found ? *Found : 1.0;
+			}
+			else if (!Options.Fields || !Options.Fields->Sample(DreamCity::Grammar::UpkeepField, OnRoad(Scope.Geo.Frame.ToWorld(Scope.Geo.Size * 0.5)),
+				Section->Class, Section->Layer, Upkeep))
+			{
+				Upkeep = 1.0;
+			}
+			return FMath::IsFinite(Upkeep) ? FMath::Clamp(1.0 - Upkeep, 0.0, 1.0) : 0.0;
+		}
+
+		/** A place of a road's straightened frame, on the road. */
+		FVector OnRoad(const FVector& Straight) const
+		{
+			return Section->Road.IsEmpty() ? Straight : Section->Road.Map(FVector(Straight.Y, Section->Right - Straight.X, Straight.Z));
 		}
 
 		/** Less of its lot than this a building does not shrink to for its district's setbacks. */
@@ -1063,6 +1158,8 @@ namespace DreamCityGrammarVMPrivate
 						return Edge.bValid && static_cast<int32>(Edge.Category) == Node.Index ? 1.0 : 0.0;
 					case EDreamCityExprOp::EdgeTurn:
 						return Scope ? (Node.Index == 0 ? Scope->Geo.StartTurn : Scope->Geo.EndTurn) : 0.0;
+					case EDreamCityExprOp::ScopeDistance:
+						return Self.DistanceNumber(Node, Scope);
 					case EDreamCityExprOp::KitSize:
 					{
 						const int32 Slot = Self.Kit.FindSlot(Node.Name);
@@ -1126,6 +1223,7 @@ namespace DreamCityGrammarVMPrivate
 			Child.Depth = Parent.Depth + 1;
 			Child.ParentRecord = Parent.Record;
 			Child.Row = Parent.Row;
+			Child.bScattered = Parent.bScattered;
 			return Child;
 		}
 
@@ -1730,9 +1828,161 @@ namespace DreamCityGrammarVMPrivate
 				RunTerminal(Rule, Scope);
 				break;
 
+			case EDreamCityRuleTail::Scatter:
+				RunScatter(Rule, Scope);
+				break;
+
 			default:
 				break;
 			}
+		}
+
+		// ------------------------------------------------------------------ scatter
+
+		/** More places than this in the box of a scope scattered over and it is not scattered over (DCG5023). */
+		static constexpr int32 MaxScatterPlaces = 1 << 16;
+
+		/**
+		 * scatter(Spacing, Density, Margin) Symbol: the pattern of DreamCity::Scatter laid over the scope's plane -- a level
+		 * scope's from the world's origin, a profile's from where the road starts (road.u along its Y), an upright one's from its
+		 * own -- and each place of it in the scope, Margin or more in from its outline, a square scope of the symbol's, Spacing
+		 * across, its middle on the place and its axes the scope's, named Symbol[tile x.tile y.index]. A place is kept where its
+		 * rank is under Density evaluated in its own scope. The places kept are expanded in order, by tile and index.
+		 */
+		void RunScatter(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FGeometry& Geo = Scope.Geo;
+			if (Geo.Shape != EShape::Footprint && Geo.Shape != EShape::Face)
+			{
+				NotApplicable(Scope, TEXT("scatter"), Rule.TailLine, Rule.TailColumn);
+				return;
+			}
+			const int32 Symbol = Rule.Successors.IsEmpty() ? INDEX_NONE : Rule.Successors[0].Symbol;
+			if (!Grammar.Symbols.IsValidIndex(Symbol))
+			{
+				return;
+			}
+			const FDreamCityGrammarScatter& Scatter = Rule.Scatter;
+			const double Spacing = Eval(Scatter.Spacing, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+			if (!(Spacing > Tiny) || !FMath::IsFinite(Spacing))
+			{
+				Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Error, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("a scatter's Spacing is a length over 0, got %g (first at %s): nothing is scattered"), Spacing, *Scope.Path));
+				return;
+			}
+			double Margin = 0.0;
+			if (Scatter.Margin != INDEX_NONE)
+			{
+				Margin = Eval(Scatter.Margin, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				Margin = FMath::IsFinite(Margin) ? FMath::Max(Margin, 0.0) : 0.0;
+			}
+
+			// The scope's outline in its own axes, and the plane the pattern is laid over: a level scope's the world's ground
+			// plan -- along a road, its straightened plan, Y from where the road starts -- an upright scope's its own axes.
+			const TArray<FVector2D> Outline = Geo.Polygon.Num() >= 3 ? Geo.Polygon
+				: TArray<FVector2D>{ FVector2D::ZeroVector, FVector2D(Geo.Size.X, 0.0), FVector2D(Geo.Size.X, Geo.Size.Y), FVector2D(0.0, Geo.Size.Y) };
+			const bool bLevel = Geo.Frame.Z.Z > LevelCosine;
+			const double* RoadU = Section ? Section->Values.Find(DreamCity::RoadValues::U) : nullptr;
+			const FVector2D Along(0.0, RoadU ? *RoadU : 0.0);
+			const FVector2D Origin(Geo.Frame.Origin.X, Geo.Frame.Origin.Y);
+			const FVector2D AxisX(Geo.Frame.X.X, Geo.Frame.X.Y);
+			const FVector2D AxisY(Geo.Frame.Y.X, Geo.Frame.Y.Y);
+			const auto ToPlane = [&](const FVector2D& Local)
+			{
+				return bLevel ? Origin + AxisX * Local.X + AxisY * Local.Y + Along : Local;
+			};
+			const auto FromPlane = [&](const FVector2D& Plane)
+			{
+				const FVector2D Flat = Plane - Along - Origin;
+				return bLevel ? FVector2D(FVector2D::DotProduct(Flat, AxisX), FVector2D::DotProduct(Flat, AxisY)) : Plane;
+			};
+			FBox2D Bounds(ForceInit);
+			for (const FVector2D& Point : Outline)
+			{
+				Bounds += ToPlane(Point);
+			}
+			TArray<DreamCity::Scatter::FPlace> Places;
+			const uint64 Seed = DreamCity::SeedFor(Scope.RootSeed, Scope.Path + TEXT("/scatter"));
+			if (!DreamCity::Scatter::Places(Bounds, Spacing, Seed, MaxScatterPlaces, Places))
+			{
+				Report(Codes::TooManyRepeats, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("a scatter %g cm apart would try more than %d places (first at %s): nothing is scattered"), Spacing, MaxScatterPlaces, *Scope.Path));
+				return;
+			}
+
+			// Each place in the outline and Margin in from it, as a square scope of its own.
+			// A level scope's place is where the pattern puts it in the world, whatever its scope's frame: a scope changed
+			// elsewhere, its frame moved with its box, lays it to the bit where it lay.
+			const auto MakePlace = [&](const DreamCity::Scatter::FPlace& Place, const FVector2D& Local)
+			{
+				FGeometry Square = Geo;
+				const double Half = Spacing * 0.5;
+				const FVector Middle = bLevel ? FVector(Place.At - Along, Geo.Frame.ToWorld(FVector(Local, 0.0)).Z) : Geo.Frame.ToWorld(FVector(Local, 0.0));
+				Square.Frame.Origin = Middle - Geo.Frame.X * Half - Geo.Frame.Y * Half;
+				Square.Size = FVector(Spacing, Spacing, 0.0);
+				Square.Polygon = { FVector2D::ZeroVector, FVector2D(Spacing, 0.0), FVector2D(Spacing, Spacing), FVector2D(0.0, Spacing) };
+				Square.Edges.Init(INDEX_NONE, 4);
+				Square.Height = 0.0;
+				Square.Taper = 1.0;
+				Square.TaperCenter = FVector2D::ZeroVector;
+				TStringBuilder<32> Selector;
+				Selector << TEXT('[') << Place.Tile.X << TEXT('.') << Place.Tile.Y << TEXT('.') << Place.Index << TEXT(']');
+				FScope Child = MakeChild(Scope, Symbol, Selector.ToView(), MoveTemp(Square));
+				Child.Row = FVector::ZeroVector;
+				Child.bScattered = true;
+				return Child;
+			};
+			struct FKept
+			{
+				int32 Place = INDEX_NONE;
+				FVector2D Local = FVector2D::ZeroVector;
+			};
+			TArray<FKept> Kept;
+			for (int32 Index = 0; Index < Places.Num() && !bAborted; ++Index)
+			{
+				const DreamCity::Scatter::FPlace& Place = Places[Index];
+				const FVector2D Local = FromPlane(Place.At);
+				if (!DreamCity::Polygon::Contains(Outline, Local) || (Margin > 0.0 && DistanceToOutline(Outline, Local) < Margin))
+				{
+					continue;
+				}
+				double Density = 1.0;
+				if (Scatter.Density != INDEX_NONE)
+				{
+					// In a scope of the place's own, which is thrown away: what Density draws does not move what its rule draws.
+					FScope Trial = MakePlace(Place, Local);
+					Density = Eval(Scatter.Density, &Trial, EdgeOf(Trial), Rule.TailLine, Rule.TailColumn);
+					Density = FMath::IsFinite(Density) ? Density : 0.0;
+				}
+				if (Place.Rank < Density)
+				{
+					Kept.Add({ Index, Local });
+				}
+			}
+			for (int32 Index = 0; Index < Kept.Num() && !bAborted; ++Index)
+			{
+				FScope Child = MakePlace(Places[Kept[Index].Place], Kept[Index].Local);
+				Child.Index = Index;
+				Child.Count = Kept.Num();
+				Child.bFirst = Index == 0;
+				Child.bLast = Index == Kept.Num() - 1;
+				ExpandScope(Child);
+			}
+		}
+
+		/** How far a point is from the nearest edge of an outline. */
+		static double DistanceToOutline(const TArray<FVector2D>& Outline, const FVector2D& Point)
+		{
+			double Least = TNumericLimits<double>::Max();
+			for (int32 Index = 0, Previous = Outline.Num() - 1; Index < Outline.Num(); Previous = Index++)
+			{
+				const FVector2D& A = Outline[Previous];
+				const FVector2D Edge = Outline[Index] - A;
+				const double Length2 = Edge.SizeSquared();
+				const double T = Length2 > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Edge) / Length2, 0.0, 1.0) : 0.0;
+				Least = FMath::Min(Least, FVector2D::Distance(Point, A + Edge * T));
+			}
+			return Least;
 		}
 
 		// ------------------------------------------------------------------ comp
@@ -2605,6 +2855,10 @@ namespace DreamCityGrammarVMPrivate
 				}
 				break;
 			}
+			for (FTarget& Target : Targets)
+			{
+				Target.Ground = Lot.BaseZ;
+			}
 			// Along a road, what stands off its carriageway stands on a sidewalk, a kerb above it.
 			if (Section && Section->Kerb > 0.0)
 			{
@@ -2614,6 +2868,7 @@ namespace DreamCityGrammarVMPrivate
 					if (!(Middle > Section->RoadFrom && Middle < Section->RoadTo))
 					{
 						Target.Frame.Origin.Z += Section->Kerb;
+						Target.Ground += Section->Kerb;
 					}
 				}
 			}
@@ -3142,18 +3397,69 @@ namespace DreamCityGrammarVMPrivate
 					Placing.Offset[Axis] = Eval(Terminal.Offset[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
 				}
 			}
+			double Scale = 1.0;
+			if (Terminal.Scale != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Scale, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (Given > 0.0 && FMath::IsFinite(Given))
+				{
+					Scale = Given;
+				}
+				else
+				{
+					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("Scale is a factor over 0, got %g (first at %s): the piece is laid at the size it is placed"), Given, *Scope.Path));
+				}
+			}
+			// A decal takes no dirt: what it draws is the dirt.
+			double Grime = 0.0;
+			if (Terminal.Grime != INDEX_NONE)
+			{
+				const double Given = Eval(Terminal.Grime, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (!(Given >= 0.0 && Given <= 1.0))
+				{
+					Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("Grime runs from 0 to 1, got %g (first at %s): it is clamped"), Given, *Scope.Path));
+				}
+				Grime = FMath::Clamp(FMath::IsFinite(Given) ? Given : 0.0, 0.0, 1.0);
+			}
+			else if (!(Slot && Slot->bDecal))
+			{
+				Grime = UpkeepGrime(Scope);
+			}
+			if (Slot && Slot->bDecal)
+			{
+				Grime = 0.0;
+			}
 
 			int32 Ordinal = 0;
 			int32 Cuts = 0;
+			// The ground under the target a piece is laid in, for how high it stands over it.
+			double Ground = 0.0;
 			// A piece placed in a box of the scope; one given a Clip is a piece laid offline in a cell its tiling's edge
 			// cuts, counted with the cuts. In a bent scope the box goes onto the bend, the clip with it, and a piece at its
 			// own size stands clear of the bend; a piece laid with Fit = Deform carries the bend's curve besides, for its
-			// mesh to be bent along.
+			// mesh to be bent along. A Scale makes it bigger about its own origin where it is placed.
 			const bool bClears = Terminal.Fit == EDreamCityMeshFit::None || Terminal.Fit == EDreamCityMeshFit::Center;
 			FDreamCityGrammarSettle Settle;
-			const bool bSettle = SettleOf(Rule, Scope, Settle);
-			const auto Emit = [&](const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& Placed, TArray<FVector> Clip = {})
+			bool bSettle = SettleOf(Rule, Scope, Settle);
+			// What a scatter strews is settled as clutter, a decal last, unless its terminal says when.
+			if (Scope.bScattered && Settle.Stage == EDreamCitySettleStage::Unset)
 			{
+				if (!bSettle)
+				{
+					Settle.Tags = Terminal.Tags;
+				}
+				Settle.Stage = Slot && Slot->bDecal ? EDreamCitySettleStage::Decal : EDreamCitySettleStage::Clutter;
+				bSettle = true;
+			}
+			const auto Emit = [&](const FFrame& Frame, const FVector& BoxOrigin, const FVector& BoxSize, const FTransform& AsPlaced, TArray<FVector> Clip = {})
+			{
+				FTransform Placed = AsPlaced;
+				if (Scale != 1.0)
+				{
+					Placed.SetScale3D(AsPlaced.GetScale3D() * Scale);
+				}
 				const FTransform Onto = OntoBend(Scope, Frame, BoxOrigin, BoxSize, Placed, Slot, bClears);
 				const FTransform Transform = Scope.Geo.Bend ? Placed * Onto : Placed;
 				for (FVector& Point : Clip)
@@ -3190,6 +3496,9 @@ namespace DreamCityGrammarVMPrivate
 				{
 					Instance.bTinted = TintOf(Instance.Instance, Terminal, Instance.Tint);
 				}
+				// A bend turns about the upright, so the height placed is the height laid.
+				Instance.Grime = static_cast<float>(Grime);
+				Instance.Rise = static_cast<float>(Placed.GetLocation().Z - Ground);
 				if (Options.bRecordPaths)
 				{
 					Instance.Path = Path;
@@ -3268,6 +3577,15 @@ namespace DreamCityGrammarVMPrivate
 			const FVector Start(0.0, 0.0, Scope.Geo.Shape == EShape::Line && Slot ? -Slot->Size.Z * 0.5 : 0.0);
 			for (const FTarget& Target : TargetsOf(Scope, false))
 			{
+				// A decal lies on level ground: up a wall or a roof's slope it is not laid at all.
+				if (Slot && Slot->bDecal && !(Target.Frame.Z.Z > LevelCosine))
+				{
+					Report(Codes::DecalNotLevel, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("%s is a decal and lies on level ground only: none is laid on a scope that is not level (first at %s)"),
+							*Slot->Name.ToString(), *Scope.Path));
+					continue;
+				}
+				Ground = Target.Ground;
 				if (Terminal.Fit != EDreamCityMeshFit::Tile || !Slot)
 				{
 					// A piece at its own size stands only where its cell's outline holds it: on a roof that is not its
@@ -3400,6 +3718,28 @@ namespace DreamCity::Grammar
 		Piece.Edges.SetNum(Piece.Polygon.Num());
 		DreamCityGrammarVMPrivate::FExpander Expander(Piece, Section, Profile, Kit, Options);
 		return Expander.Run();
+	}
+
+	TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar)
+	{
+		TArray<FName> Read;
+		for (const FDreamCityExprNode& Node : Grammar.Expressions)
+		{
+			if (Node.Op == EDreamCityExprOp::Field)
+			{
+				Read.AddUnique(Node.Name);
+			}
+		}
+		const bool bGrimedByUpkeep = Grammar.Rules.ContainsByPredicate([](const FDreamCityGrammarRule& Rule)
+		{
+			return Rule.Tail == EDreamCityRuleTail::Terminal && Rule.Terminal.Kind == EDreamCityTerminalKind::Mesh && Rule.Terminal.Grime == INDEX_NONE;
+		});
+		if (bGrimedByUpkeep)
+		{
+			Read.AddUnique(UpkeepField);
+		}
+		Read.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
+		return Read;
 	}
 
 	FDreamCityId ScopeId(const FDreamCityId& Root, const FStringView Path)

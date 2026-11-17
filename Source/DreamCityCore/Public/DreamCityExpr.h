@@ -106,6 +106,10 @@ enum class EDreamCityExprOp : uint8
 	/** Index: near.<what>, in a street, corner or gore profile -- how far in plan the middle of the scope's box, laid on the
 	 *  road, lies from the nearest of what EDreamCityNear names (IDreamCityNodes), cm. */
 	Near,
+	/** dist.<Name>, from the middle of the scope's box: in a grammar, how far in plan to the nearest edge of the lot of a
+	 *  face category (Index) or carrying a tag (Name, Index INDEX_NONE); in a profile, how far across to the nearer kerb
+	 *  (Name kerb) or street line (Name line). */
+	ScopeDistance,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

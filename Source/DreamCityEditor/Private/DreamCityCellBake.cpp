@@ -556,7 +556,8 @@ namespace DreamCityCellBakePrivate
 			const FDreamCityCellPieces& Have = Pieces[Index];
 			const FDreamCityInstanceGroup& Want = Groups[Index];
 			if (!Have.Component || Have.Mesh != Want.Mesh || Have.Materials != Want.Materials || Have.Instances != Want.Instances
-				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Baked.Num() != Want.Transforms.Num()
+				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Grimes != Want.Grimes || Have.bDecal != Want.bDecal
+				|| Have.Baked.Num() != Want.Transforms.Num()
 				|| Have.Component->GetInstanceCount() != Want.Transforms.Num())
 			{
 				return false;
@@ -586,7 +587,10 @@ namespace DreamCityCellBakePrivate
 			{
 				continue;
 			}
-			const int32 Reused = Old.IndexOfByPredicate([&Group](const FDreamCityCellPieces& Pieces) { return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.Component; });
+			const int32 Reused = Old.IndexOfByPredicate([&Group](const FDreamCityCellPieces& Pieces)
+			{
+				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Component;
+			});
 			UInstancedStaticMeshComponent* Component = nullptr;
 			if (Reused != INDEX_NONE)
 			{
@@ -608,9 +612,10 @@ namespace DreamCityCellBakePrivate
 				Component->SetMaterial(0, LoadObject<UMaterialInterface>(nullptr, FallbackMaterial));
 			}
 			DreamCity::ApplyMaterials(*Component, Group.Materials);
+			DreamCity::ApplyDecal(*Component, Group.bDecal);
 			MarkForInstancing(*Component);
 			Component->AddInstances(Group.Transforms, false, true);
-			DreamCity::ApplyTints(*Component, 0, Group.Tints);
+			DreamCity::ApplyCustomData(*Component, 0, Group.Tints, Group.Grimes);
 			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
 			Added.Component = Component;
 			Added.Mesh = Group.Mesh;
@@ -619,6 +624,8 @@ namespace DreamCityCellBakePrivate
 			Added.Lots = Group.Lots;
 			Added.Baked = Group.Transforms;
 			Added.Tints = Group.Tints;
+			Added.Grimes = Group.Grimes;
+			Added.bDecal = Group.bDecal;
 		}
 		for (const FDreamCityCellPieces& Unused : Old)
 		{

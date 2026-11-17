@@ -38,6 +38,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Flip` | `true` turns the mesh's `Forward` the other way: `Forward = Y; Flip = true;` is `Forward = -Y;`, in whichever order they are written |
 | `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
 | `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
+| `Decal` | `true` says the piece is a decal on the ground -- a flat piece in a decal material, oil or a puddle: nothing collides with it and it casts no shadow, and it is tagged `decal` too (below) |
 | `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
@@ -62,9 +63,18 @@ it is cut from would be in its cell: a flat roof's floor and its cut edges read 
 A **category** is a weighted set of slots, `{ A: 3, B }`, a weight defaulting to 1; a grammar that names it gets one
 of its slots, drawn per scope.
 
-`Scalable`, `Tileable`, `Mirrorable` and `Flip` are `true` or `false`, anything else is a wrong kind of value
-(`DCK2006`); so is a `Tags` that is not words. `FDreamCityKitSlot` keeps `bScalable`, `bTileable`, `bMirrorable` and
-`Tags`; `Flip` is folded into the slot's `MeshRotation`.
+`Scalable`, `Tileable`, `Mirrorable`, `Decal` and `Flip` are `true` or `false`, anything else is a wrong kind of value
+(`DCK2006`); so is a `Tags` that is not words. `FDreamCityKitSlot` keeps `bScalable`, `bTileable`, `bMirrorable`, `bDecal`
+and `Tags`; `Flip` is folded into the slot's `MeshRotation`.
+
+A **decal** (`Decal = true`) is what lies on the ground and is no thing of its own: a stain, a patch of asphalt, a puddle.
+Its mesh is a flat piece facing up a little over the ground, drawn in a deferred decal material -- which colours what lies
+under it and leaves its bumps -- and so not Nanite, which draws no decal. Its pieces are gathered apart from any other of the
+same mesh (`FDreamCityInstanceGroup::bDecal`), and every path that draws them -- the cell bake, a city grown at run time, the
+preview -- draws them with nothing colliding with them and no shadow (`DreamCity::ApplyDecal`). The slot carries the tag
+`decal` besides, for whatever reads what pieces are by their tags to take them last; a decal a scatter strews is settled at
+the stage `Decal` (`Grammar.md`, Settling). A decal takes no grime, being dirt itself, and a grammar lays it on level ground
+only: a rule that would lay it up a wall or a roof's slope lays none (DCG5061).
 
 A slot that is `Scalable` makes the symbols sized from it Scalable: in a split, a symbol whose rule says `Size = auto`
 or `Size = Kit.<Slot>.Size.x` stretches to fill the face as if its rule said `Scalable`, unless the rule says
@@ -127,6 +137,21 @@ first where its mesh has none (`DreamCityBakeSource::Tint`). The plugin's own su
 their colour by both, the custom data and the vertex colour's RGB, which the kit's own meshes and a grammar's polygons leave
 white; a pack's materials show a tint only where they read it. A colour that is not `"#RRGGBB"` is an error (`DCK2006`), and
 one declared twice too (`DCK2002`).
+
+### Grime
+
+How worn a piece is (`Grammar.md`, Terminals: `mesh(..., Grime = ...)`, by default as its place is kept) reaches the material
+as the instance's custom data 3, from 0, clean, to 1, and how high the piece's origin stands over the ground it stands on, cm,
+as 4 -- Per Instance Custom Data nodes with those indices and a default of 0 read them. A group of pieces carries five floats
+of custom data an instance once one of them has grime, its tint white where it has none; three once one is tinted; else none,
+as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) grey a grimy piece's colour by
+`GrimeWash` of it and darken it towards `DirtColour`, a dull grey-brown, before it is lit -- so that it shows in the sun and in
+the shade alike -- and roughen it: all of it at its foot, up to a fifth of `GrimeHeight` (1.7 m) over its ground, then fading
+smoothly out by it --
+higher here and lower there over the world -- with dust on what faces up, sills and ledges, in blots over the world; an instance's `Grimy` says how much
+of it a surface takes (glass half, a lamp's lens, a light's shaft and a sign's lit letters none). A piece with no grime is
+drawn as it always was, to the pixel. A piece the bake makes of triangles -- bent, or cut where its tiling ends -- and a
+grammar's polygons carry none: a surface has no custom data, and its corners' colour is the tint's and the night's.
 
 ## The kit editor
 
@@ -478,10 +503,21 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - Its `NamePlate` is a slender post with a plate on its top, 90 cm along Y, 24 cm high and 2 cm thick about the post's
   axis, a dark blue-grey enamel (`MI_SignPlate`): its faces lie 1 cm either side of the axis, their middles 2.64 m up,
   where a profile marks them with `point("name")` for the bake to write the road's title on (`Grammar.md`, Name plates).
-  Its `Stain` is a slab a metre square and a centimetre thick, in the palette `Grime` -- oil, nearly black and a little
-  glossy, or a dull brown-grey grime -- drawn by the masked master `/DreamCity/Materials/M_Stain`: solid at the
-  middle, fading to nothing at the edge, which a coarser noise over the world makes ragged and a dither, moving from
-  frame to frame, softens. Stretched to any size, a piece stays a stain.
+  Its `Stain` is a decal (`Decal = true`), a flat square a metre across laid a centimetre up, in the palette `Grime` -- oil,
+  nearly black and a little glossy, or a dull brown-grey grime -- drawn by the decal master `/DreamCity/Materials/M_Decal`:
+  solid at the middle, fading to nothing at the edge, which a coarser noise over the world makes ragged, so that two stains
+  stretched alike are not one shape. Stretched to any size, a piece stays a stain. `Patch`, `Puddle` and `Gutter` are the
+  same square in the master's other instances: a patch of fresher asphalt, square and nearly sharp-edged (`MI_Patch`); a
+  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`); and a gutter's grime, solid along X = 0 and fading out across
+  X, to lay along a gutter with `Fit = Deform` (`MI_Gutter`). What lies in the ground: `Manhole`, a cover 68 cm across in its
+  frame, 80 cm, 2 cm proud; `Drain`, a gully's grate 45 cm across and 75 cm along, its bars along Y over the dark under it;
+  and `Cover`, a cover in a sidewalk 60 cm across and 80 cm along, framed and filled with stone as the paving round it is --
+  laid on the sidewalk's pavers' courses (40 by 20 cm, from where the road starts) it reads as part of them. And what is
+  dropped, for a grammar to scatter: `Leaf`, 12 cm, two halves of card meeting along a raised midrib, which the kit's colours
+  `Rust`, `Ochre`, `Umber` and `Sere` tint the dull browns and ochres of fallen leaves; `Paper`, a sheet folded once, which
+  `Chalk` and `Bone` tint grey-white and beige; `Butt`, a cigarette's end 3.2 cm long with its amber filter -- each of
+  `MI_Litter`, a matte off-white card. A grammar scatters them at sizes of their own with `Scale` (`Wards.dcg`: a leaf 5 cm to
+  12 cm, paper 8 cm to 25 cm, a butt 3 cm to 8 cm).
 - Its traffic signs stand as its traffic lights do, `Start` facing back along -Y for traffic coming along +Y by a corner's
   start and `End` along +Y by its end: `StopStart` and `StopEnd`, a red octagon 60 cm across its flats, blank -- the library's
   corner profiles mark its face with `point("word")` and the bake writes the city's `StopWord` on it in the name plates'
@@ -518,13 +554,18 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.
+- The decal master, `/DreamCity/Materials/M_Decal`, is a deferred decal as the paint's is: it colours what lies under a flat
+  piece and changes its roughness, writes no normal and casts no shadow; its shape across the piece is round, square
+  (`Square`) or a strip fading only across X (`Streak`), solid inside and fading over `Softness` to its edge, made ragged
+  by `Ragged` of a noise over the world, its colour mottled by `Grain`; `Opacity` is how much of it there is. It is marked
+  for instanced meshes, which draw the decals the kits lay as pieces (`Decal = true` above), never Nanite ones.
 - One opaque master material, `/DreamCity/Materials/M_Surface`, takes a base colour, roughness, metallic and specular,
-  and varies brightness per instance, over the world and as a fine grain. It is marked for instanced and Nanite meshes,
+  and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
-  modelled in it), Leaves, Lens, and a modern city's Ceramic (nearly white, for a kit's colours to tint), PaleGlass and
-  Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  modelled in it), Leaves, Lens, Litter (a matte card for a kit's colours to tint), and a modern city's Ceramic (nearly white,
+  for a kit's colours to tint), PaleGlass and Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
   `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
   coordinates are positions projected along a face's main axis, in metres.

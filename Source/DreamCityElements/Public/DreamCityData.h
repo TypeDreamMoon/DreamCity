@@ -246,6 +246,15 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	TArray<FVector3f> Tints;
 
+	/** Per instance, its grime and how high its origin stands over its ground, cm (FDreamCityPlacedPiece::Grime, Rise), once a
+	 *  piece of the group has grime -- the others none; empty when none has. */
+	UPROPERTY()
+	TArray<FVector2f> Grimes;
+
+	/** Its pieces are decals (FDreamCityKitSlot::bDecal): nothing collides with them, and they cast no shadow. */
+	UPROPERTY()
+	bool bDecal = false;
+
 	UPROPERTY()
 	TArray<FTransform> Transforms;
 
@@ -866,9 +875,15 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API void ApplyMaterials(UMeshComponent& Component, TConstArrayView<FString> Materials);
 
 	/** Gives an instanced mesh's instances from First on their tints, as custom data 0 to 2 where a material reads them,
-	 *  white past the end of Tints. A mesh given tints for the first time carries three floats of custom data from then
-	 *  on, the instances it had white. Nothing when Tints is empty and the mesh carries none. */
-	DREAMCITYELEMENTS_API void ApplyTints(UInstancedStaticMeshComponent& Component, int32 First, TConstArrayView<FVector3f> Tints);
+	 *  white past the end of Tints, and their grime and rise, as custom data 3 and 4, none past the end of Grimes. A mesh
+	 *  given tints for the first time carries three floats of custom data from then on, and given grime five, the instances
+	 *  it had white and clean. Nothing when both are empty and the mesh carries none. */
+	DREAMCITYELEMENTS_API void ApplyCustomData(UInstancedStaticMeshComponent& Component, int32 First, TConstArrayView<FVector3f> Tints,
+		TConstArrayView<FVector2f> Grimes = TConstArrayView<FVector2f>());
+
+	/** Draws an instanced mesh as a group's pieces are drawn where it says they are decals: nothing collides with it and it
+	 *  casts no shadow. */
+	DREAMCITYELEMENTS_API void ApplyDecal(UInstancedStaticMeshComponent& Component, bool bDecal);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys

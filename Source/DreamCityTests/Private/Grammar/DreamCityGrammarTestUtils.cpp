@@ -323,7 +323,8 @@ namespace DreamCityTests::Grammar
 			const FDreamCityGrammarInstance& Right = B.Instances[Index];
 			if (Left.Slot != Right.Slot || Left.Scope != Right.Scope || Left.Instance != Right.Instance || Left.Path != Right.Path
 				|| Left.Transform.GetTranslation() != Right.Transform.GetTranslation() || Left.Transform.GetScale3D() != Right.Transform.GetScale3D()
-				|| !SameQuat(Left.Transform.GetRotation(), Right.Transform.GetRotation()) || Left.Deform != Right.Deform)
+				|| !SameQuat(Left.Transform.GetRotation(), Right.Transform.GetRotation()) || Left.Deform != Right.Deform
+				|| Left.Grime != Right.Grime || Left.Rise != Right.Rise)
 			{
 				OutDifference = FString::Printf(TEXT("instance %d (%s) differs"), Index, *Left.Path);
 				return false;
