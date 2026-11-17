@@ -9,6 +9,10 @@
 #include "DreamCityYards.generated.h"
 
 struct FDreamCityLayout;
+struct FDreamCityDressedStreet;
+struct FDreamCityExpandOptions;
+struct FDreamCityGrammarIR;
+struct FDreamCityKit;
 
 // The ground round a city's buildings, once they have grown (City.md, Yards). A lot whose district dresses its yards is its
 // building's ground, its ways out and its yards, meeting edge to edge with nothing over: a yard before the building, a gap
@@ -170,4 +174,20 @@ namespace DreamCity::Yards
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityYard> Lay(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityYardLot> Lots, const TSet<FDreamCityId>& Blocks,
 		TArray<FDreamCityIdentityRecord>* OutIdentities = nullptr);
+
+	/** The values a yard grammar reads of a yard as yard.<name> (DreamCity::YardValues). */
+	DREAMCITYELEMENTS_API TMap<FName, double> ValuesOf(const FDreamCityYard& Yard);
+
+	/**
+	 * Each of the layout's yards, ways out and pieces of open land dressed as ground of its own (DreamCity::DressGround) with the
+	 * yard grammar YardOf names for it -- its district's -- starting as the symbol of its kind; one whose grammar GrammarOf does
+	 * not hold as a yard grammar, or that has no symbol of its kind, is not dressed. It is a lot of its own: the yard's identity,
+	 * seed, polygon, edges and base, and its lot's values, district and use -- a block's land, its area alone -- read as lot.*,
+	 * with its yard.*. What it places stands on the ground of its lot's yards, never on a building, a way or another lot -- a
+	 * block's land on itself -- or is left out; a block's land follows the ground where the city stands on ground of its own.
+	 * Each piece of dressing is the yard's lot's (FDreamCityDressedStreet::Lot), a block's land its own; in the yards' order.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityDressedStreet> Dress(const FDreamCityLayout& Layout, TFunctionRef<FName(const FDreamCityYard& Yard)> YardOf,
+		TFunctionRef<const FDreamCityGrammarIR*(FName Grammar)> GrammarOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
+		const FDreamCityExpandOptions& Options);
 }

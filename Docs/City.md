@@ -874,6 +874,20 @@ nudged by a tenth of a millimetre leaves the yards of the lots it leaves with th
 The layout keeps them (`FDreamCityLayout::Yards`), and the asset (`UDreamCityData::Yards`, data version 34): where each yard
 is, of which lot and what kind, for a game, the places people go to and whatever else is laid on them.
 
+Each is then dressed with its district's yard grammar -- a lot's yards and ways with its lot's district's, a block's land with
+the district of its block's lots -- as ground of its own (`DreamCity::Yards::Dress`, by `DreamCity::DressGround`), once the
+open ground is: a lot of its own, its identity, seed, polygon, edges and base the yard's, its `lot.*` its lot's values -- a
+block's land has only its area -- and its `yard.*` its own, starting as the symbol of its kind; a kind the grammar has no
+symbol for is left bare. What it places stands on the ground of its lot's yards -- all of them, so that a bed by a door's way
+stands on the yard beside it -- never on the building, a way out or another lot, and a block's land's on itself: a polygon by
+its middle, a piece by where its mesh stands, a place where it is; the rest is left out. A block's land follows the ground
+where the city stands on ground of its own; a lot's yards stand level at its base. Each is a piece of the city's dressing
+(`FDreamCityBuiltCity::Streets`, its `Source` `Yard`), of its lot -- a block's land of its own -- so what it places is settled
+with the rest of the dressing, baked with the streets' pieces under its lot (`UDreamCityData::StreetPieces`) and drawn as
+baked by a city grown at run time and in the PCG graphs' street pieces (`Runtime.md`); the places it marks -- a bench's
+`seat` -- are its lot's. What a yard grammar says of a yard is said once per place in it, as a lot's grammar is
+(`DreamCity.Yards.Dress.WhatAYardPlacesStandsOnItsLotsYardsAndNowhereElse`).
+
 ### Seams
 
 Where surfaces drawn apart fail to meet, `DreamCity::FindSeams` (`DreamCitySeams.h`) finds them, looking from above on a

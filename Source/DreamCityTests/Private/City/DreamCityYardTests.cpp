@@ -8,6 +8,7 @@
 
 #include "Curve/PolygonIntersectionUtils.h"
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
 #include "DreamCityOverrides.h"
@@ -740,6 +741,158 @@ bool FDreamCityYardsCompileTest::RunTest(const FString& Parameters)
 		TEXT("grammar Gardens(Kit = \"@dreamcity/kits/Box\", Yard = true)\n{\n    Lawn -> nil\n}\n"))).Contains(TEXT("DCG2050")));
 	TestTrue(TEXT("a yard grammar has no MinFrontage"), Codes(CompileWith(TEXT("Yard = Gardens;"), TEXT("House"),
 		TEXT("grammar Gardens(Kit = \"@dreamcity/kits/Box\", Yard = true, MinFrontage = 3m)\n{\n    FrontYard -> nil\n}\n"))).Contains(TEXT("DCG2006")));
+	return true;
+}
+
+namespace DreamCityYardTests
+{
+	/** Yards dressed with a box in the middle of each, one laid 50 m off, a pot beside each door's way and one in its middle. */
+	const TCHAR* const Boxes = TEXT(R"DCG(grammar Gardens(Kit = "@dreamcity/kits/Box", Yard = true)
+{
+    FrontYard  -> Lawn Middle Stray
+    SideYard   -> Middle
+    BackYard   -> Lawn Middle Stray
+    CornerYard -> Middle
+    Courtyard  -> Lawn Middle
+    Door       -> Beside OnWay
+    Lawn       -> poly(Material = "/Game/M_Grass")
+    Middle     -> mesh(Kit.Panel, Fit = Stretch)
+    Stray      -> mesh(Kit.Panel, Fit = None, Offset = (0, -50m, 0))
+    Beside     -> mesh(Kit.Panel, Fit = None, Place = 0, Offset = (-3.2m, 30cm, 0))
+    OnWay      -> mesh(Kit.Panel, Fit = Stretch)
+}
+)DCG");
+
+	FDreamCityCompiledCity CompileDressed(FAutomationTestBase& Test)
+	{
+		DreamCityTests::FFileTable Table = Files(true);
+		Table.Texts[TEXT("Lib/grammars/Gardens.dcg")] = Boxes;
+		FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Yarded.dct"), DreamCityTests::SmallSources(Table));
+		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+			{
+				Test.AddError(Diagnostic.ToString());
+			}
+		}
+		return City;
+	}
+
+	/** Where a piece of the box kit stands, as dressing ground judges it: the middle of its box. */
+	FVector2D StandsAt(const FDreamCityGrammarInstance& Instance, const FDreamCityKit& Kit)
+	{
+		const int32 Slot = Kit.FindSlot(Instance.Slot);
+		const FVector Size = Kit.Slots.IsValidIndex(Slot) ? Kit.Slots[Slot].Size : FVector(100.0);
+		return FVector2D(Instance.Transform.TransformPosition(Size * 0.5));
+	}
+
+	bool InRing(const FVector2D& Point, const TArray<FVector2D>& Ring)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Previous];
+			const FVector2D& B = Ring[Index];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsDressTest, "DreamCity.Yards.Dress.WhatAYardPlacesStandsOnItsLotsYardsAndNowhereElse",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityYardsDressTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = CompileDressed(*this);
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const FDreamCityKit* Kit = City.Kits.Find(TEXT("@dreamcity/kits/Box"));
+	if (!TestNotNull(TEXT("the box kit"), Kit))
+	{
+		return false;
+	}
+	int32 Dressings = 0;
+	int32 Pieces = 0;
+	int32 Off = 0;
+	TMap<FName, int32> ByRule;
+	for (const FDreamCityDressedStreet& Dressed : Built.Streets)
+	{
+		if (Dressed.Source != EDreamCityDressingSource::Yard)
+		{
+			continue;
+		}
+		++Dressings;
+		const int32 Lot = Layout.FindLot(Dressed.Lot);
+		for (const FDreamCityGrammarInstance& Instance : Dressed.Output.Instances)
+		{
+			++Pieces;
+			++ByRule.FindOrAdd(Instance.Rule);
+			const FVector2D At = StandsAt(Instance, *Kit);
+			// On a yard of its lot -- or the block's land it dresses -- and on no building, way or other lot.
+			bool bOn = false;
+			for (const FDreamCityYard& Yard : Layout.Yards)
+			{
+				const bool bMine = Lot != INDEX_NONE ? Yard.Lot == Dressed.Lot && !IsWay(Yard) : Yard.Id == Dressed.Lot;
+				bOn |= bMine && InRing(At, Yard.Polygon);
+			}
+			for (int32 Other = 0; bOn && Other < Layout.Lots.Num(); ++Other)
+			{
+				for (const FDreamCityGrammarFootprint& Footprint : Built.Buildings[Other].Footprints)
+				{
+					bOn &= !InRing(At, Footprint.Points);
+				}
+			}
+			for (const FDreamCityYard& Way : Layout.Yards)
+			{
+				bOn &= !(IsWay(Way) && InRing(At, Way.Polygon));
+			}
+			Off += bOn ? 0 : 1;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the yards are dressed (%d)"), Dressings), Dressings >= 50);
+	TestTrue(FString::Printf(TEXT("and place pieces (%d)"), Pieces), Pieces >= 50);
+	TestEqual(TEXT("every piece stands on its lot's yards or its block's land, on no building, way or other lot"), Off, 0);
+	TestEqual(TEXT("what was laid 50 m off is left out"), ByRule.FindRef(TEXT("Stray")), 0);
+	TestEqual(TEXT("what was laid on a way is left out"), ByRule.FindRef(TEXT("OnWay")), 0);
+	TestTrue(FString::Printf(TEXT("what was laid beside a way stands (%d)"), ByRule.FindRef(TEXT("Beside"))), ByRule.FindRef(TEXT("Beside")) >= 4);
+	TestTrue(TEXT("the boxes stand in the yards"), ByRule.FindRef(TEXT("Middle")) >= 30);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsBakeTest, "DreamCity.Yards.Bake.AYardsPiecesAreBakedWithTheStreetsPiecesAndTheAssetKeepsTheYards",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FDreamCityYardsBakeTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = CompileDressed(*this);
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	TestEqual(TEXT("the asset keeps every yard"), Data->Yards.Num(), Built.Layout.Yards.Num());
+	TSet<FDreamCityId> YardLots;
+	int32 Placed = 0;
+	for (const FDreamCityDressedStreet& Dressed : Built.Streets)
+	{
+		if (Dressed.Source == EDreamCityDressingSource::Yard)
+		{
+			YardLots.Add(Dressed.Lot);
+			Placed += Dressed.Output.Instances.Num();
+		}
+	}
+	int32 Baked = 0;
+	for (const FDreamCityInstanceGroup& Group : Data->StreetPieces)
+	{
+		for (const FDreamCityId& Lot : Group.Lots)
+		{
+			Baked += YardLots.Contains(Lot) ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the yards place pieces (%d)"), Placed), Placed > 0);
+	TestEqual(TEXT("each is baked with the streets' pieces, under its lot"), Baked, Placed);
+	const FDreamCitySurfaceMesh* Grass = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == TEXT("/Game/M_Grass"); });
+	TestTrue(TEXT("their lawns drawn with the streets' pieces"), Grass && Grass->Kind == EDreamCitySurfaceKind::StreetPiece && !Grass->Indices.IsEmpty());
 	return true;
 }
 

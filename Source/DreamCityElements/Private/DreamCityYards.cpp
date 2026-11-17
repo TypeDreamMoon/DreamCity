@@ -7,9 +7,13 @@
 #include "DreamCityFootprint.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityGrammarVM.h"
+#include "DreamCityGroundDressing.h"
+#include "DreamCityKit.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLayoutIds.h"
 #include "DreamCityRandom.h"
+#include "DreamCityStreetProfiles.h"
+#include "DreamCityTerrain.h"
 
 namespace DreamCityYardsPrivate
 {
@@ -1327,5 +1331,115 @@ namespace DreamCity::Yards
 		}
 		Yards.Sort([](const FDreamCityYard& A, const FDreamCityYard& B) { return A.Id < B.Id; });
 		return Yards;
+	}
+
+	TMap<FName, double> ValuesOf(const FDreamCityYard& Yard)
+	{
+		using namespace DreamCity::YardValues;
+		const bool bStreet = Yard.Edges.ContainsByPredicate([](const FDreamCityLotEdge& Edge) { return Edge.Category == EDreamCityEdgeCategory::Front; });
+		return {
+			{ Area, Yard.Area },
+			{ Depth, Yard.Depth },
+			{ Length, Yard.Length },
+			{ Doors, static_cast<double>(Yard.Doors) },
+			{ Street, bStreet ? 1.0 : 0.0 },
+			{ Connected, Yard.bConnected ? 1.0 : 0.0 },
+		};
+	}
+
+	TArray<FDreamCityDressedStreet> Dress(const FDreamCityLayout& Layout, const TFunctionRef<FName(const FDreamCityYard& Yard)> YardOf,
+		const TFunctionRef<const FDreamCityGrammarIR*(FName Grammar)> GrammarOf, const TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf,
+		const FDreamCityExpandOptions& Options)
+	{
+		static const FDreamCityKit NoKit;
+		TArray<FDreamCityDressedStreet> Out;
+		if (Layout.Yards.IsEmpty())
+		{
+			return Out;
+		}
+		// What each yard is dressed with, asked on this thread: the callbacks are the caller's.
+		struct FJob
+		{
+			int32 Yard = INDEX_NONE;
+			const FDreamCityGrammarIR* Grammar = nullptr;
+			const FDreamCityKit* Kit = nullptr;
+			FName Name;
+		};
+		TArray<FJob> Jobs;
+		for (int32 Index = 0; Index < Layout.Yards.Num(); ++Index)
+		{
+			const FDreamCityYard& Yard = Layout.Yards[Index];
+			const FName Name = YardOf(Yard);
+			const FDreamCityGrammarIR* Grammar = Name.IsNone() ? nullptr : GrammarOf(Name);
+			if (!Grammar || !Grammar->bYard || Grammar->FindSymbol(StartOf(Yard.Kind)) == INDEX_NONE)
+			{
+				continue;
+			}
+			const FDreamCityKit* Kit = KitOf(Grammar->Kit);
+			Jobs.Add({ Index, Grammar, Kit ? Kit : &NoKit, Name });
+		}
+		// The ground a lot's yards may be dressed on: its yards, not its ways.
+		TMap<FDreamCityId, FDreamCityDressingGround> GroundOf;
+		for (const FDreamCityYard& Yard : Layout.Yards)
+		{
+			if (Yard.Lot.IsValid() && Yard.Kind != EDreamCityYardKind::Door && Yard.Kind != EDreamCityYardKind::Drive)
+			{
+				GroundOf.FindOrAdd(Yard.Lot).Rings.Add(Yard.Polygon);
+			}
+		}
+		const FDreamCityFittedGround Fitted(Layout);
+		TArray<FDreamCityDressedStreet> Dressed;
+		Dressed.SetNum(Jobs.Num());
+		ParallelFor(Jobs.Num(), [&](const int32 At)
+		{
+			const FJob& Job = Jobs[At];
+			const FDreamCityYard& Yard = Layout.Yards[Job.Yard];
+			const int32 Owner = Yard.Lot.IsValid() ? Layout.FindLot(Yard.Lot) : INDEX_NONE;
+			FDreamCityLot Lot;
+			Lot.Id = Yard.Id;
+			Lot.Face = Yard.Block;
+			Lot.Seed = Yard.Seed;
+			Lot.Polygon = Yard.Polygon;
+			Lot.Edges = Yard.Edges;
+			Lot.BaseZ = Yard.BaseZ;
+			Lot.Grammar = Job.Name;
+			if (Layout.Lots.IsValidIndex(Owner))
+			{
+				const FDreamCityLot& Of = Layout.Lots[Owner];
+				Lot.District = Of.District;
+				Lot.Values = Of.Values;
+				Lot.Use = Of.Use;
+				Lot.Story = Of.Story;
+			}
+			else
+			{
+				Lot.bInner = true;
+				Lot.Values.Add(DreamCity::LotValues::Area, Yard.Area);
+				Lot.Values.Add(DreamCity::LotValues::Inner, 1.0);
+			}
+			const TMap<FName, double> Values = ValuesOf(Yard);
+			FDreamCityExpandOptions Each = Options;
+			Each.Start = StartOf(Yard.Kind);
+			Each.Values = &Values;
+			Each.bRecordPaths = true;
+			FDreamCityDressingGround Ground;
+			if (const FDreamCityDressingGround* Yards = Yard.Lot.IsValid() ? GroundOf.Find(Yard.Lot) : nullptr)
+			{
+				Ground = *Yards;
+			}
+			else
+			{
+				Ground.Rings.Add(Yard.Polygon);
+			}
+			const bool bFollow = !Yard.Lot.IsValid() && Fitted.IsSet();
+			Dressed[At] = DreamCity::DressGround(Layout, Fitted, Lot, MoveTemp(Ground), Layout.FindBlock(Yard.Block), bFollow, EDreamCityDressingSource::Yard, *Job.Grammar,
+				*Job.Kit, Each);
+			// A lot's yard dresses the lot: what it places is of the lot, as the lot's own places are.
+			if (Yard.Lot.IsValid())
+			{
+				Dressed[At].Lot = Yard.Lot;
+			}
+		});
+		return Dressed;
 	}
 }

@@ -1758,8 +1758,9 @@ namespace DreamCity::Project
 		}
 		// The ground round the buildings where their districts dress it (DreamCityYards.h): each lot's yards and ways out, and its
 		// block's land no lot holds. A lot let go of is the hands' now, all of it.
+		TMap<FDreamCityId, FName> YardOf;
+		TMap<FDreamCityId, FName> BlockYardOf;
 		{
-			TMap<FDreamCityId, FName> YardOf;
 			for (const FDreamCityDistrictRules& District : City.Definition.Districts)
 			{
 				const FDreamCityGrammarIR* Grammar = District.Yard.IsNone() ? nullptr : City.Grammars.Find(District.Yard);
@@ -1788,6 +1789,7 @@ namespace DreamCity::Project
 						continue;
 					}
 					YardBlocks.Add(Lot.Face);
+					BlockYardOf.FindOrAdd(Lot.Face, YardOf[Lot.District]);
 					const FDreamCityId* Was = FollowedBy.Find(Lot.Id);
 					const FDreamCityLotOverride* Override = LotOverrides.FindRef(Was ? *Was : Lot.Id);
 					Yard.bYards = !(Override && Override->bDetached);
@@ -1873,6 +1875,15 @@ namespace DreamCity::Project
 			}
 			Out.Streets.Append(MoveTemp(Grounds));
 		}
+		// And the ground round the buildings, each yard, way out and piece of a block's open land with its district's yard grammar.
+		if (!Out.Layout.Yards.IsEmpty())
+		{
+			Out.Streets.Append(DreamCity::Yards::Dress(Out.Layout, [&YardOf, &BlockYardOf, &Out](const FDreamCityYard& Yard)
+			{
+				const int32 Lot = Yard.Lot.IsValid() ? Out.Layout.FindLot(Yard.Lot) : INDEX_NONE;
+				return Lot != INDEX_NONE ? YardOf.FindRef(Out.Layout.Lots[Lot].District) : BlockYardOf.FindRef(Yard.Block);
+			}, ProfileOf, KitOf, Dressing));
+		}
 		for (FDreamCityDressedStreet& Street : Out.Streets)
 		{
 			for (FDreamCityGrammarInstance& Instance : Street.Output.Instances)
@@ -1932,7 +1943,11 @@ namespace DreamCity::Project
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			for (const FDreamCityDiagnostic& Diagnostic : Street.Output.Diagnostics)
 			{
-				if (Street.IsBridge())
+				if (Street.Source == EDreamCityDressingSource::Yard)
+				{
+					Say(Diagnostic, Profile, Street.Lot, TEXT("yards"), Street.Ground.Rings.IsEmpty() ? FVector2D::ZeroVector : DreamCity::Polygon::Centroid(Street.Ground.Rings[0]));
+				}
+				else if (Street.IsBridge())
 				{
 					const FDreamCitySkybridge& Bridge = Out.Layout.Skybridges[Street.Bridge];
 					Say(Diagnostic, Profile, Bridge.Id, TEXT("bridges"), FVector2D((Bridge.From + Bridge.To) * 0.5));
