@@ -384,6 +384,11 @@ what the cells draw, to the piece (`DreamCity.Audit.WhatACityHoldsIsCountedAsThe
   may not be found. **Under the ground**: a lot's piece whose top lies 2 cm or more under the lot's base, and a
   piece of the dressing whose top lies so under the surface of the streets or the ground at its foot nearest its origin.
 
+In the editor, **Window > Tools > Dream City Audit** (`DreamCity.Audit` in the console) audits the selected city actor's city,
+else the first in the level: its summary, and what is hidden in it a row each -- why, of what, its mesh, where -- a row clicked
+taking the level's viewports to the piece (`DreamCity.Editor.Audit.TheTabListsWhatIsHiddenAndTakesTheViewportsToIt`). It is the
+editor's own Slate, needing nothing else.
+
 A city that says `DropHidden = true;` is baked without what an audit finds hidden: the pieces shut in its buildings and sunk
 under its ground are taken out of its lots' pieces and its dressing's, said in the log, and kept by identity in its asset
 (`FDreamCityExpansion::Culled`), so a lot grown again at run time lays none of them either; everything else is baked as it
