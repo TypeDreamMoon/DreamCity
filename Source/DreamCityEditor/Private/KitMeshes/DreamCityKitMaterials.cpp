@@ -102,11 +102,13 @@ namespace DreamCity::KitMeshes
 			"return Night * (Share < 1.0 ? 0.6 + 0.8 * frac(r * 7.31) : 1.0);\n");
 
 		// How much snow lies on a point that faces Up as the collection's Snow says (DreamCity::Weather): on what faces up, the
-		// flatter the sooner -- none steeper than about 57 degrees -- in drifts over the world, sooner by Foot; none at all while
-		// Snow is 0. The ground's decals and paint read the same, so they are gone just where the snow lies over them.
+		// flatter the sooner -- none steeper than about 52 degrees -- in drifts over the world, sooner by Foot; none at all while
+		// Snow is 0. It comes on slowly enough to be seen all the way: flat ground takes its first patches at about 0.06 and is
+		// white all over at about 0.65, a roof at 45 degrees mostly covered only at 1. The ground's decals and paint read the
+		// same, so they are gone just where the snow lies over them.
 		const TCHAR* const SnowCover = TEXT(
 			"float snowAt = 0.3 + (1.0 - Up) * 2.6 - 0.22 * Drift - Foot;\n"
-			"float snow = saturate((saturate(Snow) * 1.5 - max(snowAt, 0.05)) * 5.0);\n");
+			"float snow = saturate((saturate(Snow) * 1.3 - max(snowAt, 0.05)) * 3.0);\n");
 
 		// How the weather lies on a point, x wet, y snow, z a film of water: none of it while the collection's weather is 0. Wet
 		// as far as it is open to the sky -- all of what faces up, half of a wall, none of what faces down; snow as SnowCover says,
