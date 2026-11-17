@@ -192,11 +192,37 @@ A home's are lit warm, a shop's nearly white, an office's cool, each building le
 that is no window is lit as before, as its material's `NightShare` says
 (`DreamCity.Night.WindowsAreLitAsTheHourAndWhatTheyAreForSay`).
 
-A pack's own window material lights its glass the same with the material function `/DreamCity/Materials/MF_DreamCityWindow`:
-its `Lit` is how bright the window is lit -- `Night` times its own light, 0 where it is not lit or is no window -- and its
-`Colour` the colour it is lit in; its glow is `Colour` times `Lit` times as bright as it likes. The function and the masters
-are made from the same code (`WindowLitCode`, `WindowColourCode`), so they light a window alike
-(`DreamCity.Night.TheMastersLightWindowsAsTheLibraryWorksThemOut`).
+**A pack's own window.** A material of a pack's own for a window -- a room seen through its glass, an interior drawn by
+parallax -- lights it as the library's masters do with the material function `/DreamCity/Materials/MF_DreamCityWindow`.
+It takes no inputs: it reads what it needs itself, as the masters do.
+
+| It reads | |
+| --- | --- |
+| Per Instance Custom Data 4 | the window's rise over its building's foot, cm, its floor to an office's floors lit whole |
+| Per Instance Custom Data 5 to 7 | its light: what its part of the building is for, its building's random and its own (above) |
+| `MPC_DreamCity` `Hour`, `Night` | the hour it is lit at, and how dark it is (`Runtime.md`, By night) |
+| `MPC_DreamCity` `WindowGlow`, `ShopGlow` | how brightly the city has its windows lit, and its shops' fronts |
+
+| It gives | |
+| --- | --- |
+| `Lit` | how bright the window is lit, 0 by day, where it is not lit at the hour and where it is no window: `Night` times its own light -- 0.75 to 1.25, each window its own -- times the city's factor for a window or a shop's front |
+| `Colour` | the colour it is lit in, linear: warm in a home, nearly white in a shop, cool in an office, as its building leans; white for no window |
+
+Its glow is `Colour` times `Lit` times as bright as the pack likes; what it draws by day is its own. The least of it, a window
+lit as the masters light theirs:
+
+```text
+MF_DreamCityWindow
+  Lit    --+
+           Multiply -- Multiply (Brightness, a scalar parameter: 2.5, as the library's glass) -- Emissive Color
+  Colour --+
+```
+
+and a room seen by parallax takes the same glow onto its own picture of the room: Emissive Color = the room's colour times
+`Colour` times `Lit` times Brightness, Base Color the room as it is by day. The window's pieces must be a kit slot's or a
+rule's tagged `window` (above), so they carry their light; a piece that carries none -- one placed by hand, a mesh of the
+level's -- is never lit. The function and the masters are made from the same code (`WindowLitCode`, `WindowColourCode`,
+`GlowCode`), so they light a window alike (`DreamCity.Night.TheMastersLightWindowsAsTheLibraryWorksThemOut`).
 
 ## The kit editor
 
