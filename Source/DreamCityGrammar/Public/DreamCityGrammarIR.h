@@ -122,6 +122,29 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSplit
 	TArray<int32> Overrides;
 };
 
+/**
+ * scatter(Spacing, Density, Margin) Symbol: the symbol on places strewn over a level or upright scope, no two nearer than
+ * Spacing, each Margin at least in from the scope's outline, as many of them kept as Density says where each is
+ * (DreamCity::Scatter). The symbol is the rule's one successor.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarScatter
+{
+	GENERATED_BODY()
+
+	/** A length, evaluated in the scope scattered over. */
+	UPROPERTY()
+	int32 Spacing = INDEX_NONE;
+
+	/** From 0 to 1, evaluated in each place's own scope; INDEX_NONE keeps every place. */
+	UPROPERTY()
+	int32 Density = INDEX_NONE;
+
+	/** A length, evaluated in the scope scattered over; INDEX_NONE for none. */
+	UPROPERTY()
+	int32 Margin = INDEX_NONE;
+};
+
 /** comp(Faces) { Front: A  Side: B ... }, or comp(Edges) { Front: A ... }. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
@@ -306,6 +329,8 @@ enum class EDreamCityRuleTail : uint8
 	Terminal,
 	/** nil: nothing. */
 	Nil,
+	/** The one successor on places strewn over the scope. */
+	Scatter,
 };
 
 USTRUCT()
@@ -341,9 +366,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarRule
 	UPROPERTY()
 	EDreamCityRuleTail Tail = EDreamCityRuleTail::None;
 
-	/** Successors and Weighted. */
+	/** Successors and Weighted; Scatter's one symbol. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarSuccessor> Successors;
+
+	/** Scatter only. */
+	UPROPERTY()
+	FDreamCityGrammarScatter Scatter;
 
 	/** Comp only. */
 	UPROPERTY()

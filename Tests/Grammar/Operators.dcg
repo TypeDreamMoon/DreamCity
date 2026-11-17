@@ -7,7 +7,7 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     Lot when lot.corner -> setback(Street = 1m, Sides = 50cm, Rear = 2m) extrude(lot.height) Tower
     Lot                 -> offset(-1m) fillet(1m) extrude(lot.height) Mass
 
-    Tower -> taper(Top = 80%) comp(Faces) { Front: Facade  Side: Plain  Back: Plain  Top: Cap  Bottom: nil }
+    Tower -> taper(Top = 80%) comp(Faces) { Front: Facade  Side: Plain  Back: Plain  Top: Cap  Bottom: Underside }
     Mass  -> comp(Faces) { Front: Facade  Side: Plain  Back: Back  Top: Hipped }
 
     Facade -> split(Y, Fit = Start) "[Ground][Floor]*[Attic]"
@@ -23,6 +23,10 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     Bay(Size = auto, Scalable)  -> translate(0, 0, 5cm) mesh(Kit.Window, Fit = Center, Material = "/Game/M_Glass")
     Gap(Size = 40cm)            -> nil
     Crest(Size = 1m)            -> size(X = 100%, Y = 50%) poly(Material = "/Game/M_Crest")
+
+    // Studs strewn under the tower, some, each its own size and as grimy as it says.
+    Underside -> scatter(Spacing = 1.5m, Density = 0.4, Margin = 30cm) Stud
+    Stud      -> rotate(Z, 0deg .. 90deg) mesh(Kit.Window, Fit = Center, Scale = 0.2 .. 0.3, Grime = 0.5)
 
     Plain -> split(X) "[Panel]3"
     Panel(Size = 2m, Scalable) -> mesh(Kit.Wall)

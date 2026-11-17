@@ -815,6 +815,9 @@ namespace DreamCity::Dcg
 				case EAstTail::Split:
 					CompileSplit(Ast, RuleIndex);
 					break;
+				case EAstTail::Scatter:
+					CompileScatter(Ast, RuleIndex);
+					break;
 				case EAstTail::Terminal:
 					CompileTerminal(Ast, RuleIndex);
 					break;
@@ -1120,6 +1123,40 @@ namespace DreamCity::Dcg
 					return Lines.At(Ast.PatternOffsets[Offset]);
 				}
 				return Lines.At(FMath::Max(Ast.PatternEndOffset - 1, 0));
+			}
+
+			/** scatter(Spacing, Density, Margin) Symbol: lengths for Spacing and Margin, an amount for Density, and the symbol. */
+			void CompileScatter(const FAstRule& Ast, const int32 RuleIndex)
+			{
+				const FAstCall& Call = File.Calls[Ast.TailCall];
+				const FAllowed Allowed = InRule();
+				FDreamCityGrammarRule& Rule = IR->Rules[RuleIndex];
+				Rule.Tail = EDreamCityRuleTail::Scatter;
+				TArray<const FAstArg*> Bound;
+				if (!Bind(Call, { TEXT("Spacing"), TEXT("Density"), TEXT("Margin") }, Bound))
+				{
+					return;
+				}
+				if (!Bound[0])
+				{
+					Error(Codes::MissingArgument, Call.Pos, TEXT("scatter needs a Spacing, how near two of what it strews may lie, as in scatter(Spacing = 25cm)"));
+					return;
+				}
+				Rule.Scatter.Spacing = ReadValue(Bound[0], Allowed, EDim::Length, TEXT("Spacing"));
+				Rule.Scatter.Density = ReadValue(Bound[1], Allowed, EDim::Scalar, TEXT("Density"));
+				Rule.Scatter.Margin = ReadValue(Bound[2], Allowed, EDim::Length, TEXT("Margin"));
+				if (Ast.Successors.Num() != 1)
+				{
+					return;
+				}
+				const FAstItem& Strewn = Ast.Successors[0];
+				const int32 Symbol = ResolveSymbol(Strewn.Name);
+				if (Symbol == INDEX_NONE)
+				{
+					Error(Codes::UnknownSymbol, Strewn.Pos, FString::Printf(TEXT("%s has no rule"), *Strewn.Name));
+					return;
+				}
+				Rule.Successors.AddDefaulted_GetRef().Symbol = Symbol;
 			}
 
 			void CompileSplit(const FAstRule& Ast, const int32 RuleIndex)

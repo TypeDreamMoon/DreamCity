@@ -72,8 +72,8 @@ Its mesh is a flat piece facing up a little over the ground, drawn in a deferred
 under it and leaves its bumps -- and so not Nanite, which draws no decal. Its pieces are gathered apart from any other of the
 same mesh (`FDreamCityInstanceGroup::bDecal`), and every path that draws them -- the cell bake, a city grown at run time, the
 preview -- draws them with nothing colliding with them and no shadow (`DreamCity::ApplyDecal`). The slot carries the tag
-`decal` besides, for whatever reads what pieces are by their tags to take them last. A decal takes no grime, being dirt
-itself, and a grammar lays it on level ground
+`decal` besides, for whatever reads what pieces are by their tags to take them last; a decal a scatter strews is settled at
+the stage `Decal` (`Grammar.md`, Settling). A decal takes no grime, being dirt itself, and a grammar lays it on level ground
 only: a rule that would lay it up a wall or a roof's slope lays none (DCG5061).
 
 A slot that is `Scalable` makes the symbols sized from it Scalable: in a split, a symbol whose rule says `Size = auto`

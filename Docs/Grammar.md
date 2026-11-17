@@ -206,6 +206,39 @@ building's, the carriageway or the sidewalk under it for a profile's. A decal (`
 and lies on level ground only: in a scope that is not level -- a wall's face, a roof's slope -- none is laid, with DCG5061,
 said once where the rule is.
 
+**Scattering.** `scatter(Spacing, Density, Margin) Symbol` strews a level or an upright scope -- a footprint, a face, a strip
+a split cut -- with places, each a scope of its own that `Symbol` grows: leaves along a gutter, litter by a bin, stains on a
+lane. The places are an ordered dither (`DreamCity::Scatter`, `DreamCityScatter.h`): one pattern of about 1024 points on a
+square that wraps, none nearer another than its spacing and the square filled with them, ranked as they spread -- each next
+the point farthest from those ranked before it -- scaled so that no two are nearer than `Spacing`, and laid tile after tile
+over the scope's plane: a level scope's from the world's origin along its X and Y (a profile's from where its road starts,
+`road.u` along Y), an upright one's from its own origin along its own axes. A place is kept where it lies inside the scope's
+outline, `Margin` (0 unless it says) or more in from it, and where its rank -- each tile's turned by a shift of its own,
+drawn for the scope -- is under the `Density` there (1 unless it says), evaluated in the place's own scope. So no two things
+one scatter strews are nearer than `Spacing`; more density keeps every place less kept and adds more; and as the pattern
+lies where it lies whatever is strewn over, a scope changed at one end changes the places near that end alone. `Spacing` is
+meant to be a constant: drawn or read where the scope is, the pattern is scaled anew with it; one that is not a length over 0
+strews nothing, with DCG5060. A scope whose box would try more than 65 536 places strews none, with DCG5023.
+
+Each place is a square scope `Spacing` across, centred on it in the scope's plane, its axes the scope's: `Symbol`'s rules
+run in it, `rotate(Z, 0deg .. 360deg)` turning it and a weighted pick choosing what lies there, `field.*` and `dist.*` read
+where it is. Its path is `.../Symbol[tx.ty.k]` -- `tx` and `ty` its tile, `k` its point of the pattern -- so its identity and
+its stream are its own and no other place's: strewing more or less, or over more or less, changes nothing at a place that
+is kept either way. What `Density` draws is drawn in a scope thrown away, and does not move what the place's rules draw.
+`scope.index` and `scope.count` count the places kept, in the order of their paths. A scatter is for one kind of thing:
+things of different sizes are strewn each by a scatter of their own, and what one strews is not kept clear of what another
+does -- the city settles that (Settling, below). `scatter` applies to footprints and faces; a mass, a roof or a line is
+DCG5002.
+
+```text
+    // Leaves, paper and butts in the gutter by the kerb, thicker by it and where the street is let go.
+    Gutter(Size = 40cm) -> scatter(Spacing = 20cm, Density = (1 - field.Upkeep) * lerp(1, 0.3, dist.kerb / 40cm)) Dropped
+    Dropped -> { Leaf: 6, Paper: 1, Butt: 1 }
+    Leaf  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Leaf, Fit = Center, Scale = 0.7 .. 1.3, Tint = { Rust, Ochre, Umber, Sere })
+    Paper -> rotate(Z, 0deg .. 360deg) mesh(Kit.Paper, Fit = Center)
+    Butt  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Butt, Fit = Center)
+```
+
 **Points.** `point("door")`, or `point(("seat", "shade"))`, marks a place on the ground of each box of its scope -- at the
 foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
@@ -230,7 +263,9 @@ none; and `Limit = Kiosk`, a limit it counts against. None of it moves or draws 
 said in a table, `FDreamCityGrammarOutput::Settles` -- an `FDreamCityGrammarSettle` for each piece or point whose terminal
 said any of it, by the identity of what it laid, with the way its footprint lies and the way its row runs, turned with the
 road where a profile's is bent onto one -- and a terminal that says none of it keeps nothing
-(`DreamCity.Grammar.Settle.WhatATerminalSaysForSettlingIsKeptWithWhatItLays`).
+(`DreamCity.Grammar.Settle.WhatATerminalSaysForSettlingIsKeptWithWhatItLays`). What a scatter strews is settled whether its
+terminal says so or not: a piece of it whose terminal gives no `Stage` is `Clutter`, a decal's `Decal`, with its terminal's
+`Tags`.
 
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
@@ -706,7 +741,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2005 | missing argument | DCG5011 | a shared edge is set back (warning) |
 | DCG2006 | wrong kind of argument | DCG5012 | shared edge built twice, no Party entry (warning) |
 | DCG2007 | argument given twice | DCG5020 / 5021 | split leaves a gap / is too short (warning) |
-| DCG2010 | dimensions do not match | DCG5022 / 5023 | no positive size / repetition cap |
+| DCG2010 | dimensions do not match | DCG5022 / 5023 | no positive size / repetition cap, or a scatter trying too many places |
 | DCG2020 | rule can never apply (warning) | DCG5030 / 5031 | roof flat: no skeleton / every edge upright (warning) |
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |

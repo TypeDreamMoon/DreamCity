@@ -19,7 +19,7 @@ namespace DreamCity::Dcg
 	namespace
 	{
 		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof"), TEXT("fillet") };
-		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("geoscript") };
+		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("scatter"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("geoscript") };
 		/** A switch, and the words of its cases. */
 		const TCHAR* const SwitchWords[] = { TEXT("switch"), TEXT("case"), TEXT("else") };
 		/** What a case of a switch with a subject may compare it by; a case with none compares it by ==. */
@@ -532,6 +532,24 @@ namespace DreamCity::Dcg
 								if (!ParseCompEntries(Rule))
 								{
 									return false;
+								}
+							}
+							else if (Name == TEXT("scatter"))
+							{
+								// The one symbol it strews, qualified by its groups as a successor may be.
+								Rule.Tail = EAstTail::Scatter;
+								if (Peek().Kind != ETokenKind::Identifier || IsBodyKeyword(Peek().Text) || IsWord(Peek(), TEXT("nil")) || IsWord(Peek(), TEXT("const")))
+								{
+									Error(Peek(), Codes::Expected, FString::Printf(TEXT("expected the symbol to strew after scatter(...), found %s"), *Describe(Peek())));
+									return false;
+								}
+								FAstItem& Strewn = Rule.Successors.AddDefaulted_GetRef();
+								Strewn.Pos = Peek().Pos;
+								Strewn.Name = Advance().Text;
+								while (IsPunct(Peek(), TEXT(".")) && Peek(1).Kind == ETokenKind::Identifier)
+								{
+									Advance();
+									Strewn.Name += TEXT(".") + Advance().Text;
 								}
 							}
 							else
