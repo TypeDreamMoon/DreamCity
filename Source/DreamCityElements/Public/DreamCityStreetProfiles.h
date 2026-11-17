@@ -110,7 +110,8 @@ struct FDreamCityWire
 };
 
 /** What a piece of the city's dressing (FDreamCityDressedStreet) dresses: a road, a junction's corner, a gore, a bridge
- *  between buildings or a stop by its profile; a plaza, a park, a yard or ground scattered over by a grammar of its own. */
+ *  between buildings or a stop by its profile; a plaza, a park or a yard by a grammar of its own. What is strewn over any of
+ *  them -- litter, a decal -- is the piece's own, told apart by its stage (FDreamCityGrammarSettle::Stage). */
 enum class EDreamCityDressingSource : uint8
 {
 	Street,
@@ -121,7 +122,6 @@ enum class EDreamCityDressingSource : uint8
 	Plaza,
 	Park,
 	Yard,
-	Scatter,
 };
 
 /** The ground what a piece of dressing places may stand on, in plan: inside any of Rings and in none of Holes. */
@@ -194,8 +194,7 @@ struct FDreamCityDressedStreet
 
 	bool IsGround() const
 	{
-		return Source == EDreamCityDressingSource::Plaza || Source == EDreamCityDressingSource::Park || Source == EDreamCityDressingSource::Yard
-			|| Source == EDreamCityDressingSource::Scatter;
+		return Source == EDreamCityDressingSource::Plaza || Source == EDreamCityDressingSource::Park || Source == EDreamCityDressingSource::Yard;
 	}
 
 	bool IsCorner() const

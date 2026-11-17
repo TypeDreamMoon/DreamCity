@@ -1040,7 +1040,8 @@ bake lays as it is, each under its lot. `DreamCity::DressGround` dresses any pie
 one ring or several taken together, with holes (`FDreamCityDressingGround`), what it places off all of them left out, a polygon
 judged by its middle and a piece by where its mesh stands -- for whatever else is dressed as a lot that is no building
 (`DreamCity.City.Parks.GroundOfSeveralRingsKeepsWhatStandsOnAnyAndInNoHole`). Every piece of the dressing says what it dresses
-(`EDreamCityDressingSource`: a street, a corner, a gore, a bridge, a stop, a plaza, a park, a yard or scattered ground); one a
+(`EDreamCityDressingSource`: a street, a corner, a gore, a bridge, a stop, a plaza, a park or a yard -- what is strewn over
+any of them, litter or a decal, is its own, told apart by its stage); one a
 profile laid keeps the street it was laid along and where each piece and point stood on it before it was bent on
 (`FDreamCityDressedStreet::Piece`, `InstanceAlong`, `InstanceAcross`, `PointAlong`, `PointAcross`:
 `DreamCity.Streets.Profile.WhatAProfilePlacedKeepsWhereItStoodBeforeItWasBent`).
