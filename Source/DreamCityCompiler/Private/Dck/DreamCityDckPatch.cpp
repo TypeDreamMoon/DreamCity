@@ -539,6 +539,11 @@ namespace DreamCity::Dck
 					Kit.Categories.Add(Child.Name);
 					continue;
 				}
+				if (Child.Kind == EStatement::Block && Child.Keyword == TEXT("pack") && !Child.Name.IsEmpty())
+				{
+					Kit.Packs.Add(Child.Name);
+					continue;
+				}
 				if (Child.Kind != EStatement::Block || Kit.Find(Child.Keyword))
 				{
 					continue;

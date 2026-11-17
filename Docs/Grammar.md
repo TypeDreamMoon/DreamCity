@@ -112,7 +112,7 @@ local Z:
 | `comp(Faces, Bend, Wrap) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `comp(Edges) { ... }` | footprint, mass | each edge -- of a mass, round its top -- a line in its edge's category: see below |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
-| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank)` | any | places a kit piece in the scope's box (each face of a roof) |
+| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
 | `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
@@ -936,6 +936,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | DCG2021 | symbol not PascalCase (warning) | DCG5040 / 5041 | depth guard / scope or piece budget: nothing is built |
 | DCG2081 | `roof` or `poly` in a profile | DCG5050 / 5051 / 5060 | missing kit slot / lot value / bad value |
 | | | DCG5052 / 5061 | field the city does not declare / decal on a scope that is not level (warnings) |
+| | | DCG5062 | a pack laid with a Fit that would stretch, tile or deform it: none of it is laid |
 | | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split

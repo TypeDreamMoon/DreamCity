@@ -220,7 +220,7 @@ namespace DreamCity::Dck
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
-					if (Statement.Kind == EStatement::Block)
+					if (Statement.Kind == EStatement::Block && !IsPack(Statement))
 					{
 						if (Kit.FindSlot(FName(Statement.Keyword)) != INDEX_NONE)
 						{
@@ -236,6 +236,15 @@ namespace DreamCity::Dck
 						Kit.Slots.Add(MoveTemp(Slot));
 					}
 				}
+				// Packs after the slots they place, before the categories that may pick them.
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (IsPack(Statement))
+					{
+						CompilePack(Statement, Kit);
+					}
+				}
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
@@ -245,9 +254,198 @@ namespace DreamCity::Dck
 					}
 					else if (Statement.Kind != EStatement::Block && !(Statement.Kind == EStatement::Declaration && (Statement.Keyword == TEXT("palette") || Statement.Keyword == TEXT("color"))))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, categories, as in category Window = { A, B };, palettes, as in palette Plaster = { \"/Game/Kit/MI_White\", \"/Game/Kit/MI_Cream\" };, and colours, as in color Rust = \"#B7552A\";"));
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, packs, as in pack CafeSet { place Table { At = (0, 0, 0); } }, categories, as in category Window = { A, B };, palettes, as in palette Plaster = { \"/Game/Kit/MI_White\", \"/Game/Kit/MI_Cream\" };, and colours, as in color Rust = \"#B7552A\";"));
 					}
 				}
+			}
+
+			/** pack Name { ... }: a block that is no slot named pack. */
+			static bool IsPack(const FStatement& Statement)
+			{
+				return Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("pack") && !Statement.Name.IsEmpty();
+			}
+
+			/**
+			 * A pack: its Tags, and its pieces, each `place Slot { At; Rotation; Scale; }` or `place "/path/to/Mesh" { ... }`,
+			 * a slot of the kit -- not a pack -- or a mesh by its path; one slot as often as it stands in it. Its box is its
+			 * pieces' boxes taken together, as each stands in it; its pivot where its own origin is from that box's minimum
+			 * corner.
+			 */
+			void CompilePack(const FStatement& Block, FDreamCityKit& Kit)
+			{
+				const FName Name(Block.Name);
+				if (Kit.FindSlot(Name) != INDEX_NONE)
+				{
+					Error(Codes::DuplicateName, Block.NamePos, FString::Printf(TEXT("pack %s is named as another slot or pack of the kit is"), *Block.Name));
+					return;
+				}
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("pack %s takes its pieces in braces, as in pack %s { place Table { At = (0, 0, 0); } }"), *Block.Name, *Block.Name));
+				}
+				FDreamCityKitSlot Pack;
+				Pack.Name = Name;
+				FBox Box(ForceInit);
+				bool bTags = false;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Tags"))
+					{
+						if (bTags)
+						{
+							Error(Codes::DuplicateArgument, Statement.NamePos, TEXT("Tags is given twice"));
+							continue;
+						}
+						bTags = true;
+						ReadTags(Statement, Pack);
+						continue;
+					}
+					if (Statement.Kind != EStatement::Block || Statement.Keyword != TEXT("place"))
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("pack %s holds Tags and its pieces, as in place Chair { At = (60cm, 0, 0); Rotation = (0, 180deg, 0); }"), *Block.Name));
+						continue;
+					}
+					FDreamCityKitPackMember Member;
+					if (!CompileMember(Statement, Kit, Member))
+					{
+						continue;
+					}
+					// Its box as it stands in the pack: its slot's, or its mesh's bounds; a mesh none can measure is a point.
+					FBox Own(ForceInit);
+					if (!Member.Slot.IsNone())
+					{
+						const FDreamCityKitSlot& Slot = Kit.Slots[Kit.FindSlot(Member.Slot)];
+						Own = FBox(-Slot.Pivot, Slot.Size - Slot.Pivot);
+					}
+					else if (!(Meshes && Meshes->Bounds(Member.Mesh, Own)))
+					{
+						Own = FBox(FVector::ZeroVector, FVector::ZeroVector);
+					}
+					Box += Own.TransformBy(Member.Transform());
+					Pack.Members.Add(MoveTemp(Member));
+				}
+				if (Pack.Members.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("pack %s places no piece: give it some, as in place Chair { At = (60cm, 0, 0); }"), *Block.Name));
+					return;
+				}
+				Pack.Size = Box.GetSize();
+				Pack.Pivot = -Box.Min;
+				Kit.Slots.Add(MoveTemp(Pack));
+			}
+
+			/** One piece of a pack, place Slot { At = (x, y, z); Rotation = (pitch, yaw, roll); Scale = s or (x, y, z); }; false,
+			 *  said, where it is none. */
+			bool CompileMember(const FStatement& Place, const FDreamCityKit& Kit, FDreamCityKitPackMember& Member)
+			{
+				if (Place.Name.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Place.Pos, TEXT("place names the slot it lays, or a mesh's path, as in place Chair { At = (60cm, 0, 0); }"));
+					return false;
+				}
+				if (Place.bQuotedName)
+				{
+					if (!Place.Name.StartsWith(TEXT("/")))
+					{
+						Error(Codes::WrongArgument, Place.NamePos, FString::Printf(TEXT("place \"%s\": a mesh is placed by its path, as in place \"/Game/Props/SM_Menu\""), *Place.Name));
+						return false;
+					}
+					Member.Mesh = Place.Name;
+					if (Meshes)
+					{
+						FBox Ignored;
+						if (!Meshes->Bounds(Member.Mesh, Ignored))
+						{
+							Error(Codes::MeshNotFound, Place.NamePos, FString::Printf(TEXT("mesh %s is not there"), *Member.Mesh));
+						}
+					}
+				}
+				else
+				{
+					const int32 Slot = Kit.FindSlot(FName(Place.Name));
+					if (Slot == INDEX_NONE)
+					{
+						Error(Codes::UnknownName, Place.NamePos, FString::Printf(TEXT("the kit has no slot %s to place"), *Place.Name));
+						return false;
+					}
+					if (Kit.Slots[Slot].IsPack())
+					{
+						Error(Codes::WrongArgument, Place.NamePos, FString::Printf(TEXT("%s is a pack; a pack places slots and meshes, not packs"), *Place.Name));
+						return false;
+					}
+					Member.Slot = FName(Place.Name);
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Place.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					bool bAlready = false;
+					if (Statement.Kind == EStatement::Property)
+					{
+						Given.Add(Statement.Name, &bAlready);
+					}
+					if (bAlready)
+					{
+						Error(Codes::DuplicateArgument, Statement.NamePos, FString::Printf(TEXT("%s is given twice"), *Statement.Name));
+						continue;
+					}
+					if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("At"))
+					{
+						ReadThree(Statement, EDim::Length, TEXT("At is where the piece stands in the pack, three lengths, as in At = (60cm, 0, 0)"), Member.At);
+					}
+					else if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Rotation"))
+					{
+						FVector Angles = FVector::ZeroVector;
+						if (ReadThree(Statement, EDim::Angle, TEXT("Rotation is how the piece is turned, three angles -- pitch, yaw, roll -- as in Rotation = (0, 90deg, 0)"), Angles))
+						{
+							Member.Rotation = FRotator(Angles.X, Angles.Y, Angles.Z);
+						}
+					}
+					else if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Scale"))
+					{
+						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+						double Uniform = 1.0;
+						if (Value && Value->Kind != EAstExpr::Tuple)
+						{
+							if (ReadFixed(Statement.Value, EDim::Scalar, TEXT("Scale"), Uniform))
+							{
+								Member.Scale = FVector(Uniform);
+							}
+						}
+						else
+						{
+							ReadThree(Statement, EDim::Scalar, TEXT("Scale is a factor, or three, as in Scale = 0.8 or Scale = (1, 1, 1.2)"), Member.Scale);
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a piece of a pack takes At, Rotation and Scale"));
+					}
+				}
+				return true;
+			}
+
+			/** (x, y, z) of fixed values of one measure into Out; false, said with Usage, where it is not one. */
+			bool ReadThree(const FStatement& Statement, const EDim Want, const TCHAR* Usage, FVector& Out)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (!Value || Value->Kind != EAstExpr::Tuple || Value->Children.Num() != 3)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+					return false;
+				}
+				FVector Read = FVector::ZeroVector;
+				bool bAll = true;
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					bAll &= ReadFixed(Value->Children[Axis], Want, *Statement.Name, Read[Axis]);
+				}
+				if (bAll)
+				{
+					Out = Read;
+				}
+				return bAll;
 			}
 
 			void CompileSlot(const FStatement& Block, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)

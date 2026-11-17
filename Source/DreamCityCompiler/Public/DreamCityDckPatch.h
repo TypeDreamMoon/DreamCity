@@ -52,6 +52,8 @@ struct DREAMCITYCOMPILER_API FDreamCityDckOutlineKit
 
 	TArray<FDreamCityDckOutlineSlot> Slots;
 	TArray<FString> Categories;
+	/** The packs' names (pack Name { ... }), in file order. */
+	TArray<FString> Packs;
 
 	const FDreamCityDckOutlineSlot* Find(FStringView Slot) const;
 };

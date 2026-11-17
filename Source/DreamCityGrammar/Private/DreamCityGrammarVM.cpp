@@ -3418,6 +3418,13 @@ namespace DreamCityGrammarVMPrivate
 				}
 			}
 			const FDreamCityKitSlot* Slot = SlotIndex == INDEX_NONE ? nullptr : &Kit.Slots[SlotIndex];
+			// A pack is laid whole, at its own size.
+			if (Slot && Slot->IsPack() && Terminal.Fit != EDreamCityMeshFit::None && Terminal.Fit != EDreamCityMeshFit::Center)
+			{
+				Report(Codes::PackNotWhole, EDreamCityDiagnosticSeverity::Error, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("%s is a pack, laid whole at its own size: give it Fit = None or Center"), *Slot->Name.ToString()));
+				return;
+			}
 			const bool bMirror = Terminal.Mirror != INDEX_NONE && Eval(Terminal.Mirror, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn) != 0;
 			FPlacing Placing;
 			if (Terminal.Place != INDEX_NONE)
@@ -3483,6 +3490,19 @@ namespace DreamCityGrammarVMPrivate
 			const bool bClears = Terminal.Fit == EDreamCityMeshFit::None || Terminal.Fit == EDreamCityMeshFit::Center;
 			FDreamCityGrammarSettle Settle;
 			bool bSettle = SettleOf(Rule, Scope, Settle);
+			// What a pack is tagged, each piece of it is.
+			if (Slot && Slot->IsPack() && !Slot->Tags.IsEmpty())
+			{
+				if (!bSettle)
+				{
+					Settle.Tags = Terminal.Tags;
+				}
+				for (const FString& Tag : Slot->Tags)
+				{
+					Settle.Tags.AddUnique(FName(Tag));
+				}
+				bSettle = true;
+			}
 			// What a scatter strews is settled as clutter, a decal last, unless its terminal says when.
 			if (Scope.bScattered && Settle.Stage == EDreamCitySettleStage::Unset)
 			{
@@ -3517,35 +3537,52 @@ namespace DreamCityGrammarVMPrivate
 					bAborted = true;
 					return;
 				}
-				FDreamCityGrammarInstance& Instance = Output.Instances.AddDefaulted_GetRef();
-				Instance.Slot = Slot ? Slot->Name : NAME_None;
-				Instance.Asset = Slot ? Slot->Mesh : Terminal.Asset;
-				Instance.Transform = Transform;
-				Instance.Rule = RuleName;
-				Instance.Material = Terminal.Material;
-				Instance.Materials = MaterialsOf(Slot, Terminal.Material);
-				Instance.Clip = MoveTemp(Clip);
-				if (Terminal.Fit == EDreamCityMeshFit::Deform)
+				// A pack lays each of its pieces where it stands in it, the pack placed as a slot of its box is -- the same
+				// cell of the dressing, a piece each of its own identity; a slot of one mesh, itself.
+				const bool bPack = Slot && Slot->IsPack();
+				const FString Laid = Clip.IsEmpty() ? FString::Printf(TEXT("%s/mesh[%d]"), *Scope.Path, Ordinal++) : FString::Printf(TEXT("%s/cut[%d]"), *Scope.Path, Cuts++);
+				for (int32 Piece = 0; Piece < (bPack ? Slot->Members.Num() : 1) && !bAborted; ++Piece)
 				{
-					DeformOf(Scope, Placed, Slot, Instance);
-				}
-				const FString Path = Instance.Clip.IsEmpty() ? FString::Printf(TEXT("%s/mesh[%d]"), *Scope.Path, Ordinal++) : FString::Printf(TEXT("%s/cut[%d]"), *Scope.Path, Cuts++);
-				Instance.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
-				Instance.Instance = DreamCity::Grammar::InstanceId(Instance.Scope);
-				if (!Terminal.Tints.IsEmpty())
-				{
-					Instance.bTinted = TintOf(Instance.Instance, Terminal, Instance.Tint);
-				}
-				// A bend turns about the upright, so the height placed is the height laid.
-				Instance.Grime = static_cast<float>(Grime);
-				Instance.Rise = static_cast<float>(Placed.GetLocation().Z - Ground);
-				if (Options.bRecordPaths)
-				{
-					Instance.Path = Path;
-				}
-				if (bSettle)
-				{
-					AddSettle(Settle, Instance.Instance, Scope, Frame, Scope.Geo.Bend ? &Onto : nullptr);
+					if (bPack && Piece > 0 && Output.Instances.Num() >= Options.MaxInstances)
+					{
+						Report(Codes::BudgetExceeded, EDreamCityDiagnosticSeverity::Error, Rule.TailLine, Rule.TailColumn,
+							FString::Printf(TEXT("the lot expands to more than %d kit pieces (at %s): expansion stopped, nothing is built"), Options.MaxInstances, *Scope.Path));
+						bAborted = true;
+						return;
+					}
+					const FDreamCityKitPackMember* Member = bPack ? &Slot->Members[Piece] : nullptr;
+					const int32 MemberSlot = Member && !Member->Slot.IsNone() ? Kit.FindSlot(Member->Slot) : INDEX_NONE;
+					const FDreamCityKitSlot* Own = Member ? (MemberSlot == INDEX_NONE ? nullptr : &Kit.Slots[MemberSlot]) : Slot;
+					FDreamCityGrammarInstance& Instance = Output.Instances.AddDefaulted_GetRef();
+					Instance.Slot = Own ? Own->Name : NAME_None;
+					Instance.Asset = Own ? Own->Mesh : Member ? Member->Mesh : Terminal.Asset;
+					Instance.Transform = Member ? Member->Transform() * Transform : Transform;
+					Instance.Rule = RuleName;
+					Instance.Material = Terminal.Material;
+					Instance.Materials = MaterialsOf(Own, Terminal.Material);
+					Instance.Clip = Member ? TArray<FVector>() : MoveTemp(Clip);
+					if (Terminal.Fit == EDreamCityMeshFit::Deform)
+					{
+						DeformOf(Scope, Placed, Slot, Instance);
+					}
+					const FString Path = Member ? FString::Printf(TEXT("%s.%d"), *Laid, Piece) : Laid;
+					Instance.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
+					Instance.Instance = DreamCity::Grammar::InstanceId(Instance.Scope);
+					if (!Terminal.Tints.IsEmpty())
+					{
+						Instance.bTinted = TintOf(Instance.Instance, Terminal, Instance.Tint);
+					}
+					// A bend turns about the upright, so the height placed is the height laid.
+					Instance.Grime = static_cast<float>(Own && Own->bDecal ? 0.0 : Grime);
+					Instance.Rise = static_cast<float>((Member ? Member->Transform() * Placed : Placed).GetLocation().Z - Ground);
+					if (Options.bRecordPaths)
+					{
+						Instance.Path = Path;
+					}
+					if (bSettle)
+					{
+						AddSettle(Settle, Instance.Instance, Scope, Frame, Scope.Geo.Bend ? &Onto : nullptr);
+					}
 				}
 			};
 

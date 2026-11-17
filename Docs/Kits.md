@@ -61,7 +61,36 @@ a tiling -- is textured so, one piece's texture after the next from where the ti
 it is cut from would be in its cell: a flat roof's floor and its cut edges read as the tiles they stand for.
 
 A **category** is a weighted set of slots, `{ A: 3, B }`, a weight defaulting to 1; a grammar that names it gets one
-of its slots, drawn per scope.
+of its slots, drawn per scope -- a pack among them, so a category of packs is a set of variants of one arrangement, each
+place drawing its own.
+
+A **pack** is several pieces placed together as one: a set of cafe tables with its parasol and its menu board, a stall
+with its crates, what a moving family leaves on the pavement. It is a slot of the kit, named as one, whose pieces are
+other slots -- or meshes by their paths -- each where it stands in it:
+
+```text
+pack CafeSet
+{
+    Tags = "cafe";
+    place Table   { At = (0, 0, 0); }
+    place Chair   { At = (60cm, 0, 0); Rotation = (0, 180deg, 0); }
+    place Chair   { At = (-60cm, 0, 0); Scale = 0.9; }
+    place "/Game/Props/SM_Menu" { At = (0, 80cm, 0); Rotation = (0, 90deg, 0); }
+}
+```
+
+`At` is where the piece's slot's pivot stands, three lengths in the pack's axes -- the scope's it is laid in, as a slot's
+box is measured; `Rotation` how it is turned, pitch, yaw and roll, kept as written; `Scale` one factor or three; a slot as
+often as it stands there. `Tags` are what each of its pieces is besides what its own slot says. Its box is its pieces'
+boxes taken together as they stand -- a mesh by its path measured where meshes can be read, a point elsewhere -- and its
+pivot where its own origin is from that box's minimum corner, so a grammar reads `Kit.CafeSet.Size.x` as of any slot. A
+grammar lays it with `mesh(Kit.CafeSet, Fit = None)` or `Center`: the pack is placed as a slot of its box would be,
+bent onto a road with it, and each piece laid where it stands in it -- a piece each, of its own identity, its own slot's
+mesh and materials, tinted and grimed as the rule says -- and the dressing settles it as one piece, every piece tagged as
+the pack is (`Grammar.md`, Settling; `DreamCity.Kits.Pack.APackReadsAsWrittenAndPlacesToTheBit`). A pack is laid whole: a
+rule that would stretch, tile or deform it lays none (DCG5062). A pack places slots and meshes, not packs (`DCK2006`), a
+slot it names that the kit lacks is `DCK2003`, and one that places nothing `DCK2005`. The kit editor lists packs apart
+from slots (`FDreamCityDckOutlineKit::Packs`).
 
 `Scalable`, `Tileable`, `Mirrorable`, `Decal` and `Flip` are `true` or `false`, anything else is a wrong kind of value
 (`DCK2006`); so is a `Tags` that is not words. `FDreamCityKitSlot` keeps `bScalable`, `bTileable`, `bMirrorable`, `bDecal`
@@ -604,6 +633,6 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 | DCK1010 | expected a token | DCK2090 | import not resolved (warning) |
 | DCK1011 | unexpected token | DCK2091 | a kit's argument: left out (warning) |
 | DCK2001 | no kit | DCK8001 | `auto` with no bounds to read |
-| DCK2002 | slot, category, palette or colour declared twice | DCK8002 | no mesh at the path |
+| DCK2002 | slot, pack, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
 | DCK2004 | unknown property or statement | | |

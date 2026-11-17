@@ -61,6 +61,8 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const MissingField = TEXT("DCG5052");
 	inline const TCHAR* const BadValue = TEXT("DCG5060");
 	inline const TCHAR* const DecalNotLevel = TEXT("DCG5061");
+	/** A pack is laid whole, at its own size: Fit = None or Center; given another, nothing of it is laid. */
+	inline const TCHAR* const PackNotWhole = TEXT("DCG5062");
 	/** A piece of the dressing stands in a walk(), once it is settled. */
 	inline const TCHAR* const InTheWalk = TEXT("DCG5070");
 	/** What is left clear across a walk() is narrower than its Min. */

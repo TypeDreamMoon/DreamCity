@@ -6,6 +6,40 @@
 #include "DreamCityKit.generated.h"
 
 /**
+ * One piece of a pack (a .dck's `pack`): a slot of the kit, or a mesh by its path, and where it stands in the pack -- its
+ * slot's pivot At, cm; turned by Rotation; scaled by Scale -- in the pack's axes, which are the scope's it is laid in, as a
+ * slot's box is given.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitPackMember
+{
+	GENERATED_BODY()
+
+	/** The slot it is, or none where Mesh names the mesh itself. */
+	UPROPERTY()
+	FName Slot;
+
+	UPROPERTY()
+	FString Mesh;
+
+	UPROPERTY()
+	FVector At = FVector::ZeroVector;
+
+	/** As written, kept so: a hand placed Rotation is read back as it was set. */
+	UPROPERTY()
+	FRotator Rotation = FRotator::ZeroRotator;
+
+	UPROPERTY()
+	FVector Scale = FVector::OneVector;
+
+	/** Where it stands in the pack, as a piece laid in a scope stands in it. */
+	FTransform Transform() const
+	{
+		return FTransform(Rotation, At, Scale);
+	}
+};
+
+/**
  * One piece of a kit, as the grammar sees it: a name and a box.
  *
  * The box is given in the frame of the scope the piece is placed in -- X along the face, Y up the face, Z out of it
@@ -84,6 +118,16 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 
 	UPROPERTY()
 	FVector2D TopOrigin = FVector2D::ZeroVector;
+
+	/** A pack's: the pieces it lays together, each where it stands in it -- its box theirs, its Pivot where the pack's own
+	 *  origin sits, and no Mesh of its own. Empty for a slot of one mesh. */
+	UPROPERTY()
+	TArray<FDreamCityKitPackMember> Members;
+
+	bool IsPack() const
+	{
+		return !Members.IsEmpty();
+	}
 };
 
 /** A weighted set of materials a building draws one of, once: every piece of it whose slot names the palette is made of
