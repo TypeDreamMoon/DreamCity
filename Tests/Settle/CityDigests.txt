@@ -1,23 +1,23 @@
 == Island
-street pieces 902 372321aa4de2bb80
-points 725 ab21dae9eb21b864
-surfaces 14 49033 647b792f0d975a18
+street pieces 2781 dfebf086edbf76d0
+points 954 b1e4d821ff3f79c3
+surfaces 16 52820 3cec0336ef8292a6
 == Medieval
-street pieces 0 2d06800538d394c2
-points 1530 41c733cba907d225
-surfaces 14 192668 72be98399b484159
+street pieces 3143 d49ab8a4144fae26
+points 2419 e0caa5fe770b39c8
+surfaces 16 201636 ab5482f479106f68
 == Terraced
-street pieces 36 9a059271165f323c
-points 59 182e576b66f3aab3
-surfaces 10 139583 f7115b3fedd6bc42
+street pieces 40 0449f4812dd364f6
+points 63 780b2a6f438d51d5
+surfaces 10 139375 d1eeda3dbae63666
 == Sloped
-street pieces 1 3f76776e8397cfc1
-points 20 4750622c61463548
-surfaces 9 25310 6bbe3c8550cc5a01
+street pieces 1 aa11056efcd85302
+points 20 4b52c02643b40c3a
+surfaces 9 25310 03d00883fbbe852f
 == Plaza
-street pieces 1 85c6caccfacd2381
-points 20 1a3686723514acd4
-surfaces 8 2891 c6502712d50621b3
+street pieces 1 c3df28dfe633ffc6
+points 20 3cf8fba8bd66ef72
+surfaces 8 2891 9d713c28c3d9b5bc
 == Dressed
 street pieces 80 a78f746ddfb2d388
 points 91 df2bcd6eb13ee27d
