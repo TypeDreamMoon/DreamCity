@@ -1,0 +1,24 @@
+== Island
+street pieces 902 372321aa4de2bb80
+points 725 ab21dae9eb21b864
+surfaces 14 49033 647b792f0d975a18
+== Medieval
+street pieces 0 2d06800538d394c2
+points 1530 41c733cba907d225
+surfaces 14 192668 72be98399b484159
+== Terraced
+street pieces 36 9a059271165f323c
+points 59 182e576b66f3aab3
+surfaces 10 139583 f7115b3fedd6bc42
+== Sloped
+street pieces 1 3f76776e8397cfc1
+points 20 4750622c61463548
+surfaces 9 25310 6bbe3c8550cc5a01
+== Plaza
+street pieces 1 85c6caccfacd2381
+points 20 1a3686723514acd4
+surfaces 8 2891 c6502712d50621b3
+== Dressed
+street pieces 80 a78f746ddfb2d388
+points 91 df2bcd6eb13ee27d
+surfaces 7 4462 9e2aae1ca64e99a8
