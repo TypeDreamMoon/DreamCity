@@ -22,7 +22,7 @@ namespace DreamCityNodesPrivate
 	}
 }
 
-FDreamCityNodes::FDreamCityNodes(const FDreamCityLayout& Layout, const bool bKeepRight)
+FDreamCityNodes::FDreamCityNodes(const FDreamCityLayout& Layout, const bool bKeepRight, const TConstArrayView<FDreamCityRoadClass> Classes)
 {
 	using namespace DreamCityNodesPrivate;
 	const FDreamCityNetwork& Network = Layout.Network;
@@ -125,6 +125,181 @@ FDreamCityNodes::FDreamCityNodes(const FDreamCityLayout& Layout, const bool bKee
 			Left -= Length;
 		}
 	}
+	AddVistas(Layout, Classes);
+}
+
+void FDreamCityNodes::AddVistas(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes)
+{
+	using namespace DreamCityNodesPrivate;
+	const FDreamCityNetwork& Network = Layout.Network;
+	const double Straight = FMath::Cos(FMath::DegreesToRadians(VistaTurn));
+	// The lots' outlines, by the squares they lie over.
+	TMap<FIntPoint, TArray<int32>> LotSquares;
+	for (int32 Lot = 0; Lot < Layout.Lots.Num(); ++Lot)
+	{
+		const TArray<FVector2D>& Outline = Layout.Lots[Lot].Polygon;
+		if (Outline.Num() < 3)
+		{
+			continue;
+		}
+		const FBox2D Box(Outline);
+		for (int32 Y = SquareOf(Box.Min).Y; Y <= SquareOf(Box.Max).Y; ++Y)
+		{
+			for (int32 X = SquareOf(Box.Min).X; X <= SquareOf(Box.Max).X; ++X)
+			{
+				LotSquares.FindOrAdd(FIntPoint(X, Y)).Add(Lot);
+			}
+		}
+	}
+	// How far along Way from From the first lot's outline lies, VistaReach at most; negative where none does.
+	const auto FirstOutline = [&Layout, &LotSquares](const FVector2D& From, const FVector2D& Way)
+	{
+		const FVector2D To = From + Way * VistaReach;
+		FBox2D Box(ForceInit);
+		Box += From;
+		Box += To;
+		double Best = -1.0;
+		TSet<int32> Seen;
+		for (int32 Y = SquareOf(Box.Min).Y; Y <= SquareOf(Box.Max).Y; ++Y)
+		{
+			for (int32 X = SquareOf(Box.Min).X; X <= SquareOf(Box.Max).X; ++X)
+			{
+				const TArray<int32>* Here = LotSquares.Find(FIntPoint(X, Y));
+				for (int32 Index = 0; Here && Index < Here->Num(); ++Index)
+				{
+					const int32 Lot = (*Here)[Index];
+					if (Seen.Contains(Lot))
+					{
+						continue;
+					}
+					Seen.Add(Lot);
+					const TArray<FVector2D>& Outline = Layout.Lots[Lot].Polygon;
+					for (int32 Edge = 0; Edge < Outline.Num(); ++Edge)
+					{
+						const FVector2D A = Outline[Edge];
+						const FVector2D B = Outline[(Edge + 1) % Outline.Num()];
+						const FVector2D Side = B - A;
+						const double Denominator = FVector2D::CrossProduct(Way, Side);
+						if (FMath::Abs(Denominator) < 1e-9)
+						{
+							continue;
+						}
+						const double T = FVector2D::CrossProduct(A - From, Side) / Denominator;
+						const double U = FVector2D::CrossProduct(A - From, Way) / Denominator;
+						if (T > 0.0 && T <= VistaReach && U >= 0.0 && U <= 1.0 && (Best < 0.0 || T < Best))
+						{
+							Best = T;
+						}
+					}
+				}
+			}
+		}
+		return Best;
+	};
+	const auto AddEnd = [this](const FVector2D& At, const double Weight, const int32 Layer)
+	{
+		if (Weight <= 0.0)
+		{
+			return;
+		}
+		Vistas.Add({ At, Weight, Layer });
+		VistaSquares.FindOrAdd(SquareOf(At)).Add(Vistas.Num() - 1);
+	};
+	// Each road's ends: its straight run into the node, and where its view looking on ends.
+	TArray<double> RunAt;
+	RunAt.Init(0.0, Network.Nodes.Num());
+	for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+	{
+		const FDreamCitySubEdge& Road = Network.SubEdges[SubEdge];
+		if (Road.Points.Num() < 2)
+		{
+			continue;
+		}
+		for (const bool bEnd : { false, true })
+		{
+			const int32 NodeIndex = bEnd ? Road.EndNode : Road.StartNode;
+			if (!Network.Nodes.IsValidIndex(NodeIndex))
+			{
+				continue;
+			}
+			// Its points running into the node, the last at it.
+			TArray<FVector2D> In;
+			In.Reserve(Road.Points.Num());
+			for (int32 Index = 0; Index < Road.Points.Num(); ++Index)
+			{
+				In.Add(FVector2D(Road.Points[bEnd ? Index : Road.Points.Num() - 1 - Index]));
+			}
+			const FVector2D Way = (In.Last() - In.Last(1)).GetSafeNormal();
+			if (Way.IsNearlyZero())
+			{
+				continue;
+			}
+			double Run = 0.0;
+			for (int32 Index = In.Num() - 1; Index > 0 && Run < VistaRun; --Index)
+			{
+				const FVector2D Segment = In[Index] - In[Index - 1];
+				const double Length = Segment.Size();
+				if (Length > 0.0 && FVector2D::DotProduct(Segment / Length, Way) < Straight)
+				{
+					break;
+				}
+				Run += Length;
+			}
+			Run = FMath::Min(Run, VistaRun);
+			RunAt[NodeIndex] = FMath::Max(RunAt[NodeIndex], Run);
+			// A street that goes on through the node as straight ends no view there.
+			const FDreamCityNode& Node = Network.Nodes[NodeIndex];
+			bool bOn = false;
+			for (const FDreamCityNodeLink& Link : Node.Links)
+			{
+				if (Link.SubEdge == SubEdge && Link.bLeaves == !bEnd)
+				{
+					continue;
+				}
+				bOn |= FVector2D::DotProduct(FVector2D(FMath::Cos(Link.Angle), FMath::Sin(Link.Angle)), Way) >= Straight;
+			}
+			if (bOn)
+			{
+				continue;
+			}
+			const FVector2D From(Node.Position);
+			const double Reach = FirstOutline(From, Way);
+			if (Reach > 0.0)
+			{
+				AddEnd(From + Way * Reach, Run, Road.Layer);
+			}
+		}
+	}
+	// Each corner of a junction, where its street lines meet, seen across the junction.
+	if (Classes.IsEmpty())
+	{
+		return;
+	}
+	for (const FDreamCityCornerPiece& Corner : DreamCity::CornerPieces(Layout, Classes, DreamCity::JunctionRulesOf(Layout, Classes)))
+	{
+		const FDreamCityStreetPiece& Piece = Corner.Piece;
+		if (!Network.Nodes.IsValidIndex(Corner.Node) || Piece.Points.Num() < 2 || Piece.Stations.Num() != Piece.Points.Num())
+		{
+			continue;
+		}
+		const double Length = Piece.Stations.Last();
+		const auto On = [&Piece](const double X, const double Y) { return FVector2D(Piece.Bend(FTransform(FVector(X, Y, 0.0))).GetLocation()); };
+		const FVector2D First = On(0.0, 0.0);
+		const FVector2D Last = On(0.0, Length);
+		const FVector2D In = FVector2D(Piece.Points[1] - Piece.Points[0]).GetSafeNormal();
+		const FVector2D Out = FVector2D(Piece.Points.Last() - Piece.Points.Last(1)).GetSafeNormal();
+		FVector2D Meet = On(0.0, Length * 0.5);
+		const double Denominator = FVector2D::CrossProduct(In, Out);
+		if (FMath::Abs(Denominator) > 1e-3)
+		{
+			const FVector2D Where = First + In * (FVector2D::CrossProduct(Last - First, Out) / Denominator);
+			if (FVector2D::Distance(Where, First) < (Length + Piece.Right) * 2.0)
+			{
+				Meet = Where;
+			}
+		}
+		AddEnd(Meet, RunAt[Corner.Node] * 0.5, Network.Nodes[Corner.Node].Layer);
+	}
 }
 
 void FDreamCityNodes::Add(const EDreamCityNear What, TArray<FVector2D> Points, const bool bRing, const int32 Layer)
@@ -153,6 +328,10 @@ void FDreamCityNodes::Add(const EDreamCityNear What, TArray<FVector2D> Points, c
 
 bool FDreamCityNodes::IsEmpty() const
 {
+	if (!Vistas.IsEmpty())
+	{
+		return false;
+	}
 	for (const FKind& Kind : Kinds)
 	{
 		if (!Kind.Things.IsEmpty())
@@ -201,6 +380,32 @@ double FDreamCityNodes::Near(const EDreamCityNear What, const FVector& Point, co
 				{
 					Best = FMath::Min(Best, Hit.Distance);
 				}
+			}
+		}
+	}
+	return Best;
+}
+
+double FDreamCityNodes::Vista(const FVector& Point, const int32 Layer) const
+{
+	using namespace DreamCityNodesPrivate;
+	const FVector2D At(Point);
+	const double Fade = DreamCity::VistaNear * 2.0;
+	double Best = 0.0;
+	for (int32 Y = SquareOf(At - FVector2D(Fade)).Y; Y <= SquareOf(At + FVector2D(Fade)).Y; ++Y)
+	{
+		for (int32 X = SquareOf(At - FVector2D(Fade)).X; X <= SquareOf(At + FVector2D(Fade)).X; ++X)
+		{
+			const TArray<int32>* Here = VistaSquares.Find(FIntPoint(X, Y));
+			for (int32 Index = 0; Here && Index < Here->Num(); ++Index)
+			{
+				const FVistaEnd& End = Vistas[(*Here)[Index]];
+				if (End.Layer != Layer)
+				{
+					continue;
+				}
+				const double Distance = FVector2D::Distance(At, End.At);
+				Best = FMath::Max(Best, End.Weight * FMath::Clamp(2.0 - Distance / DreamCity::VistaNear, 0.0, 1.0));
 			}
 		}
 	}

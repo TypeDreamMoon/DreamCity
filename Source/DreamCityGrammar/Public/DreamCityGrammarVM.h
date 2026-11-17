@@ -46,9 +46,10 @@ enum class EDreamCityNear : uint8
 };
 
 /**
- * What a profile reads as near.<what>: how far in plan a place is from the nearest of what the city made before its streets
- * were dressed -- ways out, crossings, stops, junctions, stations -- as a road on Layer sees them, cm; NearReach where none is
- * nearer. Read from any thread while roads are dressed.
+ * What a profile or a grammar of open ground or of yards reads as near.<what>: how far in plan a place is from the nearest of
+ * what the city made before its streets were dressed -- ways out, crossings, stops, junctions, stations -- as a road on Layer
+ * sees them, cm; NearReach where none is nearer. And as vista, how long a straight run of street looks at a place. Read from
+ * any thread while the dressing is laid.
  */
 class IDreamCityNodes
 {
@@ -56,12 +57,20 @@ public:
 	virtual ~IDreamCityNodes() = default;
 
 	virtual double Near(EDreamCityNear What, const FVector& Point, int32 Layer) const = 0;
+
+	/** How conspicuous a place is, cm: of the ends of the views down the city's streets on Layer (FDreamCityNodes), the most
+	 *  any gives it -- its weight, the length of the straight run looking at it, in full within VistaNear of it and less
+	 *  farther, to nothing at twice that; 0 where none is so near. */
+	virtual double Vista(const FVector& Point, int32 Layer) const = 0;
 };
 
 namespace DreamCity
 {
 	/** How far near.<what> looks, and what it reads with nothing so near, cm. */
 	inline constexpr double NearReach = 20000.0;
+
+	/** Within how far of the end of a view down a street vista reads its weight in full, cm; it fades to 0 at twice that. */
+	inline constexpr double VistaNear = 800.0;
 }
 
 struct FDreamCityExpandOptions
@@ -347,6 +356,10 @@ namespace DreamCity::Grammar
 	/** The city's fields a grammar reads, each once, sorted -- Upkeep too where one of its meshes says no Grime: what a lot it
 	 *  grows must have in FDreamCityLot::Fields before it grows. */
 	DREAMCITYGRAMMAR_API TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar);
+
+	/** Whether a grammar reads near.* or vista: what a building's grammar cannot, its building being built before the city
+	 *  knows its ways out. */
+	DREAMCITYGRAMMAR_API bool ReadsNodes(const FDreamCityGrammarIR& Grammar);
 
 	/** The identity of a scope: H(Scope, root, path), root being the building, a shared wall or a road. */
 	DREAMCITYGRAMMAR_API FDreamCityId ScopeId(const FDreamCityId& Root, FStringView Path);

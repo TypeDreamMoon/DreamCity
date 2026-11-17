@@ -589,9 +589,12 @@ across its sidewalk, driveway, crossing, stretch of sidewalk a stop takes, junct
 a crossing, a stop or a junction; 200 m where there is none so near, and everywhere where the city made none. All of it is
 what the city made before its streets were dressed, never the dressing itself, so a profile's choice turns on nothing it or
 another lays: `RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> ...` stands a bench by the
-stops and the crossings alone (`DreamCity.Settle.NearReadsHowFarTheCityMadeThingsAre`). A grammar cannot read it
-(`DCG2040`). Each is read from the layout as it stands when the streets are dressed (`FDreamCityNodes`, built once for the
-city), on the layer of the road the profile dresses:
+stops and the crossings alone (`DreamCity.Settle.NearReadsHowFarTheCityMadeThingsAre`). A grammar of open ground -- a
+square's, a park's (City.md, Dressing open ground) -- and a yard grammar read it too, from where the middle of the scope's
+box stands in plan, on the ground's layer: a cart at a square's edge by a stop, pots by a yard's door. A building's grammar
+reads 200 m, for its building is built before the city knows its ways out, and a city whose district, landmark or wall
+builds lots with a grammar that reads it says so (`DCT2100`, a warning). Each is read from the layout as it stands when the
+streets are dressed (`FDreamCityNodes`, built once for the city), on the layer of the road the profile dresses:
 
 | | measured to | read from |
 | --- | --- | --- |
@@ -601,6 +604,18 @@ city), on the layer of the road the profile dresses:
 | `near.stop` | the stretch of sidewalk each bus or tram stop takes, street line to kerb; 0 on it | each stop of `Traffic.Lines`, by `DreamCity::StopPiece` and `DreamCity::StopGround` |
 | `near.junction` | each junction's paved face; 0 on it | `Streets.Junctions`, each one's `Polygon`, on its node's layer |
 | `near.station` | each lift's door at the street, and each station's middle on its line, on any layer | `FDreamCityLayout::Lifts` (`Street`), and `Transit.Stations` at their `Along` on `Transit.Lines`' `Points` |
+
+**Vista.** Where `near.*` is read, `vista` reads how conspicuous the middle of the scope's box is: how long a straight run
+of street looks at it, cm, 0 where none does -- where a tale is told, a kiosk stands out, a square's corner is dressed
+(`DreamCity.Life.Vista.TheEndOfAStreetIsSeenAndItsSidesAreNot`). The ends of the views are found once for the city
+(`FDreamCityNodes`): where a road ends at a junction or a dead end, its straight run back from there -- as far as its way
+turns no more than 10 degrees, 300 m at most -- looks on along that way, and the first outline of a lot it meets within 60 m,
+a building's, a square's, a park's, is the end of that view, weighted by the run: the frontage across a T, beyond a bend, at
+a dead end's foot, a square at a street's end. A road that goes on through its junction as straight ends no view there.
+Each corner of a junction, where its two street lines meet, is an end too, seen across the junction, weighted half the
+longest run that comes to it. A place reads the most any end gives it: the end's weight within 8 m of it
+(`DreamCity::VistaNear`), fading to nothing at 16 m. A grammar of open ground or of yards reads it where its scope stands
+(`DreamCity.Life.Vista.AGrammarOfGroundReadsNearAndVistaWhereItStands`); a building's reads 0.
 
 `lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A

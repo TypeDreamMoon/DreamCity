@@ -242,6 +242,16 @@ namespace DreamCity::Dcg
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
+				else if (Expr.Text.Equals(TEXT("vista"), ESearchCase::CaseSensitive))
+				{
+					// How long a straight run of street looks at the middle of the scope's box, where near.* reads.
+					if (!Allow(Allowed.bRoad || Allowed.bCorner || Allowed.bGore || Allowed.bLot, Expr.Pos, TEXT("vista"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					Dim = EDim::Length;
+					return Emit(EDreamCityExprOp::Vista);
+				}
 				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
 					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist"))
 				{
@@ -257,8 +267,8 @@ namespace DreamCity::Dcg
 			virtual const TCHAR* MemberRoots() const override
 			{
 				return IR && IR->bCorner ? TEXT("corner, field, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, near, dist, scope and Kit")
-					: IR && IR->bProfile ? TEXT("road, field, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, dist, scope, edge and Kit")
-					: TEXT("lot, field, dist, scope, edge and Kit");
+					: IR && IR->bProfile ? TEXT("road, field, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, near, dist, scope, edge and Kit")
+					: TEXT("lot, field, near, dist, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -331,10 +341,10 @@ namespace DreamCity::Dcg
 				}
 
 				// How far the scope lies from the city's ways out, crossings, stops, junctions and stations: near.<what> at the
-				// middle of its box, in plan, laid on the road.
+				// middle of its box, in plan -- in a profile laid on the road, in a grammar where it stands.
 				if (Root.Equals(TEXT("near"), ESearchCase::CaseSensitive))
 				{
-					if (!Allow(Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("near.*"), Allowed))
+					if (!Allow(Allowed.bRoad || Allowed.bCorner || Allowed.bGore || Allowed.bLot, Pos, TEXT("near.*"), Allowed))
 					{
 						return INDEX_NONE;
 					}

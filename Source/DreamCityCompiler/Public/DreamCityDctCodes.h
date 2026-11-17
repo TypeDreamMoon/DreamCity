@@ -36,6 +36,9 @@ namespace DreamCity::DctCodes
 	/** A district's Yard names a grammar that is not a yard grammar, or a district, a landmark or a wall names a yard grammar as
 	 *  the grammar its lots are built with. */
 	inline const TCHAR* const NotAYardGrammar = TEXT("DCT2095");
+	/** A grammar a district, a landmark or a wall builds lots with reads near.* or vista, which read as nothing near there: a
+	 *  building is built before the city knows its ways out. */
+	inline const TCHAR* const BuildingReadsNodes = TEXT("DCT2100");
 
 	// Assets.
 	inline const TCHAR* const SplineNotFound = TEXT("DCT8001");

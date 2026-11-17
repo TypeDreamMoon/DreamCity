@@ -850,16 +850,38 @@ namespace DreamCityGrammarVMPrivate
 			return Value;
 		}
 
-		/** near.<what>: how far in plan the middle of the scope's box, laid on the road, lies from the nearest of it; as far as
-		 *  NearReach, which it reads where the city made none. */
+		/** Where near.* and vista read: the middle of the scope's box in plan -- along a road laid on it, on a lot where it
+		 *  stands -- and the layer it is on; a lot's ground is the ground's. */
+		FVector NodesAt(const FScope& Scope, int32& OutLayer) const
+		{
+			OutLayer = Section ? Section->Layer : 0;
+			return Section ? OnRoad(Scope.Geo.Frame.ToWorld(Scope.Geo.Size * 0.5)) : MiddleOf(Scope);
+		}
+
+		/** near.<what>: how far in plan the middle of the scope's box lies from the nearest of it; as far as NearReach, which it
+		 *  reads where the city made none -- and in a building's grammar, its building built before the city knows its ways out. */
 		double NearNumber(const FDreamCityExprNode& Node, const FScope* Scope) const
 		{
-			if (!Scope || !Section || !Options.Nodes)
+			if (!Scope || !Options.Nodes)
 			{
 				return DreamCity::NearReach;
 			}
 			const int32 What = FMath::Clamp(Node.Index, 0, static_cast<int32>(EDreamCityNear::Station));
-			return Options.Nodes->Near(static_cast<EDreamCityNear>(What), OnRoad(Scope->Geo.Frame.ToWorld(Scope->Geo.Size * 0.5)), Section->Layer);
+			int32 Layer = 0;
+			const FVector At = NodesAt(*Scope, Layer);
+			return Options.Nodes->Near(static_cast<EDreamCityNear>(What), At, Layer);
+		}
+
+		/** vista: how long a straight run of street looks at the middle of the scope's box, cm; 0 where none does. */
+		double VistaNumber(const FScope* Scope) const
+		{
+			if (!Scope || !Options.Nodes)
+			{
+				return 0.0;
+			}
+			int32 Layer = 0;
+			const FVector At = NodesAt(*Scope, Layer);
+			return Options.Nodes->Vista(At, Layer);
 		}
 
 		/** What dist.<Name> reads where there is nothing of the kind to be near: 10 km. */
@@ -1138,6 +1160,8 @@ namespace DreamCityGrammarVMPrivate
 						return Self.FieldNumber(Node, Scope, Line, Column);
 					case EDreamCityExprOp::Near:
 						return Self.NearNumber(Node, Scope);
+					case EDreamCityExprOp::Vista:
+						return Self.VistaNumber(Scope);
 					case EDreamCityExprOp::ScopeSize:
 						return Scope ? Scope->Geo.Size[FMath::Clamp(Node.Index, 0, 2)] : 0.0;
 					case EDreamCityExprOp::ScopeIndex:
@@ -3756,6 +3780,14 @@ namespace DreamCity::Grammar
 		}
 		Read.Sort([](const FName& A, const FName& B) { return A.LexicalLess(B); });
 		return Read;
+	}
+
+	bool ReadsNodes(const FDreamCityGrammarIR& Grammar)
+	{
+		return Grammar.Expressions.ContainsByPredicate([](const FDreamCityExprNode& Node)
+		{
+			return Node.Op == EDreamCityExprOp::Near || Node.Op == EDreamCityExprOp::Vista;
+		});
 	}
 
 	FDreamCityId ScopeId(const FDreamCityId& Root, const FStringView Path)

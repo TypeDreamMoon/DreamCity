@@ -1300,6 +1300,12 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is a yard grammar, which dresses the ground round buildings and a district names as its Yard; its lots are built with a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (DreamCity::Grammar::ReadsNodes(*Grammar))
+			{
+				Report(Out.Diagnostics, BuildingReadsNodes, EDreamCityDiagnosticSeverity::Warning, File,
+					FString::Printf(TEXT("%s reads near.* or vista, which its lots read as nothing near: a building is built before the city knows its ways out; open ground and yards read them"), *Name.ToString()),
+					NamedAt[Name]);
+			}
 		}
 
 		// The settle table the city names, and the limits its grammars and profiles count against that it does not declare.
@@ -1907,7 +1913,7 @@ namespace DreamCity::Project
 		Fields.AddStamps(MoveTemp(Openings));
 		Dressing.Fields = Fields.IsEmpty() ? nullptr : &Fields;
 		// What the profiles read as near.<what>: the ways out, crossings, stops, junctions and stations made so far.
-		const FDreamCityNodes Nodes(Out.Layout, City.Definition.bKeepRight);
+		const FDreamCityNodes Nodes(Out.Layout, City.Definition.bKeepRight, City.Definition.Classes);
 		Dressing.Nodes = Nodes.IsEmpty() ? nullptr : &Nodes;
 		Out.Streets = DreamCity::DressStreets(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing);
 		Out.Streets.Append(DreamCity::DressCorners(Out.Layout, City.Definition.Classes, ProfileOf, KitOf, Dressing));
