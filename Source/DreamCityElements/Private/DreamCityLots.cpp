@@ -9,6 +9,7 @@
 #include "DreamCityFootprint.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayoutIds.h"
+#include "DreamCityLotMesh.h"
 #include "DreamCityLotTidy.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
@@ -38,7 +39,8 @@ namespace DreamCityLotsPrivate
 	/** Unclaimed stretches closer than this are one, and shorter ones are none, cm. */
 	constexpr double StretchSlack = 10.0;
 
-	/** Lot corners closer than this are the same corner, cm. */
+	/** Lot corners closer than this are made one corner once the lots are cut, and a lot edge is matched to a street to
+	 *  within it, cm. */
 	constexpr double MatchTolerance = 1.0;
 
 	/** An edge of a lot runs along open ground when its ends and its middle lie this close to the ring that bounds it, cm. */
@@ -886,10 +888,26 @@ namespace DreamCityLotsPrivate
 		return Hull;
 	}
 
-	/** A ring without hairline cracks (a boolean can leave one along an edge two pieces share, a grid unit wide),
-	 *  without vertices closer than a centimetre, and without vertices that are no corner; removing one kind can
-	 *  expose another, so until none is left. */
-	TArray<FVector2D> CleanRing(const TArray<FVector2D>& Ring)
+	/** A piece's outer ring, counter-clockwise, every corner the booleans made kept but a hair -- out from a corner and back
+	 *  less than a centimetre beside itself, along the edge of a street or of the piece beside it, which covers no land -- so
+	 *  that pieces cut from one another go on sharing their corners and edges to the last bit. Nothing that moves a corner is
+	 *  done to one lot alone: once the lots are cut it is done on the mesh of them all (FDreamCityLotMesh), for whatever lies
+	 *  on either side at once. */
+	TArray<FVector2D> OuterRing(const FPolygon& Polygon)
+	{
+		TArray<FVector2D> Ring = Polygon.GetOuter().GetVertices();
+		if (DreamCityGeometry::SignedArea(Ring) < 0)
+		{
+			Algo::Reverse(Ring);
+		}
+		return DreamCityGeometry::RemoveCracks(Ring, MatchTolerance);
+	}
+
+	/** The outline a lot is judged by while the block is cut -- which streets it faces, where along them, which of its edges
+	 *  are long enough for a pole: its ring without corners nearer each other than a centimetre or within StraightDeviation of
+	 *  the line through their neighbours. Its ring itself keeps every corner (OuterRing): an edge a few millimetres long that a
+	 *  boolean leaves or not as a point moves by a hair would otherwise change what a lot faces, and its name. */
+	TArray<FVector2D> Outline(const TArray<FVector2D>& Ring)
 	{
 		TArray<FVector2D> Current = Ring;
 		for (int32 Pass = 0; Pass < 16; ++Pass)
@@ -902,17 +920,6 @@ namespace DreamCityLotsPrivate
 			Current = MoveTemp(Next);
 		}
 		return Current;
-	}
-
-	/** A piece's outer ring, counter-clockwise and clean. */
-	TArray<FVector2D> OuterRing(const FPolygon& Polygon)
-	{
-		TArray<FVector2D> Ring = Polygon.GetOuter().GetVertices();
-		if (DreamCityGeometry::SignedArea(Ring) < 0)
-		{
-			Algo::Reverse(Ring);
-		}
-		return CleanRing(Ring);
 	}
 
 	/** The largest outer ring of the pieces, or an empty one. */
@@ -1199,8 +1206,9 @@ namespace DreamCityLotsPrivate
 		}
 
 		/** Whether any edge of a ring runs along a street a lot can face. */
-		bool FacesFrontage(const TArray<FVector2D>& Ring) const
+		bool FacesFrontage(const TArray<FVector2D>& Lot) const
 		{
+			const TArray<FVector2D> Ring = Outline(Lot);
 			for (int32 Edge = 0; Edge < Ring.Num(); ++Edge)
 			{
 				const int32 Street = StreetAlong(Ring[Edge], Ring[(Edge + 1) % Ring.Num()], Streets);
@@ -1361,13 +1369,14 @@ namespace DreamCityLotsPrivate
 		void SplitLarge();
 		void AddFlags();
 		void AbsorbScraps(const TArray<FPolygon>& Scraps);
-		void AbsorbLeftovers();
 		TArray<FPolygon> SpikeSurfaces() const;
 		void AssignIdentities(FDreamCityLotsResult& Result);
 		void Carve();
 		void PassThrough(FDreamCityLotsResult& Result);
-		void Conform();
+		void BuildMesh();
+		void AbsorbLeftovers();
 		void Tidy();
+		void FinishMesh();
 		void Classify(FDreamCityLotsResult& Result);
 
 		const FDreamCityNetwork& Network;
@@ -1397,6 +1406,12 @@ namespace DreamCityLotsPrivate
 
 		TArray<FWorkLot> Lots;
 		double Depth = 0;
+
+		/** The lots once they are cut, and the block's land among them no lot holds: the region of lot I is owned by I. */
+		FDreamCityLotMesh Mesh;
+
+		/** Each lot's region in the mesh, once FinishMesh has read the lots back from it. */
+		TArray<int32> LotRegions;
 
 		/** The block and well past it: ground the lots keep clear of that reaches further -- a raised road's, a landmark's -- is
 		 *  cut to it, so no boolean of the block carries the rest. */
@@ -1732,10 +1747,11 @@ namespace DreamCityLotsPrivate
 				{
 					continue;
 				}
-				for (int32 Edge = 0; Edge < Front.Ring.Num(); ++Edge)
+				const TArray<FVector2D> FrontOutline = Outline(Front.Ring);
+				for (int32 Edge = 0; Edge < FrontOutline.Num(); ++Edge)
 				{
-					const FVector2D& A = Front.Ring[Edge];
-					const FVector2D& B = Front.Ring[(Edge + 1) % Front.Ring.Num()];
+					const FVector2D& A = FrontOutline[Edge];
+					const FVector2D& B = FrontOutline[(Edge + 1) % FrontOutline.Num()];
 					const int32 Street = StreetAlong(A, B, Streets);
 					if (Street == INDEX_NONE || !Streets[Street].bFrontage || FVector2D::Distance(A, B) < 2.0 * Rules.Flag)
 					{
@@ -1794,12 +1810,9 @@ namespace DreamCityLotsPrivate
 
 	void FBlockCutter::AbsorbScraps(const TArray<FPolygon>& Scraps)
 	{
-		// How far a scrap is grown to find what it touches: past the booleans' snapping, short of reaching across a
-		// street.
+		// The land no frontage reached, grown into the lots round it while the block is still being cut (Inner = Merge).
+		// How far a piece is grown to find what it touches: past the booleans' snapping, short of reaching across a street.
 		constexpr double Reach = 5.0;
-		// Each scrap cleaned as a lot's ring is: the lots beside it were, so it can trail hairline cracks along their edges and
-		// the streets', joined to it at a corner they touch. A crack along a lot's front would count as a side the scrap shares
-		// with that lot, and would stretch the hull of the lot that took it.
 		// The largest first, then by where it lies, not in the order a boolean happened to leave them: one a lot takes changes
 		// what the next can join.
 		struct FScrap
@@ -1881,9 +1894,10 @@ namespace DreamCityLotsPrivate
 				continue;
 			}
 			int32 Smallest = INDEX_NONE;
-			for (int32 Edge = 0; Edge < Lot.Ring.Num(); ++Edge)
+			const TArray<FVector2D> Edges = Outline(Lot.Ring);
+			for (int32 Edge = 0; Edge < Edges.Num(); ++Edge)
 			{
-				const int32 Street = StreetAlong(Lot.Ring[Edge], Lot.Ring[(Edge + 1) % Lot.Ring.Num()], Streets);
+				const int32 Street = StreetAlong(Edges[Edge], Edges[(Edge + 1) % Edges.Num()], Streets);
 				if (Street != INDEX_NONE && Streets[Street].bFrontage
 					&& (Smallest == INDEX_NONE || Network.ParentEdges[Streets[Street].Parent].Id < Network.ParentEdges[Smallest].Id))
 				{
@@ -1903,10 +1917,11 @@ namespace DreamCityLotsPrivate
 		{
 			FWorkLot& Lot = Lots[Index];
 			const FDreamCityParentEdge& Parent = Network.ParentEdges[Lot.FrontageParent];
-			for (int32 Edge = 0; Edge < Lot.Ring.Num(); ++Edge)
+			const TArray<FVector2D> Edges = Outline(Lot.Ring);
+			for (int32 Edge = 0; Edge < Edges.Num(); ++Edge)
 			{
-				const FVector2D& A = Lot.Ring[Edge];
-				const FVector2D& B = Lot.Ring[(Edge + 1) % Lot.Ring.Num()];
+				const FVector2D& A = Edges[Edge];
+				const FVector2D& B = Edges[(Edge + 1) % Edges.Num()];
 				const int32 Street = StreetAlong(A, B, Streets);
 				if (Street != INDEX_NONE && Streets[Street].Parent == Lot.FrontageParent)
 				{
@@ -1978,11 +1993,11 @@ namespace DreamCityLotsPrivate
 		return Surfaces;
 	}
 
-	void FBlockCutter::AbsorbLeftovers()
+	void FBlockCutter::BuildMesh()
 	{
-		// What the streets, as they are shaped, and the lots leave of the block: scraps beside a frontage too short for
-		// a lot, pieces a dead end cut off a lot, the land between a corridor that stood in for a junction and the
-		// junction itself.
+		// The lots, and what the streets, as they are shaped, and the lots leave of the block: scraps beside a frontage too
+		// short for a lot, pieces a dead end cut off a lot, the land between a corridor that stood in for a junction and the
+		// junction itself. Each cut from the others by the booleans, on their one grid: they meet corner to corner.
 		TArray<FPolygon> Taken = KeptOut;
 		Taken.Append(Overpasses);
 		for (const TArray<FStreet>* Group : { &Streets, &Spikes })
@@ -1995,24 +2010,91 @@ namespace DreamCityLotsPrivate
 				}
 			}
 		}
-		for (const FWorkLot& Lot : Lots)
+		TArray<TArray<FVector2D>> Rings;
+		TArray<int32> Owners;
+		for (int32 Index = 0; Index < Lots.Num(); ++Index)
 		{
-			Taken.Add(DreamCityGeometry::RingPolygon(Lot.Ring));
+			Taken.Add(DreamCityGeometry::RingPolygon(Lots[Index].Ring));
+			Rings.Add(Lots[Index].Ring);
+			Owners.Add(Index);
 		}
-		TArray<FPolygon> Scraps;
 		for (const FPolygon& Piece : DreamCityGeometry::Difference(Land, Taken))
 		{
 			for (const FPolygon& Part : WithoutHoles(Piece))
 			{
-				// Hairlines between lots the cleaning of rings left are not land.
-				const double Area = DreamCityGeometry::PolygonArea(Part);
-				if (Area >= ScrapMinArea && Area < Rules.MinArea)
+				// A hairline between a lot and a street's edge drawn two ways is no land: left out, it puts no corner on them.
+				if (DreamCityGeometry::PolygonArea(Part) >= ScrapMinArea)
 				{
-					Scraps.Add(Part);
+					Rings.Add(OuterRing(Part));
+					Owners.Add(INDEX_NONE);
 				}
 			}
 		}
-		AbsorbScraps(Scraps);
+		// Corners closer than a centimetre are one corner, and one that near another's edge lies on it: lots grown each its own
+		// way into the land behind them can meet a hair apart.
+		Mesh = FDreamCityLotMesh::Build(Rings, Owners, nullptr, MatchTolerance);
+	}
+
+	void FBlockCutter::AbsorbLeftovers()
+	{
+		// The scraps too small to be lots and big enough to be land join the lot they share the most boundary with -- half a
+		// metre of it at least, else they only touch -- where it keeps a shape a building fits, no notch or tail. The largest
+		// first, then by where they lie: one a lot takes changes what the next can join.
+		struct FScrap
+		{
+			int32 Region = INDEX_NONE;
+			double Area = 0;
+			FVector2D Min = FVector2D::ZeroVector;
+		};
+		TArray<FScrap> Ordered;
+		for (int32 Region = 0; Region < Mesh.Regions.Num(); ++Region)
+		{
+			if (!Mesh.IsLive(Region) || Mesh.Regions[Region].Owner != INDEX_NONE)
+			{
+				continue;
+			}
+			const double Area = Mesh.AreaOf(Region);
+			if (Area >= ScrapMinArea && Area < Rules.MinArea)
+			{
+				Ordered.Add({ Region, Area, RingBounds(Mesh.RingOf(Region)).Min });
+			}
+		}
+		Ordered.Sort([](const FScrap& A, const FScrap& B)
+		{
+			if (FMath::Abs(A.Area - B.Area) > 1.0)
+			{
+				return A.Area > B.Area;
+			}
+			return A.Min.X != B.Min.X ? A.Min.X < B.Min.X : A.Min.Y < B.Min.Y;
+		});
+		constexpr double LeastShared = 50.0;
+		for (const FScrap& Scrap : Ordered)
+		{
+			int32 Best = INDEX_NONE;
+			double BestShared = LeastShared;
+			for (const TPair<int32, double>& Across : Mesh.Neighbours(Scrap.Region))
+			{
+				if (Lots.IsValidIndex(Mesh.Regions[Across.Key].Owner) && Across.Value >= BestShared && (Best == INDEX_NONE || Across.Value > BestShared))
+				{
+					Best = Across.Key;
+					BestShared = Across.Value;
+				}
+			}
+			TArray<int32> Joined;
+			if (Best == INDEX_NONE || !Mesh.JoinedRing(Best, Scrap.Region, Joined))
+			{
+				continue;
+			}
+			TArray<FVector2D> Ring;
+			for (const int32 Corner : Joined)
+			{
+				Ring.Add(Mesh.Points[Corner]);
+			}
+			if (DreamCityGeometry::SignedArea(Ring) >= ScrapHullShare * DreamCityGeometry::SignedArea(ConvexHull(Ring)))
+			{
+				Mesh.Join(Best, Scrap.Region);
+			}
+		}
 	}
 
 	void FBlockCutter::Carve()
@@ -2197,57 +2279,6 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
-	void FBlockCutter::Conform()
-	{
-		for (FWorkLot& Lot : Lots)
-		{
-			Lot.Ring = CleanRing(Lot.Ring);
-		}
-		// A corner of one lot in the middle of another's edge splits that edge, so every edge has one thing across.
-		TArray<FBox2D> Bounds;
-		for (const FWorkLot& Lot : Lots)
-		{
-			Bounds.Add(RingBounds(Lot.Ring).ExpandBy(MatchTolerance));
-		}
-		for (int32 Index = 0; Index < Lots.Num(); ++Index)
-		{
-			TArray<FVector2D> Conformed;
-			const TArray<FVector2D>& Ring = Lots[Index].Ring;
-			for (int32 Edge = 0; Edge < Ring.Num(); ++Edge)
-			{
-				const FVector2D& A = Ring[Edge];
-				const FVector2D& B = Ring[(Edge + 1) % Ring.Num()];
-				Conformed.Add(A);
-				TArray<TPair<double, FVector2D>> Inserted;
-				for (int32 Other = 0; Other < Lots.Num(); ++Other)
-				{
-					if (Other == Index || !Bounds[Other].Intersect(Bounds[Index]))
-					{
-						continue;
-					}
-					for (const FVector2D& Corner : Lots[Other].Ring)
-					{
-						double T = 0;
-						if (DreamCityGeometry::DistanceToSegment(Corner, A, B, T) <= MatchTolerance
-							&& FVector2D::Distance(Corner, A) > MatchTolerance && FVector2D::Distance(Corner, B) > MatchTolerance)
-						{
-							Inserted.Emplace(T, Corner);
-						}
-					}
-				}
-				Inserted.Sort([](const TPair<double, FVector2D>& X, const TPair<double, FVector2D>& Y) { return X.Key < Y.Key; });
-				for (const TPair<double, FVector2D>& Point : Inserted)
-				{
-					if (FVector2D::Distance(Point.Value, Conformed.Last()) > MatchTolerance)
-					{
-						Conformed.Add(Point.Value);
-					}
-				}
-			}
-			Lots[Index].Ring = MoveTemp(Conformed);
-		}
-	}
-
 	void FBlockCutter::Tidy()
 	{
 		const DreamCityLotTidy::FRules Tidiness = { Rules.MinWidth, Rules.Notch, Rules.MinCorner };
@@ -2280,54 +2311,48 @@ namespace DreamCityLotsPrivate
 			}
 			return false;
 		};
-
-		// The lots as tidying sees them. What it changes goes back to the cut lots and is conformed again, so every edge
-		// still has one thing across it.
+		// The lots as tidying knows them, by the index the mesh's regions are owned by.
 		TArray<DreamCityLotTidy::FLot> Items;
-		const auto Load = [this, &Items]()
+		for (const FWorkLot& Lot : Lots)
 		{
-			Items.Reset();
-			for (const FWorkLot& Lot : Lots)
-			{
-				DreamCityLotTidy::FLot& Item = Items.AddDefaulted_GetRef();
-				Item.Ring = Lot.Ring;
-				Item.Id = Lot.Id;
-				Item.Street = Lot.bInner ? INDEX_NONE : Lot.FrontageParent;
-				// A flag lot is a pole and a body, and its pole is no sliver; the piece of a building under a way is where the way
-				// passes, and nothing else takes it.
-				Item.bFrozen = Lot.bFlag || Lot.bColumn;
-			}
-		};
-		const auto Store = [this, &Items]()
-		{
-			for (int32 Index = Lots.Num() - 1; Index >= 0; --Index)
-			{
-				if (Items[Index].bGone)
-				{
-					Lots.RemoveAt(Index);
-				}
-				else
-				{
-					Lots[Index].Ring = Items[Index].Ring;
-				}
-			}
-			Conform();
-		};
+			DreamCityLotTidy::FLot& Item = Items.AddDefaulted_GetRef();
+			Item.Id = Lot.Id;
+			Item.Street = Lot.bInner ? INDEX_NONE : Lot.FrontageParent;
+			// A flag lot is a pole and a body, and its pole is no sliver; the piece of a building under a way is where the way
+			// passes, and nothing else takes it.
+			Item.bFrozen = Lot.bFlag || Lot.bColumn;
+		}
+		DreamCityLotTidy::JoinSlivers(Mesh, Items, Tidiness);
+		DreamCityLotTidy::Regularise(Mesh, Items, Tidiness, AlongStreet);
+		DreamCityLotTidy::TrimSpikes(Mesh, Items, Tidiness);
+	}
 
-		Load();
-		if (DreamCityLotTidy::JoinSlivers(Items, Tidiness))
+	void FBlockCutter::FinishMesh()
+	{
+		// Corners closer than a centimetre one corner, and corners that are no corner gone, for every region at once; then
+		// each lot as the mesh has it, and the lots tidying joined to others or gave up gone.
+		Mesh.Clean(MatchTolerance, StraightDeviation);
+		TArray<FWorkLot> Kept;
+		LotRegions.Reset();
+		for (int32 Index = 0; Index < Lots.Num(); ++Index)
 		{
-			Store();
-			Load();
+			const int32 Region = Mesh.RegionOf(Index);
+			if (Region == INDEX_NONE)
+			{
+				continue;
+			}
+			FWorkLot& Lot = Kept.Add_GetRef(MoveTemp(Lots[Index]));
+			Lot.Ring = Mesh.RingOf(Region);
+			LotRegions.Add(Region);
 		}
-		if (DreamCityLotTidy::Regularise(Items, Tidiness, AlongStreet))
+		Lots = MoveTemp(Kept);
+		for (FDreamCityLotMesh::FRegion& Region : Mesh.Regions)
 		{
-			Store();
-			Load();
+			Region.Owner = INDEX_NONE;
 		}
-		if (DreamCityLotTidy::TrimSpikes(Items, Tidiness))
+		for (int32 Index = 0; Index < LotRegions.Num(); ++Index)
 		{
-			Store();
+			Mesh.Regions[LotRegions[Index]].Owner = Index;
 		}
 	}
 
@@ -2336,15 +2361,11 @@ namespace DreamCityLotsPrivate
 		TArray<FStreet> Faced = Streets;
 		Faced.Append(Spikes);
 
-		// What lies across every edge: another lot sharing it, a street, open ground, or nothing.
-		TArray<FBox2D> Bounds;
-		for (const FWorkLot& Lot : Lots)
-		{
-			Bounds.Add(RingBounds(Lot.Ring).ExpandBy(MatchTolerance));
-		}
+		// What lies across every edge: another lot sharing it, as the mesh has it, else a street, open ground, or nothing.
 		for (int32 Index = 0; Index < Lots.Num(); ++Index)
 		{
 			FWorkLot& Lot = Lots[Index];
+			const TArray<int32>& Corners = Mesh.Regions[LotRegions[Index]].Ring;
 			const int32 Count = Lot.Ring.Num();
 			Lot.NeighborLot.Init(INDEX_NONE, Count);
 			Lot.NeighborEdge.Init(INDEX_NONE, Count);
@@ -2354,22 +2375,14 @@ namespace DreamCityLotsPrivate
 			{
 				const FVector2D& A = Lot.Ring[Edge];
 				const FVector2D& B = Lot.Ring[(Edge + 1) % Count];
-				for (int32 Other = 0; Other < Lots.Num() && Lot.NeighborLot[Edge] == INDEX_NONE; ++Other)
+				const int32 From = Corners[Edge];
+				const int32 To = Corners[(Edge + 1) % Count];
+				const int32 Across = Mesh.RegionAlong(To, From);
+				if (Across != INDEX_NONE && Lots.IsValidIndex(Mesh.Regions[Across].Owner))
 				{
-					if (Other == Index || !Bounds[Other].Intersect(Bounds[Index]))
-					{
-						continue;
-					}
-					const TArray<FVector2D>& OtherRing = Lots[Other].Ring;
-					for (int32 OtherEdge = 0; OtherEdge < OtherRing.Num(); ++OtherEdge)
-					{
-						if (FVector2D::Distance(OtherRing[OtherEdge], B) <= MatchTolerance && FVector2D::Distance(OtherRing[(OtherEdge + 1) % OtherRing.Num()], A) <= MatchTolerance)
-						{
-							Lot.NeighborLot[Edge] = Other;
-							Lot.NeighborEdge[Edge] = OtherEdge;
-							break;
-						}
-					}
+					Lot.NeighborLot[Edge] = Mesh.Regions[Across].Owner;
+					// Its edge from To to From starts where its ring has To.
+					Lot.NeighborEdge[Edge] = Mesh.Regions[Across].Ring.Find(To);
 				}
 				if (Lot.NeighborLot[Edge] == INDEX_NONE)
 				{
@@ -2832,9 +2845,10 @@ namespace DreamCityLotsPrivate
 					}
 					FWorkLot& Lot = Lots.AddDefaulted_GetRef();
 					Lot.Ring = OuterRing(Part);
-					for (int32 Edge = 0; Edge < Lot.Ring.Num(); ++Edge)
+					const TArray<FVector2D> Edges = Outline(Lot.Ring);
+					for (int32 Edge = 0; Edge < Edges.Num(); ++Edge)
 					{
-						const int32 Street = StreetAlong(Lot.Ring[Edge], Lot.Ring[(Edge + 1) % Lot.Ring.Num()], Streets);
+						const int32 Street = StreetAlong(Edges[Edge], Edges[(Edge + 1) % Edges.Num()], Streets);
 						if (Street != INDEX_NONE && Streets[Street].bFrontage
 							&& (Lot.SlotParent == INDEX_NONE || Network.ParentEdges[Streets[Street].Parent].Id < Network.ParentEdges[Lot.SlotParent].Id))
 						{
@@ -2847,8 +2861,9 @@ namespace DreamCityLotsPrivate
 			AssignIdentities(Result);
 			Carve();
 			PassThrough(Result);
+			BuildMesh();
 			AbsorbLeftovers();
-			Conform();
+			FinishMesh();
 			Classify(Result);
 			return;
 		}
@@ -2899,12 +2914,15 @@ namespace DreamCityLotsPrivate
 		Carve();
 		// The lots a way passes through, cut into the pieces of their buildings beside it and under it.
 		PassThrough(Result);
-		// The scraps too small to be lots join the lot they share the most boundary with, so no sliver of open ground
+		// From here on the lots, and the land among them no lot holds, are one mesh: what moves a boundary moves it for both
+		// sides. The scraps too small to be lots join the lot they share the most boundary with, so no sliver of open ground
 		// is left between lots and streets.
+		BuildMesh();
 		AbsorbLeftovers();
-		Conform();
-		// Lots too thin to build on, notches and steps, spikes: tidied once every lot is cut, carved and conformed.
+		Mesh.Clean(MatchTolerance, StraightDeviation);
+		// Lots too thin to build on, notches and steps, spikes: tidied once every lot is cut and carved.
 		Tidy();
+		FinishMesh();
 		Classify(Result);
 	}
 }
