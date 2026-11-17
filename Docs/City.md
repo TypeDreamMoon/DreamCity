@@ -241,7 +241,9 @@ are its district's when it gives none), each landmark and its `Grammar`, the `Gr
 `Tests/City/Island.dct`, the modern island city the demo test builds and draws, is a whole city written this way;
 `Library/cities/Island.dct` is the same city with its splines drawn point by point. `Library/cities/Medieval.dct` is
 a walled market town: four roads enter it through the gates of its wall, an organic old town inside holds a market, a
-castle and a cathedral reserved by place, and fields lie outside. `Project.md` compiles a city together with the
+castle and a cathedral reserved by place, and fields lie outside. `Library/cities/Wards.dct` is two wards side by side on
+one grid, one kept and well off, the other let go, poorer and old: the same streets and buildings, the one's clean and the
+other's strewn, stained and grimy (The district's character, below). `Project.md` compiles a city together with the
 grammars and kits it names.
 
 ```text

@@ -1,0 +1,55 @@
+// Two wards side by side on one grid, the same streets, lots and buildings in each, one kept and one let go (Wards.dcg). In
+// the kept ward to the east the streets are clean and the walls and benches too; in the ward let go to the west the
+// gutters are silted and strewn with leaves, paper and butts, the lanes stained with oil and patched with fresher asphalt,
+// a puddle lies here and there, the squares are littered and every wall is dirty at its foot. A collector runs through
+// both, another between them -- each ward its own blocks, as a district is the blocks its roads close -- and each ward has
+// a square or two.
+//
+// Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Wards
+import "@dreamcity/grammars/Streets.dcg";
+import "@dreamcity/grammars/Wards.dcg";
+
+city Wards(Seed = 11)
+{
+    field Upkeep = amount(Default = 1);
+    field Wealth = amount(Default = 0.5);
+    field Age    = amount(Default = 0.5);
+
+    Boundary = rect(Size = (360m, 200m), Center = (0m, 0m));
+    area East = polygon((0m, -110m), (190m, -110m), (190m, 110m), (0m, 110m));
+    area West = polygon((-190m, -110m), (0m, -110m), (0m, 110m), (-190m, 110m));
+    PlazaGrammar = WornSquare;
+
+    network {
+        Main    = line((-190m, 0m), (190m, 0m), Class = Collector);
+        Between = line((0m, -110m), (0m, 110m), Class = Collector);
+        class Collector { Width = 12m; Sidewalk = 3m; Priority = 2; Corner = 7m; Crossing = 3m; Parking = 2.2m; Profile = Lived; Corners = StreetCorner; }
+        class Local     { Width = 10m; Sidewalk = 2.5m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; Profile = Lived; Corners = StreetCorner; }
+    }
+
+    // Kept, well off and newer.
+    district Kept {
+        Where   = inside(East);
+        Fill    = grid(Cell = (60m, 45m), Class = Local);
+        Lots    = subdivide(Frontage = 10m .. 16m, MaxDepth = 22m, MinArea = 80m2);
+        Height  = 12m .. 20m;
+        Grammar = Walkup;
+        Reserve = { Plaza: 15% };
+        Upkeep  = 1;
+        Wealth  = 0.7;
+        Age     = 0.3;
+    }
+
+    // Let go, poorer and old.
+    district LetGo {
+        Where   = inside(West);
+        Fill    = grid(Cell = (60m, 45m), Class = Local);
+        Lots    = subdivide(Frontage = 10m .. 16m, MaxDepth = 22m, MinArea = 80m2);
+        Height  = 12m .. 20m;
+        Grammar = Walkup;
+        Reserve = { Plaza: 15% };
+        Upkeep  = 0.15;
+        Wealth  = 0.3;
+        Age     = 0.8;
+    }
+}

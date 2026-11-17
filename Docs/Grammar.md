@@ -453,6 +453,15 @@ post any of whose length an opening reaches left out, so the rail ends at a post
 the place's own draw, and litter every 4 m where `Litter` is; no lamp and no bin in an opening. Each place's draw is its own, from its scope's stream, so a busier street stands more
 bins and moves none (`DreamCity.Library.Guarded.MoreCrowdAddsBinsAndMovesNoneAndTheRailStopsAtItsOpenings`).
 
+`@dreamcity/grammars/Wards.dcg` dresses a ward as it is lived in, by the fields `Upkeep`, `Wealth` and `Age` (`City.md`, The
+district's character): `Lived`, a collector's profile, lays a gutter along each kerb -- its silt, a gully at either end and
+every 30 m, a puddle where the road lies level, and leaves, paper and butts strewn thicker by the kerb and where the street is
+let go -- oil on each half of the carriageway, thicker before the end its traffic stops at, patches of fresher asphalt where
+the road is old, manholes every 35 m along the whole road and covers in the paving on its 50 cm courses, all measured from
+where the road starts (`road.u`); `Walkup` builds walk-ups on the tower kit, a finer front the better off the ward; and
+`WornSquare` dresses a square with trees and benches and strews it as it is kept. A ward kept to 1 is clean; a ward let go is
+littered and grimy (`DreamCity.Library.Wards.AWardLetGoIsStrewnAndGrimyAndAKeptOneLiesClean`).
+
 `DreamCity::Grammar::ExpandProfile(Section, Profile, Kit)` expands one piece of road as `Expand` does a lot, a pure
 function of its inputs. The section (`FDreamCityRoadSection`) is the piece straightened: a rectangle footprint, X
 across the road from the street line on a driver's right to the one on the left -- so the sidewalks and the
