@@ -66,6 +66,9 @@ namespace DreamCity::KitMeshes
 		Lightbox,
 		/** A column of light's shaft: a milky white by day, every one lit a cool white at night. */
 		LightStrip,
+		/** What lies dropped on the ground -- paper, fallen leaves, a cigarette's end -- a matte off-white card a kit's colours
+		 *  tint. */
+		Litter,
 		Num,
 	};
 

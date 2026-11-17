@@ -78,6 +78,8 @@ namespace DreamCity::KitMeshes
 			return TEXT("Lightbox");
 		case ESurface::LightStrip:
 			return TEXT("LightStrip");
+		case ESurface::Litter:
+			return TEXT("Litter");
 		default:
 			return TEXT("Surface");
 		}

@@ -80,4 +80,21 @@ kit "@dreamcity/kits/Street"
     Patch  { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Patch"; Decal = true; }
     Puddle { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Puddle"; Decal = true; }
     Gutter { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Gutter"; Decal = true; }
+
+    // What lies in the ground: a manhole's cover in its frame, 80 cm across; a gully's grate by the kerb, 45 cm across and
+    // 75 cm along; and a cover in a sidewalk, 60 cm across and 80 cm along, filled with stone as its paving is.
+    Manhole { Mesh = "/DreamCity/Kits/Street/SM_Manhole"; Size = (80cm, 80cm, 2cm);   Pivot = (40cm, 40cm, 0);     Up = Y; }
+    Drain   { Mesh = "/DreamCity/Kits/Street/SM_Drain";   Size = (45cm, 75cm, 2cm);   Pivot = (22.5cm, 37.5cm, 0); Up = Y; }
+    Cover   { Mesh = "/DreamCity/Kits/Street/SM_Cover";   Size = (60cm, 80cm, 1.5cm); Pivot = (30cm, 40cm, 0);     Up = Y; }
+
+    // What is dropped and blows about, for a grammar to scatter: a fallen leaf, a sheet of paper folded across, a cigarette's
+    // end -- matte card each, a leaf tinted with the colours of fallen leaves.
+    Leaf  { Mesh = "/DreamCity/Kits/Street/SM_Leaf";  Size = (12cm, 8cm, 1.5cm);   Pivot = (6cm, 4cm, 0);      Up = Y; }
+    Paper { Mesh = "/DreamCity/Kits/Street/SM_Paper"; Size = (16cm, 21cm, 2cm);    Pivot = (8cm, 10.5cm, 0);   Up = Y; }
+    Butt  { Mesh = "/DreamCity/Kits/Street/SM_Butt";  Size = (3.2cm, 0.8cm, 0.8cm); Pivot = (1.6cm, 0.4cm, 0); Up = Y; }
+
+    color Rust  = "#A4552C";
+    color Ochre = "#B48A3A";
+    color Umber = "#6E4E30";
+    color Sere  = "#8E8050";
 }

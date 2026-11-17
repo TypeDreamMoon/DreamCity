@@ -238,6 +238,10 @@ namespace DreamCity::KitMeshes
 		case ESurface::Hazard:
 			// Amber that reads from a distance without shouting: a little dulled, a little worn.
 			return Look(FColor(156, 122, 62), 0.6f, 0.0f, 0.03f, 0.0f, 0.04f);
+		case ESurface::Litter:
+			// Card left on the ground: an off-white, quite matte, each piece a little brighter or dimmer than the next, for a
+			// kit's colours to make a leaf of it or a carton.
+			return Look(FColor(226, 222, 210), 0.92f, 0.0f, 0.1f, 0.0f, 0.08f);
 		default:
 			return FSurfaceLook();
 		}

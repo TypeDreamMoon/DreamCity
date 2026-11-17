@@ -313,6 +313,76 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(0, 0, 0), FVector(100, 100, 1), ESurface::Stain, Faces::Left | Faces::Right | Faces::Bottom | Faces::Top | Faces::Back);
 		}
 
+		/** A manhole round (40, 40), flush with the road but for 2 cm: a ring of frame 80 cm across, and in it a cover 68 cm
+		 *  across, a raised ring and bars across it in a cross. */
+		void Manhole(FPieceBuilder& B)
+		{
+			B.Prism(Ring(40, 40, 40, 24), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, 0.0, 1.2, ESurface::Metal);
+			B.Prism(Ring(40, 40, 34, 24), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, 1.2, 1.5, ESurface::Shadow);
+			B.Prism(Ring(40, 40, 33, 24), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, 1.5, 1.8, ESurface::Metal);
+			B.Prism(Ring(40, 40, 22, 24), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, 1.8, 2.0, ESurface::Metal);
+			B.Prism(Ring(40, 40, 18, 24), FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, 1.8, 2.0, ESurface::Metal);
+			B.Box(FVector(39, 9, 1.8), FVector(41, 71, 2.0), ESurface::Metal, Faces::Back);
+			B.Box(FVector(9, 39, 1.8), FVector(71, 41, 2.0), ESurface::Metal, Faces::Back);
+		}
+
+		/** A gully's grate by the kerb, 45 cm across and 75 cm along, 2 cm proud: a frame, and bars along it over the dark
+		 *  of the gully under. */
+		void Drain(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(45, 75, 0.5), ESurface::Shadow);
+			B.Box(FVector(0, 0, 0.5), FVector(45, 4, 2), ESurface::Metal);
+			B.Box(FVector(0, 71, 0.5), FVector(45, 75, 2), ESurface::Metal);
+			B.Box(FVector(0, 4, 0.5), FVector(4, 71, 2), ESurface::Metal);
+			B.Box(FVector(41, 4, 0.5), FVector(45, 71, 2), ESurface::Metal);
+			for (double X = 7.0; X < 40.0; X += 4.0)
+			{
+				B.Box(FVector(X, 4, 0.5), FVector(X + 1.5, 71, 1.8), ESurface::Metal, Faces::Back);
+			}
+		}
+
+		/** A cover in a sidewalk, 60 cm across and 80 cm along, 1.5 cm proud: a frame 3 cm wide, filled with stone as the
+		 *  paving round it is, so laid on the pavers' courses it reads as part of them. */
+		void Cover(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(60, 3, 1.5), ESurface::Metal);
+			B.Box(FVector(0, 77, 0), FVector(60, 80, 1.5), ESurface::Metal);
+			B.Box(FVector(0, 3, 0), FVector(3, 77, 1.5), ESurface::Metal);
+			B.Box(FVector(57, 3, 0), FVector(60, 77, 1.5), ESurface::Metal);
+			B.Box(FVector(3, 3, 0), FVector(57, 77, 1.2), ESurface::Stone);
+		}
+
+		/** A fallen leaf, 12 cm long along X and 8 across: two halves meeting along its midrib, which rises 1.5 cm, card a kit's
+		 *  colours tint. */
+		void Leaf(FPieceBuilder& B)
+		{
+			const FVector Tip(0, 4, 0.4);
+			const FVector Stem(12, 4, 0.4);
+			const FVector Rib(6, 4, 1.5);
+			for (const double Side : { 0.0, 8.0 })
+			{
+				const FVector Edge(6, Side, 0.0);
+				const FVector Up = Side > 4.0 ? FVector(0.2, 0.5, 1.0) : FVector(0.2, -0.5, 1.0);
+				B.Polygon({ Tip, Edge, Rib }, Up, ESurface::Litter);
+				B.Polygon({ Rib, Edge, Stem }, Up, ESurface::Litter);
+			}
+		}
+
+		/** A sheet of paper dropped on the ground, 16 cm by 21, folded once across its middle so that it stands 2 cm at the fold. */
+		void Paper(FPieceBuilder& B)
+		{
+			const FVector Corners[] = { FVector(0, 0, 0), FVector(16, 0, 0.2), FVector(16, 10.5, 2), FVector(0, 10.5, 1.6), FVector(16, 21, 0), FVector(0, 21, 0.3) };
+			B.Polygon({ Corners[0], Corners[1], Corners[2], Corners[3] }, FVector(0, -0.2, 1), ESurface::Litter);
+			B.Polygon({ Corners[3], Corners[2], Corners[4], Corners[5] }, FVector(0, 0.2, 1), ESurface::Litter);
+		}
+
+		/** A cigarette's end lying along X, 3.2 cm long and 8 mm across: the paper, and its filter in amber. */
+		void Butt(FPieceBuilder& B)
+		{
+			B.Prism(Ring(0.4, 0.4, 0.4, 8), FVector::YAxisVector, FVector::ZAxisVector, FVector::XAxisVector, 0.0, 1.0, ESurface::Litter);
+			B.Prism(Ring(0.4, 0.4, 0.4, 8), FVector::YAxisVector, FVector::ZAxisVector, FVector::XAxisVector, 1.0, 3.2, ESurface::Hazard);
+		}
+
 		/** A kerb stone along Y, its top edges chamfered. */
 		void Kerb(FPieceBuilder& B)
 		{
@@ -524,6 +594,12 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("DirectionPlate"), FVector(440, 12, 240), FVector(0, 0, 0), &StreetMeshes::DirectionPlate),
 			StreetPiece(TEXT("LightColumn"), FVector(30, 30, 340), FVector(15, 15, 0), &StreetMeshes::LightColumn),
 			StreetPiece(TEXT("HazardPost"), FVector(16, 16, 80), FVector(8, 8, 0), &StreetMeshes::HazardPost),
+			StreetPiece(TEXT("Manhole"), FVector(80, 80, 2), FVector(40, 40, 0), &StreetMeshes::Manhole),
+			StreetPiece(TEXT("Drain"), FVector(45, 75, 2), FVector(22.5, 37.5, 0), &StreetMeshes::Drain),
+			StreetPiece(TEXT("Cover"), FVector(60, 80, 1.5), FVector(30, 40, 0), &StreetMeshes::Cover),
+			StreetPiece(TEXT("Leaf"), FVector(12, 8, 1.5), FVector(6, 4, 0), &StreetMeshes::Leaf),
+			StreetPiece(TEXT("Paper"), FVector(16, 21, 2), FVector(8, 10.5, 0), &StreetMeshes::Paper),
+			StreetPiece(TEXT("Butt"), FVector(3.2, 0.8, 0.8), FVector(1.6, 0.4, 0), &StreetMeshes::Butt),
 		};
 	}
 }

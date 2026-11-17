@@ -486,14 +486,19 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - Its `NamePlate` is a slender post with a plate on its top, 90 cm along Y, 24 cm high and 2 cm thick about the post's
   axis, a dark blue-grey enamel (`MI_SignPlate`): its faces lie 1 cm either side of the axis, their middles 2.64 m up,
   where a profile marks them with `point("name")` for the bake to write the road's title on (`Grammar.md`, Name plates).
-  Its `Stain` is a decal (`Decal = true`), a flat square a metre across laid a centimetre up, in the palette `Grime` --
-  oil, nearly black and a little glossy, or a dull brown-grey grime -- drawn by the decal master
-  `/DreamCity/Materials/M_Decal`: solid at the middle, fading to nothing at the edge, which a coarser noise over the
-  world makes ragged, so that two stains stretched alike are not one shape. Stretched to any size, a piece stays a
-  stain. `Patch`, `Puddle` and `Gutter` are the same square in the master's other instances: a patch of fresher
-  asphalt, square and nearly sharp-edged (`MI_Patch`); a puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`);
-  and a gutter's grime, solid along X = 0 and fading out across X, to lay along a gutter with `Fit = Deform`
-  (`MI_Gutter`).
+  Its `Stain` is a decal (`Decal = true`), a flat square a metre across laid a centimetre up, in the palette `Grime` -- oil,
+  nearly black and a little glossy, or a dull brown-grey grime -- drawn by the decal master `/DreamCity/Materials/M_Decal`:
+  solid at the middle, fading to nothing at the edge, which a coarser noise over the world makes ragged, so that two stains
+  stretched alike are not one shape. Stretched to any size, a piece stays a stain. `Patch`, `Puddle` and `Gutter` are the
+  same square in the master's other instances: a patch of fresher asphalt, square and nearly sharp-edged (`MI_Patch`); a
+  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`); and a gutter's grime, solid along X = 0 and fading out across
+  X, to lay along a gutter with `Fit = Deform` (`MI_Gutter`). What lies in the ground: `Manhole`, a cover 68 cm across in its
+  frame, 80 cm, 2 cm proud; `Drain`, a gully's grate 45 cm across and 75 cm along, its bars along Y over the dark under it;
+  and `Cover`, a cover in a sidewalk 60 cm across and 80 cm along, framed and filled with stone as the paving round it is --
+  laid on the sidewalk's pavers' courses (40 by 20 cm, from where the road starts) it reads as part of them. And what is
+  dropped, for a grammar to scatter: `Leaf`, 12 cm, two halves of card meeting along a raised midrib, which the kit's colours
+  `Rust`, `Ochre`, `Umber` and `Sere` tint as fallen leaves; `Paper`, a sheet folded once; `Butt`, a cigarette's end 3.2 cm
+  long with its amber filter -- each of `MI_Litter`, a matte off-white card.
 - Its traffic signs stand as its traffic lights do, `Start` facing back along -Y for traffic coming along +Y by a corner's
   start and `End` along +Y by its end: `StopStart` and `StopEnd`, a red octagon 60 cm across its flats, blank -- the library's
   corner profiles mark its face with `point("word")` and the bake writes the city's `StopWord` on it in the name plates'
@@ -540,8 +545,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
-  modelled in it), Leaves, Lens, and a modern city's Ceramic (nearly white, for a kit's colours to tint), PaleGlass and
-  Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  modelled in it), Leaves, Lens, Litter (a matte card for a kit's colours to tint), and a modern city's Ceramic (nearly white,
+  for a kit's colours to tint), PaleGlass and Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
   `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
   coordinates are positions projected along a face's main axis, in metres.
