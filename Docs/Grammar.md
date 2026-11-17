@@ -620,7 +620,8 @@ stops and the crossings alone (`DreamCity.Settle.NearReadsHowFarTheCityMadeThing
 square's, a park's (City.md, Dressing open ground) -- and a yard grammar read it too, from where the middle of the scope's
 box stands in plan, on the ground's layer: a cart at a square's edge by a stop, pots by a yard's door. A building's grammar
 reads 200 m, for its building is built before the city knows its ways out, and a city whose district, landmark or wall
-builds lots with a grammar that reads it says so (`DCT2100`, a warning). Each is read from the layout as it stands when the
+builds lots with a grammar that reads it says so (`DCT2100`, a warning) -- not of the grammar it names as its PlazaGrammar
+or ParkGrammar, which dresses open ground. Each is read from the layout as it stands when the
 streets are dressed (`FDreamCityNodes`, built once for the city), on the layer of the road the profile dresses:
 
 | | measured to | read from |

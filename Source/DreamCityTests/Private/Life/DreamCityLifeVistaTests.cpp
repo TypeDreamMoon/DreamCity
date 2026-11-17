@@ -47,7 +47,8 @@ import "@dreamcity/grammars/Reads.dcg";
 
 city Reading(Seed = 5)
 {
-    Boundary = rect(Size = (200m, 150m), Center = (100m, 75m));
+    Boundary     = rect(Size = (200m, 150m), Center = (100m, 75m));
+    PlazaGrammar = Square;
 
     network {
         Main = line((-10m, 75m), (210m, 75m), Class = Road);
@@ -69,6 +70,13 @@ city Reading(Seed = 5)
     Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: Roof }
     Wall -> mesh(Kit.Panel, Fit = Stretch)
     Roof -> poly(Material = "/Game/M_Roof")
+}
+
+grammar Square(Kit = "@dreamcity/kits/Box")
+{
+    Lot when near.stop < 30m -> Seat
+    Lot  -> nil
+    Seat -> mesh(Kit.Panel, Fit = Center)
 }
 )DCG");
 
@@ -180,15 +188,22 @@ bool FDreamCityVistaGroundTest::RunTest(const FString& Parameters)
 	const FDreamCityGrammarOutput Unknowing = DreamCity::Grammar::Expand(Lot, Grammar, Kit, FDreamCityExpandOptions());
 	TestEqual(TEXT("with nothing to read, no mark"), Unknowing.Points.Num(), 0);
 
-	// A grammar a district builds lots with that reads near.* is told why it reads nothing.
+	// A grammar a district builds lots with that reads near.* is told why it reads nothing; the plaza's, which dresses open
+	// ground, is not.
 	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
 	Files.Texts.Add(TEXT("Cities/Reading.dct"), Reading);
 	Files.Texts.Add(TEXT("Lib/grammars/Reads.dcg"), Reads);
 	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Reading.dct"), DreamCityTests::SmallSources(Files));
-	TestTrue(TEXT("a building's grammar reading near.* is said, a warning"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	TArray<FString> Told;
+	for (const FDreamCityDiagnostic& Each : City.Diagnostics)
 	{
-		return Each.Code == DreamCity::DctCodes::BuildingReadsNodes && Each.Severity == EDreamCityDiagnosticSeverity::Warning;
-	}));
+		if (Each.Code == DreamCity::DctCodes::BuildingReadsNodes && Each.Severity == EDreamCityDiagnosticSeverity::Warning)
+		{
+			Told.Add(Each.Message);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a building's grammar reading near.* is said, a warning, and the plaza's not (%s)"), *FString::Join(Told, TEXT(" | "))),
+		Told.Num() == 1 && Told[0].StartsWith(TEXT("Reads ")));
 	return true;
 }
 

@@ -1229,10 +1229,12 @@ namespace DreamCity::Project
 			}
 		}
 
-		// Grammars the city names that no import holds, said where it first names each.
+		// Grammars the city names that no import holds, said where it first names each; and of them those it builds with,
+		// which are run before the city knows its ways out -- a plaza's and a park's dress open ground once it does.
 		TArray<FName> Named;
 		TMap<FName, FDreamCitySourcePosition> NamedAt;
-		const auto Note = [&Named, &NamedAt](const TArray<TPair<FName, double>>& Grammars, const FDreamCitySourcePosition& At)
+		TMap<FName, FDreamCitySourcePosition> BuildsAt;
+		const auto Note = [&Named, &NamedAt, &BuildsAt](const TArray<TPair<FName, double>>& Grammars, const FDreamCitySourcePosition& At, const bool bBuilds = true)
 		{
 			for (const TPair<FName, double>& Grammar : Grammars)
 			{
@@ -1240,6 +1242,10 @@ namespace DreamCity::Project
 				{
 					Named.Add(Grammar.Key);
 					NamedAt.Add(Grammar.Key, At);
+				}
+				if (bBuilds && !BuildsAt.Contains(Grammar.Key))
+				{
+					BuildsAt.Add(Grammar.Key, At);
 				}
 			}
 		};
@@ -1268,11 +1274,11 @@ namespace DreamCity::Project
 		}
 		if (!Out.Definition.PlazaGrammar.IsNone())
 		{
-			Note({ { Out.Definition.PlazaGrammar, 1.0 } }, Out.Definition.PlazaGrammarPosition);
+			Note({ { Out.Definition.PlazaGrammar, 1.0 } }, Out.Definition.PlazaGrammarPosition, false);
 		}
 		if (!Out.Definition.ParkGrammar.IsNone())
 		{
-			Note({ { Out.Definition.ParkGrammar, 1.0 } }, Out.Definition.ParkGrammarPosition);
+			Note({ { Out.Definition.ParkGrammar, 1.0 } }, Out.Definition.ParkGrammarPosition, false);
 		}
 		for (const FName Name : Named)
 		{
@@ -1300,11 +1306,11 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is a yard grammar, which dresses the ground round buildings and a district names as its Yard; its lots are built with a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
-			else if (DreamCity::Grammar::ReadsNodes(*Grammar))
+			else if (BuildsAt.Contains(Name) && DreamCity::Grammar::ReadsNodes(*Grammar))
 			{
 				Report(Out.Diagnostics, BuildingReadsNodes, EDreamCityDiagnosticSeverity::Warning, File,
 					FString::Printf(TEXT("%s reads near.* or vista, which its lots read as nothing near: a building is built before the city knows its ways out; open ground and yards read them"), *Name.ToString()),
-					NamedAt[Name]);
+					BuildsAt[Name]);
 			}
 		}
 
