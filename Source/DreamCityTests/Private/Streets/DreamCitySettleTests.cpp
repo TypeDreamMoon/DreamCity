@@ -877,4 +877,47 @@ bool FDreamCitySettleNearTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleDoorWalkTest, "DreamCity.Settle.ADoorsWayIsKeptClearOnlyAcrossTheWalk",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySettleDoorWalkTest::RunTest(const FString& Parameters)
+{
+	FDreamCitySettleRules Rules;
+	if (!CompileTable(*this, TestTable, TEXT("Test"), Rules))
+	{
+		return false;
+	}
+	// A sidewalk from its street line at y = 3 m to its kerb at y = -2 m, a door's way out across it at x = 0, and where a walk is
+	// marked, the 2 m of it by the street line.
+	const auto Lay = [](const bool bWalk)
+	{
+		FGround Ground;
+		Ground.AddDoor(FVector2D(0.0, 300.0), FVector2D(0.0, -200.0));
+		if (bWalk)
+		{
+			FDreamCityGrammarWalk& Walk = Ground.Streets[0].Output.Walks.AddDefaulted_GetRef();
+			Walk.Min = 150.0;
+			for (double X = -1000.0; X <= 1000.0; X += 50.0)
+			{
+				Walk.From.Add(FVector(X, 300.0, 0.0));
+				Walk.To.Add(FVector(X, 100.0, 0.0));
+			}
+		}
+		return Ground;
+	};
+	// A bin in the walk before the door, and one by the kerb past the walk.
+	FGround Walked = Lay(true);
+	const FDreamCityId InTheWalk = Walked.Add(TEXT("Bin"), FVector2D(0.0, 200.0));
+	const FDreamCityId ByTheKerb = Walked.Add(TEXT("Bin"), FVector2D(0.0, -100.0));
+	Walked.Settle(&Rules);
+	TestTrue(TEXT("in the walk before the door, left out"), !Walked.Find(InTheWalk));
+	TestTrue(TEXT("by the kerb past the walk, kept"), Walked.Find(ByTheKerb) != nullptr);
+	// Where no walk is marked, the way is kept clear to the kerb.
+	FGround Bare = Lay(false);
+	const FDreamCityId Kerbside = Bare.Add(TEXT("Bin"), FVector2D(0.0, -100.0));
+	Bare.Settle(&Rules);
+	TestTrue(TEXT("where no walk is marked, a bin by the kerb in the way is left out"), !Bare.Find(Kerbside));
+	return true;
+}
+
 #endif

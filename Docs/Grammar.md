@@ -251,8 +251,10 @@ A `class` is a tag: what is tagged so keeps `Clear` from any other class of the 
 or what its `Keep` gives for the classes it names, two classes keeping the farther either gives; a class of no table keeps
 from nothing, but stands on no other piece's ground. Its `Stage` is when a piece of it is placed, where the piece's terminal
 says not (Settling, above): of a piece of several classes, the earliest. A `zone` keeps ground of a kind the city knows clear
-of all but what it `Allow`s: `Door`, the sidewalk from each way out on foot across to the kerb, `Margin` wider either side;
-`Drive`, each driveway, the same; `Crossing`, each crossing carried on across both sidewalks, `Margin` more along the road
+of all but what it `Allow`s: `Door`, from where each way out on foot meets the street line across the sidewalk as far as the
+far side of the way people walk there (Walks, below) -- the frontage and the walk, not what stands by the kerb -- or to the
+kerb where no walk is marked, `Margin` wider either side (`DreamCity.Settle.ADoorsWayIsKeptClearOnlyAcrossTheWalk`);
+`Drive`, each driveway from the street line to the carriageway, `Margin` wider either side; `Crossing`, each crossing carried on across both sidewalks, `Margin` more along the road
 either way; `Corner`, each corner's sidewalk and `Reach` of it back along each road -- not for what a corner profile lays
 there; `Sight`, the triangle from where each corner's street lines meet to its kerb `Reach` back along each road, of what
 stands higher than `Height`; `Stop`, the stretch of sidewalk each stop takes, `Margin` longer either way -- not for what the

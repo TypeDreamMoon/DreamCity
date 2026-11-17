@@ -267,7 +267,27 @@ namespace DreamCitySettlePrivate
 		switch (Kind)
 		{
 		case EDreamCitySettleZone::Door:
-			// From where each path crosses the street line, across the sidewalk to the kerb.
+		{
+			// The ways people walk the dressing marks (walk()), by each cross-section of each.
+			TArray<TPair<FVector2D, FVector2D>> Sections;
+			FGrid Walked;
+			for (const FDreamCityDressedStreet& Street : Streets)
+			{
+				for (const FDreamCityGrammarWalk& Walk : Street.Output.Walks)
+				{
+					for (int32 Index = 0; Index < Walk.From.Num() && Index < Walk.To.Num(); ++Index)
+					{
+						const TPair<FVector2D, FVector2D> Section(FVector2D(Walk.From[Index]), FVector2D(Walk.To[Index]));
+						FBox2D Box(ForceInit);
+						Box += Section.Key;
+						Box += Section.Value;
+						Walked.Add(Box, Sections.Add(Section));
+					}
+				}
+			}
+			// From where each path crosses the street line, across the sidewalk the way it runs: as far as the far side of the
+			// way people walk there -- the frontage and the walk, not what stands by the kerb -- or to the kerb where none is.
+			TArray<int32> Near;
 			for (const FDreamCityConnection& Connection : Layout.Connections)
 			{
 				if (!Connection.bConnected || Connection.Kind != EDreamCityConnectionKind::Foot)
@@ -275,12 +295,38 @@ namespace DreamCitySettlePrivate
 					continue;
 				}
 				const FVector Kerb = Connections::Kerb(Layout, Connection);
-				if (FVector::Dist2D(Connection.StreetLine, Kerb) > 1.0)
+				const FVector2D From(Connection.StreetLine);
+				const double Across = FVector2D::Distance(From, FVector2D(Kerb));
+				if (Across <= 1.0)
 				{
-					Rings.Add(Connections::Strip(Connection.StreetLine, Kerb, Connection.Width + Margin * 2.0, 0.0));
+					continue;
 				}
+				const FVector2D Way = (FVector2D(Kerb) - From) / Across;
+				double FarSide = -1.0;
+				Walked.Find(FBox2D(From, From).ExpandBy(Across + 100.0), Near);
+				for (const int32 Index : Near)
+				{
+					// A cross-section the way runs along, within a metre of it to either side, ahead of the street line.
+					const FVector2D& A = Sections[Index].Key;
+					const FVector2D& B = Sections[Index].Value;
+					const FVector2D Along = (B - A).GetSafeNormal();
+					if (Along.IsNearlyZero() || FMath::Abs(FVector2D::DotProduct(Along, Way)) < 0.9 || FMath::Abs(FVector2D::CrossProduct(Way, A - From)) > 100.0)
+					{
+						continue;
+					}
+					const double NearEnd = FMath::Min(FVector2D::DotProduct(A - From, Way), FVector2D::DotProduct(B - From, Way));
+					const double FarEnd = FMath::Max(FVector2D::DotProduct(A - From, Way), FVector2D::DotProduct(B - From, Way));
+					if (NearEnd >= -50.0 && NearEnd < Across)
+					{
+						FarSide = FMath::Max(FarSide, FarEnd);
+					}
+				}
+				const double Depth = FarSide > 0.0 ? FMath::Min(FarSide, Across) : Across;
+				const FVector2D To = From + Way * Depth;
+				Rings.Add(Connections::Strip(Connection.StreetLine, FVector(To, Connection.StreetLine.Z), Connection.Width + Margin * 2.0, 0.0));
 			}
 			break;
+		}
 		case EDreamCitySettleZone::Drive:
 			for (const FDreamCityConnection& Connection : Layout.Connections)
 			{
