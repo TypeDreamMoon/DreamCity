@@ -2228,6 +2228,48 @@ namespace DreamCity::Dcg
 			}
 		}
 
+		// A preset is what a city says of itself, kept as written for the city that takes it to read as its own (City.md,
+		// Presets); it shares the names too.
+		for (const FAstPreset& Preset : File.Presets)
+		{
+			if (Preset.Name.IsEmpty())
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::MissingArgument, EDreamCityDiagnosticSeverity::Error, Preset.Pos, TEXT("a preset has a name, as in preset Tokyo { ... }"));
+				continue;
+			}
+			const FName Name(Preset.Name);
+			if (Result.Find(Name) || Result.Presets.ContainsByPredicate([Name](const FDreamCityPresetSource& Each) { return Each.Name == Name; }))
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Preset.Pos,
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables and presets share one set of names"), *Preset.Name));
+				continue;
+			}
+			if (Preset.Statements.Top.IsEmpty() || Preset.BodyEnd < Preset.BodyBegin)
+			{
+				continue;
+			}
+			for (const int32 Child : Preset.Statements.Statements[Preset.Statements.Top[0]].Children)
+			{
+				const Text::FStatement& Statement = Preset.Statements.Statements[Child];
+				const bool bHeld = Statement.Kind == Text::EStatement::Property || (Statement.Kind == Text::EStatement::Declaration && Statement.Keyword == TEXT("field"))
+					|| (Statement.Kind == Text::EStatement::Block && (Statement.Keyword == TEXT("class") || Statement.Keyword == TEXT("surfaces") || Statement.Keyword == TEXT("kit")));
+				if (!bHeld)
+				{
+					AddDiagnostic(Result.Diagnostics, Codes::UnknownArgument, EDreamCityDiagnosticSeverity::Error, Statement.Pos,
+						TEXT("a preset holds what a city says of itself -- its properties, as in Settle = NYC;, its fields, its classes' properties, as in class Arterial { Profile = Boulevard; }, ")
+						TEXT("its surfaces -- and its kits' palettes and colours, as in kit \"@dreamcity/kits/Street\" { palette Paint = { ... }; }"));
+				}
+			}
+			FDreamCityPresetSource& Out = Result.Presets.AddDefaulted_GetRef();
+			Out.Name = Name;
+			Out.Text = FString(Source.Mid(Preset.BodyBegin, Preset.BodyEnd - Preset.BodyBegin));
+			Out.File = FileName;
+			const FSourcePos Body = Lines.At(Preset.BodyBegin);
+			Out.Line = Body.Line;
+			Out.Column = Body.Column;
+			Result.GrammarPositions.Add(Name, { Preset.Pos.Line, Preset.Pos.Column });
+		}
+
 		Result.Diagnostics.StableSort([](const FDreamCityDiagnostic& A, const FDreamCityDiagnostic& B)
 		{
 			return A.Line != B.Line ? A.Line < B.Line : A.Column < B.Column;

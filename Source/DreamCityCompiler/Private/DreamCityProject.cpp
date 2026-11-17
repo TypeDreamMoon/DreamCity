@@ -1168,13 +1168,10 @@ namespace DreamCity::Project
 		}
 		Out.Sources.Add(SourceOf(Sources.Packages, File), Fingerprint(Text));
 		FDreamCityDctResult City = Dct::Compile(Text, Sources.Splines);
-		// The imports are resolved here, so the front end's word that they are not is moot.
-		City.Diagnostics.RemoveAll([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == ImportNotResolved; });
-		Attribute(Out.Diagnostics, MoveTemp(City.Diagnostics), File);
-		Out.Definition = MoveTemp(City.City);
 
-		// The grammars it imports, and where each names its kit.
+		// The grammars it imports, and where each names its kit; and the presets they hold.
 		TMap<FName, FDreamCitySourcePosition> KitNamedAt;
+		TMap<FName, FDreamCityPresetSource> Presets;
 		for (const FDreamCityDctImport& Import : City.Imports)
 		{
 			FString GrammarFile;
@@ -1196,7 +1193,52 @@ namespace DreamCity::Project
 				KitNamedAt.Add(Grammar.Name, Grammars.KitPositions.FindRef(Grammar.Name));
 				Out.Grammars.Add(Grammar.Name, MoveTemp(Grammar));
 			}
+			for (FDreamCityPresetSource& Preset : Grammars.Presets)
+			{
+				if (Out.Grammars.Contains(Preset.Name) || Presets.Contains(Preset.Name))
+				{
+					Report(Out.Diagnostics, DuplicateName, EDreamCityDiagnosticSeverity::Error, GrammarFile,
+						FString::Printf(TEXT("preset %s comes from two imports, or shares a grammar's name"), *Preset.Name.ToString()), Grammars.GrammarPositions.FindRef(Preset.Name));
+					continue;
+				}
+				Presets.Add(Preset.Name, MoveTemp(Preset));
+			}
 		}
+
+		// The preset it takes (City.md, Presets): written into its text where it says none of it, and the city compiled again as
+		// that, as if a hand had written it so; what is said of what the preset wrote is said at the preset's lines.
+		const FDreamCityPresetSource* Taken = nullptr;
+		if (!City.City.Preset.IsNone())
+		{
+			Taken = Presets.Find(City.City.Preset);
+			if (!Taken)
+			{
+				Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File, Out.Grammars.Contains(City.City.Preset)
+					? FString::Printf(TEXT("%s is a grammar, a profile or a settle table, not a preset: the city takes none"), *City.City.Preset.ToString())
+					: FString::Printf(TEXT("no import holds a preset %s: the city takes none"), *City.City.Preset.ToString()), City.City.PresetPosition);
+			}
+			else
+			{
+				TArray<FDreamCityPresetSpan> Spans;
+				City = Dct::Compile(Dct::WithPreset(Text, *Taken, Spans), Sources.Splines);
+				for (FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+				{
+					for (const FDreamCityPresetSpan& Span : Spans)
+					{
+						if (Diagnostic.Line >= Span.Line && Diagnostic.Line < Span.Line + Span.Lines)
+						{
+							Diagnostic.File = Taken->File;
+							Diagnostic.Line = Span.PresetLine + (Diagnostic.Line - Span.Line);
+							break;
+						}
+					}
+				}
+			}
+		}
+		// The imports are resolved here, so the front end's word that they are not is moot.
+		City.Diagnostics.RemoveAll([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == ImportNotResolved; });
+		Attribute(Out.Diagnostics, MoveTemp(City.Diagnostics), File);
+		Out.Definition = MoveTemp(City.City);
 
 		// The kits those grammars are built from.
 		TArray<FName> Names;
@@ -1232,6 +1274,42 @@ namespace DreamCity::Project
 		for (TPair<FString, FDreamCityKit>& Kit : Out.Kits)
 		{
 			DreamCity::Kit::InSeason(Kit.Value, Out.Definition.Season);
+		}
+		// And drawn with the palettes and colours the preset gives it, each over the kit's own of that name.
+		if (Taken)
+		{
+			for (const FDreamCityKit& Given : Dct::PresetKits(*Taken, Out.Diagnostics))
+			{
+				FDreamCityKit* Kit = Out.Kits.Find(Given.Name);
+				if (!Kit)
+				{
+					Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File,
+						FString::Printf(TEXT("preset %s gives kit %s palettes and colours, and the city draws nothing with it"), *Taken->Name.ToString(), *Given.Name), Out.Definition.PresetPosition);
+					continue;
+				}
+				for (const FDreamCityKitPalette& Palette : Given.Palettes)
+				{
+					const int32 Index = Kit->FindPalette(Palette.Name);
+					if (Index == INDEX_NONE)
+					{
+						Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File, FString::Printf(TEXT("preset %s gives kit %s a palette %s it does not have"),
+							*Taken->Name.ToString(), *Given.Name, *Palette.Name.ToString()), Out.Definition.PresetPosition);
+						continue;
+					}
+					Kit->Palettes[Index] = Palette;
+				}
+				for (const FDreamCityKitColor& Color : Given.Colors)
+				{
+					const int32 Index = Kit->FindColor(Color.Name);
+					if (Index == INDEX_NONE)
+					{
+						Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File, FString::Printf(TEXT("preset %s gives kit %s a colour %s it does not have"),
+							*Taken->Name.ToString(), *Given.Name, *Color.Name.ToString()), Out.Definition.PresetPosition);
+						continue;
+					}
+					Kit->Colors[Index] = Color;
+				}
+			}
 		}
 
 		// Grammars the city names that no import holds, said where it first names each.

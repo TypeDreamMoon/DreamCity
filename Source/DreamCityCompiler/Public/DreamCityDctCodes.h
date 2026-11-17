@@ -36,6 +36,9 @@ namespace DreamCity::DctCodes
 	/** A district's Yard names a grammar that is not a yard grammar, or a district, a landmark or a wall names a yard grammar as
 	 *  the grammar its lots are built with. */
 	inline const TCHAR* const NotAYardGrammar = TEXT("DCT2095");
+	/** A preset no import holds, or a grammar named as one; or a preset's kit the city draws nothing with, or a palette or colour
+	 *  of it the kit does not have. */
+	inline const TCHAR* const PresetNotFound = TEXT("DCT2098");
 
 	// Assets.
 	inline const TCHAR* const SplineNotFound = TEXT("DCT8001");

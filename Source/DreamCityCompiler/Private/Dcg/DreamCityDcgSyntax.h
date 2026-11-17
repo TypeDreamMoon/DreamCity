@@ -103,6 +103,17 @@ namespace DreamCity::Dcg
 		Text::FStatementFile Statements;
 	};
 
+	/** preset Name { ... }: its statements, read as a .dct's are, and where its text between the braces lies. */
+	struct FAstPreset
+	{
+		FString Name;
+		FSourcePos Pos;
+		Text::FStatementFile Statements;
+		int32 BodyBegin = 0;
+		int32 BodyEnd = 0;
+		FSourcePos BodyPos;
+	};
+
 	struct FAstImport
 	{
 		FString Path;
@@ -113,6 +124,7 @@ namespace DreamCity::Dcg
 	{
 		TArray<FAstGrammar> Grammars;
 		TArray<FAstSettle> Settles;
+		TArray<FAstPreset> Presets;
 		TArray<FAstImport> Imports;
 	};
 

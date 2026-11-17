@@ -613,6 +613,11 @@ struct FDreamCityDefinition
 	FName Settle;
 	FDreamCitySourcePosition SettlePosition;
 
+	/** The preset the city takes what it does not say itself from (Preset; City.md, Presets): one its imports hold. Read where
+	 *  the city is compiled with its imports, which write the preset into the city; none for none. */
+	FName Preset;
+	FDreamCitySourcePosition PresetPosition;
+
 	/** The season the city is dressed for (Season; City.md, Seasons): Spring, Summer, Autumn or Winter (DreamCity::Seasons), which
 	 *  its grammars read as season.<Season> and its kits' slots are drawn for; none for none, the city dressed as ever. */
 	FName Season;

@@ -280,7 +280,7 @@ a street's keeping where it stood along its street; and it is settled whether it
 whose terminal gives no `Stage` is `Clutter`, a decal's `Decal`, with its terminal's `Tags`.
 
 **Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
-(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles and tables share one set of names, and are
+(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles, tables and presets (City.md, Presets) share one set of names, and are
 imported alike. Its statements are written as a `.dct`'s are:
 
 ```text

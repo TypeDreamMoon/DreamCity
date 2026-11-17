@@ -841,6 +841,20 @@ namespace DreamCity::Dct
 								City->SettlePosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("Preset"))
+						{
+							// The preset the city takes what it does not say itself from.
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Preset is the name of a preset, as in Preset = Tokyo"));
+							}
+							else
+							{
+								City->Preset = FName(Word);
+								City->PresetPosition = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("DropHidden"))
 						{
 							// The bake leaves out what no one can see, as an audit finds it.
@@ -916,7 +930,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 
