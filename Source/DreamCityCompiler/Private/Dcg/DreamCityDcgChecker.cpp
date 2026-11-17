@@ -232,9 +232,9 @@ namespace DreamCity::Dcg
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
 				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
-					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field"))
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("dist"))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length or scope.size.x"), *Expr.Text));
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, dist.Front or scope.size.x"), *Expr.Text));
 				}
 				else
 				{
@@ -245,8 +245,8 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return IR && IR->bCorner ? TEXT("corner, field, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, scope and Kit")
-					: IR && IR->bProfile ? TEXT("road, field, scope and Kit") : TEXT("lot, field, scope, edge and Kit");
+				return IR && IR->bCorner ? TEXT("corner, field, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, dist, scope and Kit")
+					: IR && IR->bProfile ? TEXT("road, field, dist, scope and Kit") : TEXT("lot, field, dist, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -279,15 +279,15 @@ namespace DreamCity::Dcg
 						return INDEX_NONE;
 					}
 					using namespace DreamCity::RoadValues;
-					const FName Lengths[] = { Width, Sidewalk, Median, Length };
-					const FName Counts[] = { Lanes, Forward, Backward, Layer, Titled };
+					const FName Lengths[] = { Width, Sidewalk, Median, Length, Parking, U };
+					const FName Counts[] = { Lanes, Forward, Backward, Layer, Titled, Grade };
 					const auto Has = [&Parts](const TConstArrayView<FName> Names)
 					{
 						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
 					};
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Counts)))
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length, layer and titled"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a road has width, sidewalk, lanes, forward, backward, median, length, layer, titled, parking, grade and u"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : EDim::Scalar;
@@ -464,6 +464,34 @@ namespace DreamCity::Dcg
 					}
 					const int32 Node = Emit(EDreamCityExprOp::EdgeTag);
 					IR->Expressions[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+
+				// How far the middle of the scope's box is from what lies by it: in a grammar the lot's edges of a category or
+				// with a tag, along a road its kerbs or its street lines.
+				if (Root.Equals(TEXT("dist"), ESearchCase::CaseSensitive))
+				{
+					const bool bAlong = Allowed.bRoad || Allowed.bCorner || Allowed.bGore;
+					if (!Allow(Allowed.bScope && (Allowed.bLot || bAlong), Pos, TEXT("dist.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					const TCHAR* const Usage = bAlong ? TEXT("along a road a distance is dist.kerb or dist.line")
+						: TEXT("a distance is to the lot's edges of a category or with a tag, as in dist.Front, dist.Party or dist.wall");
+					const int32 Category = Parts.Num() == 2 ? CategoryIndex(Parts[1]) : INDEX_NONE;
+					// The faces a lot's edges are of; the rest are no edge's.
+					const bool bEdgeCategory = Category >= 0 && Category <= static_cast<int32>(EDreamCityFaceCategory::Party);
+					const bool bWord = Parts.Num() == 2 && (bAlong ? Parts[1].Equals(DreamCity::ScopeDistances::Kerb.ToString(), ESearchCase::CaseSensitive)
+						|| Parts[1].Equals(DreamCity::ScopeDistances::Line.ToString(), ESearchCase::CaseSensitive) : Category == INDEX_NONE || bEdgeCategory);
+					if (!bWord)
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: %s"), *Joined, Usage));
+						return INDEX_NONE;
+					}
+					Dim = EDim::Length;
+					const int32 Node = Emit(EDreamCityExprOp::ScopeDistance);
+					IR->Expressions[Node].Index = bAlong ? INDEX_NONE : Category;
+					IR->Expressions[Node].Name = bAlong || Category == INDEX_NONE ? FName(Parts[1]) : NAME_None;
 					return Node;
 				}
 

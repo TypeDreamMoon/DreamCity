@@ -80,6 +80,27 @@ namespace DreamCity::RoadValues
 
 	/** 1 where the road has a title to write on its name plates, else 0. */
 	inline const FName Titled = TEXT("titled");
+
+	/** How wide the strip by each kerb cars park in is, as the road's class says; 0 where nobody parks. */
+	inline const FName Parking = TEXT("parking");
+
+	/** How steeply the piece of road climbs the way the profile runs along it, from its start to its end, per cent. */
+	inline const FName Grade = TEXT("grade");
+
+	/** How far along the road, the way the profile runs along it, the piece starts from where the road does: what paving laid
+	 *  along the whole road is measured from, and the scatters over the piece are laid from. */
+	inline const FName U = TEXT("u");
+}
+
+/** What a street profile measures from the middle of a scope's box across its road, as dist.<name>, cm. A grammar measures
+ *  in plan to the nearest edge of its lot of a face category or with a tag, as dist.Front or dist.wall. */
+namespace DreamCity::ScopeDistances
+{
+	/** To the nearer kerb: an edge of the carriageway, or the kerb a corner or a stop runs along. */
+	inline const FName Kerb = TEXT("kerb");
+
+	/** To the nearer street line. */
+	inline const FName Line = TEXT("line");
 }
 
 /**

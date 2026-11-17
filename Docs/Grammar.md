@@ -39,6 +39,7 @@ any dimension. Readable values:
 | `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on); the layout tags an edge `boundary` along the city's edge or a shore, `wall` along a town wall, and `open` with `plaza`, `park` or `water` an edge that faces open public ground, which is `Front` (`Layout.md`, Open ground) |
 | `edge.start_turn`, `edge.end_turn` | how far the outline turns where the side face the scope is of -- or the edge `comp(Edges)` gave -- begins and where it ends, degrees: 90 at a square outside corner, -90 at an inside one, 0 for a scope of no side face or edge; so a corner piece tells the two apart (`DreamCity.Grammar.Comp.AFaceReadsHowItsOutlineTurnsWhereItBeginsAndEnds`) |
 | `Kit.<Slot>.Size.x/y/z` | a kit slot's size |
+| `dist.Front`, `dist.Side`, `dist.Back`, `dist.Party`, `dist.<tag>` | how far, cm, in plan, the middle of the scope's box is from the nearest edge of the lot's footprint of that category, or with that tag (`edge.<tag>` above): 10 km where the lot has none. A scatter's places read it where each lies, so what it strews can thin out away from the street (Scattering, below) |
 | `field.<Name>` | the city's field (`City.md`, Fields) as the lot has it: read once, at the centre of its footprint, before it grows -- what a hand painted there over what its district gives it, else the field's default -- and kept on the lot (`FDreamCityLot::Fields`), so a city grown at run time reads what the bake read; `field.<Name>.max` and `.min` are the same. A profile reads it where it lays a piece instead ([below](#street-profiles)) |
 
 A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are
@@ -386,6 +387,10 @@ a grammar's read the lot:
 | `road.length` | the piece of road dressed, along its centreline, cm |
 | `road.layer` | 0 on the ground, above it for raised roads, below for sunken ones |
 | `road.titled` | 1 where the road has a `Title` to write on its name plates (`City.md`), else 0 |
+| `road.parking` | the strip of the carriageway by each kerb that cars park in, cm, as the road's class says (`City.md`, `Parking`); 0 where nobody parks, at a stop and on a bridge's floor |
+| `road.grade` | how steeply the piece of road climbs from its start to its end, the way the profile runs along it, per cent; below 0 where it falls |
+| `road.u` | how far along the road the piece starts, cm, from where the carriageway starts the way the profile runs: what a scatter over the piece is laid from, so pieces of one road strewn alike line up; 0 at a stop and on a bridge's floor |
+| `dist.kerb`, `dist.line` | how far across the section the middle of the scope's box is from the nearer kerb -- an edge of the carriageway, or the kerb a corner or a stop runs along, at its X end -- and from the nearer street line, cm; `dist.kerb` reads 10 km on a piece with no kerb, a bridge's floor |
 
 A profile reads the city's fields (`City.md`, Fields) where it lays a piece: `field.Shoulder` at the middle of the scope's
 box, carried from the straightened section onto the road, and `field.Damage.max` and `field.Damage.min` the most and the

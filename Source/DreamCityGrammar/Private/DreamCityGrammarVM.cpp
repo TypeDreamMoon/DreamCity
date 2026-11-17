@@ -829,6 +829,59 @@ namespace DreamCityGrammarVMPrivate
 			return Value;
 		}
 
+		/** What dist.<Name> reads where there is nothing of the kind to be near: 10 km. */
+		static constexpr double Afar = 1e6;
+
+		/** The middle of a scope's box, in the world -- along a road, in its straightened frame -- carried onto its bend. */
+		static FVector MiddleOf(const FScope& Scope)
+		{
+			const FVector Middle = Scope.Geo.Frame.ToWorld(Scope.Geo.Size * 0.5);
+			return Scope.Geo.Bend ? Scope.Geo.Bend->Bent(Middle) : Middle;
+		}
+
+		/**
+		 * dist.<Name>, from the middle of the scope's box. On a lot: how far in plan to the nearest edge of the lot's footprint
+		 * of the face category Index, or carrying the tag Name where Index is INDEX_NONE. Along a road: how far across to the
+		 * nearer kerb -- the carriageway's edges, or, on a piece with none that runs along a kerb, a corner's or a stop's, its
+		 * line -- or to the nearer street line. Afar where there is none.
+		 */
+		double DistanceNumber(const FDreamCityExprNode& Node, const FScope* Scope) const
+		{
+			if (!Scope)
+			{
+				return Afar;
+			}
+			const FVector Middle = MiddleOf(*Scope);
+			if (Section)
+			{
+				const double X = Middle.X;
+				if (Node.Name == DreamCity::ScopeDistances::Line)
+				{
+					return FMath::Max(0.0, FMath::Min(X, Section->Width - X));
+				}
+				if (Section->RoadTo > Section->RoadFrom)
+				{
+					return FMath::Min(FMath::Abs(X - Section->RoadFrom), FMath::Abs(X - Section->RoadTo));
+				}
+				return Section->Kerb > 0.0 ? FMath::Abs(X - Section->Width) : Afar;
+			}
+			const FVector2D Point(Middle.X, Middle.Y);
+			double Least = Afar;
+			for (int32 Edge = 0; Edge < Lot.Polygon.Num() && Edge < Lot.Edges.Num(); ++Edge)
+			{
+				const FDreamCityLotEdge& Of = Lot.Edges[Edge];
+				const bool bOfKind = Node.Index == INDEX_NONE ? Of.Tags.Contains(Node.Name) : static_cast<int32>(FromLotCategory(Of.Category)) == Node.Index;
+				if (bOfKind)
+				{
+					const FVector2D& A = Lot.Polygon[Edge];
+					const FVector2D& B = Lot.Polygon[(Edge + 1) % Lot.Polygon.Num()];
+					const FVector Nearest = FMath::ClosestPointOnSegment(FVector(Point, 0.0), FVector(A, 0.0), FVector(B, 0.0));
+					Least = FMath::Min(Least, FVector2D::Distance(Point, FVector2D(Nearest)));
+				}
+			}
+			return Least;
+		}
+
 		/**
 		 * How grimy a piece is that says no Grime: as its place is let go, 1 - field.Upkeep -- on a lot as the lot has the field,
 		 * along a road where the middle of the scope's box lies -- and clean, with nothing said, where the city has no Upkeep.
@@ -1081,6 +1134,8 @@ namespace DreamCityGrammarVMPrivate
 						return Edge.bValid && static_cast<int32>(Edge.Category) == Node.Index ? 1.0 : 0.0;
 					case EDreamCityExprOp::EdgeTurn:
 						return Scope ? (Node.Index == 0 ? Scope->Geo.StartTurn : Scope->Geo.EndTurn) : 0.0;
+					case EDreamCityExprOp::ScopeDistance:
+						return Self.DistanceNumber(Node, Scope);
 					case EDreamCityExprOp::KitSize:
 					{
 						const int32 Slot = Self.Kit.FindSlot(Node.Name);

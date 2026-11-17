@@ -57,6 +57,12 @@ namespace DreamCityStreetProfilesPrivate
 		return FMath::Lerp(Points[Segment], Points[Segment + 1], T);
 	}
 
+	/** How steeply a piece of road climbs from its first point to its last, Length along it, per cent: road.grade. */
+	double GradeOf(const TArray<FVector>& Points, const double Length)
+	{
+		return Points.Num() >= 2 && Length > SameStation ? (Points.Last().Z - Points[0].Z) / Length * 100.0 : 0.0;
+	}
+
 	/** What a profile placed in a piece's straightened frame, bent onto it; each point kept level, facing the way it was
 	 *  turned. */
 	void BendOnto(const FDreamCityStreetPiece& Piece, FDreamCityGrammarOutput& Output)
@@ -258,6 +264,10 @@ namespace DreamCity
 		Section.Values.Add(RoadValues::Length, Length);
 		Section.Values.Add(RoadValues::Layer, Edge.Layer);
 		Section.Values.Add(RoadValues::Titled, Layout.Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && !Layout.Network.ParentEdges[Edge.ParentIndex].Title.IsEmpty() ? 1.0 : 0.0);
+		Section.Values.Add(RoadValues::Parking, Class.Street.Parking);
+		Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
+		// From where the carriageway starts the way the profile runs, to where the piece does.
+		Section.Values.Add(RoadValues::U, bReverse ? Along.Last() - To : From - Along[0]);
 		// The carriageway across the section, its sidewalks a kerb above it.
 		const double RightKerb = bReverse ? -Carriageway.LeftUV[0].Y : Carriageway.RightUV[0].Y;
 		const double LeftKerb = bReverse ? -Carriageway.RightUV[0].Y : Carriageway.LeftUV[0].Y;
@@ -360,6 +370,9 @@ namespace DreamCity
 			Section.Values.Add(RoadValues::Length, Length);
 			Section.Values.Add(RoadValues::Layer, 1.0);
 			Section.Values.Add(RoadValues::Titled, 0.0);
+			Section.Values.Add(RoadValues::Parking, 0.0);
+			Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
+			Section.Values.Add(RoadValues::U, 0.0);
 			FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
 			Street.Source = EDreamCityDressingSource::Bridge;
 			Street.Bridge = Index;
@@ -468,6 +481,10 @@ namespace DreamCity
 		Section.Values.Add(RoadValues::Length, Length);
 		Section.Values.Add(RoadValues::Layer, Lane.Layer);
 		Section.Values.Add(RoadValues::Titled, 1.0);
+		// Nobody parks at a stop.
+		Section.Values.Add(RoadValues::Parking, 0.0);
+		Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
+		Section.Values.Add(RoadValues::U, 0.0);
 		OutPiece = MoveTemp(Piece);
 		return true;
 	}

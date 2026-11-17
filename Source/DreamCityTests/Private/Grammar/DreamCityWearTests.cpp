@@ -59,6 +59,14 @@ profile Along(Kit = "@test/kits/Worn")
     Off(Size = 2m)  -> mesh(Kit.Panel, Fit = Center)
     Far(Size = 3m)  -> mesh(Kit.Panel, Fit = Center, Grime = 0)
 }
+
+profile Measured(Kit = "@test/kits/Worn")
+{
+    Section -> split(X) "[Cell]5"
+    Cell(Size = 2m) -> Kerb Line
+    Kerb -> mesh(Kit.Panel, Fit = Center, Grime = dist.kerb / 10m)
+    Line -> mesh(Kit.Panel, Fit = Center, Grime = dist.line / 10m)
+}
 )DCG");
 
 	FDreamCityKit WornKit()
@@ -174,6 +182,30 @@ bool FDreamCityWearRoadTest::RunTest(const FString& Parameters)
 		&& FMath::IsNearlyEqual(ByRule(Output, TEXT("Near"))->Transform.GetLocation().Z, 0.0, 1e-6));
 	TestTrue(TEXT("on the left, kept"), Is(ByRule(Output, TEXT("Off")), 0.1f, 0.0f));
 	TestTrue(TEXT("one that says, as it says"), Is(ByRule(Output, TEXT("Far")), 0.0f, 0.0f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWearMeasuredTest, "DreamCity.Streets.Profiles.AProfileMeasuresAcrossItsRoadToTheKerbsAndTheStreetLines",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWearMeasuredTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityKit Kit = WornKit();
+	FDreamCityGrammarIR Profile;
+	if (!CompileGrammar(*this, Worn, TEXT("Measured"), Profile, &Kit))
+	{
+		return false;
+	}
+	// Five cells 2 m across, their middles 1 m, 3 m, 5 m, 7 m and 9 m from the right street line; the kerbs at 3 m and 7 m.
+	const FDreamCityGrammarOutput Output = DreamCity::Grammar::ExpandProfile(Straight(), Profile, Kit);
+	TArray<float> Kerb;
+	TArray<float> Line;
+	for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+	{
+		(Instance.Rule == TEXT("Kerb") ? Kerb : Line).Add(FMath::RoundToFloat(Instance.Grime * 1000.0f));
+	}
+	TestTrue(TEXT("to the nearer kerb, cm"), Kerb == TArray<float>{ 200.0f, 0.0f, 200.0f, 0.0f, 200.0f });
+	TestTrue(TEXT("to the nearer street line, cm"), Line == TArray<float>{ 100.0f, 300.0f, 500.0f, 300.0f, 100.0f });
 	return true;
 }
 
