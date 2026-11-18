@@ -347,7 +347,7 @@ path, `Grid` cells across and down, each picture `Pad` texels in from its cell's
 to them; and each is a brand's of the brands table `Brands`. Each `ad Brand { ... }` is one picture of its brand, in
 `Cells` -- a version in each, counted along the rows from the top left, 0 first -- each version `Span` cells across and down
 (1 by 1 unless it says), a picture `Shape` wide to high -- (2, 3) a poster, (2, 1) a billboard -- however its cells hold it,
-its cells' own proportions where it says none; its words written over it in `Words`, x, y, width and height as fractions of
+its cells' own proportions in a square atlas where it says none; its words written over it in `Words`, x, y, width and height as fractions of
 it from its top left, in `Ink`, `"#RRGGBB"`. The versions of one ad are alike in shape, words and ink, so a face may turn from
 one to the next while its words stand; a brand may have several ads -- a poster and a billboard. The tool that makes the
 pictures and packs them writes the table (`Tools/Ads`):

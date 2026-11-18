@@ -1642,8 +1642,10 @@ namespace DreamCityDataVersion
 		Night = 39,
 		/** When an instance group's pieces are drawn: by day, by night or always. */
 		Life = 40,
+		/** The adverts tables its faces' pictures are of, and the picture each ad's face shows. */
+		Ads = 41,
 
-		Latest = Life,
+		Latest = Ads,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

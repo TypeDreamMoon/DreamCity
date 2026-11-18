@@ -600,9 +600,22 @@ struct DREAMCITYELEMENTS_API FDreamCityPoint
 	UPROPERTY()
 	FVector Forward = FVector::ForwardVector;
 
-	/** How wide and how high a face it marks is, cm, as its point(..., Size = ...) said: a screen's; none for anything else. */
+	/** How wide and how high a face it marks is, cm, as its point(..., Size = ...) said: a screen's or an ad's; none for anything
+	 *  else. */
 	UPROPERTY()
 	FVector2D Size = FVector2D::ZeroVector;
+
+	/** An ad's face (PointTags::Ad): the picture it shows, as DreamCity::Adverts chose it -- of the city's adverts tables
+	 *  (FDreamCityExpansion::Adverts) the table, of its ads the ad, of the ad's versions the one; INDEX_NONE where it shows
+	 *  none, and for anything else. */
+	UPROPERTY()
+	int32 AdTable = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Ad = INDEX_NONE;
+
+	UPROPERTY()
+	int32 AdVersion = INDEX_NONE;
 
 	/** The lot it is on; none for a street profile's. */
 	UPROPERTY()

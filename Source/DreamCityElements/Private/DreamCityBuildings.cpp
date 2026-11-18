@@ -2,6 +2,7 @@
 
 #include "DreamCityBuildings.h"
 
+#include "DreamCityAdverts.h"
 #include "DreamCityBrands.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLettering.h"
@@ -38,6 +39,7 @@ void FDreamCityBuildingTarget::Add(const FDreamCityBuilding& Building)
 		AddPolygon(Polygon);
 	}
 	AddLetters(Building.Letters);
+	AddAdverts(Building.Adverts);
 	for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
 	{
 		if (const TArray<FDreamCitySurfaceMesh>* Made = MadeOf ? MadeOf(Piece.Instance) : nullptr)
@@ -108,6 +110,32 @@ void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetter
 			Surface.Colors.Add(Colour);
 		}
 	}
+}
+
+void FDreamCityBuildingTarget::AddAdverts(const TConstArrayView<FDreamCityAdvert> Adverts)
+{
+	FDreamCitySurfaceLayout Pictured;
+	Pictured.ExtraUVs = 2;
+	for (const FDreamCityAdvert& Advert : Adverts)
+	{
+		FDreamCitySurfaceMesh& Surface = SurfaceFor(Advert.Material, Pictured);
+		Surface.ExtraUVChannels = 2;
+		Surface.AddTriangles(Advert.Corners, Advert.UVs);
+		while (Surface.ExtraUVs.Num() < Surface.Positions.Num() * 2)
+		{
+			Surface.ExtraUVs.Add(Advert.Cells);
+			Surface.ExtraUVs.Add(Advert.Span);
+		}
+	}
+	TArray<FDreamCityLetters, TInlineAllocator<8>> Words;
+	for (const FDreamCityAdvert& Advert : Adverts)
+	{
+		if (!Advert.Words.Corners.IsEmpty())
+		{
+			Words.Add(Advert.Words);
+		}
+	}
+	AddLetters(Words);
 }
 
 void FDreamCityBuildingTarget::AddMeshTriangles(const FString& Material, const FDreamCitySurfaceLayout& Layout, const TConstArrayView<FDreamCityMeshCorner> Corners)
@@ -465,6 +493,7 @@ namespace DreamCity
 		}
 		Building.Polygons = MoveTemp(Expanded.Polygons);
 		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands);
+		Building.Adverts = Adverts::AdvertSigns(Lot, Expanded.Points, Expansion.Adverts, Expansion.Brands);
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
 		return Building;
 	}

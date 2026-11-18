@@ -1225,11 +1225,35 @@ picture a brand's of its brands table. The city keeps them in the order it names
 ad's words are its brand's -- with the asset, so a city grown at run time shows what the bake showed
 (`FDreamCityExpansion::Adverts`).
 
+Each face marked `point("ad", Size = (w, h))` (Grammar.md, Ads) shows one picture (`DreamCity::Adverts`,
+`DreamCityAdverts.h`). Of the ads of its tables of a brand of its brands table whose picture's shape is near its own -- the
+log of the ratio of their proportions no more than 0.35, so a poster's 2:3 face shows no 2:1 billboard, and a shelter's lightbox,
+1.16 m by 1.98 m, a poster -- and of the brand its `Ad` wants -- its lot's brand for `Shop`, any where the lot is of none -- it
+shows the one H(its identity, "ad") draws, kept off the brand of an earlier face of the same building or piece of street within
+10 m while another is left, so the four faces of a shelter or the two posters of a wall are of four and two brands; and of the
+ad's versions H(its identity, "ad/version")'s. All of it from identities: a face moved or another taken away changes no other
+face's picture (`DreamCity.Adverts.AnAdIsChosenFromIdentityItsShapeAndItsBrand`).
+
+The picture is drawn as two triangles half a centimetre in front of the face, as big as it, upright, facing its way, in the
+material beside its table's atlas for how the face is lit -- `MI_<atlas, less its T_>_Paper`, `_Back` or `_Front` beside
+`T_<atlas>` -- showing as much of the middle of the picture as the face's proportions hold: the shelter's end lightbox, 0.82 m
+by 1.98 m, the middle 62% of a poster's width. Each corner carries its place on the picture as its first texture coordinates;
+the cell of the version shown and the cell of the next as its second, which a face that turns turns to; and how many cells
+across a version takes, and a random of the face's own, as its third. Its brand's word is written over it a centimetre in front,
+where its ad's `Words` say, in its brand's face -- Droid Sans Fallback where the face has no glyph for all of it -- and its ad's
+`Ink`, in `MI_AdWordsLit` where the face is lit from behind, so its light words shine with the picture, else in `MI_AdWords`
+(`DreamCity.Adverts.AFaceShowsThePicturesMiddleAndItsBrandsWords`). A building's pictures are its own, as its signs are -- the
+bake's, the Expand Building node's and a city grown at run time's alike (`FDreamCityBuilding::Adverts`) -- and a street's and
+open ground's are the bake's; each face keeps the picture it shows, of the city's tables the table, of its ads the ad and of its
+versions the one (`FDreamCityPoint::AdTable`, `Ad`, `AdVersion`), and its `Size`, for a game to know what is shown where
+(`DreamCity.Adverts.AGrownBuildingShowsTheAdsTheBakeShowed`). Data version 41.
+
 An `Adverts` that names a table no import holds, or a grammar, a profile, a settle table or a brands table, is said at it
 (`DCT2101`, a warning), and none of its pictures is shown; a table named as a district's, a landmark's or a wall's grammar is
 an error (`DCT2101`). A table of another brands table than the city's `Brands`, or a city with none, and an ad of a brand its
 brands table has not, are said at it (`DCT2102`, a warning), and are not shown
-(`DreamCity.Adverts.ACityNamesItsTablesAndTheirBrandsMustBeItsOwn`).
+(`DreamCity.Adverts.ACityNamesItsTablesAndTheirBrandsMustBeItsOwn`). The faces that show no picture -- of no shape or brand an ad
+of the city's has, or in a city showing no table -- are said once, with how many, at its `Adverts` (`DCT2103`, a warning).
 
 ### Presets
 
@@ -1378,6 +1402,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2100 | a grammar lots are built with reads `near.*` or `vista`, which a building reads as nothing near, being built before the city knows its ways out (warning, project compile) |
 | | | DCT2101 | an adverts table no import holds, a grammar, a profile, a settle table or a brands table named as one (warning), or one named as a grammar (project compile) |
 | | | DCT2102 | an adverts table of another brands table than the city's `Brands`, or an ad of no brand of it (warning; project compile) |
+| | | DCT2103 | faces marked `point("ad")` that show no picture, said once with how many (warning; project build) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

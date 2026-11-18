@@ -2,12 +2,16 @@
 
 // A city's advertisements (City.md, Adverts): an adverts table read and its mistakes said.
 
+#include "DreamCityAdverts.h"
+#include "DreamCityBrands.h"
+#include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
+#include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
@@ -48,6 +52,34 @@ namespace DreamCityAdvertsTests
 	/** TownAds; OtherAds, of another brands table; OddAds, with an ad of a brand Town has not. */
 	const FString MoreTables = FString(TEXT("adverts OtherAds { Brands = Elsewhere; Atlas = \"/Game/O\"; Grid = (2, 1); ad Lumen { Cells = (0); } }\n"))
 		+ TEXT("adverts OddAds { Brands = Town; Atlas = \"/Game/D\"; Grid = (2, 1); ad Lumen { Cells = (0); } ad Nobody { Cells = (1); } }\n");
+
+	/** Table read, and the brands, as the city keeps them. */
+	FDreamCityAdverts ReadTable()
+	{
+		const FDreamCityDcgResult Read = DreamCity::Dcg::Compile(Table, TEXT("TownAds.dcg"));
+		return Read.Grammars.IsEmpty() ? FDreamCityAdverts() : Read.Grammars[0].Adverts;
+	}
+
+	TArray<FDreamCityBrand> ReadBrands()
+	{
+		const FDreamCityDcgResult Read = DreamCity::Dcg::Compile(Brands, TEXT("Town.dcg"));
+		return Read.Grammars.IsEmpty() ? TArray<FDreamCityBrand>() : Read.Grammars[0].Brands;
+	}
+
+	/** An ad's face Size wide and high at Where, facing +X, showing what Ad says. */
+	FDreamCityGrammarPoint Face(const FVector& Where, const FVector2D& Size, const uint64 Identity, const EDreamCityAdChoice Ad = EDreamCityAdChoice::Any,
+		const FName Brand = NAME_None, const EDreamCityAdLit Lit = EDreamCityAdLit::None)
+	{
+		FDreamCityGrammarPoint Point;
+		Point.Tags = { DreamCity::Grammar::AdTag };
+		Point.Transform = FTransform(FQuat::Identity, Where);
+		Point.Size = Size;
+		Point.Instance = FDreamCityId(EDreamCityIdKind::Instance, Identity);
+		Point.Ad = Ad;
+		Point.AdBrand = Brand;
+		Point.Lit = Lit;
+		return Point;
+	}
 
 	/** The small town, of Town's brands, its city saying CityLines. */
 	DreamCityTests::FFileTable AdFiles(const FString& CityLines)
@@ -203,6 +235,240 @@ bool FDreamCityAdvertsFaceTest::RunTest(const FString& Parameters)
 	FDreamCityPoint Face;
 	Face.Tags = { DreamCity::PointTags::Ad };
 	TestFalse(TEXT("an ad's face is no place"), DreamCity::Places::IsPlace(Face));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdvertsChooseTest, "DreamCity.Adverts.AnAdIsChosenFromIdentityItsShapeAndItsBrand",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAdvertsChooseTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Adverts;
+	const TArray<FDreamCityAdverts> Tables = { ReadTable() };
+	const TArray<FDreamCityBrand> Town = ReadBrands();
+	if (!TestTrue(TEXT("a table and two brands"), Tables[0].Ads.Num() == 3 && Town.Num() == 2))
+	{
+		return false;
+	}
+	const FDreamCityBrand* Hana = Town.FindByPredicate([](const FDreamCityBrand& Brand) { return Brand.Name == TEXT("Hana"); });
+
+	// Faces far apart, each of its own: a poster's, a billboard's, a shop's, one brand's, a square one, and a point no ad.
+	TArray<FDreamCityGrammarPoint> Points;
+	Points.Add(Face(FVector(0, 0, 200), FVector2D(120, 180), 11));
+	Points.Add(Face(FVector(5000, 0, 400), FVector2D(610, 305), 12));
+	Points.Add(Face(FVector(10000, 0, 200), FVector2D(116, 198), 13, EDreamCityAdChoice::Shop));
+	Points.Add(Face(FVector(15000, 0, 200), FVector2D(120, 180), 14, EDreamCityAdChoice::Brand, TEXT("Lumen")));
+	Points.Add(Face(FVector(20000, 0, 200), FVector2D(100, 100), 15));
+	FDreamCityGrammarPoint Door = Face(FVector(25000, 0, 0), FVector2D(100, 200), 16);
+	Door.Tags = { TEXT("door") };
+	Points.Add(Door);
+	const TArray<FDreamCityAdPick> Picks = Choose(Points, Hana, Tables, Town);
+	const auto BrandOf = [&Tables](const FDreamCityAdPick& Pick) { return Pick.IsSet() ? Tables[0].Ads[Pick.Ad].Brand : FName(); };
+	TestTrue(TEXT("a poster's face a poster"), Picks[0].IsSet() && FMath::IsNearlyEqual(ShapeOf(Tables[0], Tables[0].Ads[Picks[0].Ad]), 2.0 / 3.0));
+	TestTrue(TEXT("a billboard's face the billboard"), Picks[1].IsSet() && Picks[1].Ad == 2 && Picks[1].Version == 0);
+	TestTrue(TEXT("a shop's its own brand's, a shelter's 1.16 m by 1.98 m near enough a poster"), BrandOf(Picks[2]) == TEXT("Hana"));
+	TestTrue(TEXT("one brand's that brand's"), BrandOf(Picks[3]) == TEXT("Lumen") && Picks[3].Ad == 0);
+	TestFalse(TEXT("a square face none"), Picks[4].IsSet());
+	TestFalse(TEXT("a point no ad none"), Picks[5].IsSet());
+	TestTrue(TEXT("a version of its ad's"), Picks[0].Version >= 0 && Picks[0].Version < Tables[0].Ads[Picks[0].Ad].Cells.Num());
+
+	// From identity alone: chosen again, the same; a face moved, or another taken away, changes no other.
+	const TArray<FDreamCityAdPick> Again = Choose(Points, Hana, Tables, Town);
+	bool bSame = true;
+	for (int32 Index = 0; Index < Picks.Num(); ++Index)
+	{
+		bSame &= Picks[Index].Table == Again[Index].Table && Picks[Index].Ad == Again[Index].Ad && Picks[Index].Version == Again[Index].Version;
+	}
+	TestTrue(TEXT("chosen again, the same"), bSame);
+	TArray<FDreamCityGrammarPoint> Fewer = Points;
+	Fewer.RemoveAt(1);
+	Fewer[0].Transform.SetLocation(FVector(0, 300, 200));
+	const TArray<FDreamCityAdPick> Moved = Choose(Fewer, Hana, Tables, Town);
+	TestTrue(TEXT("a face moved keeps its picture, the others theirs"), Moved[0].Ad == Picks[0].Ad && Moved[0].Version == Picks[0].Version
+		&& Moved[1].Ad == Picks[2].Ad && Moved[2].Ad == Picks[3].Ad);
+	const TArray<FDreamCityAdPick> NoShop = Choose(Points, nullptr, Tables, Town);
+	TestTrue(TEXT("a shop of no brand shows any"), NoShop[2].IsSet());
+	TestTrue(TEXT("no tables, nothing"), !Choose(Points, Hana, {}, Town)[0].IsSet());
+	TestTrue(TEXT("no brand with words, nothing"), !Choose(Points, Hana, Tables, {})[0].IsSet());
+
+	// Faces near one another -- a shelter's four -- each of another brand while there is one.
+	TArray<FDreamCityGrammarPoint> Shelter;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		Shelter.Add(Face(FVector(0, 100 * Index, 120), FVector2D(116, 198), 100 + Index));
+	}
+	int32 Twins = 0;
+	for (uint64 Seed = 0; Seed < 40; ++Seed)
+	{
+		Shelter[0].Instance.Value = 1000 + Seed * 7;
+		Shelter[1].Instance.Value = 5000 + Seed * 13;
+		const TArray<FDreamCityAdPick> Pair = Choose(Shelter, nullptr, Tables, Town);
+		Twins += BrandOf(Pair[0]) == BrandOf(Pair[1]) ? 1 : 0;
+	}
+	TestEqual(TEXT("two faces side by side never one brand"), Twins, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdvertsDrawTest, "DreamCity.Adverts.AFaceShowsThePicturesMiddleAndItsBrandsWords",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAdvertsDrawTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Adverts;
+	const TArray<FDreamCityAdverts> Tables = { ReadTable() };
+	const TArray<FDreamCityBrand> Town = ReadBrands();
+	const auto UVRange = [](const FDreamCityAdvert& Advert)
+	{
+		FBox2D Box(ForceInit);
+		for (const FVector2D& Each : Advert.UVs)
+		{
+			Box += Each;
+		}
+		return Box;
+	};
+
+	// A shelter's back lightbox, 1.16 m by 1.98 m, showing Lumen's second poster: the picture's middle, all its height.
+	const FDreamCityGrammarPoint Back = Face(FVector(100, 200, 125), FVector2D(116, 198), 21, EDreamCityAdChoice::Any, NAME_None, EDreamCityAdLit::Back);
+	FDreamCityAdPick Pick;
+	Pick.Table = 0;
+	Pick.Ad = 0;
+	Pick.Version = 1;
+	FDreamCityAdvert Advert;
+	if (!TestTrue(TEXT("drawn"), Draw(Back, Pick, Tables, Town, Advert)))
+	{
+		return false;
+	}
+	const double Part = (116.0 / 198.0) / (2.0 / 3.0);
+	const FBox2D Shown = UVRange(Advert);
+	TestTrue(FString::Printf(TEXT("the middle of the picture, all of its height (%s)"), *Shown.ToString()),
+		Shown.Min.Equals(FVector2D(50.0 - 50.0 * Part, 0.0), 0.01) && Shown.Max.Equals(FVector2D(50.0 + 50.0 * Part, 100.0), 0.01));
+	TestEqual(TEXT("two triangles"), Advert.Corners.Num(), 6);
+	FBox Corners(ForceInit);
+	for (const FVector& Each : Advert.Corners)
+	{
+		Corners += Each;
+	}
+	TestTrue(FString::Printf(TEXT("as big as the face, just in front of it (%s)"), *Corners.ToString()), FMath::IsNearlyEqual(Corners.Min.X, 100.0 + PictureLift, 0.01)
+		&& FMath::IsNearlyEqual(Corners.Max.X, 100.0 + PictureLift, 0.01) && FMath::IsNearlyEqual(Corners.GetSize().Y, 116.0, 0.01) && FMath::IsNearlyEqual(Corners.GetSize().Z, 198.0, 0.01));
+	TestTrue(TEXT("the cell it shows and the next, its span, a random of its own"), Advert.Cells == FVector2f(1.0f, 0.0f) && Advert.Span.X == 1.0f
+		&& Advert.Span.Y >= 0.0f && Advert.Span.Y < 1.0f);
+	TestEqual(TEXT("in its atlas's material for a lightbox"), Advert.Material, FString(TEXT("/Game/Ads/MI_Ads_Back")));
+
+	// Its words: Lumen's, in its face, the ad's ink, lit as the lightbox is, over the top fifth of the picture, in front of it.
+	TestTrue(TEXT("its words, lit, in its ink"), !Advert.Words.Corners.IsEmpty() && Advert.Words.Material == LitWordsMaterial
+		&& Advert.Words.Colour.IsSet() && Advert.Words.Colour.GetValue() == FColor(0x5A, 0x44, 0x33));
+	FBox Words(ForceInit);
+	for (const FVector& Each : Advert.Words.Corners)
+	{
+		Words += Each;
+	}
+	TestTrue(FString::Printf(TEXT("over the top of the picture, in front of it (%s)"), *Words.ToString()), FMath::IsNearlyEqual(Words.Min.X, 100.0 + WordsLift, 0.01)
+		&& Words.Min.Z > 125.0 + 99.0 - 0.25 * 198.0 && Words.Max.Z < 125.0 + 99.0 && Words.GetSize().Y < 116.0);
+
+	// The shelter's end, 0.82 m by 1.98 m: a narrower middle. A billboard's face its picture whole. A poster, printed.
+	FDreamCityAdvert End;
+	Draw(Face(FVector(0, 0, 125), FVector2D(82, 198), 22), Pick, Tables, Town, End);
+	const FBox2D EndShown = UVRange(End);
+	TestTrue(FString::Printf(TEXT("a narrower face, a narrower middle (%s)"), *EndShown.ToString()), FMath::IsNearlyEqual(EndShown.Min.X, 50.0 - 50.0 * (82.0 / 198.0) / (2.0 / 3.0), 0.01));
+	TestEqual(TEXT("printed words where it is unlit"), FString(End.Words.Material), FString(WordsMaterial));
+	FDreamCityAdvert Board;
+	FDreamCityAdPick Billboard;
+	Billboard.Table = 0;
+	Billboard.Ad = 2;
+	Billboard.Version = 0;
+	Draw(Face(FVector(0, 0, 500), FVector2D(610, 305), 23, EDreamCityAdChoice::Any, NAME_None, EDreamCityAdLit::Front), Billboard, Tables, Town, Board);
+	TestTrue(TEXT("a billboard's face its picture whole, across four cells"), UVRange(Board).Min.Equals(FVector2D::ZeroVector, 0.01) && UVRange(Board).Max.Equals(FVector2D(100.0, 100.0), 0.01)
+		&& Board.Span.X == 4.0f && Board.Cells == FVector2f(8.0f, 8.0f) && Board.Material == TEXT("/Game/Ads/MI_Ads_Front"));
+
+	// A brand whose face cannot write its word writes it in the face that writes every script; no pick, nothing.
+	FDreamCityAdPick Kana;
+	Kana.Table = 0;
+	Kana.Ad = 1;
+	Kana.Version = 0;
+	FString Missing;
+	FDreamCityAdvert Florist;
+	TestTrue(TEXT("Japanese written, nothing missing"), Draw(Back, Kana, Tables, Town, Florist, &Missing) && !Florist.Words.Corners.IsEmpty() && Missing.IsEmpty());
+	FDreamCityAdvert None;
+	TestFalse(TEXT("no pick, nothing drawn"), Draw(Back, FDreamCityAdPick(), Tables, Town, None));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdvertsBakeTest, "DreamCity.Adverts.AGrownBuildingShowsTheAdsTheBakeShowed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAdvertsBakeTest::RunTest(const FString& Parameters)
+{
+	// The small town's fronts each a poster of its shop's brand and a square face no picture fits.
+	DreamCityTests::FFileTable Files = AdFiles(TEXT("    Brands = Town;\n    Adverts = TownAds;\n"));
+	FString& City = Files.Texts[TEXT("Cities/Small.dct")];
+	City = City.Replace(TEXT("        Grammar = Box;"), TEXT("        Grammar = Box;\n        Shops = { Cafe: 1, Florist: 1 };"));
+	Files.Texts[TEXT("Lib/grammars/Box.dcg")] = TEXT(R"DCG(grammar Box(Kit = "@dreamcity/kits/Box")
+{
+    Lot    -> extrude(lot.height) Mass
+    Mass   -> comp(Faces) { Front: Front  Side: Wall  Back: Wall  Top: Roof }
+    Front  -> Wall Poster Square
+    Wall   -> mesh(Kit.Panel, Fit = Stretch)
+    Poster -> point("ad", Size = (1.2m, 1.8m), Offset = (0, 1.5m, 5cm), Ad = Shop, Lit = Back)
+    Square -> point("ad", Size = (1m, 1m), Offset = (0, 4m, 5cm))
+    Roof   -> poly(Material = "/Game/M_Roof")
+}
+)DCG");
+	const FDreamCityCompiledCity Compiled = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(Compiled);
+	const FDreamCityDiagnostic* Unshown = Built.Diagnostics.FindByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::DctCodes::NoAdvert; });
+	TestTrue(TEXT("the square faces said, once, with how many"), Unshown && Unshown->Severity == EDreamCityDiagnosticSeverity::Warning && Unshown->Count > 0);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(Compiled, Built, *Data, [](const FString&) { return false; });
+
+	// Each poster's face keeps its picture: of its shop's brand where its shop is one's, else any; the square ones none.
+	int32 Posters = 0;
+	int32 Pictured = 0;
+	int32 Branded = 0;
+	int32 OwnBrand = 0;
+	int32 Squares = 0;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		if (!Point.HasTag(DreamCity::PointTags::Ad))
+		{
+			continue;
+		}
+		if (Point.Size.X == Point.Size.Y)
+		{
+			Squares += Point.AdTable == INDEX_NONE ? 1 : 0;
+			continue;
+		}
+		++Posters;
+		Pictured += Point.AdTable == 0 ? 1 : 0;
+		const FDreamCityLot* Lot = Data->Lots.FindByPredicate([&Point](const FDreamCityLot& Each) { return Each.Id == Point.Lot; });
+		const FDreamCityBrand* Shop = Lot ? DreamCity::Brands::BrandOf(*Lot, Data->Expansion.Brands) : nullptr;
+		if (Shop)
+		{
+			++Branded;
+			OwnBrand += Point.AdTable == 0 && Data->Expansion.Adverts[0].Ads[Point.Ad].Brand == Shop->Name ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("posters (%d), each a picture (%d)"), Posters, Pictured), Posters > 2 && Pictured == Posters);
+	TestTrue(FString::Printf(TEXT("a branded shop's (%d) of its brand (%d)"), Branded, OwnBrand), Branded > 0 && OwnBrand == Branded);
+	TestTrue(TEXT("square faces none"), Squares > 2);
+	const FDreamCitySurfaceMesh* Pictures = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == TEXT("/Game/Ads/MI_Ads_Back"); });
+	TestTrue(TEXT("their pictures in their atlas's material, two more texture coordinates a corner"), Pictures && Pictures->ExtraUVChannels == 2
+		&& Pictures->ExtraUVs.Num() == Pictures->Positions.Num() * 2);
+	TestTrue(TEXT("their words lit with them"), Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == DreamCity::Adverts::LitWordsMaterial; }));
+
+	// Grown again from the asset, lot by lot: the bake's, triangle for triangle.
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	TArray<FDreamCityInstanceGroup> Instances;
+	FDreamCityBuildingTarget Whole(Surfaces, Instances);
+	for (const FDreamCityLot& Each : Data->Lots)
+	{
+		Whole.Add(DreamCity::GrowBuilding(Each, Data->Expansion));
+	}
+	const TArray<FDreamCitySurfaceMesh> Baked = Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
+	TestTrue(TEXT("grown again, the bake's"), DreamCityTests::SameSurfaces(Surfaces, Baked));
 	return true;
 }
 

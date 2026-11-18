@@ -4,6 +4,7 @@
 
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
+#include "DreamCityAdverts.h"
 #include "DreamCityBrands.h"
 #include "DreamCityCeilings.h"
 #include "DreamCityConnections.h"
@@ -2413,6 +2414,50 @@ namespace DreamCity::Project
 						FString::Printf(TEXT("station %s was moved by hand, and the city no longer has it"), *Override.Station.ToString()));
 					Out.Diagnostics.Last().Ids.Add(Override.Station);
 				}
+			}
+		}
+
+		// The faces marked point("ad") that show no picture -- no ad of the city's tables of their shape, or of the brand they
+		// want -- said once, with how many, at the city's Adverts.
+		{
+			const FDreamCityGrammarIR* BrandsTable = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+			const TArray<FDreamCityBrand> Brands = BrandsTable && BrandsTable->bBrands ? BrandsTable->Brands : TArray<FDreamCityBrand>();
+			const TArray<FDreamCityAdverts> Tables = Brands.IsEmpty() ? TArray<FDreamCityAdverts>()
+				: DreamCity::Adverts::TablesOf(City.Definition.Adverts, City.Definition.Brands, [&City](const FName Name) { return City.Grammars.Find(Name); });
+			int32 Faces = 0;
+			int32 Bare = 0;
+			const auto Look = [&](const TConstArrayView<FDreamCityGrammarPoint> Points, const FDreamCityBrand* Shop)
+			{
+				const TArray<FDreamCityAdPick> Picks = DreamCity::Adverts::Choose(Points, Shop, Tables, Brands);
+				for (int32 Index = 0; Index < Points.Num(); ++Index)
+				{
+					if (Points[Index].Tags.Contains(DreamCity::Grammar::AdTag))
+					{
+						++Faces;
+						Bare += Picks[Index].IsSet() ? 0 : 1;
+					}
+				}
+			};
+			for (int32 Index = 0; Index < Out.Buildings.Num() && Index < Out.Layout.Lots.Num(); ++Index)
+			{
+				Look(Out.Buildings[Index].Points, DreamCity::Brands::BrandOf(Out.Layout.Lots[Index], Brands));
+			}
+			for (const FDreamCityDressedStreet& Street : Out.Streets)
+			{
+				Look(Street.Output.Points, nullptr);
+			}
+			if (Bare > 0)
+			{
+				FDreamCityDiagnostic& Unshown = Out.Diagnostics.AddDefaulted_GetRef();
+				Unshown.Code = DreamCity::DctCodes::NoAdvert;
+				Unshown.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Unshown.File = City.File;
+				Unshown.Line = City.Definition.AdvertsPosition.Line;
+				Unshown.Column = City.Definition.AdvertsPosition.Column;
+				Unshown.Count = Bare;
+				Unshown.Message = Tables.IsEmpty()
+					? FString::Printf(TEXT("%d face(s) marked point(\"ad\") show no picture: the city shows no adverts table of its brands"), Bare)
+					: FString::Printf(TEXT("%d of %d face(s) marked point(\"ad\") show no picture: no ad of the city's tables is of their shape, or of the brand they want"), Bare, Faces);
 			}
 		}
 		return Out;

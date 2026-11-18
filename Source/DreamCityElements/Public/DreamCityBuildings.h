@@ -73,14 +73,50 @@ struct FDreamCityLetters
 	TOptional<FColor> Colour;
 };
 
+/** The picture an ad's face shows (DreamCity::Adverts): of the city's adverts tables (FDreamCityExpansion::Adverts) the table,
+ *  of its ads the ad, of the ad's versions the one; none where no picture fits the face. */
+struct FDreamCityAdPick
+{
+	int32 Table = INDEX_NONE;
+	int32 Ad = INDEX_NONE;
+	int32 Version = INDEX_NONE;
+
+	bool IsSet() const
+	{
+		return Table != INDEX_NONE;
+	}
+};
+
+/** One ad's face drawn (DreamCity::Adverts::Draw): its picture, two triangles in its atlas's material just in front of the
+ *  face, and its brand's words over it. */
+struct FDreamCityAdvert
+{
+	FDreamCityAdPick Pick;
+	/** The picture's material: its atlas's, for how the face is lit (DreamCity::Adverts::MaterialOf). */
+	FString Material;
+	/** Three corners a triangle, wound out, world space. */
+	TArray<FVector> Corners;
+	/** Each corner's place on the picture, cm -- 100 its whole width or height -- from its top left: of the picture, the part
+	 *  the face shows, its middle, as much of it as the face's proportions hold. */
+	TArray<FVector2D> UVs;
+	/** Every corner's second texture coordinates: the cell of the version shown and of the one a face that turns turns to. */
+	FVector2f Cells = FVector2f::ZeroVector;
+	/** Every corner's third: how many cells across a version takes, and a random of the face's own, 0 to 1. */
+	FVector2f Span = FVector2f::ZeroVector;
+	/** Its brand's words, in its brand's face and its ad's ink; no corners where it has none. */
+	FDreamCityLetters Words;
+};
+
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
- *  polygons as the grammar made them; the words on its signs (DreamCity::LetterSigns). */
+ *  polygons as the grammar made them; the words on its signs (DreamCity::LetterSigns); the pictures on its ads' faces
+ *  (DreamCity::Adverts::AdvertSigns). */
 struct FDreamCityBuilding
 {
 	FDreamCityId Lot;
 	TArray<FDreamCityPlacedPiece> Pieces;
 	TArray<FDreamCityGrammarPolygon> Polygons;
 	TArray<FDreamCityLetters> Letters;
+	TArray<FDreamCityAdvert> Adverts;
 	TArray<FDreamCityDiagnostic> Diagnostics;
 };
 
@@ -119,12 +155,16 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	{
 	}
 
-	/** Its polygons, then the words on its signs, then its pieces: each the triangles MadeOf gives it, where it gives some,
-	 *  else an instance. */
+	/** Its polygons, then the words on its signs, then the pictures on its ads' faces, then its pieces: each the triangles
+	 *  MadeOf gives it, where it gives some, else an instance. */
 	void Add(const FDreamCityBuilding& Building);
 
 	/** The words on signs, each into the surface of its material. */
 	void AddLetters(TConstArrayView<FDreamCityLetters> Letters);
+
+	/** The pictures on ads' faces, each into the surface of its material, every corner its cells and span as its second and
+	 *  third texture coordinates; then their words. */
+	void AddAdverts(TConstArrayView<FDreamCityAdvert> Adverts);
 
 	/** A polygon into the surface of its material; one drawn in a mesh's material loads the mesh to find it. */
 	void AddPolygon(const FDreamCityGrammarPolygon& Polygon);
