@@ -34,7 +34,7 @@ any dimension. Readable values:
 
 | | |
 | --- | --- |
-| `lot.<name>` | the lot's `Values`; `area`, `frontage`, `depth`, `corner`, `inner` are measured from the footprint when not given. Zoning adds `height`, `reserved`, `landmark`, a district's `street_setback`, `side_setback`, `rear_setback` and `coverage`, a field's `field` and `hedge`, a town wall's lots' `wall`, `gate` and `opening`, a skybridge's lots' `bridges` and `bridge_floor`, the lots a walkway runs along `walkway`, a flag lot -- an inner lot that reaches a street through a pole -- `flag` (from the layout), and the pieces of a building a way passes through `through` and `over` (`City.md`); what the rules of a piece under a way (`through` without `over`) place on its roof or over it is left out, the way running there. A value the city writes only on the lots it is so of -- `over`, `walkway`, `bridges`, `bridge_floor`, `through`, `claimed`, `reserved`, `landmark`, `field`, `hedge`, `wall`, `gate`, `opening`, `tower`, `flag` -- is 0 on every other; any other value a lot does not have is 0 too, with a warning (DCG5051). The setbacks and coverage are applied before the first rule: `Lot`'s scope is the footprint they leave, while `lot.area`, `frontage` and `depth` stay the lot's |
+| `lot.<name>` | the lot's `Values` -- in a street profile, on a door's ground, those of the lot the door leads out of (Occupying below); `area`, `frontage`, `depth`, `corner`, `inner` are measured from the footprint when not given. Zoning adds `height`, `reserved`, `landmark`, a district's `street_setback`, `side_setback`, `rear_setback` and `coverage`, a field's `field` and `hedge`, a town wall's lots' `wall`, `gate` and `opening`, a skybridge's lots' `bridges` and `bridge_floor`, the lots a walkway runs along `walkway`, a flag lot -- an inner lot that reaches a street through a pole -- `flag` (from the layout), and the pieces of a building a way passes through `through` and `over` (`City.md`); what the rules of a piece under a way (`through` without `over`) place on its roof or over it is left out, the way running there. A value the city writes only on the lots it is so of -- `over`, `walkway`, `bridges`, `bridge_floor`, `through`, `claimed`, `reserved`, `landmark`, `field`, `hedge`, `wall`, `gate`, `opening`, `tower`, `flag` -- is 0 on every other; any other value a lot does not have is 0 too, with a warning (DCG5051). The setbacks and coverage are applied before the first rule: `Lot`'s scope is the footprint they leave, while `lot.area`, `frontage` and `depth` stay the lot's |
 | `scope.size.x/y/z`, `scope.index`, `scope.count`, `scope.first`, `scope.last`, `scope.level`, `scope.elevation`, `scope.inradius` | the current scope; `level` is the index of the last vertical split; `elevation` how high the bottom of its box stands over the lot's base -- over the road in a street profile -- so that a face of a wall that starts in the air, above a lower neighbour where the two share the wall, can be told from one that starts on the ground; `inradius` how far its polygon reaches in from its edges at most, the radius of the largest circle it holds, so that a rule can ask whether `offset(-4m)` leaves anything -- a thin or bent footprint may have a large box and no room |
 | `edge.<Category>`, `edge.<tag>` | the footprint edge under the scope (or, in `setback` and `roof` arguments, the edge being worked on); the layout tags an edge `boundary` along the city's edge or a shore, `wall` along a town wall, and `open` with `plaza`, `park` or `water` an edge that faces open public ground, which is `Front` (`Layout.md`, Open ground) |
 | `edge.start_turn`, `edge.end_turn` | how far the outline turns where the side face the scope is of -- or the edge `comp(Edges)` gave -- begins and where it ends, degrees: 90 at a square outside corner, -90 at an inside one, 0 for a scope of no side face or edge; so a corner piece tells the two apart (`DreamCity.Grammar.Comp.AFaceReadsHowItsOutlineTurnsWhereItBeginsAndEnds`) |
@@ -265,6 +265,14 @@ the band, so the same door sets out the same, however the rest of the street cha
 says whose it is (`FDreamCityGrammarSettle::Territory`)
 (`DreamCity.Life.Occupy.AScopeHoldsItsOwnGroundAndAShopEitherSideOfItsDoor`). A grammar holds no doors' ground
 (`DCG5063`), and a scope that is not level -- a face, a roof -- holds none (`DCG5064`).
+
+On a door's ground, and in what grows on it, `lot.*` is the lot the door leads out of, as that lot's own grammar reads it --
+what zoning set, and its area, frontage, depth, corner and inner measured -- so what a shop sets out can follow the shop:
+`SetOut when lot.height > 12m -> ...` sets out a grander front before a taller building, each door by its own. Only what
+nothing reaches but through a door's ground may read it -- what `occupy(Of = Door, Shop or Home)` holds the ground for and
+what that leads to; a rule whose symbol is reached anywhere else along the road, where there is no lot, or only through a
+scope's own ground, is told so (`DCG2040`). A door that leads out of no lot reads 0, and says so
+(`DreamCity.Life.Occupy.ADoorsGroundReadsTheLotItsDoorLeadsOutOf`).
 
 ```text
     // A cafe's ground before each shop's door, as deep as the sidewalk spares beyond its furniture and a walk half its
@@ -645,7 +653,8 @@ longest run that comes to it. A place reads the most any end gives it: the end's
 (`DreamCity::VistaNear`), fading to nothing at 16 m. A grammar of open ground or of yards reads it where its scope stands
 (`DreamCity.Life.Vista.AGrammarOfGroundReadsNearAndVistaWhereItStands`); a building's reads 0.
 
-`lot.*` and `edge.*` cannot be read in a profile, nor `road.*` in a grammar (DCG2040). A profile places kit pieces and
+`lot.*` cannot be read in a profile but on a door's ground (Occupying above), `edge.*` not at all, nor `road.*` in a grammar
+(DCG2040). A profile places kit pieces and
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so
 what runs along the road -- a hedge, a guard rail -- is split along Y into short pieces, or says `Fit = Deform` and has its

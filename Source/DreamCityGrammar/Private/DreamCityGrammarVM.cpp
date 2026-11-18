@@ -319,7 +319,66 @@ namespace DreamCityGrammarVMPrivate
 		/** The ground an occupant holds that it is, or is in (occupy), by its index in the output's Territories: what is laid
 		 *  in it says so, and is settled there. */
 		int32 Territory = INDEX_NONE;
+		/** On ground a door holds, or in it: what lot.* reads there, the lot the door leads out of (FDreamCitySectionWay). */
+		const TMap<FName, double>* DoorLot = nullptr;
 	};
+
+	/** What a lot measures from its footprint, as lot.* reads it where zoning set none. */
+	struct FLotMeasures
+	{
+		double Area = 0;
+		double Frontage = 0;
+		double Depth = 0;
+		bool bCorner = false;
+	};
+
+	FLotMeasures MeasureOf(const FDreamCityLot& Lot)
+	{
+		FLotMeasures Out;
+		const int32 Count = Lot.Polygon.Num();
+		if (Count < 3 || Lot.Edges.Num() != Count)
+		{
+			return Out;
+		}
+		Out.Area = DreamCity::Polygon::SignedArea(Lot.Polygon);
+		const FVector2D Along = (Lot.Polygon[1] - Lot.Polygon[0]).GetSafeNormal();
+		const FVector2D Inward(-Along.Y, Along.X);
+		TArray<FDreamCityId> Roads;
+		int32 FrontEdges = 0;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			Out.Depth = FMath::Max(Out.Depth, FVector2D::DotProduct(Lot.Polygon[Index] - Lot.Polygon[0], Inward));
+			const FDreamCityLotEdge& Edge = Lot.Edges[Index];
+			if (Edge.Category == EDreamCityEdgeCategory::Front)
+			{
+				Out.Frontage += FVector2D::Distance(Lot.Polygon[Index], Lot.Polygon[(Index + 1) % Count]);
+				++FrontEdges;
+				if (Edge.Neighbor.IsValid())
+				{
+					Roads.AddUnique(Edge.Neighbor);
+				}
+			}
+		}
+		Out.bCorner = Roads.Num() >= 2 || (Roads.IsEmpty() && FrontEdges >= 2);
+		return Out;
+	}
+
+	/** What the city marks only the lots it is so of with -- a piece over a way, a lot along a walkway or a bridge, a field, a
+	 *  gate -- is 0 on every other: no lot need say it is not. */
+	bool IsLotMark(const FName Name)
+	{
+		namespace Values = DreamCity::LotValues;
+		static const FName Marks[] = { Values::Over, Values::Walkway, Values::Bridges, Values::BridgeFloor, Values::Through, Values::Claimed, Values::Reserved,
+			Values::Landmark, Values::Field, Values::Hedge, Values::Wall, Values::Gate, Values::Opening, Values::Tower, Values::Flag };
+		for (const FName& Mark : Marks)
+		{
+			if (Name == Mark)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	struct FEdgeContext
 	{
@@ -484,7 +543,7 @@ namespace DreamCityGrammarVMPrivate
 					*Section->Id.ToString(), Section->Width, *Grammar.Name.ToString(), Grammar.MinWidth));
 				return MoveTemp(Output);
 			}
-			if (!Section && !Grammar.bYard && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, 0, 0) < Grammar.MinFrontage)
+			if (!Section && !Grammar.bYard && Grammar.MinFrontage > 0 && LotNumber(NameFrontage, nullptr, 0, 0) < Grammar.MinFrontage)
 			{
 				Report(Codes::BadLot, EDreamCityDiagnosticSeverity::Warning, 0, 0, FString::Printf(TEXT("lot %s is narrower at the front than the grammar's MinFrontage (%.1f cm): skipped"),
 					*Lot.Id.ToString(), Grammar.MinFrontage));
@@ -622,10 +681,7 @@ namespace DreamCityGrammarVMPrivate
 		const FName NameSideSetback = DreamCity::LotValues::SideSetback;
 		const FName NameRearSetback = DreamCity::LotValues::RearSetback;
 		const FName NameCoverage = DreamCity::LotValues::Coverage;
-		double LotArea = 0;
-		double LotFrontage = 0;
-		double LotDepth = 0;
-		bool bLotCorner = false;
+		FLotMeasures Measures;
 
 		// ------------------------------------------------------------------ diagnostics
 
@@ -702,67 +758,54 @@ namespace DreamCityGrammarVMPrivate
 
 		void MeasureLot()
 		{
-			const int32 Count = Lot.Polygon.Num();
-			LotArea = DreamCity::Polygon::SignedArea(Lot.Polygon);
-			const FVector2D Along = (Lot.Polygon[1] - Lot.Polygon[0]).GetSafeNormal();
-			const FVector2D Inward(-Along.Y, Along.X);
-			TArray<FDreamCityId> Roads;
-			int32 FrontEdges = 0;
-			for (int32 Index = 0; Index < Count; ++Index)
-			{
-				LotDepth = FMath::Max(LotDepth, FVector2D::DotProduct(Lot.Polygon[Index] - Lot.Polygon[0], Inward));
-				const FDreamCityLotEdge& Edge = Lot.Edges[Index];
-				if (Edge.Category == EDreamCityEdgeCategory::Front)
-				{
-					LotFrontage += FVector2D::Distance(Lot.Polygon[Index], Lot.Polygon[(Index + 1) % Count]);
-					++FrontEdges;
-					if (Edge.Neighbor.IsValid())
-					{
-						Roads.AddUnique(Edge.Neighbor);
-					}
-				}
-			}
-			bLotCorner = Roads.Num() >= 2 || (Roads.IsEmpty() && FrontEdges >= 2);
+			Measures = MeasureOf(Lot);
 		}
 
-		/** lot.<Name>: the value zoning set, or one measured from the footprint. */
-		double LotNumber(const FName Name, const int32 Line, const int32 Column)
+		/** lot.<Name>: the value zoning set, or one measured from the footprint; on ground a door holds, the lot the door leads
+		 *  out of has them. */
+		double LotNumber(const FName Name, const FScope* Scope, const int32 Line, const int32 Column)
 		{
+			if (Scope && Scope->DoorLot)
+			{
+				if (const double* Found = Scope->DoorLot->Find(Name))
+				{
+					return *Found;
+				}
+				if (!IsLotMark(Name))
+				{
+					Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Scope->DoorLot->IsEmpty()
+						? FString::Printf(TEXT("lot.%s: the door whose ground %s is leads out of no lot: 0 is used"), *Name.ToString(), *Scope->Path)
+						: FString::Printf(TEXT("lot.%s is not set on the lot the door whose ground %s is leads out of: 0 is used"), *Name.ToString(), *Scope->Path));
+				}
+				return 0;
+			}
 			if (const double* Found = Lot.Values.Find(Name))
 			{
 				return *Found;
 			}
 			if (Name == NameArea)
 			{
-				return LotArea;
+				return Measures.Area;
 			}
 			if (Name == NameFrontage)
 			{
-				return LotFrontage;
+				return Measures.Frontage;
 			}
 			if (Name == NameDepth)
 			{
-				return LotDepth;
+				return Measures.Depth;
 			}
 			if (Name == NameCorner)
 			{
-				return bLotCorner ? 1.0 : 0.0;
+				return Measures.bCorner ? 1.0 : 0.0;
 			}
 			if (Name == NameInner)
 			{
 				return Lot.bInner ? 1.0 : 0.0;
 			}
-			// What the city marks only the lots it is so of with -- a piece over a way, a lot along a walkway or a bridge, a
-			// field, a gate -- is 0 on every other: no lot need say it is not.
-			namespace Values = DreamCity::LotValues;
-			static const FName Marks[] = { Values::Over, Values::Walkway, Values::Bridges, Values::BridgeFloor, Values::Through, Values::Claimed, Values::Reserved,
-				Values::Landmark, Values::Field, Values::Hedge, Values::Wall, Values::Gate, Values::Opening, Values::Tower, Values::Flag };
-			for (const FName& Mark : Marks)
+			if (IsLotMark(Name))
 			{
-				if (Name == Mark)
-				{
-					return 0;
-				}
+				return 0;
 			}
 			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column,
 				FString::Printf(TEXT("lot.%s is not set on lot %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString()));
@@ -1156,7 +1199,7 @@ namespace DreamCityGrammarVMPrivate
 					case EDreamCityExprOp::Const:
 						return Self.ConstValues.IsValidIndex(Node.Index) ? Self.ConstValues[Node.Index] : 0.0;
 					case EDreamCityExprOp::LotValue:
-						return Self.LotNumber(Node.Name, Line, Column);
+						return Self.LotNumber(Node.Name, Scope, Line, Column);
 					case EDreamCityExprOp::RoadValue:
 						return Self.RoadNumber(Node.Name, Scope, Line, Column);
 					case EDreamCityExprOp::Field:
@@ -1263,6 +1306,7 @@ namespace DreamCityGrammarVMPrivate
 			Child.Row = Parent.Row;
 			Child.bScattered = Parent.bScattered;
 			Child.Territory = Parent.Territory;
+			Child.DoorLot = Parent.DoorLot;
 			return Child;
 		}
 
@@ -2153,6 +2197,7 @@ namespace DreamCityGrammarVMPrivate
 					Child.bFirst = Cell == 0;
 					Child.bLast = Cell == 1;
 					Child.Territory = Held;
+					Child.DoorLot = &Way.LotValues;
 					ExpandScope(Child);
 				}
 			}
@@ -3957,6 +4002,22 @@ namespace DreamCity::Grammar
 			Output.RoofLines.RemoveAll([&Over](const FDreamCityGrammarRoofLine& Line) { return Over(Line.A) || Over(Line.B); });
 		}
 		return Output;
+	}
+
+	TMap<FName, double> LotValuesOf(const FDreamCityLot& Lot)
+	{
+		TMap<FName, double> Values = Lot.Values;
+		const DreamCityGrammarVMPrivate::FLotMeasures Measures = DreamCityGrammarVMPrivate::MeasureOf(Lot);
+		const TPair<FName, double> Measured[] = { { DreamCity::LotValues::Area, Measures.Area }, { DreamCity::LotValues::Frontage, Measures.Frontage },
+			{ DreamCity::LotValues::Depth, Measures.Depth }, { DreamCity::LotValues::Corner, Measures.bCorner ? 1.0 : 0.0 }, { DreamCity::LotValues::Inner, Lot.bInner ? 1.0 : 0.0 } };
+		for (const TPair<FName, double>& Each : Measured)
+		{
+			if (!Values.Contains(Each.Key))
+			{
+				Values.Add(Each.Key, Each.Value);
+			}
+		}
+		return Values;
 	}
 
 	FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)

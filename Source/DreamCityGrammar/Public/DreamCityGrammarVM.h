@@ -301,7 +301,8 @@ enum class EDreamCityWayKind : uint8
 };
 
 /** A way out along a road, where its path crosses the street line: Along the section's Y, its width, on a driver's right or
- *  left as the section runs, what it opens from, and its identity. */
+ *  left as the section runs, what it opens from, and its identity; and what lot.* reads on the ground its door holds, the
+ *  values of the lot it leads out of (DreamCity::Grammar::LotValuesOf) -- none where it leads out of none. */
 struct FDreamCitySectionWay
 {
 	FDreamCityId Id;
@@ -309,6 +310,7 @@ struct FDreamCitySectionWay
 	double Width = 0.0;
 	bool bRight = true;
 	EDreamCityWayKind Kind = EDreamCityWayKind::Other;
+	TMap<FName, double> LotValues;
 };
 
 struct FDreamCityRoadSection
@@ -371,6 +373,10 @@ namespace DreamCity::Grammar
 	 */
 	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
+
+	/** Every lot.<name> a lot has, as a grammar growing it reads them: what zoning set, and over what it did not, what is
+	 *  measured from its footprint -- area, frontage, depth, corner, inner. */
+	DREAMCITYGRAMMAR_API TMap<FName, double> LotValuesOf(const FDreamCityLot& Lot);
 
 	/** The field a piece that says no Grime is as grimy as its place is let go by: 1 - field.Upkeep (City.md, The district's
 	 *  character). */

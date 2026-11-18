@@ -87,6 +87,7 @@ namespace DreamCity::Dcg
 					CompileRule(Rule);
 				}
 
+				CheckDoorLots();
 				CheckReachability();
 				ResolveAutoSizes();
 				CheckSplitSizes();
@@ -140,6 +141,14 @@ namespace DreamCity::Dcg
 				TArray<FSourcePos> SymbolPos;
 			};
 			TArray<FPendingSplit> PendingSplits;
+
+			/** Where a street profile's rules read lot.*, by the symbol of the rule: allowed only on a door's ground (CheckDoorLots). */
+			struct FDoorLotRead
+			{
+				int32 Symbol = INDEX_NONE;
+				FSourcePos Pos;
+			};
+			TArray<FDoorLotRead> DoorLotReads;
 
 			// -------------------------------------------------------------- names
 
@@ -278,7 +287,10 @@ namespace DreamCity::Dcg
 
 				if (Root.Equals(TEXT("lot"), ESearchCase::CaseSensitive))
 				{
-					if (!Allow(Allowed.bLot, Pos, TEXT("lot.*"), Allowed))
+					// A street profile's rule reads the lot of the door whose ground it stands on, which only the whole profile
+					// can say it does (CheckDoorLots).
+					const bool bOnDoorGround = !Allowed.bLot && Allowed.bRoad && CurrentRule;
+					if (!bOnDoorGround && !Allow(Allowed.bLot, Pos, TEXT("lot.*"), Allowed))
 					{
 						return INDEX_NONE;
 					}
@@ -286,6 +298,10 @@ namespace DreamCity::Dcg
 					{
 						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a lot value is lot.<name>"), *Joined));
 						return INDEX_NONE;
+					}
+					if (bOnDoorGround)
+					{
+						DoorLotReads.Add({ FindSymbol(CurrentRule->Symbol), Pos });
 					}
 					const FString& Name = Parts[1];
 					Dim = LotValueDim(Name);
@@ -1779,6 +1795,63 @@ namespace DreamCity::Dcg
 			}
 
 			// -------------------------------------------------------------- whole-grammar checks
+
+			/**
+			 * lot.* in a street profile is the lot the door whose ground it is read on leads out of (Grammar.md, Occupying): it
+			 * may be read only by a rule whose symbol nothing reaches but through a door's ground -- what occupy(Of = Door, Shop
+			 * or Home) holds it for and what that leads to -- since anywhere else along a road there is no lot to read.
+			 */
+			void CheckDoorLots()
+			{
+				if (DoorLotReads.IsEmpty())
+				{
+					return;
+				}
+				const auto Walk = [this](TBitArray<>& Reached, TArray<int32> Stack, TArray<int32>* Doors)
+				{
+					while (!Stack.IsEmpty())
+					{
+						const int32 Symbol = Stack.Pop(EAllowShrinking::No);
+						if (!IR->Symbols.IsValidIndex(Symbol) || Reached[Symbol])
+						{
+							continue;
+						}
+						Reached[Symbol] = true;
+						for (const int32 RuleIndex : IR->Symbols[Symbol].Rules)
+						{
+							const FDreamCityGrammarRule& Rule = IR->Rules[RuleIndex];
+							TArray<int32>& Next = Doors && Rule.Tail == EDreamCityRuleTail::Occupy && Rule.Occupy.Of != EDreamCityOccupyOf::Scope ? *Doors : Stack;
+							for (const FDreamCityGrammarSuccessor& Successor : Rule.Successors)
+							{
+								Next.Add(Successor.Symbol);
+							}
+							Next.Append(Rule.Comp.Successors);
+							Next.Append(Rule.Split.Symbols);
+						}
+					}
+				};
+				// What the road reaches other than through a door's ground, and what a door's ground reaches.
+				TBitArray<> Open(false, IR->Symbols.Num());
+				TBitArray<> Held(false, IR->Symbols.Num());
+				TArray<int32> Doors;
+				const int32 Start = FindSymbol(TEXT("Section"));
+				if (Start != INDEX_NONE)
+				{
+					Walk(Open, { Start }, &Doors);
+				}
+				Walk(Held, MoveTemp(Doors), nullptr);
+				for (const FDoorLotRead& Read : DoorLotReads)
+				{
+					if (!IR->Symbols.IsValidIndex(Read.Symbol) || (Held[Read.Symbol] && !Open[Read.Symbol]))
+					{
+						continue;
+					}
+					const FString Name = IR->Symbols[Read.Symbol].Name.ToString();
+					Error(Codes::NotConstant, Read.Pos, Open[Read.Symbol]
+						? FString::Printf(TEXT("lot.* in a street profile is the lot of the door whose ground it is read on (occupy(Of = Door, Shop or Home)): %s is reached elsewhere along the road too, where there is no lot"), *Name)
+						: FString::Printf(TEXT("lot.* in a street profile is the lot of the door whose ground it is read on (occupy(Of = Door, Shop or Home)): %s is reached through no door's ground"), *Name));
+				}
+			}
 
 			void CheckReachability()
 			{

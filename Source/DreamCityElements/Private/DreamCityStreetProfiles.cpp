@@ -332,6 +332,11 @@ namespace DreamCity
 			Way.Kind = Connection.Kind == EDreamCityConnectionKind::Vehicle ? EDreamCityWayKind::Drive
 				: Connection.Door == EDreamCityDoorKind::Shop ? EDreamCityWayKind::Shop : Connection.Door == EDreamCityDoorKind::Home ? EDreamCityWayKind::Home
 				: EDreamCityWayKind::Other;
+			const int32 LotIndex = Layout.FindLot(Connection.Lot);
+			if (Layout.Lots.IsValidIndex(LotIndex))
+			{
+				Way.LotValues = Grammar::LotValuesOf(Layout.Lots[LotIndex]);
+			}
 		}
 		// The carriageway across the section, its sidewalks a kerb above it.
 		const double RightKerb = bReverse ? -Carriageway.LeftUV[0].Y : Carriageway.RightUV[0].Y;
