@@ -570,7 +570,13 @@ both sides is a shore, a closed edge of the network that closes blocks as the bo
 street frontage: what lies inside it is not a block, and no lot reaches into the water or onto a bank. The lots along it
 face the water and its promenade, though: their edges there are `Front`, tagged `open`, `water` and `boundary`
 (`Layout.md`, Open ground). Roads drawn by hand of
-the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. The water is drawn a little
+the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. A junction a few metres
+short of where a bridging road goes onto its bridge -- a street along the river crossing it -- is shaped whole all the
+same, its face reaching on past the bank's edge and the bridge starting where it is done (`Roads.md`, The streets of a
+network). A street along the river that is to pass under the road rather than cross it is drawn on
+the ground, and the road raised over it on a deck of its own from before the street to past the bank, coming down to
+the ground at a landing either side (a road's `Level` in the table above; `Roads.md`, A raised road coming down to a junction): on two
+levels the two never meet, and the river's bridge is the deck's. The water is drawn a little
 below the ground and the banks as a promenade, both inside the boundary (out to the outskirts where the city draws them),
 a quay along the water's edge from the bank down a metre into it. A river's identity is its source, as a
 road's.

@@ -4,6 +4,7 @@
 
 #include "Algo/Reverse.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityJunctionMerge.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
 
@@ -881,6 +882,129 @@ namespace DreamCityPipelinePrivate
 	bool SlideApart(FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, int32 Between, double Distance, TFunctionRef<double(int32)> KeepOf,
 		const TArray<bool>* Gone, TArray<FDreamCityDiagnostic>& Diagnostics);
 
+	/**
+	 * A side street JunctionSpacing would leave out, that a fill laid shorter than MinSpacing and whose far end is only where
+	 * the fill's own roads meet -- no road drawn by hand there, none running back to the junction it leaves -- is drawn in
+	 * instead: its far end brought to its near one, the roads there with it, so that none of them is left ending where it
+	 * began, a hand's breadth beside the road the junctions crowd. True where it was drawn in: the side street is gone, and
+	 * the road between the junctions is to be looked at again. Where drawing it in would make a junction of more roads than
+	 * a merge may (FDreamCityJunctionMergeSettings::MaxDegree), it is left out as any other; and the corner it leaves, where
+	 * it lies within the room two roads need side by side -- each one's half width and sidewalk -- of the road it met, is
+	 * drawn back square from that road out of it, so that what ends or meets there does so clear of its carriageway.
+	 */
+	bool DrawInSideStreet(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, const int32 Between, const int32 Side, TArray<int32>& Degree, TArray<bool>& Gone,
+		FDreamCityPipelineResult& Result)
+	{
+		const FDreamCitySubEdge& Short = Network.SubEdges[Between];
+		const FDreamCitySubEdge& Edge = Network.SubEdges[Side];
+		const bool bStartNear = Edge.StartNode == Short.StartNode || Edge.StartNode == Short.EndNode;
+		const int32 Near = bStartNear ? Edge.StartNode : Edge.EndNode;
+		const int32 Far = bStartNear ? Edge.EndNode : Edge.StartNode;
+		if (Far == Near || Degree[Far] < 2 || Length2D(Edge.Points) >= Step.MinSpacing)
+		{
+			return false;
+		}
+		double Reach = 0.0;
+		for (const FDreamCityNodeLink& Link : Network.Nodes[Far].Links)
+		{
+			if (Gone[Link.SubEdge] || Link.SubEdge == Side)
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Other = Network.SubEdges[Link.SubEdge];
+			if (!IsLaid(Network, Link.SubEdge) || Other.StartNode == Near || Other.EndNode == Near)
+			{
+				return false;
+			}
+			const FDreamCityParentEdge& Parent = Network.ParentEdges[Other.ParentIndex];
+			Reach = FMath::Max(Reach, Parent.Width * 0.5 + FMath::Max(Parent.Sidewalk, 0.0));
+		}
+		// The roads at the far end, each end there moved to At.
+		const auto MoveFar = [&Network, &Gone, Side, Far](const FVector2D& At, const int32 To)
+		{
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Far].Links)
+			{
+				if (Gone[Link.SubEdge] || Link.SubEdge == Side)
+				{
+					continue;
+				}
+				FDreamCitySubEdge& Other = Network.SubEdges[Link.SubEdge];
+				for (const bool bStart : { true, false })
+				{
+					if ((bStart ? Other.StartNode : Other.EndNode) == Far)
+					{
+						FVector& End = bStart ? Other.Points[0] : Other.Points.Last();
+						End = FVector(At, End.Z);
+						(bStart ? Other.StartNode : Other.EndNode) = To;
+					}
+				}
+			}
+		};
+		const int32 Merged = Degree[Near] + Degree[Far] - 2;
+		if (Merged <= FDreamCityJunctionMergeSettings().MaxDegree)
+		{
+			MoveFar(FVector2D(Network.Nodes[Near].Position), Near);
+			Gone[Side] = true;
+			++Result.Removed;
+			++Result.Moved;
+			Degree[Near] = Merged;
+			Degree[Far] = 0;
+			DreamCity::LinkNodes(Network);
+			return true;
+		}
+		// Too many roads: the corner drawn back out of the room of the road it met, square from the nearest point of it.
+		const FDreamCityParentEdge& Road = Network.ParentEdges[Short.ParentIndex];
+		const double Room = Road.Width * 0.5 + FMath::Max(Road.Sidewalk, 0.0) + Reach;
+		const FVector2D Corner(Network.Nodes[Far].Position);
+		FVector2D Nearest = Corner;
+		FVector2D Across = FVector2D::ZeroVector;
+		double Least = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			const FDreamCitySubEdge& Piece = Network.SubEdges[Index];
+			if (Gone[Index] || Piece.ParentIndex != Short.ParentIndex)
+			{
+				continue;
+			}
+			for (int32 Point = 1; Point < Piece.Points.Num(); ++Point)
+			{
+				const FVector2D A(Piece.Points[Point - 1]);
+				const FVector2D B(Piece.Points[Point]);
+				const FVector2D Along = B - A;
+				const double T = FMath::Clamp(FVector2D::DotProduct(Corner - A, Along) / FMath::Max(Along.SizeSquared(), UE_DOUBLE_SMALL_NUMBER), 0.0, 1.0);
+				const FVector2D On = A + Along * T;
+				if (FVector2D::Distance(On, Corner) < Least)
+				{
+					Least = FVector2D::Distance(On, Corner);
+					Nearest = On;
+					Across = Along.GetSafeNormal().GetRotated(90.0);
+				}
+			}
+		}
+		if (Least < Room)
+		{
+			// Out on the side the corner stands, or, standing on the road, on the side its roads leave to.
+			FVector2D Out = (Corner - Nearest).GetSafeNormal();
+			if (Out.IsNearlyZero())
+			{
+				FVector2D Away = FVector2D::ZeroVector;
+				for (const FDreamCityNodeLink& Link : Network.Nodes[Far].Links)
+				{
+					if (!Gone[Link.SubEdge] && Link.SubEdge != Side)
+					{
+						Away += Leaving(Network.SubEdges[Link.SubEdge], Link.bLeaves);
+					}
+				}
+				Out = FVector2D::DotProduct(Away, Across) >= 0.0 ? Across : -Across;
+			}
+			const FVector2D At = Nearest + Out * Room;
+			Network.Nodes[Far].Position = FVector(At, Network.Nodes[Far].Position.Z);
+			MoveFar(At, Far);
+			++Result.Moved;
+		}
+		return false;
+	}
+
 	void SpaceJunctions(FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, const FDreamCityStreetSettings& Streets, FDreamCityPipelineResult& Result)
 	{
 		TSet<FDreamCityId> Reported;
@@ -958,6 +1082,12 @@ namespace DreamCityPipelinePrivate
 						Step.bHand ? TEXT(" nor room to slide either") : TEXT(" (JunctionSpacing(Hand = true) slides one)")), { A, B, Short.Id }));
 				}
 				++Index;
+				continue;
+			}
+			// A short side street to where only the fill's own roads meet is drawn in rather than left out, and the road between
+			// looked at again.
+			if (DrawInSideStreet(Network, Step, Index, Victim, Degree, Gone, Result))
+			{
 				continue;
 			}
 			Gone[Victim] = true;
