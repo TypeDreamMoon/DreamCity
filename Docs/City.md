@@ -1337,7 +1337,9 @@ after a later bake (`DreamCityEditor::DropUnusedWords`;
 with the project's content, as the city's asset does. The asset keeps the atlas's words
 (`FDreamCityExpansion::Words`), so a lot grown again writes the quads the bake wrote. A lot whose signs or ads write words is
 baked again when the atlas changes. An asset baked before there were atlases keeps the triangles it was baked with, and grows
-them. Data version 42.
+them; and one whose `WordAtlas` is none or does not load grows its words as triangles too, in the materials they were given
+-- at run time, in a level's PCG and into far cells alike (`UDreamCityData::GetExpansionToGrow`;
+`DreamCity.Words.ACityWhoseAtlasIsGoneGrowsItsWordsAsTriangles`). Data version 42.
 
 How much a city advertises, and where, is the library's grammars' and profiles' to say, by a field of the city's
 ([Fields](#fields)): `field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);`, a class's or

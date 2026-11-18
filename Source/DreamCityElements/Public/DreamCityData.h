@@ -909,6 +909,14 @@ public:
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionSnapshot() const;
 
+	/**
+	 * What its lots grow by, where they grow again from it -- at run time, in a level's PCG, into far cells: its expansion as
+	 * it is (GetExpansionSnapshot), or, where its words are laid in an atlas but its WordAtlas is none or does not load, a
+	 * copy of it with no atlas's cells nor its own materials for them, so every word is written as triangles in the
+	 * material it was given (City.md, The atlas of words). Game thread only.
+	 */
+	TSharedRef<const FDreamCityExpansion> GetExpansionToGrow() const;
+
 	/** The data version what it holds was made at: the one it was saved at while it is as it was read, this build's once
 	 *  it is baked again or when it was never read from a package; and the one this build writes. An asset made at an
 	 *  older one lacks what later versions added, and a bake brings it up to date. */

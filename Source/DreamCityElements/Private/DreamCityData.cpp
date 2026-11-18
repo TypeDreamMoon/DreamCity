@@ -2196,6 +2196,21 @@ TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionSnapshot() con
 	return ExpansionSnapshot.ToSharedRef();
 }
 
+TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionToGrow() const
+{
+	check(IsInGameThread());
+	const TSharedRef<const FDreamCityExpansion> Snapshot = GetExpansionSnapshot();
+	if (Snapshot->Words.IsEmpty() || (!WordAtlas.IsNull() && WordAtlas.LoadSynchronous()))
+	{
+		return Snapshot;
+	}
+	// No atlas to read the words from: every one written as triangles, in the material it was given.
+	const TSharedRef<FDreamCityExpansion> Triangles = MakeShared<FDreamCityExpansion>(*Snapshot);
+	Triangles->Words.Reset();
+	Triangles->WordMaterials.Reset();
+	return Triangles;
+}
+
 #if WITH_EDITOR
 void UDreamCityData::PostEditUndo()
 {

@@ -603,4 +603,50 @@ bool FDreamCityWordsKeptTest::RunTest(const FString& Parameters)
 }
 #endif
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsGoneTest, "DreamCity.Words.ACityWhoseAtlasIsGoneGrowsItsWordsAsTriangles",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsGoneTest::RunTest(const FString& Parameters)
+{
+	// The island baked with its atlas of words, then grown again from its asset as a run, a level's PCG or its far cells grow
+	// it: its words quads of its atlas where the atlas loads; with none, or one that is gone, triangles, as an older asset's.
+	const FDreamCityCompiledCity Island = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(TEXT("@dreamcity/cities/Island")));
+	if (!TestFalse(TEXT("the island compiles"), Island.HasErrors()))
+	{
+		return false;
+	}
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(Island, DreamCity::Project::BuildCity(Island), *Data, [](const FString& Mesh) { return DreamCity::Project::MeshExists(Mesh); });
+	if (!TestFalse(TEXT("its words laid in an atlas"), Data->Expansion.Words.IsEmpty()))
+	{
+		return false;
+	}
+	// A lot of the island's with a sign, grown by what Data grows by now: how many of its signs' words are quads, how many not.
+	const auto Grown = [&Data]()
+	{
+		const TSharedRef<const FDreamCityExpansion> Expansion = Data->GetExpansionToGrow();
+		FIntPoint QuadsAndTriangles(0, 0);
+		for (const FDreamCityLot& Lot : Data->Lots)
+		{
+			for (const FDreamCityLetters& Sign : DreamCity::GrowBuilding(Lot, *Expansion).Letters)
+			{
+				(Sign.Cell.IsSet() ? QuadsAndTriangles.X : QuadsAndTriangles.Y) += 1;
+			}
+		}
+		return QuadsAndTriangles;
+	};
+	Data->WordAtlas = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/DreamCity/Materials/T_NoWords.T_NoWords")));
+	const FIntPoint Loaded = Grown();
+	TestTrue(FString::Printf(TEXT("an atlas that loads: its words quads (%d quads, %d triangles)"), Loaded.X, Loaded.Y), Loaded.X > 0 && Loaded.Y == 0);
+	TestTrue(TEXT("and what it grows by its own, as it is"), &*Data->GetExpansionToGrow() == &*Data->GetExpansionSnapshot());
+	Data->WordAtlas = TSoftObjectPtr<UTexture2D>(FSoftObjectPath(TEXT("/DreamCity/Nowhere/T_Gone.T_Gone")));
+	const FIntPoint Gone = Grown();
+	TestTrue(FString::Printf(TEXT("an atlas gone: its words triangles (%d quads, %d triangles)"), Gone.X, Gone.Y), Gone.X == 0 && Gone.Y == Loaded.X);
+	Data->WordAtlas.Reset();
+	const FIntPoint None = Grown();
+	TestTrue(FString::Printf(TEXT("no atlas: its words triangles (%d quads, %d triangles)"), None.X, None.Y), None.X == 0 && None.Y == Loaded.X);
+	TestTrue(TEXT("its own expansion as it was"), !Data->GetExpansionSnapshot()->Words.IsEmpty());
+	return true;
+}
+
 #endif
