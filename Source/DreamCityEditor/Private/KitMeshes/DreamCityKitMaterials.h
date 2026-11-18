@@ -11,6 +11,8 @@ class UMaterialFunction;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
 class UMaterialParameterCollection;
+class UTexture;
+class UTexture2D;
 
 namespace DreamCity::KitMeshes
 {
@@ -78,6 +80,29 @@ namespace DreamCity::KitMeshes
 	 * and Puddles, for a puddle's decal. With all three 0 every step is a lerp by nothing: what is given is given back.
 	 */
 	UMaterialFunction* CreateWeatherFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** Where a city's words are read from its atlas (DreamCity::Words; City.md, The atlas of words): the function every material
+	 *  that draws them reads them with, the master of a sign's letters, and the atlas a material reads with none of its own. */
+	inline constexpr const TCHAR* WordsFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWords");
+	constexpr const TCHAR* WordsMasterPath = TEXT("/DreamCity/Materials/M_DreamCityWords");
+	constexpr const TCHAR* NoWordsPath = TEXT("/DreamCity/Materials/T_NoWords");
+
+	/** An atlas of no words, a few texels of nothing, kept as a city's atlas is: what a material reads with none of its own. */
+	UTexture2D* CreateNoWords(UObject* Outer, FName Name);
+
+	/**
+	 * A word read from a city's atlas of words: of Atlas, the cell Origin and Size say (fractions of the atlas), at Local in it
+	 * (0 to 1 across and down it), the distance read inside the cell, half a texel of the mip it is read at in from its edges,
+	 * so no texel of a neighbour's is reached; out comes Coverage, 1 inside its glyphs and 0 outside them, the edge a pixel
+	 * wide -- 0 where Local is beyond the cell -- and Solid where the material has no atlas of its own (NoWords) or the point
+	 * no cell, as it is drawn without words.
+	 */
+	UMaterialFunction* CreateWordsFunction(UObject* Outer, FName Name, UTexture* NoWords);
+
+	/** A sign's letters' master: the master's look and its light at night, made by the same code as it is (CreateMaster), its
+	 *  letters masked where its quad's corners say its word's glyphs are not (CreateWordsFunction, its WordsAtlas): clipped at
+	 *  the glyphs' edge, 0.5 of their distance, solid with no atlas. */
+	UMaterial* CreateWordsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Words, UTexture* NoWords);
 
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
@@ -254,9 +279,11 @@ namespace DreamCity::KitMeshes
 	 * atlas Texels square, the cell its face's corners carry as their second texture coordinates, the face's place on the
 	 * picture its first; turned every Hold seconds to the next version's cell, cut, rolled or faded (Mode) over Turn; drawn
 	 * towards its grey by Saturation and Tinted; its colour Paper of its picture over a screen's dark glass, its light its
-	 * picture Day by day and AtNight times the city's shops' factor at night, out from OffFrom to OffTo.
+	 * picture Day by day and AtNight times the city's shops' factor at night, out from OffFrom to OffTo. Its brand's word over
+	 * it in its ink, its corners' colour, where its city's atlas of words (WordsAtlas) has it: read with Words at its fourth
+	 * texture coordinates in the cell its fifth and sixth say.
 	 */
-	UMaterial* CreateAdMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreateAdMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr);
 
 	/** An instance of an ads' material that looks and is lit as Look says. */
 	UMaterialInstanceConstant* CreateAdInstance(UObject* Outer, FName Name, UMaterialInterface* Parent, const FAdLook& Look);

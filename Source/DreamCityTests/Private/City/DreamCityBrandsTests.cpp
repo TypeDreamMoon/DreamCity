@@ -355,7 +355,8 @@ bool FDreamCityBrandsSignTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the asset keeps the brands"), Data->Expansion.Brands.Num(), 4);
 
 	// Each brand's shops' signs in the brand's material, their corners in its colour, linear; a shop no brand was left for
-	// writes the city's words, as any sign does.
+	// writes the city's words, as any sign does -- a quad of its city's atlas white, its alpha one random of the sign's.
+	const auto SameColour = [](const FColor& A, const FColor& B) { return A.R == B.R && A.G == B.G && A.B == B.B; };
 	int32 Shops = 0;
 	int32 Written = 0;
 	int32 Unbranded = 0;
@@ -369,22 +370,22 @@ bool FDreamCityBrandsSignTest::RunTest(const FString& Parameters)
 			Unbranded += Lot.Values.FindRef(DreamCity::LotValues::Shops) > 0.0 ? 1 : 0;
 			for (const FDreamCityLetters& Sign : Building.Letters)
 			{
-				Worded += Sign.Material == DreamCity::SignLettersMaterial && !Sign.Colour.IsSet() ? 1 : 0;
+				Worded += Sign.Material == DreamCity::SignLettersMaterial && (Sign.Cell.IsSet() ? SameColour(Sign.Colour.Get(FColor::Black), FColor::White) : !Sign.Colour.IsSet()) ? 1 : 0;
 			}
 			continue;
 		}
 		++Shops;
 		for (const FDreamCityLetters& Sign : Building.Letters)
 		{
-			Written += Sign.Material == DreamCity::BrandLettersMaterial && Sign.Colour.IsSet() && Sign.Colour.GetValue() == Brand->Colour ? 1 : 0;
+			Written += Sign.Material == DreamCity::BrandLettersMaterial && Sign.Colour.IsSet() && SameColour(Sign.Colour.GetValue(), Brand->Colour) ? 1 : 0;
 		}
 	}
 	TestTrue(FString::Printf(TEXT("a shop of no brand (%d) writes the city's words (%d)"), Unbranded, Worded), Worded >= Unbranded);
 	TestTrue(FString::Printf(TEXT("the brands' shops (%d) write their signs in their colour (%d)"), Shops, Written), Shops > 2 && Written >= Shops);
 	const FColor Lumen = FLinearColor::FromSRGBColor(FColor(0xA8, 0x84, 0x52)).ToFColor(false);
-	TestTrue(TEXT("the bake's letters carry it"), Data->Surfaces.ContainsByPredicate([&Lumen](const FDreamCitySurfaceMesh& Surface)
+	TestTrue(TEXT("the bake's letters carry it"), Data->Surfaces.ContainsByPredicate([&Lumen, &SameColour](const FDreamCitySurfaceMesh& Surface)
 	{
-		return Surface.Material == DreamCity::BrandLettersMaterial && Surface.Colors.Contains(Lumen);
+		return Surface.Material == DreamCity::BrandLettersMaterial && Surface.Colors.ContainsByPredicate([&](const FColor& Each) { return SameColour(Each, Lumen); });
 	}));
 
 	// In its face: a brand's word in bold is not the word in the city's face; one its face cannot write in the face that writes

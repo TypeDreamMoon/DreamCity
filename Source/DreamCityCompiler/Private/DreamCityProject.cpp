@@ -31,6 +31,7 @@
 #include "DreamCityYards.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -2538,16 +2539,38 @@ namespace DreamCity::Project
 			{
 				const FDreamCityLot& Lot = Built.Layout.Lots[Index];
 				const TConstArrayView<FDreamCityGrammarPoint> Points = Built.Buildings[Index].Points;
-				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, Each[Index], &Signs[Index]);
+				TArray<FWord> SignsWords;
+				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, SignsWords, &Signs[Index]);
 				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index], &Pictures[Index]);
 				return;
 			}
 			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index]);
 		});
-		TArray<FWord> All;
-		for (const TArray<FWord>& Words : Each)
+		// A sign's word only where its material reads words from an atlas (DreamCity::Words::AtlasParameter): one that does
+		// not, a project's own, would draw its quad whole. A material not found is taken to.
+		TMap<FString, bool> Reads;
+		const auto ReadsWords = [&Reads](const FString& Material)
 		{
-			All.Append(Words);
+			if (const bool* Known = Reads.Find(Material))
+			{
+				return *Known;
+			}
+			const UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			UTexture* Atlas = nullptr;
+			const bool bReads = !Loaded || Loaded->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
+			return Reads.Add(Material, bReads);
+		};
+		TArray<FWord> All;
+		for (int32 Index = 0; Index < Each.Num(); ++Index)
+		{
+			for (TPair<FWord, FString>& Sign : Signs[Index])
+			{
+				if (ReadsWords(Sign.Value))
+				{
+					All.AddUnique(Sign.Key);
+				}
+			}
+			All.Append(Each[Index]);
 		}
 		DreamCity::Words::FAtlas Laid = DreamCity::Words::Lay(All);
 		// What reads the atlas: the signs whose words it has, and, where it has any, every picture -- each table keeps one
@@ -2559,7 +2582,7 @@ namespace DreamCity::Project
 			{
 				for (const TPair<FWord, FString>& Sign : Signs[Index])
 				{
-					if (DreamCity::Words::Find(Laid.Cells, Sign.Key))
+					if (ReadsWords(Sign.Value) && DreamCity::Words::Find(Laid.Cells, Sign.Key))
 					{
 						Materials.Add(Sign.Value);
 					}

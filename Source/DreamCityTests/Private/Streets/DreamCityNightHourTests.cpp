@@ -344,7 +344,8 @@ bool FDreamCityNightMastersTest::RunTest(const FString& Parameters)
 	// The masters' night light begins with the window's code, as DreamCity::Night writes it now: made again when it changes.
 	const FString LitCode = DreamCity::Night::WindowLitCode();
 	const FString ColourCode = DreamCity::Night::WindowColourCode();
-	for (const TCHAR* Path : { TEXT("/DreamCity/Materials/M_Surface.M_Surface"), TEXT("/DreamCity/Materials/M_RoofTiles.M_RoofTiles") })
+	for (const TCHAR* Path : { TEXT("/DreamCity/Materials/M_Surface.M_Surface"), TEXT("/DreamCity/Materials/M_RoofTiles.M_RoofTiles"),
+		TEXT("/DreamCity/Materials/M_DreamCityWords.M_DreamCityWords") })
 	{
 		const UMaterial* Master = LoadObject<UMaterial>(nullptr, Path, nullptr, LOAD_NoWarn | LOAD_Quiet);
 		if (TestNotNull(Path, Master))

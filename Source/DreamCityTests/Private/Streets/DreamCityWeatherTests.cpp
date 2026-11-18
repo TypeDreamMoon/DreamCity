@@ -179,7 +179,8 @@ bool FDreamCityWeatherMastersTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	using namespace DreamCity::Weather;
-	for (const TCHAR* Path : { TEXT("/DreamCity/Materials/M_Surface"), TEXT("/DreamCity/Materials/M_RoofTiles"), TEXT("/DreamCity/Materials/M_Decal"), TEXT("/DreamCity/Materials/M_Paint") })
+	for (const TCHAR* Path : { TEXT("/DreamCity/Materials/M_Surface"), TEXT("/DreamCity/Materials/M_RoofTiles"), TEXT("/DreamCity/Materials/M_Decal"), TEXT("/DreamCity/Materials/M_Paint"),
+		TEXT("/DreamCity/Materials/M_DreamCityWords") })
 	{
 		const UMaterial* Material = Load<UMaterial>(Path);
 		if (!TestNotNull(Path, Material))
@@ -198,7 +199,7 @@ bool FDreamCityWeatherMastersTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s takes the weather from its function"), Path), Calls, 1);
 		TestEqual(FString::Printf(TEXT("%s reads none of it itself"), Path), Own, 0);
 	}
-	for (const TCHAR* Path : { TEXT("/DreamCity/Materials/M_Surface"), TEXT("/DreamCity/Materials/M_RoofTiles") })
+	for (const TCHAR* Path : { TEXT("/DreamCity/Materials/M_Surface"), TEXT("/DreamCity/Materials/M_RoofTiles"), TEXT("/DreamCity/Materials/M_DreamCityWords") })
 	{
 		const UMaterial* Material = Load<UMaterial>(Path);
 		TArray<FMaterialParameterInfo> Scalars;

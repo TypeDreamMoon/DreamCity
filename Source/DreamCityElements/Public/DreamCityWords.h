@@ -90,6 +90,9 @@ namespace DreamCity::Words
 	/** What draws an atlas: a city's whose fingerprint was taken by another is drawn again. */
 	inline constexpr int32 Drawer = 1;
 
+	/** How a city's atlas is kept: BC4, a byte a texel halved, or as it is drawn, G8. What a material reads it as follows. */
+	inline constexpr bool bAtlasBC4 = true;
+
 	/** What a sign or an ad writes, as its atlas keeps it. */
 	struct DREAMCITYELEMENTS_API FWord
 	{

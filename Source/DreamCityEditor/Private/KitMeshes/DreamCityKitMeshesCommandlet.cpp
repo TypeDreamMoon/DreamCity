@@ -6,6 +6,7 @@
 #include "DreamCityNight.h"
 #include "DreamCityWalkBake.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "KitMeshes/DreamCityKitMaterials.h"
 #include "KitMeshes/DreamCityKitPieces.h"
 #include "Materials/Material.h"
@@ -160,6 +161,14 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Master) ? 0 : 1;
 	// How the masters light a window, for a pack's own window material.
 	Failed += Save(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters)) ? 0 : 1;
+	// How a city's words are read from its atlas, with none of its own an atlas of nothing; and the master of a sign's
+	// letters, the master's own code reading them.
+	UTexture2D* NoWords = CreateNoWords(PackageFor(NoWordsPath), FName(FPackageName::GetShortName(NoWordsPath)));
+	Failed += Save(NoWords) ? 0 : 1;
+	UMaterialFunction* Words = CreateWordsFunction(PackageFor(WordsFunctionPath), FName(FPackageName::GetShortName(WordsFunctionPath)), NoWords);
+	Failed += Save(Words) ? 0 : 1;
+	UMaterial* WordsMaster = CreateWordsMaster(PackageFor(WordsMasterPath), FName(FPackageName::GetShortName(WordsMasterPath)), Parameters, Weather, Words, NoWords);
+	Failed += Save(WordsMaster) ? 0 : 1;
 	// The ground's decals: oil, grime, a patch, a puddle and a gutter's grime, oil the Stain surface's.
 	TMap<ESurface, UMaterialInterface*> Materials;
 	UMaterial* DecalMaster = CreateDecalMaster(PackageFor(DecalMasterPath), FName(FPackageName::GetShortName(DecalMasterPath)), Weather);
@@ -201,7 +210,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 
 	// The advertisements' master, and the instances each atlas's own are made of: for a face lit no way, from behind and from
 	// the front (DreamCity::Adverts).
-	UMaterial* AdMaster = CreateAdMaster(PackageFor(AdMasterPath), FName(FPackageName::GetShortName(AdMasterPath)), Parameters);
+	UMaterial* AdMaster = CreateAdMaster(PackageFor(AdMasterPath), FName(FPackageName::GetShortName(AdMasterPath)), Parameters, Words, NoWords);
 	Failed += Save(AdMaster) ? 0 : 1;
 	for (const TPair<FString, FAdLook>& Each : AdLooks())
 	{
@@ -229,11 +238,17 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Materials.Add(Surface, Instance);
 		Failed += Save(Instance) ? 0 : 1;
 	}
-	TArray<TPair<FString, FSurfaceLook>> Looks = StreetLooks();
-	Looks.Append(SignLooks());
-	for (const TPair<FString, FSurfaceLook>& Each : Looks)
+	for (const TPair<FString, FSurfaceLook>& Each : StreetLooks())
 	{
 		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), Master, Each.Value);
+		Failed += Save(Instance) ? 0 : 1;
+	}
+	// A sign's letters of the letters' master, which reads them from a city's atlas of words; an ad's words written as
+	// triangles, where the atlas has no room for them, of the master.
+	for (const TPair<FString, FSurfaceLook>& Each : SignLooks())
+	{
+		const bool bLetters = !FPackageName::GetShortName(Each.Key).StartsWith(TEXT("MI_AdWords"));
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), bLetters ? WordsMaster : Master, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 	// The streets' paint, decals of the paint master.

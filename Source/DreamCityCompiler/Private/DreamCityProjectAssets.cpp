@@ -288,7 +288,8 @@ namespace DreamCity::Project
 			Atlas = NewObject<UTexture2D>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
 		}
 		// Drawn from the same words, faces and drawer, and there: as it is.
-		if (bNew || Print != Data.WordAtlasFingerprint || Atlas->Source.GetSizeX() != Laid.Width || Atlas->Source.GetSizeY() != Laid.Height)
+		if (bNew || Print != Data.WordAtlasFingerprint || Atlas->Source.GetSizeX() != Laid.Width || Atlas->Source.GetSizeY() != Laid.Height
+			|| Atlas->CompressionSettings != (DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale))
 		{
 			const double Started = FPlatformTime::Seconds();
 			DreamCity::Words::FAtlas Drawn = Laid;
@@ -297,7 +298,9 @@ namespace DreamCity::Project
 			Atlas->Source.Init(Drawn.Width, Drawn.Height, 1, 1, TSF_G8, Drawn.Texels.GetData());
 			// One channel of distance, read as it is.
 			Atlas->SRGB = false;
-			Atlas->CompressionSettings = TC_Alpha;
+			Atlas->CompressionSettings = DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale;
+			// Each mip a plain mean of the one above: a cell's texels, on a grid of 128, never mixed with a neighbour's.
+			Atlas->MipGenSettings = TMGS_SimpleAverage;
 			Atlas->AddressX = TA_Clamp;
 			Atlas->AddressY = TA_Clamp;
 			Atlas->PostEditChange();

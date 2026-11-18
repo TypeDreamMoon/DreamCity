@@ -4,6 +4,7 @@
 
 #include "DreamCityNight.h"
 #include "DreamCityWeather.h"
+#include "DreamCityWords.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -25,6 +26,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
+#include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
@@ -121,6 +123,35 @@ namespace DreamCity::KitMeshes
 			"float film = wet * level * (0.55 + 0.45 * Sheet);\n"
 			"float pool = saturate((saturate(Puddles) - 1.0 + PuddleMask) * 10.0) * Weathered * level;\n"
 			"return float3(max(wet, pool), snow * Weathered, max(film, pool));\n");
+
+		// A word of a city's atlas (CreateWordsFunction): none of its own -- the material's default, a few texels -- or no cell,
+		// as it is drawn without words; else the distance read in its cell, half a texel of the mip it is read at in from the
+		// cell's edges, its glyphs inside its 0.5, their edge a pixel wide.
+		const FString WordsCode = FString(TEXT(
+			"uint w = 0;\n"
+			"uint h = 0;\n"
+			"Atlas.GetDimensions(w, h);\n"
+			"if (w <= 8 || Size.x <= 0.0 || Size.y <= 0.0)\n"
+			"{\n"
+			"    return Solid;\n"
+			"}\n"
+			"float2 texels = float2(w, h);\n"
+			"float2 uv = Origin + Local * Size;\n"
+			"float2 gx = ddx(uv);\n"
+			"float2 gy = ddy(uv);\n"
+			"float level = max(log2(max(max(length(gx * texels), length(gy * texels)), 1e-6)), 0.0);\n"
+			"float2 inset = min(0.5 * exp2(level) / texels, 0.5 * Size);\n"
+			"float2 at = clamp(uv, Origin + inset, Origin + Size - inset);\n"
+			"float d = Texture2DSampleGrad(Atlas, AtlasSampler, at, gx, gy).r;\n"
+			"float edge = max(fwidth(d), 1e-4) * 0.5;\n"
+			"float inside = all(Local >= 0.0) && all(Local <= 1.0) ? 1.0 : 0.0;\n"
+			"return inside * smoothstep(0.5 - edge, 0.5 + edge, d);\n"));
+
+		/** How a city's atlas of words is read (DreamCity::Words::bAtlasBC4): as BC4 is, or as G8 kept linear. */
+		EMaterialSamplerType WordsSampler()
+		{
+			return DreamCity::Words::bAtlasBC4 ? SAMPLERTYPE_Alpha : SAMPLERTYPE_LinearGrayscale;
+		}
 
 		/** A call of the weather's function (CreateWeatherFunction) in a material. */
 		UMaterialExpressionMaterialFunctionCall* CallWeather(UMaterial* Material, UMaterialFunction* Weather)
@@ -856,7 +887,97 @@ namespace DreamCity::KitMeshes
 		return Function;
 	}
 
-	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather)
+	UTexture2D* CreateNoWords(UObject* Outer, const FName Name)
+	{
+		UTexture2D* Texture = NewObject<UTexture2D>(Outer, Name, RF_Public | RF_Standalone);
+		const TArray<uint8> Nothing = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+		Texture->Source.Init(4, 4, 1, 1, TSF_G8, Nothing.GetData());
+		Texture->SRGB = false;
+		Texture->CompressionSettings = DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale;
+		Texture->MipGenSettings = TMGS_NoMipmaps;
+		Texture->PostEditChange();
+		return Texture;
+	}
+
+	UMaterialFunction* CreateWordsFunction(UObject* Outer, const FName Name, UTexture* NoWords)
+	{
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("A word of a city's atlas of words (City.md, The atlas of words): how much a point of its quad is inside its glyphs, "
+			"read in the cell Origin and Size say at Local; Solid with no atlas of its own or no cell.");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		int32 Priority = 0;
+		const auto Input = [&Make, &Priority](const FName InputName, const EFunctionInputType Type, const FVector4f& Default, const TCHAR* Description)
+		{
+			UMaterialExpressionFunctionInput* Expression = CastChecked<UMaterialExpressionFunctionInput>(Make(UMaterialExpressionFunctionInput::StaticClass()));
+			Expression->InputName = InputName;
+			Expression->InputType = Type;
+			Expression->PreviewValue = Default;
+			Expression->bUsePreviewValueAsDefault = true;
+			Expression->Description = Description;
+			Expression->SortPriority = Priority++;
+			return Expression;
+		};
+		UMaterialExpressionFunctionInput* Atlas = Input(TEXT("Atlas"), FunctionInput_Texture2D, FVector4f(0.0f), TEXT("The city's atlas of words; none of its own, Solid."));
+		UMaterialExpressionTextureObject* None = CastChecked<UMaterialExpressionTextureObject>(Make(UMaterialExpressionTextureObject::StaticClass()));
+		None->Texture = NoWords;
+		None->SamplerType = WordsSampler();
+		Atlas->Preview.Connect(0, None);
+		UMaterialExpressionFunctionInput* Local = Input(TEXT("Local"), FunctionInput_Vector2, FVector4f(0.0f), TEXT("Where the point falls in its word's cell, 0 to 1 across and down it."));
+		UMaterialExpressionFunctionInput* Origin = Input(TEXT("Origin"), FunctionInput_Vector2, FVector4f(0.0f), TEXT("The cell's top-left corner, a fraction of the atlas."));
+		UMaterialExpressionFunctionInput* Size = Input(TEXT("Size"), FunctionInput_Vector2, FVector4f(0.0f), TEXT("The cell's size, a fraction of the atlas; none, no cell."));
+		UMaterialExpressionFunctionInput* Solid = Input(TEXT("Solid"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("What it is with no atlas of its own or no cell: 1, a sign's letters drawn whole; 0, no word."));
+		UMaterialExpressionCustom* Read = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Read->Code = WordsCode;
+		Read->OutputType = CMOT_Float1;
+		Read->Description = TEXT("Word");
+		Read->Inputs.Reset();
+		for (const TPair<FName, UMaterialExpression*>& Each : { TPair<FName, UMaterialExpression*>(TEXT("Atlas"), Atlas), TPair<FName, UMaterialExpression*>(TEXT("Local"), Local),
+			TPair<FName, UMaterialExpression*>(TEXT("Origin"), Origin), TPair<FName, UMaterialExpression*>(TEXT("Size"), Size), TPair<FName, UMaterialExpression*>(TEXT("Solid"), Solid) })
+		{
+			FCustomInput& Added = Read->Inputs.AddDefaulted_GetRef();
+			Added.InputName = Each.Key;
+			Added.Input.Connect(0, Each.Value);
+		}
+		UMaterialExpressionFunctionOutput* Coverage = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+		Coverage->OutputName = TEXT("Coverage");
+		Coverage->Description = TEXT("How much of the point is inside its word's glyphs, 0 to 1, the edge a pixel wide.");
+		Coverage->A.Connect(0, Read);
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
+	}
+
+	/** A read of Words (CreateWordsFunction) in Material: of its WordsAtlas parameter, NoWords unless an instance gives its
+	 *  own, at the texture coordinates Local, Origin and Size; Solid, what it is with no atlas. Its Coverage. */
+	UMaterialExpressionMaterialFunctionCall* ReadWords(UMaterial* Material, UMaterialFunction* Words, UTexture* NoWords, const int32 Local, const int32 Origin, const int32 Size,
+		const float Solid)
+	{
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		UMaterialExpressionTextureObjectParameter* Atlas = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Atlas->ParameterName = DreamCity::Words::AtlasParameter;
+		Atlas->SamplerType = WordsSampler();
+		Atlas->Texture = NoWords;
+		UMaterialExpressionMaterialFunctionCall* Read = CastChecked<UMaterialExpressionMaterialFunctionCall>(Make(UMaterialExpressionMaterialFunctionCall::StaticClass()));
+		Read->SetMaterialFunction(Words);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Atlas, FString(), Read, TEXT("Atlas"));
+		for (const TPair<const TCHAR*, int32>& Each : { TPair<const TCHAR*, int32>(TEXT("Local"), Local), TPair<const TCHAR*, int32>(TEXT("Origin"), Origin),
+			TPair<const TCHAR*, int32>(TEXT("Size"), Size) })
+		{
+			UMaterialExpressionTextureCoordinate* Coordinates = CastChecked<UMaterialExpressionTextureCoordinate>(Make(UMaterialExpressionTextureCoordinate::StaticClass()));
+			Coordinates->CoordinateIndex = Each.Value;
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Coordinates, FString(), Read, Each.Key);
+		}
+		UMaterialExpressionConstant* What = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+		What->R = Solid;
+		UMaterialEditingLibrary::ConnectMaterialExpressions(What, FString(), Read, TEXT("Solid"));
+		return Read;
+	}
+
+	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather,
+		UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -1165,6 +1286,15 @@ namespace DreamCity::KitMeshes
 		UMaterialEditingLibrary::ConnectMaterialProperty(Roughness, RoughnessPin, MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
+		// A sign's letters read from its city's atlas of words: its quad's corners where they fall in the word's cell (its first
+		// texture coordinates, in metres as a surface's are, a cell 1 across) and the cell (its second and third), masked where
+		// the glyphs are not, clipped at their edge; whole with no atlas, as their triangles are.
+		if (Words)
+		{
+			UMaterialEditingLibrary::ConnectMaterialProperty(ReadWords(Material, Words, NoWords, 0, 1, 2, 1.0f), TEXT("Coverage"), MP_OpacityMask);
+			Material->BlendMode = BLEND_Masked;
+			Material->OpacityMaskClipValue = 0.5f;
+		}
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
 		// What draws it: kit pieces are instanced and Nanite. A game cannot add a usage to a material it loads, and
@@ -1610,7 +1740,7 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
-	UMaterial* CreateAdMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	UMaterial* CreateAdMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Words, UTexture* NoWords)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -1743,6 +1873,23 @@ namespace DreamCity::KitMeshes
 				{ TEXT("Saturation"), Scalar(TEXT("Saturation"), 0.85f) },
 				{ TEXT("Tint"), Tint },
 			});
+		// Its brand's word over it, in the ink its corners carry, where its city's atlas of words has it (CreateWordsFunction):
+		// its corners where they fall in the word's cell, the fourth texture coordinates, and the cell, the fifth and sixth;
+		// no word with no atlas, or no cell.
+		if (Words)
+		{
+			UMaterialExpressionComponentMask* Ink = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Ink->Input.Connect(0, Make(UMaterialExpressionVertexColor::StaticClass()));
+			Ink->R = true;
+			Ink->G = true;
+			Ink->B = true;
+			Ink->A = false;
+			UMaterialExpressionLinearInterpolate* Inked = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+			Inked->A.Connect(0, Picture);
+			Inked->B.Connect(0, Ink);
+			Inked->Alpha.Connect(0, ReadWords(Material, Words, NoWords, 3, 4, 5, 0.0f));
+			Picture = Inked;
+		}
 
 		// How brightly it gives light: Day by day, AtNight times the city's shops' factor at night, as Night goes between;
 		// switched off from OffFrom to OffTo, each face within half an hour of the others by its own random, its third
@@ -1855,6 +2002,11 @@ namespace DreamCity::KitMeshes
 	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather)
 	{
 		return MakeMaster(Outer, Name, true, Parameters, Weather);
+	}
+
+	UMaterial* CreateWordsMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Words, UTexture* NoWords)
+	{
+		return MakeMaster(Outer, Name, false, Parameters, Weather, Words, NoWords);
 	}
 
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FRoofLook& Look)
