@@ -38,6 +38,7 @@ bool FDreamCityAdMasterTest::RunTest(const FString& Parameters)
 	// The cell and the random its pictures' corners carry, and the atlas read with the face's own gradients.
 	TSet<int32> Channels;
 	bool bGradients = false;
+	bool bWhole = false;
 	for (const UMaterialExpression* Expression : Master->GetExpressions())
 	{
 		if (const UMaterialExpressionTextureCoordinate* Coordinates = Cast<UMaterialExpressionTextureCoordinate>(Expression))
@@ -47,10 +48,15 @@ bool FDreamCityAdMasterTest::RunTest(const FString& Parameters)
 		if (const UMaterialExpressionCustom* Custom = Cast<UMaterialExpressionCustom>(Expression))
 		{
 			bGradients |= Custom->Code.Contains(TEXT("Texture2DSampleGrad")) && Custom->Code.Contains(TEXT("ddx(uv)"));
+			// A cell read between corners that all carry 16 may come out 15.9999, a row up and a column over -- the cell of the
+			// first column a row up, wrapped round -- so the cells and the span are made whole first.
+			bWhole |= Custom->Code.Contains(TEXT("round(even ? Cells.x : Cells.y)")) && Custom->Code.Contains(TEXT("round(even ? Cells.y : Cells.x)"))
+				&& Custom->Code.Contains(TEXT("round(Span.x)"));
 		}
 	}
 	TestTrue(TEXT("it reads the face's place, its cells and its span and random"), Channels.Contains(0) && Channels.Contains(1) && Channels.Contains(2));
 	TestTrue(TEXT("with the face's own gradients"), bGradients);
+	TestTrue(TEXT("its cells and its span read whole"), bWhole);
 
 	// Its instances.
 	const auto Scalar = [](const UMaterialInstanceConstant* Instance, const TCHAR* Name)
