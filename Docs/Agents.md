@@ -64,6 +64,22 @@ people and vehicles come as many as it says, of the types it says; those about s
 third as busy at night, busier by shops and offices by day, quieter among homes and by works; a traffic a third as busy at
 night, busier by offices and works as they open and close.
 
+A crowd's sidewalks are not all alike, rules or none: each takes a share of `Density` by its length, as the city says in its
+`.dct` -- `Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6)`, what it
+does not say as here (`FDreamCityCrowdLevels`, `DreamCityCrowdLevels.h`; `UDreamCityData::Crowd`) -- and the rules' factors
+over it. A side street of two lanes or fewer, with no doors onto it, far from any station or crossing, takes 1; a street of
+four lanes or more `Main` times as much, straight between by its lanes, the lanes the city laid along it; each door into a
+shop onto its side of the street, to 100 m, `ShopDoors` more of that, each into a home `HomeDoors` (`City.md`, Ways out);
+at a station's way up `Station` more, less farther off, none 150 m away, and at a crossing `Crossing`, none 30 m away
+(`DreamCity::CrowdLevels::Base`). A sidewalk with shops on it loses as much of its crowd as `Night` says of its shops shut
+at the hour, by the table their fronts are lit by (`Kits.md`, Lit windows): all of it by day, less than half at midnight;
+a street of no shops none (`DreamCity::CrowdLevels::AtHour`). So a main street of shops by a station is busiest, a side street
+of homes quietest, and a shopping street empties as its shops shut, while `Density` stays how many come to a kilometre of
+the city's walkways and a project's rules keep their meaning. The traffic's lanes take no share of their own
+(`DreamCity.Crowd.Density.AStreetOfAHigherClassIsBusier`, `MoreShopDoorsMakeAStreetBusier`,
+`AtNightAShoppingStreetEmptiesAsItsShopsClose`, `NearAStationItIsBusier`). A crowd level that is negative, a `Night` over 1,
+or anything else said in `crowd(...)` is an error (DCT2006, DCT2004).
+
 ## The people the city knows
 
 Someone a crowd makes along a home -- a lot whose `Use` is `Home` -- is one of its residents (`GetResident`): as many as its

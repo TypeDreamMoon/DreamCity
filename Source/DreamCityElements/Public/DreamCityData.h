@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
+#include "DreamCityCrowdLevels.h"
 #include "DreamCityDeform.h"
 #include "DreamCityDoors.h"
 #include "DreamCityEnvironment.h"
@@ -629,6 +630,11 @@ public:
 	 *  the lights it stands (UDreamCityNightComponent). */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	FDreamCityNightLight NightLight;
+
+	/** How busy its sidewalks are, one to the next (Crowd = crowd(...) in the .dct): what its places share a crowd out by
+	 *  (FDreamCityPlaces::Density). */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityCrowdLevels Crowd;
 
 	/** The root every seed of the city derives from (DreamCity::SeedFor), for what draws its randomness from identities
 	 *  at run time as the bake did. */

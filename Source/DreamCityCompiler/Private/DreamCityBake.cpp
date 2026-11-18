@@ -349,6 +349,7 @@ namespace DreamCity::Project
 		Out.bKeepRight = City.Definition.bKeepRight;
 		Out.DistanceFields = City.Definition.DistanceFields;
 		Out.NightLight = City.Definition.NightLight;
+		Out.Crowd = City.Definition.Crowd;
 		Out.SeedRoot = Layout.SeedRoot;
 		Out.Traffic = Layout.Traffic;
 		Out.Transit = Layout.Transit;

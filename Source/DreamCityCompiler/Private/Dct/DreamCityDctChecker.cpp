@@ -789,6 +789,10 @@ namespace DreamCity::Dct
 						{
 							CompileNight(Statement);
 						}
+						else if (Statement.Name == TEXT("Crowd"))
+						{
+							CompileCrowd(Statement);
+						}
 						else if (Statement.Name == TEXT("PierLights"))
 						{
 							// A panel of light on each face of every pier holding a raised road or rail line up.
@@ -908,7 +912,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle and Brands"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle and Brands"), *Statement.Name));
 						}
 						break;
 
@@ -1225,6 +1229,35 @@ namespace DreamCity::Dct
 				if (Bound[3] && ReadWhole(ArgExpr(*Bound[3], TEXT("ShopLights")), TEXT("ShopLights"), 0, ShopLights, 256))
 				{
 					Light.ShopLights = static_cast<int32>(ShopLights);
+				}
+			}
+
+			/** Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6): how busy its
+			 *  sidewalks are one to the next, each not negative, Night up to 1; what is not given as it was. */
+			void CompileCrowd(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("crowd"))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Crowd is crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6): how much busier a main street, a door into a shop or a home to 100 m, a station's way up and a crossing make a sidewalk, and how much of a shopping street's crowd goes as its shops shut"));
+					return;
+				}
+				const TCHAR* const Names[] = { TEXT("Main"), TEXT("ShopDoors"), TEXT("HomeDoors"), TEXT("Station"), TEXT("Crossing"), TEXT("Night") };
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { Names[0], Names[1], Names[2], Names[3], Names[4], Names[5] }, Bound))
+				{
+					return;
+				}
+				Bound.SetNumZeroed(6);
+				FDreamCityCrowdLevels& Levels = City->Crowd;
+				float* const Values[] = { &Levels.Main, &Levels.ShopDoors, &Levels.HomeDoors, &Levels.Station, &Levels.Crossing, &Levels.Night };
+				for (int32 Index = 0; Index < 6; ++Index)
+				{
+					double Value = 0;
+					if (Bound[Index] && ReadBetween(Bound[Index], EDim::Scalar, Names[Index], 0.0, Index == 5 ? 1.0 : TNumericLimits<double>::Max(), Value))
+					{
+						*Values[Index] = static_cast<float>(Value);
+					}
 				}
 			}
 

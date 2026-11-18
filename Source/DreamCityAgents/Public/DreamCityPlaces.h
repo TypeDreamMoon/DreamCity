@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityCrowdLevels.h"
 #include "DreamCityId.h"
 #include "DreamCityPlaces.generated.h"
 
@@ -197,7 +198,9 @@ public:
 	/**
 	 * What Rules make of the walkways -- the lanes, bLanes -- at Hour: per walk edge or lane, the product of the density factors
 	 * of those that hold there, and the kinds' weights, KindWeights times the type weights of those that hold, each kind's type
-	 * KindTypes says. City names the districts.
+	 * KindTypes says. City names the districts. A walk edge's factor is its share of the crowd too, rules or none: busier along
+	 * a main street, with more doors onto it and nearer a station's way up or a crossing, and, as its shops shut, emptier
+	 * (UDreamCityData::Crowd, DreamCity::CrowdLevels).
 	 */
 	FDreamCityDensity Density(TConstArrayView<FDreamCityDensityRule> Rules, double Hour, bool bLanes, TConstArrayView<double> KindWeights,
 		TConstArrayView<int32> KindTypes, const FDreamCityId& City) const;
@@ -218,6 +221,12 @@ private:
 	/** Per walk edge and per lane, the lot along it (an index into the asset's lots); INDEX_NONE for none. */
 	TArray<int32> WalkLots;
 	TArray<int32> LaneLots;
+
+	/** Per walk edge, its share of a crowd to its length (DreamCity::CrowdLevels::Base), 1 for a crossing, and the doors into
+	 *  shops onto its side of its street; and the city's levels, for the hour. */
+	TArray<float> WalkBases;
+	TArray<int32> WalkShops;
+	FDreamCityCrowdLevels Levels;
 
 	/** The ways up to the stations, by station and side. */
 	TMap<TPair<int32, int32>, int32> Accesses;
