@@ -6,12 +6,15 @@
 // of four on each side of a street of shops, and each face of a shelter's lightboxes an ad's and a screen both; Showcase, over
 // the towers' district, a billboard on each corner tower's roof; Strict, none of them.
 
+#include "DreamCityDctCodes.h"
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLot.h"
 #include "DreamCityProject.h"
+#include "Engine/Texture2D.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Interfaces/IPluginManager.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -279,6 +282,22 @@ bool FDreamCityLibraryAdvertsTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("the island's billboards (%d), each with its face and every face with its board (%d towers not)"), Boards, Unmatched),
 		Boards > 0 && Unmatched == 0);
+
+	// The library's sample table: its atlas and the materials its pictures are drawn in, and on the island, which names it,
+	// a picture on every face.
+	TestNotNull(TEXT("the library's sample atlas"), LoadObject<UTexture2D>(nullptr, TEXT("/DreamCity/Ads/T_Ads_Town.T_Ads_Town")));
+	for (const TCHAR* Look : { TEXT("Paper"), TEXT("Back"), TEXT("Front") })
+	{
+		TestNotNull(FString::Printf(TEXT("and its %s material"), Look),
+			LoadObject<UMaterialInterface>(nullptr, *FString::Printf(TEXT("/DreamCity/Ads/MI_Ads_Town_%s.MI_Ads_Town_%s"), Look, Look)));
+	}
+	TestFalse(TEXT("every face on the island a picture of it"), Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Code == DreamCity::DctCodes::NoAdvert || Each.Code == DreamCity::DctCodes::AdvertsNotFound || Each.Code == DreamCity::DctCodes::AdvertOfNoBrand;
+	}) || Island.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Code == DreamCity::DctCodes::AdvertsNotFound || Each.Code == DreamCity::DctCodes::AdvertOfNoBrand;
+	}));
 	return true;
 }
 

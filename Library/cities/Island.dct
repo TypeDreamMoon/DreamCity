@@ -8,6 +8,7 @@
 // ground floors are shops of the town's brands, their signs along each street side's band (Brands.dcg).
 //
 // Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Island
+import "@dreamcity/grammars/Adverts.dcg";
 import "@dreamcity/grammars/Brands.dcg";
 import "@dreamcity/grammars/Kyoto.dcg";
 import "@dreamcity/grammars/NY_Tower.dcg";
@@ -19,7 +20,8 @@ city Island(Seed = 7)
     Settle = EastAsia;
     Brands = Town;
     // Posters on the towers' ground floors that have no shops, and over the business district a billboard on each corner
-    // tower's roof (City.md, Adverts).
+    // tower's roof, their pictures the library's sample of the town's brands (City.md, Adverts).
+    Adverts = TownAds;
     field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);
     Boundary = polygon(
         (341.3m, 0m), (337m, 44.4m), (319.1m, 85.5m), (293.4m, 121.5m),

@@ -1,0 +1,26 @@
+// The library's adverts table (City.md, Adverts; Grammar.md, Adverts tables): the pictures of its Town brands (Brands.dcg), every
+// one made up, in one 2048 texel sample atlas, /DreamCity/Ads/T_Ads_Town -- twelve brands' posters, two versions each, and two
+// chains' billboards -- for a city of Town's brands to show with Adverts = TownAds. Made with Tools/Ads from
+// Tools/Ads/specs/Town.json and Town_Ads1.json, the pictures by an image model (gpt-image-2.6-sunburst, some gpt-image-2.6);
+// a project makes its own at 4096 into its own content.
+adverts TownAds
+{
+    Brands = Town;
+    Atlas  = "/DreamCity/Ads/T_Ads_Town";
+    Grid   = (8, 4);
+    Pad    = 8;
+    ad Brindlo { Cells = (0, 1); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#4D3A2B"; }
+    ad KettleMoss { Cells = (2, 3); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#3D4C40"; }
+    ad Crumbhall { Cells = (4, 5); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#614C32"; }
+    ad Owlstop { Cells = (6, 7); Shape = (2, 3); Words = (0.08, 0.836, 0.84, 0.128); Ink = "#F3EFE7"; }
+    ad DailyTen { Cells = (8, 9); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#344F3D"; }
+    ad Petalwick { Cells = (10, 11); Shape = (2, 3); Words = (0.08, 0.76, 0.84, 0.18); Ink = "#563D45"; }
+    ad HanaMinue { Cells = (12, 13); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#58434A"; }
+    ad Wotori { Cells = (14, 15); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#433D34"; }
+    ad Nemuka { Cells = (16, 17); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#58372B"; }
+    ad SalviaCare { Cells = (18, 19); Shape = (2, 3); Words = (0.08, 0.76, 0.84, 0.18); Ink = "#344C46"; }
+    ad Duskmere { Cells = (20, 21); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#F3EFE7"; }
+    ad Marrowby { Cells = (22, 23); Shape = (2, 3); Words = (0.08, 0.836, 0.84, 0.128); Ink = "#F3EFE7"; }
+    ad Brindlo { Cells = (24); Span = (4, 1); Shape = (2, 1); Words = (0.05, 0.22, 0.42, 0.56); Ink = "#4D3A2B"; }
+    ad Owlstop { Cells = (28); Span = (4, 1); Shape = (2, 1); Words = (0.05, 0.22, 0.42, 0.56); Ink = "#F3EFE7"; }
+}

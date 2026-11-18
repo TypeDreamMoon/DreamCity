@@ -368,7 +368,9 @@ A property the table or an ad has not, or anything in it but an ad (`DCG2004`); 
 shape, words or ink that is not as said -- a cell past the grid, a span that does not start on a multiple of itself or runs
 past the grid, words outside the picture (`DCG2006`); a table with no name, brands, atlas or grid, or an ad in no cell
 (`DCG2005`); a property given twice (`DCG2007`); and a cell two ads take (`DCG2002`) are errors
-(`DreamCity.Adverts.ATableIsReadAndItsMistakesSaid`).
+(`DreamCity.Adverts.ATableIsReadAndItsMistakesSaid`). The library's, `@dreamcity/grammars/Adverts.dcg`'s `TownAds`, is the
+pictures of its `Town` brands, every one made up, in one 2048 texel sample atlas beside the materials they are drawn in,
+`/DreamCity/Ads`: twelve brands' posters, two versions each, and two chains' billboards; its island shows them.
 
 **Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
 (City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles, tables and presets (City.md, Presets) share one set of names, and are
