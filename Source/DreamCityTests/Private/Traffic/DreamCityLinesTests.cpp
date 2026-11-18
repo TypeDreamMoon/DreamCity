@@ -286,6 +286,51 @@ bool FDreamCityLinesSaidTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesMovedTest, "DreamCity.Traffic.Lines.AStopStandingFarFromWhereItIsDrawnIsSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLinesMovedTest::RunTest(const FString& Parameters)
+{
+	const auto Moved = [](const TArray<FDreamCityDiagnostic>& Diagnostics)
+	{
+		TArray<FString> Said;
+		for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
+		{
+			if (Diagnostic.Code == TEXT("DCT5706"))
+			{
+				Said.Add(Diagnostic.Message);
+			}
+		}
+		return Said;
+	};
+	// Each stop in the middle of a side, a long way from either corner: each stands where it is drawn, and nothing is said.
+	{
+		const FDreamCityLayout Layout = DreamCity::BuildCity(Compile(*this, Town).Definition);
+		const TArray<FString> Said = Moved(Layout.Diagnostics);
+		TestEqual(TEXT("stops where they are drawn: nothing said"), Said.Num(), 0);
+	}
+	// The south side's stop drawn 15 m short of the east avenue: its lane ends, the junction's cut and crossing before it,
+	// before that, and its vehicle stands at least 20 m short of the lane's end -- said, how far it stands, why, and where.
+	{
+		const FDreamCityCompiledCity City = Compile(*this, FString(Town).Replace(TEXT("stop Southside = (100m, 12m);"), TEXT("stop Southside = (185m, 12m);")));
+		const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+		const TArray<FString> Said = Moved(Layout.Diagnostics);
+		for (const FString& Each : Said)
+		{
+			AddInfo(Each);
+		}
+		TestEqual(TEXT("a stop drawn by a corner: said once"), Said.Num(), 1);
+		if (Said.Num() == 1)
+		{
+			TestTrue(TEXT("naming the stop and where it is drawn"), Said[0].Contains(TEXT("stop Southside, drawn at (185 m, 12 m)")));
+			TestTrue(TEXT("why: drawn within 20 m of its lane's end, or past it"), Said[0].Contains(TEXT("within 20 m of its lane's end")) || Said[0].Contains(TEXT("past its lane's end")));
+			TestTrue(TEXT("and where its vehicle's front stands"), Said[0].Contains(TEXT("a vehicle's front at (")));
+		}
+		TestTrue(TEXT("the line still runs, the stop with it"), Layout.Traffic.Lines.Num() == 1 && Layout.Traffic.Lines[0].Stops.Num() == 4);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStopPiecesTest, "DreamCity.Traffic.Lines.AStopsStretchOfSidewalk",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

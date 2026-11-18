@@ -92,6 +92,7 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
 | `DCT5703` | Warning | a station is asked for more than 50 m from its line |
 | `DCT5704` | Warning | a line is shorter than a platform of its class: its stations stand at its middle |
 | `DCT5705` | Warning | a road crosses a station's platforms on the ground: move the station or the road |
+| `DCT5706` | Warning | a bus or tram stop stands more than 6 m along its road from where it is drawn: its road between two junctions is too short for a vehicle to stand where it is drawn, or it is drawn by or in a junction; said with where it stands |
 
 ## Baked
 
@@ -315,7 +316,11 @@ the shortest way they can to each next stop, through side streets if they must. 
 near: of the nearest six, each road each way, the one that makes the whole round shortest, each metre off where it is
 drawn counting three -- so a line drawn along an avenue keeps to it, and does not turn into a side street for a stop; a vehicle stands there with its front abreast of where it is
 drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than 20 m; on a lane too short
-for both, with its back 3 m past the lane's start, clear of the crossing there, as far as its stop line lets it. People wait for it
+for both, with its back 3 m past the lane's start, clear of the crossing there, as far as its stop line lets it. One whose
+vehicle stands more than half its stretch (6 m) along the road from where it is drawn is said, `DCT5706`, with why -- its
+road between two junctions shorter than the 45 m those want, or it drawn within 25 m of its lane's start, within 20 m of its
+end, or past it in the junction there -- and where the vehicle's front stands, to draw it there or on a longer stretch
+(`DreamCity.Traffic.Lines.AStopStandingFarFromWhereItIsDrawnIsSaid`). People wait for it
 on the sidewalk beside its doors, 1.2 m in from the kerb or halfway across a narrower sidewalk. The way from each stop to the
 next is the shortest along the lanes and through the junctions: a bus moves over to the lane beside its own where it must --
 to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further; a tram never
