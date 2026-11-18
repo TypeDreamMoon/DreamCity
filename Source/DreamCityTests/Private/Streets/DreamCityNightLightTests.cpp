@@ -178,6 +178,15 @@ namespace DreamCityNightLightTests
 			Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGlow")), Out.Glow);
 			Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightShare")), Out.Share);
 			Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGroup")), Out.Group);
+			// A screen, a lightbox and an advertisement's picture: AtNight times the city's shops' factor, every one of the
+			// library's lit until after midnight.
+			float AtNight = 0.0f;
+			if (Out.Glow <= 0.0f && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("AtNight")), AtNight) && AtNight > 0.0f)
+			{
+				Out.Glow = AtNight;
+				Out.Share = 1.0f;
+				Out.Group = DreamCity::Night::ShopGroup;
+			}
 		}
 		return Out;
 	}
