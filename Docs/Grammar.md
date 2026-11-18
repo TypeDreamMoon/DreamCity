@@ -341,8 +341,8 @@ there is not or a `Chain` neither true nor false (`DCG2006`), a brand that sells
 and a brand given twice (`DCG2007`) are errors (`DreamCity.Signs.Brands.ATableIsReadAndItsMistakesSaid`).
 
 **Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
-(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles, tables and presets (City.md, Presets) share one set of names, and are
-imported alike. Its statements are written as a `.dct`'s are:
+(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles and tables share one set of names, and are
+imported alike -- presets (City.md, Presets) have names of their own. Its statements are written as a `.dct`'s are:
 
 ```text
 settle NYC

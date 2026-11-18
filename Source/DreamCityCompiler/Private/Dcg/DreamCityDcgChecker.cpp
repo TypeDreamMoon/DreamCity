@@ -2533,7 +2533,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Settle.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Settle.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Settle.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables and brands tables share one set of names"), *Settle.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -2559,7 +2559,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Brands.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Brands.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Brands.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables and brands tables share one set of names"), *Brands.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -2575,7 +2575,8 @@ namespace DreamCity::Dcg
 		}
 
 		// A preset is what a city says of itself, kept as written for the city that takes it to read as its own (City.md,
-		// Presets); it shares the names too, after every table, so that one named as a table is said here.
+		// Presets). Its name is its own: a preset is only ever named by a city's Preset = Name, so a grammar or a table may be
+		// called as one is, and only two presets of a name are one too many.
 		for (const FAstPreset& Preset : File.Presets)
 		{
 			if (Preset.Name.IsEmpty())
@@ -2584,10 +2585,10 @@ namespace DreamCity::Dcg
 				continue;
 			}
 			const FName Name(Preset.Name);
-			if (Result.Find(Name) || Result.Presets.ContainsByPredicate([Name](const FDreamCityPresetSource& Each) { return Each.Name == Name; }))
+			if (Result.Presets.ContainsByPredicate([Name](const FDreamCityPresetSource& Each) { return Each.Name == Name; }))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Preset.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Preset.Name));
+					FString::Printf(TEXT("preset %s is defined twice"), *Preset.Name));
 				continue;
 			}
 			if (Preset.Statements.Top.IsEmpty() || Preset.BodyEnd < Preset.BodyBegin)
@@ -2613,7 +2614,7 @@ namespace DreamCity::Dcg
 			const FSourcePos Body = Lines.At(Preset.BodyBegin);
 			Out.Line = Body.Line;
 			Out.Column = Body.Column;
-			Result.GrammarPositions.Add(Name, { Preset.Pos.Line, Preset.Pos.Column });
+			Result.PresetPositions.Add(Name, { Preset.Pos.Line, Preset.Pos.Column });
 		}
 
 		Result.Diagnostics.StableSort([](const FDreamCityDiagnostic& A, const FDreamCityDiagnostic& B)

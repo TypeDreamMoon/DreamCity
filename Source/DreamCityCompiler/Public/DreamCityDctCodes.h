@@ -48,6 +48,9 @@ namespace DreamCity::DctCodes
 	/** A grammar a district, a landmark or a wall builds lots with reads near.* or vista, which read as nothing near there: a
 	 *  building is built before the city knows its ways out. */
 	inline const TCHAR* const BuildingReadsNodes = TEXT("DCT2100");
+	/** A preset of the city's own, imported from anywhere but the library, named as one of the library's (@dreamcity): the
+	 *  city's own is the one Preset takes, the library's hidden (info). */
+	inline const TCHAR* const PresetHidden = TEXT("DCT2105");
 	/** What a rule of play did: the lots it kept open, the cover it found and laid, the pieces it lowered away (info). */
 	inline const TCHAR* const RulePlayed = TEXT("DCT9002");
 

@@ -30,7 +30,8 @@ struct DREAMCITYCOMPILER_API FDreamCityDcgResult
 {
 	TArray<FDreamCityGrammarIR> Grammars;
 
-	/** Its presets, which share the grammars' names. */
+	/** Its presets, by names of their own: a preset is only ever named by a city's Preset = Name, so a grammar, a profile or
+	 *  a table may be called as one is. */
 	TArray<FDreamCityPresetSource> Presets;
 
 	TArray<FDreamCityDiagnostic> Diagnostics;
@@ -41,6 +42,9 @@ struct DREAMCITYCOMPILER_API FDreamCityDcgResult
 	 *  with others, to say a problem with either there. */
 	TMap<FName, FDreamCitySourcePosition> GrammarPositions;
 	TMap<FName, FDreamCitySourcePosition> KitPositions;
+
+	/** By preset: where the file declares it. */
+	TMap<FName, FDreamCitySourcePosition> PresetPositions;
 
 	bool HasErrors() const;
 	const FDreamCityGrammarIR* Find(FName Grammar) const;
