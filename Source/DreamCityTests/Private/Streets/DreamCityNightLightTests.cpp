@@ -358,7 +358,8 @@ bool FDreamCityNightLightShareTest::RunTest(const FString& Parameters)
 {
 	// At ten at night, as the library lights it: on the island as a whole, and along the night town's shopping street --
 	// between the streets behind it, 50 m either side -- the street lamps a tenth to a quarter of the light, the shops and
-	// their signs more than the windows. The night town's homes, as homes are, are lit mostly by their street lamps: said.
+	// their signs more than the windows, as they are over the night town as a whole. The night town's homes, as homes are, are
+	// lit mostly by their street lamps: said.
 	const auto Say = [this](const TCHAR* What, const FLight& Light)
 	{
 		const double Lamps = Light.Total() > 0.0 ? Light.Lamps / Light.Total() : 0.0;
@@ -380,7 +381,10 @@ bool FDreamCityNightLightShareTest::RunTest(const FString& Parameters)
 		const FLight Street = LightOf(*Town, 22.0, [](const FVector& At) { return FMath::Abs(At.Y) < 5000.0; });
 		Held(TEXT("the night town's shopping street"), Street, Say(TEXT("the night town's shopping street"), Street));
 		Say(TEXT("the night town's homes"), LightOf(*Town, 22.0, [](const FVector& At) { return FMath::Abs(At.Y) >= 5000.0; }));
-		Say(TEXT("the night town"), LightOf(*Town, 22.0));
+		// The town as a whole, its homes lit by their lamps, still the shops' and their signs' more than the windows'.
+		const FLight Whole = LightOf(*Town, 22.0);
+		Say(TEXT("the night town"), Whole);
+		TestTrue(TEXT("the night town: the shops and their signs more than the windows"), Whole.Shops > Whole.Windows);
 	}
 	return true;
 }

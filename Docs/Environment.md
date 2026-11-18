@@ -111,5 +111,10 @@ the street lamps give 21% of the island's light and 21% of the night town's shop
 and the shops and their signs more than the windows in both (3.2 against 0.8 million lumens, and 0.59 against 0.18); in the
 night town's homes, as in homes anywhere, the street lamps give most of it, 69%
 (`DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). It is a measure of the share of each, not of how
-bright any of it looks: the lights stand as bright as lamps are, while the faces' glows are set for the view, a little
-brighter than they would be at the darkness the view's exposure sets.
+bright any of it looks: the lights stand as bright as lamps are, while the faces' glows are set for the view -- luminances
+after the exposure the view's darkness sets, a lit window some 12 lumens where one gives a few hundred. Where light counted
+as it is in the world is wanted, it is the faces' glows that change, not the lights: the city's `Windows` some 30 times and
+`Shops` some 10 for its fronts and signs (which scales its shops' lights too, so their `ShopIntensity` a tenth), or the
+library's `NightGlow`s themselves (`Kits.md`; `DreamCityKitMaterials.cpp`: glass 2.5, pale glass 2, shoji 1.2, neon 12, a
+brand's 18), with the view's exposure brought down to match; then the street lamps' share falls to a few percent and the
+picture is far brighter, so it is not done.
