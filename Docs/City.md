@@ -1297,8 +1297,10 @@ says at run time, and its materials draw (`Environment.md`, The weather it is dr
 each terrace of a terraced park as a park of its own. Open ground runs to the middles of the roads round its block, as the
 block does, and is paved so, the roads drawn over it; what is dressed of it is what lies inside its block's street lines
 (`FDreamCityLayout::BlockLand`: the block less what its streets, its dead ends and their junctions pave and walk on, as its lots
-are cut), so nothing its grammar lays stands on a sidewalk, a carriageway or a junction
-(`DreamCity.City.Parks.WhatOpenGroundsGrammarLaysAtItsEdgesStandsInsideTheStreetLines`). Each piece of that is expanded as a
+are cut, and less the footprint of each landmark standing in it), so nothing its grammar lays stands on a sidewalk, a
+carriageway or a junction (`DreamCity.City.Parks.WhatOpenGroundsGrammarLaysAtItsEdgesStandsInsideTheStreetLines`), or in a
+landmark: paved under a landmark's footprint as round it, it is dressed round it alone
+(`DreamCity.City.Parks.WhatOpenGroundsGrammarLaysWhereALandmarkStandsIsLeftOut`). Each piece of that is expanded as a
 lot of its own, in no block's lots (its `Use` `Plaza` or `Park`, its edges all sides, `lot.inner` 1, its identity and its seed
 its own -- a piece after the largest `H(Lot, the ground's identity, "piece", k)`; a sliver under a square metre is none), at
 the height it is drawn at, without the points the cut leaves a hair apart or straight on between their neighbours, for a

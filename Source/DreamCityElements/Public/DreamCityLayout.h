@@ -237,8 +237,8 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	 *  Not kept in the asset. */
 	TArray<FDreamCityOpenLand> OpenLand;
 
-	/** Each block inside its street lines, as its lots were cut from it (FDreamCityBlockLand): what open public ground in it is
-	 *  dressed on. Not kept in the asset. */
+	/** Each block inside its street lines, as its lots were cut from it (FDreamCityBlockLand), less the footprints of the
+	 *  landmarks standing in it: what open public ground in it is dressed on. Not kept in the asset. */
 	TArray<FDreamCityBlockLand> BlockLand;
 
 	/** The ground round the buildings, once they have grown, where their districts dress it (DreamCityYards.h): each lot's yards
