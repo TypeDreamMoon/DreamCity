@@ -1230,8 +1230,9 @@ atlas with the table that names them, and `UnrealEditor-Cmd <project> -run=Dream
 
 Each face marked `point("ad", Size = (w, h))` (Grammar.md, Ads) shows one picture (`DreamCity::Adverts`,
 `DreamCityAdverts.h`). Of the ads of its tables of a brand of its brands table whose picture's shape is near its own -- the
-log of the ratio of their proportions no more than 0.35, so a poster's 2:3 face shows no 2:1 billboard, and a shelter's lightbox,
-1.16 m by 1.98 m, a poster -- and of the brand its `Ad` wants -- its lot's brand for `Shop`, any where the lot is of none -- it
+log of the ratio of their proportions no more than 0.35 where the face is the wider, so that the words at the picture's top or
+bottom stay on it, and 0.5 where it is the narrower, the picture's middle shown; so a poster's 2:3 face shows no 2:1 billboard, a
+square face no poster, and a shelter's lightbox, 1.16 m by 1.98 m, and its end, 0.82 m by 1.98 m, a poster -- and of the brand its `Ad` wants -- its lot's brand for `Shop`, any where the lot is of none -- it
 shows the one H(its identity, "ad") draws, kept off the brand of an earlier face of the same building or piece of street within
 10 m while another is left, so the four faces of a shelter or the two posters of a wall are of four and two brands; and of the
 ad's versions H(its identity, "ad/version")'s. All of it from identities: a face moved or another taken away changes no other

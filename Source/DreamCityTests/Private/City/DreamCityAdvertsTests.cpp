@@ -262,6 +262,7 @@ bool FDreamCityAdvertsChooseTest::RunTest(const FString& Parameters)
 	FDreamCityGrammarPoint Door = Face(FVector(25000, 0, 0), FVector2D(100, 200), 16);
 	Door.Tags = { TEXT("door") };
 	Points.Add(Door);
+	Points.Add(Face(FVector(30000, 0, 200), FVector2D(82, 198), 17));
 	const TArray<FDreamCityAdPick> Picks = Choose(Points, Hana, Tables, Town);
 	const auto BrandOf = [&Tables](const FDreamCityAdPick& Pick) { return Pick.IsSet() ? Tables[0].Ads[Pick.Ad].Brand : FName(); };
 	TestTrue(TEXT("a poster's face a poster"), Picks[0].IsSet() && FMath::IsNearlyEqual(ShapeOf(Tables[0], Tables[0].Ads[Picks[0].Ad]), 2.0 / 3.0));
@@ -270,6 +271,8 @@ bool FDreamCityAdvertsChooseTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("one brand's that brand's"), BrandOf(Picks[3]) == TEXT("Lumen") && Picks[3].Ad == 0);
 	TestFalse(TEXT("a square face none"), Picks[4].IsSet());
 	TestFalse(TEXT("a point no ad none"), Picks[5].IsSet());
+	TestTrue(TEXT("a shelter's end, 0.82 m by 1.98 m, narrower, a poster still, its middle"), Picks[6].IsSet()
+		&& FMath::IsNearlyEqual(ShapeOf(Tables[0], Tables[0].Ads[Picks[6].Ad]), 2.0 / 3.0));
 	TestTrue(TEXT("a version of its ad's"), Picks[0].Version >= 0 && Picks[0].Version < Tables[0].Ads[Picks[0].Ad].Cells.Num());
 
 	// From identity alone: chosen again, the same; a face moved, or another taken away, changes no other.

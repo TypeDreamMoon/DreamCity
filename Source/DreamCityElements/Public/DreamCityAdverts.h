@@ -21,8 +21,11 @@ namespace DreamCity::Adverts
 	inline constexpr double WordsLift = 1.0;
 
 	/** How far apart a face's proportions and a picture's may be -- the size of the log of their ratio -- for the face to show
-	 *  it: a poster's 2:3 face shows no 2:1 billboard, a shelter's lightbox, 0.59, a 2:3 poster. */
+	 *  it: where the face is the wider, ShapeTolerance, the picture's words at its top or bottom kept on it, so a square face
+	 *  shows no 2:3 poster; where it is the narrower, NarrowTolerance, the middle of the picture across, at least 61% of it.
+	 *  A poster's 2:3 face shows no 2:1 billboard; a shelter's lightbox, 0.59, a 2:3 poster, and its end, 0.41, too. */
 	inline constexpr double ShapeTolerance = 0.35;
+	inline constexpr double NarrowTolerance = 0.5;
 
 	/** How near another face of the same building or piece of street stands, cm, to keep a face off its brand. */
 	inline constexpr double Neighbours = 1000.0;
@@ -44,7 +47,7 @@ namespace DreamCity::Adverts
 
 	/**
 	 * Which picture each of Points shows, by its place among them: of each that is an ad's face (Grammar::AdTag) with a Size,
-	 * of the ads of Tables of a brand of Brands whose shape is within ShapeTolerance of the face's, those its Ad says --
+	 * of the ads of Tables of a brand of Brands whose shape is near enough the face's (ShapeTolerance, NarrowTolerance), those its Ad says --
 	 * Shop's brand's where it says Shop and there is one, else any -- the one H(its identity, "ad") draws, not of the brand of
 	 * an earlier face among Points within Neighbours where another is left, and of its versions H(its identity, "ad/version")'s.
 	 * None for any other point, or where no ad fits it.

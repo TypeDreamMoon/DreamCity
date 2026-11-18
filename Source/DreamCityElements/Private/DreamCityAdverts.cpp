@@ -97,7 +97,7 @@ namespace DreamCity::Adverts
 					{
 						const FDreamCityAd& Each = Tables[Table].Ads[Ad];
 						if (!Each.Cells.IsEmpty() && FindBrand(Brands, Each.Brand) && (Brand.IsNone() || Each.Brand == Brand)
-							&& FMath::Abs(FMath::Loge(Face / ShapeOf(Tables[Table], Each))) <= ShapeTolerance)
+							&& FMath::Loge(Face / ShapeOf(Tables[Table], Each)) <= ShapeTolerance && FMath::Loge(Face / ShapeOf(Tables[Table], Each)) >= -NarrowTolerance)
 						{
 							Fit.Add(FIntPoint(Table, Ad));
 						}
