@@ -396,8 +396,10 @@ or block (`DCG2004`), a wrong value (`DCG2006`), one given twice (`DCG2007`), a 
 least -- 1.2 m where it says not; nothing is drawn. Once the city's dressing is settled, each walk is looked at across every
 50 cm of it: where a piece of the dressing stands in it, that is said (`DCG5070`, a warning), and where what is left clear
 across it is narrower than `Min`, that too (`DCG5071`) -- each once for the walk() however many walks it marked, counting
-the places and saying where the first is (`DreamCity.Settle.AWalkTooNarrowIsSaid`). A city settled by no table checks no
-walks.
+the places and saying where the first is (`DreamCity.Settle.AWalkTooNarrowIsSaid`). A piece that reaches no more than a
+centimetre into a walk, across it or along it, only touches it and takes none of it -- a tree's pit flush with the way, a
+walk stopping where a bench begins (`DreamCity::SettleTouch`; `DreamCity.Settle.WhatOnlyTouchesAZoneOrAWalkTakesNoneOfIt`).
+A city settled by no table checks no walks.
 
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round

@@ -140,4 +140,29 @@ bool FDreamCityLibraryStopsLampsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryStopsDoorsTest, "DreamCity.Library.Stops.AShelterStandsBeforeTheShopsDoorsUnderEitherTable",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLibraryStopsDoorsTest::RunTest(const FString& Parameters)
+{
+	// Shops along the collector, a door onto it every 12 to 16 m: what keeps a door's way clear reaches across the sidewalk no
+	// farther than the walk, the shelters by the kerb beyond it.
+	const TCHAR* const Shops = TEXT("Lots = subdivide(Frontage = 12m .. 16m, MaxDepth = 20m, MinArea = 80m2); Height = 12m .. 20m; Grammar = NY_Tower; Use = Office;");
+	for (const TCHAR* Settle : { TEXT("NYC"), TEXT("EastAsia") })
+	{
+		const FStood With = Build(*this, Settle, Shops, true);
+		const FStood Without = Build(*this, Settle, Shops, false);
+		if (!With.bBuilt || !Without.bBuilt)
+		{
+			continue;
+		}
+		AddInfo(FString::Printf(TEXT("%s: %d stops, %d shelters, %d screens; %d lamps, %d with no stops"), Settle, With.Stops, With.Shelters, With.Screens, With.Lamps, Without.Lamps));
+		TestEqual(FString::Printf(TEXT("%s: every stop dressed"), Settle), With.Stops, 8);
+		TestEqual(FString::Printf(TEXT("%s: a shelter at every stop, before the shops' doors"), Settle), With.Shelters, With.Stops);
+		TestEqual(FString::Printf(TEXT("%s: each shelter's four screens with it"), Settle), With.Screens, 4 * With.Shelters);
+		TestEqual(FString::Printf(TEXT("%s: every lamp standing as with no stops"), Settle), With.Lamps, Without.Lamps);
+	}
+	return true;
+}
+
 #endif
