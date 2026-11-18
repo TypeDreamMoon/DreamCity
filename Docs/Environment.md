@@ -134,9 +134,9 @@ down, full within `InnerConeAngle` and fading as the engine fades a spot light -
 two cones' cosines -- to none at `OuterConeAngle`, so it sends out 2 pi (1 - cos inner + (cos inner - cos outer) / 3)
 times its candelas (`DreamCity::Night::SpotFlux`): a street lamp some 3100 lumens, at 3600 candelas and 20 and 45 degrees,
 where shining every way it would send out 4 pi times as many. Counted so, at ten at night and each factor 1, the street
-lamps give 16% of the island's light and 15% of the night town's shopping street's (`@dreamcity/cities/Night`), and the
-shops and their signs more than the windows in both (2.7 against 0.8 million lumens, and 0.51 against 0.18); in the night
-town's homes, as in homes anywhere, the street lamps give most of it, 62%
+lamps give 16% of the island's light and 22% of the night town's shopping street's (`@dreamcity/cities/Night`), and the
+shops and their signs more than the windows in both (2.7 against 0.8 million lumens, and 0.50 against 0.19); in the night
+town's homes, as in homes anywhere, the street lamps give most of it, 61%
 (`DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). It is a measure of the share of each, not of how
 bright any of it looks: the lights stand as bright as lamps are, while the faces' glows are set for the view -- luminances
 after the exposure the view's darkness sets, a lit window some 12 lumens where one gives a few hundred. Where light counted

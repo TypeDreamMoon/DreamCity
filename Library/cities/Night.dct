@@ -18,9 +18,13 @@ city Night(Seed = 21)
 
     network {
         High = line((-170m, 0m), (170m, 0m), Class = Main);
-        // A street behind it on either side, closing the main street's blocks off from the homes'.
+        // A street behind it on either side, closing the main street's blocks off from the homes'; and two across it, each
+        // crossing it whole, so that each stretch of it between them is long enough for its lamps and trees -- streets
+        // coming into it from either side apart would leave it stretches too short for either.
         North = line((-170m, 50m), (170m, 50m), Class = Street);
         South = line((-170m, -50m), (170m, -50m), Class = Street);
+        West  = line((-60m, -50m), (-60m, 50m), Class = Street);
+        East  = line((60m, -50m), (60m, 50m), Class = Street);
 
         class Main   { Width = 16m; Sidewalk = 4m; Lanes = 4; Priority = 3; Corner = 8m; Crossing = 4m; Profile = Boulevard; Corners = StreetCorner; }
         class Street { Width = 10m; Sidewalk = 2.5m; Priority = 1; Corner = 5m; Crossing = 3m; Profile = Street; Corners = StreetCorner; }
@@ -29,7 +33,7 @@ city Night(Seed = 21)
     // Along the main street: shops on the ground floors of blocks of flats and offices.
     district Shops {
         Where   = dist(High) < 45m;
-        Fill    = grid(Cell = (70m, 60m), Class = Street);
+        Fill    = none;
         Lots    = subdivide(Frontage = 16m .. 28m, MaxDepth = 26m, MinArea = 120m2);
         Height  = 36m .. 60m;
         Grammar = NY_Tower;
