@@ -12,8 +12,10 @@ every piece, for the bake and for everything after it.
 profile marked (`Grammar.md`, Points), on its lot or its road; and, on every lot that is built, or for something, and
 marked no door, a door the bake made in the middle of its front, at the line its building stands back to -- an inner lot's
 on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Among them is what is no
-place to go to, which what reads them tells by its tags: a rail along a kerb (`barrier`), a signal head (`signal`), and a
-lamp (`light`), a street's or, on its lot, one over a shop's front, which the night lights (By night, below). A city grown at
+place to go to, whose tags one list holds, `DreamCity::Places::NotPlaces` (`DreamCityPlaces.h`): a rail along a kerb
+(`barrier`), a signal head (`signal`), and a lamp (`light`), a street's or, on its lot, one over a shop's front, which the
+night lights (By night, below). A feature that marks a point for anything but people and vehicles to go to -- a screen, a
+light -- adds its tag to that list, or the crowd and the traffic are sent to it. A city grown at
 run time grows its buildings' meshes again but keeps the points the bake kept, so its lamps are the bake's. Each lot keeps
 what it is for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
 

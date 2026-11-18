@@ -46,6 +46,20 @@ namespace DreamCityPlacesPrivate
 	}
 }
 
+namespace DreamCity::Places
+{
+	TConstArrayView<FName> NotPlaces()
+	{
+		static const FName Tags[] = { DreamCity::PointTags::Barrier, DreamCity::PointTags::Signal, DreamCity::PointTags::Light };
+		return Tags;
+	}
+
+	bool IsPlace(const FDreamCityPoint& Point)
+	{
+		return !NotPlaces().ContainsByPredicate([&Point](const FName Tag) { return Point.HasTag(Tag); });
+	}
+}
+
 FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityWalkGraph& Walks, const FDreamCityLaneGraph& Lanes)
 {
 	using namespace DreamCityPlacesPrivate;
@@ -63,8 +77,8 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 	for (int32 Index = 0; Index < City.Points.Num(); ++Index)
 	{
 		const FDreamCityPoint& Point = City.Points[Index];
-		// A rail along a kerb is no place to go to, nor a lamp -- a street's, or one over a shop's front, on its lot.
-		if (Point.HasTag(DreamCity::PointTags::Barrier) || Point.HasTag(DreamCity::PointTags::Light))
+		// A rail along a kerb is no place to go to, nor a signal head, nor a lamp: what NotPlaces lists.
+		if (!DreamCity::Places::IsPlace(Point))
 		{
 			continue;
 		}

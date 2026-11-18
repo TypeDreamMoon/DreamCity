@@ -530,6 +530,8 @@ namespace DreamCity::PointTags
 	inline const FName Wire(TEXT("wire"));
 	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
 	inline const FName Light(TEXT("light"));
+	/** A traffic signal's head, which a street or corner profile marks where its lamps stand (DreamCitySignalLamps.h). */
+	inline const FName Signal(TEXT("signal"));
 	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
 	 *  and keeps no point there (DreamCity::Lettering). */
 	inline const FName Name(TEXT("name"));
@@ -662,9 +664,9 @@ public:
 	TArray<FDreamCityInstanceGroup> StreetPieces;
 
 	/** The places people and vehicles go to (FDreamCityPoint): what the grammars and street profiles marked with point(...),
-	 *  and the doors and entries the bake made where they marked none. Among them what is no place to go to, which what
-	 *  reads them tells by its tags: a rail along a kerb (barrier), a signal head (signal), and a lamp (light) -- a street's,
-	 *  or one over a shop's front, on its lot -- that the night lights (UDreamCityNightComponent). */
+	 *  and the doors and entries the bake made where they marked none. Among them what is no place to go to, whose tags
+	 *  DreamCity::Places::NotPlaces lists: a rail along a kerb, a signal head, and a lamp -- a street's, or one over a shop's
+	 *  front, on its lot -- that the night lights (UDreamCityNightComponent). */
 	UPROPERTY()
 	TArray<FDreamCityPoint> Points;
 

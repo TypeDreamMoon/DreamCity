@@ -120,6 +120,21 @@ struct FDreamCityPlace
  * is in, each with where it is reached on foot and by road; and, along each walkway and lane, what the lots there are for
  * and the district they are in. Built once for a baked city and only read after: share it.
  */
+struct FDreamCityPoint;
+
+namespace DreamCity::Places
+{
+	/**
+	 * The tags of a point of the asset that is no place to go to, whatever else it says: a rail along a kerb (barrier), a
+	 * signal head (signal), a lamp (light) -- a street's, or one over a shop's front. A feature that marks a point for
+	 * anything but people and vehicles to go to -- a screen, a light -- adds its tag here (Runtime.md, What the asset keeps).
+	 */
+	DREAMCITYAGENTS_API TConstArrayView<FName> NotPlaces();
+
+	/** Whether people and vehicles go to Point: none of its tags is one NotPlaces lists. */
+	DREAMCITYAGENTS_API bool IsPlace(const FDreamCityPoint& Point);
+}
+
 class DREAMCITYAGENTS_API FDreamCityPlaces
 {
 public:
