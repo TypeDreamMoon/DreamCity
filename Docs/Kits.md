@@ -709,8 +709,9 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
   modelled in it), Leaves, LeavesAutumn (a street tree's crown in autumn), Lens, Litter (a matte card for a kit's colours to tint), Snow (a heap of it by a kerb), and a modern city's Ceramic (nearly white,
-  for a kit's colours to tint), PaleGlass, Aluminium, and Pane (a pane of glass with nothing lit behind it -- a shelter's
-  sides, an escalator's balustrade -- PaleGlass by day, dark at night) -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  for a kit's colours to tint), PaleGlass, Aluminium, Pane (a pane of glass with nothing lit behind it -- a shelter's
+  sides, an escalator's balustrade -- PaleGlass by day, dark at night) and Showcase (a window lit from inside all night, a
+  vending machine's -- PaleGlass by day) -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
   `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
   coordinates are positions projected along a face's main axis, in metres.
@@ -722,9 +723,9 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
   gives its corners, from its identity, in their colour's alpha -- white otherwise; a building's window as the hour and what it
   is for say instead, in a colour of its own (Lit windows, above). A street lamp's `Lens` lights at night, every one; two windows in five
-  of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white -- a vending machine's window too, lit from inside
-  -- and half the rooms behind `Shoji`; a `Pane` never, a shelter lit by its advertisements alone
-  (`DreamCity.Night.GlassWithNothingLitBehindItGivesNoLight`). Five
+  of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`; a vending
+  machine's `Showcase` every one, in the offices' white; a `Pane` never, nor a lift's glass, of its look (`MI_LiftGlass`),
+  a shelter lit by its advertisements alone (`DreamCity.Night.GlassWithNothingLitBehindItGivesNoLight`). Five
   materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
   name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).

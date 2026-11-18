@@ -76,6 +76,9 @@ namespace DreamCity::KitMeshes
 		/** A pane of glass with nothing lit behind it -- a shelter's sides, an escalator's balustrade: PaleGlass by day, and
 		 *  dark at night, as no office's window is. */
 		Pane,
+		/** A window lit from inside all night -- a vending machine's, its wares behind it: PaleGlass by day, every one lit at
+		 *  night. */
+		Showcase,
 		Num,
 	};
 
