@@ -782,6 +782,8 @@ namespace DreamCity
 				Section.Values.Add(CornerValues::Length, Length);
 				Section.Values.Add(CornerValues::Sidewalk, Sidewalk);
 				Section.Values.Add(CornerValues::Legs, Junction.Cuts.Num());
+				// Which corner it is, by its first road's place round the junction.
+				Section.Values.Add(CornerValues::Number, LegI);
 				Section.Values.Add(CornerValues::Signals, Signalled.Contains(Node) ? 1.0 : 0.0);
 				Section.Values.Add(CornerValues::Angle, FMath::RadiansToDegrees(Opening));
 				Section.Values.Add(CornerValues::FirstRank, RankOf(Corner.First));

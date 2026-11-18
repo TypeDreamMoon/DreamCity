@@ -293,7 +293,7 @@ lights to spare. In a game the view is the first player's camera, looking the wa
 view was drawn from, every way alike (`DreamCity.Night.Light.TheLightsBeforeTheViewAreLitFirst`). They are spot lights,
 each shining straight down from its lamp: full within `InnerConeAngle` of straight down (20 degrees), fading to none at
 `OuterConeAngle` (45), so the ground under each lamp has a pool of light of its own and the road and sidewalk between
-lamps are darker (`DreamCity.Night.Light.EachLightShinesStraightDownInItsCone`). A street light's is `Intensity` (3600
+lamps are darker (`DreamCity.Night.Light.EachLightShinesStraightDownInItsCone`). A street light's is `Intensity` (2700
 candelas) times `Night`, `Radius` far (26 m), the `ShadowedLights` nearest of them casting shadows (none unless asked:
 each costs a shadow of its own); a shop's warmer, `ShopIntensity` (1500 candelas), `ShopRadius` far (10 m), casting none.
 What a cone sends out is `DreamCity::Night::SpotFlux` (`Environment.md`, How much light, and whose). The rest of the lamps

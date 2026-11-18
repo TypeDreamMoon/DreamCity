@@ -235,7 +235,7 @@ public:
 	FLinearColor LightColour = FLinearColor(1.0f, 0.78f, 0.55f);
 
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "Candela"))
-	float Intensity = 3600.0f;
+	float Intensity = 2700.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
 	float Radius = 2600.0f;
