@@ -298,6 +298,7 @@ bool FDreamCityWordsQuadTest::RunTest(const FString& Parameters)
 	{
 		const TArray<FString> Words = { Case.Text };
 		TArray<FDreamCityGrammarPoint> Points = { Sign(FVector(100.0, -40.0, 320.0), Case.Size) };
+		Points[0].Instance = FDreamCityId(EDreamCityIdKind::Instance, 0x5A00000000000000ull + static_cast<uint64>(Case.Size.X));
 		TArray<FWord> Wanted;
 		DreamCity::SignWordsOf(Lot, Points, Words, {}, Wanted);
 		if (!TestTrue(FString::Printf(TEXT("%s: its word gathered"), Case.What), Wanted.Num() == 1 && Wanted[0].Text == Case.Text && Wanted[0].bUpright == Case.bUpright))
@@ -319,6 +320,8 @@ bool FDreamCityWordsQuadTest::RunTest(const FString& Parameters)
 			}
 			TestTrue(FString::Printf(TEXT("%s: the quad no bigger than its face"), Case.What), Face.GetSize().Y <= Case.Size.X + 0.01 && Face.GetSize().Z <= Case.Size.Y + 0.01);
 			Compare(*this, Case.What, Triangles[0].Corners, Quads[0].Corners, Scaled(Quads[0].UVs, 0.01), Atlas, Cell);
+			TestTrue(FString::Printf(TEXT("%s: one random of the sign's own its corners'"), Case.What), Quads[0].Colour.IsSet()
+				&& Quads[0].Colour->A == static_cast<uint8>((Points[0].Instance.Value >> 24) & 0xFF) && !Triangles[0].Colour.IsSet());
 		}
 	}
 

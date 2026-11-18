@@ -522,6 +522,14 @@ namespace DreamCity
 			{
 				Sign.Colour = Brand->Colour;
 			}
+			// A quad's four corners one random of the sign's own, H(its identity) as a polygon's, where a material reads which of
+			// its kind are lit (NightShare): a word one light, as its glyphs were.
+			if (Sign.Cell.IsSet())
+			{
+				FColor Colour = Sign.Colour.Get(FColor::White);
+				Colour.A = static_cast<uint8>((Point.Instance.Value >> 24) & 0xFF);
+				Sign.Colour = Colour;
+			}
 			if (bStood && !Sign.Corners.IsEmpty())
 			{
 				Out.Add(MoveTemp(Sign));
