@@ -5,6 +5,7 @@
 // wide; they face the way the face does and read left to right from in front of it. The .dct gives a road its title, the
 // network keeps it, the profiles read whether there is one, and the bake writes it on each face marked, keeping no point.
 
+#include "DreamCityBuildings.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCompiler.h"
@@ -168,6 +169,55 @@ bool FDreamCityLetteringShapeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("facing the way it is written to, just in front"), bFacing);
 	TestTrue(TEXT("A on the reader's left"), Mesh.Positions[Mesh.Indices[0]].Y < Mesh.Positions[Mesh.Indices.Last()].Y);
 	TestFalse(TEXT("nothing written facing straight up"), AddLettering(Mesh, TEXT("A"), FVector::ZeroVector, FVector::UpVector, 14.0, 80.0, 0.4, Font));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLetteringWeldedTest, "DreamCity.Streets.NamePlates.AWordsGlyphsShareTheirCorners",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLetteringWeldedTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Lettering;
+	const FString Font = DefaultFont();
+	// A word as its glyphs' triangles stand, three corners each.
+	TArray<FVector2D> Flat;
+	TArray<FVector> Corners;
+	TArray<FVector2D> UVs;
+	if (!TestTrue(TEXT("a word shaped and stood"), Shape(TEXT("Brindlo 麺"), Font, 14.0, 80.0, Flat) && Stand(Flat, FVector(100.0, 0.0, 250.0), FVector(-1.0, 0.0, 0.0), 0.4, Corners, UVs)))
+	{
+		return false;
+	}
+	TSet<TPair<FVector3f, FVector2f>> Distinct;
+	for (int32 Index = 0; Index < Corners.Num(); ++Index)
+	{
+		Distinct.Add(TPair<FVector3f, FVector2f>(FVector3f(Corners[Index]), FVector2f(UVs[Index])));
+	}
+
+	// Written: the same triangles, in the same order, each place a vertex once.
+	FDreamCitySurfaceMesh Mesh;
+	AddLettering(Mesh, TEXT("Brindlo 麺"), FVector(100.0, 0.0, 250.0), FVector(-1.0, 0.0, 0.0), 14.0, 80.0, 0.4, Font);
+	bool bSame = Mesh.Indices.Num() == Corners.Num();
+	for (int32 Index = 0; bSame && Index < Corners.Num(); ++Index)
+	{
+		bSame &= Mesh.Positions[Mesh.Indices[Index]] == FVector3f(Corners[Index]) && Mesh.UVs[Mesh.Indices[Index]] == FVector2f(UVs[Index]);
+	}
+	TestTrue(TEXT("its triangles as they stood"), bSame);
+	TestTrue(FString::Printf(TEXT("a vertex for each place a corner is (%d, of %d corners)"), Mesh.Positions.Num(), Corners.Num()),
+		Mesh.Positions.Num() == Distinct.Num() && Mesh.Positions.Num() * 2 < Corners.Num());
+
+	// A brand's sign as a building's target writes it: shared corners, each its colour; and two signs never share one.
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	TArray<FDreamCityInstanceGroup> Groups;
+	FDreamCityBuildingTarget Target(Surfaces, Groups);
+	FDreamCityLetters Sign;
+	Sign.Material = TEXT("/Game/M_Neon");
+	Sign.Corners = Corners;
+	Sign.UVs = UVs;
+	Sign.Colour = FColor(140, 106, 79);
+	Target.AddLetters({ Sign, Sign });
+	TestTrue(FString::Printf(TEXT("two signs, each its own vertices, each coloured (%d vertices, %d colours)"), Surfaces.Num() == 1 ? Surfaces[0].Positions.Num() : -1,
+		Surfaces.Num() == 1 ? Surfaces[0].Colors.Num() : -1), Surfaces.Num() == 1 && Surfaces[0].Positions.Num() == 2 * Distinct.Num()
+		&& Surfaces[0].Colors.Num() == Surfaces[0].Positions.Num() && Surfaces[0].Indices.Num() == 2 * Corners.Num());
 	return true;
 }
 

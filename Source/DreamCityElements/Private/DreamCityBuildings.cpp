@@ -85,25 +85,21 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 	}
 }
 
-void FDreamCityBuildingTarget::AddTriangles(const FString& Material, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
-{
-	SurfaceFor(Material).AddTriangles(Corners, CornerUVs);
-}
-
 void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetters> Letters)
 {
+	// Each sign's words a mesh of their own glyphs, their corners shared.
 	for (const FDreamCityLetters& Sign : Letters)
 	{
 		if (!Sign.Colour.IsSet())
 		{
-			AddTriangles(Sign.Material, Sign.Corners, Sign.UVs);
+			SurfaceFor(Sign.Material).AddWeldedTriangles(Sign.Corners, Sign.UVs);
 			continue;
 		}
 		// A brand's letters in its colour, its corners' colour linear as a material reads it.
 		FDreamCitySurfaceLayout Coloured;
 		Coloured.bColors = true;
 		FDreamCitySurfaceMesh& Surface = SurfaceFor(Sign.Material, Coloured);
-		Surface.AddTriangles(Sign.Corners, Sign.UVs);
+		Surface.AddWeldedTriangles(Sign.Corners, Sign.UVs);
 		const FColor Colour = FLinearColor::FromSRGBColor(Sign.Colour.GetValue()).ToFColor(false);
 		while (Surface.Colors.Num() < Surface.Positions.Num())
 		{

@@ -210,6 +210,11 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	/** Adds triangles as they are, three corners each wound out, with their texture coordinates, cm. */
 	void AddTriangles(TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
 
+	/** Adds triangles as AddTriangles does, but the corners among them that stand at one place with one texture coordinate
+	 *  one vertex: a word's, whose glyphs' triangles meet at their corners, a third as many vertices as corners or fewer.
+	 *  Corners of two calls are never one. */
+	void AddWeldedTriangles(TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
+
 	/** Adds another mesh's triangles after its own, as if they had been added one by one. Its kind and material are not
 	 *  taken. */
 	void Append(const FDreamCitySurfaceMesh& Part);

@@ -1537,6 +1537,24 @@ void FDreamCitySurfaceMesh::AddTriangles(const TConstArrayView<FVector> Corners,
 	}
 }
 
+void FDreamCitySurfaceMesh::AddWeldedTriangles(const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
+{
+	using namespace DreamCityDataPrivate;
+	// A corner is one vertex with every other at the same place, as kept, with the same texture coordinate.
+	TMap<TPair<FVector3f, FVector2f>, int32> Welded;
+	Welded.Reserve(Corners.Num() / 2);
+	for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+	{
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			const TPair<FVector3f, FVector2f> Key(FVector3f(Corners[Index + Corner]),
+				FVector2f(CornerUVs.IsValidIndex(Index + Corner) ? CornerUVs[Index + Corner] : FVector2D::ZeroVector));
+			const int32* Found = Welded.Find(Key);
+			Indices.Add(Found ? *Found : Welded.Add(Key, AddVertex(*this, FVector(Key.Key), FVector2D(Key.Value))));
+		}
+	}
+}
+
 void FDreamCitySurfaceMesh::Append(const FDreamCitySurfaceMesh& Part)
 {
 	const int32 First = Positions.Num();

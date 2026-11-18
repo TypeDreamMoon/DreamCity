@@ -10,7 +10,7 @@ struct FDreamCitySurfaceMesh;
 // TrueType or OpenType font read with FreeType -- the engine's DroidSansFallback unless another is named, which holds
 // Chinese, Japanese and Korean as well as Latin -- each curve of an outline drawn as the fewest straight pieces that keep
 // within a three-hundredth of the em of it, the outlines filled as the font fills them, and each glyph drawn once a font
-// and kept.
+// and kept. A word is added to a mesh with its triangles' corners shared (FDreamCitySurfaceMesh::AddWeldedTriangles).
 
 namespace DreamCity::Lettering
 {

@@ -528,7 +528,7 @@ namespace DreamCity::Lettering
 		TArray<FVector> World;
 		TArray<FVector2D> UVs;
 		Stand(Corners, Location, Forward, Lift, World, UVs);
-		Mesh.AddTriangles(World, UVs);
+		Mesh.AddWeldedTriangles(World, UVs);
 		return true;
 	}
 

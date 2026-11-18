@@ -834,7 +834,7 @@ namespace DreamCity::Project
 						const FDreamCityPoint Face = PointOf(Marked);
 						if (DreamCity::Lettering::Stand(Flat, Face.Location, Face.Forward, DreamCity::Lettering::SignWordsLift, Corners, UVs))
 						{
-							Lettering.AddTriangles(Corners, UVs);
+							Lettering.AddWeldedTriangles(Corners, UVs);
 						}
 					}
 					continue;
@@ -855,7 +855,7 @@ namespace DreamCity::Project
 						const FDreamCityPoint Face = PointOf(Marked);
 						if (DreamCity::Lettering::Stand(Flat, Face.Location, Face.Forward, DreamCity::Lettering::NameLift, Corners, UVs))
 						{
-							Lettering.AddTriangles(Corners, UVs);
+							Lettering.AddWeldedTriangles(Corners, UVs);
 						}
 					}
 					continue;

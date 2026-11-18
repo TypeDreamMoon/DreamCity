@@ -170,9 +170,6 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	void AddPolygon(const FDreamCityGrammarPolygon& Polygon);
 	void AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot);
 
-	/** Triangles into the surface of a material, three corners each, wound out (FDreamCitySurfaceMesh::AddTriangles). */
-	void AddTriangles(const FString& Material, TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
-
 	/**
 	 * What another target gathered, after what this one has: each of its surfaces into the surface of its material, each
 	 * of its groups into the group of its mesh and materials, made where this one has none, in the order they were made
