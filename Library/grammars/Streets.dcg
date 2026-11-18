@@ -230,8 +230,9 @@ profile Escalator(Kit = "@dreamcity/kits/Street")
 
 // A bus or tram stop's (Transit.md, Buses and trams): by the kerb where a vehicle's front stands, a sign on its pole with the
 // line's title on both faces of its plate and its stops on both faces of the timetable below it; and on a sidewalk 3 m wide
-// or more a shelter behind it, its back to the street line, its bench facing the road and its advertisements lit. The section runs from the street line to the kerb; the vehicles' fronts stand at its
-// end where road.forward is 1, and at its start where it is 0.
+// or more a shelter behind it, its back to the street line, its bench facing the road and its advertisements lit, each face
+// of them a screen a game may draw a live picture over. The section runs from the street line to the kerb; the vehicles'
+// fronts stand at its end where road.forward is 1, and at its start where it is 0.
 profile BusStop(Kit = "@dreamcity/kits/Street")
 {
     Section when road.sidewalk >= 3m -> split(X) "[Back][Shelter][Walk][Kerbside]"
@@ -239,10 +240,16 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Back(Size = 30cm) -> nil
     Walk(Size = 20cm, Scalable) -> nil
     Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
-    Shed(Size = 4m) -> ShedMesh ShedSeat
+    Shed(Size = 4m) -> ShedMesh ShedSeat RoadScreen LineScreen InScreen OutScreen
     ShedMesh -> mesh(Kit.BusShelter, Fit = None, Place = 0.5)
     // Somewhere to sit while waiting: the middle of the shelter's bench, facing the road.
     ShedSeat -> point("seat", Offset = (-40cm, 0, 0), Facing = (1, 0, 0))
+    // Each face of its advertisements (Runtime.md, What the asset keeps): the long one along its back, facing the road and
+    // the street line, and the short one across its last end, facing in and out along the street.
+    RoadScreen -> point("screen", Size = (116cm, 198cm), Offset = (-67.5cm, 126cm, 1.25m), Facing = (1, 0, 0))
+    LineScreen -> point("screen", Size = (116cm, 198cm), Offset = (-74.5cm, 126cm, 1.25m), Facing = (-1, 0, 0))
+    InScreen   -> point("screen", Size = (82cm, 198cm), Offset = (-18cm, 191.5cm, 1.25m), Facing = (0, -1, 0))
+    OutScreen  -> point("screen", Size = (82cm, 198cm), Offset = (-18cm, 198.5cm, 1.25m), Facing = (0, 1, 0))
     Space(Size = 1m, Scalable) -> nil
     Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
     Kerbside -> split(Y) "[Ahead][Pole][Space]"

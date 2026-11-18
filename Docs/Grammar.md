@@ -899,6 +899,16 @@ dark however close its junctions come. Each lamp marks where its light falls wit
 
 The library's street profile marks the middle of each bench it stands with `point("seat")`, facing the road, and its bus
 stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
+The shelter marks each face of its advertisements with `point("screen", Size = ...)`, as big as the face, 1.25 m up its
+middle: the two faces of the lightbox along its back, facing the road and the street line, and the two of the one across
+its last end, facing in and out along the street -- the lit lightbox the kit draws, where a game may draw a live picture
+over it (`Runtime.md`, What the asset keeps; the bridge to DreamGUI, `Extras/DreamCityDreamGUI`).
+
+Any `point("screen")` is read the same way, whatever draws over it: its place is the middle of the face; `Facing` -- once
+baked, `FDreamCityPoint::Forward` -- is the way the face looks, out of it towards whoever sees it, the face upright and
+square to it; `Size` is the face's width, level across it, then its height, cm. Its right, as one standing before it sees
+it, is `Forward` x up -- a face looking along +Y has its right along +X -- and its top is up. A picture laid over it lies
+just before it, a centimetre out along `Forward`, as big as `Size`.
 
 A guard rail along a kerb is marked with `point("barrier")` at the middle of each piece of it, 2 m or so long: nobody crosses
 the road through it away from its crossings -- no way over is laid within 1.2 m of one (`Traffic.md`, the walk graph) --
