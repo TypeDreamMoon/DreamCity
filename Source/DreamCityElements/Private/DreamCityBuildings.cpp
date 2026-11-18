@@ -464,14 +464,14 @@ namespace DreamCity
 		{
 			return false;
 		}
-		// A brand's word its face cannot write all of -- Chinese, Japanese -- in the face that writes every script.
+		// A brand's word its face can write none of -- Chinese, Japanese -- in the face that writes every script.
 		Out.Font = Brand ? Lettering::FaceFor(Out.Text, Font) : Font;
 		Out.bUpright = Lettering::SignUpright(Out.Text, Point.Size.X, Point.Size.Y);
 		return true;
 	}
 
 	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells)
+		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
 		TArray<FDreamCityLetters> Out;
 		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
@@ -490,8 +490,9 @@ namespace DreamCity
 			FString Missing;
 			bool bStood = false;
 			const FDreamCityWordCell* Cell = Cells.IsEmpty() ? nullptr : DreamCity::Words::Find(Cells, Word);
+			const FDreamCityShapedLine* Line = DreamCity::Words::FindShaped(Shaped, Word.Text, Word.Font);
 			TArray<FVector2D> Glyphs;
-			if (Cell && Lettering::ShapeSign(Word.Text, Word.Font, Point.Size.X, Point.Size.Y, Glyphs, &Missing) && !Glyphs.IsEmpty())
+			if (Cell && Lettering::ShapeSign(Word.Text, Word.Font, Point.Size.X, Point.Size.Y, Glyphs, &Missing, Line) && !Glyphs.IsEmpty())
 			{
 				// The word's cell as big as the word is written on the face, cut to the face, its corners where they fall in it.
 				const double Scale = DreamCity::Words::ScaleOf(*Cell, Glyphs);
@@ -514,7 +515,7 @@ namespace DreamCity
 			else
 			{
 				Missing.Reset();
-				bStood = Lettering::StandSign(Word.Text, Location, Forward, Point.Size.X, Point.Size.Y, Word.Font, Sign.Corners, Sign.UVs, &Missing);
+				bStood = Lettering::StandSign(Word.Text, Location, Forward, Point.Size.X, Point.Size.Y, Word.Font, Sign.Corners, Sign.UVs, &Missing, Line);
 			}
 			if (OutMissing)
 			{
@@ -603,8 +604,8 @@ namespace DreamCity
 			Building.Pieces.RemoveAll([&Expansion](const FDreamCityPlacedPiece& Piece) { return Expansion.IsCulled(Piece.Instance); });
 		}
 		Building.Polygons = MoveTemp(Expanded.Polygons);
-		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, nullptr, Expansion.Words);
-		Building.Adverts = Adverts::AdvertSigns(Lot, Expanded.Points, Expansion.Adverts, Expansion.Brands, nullptr, Expansion.Words);
+		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, nullptr, Expansion.Words, Expansion.Shaped);
+		Building.Adverts = Adverts::AdvertSigns(Lot, Expanded.Points, Expansion.Adverts, Expansion.Brands, nullptr, Expansion.Words, Expansion.Shaped);
 		UseWordMaterials(Building.Letters, Building.Adverts, Expansion.WordMaterials);
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
 		return Building;

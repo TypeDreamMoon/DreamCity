@@ -447,6 +447,12 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FDreamCityWordMaterial> WordMaterials;
 
+	/** Its signs' and its ads' words along a line as the engine shaped them when it was baked
+	 *  (DreamCity::Lettering::ShapeWithEngine): what a sign writes its word by, quad or triangles, so a lot grown again writes
+	 *  what the bake wrote, shaping nothing of its own. A word not here is written by its glyphs' own advances. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityShapedLine> Shaped;
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;

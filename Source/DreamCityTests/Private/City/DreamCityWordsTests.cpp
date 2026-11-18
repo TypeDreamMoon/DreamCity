@@ -234,6 +234,63 @@ bool FDreamCityWordsDrawTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsShapedTest, "DreamCity.Words.AnAtlasDrawsAWordAlongALineAsTheEngineShapedIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsShapedTest::RunTest(const FString& Parameters)
+{
+	const FWord Along = Word(TEXT("AVATAR"), EDreamCityBrandFont::Bold);
+	const FWord Up = Word(TEXT("AVATAR"), EDreamCityBrandFont::Bold, true);
+	const TArray<TPair<FString, FString>> Asked = { { Along.Text, Along.Font } };
+	const TArray<FDreamCityShapedLine> Lines = DreamCity::Lettering::ShapeWithEngine(Asked);
+	if (!TestEqual(TEXT("its line shaped"), Lines.Num(), 1))
+	{
+		return false;
+	}
+	const FAtlas Own = MakeAtlas({ Along, Up });
+	const FAtlas Shaped = MakeAtlas({ Along, Up }, Lines);
+	const FDreamCityWordCell* OwnCell = Find(Own.Cells, Along);
+	const FDreamCityWordCell* Cell = Find(Shaped.Cells, Along);
+	if (!TestTrue(TEXT("laid both ways, upright too"), OwnCell && Cell && Find(Own.Cells, Up) && Find(Shaped.Cells, Up)))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("along a line, as narrow as kerned (%.1f, its glyphs' own advances %.1f)"), Cell->Extent.X, OwnCell->Extent.X), Cell->Extent.X < OwnCell->Extent.X - 2.0f);
+	TestTrue(TEXT("upright, as it was"), Find(Shaped.Cells, Up)->Extent == Find(Own.Cells, Up)->Extent);
+	TestTrue(TEXT("the atlas keeps the lines it was laid by"), Shaped.Shaped.Num() == 1 && Own.Shaped.IsEmpty());
+
+	// Its texels where its shaped outline is, not where its glyphs' own advances put it.
+	const FVector2D Box = CellBox(false, Along.Text);
+	TArray<TArray<FVector2D>> ShapedRings;
+	TArray<TArray<FVector2D>> OwnRings;
+	DreamCity::Lettering::ShapeSignOutline(Along.Text, Along.Font, Box.X, Box.Y, ShapedRings, nullptr, &Lines[0]);
+	DreamCity::Lettering::ShapeSignOutline(Along.Text, Along.Font, Box.X, Box.Y, OwnRings);
+	const FIntPoint Corner(FMath::RoundToInt32(Cell->Origin.X * Shaped.Width), FMath::RoundToInt32(Cell->Origin.Y * Shaped.Height));
+	int32 Inside = 0;
+	int32 Wrong = 0;
+	int32 WrongOwn = 0;
+	for (int32 Y = 0; Y < FMath::RoundToInt32(Box.Y); ++Y)
+	{
+		for (int32 X = 0; X < FMath::RoundToInt32(Box.X); ++X)
+		{
+			const bool bInk = Shaped.Texels[(Corner.Y + Y) * Shaped.Width + Corner.X + X] >= 128;
+			const FVector2D At(X + 0.5 - Box.X * 0.5, Box.Y * 0.5 - (Y + 0.5));
+			const bool bFilled = DreamCity::Lettering::Fills(ShapedRings, At);
+			Inside += bFilled ? 1 : 0;
+			Wrong += bFilled != bInk ? 1 : 0;
+			WrongOwn += DreamCity::Lettering::Fills(OwnRings, At) != bInk ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("drawn where its shaped outline is (%d texels, %d not; %d not by its own advances)"), Inside, Wrong, WrongOwn),
+		Inside > 500 && Wrong * 20 <= Inside && WrongOwn > Wrong * 4);
+
+	// Its line in its fingerprint; a line its atlas lays no word along a line by, not.
+	TestNotEqual(TEXT("its line in its fingerprint"), Fingerprint(Shaped.Cells, Lines), Fingerprint(Shaped.Cells));
+	const FAtlas Upright = MakeAtlas({ Up }, Lines);
+	TestEqual(TEXT("not an upright word's"), Fingerprint(Upright.Cells, Lines), Fingerprint(Upright.Cells));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsRoomTest, "DreamCity.Words.AnAtlasGrowsAndSaysTheWordsItHasNoRoomFor",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

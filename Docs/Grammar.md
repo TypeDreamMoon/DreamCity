@@ -324,7 +324,7 @@ alike. Each `brand Name { ... }` says what it sells, `Category`, a word a distri
 say, `Word`, in any script -- its name unless it says; its colour, `Colour = "#RRGGBB"`, sRGB, the letters painted in it by
 day and lit in it at night, best muted, their light bright enough of itself; the face its signs are written in, `Font` --
 `Sans`, `Bold`, `Condensed`, `Light`, `Black` and `Italic` the engine's Roboto, `Mono` its Droid Sans Mono and `CJK` its
-Droid Sans Fallback, which writes Chinese and Japanese and stands in for a face with no glyph for all of a word; and whether
+Droid Sans Fallback, which writes Chinese and Japanese and what another face has no glyph for; and whether
 it is a chain, `Chain = true`, with the limit of the city's settle table it counts against, `Limit = CafeChain` -- one that
 is no chain stands once along a road. The library's are `Brands.dcg`'s `Town`, every name made up:
 
@@ -1007,14 +1007,16 @@ square -- where that form is of the character's own box, moved or turned a quart
 other glyphs in its table, a ring for the long vowel mark, and is not believed); else, if it runs along a line (a long
 vowel mark, a dash, a tilde, a bracket), turned a quarter clockwise, else as it stands; its triangles and the outline an
 atlas of words draws it from alike
-(`DreamCity.Grammar.Signs.AnUprightSignWritesEachCharacterInItsUprightForm`). A sign says its `Size`; one that does not is an error. The words are the city's
+(`DreamCity.Grammar.Signs.AnUprightSignWritesEachCharacterInItsUprightForm`); along a line, as the engine shapes the line,
+kerned (City.md, The atlas of words). A sign says its `Size`; one that does not is an error. The words are the city's
 `SignWords`, or its district's where it gives its own (`City.md`); a city with none writes nothing. Which word is
 `H(the building's seed, "sign/<Word>")` of them, so the signs of a building that give one `Word` -- 0 unless they say --
 say one word: a shop's name on its fascia and down its upright sign alike, and `Word = scope.level` a name for each floor
 of a building let floor by floor. `Material` is what its words are drawn in, a material's path or one of the kit's
 palettes, drawn once for the building as a mesh's is; the plugin's white neon, `MI_NeonWhite`, unless it says. A shop's lot
 of a brand (`City.md`, Shops and brands) writes its brand's `Word` on every one of its signs instead, in its brand's face --
-Droid Sans Fallback where the face has no glyph for all of it -- and colour, in `MI_NeonBrand` unless the sign says its own
+what the face has no glyph for in Droid Sans Fallback, at its em, the whole word where it has none of it -- and colour, in
+`MI_NeonBrand` unless the sign says its own
 `Material` (`DreamCity.Signs.Brands.ABrandsSignIsWrittenInItsColourAndFont`). A sign is no place to go to: the bake keeps no
 point there.
 

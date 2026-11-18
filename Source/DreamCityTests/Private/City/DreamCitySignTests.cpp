@@ -8,10 +8,13 @@
 #include "DreamCityData.h"
 #include "DreamCityLettering.h"
 #include "DreamCityProject.h"
+#include "DreamCityWords.h"
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
+#include "Async/Async.h"
+#include "HAL/IConsoleManager.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -509,6 +512,109 @@ bool FDreamCitySignWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("lots grown again have their words"), Lettered > 0);
 	const TArray<FDreamCitySurfaceMesh> Baked = Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
 	TestTrue(TEXT("the bake's, triangle for triangle"), DreamCityTests::SameSurfaces(Surfaces, Baked));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignShapedTest, "DreamCity.Grammar.Signs.ALineTheEngineShapesIsKernedItsLigaturesOneGlyphAndElseAsItsGlyphsAdvance",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySignShapedTest::RunTest(const FString& Parameters)
+{
+	using DreamCity::Lettering::ShapeSign;
+	const FString Bold = FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/Roboto-Bold.ttf"));
+	const FString Light = FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/Roboto-Light.ttf"));
+	const FString Cjk = DreamCity::Lettering::DefaultFont();
+	// Latin and a Chinese character its face lacks; a character no face has (one for private use) amid Latin.
+	const FString Flower = FString(TEXT("Hana ")) + TCHAR(0x82B1);
+	const FString Shop = FString() + TCHAR(0x82B1) + TCHAR(0x5E97);
+	const FString Unwritten = FString(TEXT("HI")) + TCHAR(0xE000) + TEXT("H");
+	const TArray<TPair<FString, FString>> Asked = {
+		{ TEXT("AVATAR"), Bold }, { TEXT("HIH"), Bold }, { TEXT("fifty"), Bold }, { Flower, Bold }, { Unwritten, Bold }, { TEXT("AVATAR"), Light },
+		{ TEXT("  AVATAR "), Bold }, { TEXT("AVATAR"), TEXT("Nowhere/None.ttf") }, { TEXT("   "), Bold } };
+	const TArray<FDreamCityShapedLine> Lines = DreamCity::Lettering::ShapeWithEngine(Asked);
+	TestEqual(TEXT("each line once, trimmed; none of a face that cannot be read, nor of none"), Lines.Num(), 6);
+	const auto LineOf = [&Lines](const FString& Text, const FString& Font) { return DreamCity::Words::FindShaped(Lines, Text, Font); };
+	// Written along a line on a face wide enough for any of them, at one size.
+	const auto Written = [](const FString& Text, const FString& Font, const FDreamCityShapedLine* Line, FString* Missing = nullptr)
+	{
+		TArray<FVector2D> Corners;
+		ShapeSign(Text, Font, 4000.0, 100.0, Corners, Missing, Line);
+		return Corners;
+	};
+
+	// Kerned: its pairs drawn closer, the same glyphs.
+	const FDreamCityShapedLine* Avatar = LineOf(TEXT("AVATAR"), Bold);
+	if (!TestTrue(TEXT("AVATAR shaped in bold, its own glyphs"), Avatar && Avatar->Glyphs.Num() == 6 && !Avatar->Glyphs.ContainsByPredicate([](const FDreamCityShapedGlyph& Each) { return Each.bFallback; })))
+	{
+		return false;
+	}
+	const TArray<FVector2D> Kerned = Written(TEXT("AVATAR"), Bold, Avatar);
+	const TArray<FVector2D> Unkerned = Written(TEXT("AVATAR"), Bold, nullptr);
+	TestTrue(FString::Printf(TEXT("kerned narrower (%.2f, by its glyphs' own advances %.2f), its glyphs the same"), Bounds(Kerned).GetSize().X, Bounds(Unkerned).GetSize().X),
+		Bounds(Kerned).GetSize().X < Bounds(Unkerned).GetSize().X - 5.0 && Kerned.Num() == Unkerned.Num());
+	// Its pairs that kern not, and a face with no table of kerning, as their glyphs advance, to the bit: an em to the pixel.
+	TestTrue(TEXT("HIH as its glyphs advance"), LineOf(TEXT("HIH"), Bold) && Written(TEXT("HIH"), Bold, LineOf(TEXT("HIH"), Bold)) == Written(TEXT("HIH"), Bold, nullptr));
+	TestTrue(TEXT("AVATAR in light, a face with no kerning table, as its glyphs advance"), LineOf(TEXT("AVATAR"), Light)
+		&& Written(TEXT("AVATAR"), Light, LineOf(TEXT("AVATAR"), Light)) == Written(TEXT("AVATAR"), Light, nullptr));
+	// A ligature's characters one glyph.
+	const FDreamCityShapedLine* Fifty = LineOf(TEXT("fifty"), Bold);
+	TestTrue(FString::Printf(TEXT("fifty's fi one glyph (%d)"), Fifty ? Fifty->Glyphs.Num() : -1), Fifty && Fifty->Glyphs.Num() == 4);
+
+	// What its face lacks in the default face, at its em, the rest in its own; a word it lacks all of in the default face.
+	TestEqual(TEXT("a word of Latin and Chinese keeps its face"), DreamCity::Lettering::FaceFor(Flower, Bold), Bold);
+	TestEqual(TEXT("one of Chinese alone the default face"), DreamCity::Lettering::FaceFor(Shop, Bold), Cjk);
+	TestEqual(TEXT("one of spaces alone its own"), DreamCity::Lettering::FaceFor(TEXT("  "), Bold), Bold);
+	const FDreamCityShapedLine* Hana = LineOf(Flower, Bold);
+	const int32 Fallen = Hana ? Hana->Glyphs.FilterByPredicate([](const FDreamCityShapedGlyph& Each) { return Each.bFallback; }).Num() : -1;
+	TestTrue(FString::Printf(TEXT("Hana in bold, its Chinese character the default face's (%d of %d)"), Fallen, Hana ? Hana->Glyphs.Num() : -1), Hana && Hana->Glyphs.Num() == 5 && Fallen == 1
+		&& Hana->Glyphs.Last().bFallback);
+	FString ShapedMissing;
+	FString OwnMissing;
+	const TArray<FVector2D> HanaShaped = Written(Flower, Bold, Hana, &ShapedMissing);
+	const TArray<FVector2D> HanaOwn = Written(Flower, Bold, nullptr, &OwnMissing);
+	const TArray<FVector2D> Latin = Written(TEXT("Hana"), Bold, nullptr);
+	TestTrue(TEXT("written whole, shaped or not, nothing missing"), ShapedMissing.IsEmpty() && OwnMissing.IsEmpty() && HanaShaped.Num() == HanaOwn.Num() && HanaShaped.Num() > Latin.Num());
+	// Its Latin in bold, as the Latin alone is but for where it stands: its glyphs' shapes the same.
+	const auto Widths = [](TConstArrayView<FVector2D> Corners, const int32 Count)
+	{
+		return Bounds(Corners.Left(FMath::Min(Count, Corners.Num()))).GetSize();
+	};
+	TestTrue(TEXT("its Latin bold"), Widths(HanaOwn, Latin.Num()).Equals(Bounds(Latin).GetSize(), 0.01) && Widths(HanaShaped, Latin.Num()).Equals(Bounds(Latin).GetSize(), 0.01));
+	// Its Chinese character after it, as high as the default face writes it at the line's em.
+	TArray<FVector2D> Alone;
+	ShapeSign(FString() + TCHAR(0x82B1), Cjk, 4000.0, 100.0, Alone);
+	const FBox2D Character = Bounds(MakeArrayView(HanaShaped).RightChop(Latin.Num()));
+	TestTrue(FString::Printf(TEXT("its Chinese character the default face's size (%s, alone %s), after its Latin"), *Character.GetSize().ToString(), *Bounds(Alone).GetSize().ToString()),
+		Character.GetSize().Equals(Bounds(Alone).GetSize(), 0.01) && Character.Min.X > Bounds(MakeArrayView(HanaShaped).Left(Latin.Num())).Max.X);
+
+	// A character no face has a space, said, shaped or not.
+	FString Said;
+	FString SaidOwn;
+	const FDreamCityShapedLine* Gap = LineOf(Unwritten, Bold);
+	Written(Unwritten, Bold, Gap, &Said);
+	Written(Unwritten, Bold, nullptr, &SaidOwn);
+	TestTrue(TEXT("what no face has said, shaped or not"), Gap && Gap->Glyphs.Num() == 3 && Said == FString() + TCHAR(0xE000) && SaidOwn == Said);
+	TestTrue(TEXT("and room left for it"), Gap && Written(Unwritten, Bold, Gap) == Written(Unwritten, Bold, nullptr));
+
+	// A line of another word, or another face, not written by; an upright sign writes its own characters.
+	TestTrue(TEXT("another word's line not used"), Written(TEXT("HIHI"), Bold, LineOf(TEXT("HIH"), Bold)) == Written(TEXT("HIHI"), Bold, nullptr));
+	TestTrue(TEXT("another face's not"), Written(TEXT("AVATAR"), Light, Avatar) == Written(TEXT("AVATAR"), Light, nullptr));
+	TArray<FVector2D> UpShaped;
+	TArray<FVector2D> UpOwn;
+	ShapeSign(TEXT("AVATAR"), Bold, 60.0, 600.0, UpShaped, nullptr, Avatar);
+	ShapeSign(TEXT("AVATAR"), Bold, 60.0, 600.0, UpOwn);
+	TestTrue(TEXT("an upright sign as it was"), !UpOwn.IsEmpty() && UpShaped == UpOwn);
+
+	// Only on the game thread, where the engine's font cache can be made: none on a thread of its own.
+	const int32 Elsewhere = Async(EAsyncExecution::Thread, [&Asked]() { return DreamCity::Lettering::ShapeWithEngine(Asked).Num(); }).Get();
+	TestEqual(TEXT("none off the game thread"), Elsewhere, 0);
+	TestEqual(TEXT("and the same again on it"), DreamCity::Lettering::ShapeWithEngine(Asked).Num(), Lines.Num());
+	// A console variable changed after it: what the engine's font cache leaves behind it told so, and there to be told.
+	if (IConsoleVariable* Shape = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.ShapeWords")))
+	{
+		Shape->Set(Shape->GetBool(), ECVF_SetByCode);
+	}
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
 	return true;
 }
 

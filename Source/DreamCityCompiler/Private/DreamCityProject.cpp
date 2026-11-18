@@ -15,6 +15,7 @@
 #include "DreamCityGrammarVM.h"
 #include "DreamCityGroundDressing.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLettering.h"
 #include "DreamCityLevelZones.h"
 #include "DreamCityLines.h"
 #include "DreamCityLog.h"
@@ -41,6 +42,8 @@ namespace DreamCityProjectWords
 {
 	TAutoConsoleVariable<bool> CVarWordAtlas(TEXT("DreamCity.WordAtlas"), true,
 		TEXT("Lay out a city's signs' and ads' words in its atlas of words (City.md, The atlas of words); false writes them all as triangles, as a city baked before atlases."));
+	TAutoConsoleVariable<bool> CVarShapeWords(TEXT("DreamCity.ShapeWords"), true,
+		TEXT("Shape a city's signs' and ads' words along a line as the engine writes text (City.md, The atlas of words): kerned, a ligature's characters one glyph; false writes them by their glyphs' own advances, as a city baked before."));
 }
 
 namespace DreamCityProjectPrivate
@@ -2560,13 +2563,16 @@ namespace DreamCity::Project
 	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)
 	{
 		using DreamCity::Words::FWord;
-		// Its words as triangles, as a city baked before there were atlases: for setting the two side by side.
-		if (!DreamCityProjectWords::CVarWordAtlas.GetValueOnAnyThread())
+		// Its words as triangles, as a city baked before there were atlases: for setting the two side by side. And, as one baked
+		// before they were shaped, by their glyphs' own advances.
+		const bool bAtlas = DreamCityProjectWords::CVarWordAtlas.GetValueOnAnyThread();
+		const bool bShape = DreamCityProjectWords::CVarShapeWords.GetValueOnAnyThread();
+		if (!bAtlas && OutMaterials)
 		{
-			if (OutMaterials)
-			{
-				OutMaterials->Reset();
-			}
+			OutMaterials->Reset();
+		}
+		if (!bAtlas && !bShape)
+		{
 			return DreamCity::Words::FAtlas();
 		}
 		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
@@ -2607,6 +2613,46 @@ namespace DreamCity::Project
 			const bool bReads = !Loaded || Loaded->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
 			return Reads.Add(Material, bReads);
 		};
+		// Every word along a line its signs and ads write, once each, shaped here, on the game thread, as the engine writes text:
+		// those the atlas lays and those written as triangles alike, sorted, so the bake writes the same whatever runs it.
+		TArray<FDreamCityShapedLine> Shaped;
+		if (bShape)
+		{
+			TArray<TPair<FString, FString>> Lines;
+			TSet<TPair<FString, FString>> Seen;
+			const auto Add = [&Lines, &Seen](const FWord& Word)
+			{
+				const TPair<FString, FString> Line(Word.Text.TrimStartAndEnd(), Word.Font);
+				if (!Word.bUpright && !Seen.Contains(Line))
+				{
+					Seen.Add(Line);
+					Lines.Add(Line);
+				}
+			};
+			for (int32 Index = 0; Index < Each.Num(); ++Index)
+			{
+				for (const TPair<FWord, FString>& Sign : Signs[Index])
+				{
+					Add(Sign.Key);
+				}
+				for (const FWord& Word : Each[Index])
+				{
+					Add(Word);
+				}
+			}
+			Shaped = DreamCity::Lettering::ShapeWithEngine(Lines);
+			Shaped.Sort([](const FDreamCityShapedLine& A, const FDreamCityShapedLine& B)
+			{
+				const int32 ByText = A.Text.Compare(B.Text, ESearchCase::CaseSensitive);
+				return ByText != 0 ? ByText < 0 : A.Font.Compare(B.Font, ESearchCase::CaseSensitive) < 0;
+			});
+		}
+		if (!bAtlas)
+		{
+			DreamCity::Words::FAtlas Lines;
+			Lines.Shaped = MoveTemp(Shaped);
+			return Lines;
+		}
 		TArray<FWord> All;
 		for (int32 Index = 0; Index < Each.Num(); ++Index)
 		{
@@ -2619,7 +2665,7 @@ namespace DreamCity::Project
 			}
 			All.Append(Each[Index]);
 		}
-		DreamCity::Words::FAtlas Laid = DreamCity::Words::Lay(All);
+		DreamCity::Words::FAtlas Laid = DreamCity::Words::Lay(All, Shaped);
 		// What reads the atlas: the signs whose words it has, and, where it has any, every picture -- each table keeps one
 		// layout of surface, its faces with words and without alike.
 		if (OutMaterials)

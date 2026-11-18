@@ -1664,8 +1664,10 @@ namespace DreamCityDataVersion
 		Ads = 41,
 		/** Its signs' and its ads' words drawn once each in an atlas, and the cell each is drawn in; its quads read them there. */
 		Words = 42,
+		/** Its signs' and its ads' words along a line as the engine shaped them: kerned, a ligature's characters one glyph. */
+		Shaped = 43,
 
-		Latest = Words,
+		Latest = Shaped,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1848,6 +1850,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Life, bShown, TEXT("which of its pieces it draws by day alone and which by night") },
 		// Signs write words wherever there are words or brands to write.
 		{ Version::Words, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words drawn once each in an atlas") },
+		{ Version::Shaped, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words as the engine shapes them, kerned") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

@@ -6,6 +6,11 @@
 #include "Curve/PolygonIntersectionUtils.h"
 #include "DreamCityData.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityWords.h"
+#include "Fonts/CompositeFont.h"
+#include "Fonts/FontCache.h"
+#include "Fonts/FontTypes.h"
+#include "Fonts/SlateFontInfo.h"
 #include "HAL/CriticalSection.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -56,18 +61,21 @@ namespace DreamCityLetteringPrivate
 		double Advance = 0.0;
 	};
 
-	/** Where a glyph goes on a line: a point P of it stands at (P + (Pen, 0) - Middle) * Scale, and Shift on from there where
-	 *  it has one -- the line's place on an upright sign. */
+	/** Where a glyph goes on a line: a point P of it stands at (P * Ratio + (Pen, Rise) - Middle) * Scale, and Shift on from
+	 *  there where it has one -- the line's place on an upright sign. Ratio is 1 and Rise 0 but for a glyph the engine shaped,
+	 *  of another face than the line's (its em over the line's face's) or set off the line. */
 	struct FPlace
 	{
 		double Pen = 0.0;
+		double Rise = 0.0;
+		double Ratio = 1.0;
 		FVector2D Middle = FVector2D::ZeroVector;
 		double Scale = 1.0;
 		TOptional<FVector2D> Shift;
 
 		FVector2D At(const FVector2D& P) const
 		{
-			const FVector2D Out = (P + FVector2D(Pen, 0.0) - Middle) * Scale;
+			const FVector2D Out = (P * Ratio + FVector2D(Pen, Rise) - Middle) * Scale;
 			return Shift.IsSet() ? Out + Shift.GetValue() : Out;
 		}
 	};
@@ -381,6 +389,8 @@ namespace DreamCityLetteringPrivate
 	/** What a glyph is kept by besides its character: written upright in its face's form for it, or turned. */
 	constexpr uint32 UprightForm = 1u << 30;
 	constexpr uint32 UprightTurned = 1u << 31;
+	/** And a glyph asked for by its index (FFont::GlyphAt), not its character. */
+	constexpr uint32 ByIndex = 1u << 29;
 
 	/** A font read once: FreeType's face over the file's bytes, its forms for upright text, and the glyphs drawn from it so far. */
 	class FFont
@@ -487,6 +497,26 @@ namespace DreamCityLetteringPrivate
 					Key = Code | UprightTurned;
 				}
 			}
+			return Draw(Index, Key, Detail, bTurn);
+		}
+
+		/** The glyph at Index of the face -- as the engine's shaping names glyphs -- drawn the first time it is asked for at
+		 *  Detail, null for none. */
+		const FGlyph* GlyphAt(const FT_UInt Index, const EDetail Detail)
+		{
+			return Index == 0 || Index >= static_cast<FT_UInt>(Face->num_glyphs) ? nullptr : Draw(Index, Index | ByIndex, Detail, /*bTurn=*/false);
+		}
+
+		/** Whether it has a glyph for Code. */
+		bool Has(const uint32 Code) const
+		{
+			return FT_Get_Char_Index(Face, Code) != 0;
+		}
+
+		/** The glyph at Index, kept by Key, drawn the first time it is asked for at Detail -- turned a quarter clockwise about
+		 *  the middle of its square where bTurn says -- null where it cannot be loaded. */
+		const FGlyph* Draw(const FT_UInt Index, const uint32 Key, const EDetail Detail, const bool bTurn)
+		{
 			TMap<uint32, TUniquePtr<FGlyph>>& Glyphs = Drawn[static_cast<int32>(Detail)];
 			if (const TUniquePtr<FGlyph>* Kept = Glyphs.Find(Key))
 			{
@@ -587,6 +617,28 @@ namespace DreamCityLetteringPrivate
 		return Kept;
 	}
 
+	/** The font of File, read the first time it is asked for; null where it cannot be read. With FontsLock held. */
+	FFont* FontOf(const FString& File)
+	{
+		TUniquePtr<FFont>& Font = Fonts().FindOrAdd(FPaths::ConvertRelativePathToFull(File));
+		if (!Font)
+		{
+			TUniquePtr<FFont> Read = MakeUnique<FFont>();
+			if (!Read->Load(File))
+			{
+				return nullptr;
+			}
+			Font = MoveTemp(Read);
+		}
+		return Font.Get();
+	}
+
+	/** The engine's DroidSansFallback, which writes every script. */
+	FString DefaultFace()
+	{
+		return FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/DroidSansFallback.ttf"));
+	}
+
 	/** The characters of Text, a surrogate pair as the one character it is. */
 	TArray<uint32> CodesOf(const FString& Text)
 	{
@@ -609,44 +661,83 @@ namespace DreamCityLetteringPrivate
 		return Codes;
 	}
 
+	/** A character the font writes neither in its own face nor in the other one -- whitespace aside -- gathered in OutMissing. */
+	void Miss(const uint32 Code, FString* OutMissing)
+	{
+		if (OutMissing && !FChar::IsWhitespace(static_cast<TCHAR>(Code)))
+		{
+			OutMissing->AppendChar(static_cast<TCHAR>(Code));
+		}
+	}
+
 	/**
 	 * Text's glyphs along a line as Shape writes it, each drawn at Detail and handed to Emit with where it goes, Shift on from
 	 * there where it is given: the em Height high, all of it smaller where it would run wider than Width; a character the font
 	 * has no glyph for a space half an em wide, gathered in OutMissing; upright, each in its form for upright text
-	 * (FFont::Glyph). False where the font cannot be read.
+	 * (FFont::Glyph). With bFallBack, a character the font lacks is written in the default face's glyph, at the font's em --
+	 * the line about the default face's middle where it writes all of it. Along a line, as Shaped places its glyphs where it is
+	 * given: as the engine shaped it, kerned, a ligature's characters one glyph. False where the font cannot be read.
 	 */
 	bool Layout(const FString& Text, const FString& FontFile, const double Height, const double Width, const EDetail Detail, FString* OutMissing,
-		const TOptional<FVector2D>& Shift, const TFunctionRef<void(const FGlyph&, const FPlace&)> Emit, const bool bUpright = false)
+		const TOptional<FVector2D>& Shift, const TFunctionRef<void(const FGlyph&, const FPlace&)> Emit, const bool bUpright = false, const bool bFallBack = false,
+		const FDreamCityShapedLine* Shaped = nullptr)
 	{
 		FScopeLock Lock(&FontsLock);
-		TUniquePtr<FFont>& Font = Fonts().FindOrAdd(FPaths::ConvertRelativePathToFull(FontFile));
+		FFont* Font = FontOf(FontFile);
 		if (!Font)
 		{
-			TUniquePtr<FFont> Read = MakeUnique<FFont>();
-			if (!Read->Load(FontFile))
-			{
-				return false;
-			}
-			Font = MoveTemp(Read);
+			return false;
 		}
+		FFont* Other = bFallBack ? FontOf(DefaultFace()) : nullptr;
+		Other = Other == Font ? nullptr : Other;
+		const double Ratio = Other ? Font->Em() / Other->Em() : 1.0;
 
-		// The glyphs along the line, each at its pen.
-		TArray<TPair<const FGlyph*, double>> Line;
-		double Pen = 0.0;
-		for (const uint32 Code : CodesOf(Text))
+		// The glyphs along the line, each at its pen and its rise off the line, and whether it is the other face's.
+		struct FPlaced
 		{
-			const FGlyph* Glyph = Font->Glyph(Code, Detail, bUpright);
-			if (!Glyph)
+			const FGlyph* Glyph = nullptr;
+			FVector2D At = FVector2D::ZeroVector;
+			bool bOther = false;
+		};
+		TArray<FPlaced> Line;
+		double Pen = 0.0;
+		bool bAllOther = Other != nullptr;
+		if (Shaped)
+		{
+			for (const FDreamCityShapedGlyph& Each : Shaped->Glyphs)
 			{
-				if (OutMissing && !FChar::IsWhitespace(static_cast<TCHAR>(Code)))
+				FFont* Face = Each.bFallback ? Other : Font;
+				if (const FGlyph* Glyph = Face && Each.Glyph > 0 ? Face->GlyphAt(static_cast<FT_UInt>(Each.Glyph), Detail) : nullptr)
 				{
-					OutMissing->AppendChar(static_cast<TCHAR>(Code));
+					Line.Add({ Glyph, FVector2D(Each.At), Each.bFallback });
+					bAllOther &= Each.bFallback;
 				}
-				Pen += Font->Em() * 0.5;
-				continue;
 			}
-			Line.Emplace(Glyph, Pen);
-			Pen += Glyph->Advance;
+			Pen = Shaped->Advance;
+			for (const uint32 Code : CodesOf(Text))
+			{
+				if (!Font->Has(Code) && !(Other && Other->Has(Code)))
+				{
+					Miss(Code, OutMissing);
+				}
+			}
+		}
+		else
+		{
+			for (const uint32 Code : CodesOf(Text))
+			{
+				const FGlyph* Glyph = Font->Glyph(Code, Detail, bUpright);
+				const bool bOther = !Glyph && Other && (Glyph = Other->Glyph(Code, Detail, bUpright)) != nullptr;
+				if (!Glyph)
+				{
+					Miss(Code, OutMissing);
+					Pen += Font->Em() * 0.5;
+					continue;
+				}
+				Line.Add({ Glyph, FVector2D(Pen, 0.0), bOther });
+				bAllOther &= bOther;
+				Pen += bOther ? Glyph->Advance * Ratio : Glyph->Advance;
+			}
 		}
 		FPlace Place;
 		Place.Scale = Height / Font->Em();
@@ -654,22 +745,25 @@ namespace DreamCityLetteringPrivate
 		{
 			Place.Scale = Width / Pen;
 		}
-		Place.Middle = FVector2D(Pen * 0.5, Font->Middle());
+		Place.Middle = FVector2D(Pen * 0.5, bAllOther && !Line.IsEmpty() ? Other->Middle() * Ratio : Font->Middle());
 		Place.Shift = Shift;
-		for (const TPair<const FGlyph*, double>& Placed : Line)
+		for (const FPlaced& Placed : Line)
 		{
-			Place.Pen = Placed.Value;
-			Emit(*Placed.Key, Place);
+			Place.Pen = Placed.At.X;
+			Place.Rise = Placed.At.Y;
+			Place.Ratio = Placed.bOther ? Ratio : 1.0;
+			Emit(*Placed.Glyph, Place);
 		}
 		return true;
 	}
 
 	/**
 	 * Text on a sign's face Width wide and Height high as ShapeSign writes it, each glyph drawn at Detail and handed to Emit with
-	 * where it goes: along one line, or, on a face half again as high as it is wide, a character a line down from the top.
+	 * where it goes: along one line -- as Shaped places its glyphs where it is given for the line -- or, on a face half again as
+	 * high as it is wide, a character a line down from the top; a character the font lacks in the default face.
 	 */
 	bool LayoutSign(const FString& Text, const FString& FontFile, const double Width, const double Height, const EDetail Detail, FString* OutMissing,
-		const TFunctionRef<void(const FGlyph&, const FPlace&)> Emit)
+		const TFunctionRef<void(const FGlyph&, const FPlace&)> Emit, const FDreamCityShapedLine* Shaped = nullptr)
 	{
 		if (Width <= 0.0 || Height <= 0.0)
 		{
@@ -703,14 +797,166 @@ namespace DreamCityLetteringPrivate
 			for (int32 Index = 0; Index < Characters.Num(); ++Index)
 			{
 				const double Middle = (0.5 * (Characters.Num() - 1) - Index) * Em;
-				if (!Layout(Characters[Index], FontFile, Em, Across, Detail, OutMissing, FVector2D(0.0, Middle), Emit, /*bUpright=*/true))
+				if (!Layout(Characters[Index], FontFile, Em, Across, Detail, OutMissing, FVector2D(0.0, Middle), Emit, /*bUpright=*/true, /*bFallBack=*/true))
 				{
 					return false;
 				}
 			}
 			return true;
 		}
-		return Layout(Text.TrimStartAndEnd(), FontFile, Up * DreamCity::Lettering::SignLine, Across, Detail, OutMissing, {}, Emit);
+		const FString Line = Text.TrimStartAndEnd();
+		const bool bShaped = Shaped && Shaped->Text.Equals(Line, ESearchCase::CaseSensitive) && Shaped->Font.Equals(FontFile, ESearchCase::CaseSensitive);
+		return Layout(Line, FontFile, Up * DreamCity::Lettering::SignLine, Across, Detail, OutMissing, {}, Emit, /*bUpright=*/false, /*bFallBack=*/true, bShaped ? Shaped : nullptr);
+	}
+
+	/** The engine's way of writing a line of text: Slate's font cache, which shapes with HarfBuzz, never asked to draw -- an atlas
+	 *  of its own it is given, from a maker of atlases that draw nothing, is never asked for one while it shapes. */
+	class FNoAtlas final : public FSlateFontAtlas
+	{
+	public:
+		explicit FNoAtlas(const ESlateFontAtlasContentType Content)
+			: FSlateFontAtlas(16, 16, Content, ESlateTextureAtlasPaddingStyle::NoPadding)
+		{
+		}
+
+		virtual FSlateShaderResource* GetSlateTexture() const override
+		{
+			return nullptr;
+		}
+
+		virtual FTextureResource* GetEngineTexture() override
+		{
+			return nullptr;
+		}
+
+		virtual void ConditionalUpdateTexture() override
+		{
+		}
+
+		virtual void ReleaseResources() override
+		{
+		}
+	};
+
+	class FNoAtlases final : public ISlateFontAtlasFactory
+	{
+	public:
+		virtual FIntPoint GetAtlasSize(ESlateFontAtlasContentType) const override
+		{
+			return FIntPoint(16, 16);
+		}
+
+		virtual TSharedRef<FSlateFontAtlas> CreateFontAtlas(const ESlateFontAtlasContentType Content) const override
+		{
+			return MakeShared<FNoAtlas>(Content);
+		}
+
+		virtual TSharedPtr<ISlateFontTexture> CreateNonAtlasedTexture(const uint32, const uint32, ESlateFontAtlasContentType, const TArray<uint8>&) const override
+		{
+			return nullptr;
+		}
+	};
+
+	/** The most units to the em of a face the engine shapes in: it gives back whole pixels, as small as two bytes hold, and a
+	 *  line is shaped an em to the pixel, so a glyph's advance is the face's own, whole. */
+	constexpr double MostShapedEm = 8192.0;
+
+	/**
+	 * Text, trimmed, along a line in FontFile as the engine shapes it (ShapeWithEngine): its characters in runs, each of the
+	 * face that has them -- the font's own, or, for those it lacks, the default face -- each run shaped in its face alone,
+	 * the default face's at the font's em; a character neither has a space half an em wide. False where a face cannot be
+	 * read, is too fine (MostShapedEm), or is still loading.
+	 */
+	bool ShapeLine(const FSlateFontCache& Cache, TMap<FString, TSharedPtr<const FCompositeFont>>& Composites, const FString& Text, const FString& FontFile,
+		FDreamCityShapedLine& Out)
+	{
+		Out = FDreamCityShapedLine();
+		Out.Text = Text.TrimStartAndEnd();
+		Out.Font = FontFile;
+		// Each run its characters and its face: 0 the font's, 1 the default one, none for a character neither has.
+		struct FRun
+		{
+			FString Text;
+			int32 Face = INDEX_NONE;
+		};
+		TArray<FRun> Runs;
+		double Em = 1.0;
+		double OtherEm = 1.0;
+		{
+			FScopeLock Lock(&FontsLock);
+			FFont* Font = FontOf(FontFile);
+			if (!Font)
+			{
+				return false;
+			}
+			FFont* Other = FontOf(DefaultFace());
+			Other = Other == Font ? nullptr : Other;
+			Em = Font->Em();
+			OtherEm = Other ? Other->Em() : Em;
+			for (const uint32 Code : CodesOf(Out.Text))
+			{
+				const int32 Face = Font->Has(Code) ? 0 : Other && Other->Has(Code) ? 1 : INDEX_NONE;
+				if (Runs.IsEmpty() || Runs.Last().Face != Face || Face == INDEX_NONE)
+				{
+					Runs.AddDefaulted_GetRef().Face = Face;
+				}
+				FString& Characters = Runs.Last().Text;
+				if (Code >= 0x10000)
+				{
+					Characters.AppendChar(static_cast<TCHAR>(0xD800 + ((Code - 0x10000) >> 10)));
+					Characters.AppendChar(static_cast<TCHAR>(0xDC00 + ((Code - 0x10000) & 0x3FF)));
+				}
+				else
+				{
+					Characters.AppendChar(static_cast<TCHAR>(Code));
+				}
+			}
+		}
+		if (Em > MostShapedEm || OtherEm > MostShapedEm)
+		{
+			return false;
+		}
+		double Pen = 0.0;
+		for (const FRun& Run : Runs)
+		{
+			if (Run.Face == INDEX_NONE)
+			{
+				Pen += Em * 0.5;
+				continue;
+			}
+			const FString File = Run.Face == 0 ? FontFile : DefaultFace();
+			TSharedPtr<const FCompositeFont>& Composite = Composites.FindOrAdd(FPaths::ConvertRelativePathToFull(File));
+			if (!Composite)
+			{
+				Composite = MakeShared<FCompositeFont>(NAME_None, File, EFontHinting::None, EFontLoadingPolicy::LazyLoad);
+			}
+			// An em to the pixel: what HarfBuzz gives back, in whole pixels, is in the face's own units.
+			const double FaceEm = Run.Face == 0 ? Em : OtherEm;
+			const FSlateFontInfo Info(Composite, static_cast<float>(FaceEm * 72.0 / FontConstants::RenderDPI));
+			TArray<TWeakPtr<FFreeTypeFace>> Loading;
+			const FShapedGlyphSequenceRef Sequence = Cache.ShapeUnidirectionalText(Run.Text, Info, 1.0f, TextBiDi::ETextDirection::LeftToRight, ETextShapingMethod::FullShaping, &Loading);
+			if (!Loading.IsEmpty())
+			{
+				return false;
+			}
+			const double Ratio = Em / FaceEm;
+			double Along = 0.0;
+			for (const FShapedGlyphEntry& Entry : Sequence->GetGlyphsToRender())
+			{
+				if (Entry.bIsVisible && Entry.GlyphIndex != 0)
+				{
+					FDreamCityShapedGlyph& Glyph = Out.Glyphs.AddDefaulted_GetRef();
+					Glyph.Glyph = static_cast<int32>(Entry.GlyphIndex);
+					Glyph.bFallback = Run.Face == 1;
+					// Its offset down in Slate's, up in ours.
+					Glyph.At = FVector2f(static_cast<float>(Pen + (Along + Entry.XOffset) * Ratio), static_cast<float>(-Entry.YOffset * Ratio));
+				}
+				Along += Entry.XAdvance;
+			}
+			Pen += Along * Ratio;
+		}
+		Out.Advance = static_cast<float>(Pen);
+		return true;
 	}
 }
 
@@ -720,7 +966,50 @@ namespace DreamCity::Lettering
 
 	FString DefaultFont()
 	{
-		return FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/DroidSansFallback.ttf"));
+		return DefaultFace();
+	}
+
+	TArray<FDreamCityShapedLine> ShapeWithEngine(const TConstArrayView<TPair<FString, FString>> Lines)
+	{
+		TArray<FDreamCityShapedLine> Out;
+#if WITH_EDITOR
+		if (!IsInGameThread() || Lines.IsEmpty())
+		{
+			return Out;
+		}
+		// The engine's font cache, and the faces it is given -- which it knows by where they are -- made once and kept: it leaves
+		// behind it a sink of console variables (its distance-field glyphs' pool) that nothing takes back, which calls into it
+		// whenever a console variable changes.
+		struct FShaper
+		{
+			TMap<FString, TSharedPtr<const FCompositeFont>> Composites;
+			TUniquePtr<FSlateFontCache> Cache;
+		};
+		static FShaper* Kept = nullptr;
+		if (!Kept)
+		{
+			Kept = new FShaper();
+			Kept->Cache = MakeUnique<FSlateFontCache>(MakeShared<FNoAtlases>(), ESlateTextureAtlasThreadId::Game);
+		}
+		TMap<FString, TSharedPtr<const FCompositeFont>>& Composites = Kept->Composites;
+		const FSlateFontCache* Cache = Kept->Cache.Get();
+		TSet<TPair<FString, FString>> Done;
+		for (const TPair<FString, FString>& Line : Lines)
+		{
+			const TPair<FString, FString> Trimmed(Line.Key.TrimStartAndEnd(), Line.Value);
+			if (Trimmed.Key.IsEmpty() || Done.Contains(Trimmed))
+			{
+				continue;
+			}
+			Done.Add(Trimmed);
+			FDreamCityShapedLine Shaped;
+			if (ShapeLine(*Cache, Composites, Trimmed.Key, Trimmed.Value, Shaped))
+			{
+				Out.Add(MoveTemp(Shaped));
+			}
+		}
+#endif
+		return Out;
 	}
 
 	bool Shape(const FString& Text, const FString& FontFile, const double Height, const double Width, TArray<FVector2D>& OutCorners, FString* OutMissing, const bool bCoarse)
@@ -735,7 +1024,8 @@ namespace DreamCity::Lettering
 		});
 	}
 
-	bool ShapeSign(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<FVector2D>& OutCorners, FString* OutMissing)
+	bool ShapeSign(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<FVector2D>& OutCorners, FString* OutMissing,
+		const FDreamCityShapedLine* Shaped)
 	{
 		OutCorners.Reset();
 		return LayoutSign(Text, FontFile, Width, Height, EDetail::Coarse, OutMissing, [&OutCorners](const FGlyph& Glyph, const FPlace& Place)
@@ -744,10 +1034,11 @@ namespace DreamCity::Lettering
 			{
 				OutCorners.Add(Place.At(Corner));
 			}
-		});
+		}, Shaped);
 	}
 
-	bool ShapeSignOutline(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<TArray<FVector2D>>& OutRings, FString* OutMissing)
+	bool ShapeSignOutline(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<TArray<FVector2D>>& OutRings, FString* OutMissing,
+		const FDreamCityShapedLine* Shaped)
 	{
 		OutRings.Reset();
 		return LayoutSign(Text, FontFile, Width, Height, EDetail::Outline, OutMissing, [&OutRings](const FGlyph& Glyph, const FPlace& Place)
@@ -761,7 +1052,7 @@ namespace DreamCity::Lettering
 					Placed.Add(Place.At(Point));
 				}
 			}
-		});
+		}, Shaped);
 	}
 
 	bool Fills(const TConstArrayView<TArray<FVector2D>> Rings, const FVector2D& At)
@@ -801,10 +1092,26 @@ namespace DreamCity::Lettering
 		{
 			return FontFile;
 		}
-		TArray<FVector2D> Corners;
-		FString Missing;
-		const bool bRead = Shape(Text.TrimStartAndEnd(), FontFile, 1.0, UE_DOUBLE_BIG_NUMBER, Corners, &Missing, /*bCoarse=*/true);
-		return !bRead || Missing.IsEmpty() ? FontFile : Default;
+		FScopeLock Lock(&FontsLock);
+		const FFont* Font = FontOf(FontFile);
+		if (!Font)
+		{
+			return FontFile;
+		}
+		bool bAny = false;
+		for (const uint32 Code : CodesOf(Text.TrimStartAndEnd()))
+		{
+			if (FChar::IsWhitespace(static_cast<TCHAR>(Code)))
+			{
+				continue;
+			}
+			if (Font->Has(Code))
+			{
+				return FontFile;
+			}
+			bAny = true;
+		}
+		return bAny ? Default : FontFile;
 	}
 
 	bool ShapeTimetable(const FString& Title, const TConstArrayView<FString> Stops, const int32 Here, const FString& FontFile, const double Width, const double Height,
@@ -932,10 +1239,10 @@ namespace DreamCity::Lettering
 	}
 
 	bool StandSign(const FString& Text, const FVector& Location, const FVector& Forward, const double Width, const double Height, const FString& FontFile,
-		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing)
+		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing, const FDreamCityShapedLine* Shaped)
 	{
 		TArray<FVector2D> Corners;
-		if (FVector(Forward.X, Forward.Y, 0.0).IsNearlyZero() || !ShapeSign(Text, FontFile, Width, Height, Corners, OutMissing))
+		if (FVector(Forward.X, Forward.Y, 0.0).IsNearlyZero() || !ShapeSign(Text, FontFile, Width, Height, Corners, OutMissing, Shaped))
 		{
 			return false;
 		}

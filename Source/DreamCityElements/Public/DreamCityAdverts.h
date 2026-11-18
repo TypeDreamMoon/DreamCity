@@ -65,10 +65,12 @@ namespace DreamCity::Adverts
 	 *
 	 * Where Cells -- its city's atlas of words -- is not empty, each corner also keeps where it falls in the cell its word is
 	 * drawn in and the cell, and the ad's Ink (FDreamCityAdvert::bWordsLaid); a word Cells has is not written over it, the
-	 * picture's material drawing it from the atlas.
+	 * picture's material drawing it from the atlas. A word along a line is written by its line among Shaped where it has one,
+	 * as the engine shaped it (DreamCity::Lettering::ShapeWithEngine).
 	 */
 	DREAMCITYELEMENTS_API bool Draw(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, TConstArrayView<FDreamCityAdverts> Tables, TConstArrayView<FDreamCityBrand> Brands,
-		FDreamCityAdvert& Out, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>());
+		FDreamCityAdvert& Out, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(),
+		TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
 
 	/** The word Draw writes over Point's picture as Pick says, in its face, along a line or upright as Draw writes it; false
 	 *  where it writes none. */
@@ -81,9 +83,11 @@ namespace DreamCity::Adverts
 		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<FString>* OutMaterials = nullptr);
 
 	/** The pictures on a lot's ads' faces among Points: chosen, its shops' brand (DreamCity::Brands) the one Shop shows, and
-	 *  drawn, in their order, their words of Cells read from its city's atlas of words. */
+	 *  drawn, in their order, their words of Cells read from its city's atlas of words, their words along a line by their lines
+	 *  among Shaped. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityAdvert> AdvertSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FDreamCityAdverts> Tables,
-		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>());
+		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(),
+		TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
 
 	/** The brand whose picture a face shows -- the ad Ad of Tables' Table, as the asset keeps them (FDreamCityPoint::AdTable,
 	 *  Ad; FDreamCityExpansion::Adverts, Brands) -- for what else stands on the face, a live page over a screen, to show the

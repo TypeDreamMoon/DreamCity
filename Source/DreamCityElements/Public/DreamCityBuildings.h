@@ -250,13 +250,16 @@ namespace DreamCity
 	 * The words on a lot's signs: at each point its grammar marked "sign" (DreamCity::Grammar::SignTag), SignWord of Words for
 	 * the point's Word, written on a face as big as its Size, upright, facing its way (DreamCity::Lettering::StandSign), in its
 	 * Material or SignLettersMaterial. A lot whose shops are of a brand of Brands (DreamCity::Brands) writes the brand's word
-	 * on every sign instead, in its face -- Droid Sans Fallback where the face has no glyph for all of it -- and its colour,
+	 * on every sign instead, in its face -- what the face has no glyph for in Droid Sans Fallback -- and its colour,
 	 * in its Material or BrandLettersMaterial. A sign of no size, or with no words to write, has none. Characters the font has
 	 * no glyph for are gathered in OutMissing. A sign whose word, in its face, along a line or upright as the sign writes it, is
 	 * one of Cells -- its city's atlas of words -- is a quad of its cell, as big as the word is written, cut to the sign's face.
+	 * A word along a line is written by its line among Shaped where it has one, as the engine shaped it
+	 * (DreamCity::Lettering::ShapeWithEngine).
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
-		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>());
+		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(),
+		TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
 
 	/** The words LetterSigns writes on a lot's signs, each in its face and along a line or upright as the sign writes it, added
 	 *  to Out: what its city's atlas of words is drawn of; and, to OutMaterials, each with what it is drawn in. */

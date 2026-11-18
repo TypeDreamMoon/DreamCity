@@ -18,6 +18,7 @@
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Engine/StaticMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "UObject/StrongObjectPtr.h"
@@ -415,6 +416,81 @@ bool FDreamCityBrandsSignTest::RunTest(const FString& Parameters)
 	}
 	const TArray<FDreamCitySurfaceMesh> Baked = Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
 	TestTrue(TEXT("grown again, the bake's"), DreamCityTests::SameSurfaces(Surfaces, Baked));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBrandsShapedTest, "DreamCity.Signs.Brands.ABrandsWordIsWrittenAsTheEngineShapesItBakedAndGrownAgain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBrandsShapedTest::RunTest(const FString& Parameters)
+{
+	// A word whose pairs kern, and one of Latin and a Chinese character its face lacks, both in bold.
+	const FString Flower = FString(TEXT("Hana ")) + TCHAR(0x82B1);
+	DreamCityTests::FFileTable Files = ShopFiles(TEXT("{ Cafe: 2, Florist: 1 }"));
+	Files.Texts[TEXT("Lib/grammars/Town.dcg")] = FString(TEXT("brands Town\n{\n"))
+		+ TEXT("    brand Avatar { Word = \"AVATAR\"; Category = Cafe; Colour = \"#A88452\"; Font = Bold; Chain = true; }\n")
+		+ TEXT("    brand Hana   { Word = \"") + Flower + TEXT("\"; Category = Florist; Colour = \"#A07A86\"; Font = Bold; }\n")
+		+ TEXT("}\n");
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("compiles"), City.HasErrors()))
+	{
+		for (const FDreamCityDiagnostic& Each : City.Diagnostics)
+		{
+			AddInfo(Each.Message);
+		}
+		return false;
+	}
+	const FString Bold = DreamCity::Brands::FontFile(EDreamCityBrandFont::Bold);
+	const auto Baked = [&City]()
+	{
+		TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+		DreamCity::Project::Bake(City, DreamCity::Project::BuildCity(City), *Data, [](const FString&) { return false; });
+		return Data;
+	};
+	const TStrongObjectPtr<UDreamCityData> Data = Baked();
+	// And baked as before its words were shaped.
+	IConsoleVariable* Shape = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.ShapeWords"));
+	if (!TestNotNull(TEXT("shaping can be turned off"), Shape))
+	{
+		return false;
+	}
+	Shape->Set(false, ECVF_SetByCode);
+	const TStrongObjectPtr<UDreamCityData> Unshaped = Baked();
+	Shape->Set(true, ECVF_SetByCode);
+
+	// The asset keeps its brands' words as the engine shaped them, what its face lacks in the default face.
+	const FDreamCityShapedLine* Avatar = DreamCity::Words::FindShaped(Data->Expansion.Shaped, TEXT("AVATAR"), Bold);
+	const FDreamCityShapedLine* Hana = DreamCity::Words::FindShaped(Data->Expansion.Shaped, Flower, Bold);
+	TestTrue(TEXT("AVATAR shaped, kept"), Avatar && Avatar->Glyphs.Num() == 6);
+	TestTrue(TEXT("Hana shaped in bold, its Chinese character the default face's"), Hana && Hana->Glyphs.Num() == 5 && Hana->Glyphs.Last().bFallback);
+	TestTrue(TEXT("none kept shaped off"), Unshaped->Expansion.Shaped.IsEmpty());
+	const FDreamCityWordCell* Cell = DreamCity::Words::Find(Data->Expansion.Words, DreamCity::Words::FWord{ TEXT("AVATAR"), Bold, false });
+	const FDreamCityWordCell* OwnCell = DreamCity::Words::Find(Unshaped->Expansion.Words, DreamCity::Words::FWord{ TEXT("AVATAR"), Bold, false });
+	TestTrue(FString::Printf(TEXT("its cell's word kerned narrower (%.1f, %.1f)"), Cell ? Cell->Extent.X : -1.0f, OwnCell ? OwnCell->Extent.X : -1.0f),
+		Cell && OwnCell && Cell->Extent.X < OwnCell->Extent.X - 2.0f);
+	TestTrue(TEXT("the florist's word in its own face, a cell of its own"), DreamCity::Words::Find(Data->Expansion.Words, DreamCity::Words::FWord{ Flower, Bold, false }) != nullptr);
+	TestTrue(TEXT("the same lots either way"), Data->Lots.Num() == Unshaped->Lots.Num() && !Data->Lots.ContainsByPredicate([&Unshaped](const FDreamCityLot& Lot)
+	{
+		return !Unshaped->Lots.ContainsByPredicate([&Lot](const FDreamCityLot& Other) { return Other.Id == Lot.Id; });
+	}));
+
+	// Grown again from the asset, lot by lot: the bake's, by the lines it keeps; grown by none, not.
+	const auto Grown = [&Data](const FDreamCityExpansion& Expansion)
+	{
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		TArray<FDreamCityInstanceGroup> Instances;
+		FDreamCityBuildingTarget Whole(Surfaces, Instances);
+		for (const FDreamCityLot& Each : Data->Lots)
+		{
+			Whole.Add(DreamCity::GrowBuilding(Each, Expansion));
+		}
+		return Surfaces;
+	};
+	const TArray<FDreamCitySurfaceMesh> Building = Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
+	TestTrue(TEXT("grown again, the bake's"), DreamCityTests::SameSurfaces(Grown(Data->Expansion), Building));
+	FDreamCityExpansion Forgotten = Data->Expansion;
+	Forgotten.Shaped.Reset();
+	TestFalse(TEXT("grown by no lines, not"), DreamCityTests::SameSurfaces(Grown(Forgotten), Building));
 	return true;
 }
 

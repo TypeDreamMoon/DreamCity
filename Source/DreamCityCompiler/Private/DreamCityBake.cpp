@@ -193,14 +193,14 @@ namespace DreamCityBakePrivate
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
 		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
 		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts, const TConstArrayView<FDreamCityWordCell> Cells,
-		const TConstArrayView<FDreamCityWordMaterial> WordMaterials, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
+		const TConstArrayView<FDreamCityShapedLine> Shaped, const TConstArrayView<FDreamCityWordMaterial> WordMaterials, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
-		TArray<FDreamCityLetters> Letters = DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells);
-		TArray<FDreamCityAdvert> Pictures = DreamCity::Adverts::AdvertSigns(Lot, Building.Points, Adverts, Brands, &OutMissing, Cells);
+		TArray<FDreamCityLetters> Letters = DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells, Shaped);
+		TArray<FDreamCityAdvert> Pictures = DreamCity::Adverts::AdvertSigns(Lot, Building.Points, Adverts, Brands, &OutMissing, Cells, Shaped);
 		DreamCity::UseWordMaterials(Letters, Pictures, WordMaterials);
 		Target.AddLetters(Letters);
 		Target.AddAdverts(Pictures);
@@ -606,12 +606,26 @@ namespace DreamCity::Project
 		// The words its signs and ads write that its atlas of words has: written as quads of their cells; and what the atlas is
 		// drawn from, for the lots that write any.
 		const TConstArrayView<FDreamCityWordCell> Cells = Built.Words.Cells;
+		// And its words along a line as the engine shaped them, which its signs write by, quads and triangles alike.
+		const TConstArrayView<FDreamCityShapedLine> Shaped = Built.Words.Shaped;
 		// And the city's own children of the materials they are drawn in, beside its asset, which read its atlas: none for an
 		// asset in no package of its own.
 		const UPackage* Owner = Out.GetOutermost();
 		const TArray<FDreamCityWordMaterial> WordMaterials = Cells.IsEmpty() || !Owner || Owner == GetTransientPackage() ? TArray<FDreamCityWordMaterial>()
 			: DreamCity::Words::MaterialsOf(Owner->GetName(), Built.WordMaterials);
-		uint64 WordsPrint = Cells.IsEmpty() ? 0 : DreamCity::Words::Fingerprint(Cells);
+		uint64 WordsPrint = Cells.IsEmpty() ? 0 : DreamCity::Words::Fingerprint(Cells, Shaped);
+		for (const FDreamCityShapedLine& Line : Shaped)
+		{
+			const FTCHARToUTF8 Utf8(*(Line.Text + TEXT('|') + Line.Font));
+			WordsPrint = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), WordsPrint);
+			for (const FDreamCityShapedGlyph& Glyph : Line.Glyphs)
+			{
+				const int32 Values[] = { Glyph.Glyph, Glyph.bFallback ? 1 : 0 };
+				WordsPrint = CityHash64WithSeed(reinterpret_cast<const char*>(Values), sizeof(Values), WordsPrint);
+				WordsPrint = CityHash64WithSeed(reinterpret_cast<const char*>(&Glyph.At), sizeof(Glyph.At), WordsPrint);
+			}
+			WordsPrint = CityHash64WithSeed(reinterpret_cast<const char*>(&Line.Advance), sizeof(Line.Advance), WordsPrint);
+		}
 		for (const FDreamCityWordMaterial& Each : WordMaterials)
 		{
 			const FTCHARToUTF8 Utf8(*(Each.Material + TEXT('|') + Each.Words));
@@ -645,7 +659,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, AdvertTables, Cells, WordMaterials, SignsMissing);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, SignsMissing);
 				continue;
 			}
 
@@ -671,7 +685,7 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, AdvertTables, Cells, WordMaterials, SignsMissing, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -886,7 +900,7 @@ namespace DreamCity::Project
 				Point.Junction = Street.IsCorner() ? Layout.Network.Nodes[Street.Node].Id : FDreamCityId();
 				// An ad's face shows its picture, and keeps which.
 				FDreamCityAdvert Advert;
-				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing, Cells))
+				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing, Cells, Shaped))
 				{
 					DreamCity::UseWordMaterials({}, MakeArrayView(&Advert, 1), WordMaterials);
 					Streets.AddAdverts({ Advert });
@@ -937,7 +951,7 @@ namespace DreamCity::Project
 				// A light it marks -- a square's column -- is a street light's, over no shop's front: on no lot.
 				Point.Lot = Point.HasTag(DreamCity::PointTags::Light) ? FDreamCityId() : Ground.Lot;
 				FDreamCityAdvert Advert;
-				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing, Cells))
+				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing, Cells, Shaped))
 				{
 					DreamCity::UseWordMaterials({}, MakeArrayView(&Advert, 1), WordMaterials);
 					Streets.AddAdverts({ Advert });
@@ -1067,6 +1081,7 @@ namespace DreamCity::Project
 		Out.Expansion.Adverts = AdvertTables;
 		Out.Expansion.Words = Built.Words.Cells;
 		Out.Expansion.WordMaterials = WordMaterials;
+		Out.Expansion.Shaped = Built.Words.Shaped;
 		// Its atlas of words beside it, drawn again where what it is drawn of changed, and its own children of the materials
 		// its words are drawn in, reading it.
 		KeepWordAtlas(Out, Built.Words);

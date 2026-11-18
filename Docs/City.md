@@ -1245,7 +1245,7 @@ material beside its table's atlas for how the face is lit -- `MI_<atlas, less it
 by 1.98 m, the middle 62% of a poster's width. Each corner carries its place on the picture as its first texture coordinates;
 the cell of the version shown and the cell of the next as its second, which a face that turns turns to; and how many cells
 across a version takes, and a random of the face's own, as its third. Its brand's word is drawn over it where its ad's `Words`
-say, in its brand's face -- Droid Sans Fallback where the face has no glyph for all of it -- and its ad's `Ink`: from the city's
+say, in its brand's face -- what the face has no glyph for in Droid Sans Fallback -- and its ad's `Ink`: from the city's
 atlas of words by the picture's own material (below, [The atlas of words](#the-atlas-of-words)), or, where the atlas has no
 cell for it, written a centimetre in front as triangles, in `MI_AdWordsLit` where the face is lit from behind, so its light
 words shine with the picture, else in `MI_AdWords` (`DreamCity.Adverts.AFaceShowsThePicturesMiddleAndItsBrandsWords`). A
@@ -1285,6 +1285,24 @@ are laid out when the city is built (`FDreamCityBuiltCity::Words`), along a line
 sixteen characters, which no cell holds, whatever room there is, said with why
 (`DreamCity.Words.AnUprightWordTooLongForACellIsWrittenAsTrianglesAndSaid`). The library's cities write few: the
 island 17, the Night city 15, the medieval town and the wards none (`DreamCity.Library.Words.EachCitysWordsHaveRoomInItsAtlas`).
+
+A word along a line is written as the engine writes text: when the city is built, on the game thread, each of its signs' and
+ads' words along a line is shaped once by the engine's font cache, with HarfBuzz (`DreamCity::Lettering::ShapeWithEngine`;
+`FDreamCityShapedLine`) -- kerned where its face has a table of kerning, as the engine's Slate kerns, so AVATAR in Roboto Bold
+draws its A and V, A and T closer, and Roboto Light, which has none, as before; a ligature's characters one glyph, the fi of
+fifty -- and its signs, quads and triangles alike, and its atlas's cells are written by where each glyph stands
+(`DreamCity.Grammar.Signs.ALineTheEngineShapesIsKernedItsLigaturesOneGlyphAndElseAsItsGlyphsAdvance`,
+`DreamCity.Words.AnAtlasDrawsAWordAlongALineAsTheEngineShapedIt`). A line is shaped an em to the pixel, so what the engine
+gives back, in whole pixels, is the face's own units: a word whose pairs kern not stands to the bit where its glyphs' own
+advances put it. Its characters run by run, each run of one face, shaped in that face alone: the word's own, or, for the
+characters it lacks -- by its own table of characters, not the engine's, which writes them in a face of its own and says
+nothing -- Droid Sans Fallback's, at the word's em; so a brand's word of Latin and Chinese keeps its Latin in the brand's face,
+and only a word its face has none of is written in Droid Sans Fallback whole (`DreamCity::Lettering::FaceFor`). A character
+neither face has is a space half an em wide, said, as before; an upright word is written a character a line as it was. The
+asset keeps the lines (`FDreamCityExpansion::Shaped`), so a lot grown again, at run time or by the Expand Building node, writes
+what the bake wrote and shapes nothing of its own -- the engine's font cache is the editor's -- and the atlas's fingerprint
+and each lot's take them in (`DreamCity.Signs.Brands.ABrandsWordIsWrittenAsTheEngineShapesItBakedAndGrownAgain`). Data
+version 43. `DreamCity.ShapeWords` false writes every word by its glyphs' own advances, as a city baked before.
 
 A sign whose word has a cell is one quad, its cell as big as the sign writes the word, cut to the sign's face: each corner's
 first texture coordinates where it falls in the cell, 0 to 1 across it and down it (in centimetres, a hundred to the cell);

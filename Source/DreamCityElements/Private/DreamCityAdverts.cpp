@@ -185,7 +185,7 @@ namespace DreamCity::Adverts
 	}
 
 	bool Draw(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, const TConstArrayView<FDreamCityAdverts> Tables, const TConstArrayView<FDreamCityBrand> Brands,
-		FDreamCityAdvert& Out, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells)
+		FDreamCityAdvert& Out, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
 		if (!IsPicked(Pick, Tables))
 		{
@@ -239,7 +239,7 @@ namespace DreamCity::Adverts
 		{
 			TArray<FVector2D> Shape;
 			FString Missing;
-			const bool bShaped = Lettering::ShapeSign(Word.Text, Word.Font, Room.X, Room.Y, Shape, &Missing);
+			const bool bShaped = Lettering::ShapeSign(Word.Text, Word.Font, Room.X, Room.Y, Shape, &Missing, DreamCity::Words::FindShaped(Shaped, Word.Text, Word.Font));
 			if (OutMissing)
 			{
 				OutMissing->Append(Missing);
@@ -301,7 +301,7 @@ namespace DreamCity::Adverts
 	}
 
 	TArray<FDreamCityAdvert> AdvertSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FDreamCityAdverts> Tables,
-		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells)
+		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
 		TArray<FDreamCityAdvert> Out;
 		if (Tables.IsEmpty())
@@ -312,7 +312,7 @@ namespace DreamCity::Adverts
 		for (int32 Index = 0; Index < Points.Num(); ++Index)
 		{
 			FDreamCityAdvert Advert;
-			if (Draw(Points[Index], Picks[Index], Tables, Brands, Advert, OutMissing, Cells))
+			if (Draw(Points[Index], Picks[Index], Tables, Brands, Advert, OutMissing, Cells, Shaped))
 			{
 				Out.Add(MoveTemp(Advert));
 			}

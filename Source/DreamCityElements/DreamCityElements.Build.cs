@@ -39,6 +39,8 @@ public class DreamCityElements : ModuleRules
 			"GeometryCore",
 			"GeometryAlgorithms",
 			"GeometryFramework",
+			// Its font cache shapes a sign's words as the engine writes text (DreamCity::Lettering::ShapeWithEngine).
+			"SlateCore",
 		});
 
 		// Glyph outlines for the lettering the bake writes (DreamCityLettering.h); FreeType links the PNG and zlib it reads with.

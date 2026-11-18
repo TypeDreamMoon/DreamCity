@@ -148,18 +148,25 @@ namespace DreamCityWordsPrivate
 		return Inside;
 	}
 
-	/** A word's glyphs as ShapeSign writes it in its cell's box, its triangles; false where its face cannot be read. */
-	bool Glyphs(const FWord& Word, TArray<FVector2D>& OutCorners)
+	/** The line a word along a line is written by among Shaped, or none. */
+	const FDreamCityShapedLine* LineOf(const FWord& Word, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	{
+		return Word.bUpright ? nullptr : FindShaped(Shaped, Word.Text, Word.Font);
+	}
+
+	/** A word's glyphs as ShapeSign writes it in its cell's box -- by its line among Shaped where it has one -- its triangles;
+	 *  false where its face cannot be read. */
+	bool Glyphs(const FWord& Word, TArray<FVector2D>& OutCorners, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
 		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
-		return DreamCity::Lettering::ShapeSign(Word.Text, Word.Font, Box.X, Box.Y, OutCorners);
+		return DreamCity::Lettering::ShapeSign(Word.Text, Word.Font, Box.X, Box.Y, OutCorners, nullptr, LineOf(Word, Shaped));
 	}
 
 	/** The same glyphs as their outlines, their curves drawn finely (ShapeSignOutline): what its cell's texels are drawn from. */
-	bool Outline(const FWord& Word, TArray<TArray<FVector2D>>& OutRings)
+	bool Outline(const FWord& Word, TArray<TArray<FVector2D>>& OutRings, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
 		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
-		return DreamCity::Lettering::ShapeSignOutline(Word.Text, Word.Font, Box.X, Box.Y, OutRings);
+		return DreamCity::Lettering::ShapeSignOutline(Word.Text, Word.Font, Box.X, Box.Y, OutRings, nullptr, LineOf(Word, Shaped));
 	}
 
 	/** The share of a box W by H, in ShapeSign's units, its middle at the origin, an outline fills, a sample a unit. */
@@ -263,6 +270,18 @@ namespace DreamCityWordsPrivate
 		return Out;
 	}
 
+	/** Hash on, with a line as the engine shaped it: its glyphs, where each stands, and its advance. */
+	uint64 Print(const FDreamCityShapedLine& Line, uint64 Hash)
+	{
+		for (const FDreamCityShapedGlyph& Glyph : Line.Glyphs)
+		{
+			const int32 Values[] = { Glyph.Glyph, Glyph.bFallback ? 1 : 0 };
+			Hash = CityHash64WithSeed(reinterpret_cast<const char*>(Values), sizeof(Values), Hash);
+			Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Glyph.At), sizeof(Glyph.At), Hash);
+		}
+		return CityHash64WithSeed(reinterpret_cast<const char*>(&Line.Advance), sizeof(Line.Advance), Hash);
+	}
+
 	/** A face's file as it is now: its bytes' hash, read once while its file's time stands. */
 	uint64 FaceHash(const FString& Font)
 	{
@@ -286,6 +305,19 @@ namespace DreamCityWordsPrivate
 namespace DreamCity::Words
 {
 	using namespace DreamCityWordsPrivate;
+
+	const FDreamCityShapedLine* FindShaped(const TConstArrayView<FDreamCityShapedLine> Shaped, const FString& Text, const FString& Font)
+	{
+		if (Shaped.IsEmpty())
+		{
+			return nullptr;
+		}
+		const FString Line = Text.TrimStartAndEnd();
+		return Shaped.FindByPredicate([&Line, &Font](const FDreamCityShapedLine& Each)
+		{
+			return Each.Text.Equals(Line, ESearchCase::CaseSensitive) && Each.Font.Equals(Font, ESearchCase::CaseSensitive);
+		});
+	}
 
 	const FDreamCityWordCell* Find(const TConstArrayView<FDreamCityWordCell> Cells, const FWord& Word)
 	{
@@ -361,7 +393,7 @@ namespace DreamCity::Words
 		return Share > UE_DOUBLE_SMALL_NUMBER ? Area / Share * Cell.Ink : 0.0;
 	}
 
-	FAtlas Lay(const TConstArrayView<FWord> Words)
+	FAtlas Lay(const TConstArrayView<FWord> Words, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
 		// Each word once, along a line first, each sorted; those whose face cannot be read left out.
 		TArray<FWord> Order;
@@ -375,7 +407,7 @@ namespace DreamCity::Words
 			// Its extent the triangles', which a face measures its own by (ScaleOf); its ink its outline's, as its texels draw it.
 			TArray<FVector2D> Corners;
 			TArray<TArray<FVector2D>> Rings;
-			if (!Glyphs(Word, Corners) || !Outline(Word, Rings))
+			if (!Glyphs(Word, Corners, Shaped) || !Outline(Word, Rings, Shaped))
 			{
 				continue;
 			}
@@ -402,6 +434,7 @@ namespace DreamCity::Words
 		FAtlas Out;
 		Out.Width = Width;
 		Out.Height = FirstHeight;
+		Out.Shaped = Shaped;
 		// What no cell holds, an upright word of too many characters, left first: written as triangles.
 		for (int32 Index = Order.Num() - 1; Index >= 0; --Index)
 		{
@@ -449,7 +482,7 @@ namespace DreamCity::Words
 		for (int32 Index = 0; Index < Atlas.Cells.Num(); ++Index)
 		{
 			const FDreamCityWordCell& Cell = Atlas.Cells[Index];
-			Outline(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, Shapes[Index]);
+			Outline(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, Shapes[Index], Atlas.Shaped);
 		}
 		ParallelFor(Atlas.Cells.Num(), [&Atlas, &Shapes](const int32 Index)
 		{
@@ -464,9 +497,9 @@ namespace DreamCity::Words
 		});
 	}
 
-	FAtlas MakeAtlas(const TConstArrayView<FWord> Words)
+	FAtlas MakeAtlas(const TConstArrayView<FWord> Words, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
-		FAtlas Out = Lay(Words);
+		FAtlas Out = Lay(Words, Shaped);
 		Draw(Out);
 		return Out;
 	}
@@ -494,10 +527,15 @@ namespace DreamCity::Words
 		return FVector2f(static_cast<float>((In.X + Box.X * 0.5) / Box.X), static_cast<float>((Box.Y * 0.5 - In.Y) / Box.Y));
 	}
 
-	uint64 Fingerprint(const TConstArrayView<FDreamCityWordCell> Cells)
+	uint64 Fingerprint(const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
 		uint64 Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Drawer), sizeof(Drawer), static_cast<uint64>(Long * 31 + Short * 7 + Spread * 3 + Fine));
+		// The default face too, which writes what a word's own face lacks.
 		TSet<FString> Faces;
+		if (!Cells.IsEmpty())
+		{
+			Faces.Add(Lettering::DefaultFont());
+		}
 		for (const FDreamCityWordCell& Cell : Cells)
 		{
 			const FString Line = FString::Printf(TEXT("%s|%s|%d|%g,%g|%g,%g|%g,%g"), *Cell.Text, *Cell.Font, Cell.bUpright ? 1 : 0, Cell.Extent.X, Cell.Extent.Y,
@@ -505,6 +543,10 @@ namespace DreamCity::Words
 			const FTCHARToUTF8 Utf8(*Line);
 			Hash = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), Hash);
 			Faces.Add(Cell.Font);
+			if (const FDreamCityShapedLine* Written = LineOf(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, Shaped))
+			{
+				Hash = Print(*Written, Hash);
+			}
 		}
 		TArray<FString> Sorted = Faces.Array();
 		Sorted.Sort();

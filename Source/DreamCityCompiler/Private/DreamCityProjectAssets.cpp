@@ -272,7 +272,7 @@ namespace DreamCity::Project
 		{
 			return nullptr;
 		}
-		const uint64 Print = DreamCity::Words::Fingerprint(Laid.Cells);
+		const uint64 Print = DreamCity::Words::Fingerprint(Laid.Cells, Laid.Shaped);
 		const FString Path = Owner->GetName() + TEXT("_Words");
 		const FString Name = FPackageName::GetShortName(Path);
 		UTexture2D* Atlas = FindObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name));

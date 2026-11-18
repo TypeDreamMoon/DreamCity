@@ -282,8 +282,9 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API TArray<FDreamCityAdverts> AdvertsOf(const FDreamCityCompiledCity& City, TConstArrayView<FDreamCityBrand> Brands);
 
 	/** The words a built city's signs and ads write -- its lots' signs and ads, its streets' and its open ground's ads -- laid out
-	 *  in its atlas of words (DreamCity::Words::Lay), not yet drawn; and, in OutMaterials, what they are drawn in
-	 *  (FDreamCityBuiltCity::WordMaterials). */
+	 *  in its atlas of words (DreamCity::Words::Lay), not yet drawn, those along a line shaped as the engine writes them, on the
+	 *  game thread (DreamCity::Lettering::ShapeWithEngine; FAtlas::Shaped), whether the atlas holds them or not; and, in
+	 *  OutMaterials, what they are drawn in (FDreamCityBuiltCity::WordMaterials). */
 	DREAMCITYCOMPILER_API DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials = nullptr);
 
 	/**

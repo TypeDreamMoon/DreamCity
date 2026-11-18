@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 struct FDreamCitySurfaceMesh;
+struct FDreamCityShapedLine;
 
 // Words drawn as the filled outlines of their glyphs, flat: a road's title on its name plates. The glyphs come from a
 // TrueType or OpenType font read with FreeType -- the engine's DroidSansFallback unless another is named, which holds
@@ -59,9 +60,14 @@ namespace DreamCity::Lettering
 	 * one (its OpenType vert or vrt2 substitution: a long vowel mark running down, a comma at the top right) and the form is of
 	 * the character's own box, moved or turned a quarter (DroidSansFallback's table names other glyphs, and is not believed),
 	 * else, if it runs along a line -- a long vowel mark, a dash, a tilde, a bracket -- turned a quarter clockwise, else as it
-	 * stands. Leading and trailing spaces are left out. False where the font cannot be read.
+	 * stands. A character the font has no glyph for is written in the default face's, at the font's em -- the line about the
+	 * default face's middle where it writes all of it -- and one neither has is left as a space and gathered in OutMissing.
+	 * Along a line, as Shaped places its glyphs where it is given for Text, trimmed, in FontFile: as the engine shapes it
+	 * (ShapeWithEngine), kerned, a ligature's characters one glyph. Leading and trailing spaces are left out. False where the
+	 * font cannot be read.
 	 */
-	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
+	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr,
+		const FDreamCityShapedLine* Shaped = nullptr);
 
 	/**
 	 * Text's glyphs on a sign's face as ShapeSign writes them -- in the same places, at the same size -- as their outlines
@@ -70,7 +76,19 @@ namespace DreamCity::Lettering
 	 * from (DreamCity::Words), where pieces cost nothing on screen. False where the font cannot be read.
 	 */
 	DREAMCITYELEMENTS_API bool ShapeSignOutline(const FString& Text, const FString& FontFile, double Width, double Height, TArray<TArray<FVector2D>>& OutRings,
-		FString* OutMissing = nullptr);
+		FString* OutMissing = nullptr, const FDreamCityShapedLine* Shaped = nullptr);
+
+	/**
+	 * Each line, Text in a font's file, trimmed, along a line as the engine writes it: shaped by Slate's font cache, with
+	 * HarfBuzz -- kerned where the face has a kerning table, a ligature's characters one glyph -- each glyph where it stands,
+	 * in the font's units. Its characters in runs, each of one face: the font's own, or, for those it lacks -- by its own
+	 * table of characters, not the engine's, which writes them in a face of its own and says nothing -- the default face's, at
+	 * the font's em; a character neither has a space half an em wide, as ShapeSign leaves it. Each run shaped in its face
+	 * alone, none across from one run to the next. What ShapeSign writes a sign by along a line where it is given one.
+	 * In the editor, on the game thread, where the engine's font cache can be made; none of a line whose face cannot be
+	 * read or is still loading, and none at all elsewhere: a city keeps the lines it was baked with.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityShapedLine> ShapeWithEngine(TConstArrayView<TPair<FString, FString>> Lines);
 
 	/** Whether rings of an outline fill a point: whether they wind round it, either way, as a font's outlines fill. */
 	DREAMCITYELEMENTS_API bool Fills(TConstArrayView<TArray<FVector2D>> Rings, const FVector2D& At);
@@ -82,8 +100,9 @@ namespace DreamCity::Lettering
 	/** How many characters Text is: code points, a pair of surrogates one. */
 	DREAMCITYELEMENTS_API int32 CharactersOf(const FString& Text);
 
-	/** The face a brand's word is written in: FontFile, or, where it lacks a character of Text -- Chinese, Japanese -- the
-	 *  default face, which writes every script. FontFile where it cannot be read. */
+	/** The face a brand's word is written in: FontFile, or, where it has none of the characters of Text but its spaces --
+	 *  Chinese, Japanese -- the default face, which writes every script. FontFile where it has some -- ShapeSign writes the
+	 *  rest in the default face -- or cannot be read. */
 	DREAMCITYELEMENTS_API FString FaceFor(const FString& Text, const FString& FontFile);
 
 	/** A timetable's lines: its title's em and the height of its line, the height of each stop's line, and the room before
@@ -115,5 +134,5 @@ namespace DreamCity::Lettering
 	 *  added to OutCorners three corners each, wound to face the reader, and their flat corners to OutUVs. False, adding
 	 *  nothing, where Forward is upright or the font cannot be read. */
 	DREAMCITYELEMENTS_API bool StandSign(const FString& Text, const FVector& Location, const FVector& Forward, double Width, double Height, const FString& FontFile,
-		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing = nullptr);
+		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing = nullptr, const FDreamCityShapedLine* Shaped = nullptr);
 }

@@ -62,8 +62,51 @@ struct DREAMCITYELEMENTS_API FDreamCityWordMaterial
 	FString Words;
 };
 
+/** A glyph of a line of text as the engine shapes it (DreamCity::Lettering::ShapeWithEngine): its index in the face the line
+ *  was asked in, or, where that face has no glyph for a run of the line's characters, in the default face; and where it
+ *  stands, its pen along the line and its offset from it, in the units of the face the line was asked in, Y up. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityShapedGlyph
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Glyph = 0;
+
+	UPROPERTY()
+	bool bFallback = false;
+
+	UPROPERTY()
+	FVector2f At = FVector2f::ZeroVector;
+};
+
+/** A line of text as the engine shapes it in a face -- kerned, a ligature's characters one glyph -- its glyphs and how far it
+ *  moves the pen on, in the face's units: what a sign writes the line by along a line where it is given one; what a city's
+ *  asset keeps of every word its signs and ads write (FDreamCityExpansion::Shaped), so a lot grown again writes what the bake
+ *  wrote, with no shaping of its own. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityShapedLine
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Text;
+
+	UPROPERTY()
+	FString Font;
+
+	UPROPERTY()
+	TArray<FDreamCityShapedGlyph> Glyphs;
+
+	UPROPERTY()
+	float Advance = 0.0f;
+};
+
 namespace DreamCity::Words
 {
+	/** Text shaped in Font among Shaped, or none. */
+	DREAMCITYELEMENTS_API const FDreamCityShapedLine* FindShaped(TConstArrayView<FDreamCityShapedLine> Shaped, const FString& Text, const FString& Font);
+
 	/** What a city's own child of a material its words are drawn in reads its atlas as. */
 	inline const TCHAR* const AtlasParameter = TEXT("WordsAtlas");
 
@@ -91,8 +134,8 @@ namespace DreamCity::Words
 	inline constexpr int32 MostHeight = 2048;
 
 	/** What draws an atlas: a city's whose fingerprint was taken by another is drawn again. 2: from the glyphs' outlines; 3: an
-	 *  upright word's characters in their forms for upright text. */
-	inline constexpr int32 Drawer = 3;
+	 *  upright word's characters in their forms for upright text; 4: a word along a line as the engine shapes it. */
+	inline constexpr int32 Drawer = 4;
 
 	/** How a city's atlas is kept: BC4, a byte a texel halved, or as it is drawn, G8. What a material reads it as follows. */
 	inline constexpr bool bAtlasBC4 = true;
@@ -124,7 +167,8 @@ namespace DreamCity::Words
 	};
 
 	/** A city's atlas: its texels, one byte each, 0.5 at a glyph's edge (128), more inside it, 0 beyond Spread outside;
-	 *  its cells; and the words it had no room for. */
+	 *  its cells; the words it had no room for; and the lines its words along a line are written by, as the engine shaped
+	 *  them (FDreamCityShapedLine), its cells drawn by. */
 	struct DREAMCITYELEMENTS_API FAtlas
 	{
 		int32 Width = 0;
@@ -132,6 +176,7 @@ namespace DreamCity::Words
 		TArray<uint8> Texels;
 		TArray<FDreamCityWordCell> Cells;
 		TArray<FWord> Left;
+		TArray<FDreamCityShapedLine> Shaped;
 	};
 
 	/** The cell of Word among Cells, or none. */
@@ -154,17 +199,19 @@ namespace DreamCity::Words
 	 * box, its texels not yet drawn: the words along a line first, then the upright ones, each sorted, each at the first place
 	 * on the grid its cell fits, rows from the top -- FirstHeight high, or MostHeight where that holds too few; what no cell
 	 * holds (FitsACell), then what MostHeight has no room for, is Left, in order. A word whose face cannot be read is left
-	 * out, neither laid nor Left.
+	 * out, neither laid nor Left. A word along a line written by its line among Shaped where there is one, which the atlas
+	 * keeps with it.
 	 */
-	DREAMCITYELEMENTS_API FAtlas Lay(TConstArrayView<FWord> Words);
+	DREAMCITYELEMENTS_API FAtlas Lay(TConstArrayView<FWord> Words, TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
 
-	/** Draws the texels of an atlas Lay laid out, each word in its cell as ShapeSign writes it in the cell's box: its glyphs'
-	 *  outlines (ShapeSignOutline) filled Fine times finer, the distance of each texel from their edges taken exactly inside
-	 *  and out, and the texel the mean of its finer ones. */
+	/** Draws the texels of an atlas Lay laid out, each word in its cell as ShapeSign writes it in the cell's box -- along a
+	 *  line by its line among the atlas's Shaped where it has one -- its glyphs' outlines (ShapeSignOutline) filled Fine times
+	 *  finer, the distance of each texel from their edges taken exactly inside and out, and the texel the mean of its finer
+	 *  ones. */
 	DREAMCITYELEMENTS_API void Draw(FAtlas& Atlas);
 
 	/** Lays Words out and draws them. */
-	DREAMCITYELEMENTS_API FAtlas MakeAtlas(TConstArrayView<FWord> Words);
+	DREAMCITYELEMENTS_API FAtlas MakeAtlas(TConstArrayView<FWord> Words, TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
 
 	/** How much bigger than in its cell's box a word is written where ShapeSign wrote it as Glyphs: the same glyphs in the same
 	 *  places, the same about their middle; 0 for none. */
@@ -174,7 +221,8 @@ namespace DreamCity::Words
 	 *  Scale times as big as in its box (ScaleOf), its middle at Middle on the face: beyond 0 and 1 outside the cell. */
 	DREAMCITYELEMENTS_API FVector2f LocalAt(const FDreamCityWordCell& Cell, double Scale, const FVector2D& Middle, const FVector2D& At);
 
-	/** What an atlas of Cells is drawn from: its words, its faces' files as they are now, Drawer and the cells' sides -- a
-	 *  city's atlas whose fingerprint has changed is drawn again. */
-	DREAMCITYELEMENTS_API uint64 Fingerprint(TConstArrayView<FDreamCityWordCell> Cells);
+	/** What an atlas of Cells is drawn from: its words, its faces' files as they are now, Drawer and the cells' sides, and the
+	 *  lines among Shaped its words along a line are written by -- a city's atlas whose fingerprint has changed is drawn
+	 *  again. */
+	DREAMCITYELEMENTS_API uint64 Fingerprint(TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
 }
