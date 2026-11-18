@@ -9,7 +9,9 @@
 #include "HAL/CriticalSection.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/Optional.h"
 #include "Misc/ScopeLock.h"
+#include "Templates/Function.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "ft2build.h"
@@ -29,12 +31,43 @@ namespace DreamCityLetteringPrivate
 	constexpr double CoarseCurveTolerance = 1.0 / 40.0;
 	constexpr int32 MostCoarseCurveSteps = 3;
 
-	/** A glyph as drawn: its triangles' corners, three each, counter-clockwise, and how far it moves the pen on, in the font's
-	 *  units, Y up. */
+	/** And finer than either for an atlas of words, which draws a glyph's outline into its texels, where pieces cost nothing
+	 *  on screen: within a thousandth of the em, sixteen pieces at most. */
+	constexpr double OutlineCurveTolerance = 1.0 / 1000.0;
+	constexpr int32 MostOutlineCurveSteps = 16;
+
+	/** How a glyph is drawn: filled with triangles, its curves as a name plate's or as a sign's; or its outline alone, its
+	 *  curves as an atlas of words draws them. */
+	enum class EDetail : uint8
+	{
+		Fine,
+		Coarse,
+		Outline,
+	};
+
+	/** A glyph as drawn: its triangles' corners, three each, counter-clockwise -- or, drawn as its outline, its contours, each
+	 *  a ring -- and how far it moves the pen on, in the font's units, Y up. */
 	struct FGlyph
 	{
 		TArray<FVector2D> Corners;
+		TArray<TArray<FVector2D>> Rings;
 		double Advance = 0.0;
+	};
+
+	/** Where a glyph goes on a line: a point P of it stands at (P + (Pen, 0) - Middle) * Scale, and Shift on from there where
+	 *  it has one -- the line's place on an upright sign. */
+	struct FPlace
+	{
+		double Pen = 0.0;
+		FVector2D Middle = FVector2D::ZeroVector;
+		double Scale = 1.0;
+		TOptional<FVector2D> Shift;
+
+		FVector2D At(const FVector2D& P) const
+		{
+			const FVector2D Out = (P + FVector2D(Pen, 0.0) - Middle) * Scale;
+			return Shift.IsSet() ? Out + Shift.GetValue() : Out;
+		}
 	};
 
 	/** The outline of a glyph as FreeType walks it: each contour a ring, its curves drawn as straight pieces. */
@@ -204,11 +237,11 @@ namespace DreamCityLetteringPrivate
 			return (static_cast<double>(Face->ascender) + static_cast<double>(Face->descender)) * 0.5;
 		}
 
-		/** The glyph for Code, drawn the first time it is asked for -- coarsely or not -- null where the font has none. It stays
-		 *  where it is however many more are drawn after it. */
-		const FGlyph* Glyph(const uint32 Code, const bool bCoarse)
+		/** The glyph for Code, drawn the first time it is asked for at Detail, null where the font has none. It stays where it is
+		 *  however many more are drawn after it. */
+		const FGlyph* Glyph(const uint32 Code, const EDetail Detail)
 		{
-			TMap<uint32, TUniquePtr<FGlyph>>& Glyphs = bCoarse ? CoarseGlyphs : FineGlyphs;
+			TMap<uint32, TUniquePtr<FGlyph>>& Glyphs = Drawn[static_cast<int32>(Detail)];
 			if (const TUniquePtr<FGlyph>* Kept = Glyphs.Find(Code))
 			{
 				return Kept->Get();
@@ -233,10 +266,26 @@ namespace DreamCityLetteringPrivate
 			Funcs.shift = 0;
 			Funcs.delta = 0;
 			FWalk Walk;
-			Walk.Tolerance = Em() * (bCoarse ? CoarseCurveTolerance : CurveTolerance);
-			Walk.MostSteps = bCoarse ? MostCoarseCurveSteps : MostCurveSteps;
+			Walk.Tolerance = Em() * (Detail == EDetail::Coarse ? CoarseCurveTolerance : Detail == EDetail::Outline ? OutlineCurveTolerance : CurveTolerance);
+			Walk.MostSteps = Detail == EDetail::Coarse ? MostCoarseCurveSteps : Detail == EDetail::Outline ? MostOutlineCurveSteps : MostCurveSteps;
 			if (FT_Outline_Decompose(&Outline, &Funcs, &Walk) != 0)
 			{
+				return &Glyph;
+			}
+			// Its outline as it is: filled where it winds round a point, however its contours overlap.
+			if (Detail == EDetail::Outline)
+			{
+				for (TArray<FVector2D>& Contour : Walk.Contours)
+				{
+					if (Contour.Num() > 1 && Contour[0].Equals(Contour.Last()))
+					{
+						Contour.Pop();
+					}
+					if (Contour.Num() >= 3)
+					{
+						Glyph.Rings.Add(MoveTemp(Contour));
+					}
+				}
 				return &Glyph;
 			}
 			// TrueType fills its outer contours clockwise, PostScript counter-clockwise.
@@ -264,8 +313,8 @@ namespace DreamCityLetteringPrivate
 		TArray<uint8> Bytes;
 		FT_Library Library = nullptr;
 		FT_Face Face = nullptr;
-		TMap<uint32, TUniquePtr<FGlyph>> FineGlyphs;
-		TMap<uint32, TUniquePtr<FGlyph>> CoarseGlyphs;
+		/** The glyphs drawn so far, by detail. */
+		TMap<uint32, TUniquePtr<FGlyph>> Drawn[3];
 	};
 
 	FCriticalSection FontsLock;
@@ -298,20 +347,15 @@ namespace DreamCityLetteringPrivate
 		}
 		return Codes;
 	}
-}
 
-namespace DreamCity::Lettering
-{
-	using namespace DreamCityLetteringPrivate;
-
-	FString DefaultFont()
+	/**
+	 * Text's glyphs along a line as Shape writes it, each drawn at Detail and handed to Emit with where it goes, Shift on from
+	 * there where it is given: the em Height high, all of it smaller where it would run wider than Width; a character the font
+	 * has no glyph for a space half an em wide, gathered in OutMissing. False where the font cannot be read.
+	 */
+	bool Layout(const FString& Text, const FString& FontFile, const double Height, const double Width, const EDetail Detail, FString* OutMissing,
+		const TOptional<FVector2D>& Shift, const TFunctionRef<void(const FGlyph&, const FPlace&)> Emit)
 	{
-		return FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/DroidSansFallback.ttf"));
-	}
-
-	bool Shape(const FString& Text, const FString& FontFile, const double Height, const double Width, TArray<FVector2D>& OutCorners, FString* OutMissing, const bool bCoarse)
-	{
-		OutCorners.Reset();
 		FScopeLock Lock(&FontsLock);
 		TUniquePtr<FFont>& Font = Fonts().FindOrAdd(FPaths::ConvertRelativePathToFull(FontFile));
 		if (!Font)
@@ -324,12 +368,12 @@ namespace DreamCity::Lettering
 			Font = MoveTemp(Read);
 		}
 
-		// The glyphs along the line, each at its pen; a character the font lacks is a space half an em wide.
+		// The glyphs along the line, each at its pen.
 		TArray<TPair<const FGlyph*, double>> Line;
 		double Pen = 0.0;
 		for (const uint32 Code : CodesOf(Text))
 		{
-			const FGlyph* Glyph = Font->Glyph(Code, bCoarse);
+			const FGlyph* Glyph = Font->Glyph(Code, Detail);
 			if (!Glyph)
 			{
 				if (OutMissing && !FChar::IsWhitespace(static_cast<TCHAR>(Code)))
@@ -342,25 +386,29 @@ namespace DreamCity::Lettering
 			Line.Emplace(Glyph, Pen);
 			Pen += Glyph->Advance;
 		}
-		double Scale = Height / Font->Em();
-		if (Pen * Scale > Width && Pen > 0.0)
+		FPlace Place;
+		Place.Scale = Height / Font->Em();
+		if (Pen * Place.Scale > Width && Pen > 0.0)
 		{
-			Scale = Width / Pen;
+			Place.Scale = Width / Pen;
 		}
-		const FVector2D Middle(Pen * 0.5, Font->Middle());
+		Place.Middle = FVector2D(Pen * 0.5, Font->Middle());
+		Place.Shift = Shift;
 		for (const TPair<const FGlyph*, double>& Placed : Line)
 		{
-			for (const FVector2D& Corner : Placed.Key->Corners)
-			{
-				OutCorners.Add((Corner + FVector2D(Placed.Value, 0.0) - Middle) * Scale);
-			}
+			Place.Pen = Placed.Value;
+			Emit(*Placed.Key, Place);
 		}
 		return true;
 	}
 
-	bool ShapeSign(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<FVector2D>& OutCorners, FString* OutMissing)
+	/**
+	 * Text on a sign's face Width wide and Height high as ShapeSign writes it, each glyph drawn at Detail and handed to Emit with
+	 * where it goes: along one line, or, on a face half again as high as it is wide, a character a line down from the top.
+	 */
+	bool LayoutSign(const FString& Text, const FString& FontFile, const double Width, const double Height, const EDetail Detail, FString* OutMissing,
+		const TFunctionRef<void(const FGlyph&, const FPlace&)> Emit)
 	{
-		OutCorners.Reset();
 		if (Width <= 0.0 || Height <= 0.0)
 		{
 			return true;
@@ -384,28 +432,94 @@ namespace DreamCity::Lettering
 		{
 			return true;
 		}
-		const double Across = Width * (1.0 - 2.0 * SignMargin);
-		const double Up = Height * (1.0 - 2.0 * SignMargin);
+		const double Across = Width * (1.0 - 2.0 * DreamCity::Lettering::SignMargin);
+		const double Up = Height * (1.0 - 2.0 * DreamCity::Lettering::SignMargin);
 		// Across a face half again as high as it is wide, a character a line, down from the top.
-		if (SignUpright(Text, Width, Height))
+		if (DreamCity::Lettering::SignUpright(Text, Width, Height))
 		{
 			const double Em = FMath::Min(Across, Up / Characters.Num());
 			for (int32 Index = 0; Index < Characters.Num(); ++Index)
 			{
-				TArray<FVector2D> One;
-				if (!Shape(Characters[Index], FontFile, Em, Across, One, OutMissing, /*bCoarse=*/true))
+				const double Middle = (0.5 * (Characters.Num() - 1) - Index) * Em;
+				if (!Layout(Characters[Index], FontFile, Em, Across, Detail, OutMissing, FVector2D(0.0, Middle), Emit))
 				{
 					return false;
-				}
-				const double Middle = (0.5 * (Characters.Num() - 1) - Index) * Em;
-				for (const FVector2D& Corner : One)
-				{
-					OutCorners.Add(Corner + FVector2D(0.0, Middle));
 				}
 			}
 			return true;
 		}
-		return Shape(Text.TrimStartAndEnd(), FontFile, Up * SignLine, Across, OutCorners, OutMissing, /*bCoarse=*/true);
+		return Layout(Text.TrimStartAndEnd(), FontFile, Up * DreamCity::Lettering::SignLine, Across, Detail, OutMissing, {}, Emit);
+	}
+}
+
+namespace DreamCity::Lettering
+{
+	using namespace DreamCityLetteringPrivate;
+
+	FString DefaultFont()
+	{
+		return FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/DroidSansFallback.ttf"));
+	}
+
+	bool Shape(const FString& Text, const FString& FontFile, const double Height, const double Width, TArray<FVector2D>& OutCorners, FString* OutMissing, const bool bCoarse)
+	{
+		OutCorners.Reset();
+		return Layout(Text, FontFile, Height, Width, bCoarse ? EDetail::Coarse : EDetail::Fine, OutMissing, {}, [&OutCorners](const FGlyph& Glyph, const FPlace& Place)
+		{
+			for (const FVector2D& Corner : Glyph.Corners)
+			{
+				OutCorners.Add(Place.At(Corner));
+			}
+		});
+	}
+
+	bool ShapeSign(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<FVector2D>& OutCorners, FString* OutMissing)
+	{
+		OutCorners.Reset();
+		return LayoutSign(Text, FontFile, Width, Height, EDetail::Coarse, OutMissing, [&OutCorners](const FGlyph& Glyph, const FPlace& Place)
+		{
+			for (const FVector2D& Corner : Glyph.Corners)
+			{
+				OutCorners.Add(Place.At(Corner));
+			}
+		});
+	}
+
+	bool ShapeSignOutline(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<TArray<FVector2D>>& OutRings, FString* OutMissing)
+	{
+		OutRings.Reset();
+		return LayoutSign(Text, FontFile, Width, Height, EDetail::Outline, OutMissing, [&OutRings](const FGlyph& Glyph, const FPlace& Place)
+		{
+			for (const TArray<FVector2D>& Ring : Glyph.Rings)
+			{
+				TArray<FVector2D>& Placed = OutRings.AddDefaulted_GetRef();
+				Placed.Reserve(Ring.Num());
+				for (const FVector2D& Point : Ring)
+				{
+					Placed.Add(Place.At(Point));
+				}
+			}
+		});
+	}
+
+	bool Fills(const TConstArrayView<TArray<FVector2D>> Rings, const FVector2D& At)
+	{
+		int32 Winding = 0;
+		for (const TArray<FVector2D>& Ring : Rings)
+		{
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				const FVector2D& A = Ring[Index];
+				const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+				// Crossed going up or going down, each piece counting from its lower end to just short of its upper one.
+				if ((A.Y <= At.Y) != (B.Y <= At.Y))
+				{
+					const double Side = FVector2D::CrossProduct(B - A, At - A);
+					Winding += B.Y > A.Y ? (Side > 0.0 ? 1 : 0) : (Side < 0.0 ? -1 : 0);
+				}
+			}
+		}
+		return Winding != 0;
 	}
 
 	bool SignUpright(const FString& Text, const double Width, const double Height)

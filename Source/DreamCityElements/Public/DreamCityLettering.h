@@ -60,6 +60,18 @@ namespace DreamCity::Lettering
 	 */
 	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
 
+	/**
+	 * Text's glyphs on a sign's face as ShapeSign writes them -- in the same places, at the same size -- as their outlines
+	 * instead of triangles: each contour of each glyph a ring of points, its curves drawn finely, within a thousandth of the
+	 * em, sixteen pieces at most; filled where the rings wind round a point (Fills). What an atlas of words draws its words
+	 * from (DreamCity::Words), where pieces cost nothing on screen. False where the font cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool ShapeSignOutline(const FString& Text, const FString& FontFile, double Width, double Height, TArray<TArray<FVector2D>>& OutRings,
+		FString* OutMissing = nullptr);
+
+	/** Whether rings of an outline fill a point: whether they wind round it, either way, as a font's outlines fill. */
+	DREAMCITYELEMENTS_API bool Fills(TConstArrayView<TArray<FVector2D>> Rings, const FVector2D& At);
+
 	/** Whether ShapeSign writes Text upright on a face Width wide and Height high: a character a line, on a face half again
 	 *  as high as it is wide, where it is more than one character. */
 	DREAMCITYELEMENTS_API bool SignUpright(const FString& Text, double Width, double Height);

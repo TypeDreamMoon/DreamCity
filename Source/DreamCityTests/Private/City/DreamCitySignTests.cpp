@@ -94,6 +94,57 @@ bool FDreamCitySignShapeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignOutlineTest, "DreamCity.Grammar.Signs.ASignsOutlineStandsWhereItsTrianglesDoItsCurvesCutFiner",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySignOutlineTest::RunTest(const FString& Parameters)
+{
+	// Round letters along a wide face and down a tall one: their outline in the same places at the same size as their
+	// triangles, filled where they are, its curves cut into many more pieces than the triangles' few.
+	const FString Font = DreamCity::Lettering::DefaultFont();
+	struct FFace
+	{
+		const TCHAR* Text;
+		FVector2D Size;
+	};
+	for (const FFace& Face : { FFace{ TEXT("Oo&"), FVector2D(300.0, 60.0) }, FFace{ TEXT("OBO"), FVector2D(60.0, 240.0) } })
+	{
+		TArray<FVector2D> Corners;
+		TArray<TArray<FVector2D>> Rings;
+		if (!TestTrue(FString::Printf(TEXT("%s: written both ways"), Face.Text), DreamCity::Lettering::ShapeSign(Face.Text, Font, Face.Size.X, Face.Size.Y, Corners)
+			&& DreamCity::Lettering::ShapeSignOutline(Face.Text, Font, Face.Size.X, Face.Size.Y, Rings) && !Corners.IsEmpty() && !Rings.IsEmpty()))
+		{
+			continue;
+		}
+		FBox2D Outline(ForceInit);
+		int32 Points = 0;
+		for (const TArray<FVector2D>& Ring : Rings)
+		{
+			for (const FVector2D& At : Ring)
+			{
+				Outline += At;
+			}
+			Points += Ring.Num();
+		}
+		const FBox2D Triangles = Bounds(Corners);
+		// The triangles' curves stand off the outline's by no more than a fortieth of the em, a little of the face.
+		const double Near = FMath::Min(Face.Size.X, Face.Size.Y) * 0.03;
+		TestTrue(FString::Printf(TEXT("%s: the outline where the triangles are (%s, %s)"), Face.Text, *Outline.ToString(), *Triangles.ToString()),
+			Outline.Min.Equals(Triangles.Min, Near) && Outline.Max.Equals(Triangles.Max, Near));
+		int32 Filled = 0;
+		const int32 Total = Corners.Num() / 3;
+		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+		{
+			Filled += DreamCity::Lettering::Fills(Rings, (Corners[Index] + Corners[Index + 1] + Corners[Index + 2]) / 3.0) ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("%s: the triangles' middles filled by the outline (%d of %d)"), Face.Text, Filled, Total), Filled * 20 >= Total * 19);
+		TSet<FVector2D> Distinct(Corners);
+		TestTrue(FString::Printf(TEXT("%s: its curves cut finer (%d points, the triangles %d)"), Face.Text, Points, Distinct.Num()), Points >= 2 * Distinct.Num());
+		TestFalse(FString::Printf(TEXT("%s: nothing filled off its face"), Face.Text), DreamCity::Lettering::Fills(Rings, Face.Size));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTimetableShapeTest, "DreamCity.Grammar.Signs.ATimetableListsItsLinesStops",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
