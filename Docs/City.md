@@ -1269,9 +1269,15 @@ Every word a city's signs and ads write is drawn once, into one atlas of its own
 word -- in the face it is written in, along a line or upright as its sign writes it ([Grammar.md](Grammar.md#signs)) -- in a
 cell of its own, 512 by 128 texels along a line; upright, 128 wide and 64 a character high in steps of 128, from 512 to 1024
 -- Kettle & Moss down a blade 58 texels a letter -- its glyphs as `DreamCity::Lettering::ShapeSign` writes them in the cell,
-their middle the cell's own, as the distance of each texel from their edges: drawn four times finer, the distance taken exactly
-inside and out, and each texel the mean of its finer ones, 0.5 at an edge and running eight texels either side. Each cell keeps
-the share of its texels its glyphs cover, its ink (`FDreamCityWordCell::Ink`). The atlas is 2048 by 1024, 32 words along a
+their middle the cell's own, as the distance of each texel from their edges. They are drawn from their outlines
+(`ShapeSignOutline`), in the same places at the same size as the triangles a sign is written with, but their curves cut within a
+thousandth of the em, sixteen pieces at most, where the triangles' are cut within a fortieth, three at most: pieces cost an
+atlas nothing on screen, so an o is round where its triangles are a polygon
+(`DreamCity.Grammar.Signs.ASignsOutlineStandsWhereItsTrianglesDoItsCurvesCutFiner`). The outline is filled four times finer,
+where it winds round a point, the distance taken exactly inside and out, and each texel the mean of its finer ones, 0.5 at an
+edge and running eight texels either side: within four tenths of a texel of the outline's edges
+(`DreamCity.Words.AnAtlasDrawsEachWordsDistanceFromItsOutlineWhereItsTrianglesDrawIt`). Each cell keeps the share of its texels
+its outline fills, its ink (`FDreamCityWordCell::Ink`), and how big its triangles stand, which a face's are measured by. The atlas is 2048 by 1024, 32 words along a
 line, an upright one of up to eight characters in the room of one along a line; 2048 by 2048 where that holds too few. The words
 are laid out when the city is built (`FDreamCityBuiltCity::Words`), along a line first, then upright, each sorted; those even
 2048 by 2048 has no room for are said once, by name, at its `Brands` (`DCT2104`, a warning), and written as triangles still

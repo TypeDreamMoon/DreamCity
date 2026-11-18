@@ -9,7 +9,9 @@
 // in the brand's face, and the city's or a district's SignWords -- along a line or upright as DreamCity::Lettering::ShapeSign
 // would write it there, in a cell of its own. A face shows its word as a quad of the cell's box, scaled as ShapeSign
 // would scale the word to the face, and its material draws the glyphs where the distance says they are: sharp near, smooth
-// far, the same glyphs ShapeSign's triangles draw. Words the atlas has no room for are written as triangles still.
+// far, the same glyphs ShapeSign's triangles draw in the same places, but drawn from their outlines with their curves cut
+// finely (ShapeSignOutline) -- round where the triangles, which cost vertices, are cut coarsely. Words the atlas has no room
+// for are written as triangles still.
 
 /** A word of a city's atlas: what it writes, in what face, along a line or upright, the size of its glyphs as ShapeSign
  *  writes it in its cell's box, and where its cell lies in the atlas -- the cell's top-left corner and its size, as
@@ -28,8 +30,9 @@ struct DREAMCITYELEMENTS_API FDreamCityWordCell
 	UPROPERTY()
 	bool bUpright = false;
 
-	/** How wide and high its glyphs stand in the cell's box (DreamCity::Words::CellBox), where ShapeSign writes them about the
-	 *  box's middle: how much bigger a face writes it is the size it writes it at over this (DreamCity::Words::ScaleOf). */
+	/** How wide and high its glyphs' triangles stand in the cell's box (DreamCity::Words::CellBox), where ShapeSign writes them
+	 *  about the box's middle: how much bigger a face writes it is the size it writes its triangles at over this
+	 *  (DreamCity::Words::ScaleOf). */
 	UPROPERTY()
 	FVector2f Extent = FVector2f::ZeroVector;
 
@@ -39,8 +42,8 @@ struct DREAMCITYELEMENTS_API FDreamCityWordCell
 	UPROPERTY()
 	FVector2f Size = FVector2f::ZeroVector;
 
-	/** The share of its cell's texels its glyphs cover: what of a quad of its cell gives light, for measuring a city's light
-	 *  as its triangles' area did (DreamCity::Words::InkArea). */
+	/** The share of its cell's texels its glyphs' outline fills: what of a quad of its cell gives light, for measuring a
+	 *  city's light as its triangles' area did (DreamCity::Words::InkArea). */
 	UPROPERTY()
 	float Ink = 0.0f;
 };
@@ -87,8 +90,8 @@ namespace DreamCity::Words
 	inline constexpr int32 FirstHeight = 1024;
 	inline constexpr int32 MostHeight = 2048;
 
-	/** What draws an atlas: a city's whose fingerprint was taken by another is drawn again. */
-	inline constexpr int32 Drawer = 1;
+	/** What draws an atlas: a city's whose fingerprint was taken by another is drawn again. 2: from the glyphs' outlines. */
+	inline constexpr int32 Drawer = 2;
 
 	/** How a city's atlas is kept: BC4, a byte a texel halved, or as it is drawn, G8. What a material reads it as follows. */
 	inline constexpr bool bAtlasBC4 = true;
@@ -147,8 +150,8 @@ namespace DreamCity::Words
 	DREAMCITYELEMENTS_API FAtlas Lay(TConstArrayView<FWord> Words);
 
 	/** Draws the texels of an atlas Lay laid out, each word in its cell as ShapeSign writes it in the cell's box: its glyphs'
-	 *  triangles drawn Fine times finer, the distance of each texel from their edges taken exactly inside and out, and the
-	 *  texel the mean of its finer ones. */
+	 *  outlines (ShapeSignOutline) filled Fine times finer, the distance of each texel from their edges taken exactly inside
+	 *  and out, and the texel the mean of its finer ones. */
 	DREAMCITYELEMENTS_API void Draw(FAtlas& Atlas);
 
 	/** Lays Words out and draws them. */

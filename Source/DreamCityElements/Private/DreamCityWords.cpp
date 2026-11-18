@@ -91,58 +91,81 @@ namespace DreamCityWordsPrivate
 		return Grid;
 	}
 
-	/** Which samples of a grid W by H the triangles cover -- three corners each, counter-clockwise, in ShapeSign's units, the
-	 *  grid's middle at the origin, Y up, a sample PerUnit to the unit -- each sample at its middle. */
-	TArray<bool> Covered(TConstArrayView<FVector2D> Corners, const int32 W, const int32 H, const double PerUnit)
+	/** Which samples of a grid W by H an outline fills -- its rings in ShapeSign's units, the grid's middle at the origin, Y
+	 *  up, a sample PerUnit to the unit -- each sample at its middle, where the rings wind round it: row by row, where each
+	 *  piece of a ring crosses the row, from its lower end to just short of its upper one. */
+	TArray<bool> Covered(TConstArrayView<TArray<FVector2D>> Rings, const int32 W, const int32 H, const double PerUnit)
 	{
 		TArray<bool> Inside;
 		Inside.SetNumZeroed(W * H);
 		const auto ToGrid = [W, H, PerUnit](const FVector2D& At) { return FVector2D(At.X * PerUnit + W * 0.5, H * 0.5 - At.Y * PerUnit); };
-		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+		// Each row's crossings: where along it, and which way the ring winds there.
+		TArray<TArray<TPair<double, int32>>> Rows;
+		Rows.SetNum(H);
+		for (const TArray<FVector2D>& Ring : Rings)
 		{
-			// In the grid, Y down: the triangle wound the other way.
-			const FVector2D A = ToGrid(Corners[Index]);
-			const FVector2D B = ToGrid(Corners[Index + 1]);
-			const FVector2D C = ToGrid(Corners[Index + 2]);
-			const double Area = FVector2D::CrossProduct(B - A, C - A);
-			if (FMath::Abs(Area) < UE_DOUBLE_SMALL_NUMBER)
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
 			{
-				continue;
-			}
-			const int32 X0 = FMath::Clamp(FMath::FloorToInt32(FMath::Min3(A.X, B.X, C.X)), 0, W - 1);
-			const int32 X1 = FMath::Clamp(FMath::CeilToInt32(FMath::Max3(A.X, B.X, C.X)), 0, W - 1);
-			const int32 Y0 = FMath::Clamp(FMath::FloorToInt32(FMath::Min3(A.Y, B.Y, C.Y)), 0, H - 1);
-			const int32 Y1 = FMath::Clamp(FMath::CeilToInt32(FMath::Max3(A.Y, B.Y, C.Y)), 0, H - 1);
-			const double Sign = Area > 0.0 ? 1.0 : -1.0;
-			for (int32 Y = Y0; Y <= Y1; ++Y)
-			{
-				for (int32 X = X0; X <= X1; ++X)
+				const FVector2D A = ToGrid(Ring[Index]);
+				const FVector2D B = ToGrid(Ring[(Index + 1) % Ring.Num()]);
+				if (A.Y == B.Y)
 				{
-					const FVector2D P(X + 0.5, Y + 0.5);
-					const double E0 = FVector2D::CrossProduct(B - A, P - A) * Sign;
-					const double E1 = FVector2D::CrossProduct(C - B, P - B) * Sign;
-					const double E2 = FVector2D::CrossProduct(A - C, P - C) * Sign;
-					if (E0 >= 0.0 && E1 >= 0.0 && E2 >= 0.0)
-					{
-						Inside[Y * W + X] = true;
-					}
+					continue;
+				}
+				const double Low = FMath::Min(A.Y, B.Y);
+				const double High = FMath::Max(A.Y, B.Y);
+				const int32 First = FMath::Max(FMath::CeilToInt32(Low - 0.5), 0);
+				const int32 Last = FMath::Min(FMath::CeilToInt32(High - 0.5) - 1, H - 1);
+				const int32 Way = B.Y > A.Y ? 1 : -1;
+				for (int32 Y = First; Y <= Last; ++Y)
+				{
+					const double T = (Y + 0.5 - A.Y) / (B.Y - A.Y);
+					Rows[Y].Emplace(A.X + T * (B.X - A.X), Way);
+				}
+			}
+		}
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			TArray<TPair<double, int32>>& Crossings = Rows[Y];
+			Crossings.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+			int32 Winding = 0;
+			for (int32 Index = 0; Index + 1 < Crossings.Num(); ++Index)
+			{
+				Winding += Crossings[Index].Value;
+				if (Winding == 0)
+				{
+					continue;
+				}
+				// The samples whose middles lie from this crossing to just short of the next.
+				const int32 From = FMath::Max(FMath::CeilToInt32(Crossings[Index].Key - 0.5), 0);
+				const int32 To = FMath::Min(FMath::CeilToInt32(Crossings[Index + 1].Key - 0.5) - 1, W - 1);
+				for (int32 X = From; X <= To; ++X)
+				{
+					Inside[Y * W + X] = true;
 				}
 			}
 		}
 		return Inside;
 	}
 
-	/** A word's glyphs as ShapeSign writes it in its cell's box; false where its face cannot be read. */
+	/** A word's glyphs as ShapeSign writes it in its cell's box, its triangles; false where its face cannot be read. */
 	bool Glyphs(const FWord& Word, TArray<FVector2D>& OutCorners)
 	{
 		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
 		return DreamCity::Lettering::ShapeSign(Word.Text, Word.Font, Box.X, Box.Y, OutCorners);
 	}
 
-	/** The share of a box W by H, in ShapeSign's units, its middle at the origin, the triangles cover, a sample a unit. */
-	float InkOf(TConstArrayView<FVector2D> Corners, const int32 W, const int32 H)
+	/** The same glyphs as their outlines, their curves drawn finely (ShapeSignOutline): what its cell's texels are drawn from. */
+	bool Outline(const FWord& Word, TArray<TArray<FVector2D>>& OutRings)
 	{
-		const TArray<bool> Inside = Covered(Corners, W, H, 1.0);
+		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
+		return DreamCity::Lettering::ShapeSignOutline(Word.Text, Word.Font, Box.X, Box.Y, OutRings);
+	}
+
+	/** The share of a box W by H, in ShapeSign's units, its middle at the origin, an outline fills, a sample a unit. */
+	float InkOf(TConstArrayView<TArray<FVector2D>> Rings, const int32 W, const int32 H)
+	{
+		const TArray<bool> Inside = Covered(Rings, W, H, 1.0);
 		int32 Count = 0;
 		for (const bool bInside : Inside)
 		{
@@ -152,11 +175,11 @@ namespace DreamCityWordsPrivate
 	}
 
 	/** A word's texels, the cell W by H as it lies in the atlas, row by row. */
-	TArray<uint8> DrawCell(TConstArrayView<FVector2D> Corners, const int32 W, const int32 H)
+	TArray<uint8> DrawCell(TConstArrayView<TArray<FVector2D>> Rings, const int32 W, const int32 H)
 	{
 		const int32 FineW = W * Fine;
 		const int32 FineH = H * Fine;
-		const TArray<bool> Inside = Covered(Corners, FineW, FineH, Fine);
+		const TArray<bool> Inside = Covered(Rings, FineW, FineH, Fine);
 		TArray<bool> Outside;
 		Outside.SetNumUninitialized(Inside.Num());
 		bool bAny = false;
@@ -349,8 +372,10 @@ namespace DreamCity::Words
 			{
 				continue;
 			}
+			// Its extent the triangles', which a face measures its own by (ScaleOf); its ink its outline's, as its texels draw it.
 			TArray<FVector2D> Corners;
-			if (!Glyphs(Word, Corners))
+			TArray<TArray<FVector2D>> Rings;
+			if (!Glyphs(Word, Corners) || !Outline(Word, Rings))
 			{
 				continue;
 			}
@@ -361,7 +386,7 @@ namespace DreamCity::Words
 			}
 			const FVector2D Box = CellBox(Word.bUpright, Word.Text);
 			Extents.Add(Word, { Bounds.bIsValid ? FVector2f(Bounds.GetSize()) : FVector2f::ZeroVector,
-				InkOf(Corners, FMath::RoundToInt32(Box.X), FMath::RoundToInt32(Box.Y)) });
+				InkOf(Rings, FMath::RoundToInt32(Box.X), FMath::RoundToInt32(Box.Y)) });
 			Order.Add(Word);
 		}
 		Order.Sort([](const FWord& A, const FWord& B)
@@ -418,13 +443,13 @@ namespace DreamCity::Words
 	{
 		Atlas.Texels.Reset();
 		Atlas.Texels.SetNumZeroed(Atlas.Width * Atlas.Height);
-		// Each word's glyphs again, then each cell drawn apart from the others, into its own texels: the same whatever runs them.
-		TArray<TArray<FVector2D>> Shapes;
+		// Each word's outline again, then each cell drawn apart from the others, into its own texels: the same whatever runs them.
+		TArray<TArray<TArray<FVector2D>>> Shapes;
 		Shapes.SetNum(Atlas.Cells.Num());
 		for (int32 Index = 0; Index < Atlas.Cells.Num(); ++Index)
 		{
 			const FDreamCityWordCell& Cell = Atlas.Cells[Index];
-			Glyphs(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, Shapes[Index]);
+			Outline(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, Shapes[Index]);
 		}
 		ParallelFor(Atlas.Cells.Num(), [&Atlas, &Shapes](const int32 Index)
 		{

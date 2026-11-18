@@ -28,24 +28,6 @@ namespace DreamCityWordsTests
 {
 	using namespace DreamCity::Words;
 
-	/** Whether a point lies in any of the triangles, three corners each, wound either way. */
-	bool Covers(TConstArrayView<FVector2D> Corners, const FVector2D& At)
-	{
-		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
-		{
-			const FVector2D& A = Corners[Index];
-			const FVector2D& B = Corners[Index + 1];
-			const FVector2D& C = Corners[Index + 2];
-			const double Sign = FVector2D::CrossProduct(B - A, C - A) >= 0.0 ? 1.0 : -1.0;
-			if (FVector2D::CrossProduct(B - A, At - A) * Sign >= 0.0 && FVector2D::CrossProduct(C - B, At - B) * Sign >= 0.0
-				&& FVector2D::CrossProduct(A - C, At - C) * Sign >= 0.0)
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
 	FWord Word(const TCHAR* Text, const EDreamCityBrandFont Font, const bool bUpright = false)
 	{
 		return FWord{ Text, DreamCity::Brands::FontFile(Font), bUpright };
@@ -147,7 +129,7 @@ namespace DreamCityWordsTests
 
 using namespace DreamCityWordsTests;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsDrawTest, "DreamCity.Words.AnAtlasDrawsEachWordsDistanceWhereItsTrianglesDrawIt",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsDrawTest, "DreamCity.Words.AnAtlasDrawsEachWordsDistanceFromItsOutlineWhereItsTrianglesDrawIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityWordsDrawTest::RunTest(const FString& Parameters)
@@ -186,7 +168,20 @@ bool FDreamCityWordsDrawTest::RunTest(const FString& Parameters)
 		{
 			Bounds += At;
 		}
-		TestTrue(FString::Printf(TEXT("%s's extent its glyphs'"), *Cell.Text), FVector2f(Bounds.GetSize()).Equals(Cell.Extent, 0.01f));
+		TestTrue(FString::Printf(TEXT("%s's extent its glyphs' triangles'"), *Cell.Text), FVector2f(Bounds.GetSize()).Equals(Cell.Extent, 0.01f));
+		// Its outline where its triangles are, its curves cut finer: within a texel of them all round.
+		TArray<TArray<FVector2D>> Rings;
+		DreamCity::Lettering::ShapeSignOutline(Cell.Text, Cell.Font, Box.X, Box.Y, Rings);
+		FBox2D Outline(ForceInit);
+		for (const TArray<FVector2D>& Ring : Rings)
+		{
+			for (const FVector2D& At : Ring)
+			{
+				Outline += At;
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s's outline where its triangles are (%s to %s, the triangles %s to %s)"), *Cell.Text, *Outline.Min.ToString(), *Outline.Max.ToString(),
+			*Bounds.Min.ToString(), *Bounds.Max.ToString()), Outline.bIsValid && Outline.Min.Equals(Bounds.Min, 1.0) && Outline.Max.Equals(Bounds.Max, 1.0));
 		int32 Inside = 0;
 		int32 Wrong = 0;
 		int32 FarWrong = 0;
@@ -196,19 +191,19 @@ bool FDreamCityWordsDrawTest::RunTest(const FString& Parameters)
 			for (int32 X = 0; X < Size.X; ++X)
 			{
 				const uint8 Texel = Atlas.Texels[(Corner.Y + Y) * Atlas.Width + Corner.X + X];
-				const bool bCovered = Covers(Glyphs, FVector2D(X + 0.5 - Box.X * 0.5, Box.Y * 0.5 - (Y + 0.5)));
-				Inside += bCovered ? 1 : 0;
-				Wrong += bCovered != (Texel >= 128) ? 1 : 0;
-				// Wrong by more than a texel's distance: not at an edge.
-				FarWrong += bCovered != (Texel >= 128) && FMath::Abs(Texel - 127.5) > 255.0 / (2.0 * Spread) ? 1 : 0;
+				const bool bFilled = DreamCity::Lettering::Fills(Rings, FVector2D(X + 0.5 - Box.X * 0.5, Box.Y * 0.5 - (Y + 0.5)));
+				Inside += bFilled ? 1 : 0;
+				Wrong += bFilled != (Texel >= 128) ? 1 : 0;
+				// Wrong by more than four tenths of a texel's distance: not at its outline's edge, as drawn from its curves.
+				FarWrong += bFilled != (Texel >= 128) && FMath::Abs(Texel - 127.5) > 0.4 * 255.0 / (2.0 * Spread) ? 1 : 0;
 				Most = FMath::Max(Most, Texel);
 			}
 		}
-		TestTrue(FString::Printf(TEXT("%s drawn where its triangles are (%d texels, %d not, %d of them past its edges' texels)"), *Cell.Text, Inside, Wrong, FarWrong),
+		TestTrue(FString::Printf(TEXT("%s drawn where its outline is (%d texels, %d not, %d of them more than 0.4 texel from its edges)"), *Cell.Text, Inside, Wrong, FarWrong),
 			Inside > 500 && Wrong * 20 <= Inside && FarWrong == 0);
-		// Its ink the share of its cell its glyphs cover, as drawn.
+		// Its ink the share of its cell its outline fills, as drawn.
 		const double Drawn = static_cast<double>(Inside) / (Size.X * Size.Y);
-		TestTrue(FString::Printf(TEXT("%s's ink its glyphs' share of its cell (%.4f, drawn %.4f)"), *Cell.Text, Cell.Ink, Drawn), Cell.Ink > 0.0f && FMath::IsNearlyEqual(Cell.Ink, Drawn, 0.002));
+		TestTrue(FString::Printf(TEXT("%s's ink its outline's share of its cell (%.4f, drawn %.4f)"), *Cell.Text, Cell.Ink, Drawn), Cell.Ink > 0.0f && FMath::IsNearlyEqual(Cell.Ink, Drawn, 0.002));
 		// A texel past 144 is more than a texel inside; 0 is Spread or more outside.
 		TestTrue(FString::Printf(TEXT("%s's middle of a stroke well inside (%d), its cell's corner well out"), *Cell.Text, Most),
 			Most > 144 && Atlas.Texels[Corner.Y * Atlas.Width + Corner.X] == 0);
