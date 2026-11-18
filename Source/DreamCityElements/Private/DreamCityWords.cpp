@@ -317,6 +317,11 @@ namespace DreamCity::Words
 		return FVector2D(Short, High);
 	}
 
+	bool FitsACell(const FWord& Word)
+	{
+		return !Word.bUpright || Lettering::CharactersOf(Word.Text.TrimStartAndEnd()) * LineTexels <= MostLong;
+	}
+
 	double InkArea(const FDreamCityWordCell& Cell, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> Local)
 	{
 		double Area = 0.0;
@@ -372,6 +377,15 @@ namespace DreamCity::Words
 		FAtlas Out;
 		Out.Width = Width;
 		Out.Height = FirstHeight;
+		// What no cell holds, an upright word of too many characters, left first: written as triangles.
+		for (int32 Index = Order.Num() - 1; Index >= 0; --Index)
+		{
+			if (!FitsACell(Order[Index]))
+			{
+				Out.Left.Insert(Order[Index], 0);
+				Order.RemoveAt(Index);
+			}
+		}
 		TArray<FIntPoint> Places = Place(Order, FirstHeight);
 		if (Places.ContainsByPredicate([](const FIntPoint& At) { return At.X == INDEX_NONE; }))
 		{

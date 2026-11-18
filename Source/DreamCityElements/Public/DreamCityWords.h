@@ -129,6 +129,10 @@ namespace DreamCity::Words
 	 *  wide and LineTexels a character high in steps of Short, Long at least and MostLong at most -- a cell, texel for unit. */
 	DREAMCITYELEMENTS_API FVector2D CellBox(bool bUpright, const FString& Text);
 
+	/** Whether a cell holds Word: along a line any; upright, one of no more characters than MostLong holds LineTexels each,
+	 *  sixteen. A longer one is written as triangles, and said (Lay leaves it Left). */
+	DREAMCITYELEMENTS_API bool FitsACell(const FWord& Word);
+
 	/** How much of a quad of a word's cell gives light: its area -- of Corners, three a triangle -- over the share of the cell
 	 *  it shows, by where its corners fall in it (Local, 0 to 1 across and down the cell), times the share the glyphs cover. */
 	DREAMCITYELEMENTS_API double InkArea(const FDreamCityWordCell& Cell, TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> Local);
@@ -136,8 +140,9 @@ namespace DreamCity::Words
 	/**
 	 * Lays Words out in an atlas Width wide, each once, in a cell of its own, its Extent as ShapeSign writes it in the cell's
 	 * box, its texels not yet drawn: the words along a line first, then the upright ones, each sorted, each at the first place
-	 * on the grid its cell fits, rows from the top -- FirstHeight high, or MostHeight where that holds too few; what MostHeight
-	 * has no room for is Left, in order. A word whose face cannot be read is left out, neither laid nor Left.
+	 * on the grid its cell fits, rows from the top -- FirstHeight high, or MostHeight where that holds too few; what no cell
+	 * holds (FitsACell), then what MostHeight has no room for, is Left, in order. A word whose face cannot be read is left
+	 * out, neither laid nor Left.
 	 */
 	DREAMCITYELEMENTS_API FAtlas Lay(TConstArrayView<FWord> Words);
 

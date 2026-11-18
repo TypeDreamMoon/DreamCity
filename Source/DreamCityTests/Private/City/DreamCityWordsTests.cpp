@@ -499,6 +499,57 @@ bool FDreamCityWordsLeftTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsTooLongTest, "DreamCity.Words.AnUprightWordTooLongForACellIsWrittenAsTrianglesAndSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsTooLongTest::RunTest(const FString& Parameters)
+{
+	// A cell no higher than 1024 texels holds an upright word of sixteen characters, 64 a line; one of seventeen none, whatever
+	// room the atlas has. Along a line, any.
+	const FWord Sixteen = Word(TEXT("Sixteen letters!"), EDreamCityBrandFont::Sans, true);
+	const FWord Seventeen = Word(TEXT("Seventeen letters"), EDreamCityBrandFont::Sans, true);
+	TestTrue(TEXT("sixteen upright a cell, seventeen none, any along a line"), FitsACell(Sixteen) && !FitsACell(Seventeen)
+		&& FitsACell(Word(TEXT("Seventeen letters"), EDreamCityBrandFont::Sans)) && CellBox(true, Sixteen.Text) == FVector2D(Short, MostLong));
+	const FAtlas Laid = Lay({ Seventeen, Sixteen, Word(TEXT("Inn"), EDreamCityBrandFont::Sans) });
+	TestTrue(FString::Printf(TEXT("seventeen left, the rest laid in the first height (%d cells, %d left)"), Laid.Cells.Num(), Laid.Left.Num()),
+		Laid.Height == FirstHeight && Laid.Cells.Num() == 2 && Laid.Left.Num() == 1 && Laid.Left[0] == Seventeen && Find(Laid.Cells, Sixteen) != nullptr);
+
+	// A town whose blades write a word too long for a cell, and a short one: the long one said, by name and why, and written as
+	// triangles; the short one a quad.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	FString& City = Files.Texts[TEXT("Cities/Small.dct")];
+	City = City.Replace(TEXT("    Boundary = rect("), TEXT("    SignWords = (\"Seventeen letters\", \"Inn\");\n    Boundary = rect("));
+	FString Blades;
+	FString Rules;
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		Blades += FString::Printf(TEXT(" B%d"), Index);
+		Rules += FString::Printf(TEXT("    B%d -> point(\"sign\", Size = (60cm, 3m), Offset = (%dcm, 4m, 60cm), Facing = (1, 0, 0), Word = %d)\n"), Index, -140 + 40 * Index, Index);
+	}
+	Files.Texts[TEXT("Lib/grammars/Box.dcg")] = FString::Printf(TEXT("grammar Box(Kit = \"@dreamcity/kits/Box\")\n{\n")
+		TEXT("    Lot   -> extrude(lot.height) Mass\n")
+		TEXT("    Mass  -> comp(Faces) { Front: Front  Side: Wall  Back: Wall  Top: Roof }\n")
+		TEXT("    Front -> Wall%s\n")
+		TEXT("    Wall  -> mesh(Kit.Panel, Fit = Stretch)\n")
+		TEXT("    Roof  -> poly(Material = \"/Game/M_Roof\")\n%s}\n"), *Blades, *Rules);
+	const FDreamCityCompiledCity Compiled = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(Compiled);
+	const FDreamCityDiagnostic* Said = Built.Diagnostics.FindByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::DctCodes::WordsLeft; });
+	TestTrue(FString::Printf(TEXT("said, a warning, by name and why: %s"), Said ? *Said->Message : TEXT("nothing")), Said && Said->Severity == EDreamCityDiagnosticSeverity::Warning
+		&& Said->Count == 1 && Said->Message.Contains(TEXT("\"Seventeen letters\" (upright, too long for a cell")));
+	TestTrue(TEXT("the short one laid upright"), Built.Words.Cells.ContainsByPredicate([](const FDreamCityWordCell& Cell) { return Cell.bUpright && Cell.Text == TEXT("Inn"); }));
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(Compiled, Built, *Data, [](const FString&) { return false; });
+	const bool bQuads = Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == DreamCity::SignLettersMaterial && Surface.ExtraUVChannels == 2; });
+	const bool bTriangles = Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == DreamCity::SignLettersMaterial && Surface.ExtraUVChannels == 0; });
+	TestTrue(TEXT("the short one quads, the long one triangles"), bQuads && bTriangles);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsMaterialsTest, "DreamCity.Words.ACitysOwnMaterialsForItsWordsAreNamedBesideIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

@@ -2480,7 +2480,8 @@ namespace DreamCity::Project
 			TArray<FString> Named;
 			for (const DreamCity::Words::FWord& Word : Out.Words.Left)
 			{
-				Named.Add(FString::Printf(TEXT("\"%s\"%s"), *Word.Text, Word.bUpright ? TEXT(" (upright)") : TEXT("")));
+				Named.Add(FString::Printf(TEXT("\"%s\"%s"), *Word.Text, !DreamCity::Words::FitsACell(Word) ? TEXT(" (upright, too long for a cell: more than 16 characters)")
+					: Word.bUpright ? TEXT(" (upright)") : TEXT("")));
 			}
 			const FDreamCitySourcePosition& At = City.Definition.BrandsPosition.Line > 0 ? City.Definition.BrandsPosition : City.Definition.AdvertsPosition;
 			FDreamCityDiagnostic& Left = Out.Diagnostics.AddDefaulted_GetRef();
@@ -2490,7 +2491,7 @@ namespace DreamCity::Project
 			Left.Line = At.Line;
 			Left.Column = At.Column;
 			Left.Count = Out.Words.Left.Num();
-			Left.Message = FString::Printf(TEXT("the city's atlas of words has room for %d words; %d more of its signs and ads are written as triangles: %s"),
+			Left.Message = FString::Printf(TEXT("the city's atlas of words holds %d words; %d more of its signs and ads, for no room or no cell long enough, are written as triangles: %s"),
 				Out.Words.Cells.Num(), Out.Words.Left.Num(), *FString::Join(Named, TEXT(", ")));
 		}
 		return Out;

@@ -1274,7 +1274,9 @@ the share of its texels its glyphs cover, its ink (`FDreamCityWordCell::Ink`). T
 line, an upright one of up to eight characters in the room of one along a line; 2048 by 2048 where that holds too few. The words
 are laid out when the city is built (`FDreamCityBuiltCity::Words`), along a line first, then upright, each sorted; those even
 2048 by 2048 has no room for are said once, by name, at its `Brands` (`DCT2104`, a warning), and written as triangles still
-(`DreamCity.Words.ACityWithMoreWordsThanItsAtlasHoldsSaysWhichAndWritesThemAsTriangles`). The library's cities write few: the
+(`DreamCity.Words.ACityWithMoreWordsThanItsAtlasHoldsSaysWhichAndWritesThemAsTriangles`); so is an upright word of more than
+sixteen characters, which no cell holds, whatever room there is, said with why
+(`DreamCity.Words.AnUprightWordTooLongForACellIsWrittenAsTrianglesAndSaid`). The library's cities write few: the
 island 17, the Night city 15, the medieval town and the wards none (`DreamCity.Library.Words.EachCitysWordsHaveRoomInItsAtlas`).
 
 A sign whose word has a cell is one quad, its cell as big as the sign writes the word, cut to the sign's face: each corner's
