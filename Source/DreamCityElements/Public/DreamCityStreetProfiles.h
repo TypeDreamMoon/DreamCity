@@ -122,6 +122,8 @@ enum class EDreamCityDressingSource : uint8
 	Plaza,
 	Park,
 	Yard,
+	/** What a rule of play laid along a road: cover (City.md, Rules of play). */
+	Rule,
 };
 
 /** The ground what a piece of dressing places may stand on, in plan: inside any of Rings and in none of Holes. */

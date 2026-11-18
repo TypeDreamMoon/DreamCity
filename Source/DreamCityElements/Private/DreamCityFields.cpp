@@ -3,6 +3,7 @@
 #include "DreamCityFields.h"
 
 #include "DreamCityCity.h"
+#include "DreamCityKit.h"
 #include "DreamCityLayout.h"
 #include "DreamCityPaint.h"
 #include "DreamCityPolygon.h"
@@ -67,6 +68,15 @@ FDreamCityFields::FDreamCityFields(const FDreamCityDefinition& InDefinition, con
 			{
 				PaintLayers.Add(TPair<FName, int32>(Field.Name, Layer.Level), Index);
 			}
+		}
+	}
+	// The season the city is dressed for, a field of its own the same everywhere: season.<Season> 1 for its season and 0 for
+	// each other, painted, given and stood on by nothing. A city dressed for none holds none of them.
+	if (!Definition.Season.IsNone())
+	{
+		for (const FName Season : { DreamCity::Seasons::Spring, DreamCity::Seasons::Summer, DreamCity::Seasons::Autumn, DreamCity::Seasons::Winter })
+		{
+			Fields.Add(DreamCity::Seasons::FieldOf(Season)).Default = Season == Definition.Season ? 1.0 : 0.0;
 		}
 	}
 	for (const FDreamCityRoadClass& Class : Definition.Classes)

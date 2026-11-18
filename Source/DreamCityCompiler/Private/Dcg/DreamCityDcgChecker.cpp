@@ -262,9 +262,9 @@ namespace DreamCity::Dcg
 					return Emit(EDreamCityExprOp::Vista);
 				}
 				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
-					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist"))
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist") || Expr.Text == TEXT("season"))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth, dist.Front or scope.size.x"), *Expr.Text));
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth, dist.Front, season.Autumn or scope.size.x"), *Expr.Text));
 				}
 				else
 				{
@@ -275,9 +275,9 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return IR && IR->bCorner ? TEXT("corner, field, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, near, dist, scope and Kit")
-					: IR && IR->bProfile ? TEXT("road, field, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, near, dist, scope, edge and Kit")
-					: TEXT("lot, field, near, dist, scope, edge and Kit");
+				return IR && IR->bCorner ? TEXT("corner, field, season, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, season, near, dist, scope and Kit")
+					: IR && IR->bProfile ? TEXT("road, field, season, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, season, near, dist, scope, edge and Kit")
+					: TEXT("lot, field, season, near, dist, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -353,6 +353,25 @@ namespace DreamCity::Dcg
 					const int32 Node = Emit(EDreamCityExprOp::Field);
 					IR->Expressions[Node].Name = FName(Parts[1]);
 					IR->Expressions[Node].Index = !bWhere ? 0 : Parts[2].Equals(TEXT("max"), ESearchCase::CaseSensitive) ? 1 : 2;
+					return Node;
+				}
+
+				// The season the city is dressed for: season.Autumn 1 in autumn and 0 in any other season, or none. The city's to
+				// say, the same everywhere in it.
+				if (Root.Equals(TEXT("season"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bLot || Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("season.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					if (Parts.Num() != 2 || !DreamCity::Seasons::IsSeason(Parts[1]))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a season is season.Spring, season.Summer, season.Autumn or season.Winter"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::Season);
+					IR->Expressions[Node].Name = DreamCity::Seasons::FieldOf(FName(Parts[1]));
 					return Node;
 				}
 
@@ -1929,59 +1948,50 @@ namespace DreamCity::Dcg
 		 * A settle block (Grammar.md, Settling), read as a .dct or a .dck is: its statements by the shared statement parser,
 		 * its values fixed ones -- numbers, lengths, words, strings -- checked here and kept in the table.
 		 */
-		class FSettleChecker final : public FExprCompiler
+		/** A table of a file's own, its values fixed -- a settle table, a brands table -- as its checker reads it. */
+		class FTableChecker : public FExprCompiler
 		{
 		public:
-			FSettleChecker(const FStatementFile& InFile, TArray<FDreamCityDiagnostic>& InDiagnostics)
+			/** Table is what it is, as what is said of it calls it: "a settle table". */
+			FTableChecker(const FStatementFile& InFile, TArray<FDreamCityDiagnostic>& InDiagnostics, const TCHAR* InTable)
 				: FExprCompiler(InFile, TextCodeTable(), InDiagnostics)
 				, File(InFile)
-			{
-			}
-
-			void Run(FDreamCitySettleRules& Out)
+				, Table(InTable)
+				, Roots(FString::Printf(TEXT("nothing in %s"), InTable))
+				, Fixed(FString::Printf(TEXT("in %s, whose values are fixed"), InTable))
 			{
 				ExprOut = &Scratch;
-				for (const int32 Top : File.Top)
-				{
-					const FStatement& Block = File.Statements[Top];
-					TSet<FString> Seen;
-					for (const int32 Child : Block.Children)
-					{
-						Statement(File.Statements[Child], Out, Seen);
-					}
-				}
 			}
 
 		protected:
 			virtual int32 CompileName(const FAstExpr& Expr, const FAllowed& Allowed, EDim& Dim) override
 			{
-				Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s: a settle table's values are fixed: numbers, lengths, words and strings"), *Expr.Text));
+				Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s: %s's values are fixed: numbers, lengths, words and strings"), *Expr.Text, *Table));
 				Dim = EDim::Error;
 				return INDEX_NONE;
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
 			{
-				Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a settle table reads nothing"), *FString::Join(Parts, TEXT("."))));
+				Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: %s reads nothing"), *FString::Join(Parts, TEXT(".")), *Table));
 				Dim = EDim::Error;
 				return INDEX_NONE;
 			}
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return TEXT("nothing in a settle table");
+				return *Roots;
 			}
 
 			virtual int32 CompileOtherCall(const FAstCall& Call, const FAllowed& Allowed, EDim& Dim) override
 			{
-				Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("%s(): a settle table's values are fixed"), *Call.Name));
+				Error(Codes::UnknownName, Call.Pos, FString::Printf(TEXT("%s(): %s's values are fixed"), *Call.Name, *Table));
 				Dim = EDim::Error;
 				return INDEX_NONE;
 			}
 
-		private:
 			const FStatementFile& File;
-			TArray<FDreamCityExprNode> Scratch;
+			const FString Table;
 
 			/** A property's fixed value, of the dimension wanted, at least Least. */
 			bool Number(const FStatement& Statement, const EDim Want, const TCHAR* What, const double Least, double& OutValue)
@@ -1992,7 +2002,7 @@ namespace DreamCity::Dcg
 					return false;
 				}
 				FAllowed Allowed;
-				Allowed.Where = TEXT("in a settle table, whose values are fixed");
+				Allowed.Where = *Fixed;
 				const int32 Node = CompileAs(Statement.Value, Allowed, Want, What);
 				double Value = 0.0;
 				if (Node == INDEX_NONE)
@@ -2001,7 +2011,7 @@ namespace DreamCity::Dcg
 				}
 				if (!FoldConstant(Node, Value))
 				{
-					Error(Codes::NotConstant, Statement.ValuePos, FString::Printf(TEXT("%s is a fixed value in a settle table"), *Statement.Name));
+					Error(Codes::NotConstant, Statement.ValuePos, FString::Printf(TEXT("%s is a fixed value in %s"), *Statement.Name, *Table));
 					return false;
 				}
 				if (!(Value >= Least) || !FMath::IsFinite(Value))
@@ -2089,6 +2099,47 @@ namespace DreamCity::Dcg
 					*(Statement.Kind == EStatement::Property ? Statement.Name : Statement.Keyword), Takes));
 			}
 
+			/** A bare word of a property, as Category = Cafe; empty, said, for anything else. */
+			FString Name(const FStatement& Statement, const TCHAR* What)
+			{
+				const FAstExpr* Expr = !Statement.bSet && Statement.Value != INDEX_NONE ? &ExprAt(Statement.Value) : nullptr;
+				if (Expr && Expr->Kind == EAstExpr::Name && !Expr->Text.IsEmpty())
+				{
+					return Expr->Text;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is %s, a word as in %s = Cafe"), *Statement.Name, What, *Statement.Name));
+				return FString();
+			}
+
+		private:
+			TArray<FDreamCityExprNode> Scratch;
+			const FString Roots;
+			const FString Fixed;
+		};
+
+		/** settle Name { ... } (Settle): how the street profiles' and open ground's dressing is settled. */
+		class FSettleChecker final : public FTableChecker
+		{
+		public:
+			FSettleChecker(const FStatementFile& InFile, TArray<FDreamCityDiagnostic>& InDiagnostics)
+				: FTableChecker(InFile, InDiagnostics, TEXT("a settle table"))
+			{
+			}
+
+			void Run(FDreamCitySettleRules& Out)
+			{
+				for (const int32 Top : File.Top)
+				{
+					const FStatement& Block = File.Statements[Top];
+					TSet<FString> Seen;
+					for (const int32 Child : Block.Children)
+					{
+						Statement(File.Statements[Child], Out, Seen);
+					}
+				}
+			}
+
+		private:
 			void Statement(const FStatement& Statement, FDreamCitySettleRules& Out, TSet<FString>& Seen)
 			{
 				if (!Once(Statement, Seen))
@@ -2300,6 +2351,134 @@ namespace DreamCity::Dcg
 				Unknown(Statement, TEXT("a settle table"), TEXT("Default, Headroom, and blocks class \"tag\", zone Kind, limit Name and cap Name"));
 			}
 		};
+
+		/**
+		 * brands Name { brand Lumen { Word = "Lumen"; Category = Cafe; Colour = "#A88452"; Font = Bold; Chain = true;
+		 * Limit = CafeChain; } ... } (Brands): the brands a city's shops are, each what it sells and how its signs look.
+		 */
+		class FBrandsChecker final : public FTableChecker
+		{
+		public:
+			FBrandsChecker(const FStatementFile& InFile, TArray<FDreamCityDiagnostic>& InDiagnostics)
+				: FTableChecker(InFile, InDiagnostics, TEXT("a brands table"))
+			{
+			}
+
+			void Run(TArray<FDreamCityBrand>& Out)
+			{
+				for (const int32 Top : File.Top)
+				{
+					const FStatement& Block = File.Statements[Top];
+					TSet<FString> Seen;
+					for (const int32 Child : Block.Children)
+					{
+						const FStatement& Statement = File.Statements[Child];
+						if (!Once(Statement, Seen))
+						{
+							continue;
+						}
+						if (Statement.Kind != EStatement::Block || Statement.Keyword != TEXT("brand") || Statement.Name.IsEmpty())
+						{
+							Unknown(Statement, TEXT("a brands table"), TEXT("blocks brand Name { ... }"));
+							continue;
+						}
+						Brand(Statement, Out.AddDefaulted_GetRef());
+					}
+				}
+			}
+
+		private:
+			void Brand(const FStatement& Block, FDreamCityBrand& Out)
+			{
+				Out.Name = FName(Block.Name);
+				Out.Word = Block.Name;
+				TSet<FString> Seen;
+				bool bCategory = false;
+				const FString Where = FString::Printf(TEXT("brand %s"), *Block.Name);
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					const FAstExpr* Expr = Each.Kind == EStatement::Property && !Each.bSet && Each.Value != INDEX_NONE ? &ExprAt(Each.Value) : nullptr;
+					if (Each.Kind != EStatement::Property)
+					{
+						Unknown(Each, *Where, TEXT("Word, Category, Colour, Font, Chain and Limit"));
+					}
+					else if (Each.Name == TEXT("Word"))
+					{
+						// What its signs say, in any script: its name unless it says.
+						if (Expr && Expr->Kind == EAstExpr::String && !Expr->Text.TrimStartAndEnd().IsEmpty())
+						{
+							Out.Word = Expr->Text;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Word is what the brand's signs say, a string with something in it, as in Word = \"Lumen\""));
+						}
+					}
+					else if (Each.Name == TEXT("Category"))
+					{
+						const FString Category = Name(Each, TEXT("what the brand sells"));
+						bCategory |= !Category.IsEmpty();
+						Out.Category = Category.IsEmpty() ? NAME_None : FName(Category);
+					}
+					else if (Each.Name == TEXT("Colour"))
+					{
+						// "#RRGGBB", sRGB.
+						const FString Hex = Expr && Expr->Kind == EAstExpr::String ? Expr->Text : FString();
+						bool bHex = Hex.Len() == 7 && Hex[0] == TEXT('#');
+						for (int32 Index = 1; bHex && Index < Hex.Len(); ++Index)
+						{
+							bHex = FChar::IsHexDigit(Hex[Index]);
+						}
+						if (bHex)
+						{
+							Out.Colour = FColor::FromHex(Hex);
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Colour is the brand's colour as \"#RRGGBB\", as in Colour = \"#A88452\""));
+						}
+					}
+					else if (Each.Name == TEXT("Font"))
+					{
+						const TCHAR* const Fonts[] = { TEXT("Sans"), TEXT("Bold"), TEXT("Condensed"), TEXT("Light"), TEXT("Black"), TEXT("Italic"), TEXT("Mono"), TEXT("CJK") };
+						const int32 Font = Word(Each, Fonts, TEXT("the face its signs are written in"));
+						if (Font != INDEX_NONE)
+						{
+							Out.Font = static_cast<EDreamCityBrandFont>(Font);
+						}
+					}
+					else if (Each.Name == TEXT("Chain"))
+					{
+						if (Expr && Expr->Kind == EAstExpr::Bool)
+						{
+							Out.bChain = Expr->bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Chain is true, a brand with many shops, as many as its Limit lets, or false"));
+						}
+					}
+					else if (Each.Name == TEXT("Limit"))
+					{
+						const FString Limit = Name(Each, TEXT("a limit of the city's settle table"));
+						Out.Limit = Limit.IsEmpty() ? NAME_None : FName(Limit);
+					}
+					else
+					{
+						Unknown(Each, *Where, TEXT("Word, Category, Colour, Font, Chain and Limit"));
+					}
+				}
+				if (!bCategory)
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("brand %s sells something a district's Shops chooses it by: give it Category = Cafe"), *Block.Name));
+				}
+			}
+		};
 	}
 
 	FDreamCityDcgResult Compile(const FStringView Source, const FString& FileName, const FDreamCityKit* Kit)
@@ -2324,7 +2503,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Grammar.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Grammar.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles and settle tables share one set of names"), *Grammar.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables and brands tables share one set of names"), *Grammar.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -2344,7 +2523,7 @@ namespace DreamCity::Dcg
 		}
 
 		// A settle table is a grammar of no rules, by the same names and imports.
-		for (const FAstSettle& Settle : File.Settles)
+		for (const FAstTable& Settle : File.Settles)
 		{
 			if (Settle.Name.IsEmpty())
 			{
@@ -2354,7 +2533,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Settle.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Settle.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles and settle tables share one set of names"), *Settle.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Settle.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -2367,6 +2546,74 @@ namespace DreamCity::Dcg
 				FSettleChecker Checker(Settle.Statements, Result.Diagnostics);
 				Checker.Run(IR.Settle);
 			}
+		}
+
+		// A brands table too, by the same names.
+		for (const FAstTable& Brands : File.Brands)
+		{
+			if (Brands.Name.IsEmpty())
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::MissingArgument, EDreamCityDiagnosticSeverity::Error, Brands.Pos, TEXT("a brands table has a name, as in brands Town { ... }"));
+				continue;
+			}
+			if (Result.Find(FName(Brands.Name)))
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Brands.Pos,
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Brands.Name));
+				continue;
+			}
+			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
+			IR.Name = FName(Brands.Name);
+			IR.bBrands = true;
+			IR.SourceFile = FileName;
+			Result.GrammarPositions.Add(IR.Name, { Brands.Pos.Line, Brands.Pos.Column });
+			if (bParsed)
+			{
+				FBrandsChecker Checker(Brands.Statements, Result.Diagnostics);
+				Checker.Run(IR.Brands);
+			}
+		}
+
+		// A preset is what a city says of itself, kept as written for the city that takes it to read as its own (City.md,
+		// Presets); it shares the names too, after every table, so that one named as a table is said here.
+		for (const FAstPreset& Preset : File.Presets)
+		{
+			if (Preset.Name.IsEmpty())
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::MissingArgument, EDreamCityDiagnosticSeverity::Error, Preset.Pos, TEXT("a preset has a name, as in preset Tokyo { ... }"));
+				continue;
+			}
+			const FName Name(Preset.Name);
+			if (Result.Find(Name) || Result.Presets.ContainsByPredicate([Name](const FDreamCityPresetSource& Each) { return Each.Name == Name; }))
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Preset.Pos,
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Preset.Name));
+				continue;
+			}
+			if (Preset.Statements.Top.IsEmpty() || Preset.BodyEnd < Preset.BodyBegin)
+			{
+				continue;
+			}
+			for (const int32 Child : Preset.Statements.Statements[Preset.Statements.Top[0]].Children)
+			{
+				const Text::FStatement& Statement = Preset.Statements.Statements[Child];
+				const bool bHeld = Statement.Kind == Text::EStatement::Property || (Statement.Kind == Text::EStatement::Declaration && Statement.Keyword == TEXT("field"))
+					|| (Statement.Kind == Text::EStatement::Block && (Statement.Keyword == TEXT("class") || Statement.Keyword == TEXT("surfaces") || Statement.Keyword == TEXT("kit")));
+				if (!bHeld)
+				{
+					AddDiagnostic(Result.Diagnostics, Codes::UnknownArgument, EDreamCityDiagnosticSeverity::Error, Statement.Pos,
+						TEXT("a preset holds what a city says of itself -- its properties, as in Settle = NYC;, its fields, its classes' properties, as in class Arterial { Profile = Boulevard; }, ")
+						TEXT("its surfaces -- and its kits' palettes and colours, as in kit \"@dreamcity/kits/Street\" { palette Paint = { ... }; }"));
+				}
+			}
+			FDreamCityPresetSource& Out = Result.Presets.AddDefaulted_GetRef();
+			Out.Name = Name;
+			Out.Text = FString(Source.Mid(Preset.BodyBegin, Preset.BodyEnd - Preset.BodyBegin));
+			Out.File = FileName;
+			const FSourcePos Body = Lines.At(Preset.BodyBegin);
+			Out.Line = Body.Line;
+			Out.Column = Body.Column;
+			Result.GrammarPositions.Add(Name, { Preset.Pos.Line, Preset.Pos.Column });
 		}
 
 		Result.Diagnostics.StableSort([](const FDreamCityDiagnostic& A, const FDreamCityDiagnostic& B)

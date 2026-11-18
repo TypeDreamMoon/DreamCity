@@ -12,6 +12,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDecks.h"
 #include "DreamCityInterchanges.h"
+#include "DreamCityKit.h"
 #include "DreamCityMegastructures.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoundabouts.h"
@@ -141,6 +142,10 @@ namespace DreamCity::Dct
 
 			/** The first road each road statement drew, by index into City->Roads: what an interchange names. */
 			TMap<FString, int32> FirstRoads;
+
+			/** Each road the network draws by name, by its index in the city's roads; and the rules of play, read last. */
+			TMap<FString, TArray<int32>> RoadsDrawn;
+			TArray<int32> PlayRules;
 
 			/** The classes that say their own Clearance. */
 			TSet<FName> ClearanceSaid;
@@ -785,6 +790,14 @@ namespace DreamCity::Dct
 								City->Outskirts = Outskirts;
 							}
 						}
+						else if (Statement.Name == TEXT("Night"))
+						{
+							CompileNight(Statement);
+						}
+						else if (Statement.Name == TEXT("Crowd"))
+						{
+							CompileCrowd(Statement);
+						}
 						else if (Statement.Name == TEXT("PierLights"))
 						{
 							// A panel of light on each face of every pier holding a raised road or rail line up.
@@ -840,6 +853,59 @@ namespace DreamCity::Dct
 								City->SettlePosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("Preset"))
+						{
+							// The preset the city takes what it does not say itself from.
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Preset is the name of a preset, as in Preset = Tokyo"));
+							}
+							else
+							{
+								City->Preset = FName(Word);
+								City->PresetPosition = PositionOf(Statement.ValuePos);
+							}
+						}
+						else if (Statement.Name == TEXT("DropHidden"))
+						{
+							// The bake leaves out what no one can see, as an audit finds it.
+							if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+							{
+								City->bDropHidden = ExprAt(Statement.Value).bBool;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("DropHidden is true, the bake leaving out what no one can see -- a piece shut in a building, one sunk under the ground -- or false"));
+							}
+						}
+						else if (Statement.Name == TEXT("Season"))
+						{
+							// The season the city is dressed for: what its grammars read as season.<Season>, and its kits' slots are drawn for.
+							const FString Word = WordOf(Statement);
+							if (!DreamCity::Seasons::IsSeason(Word))
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Season is the season the city is dressed for: Spring, Summer, Autumn or Winter"));
+							}
+							else
+							{
+								City->Season = FName(Word);
+							}
+						}
+						else if (Statement.Name == TEXT("Brands"))
+						{
+							// The brands table its shops are of.
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Brands is the name of a brands table, as in Brands = Town"));
+							}
+							else
+							{
+								City->Brands = FName(Word);
+								City->BrandsPosition = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("Kerb"))
 						{
 							// How high the sidewalks stand above the carriageways: up to a step's height.
@@ -890,7 +956,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar and Settle"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 
@@ -947,9 +1013,14 @@ namespace DreamCity::Dct
 							bSurfaces = true;
 							CompileSurfaces(Statement);
 						}
+						else if (Statement.Keyword == TEXT("rule"))
+						{
+							// Once the network and the areas are read: a rule rules them.
+							PlayRules.Add(Child);
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges and its surfaces, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges, its surfaces and its rules of play, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -974,6 +1045,10 @@ namespace DreamCity::Dct
 				for (const int32 Walkway : Walkways)
 				{
 					CompileWalkway(StatementAt(Walkway));
+				}
+				for (const int32 Rule : PlayRules)
+				{
+					CompileRule(StatementAt(Rule));
 				}
 				// The stairs a rail class names are a way on foot of the network's.
 				for (const FDreamCityRailClass& Rail : City->RailClasses)
@@ -1176,6 +1251,69 @@ namespace DreamCity::Dct
 				}
 			}
 
+			/** Night = night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8): how brightly the city gives light at night, each
+			 *  not negative, and how many of the lights near the view are its shops', up to 256; what is not given as it was. */
+			void CompileNight(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("night"))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Night is night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8): how brightly the shops, the windows and the street lamps give light at night, and how many of the lights near the view are the shops'"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Shops"), TEXT("Windows"), TEXT("Lamps"), TEXT("ShopLights") }, Bound))
+				{
+					return;
+				}
+				Bound.SetNumZeroed(4);
+				FDreamCityNightLight& Light = City->NightLight;
+				float* const Factors[] = { &Light.Shops, &Light.Windows, &Light.Lamps };
+				const TCHAR* const Names[] = { TEXT("Shops"), TEXT("Windows"), TEXT("Lamps") };
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					double Value = 0;
+					if (Bound[Index] && ReadBetween(Bound[Index], EDim::Scalar, Names[Index], 0.0, TNumericLimits<double>::Max(), Value))
+					{
+						*Factors[Index] = static_cast<float>(Value);
+					}
+				}
+				int64 ShopLights = 0;
+				if (Bound[3] && ReadWhole(ArgExpr(*Bound[3], TEXT("ShopLights")), TEXT("ShopLights"), 0, ShopLights, 256))
+				{
+					Light.ShopLights = static_cast<int32>(ShopLights);
+				}
+			}
+
+			/** Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6): how busy its
+			 *  sidewalks are one to the next, each not negative, Night up to 1; what is not given as it was. */
+			void CompileCrowd(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("crowd"))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Crowd is crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6): how much busier a main street, a door into a shop or a home to 100 m, a station's way up and a crossing make a sidewalk, and how much of a shopping street's crowd goes as its shops shut"));
+					return;
+				}
+				const TCHAR* const Names[] = { TEXT("Main"), TEXT("ShopDoors"), TEXT("HomeDoors"), TEXT("Station"), TEXT("Crossing"), TEXT("Night") };
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { Names[0], Names[1], Names[2], Names[3], Names[4], Names[5] }, Bound))
+				{
+					return;
+				}
+				Bound.SetNumZeroed(6);
+				FDreamCityCrowdLevels& Levels = City->Crowd;
+				float* const Values[] = { &Levels.Main, &Levels.ShopDoors, &Levels.HomeDoors, &Levels.Station, &Levels.Crossing, &Levels.Night };
+				for (int32 Index = 0; Index < 6; ++Index)
+				{
+					double Value = 0;
+					if (Bound[Index] && ReadBetween(Bound[Index], EDim::Scalar, Names[Index], 0.0, Index == 5 ? 1.0 : TNumericLimits<double>::Max(), Value))
+					{
+						*Values[Index] = static_cast<float>(Value);
+					}
+				}
+			}
+
 			void CompileDrive(const FDctStatement& Statement)
 			{
 				const FString Word = WordOf(Statement);
@@ -1347,6 +1485,191 @@ namespace DreamCity::Dct
 						Out.Add(Name, Value);
 					}
 				}
+			}
+
+			/**
+			 * rule Name { ... }: a rule of play (City.md, Rules of play), one thing it does where it says -- Open = true, its lots in
+			 * an Area growing nothing; Lower = <length>, no piece of the dressing in an Area standing higher; Cover = "<tag>", a
+			 * piece so tagged in every stretch Every long of each side of the road drawn as Along, the road's kit's slot Lay laid
+			 * where a stretch has none.
+			 */
+			void CompileRule(const FDctStatement& Block)
+			{
+				FDreamCityPlayRule Rule;
+				Rule.Name = FName(Block.Name);
+				Rule.Position = PositionOf(Block.Pos);
+				if (Block.Name.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Block.Pos, TEXT("a rule of play has a name, as in rule Clear { ... }"));
+				}
+				int32 Does = 0;
+				bool bArea = false;
+				FString Along;
+				TSet<FString> Given;
+				const auto Words = [this](const FDctStatement& Statement, TArray<FName>& Out)
+				{
+					const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+					const TArray<int32> Parts = !Value ? TArray<int32>() : Value->Kind == EAstExpr::Tuple ? Value->Children : TArray<int32>{ Statement.Value };
+					for (const int32 Part : Parts)
+					{
+						const FAstExpr& Each = ExprAt(Part);
+						if ((Each.Kind != EAstExpr::String && Each.Kind != EAstExpr::Name) || Each.Text.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Each.Pos, FString::Printf(TEXT("%s is a word or a list of them, as in (\"bench\", \"bin\")"), *Statement.Name));
+							return false;
+						}
+						Out.Add(FName(Each.Text));
+					}
+					return !Parts.IsEmpty();
+				};
+				const auto Length = [this](const FDctStatement& Statement, const double Low, double& Out)
+				{
+					const int32 Value = ExprOf(Statement, TEXT("a length"));
+					return Value != INDEX_NONE && ReadAtLeast(Value, EDim::Length, *Statement.Name, Low, Out);
+				};
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a rule of play holds what it rules, Area or Along and Of, and what it does: Open, Lower, or Cover with Every, Lay, Sides and Offset"));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Area"))
+					{
+						// An area the city declares, by name, or a shape of its own.
+						const FString Word = WordOf(Statement);
+						FShape Shape;
+						if (!Word.IsEmpty())
+						{
+							if (const TArray<FVector2D>* Ring = City->Areas.Find(FName(Word)))
+							{
+								Rule.Area = *Ring;
+								bArea = true;
+							}
+							else
+							{
+								Error(Codes::RuleWrong, Statement.ValuePos, FString::Printf(TEXT("rule %s rules area %s, which the city does not declare"), *Block.Name, *Word));
+							}
+						}
+						else if (ReadShape(Statement, EShapeUse::Area, Shape))
+						{
+							for (const FVector& Point : Shape.Splines[0].Points)
+							{
+								Rule.Area.Add(FVector2D(Point));
+							}
+							bArea = true;
+						}
+					}
+					else if (Name == TEXT("Along"))
+					{
+						Along = WordOf(Statement);
+						if (Along.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Along is the name a road is drawn by in the network, as in Along = Main"));
+						}
+						else if (const TArray<int32>* Roads = RoadsDrawn.Find(Along))
+						{
+							Rule.Roads = *Roads;
+						}
+						else
+						{
+							Error(Codes::RuleWrong, Statement.ValuePos, FString::Printf(TEXT("rule %s rules road %s, which the network does not draw"), *Block.Name, *Along));
+						}
+					}
+					else if (Name == TEXT("Of"))
+					{
+						Words(Statement, Rule.Of);
+					}
+					else if (Name == TEXT("Open"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool && ExprAt(Statement.Value).bBool)
+						{
+							Rule.Play = EDreamCityPlay::Open;
+							++Does;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Open is true: the lots of the rule's Area grow nothing"));
+						}
+					}
+					else if (Name == TEXT("Lower"))
+					{
+						if (Length(Statement, 0.0, Rule.Height))
+						{
+							Rule.Play = EDreamCityPlay::Lower;
+							++Does;
+						}
+					}
+					else if (Name == TEXT("Cover"))
+					{
+						TArray<FName> Tag;
+						if (Words(Statement, Tag) && Tag.Num() == 1)
+						{
+							Rule.Cover = Tag[0];
+							Rule.Play = EDreamCityPlay::Cover;
+							++Does;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Cover is the tag a piece of cover carries, as in Cover = \"bench\""));
+						}
+					}
+					else if (Name == TEXT("Every"))
+					{
+						Length(Statement, 100.0, Rule.Every);
+					}
+					else if (Name == TEXT("Lay"))
+					{
+						Rule.Lay = FName(WordOf(Statement));
+						if (Rule.Lay.IsNone())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Lay is a slot of the kit the road's profile draws with, as in Lay = Bench"));
+						}
+					}
+					else if (Name == TEXT("Sides"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word == TEXT("Both") || Word == TEXT("Right") || Word == TEXT("Left"))
+						{
+							Rule.bRight = Word != TEXT("Left");
+							Rule.bLeft = Word != TEXT("Right");
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Sides is Both, Right or Left: the sidewalks of the road a piece of cover is kept on"));
+						}
+					}
+					else if (Name == TEXT("Offset"))
+					{
+						Length(Statement, 0.0, Rule.Offset);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a rule of play has no %s; it takes Area, Along, Of, Open, Lower, Cover, Every, Lay, Sides and Offset"), *Name));
+					}
+				}
+				if (Does != 1)
+				{
+					Error(Codes::RuleWrong, Block.Pos, FString::Printf(TEXT("rule %s does one thing: Open = true, Lower = <length> or Cover = \"<tag>\""), *Block.Name));
+					return;
+				}
+				if (Rule.Play != EDreamCityPlay::Cover && !bArea)
+				{
+					Error(Codes::RuleWrong, Block.Pos, FString::Printf(TEXT("rule %s rules what lies in an Area: say which, as in Area = Square"), *Block.Name));
+					return;
+				}
+				if (Rule.Play == EDreamCityPlay::Cover && (Along.IsEmpty() || Rule.Every <= 0.0 || Rule.Lay.IsNone()))
+				{
+					Error(Codes::RuleWrong, Block.Pos, FString::Printf(TEXT("rule %s keeps cover along a road: it says Along, Every and Lay, as in Along = Main; Every = 15m; Lay = Bench"), *Block.Name));
+					return;
+				}
+				City->Rules.Add(MoveTemp(Rule));
 			}
 
 			void CompileArea(const FDctStatement& Statement)
@@ -2329,6 +2652,7 @@ namespace DreamCity::Dct
 				{
 					Lines.Add(LineOf(Spline.Points, Spline.bClosed));
 					FirstRoads.FindOrAdd(Statement.Name, City->Roads.Num());
+					RoadsDrawn.FindOrAdd(Statement.Name).Add(City->Roads.Num());
 					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
 					Road.Source = Shape.bInline ? InlineGuid(Statement.Name) : Spline.Guid;
 					Road.Points = Spline.Points;
@@ -4282,6 +4606,8 @@ namespace DreamCity::Dct
 					Rules.Spans = From.Spans;
 					Rules.Grammars = From.Grammars;
 					Rules.Uses = From.Uses;
+					Rules.Shops = From.Shops;
+					Rules.ShopsPosition = From.ShopsPosition;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
 					Rules.Fields = From.Fields;
@@ -4408,6 +4734,11 @@ namespace DreamCity::Dct
 					{
 						ReadSignWords(Statement, Rules.SignWords);
 					}
+					else if (Name == TEXT("Shops"))
+					{
+						CompileWeighted(Statement, Rules.Shops, TEXT("Shops"), TEXT("category"), TEXT("Shops is what the shops sell, as in Cafe, or a weighted set, as in { Cafe: 3, Florist: 1 }"));
+						Rules.ShopsPosition = PositionOf(Statement.Pos);
+					}
 					else if (Name == TEXT("Title"))
 					{
 						ReadTitle(Statement, *FString::Printf(TEXT("a %s"), *Block.Keyword), Rules.Title);
@@ -4446,7 +4777,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, Shops, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}

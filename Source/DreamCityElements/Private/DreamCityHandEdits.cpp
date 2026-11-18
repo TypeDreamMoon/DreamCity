@@ -138,6 +138,7 @@ namespace DreamCityHandEditsPrivate
 		TArray<FTransform> Now;
 		TArray<FVector3f> Tints;
 		TArray<FVector2f> Grimes;
+		TArray<FVector3f> Lights;
 		TArray<int32> NowOf;
 		bool bResetMesh = false;
 	};
@@ -163,6 +164,10 @@ namespace DreamCityHandEditsPrivate
 			{
 				Part.Grimes.Add(Group.Grimes[Current]);
 			}
+			if (!Group.Lights.IsEmpty())
+			{
+				Part.Lights.Add(Group.Lights[Current]);
+			}
 		};
 		for (const int32 Piece : Pieces)
 		{
@@ -176,6 +181,10 @@ namespace DreamCityHandEditsPrivate
 			if (!Group.Pieces.Grimes.IsEmpty())
 			{
 				Part.Pieces.Grimes.Add(Group.Pieces.Grimes[Piece]);
+			}
+			if (!Group.Pieces.Lights.IsEmpty())
+			{
+				Part.Pieces.Lights.Add(Group.Pieces.Lights[Piece]);
 			}
 			const int32 Current = Group.NowOf[Piece];
 			Part.NowOf.Add(Current == INDEX_NONE ? INDEX_NONE : Part.Now.Num());
@@ -334,6 +343,11 @@ namespace DreamCityHandEditsPrivate
 					{
 						Target.Pieces.Grimes.Add(Grime);
 					}
+					const FVector3f Light = Old.Lights.IsValidIndex(Piece) ? Old.Lights[Piece] : FVector3f::ZeroVector;
+					if (!Old.Lights.IsEmpty())
+					{
+						Target.Pieces.Lights.Add(Light);
+					}
 					const bool bPresent = Current != INDEX_NONE || bRestoreRemoved;
 					Target.NowOf.Add(bPresent ? Target.Now.Num() : INDEX_NONE);
 					if (bPresent)
@@ -346,6 +360,10 @@ namespace DreamCityHandEditsPrivate
 						if (!Old.Grimes.IsEmpty())
 						{
 							Target.Grimes.Add(Grime);
+						}
+						if (!Old.Lights.IsEmpty())
+						{
+							Target.Lights.Add(Light);
 						}
 					}
 				}
@@ -365,6 +383,10 @@ namespace DreamCityHandEditsPrivate
 						if (!Old.Grimes.IsEmpty())
 						{
 							Kept.Grimes.Add(FVector2f::ZeroVector);
+						}
+						if (!Old.Lights.IsEmpty())
+						{
+							Kept.Lights.Add(FVector3f::ZeroVector);
 						}
 					}
 				}
@@ -412,7 +434,7 @@ namespace DreamCityHandEditsPrivate
 					}
 					Component.ClearInstances();
 					Component.AddInstances(Group.Now, false, true);
-					DreamCity::ApplyCustomData(Component, 0, Group.Tints, Group.Grimes);
+					DreamCity::ApplyCustomData(Component, 0, Group.Tints, Group.Grimes, Group.Lights);
 					if (Index == 0)
 					{
 						Cell->Pieces[GroupIndex] = MoveTemp(Group.Pieces);

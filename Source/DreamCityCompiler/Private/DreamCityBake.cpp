@@ -2,8 +2,10 @@
 
 #include "Async/ParallelFor.h"
 #include "DreamCityArrows.h"
+#include "DreamCityAudit.h"
 #include "DreamCityBakeCache.h"
 #include "DreamCityBakeSource.h"
+#include "DreamCityBrands.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityDirections.h"
@@ -41,7 +43,7 @@ namespace DreamCityBakePrivate
 	 * hands changed in those pieces. A field the bake starts to read has to go in here too.
 	 */
 	uint64 LotFingerprint(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides,
-		const TConstArrayView<FString> Words)
+		const TConstArrayView<FString> Words, const FDreamCityBrand* Brand)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
@@ -66,6 +68,14 @@ namespace DreamCityBakePrivate
 			for (const FString& Word : Words)
 			{
 				Fingerprint.Put(Word);
+			}
+			// Its brand's word, face and colour, where its shops are a brand's.
+			Fingerprint.Put(Brand ? 1 : 0);
+			if (Brand)
+			{
+				Fingerprint.Put(Brand->Word);
+				Fingerprint.Put(static_cast<int32>(Brand->Font));
+				Fingerprint.Put(static_cast<int32>(Brand->Colour.ToPackedARGB()));
 			}
 		}
 		Fingerprint.Put(Building.Polygons.Num());
@@ -95,6 +105,9 @@ namespace DreamCityBakePrivate
 			Fingerprint.Put(Instance.Tint);
 			Fingerprint.Put(Instance.Grime);
 			Fingerprint.Put(Instance.Rise);
+			Fingerprint.Put(Instance.Light.X);
+			Fingerprint.Put(Instance.Light.Y);
+			Fingerprint.Put(Instance.Light.Z);
 			Fingerprint.Put(Instance.Clip);
 			// What bends its mesh, if anything: by what it is, not by where the table holds it.
 			const bool bBent = Building.Deforms.IsValidIndex(Instance.Deform);
@@ -131,14 +144,14 @@ namespace DreamCityBakePrivate
 	/** One lot's polygons, then the words on its signs, written with Words, then its pieces, into Target; the triangles it
 	 *  made pieces of into Made too, each by its piece, and the meshes it made them of into MadeOf. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
-		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words, FString& OutMissing,
-		TArray<FString>* MadeOf = nullptr)
+		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
-		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, &OutMissing));
+		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing));
 		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists, Building.Deforms))
 		{
 			if (Piece.Clip.IsEmpty() && !Piece.Bend)
@@ -179,6 +192,11 @@ namespace DreamCityBakePrivate
 		Point.Tags = Marked.Tags;
 		Point.Location = Marked.Transform.GetLocation();
 		Point.Forward = Marked.Transform.GetUnitAxis(EAxis::X);
+		// A screen's face keeps its size, for what draws over it.
+		if (Marked.Tags.Contains(DreamCity::PointTags::Screen))
+		{
+			Point.Size = Marked.Size;
+		}
 		return Point;
 	}
 
@@ -278,6 +296,54 @@ namespace DreamCityBakePrivate
 		bool bExists = false;
 		int32 AskedBy = INDEX_NONE;
 	};
+
+	/** Takes the pieces of these identities out of the groups, the rest in their order, and a group left with none out with
+	 *  them; how many went. */
+	int32 DropPieces(TArray<FDreamCityInstanceGroup>& Groups, const TSet<FDreamCityId>& Dropped)
+	{
+		if (Dropped.IsEmpty())
+		{
+			return 0;
+		}
+		int32 Count = 0;
+		for (FDreamCityInstanceGroup& Group : Groups)
+		{
+			int32 Kept = 0;
+			for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+			{
+				if (Group.Instances.IsValidIndex(Index) && Dropped.Contains(Group.Instances[Index]))
+				{
+					++Count;
+					continue;
+				}
+				if (Kept != Index)
+				{
+					Group.Transforms[Kept] = Group.Transforms[Index];
+					Group.Instances[Kept] = Group.Instances[Index];
+					if (Group.Lots.IsValidIndex(Index))
+					{
+						Group.Lots[Kept] = Group.Lots[Index];
+					}
+					if (Group.Tints.IsValidIndex(Index))
+					{
+						Group.Tints[Kept] = Group.Tints[Index];
+					}
+					if (Group.Grimes.IsValidIndex(Index))
+					{
+						Group.Grimes[Kept] = Group.Grimes[Index];
+					}
+				}
+				++Kept;
+			}
+			Group.Transforms.SetNum(Kept);
+			Group.Instances.SetNum(FMath::Min(Kept, Group.Instances.Num()));
+			Group.Lots.SetNum(FMath::Min(Kept, Group.Lots.Num()));
+			Group.Tints.SetNum(FMath::Min(Kept, Group.Tints.Num()));
+			Group.Grimes.SetNum(FMath::Min(Kept, Group.Grimes.Num()));
+		}
+		Groups.RemoveAll([](const FDreamCityInstanceGroup& Group) { return Group.Transforms.IsEmpty(); });
+		return Count;
+	}
 }
 
 namespace DreamCity::Project
@@ -337,6 +403,8 @@ namespace DreamCity::Project
 		Out.JunctionControls = Layout.JunctionControls;
 		Out.bKeepRight = City.Definition.bKeepRight;
 		Out.DistanceFields = City.Definition.DistanceFields;
+		Out.NightLight = City.Definition.NightLight;
+		Out.Crowd = City.Definition.Crowd;
 		Out.SeedRoot = Layout.SeedRoot;
 		Out.Traffic = Layout.Traffic;
 		Out.Transit = Layout.Transit;
@@ -475,6 +543,9 @@ namespace DreamCity::Project
 		{
 			Kits[Index] = KitOf(City, Layout.Lots[Index]);
 		}
+		// The brands its shops are of: its brands table's, what their signs say.
+		const FDreamCityGrammarIR* BrandsTable = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+		const TArray<FDreamCityBrand> Brands = BrandsTable && BrandsTable->bBrands ? BrandsTable->Brands : TArray<FDreamCityBrand>();
 		// The words the signs are written with: the city's, and each district's that gives its own.
 		TArray<FDreamCitySignWords> SignWords;
 		if (!City.Definition.SignWords.IsEmpty())
@@ -504,10 +575,11 @@ namespace DreamCity::Project
 				}
 			}
 			Fingerprints.SetNumUninitialized(Count);
-			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf](const int32 Index)
+			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &Brands](const int32 Index)
 			{
 				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
-				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]));
+				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]),
+					DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands));
 			});
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -516,7 +588,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), SignsMissing);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, SignsMissing);
 				continue;
 			}
 
@@ -542,7 +614,7 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), SignsMissing, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -781,7 +853,8 @@ namespace DreamCity::Project
 			for (const FDreamCityGrammarPoint& Marked : Ground.Output.Points)
 			{
 				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Marked));
-				Point.Lot = Ground.Lot;
+				// A light it marks -- a square's column -- is a street light's, over no shop's front: on no lot.
+				Point.Lot = Point.HasTag(DreamCity::PointTags::Light) ? FDreamCityId() : Ground.Lot;
 			}
 			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Ground.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Ground.Output.Deforms))
 			{
@@ -900,7 +973,32 @@ namespace DreamCity::Project
 			}
 		}
 		Out.Expansion.SignWords = MoveTemp(SignWords);
+		Out.Expansion.Brands = Brands;
 		Out.Expansion.Sort();
+		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground
+		// taken out of the lots' pieces and the dressing's, and kept by identity, so that a lot grown again lays none of it
+		// (Project.md, Auditing a city). A lot let go of is the hands', and keeps all it has.
+		if (City.Definition.bDropHidden)
+		{
+			FDreamCityAuditOptions Looking;
+			Looking.CellSize = 0.0;
+			const FDreamCityAudit Audit = DreamCity::Project::AuditCity(Out, Looking);
+			TSet<FDreamCityId> Hidden;
+			int32 Shut = 0;
+			for (const FDreamCityAuditHidden& Each : Audit.Hidden)
+			{
+				if (Each.Source != EDreamCityAuditSource::Detached)
+				{
+					Hidden.Add(Each.Instance);
+					Out.Expansion.Culled.Add(Each.Instance);
+					Shut += Each.Why == EDreamCityAuditHiding::InBuilding ? 1 : 0;
+				}
+			}
+			Out.Expansion.Culled.Sort();
+			const int32 Dropped = DropPieces(Out.Instances, Hidden) + DropPieces(Out.StreetPieces, Hidden);
+			UE_LOG(LogDreamCity, Display, TEXT("Dropped %d pieces no one can see: %d shut in buildings, %d sunk under the ground (%.2f s)"), Dropped, Shut, Hidden.Num() - Shut,
+				Audit.Seconds);
+		}
 		Out.RebuildRuntimeAssets();
 
 		Lap(TEXT("rails and what grows again"));

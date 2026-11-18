@@ -88,6 +88,7 @@ namespace DreamCityExpandBuildingPrivate
 			View.Tint = Piece.Tint;
 			View.Grime = Piece.Grime;
 			View.Rise = Piece.Rise;
+			View.Light = Piece.Light;
 			View.Shown = Piece.Shown;
 			return View;
 		});

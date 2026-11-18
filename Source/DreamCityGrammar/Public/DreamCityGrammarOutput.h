@@ -94,6 +94,12 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarInstance
 	UPROPERTY()
 	float Rise = 0.0f;
 
+	/** A building's window -- its kit slot or its rule tagged window -- as it is lit at night: what a material reads as the
+	 *  instance's custom data 5 to 7 (Kits.md, Lit windows) -- what that part of its building is for (DreamCity::Windows), a
+	 *  random of its building's and one of its own, each 0 to 1. Zero for anything that is no window. */
+	UPROPERTY()
+	FVector3f Light = FVector3f::ZeroVector;
+
 	/** World space, empty for a whole piece: of a piece laid offline in a cell its tiling's polygon cuts, the part of
 	 *  the cell inside the polygon, in the scope's plane. Only what of the piece lies over it is drawn. */
 	UPROPERTY()

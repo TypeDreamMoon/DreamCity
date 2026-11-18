@@ -556,7 +556,8 @@ namespace DreamCityCellBakePrivate
 			const FDreamCityCellPieces& Have = Pieces[Index];
 			const FDreamCityInstanceGroup& Want = Groups[Index];
 			if (!Have.Component || Have.Mesh != Want.Mesh || Have.Materials != Want.Materials || Have.Instances != Want.Instances
-				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Grimes != Want.Grimes || Have.bDecal != Want.bDecal || Have.Shown != Want.Shown
+				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Grimes != Want.Grimes || Have.Lights != Want.Lights || Have.bDecal != Want.bDecal
+				|| Have.Shown != Want.Shown
 				|| Have.Baked.Num() != Want.Transforms.Num()
 				|| Have.Component->GetInstanceCount() != Want.Transforms.Num())
 			{
@@ -615,7 +616,7 @@ namespace DreamCityCellBakePrivate
 			DreamCity::ApplyDecal(*Component, Group.bDecal);
 			MarkForInstancing(*Component);
 			Component->AddInstances(Group.Transforms, false, true);
-			DreamCity::ApplyCustomData(*Component, 0, Group.Tints, Group.Grimes);
+			DreamCity::ApplyCustomData(*Component, 0, Group.Tints, Group.Grimes, Group.Lights);
 			DreamCity::ApplyShown(*Component, Group.Shown);
 			FDreamCityCellPieces& Added = Pieces.AddDefaulted_GetRef();
 			Added.Component = Component;
@@ -626,6 +627,7 @@ namespace DreamCityCellBakePrivate
 			Added.Baked = Group.Transforms;
 			Added.Tints = Group.Tints;
 			Added.Grimes = Group.Grimes;
+			Added.Lights = Group.Lights;
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
 		}

@@ -34,7 +34,10 @@ the rule's answer is the one taken; where none does, the game's policy's, or the
 ## Places
 
 `FDreamCityPlaces` (`DreamCityPlaces.h`), made with the city's graphs (`GraphsOf`), is where people and vehicles go: each
-point of the asset (`Runtime.md`, What the asset keeps) as a place, with the lot it is on and what that is for, where it is
+point of the asset (`Runtime.md`, What the asset keeps) as a place -- but those whose tags `DreamCity::Places::NotPlaces`
+lists, a rail along a kerb, a signal head and a lamp, a street's or one over a shop's front, which are no place to go to
+(`DreamCity.Agents.Places.ALampOverAShopOrAStreetIsNoPlaceToGoTo`) --
+with the lot it is on and what that is for, where it is
 reached on foot -- the nearest walkway at its level within 40 m that is not a crossing -- and, a lot's, by road -- the
 nearest lane within 60 m. Places are found by what their lot is for (`OfUse`), by tag (`WithTag`), by the story their lot is
 in (`OfStory`), or by a goal, a use or else a tag (`OfGoal`); `Choose` draws one of the nearest few to someone, the nearer
@@ -60,6 +63,22 @@ factor. As the hour changes which hold, each walkway and lane is made busier or 
 people and vehicles come as many as it says, of the types it says; those about stay until they go. By default a crowd is a
 third as busy at night, busier by shops and offices by day, quieter among homes and by works; a traffic a third as busy at
 night, busier by offices and works as they open and close.
+
+A crowd's sidewalks are not all alike, rules or none: each takes a share of `Density` by its length, as the city says in its
+`.dct` -- `Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6)`, what it
+does not say as here (`FDreamCityCrowdLevels`, `DreamCityCrowdLevels.h`; `UDreamCityData::Crowd`) -- and the rules' factors
+over it. A side street of two lanes or fewer, with no doors onto it, far from any station or crossing, takes 1; a street of
+four lanes or more `Main` times as much, straight between by its lanes, the lanes the city laid along it; each door into a
+shop onto its side of the street, to 100 m, `ShopDoors` more of that, each into a home `HomeDoors` (`City.md`, Ways out);
+at a station's way up `Station` more, less farther off, none 150 m away, and at a crossing `Crossing`, none 30 m away
+(`DreamCity::CrowdLevels::Base`). A sidewalk with shops on it loses as much of its crowd as `Night` says of its shops shut
+at the hour, by the table their fronts are lit by (`Kits.md`, Lit windows): all of it by day, less than half at midnight;
+a street of no shops none (`DreamCity::CrowdLevels::AtHour`). So a main street of shops by a station is busiest, a side street
+of homes quietest, and a shopping street empties as its shops shut, while `Density` stays how many come to a kilometre of
+the city's walkways and a project's rules keep their meaning. The traffic's lanes take no share of their own
+(`DreamCity.Crowd.Density.AStreetOfAHigherClassIsBusier`, `MoreShopDoorsMakeAStreetBusier`,
+`AtNightAShoppingStreetEmptiesAsItsShopsClose`, `NearAStationItIsBusier`). A crowd level that is negative, a `Night` over 1,
+or anything else said in `crowd(...)` is an error (DCT2006, DCT2004).
 
 ## The people the city knows
 
@@ -120,6 +139,11 @@ traffic or crowd made later starts where it is, so its lights are where they wou
 
 How it starts is the project's: **Project Settings → Plugins → Dream City Agents** (`UDreamCityAgentsSettings`): the hour
 a round begins at, how long a day lasts on the clock, whether the hour is held and at what, how fast the clock runs.
+
+It is the world's city clock (`IDreamCityClock`, `DreamCityNight.h`), the one a city's night goes by too (`Runtime.md`, By
+night): where a level's sun says the hour -- when it is first seen and whenever it moves -- or a city's night is set to an
+hour of its own, the clock is set to it, and between, the night goes by the clock; so the windows are lit, and the agents
+move, by one hour.
 
 ## Finding one another
 

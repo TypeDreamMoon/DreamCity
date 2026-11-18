@@ -42,6 +42,29 @@ and `CityGroundHeight` (cm, 0 where the city draws none); then, as it is asked:
 It runs at run time too, on any thread, the environment taken from the asset as it was when the graph started: a city
 baked again while the graph runs does not change under it.
 
+## The weather it is drawn in
+
+A city is drawn in whatever weather its world is in, read by the library's materials from the collection they read the night
+from, `/DreamCity/Materials/MPC_DreamCity` (`Runtime.md`, By night): three scalars, each 0 to 1 and 0 -- dry and clear --
+unless something sets them (`DreamCity::Weather`, `DreamCityWeather.h`).
+
+| | |
+| --- | --- |
+| `Wetness` | how wet what lies open to the sky is: all of what faces up, half of a wall, none of what faces down -- darker by `WetDarken` (0.6 at the most) and smoother, and glossy under a film of water, in sheets, where it faces up; the streets' paint and the ground's decals as smooth as the wet carriageway |
+| `Snow` | how much snow lies on what faces up: the flattest first -- none steeper than about 52 degrees, so a steep roof sheds it -- in drifts some metres across, coming on slowly enough to see all the way (flat ground patchy from about 0.06, white all over from about 0.65), and sooner at the foot of a piece that carries how high it stands (`Kits.md`, Grime); `SnowColour` and rougher; the paint and the decals gone where it lies over the ground |
+| `Puddles` | how far each puddle has spread: from its middle, its deepest part, out towards the edge of the piece laid for it (`Kits.md`, the decal `MI_Puddle`), each as far as a draw of its own, so some fill sooner than others; even full it stops at a ragged line short of that edge and never shows the piece's square |
+
+A surface takes as much of it as its material's `Weathered` says: water none. It is all in the materials, before they are lit:
+nothing a bake keeps changes with it, and with all three at 0 every step is a lerp by nothing, so the city is drawn as it was, to
+the pixel. A puddle spreads only where the dressing laid one -- the library's streets lay them in a gutter where the road lies
+level and the ward is let go (`Library/grammars/Wards.dcg`) -- and none is laid unseen for rain to show.
+
+DreamCity sets none of it of its own and needs no weather of its own: a game's weather sets the collection's three parameters,
+by these names, in its world -- as `UDreamCityWeatherLibrary::SetWeather` does, in Blueprint too, and the console's
+`DreamCity.Weather <Wetness> [Snow] [Puddles]` (`DreamCity.Weather.AWorldsWeatherIsSetInTheCollectionFromCodeAndTheConsole`).
+Each parameter keeps its identity in the collection however often the library's materials are made again, so the masters read
+it by that (`DreamCity.Weather.TheLibrarysMastersReadTheWeatherByItsIdentities`).
+
 ## The landscape under it: Write To Landscape
 
 A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves
@@ -62,3 +85,59 @@ The layer holds what the city changes against the landscape's other visible laye
 so writing again after the city is baked again writes it afresh, the landscape's own layers stay as they were, and taking
 the layer away takes the city out. It can be undone, and what is said goes to the Dream City message log. In C++,
 `DreamCityEditor::WriteCityToLandscape`; `DreamCity::LandscapeHeightAt` says the height it gives a point.
+
+## The time of day
+
+A city has one time, the hour of the day, and how dark it is is worked out from it (`Runtime.md`, By night): its night
+component's `Hour` -- from the level's sun, the agents' clock or as set, the clock kept to it -- and its `Night`, as
+`/DreamCity/Materials/MPC_DreamCity` has them both for materials. From the hour, the sun stands
+`90 - 15 * |Hour - 12|` degrees up, and `Night` is `FromSunElevation` of that: 0 with the sun 4 degrees up or more, 1
+with it 6 under or more, `t * t * (3 - 2t)` between, `t` being `(4 - elevation) / 10`.
+
+| Hour | The sun | Night |
+| --- | --- | --- |
+| 6:16 to 17:44 | 4 degrees up or more | 0 |
+| 18:00, 6:00 | on the horizon | 0.35 |
+| 18:04, 5:56 | a degree under | 0.5 |
+| 18:24 to 5:36 | 6 degrees under or more | 1 |
+
+What changes with the night goes by this: windows lit as the hour says, lamps as `Night` does, and what a game or the
+agents change at dusk -- a stall packed away as `Night` passes a half, a shop shut at its hour -- read the component's
+`Hour` and `Night`, or the collection's, never a clock of their own.
+
+**From a night set by hand.** The night component's `Night` was once set -- in a Blueprint, on a level's city, by a game --
+with `bFollowSun` off. It is read only now, how dark the hour is, and what sets the time of day sets `Hour` instead, the
+night following it:
+
+| `Night` set to | `Hour` to set, the evening's or the morning's |
+| --- | --- |
+| 0, day | any hour from 6:16 to 17:44: 12 |
+| 0.25 | 17.95 (17:57), or 6.05 (6:03) |
+| 0.5, dusk | 18.07 (18:04), or 5.93 (5:56) |
+| 0.75 | 18.18 (18:11), or 5.82 (5:49) |
+| 1, night | any hour from 18:24 to 5:36: 22 |
+
+What holds the hour where it is set depends on the world. With no city clock -- the editor's, a world with no agents --
+`bFollowSun` off is enough, as before. In a game or in Play In Editor the agents' clock runs the hour on, so with
+`bFollowSun` off either set the clock (`UDreamCityAgentsSubsystem::SetHourOfDay`, or `HoldHourOfDay` to keep it there;
+`Agents.md`, The city's clock) and leave the component following it, or turn `bFollowClock` off as well and set `Hour`, the
+clock then set to it. A level that
+drives `MPC_DreamCity` itself turns `bSetMaterials` off, as before, and sets `Hour` with `Night` -- the night `FromHour`
+gives -- so the windows are lit by the same hour.
+
+**How much light, and whose.** What a city gives at night is measured as the light it sends out, lumens: of each face lit at
+night, pi times its glow -- read as a luminance, nits -- times its area, the share of it lit at the hour (a window as the hour
+and what it is for say, `Kits.md`, Lit windows; anything else its material's `NightShare`) and the city's factor for what it
+is (`Runtime.md`, By night); and of each light the night stands, 4 pi times its candelas times the city's factor -- every
+street lamp's and every light over a shop's front, as if all of them stood. Counted so, at ten at night and each factor 1,
+the street lamps give 21% of the island's light and 21% of the night town's shopping street's (`@dreamcity/cities/Night`),
+and the shops and their signs more than the windows in both (3.2 against 0.8 million lumens, and 0.59 against 0.18); in the
+night town's homes, as in homes anywhere, the street lamps give most of it, 69%
+(`DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). It is a measure of the share of each, not of how
+bright any of it looks: the lights stand as bright as lamps are, while the faces' glows are set for the view -- luminances
+after the exposure the view's darkness sets, a lit window some 12 lumens where one gives a few hundred. Where light counted
+as it is in the world is wanted, it is the faces' glows that change, not the lights: the city's `Windows` some 30 times and
+`Shops` some 10 for its fronts and signs (which scales its shops' lights too, so their `ShopIntensity` a tenth), or the
+library's `NightGlow`s themselves (`Kits.md`; `DreamCityKitMaterials.cpp`: glass 2.5, pale glass 2, shoji 1.2, neon 12, a
+brand's 18), with the view's exposure brought down to match; then the street lamps' share falls to a few percent and the
+picture is far brighter, so it is not done.

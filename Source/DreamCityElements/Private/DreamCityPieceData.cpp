@@ -25,6 +25,7 @@ namespace DreamCity
 		FPCGMetadataAttribute<FVector>* Tints = Domain.CreateAttribute<FVector>(Tint, FVector::OneVector, false, false);
 		FPCGMetadataAttribute<float>* Grimes = Domain.CreateAttribute<float>(Grime, 0.0f, false, false);
 		FPCGMetadataAttribute<float>* Rises = Domain.CreateAttribute<float>(Rise, 0.0f, false, false);
+		FPCGMetadataAttribute<FVector>* Lights = Domain.CreateAttribute<FVector>(Light, FVector::ZeroVector, false, false);
 		FPCGMetadataAttribute<int32>* Showns = Domain.CreateAttribute<int32>(Shown, 0, false, false);
 		TArray<FPCGMetadataAttribute<FSoftObjectPath>*> Materials;
 		int32 Slots = MinimumMaterialAttributes;
@@ -61,10 +62,15 @@ namespace DreamCity
 			{
 				Tints->SetValue(Entries[Index], FVector(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B));
 			}
-			if (Piece.Grime > 0.0f)
+			// A window keeps how high it stands, grimy or not: its material tells its floor by it.
+			if (Piece.Grime > 0.0f || Piece.Light.X > 0.0f)
 			{
 				Grimes->SetValue(Entries[Index], Piece.Grime);
 				Rises->SetValue(Entries[Index], Piece.Rise);
+			}
+			if (Piece.Light.X > 0.0f)
+			{
+				Lights->SetValue(Entries[Index], FVector(Piece.Light));
 			}
 			if (Piece.Shown != EDreamCityShown::Always)
 			{

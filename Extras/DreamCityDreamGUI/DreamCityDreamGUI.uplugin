@@ -1,0 +1,26 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Dream City DreamGUI",
+	"Description": "Live pictures over a Dream City's screens: a DreamGUI world widget at each of the screens nearest the view. Needs Dream City and DreamGUI.",
+	"Category": "Dream City",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "DreamCityDreamGUI",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "DreamCity",
+			"Enabled": true
+		},
+		{
+			"Name": "DreamGUI",
+			"Enabled": true
+		}
+	]
+}

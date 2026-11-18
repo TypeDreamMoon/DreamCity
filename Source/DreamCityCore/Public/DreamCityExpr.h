@@ -111,6 +111,9 @@ enum class EDreamCityExprOp : uint8
 	 *  face category (Index) or carrying a tag (Name, Index INDEX_NONE); in a profile, how far across to the nearer kerb
 	 *  (Name kerb) or street line (Name line). */
 	ScopeDistance,
+	/** Name: the field season.<Season> -- 1 where the city is dressed for that season, 0 where it is dressed for another (City.md,
+	 *  Seasons) -- read as field.<Name> is; 0, unsaid, in a city dressed for none. */
+	Season,
 	/** vista, from the middle of the scope's box, where near.* reads: how long a straight run of street looks at it, cm
 	 *  (IDreamCityNodes::Vista). */
 	Vista,

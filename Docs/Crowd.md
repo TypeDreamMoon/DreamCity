@@ -16,7 +16,7 @@ with people round the players at once, and keep them as they move.
 | --- | --- |
 | `People` | the kinds of person, each a static mesh, facing +X, standing on the bottom of its bounds, its width the room they take; a weight for how often they come; the actor they are near the players, and the skinned body, physics asset and walk and idle animations a Dream City Person wears for them (below). With none, and no `Population`, plain figures |
 | `Population`, `Platform` | more kinds, after `People`: a population another tool made -- DreamVEd's `DA_<crowd>` -- read by its properties' names (below); a variant over the budget of `Platform` (`PC_High`, `PC_Low`) left out |
-| `MaxPeople`, `Density` | at most this many at once, as many as `Density` asks of the walkways round the players: people to a kilometre of walkway (300, 40) |
+| `MaxPeople`, `Density` | at most this many at once, as many as `Density` asks of the walkways round the players: people to a kilometre of walkway (300, 40), each sidewalk its share of them as its street is (`Agents.md`, Where and when) |
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new people come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees someone out to `ViewDistance` (150 m, 40 m, 180 m, 200 m) |
 | `WalkSpeed` | how fast people like to walk, each a share faster or slower (1.35 m/s) |
 | `Seed` | with the city's seed, what the crowd's randomness is drawn from |

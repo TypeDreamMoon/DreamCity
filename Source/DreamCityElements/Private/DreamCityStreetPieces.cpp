@@ -114,6 +114,10 @@ namespace DreamCityStreetPiecesPrivate
 				View.Grime = Group.Grimes[Index].X;
 				View.Rise = Group.Grimes[Index].Y;
 			}
+			if (Group.Lights.IsValidIndex(Index))
+			{
+				View.Light = Group.Lights[Index];
+			}
 			View.Shown = Group.Shown;
 			return View;
 		});
@@ -164,6 +168,10 @@ namespace DreamCity
 				if (!Group.Grimes.IsEmpty())
 				{
 					Into->Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
+				}
+				if (!Group.Lights.IsEmpty())
+				{
+					Into->Lights.Add(Group.Lights.IsValidIndex(Index) ? Group.Lights[Index] : FVector3f::ZeroVector);
 				}
 			}
 		}

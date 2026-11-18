@@ -57,7 +57,15 @@ namespace DreamCity::Dcg
 					}
 					else if (IsWord(Peek(), TEXT("settle")))
 					{
-						ParseSettle();
+						File.Settles.Add(ParseTable());
+					}
+					else if (IsWord(Peek(), TEXT("brands")))
+					{
+						File.Brands.Add(ParseTable());
+					}
+					else if (IsWord(Peek(), TEXT("preset")))
+					{
+						ParsePreset();
 					}
 					else if (AtBlock())
 					{
@@ -65,7 +73,7 @@ namespace DreamCity::Dcg
 					}
 					else
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle' or 'import', found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle', 'brands', 'preset' or 'import', found %s"), *Describe(Peek())));
 						Advance();
 						while (!AtEnd() && !AtBlock() && !IsWord(Peek(), TEXT("import")))
 						{
@@ -78,10 +86,11 @@ namespace DreamCity::Dcg
 		private:
 			FAstFile& File;
 
-			/** At the word that starts a grammar, a profile or a settle table. */
+			/** At the word that starts a grammar, a profile, a settle table, a brands table or a preset. */
 			bool AtBlock() const
 			{
-				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle"));
+				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle")) || IsWord(Peek(), TEXT("brands"))
+					|| IsWord(Peek(), TEXT("preset"));
 			}
 
 			bool IsRuleStart(const int32 Index) const
@@ -123,16 +132,38 @@ namespace DreamCity::Dcg
 				Accept(TEXT(";"));
 			}
 
-			/** settle Name { ... }: the block's tokens, from settle to the brace that closes it, read as a .dct's statements are. */
-			void ParseSettle()
+			/** settle Name { ... }, brands Name { ... }: the block's tokens, from its word to the brace that closes it, read as a
+			 *  .dct's statements are. */
+			FAstTable ParseTable()
+			{
+				FAstTable Table;
+				Table.Pos = Peek().Pos;
+				Table.Name = Peek(1).Kind == ETokenKind::Identifier ? Peek(1).Text : FString();
+				Table.Statements = ReadBlock();
+				return Table;
+			}
+
+			/** preset Name { ... }: read as a table is, and where its statements' text lies between its braces. */
+			void ParsePreset()
+			{
+				FAstPreset Preset;
+				Preset.Pos = Peek().Pos;
+				Preset.Name = Peek(1).Kind == ETokenKind::Identifier ? Peek(1).Text : FString();
+				Preset.Statements = ReadBlock();
+				if (!Preset.Statements.Top.IsEmpty())
+				{
+					const Text::FStatement& Block = Preset.Statements.Statements[Preset.Statements.Top[0]];
+					Preset.BodyBegin = Block.OpenBrace + 1;
+					Preset.BodyEnd = Block.CloseBrace;
+				}
+				File.Presets.Add(MoveTemp(Preset));
+			}
+
+			/** The tokens of a block read as a .dct's statements are, from the word that opens it to the brace that closes it. */
+			Text::FStatementFile ReadBlock()
 			{
 				const int32 From = Cursor;
-				FAstSettle Settle;
-				Settle.Pos = Advance().Pos;
-				if (Peek().Kind == ETokenKind::Identifier)
-				{
-					Settle.Name = Peek().Text;
-				}
+				Advance();
 				int32 Depth = 0;
 				while (!AtEnd())
 				{
@@ -151,8 +182,7 @@ namespace DreamCity::Dcg
 				End.Offset = Block.Last().EndOffset;
 				End.EndOffset = End.Offset;
 				Block.Add(MoveTemp(End));
-				Settle.Statements = Text::ParseStatements(MoveTemp(Block), TextCodes, Diagnostics);
-				File.Settles.Add(MoveTemp(Settle));
+				return Text::ParseStatements(MoveTemp(Block), TextCodes, Diagnostics);
 			}
 
 			void ParseGrammar()

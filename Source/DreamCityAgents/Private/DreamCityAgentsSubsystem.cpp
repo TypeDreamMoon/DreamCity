@@ -34,6 +34,13 @@ void UDreamCityAgentsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Clock.bHourHeld = Settings->bHoldHour;
 	Clock.HeldHour = Settings->HeldHour;
 	Clock.TimeScale = FMath::Max(Settings->TimeScale, 0.0f);
+	DreamCity::Night::SetClock(GetWorld(), this);
+}
+
+void UDreamCityAgentsSubsystem::Deinitialize()
+{
+	DreamCity::Night::SetClock(GetWorld(), nullptr);
+	Super::Deinitialize();
 }
 
 void UDreamCityAgentsSubsystem::Tick(const float DeltaTime)

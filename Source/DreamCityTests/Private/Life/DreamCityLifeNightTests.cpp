@@ -1,9 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // What a city sets out by day and packs away by night: pieces laid Shown = Day or Night baked apart from the rest, and drawn
-// by day or by night alone as the night component's Night falls and lifts -- a dusk between switching nothing back -- the
-// pieces shown by day the same again once day comes back; and where the level sets the collection's Night itself, as it
-// says. What switches is kept out of HLODs, and collides with nothing while it is hidden.
+// by day or by night alone as the night component's hour brings the night and takes it away -- a dusk between switching
+// nothing back -- the pieces shown by day the same again once day comes back; and where the level sets the collection's
+// Night itself, as it says. What switches is kept out of HLODs, and collides with nothing while it is hidden.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
@@ -110,6 +110,7 @@ bool FDreamCityNightTest::RunTest(const FString& Parameters)
 	}
 	UDreamCityNightComponent* Night = NewObject<UDreamCityNightComponent>(Owner);
 	Night->bFollowSun = false;
+	Night->bFollowClock = false;
 	Night->MaxLights = 0;
 	Night->SetupAttachment(Root);
 	Night->RegisterComponent();
@@ -125,19 +126,24 @@ bool FDreamCityNightTest::RunTest(const FString& Parameters)
 		}
 		return Out;
 	};
-	// The one place the test sets the time of day: as dark as Dark.
-	const auto At = [Night](const float Dark)
+	// The one place the test sets the time of day: the hour, its night as dark as that hour is. Noon, ten at night, and a dusk
+	// between the night's falling and its lifting.
+	const auto At = [Night](const float Hour)
 	{
-		Night->Night = Dark;
+		Night->Hour = Hour;
 		Night->Refresh(FVector::ZeroVector);
 	};
-	At(0.0f);
+	const float DuskHour = 18.0f + 4.0f / 60.0f;
+	const double DuskNight = DreamCity::Night::FromHour(DuskHour);
+	TestTrue(FString::Printf(TEXT("dusk is between the night's lifting and its falling (%.2f)"), DuskNight),
+		DuskNight > UDreamCityShownSubsystem::DayFrom && DuskNight < UDreamCityShownSubsystem::NightFrom);
+	At(12.0f);
 	const TSet<FDreamCityId> Day = Shown();
-	At(1.0f);
+	At(22.0f);
 	const TSet<FDreamCityId> Dark = Shown();
-	At(0.5f);
+	At(DuskHour);
 	const TSet<FDreamCityId> Dusk = Shown();
-	At(0.0f);
+	At(12.0f);
 	const TSet<FDreamCityId> Again = Shown();
 	TestEqual(TEXT("by day, what is set out and the posts"), Day.Num(), Counts[1] + Counts[0]);
 	TestEqual(TEXT("at night, what is packed away and the posts"), Dark.Num(), Counts[2] + Counts[0]);
@@ -159,7 +165,7 @@ bool FDreamCityNightTest::RunTest(const FString& Parameters)
 	if (TestNotNull(TEXT("the library's collection"), Collection))
 	{
 		Night->bSetMaterials = false;
-		Night->Night = 0.0f;
+		Night->Hour = 12.0f;
 		UKismetMaterialLibrary::SetScalarParameterValue(World, Collection, DreamCity::Night::Parameter, 1.0f);
 		Night->Refresh(FVector::ZeroVector);
 		TestTrue(TEXT("the collection's night packs away"), Shown().Num() == Dark.Num() && World->GetSubsystem<UDreamCityShownSubsystem>()->IsNight());

@@ -59,6 +59,51 @@ namespace DreamCity::KitMeshes
 			Column(B, 200, 200, 90, 700, 760, ESurface::Leaves);
 		}
 
+		/**
+		 * The street tree in winter (the kit's Tree, Winter): its grate and trunk, and bare boughs where its crown was -- four
+		 * leaning out from the trunk's top each way, and from each a shorter one up -- within the box the tree in leaf fills.
+		 */
+		void TreeBare(FPieceBuilder& B)
+		{
+			B.Box(FVector(130, 130, 0), FVector(270, 270, 2), ESurface::Metal);
+			Column(B, 200, 200, 14, 0, 420, ESurface::Wood);
+			Column(B, 200, 200, 8, 420, 640, ESurface::Wood);
+			for (int32 Side = 0; Side < 4; ++Side)
+			{
+				const double Angle = UE_DOUBLE_PI * 0.5 * Side + UE_DOUBLE_PI * 0.25;
+				const FVector2D Out(FMath::Cos(Angle), FMath::Sin(Angle));
+				for (int32 Step = 0; Step < 5; ++Step)
+				{
+					// Each bough a run of short sections climbing as it reaches out, 6 cm thick to 4.
+					const FVector2D At = FVector2D(200, 200) + Out * (14.0 + 22.0 * Step);
+					const double Z = 330.0 + 30.0 * Step;
+					const double Half = 4.0 - 0.4 * Step;
+					B.Box(FVector(At.X - Half, At.Y - Half, Z), FVector(At.X + Half, At.Y + Half, Z + 34.0), ESurface::Wood, 0);
+				}
+				const FVector2D Tip = FVector2D(200, 200) + Out * 80.0;
+				Column(B, Tip.X, Tip.Y, 3, 400, 560, ESurface::Wood);
+			}
+		}
+
+		/** A heap of snow shovelled along a kerb (the kit's SnowPile): 40 cm across X, 120 cm down Y, 25 cm high, in three
+		 *  tiers of rounded ends, each narrower than the last. */
+		void SnowPile(FPieceBuilder& B)
+		{
+			const auto Tier = [&B](const double HalfWidth, const double HalfLength, const double Z0, const double Z1)
+			{
+				TArray<FVector2D> Corners;
+				for (int32 Side = 0; Side < 12; ++Side)
+				{
+					const double Angle = UE_DOUBLE_PI * 2.0 * Side / 12;
+					Corners.Add(FVector2D(20.0 + HalfWidth * FMath::Cos(Angle), 60.0 + HalfLength * FMath::Sin(Angle)));
+				}
+				B.Prism(Corners, FVector::XAxisVector, FVector::YAxisVector, FVector::ZAxisVector, Z0, Z1, ESurface::Snow);
+			};
+			Tier(20.0, 60.0, 0.0, 10.0);
+			Tier(15.0, 48.0, 10.0, 19.0);
+			Tier(8.0, 32.0, 19.0, 25.0);
+		}
+
 		/** A bollard round (12, 12), a pale band near its top. */
 		void Bollard(FPieceBuilder& B)
 		{
@@ -567,6 +612,8 @@ namespace DreamCity::KitMeshes
 		return {
 			StreetPiece(TEXT("Lamp"), FVector(180, 40, 870), FVector(20, 20, 0), &StreetMeshes::Lamp),
 			StreetPiece(TEXT("Tree"), FVector(400, 400, 760), FVector(200, 200, 0), &StreetMeshes::Tree),
+			StreetPiece(TEXT("TreeBare"), FVector(400, 400, 760), FVector(200, 200, 0), &StreetMeshes::TreeBare),
+			StreetPiece(TEXT("SnowPile"), FVector(40, 120, 25), FVector(20, 60, 0), &StreetMeshes::SnowPile),
 			StreetPiece(TEXT("Bollard"), FVector(24, 24, 100), FVector(12, 12, 0), &StreetMeshes::Bollard),
 			StreetPiece(TEXT("Bench"), FVector(70, 180, 80), FVector(35, 90, 0), &StreetMeshes::Bench),
 			StreetPiece(TEXT("Kerb"), FVector(30, 100, 12), FVector(15, 0, 0), &StreetMeshes::Kerb),

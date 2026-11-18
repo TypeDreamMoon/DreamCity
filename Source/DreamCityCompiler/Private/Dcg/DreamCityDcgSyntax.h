@@ -95,13 +95,24 @@ namespace DreamCity::Dcg
 		TArray<FAstRule> Rules;
 	};
 
-	/** A settle table: its block's statements, read by the shared statement parser as a .dct's are (Text/DreamCityTextStatements.h),
-	 *  the block itself the one statement at its top. */
-	struct FAstSettle
+	/** A table of a file's own -- a settle table, a brands table -- its block's statements, read by the shared statement parser as
+	 *  a .dct's are (Text/DreamCityTextStatements.h), the block itself the one statement at its top. */
+	struct FAstTable
 	{
 		FString Name;
 		FSourcePos Pos;
 		Text::FStatementFile Statements;
+	};
+
+	/** preset Name { ... }: its statements, read as a .dct's are, and where its text between the braces lies. */
+	struct FAstPreset
+	{
+		FString Name;
+		FSourcePos Pos;
+		Text::FStatementFile Statements;
+		int32 BodyBegin = 0;
+		int32 BodyEnd = 0;
+		FSourcePos BodyPos;
 	};
 
 	struct FAstImport
@@ -113,7 +124,9 @@ namespace DreamCity::Dcg
 	struct FAstFile : Text::FAstExprs
 	{
 		TArray<FAstGrammar> Grammars;
-		TArray<FAstSettle> Settles;
+		TArray<FAstTable> Settles;
+		TArray<FAstTable> Brands;
+		TArray<FAstPreset> Presets;
 		TArray<FAstImport> Imports;
 	};
 

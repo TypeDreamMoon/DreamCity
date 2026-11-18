@@ -455,6 +455,12 @@ settle EastAsia
     limit Accident  { Count = 1; Per = District; }
     limit Memorial  { Count = 1; Per = District; }
     limit Works     { Count = 1; Per = District; }
+
+    // How often a shop chain stands (Brands.dcg): a cafe chain three times in a district, a convenience store once along a
+    // road, any other chain twice.
+    limit CafeChain   { Per = District; Count = 3; }
+    limit Convenience { Per = Road; Count = 1; }
+    limit Chain       { Per = Road; Count = 2; }
 }
 
 // New York's (its street design manual): a hydrant 10 ft clear of anything, a lamp 4 ft, a tree 25 ft from a lamp and 5 ft
@@ -504,4 +510,74 @@ settle NYC
     limit Accident  { Count = 1; Per = District; }
     limit Memorial  { Count = 1; Per = District; }
     limit Works     { Count = 1; Per = District; }
+
+    // How often a shop chain stands (Brands.dcg): a cafe chain three times in a district, a convenience store once along a
+    // road, any other chain twice.
+    limit CafeChain   { Per = District; Count = 3; }
+    limit Convenience { Per = Road; Count = 1; }
+    limit Chain       { Per = Road; Count = 2; }
+}
+
+// Four cities' ways of dressing their streets, for a city to take with Preset = Name and say again whatever it would have
+// otherwise (City.md, Presets): how its traffic drives, the table its streets are settled by, how high its kerbs stand, the
+// profiles its arterials and collectors are dressed with, how well kept, how busy and how old it is unless a district says,
+// and the paint of its street furniture.
+
+// Tokyo's: driving on the left, settled as East Asia's streets are -- lamps and trees in turn on one line -- low kerbs, well kept
+// and busy with trade, its furniture a dark grey.
+preset Tokyo
+{
+    Drive  = Left;
+    Settle = EastAsia;
+    Kerb   = 15cm;
+    field Upkeep   = amount(Default = 0.95);
+    field Commerce = amount(Default = 0.6);
+    field Age      = amount(Default = 0.4);
+    class Arterial  { Profile = Boulevard; Corners = StreetCorner; }
+    class Collector { Profile = Street; Corners = StreetCorner; }
+    kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint" }; }
+}
+
+// New York's: settled by its own table -- trees midway between the lamps -- high kerbs, older and less well kept, its
+// furniture mostly a dark green.
+preset NewYork
+{
+    Drive  = Right;
+    Settle = NYC;
+    Kerb   = 18cm;
+    field Upkeep   = amount(Default = 0.7);
+    field Commerce = amount(Default = 0.5);
+    field Age      = amount(Default = 0.65);
+    class Arterial  { Profile = BoulevardMidpoint; Corners = StreetCorner; }
+    class Collector { Profile = Street; Corners = StreetCorner; }
+    kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint", "/DreamCity/Kits/Materials/MI_PaintGreen": 3 }; }
+}
+
+// Beijing's: settled as East Asia's, lamps and trees on one line along wide arterials, high kerbs, kept well and not so busy.
+preset Beijing
+{
+    Drive  = Right;
+    Settle = EastAsia;
+    Kerb   = 20cm;
+    field Upkeep   = amount(Default = 0.85);
+    field Commerce = amount(Default = 0.35);
+    field Age      = amount(Default = 0.5);
+    class Arterial  { Profile = Boulevard; Corners = StreetCorner; }
+    class Collector { Profile = Street; Corners = StreetCorner; }
+    kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 2, "/DreamCity/Kits/Materials/MI_PaintGreen" }; }
+}
+
+// Shanghai's: as Beijing's, newer, better off and busier with trade.
+preset Shanghai
+{
+    Drive  = Right;
+    Settle = EastAsia;
+    Kerb   = 15cm;
+    field Upkeep   = amount(Default = 0.9);
+    field Commerce = amount(Default = 0.75);
+    field Wealth   = amount(Default = 0.65);
+    field Age      = amount(Default = 0.35);
+    class Arterial  { Profile = Boulevard; Corners = StreetCorner; }
+    class Collector { Profile = Street; Corners = StreetCorner; }
+    kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" }; }
 }

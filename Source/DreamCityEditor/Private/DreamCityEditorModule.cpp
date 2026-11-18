@@ -20,6 +20,7 @@
 #include "DreamCityWorldCompile.h"
 #include "DreamCityZoneDetails.h"
 #include "EditorModeRegistry.h"
+#include "Audit/DreamCityAuditTab.h"
 #include "KitEditor/DreamCityKitEditorTab.h"
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
@@ -67,6 +68,7 @@ public:
 		DreamCityEditor::RegisterPlotDetails();
 		DreamCityEditor::RegisterBehaviourChecks();
 		DreamCity::KitEditor::RegisterTab();
+		DreamCity::AuditPanel::RegisterTab();
 		FEditorModeRegistry::Get().RegisterMode<FDreamCityPaintMode>(FDreamCityPaintMode::Id, LOCTEXT("PaintMode", "Dream City Paint"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.MeshPaintMode", "LevelEditor.MeshPaintMode.Small"), true, 6000);
 		// A commandlet compiles what it is told to; only someone at the editor wants to hear a city fell behind.
@@ -86,6 +88,7 @@ public:
 		DreamCityEditor::UnregisterLevelWatch();
 		DreamCityEditor::UnregisterStaleSourceWatch();
 		DreamCity::KitEditor::UnregisterTab();
+		DreamCity::AuditPanel::UnregisterTab();
 		FEditorModeRegistry::Get().UnregisterMode(FDreamCityPaintMode::Id);
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;

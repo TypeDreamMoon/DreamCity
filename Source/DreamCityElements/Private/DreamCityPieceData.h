@@ -10,7 +10,7 @@ class UPCGBasePointData;
 
 // How kit pieces travel as PCG points, for every node that gives them -- Expand Building's lots' and City Street Pieces' --
 // so a spawner reads both the same way: a point per piece at the piece's transform, with DC/Mesh, DC/InstanceId,
-// DC/LotId, DC/Material0 and on, DC/Tint, DC/Grime, DC/Rise and DC/Shown (DreamCityExpandBuilding.h).
+// DC/LotId, DC/Material0 and on, DC/Tint, DC/Grime, DC/Rise, DC/Light and DC/Shown (DreamCityExpandBuilding.h).
 
 /** One piece, as the point it becomes reads it; the references stay with the caller. */
 struct FDreamCityPieceView
@@ -32,6 +32,8 @@ struct FDreamCityPieceView
 	float Grime = 0.0f;
 	float Rise = 0.0f;
 
+	/** A window's light; zero for a piece that is no window. */
+	FVector3f Light = FVector3f::ZeroVector;
 	/** When it is drawn. */
 	EDreamCityShown Shown = EDreamCityShown::Always;
 };

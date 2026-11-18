@@ -149,15 +149,17 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	int32 Failed = 0;
-	// The time of day every material reads, then the masters reading it.
+	// The time of day and the weather every material reads, then the masters reading them.
 	const FString ParametersPath = FPackageName::ObjectPathToPackageName(FString(DreamCity::Night::CollectionPath));
 	UMaterialParameterCollection* Parameters = CreateParameters(PackageFor(ParametersPath), FName(FPackageName::GetShortName(ParametersPath)));
 	Failed += Save(Parameters) ? 0 : 1;
 	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters);
 	Failed += Save(Master) ? 0 : 1;
+	// How the masters light a window, for a pack's own window material.
+	Failed += Save(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters)) ? 0 : 1;
 	// The ground's decals: oil, grime, a patch, a puddle and a gutter's grime, oil the Stain surface's.
 	TMap<ESurface, UMaterialInterface*> Materials;
-	UMaterial* DecalMaster = CreateDecalMaster(PackageFor(DecalMasterPath), FName(FPackageName::GetShortName(DecalMasterPath)));
+	UMaterial* DecalMaster = CreateDecalMaster(PackageFor(DecalMasterPath), FName(FPackageName::GetShortName(DecalMasterPath)), Parameters);
 	Failed += Save(DecalMaster) ? 0 : 1;
 	for (const TPair<FString, FDecalLook>& Each : DecalLooks())
 	{
@@ -229,7 +231,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Failed += Save(Instance) ? 0 : 1;
 	}
 	// The streets' paint, decals of the paint master.
-	UMaterial* PaintMaster = CreatePaintMaster(PackageFor(PaintMasterPath), FName(FPackageName::GetShortName(PaintMasterPath)));
+	UMaterial* PaintMaster = CreatePaintMaster(PackageFor(PaintMasterPath), FName(FPackageName::GetShortName(PaintMasterPath)), Parameters);
 	Failed += Save(PaintMaster) ? 0 : 1;
 	for (const TPair<FString, FPaintLook>& Each : PaintLooks())
 	{

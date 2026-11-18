@@ -259,6 +259,106 @@ namespace DreamCity::Dck
 				}
 			}
 
+			/** What a surface tiled with the piece is drawn in, for a game: a material's path or one of the kit's palettes. */
+			void ReadFlat(const FStatement& Statement, const FDreamCityKit& Kit, const FName SlotName, FString& OutFlat)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (Value && Value->Kind == EAstExpr::String && Value->Text.StartsWith(TEXT("/")))
+				{
+					OutFlat = Value->Text;
+					if (Meshes && !Meshes->MaterialExists(OutFlat))
+					{
+						Error(Codes::MaterialNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's Flat material %s is not there"), *SlotName.ToString(), *OutFlat));
+					}
+				}
+				else if (Value && Value->Kind == EAstExpr::Name)
+				{
+					OutFlat = Value->Text;
+					if (Kit.FindPalette(FName(OutFlat)) == INDEX_NONE)
+					{
+						Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the kit has no palette %s"), *OutFlat));
+					}
+				}
+				else
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the material a surface tiled with the piece is drawn in, its path or one of the kit's palettes, as in \"/Game/Kit/MI_RoofTiles\""));
+				}
+			}
+
+			/**
+			 * Autumn { Mesh = "..."; Materials = (...); Flat = ...; }: how the slot is drawn in one of the city's seasons -- another
+			 * mesh, other materials, another Flat -- and nothing that places the piece, so a city dressed for another season lays
+			 * every piece where it lay (DCK2008 for what would).
+			 */
+			void CompileSeason(const FStatement& Block, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)
+			{
+				const FName Season(Block.Keyword);
+				if (Slot.Seasons.ContainsByPredicate([Season](const FDreamCityKitSeason& Each) { return Each.Season == Season; }))
+				{
+					Error(Codes::DuplicateName, Block.Pos, FString::Printf(TEXT("slot %s says how it is drawn in %s twice"), *Slot.Name.ToString(), *Block.Keyword));
+					return;
+				}
+				if (!Block.Name.IsEmpty() || Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("a season takes its values in braces, as in %s { Material = \"...\"; }"), *Block.Keyword));
+				}
+				FDreamCityKitSeason& Variant = Slot.Seasons.AddDefaulted_GetRef();
+				Variant.Season = Season;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a season of slot %s holds Mesh, Materials and Flat"), *Slot.Name.ToString()));
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					bool bAlready = false;
+					Given.Add(Name == TEXT("Material") ? FString(TEXT("Materials")) : Name, &bAlready);
+					if (bAlready)
+					{
+						Error(Codes::DuplicateArgument, Statement.NamePos, FString::Printf(TEXT("%s is given twice"), *Name));
+						continue;
+					}
+					if (Name == TEXT("Mesh"))
+					{
+						if (Statement.bSet || !Tree.Exprs.IsValidIndex(Statement.Value) || ExprAt(Statement.Value).Kind != EAstExpr::String)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Mesh is the mesh asset's path, a string"));
+							continue;
+						}
+						Variant.Mesh = ExprAt(Statement.Value).Text;
+						FBox Bounds(ForceInit);
+						if (Meshes && !Meshes->Bounds(Variant.Mesh, Bounds))
+						{
+							Error(Codes::MeshNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's %s mesh %s is not there"), *Slot.Name.ToString(), *Block.Keyword, *Variant.Mesh));
+						}
+					}
+					else if (Name == TEXT("Material") || Name == TEXT("Materials"))
+					{
+						FDreamCityKitSlot Read;
+						Read.Name = Slot.Name;
+						ReadMaterials(Statement, Kit, Read);
+						Variant.Materials = MoveTemp(Read.Materials);
+						Variant.bMaterials = true;
+					}
+					else if (Name == TEXT("Flat"))
+					{
+						ReadFlat(Statement, Kit, Slot.Name, Variant.Flat);
+					}
+					else if (Name == TEXT("Size") || Name == TEXT("Pivot") || Name == TEXT("Forward") || Name == TEXT("Up") || Name == TEXT("Flip") || Name == TEXT("Scalable")
+						|| Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Decal") || Name == TEXT("Tags"))
+					{
+						Error(Codes::SeasonPlaces, Statement.NamePos, FString::Printf(TEXT("a season changes how slot %s is drawn, not where it stands or what it is: %s is the slot's alone"), *Slot.Name.ToString(), *Name));
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a season of slot %s has no %s; it takes Mesh, Materials and Flat"), *Slot.Name.ToString(), *Name));
+					}
+				}
+			}
+
 			/** pack Name { ... }: a block that is no slot named pack. */
 			static bool IsPack(const FStatement& Statement)
 			{
@@ -476,9 +576,14 @@ namespace DreamCity::Dck
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Block && DreamCity::Seasons::IsSeason(Statement.Keyword))
+					{
+						CompileSeason(Statement, Kit, Slot);
+						continue;
+					}
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags"), *Block.Keyword));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags, and how it is drawn in a season, as in Autumn { Material = \"...\"; }"), *Block.Keyword));
 						continue;
 					}
 					bool bAlready = false;
@@ -527,28 +632,7 @@ namespace DreamCity::Dck
 					}
 					else if (Name == TEXT("Flat"))
 					{
-						// What a surface tiled with the piece is drawn in, for a game: a material's path or a palette.
-						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
-						if (Value && Value->Kind == EAstExpr::String && Value->Text.StartsWith(TEXT("/")))
-						{
-							Slot.Flat = Value->Text;
-							if (Meshes && !Meshes->MaterialExists(Slot.Flat))
-							{
-								Error(Codes::MaterialNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's Flat material %s is not there"), *Slot.Name.ToString(), *Slot.Flat));
-							}
-						}
-						else if (Value && Value->Kind == EAstExpr::Name)
-						{
-							Slot.Flat = Value->Text;
-							if (Kit.FindPalette(FName(Slot.Flat)) == INDEX_NONE)
-							{
-								Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the kit has no palette %s"), *Slot.Flat));
-							}
-						}
-						else
-						{
-							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the material a surface tiled with the piece is drawn in, its path or one of the kit's palettes, as in \"/Game/Kit/MI_RoofTiles\""));
-						}
+						ReadFlat(Statement, Kit, Slot.Name, Slot.Flat);
 					}
 					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Decal"))
 					{

@@ -246,6 +246,7 @@ private:
 		TArray<FTransform> Transforms;
 		TArray<FVector3f> Tints;
 		TArray<FVector2f> Grimes;
+		TArray<FVector3f> Lights;
 		int32 Next = 0;
 	};
 	TArray<FPendingPieces> Pending;

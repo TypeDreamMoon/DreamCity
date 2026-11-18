@@ -1637,10 +1637,11 @@ namespace DreamCityDataVersion
 		/** The fields its lots' grammars read, kept on each lot; the grime of an instance group's instances, and whether they
 		 *  are decals. */
 		Wear = 37,
-		/** How many doors open onto each side of each street, and what each way out's door opens into. */
+		/** How many doors open onto each side of each street, and what each way out's door opens into; the light of an instance
+		 *  group's windows. */
 		Night = 39,
 		/** When an instance group's pieces are drawn: by day, by night or always. */
-		Life = 41,
+		Life = 40,
 
 		Latest = Life,
 	};
@@ -1956,6 +1957,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 		Ar << Grimes;
 		Ar << bDecal;
 	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Night)
+	{
+		Ar << Lights;
+	}
 	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Life)
 	{
 		Ar << Shown;
@@ -2039,6 +2044,12 @@ const FDreamCityInstanceOverride* FDreamCityExpansion::FindPiece(const FDreamCit
 	return Pieces.IsValidIndex(Index) && Pieces[Index].Instance == Instance ? &Pieces[Index] : nullptr;
 }
 
+bool FDreamCityExpansion::IsCulled(const FDreamCityId& Instance) const
+{
+	const int32 Index = Algo::LowerBound(Culled, Instance);
+	return Culled.IsValidIndex(Index) && Culled[Index] == Instance;
+}
+
 bool FDreamCityExpansion::MeshExists(const FString& Mesh) const
 {
 	const int32 Index = Algo::LowerBound(MissingMeshes, Mesh, [](const FString& Missing, const FString& Value) { return Missing.Compare(Value, ESearchCase::IgnoreCase) < 0; });
@@ -2051,6 +2062,7 @@ void FDreamCityExpansion::Sort()
 	Kits.StableSort([](const FDreamCityKit& A, const FDreamCityKit& B) { return A.Name.Compare(B.Name, ESearchCase::IgnoreCase) < 0; });
 	Pieces.StableSort([](const FDreamCityInstanceOverride& A, const FDreamCityInstanceOverride& B) { return A.Instance < B.Instance; });
 	MissingMeshes.StableSort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::IgnoreCase) < 0; });
+	Culled.Sort();
 }
 
 void UDreamCityData::RebuildRuntimeAssets()
@@ -2336,6 +2348,10 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 				{
 					Added.Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
 				}
+				if (!Group.Lights.IsEmpty())
+				{
+					Added.Lights.Add(Group.Lights.IsValidIndex(Index) ? Group.Lights[Index] : FVector3f::ZeroVector);
+				}
 				Cell.Bounds += Group.Transforms[Index].GetLocation();
 			}
 		}
@@ -2432,14 +2448,15 @@ namespace DreamCity
 		}
 	}
 
-	void ApplyCustomData(UInstancedStaticMeshComponent& Component, const int32 First, const TConstArrayView<FVector3f> Tints, const TConstArrayView<FVector2f> Grimes)
+	void ApplyCustomData(UInstancedStaticMeshComponent& Component, const int32 First, const TConstArrayView<FVector3f> Tints, const TConstArrayView<FVector2f> Grimes,
+		const TConstArrayView<FVector3f> Lights)
 	{
-		if (Tints.IsEmpty() && Grimes.IsEmpty() && Component.NumCustomDataFloats == 0)
+		if (Tints.IsEmpty() && Grimes.IsEmpty() && Lights.IsEmpty() && Component.NumCustomDataFloats == 0)
 		{
 			return;
 		}
 		const int32 Had = Component.NumCustomDataFloats;
-		const int32 Wanted = FMath::Max(Grimes.IsEmpty() ? 3 : 5, Had);
+		const int32 Wanted = FMath::Max(!Lights.IsEmpty() ? 8 : !Grimes.IsEmpty() ? 5 : 3, Had);
 		const int32 Count = Component.GetInstanceCount();
 		if (Had < Wanted)
 		{
@@ -2449,7 +2466,7 @@ namespace DreamCity
 			Component.SetNumCustomDataFloats(Wanted);
 			for (int32 Index = 0; Index < FMath::Min(First, Count); ++Index)
 			{
-				float Floats[5] = { 1.0f, 1.0f, 1.0f, 0.0f, 0.0f };
+				float Floats[8] = { 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
 				for (int32 Kept = 0; Kept < Had && Old.IsValidIndex(Index * Had + Kept); ++Kept)
 				{
 					Floats[Kept] = Old[Index * Had + Kept];
@@ -2462,7 +2479,8 @@ namespace DreamCity
 			const int32 Entry = Index - First;
 			const FVector3f Tint = Entry >= 0 && Tints.IsValidIndex(Entry) ? Tints[Entry] : FVector3f::OneVector;
 			const FVector2f Grime = Entry >= 0 && Grimes.IsValidIndex(Entry) ? Grimes[Entry] : FVector2f::ZeroVector;
-			const float Floats[5] = { Tint.X, Tint.Y, Tint.Z, Grime.X, Grime.Y };
+			const FVector3f Light = Entry >= 0 && Lights.IsValidIndex(Entry) ? Lights[Entry] : FVector3f::ZeroVector;
+			const float Floats[8] = { Tint.X, Tint.Y, Tint.Z, Grime.X, Grime.Y, Light.X, Light.Y, Light.Z };
 			Component.SetCustomData(Index, MakeArrayView(Floats, Wanted), false);
 		}
 		Component.MarkRenderStateDirty();

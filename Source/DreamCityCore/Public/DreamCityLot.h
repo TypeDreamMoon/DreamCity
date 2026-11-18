@@ -245,6 +245,13 @@ namespace DreamCity::LotValues
 	/** For the piece of a building over a way passing through it, how high its floor stands over the base of the piece under
 	 *  the way, cm, for its grammar to know it starts in the air. Written by zoning. */
 	inline const FName Over = TEXT("over");
+
+	/** A shop's lot (DreamCityBrands.h): 1 where it has shops on its ground floor -- it is for Shop, or its district says what
+	 *  its shops sell -- its brand, 1 for its city's brands table's first and 0 for none, and how high over its ground its
+	 *  side of the street's signs stand, cm, the same along the side. 0 on any other lot. Written before its building grows. */
+	inline const FName Shops = TEXT("shops");
+	inline const FName Brand = TEXT("brand");
+	inline const FName SignBand = TEXT("sign_band");
 }
 
 /** The tags of FDreamCityLotEdge::Tags that more than one part of DreamCity writes or reads. */

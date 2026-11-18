@@ -361,6 +361,49 @@ runs a map in `-game`, its window far off every screen, the camera where `-Camer
 cm and degrees), and saves a 1600 x 900 screenshot to `-Out`. A first run on a machine compiles shaders while it draws:
 `-Warm` runs the map that long and takes nothing, so the shot after it is not white.
 
+## Auditing a city
+
+```powershell
+UnrealEditor-Cmd.exe <project> -run=DreamCityAudit -Asset=/Game/.../City [-Out=<folder>] [-Cell=12800] [-Voxel=25] [-NoHidden] [-Top=15]
+```
+
+says what a baked city holds and what of it no one can see (`DreamCity::Project::AuditCity`, `DreamCityAudit.h`), into
+`<City>.json` and `<City>.md` in `Out` -- the project's `Saved/DreamCityAudit` unless it says -- and the log. It reads the
+city's asset as the bake left it -- the lots' pieces, the dressing's, the lots let go of, every surface -- so what it counts is
+what the cells draw, to the piece (`DreamCity.Audit.WhatACityHoldsIsCountedAsTheBakeHoldsIt`):
+
+- every piece once, with the triangles of its mesh as the engine builds it to draw it -- the engine's cube, 12, for a piece
+  with none or one not there -- by mesh, by kit slot, by source (a lot's building, the streets' dressing, ground dressed of its
+  own, a lot let go of) and by square cell of `-Cell`, a city grown at run time's far cell, by its origin as the bake splits
+  them; and the triangles of the surfaces by kind. A kit slot is named from the kits the city keeps, those its lots grow with:
+  a piece of the dressing, whose kit is not kept, goes by its mesh's name;
+- what is hidden, with its identity, its lot, its mesh and where it stands. **In a building**: for each lot with a building,
+  every piece and surface about it is laid into voxels `-Voxel` cm across -- the earth under the lot's base solid -- and the
+  outside flooded in from its sides and top; a piece of the lot, or one standing on its ground, none of whose voxels is the
+  outside's or touches it is shut in -- a crate inside walls and a roof, and a wall two buildings stand back to back against,
+  seen from neither (`DreamCity.Audit.WhatIsShutInABuildingOrSunkUnderTheGroundIsFound`). A building's glass is as closed as
+  its walls, and so is a crack narrower than a voxel: the corner of a tower in the few centimetres between it and the next is
+  found, as no one sees into it. One open anywhere -- an arcade, a doorway -- lets the outside in: some of what is hidden
+  may not be found. **Under the ground**: a lot's piece whose top lies 2 cm or more under the lot's base, and a
+  piece of the dressing whose top lies so under the surface of the streets or the ground at its foot nearest its origin.
+
+In the editor, **Window > Tools > Dream City Audit** (`DreamCity.Audit` in the console) audits the selected city actor's city,
+else the first in the level: its summary, and what is hidden in it a row each -- why, of what, its mesh, where -- a row clicked
+taking the level's viewports to the piece (`DreamCity.Editor.Audit.TheTabListsWhatIsHiddenAndTakesTheViewportsToIt`). It is the
+editor's own Slate, needing nothing else.
+
+A city that says `DropHidden = true;` is baked without what an audit finds hidden: the pieces shut in its buildings and sunk
+under its ground are taken out of its lots' pieces and its dressing's, said in the log, and kept by identity in its asset
+(`FDreamCityExpansion::Culled`), so a lot grown again at run time lays none of them either; everything else is baked as it
+would be without (`DreamCity.Audit.ACityThatDropsWhatIsHiddenIsBakedAndGrownWithoutIt`). A lot let go of is the hands', and
+keeps all it has.
+
+What no one walking the city sees -- a piece on a roof, in a closed yard -- is not looked for. Finding it means looking from
+every place people walk, a few metres apart at eye height, at every piece within reach past every building: some 10^11 steps
+of a ray through the voxels for the island's hundred thousand pieces and few hundred places each, unless pieces are looked at a
+cell at a time, or the city is drawn from each place into a picture of identities on the graphics card -- and a roof's piece,
+which no one walking sees, is still seen from the air, from a window, from a raised road. It is left to the audit's reader.
+
 ## The gate
 
 ```powershell
