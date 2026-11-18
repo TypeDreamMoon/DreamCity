@@ -1,0 +1,262 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// A city's words drawn once each into an atlas of signed distances (DreamCity::Words): each in a cell of its own, along a
+// line or upright as a sign writes it, its glyphs where its triangles would draw them; the same atlas whatever order its
+// words come in; grown when the first height holds too few, and the words even the most has no room for said.
+
+#include "Algo/Reverse.h"
+#include "DreamCityAdverts.h"
+#include "DreamCityBrands.h"
+#include "DreamCityBuildings.h"
+#include "DreamCityDcgCompiler.h"
+#include "DreamCityDctCodes.h"
+#include "DreamCityLettering.h"
+#include "DreamCityProject.h"
+#include "DreamCityWords.h"
+#include "Fixtures/DreamCityBakedTown.h"
+#include "Engine/Texture2D.h"
+#include "Fixtures/DreamCityProjectFixture.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityWordsTests
+{
+	using namespace DreamCity::Words;
+
+	/** Whether a point lies in any of the triangles, three corners each, wound either way. */
+	bool Covers(TConstArrayView<FVector2D> Corners, const FVector2D& At)
+	{
+		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+		{
+			const FVector2D& A = Corners[Index];
+			const FVector2D& B = Corners[Index + 1];
+			const FVector2D& C = Corners[Index + 2];
+			const double Sign = FVector2D::CrossProduct(B - A, C - A) >= 0.0 ? 1.0 : -1.0;
+			if (FVector2D::CrossProduct(B - A, At - A) * Sign >= 0.0 && FVector2D::CrossProduct(C - B, At - B) * Sign >= 0.0
+				&& FVector2D::CrossProduct(A - C, At - C) * Sign >= 0.0)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	FWord Word(const TCHAR* Text, const EDreamCityBrandFont Font, const bool bUpright = false)
+	{
+		return FWord{ Text, DreamCity::Brands::FontFile(Font), bUpright };
+	}
+
+	/** Where a point on a quad's plane falls in its word's cell: by the barycentrics of the quad's first triangle, its corners'
+	 *  Local -- affine across the whole quad -- weighed by them. */
+	FVector2D LocalOf(TConstArrayView<FVector> Quad, TConstArrayView<FVector2D> Local, const FVector& At)
+	{
+		const FVector V0 = Quad[1] - Quad[0];
+		const FVector V1 = Quad[2] - Quad[0];
+		const FVector V2 = At - Quad[0];
+		const double D00 = V0 | V0;
+		const double D01 = V0 | V1;
+		const double D11 = V1 | V1;
+		const double D20 = V2 | V0;
+		const double D21 = V2 | V1;
+		const double Denominator = D00 * D11 - D01 * D01;
+		const double V = (D11 * D20 - D01 * D21) / Denominator;
+		const double W = (D00 * D21 - D01 * D20) / Denominator;
+		return Local[0] * (1.0 - V - W) + Local[1] * V + Local[2] * W;
+	}
+
+	/** The atlas's distance at a point of a cell, between its texels. */
+	double Sample(const FAtlas& Atlas, const FDreamCityWordCell& Cell, const FVector2D& Local)
+	{
+		const FVector2D UV = FVector2D(Cell.Origin) + Local * FVector2D(Cell.Size);
+		const double X = UV.X * Atlas.Width - 0.5;
+		const double Y = UV.Y * Atlas.Height - 0.5;
+		const int32 X0 = FMath::FloorToInt32(X);
+		const int32 Y0 = FMath::FloorToInt32(Y);
+		const auto At = [&Atlas](const int32 TX, const int32 TY) { return static_cast<double>(Atlas.Texels[FMath::Clamp(TY, 0, Atlas.Height - 1) * Atlas.Width + FMath::Clamp(TX, 0, Atlas.Width - 1)]); };
+		const double FX = X - X0;
+		const double FY = Y - Y0;
+		return FMath::Lerp(FMath::Lerp(At(X0, Y0), At(X0 + 1, Y0), FX), FMath::Lerp(At(X0, Y0 + 1), At(X0 + 1, Y0 + 1), FX), FY);
+	}
+
+	/** Whether a quad draws from Atlas the word Triangles draw: their corners where its cell says its glyphs stand, the middles
+	 *  of nearly all of them inside its glyphs, and its own corners outside. */
+	void Compare(FAutomationTestBase& Test, const FString& What, TConstArrayView<FVector> Triangles, TConstArrayView<FVector> Quad, TConstArrayView<FVector2D> Local,
+		const FAtlas& Atlas, const FDreamCityWordCell& Cell)
+	{
+		if (!Test.TestTrue(What + TEXT(": a quad and triangles"), Quad.Num() == 6 && Local.Num() == 6 && Triangles.Num() >= 3))
+		{
+			return;
+		}
+		FBox2D Bounds(ForceInit);
+		for (const FVector& Corner : Triangles)
+		{
+			Bounds += LocalOf(Quad, Local, Corner);
+		}
+		// Where the cell's glyphs stand in it, down from its top, as ShapeSign writes them in its box.
+		const FVector2D Box = CellBox(Cell.bUpright);
+		TArray<FVector2D> Glyphs;
+		DreamCity::Lettering::ShapeSign(Cell.Text, Cell.Font, Box.X, Box.Y, Glyphs);
+		FBox2D Expected(ForceInit);
+		for (const FVector2D& At : Glyphs)
+		{
+			Expected += FVector2D((At.X + 0.5 * Box.X) / Box.X, (0.5 * Box.Y - At.Y) / Box.Y);
+		}
+		Test.TestTrue(FString::Printf(TEXT("%s: its glyphs where its cell has them (%s to %s, not %s to %s)"), *What, *Bounds.Min.ToString(), *Bounds.Max.ToString(),
+			*Expected.Min.ToString(), *Expected.Max.ToString()), Bounds.Min.Equals(Expected.Min, 0.002) && Bounds.Max.Equals(Expected.Max, 0.002));
+		int32 Inside = 0;
+		const int32 Total = Triangles.Num() / 3;
+		for (int32 Index = 0; Index + 2 < Triangles.Num(); Index += 3)
+		{
+			const FVector Middle = (Triangles[Index] + Triangles[Index + 1] + Triangles[Index + 2]) / 3.0;
+			Inside += Sample(Atlas, Cell, LocalOf(Quad, Local, Middle)) >= 127.5 ? 1 : 0;
+		}
+		Test.TestTrue(FString::Printf(TEXT("%s: its triangles' middles inside its glyphs (%d of %d)"), *What, Inside, Total), Inside * 10 >= Total * 9);
+		int32 Out = 0;
+		for (const int32 Corner : { 0, 1, 2, 5 })
+		{
+			Out += Sample(Atlas, Cell, Local[Corner]) < 127.5 ? 1 : 0;
+		}
+		Test.TestEqual(What + TEXT(": its corners outside its glyphs"), Out, 4);
+	}
+
+	/** A sign's face Size big at Where, facing +X, writing the first of its lot's words. */
+	FDreamCityGrammarPoint Sign(const FVector& Where, const FVector2D& Size)
+	{
+		FDreamCityGrammarPoint Point;
+		Point.Tags = { DreamCity::Grammar::SignTag };
+		Point.Transform = FTransform(FQuat::Identity, Where);
+		Point.Size = Size;
+		return Point;
+	}
+
+	TArray<FVector2D> Scaled(TConstArrayView<FVector2D> UVs, const double By)
+	{
+		TArray<FVector2D> Out;
+		for (const FVector2D& UV : UVs)
+		{
+			Out.Add(UV * By);
+		}
+		return Out;
+	}
+}
+
+using namespace DreamCityWordsTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsDrawTest, "DreamCity.Words.AnAtlasDrawsEachWordsDistanceWhereItsTrianglesDrawIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsDrawTest::RunTest(const FString& Parameters)
+{
+	const TArray<FWord> Words = {
+		Word(TEXT("Brindlo"), EDreamCityBrandFont::Condensed),
+		Word(TEXT("\u30F2\u30C8\u30EA\u66F8\u623F"), EDreamCityBrandFont::CJK),
+		Word(TEXT("\u82B1\u30DF\u30CC\u30A8"), EDreamCityBrandFont::CJK, true),
+		Word(TEXT("Kettle & Moss"), EDreamCityBrandFont::Light),
+		Word(TEXT("Brindlo"), EDreamCityBrandFont::Condensed),
+	};
+	const FAtlas Atlas = MakeAtlas(Words);
+	if (!TestTrue(FString::Printf(TEXT("each word once, all with room (%d cells, %d left)"), Atlas.Cells.Num(), Atlas.Left.Num()), Atlas.Cells.Num() == 4 && Atlas.Left.IsEmpty()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("as wide as an atlas, its first height"), Atlas.Width == Width && Atlas.Height == FirstHeight && Atlas.Texels.Num() == Width * FirstHeight);
+
+	// Each cell where it says, the atlas's own, no two over each other; its texels where its triangles draw its glyphs.
+	TArray<FBox2D> Taken;
+	for (const FDreamCityWordCell& Cell : Atlas.Cells)
+	{
+		const FVector2D Box = CellBox(Cell.bUpright);
+		const FIntPoint Corner(FMath::RoundToInt32(Cell.Origin.X * Atlas.Width), FMath::RoundToInt32(Cell.Origin.Y * Atlas.Height));
+		const FIntPoint Size(FMath::RoundToInt32(Cell.Size.X * Atlas.Width), FMath::RoundToInt32(Cell.Size.Y * Atlas.Height));
+		TestTrue(FString::Printf(TEXT("%s's cell as big as its box (%d by %d)"), *Cell.Text, Size.X, Size.Y), Size == FIntPoint(FMath::RoundToInt32(Box.X), FMath::RoundToInt32(Box.Y)));
+		const FBox2D Here(FVector2D(Corner), FVector2D(Corner + Size));
+		TestTrue(FString::Printf(TEXT("%s's cell in the atlas, apart from the others"), *Cell.Text), Corner.X >= 0 && Corner.Y >= 0 && Corner.X + Size.X <= Atlas.Width
+			&& Corner.Y + Size.Y <= Atlas.Height && !Taken.ContainsByPredicate([&Here](const FBox2D& Other) { return Other.Intersect(Here); }));
+		Taken.Add(FBox2D(Here.Min + FVector2D(0.5), Here.Max - FVector2D(0.5)));
+
+		TArray<FVector2D> Glyphs;
+		DreamCity::Lettering::ShapeSign(Cell.Text, Cell.Font, Box.X, Box.Y, Glyphs);
+		FBox2D Bounds(ForceInit);
+		for (const FVector2D& At : Glyphs)
+		{
+			Bounds += At;
+		}
+		TestTrue(FString::Printf(TEXT("%s's extent its glyphs'"), *Cell.Text), FVector2f(Bounds.GetSize()).Equals(Cell.Extent, 0.01f));
+		int32 Inside = 0;
+		int32 Wrong = 0;
+		int32 FarWrong = 0;
+		uint8 Most = 0;
+		for (int32 Y = 0; Y < Size.Y; ++Y)
+		{
+			for (int32 X = 0; X < Size.X; ++X)
+			{
+				const uint8 Texel = Atlas.Texels[(Corner.Y + Y) * Atlas.Width + Corner.X + X];
+				const bool bCovered = Covers(Glyphs, FVector2D(X + 0.5 - Box.X * 0.5, Box.Y * 0.5 - (Y + 0.5)));
+				Inside += bCovered ? 1 : 0;
+				Wrong += bCovered != (Texel >= 128) ? 1 : 0;
+				// Wrong by more than a texel's distance: not at an edge.
+				FarWrong += bCovered != (Texel >= 128) && FMath::Abs(Texel - 127.5) > 255.0 / (2.0 * Spread) ? 1 : 0;
+				Most = FMath::Max(Most, Texel);
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s drawn where its triangles are (%d texels, %d not, %d of them past its edges' texels)"), *Cell.Text, Inside, Wrong, FarWrong),
+			Inside > 500 && Wrong * 20 <= Inside && FarWrong == 0);
+		// A texel past 144 is more than a texel inside; 0 is Spread or more outside.
+		TestTrue(FString::Printf(TEXT("%s's middle of a stroke well inside (%d), its cell's corner well out"), *Cell.Text, Most),
+			Most > 144 && Atlas.Texels[Corner.Y * Atlas.Width + Corner.X] == 0);
+	}
+	const FDreamCityWordCell* Upright = Find(Atlas.Cells, Words[2]);
+	TestTrue(TEXT("an upright word an upright cell"), Upright && Upright->Size.X < Upright->Size.Y);
+
+	// The same whatever order its words come in, and again; a face that cannot be read neither drawn nor said.
+	TArray<FWord> Reversed = Words;
+	Algo::Reverse(Reversed);
+	Reversed.Add(FWord{ TEXT("Nowhere"), TEXT("Nowhere/None.ttf"), false });
+	const FAtlas Again = MakeAtlas(Reversed);
+	TestTrue(TEXT("the same atlas whatever their order"), Again.Texels == Atlas.Texels && Again.Cells.Num() == Atlas.Cells.Num() && Again.Left.IsEmpty());
+	TestEqual(TEXT("and the same fingerprint"), Fingerprint(Again.Cells), Fingerprint(Atlas.Cells));
+	TArray<FWord> Other = Words;
+	Other[0].Text = TEXT("Brindle");
+	TestNotEqual(TEXT("another word, another fingerprint"), Fingerprint(MakeAtlas(Other).Cells), Fingerprint(Atlas.Cells));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsRoomTest, "DreamCity.Words.AnAtlasGrowsAndSaysTheWordsItHasNoRoomFor",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsRoomTest::RunTest(const FString& Parameters)
+{
+	TArray<FWord> Words;
+	for (int32 Index = 0; Index < 70; ++Index)
+	{
+		Words.Add(Word(*FString::Printf(TEXT("W%02d"), Index), EDreamCityBrandFont::Sans));
+	}
+	const FAtlas Some = MakeAtlas(TArrayView<const FWord>(Words).Left(32));
+	TestTrue(TEXT("32 along a line in the first height"), Some.Height == FirstHeight && Some.Cells.Num() == 32 && Some.Left.IsEmpty());
+	const FAtlas More = MakeAtlas(TArrayView<const FWord>(Words).Left(33));
+	TestTrue(TEXT("a 33rd grows it"), More.Height == MostHeight && More.Cells.Num() == 33 && More.Left.IsEmpty());
+	const FAtlas Too = MakeAtlas(Words);
+	TestTrue(FString::Printf(TEXT("64 at most, the rest said in order (%d, %d left)"), Too.Cells.Num(), Too.Left.Num()), Too.Height == MostHeight && Too.Cells.Num() == 64
+		&& Too.Left.Num() == 6 && Too.Left[0].Text == TEXT("W64") && Too.Left.Last().Text == TEXT("W69"));
+	// An upright word takes a column a square wide and four high: sixteen of them where four along a line would stand.
+	TArray<FWord> Mixed(TArrayView<const FWord>(Words).Left(16));
+	for (int32 Index = 0; Index < 17; ++Index)
+	{
+		Mixed.Add(Word(*FString::Printf(TEXT("U%02d\u53E3"), Index), EDreamCityBrandFont::CJK, true));
+	}
+	const FAtlas Upright = MakeAtlas(TArrayView<const FWord>(Mixed).LeftChop(1));
+	TestTrue(FString::Printf(TEXT("16 along a line and 16 upright in the first height (%d high, %d cells)"), Upright.Height, Upright.Cells.Num()),
+		Upright.Height == FirstHeight && Upright.Cells.Num() == 32 && Upright.Left.IsEmpty());
+	const FDreamCityWordCell* Last = Upright.Cells.FindByPredicate([](const FDreamCityWordCell& Cell) { return Cell.Text == TEXT("U15\u53E3"); });
+	TestTrue(TEXT("the last upright under the words along a line, at the right"), Last && Last->bUpright && FMath::IsNearlyEqual(Last->Origin.X + Last->Size.X, 1.0f)
+		&& FMath::IsNearlyEqual(Last->Origin.Y, 0.5f));
+	const FAtlas Grown = MakeAtlas(Mixed);
+	TestTrue(TEXT("a 17th upright grows it"), Grown.Height == MostHeight && Grown.Cells.Num() == 33);
+	return true;
+}
+
+#endif

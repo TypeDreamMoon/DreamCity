@@ -387,7 +387,7 @@ namespace DreamCity::Lettering
 		const double Across = Width * (1.0 - 2.0 * SignMargin);
 		const double Up = Height * (1.0 - 2.0 * SignMargin);
 		// Across a face half again as high as it is wide, a character a line, down from the top.
-		if (Height >= Width * 1.5 && Characters.Num() > 1)
+		if (SignUpright(Text, Width, Height))
 		{
 			const double Em = FMath::Min(Across, Up / Characters.Num());
 			for (int32 Index = 0; Index < Characters.Num(); ++Index)
@@ -406,6 +406,24 @@ namespace DreamCity::Lettering
 			return true;
 		}
 		return Shape(Text.TrimStartAndEnd(), FontFile, Up * SignLine, Across, OutCorners, OutMissing, /*bCoarse=*/true);
+	}
+
+	bool SignUpright(const FString& Text, const double Width, const double Height)
+	{
+		return Width > 0.0 && Height >= Width * 1.5 && CodesOf(Text.TrimStartAndEnd()).Num() > 1;
+	}
+
+	FString FaceFor(const FString& Text, const FString& FontFile)
+	{
+		const FString Default = DefaultFont();
+		if (FontFile == Default)
+		{
+			return FontFile;
+		}
+		TArray<FVector2D> Corners;
+		FString Missing;
+		const bool bRead = Shape(Text.TrimStartAndEnd(), FontFile, 1.0, UE_DOUBLE_BIG_NUMBER, Corners, &Missing, /*bCoarse=*/true);
+		return !bRead || Missing.IsEmpty() ? FontFile : Default;
 	}
 
 	bool ShapeTimetable(const FString& Title, const TConstArrayView<FString> Stops, const int32 Here, const FString& FontFile, const double Width, const double Height,

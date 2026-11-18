@@ -60,6 +60,14 @@ namespace DreamCity::Lettering
 	 */
 	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
 
+	/** Whether ShapeSign writes Text upright on a face Width wide and Height high: a character a line, on a face half again
+	 *  as high as it is wide, where it is more than one character. */
+	DREAMCITYELEMENTS_API bool SignUpright(const FString& Text, double Width, double Height);
+
+	/** The face a brand's word is written in: FontFile, or, where it lacks a character of Text -- Chinese, Japanese -- the
+	 *  default face, which writes every script. FontFile where it cannot be read. */
+	DREAMCITYELEMENTS_API FString FaceFor(const FString& Text, const FString& FontFile);
+
 	/** A timetable's lines: its title's em and the height of its line, the height of each stop's line, and the room before
 	 *  each stop's name for the mark, in stops' ems. */
 	inline constexpr double TimetableHead = 1.6;
