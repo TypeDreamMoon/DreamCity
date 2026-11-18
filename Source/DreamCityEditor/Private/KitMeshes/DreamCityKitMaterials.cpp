@@ -337,6 +337,17 @@ namespace DreamCity::KitMeshes
 		case ESurface::Snow:
 			// Snow heaped by a kerb: white a little blue, rough, a fine grain in it.
 			return Look(FColor(226, 230, 236), 0.75f, 0.0f, 0.03f, 0.04f, 0.1f);
+		case ESurface::Pane:
+		{
+			// The offices' pale glass by day, with no room behind it to light at night: a shelter's sides, an escalator's
+			// balustrade.
+			const FSurfaceLook None;
+			FSurfaceLook Glass = LookOf(ESurface::PaleGlass);
+			Glass.NightGlow = None.NightGlow;
+			Glass.NightShare = None.NightShare;
+			Glass.NightColour = None.NightColour;
+			return Glass;
+		}
 		default:
 			return FSurfaceLook();
 		}

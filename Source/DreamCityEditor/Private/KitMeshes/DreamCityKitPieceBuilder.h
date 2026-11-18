@@ -73,6 +73,9 @@ namespace DreamCity::KitMeshes
 		LeavesAutumn,
 		/** Snow shovelled into a heap: white a little blue, rough. */
 		Snow,
+		/** A pane of glass with nothing lit behind it -- a shelter's sides, an escalator's balustrade: PaleGlass by day, and
+		 *  dark at night, as no office's window is. */
+		Pane,
 		Num,
 	};
 
