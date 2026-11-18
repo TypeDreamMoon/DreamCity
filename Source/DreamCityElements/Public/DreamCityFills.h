@@ -187,6 +187,11 @@ struct FDreamCityPatchworkSettings
 	/** A border road shorter than this fraction of the spacing is left out. */
 	double MinRoad = 0.15;
 
+	/** Keep the room a road of the fill needs beside the block's own (FDreamCityFillFrame::Room) clear of the patches'
+	 *  corners: a border ending at a corner of three patches within it is carried on to the block's road, and one wholly
+	 *  within it left out (Docs/Fills.md, Patchwork). Off, every border is laid as drawn, as it always was. */
+	bool bRoom = false;
+
 	/** Class of the border roads. */
 	FName Class;
 };

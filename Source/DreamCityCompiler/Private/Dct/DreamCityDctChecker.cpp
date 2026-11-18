@@ -4928,7 +4928,7 @@ namespace DreamCity::Dct
 				}
 				else if (Call->Name == TEXT("patchwork"))
 				{
-					if (!Bind(*Call, { TEXT("Size"), TEXT("Jitter"), TEXT("MinRoad"), TEXT("Class") }, Bound))
+					if (!Bind(*Call, { TEXT("Size"), TEXT("Jitter"), TEXT("MinRoad"), TEXT("Class"), TEXT("Room") }, Bound))
 					{
 						return;
 					}
@@ -4936,7 +4936,8 @@ namespace DreamCity::Dct
 					if ((Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Size"), 1.0, TNumericLimits<double>::Max(), Patchwork.Spacing))
 						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Scalar, TEXT("Jitter"), 0, 1, Patchwork.Jitter))
 						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Scalar, TEXT("MinRoad"), 0, 1, Patchwork.MinRoad))
-						|| !ReadFillClass(*Call, Bound[3], Patchwork.Class))
+						|| !ReadFillClass(*Call, Bound[3], Patchwork.Class)
+						|| (Bound[4] && !ReadBool(Bound[4], TEXT("Room"), Patchwork.bRoom)))
 					{
 						return;
 					}

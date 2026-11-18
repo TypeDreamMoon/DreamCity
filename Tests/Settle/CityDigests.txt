@@ -1,7 +1,7 @@
 == Island
-street pieces 2934 61697dfa88a80313
-points 3377 5bfd081cbffe9c73
-surfaces 19 55898 2e20c4a08339a6ca
+street pieces 2942 73caeae0c229b465
+points 3377 8e42a7fe92f9c1f6
+surfaces 19 49875 a54e9b3ded75a24c
 == Medieval
 street pieces 3109 535c4085d012b6e3
 points 3750 d4f7a44480fb372d

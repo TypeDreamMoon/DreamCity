@@ -92,7 +92,9 @@ city Island(Seed = 7)
     }
 
     district Patchwork {
-        Fill  = patchwork(Size = 200m, Jitter = 0.5, Class = Collector);
+        // Its quarters' corners kept out of the room their roads need beside the arterials (Fills.md, Patchwork): else a
+        // border runs on to an arterial a few metres short, or along it inside that room.
+        Fill  = patchwork(Size = 200m, Jitter = 0.5, Class = Collector, Room = true);
         Lots  = subdivide(Frontage = 14m .. 24m, MaxDepth = 30m, Angle = 1deg, MinArea = 80m2);
         Party = None;
 

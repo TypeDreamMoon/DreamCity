@@ -11,6 +11,7 @@
 #include "DreamCityRandom.h"
 #include "Fixtures/DreamCityRoadFixture.h"
 #include "Fixtures/DreamCitySvg.h"
+#include "Hash/xxhash.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -427,6 +428,135 @@ bool FDreamCityPatchworkTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("patches away from the moved corner keep their identities and sites"), bKept);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchworkRoomTest, "DreamCity.Fills.APatchworkCarriesABorderOnToTheRoadPastACornerTooNearIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPatchworkRoomTest::RunTest(const FString& Parameters)
+{
+	// The patchwork above, keeping the room a road of the fill needs beside the block's own (Room): 22 m, as an arterial's
+	// and a collector's half widths and sidewalks.
+	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(60000, 0), FVector2D(60000, 60000), FVector2D(0, 60000) };
+	FDreamCityPatchworkSettings Settings;
+	Settings.Spacing = 21000;
+	Settings.Jitter = 0.5;
+	FDreamCityPatchworkSettings Keeping = Settings;
+	Keeping.bRoom = true;
+	constexpr double Room = 2200.0;
+	FDreamCityFillFrame WithRoom = Frame(Square);
+	WithRoom.Room = Room;
+	const FDreamCityFillResult Drawn = FillPatchwork(Frame(Square), Settings);
+	const FDreamCityFillResult Laid = FillPatchwork(WithRoom, Keeping);
+	const auto ToRoad = [](const FVector2D& Point)
+	{
+		return FMath::Min(FMath::Min(Point.X, 60000.0 - Point.X), FMath::Min(Point.Y, 60000.0 - Point.Y));
+	};
+	const auto OnRoad = [&ToRoad](const FVector2D& Point) { return ToRoad(Point) <= 1.0; };
+	const auto InRoom = [&ToRoad, &OnRoad](const FVector2D& Point) { return !OnRoad(Point) && ToRoad(Point) < Room; };
+
+	// As drawn, some borders end at a corner within the room: the block has something to carry on.
+	int32 ByTheRoad = 0;
+	for (const FDreamCityFillRoad& Road : Drawn.Roads)
+	{
+		ByTheRoad += InRoom(Road.Points[0]) || InRoom(Road.Points.Last()) ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("drawn, %d borders end at a corner within 22 m of the road"), ByTheRoad), ByTheRoad > 0);
+
+	// Laid, none does, nor lies wholly within it.
+	int32 EndsInRoom = 0;
+	int32 WhollyInRoom = 0;
+	for (const FDreamCityFillRoad& Road : Laid.Roads)
+	{
+		EndsInRoom += InRoom(Road.Points[0]) || InRoom(Road.Points.Last()) ? 1 : 0;
+		WhollyInRoom += ToRoad((Road.Points[0] + Road.Points.Last()) * 0.5) < Room && ToRoad(Road.Points[0]) < Room && ToRoad(Road.Points.Last()) < Room ? 1 : 0;
+	}
+	TestEqual(TEXT("laid, no border ends within 22 m of the road but on it"), EndsInRoom, 0);
+	TestEqual(TEXT("and none lies wholly within it"), WhollyInRoom, 0);
+
+	// Every border drawn to no such corner is laid as drawn, to the bit and by the same identity; one drawn to one is carried
+	// on along its own line to the road, by the same identity, or left out.
+	int32 AsDrawn = 0;
+	int32 CarriedOn = 0;
+	int32 LeftOut = 0;
+	bool bAsDrawn = true;
+	bool bOnItsLine = true;
+	for (const FDreamCityFillRoad& Road : Drawn.Roads)
+	{
+		const FDreamCityFillRoad* Same = Laid.Roads.FindByPredicate([&Road](const FDreamCityFillRoad& Other) { return Other.ParentEdge == Road.ParentEdge; });
+		if (!InRoom(Road.Points[0]) && !InRoom(Road.Points.Last()))
+		{
+			++AsDrawn;
+			bAsDrawn &= Same && Same->Points == Road.Points;
+			continue;
+		}
+		if (!Same)
+		{
+			++LeftOut;
+			continue;
+		}
+		++CarriedOn;
+		const FVector2D Way = (Road.Points.Last() - Road.Points[0]).GetSafeNormal();
+		for (int32 End = 0; End < 2; ++End)
+		{
+			const FVector2D& Was = End == 0 ? Road.Points[0] : Road.Points.Last();
+			const FVector2D& Now = End == 0 ? Same->Points[0] : Same->Points.Last();
+			bOnItsLine &= FMath::Abs(FVector2D::CrossProduct(Way, Now - Road.Points[0])) < 1.0 && (InRoom(Was) ? OnRoad(Now) : Now == Was);
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d borders laid as drawn, %d carried on to the road, %d left out"), AsDrawn, CarriedOn, LeftOut));
+	TestTrue(TEXT("a border to no corner by the road is laid as drawn, to the bit"), AsDrawn > 0 && bAsDrawn);
+	TestTrue(TEXT("one to such a corner runs on along its own line to the road"), CarriedOn > 0 && bOnItsLine);
+	TestEqual(TEXT("and no border is laid but those drawn"), Laid.Roads.Num(), AsDrawn + CarriedOn);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchworkNoRoomTest, "DreamCity.Fills.APatchworkThatKeepsNoRoomIsDrawnAsItWas",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPatchworkNoRoomTest::RunTest(const FString& Parameters)
+{
+	// The same block and the same room, the patchwork not asked to keep it: its borders and patches to the bit as the fill
+	// drew them before it could -- the digest of what it drew then -- and as with no room at all.
+	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(60000, 0), FVector2D(60000, 60000), FVector2D(0, 60000) };
+	FDreamCityPatchworkSettings Settings;
+	Settings.Spacing = 21000;
+	Settings.Jitter = 0.5;
+	FDreamCityFillFrame WithRoom = Frame(Square);
+	WithRoom.Room = 2200.0;
+	const auto Digest = [](const FDreamCityFillResult& Result)
+	{
+		FXxHash64Builder Hash;
+		const auto Points = [&Hash](const TArray<FVector2D>& Ring)
+		{
+			const int32 Count = Ring.Num();
+			Hash.Update(&Count, sizeof(Count));
+			Hash.Update(Ring.GetData(), Ring.Num() * sizeof(FVector2D));
+		};
+		for (const FDreamCityFillRoad& Road : Result.Roads)
+		{
+			Hash.Update(&Road.ParentEdge.Value, sizeof(Road.ParentEdge.Value));
+			const FString Class = Road.Class.ToString();
+			Hash.Update(*Class, Class.Len() * sizeof(TCHAR));
+			Hash.Update(&Road.bClosed, sizeof(Road.bClosed));
+			Points(Road.Points);
+		}
+		for (const FDreamCityPatch& Patch : Result.Patches)
+		{
+			Hash.Update(&Patch.Id.Value, sizeof(Patch.Id.Value));
+			Hash.Update(&Patch.Lattice, sizeof(Patch.Lattice));
+			Hash.Update(&Patch.Site, sizeof(Patch.Site));
+			Hash.Update(&Patch.Seed, sizeof(Patch.Seed));
+			Points(Patch.Polygon);
+		}
+		return Hash.Finalize().Hash;
+	};
+	const FDreamCityFillResult Kept = FillPatchwork(WithRoom, Settings);
+	const uint64 Drawn = Digest(Kept);
+	AddInfo(FString::Printf(TEXT("%d borders, %d patches, digest %016llx"), Kept.Roads.Num(), Kept.Patches.Num(), Drawn));
+	TestEqual(TEXT("drawn as before"), FString::Printf(TEXT("%016llx"), Drawn), FString(TEXT("4937fcd9236a0d49")));
+	TestEqual(TEXT("and as with no room"), FString::Printf(TEXT("%016llx"), Drawn), FString::Printf(TEXT("%016llx"), Digest(FillPatchwork(Frame(Square), Settings))));
 	return true;
 }
 

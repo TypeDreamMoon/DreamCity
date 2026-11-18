@@ -237,10 +237,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkTest, "DreamCity.City.ALandma
 
 bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 {
-	// A tower in the new town's north-east block, 40 m by 30 m, with 6 m of open ground round it.
+	// A tower in the new town's north-east block, 40 m by 30 m, with 6 m of open ground round it; the quarter's patchwork
+	// keeping room by its roads (Fills.md, Patchwork), which leaves its blocks by the arterials deeper.
 	const FBox2D Footprint(FVector2D(28000, 21000), FVector2D(32000, 24000));
 	constexpr double Setback = 600.0;
-	FDreamCityDefinition Definition = TwinTowns();
+	FDreamCityDefinition Plain = TwinTowns();
+	Plain.Districts[QuarterDistrict].Fill.Patchwork.bRoom = true;
+	FDreamCityDefinition Definition = Plain;
 	FDreamCityLandmark& Tower = Definition.Landmarks.AddDefaulted_GetRef();
 	Tower.Name = TEXT("Tower");
 	Tower.Footprint = { Footprint.Min, FVector2D(Footprint.Max.X, Footprint.Min.Y), Footprint.Max, FVector2D(Footprint.Min.X, Footprint.Max.Y) };
@@ -250,7 +253,7 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 	Tower.Height = Build.Constant(24000);
 
 	const FDreamCityLayout With = DreamCity::BuildCity(Definition);
-	const FDreamCityLayout Without = DreamCity::BuildCity(TwinTowns());
+	const FDreamCityLayout Without = DreamCity::BuildCity(Plain);
 	TestFalse(TEXT("no errors"), With.HasErrors());
 	TestFalse(TEXT("nothing to say about where it stands"), With.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code.StartsWith(TEXT("DCT530")); }));
 

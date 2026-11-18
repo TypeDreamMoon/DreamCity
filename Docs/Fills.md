@@ -59,6 +59,20 @@ up to `Jitter` of half the spacing, cut to the block.
 - A patch is `H(District, district, "patch", face, i, j)` from its lattice position, with a seed of its own.
 - A road runs along every border two patches share: `H(Edge, district, "patchwork", face, smaller patch,
   larger patch, piece)`. Borders shorter than `MinRoad` spacings are left out.
+- `Room = true` keeps the room a road of the fill needs beside the block's own -- its widest road's half width and
+  sidewalk and the fill's class's (`Frame.Room`) -- clear of the patches' corners; it is off unless said, and off every
+  border is laid as drawn, to the bit as it always was
+  (`DreamCity.Fills.APatchworkThatKeepsNoRoomIsDrawnAsItWas`). Turn it on where a corner of three patches falls within
+  that room of a road the patchwork lies along: there the border that would run on to the road is shorter than
+  `MinRoad`, and left out, or meets it in a bend, the other two's face lying on the road -- roads lying on each other
+  (`DCT5209`, Roads.md) -- or a border runs along the road inside that room, and a patch's grid lays streets in the
+  strip between. With it on, a border ending at such a corner is carried on, the way it runs, to the block's road, each
+  meeting it apart -- two that meet it near each other are a junction for junction merging to make one -- and one wholly
+  within that room is left out; `MinRoad` counts a border as carried on. Any other border is laid as it is drawn, to
+  the bit: one that crosses the room keeps where it meets the road. So a block none of whose patches' corners lies
+  within that room of its roads is filled as it was either way
+  (`DreamCity.Fills.APatchworkCarriesABorderOnToTheRoadPastACornerTooNearIt`). The library's island keeps room; a city
+  whose patchwork has no corner by its roads, or that wants its layout as it was, need not.
 - Which patch a later block belongs to is the patch whose site is nearest it.
 
 ## Organic -- `FillOrganic`

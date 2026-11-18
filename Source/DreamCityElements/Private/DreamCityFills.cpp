@@ -894,10 +894,80 @@ FDreamCityFillResult FillPatchwork(const FDreamCityFillFrame& Frame, const FDrea
 		}
 	}
 
-	// A road along each border two patches share, where it runs inside the block.
-	ForEachBorder(RegionOf(Frame), Lattice, Settings.MinRoad * Settings.Spacing, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Start, const FVector2D& End)
+	// A road along each border two patches share, where it runs inside the block. Where the patchwork keeps room (Room),
+	// none runs to a corner of three patches within the room a road of the fill needs beside the block's own (Frame.Room):
+	// there the border that would run on to the road is short, and left out, or meets it in a bend. A border ending at such
+	// a corner is carried on, the way it runs, to the block's road; one wholly within that room is left out. Any other
+	// border is laid as it is drawn: one that crosses the room to the road keeps where it meets it.
+	const bool bRoom = Settings.bRoom && Frame.Room > 0;
+	const FFillRegion Region = RegionOf(Frame);
+	TArray<TArray<FVector2D>> Roads = { Frame.Polygon };
+	Roads.Append(Frame.Holes);
+	TArray<TArray<FVector2D>> Inner;
+	if (bRoom)
+	{
+		TArray<DreamCityGeometry::FPolygon> Holes;
+		for (const TArray<FVector2D>& Hole : Frame.Holes)
+		{
+			if (Hole.Num() >= 3)
+			{
+				Holes.Add(DreamCityGeometry::RingPolygon(Hole));
+			}
+		}
+		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Offset(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Frame.Polygon) }, Holes), -Frame.Room))
+		{
+			Inner.Add(Piece.GetOuter().GetVertices());
+			for (const UE::Geometry::FPolygon2d& Hole : Piece.GetHoles())
+			{
+				Inner.Add(Hole.GetVertices());
+			}
+		}
+	}
+	// A corner within the room, not on the block's outline -- which a border crossing the room to a road ends on.
+	const auto InRoom = [&Frame, &Region, &Roads](const FVector2D& Point)
+	{
+		return DistanceToOutline(Region.Rings, Point) > 1.0 && DistanceToOutline(Roads, Point) < Frame.Room;
+	};
+	// From a corner, on the way a border runs, to where the block ends.
+	const auto CarriedOn = [&Region](const FVector2D& From, const FVector2D& Way)
+	{
+		for (const TPair<double, double>& Span : InsideSpans(Region.Rings, From, Way))
+		{
+			if (Span.Key <= 1.0 && Span.Value > 1.0)
+			{
+				return From + Way * Span.Value;
+			}
+		}
+		return From;
+	};
+	// Keeping no room, every border is laid as drawn and one shorter than MinRoad left out as it is found; keeping room,
+	// MinRoad counts a border as carried on.
+	const double MinRoad = Settings.MinRoad * Settings.Spacing;
+	ForEachBorder(Region, Lattice, bRoom ? 0.0 : MinRoad, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Drawn0, const FVector2D& Drawn1)
 	{
 		if (PatchOf[A] == INDEX_NONE || PatchOf[B] == INDEX_NONE)
+		{
+			return;
+		}
+		FVector2D Start = Drawn0;
+		FVector2D End = Drawn1;
+		const bool bStartInRoom = bRoom && InRoom(Drawn0);
+		const bool bEndInRoom = bRoom && InRoom(Drawn1);
+		if (bStartInRoom || bEndInRoom)
+		{
+			const bool bOutOfRoom = InsideSpans(Inner, Drawn0, Drawn1 - Drawn0).ContainsByPredicate([](const TPair<double, double>& Span)
+			{
+				return FMath::Min(Span.Value, 1.0) > FMath::Max(Span.Key, 0.0);
+			});
+			if (!bOutOfRoom)
+			{
+				return;
+			}
+			const FVector2D Way = (Drawn1 - Drawn0).GetSafeNormal();
+			Start = bStartInRoom ? CarriedOn(Drawn0, -Way) : Drawn0;
+			End = bEndInRoom ? CarriedOn(Drawn1, Way) : Drawn1;
+		}
+		if (bRoom && FVector2D::Distance(Start, End) < MinRoad)
 		{
 			return;
 		}
