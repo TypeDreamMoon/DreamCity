@@ -1266,10 +1266,12 @@ of the city's has, or in a city showing no table -- are said once, with how many
 
 Every word a city's signs and ads write is drawn once, into one atlas of its own (`DreamCity::Words`, `DreamCityWords.h`): each
 word -- in the face it is written in, along a line or upright as its sign writes it ([Grammar.md](Grammar.md#signs)) -- in a
-cell of its own, 512 by 128 texels along a line and 128 by 512 upright, its glyphs as `DreamCity::Lettering::ShapeSign` writes
-them in the cell, as the distance of each texel from their edges: drawn four times finer, the distance taken exactly inside and
-out, and each texel the mean of its finer ones, 0.5 at an edge and running eight texels either side. The atlas is 2048 by 1024,
-32 words along a line, an upright one in the room of one along a line; 2048 by 2048 where that holds too few, 64. The words
+cell of its own, 512 by 128 texels along a line; upright, 128 wide and 64 a character high in steps of 128, from 512 to 1024
+-- Kettle & Moss down a blade 58 texels a letter -- its glyphs as `DreamCity::Lettering::ShapeSign` writes them in the cell,
+their middle the cell's own, as the distance of each texel from their edges: drawn four times finer, the distance taken exactly
+inside and out, and each texel the mean of its finer ones, 0.5 at an edge and running eight texels either side. Each cell keeps
+the share of its texels its glyphs cover, its ink (`FDreamCityWordCell::Ink`). The atlas is 2048 by 1024, 32 words along a
+line, an upright one of up to eight characters in the room of one along a line; 2048 by 2048 where that holds too few. The words
 are laid out when the city is built (`FDreamCityBuiltCity::Words`), along a line first, then upright, each sorted; those even
 2048 by 2048 has no room for are said once, by name, at its `Brands` (`DCT2104`, a warning), and written as triangles still
 (`DreamCity.Words.ACityWithMoreWordsThanItsAtlasHoldsSaysWhichAndWritesThemAsTriangles`). The library's cities write few: the
@@ -1278,11 +1280,30 @@ island 17, the Night city 15, the medieval town and the wards none (`DreamCity.L
 A sign whose word has a cell is one quad, its cell as big as the sign writes the word, cut to the sign's face: each corner's
 first texture coordinates where it falls in the cell, 0 to 1 across it and down it (in centimetres, a hundred to the cell);
 its second and third the cell's top-left corner and its size, as fractions of the atlas; and a brand's colour, as its glyphs'
-were. An ad's picture keeps its word in its own corners: where each falls in its word's cell as its fourth texture
+were, else white, all four corners' alpha one random of the sign's own, H(its identity), as a polygon's, where its material
+reads which of its kind are lit (`NightShare`). A blade's two faces are each written to their own reader's right. An ad's
+picture keeps its word in its own corners: where each falls in its word's cell as its fourth texture
 coordinates -- beyond 0 and 1 where the picture runs past the cell, -1 where it has no word drawn so -- the cell as its fifth
 and sixth, and its ad's `Ink` as its colour; every face of a city with an atlas carries them, so that its table's surfaces keep
 one layout. The quad draws the word where its triangles would have drawn it
 (`DreamCity.Words.AQuadDrawsItsWordWhereItsTrianglesDrawIt`).
+
+One function reads a word of an atlas, `/DreamCity/Materials/MF_DreamCityWords` (`Kits.md`, The library's meshes): the
+distance read inside the word's cell, half a texel of the mip it is read at in from the cell's edges, so no neighbour's texel
+is reached -- the cells lie on a grid of 128 and each mip is a plain mean of the one above, so no texel of one is mixed with a
+neighbour's -- its glyphs inside 0.5 of it, their edge a pixel wide: sharp near, soft far. With no atlas of its own -- a
+material's default, `T_NoWords`, a few texels -- or no cell, a sign's letters are drawn whole, as triangles are, and an ad's
+picture no word. The neon a sign's letters are drawn in is of `M_DreamCityWords`, the master's own code masked by it and
+clipped at its 0.5 (`DreamCity.Editor.KitMeshes.TheLettersMasterMasksASignsQuadByItsWordsGlyphs`); the ads' master inks its
+picture with it, as much of the ad's `Ink` as the word covers. A sign's word goes into the atlas only where its material reads
+words -- `WordsAtlas`, a child of the letters' master -- so a project's own material, which would draw the quad whole, writes
+it as triangles still. The atlas is kept as BC4. A quad gives light where its glyphs are: a city's light at night measured by
+the share of its cell it shows and its ink as its triangles' area was (`DreamCity::Words::InkArea`; the island's signs'
+letters 856 lm as quads, 857 as glyphs, `DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). Baked into
+cells, a masked surface takes no part in what distance fields or traced rays light, which would take its whole quad -- a slab
+shading the wall behind it (`DreamCity.Editor.Cells.ASignsWordsQuadTakesNoPartInDistanceFieldsOrTracedRays`).
+`DreamCity.WordAtlas` false, or the compile commandlet's `-NoWordAtlas`, lays out no atlas, every word written as triangles, to
+set the two side by side.
 
 The editor's bake keeps the atlas beside the city's asset, `<asset>_Words` (`UDreamCityData::WordAtlas`), one channel, and
 draws it again only when what it is drawn from has changed -- its words, their faces' files, the cells' sides and how it is
