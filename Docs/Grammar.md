@@ -807,13 +807,14 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
 | `corner.length` | along the kerb, from the first road's cut to the last's, cm |
 | `corner.sidewalk` | kerb to street line: the narrower of the two roads' sidewalks, cm |
 | `corner.legs` | how many roads meet at the junction |
+| `corner.number` | which of the junction's corners it is, counted round it from 0 to `corner.legs` - 1 the way its roads come round (counter-clockwise, by the way each leaves): every other corner is 0, 2, ..., two diagonally across a crossroads |
 | `corner.signals` | 1 where the junction has traffic lights, else 0 |
 | `corner.angle` | how wide the corner opens between its roads: 90 at a square corner, more than 180 outside a bend, 360 round a dead end |
 | `corner.first_rank`, `corner.last_rank` | the two roads' classes' `Priority` |
 | `corner.first_in`, `corner.last_in` | the lanes on the corner's side of each road that come into the junction: where traffic arrives by the corner -- by its start where traffic keeps right, by its end where it keeps left |
 | `corner.first_titled`, `corner.last_titled` | 1 where each road has a `Title` to write on its name plates, else 0 |
 | `corner.first_control`, `corner.last_control` | how each road comes into the junction (`City.md`, Junctions): 0 on its way, 1 giving way, 2 stopping first, 3 by lights |
-| `corner.posts` | 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its roads says `CornerPosts`, the junction has three roads or more and the corner opens less than 150 degrees -- not the straight kerb across from a road that ends on another -- else 0: the library's `StreetCorner` and `CornerSignals` stand the street kit's `HazardPost` along the kerb 1.2 m or so apart and as far from either end (`StreetCorner` with no bollard in the middle then) |
+| `corner.posts` | 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its roads says `CornerPosts`, the junction has three roads or more and the corner opens less than 150 degrees -- not the straight kerb across from a road that ends on another -- else 0: the library's `StreetCorner` and `CornerSignals` stand the street kit's `HazardPost` along the kerb 1.2 m or so apart and as far from either end (`StreetCorner` with no bollard in the middle then, its lamp alone) |
 | `corner.first_directions`, `corner.last_directions` | 1 where the traffic each road brings in by the corner is to be shown which way leads where -- its class says `Directions`, it comes in by the corner and the junction has three roads or more -- else 0 ([Direction signs](#direction-signs)) |
 
 Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
@@ -886,8 +887,31 @@ the city's material for it or the plugin's off-white `MI_Lettering`. `road.title
     NameBack  -> point("name", Offset = (-1cm, 0, 2.64m), Facing = (-1, 0, 0))
 ```
 
+The library's street profiles stand their lamps along each verge -- `Boulevard`'s in turn with its trees, `Street`'s and
+`Guarded`'s every 10 m or more -- and on a stretch between junctions too short for that row, 6 m long or more, one in the
+middle of each verge. Its corner profile `StreetCorner` stands one on each corner of a junction of wide roads -- rounded
+more than 8 m -- and at a smaller one's on every other corner 4 m round or more (`corner.number` 0 or 2), two diagonally
+across a crossroads: the lamps round a junction about as far apart as along a street, 2.5 to 3.5 times as high as they
+are. Each stands by its corner's middle -- a long corner's beside its bollard -- clear of the crossings at its ends, its arm
+over the junction. A junction is lit first and its stretches after, as cities set their lamps out, and no stretch is left
+dark however close its junctions come. Each lamp marks where its light falls with `point("light")` (`Runtime.md`, By night)
+(`DreamCity.Library.Lamps.NoStretchOrJunctionOfTheLibrarysStreetsIsLeftDark`).
+
 The library's street profile marks the middle of each bench it stands with `point("seat")`, facing the road, and its bus
 stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
+The shelter stands by the kerb, open to the road 1.07 m back from it, and the stop marks the walk behind it with its own
+`walk(Min = 1.5m)`; the boulevards mark theirs whole, but by a stop -- one as near as the stretch is long -- in paces of a
+metre or so and none where `near.stop` is 0, so where a stop stands the walk is the stop's. The shelter marks each face of its advertisements with `point("screen", Size = ...)`, as big
+as the face, 1.25 m up its middle: the two faces of the lightbox along its back, facing the road and the walk, and the two
+of the one across
+its last end, facing in and out along the street -- the lit lightbox the kit draws, where a game may draw a live picture
+over it (`Runtime.md`, What the asset keeps; the bridge to DreamGUI, `Extras/DreamCityDreamGUI`).
+
+Any `point("screen")` is read the same way, whatever draws over it: its place is the middle of the face; `Facing` -- once
+baked, `FDreamCityPoint::Forward` -- is the way the face looks, out of it towards whoever sees it, the face upright and
+square to it; `Size` is the face's width, level across it, then its height, cm. Its right, as one standing before it sees
+it, is `Forward` x up -- a face looking along +Y has its right along +X -- and its top is up. A picture laid over it lies
+just before it, a centimetre out along `Forward`, as big as `Size`.
 
 A guard rail along a kerb is marked with `point("barrier")` at the middle of each piece of it, 2 m or so long: nobody crosses
 the road through it away from its crossings -- no way over is laid within 1.2 m of one (`Traffic.md`, the walk graph) --

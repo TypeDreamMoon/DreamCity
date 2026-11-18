@@ -13,7 +13,7 @@
 class ADirectionalLight;
 class UDreamCityData;
 class UMaterialParameterCollection;
-class UPointLightComponent;
+class USpotLightComponent;
 class UPrimitiveComponent;
 
 // A city by night. The library's materials read the time of day from one collection of parameters: Hour, the hour of the
@@ -112,8 +112,15 @@ namespace DreamCity::Night
 	DREAMCITYELEMENTS_API FString WindowLitCode();
 	DREAMCITYELEMENTS_API FString WindowColourCode();
 
-	/** The indices of the Count points nearest From, no farther than Reach, nearest first. */
-	DREAMCITYELEMENTS_API TArray<int32> Nearest(TConstArrayView<FVector> Points, const FVector& From, int32 Count, double Reach);
+	/** The light a spot light of Candelas sends out, lumens: full within InnerDegrees of its axis, fading as the engine fades
+	 *  it -- the square of how far between the two cones' cosines -- to none at OuterDegrees: 2 pi (1 - cos inner + (cos inner
+	 *  - cos outer) / 3) times its candelas. */
+	DREAMCITYELEMENTS_API double SpotFlux(double Candelas, double InnerDegrees, double OuterDegrees);
+
+	/** The indices of the Count points nearest From, no farther than Reach, nearest first. Looking along Facing, where it is
+	 *  given: those before From, or no farther behind it than Behind, first, nearest first; then the rest, nearest first. */
+	DREAMCITYELEMENTS_API TArray<int32> Nearest(TConstArrayView<FVector> Points, const FVector& From, int32 Count, double Reach,
+		const FVector& Facing = FVector::ZeroVector, double Behind = 0.0);
 }
 
 /**
@@ -201,9 +208,10 @@ public:
 	bool bSetMaterials = true;
 
 	/** How many lights near the view shed light at once -- the street lamps', and of them as many over the shops' fronts as
-	 *  the city says (FDreamCityNightLight::ShopLights) -- 0 for none, the lamps still lit. */
+	 *  the city says (FDreamCityNightLight::ShopLights) -- 0 for none, the lamps still lit. Those before the view first, and
+	 *  those so little behind it their light still falls before it: the rest only while there are lights to spare. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 256))
-	int32 MaxLights = 32;
+	int32 MaxLights = 48;
 
 	/** How many of the street lights, the nearest the view, cast shadows; 0 for none. Each that does costs a shadow of its own. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 64))
@@ -211,17 +219,26 @@ public:
 
 	/** How far from the view a street light sheds light, cm. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
-	float Reach = 12000.0f;
+	float Reach = 15000.0f;
 
-	/** Each street light's light at night: its colour, its brightness -- times the city's Lamps -- and how far it reaches. */
+	/** Each light shines straight down from its lamp in a cone, as a street lamp's head does: full within InnerConeAngle of
+	 *  straight down, fading to none at OuterConeAngle, so the ground under each lamp has a pool of light of its own. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 80, Units = "Degrees"))
+	float InnerConeAngle = 20.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 1, ClampMax = 89, Units = "Degrees"))
+	float OuterConeAngle = 45.0f;
+
+	/** Each street light's light at night: its colour, its brightness down its cone -- times the city's Lamps -- and how far
+	 *  it reaches. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night")
 	FLinearColor LightColour = FLinearColor(1.0f, 0.78f, 0.55f);
 
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "Candela"))
-	float Intensity = 400.0f;
+	float Intensity = 2700.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
-	float Radius = 1800.0f;
+	float Radius = 2600.0f;
 
 	/** Each light over a shop's front at night (a building's point("light")): warmer, dimmer and nearer than a street light's,
 	 *  its brightness times the city's Shops. */
@@ -229,10 +246,10 @@ public:
 	FLinearColor ShopLightColour = FLinearColor(1.0f, 0.70f, 0.42f);
 
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "Candela"))
-	float ShopIntensity = 120.0f;
+	float ShopIntensity = 1500.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
-	float ShopRadius = 900.0f;
+	float ShopRadius = 1000.0f;
 
 	/** How often the lights are moved to the street lights nearest the view, seconds. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Dream City|Night", meta = (ClampMin = 0.05))
@@ -247,10 +264,10 @@ public:
 	int32 LightsShown() const { return Shown; }
 	int32 ShopLightsShown() const { return ShopsShown; }
 
-	/** Reads Night and moves the lights, as a tick does when Interval has passed; View in the world. Sets out or packs away
-	 *  what the city shows by day or by night alone (UDreamCityShownSubsystem), as dark as it is: the collection's Night
-	 *  where something else sets it. */
-	void Refresh(const FVector& View);
+	/** Reads Night and moves the lights, as a tick does when Interval has passed; View in the world, and the way it looks
+	 *  (Facing, in the world; none, every way alike). Sets out or packs away what the city shows by day or by night alone
+	 *  (UDreamCityShownSubsystem), as dark as it is: the collection's Night where something else sets it. */
+	void Refresh(const FVector& View, const FVector& Facing = FVector::ZeroVector);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -259,7 +276,7 @@ protected:
 
 private:
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UPointLightComponent>> Pool;
+	TArray<TObjectPtr<USpotLightComponent>> Pool;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialParameterCollection> Collection;
