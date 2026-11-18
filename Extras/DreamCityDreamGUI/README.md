@@ -14,7 +14,8 @@ Name the pages in the project's settings, *Plugins > Dream City Screens* (`UDrea
 
 ```ini
 [/Script/DreamCityDreamGUI.DreamCityScreensSettings]
-+Widgets=/Game/UI/WBP_ShelterAd.WBP_ShelterAd_C
++Widgets=/Game/UI/WBP_StopNews.WBP_StopNews_C
+BrandWidgets=((Duskmere, "/Game/UI/WBP_Duskmere.WBP_Duskmere_C"),(DailyTen, "/Game/UI/WBP_DailyTen.WBP_DailyTen_C"))
 ```
 
 and every city in a game world shows them (`UDreamCityScreensSubsystem` puts a **Dream City Screens** component,
@@ -28,8 +29,14 @@ of their advertisements (`Grammar.md`). Of the screens within `Reach` (40 m), th
 given pages first, nearest first, then the rest while there are pages to spare -- `MaxScreens` (6, up to 64) in all
 (`DreamCity::Screens::Choose`). Each page is a DreamUI world widget a centimetre before its screen's face, as big as it at
 `Density` units to the centimetre (4: a 116 by 198 cm face is a page 464 by 792), drawn by DreamUI's renderer behind what
-stands before it (`DreamCity::Screens::Placement`). Which of `Widgets` a screen shows is the hash of its identity, so it shows
-the same one every time.
+stands before it (`DreamCity::Screens::Placement`).
+
+Which page a screen shows (`DreamCity::Screens::PageFor`): a screen that is an ad's face too -- the library's shelters mark
+each lightbox `point(("ad", "screen"), ...)` where their road lets them advertise -- and shows the picture the bake chose
+there (`FDreamCityPoint::AdTable`, `Ad`), the page `BrandWidgets` gives that ad's brand, by its name in the city's brands
+table (`DreamCity::Adverts::BrandOf`), so the page and the picture beneath it are of one brand; a brand given none has no page
+there, the bake's picture shown alone, and no other page ever stands over a picture. Any other screen shows one of `Widgets`,
+the hash of its identity, so it shows the same one every time. A screen with no page takes no page from another.
 
 A page shows wholly up to `FadeFrom` (25 m) and fades beyond it, letting the kit's own screen beneath show through, to
 nothing at `Reach`; and where more screens are turned to the view than are given pages, at the nearest of them left out --

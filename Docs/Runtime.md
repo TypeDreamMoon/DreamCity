@@ -18,7 +18,8 @@ night lights (By night, below), an advertisement's face (`ad`, Grammar.md, Ads),
 (`FDreamCityPoint::Size`), where a game may draw a live picture over the screen the kit draws -- the library's bus shelters
 mark each face of their advertisements (`Grammar.md`) -- and the bridge to DreamGUI, a plugin of its own in
 `Extras/DreamCityDreamGUI` (its `README.md`), stands a world widget at the nearest few turned to the view, fading back to
-the kit's screen as they go farther off; Dream City builds and runs without it. A feature that marks a point for anything but people and vehicles to go to -- a screen, a
+the kit's screen as they go farther off -- over a face that shows an ad's picture too, the page the ad's brand is given
+(`DreamCity::Adverts::BrandOf`), or none, the picture alone; Dream City builds and runs without it. A feature that marks a point for anything but people and vehicles to go to -- a screen, a
 light -- adds its tag to that list, or the crowd and the traffic are sent to it. A city grown at
 run time grows its buildings' meshes again but keeps the points the bake kept, so its lamps are the bake's. Each lot keeps
 what it is for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.

@@ -3,6 +3,9 @@
 // The screens that show a page, and how much of it: those turned to the view and before it first, nearest first; each gone by
 // the reach, or by the nearest screen left out; and where each page lies over its screen.
 
+#include "Core/DreamTextUserWidget.h"
+#include "Core/DreamUserWidget.h"
+#include "DreamCityData.h"
 #include "DreamCityScreens.h"
 #include "Misc/AutomationTest.h"
 
@@ -99,6 +102,52 @@ bool FDreamCityScreensPlacementTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("upright"), Placed.GetRotation().GetUpVector().Equals(FVector(0.0, 0.0, 1.0), 1e-6));
 	TestTrue(TEXT("its right the right of one standing before it"), Placed.GetRotation().GetRightVector().Equals(FVector(1.0, 0.0, 0.0), 1e-6));
 	TestTrue(TEXT("a unit of it a quarter of a centimetre"), Placed.GetScale3D().Equals(FVector(0.25), 1e-9));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityScreensBrandTest, "DreamCity.Screens.AnAdsScreenShowsItsBrandsPageOrNoneAndAnyOtherOneOfTheWidgets",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityScreensBrandTest::RunTest(const FString& Parameters)
+{
+	using DreamCity::Screens::PageFor;
+	// Two brands, one table of three ads: Lumen's, Hana's, and one of a brand the city has not.
+	FDreamCityExpansion Expansion;
+	Expansion.Brands.AddDefaulted_GetRef().Name = TEXT("Lumen");
+	Expansion.Brands.AddDefaulted_GetRef().Name = TEXT("Hana");
+	FDreamCityAdverts& Table = Expansion.Adverts.AddDefaulted_GetRef();
+	Table.Ads.AddDefaulted_GetRef().Brand = TEXT("Lumen");
+	Table.Ads.AddDefaulted_GetRef().Brand = TEXT("Hana");
+	Table.Ads.AddDefaulted_GetRef().Brand = TEXT("Nobody");
+	const TSubclassOf<UDreamUserWidget> Plain = UDreamUserWidget::StaticClass();
+	const TSubclassOf<UDreamUserWidget> LumenPage = UDreamTextUserWidget::StaticClass();
+	const TArray<TSubclassOf<UDreamUserWidget>> Widgets = { Plain };
+	const TMap<FName, TSubclassOf<UDreamUserWidget>> BrandWidgets = { { TEXT("Lumen"), LumenPage } };
+	const auto Screen = [](const int32 Ad, const uint64 Id)
+	{
+		FDreamCityPoint Point;
+		Point.Id = FDreamCityId(EDreamCityIdKind::Instance, Id);
+		Point.Tags = { DreamCity::PointTags::Screen };
+		Point.Size = FVector2D(116.0, 198.0);
+		Point.AdTable = Ad == INDEX_NONE ? INDEX_NONE : 0;
+		Point.Ad = Ad;
+		return Point;
+	};
+	TestTrue(TEXT("an ad's screen of a brand with a page, its brand's page"), PageFor(Screen(0, 7), Expansion, Widgets, BrandWidgets) == LumenPage);
+	TestTrue(TEXT("one of a brand with none, none: the bake's picture alone"), PageFor(Screen(1, 7), Expansion, Widgets, BrandWidgets) == nullptr);
+	TestTrue(TEXT("one of a brand the city has not, none"), PageFor(Screen(2, 7), Expansion, Widgets, BrandWidgets) == nullptr);
+	TestTrue(TEXT("no other screen's page over a picture, whatever Widgets there are"), PageFor(Screen(1, 7), Expansion, { LumenPage, Plain }, {}) == nullptr);
+	TestTrue(TEXT("a screen that is no ad's face, one of the widgets"), PageFor(Screen(INDEX_NONE, 7), Expansion, Widgets, BrandWidgets) == Plain);
+	// By its identity, as ever: the same screen the same page; the screens between them showing each.
+	const TArray<TSubclassOf<UDreamUserWidget>> Two = { Plain, LumenPage };
+	TSet<UClass*> Seen;
+	for (uint64 Id = 1; Id <= 16; ++Id)
+	{
+		Seen.Add(PageFor(Screen(INDEX_NONE, Id), Expansion, Two, {}));
+		TestTrue(TEXT("the same screen, the same page"), PageFor(Screen(INDEX_NONE, Id), Expansion, Two, {}) == PageFor(Screen(INDEX_NONE, Id), Expansion, Two, BrandWidgets));
+	}
+	TestEqual(TEXT("both of two widgets shown among sixteen screens"), Seen.Num(), 2);
+	TestTrue(TEXT("no widgets, nothing for a screen that is no ad's face"), PageFor(Screen(INDEX_NONE, 7), Expansion, {}, BrandWidgets) == nullptr);
 	return true;
 }
 
