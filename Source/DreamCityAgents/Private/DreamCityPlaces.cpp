@@ -50,7 +50,7 @@ namespace DreamCity::Places
 {
 	TConstArrayView<FName> NotPlaces()
 	{
-		static const FName Tags[] = { DreamCity::PointTags::Barrier, DreamCity::PointTags::Signal, DreamCity::PointTags::Light };
+		static const FName Tags[] = { DreamCity::PointTags::Barrier, DreamCity::PointTags::Signal, DreamCity::PointTags::Light, DreamCity::PointTags::Screen };
 		return Tags;
 	}
 

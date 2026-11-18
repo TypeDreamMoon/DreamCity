@@ -533,6 +533,9 @@ namespace DreamCity::PointTags
 	inline const FName Light(TEXT("light"));
 	/** A traffic signal's head, which a street or corner profile marks where its lamps stand (DreamCitySignalLamps.h). */
 	inline const FName Signal(TEXT("signal"));
+	/** A screen's face, point("screen", Size = (w, h)): where a game may draw a live picture over the screen the kit draws,
+	 *  its middle at the point, facing its way, as big as its Size (FDreamCityPoint::Size; Extras/DreamCityDreamGUI). */
+	inline const FName Screen(TEXT("screen"));
 	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
 	 *  and keeps no point there (DreamCity::Lettering). */
 	inline const FName Name(TEXT("name"));
@@ -575,6 +578,10 @@ struct DREAMCITYELEMENTS_API FDreamCityPoint
 	/** The way it faces, level: out of the building, from a seat. */
 	UPROPERTY()
 	FVector Forward = FVector::ForwardVector;
+
+	/** How wide and how high a face it marks is, cm, as its point(..., Size = ...) said: a screen's; none for anything else. */
+	UPROPERTY()
+	FVector2D Size = FVector2D::ZeroVector;
 
 	/** The lot it is on; none for a street profile's. */
 	UPROPERTY()
@@ -671,8 +678,8 @@ public:
 
 	/** The places people and vehicles go to (FDreamCityPoint): what the grammars and street profiles marked with point(...),
 	 *  and the doors and entries the bake made where they marked none. Among them what is no place to go to, whose tags
-	 *  DreamCity::Places::NotPlaces lists: a rail along a kerb, a signal head, and a lamp -- a street's, or one over a shop's
-	 *  front, on its lot -- that the night lights (UDreamCityNightComponent). */
+	 *  DreamCity::Places::NotPlaces lists: a rail along a kerb, a signal head, a lamp -- a street's, or one over a shop's
+	 *  front, on its lot -- that the night lights (UDreamCityNightComponent), and a screen's face. */
 	UPROPERTY()
 	TArray<FDreamCityPoint> Points;
 

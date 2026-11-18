@@ -193,10 +193,14 @@ bool FDreamCityPlacesLightTest::RunTest(const FString& Parameters)
 	FDreamCityPoint& OverStreet = City->Points.AddDefaulted_GetRef();
 	OverStreet.Tags = { DreamCity::PointTags::Light };
 	OverStreet.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 830.0);
-	// And a signal head over the road.
+	// And a signal head over the road, and a screen on the shop's front.
 	FDreamCityPoint& Head = City->Points.AddDefaulted_GetRef();
 	Head.Tags = { DreamCity::PointTags::Signal };
 	Head.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 540.0);
+	FDreamCityPoint& Screen = City->Points.AddDefaulted_GetRef();
+	Screen.Tags = { DreamCity::PointTags::Screen };
+	Screen.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 250.0);
+	Screen.Lot = Shop->Id;
 	++City->Revision;
 	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*City);
 	if (!TestTrue(TEXT("the city has its places"), Graphs.IsValid()))
@@ -204,10 +208,11 @@ bool FDreamCityPlacesLightTest::RunTest(const FString& Parameters)
 		return true;
 	}
 	const FDreamCityPlaces& Places = *Graphs.Places;
-	TestFalse(TEXT("neither lamp, nor the signal head, is a place"), Places.GetPlaces().ContainsByPredicate([First](const FDreamCityPlace& Place) { return Place.Point >= First; }));
+	TestFalse(TEXT("neither lamp, nor the signal head, nor the screen, is a place"), Places.GetPlaces().ContainsByPredicate([First](const FDreamCityPlace& Place) { return Place.Point >= First; }));
 	TestTrue(TEXT("nor found by its tag"), Places.WithTag(DreamCity::PointTags::Light).IsEmpty() && Places.WithTag(DreamCity::PointTags::Signal).IsEmpty());
 	TestTrue(TEXT("what is no place to go to listed in one place"), DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Barrier)
-		&& DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Signal) && DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Light));
+		&& DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Signal) && DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Light)
+		&& DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Screen));
 	TestTrue(TEXT("the shop's places are still its own"), !Places.OfUse(TEXT("Shop")).IsEmpty());
 	return true;
 }

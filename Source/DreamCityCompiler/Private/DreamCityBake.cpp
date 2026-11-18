@@ -190,6 +190,11 @@ namespace DreamCityBakePrivate
 		Point.Tags = Marked.Tags;
 		Point.Location = Marked.Transform.GetLocation();
 		Point.Forward = Marked.Transform.GetUnitAxis(EAxis::X);
+		// A screen's face keeps its size, for what draws over it.
+		if (Marked.Tags.Contains(DreamCity::PointTags::Screen))
+		{
+			Point.Size = Marked.Size;
+		}
 		return Point;
 	}
 
