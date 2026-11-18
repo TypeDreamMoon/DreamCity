@@ -266,7 +266,8 @@ namespace DreamCityNightLightTests
 		return Area;
 	}
 
-	FLight LightOf(const UDreamCityData& Data, const double Hour, TFunction<bool(const FVector&)> Within = nullptr)
+	FLight LightOf(const UDreamCityData& Data, const double Hour, TFunction<bool(const FVector&)> Within = nullptr,
+		TFunction<bool(const FDreamCitySurfaceMesh&)> Letters = nullptr)
 	{
 		FLight Out;
 		if (!Within)
@@ -300,26 +301,53 @@ namespace DreamCityNightLightTests
 				}
 			}
 		};
-		Groups(Data.Instances);
-		Groups(Data.StreetPieces);
+		// Letters alone, where it asks for theirs: no pieces', no lights'.
+		if (!Letters)
+		{
+			Groups(Data.Instances);
+			Groups(Data.StreetPieces);
+		}
 		for (const FDreamCitySurfaceMesh& Surface : Data.Surfaces)
 		{
 			const FGlow Glow = GlowOf(Surface.Material.IsEmpty() ? nullptr : Load<UMaterialInterface>(Surface.Material));
-			if (Glow.Glow > 0.0f)
+			if (Glow.Glow > 0.0f && (!Letters || Letters(Surface)))
 			{
+				// A quad of a word's cell (its corners each with the cell, their second and third coordinates) gives light where
+				// the word's glyphs are: its area over the share of the cell it shows, times the share the glyphs cover.
+				const bool bQuads = Surface.ExtraUVChannels == 2 && Surface.ExtraUVs.Num() == Surface.Positions.Num() * 2;
 				TArray<FVector> Corners;
+				double Inked = 0.0;
 				for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
 				{
-					if (Within(FVector(Surface.Positions[Surface.Indices[Index]])))
+					if (!Within(FVector(Surface.Positions[Surface.Indices[Index]])))
 					{
-						for (int32 Corner = 0; Corner < 3; ++Corner)
-						{
-							Corners.Add(FVector(Surface.Positions[Surface.Indices[Index + Corner]]));
-						}
+						continue;
 					}
+					const int32 First = Surface.Indices[Index];
+					const FDreamCityWordCell* Cell = bQuads ? Data.Expansion.Words.FindByPredicate([&Surface, First](const FDreamCityWordCell& Each)
+					{
+						return Each.Origin.Equals(Surface.ExtraUVs[First * 2], 1e-5f) && Each.Size.Equals(Surface.ExtraUVs[First * 2 + 1], 1e-5f);
+					}) : nullptr;
+					TArray<FVector> Triangle;
+					TArray<FVector2D> Local;
+					for (int32 Corner = 0; Corner < 3; ++Corner)
+					{
+						Triangle.Add(FVector(Surface.Positions[Surface.Indices[Index + Corner]]));
+						Local.Add(FVector2D(Surface.UVs[Surface.Indices[Index + Corner]]) * 0.01);
+					}
+					if (Cell)
+					{
+						Inked += DreamCity::Words::InkArea(*Cell, Triangle, Local) / 10000.0;
+						continue;
+					}
+					Corners.Append(Triangle);
 				}
-				Out.Add(City, Glow, FVector3f::ZeroVector, Glow.Share * AreaOf(Corners));
+				Out.Add(City, Glow, FVector3f::ZeroVector, Glow.Share * (AreaOf(Corners) + Inked));
 			}
+		}
+		if (Letters)
+		{
+			return Out;
 		}
 		// The lights the night stands, every one, each the light its cone sends down (DreamCity::Night::SpotFlux).
 		const UDreamCityNightComponent* Night = GetDefault<UDreamCityNightComponent>();
@@ -334,8 +362,9 @@ namespace DreamCityNightLightTests
 		return Out;
 	}
 
-	/** A library city, compiled, built and baked with its meshes. */
-	UDreamCityData* Baked(FAutomationTestBase& Test, const TCHAR* Package)
+	/** A library city, compiled, built and baked with its meshes; with Glyphs, its words written as triangles, as if it had no
+	 *  atlas of them. */
+	UDreamCityData* Baked(FAutomationTestBase& Test, const TCHAR* Package, const bool bGlyphs = false)
 	{
 		const FAssetMeshes Meshes;
 		FDreamCityProjectSources Sources;
@@ -352,7 +381,11 @@ namespace DreamCityNightLightTests
 			Test.AddError(FString::Printf(TEXT("%s compiles"), Package));
 			return nullptr;
 		}
-		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		if (bGlyphs)
+		{
+			Built.Words = DreamCity::Words::FAtlas();
+		}
 		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
 		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Path) { return Load<UStaticMesh>(Path) != nullptr; });
 		return Data;
@@ -385,6 +418,17 @@ bool FDreamCityNightLightShareTest::RunTest(const FString& Parameters)
 	{
 		const FLight Light = LightOf(*Island, 22.0);
 		Held(TEXT("the island"), Light, Say(TEXT("the island"), Light));
+		// Its signs' letters, quads of its atlas of words, as much light as their glyphs' triangles gave: measured by where
+		// their glyphs are, not by their cells' quads.
+		const auto Letters = [](const FDreamCitySurfaceMesh& Surface) { return Surface.Material.StartsWith(TEXT("/DreamCity/Kits/Materials/MI_Neon")); };
+		const TStrongObjectPtr<UDreamCityData> Glyphs(Baked(*this, TEXT("@dreamcity/cities/Island"), /*bGlyphs=*/true));
+		const double Quads = LightOf(*Island, 22.0, nullptr, Letters).Total();
+		const double Triangles = Glyphs ? LightOf(*Glyphs, 22.0, nullptr, Letters).Total() : 0.0;
+		const FLight Before = Glyphs ? LightOf(*Glyphs, 22.0) : FLight();
+		Say(TEXT("the island with its words as glyphs"), Before);
+		AddInfo(FString::Printf(TEXT("the island's signs' letters at 22: %.0f lm as quads, %.0f lm as glyphs"), Quads, Triangles));
+		TestTrue(FString::Printf(TEXT("the island's signs' letters as bright as quads as glyphs (%.0f lm, %.0f lm)"), Quads, Triangles),
+			Triangles > 0.0 && FMath::Abs(Quads - Triangles) <= 0.15 * Triangles);
 	}
 	if (const TStrongObjectPtr<UDreamCityData> Town(Baked(*this, TEXT("@dreamcity/cities/Night"))); Town)
 	{
