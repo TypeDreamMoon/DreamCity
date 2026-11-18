@@ -252,6 +252,11 @@ namespace DreamCity::LotValues
 	inline const FName Shops = TEXT("shops");
 	inline const FName Brand = TEXT("brand");
 	inline const FName SignBand = TEXT("sign_band");
+
+	/** How far the city lets the lot's building carry advertisements: its field Advertising as the lot has it (City.md,
+	 *  Adverts) -- 1 Strict, 2 General, 3 Showcase -- for a grammar to read whether or not the city declares the field. 0 on
+	 *  any other lot. Written by zoning. */
+	inline const FName Advertising = TEXT("advertising");
 }
 
 /** The tags of FDreamCityLotEdge::Tags that more than one part of DreamCity writes or reads. */

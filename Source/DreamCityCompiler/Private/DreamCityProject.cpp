@@ -1903,6 +1903,12 @@ namespace DreamCity::Project
 			ParallelFor(Out.Layout.Lots.Num(), [&Out, &Fields, &ReadBy](const int32 Index)
 			{
 				FDreamCityLot& Lot = Out.Layout.Lots[Index];
+				// How far it may advertise, as a value of its own that a grammar reads whether or not its city has the field.
+				double Advertising = 0;
+				if (Fields.SampleLot(Grammar::AdvertisingField, Lot, Advertising) && Advertising > 0)
+				{
+					Lot.Values.Add(DreamCity::LotValues::Advertising, Advertising);
+				}
 				const TArray<FName>* Read = ReadBy.Find(Lot.Grammar);
 				if (Read && !Read->IsEmpty())
 				{

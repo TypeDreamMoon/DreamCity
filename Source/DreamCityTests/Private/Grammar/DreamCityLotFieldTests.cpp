@@ -244,4 +244,77 @@ bool FDreamCityLotFieldCacheTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotAdvertisingTest, "DreamCity.Grammar.Fields.ALotKnowsHowFarItsCityLetsItAdvertise",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLotAdvertisingTest::RunTest(const FString& Parameters)
+{
+	// The small town's walls as far as each lot may advertise: its south half Showcase, the rest General but for what a hand
+	// painted None at its eastern end; and the same town with no such field.
+	const auto Files = [](const bool bField)
+	{
+		FFileTable Out = FieldFiles();
+		FString& City = Out.Texts[TEXT("Cities/Small.dct")];
+		City = City.Replace(TEXT("    field Upkeep = amount(Default = 0.9);\n"), bField
+			? TEXT("    field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);\n") : TEXT(""));
+		City = City.Replace(TEXT("        Upkeep  = 0.2;\n"), bField ? TEXT("        Advertising = Showcase;\n") : TEXT(""));
+		Out.Texts[TEXT("Lib/grammars/Box.dcg")] = TEXT(R"DCG(grammar Box(Kit = "@dreamcity/kits/Box")
+{
+    Lot  -> extrude(lot.height) Mass
+    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: Roof }
+    Wall when lot.advertising >= 3 -> mesh(Kit.Panel, Material = "/Game/M_Showcase")
+    Wall when lot.advertising >= 2 -> mesh(Kit.Panel, Material = "/Game/M_General")
+    Wall -> mesh(Kit.Panel, Material = "/Game/M_None")
+    Roof -> poly(Material = "/Game/M_Roof")
+}
+)DCG");
+		return Out;
+	};
+	for (const bool bField : { true, false })
+	{
+		FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), SmallSources(Files(bField)));
+		if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
+		{
+			return false;
+		}
+		City.Definition.Paint.CellSize = 500.0;
+		FDreamCityPaintLayer& Layer = City.Definition.Paint.Layers.AddDefaulted_GetRef();
+		Layer.Name = TEXT("Advertising");
+		Layer.Kind = EDreamCityPaintKind::Kind;
+		for (int32 Y = -4; Y <= 34; ++Y)
+		{
+			for (int32 X = 32; X <= 44; ++X)
+			{
+				Layer.Cells.Add(FIntPoint(X, Y), 0);
+			}
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		const FDreamCityId Worn = DreamCity::DistrictId(Built.Layout.City, TEXT("Worn"));
+		int32 Lots = 0;
+		int32 Wrong = 0;
+		int32 Said = 0;
+		TSet<FName> Shown;
+		for (int32 Index = 0; Index < Built.Layout.Lots.Num(); ++Index)
+		{
+			const FDreamCityLot& Lot = Built.Layout.Lots[Index];
+			if (Lot.Grammar != TEXT("Box") || Built.Buildings[Index].Instances.IsEmpty())
+			{
+				continue;
+			}
+			++Lots;
+			Said += Built.Buildings[Index].Diagnostics.FilterByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCG5051") || Each.Code == TEXT("DCG5052"); }).Num();
+			// A painted cell's kind is its own, never blended: east of the first cell's start, None.
+			const double Expected = !bField || DreamCity::Polygon::Centroid(Lot.Polygon).X >= 16000.0 ? 0.0 : Lot.District == Worn ? 3.0 : 2.0;
+			const FName Walls = WallsOf(Built.Buildings[Index]);
+			Shown.Add(Walls);
+			Wrong += Lot.Values.FindRef(DreamCity::LotValues::Advertising) == Expected && (Expected > 0.0 || !Lot.Values.Contains(DreamCity::LotValues::Advertising))
+				&& Walls == (Expected >= 3.0 ? TEXT("/Game/M_Showcase") : Expected >= 2.0 ? TEXT("/Game/M_General") : TEXT("/Game/M_None")) ? 0 : 1;
+		}
+		TestTrue(FString::Printf(TEXT("%s: lots grown (%d), each as far as it may advertise (%d not)"), bField ? TEXT("the field") : TEXT("no field"), Lots, Wrong), Lots > 6 && Wrong == 0);
+		TestEqual(FString::Printf(TEXT("%s: what each lot shows"), bField ? TEXT("the field") : TEXT("no field")), Shown.Num(), bField ? 3 : 1);
+		TestEqual(FString::Printf(TEXT("%s: and nothing said"), bField ? TEXT("the field") : TEXT("no field")), Said, 0);
+	}
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

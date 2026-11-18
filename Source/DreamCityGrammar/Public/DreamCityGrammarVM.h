@@ -382,6 +382,9 @@ namespace DreamCity::Grammar
 	 *  character). */
 	inline const FName UpkeepField = TEXT("Upkeep");
 
+	/** The field a lot's lot.advertising is written from (City.md, Adverts). */
+	inline const FName AdvertisingField = TEXT("Advertising");
+
 	/** The city's fields a grammar reads, each once, sorted -- the seasons it reads (season.<Season>) among them, and Upkeep too
 	 *  where one of its meshes says no Grime: what a lot it grows must have in FDreamCityLot::Fields before it grows. */
 	DREAMCITYGRAMMAR_API TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar);

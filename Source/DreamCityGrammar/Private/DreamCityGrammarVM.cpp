@@ -370,7 +370,7 @@ namespace DreamCityGrammarVMPrivate
 		namespace Values = DreamCity::LotValues;
 		static const FName Marks[] = { Values::Over, Values::Walkway, Values::Bridges, Values::BridgeFloor, Values::Through, Values::Claimed, Values::Reserved,
 			Values::Landmark, Values::Field, Values::Hedge, Values::Wall, Values::Gate, Values::Opening, Values::Tower, Values::Flag, Values::Shops,
-			Values::Brand, Values::SignBand };
+			Values::Brand, Values::SignBand, Values::Advertising };
 		for (const FName& Mark : Marks)
 		{
 			if (Name == Mark)
