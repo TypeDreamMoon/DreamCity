@@ -323,7 +323,10 @@ end, or past it in the junction there -- and where the vehicle's front stands, t
 (`DreamCity.Traffic.Lines.AStopStandingFarFromWhereItIsDrawnIsSaid`). People wait for it
 on the sidewalk beside its doors, 1.2 m in from the kerb or halfway across a narrower sidewalk. The way from each stop to the
 next is the shortest along the lanes and through the junctions: a bus moves over to the lane beside its own where it must --
-to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further; a tram never
+to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further, and only going on:
+moved over and back again it is no nearer the lane's start than where it moved over, so from a stop to one behind it on the
+same lane it goes on round, never back along the lane
+(`DreamCity.Traffic.Lines.FromItsLastStopALineGoesRoundTheBlockNeverBackAlongTheLane`); a tram never
 moves over, and keeps to the lanes its rails are laid along. Each line's stops (`FDreamCityLineStop`: its lane, how far
 along it, where people wait) and the way from each to the next (`FDreamCityLineLeg`: the tracks taken, numbered as the lane
 graph numbers them) are baked with the traffic (`FDreamCityTraffic::Lines`). A stop near no road is said, `DCT5510`, and

@@ -906,4 +906,106 @@ bool FDreamCityLinesKeepToTheirRoadsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesRoundTheBlockTest, "DreamCity.Traffic.Lines.FromItsLastStopALineGoesRoundTheBlockNeverBackAlongTheLane",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLinesRoundTheBlockTest::RunTest(const FString& Parameters)
+{
+	// A block 160 m by 100 m, four roads round it and none on past its corners, an avenue of two lanes each way along its
+	// south side, a bus moving over from one to the other where it must; a line of three stops 40 m apart by the avenue's
+	// kerb on the block's side. From the last back to the
+	// first it goes on round the block, turning by the kerb at each corner -- not over to the lane beside and back again,
+	// back along the avenue -- so its round is once round the block along the lanes' middles: the rectangle they make,
+	// 2 x (155 m + 91.5 m) as the classes lay their lanes, less what the corners round off.
+	const TCHAR* const Block = TEXT(R"DCT(city Block(Seed = 8)
+{
+    Boundary = rect(Size = (240m, 180m), Center = (0m, 40m));
+    network {
+        Main     = line((-80m, 0m), (80m, 0m), Class = Avenue);
+        EastSide = line((80m, 0m), (80m, 100m), Class = Street);
+        Back     = line((80m, 100m), (-80m, 100m), Class = Street);
+        WestSide = line((-80m, 100m), (-80m, 0m), Class = Street);
+        class Avenue { Width = 16m; Sidewalk = 4m; Lanes = 4; Priority = 2; Corner = 6m; Crossing = 3m; }
+        class Street { Width = 10m; Sidewalk = 3m; Priority = 1; Corner = 5m; Crossing = 3m; }
+        transit {
+            bus Round { stop A = (-40m, 10.5m); stop B = (0m, 10.5m); stop C = (40m, 10.5m); }
+        }
+    }
+    district Town { Fill = none; Lots = whole; }
+}
+)DCT");
+	const FDreamCityCompiledCity City = Compile(*this, Block);
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	if (City.HasErrors() || !TestEqual(TEXT("the line planned"), Layout.Traffic.Lines.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityLine& Line = Layout.Traffic.Lines[0];
+	if (!TestEqual(TEXT("three stops"), Line.Stops.Num(), 3) || !TestEqual(TEXT("three legs"), Line.Legs.Num(), 3))
+	{
+		return false;
+	}
+	const FDreamCityLaneGraph Graph(Layout.Traffic);
+	const FDreamCityLane& Avenue = Layout.Traffic.Lanes[Line.Stops[0].Lane];
+	TestTrue(TEXT("each stop by the avenue's lane by the kerb, the bus able to move over from it"), Line.Stops[1].Lane == Line.Stops[0].Lane && Line.Stops[2].Lane == Line.Stops[0].Lane
+		&& (Avenue.Left != INDEX_NONE || Avenue.Right != INDEX_NONE) && Graph.GetTrack(Line.Stops[0].Lane).Length >= DreamCity::Lines::MoveOverLength);
+	TestEqual(TEXT("40 m from the first stop to the second"), static_cast<double>(Line.Legs[0].Length), 4000.0, 1.0);
+	TestEqual(TEXT("40 m from the second to the third"), static_cast<double>(Line.Legs[1].Length), 4000.0, 1.0);
+
+	// The last leg: on round the block through its four corners, back to the avenue's lane; every track it takes once but that.
+	const FDreamCityLineLeg& Back = Line.Legs[2];
+	int32 Corners = 0;
+	double Loop = 0.0;
+	TSet<int32> Taken;
+	for (const int32 Track : Back.Tracks)
+	{
+		Corners += Graph.GetTrack(Track).IsLane() ? 0 : 1;
+		if (!Taken.Contains(Track))
+		{
+			Taken.Add(Track);
+			Loop += Graph.GetTrack(Track).Length;
+		}
+	}
+	TestEqual(TEXT("round the block's four corners"), Corners, 4);
+	TestTrue(TEXT("from the avenue's lane back to it"), Back.Tracks.Num() >= 2 && Back.Tracks[0] == Line.Stops[2].Lane && Back.Tracks.Last() == Line.Stops[0].Lane);
+	double Round = 0.0;
+	for (const FDreamCityLineLeg& Leg : Line.Legs)
+	{
+		Round += Leg.Length;
+	}
+	// Each leg's length kept as a float: to a few centimetres.
+	TestEqual(TEXT("the round once round the block: every lane and turn of it, each once"), Round, Loop, 5.0);
+
+	// By hand: the rectangle the lanes' middles round the block make, as they lie -- the avenue's lane by the kerb, the side
+	// streets' and the back street's -- each corner a turn of 15 m round at most, rounding off 2 - pi/2 of that.
+	double West = 0.0;
+	double East = 0.0;
+	double North = 0.0;
+	for (const FDreamCityLineLeg& Leg : Line.Legs)
+	{
+		for (const int32 Track : Leg.Tracks)
+		{
+			const FDreamCityTrack& Each = Graph.GetTrack(Track);
+			if (!Each.IsLane() || Each.Points.Num() < 2)
+			{
+				continue;
+			}
+			const FVector2D Way = FVector2D(Each.Points.Last() - Each.Points[0]).GetSafeNormal();
+			if (FMath::Abs(Way.Y) > 0.99)
+			{
+				(Each.Points[0].X < 0.0 ? West : East) = Each.Points[0].X;
+			}
+			else if (FMath::Abs(Way.X) > 0.99 && Each.Points[0].Y > 5000.0)
+			{
+				North = Each.Points[0].Y;
+			}
+		}
+	}
+	const double Rectangle = 2.0 * ((East - West) + (North - Avenue.Points[0].Y));
+	AddInfo(FString::Printf(TEXT("round %.1f m; the lanes' rectangle %.1f by %.1f m, %.1f m round"), Round / 100.0, (East - West) / 100.0, (North - Avenue.Points[0].Y) / 100.0, Rectangle / 100.0));
+	TestEqual(TEXT("the lanes' rectangle as the classes lay them: 155 m by 91.5 m"), Rectangle, 2.0 * (15500.0 + 9150.0), 10.0);
+	TestTrue(TEXT("the round that, less what its four corners round off"), Round <= Rectangle && Round >= Rectangle - 4.0 * (2.0 - UE_DOUBLE_HALF_PI) * 1500.0);
+	return true;
+}
+
 #endif

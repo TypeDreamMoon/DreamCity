@@ -179,27 +179,39 @@ namespace DreamCityLinesPrivate
 			return Ways;
 		}
 		// Else on from it, what it costs to reach the start of each track from where From is, and the track it came from:
-		// none for one reached from From, so that From's own lane may be come to again, the way round.
+		// none for one reached from From, so that From's own lane may be come to again, the way round. A lane moved over to from
+		// From's, or on over from that, with no junction between, is where From is along it, and goes on from there: it is a
+		// place of its own in the search -- Count past the track -- where what is come to is no nearer the lane's start than
+		// From is along its own. A bus moves over and back again only going on, never back along a lane; through a junction,
+		// anywhere along the lanes after it.
 		constexpr int32 FromStart = -2;
 		const int32 Count = Graph.Length.Num();
+		const int32 Places = 2 * Count;
 		TArray<double> Cost;
-		Cost.Init(Unreached, Count);
+		Cost.Init(Unreached, Places);
 		TArray<int32> Came;
-		Came.Init(INDEX_NONE, Count);
-		TBitArray<> Closed(false, Count);
+		Came.Init(INDEX_NONE, Places);
+		TBitArray<> Closed(false, Places);
 		using FOpen = TPair<double, int32>;
 		TArray<FOpen> Open;
 		const auto Order = [](const FOpen& A, const FOpen& B) { return A.Key != B.Key ? A.Key < B.Key : A.Value < B.Value; };
-		for (const TPair<int32, double>& Edge : Graph.Onward[From.Lane])
+		// On from a track, as come to through a junction or, Held, moved over to from From's lane: moving over keeps it held.
+		const auto OnFrom = [&](const int32 Track, const bool bHeld, const double At, const int32 CameFrom)
 		{
-			const double Reached = -From.Distance + Edge.Value;
-			if (Reached < Cost[Edge.Key])
+			for (const TPair<int32, double>& Edge : Graph.Onward[Track])
 			{
-				Cost[Edge.Key] = Reached;
-				Came[Edge.Key] = FromStart;
-				Open.HeapPush({ Reached, Edge.Key }, Order);
+				const bool bOver = Track < Graph.Lanes && Edge.Key < Graph.Lanes;
+				const int32 Place = bOver && bHeld ? Count + Edge.Key : Edge.Key;
+				const double Reached = At + Edge.Value;
+				if (!Closed[Place] && Reached < Cost[Place])
+				{
+					Cost[Place] = Reached;
+					Came[Place] = CameFrom;
+					Open.HeapPush({ Reached, Place }, Order);
+				}
 			}
-		}
+		};
+		OnFrom(From.Lane, true, -From.Distance, FromStart);
 		while (!Open.IsEmpty() && Left > 0)
 		{
 			FOpen Top;
@@ -209,30 +221,23 @@ namespace DreamCityLinesPrivate
 				continue;
 			}
 			Closed[Top.Value] = true;
+			const bool bHeld = Top.Value >= Count;
+			const int32 Track = bHeld ? Top.Value - Count : Top.Value;
 			for (int32 Index = 0; Index < To.Num(); ++Index)
 			{
-				if (To[Index].Lane == Top.Value && Ways[Index].Cost == Unreached)
+				if (To[Index].Lane == Track && Ways[Index].Cost == Unreached && (!bHeld || To[Index].Distance >= From.Distance))
 				{
 					Ways[Index].Cost = Top.Key + To[Index].Distance;
-					for (int32 Track = Top.Value; Track != FromStart; Track = Came[Track])
+					for (int32 Place = Top.Value; Place != FromStart; Place = Came[Place])
 					{
-						Ways[Index].Tracks.Add(Track);
+						Ways[Index].Tracks.Add(Place >= Count ? Place - Count : Place);
 					}
 					Ways[Index].Tracks.Add(From.Lane);
 					Algo::Reverse(Ways[Index].Tracks);
 					--Left;
 				}
 			}
-			for (const TPair<int32, double>& Edge : Graph.Onward[Top.Value])
-			{
-				const double Reached = Top.Key + Edge.Value;
-				if (!Closed[Edge.Key] && Reached < Cost[Edge.Key])
-				{
-					Cost[Edge.Key] = Reached;
-					Came[Edge.Key] = Top.Value;
-					Open.HeapPush({ Reached, Edge.Key }, Order);
-				}
-			}
+			OnFrom(Track, bHeld, Top.Key, Top.Value);
 		}
 		return Ways;
 	}
