@@ -27,9 +27,13 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     // On a front -- onto a street, or open ground -- the shop fronts have the tower's way in, the doors to its lobby, in
     // their middle (City.md, Ways out); and where the lot has shops, their sign on the fascia over it, along its side of the
     // street's band, as long as the front leaves room for (City.md, Shops and brands).
+    // A front of no shops, three modules wide or more, where the city lets its buildings advertise (lot.advertising, City.md,
+    // Adverts): its first module a wall of two posters, the doors still in the middle.
+    L00 when edge.Front && lot.shops == 0 && lot.advertising >= 2 && scope.size.x >= 10.2m -> L00_Posted L00_Lobby
     L00 when edge.Front -> L00_Fronts L00_Lobby L00_Sign
     L00 -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
     L00_Fronts -> split(X) "[L00_FC][L00_Shop]+[L00_LC]"
+    L00_Posted -> split(X) "[L00_FC][L00_Posters][L00_Shop]+[L00_LC]"
     L00_Lobby -> point("door")
     L00_Sign when lot.shops > 0 -> point("sign", Size = (min(scope.size.x - 2m, 9m), 60cm), Offset = (0, lot.sign_band + 30cm, 15cm))
     L00_Sign -> nil
@@ -62,6 +66,11 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     L00_Shop(Size = Kit.L00_Foundation_02.Size.x, Scalable) -> L00_FS2 L00_ShopLight
     L00_ShopLight                  -> point("light", Offset = (0, 3.6m, 90cm))
     L00_LC (Size = auto)           -> mesh(Kit.L00_CornerEx, Mirror = true)
+    // Two 4-sheet posters in their frames, each a picture of any brand's (City.md, Adverts).
+    L00_Posters(Size = Kit.L00_Posters.Size.x) -> L00_PosterWall L00_PosterA L00_PosterB
+    L00_PosterWall                 -> mesh(Kit.L00_Posters)
+    L00_PosterA                    -> point("ad", Size = (101.6cm, 152.4cm), Offset = (-63cm, 162.5cm, 27cm))
+    L00_PosterB                    -> point("ad", Size = (101.6cm, 152.4cm), Offset = (63cm, 162.5cm, 27cm))
 
     L01_FC (Size = auto)           -> mesh(Kit.L01_CornerEx)
     L01_WS1(Size = auto)           -> mesh(Kit.L01_WindowSmall_01)
@@ -108,8 +117,21 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
 
     // The roof lies inside the parapet, under its coping, and carries what a New York roof carries: the housing over
     // the stair and the lifts, air handlers, and on most towers a timber water tank on its stand.
-    RoofFlat -> offset(-30cm) translate(0, 0, -90cm) Deck Plant
+    RoofFlat -> offset(-30cm) translate(0, 0, -90cm) Deck Plant Board
     Deck     -> roof(Type = Flat) mesh(Kit.RoofDeck, Fit = Tile)
+
+    // Where the city shows off (lot.advertising 3, Showcase), a corner tower's roof a billboard over its front, in the
+    // 1.5 m the plant keeps clear of the parapet, its 48-sheet's face lit at night; a roof as far from its box's shape as the
+    // plant's is bare. The board fills a cell of its own size, so it stands wherever its face is marked.
+    Board when lot.advertising >= 3 && lot.corner && lot.height >= 20m && lot.area >= 0.8 * lot.frontage * lot.depth && scope.size.x >= 8m && scope.size.y >= 7m -> split(Y) "[BoardBand][Behind]"
+    Board     -> nil
+    Behind(Size = 1m, Scalable) -> nil
+    BoardBand(Size = 150cm) when scope.size.x >= 7.4m -> split(X) "[Beside][BoardCell][Beside]"
+    BoardBand -> nil
+    Beside(Size = 50cm, Scalable) -> nil
+    BoardCell(Size = 640cm) -> BoardMesh BoardFace
+    BoardMesh -> mesh(Kit.AdBillboard)
+    BoardFace -> point("ad", Size = (6.1m, 3.05m), Offset = (0, 35cm, 4.6m), Facing = (0, -1, 0), Lit = Front)
 
     // Plant keeps 1.5 m from the parapet, the housing at one end and the tank at the other; a roof too small or too far
     // from its box's shape for them is bare.

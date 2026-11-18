@@ -180,9 +180,10 @@ bool FDreamCityPresetLibraryTest::RunTest(const FString& Parameters)
 		const TCHAR* Preset;
 		const TCHAR* Settle;
 		bool bKeepRight;
+		double Advertising;
 	};
-	for (const FExpected& Each : { FExpected{ TEXT("Tokyo"), TEXT("EastAsia"), false }, FExpected{ TEXT("NewYork"), TEXT("NYC"), true },
-		FExpected{ TEXT("Beijing"), TEXT("EastAsia"), true }, FExpected{ TEXT("Shanghai"), TEXT("EastAsia"), true } })
+	for (const FExpected& Each : { FExpected{ TEXT("Tokyo"), TEXT("EastAsia"), false, 2.0 }, FExpected{ TEXT("NewYork"), TEXT("NYC"), true, 2.0 },
+		FExpected{ TEXT("Beijing"), TEXT("EastAsia"), true, 1.0 }, FExpected{ TEXT("Shanghai"), TEXT("EastAsia"), true, 1.0 } })
 	{
 		DreamCityTests::FFileTable Table;
 		Table.Texts.Add(File, TownSaying(Wards, *FString::Printf(TEXT("Preset = %s;"), Each.Preset)));
@@ -213,6 +214,8 @@ bool FDreamCityPresetLibraryTest::RunTest(const FString& Parameters)
 			return City.Definition.Fields.ContainsByPredicate([Name, Default](const FDreamCityFieldDefinition& Field) { return Field.Name == Name && (Default < 0.0 || Field.Default == Default); });
 		};
 		TestTrue(FString::Printf(TEXT("%s says how busy with trade they are, and the wards their own upkeep"), Each.Preset), Declares(TEXT("Commerce"), -1.0) && Declares(TEXT("Upkeep"), 1.0));
+		TestTrue(FString::Printf(TEXT("%s says how much it advertises, Tokyo and New York anywhere the law lets them, Beijing and Shanghai on their shops' signs alone"), Each.Preset),
+			Declares(TEXT("Advertising"), Each.Advertising));
 	}
 	return true;
 }

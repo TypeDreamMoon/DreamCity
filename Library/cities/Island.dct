@@ -18,6 +18,9 @@ city Island(Seed = 7)
 {
     Settle = EastAsia;
     Brands = Town;
+    // Posters on the towers' ground floors that have no shops, and over the business district a billboard on each corner
+    // tower's roof (City.md, Adverts).
+    field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);
     Boundary = polygon(
         (341.3m, 0m), (337m, 44.4m), (319.1m, 85.5m), (293.4m, 121.5m),
         (265.5m, 153.3m), (238m, 182.6m), (210.5m, 210.5m), (181m, 235.8m),
@@ -110,6 +113,7 @@ city Island(Seed = 7)
             Reserve = { Plaza: 8% };
             // Shops on the ground floors, of the town's brands (Brands.dcg).
             Shops   = { Cafe: 3, Convenience: 2, Bakery: 2, Noodles: 2, Books: 1, Florist: 1, Pharmacy: 1, Bar: 1, Grocer: 1 };
+            Advertising = Showcase;
         }
 
         // Where the noise field is high: mid-rise blocks, and the odd square.
