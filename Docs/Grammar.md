@@ -655,6 +655,7 @@ a grammar's read the lot:
 | `road.grade` | how steeply the piece of road climbs from its start to its end, the way the profile runs along it, per cent; below 0 where it falls |
 | `road.u` | how far along the road the piece starts, cm, from where the carriageway starts the way the profile runs: what a scatter over the piece is laid from, so pieces of one road strewn alike line up; 0 at a stop and on a bridge's floor |
 | `road.doors`, `road.shop_doors`, `road.home_doors`, `road.drives` | how many doors open onto the side of the road the scope is on -- the right where the middle of its box lies before the middle of the carriageway, else the left -- to 100 m of its street line; of them those into shops and into homes; and how many garages' driveways (`City.md`, Ways out). A piece of road gives each of its sides apart -- `doors.right` and `doors.left` among its values -- and a value given so is read on the scope's side; 0 at a stop and on a bridge's floor |
+| `road.advertising` | how far the city lets the street advertise where the middle of the scope's box lies: its field `Advertising` there, as `field.Advertising` reads it -- 1 Strict, 2 General, 3 Showcase -- and 0, with nothing said, where the city declares no such field (`City.md`, Adverts) |
 | `dist.kerb`, `dist.line` | how far across the section the middle of the scope's box is from the nearer kerb -- an edge of the carriageway, or the kerb a corner or a stop runs along, at its X end -- and from the nearer street line, cm; `dist.kerb` reads 10 km on a piece with no kerb, a bridge's floor |
 
 A profile reads the city's fields (`City.md`, Fields) where it lays a piece: `field.Shoulder` at the middle of the scope's
@@ -711,18 +712,19 @@ longest run that comes to it. A place reads the most any end gives it: the end's
 nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own surfaces are drawn from its class. A
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so
 what runs along the road -- a hedge, a guard rail -- is split along Y into short pieces, or says `Fit = Deform` and has its
-mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds five profiles over `@dreamcity/kits/Street`, `Boulevard`,
-`BoulevardMidpoint`, `Street`, `ShopStreet` and `Guarded` (`@dreamcity/grammars/Streets.dcg`), two settle tables, `EastAsia` and `NYC`
+mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds four profiles over `@dreamcity/kits/Street`, `Boulevard`,
+`BoulevardMidpoint`, `Street` and `Guarded` (`@dreamcity/grammars/Streets.dcg`), two settle tables, `EastAsia` and `NYC`
 (Settle tables above), and four presets that take them, `Tokyo`, `NewYork`, `Beijing` and `Shanghai` (City.md, Presets). A `Boulevard`'s lamps and trees stand in turn on one line along each verge, as Beijing and Shanghai
 plant them, its footpath walked at least 1.5 m wide; a `BoulevardMidpoint`'s trees midway between lamps far enough apart for
 `NYC`'s 25 ft between a tree and a lamp. A `Street` stands a bench within 8 m of a stop or 6 m of a crossing and nowhere else,
-and a bin by each crossing (`near.*` above; `DreamCity.Library.Settle.BinsAndBenchesGatherByStopsAndCrossings`). A
-`ShopStreet` is a `Street` that reads the field `Advertising`, which a city that names it declares, as the four presets do
-(`City.md`, Adverts): where it is General or more, on a side with five shops' doors or more to 100 m (`road.shop_doors`) and a
-sidewalk 4 m wide, a lane of poster columns between the footpath and the verge, one 12 m from each end of the road, free to
-move 3 m along it, each face of each marked `point("ad", Lit = Front)` and going with it as the city is settled -- of
-`class "column"`, 1.5 m clear and 3 m from a lamp, and `limit AdColumn`, one on a street, in both of the library's tables
-(`DreamCity.Library.Adverts.TowersAndShopStreetsAdvertiseAsTheirCityLetsThem`). `Guarded` reads the fields `Opening`, `Crowd` and `Litter`, which a
+and a bin by each crossing (`near.*` above; `DreamCity.Library.Settle.BinsAndBenchesGatherByStopsAndCrossings`). Where its
+city lets it advertise -- `road.advertising` General or more (`City.md`, Adverts) -- on a side with five shops' doors or more
+to 100 m (`road.shop_doors`) and a sidewalk 4 m wide, a `Street` stands a lane of poster columns between the footpath and the
+verge, one 12 m from each end of the road, free to move 3 m along it, each face of each marked `point("ad", Lit = Front)` and
+going with it as the city is settled -- of `class "column"`, 1.5 m clear and 3 m from a lamp, and `limit AdColumn`, one on a
+street, in both of the library's tables; and a `BusStop`'s shelter marks each face of its advertisements
+`point(("ad", "screen"), Lit = Back)`, a picture of the city's on its lightbox and a screen a game may draw over, where it
+marks a screen alone elsewhere (`DreamCity.Library.Adverts.TowersStreetsAndSheltersAdvertiseAsTheirCityLetsThem`). `Guarded` reads the fields `Opening`, `Crowd` and `Litter`, which a
 city that names it declares (`City.md`, Fields): a rail along each kerb, a span every metre or so between posts, a span or a
 post any of whose length an opening reaches left out, so the rail ends at a post either side of a driveway or a door's path
 (`City.md`, Ways out) or of what a hand opened, a metre from it at most; a litter bin every 12 m where `Crowd` is more than

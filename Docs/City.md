@@ -1262,13 +1262,13 @@ How much a city advertises, and where, is the library's grammars' and profiles' 
 ([Fields](#fields)): `field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);`, a class's or
 a district's own value over its default -- `district Old { ...; Advertising = Strict; }` -- and a hand's paint over those. A lot
 has it as `lot.advertising` (Grammar.md, Expressions), written by zoning where the city declares the field and 0 where it does
-not, so a building's grammar reads it with nothing said of a field the city has not; a street profile reads
-`field.Advertising` itself. Of the library's, at None nothing advertises; at Strict the shops' signs alone; at General a
+not, so a building's grammar reads it with nothing said of a field the city has not; a street profile has it as
+`road.advertising` (Grammar.md, Street profiles), as silently. Of the library's, at None nothing advertises; at Strict the shops' signs alone; at General a
 tower with no shops has two posters on its ground floor's front, `L00_Posters` in place of its first shop front, where the
-front is three modules wide (`NY_Tower.dcg`), and a shop street's sidewalks a column of four posters lit at night near each end
-(`ShopStreet`, Grammar.md, Street profiles); at Showcase a corner tower 20 m high or more, its roof near its box's shape, a
-48-sheet's billboard on its roof over its front, lit at night (`DreamCity.Library.Adverts.TowersAndShopStreetsAdvertiseAsTheirCityLetsThem`). The four presets
-declare it, Tokyo's and New York's General, Beijing's and Shanghai's Strict, and dress their collectors as shop streets; the
+front is three modules wide (`NY_Tower.dcg`), a shop street's sidewalks a column of four posters lit at night near each end
+(`Street`), and a bus shelter's lightboxes pictures (`BusStop`, Grammar.md, Street profiles); at Showcase a corner tower 20 m high or more, its roof near its box's shape, a
+48-sheet's billboard on its roof over its front, lit at night (`DreamCity.Library.Adverts.TowersStreetsAndSheltersAdvertiseAsTheirCityLetsThem`). The four presets
+declare it, Tokyo's and New York's General, Beijing's and Shanghai's Strict; the
 library's island advertises at General, its business district at Showcase.
 
 ### Presets

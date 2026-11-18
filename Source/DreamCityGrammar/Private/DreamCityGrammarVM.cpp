@@ -816,6 +816,14 @@ namespace DreamCityGrammarVMPrivate
 		/** road.<Name>: what the piece of road says of itself. */
 		double RoadNumber(const FName Name, const FScope* Scope, const int32 Line, const int32 Column)
 		{
+			// How far the city lets the street advertise: its field where the scope lies, as field.Advertising reads it, and 0 --
+			// with nothing said -- where the city has no such field.
+			if (Section && !Grammar.bYard && Name == DreamCity::RoadValues::Advertising)
+			{
+				double Value = 0;
+				return Scope && Options.Fields && Options.Fields->Sample(DreamCity::Grammar::AdvertisingField, OnRoad(Scope->Geo.Frame.ToWorld(Scope->Geo.Size * 0.5)),
+					Section->Class, Section->Layer, Value) ? Value : 0.0;
+			}
 			// A yard grammar's yard.<name>, from the yard it dresses; a profile's road.*, corner.* or gore.*, from its piece.
 			const TMap<FName, double>* Values = Section ? &Section->Values : Grammar.bYard ? Options.Values : nullptr;
 			if (const double* Found = Values ? Values->Find(Name) : nullptr)

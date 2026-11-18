@@ -150,6 +150,10 @@ namespace DreamCity::RoadValues
 	inline const FName HomeDoors = TEXT("home_doors");
 	inline const FName Drives = TEXT("drives");
 
+	/** How far the city lets the street advertise where the scope lies: its field Advertising there (City.md, Adverts) -- 1
+	 *  Strict, 2 General, 3 Showcase -- read whether or not the city declares the field, 0 where it does not. */
+	inline const FName Advertising = TEXT("advertising");
+
 	/** A value a piece of road gives each of its sides apart, Name on the right -- the side X starts from -- or on the left:
 	 *  road.<Name> reads the one on the side the middle of the scope's box lies on. */
 	DREAMCITYGRAMMAR_API FName OnSide(FName Name, bool bRight);

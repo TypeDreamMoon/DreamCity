@@ -1,9 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// The library's advertisements (NY_Tower.dcg, Streets.dcg's ShopStreet) on a town of towers north of its main street and shops
-// south of it, its streets shop streets: as its field Advertising lets them -- a city with no such field none, and nothing said
-// of it; General, two posters on the ground floor of each tower with no shops, and a column of four on each shop street's
-// side; Showcase, over the towers' district, a billboard on each corner tower's roof; Strict, none of them.
+// The library's advertisements (NY_Tower.dcg, Streets.dcg's Street and BusStop) on a town of towers north of its main street
+// and shops south of it, a bus along a park: as its field Advertising lets them -- a city with no such field none, its shelters'
+// screens screens alone, and nothing said of it; General, two posters on the ground floor of each tower with no shops, a column
+// of four on each side of a street of shops, and each face of a shelter's lightboxes an ad's and a screen both; Showcase, over
+// the towers' district, a billboard on each corner tower's roof; Strict, none of them.
 
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityGrammarVM.h"
@@ -30,9 +31,8 @@ namespace DreamCityLibraryAdvertsTests
 }
 )DCG");
 
-	/** The town, its field Advertising as Field declares it -- none for none -- the towers' district saying Towers of it, its
-	 *  streets dressed by Profile. */
-	FDreamCityBuiltCity Build(FAutomationTestBase& Test, const TCHAR* Field, const TCHAR* Towers, const TCHAR* Profile)
+	/** The town, its field Advertising as Field declares it -- none for none -- the towers' district saying Towers of it. */
+	FDreamCityBuiltCity Build(FAutomationTestBase& Test, const TCHAR* Field, const TCHAR* Towers)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
@@ -59,10 +59,24 @@ city Posted(Seed = 31)
         South = line((-150m, -70m), (150m, -70m), Class = Shops);
         West  = line((-60m, -100m), (-60m, 100m), Class = Shops);
         East  = line((60m, -100m), (60m, 100m), Class = Shops);
-        class Shops { Width = 12m; Sidewalk = 6m; Lanes = (1, 1); Crossing = 3m; Corner = 6m; Profile = %s; }
+        class Shops { Width = 12m; Sidewalk = 6m; Lanes = (1, 1); Crossing = 3m; Corner = 6m; Profile = Street; }
+        transit {
+            bus Shuttle {
+                Vehicles = 1;
+                Stop = BusStop;
+                stop West = (-30m, -78m);
+                stop East = (30m, -78m);
+            }
+        }
     }
 
     area Uptown = rect(Size = (300m, 70m), Center = (0m, 35m));
+    area Green = rect(Size = (300m, 30m), Center = (0m, -85m));
+    district Park {
+        Where   = inside(Green);
+        Fill    = none;
+        Reserve = { Park: 100%% };
+    }
     district Towers {
         Where  = inside(Uptown);
         Fill   = none;
@@ -79,7 +93,7 @@ city Posted(Seed = 31)
         Grammar = Shop;
     }
 }
-)DCT"), Field, Profile, Towers));
+)DCT"), Field, Towers));
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Posted.dct"), DreamCityTests::SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -103,6 +117,8 @@ city Posted(Seed = 31)
 		int32 CornerTowers = 0;
 		int32 Columns = 0;
 		int32 ColumnFaces = 0;
+		int32 Screens = 0;
+		int32 AdScreens = 0;
 		int32 ColumnsNotFourFaced = 0;
 		int32 Advertising = 0;
 		int32 Unsaid = 0;
@@ -163,6 +179,12 @@ city Posted(Seed = 31)
 			TArray<FVector> Faces;
 			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
 			{
+				// A shelter's lightboxes: each face a screen, and where the city lets it advertise an ad's lit from behind too.
+				if (Point.Tags.Contains(TEXT("screen")))
+				{
+					++Out.Screens;
+					Out.AdScreens += Point.Tags.Contains(TEXT("ad")) && Point.Lit == EDreamCityAdLit::Back && Point.Size.Y == 198.0 ? 1 : 0;
+				}
 				if (Point.Tags.Contains(TEXT("ad")) && Point.Size.Equals(FVector2D(101.6, 152.4), 0.01) && Point.Lit == EDreamCityAdLit::Front)
 				{
 					Faces.Add(Point.Transform.GetLocation());
@@ -192,7 +214,7 @@ city Posted(Seed = 31)
 
 using namespace DreamCityLibraryAdvertsTests;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryAdvertsTest, "DreamCity.Library.Adverts.TowersAndShopStreetsAdvertiseAsTheirCityLetsThem",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryAdvertsTest, "DreamCity.Library.Adverts.TowersStreetsAndSheltersAdvertiseAsTheirCityLetsThem",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLibraryAdvertsTest::RunTest(const FString& Parameters)
@@ -203,13 +225,15 @@ bool FDreamCityLibraryAdvertsTest::RunTest(const FString& Parameters)
 	};
 
 	// A city that says nothing of it: no advertisement, and nothing said of a field it has not.
-	const FCount Silent = Count(Build(*this, TEXT(""), TEXT(""), TEXT("Street")));
+	const FCount Silent = Count(Build(*this, TEXT(""), TEXT("")));
 	TestTrue(FString::Printf(TEXT("no field, no posters, billboards or lots let advertise (%d, %d, %d)"), Silent.PosterWalls, Silent.Boards, Silent.Advertising),
 		Silent.PosterWalls == 0 && Silent.Posters == 0 && Silent.Boards == 0 && Silent.BoardFaces == 0 && Silent.Advertising == 0);
 	TestEqual(TEXT("and nothing said of it"), Silent.Unsaid, 0);
+	TestTrue(FString::Printf(TEXT("its shelters' screens (%d) screens alone (%d an ad's), and no columns (%d)"), Silent.Screens, Silent.AdScreens, Silent.Columns),
+		Silent.Screens >= 8 && Silent.AdScreens == 0 && Silent.Columns == 0);
 
 	// General, the towers' district Showcase.
-	const FCount Shown = Count(Build(*this, *Field(TEXT("General")), TEXT("Advertising = Showcase;"), TEXT("ShopStreet")));
+	const FCount Shown = Count(Build(*this, *Field(TEXT("General")), TEXT("Advertising = Showcase;")));
 	TestEqual(TEXT("nothing said of the field"), Shown.Unsaid, 0);
 	TestTrue(FString::Printf(TEXT("every lot let advertise (%d)"), Shown.Advertising), Shown.Advertising > 20);
 	TestTrue(FString::Printf(TEXT("towers' poster walls (%d), none on a shop's lot (%d), each two posters (%d)"), Shown.PosterWalls, Shown.PostersOnShops, Shown.Posters),
@@ -218,16 +242,19 @@ bool FDreamCityLibraryAdvertsTest::RunTest(const FString& Parameters)
 		Shown.BoardsOffCorners, Shown.BoardFaces), Shown.Boards > 0 && Shown.Boards <= Shown.CornerTowers && Shown.BoardsOffCorners == 0 && Shown.BoardFaces == Shown.Boards);
 	TestTrue(FString::Printf(TEXT("columns on the shop streets (%d), each with its four lit faces (%d faces, %d not four)"), Shown.Columns, Shown.ColumnFaces,
 		Shown.ColumnsNotFourFaced), Shown.Columns > 0 && Shown.ColumnsNotFourFaced == 0 && Shown.ColumnFaces == 4 * Shown.Columns);
+	TestTrue(FString::Printf(TEXT("each face of the shelters' lightboxes (%d) an ad's and a screen both (%d)"), Shown.Screens, Shown.AdScreens),
+		Shown.Screens >= 8 && Shown.AdScreens == Shown.Screens);
 
 	// General all over: posters and columns, no billboards.
-	const FCount General = Count(Build(*this, *Field(TEXT("General")), TEXT(""), TEXT("ShopStreet")));
+	const FCount General = Count(Build(*this, *Field(TEXT("General")), TEXT("")));
 	TestTrue(FString::Printf(TEXT("General, posters (%d) and columns (%d) but no billboard (%d)"), General.PosterWalls, General.Columns, General.Boards),
 		General.PosterWalls == Shown.PosterWalls && General.Columns == Shown.Columns && General.Boards == 0);
 
 	// Strict: none of it.
-	const FCount Strict = Count(Build(*this, *Field(TEXT("Strict")), TEXT(""), TEXT("ShopStreet")));
+	const FCount Strict = Count(Build(*this, *Field(TEXT("Strict")), TEXT("")));
 	TestTrue(FString::Printf(TEXT("Strict, no posters (%d), billboards (%d) or columns (%d)"), Strict.PosterWalls, Strict.Boards, Strict.Columns),
 		Strict.PosterWalls == 0 && Strict.Posters == 0 && Strict.Boards == 0 && Strict.Columns == 0 && Strict.ColumnFaces == 0);
+	TestTrue(FString::Printf(TEXT("Strict, the shelters' screens (%d) screens alone (%d an ad's)"), Strict.Screens, Strict.AdScreens), Strict.Screens >= 8 && Strict.AdScreens == 0);
 	TestEqual(TEXT("and nothing said"), Strict.Unsaid, 0);
 
 	// The island's corner towers, whose roofs are not all their boxes: each billboard with its face, and every face with its

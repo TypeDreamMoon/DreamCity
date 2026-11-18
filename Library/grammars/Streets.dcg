@@ -109,7 +109,10 @@ profile BoulevardMidpoint(Kit = "@dreamcity/kits/Street", Align = Center, MinWid
 }
 
 // A collector's: on each sidewalk a footpath, a bench by each stop and each crossing -- none along the rest of it -- and a bin
-// by each crossing; and a verge of lamps.
+// by each crossing; and a verge of lamps. Where its city lets it advertise -- road.advertising General or more (City.md,
+// Adverts) -- on a side with five shops' doors or more to 100 m and a sidewalk 4 m wide, a lane of poster columns between the
+// footpath and the verge: one 12 m from each end, each face of each a 4-sheet poster lit at night, of any brand's. The city's
+// table keeps them clear of the rest and says how many stand on a street (class "column", limit AdColumn).
 profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
@@ -120,9 +123,23 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Bare -> nil
     Spot -> translate(0.6m .. max(0.6m, road.width - 2.2m), 0, 0) size(0.8m .. 1.4m, 1m .. 2.2m, 1cm) Stain
     Stain -> mesh(Kit.Stain, Fit = Stretch)
-    RightWalk(Size = road.sidewalk) -> split(X) "[RightPath][RightVerge][Edge]"
-    LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][LeftPath]"
+    RightWalk(Size = road.sidewalk) when road.advertising >= 2 && road.shop_doors >= 5 && road.sidewalk >= 4m && road.length > 40m -> split(X) "[RightPath][Columns][RightVerge][Edge]"
+    RightWalk -> split(X) "[RightPath][RightVerge][Edge]"
+    LeftWalk(Size = road.sidewalk) when road.advertising >= 2 && road.shop_doors >= 5 && road.sidewalk >= 4m && road.length > 40m -> split(X) "[Edge][LeftVerge][Columns][LeftPath]"
+    LeftWalk -> split(X) "[Edge][LeftVerge][LeftPath]"
     Edge(Size = 30cm) -> nil
+
+    // The columns, square, so each side's are alike; each with its four faces, which go with it as the city settles it, free to
+    // move 3 m along the lane clear of a lamp.
+    Columns(Size = 1.3m) -> split(Y) "[Lead][Column][Between][Column][Lead]"
+    Lead(Size = 12m) -> nil
+    Between(Size = 1m, Scalable) -> nil
+    Column(Size = 1.2m) -> ColumnMesh ColumnFaceX ColumnFaceNegX ColumnFaceY ColumnFaceNegY
+    ColumnMesh     -> mesh(Kit.AdColumn, Fit = Center, Slide = 3m, Limit = AdColumn)
+    ColumnFaceX    -> point("ad", Size = (101.6cm, 152.4cm), Offset = (58cm, 0, 142.5cm), Facing = (1, 0, 0), Lit = Front)
+    ColumnFaceNegX -> point("ad", Size = (101.6cm, 152.4cm), Offset = (-58cm, 0, 142.5cm), Facing = (-1, 0, 0), Lit = Front)
+    ColumnFaceY    -> point("ad", Size = (101.6cm, 152.4cm), Offset = (0, 58cm, 142.5cm), Facing = (0, 1, 0), Lit = Front)
+    ColumnFaceNegY -> point("ad", Size = (101.6cm, 152.4cm), Offset = (0, -58cm, 142.5cm), Facing = (0, -1, 0), Lit = Front)
 
     RightPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[RightBin][RightBench, Rest]*[RightBench][RightBin]"
     RightPath -> nil
@@ -160,71 +177,6 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
     LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true, Footprint = 40cm)
     // Where its lamp sheds light at night: under its lens, at the arm's end.
-    RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
-    LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
-}
-
-// A shop street's, for a city that declares the field it reads (City.md, Adverts):
-//     field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);
-// A Street's, and where the city lets it advertise -- General or more -- on a side with five shops' doors or more to 100 m and
-// a sidewalk 4 m wide, a lane of poster columns between its footpath and its verge: one 12 m from each end, each face of each
-// a 4-sheet poster lit at night, of any brand's. The city's table keeps them clear of the rest and says how many stand on a
-// street (class "column", limit AdColumn).
-profile ShopStreet(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
-{
-    Section -> split(X) "[RightWalk][Road][LeftWalk]"
-    Road(Size = road.width, Scalable) when road.length > 16m -> split(Y) "[Clean, Grime]*[Clean]"
-    Road -> nil
-    Clean(Size = 12m, Scalable) -> nil
-    Grime(Size = 2.4m) -> { Spot: 1, Bare: 3 }
-    Bare -> nil
-    Spot -> translate(0.6m .. max(0.6m, road.width - 2.2m), 0, 0) size(0.8m .. 1.4m, 1m .. 2.2m, 1cm) Stain
-    Stain -> mesh(Kit.Stain, Fit = Stretch)
-    RightWalk(Size = road.sidewalk) when field.Advertising >= 2 && road.shop_doors >= 5 && road.sidewalk >= 4m && road.length > 40m -> split(X) "[RightPath][Columns][RightVerge][Edge]"
-    RightWalk -> split(X) "[RightPath][RightVerge][Edge]"
-    LeftWalk(Size = road.sidewalk) when field.Advertising >= 2 && road.shop_doors >= 5 && road.sidewalk >= 4m && road.length > 40m -> split(X) "[Edge][LeftVerge][Columns][LeftPath]"
-    LeftWalk -> split(X) "[Edge][LeftVerge][LeftPath]"
-    Edge(Size = 30cm) -> nil
-
-    // The columns, square, so each side's are alike; each with its four faces, which go with it as the city settles it, free to
-    // move 3 m along the lane clear of a lamp.
-    Columns(Size = 1.3m) -> split(Y) "[Lead][Column][Between][Column][Lead]"
-    Lead(Size = 12m) -> nil
-    Between(Size = 1m, Scalable) -> nil
-    Column(Size = 1.2m) -> ColumnMesh ColumnFaceX ColumnFaceNegX ColumnFaceY ColumnFaceNegY
-    ColumnMesh     -> mesh(Kit.AdColumn, Fit = Center, Slide = 3m, Limit = AdColumn)
-    ColumnFaceX    -> point("ad", Size = (101.6cm, 152.4cm), Offset = (58cm, 0, 142.5cm), Facing = (1, 0, 0), Lit = Front)
-    ColumnFaceNegX -> point("ad", Size = (101.6cm, 152.4cm), Offset = (-58cm, 0, 142.5cm), Facing = (-1, 0, 0), Lit = Front)
-    ColumnFaceY    -> point("ad", Size = (101.6cm, 152.4cm), Offset = (0, 58cm, 142.5cm), Facing = (0, 1, 0), Lit = Front)
-    ColumnFaceNegY -> point("ad", Size = (101.6cm, 152.4cm), Offset = (0, -58cm, 142.5cm), Facing = (0, -1, 0), Lit = Front)
-
-    RightPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[RightBin][RightBench, Rest]*[RightBench][RightBin]"
-    RightPath -> nil
-    LeftPath(Size = 1m, Scalable) when road.length > 20m -> split(Y) "[LeftBin][LeftBench, Rest]*[LeftBench][LeftBin]"
-    LeftPath -> nil
-    Rest(Size = 7m, Scalable) -> nil
-    RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> RightBenchMesh RightSeat
-    RightBench -> nil
-    LeftBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> LeftBenchMesh LeftSeat
-    LeftBench -> nil
-    RightBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
-    RightBin -> nil
-    LeftBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
-    LeftBin -> nil
-    RightBenchMesh -> mesh(Kit.Bench, Fit = None, Place = 1)
-    LeftBenchMesh  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
-    RightSeat -> point("seat", Place = 1, Offset = (-35cm, 0, 0), Facing = (1, 0, 0))
-    LeftSeat  -> point("seat", Place = 0, Offset = (35cm, 0, 0), Facing = (-1, 0, 0))
-
-    RightVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, RightLamp]*[Gap]"
-    RightVerge -> nil
-    LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
-    LeftVerge -> nil
-    Gap(Size = 10m, Scalable) -> nil
-    RightLamp(Size = 40cm) -> RightPost RightGlow
-    LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
-    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
-    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true, Footprint = 40cm)
     RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
 }
@@ -323,10 +275,16 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     ShedSeat -> point("seat", Offset = (-40cm, 0, 0), Facing = (1, 0, 0))
     // Each face of its advertisements (Runtime.md, What the asset keeps): the long one along its back, facing the road and
     // the street line, and the short one across its last end, facing in and out along the street.
+    // Where the city lets the street advertise (road.advertising General or more, City.md, Adverts), each is an ad's face too,
+    // lit from behind, its picture the city's; else the lightbox's lit panel alone.
+    RoadScreen when road.advertising >= 2 -> point(("ad", "screen"), Size = (116cm, 198cm), Offset = (-67.5cm, 126cm, 1.25m), Facing = (1, 0, 0), Lit = Back)
     RoadScreen -> point("screen", Size = (116cm, 198cm), Offset = (-67.5cm, 126cm, 1.25m), Facing = (1, 0, 0))
+    LineScreen when road.advertising >= 2 -> point(("ad", "screen"), Size = (116cm, 198cm), Offset = (-74.5cm, 126cm, 1.25m), Facing = (-1, 0, 0), Lit = Back)
     LineScreen -> point("screen", Size = (116cm, 198cm), Offset = (-74.5cm, 126cm, 1.25m), Facing = (-1, 0, 0))
-    InScreen   -> point("screen", Size = (82cm, 198cm), Offset = (-18cm, 191.5cm, 1.25m), Facing = (0, -1, 0))
-    OutScreen  -> point("screen", Size = (82cm, 198cm), Offset = (-18cm, 198.5cm, 1.25m), Facing = (0, 1, 0))
+    InScreen when road.advertising >= 2 -> point(("ad", "screen"), Size = (82cm, 198cm), Offset = (-18cm, 191.5cm, 1.25m), Facing = (0, -1, 0), Lit = Back)
+    InScreen -> point("screen", Size = (82cm, 198cm), Offset = (-18cm, 191.5cm, 1.25m), Facing = (0, -1, 0))
+    OutScreen when road.advertising >= 2 -> point(("ad", "screen"), Size = (82cm, 198cm), Offset = (-18cm, 198.5cm, 1.25m), Facing = (0, 1, 0), Lit = Back)
+    OutScreen -> point("screen", Size = (82cm, 198cm), Offset = (-18cm, 198.5cm, 1.25m), Facing = (0, 1, 0))
     Space(Size = 1m, Scalable) -> nil
     Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
     Kerbside -> split(Y) "[Ahead][Pole][Space]"
@@ -574,7 +532,7 @@ settle EastAsia
     limit Convenience { Per = Road; Count = 1; }
     limit Chain       { Per = Road; Count = 2; }
 
-    // A shop street's poster columns (ShopStreet): 1.5 m clear, 3 m from a lamp, one on a street.
+    // A shop street's poster columns (Street): 1.5 m clear, 3 m from a lamp, one on a street.
     class "column"  { Clear = 1.5m; Keep = { "lamp": 3m, "tree": 2m }; Stage = Fixture; }
     limit AdColumn  { Count = 1; Per = Street; }
 }
@@ -633,7 +591,7 @@ settle NYC
     limit Convenience { Per = Road; Count = 1; }
     limit Chain       { Per = Road; Count = 2; }
 
-    // A shop street's poster columns (ShopStreet): 1.5 m clear, 3 m from a lamp, one on a street.
+    // A shop street's poster columns (Street): 1.5 m clear, 3 m from a lamp, one on a street.
     class "column"  { Clear = 1.5m; Keep = { "lamp": 3m, "tree": 2m }; Stage = Fixture; }
     limit AdColumn  { Count = 1; Per = Street; }
 }
@@ -656,7 +614,7 @@ preset Tokyo
     field Age      = amount(Default = 0.4);
     field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);
     class Arterial  { Profile = Boulevard; Corners = StreetCorner; }
-    class Collector { Profile = ShopStreet; Corners = StreetCorner; }
+    class Collector { Profile = Street; Corners = StreetCorner; }
     kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint" }; }
 }
 
@@ -672,7 +630,7 @@ preset NewYork
     field Age      = amount(Default = 0.65);
     field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);
     class Arterial  { Profile = BoulevardMidpoint; Corners = StreetCorner; }
-    class Collector { Profile = ShopStreet; Corners = StreetCorner; }
+    class Collector { Profile = Street; Corners = StreetCorner; }
     kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint", "/DreamCity/Kits/Materials/MI_PaintGreen": 3 }; }
 }
 
@@ -687,7 +645,7 @@ preset Beijing
     field Age      = amount(Default = 0.5);
     field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = Strict);
     class Arterial  { Profile = Boulevard; Corners = StreetCorner; }
-    class Collector { Profile = ShopStreet; Corners = StreetCorner; }
+    class Collector { Profile = Street; Corners = StreetCorner; }
     kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 2, "/DreamCity/Kits/Materials/MI_PaintGreen" }; }
 }
 
@@ -703,6 +661,6 @@ preset Shanghai
     field Age      = amount(Default = 0.35);
     field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = Strict);
     class Arterial  { Profile = Boulevard; Corners = StreetCorner; }
-    class Collector { Profile = ShopStreet; Corners = StreetCorner; }
+    class Collector { Profile = Street; Corners = StreetCorner; }
     kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" }; }
 }
