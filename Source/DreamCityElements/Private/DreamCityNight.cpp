@@ -4,7 +4,7 @@
 
 #include "Components/DirectionalLightComponent.h"
 #include "Components/PrimitiveComponent.h"
-#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "Engine/DirectionalLight.h"
@@ -254,23 +254,40 @@ namespace DreamCity::Night
 			"return Light.x >= 1.5 && Light.x < 2.5 ? ShopGlow : WindowGlow;\n");
 	}
 
-	TArray<int32> Nearest(const TConstArrayView<FVector> Points, const FVector& From, const int32 Count, const double Reach)
+	double SpotFlux(const double Candelas, const double InnerDegrees, const double OuterDegrees)
 	{
-		TArray<TPair<double, int32>> Near;
+		const double Outer = FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(OuterDegrees, 0.0, 180.0)));
+		const double Inner = FMath::Max(FMath::Cos(FMath::DegreesToRadians(FMath::Clamp(InnerDegrees, 0.0, OuterDegrees))), Outer);
+		return 2.0 * UE_DOUBLE_PI * ((1.0 - Inner) + (Inner - Outer) / 3.0) * Candelas;
+	}
+
+	TArray<int32> Nearest(const TConstArrayView<FVector> Points, const FVector& From, const int32 Count, const double Reach, const FVector& Facing, const double Behind)
+	{
+		struct FNear
+		{
+			bool bBehind = false;
+			double Distance = 0.0;
+			int32 Index = INDEX_NONE;
+		};
+		TArray<FNear> Near;
 		const double ReachSquared = Reach * Reach;
+		const FVector Along = Facing.GetSafeNormal();
 		for (int32 Index = 0; Index < Points.Num(); ++Index)
 		{
 			const double Distance = FVector::DistSquared(Points[Index], From);
 			if (Distance <= ReachSquared)
 			{
-				Near.Emplace(Distance, Index);
+				Near.Add({ !Along.IsZero() && FVector::DotProduct(Points[Index] - From, Along) < -Behind, Distance, Index });
 			}
 		}
-		Near.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key || (A.Key == B.Key && A.Value < B.Value); });
+		Near.Sort([](const FNear& A, const FNear& B)
+		{
+			return A.bBehind != B.bBehind ? B.bBehind : A.Distance != B.Distance ? A.Distance < B.Distance : A.Index < B.Index;
+		});
 		TArray<int32> Out;
 		for (int32 Index = 0; Index < Near.Num() && Index < Count; ++Index)
 		{
-			Out.Add(Near[Index].Value);
+			Out.Add(Near[Index].Index);
 		}
 		return Out;
 	}
@@ -343,7 +360,7 @@ bool UDreamCityNightComponent::FollowSun(const bool bOnlyMoved)
 	return true;
 }
 
-void UDreamCityNightComponent::Refresh(const FVector& View)
+void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facing)
 {
 	// One time: the hour, from the sun where it says -- when first seen, when it moves, and always where no clock is followed
 	// -- else from the world's clock, else as set; the clock set to it where it is not the clock's. Night is how dark it is.
@@ -404,21 +421,24 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 	}
 
 	// The lights nearest the view, each a light of its own while it is dark: as many of the shops' fronts' as the city says,
-	// the street lamps' the rest.
+	// the street lamps' the rest. Those before the view first: a light behind it lights what is before it only while its
+	// pool reaches past it -- about as far round it as it stands high, at the cones the lights have, some 10 m for a lamp.
 	ReadLights();
 	const FTransform& CitySpace = GetOwner() ? GetOwner()->GetActorTransform() : FTransform::Identity;
 	TArray<int32> NearShops;
 	TArray<int32> Near;
 	if (Night > 0.01f && MaxLights > 0)
 	{
+		constexpr double Behind = 1000.0;
 		const FVector From = CitySpace.InverseTransformPosition(View);
-		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxLights), Reach);
-		Near = DreamCity::Night::Nearest(Lights, From, MaxLights - NearShops.Num(), Reach);
+		const FVector Along = CitySpace.InverseTransformVectorNoScale(Facing);
+		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxLights), Reach, Along, Behind);
+		Near = DreamCity::Night::Nearest(Lights, From, MaxLights - NearShops.Num(), Reach, Along, Behind);
 	}
 	const int32 Standing = Near.Num() + NearShops.Num();
 	while (Pool.Num() < Standing)
 	{
-		UPointLightComponent* Light = NewObject<UPointLightComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
+		USpotLightComponent* Light = NewObject<USpotLightComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
 		Light->SetMobility(EComponentMobility::Movable);
 		Light->SetCastShadows(false);
 		Light->SetIntensityUnits(ELightUnits::Candelas);
@@ -428,8 +448,15 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 	}
 	for (int32 Index = 0; Index < Pool.Num(); ++Index)
 	{
-		UPointLightComponent* Light = Pool[Index];
+		USpotLightComponent* Light = Pool[Index];
 		const bool bStreet = Near.IsValidIndex(Index);
+		// Each straight down from its lamp, in its cone.
+		if (Index < Standing)
+		{
+			Light->SetWorldRotation(FRotator(-90.0, 0.0, 0.0));
+			Light->SetInnerConeAngle(InnerConeAngle);
+			Light->SetOuterConeAngle(OuterConeAngle);
+		}
 		const bool bShop = !bStreet && NearShops.IsValidIndex(Index - Near.Num());
 		if (bStreet)
 		{
@@ -471,23 +498,26 @@ void UDreamCityNightComponent::TickComponent(const float DeltaTime, const ELevel
 	{
 		return;
 	}
-	// The view: the first player's camera, or in the editor the location the last view was drawn from.
+	// The view: the first player's camera and the way it looks, or in the editor the location the last view was drawn from,
+	// every way alike.
 	FVector View = GetComponentLocation();
+	FVector Facing = FVector::ZeroVector;
 	if (const APlayerController* Player = World->GetFirstPlayerController())
 	{
-		FRotator Ignored;
-		Player->GetPlayerViewPoint(View, Ignored);
+		FRotator Looking;
+		Player->GetPlayerViewPoint(View, Looking);
+		Facing = Looking.Vector();
 	}
 	else if (!World->ViewLocationsRenderedLastFrame.IsEmpty())
 	{
 		View = World->ViewLocationsRenderedLastFrame[0];
 	}
-	Refresh(View);
+	Refresh(View, Facing);
 }
 
 void UDreamCityNightComponent::OnUnregister()
 {
-	for (UPointLightComponent* Light : Pool)
+	for (USpotLightComponent* Light : Pool)
 	{
 		if (Light)
 		{
