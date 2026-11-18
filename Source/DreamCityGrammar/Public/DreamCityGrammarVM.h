@@ -390,9 +390,6 @@ namespace DreamCity::Windows
 	inline const FName HomeUse = TEXT("Home");
 	inline const FName OfficeUse = TEXT("Office");
 
-	/** What a lot's value says of one that has shops on its ground floor whatever its Use (lot.shops). */
-	inline const FName ShopsValue = TEXT("shops");
-
 	/** What the part of Lot's building a window Rise cm over its foot is in is for: a shop's front where the lot has shops --
 	 *  its Use Shop, or lot.shops above 0 -- and the window is lower than ShopFront; else Home for a home or a shop's upper
 	 *  floors, Office for an office, Other for anything else or nothing. */

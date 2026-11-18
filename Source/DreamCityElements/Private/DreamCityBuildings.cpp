@@ -2,6 +2,7 @@
 
 #include "DreamCityBuildings.h"
 
+#include "DreamCityBrands.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLettering.h"
 #include "DreamCityRandom.h"
@@ -91,7 +92,21 @@ void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetter
 {
 	for (const FDreamCityLetters& Sign : Letters)
 	{
-		AddTriangles(Sign.Material, Sign.Corners, Sign.UVs);
+		if (!Sign.Colour.IsSet())
+		{
+			AddTriangles(Sign.Material, Sign.Corners, Sign.UVs);
+			continue;
+		}
+		// A brand's letters in its colour, its corners' colour linear as a material reads it.
+		FDreamCitySurfaceLayout Coloured;
+		Coloured.bColors = true;
+		FDreamCitySurfaceMesh& Surface = SurfaceFor(Sign.Material, Coloured);
+		Surface.AddTriangles(Sign.Corners, Sign.UVs);
+		const FColor Colour = FLinearColor::FromSRGBColor(Sign.Colour.GetValue()).ToFColor(false);
+		while (Surface.Colors.Num() < Surface.Positions.Num())
+		{
+			Surface.Colors.Add(Colour);
+		}
 	}
 }
 
@@ -375,25 +390,47 @@ namespace DreamCity
 		return Words[static_cast<int32>(Seed % static_cast<uint64>(Words.Num()))];
 	}
 
-	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words, FString* OutMissing)
+	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing)
 	{
 		TArray<FDreamCityLetters> Out;
-		const FString Font = Lettering::DefaultFont();
+		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
+		const FString Default = Lettering::DefaultFont();
+		const FString Font = Brand ? Brands::FontFile(Brand->Font) : Default;
 		for (const FDreamCityGrammarPoint& Point : Points)
 		{
 			if (!Point.Tags.Contains(Grammar::SignTag) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
 			{
 				continue;
 			}
-			const FString Word = SignWord(Lot, Point.Word, Words);
+			const FString Word = Brand ? Brand->Word : SignWord(Lot, Point.Word, Words);
 			if (Word.TrimStartAndEnd().IsEmpty())
 			{
 				continue;
 			}
 			FDreamCityLetters Sign;
-			Sign.Material = Point.Material.IsNone() ? FString(SignLettersMaterial) : Point.Material.ToString();
-			if (Lettering::StandSign(Word, Point.Transform.GetLocation(), Point.Transform.GetUnitAxis(EAxis::X), Point.Size.X, Point.Size.Y, Font, Sign.Corners, Sign.UVs, OutMissing)
-				&& !Sign.Corners.IsEmpty())
+			Sign.Material = !Point.Material.IsNone() ? Point.Material.ToString() : FString(Brand ? BrandLettersMaterial : SignLettersMaterial);
+			const FVector Location = Point.Transform.GetLocation();
+			const FVector Forward = Point.Transform.GetUnitAxis(EAxis::X);
+			FString Missing;
+			bool bStood = Lettering::StandSign(Word, Location, Forward, Point.Size.X, Point.Size.Y, Font, Sign.Corners, Sign.UVs, &Missing);
+			// A brand's word its face cannot write all of -- Chinese, Japanese -- in the face that writes every script.
+			if (Brand && !Missing.IsEmpty() && Font != Default)
+			{
+				Sign.Corners.Reset();
+				Sign.UVs.Reset();
+				Missing.Reset();
+				bStood = Lettering::StandSign(Word, Location, Forward, Point.Size.X, Point.Size.Y, Default, Sign.Corners, Sign.UVs, &Missing);
+			}
+			if (OutMissing)
+			{
+				OutMissing->Append(Missing);
+			}
+			if (Brand)
+			{
+				Sign.Colour = Brand->Colour;
+			}
+			if (bStood && !Sign.Corners.IsEmpty())
 			{
 				Out.Add(MoveTemp(Sign));
 			}
@@ -416,7 +453,7 @@ namespace DreamCity
 		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
 			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
 		Building.Polygons = MoveTemp(Expanded.Polygons);
-		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot));
+		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands);
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
 		return Building;
 	}

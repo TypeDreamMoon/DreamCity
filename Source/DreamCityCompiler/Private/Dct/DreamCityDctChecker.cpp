@@ -844,6 +844,20 @@ namespace DreamCity::Dct
 								City->SettlePosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("Brands"))
+						{
+							// The brands table its shops are of.
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Brands is the name of a brands table, as in Brands = Town"));
+							}
+							else
+							{
+								City->Brands = FName(Word);
+								City->BrandsPosition = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("Kerb"))
 						{
 							// How high the sidewalks stand above the carriageways: up to a step's height.
@@ -894,7 +908,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar and Settle"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle and Brands"), *Statement.Name));
 						}
 						break;
 
@@ -4320,6 +4334,8 @@ namespace DreamCity::Dct
 					Rules.Spans = From.Spans;
 					Rules.Grammars = From.Grammars;
 					Rules.Uses = From.Uses;
+					Rules.Shops = From.Shops;
+					Rules.ShopsPosition = From.ShopsPosition;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
 					Rules.Fields = From.Fields;
@@ -4446,6 +4462,11 @@ namespace DreamCity::Dct
 					{
 						ReadSignWords(Statement, Rules.SignWords);
 					}
+					else if (Name == TEXT("Shops"))
+					{
+						CompileWeighted(Statement, Rules.Shops, TEXT("Shops"), TEXT("category"), TEXT("Shops is what the shops sell, as in Cafe, or a weighted set, as in { Cafe: 3, Florist: 1 }"));
+						Rules.ShopsPosition = PositionOf(Statement.Pos);
+					}
 					else if (Name == TEXT("Title"))
 					{
 						ReadTitle(Statement, *FString::Printf(TEXT("a %s"), *Block.Keyword), Rules.Title);
@@ -4484,7 +4505,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, Shops, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}

@@ -172,6 +172,12 @@ struct FDreamCityDistrictRules
 	/** The words its signs are written with (SignWords; DreamCity::LetterSigns); empty takes the city's. */
 	TArray<FString> SignWords;
 
+	/** What its shops sell, by weight (Shops = { Cafe: 3, Florist: 1 }): each of its lots on a street has a shop on its
+	 *  ground floor, of a brand of the city's (Brands) that sells what it draws. Empty, only a lot for Shop has one, selling
+	 *  anything. */
+	TArray<TPair<FName, double>> Shops;
+	FDreamCitySourcePosition ShopsPosition;
+
 	/** What direction signs call it (Title; DreamCity::Directions); empty, it is not named on them. */
 	FString Title;
 
@@ -616,6 +622,11 @@ struct FDreamCityDefinition
 	 *  built-in one. */
 	FName Settle;
 	FDreamCitySourcePosition SettlePosition;
+
+	/** The brands table its shops are of (Brands; City.md, Shops and brands): a table its imports hold; none for no brands,
+	 *  its signs written with its words. */
+	FName Brands;
+	FDreamCitySourcePosition BrandsPosition;
 
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;

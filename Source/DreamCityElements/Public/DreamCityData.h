@@ -398,6 +398,11 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FDreamCitySignWords> SignWords;
 
+	/** The brands the city's shops are of, its brands table's (DreamCity::Brands): what a shop's signs say, in what face and
+	 *  colour, by each lot's lot.brand. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityBrand> Brands;
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;

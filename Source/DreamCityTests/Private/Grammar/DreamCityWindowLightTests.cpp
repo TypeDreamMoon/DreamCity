@@ -118,7 +118,7 @@ bool FDreamCityWindowLightTest::RunTest(const FString& Parameters)
 	// A lot that says it has shops, whatever its Use, has a shop's front low on it.
 	FDreamCityLot Mixed = MakeRectLot(TEXT("Mixed"), FVector2D::ZeroVector, 0.0, 1200.0, 1000.0, 1200.0);
 	Mixed.Use = TEXT("Office");
-	Mixed.Values.Add(DreamCity::Windows::ShopsValue, 1.0);
+	Mixed.Values.Add(DreamCity::LotValues::Shops, 1.0);
 	int32 Fronts = 0;
 	for (const FDreamCityGrammarInstance& Instance : DreamCity::Grammar::Expand(Mixed, Grammar, Kit).Instances)
 	{

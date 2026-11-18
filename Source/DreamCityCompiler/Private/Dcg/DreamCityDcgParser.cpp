@@ -57,7 +57,11 @@ namespace DreamCity::Dcg
 					}
 					else if (IsWord(Peek(), TEXT("settle")))
 					{
-						ParseSettle();
+						File.Settles.Add(ParseTable());
+					}
+					else if (IsWord(Peek(), TEXT("brands")))
+					{
+						File.Brands.Add(ParseTable());
 					}
 					else if (AtBlock())
 					{
@@ -65,7 +69,7 @@ namespace DreamCity::Dcg
 					}
 					else
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle' or 'import', found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle', 'brands' or 'import', found %s"), *Describe(Peek())));
 						Advance();
 						while (!AtEnd() && !AtBlock() && !IsWord(Peek(), TEXT("import")))
 						{
@@ -78,10 +82,10 @@ namespace DreamCity::Dcg
 		private:
 			FAstFile& File;
 
-			/** At the word that starts a grammar, a profile or a settle table. */
+			/** At the word that starts a grammar, a profile, a settle table or a brands table. */
 			bool AtBlock() const
 			{
-				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle"));
+				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle")) || IsWord(Peek(), TEXT("brands"));
 			}
 
 			bool IsRuleStart(const int32 Index) const
@@ -123,15 +127,16 @@ namespace DreamCity::Dcg
 				Accept(TEXT(";"));
 			}
 
-			/** settle Name { ... }: the block's tokens, from settle to the brace that closes it, read as a .dct's statements are. */
-			void ParseSettle()
+			/** settle Name { ... }, brands Name { ... }: the block's tokens, from its word to the brace that closes it, read as a
+			 *  .dct's statements are. */
+			FAstTable ParseTable()
 			{
 				const int32 From = Cursor;
-				FAstSettle Settle;
-				Settle.Pos = Advance().Pos;
+				FAstTable Table;
+				Table.Pos = Advance().Pos;
 				if (Peek().Kind == ETokenKind::Identifier)
 				{
-					Settle.Name = Peek().Text;
+					Table.Name = Peek().Text;
 				}
 				int32 Depth = 0;
 				while (!AtEnd())
@@ -151,8 +156,8 @@ namespace DreamCity::Dcg
 				End.Offset = Block.Last().EndOffset;
 				End.EndOffset = End.Offset;
 				Block.Add(MoveTemp(End));
-				Settle.Statements = Text::ParseStatements(MoveTemp(Block), TextCodes, Diagnostics);
-				File.Settles.Add(MoveTemp(Settle));
+				Table.Statements = Text::ParseStatements(MoveTemp(Block), TextCodes, Diagnostics);
+				return Table;
 			}
 
 			void ParseGrammar()

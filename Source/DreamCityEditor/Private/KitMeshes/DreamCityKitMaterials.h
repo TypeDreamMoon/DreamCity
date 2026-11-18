@@ -42,6 +42,9 @@ namespace DreamCity::KitMeshes
 		/** How much of a piece's grime it takes (the master's grime: FDreamCityInstanceGroup::Grimes), 1 for all of it; a lens,
 		 *  a lamp or a sign's lit letters none. */
 		float Grimy = 1.0f;
+		/** How much its light at night takes its corners' colour, as its colour by day does: 1 for a brand's letters, painted
+		 *  and lit in its colour (DreamCity::Brands); 0, none. */
+		float NightTint = 0.0f;
 	};
 
 	/** The master every library material instance is made from. */

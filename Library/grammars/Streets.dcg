@@ -439,6 +439,12 @@ settle EastAsia
     zone Sight    { Reach = 6m; Height = 1m; Allow = ("lamp", "signal", "sign", "stop", "post", "bollard"); }
     zone Stop     { Allow = ("shelter", "bench", "bin", "tree"); }
     zone Painted  { Field = Opening; Above = 0.5; Allow = ("rail", "post"); Anchors = Clear; }
+
+    // How often a shop chain stands (Brands.dcg): a cafe chain three times in a district, a convenience store once along a
+    // road, any other chain twice.
+    limit CafeChain   { Per = District; Count = 3; }
+    limit Convenience { Per = Road; Count = 1; }
+    limit Chain       { Per = Road; Count = 2; }
 }
 
 // New York's (its street design manual): a hydrant 10 ft clear of anything, a lamp 4 ft, a tree 25 ft from a lamp and 5 ft
@@ -472,4 +478,10 @@ settle NYC
     zone Painted  { Field = Opening; Above = 0.5; Allow = ("rail", "post"); Anchors = Clear; }
 
     cap Uprights { Of = ("lamp", "signal", "sign", "stop"); Count = 4; Within = 30m; }
+
+    // How often a shop chain stands (Brands.dcg): a cafe chain three times in a district, a convenience store once along a
+    // road, any other chain twice.
+    limit CafeChain   { Per = District; Count = 3; }
+    limit Convenience { Per = Road; Count = 1; }
+    limit Chain       { Per = Road; Count = 2; }
 }

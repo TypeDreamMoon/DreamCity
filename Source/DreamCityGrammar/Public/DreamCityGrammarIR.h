@@ -605,6 +605,56 @@ struct DREAMCITYGRAMMAR_API FDreamCitySettleLimit
 	EDreamCitySettlePer Per = EDreamCitySettlePer::City;
 };
 
+/** The face of the letters a brand's signs are written in: the engine's Roboto -- regular, bold, bold condensed, light,
+ *  black, italic -- its Droid Sans Mono, or its Droid Sans Fallback, which writes Chinese and Japanese. */
+UENUM()
+enum class EDreamCityBrandFont : uint8
+{
+	Sans,
+	Bold,
+	Condensed,
+	Light,
+	Black,
+	Italic,
+	Mono,
+	CJK,
+};
+
+/**
+ * A shop's brand, as a brands table says (brands Name { brand Lumen { ... } }): what its signs say, in what colour and face;
+ * what it sells, for a district's Shops to choose it by; and whether it is a chain, as many of its shops standing as its
+ * Limit -- a limit of the city's settle table -- lets.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityBrand
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	/** What its signs say: its name unless it says, in any script its face writes. */
+	UPROPERTY()
+	FString Word;
+
+	UPROPERTY()
+	FName Category;
+
+	/** Its colour, sRGB: the letters' paint by day and the colour their light is tinted by night. */
+	UPROPERTY()
+	FColor Colour = FColor::White;
+
+	UPROPERTY()
+	EDreamCityBrandFont Font = EDreamCityBrandFont::Sans;
+
+	UPROPERTY()
+	bool bChain = false;
+
+	/** A chain's limit in the city's settle table; none for no more than one shop to a street side's neighbours. */
+	UPROPERTY()
+	FName Limit;
+};
+
 /** At most Count pieces of these classes in any Within of one side of a street. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCitySettleCap
@@ -702,6 +752,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 
 	UPROPERTY()
 	FDreamCitySettleRules Settle;
+
+	/** A brands table (Brands) rather than a grammar: it has no rules, and a city names it with Brands. */
+	UPROPERTY()
+	bool bBrands = false;
+
+	UPROPERTY()
+	TArray<FDreamCityBrand> Brands;
 
 	/** A grammar that dresses the ground round buildings instead of building on lots (Yard = true): each yard, way out and
 	 *  piece of open land starts as the symbol of its kind (DreamCity::YardStarts) -- Start is none -- and reads yard.* as

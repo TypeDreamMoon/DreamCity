@@ -228,10 +228,21 @@ bool FDreamCityNightMaterialsTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(FString::Printf(TEXT("%s lights as a lamp"), Lamp), NightGroupOf(Lamp), DreamCity::Night::LampGroup);
 	}
-	for (const TCHAR* Sign : { TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), TEXT("/DreamCity/Kits/Materials/MI_Timetable") })
+	for (const TCHAR* Sign : { TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), TEXT("/DreamCity/Kits/Materials/MI_Timetable"),
+		TEXT("/DreamCity/Kits/Materials/MI_NeonBrand") })
 	{
 		TestEqual(FString::Printf(TEXT("%s lights as a shop's sign"), Sign), NightGroupOf(Sign), DreamCity::Night::ShopGroup);
 	}
+	// A brand's letters lit in their corners' colour, the brand's; no other sign's.
+	const auto TintOf = [](const TCHAR* Path)
+	{
+		const UMaterialInstance* Material = LoadObject<UMaterialInstance>(nullptr, *(FString(Path) + TEXT(".") + FPackageName::GetShortName(Path)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		float Tint = -1.0f;
+		return Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightTint")), Tint) ? Tint : -1.0f;
+	};
+	TestTrue(TEXT("a brand's neon gives light at night"), NightGlowOf(TEXT("/DreamCity/Kits/Materials/MI_NeonBrand")) > 0.0f);
+	TestEqual(TEXT("in its letters' colour"), TintOf(TEXT("/DreamCity/Kits/Materials/MI_NeonBrand")), 1.0f);
+	TestEqual(TEXT("white neon in its own"), TintOf(TEXT("/DreamCity/Kits/Materials/MI_NeonWhite")), 0.0f);
 	TestEqual(TEXT("glass as a window"), NightGroupOf(TEXT("/DreamCity/Kits/Materials/MI_Glass")), DreamCity::Night::WindowGroup);
 	for (const TCHAR* Lit : { TEXT("/DreamCity/Kits/Materials/MI_Lens"), TEXT("/DreamCity/Kits/Materials/MI_Glass"), TEXT("/DreamCity/Kits/Materials/MI_PaleGlass"),
 		TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"),

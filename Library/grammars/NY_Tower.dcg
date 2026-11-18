@@ -25,11 +25,14 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     // the level above the ground floor, or for the wide window of the level that alternates it, leaves it out.
     L00(Size = 480cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
     // On a front -- onto a street, or open ground -- the shop fronts have the tower's way in, the doors to its lobby, in
-    // their middle (City.md, Ways out).
-    L00 when edge.Front -> L00_Fronts L00_Lobby
+    // their middle (City.md, Ways out); and where the lot has shops, their sign on the fascia over it, along its side of the
+    // street's band, as long as the front leaves room for (City.md, Shops and brands).
+    L00 when edge.Front -> L00_Fronts L00_Lobby L00_Sign
     L00 -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
     L00_Fronts -> split(X) "[L00_FC][L00_Shop]+[L00_LC]"
     L00_Lobby -> point("door")
+    L00_Sign when lot.shops > 0 -> point("sign", Size = (min(scope.size.x - 2m, 9m), 60cm), Offset = (0, lot.sign_band + 30cm, 15cm))
+    L00_Sign -> nil
     L01(Size = 420cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L01_FC][L01_LC]"
     L01 when scope.size.x < 5.7m -> split(X) "[L01_FC][L01_W1]+[L01_LC]"
     L01 -> split(X) "[L01_FC][L01_WS1][L01_W1]+[L01_LC]"

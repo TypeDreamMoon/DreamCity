@@ -4,6 +4,7 @@
 #include "DreamCityArrows.h"
 #include "DreamCityBakeCache.h"
 #include "DreamCityBakeSource.h"
+#include "DreamCityBrands.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityDirections.h"
@@ -41,7 +42,7 @@ namespace DreamCityBakePrivate
 	 * hands changed in those pieces. A field the bake starts to read has to go in here too.
 	 */
 	uint64 LotFingerprint(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides,
-		const TConstArrayView<FString> Words)
+		const TConstArrayView<FString> Words, const FDreamCityBrand* Brand)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
@@ -66,6 +67,14 @@ namespace DreamCityBakePrivate
 			for (const FString& Word : Words)
 			{
 				Fingerprint.Put(Word);
+			}
+			// Its brand's word, face and colour, where its shops are a brand's.
+			Fingerprint.Put(Brand ? 1 : 0);
+			if (Brand)
+			{
+				Fingerprint.Put(Brand->Word);
+				Fingerprint.Put(static_cast<int32>(Brand->Font));
+				Fingerprint.Put(static_cast<int32>(Brand->Colour.ToPackedARGB()));
 			}
 		}
 		Fingerprint.Put(Building.Polygons.Num());
@@ -133,14 +142,14 @@ namespace DreamCityBakePrivate
 	/** One lot's polygons, then the words on its signs, written with Words, then its pieces, into Target; the triangles it
 	 *  made pieces of into Made too, each by its piece, and the meshes it made them of into MadeOf. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
-		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words, FString& OutMissing,
-		TArray<FString>* MadeOf = nullptr)
+		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
-		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, &OutMissing));
+		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing));
 		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists, Building.Deforms))
 		{
 			if (Piece.Clip.IsEmpty() && !Piece.Bend)
@@ -478,6 +487,9 @@ namespace DreamCity::Project
 		{
 			Kits[Index] = KitOf(City, Layout.Lots[Index]);
 		}
+		// The brands its shops are of: its brands table's, what their signs say.
+		const FDreamCityGrammarIR* BrandsTable = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+		const TArray<FDreamCityBrand> Brands = BrandsTable && BrandsTable->bBrands ? BrandsTable->Brands : TArray<FDreamCityBrand>();
 		// The words the signs are written with: the city's, and each district's that gives its own.
 		TArray<FDreamCitySignWords> SignWords;
 		if (!City.Definition.SignWords.IsEmpty())
@@ -507,10 +519,11 @@ namespace DreamCity::Project
 				}
 			}
 			Fingerprints.SetNumUninitialized(Count);
-			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf](const int32 Index)
+			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &Brands](const int32 Index)
 			{
 				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
-				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]));
+				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]),
+					DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands));
 			});
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -519,7 +532,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), SignsMissing);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, SignsMissing);
 				continue;
 			}
 
@@ -545,7 +558,7 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), SignsMissing, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -903,6 +916,7 @@ namespace DreamCity::Project
 			}
 		}
 		Out.Expansion.SignWords = MoveTemp(SignWords);
+		Out.Expansion.Brands = Brands;
 		Out.Expansion.Sort();
 		Out.RebuildRuntimeAssets();
 

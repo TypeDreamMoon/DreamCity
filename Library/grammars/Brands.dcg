@@ -1,0 +1,26 @@
+// The town's brands: the shops a city's districts say what they sell of (City.md, Shops and brands), each named for
+// itself -- every name made up -- with what its signs say, a muted colour they are painted and lit in, and a face of the
+// engine's. A chain stands as often as its limit in the city's settle table lets (Streets.dcg: CafeChain, Convenience,
+// Chain); any other once along a road.
+//
+// A city takes them with:  import "@dreamcity/grammars/Brands.dcg";  and  Brands = Town;
+brands Town
+{
+    brand Brindlo      { Category = Cafe;        Colour = "#8C6A4F"; Font = Condensed; Chain = true; Limit = CafeChain; }
+    brand KettleMoss   { Word = "Kettle & Moss"; Category = Cafe; Colour = "#6F8A74"; Font = Light; }
+    brand HazeRoom     { Word = "Haze Room";     Category = Cafe; Colour = "#7C7A9A"; Font = Sans; }
+    brand Crumbhall    { Category = Bakery;      Colour = "#B08A5A"; Font = Bold; }
+    brand Crustwell    { Category = Bakery;      Colour = "#A0785F"; Font = Italic; }
+    brand Owlstop      { Category = Convenience; Colour = "#4E7FA0"; Font = Black; Chain = true; Limit = Convenience; }
+    brand DailyTen     { Word = "Daily Ten";     Category = Convenience; Colour = "#5E8F6E"; Font = Condensed; Chain = true; Limit = Convenience; }
+    brand Petalwick    { Category = Florist;     Colour = "#9C6F7E"; Font = Light; }
+    brand Hananohi     { Word = "花ノ灯";         Category = Florist; Colour = "#A07A86"; Font = CJK; }
+    brand InkwellRow   { Word = "Inkwell Row";   Category = Books; Colour = "#6E6A58"; Font = Sans; }
+    brand Shioridou    { Word = "栞堂";           Category = Books; Colour = "#7A6E5E"; Font = CJK; }
+    brand Shizuku      { Word = "麺処しずく";     Category = Noodles; Colour = "#A0644E"; Font = CJK; }
+    brand Bowlwright   { Category = Noodles;     Colour = "#9A5A48"; Font = Bold; }
+    brand SalviaCare   { Word = "Salvia Care";   Category = Pharmacy; Colour = "#5E8A80"; Font = Sans; Chain = true; Limit = Chain; }
+    brand Tidewell     { Category = Bar;         Colour = "#7A5C80"; Font = Black; }
+    brand Yorudori     { Word = "夜鳥";           Category = Bar; Colour = "#6E5878"; Font = CJK; }
+    brand Fieldline    { Category = Grocer;      Colour = "#7A8A58"; Font = Bold; Chain = true; Limit = Chain; }
+}

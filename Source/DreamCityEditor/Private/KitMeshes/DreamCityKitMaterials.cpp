@@ -63,6 +63,7 @@ namespace DreamCity::KitMeshes
 		const FName NightShareName(TEXT("NightShare"));
 		const FName NightColourName(TEXT("NightColour"));
 		const FName NightGroupName(TEXT("NightGroup"));
+		const FName NightTintName(TEXT("NightTint"));
 		const FName GrimyName(TEXT("Grimy"));
 		const FName GrimeHeightName(TEXT("GrimeHeight"));
 		const FName LedgeDustName(TEXT("LedgeDust"));
@@ -397,12 +398,18 @@ namespace DreamCity::KitMeshes
 			Lit.Grimy = 0.0f;
 			return Lit;
 		};
+		// And a brand's letters: white neon, painted and lit in the colour its corners carry -- a brand's own, muted -- a
+		// little brighter, so a muted colour still reads at night (DreamCity::Brands).
+		FSurfaceLook Brand = Neon(FColor::White);
+		Brand.NightTint = 1.0f;
+		Brand.NightGlow = 18.0f;
 		return {
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"), Neon(FColor(58, 198, 186)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), Neon(FColor(228, 96, 156)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), Neon(FColor(240, 236, 226)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonBrand"), Brand },
 		};
 	}
 
@@ -844,7 +851,12 @@ namespace DreamCity::KitMeshes
 				Added.InputName = Input.Key;
 				Added.Input.Connect(0, Input.Value);
 			}
-			Glow = Sum(Glow, Product(Product(Product(LitColour, Scalar(NightGlowName, 0.0f)), Lit), Bright));
+			// Tinted by its corners' colour as much as NightTint says: a brand's letters lit in its colour.
+			UMaterialExpressionLinearInterpolate* Tinted = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+			Connect(LitColour, Tinted, TEXT("A"));
+			Connect(Product(LitColour, Make(UMaterialExpressionVertexColor::StaticClass())), Tinted, TEXT("B"));
+			Connect(Scalar(NightTintName, 0.0f), Tinted, TEXT("Alpha"));
+			Glow = Sum(Glow, Product(Product(Product(Tinted, Scalar(NightGlowName, 0.0f)), Lit), Bright));
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(Glow, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Rougher, FString(), MP_Roughness);
@@ -1294,6 +1306,10 @@ namespace DreamCity::KitMeshes
 			if (Look.NightGroup != DreamCity::Night::WindowGroup)
 			{
 				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightGroupName), Look.NightGroup);
+			}
+			if (Look.NightTint > 0.0f)
+			{
+				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightTintName), Look.NightTint);
 			}
 			Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(NightColourName), FLinearColor::FromSRGBColor(Look.NightColour));
 		}
