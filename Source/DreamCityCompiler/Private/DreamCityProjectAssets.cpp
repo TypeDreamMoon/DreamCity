@@ -1,7 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "DreamCityData.h"
 #include "DreamCityLevelFingerprint.h"
+#include "DreamCityLog.h"
+#include "Engine/Texture2D.h"
 #include "DreamCityLevelPlots.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityLevelZones.h"
@@ -252,5 +255,66 @@ namespace DreamCity::Project
 			return Found;
 		}
 		return NewObject<UDreamCityData>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+	}
+
+	UTexture2D* KeepWordAtlas(UDreamCityData& Data, const DreamCity::Words::FAtlas& Laid)
+	{
+#if WITH_EDITOR
+		if (Laid.Cells.IsEmpty())
+		{
+			Data.WordAtlas.Reset();
+			Data.WordAtlasFingerprint = 0;
+			return nullptr;
+		}
+		const UPackage* Owner = Data.GetOutermost();
+		if (!Owner || Owner == GetTransientPackage())
+		{
+			return nullptr;
+		}
+		const uint64 Print = DreamCity::Words::Fingerprint(Laid.Cells);
+		const FString Path = Owner->GetName() + TEXT("_Words");
+		const FString Name = FPackageName::GetShortName(Path);
+		UTexture2D* Atlas = FindObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name));
+		if (!Atlas && FPackageName::DoesPackageExist(Path))
+		{
+			Atlas = LoadObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		const bool bNew = Atlas == nullptr;
+		if (bNew)
+		{
+			UPackage* Package = CreatePackage(*Path);
+			Package->FullyLoad();
+			Atlas = NewObject<UTexture2D>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+		}
+		// Drawn from the same words, faces and drawer, and there: as it is.
+		if (bNew || Print != Data.WordAtlasFingerprint || Atlas->Source.GetSizeX() != Laid.Width || Atlas->Source.GetSizeY() != Laid.Height)
+		{
+			const double Started = FPlatformTime::Seconds();
+			DreamCity::Words::FAtlas Drawn = Laid;
+			DreamCity::Words::Draw(Drawn);
+			Atlas->PreEditChange(nullptr);
+			Atlas->Source.Init(Drawn.Width, Drawn.Height, 1, 1, TSF_G8, Drawn.Texels.GetData());
+			// One channel of distance, read as it is.
+			Atlas->SRGB = false;
+			Atlas->CompressionSettings = TC_Alpha;
+			Atlas->AddressX = TA_Clamp;
+			Atlas->AddressY = TA_Clamp;
+			Atlas->PostEditChange();
+			Atlas->MarkPackageDirty();
+			if (bNew)
+			{
+				FAssetRegistryModule::AssetCreated(Atlas);
+			}
+			UE_LOG(LogDreamCity, Display, TEXT("Drew %d words into %s, %d by %d, in %.2f s"), Drawn.Cells.Num(), *Path, Drawn.Width, Drawn.Height, FPlatformTime::Seconds() - Started);
+		}
+		if (Data.WordAtlas.Get() != Atlas || Data.WordAtlasFingerprint != Print)
+		{
+			Data.WordAtlas = Atlas;
+			Data.WordAtlasFingerprint = Print;
+		}
+		return Atlas;
+#else
+		return nullptr;
+#endif
 	}
 }

@@ -787,6 +787,16 @@ public:
 	UPROPERTY()
 	FDreamCityExpansion Expansion;
 
+	/** Its atlas of words (DreamCity::Words; FDreamCityExpansion::Words), as the editor saved it beside it when it baked it:
+	 *  what its signs' and its ads' quads read their words from. None where it was baked with none. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TSoftObjectPtr<UTexture2D> WordAtlas;
+
+	/** What its atlas of words was drawn from (DreamCity::Words::Fingerprint): a bake that lays out the same words does not
+	 *  draw them again. */
+	UPROPERTY()
+	uint64 WordAtlasFingerprint = 0;
+
 	/** Resources runtime drawing may load. Kept as real soft references outside the bulk data so the cooker follows
 	 *  them even when no baked cell actor references their meshes or materials. */
 	UPROPERTY()

@@ -1050,6 +1050,8 @@ namespace DreamCity::Project
 		Out.Expansion.Brands = Brands;
 		Out.Expansion.Adverts = AdvertTables;
 		Out.Expansion.Words = Built.Words.Cells;
+		// Its atlas of words beside it, drawn again where what it is drawn of changed.
+		KeepWordAtlas(Out, Built.Words);
 		Out.Expansion.Sort();
 		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground
 		// taken out of the lots' pieces and the dressing's, and kept by identity, so that a lot grown again lays none of it

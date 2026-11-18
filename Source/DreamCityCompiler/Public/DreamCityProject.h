@@ -22,6 +22,7 @@ struct FDreamCityBuildingTarget;
 struct FDreamCityPlacedPiece;
 class UDreamCityData;
 class UDreamCityOverrides;
+class UTexture2D;
 class UWorld;
 
 // A city and everything it names, compiled together: the .dct, the .dcg grammars it imports, the .dck kits those name.
@@ -360,6 +361,14 @@ namespace DreamCity::Project
 
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);
+
+	/**
+	 * A city's atlas of words beside its asset, "<asset>_Words", its words as Laid lays them out (DreamCity::Words): drawn
+	 * again, and the asset's WordAtlas and WordAtlasFingerprint set, where what it is drawn from has changed or it is not
+	 * there; left as it is where it has not. None for a city that writes no words, its WordAtlas emptied, or for an asset in
+	 * no package of its own. Its package is left dirty for whoever saves the city's. The bake keeps it so; editor only.
+	 */
+	DREAMCITYCOMPILER_API UTexture2D* KeepWordAtlas(UDreamCityData& Data, const DreamCity::Words::FAtlas& Laid);
 
 	/** The overrides asset at a package path: the one saved there, or a new, empty one. */
 	DREAMCITYCOMPILER_API UDreamCityOverrides* LoadOrCreateOverrides(const FString& Path);

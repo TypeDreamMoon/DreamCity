@@ -2176,6 +2176,11 @@ void UDreamCityData::RebuildRuntimeAssets()
 	{
 		AddMesh(Piece.Mesh);
 	}
+	// What its quads of words read their words from.
+	if (!WordAtlas.IsNull())
+	{
+		Assets.Add(WordAtlas.ToSoftObjectPath());
+	}
 	RuntimeAssets = Assets.Array();
 	RuntimeAssets.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });
 }

@@ -439,4 +439,44 @@ bool FDreamCityWordsLeftTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsKeptTest, "DreamCity.Words.ACitysAtlasIsKeptBesideItAndDrawnAgainOnlyWhenItsWordsChange",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsKeptTest::RunTest(const FString& Parameters)
+{
+	const FString Path = TEXT("/Temp/DreamCityWords/City_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UDreamCityData* Data = NewObject<UDreamCityData>(CreatePackage(*Path), *FPackageName::GetShortName(Path), RF_Public | RF_Standalone);
+	const TStrongObjectPtr<UDreamCityData> Held(Data);
+	const FAtlas Laid = Lay({ Word(TEXT("Brindlo"), EDreamCityBrandFont::Condensed), Word(TEXT("花ミヌエ"), EDreamCityBrandFont::CJK, true) });
+	UTexture2D* Atlas = DreamCity::Project::KeepWordAtlas(*Data, Laid);
+	if (!TestTrue(TEXT("drawn beside the city, as big as its words laid out, one channel of distance"), Atlas && Atlas->GetOutermost()->GetName() == Path + TEXT("_Words")
+		&& Atlas->Source.GetSizeX() == Laid.Width && Atlas->Source.GetSizeY() == Laid.Height && Atlas->Source.GetFormat() == TSF_G8 && !Atlas->SRGB))
+	{
+		return false;
+	}
+	TestTrue(TEXT("and the city keeps it, with what it is drawn from"), Data->WordAtlas.Get() == Atlas && Data->WordAtlasFingerprint == Fingerprint(Laid.Cells));
+	TArray64<uint8> Texels;
+	Atlas->Source.GetMipData(Texels, 0);
+	FAtlas Drawn = Laid;
+	Draw(Drawn);
+	TestTrue(TEXT("its texels the words' distances"), Texels.Num() == Drawn.Texels.Num() && FMemory::Memcmp(Texels.GetData(), Drawn.Texels.GetData(), Texels.Num()) == 0);
+
+	// The same words again: as it is. Another word: drawn again. None: the city keeps none.
+	UPackage* Package = Atlas->GetOutermost();
+	TestTrue(TEXT("left for the city's saving to save"), Package->IsDirty());
+	Package->SetDirtyFlag(false);
+	TestTrue(TEXT("the same words, not drawn again"), DreamCity::Project::KeepWordAtlas(*Data, Laid) == Atlas && !Package->IsDirty());
+	const FAtlas Other = Lay({ Word(TEXT("Brindle"), EDreamCityBrandFont::Condensed) });
+	TestTrue(TEXT("another word, drawn again in the same asset"), DreamCity::Project::KeepWordAtlas(*Data, Other) == Atlas && Package->IsDirty()
+		&& Data->WordAtlasFingerprint == Fingerprint(Other.Cells));
+	Package->SetDirtyFlag(false);
+	TestTrue(TEXT("no words, none kept"), DreamCity::Project::KeepWordAtlas(*Data, FAtlas()) == nullptr && Data->WordAtlas.IsNull() && Data->WordAtlasFingerprint == 0);
+	// An asset of no package of its own draws none.
+	const TStrongObjectPtr<UDreamCityData> Loose(NewObject<UDreamCityData>());
+	TestTrue(TEXT("an asset in no package of its own, none"), DreamCity::Project::KeepWordAtlas(*Loose, Laid) == nullptr && Loose->WordAtlas.IsNull());
+	return true;
+}
+#endif
+
 #endif

@@ -16,6 +16,7 @@
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
 #include "Engine/Level.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -370,6 +371,11 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	Data->MarkPackageDirty();
 	if (!SaveAsset(*Data))
+	{
+		return 1;
+	}
+	// And its atlas of words beside it, where the bake drew it again.
+	if (UTexture2D* Atlas = Data->WordAtlas.Get(); Atlas && Atlas->GetOutermost()->IsDirty() && !SaveAsset(*Atlas))
 	{
 		return 1;
 	}
