@@ -1223,7 +1223,10 @@ profiles mark a face for one, and its pictures are those of the adverts tables i
 `Adverts = (TownAds, TownAds2);`, tables its imports hold (Grammar.md, Adverts tables), each the pictures of one atlas, each
 picture a brand's of its brands table. The city keeps them in the order it names them, those of its own `Brands` alone -- an
 ad's words are its brand's -- with the asset, so a city grown at run time shows what the bake showed
-(`FDreamCityExpansion::Adverts`).
+(`FDreamCityExpansion::Adverts`). The plugin's `Tools/Ads` makes a table's pictures with an image model and packs them into an
+atlas with the table that names them, and `UnrealEditor-Cmd <project> -run=DreamCityAdAtlas -Png=<file> -Package=/Game/Ads/T_<name>
+-Columns=8 -Rows=4 -Pad=16` brings the atlas into a project with the materials its pictures are drawn in beside it
+(`Tools/Ads/README.md`).
 
 Each face marked `point("ad", Size = (w, h))` (Grammar.md, Ads) shows one picture (`DreamCity::Adverts`,
 `DreamCityAdverts.h`). Of the ads of its tables of a brand of its brands table whose picture's shape is near its own -- the
