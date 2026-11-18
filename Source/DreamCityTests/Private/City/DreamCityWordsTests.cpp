@@ -276,7 +276,7 @@ bool FDreamCityWordsQuadTest::RunTest(const FString& Parameters)
 		{ TEXT("a long word along a fascia"), TEXT("Kettle & Moss"), FVector2D(240.0, 60.0), false },
 		{ TEXT("a short word, its cell wider than its face"), TEXT("Inn"), FVector2D(200.0, 60.0), false },
 		{ TEXT("a short word, its cell narrower"), TEXT("Inn"), FVector2D(300.0, 60.0), false },
-		{ TEXT("an upright blade"), TEXT("花ミヌエ"), FVector2D(50.0, 160.0), true },
+		{ TEXT("an upright blade"), TEXT("\u82B1\u30DF\u30CC\u30A8"), FVector2D(50.0, 160.0), true },
 	};
 	FDreamCityLot Lot;
 	Lot.Seed = 7;
@@ -309,7 +309,7 @@ bool FDreamCityWordsQuadTest::RunTest(const FString& Parameters)
 	}
 
 	// An ad's face: its brand's word over its picture, drawn by the picture's material from the atlas where it has the word.
-	const FString Brands = TEXT("brands Town { brand Hana { Word = \"花ノ灯\"; Category = Florist; Colour = \"#A07A86\"; Font = CJK; }")
+	const FString Brands = TEXT("brands Town { brand Hana { Word = \"\u82B1\u30CE\u706F\"; Category = Florist; Colour = \"#A07A86\"; Font = CJK; }")
 		TEXT(" brand Lumen { Category = Cafe; Colour = \"#A88452\"; Font = Bold; } }");
 	const FString Table = TEXT("adverts TownAds { Brands = Town; Atlas = \"/Game/Ads/T_Ads\"; Grid = (8, 4);")
 		TEXT(" ad Hana { Cells = (2, 3); Shape = (2, 3); Words = (0.08, 0.8, 0.84, 0.15); Ink = \"#F3EFE7\"; }")
@@ -448,7 +448,7 @@ bool FDreamCityWordsKeptTest::RunTest(const FString& Parameters)
 	const FString Path = TEXT("/Temp/DreamCityWords/City_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	UDreamCityData* Data = NewObject<UDreamCityData>(CreatePackage(*Path), *FPackageName::GetShortName(Path), RF_Public | RF_Standalone);
 	const TStrongObjectPtr<UDreamCityData> Held(Data);
-	const FAtlas Laid = Lay({ Word(TEXT("Brindlo"), EDreamCityBrandFont::Condensed), Word(TEXT("花ミヌエ"), EDreamCityBrandFont::CJK, true) });
+	const FAtlas Laid = Lay({ Word(TEXT("Brindlo"), EDreamCityBrandFont::Condensed), Word(TEXT("\u82B1\u30DF\u30CC\u30A8"), EDreamCityBrandFont::CJK, true) });
 	UTexture2D* Atlas = DreamCity::Project::KeepWordAtlas(*Data, Laid);
 	if (!TestTrue(TEXT("drawn beside the city, as big as its words laid out, one channel of distance"), Atlas && Atlas->GetOutermost()->GetName() == Path + TEXT("_Words")
 		&& Atlas->Source.GetSizeX() == Laid.Width && Atlas->Source.GetSizeY() == Laid.Height && Atlas->Source.GetFormat() == TSF_G8 && !Atlas->SRGB))
