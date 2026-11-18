@@ -85,6 +85,14 @@
     {"id": "salviacare_board", "brand": "SalviaCare", "word": "Salvia Care", "category": "Pharmacy", "colour": "#5E8A80", "colour_name": "a calm sage teal", "font": "Sans", "format": "billboard", "zone": "left", "band": "none",
       "subject": "Wide minimal flat vector illustration with subtle paper grain: in the right third a long sprig of sage leaves beside a small amber glass dropper bottle with no label, on a plain warm off-white background." },
     {"id": "marrowby_board", "brand": "Marrowby", "word": "Marrowby", "category": "Grocer", "colour": "#7A8A58", "colour_name": "a soft olive green", "font": "Bold", "format": "billboard", "zone": "left", "band": "none",
-      "subject": "Wide photograph: across the right half a long wooden market table of fresh produce in plain unmarked crates, leeks, small apples, carrots with their tops and cabbages, soft daylight, a pale plain wall behind." }
+      "subject": "Wide photograph: across the right half a long wooden market table of fresh produce in plain unmarked crates, leeks, small apples, carrots with their tops and cabbages, soft daylight, a pale plain wall behind." },
+    {"id": "mistwick_c", "brand": "Mistwick", "word": "Mistwick", "category": "Cafe", "colour": "#7C7A9A", "colour_name": "a muted lavender grey", "font": "Sans", "format": "poster", "zone": "top", "band": "none",
+      "subject": "Soft watercolour illustration: a quiet corner cafe table by a fogged window, a plain white cup and saucer of coffee and a small plain pastry plate, lavender morning mist outside, calm empty upper area." },
+    {"id": "inkwellrow_c", "brand": "InkwellRow", "word": "Inkwell Row", "category": "Books", "colour": "#6E6A58", "colour_name": "a muted olive grey", "font": "Sans", "format": "poster", "zone": "top", "band": "none",
+      "subject": "Soft photograph: a reading nook, a worn armchair beside a tall wooden shelf of books with plain unmarked spines, warm lamp light, a folded blanket, a calm pale wall above, nothing written anywhere." },
+    {"id": "crustwell_board", "brand": "Crustwell", "word": "Crustwell", "category": "Bakery", "colour": "#A0785F", "colour_name": "a warm crust brown", "font": "Italic", "format": "billboard", "zone": "left", "band": "none",
+      "subject": "Wide warm photograph: across the right half a rustic wooden board of freshly baked round loaves and twisted pastries, a scatter of flour, a plain linen cloth, a soft plain cream wall behind, empty calm left half." },
+    {"id": "bowlwright_board", "brand": "Bowlwright", "word": "Bowlwright", "category": "Noodles", "colour": "#9A5A48", "colour_name": "a muted terracotta red", "font": "Bold", "format": "billboard", "zone": "left", "band": "none",
+      "subject": "Wide flat illustration with soft grain: in the right third a plain ceramic bowl of noodles in clear broth with green onions and a soft egg, plain wooden chopsticks resting on it, a light warm sand ground, empty calm left two thirds." }
   ]
 }
