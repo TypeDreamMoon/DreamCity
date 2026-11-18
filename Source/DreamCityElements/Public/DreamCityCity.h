@@ -697,6 +697,11 @@ struct FDreamCityDefinition
 	 *  does, which for splines("...") draws several. Empty in a definition made in code. */
 	TMap<FGuid, FDreamCitySourcePosition> DrawnAt;
 
+	/** What the .dct calls each of them, by source GUID: the statement's name -- with the spline's own after it where the
+	 *  statement reads a spline -- a small road's spline, or a block's name and the label of the way it draws. Empty in a
+	 *  definition made in code. */
+	TMap<FGuid, FString> DrawnNames;
+
 	/** Named areas the expressions measure from, cm, closed rings. */
 	TMap<FName, TArray<FVector2D>> Areas;
 

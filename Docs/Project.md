@@ -42,7 +42,8 @@ built city says how long its layout, its buildings and its streets took (`Layout
 roads and junctions, roads left out, landmarks in the way (`Layout.md`, `Roads.md`, `City.md`) -- is said against the
 `.dct`, at the statement making the first of the things it is about that the file makes; its identities stay as they
 are. `DreamCity::BuildCity` notes what of the definition each road and block came from (`FDreamCityOrigins`), and the
-`.dct` compile where it says each (`FDreamCityDefinition::DrawnAt`, the districts' and landmarks' positions):
+`.dct` compile where it says each (`FDreamCityDefinition::DrawnAt`, the districts' and landmarks' positions) and what it
+calls each road it draws (`DrawnNames`):
 
 | What a diagnostic is about | Where it is said |
 | --- | --- |
