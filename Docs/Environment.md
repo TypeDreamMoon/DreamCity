@@ -101,3 +101,15 @@ What holds the hour where it is set depends on the world. With no city clock -- 
 clock then set to it. A level that
 drives `MPC_DreamCity` itself turns `bSetMaterials` off, as before, and sets `Hour` with `Night` -- the night `FromHour`
 gives -- so the windows are lit by the same hour.
+
+**How much light, and whose.** What a city gives at night is measured as the light it sends out, lumens: of each face lit at
+night, pi times its glow -- read as a luminance, nits -- times its area, the share of it lit at the hour (a window as the hour
+and what it is for say, `Kits.md`, Lit windows; anything else its material's `NightShare`) and the city's factor for what it
+is (`Runtime.md`, By night); and of each light the night stands, 4 pi times its candelas times the city's factor -- every
+street lamp's and every light over a shop's front, as if all of them stood. Counted so, at ten at night and each factor 1,
+the street lamps give 21% of the island's light and 21% of the night town's shopping street's (`@dreamcity/cities/Night`),
+and the shops and their signs more than the windows in both (3.2 against 0.8 million lumens, and 0.59 against 0.18); in the
+night town's homes, as in homes anywhere, the street lamps give most of it, 69%
+(`DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). It is a measure of the share of each, not of how
+bright any of it looks: the lights stand as bright as lamps are, while the faces' glows are set for the view, a little
+brighter than they would be at the darkness the view's exposure sets.

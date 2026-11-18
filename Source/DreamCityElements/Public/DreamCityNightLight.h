@@ -9,7 +9,9 @@
  * How brightly a city gives light at night, as its .dct says (Night = night(...); Runtime.md, By night): the shops -- their
  * lit fronts, signs, screens and lightboxes -- the windows of the buildings, and the street lamps, each a factor of the light
  * the library's materials give it, and the lights standing near the view by night as much; and how many of those lights are
- * the shops' own. Each 1, the light as the library's materials and the night component give it, unless the city says.
+ * the shops' own. Each 1, the light as the library's materials and the night component give it, unless the city says: the
+ * street lamps a fifth of a city's light at ten at night and the shops more than the windows (Environment.md, How much
+ * light, and whose).
  */
 USTRUCT(BlueprintType)
 struct DREAMCITYELEMENTS_API FDreamCityNightLight

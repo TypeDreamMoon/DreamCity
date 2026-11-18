@@ -1,18 +1,27 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // How brightly a city gives light at night (FDreamCityNightLight): as its .dct says, given the materials by its night
-// component, and the lights it stands shared between the street lamps and the shops' fronts.
+// component, and the lights it stands shared between the street lamps and the shops' fronts; and, as the library lights its
+// towns, the street lamps a tenth to a quarter of the light, the shops and their signs more than the windows.
 
 #include "Components/PointLightComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityDckCompiler.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityNight.h"
+#include "DreamCityProject.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
+#include "Materials/MaterialInterface.h"
+#include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "StaticMeshAttributes.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -125,6 +134,254 @@ bool FDreamCityNightLightBudgetTest::RunTest(const FString& Parameters)
 	Night.Refresh(FVector(-500.0, 0.0, 200.0));
 	TestEqual(TEXT("no shops' where it says none"), Night.ShopLightsShown(), 0);
 	TestEqual(TEXT("the street's all of them"), Night.LightsShown(), 5);
+	return true;
+}
+
+namespace DreamCityNightLightTests
+{
+	/** Mesh bounds from the assets. */
+	class FAssetMeshes final : public IDreamCityDckMeshes
+	{
+	public:
+		virtual bool Bounds(const FString& Path, FBox& OutBounds) const override
+		{
+			const FString Object = Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (Mesh)
+			{
+				OutBounds = Mesh->GetBoundingBox();
+			}
+			return Mesh != nullptr;
+		}
+	};
+
+	template <typename Type>
+	Type* Load(const FString& Path)
+	{
+		const FString Object = Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
+		return LoadObject<Type>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	/** How a material lights at night: how brightly, the share of its pieces lit where they are no window, and what it is. */
+	struct FGlow
+	{
+		float Glow = 0.0f;
+		float Share = 1.0f;
+		float Group = DreamCity::Night::WindowGroup;
+	};
+
+	FGlow GlowOf(const UMaterialInterface* Material)
+	{
+		FGlow Out;
+		if (Material)
+		{
+			Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGlow")), Out.Glow);
+			Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightShare")), Out.Share);
+			Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGroup")), Out.Group);
+		}
+		return Out;
+	}
+
+	/**
+	 * The light a city gives at an hour of the night, lumens, as its materials and its night component give it: of each face
+	 * lit, pi times its glow -- a luminance, nits -- times its area, m2, the share of it lit and the city's factor for what it
+	 * is; and of each light the night stands, 4 pi times its candelas times the city's factor -- every street lamp's and every
+	 * shop's, as if all of them stood, as all of them are lit.
+	 */
+	struct FLight
+	{
+		double Shops = 0.0;
+		double Windows = 0.0;
+		double Lamps = 0.0;
+
+		double Total() const
+		{
+			return Shops + Windows + Lamps;
+		}
+
+		void Add(const FDreamCityNightLight& City, const FGlow& Glow, const FVector3f& Window, const double LitArea)
+		{
+			const double Light = UE_DOUBLE_PI * LitArea * Glow.Glow * DreamCity::Night::GlowOf(City, Glow.Group, Window);
+			(Glow.Group >= 1.5f || (Glow.Group < 0.5f && Window.X >= 1.5f && Window.X < 2.5f) ? Shops : Glow.Group >= 0.5f ? Lamps : Windows) += Light;
+		}
+	};
+
+	/** Each lit material slot of Mesh, as drawn with Materials, and its triangles' corners. */
+	struct FLitSection
+	{
+		FGlow Glow;
+		TArray<FVector3f> Triangles;
+	};
+
+	TArray<FLitSection> LitSections(const UStaticMesh& Mesh, const TArray<FString>& Materials)
+	{
+		TArray<FLitSection> Out;
+		const FMeshDescription* Description = Mesh.GetMeshDescription(0);
+		if (!Description)
+		{
+			return Out;
+		}
+		const FStaticMeshConstAttributes Attributes(*Description);
+		const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		const TPolygonGroupAttributesConstRef<FName> Slots = Attributes.GetPolygonGroupMaterialSlotNames();
+		TMap<int32, int32> SectionOf;
+		for (const FTriangleID Triangle : Description->Triangles().GetElementIDs())
+		{
+			const int32 Slot = Mesh.GetMaterialIndex(Slots[Description->GetTrianglePolygonGroup(Triangle)]);
+			const int32* Found = SectionOf.Find(Slot);
+			if (!Found)
+			{
+				const FString Override = Materials.IsValidIndex(Slot) ? Materials[Slot] : FString();
+				FLitSection Section;
+				Section.Glow = GlowOf(!Override.IsEmpty() ? Load<UMaterialInterface>(Override) : Mesh.GetMaterial(Slot));
+				Found = &SectionOf.Add(Slot, Section.Glow.Glow > 0.0f ? Out.Add(Section) : INDEX_NONE);
+			}
+			if (*Found != INDEX_NONE)
+			{
+				for (const FVertexInstanceID Corner : Description->GetTriangleVertexInstances(Triangle))
+				{
+					Out[*Found].Triangles.Add(Positions[Description->GetVertexInstanceVertex(Corner)]);
+				}
+			}
+		}
+		return Out;
+	}
+
+	double AreaOf(TConstArrayView<FVector> Corners)
+	{
+		double Area = 0.0;
+		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+		{
+			Area += 0.5 * FVector::CrossProduct(Corners[Index + 1] - Corners[Index], Corners[Index + 2] - Corners[Index]).Size() / 10000.0;
+		}
+		return Area;
+	}
+
+	FLight LightOf(const UDreamCityData& Data, const double Hour, TFunction<bool(const FVector&)> Within = nullptr)
+	{
+		FLight Out;
+		if (!Within)
+		{
+			Within = [](const FVector&) { return true; };
+		}
+		const FDreamCityNightLight& City = Data.NightLight;
+		const auto Groups = [&Out, &City, Hour, &Within](const TArray<FDreamCityInstanceGroup>& Instances)
+		{
+			for (const FDreamCityInstanceGroup& Group : Instances)
+			{
+				const UStaticMesh* Mesh = Group.Mesh.IsEmpty() ? nullptr : Load<UStaticMesh>(Group.Mesh);
+				for (const FLitSection& Section : Mesh ? LitSections(*Mesh, Group.Materials) : TArray<FLitSection>())
+				{
+					for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+					{
+						const FVector3f Window = Group.Lights.IsValidIndex(Index) ? Group.Lights[Index] : FVector3f::ZeroVector;
+						const float Rise = Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index].Y : 0.0f;
+						// A window lit as the hour says, else the share of the material's pieces lit.
+						const double Lit = Window.X >= 0.5f ? (DreamCity::Night::WindowLit(Window, Rise, Hour) ? 1.0 : 0.0) : Section.Glow.Share;
+						if (Lit > 0.0 && Within(Group.Transforms[Index].GetLocation()))
+						{
+							TArray<FVector> Corners;
+							for (const FVector3f& Corner : Section.Triangles)
+							{
+								Corners.Add(Group.Transforms[Index].TransformPosition(FVector(Corner)));
+							}
+							Out.Add(City, Section.Glow, Window, Lit * AreaOf(Corners));
+						}
+					}
+				}
+			}
+		};
+		Groups(Data.Instances);
+		Groups(Data.StreetPieces);
+		for (const FDreamCitySurfaceMesh& Surface : Data.Surfaces)
+		{
+			const FGlow Glow = GlowOf(Surface.Material.IsEmpty() ? nullptr : Load<UMaterialInterface>(Surface.Material));
+			if (Glow.Glow > 0.0f)
+			{
+				TArray<FVector> Corners;
+				for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+				{
+					if (Within(FVector(Surface.Positions[Surface.Indices[Index]])))
+					{
+						for (int32 Corner = 0; Corner < 3; ++Corner)
+						{
+							Corners.Add(FVector(Surface.Positions[Surface.Indices[Index + Corner]]));
+						}
+					}
+				}
+				Out.Add(City, Glow, FVector3f::ZeroVector, Glow.Share * AreaOf(Corners));
+			}
+		}
+		// The lights the night stands, at their candelas, every one.
+		const UDreamCityNightComponent* Night = GetDefault<UDreamCityNightComponent>();
+		for (const FDreamCityPoint& Point : Data.Points)
+		{
+			if (Point.HasTag(DreamCity::PointTags::Light) && Within(Point.Location))
+			{
+				(Point.Lot.IsValid() ? Out.Shops : Out.Lamps) += 4.0 * UE_DOUBLE_PI * (Point.Lot.IsValid() ? Night->ShopIntensity * City.Shops : Night->Intensity * City.Lamps);
+			}
+		}
+		return Out;
+	}
+
+	/** A library city, compiled, built and baked with its meshes. */
+	UDreamCityData* Baked(FAutomationTestBase& Test, const TCHAR* Package)
+	{
+		const FAssetMeshes Meshes;
+		FDreamCityProjectSources Sources;
+		Sources.Meshes = &Meshes;
+		FString File;
+		FDreamCityPackages::Default().Resolve(Package, TEXT(".dct"), File);
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(File, Sources);
+		if (City.HasErrors())
+		{
+			for (const FDreamCityDiagnostic& Each : City.Diagnostics)
+			{
+				Test.AddInfo(Each.Message);
+			}
+			Test.AddError(FString::Printf(TEXT("%s compiles"), Package));
+			return nullptr;
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString& Path) { return Load<UStaticMesh>(Path) != nullptr; });
+		return Data;
+	}
+}
+
+using namespace DreamCityNightLightTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLightShareTest, "DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightLightShareTest::RunTest(const FString& Parameters)
+{
+	// At ten at night, as the library lights it: on the island as a whole, and along the night town's shopping street --
+	// between the streets behind it, 50 m either side -- the street lamps a tenth to a quarter of the light, the shops and
+	// their signs more than the windows. The night town's homes, as homes are, are lit mostly by their street lamps: said.
+	const auto Say = [this](const TCHAR* What, const FLight& Light)
+	{
+		const double Lamps = Light.Total() > 0.0 ? Light.Lamps / Light.Total() : 0.0;
+		AddInfo(FString::Printf(TEXT("%s at 22: shops %.0f lm, windows %.0f lm, lamps %.0f lm (%.2f)"), What, Light.Shops, Light.Windows, Light.Lamps, Lamps));
+		return Lamps;
+	};
+	const auto Held = [this](const TCHAR* What, const FLight& Light, const double Lamps)
+	{
+		TestTrue(FString::Printf(TEXT("%s: the street lamps a tenth to a quarter of its light (%.2f)"), What, Lamps), Lamps >= 0.10 && Lamps <= 0.25);
+		TestTrue(FString::Printf(TEXT("%s: the shops and their signs more than the windows"), What), Light.Shops > Light.Windows);
+	};
+	if (const TStrongObjectPtr<UDreamCityData> Island(Baked(*this, TEXT("@dreamcity/cities/Island"))); Island)
+	{
+		const FLight Light = LightOf(*Island, 22.0);
+		Held(TEXT("the island"), Light, Say(TEXT("the island"), Light));
+	}
+	if (const TStrongObjectPtr<UDreamCityData> Town(Baked(*this, TEXT("@dreamcity/cities/Night"))); Town)
+	{
+		const FLight Street = LightOf(*Town, 22.0, [](const FVector& At) { return FMath::Abs(At.Y) < 5000.0; });
+		Held(TEXT("the night town's shopping street"), Street, Say(TEXT("the night town's shopping street"), Street));
+		Say(TEXT("the night town's homes"), LightOf(*Town, 22.0, [](const FVector& At) { return FMath::Abs(At.Y) >= 5000.0; }));
+		Say(TEXT("the night town"), LightOf(*Town, 22.0));
+	}
 	return true;
 }
 
