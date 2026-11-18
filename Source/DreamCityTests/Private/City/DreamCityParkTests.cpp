@@ -3,12 +3,15 @@
 // Parks and plazas: on ground of its own, a park on a slope cut into level terraces a step apart, together covering it, each
 // near the ground it stands on, a flight of steps down between each two and ramps where a run holds one, drawn level with
 // walls between; and the open ground dressed with the city's grammars, each terrace as a lot of its own at its height, a
-// plaza on flat ground at its land's, nothing kept that the grammar puts off the ground, and nothing at its edges laid on the
-// streets round it.
+// plaza on flat ground at its land's, nothing kept that the grammar puts off the ground, nothing at its edges laid on the
+// streets round it, a piece the cut at the street lines leaves with points a hair apart dressed as any other, and what its
+// grammar says said with the city's diagnostics, at the city's naming of it.
 
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
+#include "DreamCityGroundDressing.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLots.h"
 #include "DreamCityParks.h"
 #include "DreamCityProject.h"
 #include "DreamCityTerrain.h"
@@ -70,6 +73,19 @@ grammar Rims(Kit = "@dreamcity/kits/Box")
 }
 )DCG");
 
+	/** A grammar for open ground that goes wrong on every piece of it: an inset that leaves nothing, and a rule that names
+	 *  itself. */
+	const TCHAR* const Amiss = TEXT(R"DCG(
+grammar Amiss(Kit = "@dreamcity/kits/Box")
+{
+    Lot    -> Paving Inner Deeper
+    Paving -> poly(Material = "/Game/M_Paving")
+    Inner  -> offset(-100m) Gone
+    Gone   -> poly(Material = "/Game/M_Grass")
+    Deeper -> Deeper
+}
+)DCG");
+
 	FDreamCityCompiledCity Compile(FAutomationTestBase& Test, const FString& Terraces, const FString& Dress, const FString& Kind = TEXT("Park"), const bool bFlat = false)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
@@ -79,7 +95,7 @@ grammar Rims(Kit = "@dreamcity/kits/Box")
 			Text = Text.Replace(TEXT("Ground = Height(dist(Foot) * 0.08);"), TEXT(""));
 		}
 		Files.Texts.Add(TEXT("Cities/Terraced.dct"), Text);
-		Files.Texts.Add(TEXT("Lib/grammars/Grove.dcg"), FString(Grove) + Rims);
+		Files.Texts.Add(TEXT("Lib/grammars/Grove.dcg"), FString(Grove) + Rims + Amiss);
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Terraced.dct"), DreamCityTests::SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -405,6 +421,149 @@ bool FDreamCityOpenInsideTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: paved"), Kind), Polygons >= 1);
 		TestEqual(FString::Printf(TEXT("%s: and its paving on no street"), Kind), PolygonsOnStreets, 0);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOpenTidiedTest, "DreamCity.City.Parks.APieceOfOpenGroundTheCutLeavesPointsAHairApartIsDressed",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOpenTidiedTest::RunTest(const FString& Parameters)
+{
+	// The plazas cut at their blocks' street lines, each of those lines with a point two thousandths of a millimetre on from
+	// its first -- as where two boundaries all but meet -- and one straight on halfway along its second edge: each piece the
+	// cut leaves is dressed as it is without them, not refused for an edge no grammar takes, and has neither.
+	const FDreamCityCompiledCity City = Compile(*this, TEXT(""), TEXT("PlazaGrammar = Grove;"), TEXT("Plaza"), /*bFlat=*/true);
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityLayout Plain = DreamCity::Project::BuildCity(City).Layout;
+	FDreamCityLayout Haired = Plain;
+	int32 Hairs = 0;
+	for (FDreamCityBlockLand& Land : Haired.BlockLand)
+	{
+		for (FDreamCityArea& Area : Land.Land)
+		{
+			TArray<FVector2D>& Ring = Area.Outer.Points;
+			if (Ring.Num() >= 3)
+			{
+				Ring.Insert((Ring[1] + Ring[2]) * 0.5, 2);
+				Ring.Insert(Ring[0] + (Ring[1] - Ring[0]).GetSafeNormal() * 2.0e-4, 1);
+				++Hairs;
+			}
+		}
+	}
+	if (!TestTrue(TEXT("street lines to put the points on"), Hairs > 0))
+	{
+		return false;
+	}
+	const auto GrammarOf = [&City](const FName Grammar) { return City.Grammars.Find(Grammar); };
+	const auto KitOf = [&City](const FString& Kit) { return City.Kits.Find(Kit); };
+	const TArray<FDreamCityDressedStreet> Before = DreamCity::DressOpenGround(Plain, City.Definition, GrammarOf, KitOf);
+	const TArray<FDreamCityDressedStreet> After = DreamCity::DressOpenGround(Haired, City.Definition, GrammarOf, KitOf);
+	if (!TestTrue(TEXT("plazas dressed"), Before.Num() >= Plain.Plazas.Num()) || !TestEqual(TEXT("the same pieces"), After.Num(), Before.Num()))
+	{
+		return false;
+	}
+	int32 Refused = 0;
+	int32 Undressed = 0;
+	int32 Kept = 0;
+	for (int32 Index = 0; Index < After.Num(); ++Index)
+	{
+		const FDreamCityDressedStreet& Was = Before[Index];
+		const FDreamCityDressedStreet& Is = After[Index];
+		for (const FDreamCityDiagnostic& Diagnostic : Is.Output.Diagnostics)
+		{
+			Refused += Diagnostic.Code == TEXT("DCG5001") ? 1 : 0;
+		}
+		Undressed += Is.Lot != Was.Lot || Is.Output.Instances.Num() != Was.Output.Instances.Num() || Is.Output.Polygons.Num() != Was.Output.Polygons.Num() ? 1 : 0;
+		const int32 Points = Is.Ground.Rings.IsEmpty() ? 0 : Is.Ground.Rings[0].Num();
+		Kept += Points != (Was.Ground.Rings.IsEmpty() ? 0 : Was.Ground.Rings[0].Num()) ? 1 : 0;
+	}
+	TestEqual(TEXT("no piece refused for an edge too short"), Refused, 0);
+	TestEqual(TEXT("each dressed as it is without the points"), Undressed, 0);
+	TestEqual(TEXT("and without them"), Kept, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOpenSaidTest, "DreamCity.City.Parks.WhatOpenGroundsGrammarSaysIsSaidAtTheCitysNamingOfIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOpenSaidTest::RunTest(const FString& Parameters)
+{
+	// A grammar for the plazas that goes wrong on them: what it says is said with the city's diagnostics, as hard as it said
+	// it, at the city's PlazaGrammar, its own place before the message; each thing once, naming every piece it was met on.
+	const FDreamCityCompiledCity City = Compile(*this, TEXT(""), TEXT("PlazaGrammar = Amiss;"), TEXT("Plaza"), /*bFlat=*/true);
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FString Before = FString(Slope).Left(FString(Slope).Find(TEXT("{Dress}")));
+	int32 Line = 1;
+	for (const TCHAR Each : Before)
+	{
+		Line += Each == TEXT('\n') ? 1 : 0;
+	}
+	// At the grammar's name.
+	const int32 Column = Before.Len() - Before.Find(TEXT("\n"), ESearchCase::CaseSensitive, ESearchDir::FromEnd) + FString(TEXT("PlazaGrammar = ")).Len();
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	int32 Grounds = 0;
+	for (const FDreamCityDressedStreet& Street : Built.Streets)
+	{
+		Grounds += Street.IsGround() ? 1 : 0;
+	}
+	if (!TestTrue(TEXT("pieces of ground"), Grounds > 1))
+	{
+		return false;
+	}
+	for (const TCHAR* Code : { TEXT("DCG5010"), TEXT("DCG5040") })
+	{
+		const FDreamCityDiagnostic* Said = nullptr;
+		TSet<FDreamCityId> Pieces;
+		for (const FDreamCityDressedStreet& Street : Built.Streets)
+		{
+			const FDreamCityDiagnostic* Here = Street.IsGround() ? Street.Output.Diagnostics.FindByPredicate([Code](const FDreamCityDiagnostic& Each) { return Each.Code == Code; }) : nullptr;
+			if (Here)
+			{
+				Said = Said ? Said : Here;
+				Pieces.Add(Street.Lot);
+			}
+		}
+		if (FCString::Strcmp(Code, TEXT("DCG5040")) == 0)
+		{
+			TestEqual(TEXT("the rule that names itself met on every piece"), Pieces.Num(), Grounds);
+		}
+		TArray<const FDreamCityDiagnostic*> Heard;
+		for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+		{
+			if (Diagnostic.Code == Code)
+			{
+				Heard.Add(&Diagnostic);
+			}
+		}
+		if (!TestNotNull(FString::Printf(TEXT("%s: said by the grammar"), Code), Said) || !TestEqual(FString::Printf(TEXT("%s: said once with the city's"), Code), Heard.Num(), 1))
+		{
+			continue;
+		}
+		const FDreamCityDiagnostic& Diagnostic = *Heard[0];
+		TestEqual(FString::Printf(TEXT("%s: as hard"), Code), static_cast<int32>(Diagnostic.Severity), static_cast<int32>(Said->Severity));
+		TestEqual(FString::Printf(TEXT("%s: in the city's file"), Code), Diagnostic.File, City.File);
+		TestEqual(FString::Printf(TEXT("%s: at the line of its PlazaGrammar"), Code), Diagnostic.Line, Line);
+		TestEqual(FString::Printf(TEXT("%s: and the column"), Code), Diagnostic.Column, Column);
+		TestTrue(FString::Printf(TEXT("%s: the grammar's place before the message (%s)"), Code, *Diagnostic.Message),
+			Said->Line > 0 && Diagnostic.Message.StartsWith(FString::Printf(TEXT("Grove.dcg:%d:%d: "), Said->Line, Said->Column)));
+		TSet<FDreamCityId> Named;
+		for (const FDreamCityId& Id : Diagnostic.Ids)
+		{
+			Named.Add(Id);
+		}
+		TestEqual(FString::Printf(TEXT("%s: naming every piece it was met on"), Code), Named.Num(), Pieces.Num());
+		TestTrue(FString::Printf(TEXT("%s: and only them"), Code), Named.Difference(Pieces).IsEmpty());
+	}
+	TestTrue(TEXT("an error among them"), Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Code == TEXT("DCG5040") && Each.Severity == EDreamCityDiagnosticSeverity::Error;
+	}));
 	return true;
 }
 

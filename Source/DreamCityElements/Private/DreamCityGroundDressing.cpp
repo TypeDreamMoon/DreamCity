@@ -27,6 +27,37 @@ namespace DreamCityGroundDressingPrivate
 	constexpr double PolePrecision = 1.0;
 	constexpr int32 PoleCells = 4096;
 
+	/** Where open ground is cut at its block's street lines the booleans leave, where two boundaries all but meet, points a hair
+	 *  apart and points straight on between their neighbours; a grammar takes no edge shorter than a hundredth of a millimetre
+	 *  (DCG5001). A point nearer the one before it than ShortestEdge, cm, or nearer the line between its neighbours than
+	 *  OnTheLine, goes. */
+	constexpr double ShortestEdge = 1.0e-2;
+	constexpr double OnTheLine = 1.0e-2;
+
+	/** A ring so cut without those points, starting on the side it started on: where its first point goes, at the last point
+	 *  kept before it, so its first edge runs the way it did and what a grammar lays by it does not turn. */
+	TArray<FVector2D> Tidied(const TArray<FVector2D>& Ring)
+	{
+		TArray<FVector2D> Kept = DreamCityGeometry::SimplifyRing(Ring, ShortestEdge, OnTheLine);
+		// SimplifyRing keeps the points in their order: the first kept is the first point if it stays.
+		if (Kept.Num() >= 3 && !Ring.IsEmpty() && Kept[0] != Ring[0])
+		{
+			Kept.Insert(Kept.Pop(EAllowShrinking::No), 0);
+		}
+		return Kept;
+	}
+
+	/** A piece of open ground so cut, without those points, outside and in its holes. */
+	FDreamCityArea Tidied(FDreamCityArea Area)
+	{
+		Area.Outer.Points = Tidied(Area.Outer.Points);
+		for (FDreamCityRing& Hole : Area.Holes)
+		{
+			Hole.Points = Tidied(Hole.Points);
+		}
+		return Area;
+	}
+
 	/** How far Point lies inside a ring, cm, seen from above: below nought outside it (even-odd). */
 	double InsideBy(const TArray<FVector2D>& Ring, const FVector2D& Point)
 	{
@@ -293,7 +324,8 @@ namespace DreamCity
 		// Open ground runs to the middles of the roads round its block, as the block does; what is dressed of it is what lies
 		// inside the block's street lines (FDreamCityLayout::BlockLand), so nothing its grammar lays stands on a sidewalk, a
 		// carriageway or a junction. Each piece of it so cut is a lot of its own, the largest first, keeping the ground's
-		// identity; a sliver of less than a square metre is none.
+		// identity, without the points the cut leaves a hair apart or straight on (Tidied); a sliver of less than a square
+		// metre is none.
 		TMap<FDreamCityId, const FDreamCityBlockLand*> LandOf;
 		for (const FDreamCityBlockLand& Land : Layout.BlockLand)
 		{
@@ -315,10 +347,11 @@ namespace DreamCity
 			TArray<double> Areas;
 			for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Intersection({ Shape }, Street))
 			{
-				const double Area = DreamCityGeometry::PolygonArea(Piece);
+				FDreamCityArea Kept = Tidied(DreamCityGeometry::ToArea(Piece));
+				const double Area = Kept.Outer.Points.Num() >= 3 ? DreamCityGeometry::PolygonArea(DreamCityGeometry::ToPolygon(Kept)) : 0.0;
 				if (Area >= 10000.0)
 				{
-					Pieces.Add(DreamCityGeometry::ToArea(Piece));
+					Pieces.Add(MoveTemp(Kept));
 					Areas.Add(Area);
 				}
 			}

@@ -2114,23 +2114,14 @@ namespace DreamCity::Project
 		// The bus and tram stops, each dressed with its line's profile.
 		Out.Streets.Append(DreamCity::DressStops(Out.Layout, City.Definition.Routes, City.Definition.bKeepRight, ProfileOf, KitOf, Dressing));
 		// The open ground dressed with the city's grammars (City.md, PlazaGrammar and ParkGrammar), each piece of it as a lot of its
-		// own; what each grammar said of it, each thing once.
+		// own; what each grammar said of it is said with the expansions' diagnostics below, at the city's PlazaGrammar or
+		// ParkGrammar.
 		{
 			int32 Open = 0;
 			TArray<FDreamCityDressedStreet> Grounds = DreamCity::DressOpenGround(Out.Layout, City.Definition, ProfileOf, KitOf, Dressing, &Open);
 			int32 Placed = 0;
-			TSet<FString> Said;
-			for (FDreamCityDressedStreet& Piece : Grounds)
+			for (const FDreamCityDressedStreet& Piece : Grounds)
 			{
-				for (const FDreamCityDiagnostic& Diagnostic : Piece.Output.Diagnostics)
-				{
-					if (Said.Num() < 16 && !Said.Contains(Diagnostic.Message))
-					{
-						Said.Add(Diagnostic.Message);
-						UE_LOG(LogDreamCity, Warning, TEXT("Dressing open ground with %s: %s"), *Piece.Profile.ToString(), *Diagnostic.ToString());
-					}
-				}
-				Piece.Output.Diagnostics.Reset();
 				Placed += Piece.Output.Instances.Num();
 			}
 			if (Open > 0)
@@ -2211,16 +2202,30 @@ namespace DreamCity::Project
 		Out.StreetsSeconds = FPlatformTime::Seconds() - Started;
 
 		// The expansions' diagnostics, one per place in a grammar or a profile: a rule that meets the same problem on
-		// many lots or roads is said once, counting them all and naming every one, and saying where the first is.
+		// many lots or roads is said once, counting them all and naming every one, and saying where the first is. What the
+		// grammar a city names for its open ground says is said At the city's naming of it -- PlazaGrammar or ParkGrammar --
+		// its place in the grammar, if it has one, put before the message: a piece of ground the cut left that no grammar
+		// can take has no place in the grammar to be said at.
 		TMap<FString, int32> Said;
 		TArray<int32> HowMany;
 		TArray<const TCHAR*> What;
 		const int32 First = Out.Diagnostics.Num();
-		const auto Say = [&Said, &HowMany, &What, &Out, First](FDreamCityDiagnostic Diagnostic, const FDreamCityGrammarIR* Grammar, const FDreamCityId& About, const TCHAR* Things,
-			const FVector2D& Where)
+		const auto Say = [&Said, &HowMany, &What, &Out, &City, First](FDreamCityDiagnostic Diagnostic, const FDreamCityGrammarIR* Grammar, const FDreamCityId& About, const TCHAR* Things,
+			const FVector2D& Where, const FDreamCitySourcePosition* At = nullptr)
 		{
 			Diagnostic.File = Grammar ? Grammar->SourceFile : FString();
-			const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d"), *Diagnostic.File, *Diagnostic.Code, Diagnostic.Line, Diagnostic.Column, static_cast<int32>(Diagnostic.Severity));
+			FString Place = FString::Printf(TEXT("%s|%d|%d"), *Diagnostic.File, Diagnostic.Line, Diagnostic.Column);
+			if (At && At->IsSet())
+			{
+				if (Diagnostic.Line > 0)
+				{
+					Diagnostic.Message = FString::Printf(TEXT("%s:%d:%d: %s"), *FPaths::GetCleanFilename(Diagnostic.File), Diagnostic.Line, Diagnostic.Column, *Diagnostic.Message);
+				}
+				Diagnostic.File = City.File;
+				Diagnostic.Line = At->Line;
+				Diagnostic.Column = At->Column;
+			}
+			const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%d|%s"), *Diagnostic.File, *Diagnostic.Code, Diagnostic.Line, Diagnostic.Column, static_cast<int32>(Diagnostic.Severity), *Place);
 			if (const int32* Found = Said.Find(Key))
 			{
 				FDreamCityDiagnostic& Earlier = Out.Diagnostics[*Found];
@@ -2264,7 +2269,9 @@ namespace DreamCity::Project
 					{
 						Middle += Point / Ring->Num();
 					}
-					Say(Diagnostic, Profile, Street.Lot, TEXT("pieces of ground"), Middle);
+					const FDreamCitySourcePosition* Named = Street.Source == EDreamCityDressingSource::Plaza ? &City.Definition.PlazaGrammarPosition
+						: Street.Source == EDreamCityDressingSource::Park ? &City.Definition.ParkGrammarPosition : nullptr;
+					Say(Diagnostic, Profile, Street.Lot, TEXT("pieces of ground"), Middle, Named);
 				}
 				else if (Street.IsBridge())
 				{

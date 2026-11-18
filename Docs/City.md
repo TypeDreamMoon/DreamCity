@@ -1301,12 +1301,18 @@ are cut), so nothing its grammar lays stands on a sidewalk, a carriageway or a j
 (`DreamCity.City.Parks.WhatOpenGroundsGrammarLaysAtItsEdgesStandsInsideTheStreetLines`). Each piece of that is expanded as a
 lot of its own, in no block's lots (its `Use` `Plaza` or `Park`, its edges all sides, `lot.inner` 1, its identity and its seed
 its own -- a piece after the largest `H(Lot, the ground's identity, "piece", k)`; a sliver under a square metre is none), at
-the height it is drawn at;
+the height it is drawn at, without the points the cut leaves a hair apart or straight on between their neighbours, for a
+grammar takes no edge shorter than a hundredth of a millimetre (`DreamCity.City.Parks.APieceOfOpenGroundTheCutLeavesPointsAHairApartIsDressed`),
+each ring starting on the side it started on, so what the grammar lays by its first edge does not turn;
 where it follows ground of its own, each piece it places, each polygon and each place it marks stands on the ground where it
 lies; what it puts off its ground -- outside its outline, or in a hole in it where a landmark stands -- is left out. It reads
 the city's fields as a building's lot does, once, at its middle, the district of the lot nearest giving it theirs (Fields
 above), so a square in a let-go district is strewn with more litter and its benches are grimier. What it places is gathered with what the street profiles place; the places it marks -- a `seat` -- are the city's
 (`DreamCity.City.Parks.OpenGroundIsDressedWithTheCitysGrammars`). A grammar no import holds is said (`DCT2092`, a warning).
+What the grammar says as it dresses it -- a warning, an error -- is said with the city's other diagnostics, as hard as the
+grammar said it, at its `PlazaGrammar` or `ParkGrammar`, the grammar's own place before the message where it has one; each
+problem once, naming every piece of ground it was met on
+(`DreamCity.City.Parks.WhatOpenGroundsGrammarSaysIsSaidAtTheCitysNamingOfIt`).
 
 The open ground is dressed as the city is built, after its streets (`DreamCity::DressOpenGround`, `DreamCityGroundDressing.h`):
 each piece of it is a piece of the city's dressing (`FDreamCityBuiltCity::Streets`, an `FDreamCityDressedStreet` whose `Source`
