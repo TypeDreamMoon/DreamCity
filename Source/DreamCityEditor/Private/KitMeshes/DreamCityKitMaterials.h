@@ -64,6 +64,21 @@ namespace DreamCity::KitMeshes
 	 *  and Night. */
 	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
+	/** Where any material -- the library's masters, a pack's own -- finds the weather the city is drawn in. */
+	inline constexpr const TCHAR* WeatherFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWeather");
+
+	/**
+	 * The weather the city is in (DreamCity::Weather), the one place it is worked out: Parameters' Wetness, Snow and Puddles on
+	 * a surface's BaseColor, Roughness and Normal (tangent space) before it is lit, as much as its Weathered says -- wet,
+	 * darker by WetDarken and smoother by WetRoughness, as much of it as its SurfaceNormal (the vertex normal unless given)
+	 * faces the sky; a film of water, FilmRoughness, in sheets over what faces up; water standing where PuddleMask says it
+	 * lies low enough for Puddles, none where it is 0, as it is unless given; snow, SnowColour and SnowRoughness, on what
+	 * faces up, the flatter the sooner, sooner by SnowFoot at the foot of a piece whose Rise and Rel say where it stands --
+	 * the normal flattened under water and snow. Out come the three, how wet, snowy and filmed the point is, each 0 to 1,
+	 * and Puddles, for a puddle's decal. With all three 0 every step is a lerp by nothing: what is given is given back.
+	 */
+	UMaterialFunction* CreateWeatherFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
 
@@ -159,9 +174,10 @@ namespace DreamCity::KitMeshes
 	 * A decal master for the paint on the streets (DreamCity::RoadPaint): drawn on whatever lies under it, colouring it and
 	 * making it smoother but leaving its bumps, and casting no shadow. Its colour mottled finely over the world by Grain; as
 	 * much of it there as Opacity says, less where Wear wears it away in patches a few metres across, flecked finer. Under
-	 * Parameters' weather (DreamCity::Weather) darker and smoother when wet, and gone where snow lies over the carriageway.
+	 * the weather (Weather, CreateWeatherFunction, as it lies on flat ground) darker and smoother when wet, and gone where
+	 * snow lies over the carriageway.
 	 */
-	UMaterial* CreatePaintMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreatePaintMaster(UObject* Outer, FName Name, UMaterialFunction* Weather);
 
 	UMaterialInstanceConstant* CreatePaintInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FPaintLook& Look);
 
@@ -202,25 +218,26 @@ namespace DreamCity::KitMeshes
 	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
 	 * Night says, none by default; and a piece's grime, as its custom data 3 and 4 say -- darker and rougher at its foot
 	 * up to GrimeHeight over its ground, dust on what faces up, blotched over the world -- none for a piece without, which
-	 * is drawn as it was, to the pixel; and Parameters' weather (DreamCity::Weather) -- wet, darker and smoother, glossy
-	 * where it faces up; snow on what faces up, the flatter the sooner -- none while it is 0, drawn as it was to the pixel.
+	 * is drawn as it was, to the pixel; and the weather (Weather, CreateWeatherFunction) -- wet, darker and smoother, glossy
+	 * where it faces up; snow on what faces up, the flatter the sooner -- as its WetDarken, SnowColour and the rest say,
+	 * none while it is 0, drawn as it was to the pixel.
 	 */
-	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather);
 
 	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
 	 *  shaded by them. */
-	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather);
 
 	/**
 	 * A decal master for what lies on the ground -- oil, grime, a patch, a puddle -- drawn on a flat piece a metre across
 	 * modelled from its corner, its texture running a unit to the metre, so its middle is at (0.5, -0.5): it colours what lies
 	 * under it and changes its roughness, leaving its bumps, and casts no shadow, as the paint does. Its shape and look are
 	 * an FDecalLook's; each piece's edge is ragged where it lies in the world, so two stretched alike differ. Drawn by
-	 * instanced meshes, never Nanite, which draws no decal. Under Parameters' weather (DreamCity::Weather) it is as smooth as
-	 * the wet ground round it, gone where snow lies over the ground, and a puddle's (Pool 1) spreads from its middle out to
-	 * the piece's edge as Puddles says, each piece as far as a draw of its own.
+	 * instanced meshes, never Nanite, which draws no decal. Under the weather (Weather, CreateWeatherFunction, as it lies on
+	 * flat ground) it is as smooth as the wet ground round it, gone where snow lies over the ground, and a puddle's (Pool 1)
+	 * spreads from its middle out to the piece's edge as Puddles says, each piece as far as a draw of its own.
 	 */
-	UMaterial* CreateDecalMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreateDecalMaster(UObject* Outer, FName Name, UMaterialFunction* Weather);
 
 	UMaterialInstanceConstant* CreateDecalInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FDecalLook& Look);
 
