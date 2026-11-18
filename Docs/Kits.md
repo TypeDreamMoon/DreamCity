@@ -160,9 +160,9 @@ one declared twice too (`DCK2002`).
 
 How worn a piece is (`Grammar.md`, Terminals: `mesh(..., Grime = ...)`, by default as its place is kept) reaches the material
 as the instance's custom data 3, from 0, clean, to 1, and how high the piece's origin stands over the ground it stands on, cm,
-as 4 -- Per Instance Custom Data nodes with those indices and a default of 0 read them. A group of pieces carries five floats
-of custom data an instance once one of them has grime, its tint white where it has none; three once one is tinted; else none,
-as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) grey a grimy piece's colour by
+as 4 -- Per Instance Custom Data nodes with those indices and a default of 0 read them. A group of pieces carries eight floats
+of custom data an instance once one of them is a window (Lit windows, below), five once one has grime, its tint white where
+it has none; three once one is tinted; else none, as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) grey a grimy piece's colour by
 `GrimeWash` of it and darken it towards `DirtColour`, a dull grey-brown, before it is lit -- so that it shows in the sun and in
 the shade alike -- and roughen it: all of it at its foot, up to a fifth of `GrimeHeight` (1.7 m) over its ground, then fading
 smoothly out by it --
@@ -170,6 +170,77 @@ higher here and lower there over the world -- with dust on what faces up, sills 
 of it a surface takes (glass half, a lamp's lens, a light's shaft and a sign's lit letters none). A piece with no grime is
 drawn as it always was, to the pixel. A piece the bake makes of triangles -- bent, or cut where its tiling ends -- and a
 grammar's polygons carry none: a surface has no custom data, and its corners' colour is the tint's and the night's.
+
+### Lit windows
+
+A building's window is a piece whose kit slot or rule says `window` among its `Tags` (`Window { ...; Tags = "window"; }`,
+`mesh(Kit.Glass, Tags = "window")`): what a material lights it by at night reaches it as the instance's custom data 5 to 7
+(`FDreamCityGrammarInstance::Light`, `DreamCity::Windows`, `DreamCityGrammarVM.h`), and its rise, 4, whatever its grime:
+
+| Custom data | What |
+| --- | --- |
+| 4 | how high its origin stands over its building's foot, cm: its floor, to a material that knows how high a storey is |
+| 5 | what the part of its building it is in is for: 1 a home -- a home's, or a shop's floors over its front -- 2 a shop's front, 3 an office, 4 anything else or nothing |
+| 6 | a random of its building's, 0 to 1: `H(seed, building, "night/building")` -- the same for every window of it, and of every piece of a building a way passes through |
+| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` |
+
+A window is a shop's front where its building has shops -- its lot is for `Shop`, or says `lot.shops` -- and it stands lower
+than 4.5 m over the building's foot (`DreamCity::Windows::ShopFront`); else it is as its lot is for, `Home`, `Shop` -- its
+floors over its front homes -- and `Office`. They come from identities alone, so a window is lit alike every time its building
+is grown, by the bake, at run time and in the PCG graphs (`DC/Light`, `Runtime.md`); a piece that is no window carries none,
+and a group of pieces none of which is a window, nothing more than before
+(`DreamCity.Night.Windows.AWindowCarriesWhatItsBuildingIsForAndRandomsOfItsOwn`,
+`DreamCity.Night.Windows.TheBakeKeepsEachWindowsLightAndRiseForItsMaterial`). A material of a pack's own -- a room seen
+through the glass -- reads them as these indices with a Per Instance Custom Data node, default 0. The library's kits say
+`window` of their glass and their shop fronts.
+
+The library's masters light a window at night as the hour (`Runtime.md`, By night) and what it is for say
+(`DreamCity::Night::WindowShare`, `WindowLit`, `DreamCityNight.h`): of the windows of a use, the share its table gives for the
+hour -- an hour apart, straight between -- are lit, those whose own random is under it, each a little brighter or dimmer than
+the next, times `Night`:
+
+| | Lit |
+| --- | --- |
+| A home | from dusk: three in ten at five, most at eight and nine (72 % and 70 %), fewer through the night (7 % at four), a third again at seven in the morning |
+| A shop's front | while it is open, ten to ten (97 %), few after |
+| An office | through the working day (90 %), few after; and whole floors stay lit into the evening -- a fifth to a quarter of them from six to nine, fewer into the small hours -- every window of a floor, by its building's random and the floor, 3.2 m a storey (`StoreyHeight`) |
+| Anything else | as a home, fewer |
+
+A home's are lit warm, a shop's nearly white, an office's cool, each building leaning its own way (`WindowColour`). A piece
+that is no window is lit as before, as its material's `NightShare` says
+(`DreamCity.Night.WindowsAreLitAsTheHourAndWhatTheyAreForSay`).
+
+**A pack's own window.** A material of a pack's own for a window -- a room seen through its glass, an interior drawn by
+parallax -- lights it as the library's masters do with the material function `/DreamCity/Materials/MF_DreamCityWindow`.
+It takes no inputs: it reads what it needs itself, as the masters do.
+
+| It reads | |
+| --- | --- |
+| Per Instance Custom Data 4 | the window's rise over its building's foot, cm, its floor to an office's floors lit whole |
+| Per Instance Custom Data 5 to 7 | its light: what its part of the building is for, its building's random and its own (above) |
+| `MPC_DreamCity` `Hour`, `Night` | the hour it is lit at, and how dark it is (`Runtime.md`, By night) |
+| `MPC_DreamCity` `WindowGlow`, `ShopGlow` | how brightly the city has its windows lit, and its shops' fronts |
+
+| It gives | |
+| --- | --- |
+| `Lit` | how bright the window is lit, 0 by day, where it is not lit at the hour and where it is no window: `Night` times its own light -- 0.75 to 1.25, each window its own -- times the city's factor for a window or a shop's front |
+| `Colour` | the colour it is lit in, linear: warm in a home, nearly white in a shop, cool in an office, as its building leans; white for no window |
+
+Its glow is `Colour` times `Lit` times as bright as the pack likes; what it draws by day is its own. The least of it, a window
+lit as the masters light theirs:
+
+```text
+MF_DreamCityWindow
+  Lit    --+
+           Multiply -- Multiply (Brightness, a scalar parameter: 2.5, as the library's glass) -- Emissive Color
+  Colour --+
+```
+
+and a room seen by parallax takes the same glow onto its own picture of the room: Emissive Color = the room's colour times
+`Colour` times `Lit` times Brightness, Base Color the room as it is by day. The window's pieces must be a kit slot's or a
+rule's tagged `window` (above), so they carry their light; a piece that carries none -- one placed by hand, a mesh of the
+level's -- is never lit. The function and the masters are made from the same code (`WindowLitCode`, `WindowColourCode`,
+`GlowCode`), so they light a window alike (`DreamCity.Night.TheMastersLightWindowsAsTheLibraryWorksThemOut`).
 
 ## The kit editor
 
@@ -595,17 +666,23 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   coordinates are positions projected along a face's main axis, in metres.
 - Both masters give light of their own as `Emissive` says -- a traffic light's lamps, a tunnel's -- and at night as
   `/DreamCity/Materials/MPC_DreamCity` says, its `Night` from 0 by day to 1 (`Runtime.md`, By night): `NightColour`
-  times `NightGlow`, in `NightShare` of the pieces drawn in it, each a little brighter or dimmer than the next where not
+  times `NightGlow` -- times the city's factor of what it lights as, `NightGroup`: 0 a window (the collection's
+  `WindowGlow`, or `ShopGlow` for a shop's front), 1 a street lamp (`LampGlow`), 2 a shop's sign (`ShopGlow`) -- in
+  `NightShare` of the pieces drawn in it -- tinted by its corners' colour as much as `NightTint` says, 0 unless it says -- each a little brighter or dimmer than the next where not
   all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
-  gives its corners, from its identity, in their colour's alpha -- white otherwise. A street lamp's `Lens` lights at night, every one; two windows in five
+  gives its corners, from its identity, in their colour's alpha -- white otherwise; a building's window as the hour and what it
+  is for say instead, in a colour of its own (Lit windows, above). A street lamp's `Lens` lights at night, every one; two windows in five
   of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`. Five
   materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
   name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).
+  A sixth, `MI_NeonBrand`, is a brand's letters: that white neon, a little brighter, painted and lit in the colour its corners
+  carry (`NightTint` 1), its brand's (`City.md`, Shops and brands).
 - A third master, `/DreamCity/Materials/M_Screen`, is a screen on a wall: dark glossy glass showing a picture of its own that
   changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
   sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's
-  random; lit `Day` by day (2) and `AtNight` at night (6), as the collection's `Night` says. Positions in the world say where on
+  random; lit `Day` by day (2) and `AtNight` at night (6) -- times the city's shops' factor, the collection's `ShopGlow` -- as
+  the collection's `Night` says. Positions in the world say where on
   the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`; a
   shelter's advertisements are another, `MI_Lightbox`, in their `Lightbox` slot: their pictures in full colour, lit 0.8 by
   day, as a poster lit from behind is, and 4 at night, each held 12 s.

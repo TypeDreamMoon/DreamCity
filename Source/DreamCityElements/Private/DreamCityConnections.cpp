@@ -281,6 +281,24 @@ namespace DreamCity::Connections
 			const FNearest Here = NearestOn(*Edge, FVector2D(Connection.StreetLine));
 			Best = Here.Distance < Best.Distance ? Here : Best;
 		}
+		// And the kerbs round the corners of the junctions at its ends: a door by a corner meets the street there.
+		for (const int32 Node : { SubEdges[SubEdge].StartNode, SubEdges[SubEdge].EndNode })
+		{
+			if (!Layout.Streets.Junctions.IsValidIndex(Node))
+			{
+				continue;
+			}
+			for (const TArray<FVector2D>& Corner : Layout.Streets.Junctions[Node].Kerbs)
+			{
+				TArray<FVector> Line;
+				for (const FVector2D& Point : Corner)
+				{
+					Line.Add(FVector(Point, Connection.StreetLine.Z));
+				}
+				const FNearest Here = NearestOn(Line, FVector2D(Connection.StreetLine));
+				Best = Here.Distance < Best.Distance ? Here : Best;
+			}
+		}
 		return Best.Piece == INDEX_NONE ? Connection.To : FVector(Best.Point.X, Best.Point.Y, Connection.StreetLine.Z);
 	}
 
@@ -335,7 +353,97 @@ namespace DreamCity::Connections
 			}
 		}
 
-		// The roads, faces and lots by where they lie, each found in the order it is listed.
+		// The street lines round the junctions' corners on the ground, behind the sidewalks the corners carry from one road to the
+		// next: a door by a corner meets the street there, as one along a road meets its street line. Each runs from one road's
+		// right, as one drives away from the node, to the next road's left, and is the nearer one's where a door meets it.
+		struct FCornerEnd
+		{
+			int32 Road = INDEX_NONE;
+			bool bRight = false;
+			double Along = 0;
+		};
+		struct FCorner
+		{
+			TArray<FVector> Line;
+			FCornerEnd Ends[2];
+			FBox2D Bounds = FBox2D(ForceInit);
+		};
+		TMap<int32, int32> RoadOfSubEdge;
+		for (int32 Index = 0; Index < Roads.Num(); ++Index)
+		{
+			RoadOfSubEdge.Add(Roads[Index].SubEdge, Index);
+		}
+		TArray<FCorner> Corners;
+		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)
+		{
+			const FDreamCityJunction& Junction = Streets.Junctions[Node];
+			if (Network.Nodes[Node].Layer != 0)
+			{
+				continue;
+			}
+			for (const TArray<FVector2D>& Line : Junction.StreetLines)
+			{
+				if (Line.Num() < 2)
+				{
+					continue;
+				}
+				// Its two ends are the cuts' points exactly: the first road's StreetRight, the next road's StreetLeft.
+				FCorner Corner;
+				double Z[2] = { 0.0, 0.0 };
+				bool bFound[2] = { false, false };
+				for (const FDreamCityJunctionCut& Cut : Junction.Cuts)
+				{
+					for (int32 End = 0; End < 2; ++End)
+					{
+						const FVector2D& At = End == 0 ? Cut.StreetRight : Cut.StreetLeft;
+						if (bFound[End] || FVector2D::Distance(At, End == 0 ? Line[0] : Line.Last()) > 1.0)
+						{
+							continue;
+						}
+						const int32 SubEdge = Network.FindSubEdge(Cut.SubEdge);
+						const int32* Road = SubEdge != INDEX_NONE ? RoadOfSubEdge.Find(SubEdge) : nullptr;
+						if (!Road)
+						{
+							continue;
+						}
+						// Left and right as one drives away from the node; the road's own, from its start to its end.
+						const bool bAtStart = Network.SubEdges[SubEdge].StartNode == Node;
+						const bool bRight = End == 0 ? bAtStart : !bAtStart;
+						const FDreamCityRoadSurface& Surface = Streets.Roads[SubEdge];
+						const FDreamCityRoadStrip& Walk = bRight ? Surface.RightSidewalk : Surface.LeftSidewalk;
+						const TArray<FVector>& Edge = Walk.IsEmpty() ? (bRight ? Surface.Carriageway.Right : Surface.Carriageway.Left) : (bRight ? Walk.Right : Walk.Left);
+						const TArray<FVector2D>& UV = Walk.IsEmpty() ? (bRight ? Surface.Carriageway.RightUV : Surface.Carriageway.LeftUV) : (bRight ? Walk.RightUV : Walk.LeftUV);
+						if (Edge.IsEmpty())
+						{
+							continue;
+						}
+						Corner.Ends[End] = { *Road, bRight, UV.IsEmpty() ? 0.0 : (bAtStart ? UV[0].X : UV.Last().X) };
+						Z[End] = bAtStart ? Edge[0].Z : Edge.Last().Z;
+						bFound[End] = true;
+					}
+				}
+				if (!bFound[0] || !bFound[1])
+				{
+					continue;
+				}
+				// Its height from the one road's street line to the other's, along it.
+				double Length = 0.0;
+				for (int32 Index = 1; Index < Line.Num(); ++Index)
+				{
+					Length += FVector2D::Distance(Line[Index - 1], Line[Index]);
+				}
+				double Run = 0.0;
+				for (int32 Index = 0; Index < Line.Num(); ++Index)
+				{
+					Run += Index > 0 ? FVector2D::Distance(Line[Index - 1], Line[Index]) : 0.0;
+					Corner.Line.Add(FVector(Line[Index], FMath::Lerp(Z[0], Z[1], Length > 0.0 ? Run / Length : 0.0)));
+					Corner.Bounds += Line[Index];
+				}
+				Corners.Add(MoveTemp(Corner));
+			}
+		}
+
+		// The roads, faces, corners and lots by where they lie, each found in the order it is listed.
 		FBoxGrid RoadGrid;
 		for (const FRoad& Road : Roads)
 		{
@@ -345,6 +453,11 @@ namespace DreamCity::Connections
 		for (const TPair<FBox2D, const TArray<FVector2D>*>& Face : Faces)
 		{
 			FaceGrid.Add(Face.Key);
+		}
+		FBoxGrid CornerGrid;
+		for (const FCorner& Corner : Corners)
+		{
+			CornerGrid.Add(Corner.Bounds);
 		}
 		FBoxGrid LotGrid;
 		for (const FDreamCityLot& Lot : Layout.Lots)
@@ -369,6 +482,7 @@ namespace DreamCity::Connections
 			Connection.Source = Anchor.Source;
 			Connection.Lot = Anchor.Lot;
 			Connection.Kind = Anchor.Kind;
+			Connection.Door = Anchor.Door;
 			Connection.From = Anchor.Location;
 			Connection.Facing = FVector(Facing, 0.0);
 			Connection.Width = bVehicle ? VehicleWidth : FootWidth;
@@ -389,6 +503,106 @@ namespace DreamCity::Connections
 			int32 BestRank = INDEX_NONE;
 			TArray<int32> Candidates;
 			TArray<int32> Found;
+			// Meets Target -- a road's street line or kerb on one side, or a corner's street line -- at Nearest, if it faces it,
+			// is nearest of all so far, and crosses no junction, other lot or other road on the way; Walk is the road's sidewalk
+			// on that side, for where a vehicle's way crosses the street line.
+			const auto Try = [&](const FNearest& Nearest, const FRoad& Road, const bool bRight, const double Along, const TArray<FVector>& Target,
+				const FDreamCityRoadStrip& Walk, const TArray<FVector>& Line)
+			{
+				const int32 Rank = Road.Class ? Road.Class->Street.Rank : 0;
+				const FVector2D To(Nearest.Point);
+				const FVector2D Way = (To - From).GetSafeNormal();
+				if (Nearest.Distance > LeastLength && FVector2D::DotProduct(Way, Facing) < Turn)
+				{
+					Miss(Nearest.Distance, TEXT("it does not face it"));
+					return;
+				}
+				// Only as near as the best so far, else the higher priority.
+				if (Nearest.Distance > BestDistance + 1.0 || (FMath::Abs(Nearest.Distance - BestDistance) <= 1.0 && Rank <= BestRank))
+				{
+					return;
+				}
+				// Across no other lot, and no other road -- nor junction -- on the way.
+				const FBox2D WayBox(TArray<FVector2D>{ From, To });
+				bool bBlocked = false;
+				FaceGrid.Find(WayBox, Found);
+				for (int32 Each = 0; !bBlocked && Each < Found.Num(); ++Each)
+				{
+					const int32 Face = Found[Each];
+					bBlocked = Faces[Face].Key.Intersect(WayBox) && ThroughPolygon(From, To, *Faces[Face].Value);
+				}
+				const TCHAR* By = bBlocked ? TEXT("the way to it crosses a junction") : nullptr;
+				if (!bBlocked)
+				{
+					LotGrid.Find(WayBox, Found);
+				}
+				for (int32 Each = 0; !bBlocked && Each < Found.Num(); ++Each)
+				{
+					const FDreamCityLot& Lot = Layout.Lots[Found[Each]];
+					if (Lot.Id != Anchor.Lot && Lot.Polygon.Num() >= 3 && LotGrid.Boxes[Found[Each]].Intersect(WayBox) && ThroughPolygon(From, To, Lot.Polygon))
+					{
+						bBlocked = true;
+						By = TEXT("the way to it crosses another lot");
+					}
+				}
+				if (!bBlocked)
+				{
+					RoadGrid.Find(WayBox, Found);
+				}
+				for (int32 Each = 0; !bBlocked && Each < Found.Num(); ++Each)
+				{
+					const int32 Other = Found[Each];
+					const FDreamCityRoadSurface& Across = Streets.Roads[Roads[Other].SubEdge];
+					if (!Roads[Other].Bounds.Intersect(WayBox))
+					{
+						continue;
+					}
+					for (const TArray<FVector>* Edge : { &Across.Carriageway.Left, &Across.Carriageway.Right })
+					{
+						// Its own kerb it ends on; any other edge it may not cross.
+						if (Edge == &Target)
+						{
+							continue;
+						}
+						if (CrossesLine(From, To, *Edge, 1.0))
+						{
+							bBlocked = true;
+							By = TEXT("the way to it crosses another road");
+							break;
+						}
+					}
+				}
+				if (bBlocked)
+				{
+					Miss(Nearest.Distance, By);
+					return;
+				}
+				BestDistance = Nearest.Distance;
+				BestRank = Rank;
+				Connection.bConnected = true;
+				Connection.Reason.Reset();
+				Connection.Road = Network.SubEdges[Road.SubEdge].Id;
+				Connection.bRight = bRight;
+				Connection.Along = Along;
+				Connection.To = Nearest.Point;
+				// Where it crosses the street line: for people, where it ends; for a vehicle, on its way to the kerb.
+				Connection.StreetLine = Nearest.Point;
+				if (bVehicle && !Walk.IsEmpty())
+				{
+					const FNearest OnLine = NearestOn(Line, From);
+					Connection.StreetLine = OnLine.Point;
+					for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+					{
+						double T = 0;
+						if (Crosses(From, To, FVector2D(Line[Index]), FVector2D(Line[Index + 1]), T))
+						{
+							Connection.StreetLine = FMath::Lerp(FVector(From, Anchor.Location.Z), Nearest.Point, T);
+							Connection.StreetLine.Z = FMath::Lerp(Line[Index].Z, Line[Index + 1].Z, 0.5);
+							break;
+						}
+					}
+				}
+			};
 			RoadGrid.Find(FBox2D(From - FVector2D(Reach), From + FVector2D(Reach)), Candidates);
 			for (const int32 RoadIndex : Candidates)
 			{
@@ -402,7 +616,6 @@ namespace DreamCity::Connections
 				{
 					continue;
 				}
-				const int32 Rank = Road.Class ? Road.Class->Street.Rank : 0;
 				for (const bool bRight : { false, true })
 				{
 					// The carriageway's edge for a vehicle, the street line for people; with no sidewalk, the edge is both.
@@ -415,13 +628,6 @@ namespace DreamCity::Connections
 					{
 						continue;
 					}
-					const FVector2D To(Nearest.Point);
-					const FVector2D Way = (To - From).GetSafeNormal();
-					if (Nearest.Distance > LeastLength && FVector2D::DotProduct(Way, Facing) < Turn)
-					{
-						Miss(Nearest.Distance, TEXT("it does not face it"));
-						continue;
-					}
 					// How far along the road, and not by its ends for a vehicle.
 					const TArray<FVector2D>& UV = bRight ? Surface.Carriageway.RightUV : Surface.Carriageway.LeftUV;
 					const TArray<FVector2D>& LineUV = bRight ? (Walk.IsEmpty() ? UV : Walk.RightUV) : (Walk.IsEmpty() ? UV : Walk.LeftUV);
@@ -432,91 +638,31 @@ namespace DreamCity::Connections
 						Miss(Nearest.Distance, TEXT("it comes to it too near a junction for a driveway"));
 						continue;
 					}
-					// Only as near as the best so far, else the higher priority.
-					if (Nearest.Distance > BestDistance + 1.0 || (FMath::Abs(Nearest.Distance - BestDistance) <= 1.0 && Rank <= BestRank))
+					Try(Nearest, Road, bRight, Along, Target, Walk, Line);
+				}
+			}
+			// A door by a corner: the street line round it, the nearer of its two roads'. A garage meets no corner: a driveway
+			// keeps off the junction.
+			if (!bVehicle)
+			{
+				CornerGrid.Find(FBox2D(From - FVector2D(Reach), From + FVector2D(Reach)), Candidates);
+				for (const int32 CornerIndex : Candidates)
+				{
+					const FCorner& Corner = Corners[CornerIndex];
+					if (!Corner.Bounds.ExpandBy(Reach).IsInside(From))
 					{
 						continue;
 					}
-					// Across no other lot, and no other road -- nor junction -- on the way.
-					const FBox2D WayBox(TArray<FVector2D>{ From, To });
-					bool bBlocked = false;
-					FaceGrid.Find(WayBox, Found);
-					for (int32 Each = 0; !bBlocked && Each < Found.Num(); ++Each)
+					const FNearest Nearest = NearestOn(Corner.Line, From);
+					if (Nearest.Piece == INDEX_NONE || Nearest.Distance > Reach)
 					{
-						const int32 Face = Found[Each];
-						bBlocked = Faces[Face].Key.Intersect(WayBox) && ThroughPolygon(From, To, *Faces[Face].Value);
-					}
-					const TCHAR* By = bBlocked ? TEXT("the way to it crosses a junction") : nullptr;
-					if (!bBlocked)
-					{
-						LotGrid.Find(WayBox, Found);
-					}
-					for (int32 Each = 0; !bBlocked && Each < Found.Num(); ++Each)
-					{
-						const FDreamCityLot& Lot = Layout.Lots[Found[Each]];
-						if (Lot.Id != Anchor.Lot && Lot.Polygon.Num() >= 3 && LotGrid.Boxes[Found[Each]].Intersect(WayBox) && ThroughPolygon(From, To, Lot.Polygon))
-						{
-							bBlocked = true;
-							By = TEXT("the way to it crosses another lot");
-						}
-					}
-					if (!bBlocked)
-					{
-						RoadGrid.Find(WayBox, Found);
-					}
-					for (int32 Each = 0; !bBlocked && Each < Found.Num(); ++Each)
-					{
-						const int32 Other = Found[Each];
-						const FDreamCityRoadSurface& Across = Streets.Roads[Roads[Other].SubEdge];
-						if (!Roads[Other].Bounds.Intersect(WayBox))
-						{
-							continue;
-						}
-						for (const TArray<FVector>* Edge : { &Across.Carriageway.Left, &Across.Carriageway.Right })
-						{
-							// Its own kerb it ends on; any other edge it may not cross.
-							if (Edge == &Target)
-							{
-								continue;
-							}
-							if (CrossesLine(From, To, *Edge, 1.0))
-							{
-								bBlocked = true;
-								By = TEXT("the way to it crosses another road");
-								break;
-							}
-						}
-					}
-					if (bBlocked)
-					{
-						Miss(Nearest.Distance, By);
 						continue;
 					}
-					BestDistance = Nearest.Distance;
-					BestRank = Rank;
-					Connection.bConnected = true;
-					Connection.Reason.Reset();
-					Connection.Road = Network.SubEdges[Road.SubEdge].Id;
-					Connection.bRight = bRight;
-					Connection.Along = Along;
-					Connection.To = Nearest.Point;
-					// Where it crosses the street line: for people, where it ends; for a vehicle, on its way to the kerb.
-					Connection.StreetLine = Nearest.Point;
-					if (bVehicle && !Walk.IsEmpty())
-					{
-						const FNearest OnLine = NearestOn(Line, From);
-						Connection.StreetLine = OnLine.Point;
-						for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
-						{
-							double T = 0;
-							if (Crosses(From, To, FVector2D(Line[Index]), FVector2D(Line[Index + 1]), T))
-							{
-								Connection.StreetLine = FMath::Lerp(FVector(From, Anchor.Location.Z), Nearest.Point, T);
-								Connection.StreetLine.Z = FMath::Lerp(Line[Index].Z, Line[Index + 1].Z, 0.5);
-								break;
-							}
-						}
-					}
+					const FVector2D At(Nearest.Point);
+					const FCornerEnd& End = FVector2D::Distance(At, FVector2D(Corner.Line[0])) <= FVector2D::Distance(At, FVector2D(Corner.Line.Last())) ? Corner.Ends[0] : Corner.Ends[1];
+					const FRoad& Road = Roads[End.Road];
+					const FDreamCityRoadSurface& Surface = Streets.Roads[Road.SubEdge];
+					Try(Nearest, Road, End.bRight, End.Along, Corner.Line, End.bRight ? Surface.RightSidewalk : Surface.LeftSidewalk, Corner.Line);
 				}
 			}
 			if (!Connection.bConnected && Missed)

@@ -6,7 +6,9 @@
 #include "DreamCityExpr.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
+#include "DreamCityCrowdLevels.h"
 #include "DreamCityKeptStreets.h"
+#include "DreamCityNightLight.h"
 #include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
 #include "DreamCityThrough.h"
@@ -209,6 +211,12 @@ struct FDreamCityDistrictRules
 
 	/** The words its signs are written with (SignWords; DreamCity::LetterSigns); empty takes the city's. */
 	TArray<FString> SignWords;
+
+	/** What its shops sell, by weight (Shops = { Cafe: 3, Florist: 1 }): each of its lots on a street has a shop on its
+	 *  ground floor, of a brand of the city's (Brands) that sells what it draws. Empty, only a lot for Shop has one, selling
+	 *  anything. */
+	TArray<TPair<FName, double>> Shops;
+	FDreamCitySourcePosition ShopsPosition;
 
 	/** What direction signs call it (Title; DreamCity::Directions); empty, it is not named on them. */
 	FString Title;
@@ -636,6 +644,12 @@ struct FDreamCityDefinition
 	/** Each pier holding a raised road or rail line up carries a panel of light on each face, lit at night (PierLights). */
 	bool bPierLights = false;
 
+	/** How brightly it gives light at night: its shops, its windows, its street lamps (Night = night(...)). */
+	FDreamCityNightLight NightLight;
+
+	/** How busy its sidewalks are, one to the next (Crowd = crowd(...)). */
+	FDreamCityCrowdLevels Crowd;
+
 	/** On ground of its own, a park on a slope is cut into level terraces this far apart in height, cm (ParkTerraces); 0 for
 	 *  none. */
 	double ParkTerraces = 0;
@@ -651,6 +665,11 @@ struct FDreamCityDefinition
 	 *  built-in one. */
 	FName Settle;
 	FDreamCitySourcePosition SettlePosition;
+
+	/** The brands table its shops are of (Brands; City.md, Shops and brands): a table its imports hold; none for no brands,
+	 *  its signs written with its words. */
+	FName Brands;
+	FDreamCitySourcePosition BrandsPosition;
 
 	/** The preset the city takes what it does not say itself from (Preset; City.md, Presets): one its imports hold. Read where
 	 *  the city is compiled with its imports, which write the preset into the city; none for none. */

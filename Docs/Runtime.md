@@ -11,8 +11,21 @@ every piece, for the bake and for everything after it.
 `UDreamCityData::Points` holds the places people and vehicles go to (`FDreamCityPoint`): every point a grammar or a street
 profile marked (`Grammar.md`, Points), on its lot or its road; and, on every lot that is built, or for something, and
 marked no door, a door the bake made in the middle of its front, at the line its building stands back to -- an inner lot's
-on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Each lot keeps what it is
-for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
+on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Among them is what is no
+place to go to, whose tags one list holds, `DreamCity::Places::NotPlaces` (`DreamCityPlaces.h`): a rail along a kerb
+(`barrier`), a signal head (`signal`), a lamp (`light`), a street's or, on its lot, one over a shop's front, which the
+night lights (By night, below), and a screen's face (`screen`), kept with the `Size` its point gave it
+(`FDreamCityPoint::Size`), where a game may draw a live picture over the screen the kit draws: the bridge to DreamGUI,
+`Extras/DreamCityDreamGUI`, stands a world widget at the nearest few. A feature that marks a point for anything but people and vehicles to go to -- a screen, a
+light -- adds its tag to that list, or the crowd and the traffic are sent to it. A city grown at
+run time grows its buildings' meshes again but keeps the points the bake kept, so its lamps are the bake's. Each lot keeps
+what it is for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
+
+`UDreamCityData::StreetDoors` holds how many doors and driveways open onto each side of each road on the ground, by what the
+doors open into -- shops, homes, anything else -- with how long its street line runs (`FDreamCityStreetDoors`,
+`DreamCityDoors.h`; `City.md`, Ways out), and `DoorsAlong(Road, bRight)` finds a side by its road's identity and side, as
+`FDreamCityConnection::Road` and `bRight` name it: what the crowd and a game read of how busy a street's frontage is. Each
+connection says what its door opens into (`FDreamCityConnection::Door`). Data version 39.
 
 `UDreamCityData::Expansion` holds, as the bake left them:
 
@@ -68,10 +81,11 @@ lot's tags: a point per piece at the piece's transform, with `DC/Mesh` (the mesh
 `/Engine/BasicShapes/Cube.Cube`, stretched to its slot as the bake draws it), `DC/InstanceId`, `DC/LotId`, and
 `DC/Material0`, `DC/Material1` and on -- each material slot's material as its kit slot and palettes make it, none for
 the mesh's own; always at least four of them, so a spawner set to four finds every one -- `DC/Tint`, the piece's
-tint as a linear colour, white when its rule gives none, and `DC/Grime` and `DC/Rise`, its grime and how high it stands
-over its ground (`Kits.md`, Grime), 0 when it has none. A Static Mesh Spawner set to take its mesh from `DC/Mesh`, its
-material overrides from those and its instance data from `DC/Tint`, `DC/Grime` and `DC/Rise` (the instance data packer
-by attribute) draws them; it knows nothing of decals, which it draws as its own settings say. On its `Polygons` pin it gives what the lots' grammars made of polygons -- a `poly()`, a roof, a tiling's cut
+tint as a linear colour, white when its rule gives none, `DC/Grime` and `DC/Rise`, its grime and how high it stands
+over its ground (`Kits.md`, Grime), 0 when it has none -- a window's rise whatever its grime -- and `DC/Light`, a window's
+light (`Kits.md`, Lit windows), 0 for any other piece. A Static Mesh Spawner set to take its mesh from `DC/Mesh`, its
+material overrides from those and its instance data from `DC/Tint`, `DC/Grime`, `DC/Rise` and `DC/Light` (the instance data
+packer by attribute) draws them; it knows nothing of decals, which it draws as its own settings say. On its `Polygons` pin it gives what the lots' grammars made of polygons -- a `poly()`, a roof, a tiling's cut
 edge -- every lot's of the execution in one dynamic mesh (`UPCGDynamicMeshData`), gathered as the bake gathers them, a
 section per material in the material it is drawn in: as many triangles as the bake drew of them. The materials, and the
 first material of every mesh a kit or a rule names, which a tiling's cut edge is drawn in, are found when the node
@@ -97,7 +111,7 @@ with.
 trees, bollards, kerbs, which the bake keeps apart from the lots' pieces in `UDreamCityData::StreetPieces`, with what the
 open ground's and the yards' grammars placed (`City.md`, Yards) -- as the same
 points Expand Building gives, so one spawner draws both: a point per piece at the transform the bake gave it, with
-`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/Grime`, `DC/Rise`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it
+`DC/Mesh`, `DC/Material0` and on, `DC/Tint`, `DC/Grime`, `DC/Rise`, `DC/Light`, `DC/InstanceId` and, as `DC/LotId`, the road's sub-edge it
 stands on -- a yard's piece its lot --
 (`DreamCityPieceData.h` writes them for both nodes). They are not grown again, so there is nothing to feed it: it takes
 the pieces whose origins lie in the bounds the graph runs in -- a partition's cell on a partitioned component, by X and Y
@@ -116,7 +130,7 @@ Dynamic Mesh.
 
 The plugin's content holds the three wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
 feeding City Lots, Expand Building and City Street Pieces, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to
-`DC/Material3`, and `DC/Tint`, `DC/Grime` and `DC/Rise` as the instances' custom data from the last two.
+`DC/Material3`, and `DC/Tint`, `DC/Grime`, `DC/Rise` and `DC/Light` as the instances' custom data from the last two.
 Put it on a PCG component, set its `City`, and make the component partitioned with Generate at Runtime: each cell of
 the partition grid grows its own lots as the world partition streams it in, and the spawner's instances go with the
 cell. Materials made for meshes placed one by one need Used with Instanced Static Meshes before a game can draw them
@@ -238,18 +252,61 @@ again on other hardware.
 ## By night
 
 The library's materials read the time of day from one collection of parameters, `/DreamCity/Materials/MPC_DreamCity`:
-its `Night` is 0 by day and 1 at night, between at dusk and dawn, and what gives light at night gives it as it darkens
-(`Kits.md`, The library's meshes). A city's actor sets it with its `UDreamCityNightComponent` (`DreamCityNight.h`): from
-the level's sun -- its directional light that is the atmosphere's sun, else its first -- light with the sun 4 degrees up
-and dark from 6 degrees under the horizon, smoothly between (`DreamCity::Night::FromSunElevation`), or as its `Night`
-says with `bFollowSun` off; a level whose own day and night sets the collection turns `bSetMaterials` off.
+its `Hour`, the hour of the day, 0 to 24 (noon unless set), and its `Night`, how dark that hour is, 0 by day and 1 at
+night, between at dusk and dawn. What gives light at night gives it as it darkens (`Kits.md`, The library's meshes), and a
+building's windows are lit as the hour says (`Kits.md`, Lit windows). A city's actor sets both with its
+`UDreamCityNightComponent` (`DreamCityNight.h`).
+
+There is one time, the component's `Hour`, and `Night` is always worked out from it: the sun stands 90 degrees up at noon
+and 15 an hour lower either side (`DreamCity::Night::ElevationAt`), and it is light with it 4 degrees up, dark from 6
+under the horizon, smoothly between (`FromSunElevation`, `FromHour`) -- light from 6:16 to 17:44, dark from 18:24 to
+5:36, half dark at 18:04 and 5:56 (`Environment.md`, The time of day). The hour comes from, in turn:
+
+- the level's sun, with `bFollowSun` (on): its directional light that is the atmosphere's sun, else its first, at the
+  hour it stands at on that path (`HourFromSun`) -- after noon while it sinks, before while it climbs, and when first seen
+  on the side of noon `Hour` is on. It sets the hour when it is first seen and whenever it moves, and all the while where
+  no clock is followed, so a sun that stands still does not hold the day back;
+- else the world's city clock, with `bFollowClock` (on), where the world has one (`IDreamCityClock`): the agents'
+  (`Agents.md`, The city's clock), in a game and in Play In Editor; the hour runs on as the clock does;
+- else `Hour` as it is set.
+
+Where the hour is not the clock's, the clock is set to it, so the agents, and what goes by them, go by the hour the
+windows are lit by: a city's night and its agents keep one time
+(`DreamCity.Night.TheCityGoesByOneHourTheSunsTheClocksOrTheOneSet`). A level whose own day and night sets the collection
+turns `bSetMaterials` off, and sets `Hour` and `Night` together as `FromHour` does.
+
+To look at a city by an hour of its night, `DreamCity.Hour` in the console -- or `-ExecCmds` -- holds every city's night at
+that hour, 0 to 24, over its sun and its clock, the clock held to it; -1, as before. `DreamCity.NightLight.Shops`,
+`.Windows` and `.Lamps` are factors of each city's own light of each (below), 1 unless set: 0 to see the rest without it,
+as the street lamps alone (`DreamCity.Night.TheConsoleHoldsTheHourAndScalesEachLight`).
 
 A street profile marks where a street light sheds light with `point("light")` under its lamp, and the bake keeps the
-place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. While it is dark the component
-stands a light of its own at each of the `MaxLights` street lights nearest the view (32, up to 256), within `Reach`
-(120 m): point lights, the `ShadowedLights` nearest of them casting shadows (none unless asked: each costs a shadow of its
-own), `Intensity` candelas times `Night`, `Radius` far, moved every `Interval` (a quarter of a second)
-as the view moves (`DreamCity::Night::Nearest`). The rest of the lamps are lit by their lenses alone.
+place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. A building's grammar marks a
+light over a shop's front the same way, and the bake keeps it on its lot: the library's towers over each shop front onto a
+street, its machiya under the eaves over each way in, its medieval houses over each shop. While it is dark the component
+stands a light of its own at each of the `MaxLights` lights nearest the view (32, up to 256), within `Reach` (120 m),
+moved every `Interval` (a quarter of a second) as the view moves (`DreamCity::Night::Nearest`): as many of the shops' as
+the city says (`ShopLights`, below), nearest first, and the street lights' the rest. They are point lights: a street
+light's `Intensity` candelas times `Night`, `Radius` far, the `ShadowedLights` nearest of them casting shadows (none unless
+asked: each costs a shadow of its own); a shop's warmer, `ShopIntensity` candelas, `ShopRadius` far, casting none. The rest
+of the lamps are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareTheBudget`).
+
+How brightly the city gives light at night is its own: in its `.dct`, `Night = night(Shops = 1, Windows = 1, Lamps = 1,
+ShopLights = 8)` -- what it does not say as here -- kept by the bake (`UDreamCityData::NightLight`, `FDreamCityNightLight`,
+`DreamCityNightLight.h`). The component gives the materials each factor, as the collection's `ShopGlow`, `WindowGlow` and
+`LampGlow`, and its lights as much:
+
+| | Lit by it |
+| --- | --- |
+| `Shops` | a shop's front -- a window whose light says it is one (`Kits.md`, Lit windows) -- the neon of its sign, its screen and its lightbox, and the lights over the shops' fronts |
+| `Windows` | the buildings' other windows, and glass lit at night that is no window's |
+| `Lamps` | a street lamp's lens, a column of light, and the lights standing under the street lamps |
+| `ShopLights` | how many of the lights near the view are the shops' fronts', 0 to 256 |
+
+Each is a factor, 0 or more, of the light the library gives it (`DreamCity::Night::GlowOf`; a library material says what it
+lights as with `NightGroup`, `Kits.md`), so a city that says nothing is lit as the library lights it
+(`DreamCity.Night.Light.ACityLightsItsShopsWindowsAndLampsAsItSays`). A negative factor, a count that is no whole number
+from 0 to 256, or anything else said in `night(...)` is an error (DCT2006, DCT2004).
 
 ## Not yet
 

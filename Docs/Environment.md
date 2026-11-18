@@ -85,3 +85,59 @@ The layer holds what the city changes against the landscape's other visible laye
 so writing again after the city is baked again writes it afresh, the landscape's own layers stay as they were, and taking
 the layer away takes the city out. It can be undone, and what is said goes to the Dream City message log. In C++,
 `DreamCityEditor::WriteCityToLandscape`; `DreamCity::LandscapeHeightAt` says the height it gives a point.
+
+## The time of day
+
+A city has one time, the hour of the day, and how dark it is is worked out from it (`Runtime.md`, By night): its night
+component's `Hour` -- from the level's sun, the agents' clock or as set, the clock kept to it -- and its `Night`, as
+`/DreamCity/Materials/MPC_DreamCity` has them both for materials. From the hour, the sun stands
+`90 - 15 * |Hour - 12|` degrees up, and `Night` is `FromSunElevation` of that: 0 with the sun 4 degrees up or more, 1
+with it 6 under or more, `t * t * (3 - 2t)` between, `t` being `(4 - elevation) / 10`.
+
+| Hour | The sun | Night |
+| --- | --- | --- |
+| 6:16 to 17:44 | 4 degrees up or more | 0 |
+| 18:00, 6:00 | on the horizon | 0.35 |
+| 18:04, 5:56 | a degree under | 0.5 |
+| 18:24 to 5:36 | 6 degrees under or more | 1 |
+
+What changes with the night goes by this: windows lit as the hour says, lamps as `Night` does, and what a game or the
+agents change at dusk -- a stall packed away as `Night` passes a half, a shop shut at its hour -- read the component's
+`Hour` and `Night`, or the collection's, never a clock of their own.
+
+**From a night set by hand.** The night component's `Night` was once set -- in a Blueprint, on a level's city, by a game --
+with `bFollowSun` off. It is read only now, how dark the hour is, and what sets the time of day sets `Hour` instead, the
+night following it:
+
+| `Night` set to | `Hour` to set, the evening's or the morning's |
+| --- | --- |
+| 0, day | any hour from 6:16 to 17:44: 12 |
+| 0.25 | 17.95 (17:57), or 6.05 (6:03) |
+| 0.5, dusk | 18.07 (18:04), or 5.93 (5:56) |
+| 0.75 | 18.18 (18:11), or 5.82 (5:49) |
+| 1, night | any hour from 18:24 to 5:36: 22 |
+
+What holds the hour where it is set depends on the world. With no city clock -- the editor's, a world with no agents --
+`bFollowSun` off is enough, as before. In a game or in Play In Editor the agents' clock runs the hour on, so with
+`bFollowSun` off either set the clock (`UDreamCityAgentsSubsystem::SetHourOfDay`, or `HoldHourOfDay` to keep it there;
+`Agents.md`, The city's clock) and leave the component following it, or turn `bFollowClock` off as well and set `Hour`, the
+clock then set to it. A level that
+drives `MPC_DreamCity` itself turns `bSetMaterials` off, as before, and sets `Hour` with `Night` -- the night `FromHour`
+gives -- so the windows are lit by the same hour.
+
+**How much light, and whose.** What a city gives at night is measured as the light it sends out, lumens: of each face lit at
+night, pi times its glow -- read as a luminance, nits -- times its area, the share of it lit at the hour (a window as the hour
+and what it is for say, `Kits.md`, Lit windows; anything else its material's `NightShare`) and the city's factor for what it
+is (`Runtime.md`, By night); and of each light the night stands, 4 pi times its candelas times the city's factor -- every
+street lamp's and every light over a shop's front, as if all of them stood. Counted so, at ten at night and each factor 1,
+the street lamps give 21% of the island's light and 21% of the night town's shopping street's (`@dreamcity/cities/Night`),
+and the shops and their signs more than the windows in both (3.2 against 0.8 million lumens, and 0.59 against 0.18); in the
+night town's homes, as in homes anywhere, the street lamps give most of it, 69%
+(`DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). It is a measure of the share of each, not of how
+bright any of it looks: the lights stand as bright as lamps are, while the faces' glows are set for the view -- luminances
+after the exposure the view's darkness sets, a lit window some 12 lumens where one gives a few hundred. Where light counted
+as it is in the world is wanted, it is the faces' glows that change, not the lights: the city's `Windows` some 30 times and
+`Shops` some 10 for its fronts and signs (which scales its shops' lights too, so their `ShopIntensity` a tenth), or the
+library's `NightGlow`s themselves (`Kits.md`; `DreamCityKitMaterials.cpp`: glass 2.5, pale glass 2, shoji 1.2, neon 12, a
+brand's 18), with the view's exposure brought down to match; then the street lamps' share falls to a few percent and the
+picture is far brighter, so it is not done.

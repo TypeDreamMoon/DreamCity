@@ -753,7 +753,8 @@ namespace DreamCityGrammarVMPrivate
 			// field, a gate -- is 0 on every other: no lot need say it is not.
 			namespace Values = DreamCity::LotValues;
 			static const FName Marks[] = { Values::Over, Values::Walkway, Values::Bridges, Values::BridgeFloor, Values::Through, Values::Claimed, Values::Reserved,
-				Values::Landmark, Values::Field, Values::Hedge, Values::Wall, Values::Gate, Values::Opening, Values::Tower, Values::Flag };
+				Values::Landmark, Values::Field, Values::Hedge, Values::Wall, Values::Gate, Values::Opening, Values::Tower, Values::Flag, Values::Shops,
+				Values::Brand, Values::SignBand };
 			for (const FName& Mark : Marks)
 			{
 				if (Name == Mark)
@@ -767,13 +768,24 @@ namespace DreamCityGrammarVMPrivate
 		}
 
 		/** road.<Name>: what the piece of road says of itself. */
-		double RoadNumber(const FName Name, const int32 Line, const int32 Column)
+		double RoadNumber(const FName Name, const FScope* Scope, const int32 Line, const int32 Column)
 		{
 			// A yard grammar's yard.<name>, from the yard it dresses; a profile's road.*, corner.* or gore.*, from its piece.
 			const TMap<FName, double>* Values = Section ? &Section->Values : Grammar.bYard ? Options.Values : nullptr;
 			if (const double* Found = Values ? Values->Find(Name) : nullptr)
 			{
 				return *Found;
+			}
+			// One the piece gives each of its sides apart: the side the middle of the scope's box is on, across the carriageway's
+			// middle -- the section's where it has none.
+			if (Section && Scope)
+			{
+				const double X = MiddleOf(*Scope).X;
+				const double Middle = Section->RoadTo > Section->RoadFrom ? (Section->RoadFrom + Section->RoadTo) * 0.5 : Section->Width * 0.5;
+				if (const double* Found = Values->Find(DreamCity::RoadValues::OnSide(Name, X < Middle)))
+				{
+					return *Found;
+				}
 			}
 			Report(Codes::MissingLotValue, EDreamCityDiagnosticSeverity::Warning, Line, Column, Grammar.bYard
 				? FString::Printf(TEXT("yard.%s is not set on the yard %s: 0 is used"), *Name.ToString(), *Lot.Id.ToString())
@@ -1135,7 +1147,7 @@ namespace DreamCityGrammarVMPrivate
 					case EDreamCityExprOp::LotValue:
 						return Self.LotNumber(Node.Name, Line, Column);
 					case EDreamCityExprOp::RoadValue:
-						return Self.RoadNumber(Node.Name, Line, Column);
+						return Self.RoadNumber(Node.Name, Scope, Line, Column);
 					case EDreamCityExprOp::Field:
 						return Self.FieldNumber(Node, Scope, Line, Column);
 					case EDreamCityExprOp::Season:
@@ -3514,6 +3526,11 @@ namespace DreamCityGrammarVMPrivate
 				// A bend turns about the upright, so the height placed is the height laid.
 				Instance.Grime = static_cast<float>(Grime);
 				Instance.Rise = static_cast<float>(Placed.GetLocation().Z - Ground);
+				// A building's window, lit at night as what it is in is used.
+				if (!Section && !Grammar.bYard && ((Slot && Slot->Tags.Contains(DreamCity::Windows::Tag.ToString())) || Terminal.Tags.Contains(DreamCity::Windows::Tag)))
+				{
+					Instance.Light = DreamCity::Windows::LightOf(Lot, Instance.Instance, Instance.Rise);
+				}
 				if (Options.bRecordPaths)
 				{
 					Instance.Path = Path;
@@ -3814,4 +3831,40 @@ bool FDreamCityGrammarOutput::HasErrors() const
 		}
 	}
 	return false;
+}
+
+namespace DreamCity::RoadValues
+{
+	FName OnSide(const FName Name, const bool bRight)
+	{
+		return FName(*FString::Printf(TEXT("%s.%s"), *Name.ToString(), bRight ? TEXT("right") : TEXT("left")));
+	}
+}
+
+namespace DreamCity::Windows
+{
+	namespace
+	{
+		/** A seed's top 24 bits as a float from 0 to just under 1: exact, the same on every machine. */
+		float Unit(const uint64 Seed)
+		{
+			return static_cast<float>(static_cast<double>(Seed >> 40) / 16777216.0);
+		}
+	}
+
+	float UseOf(const FDreamCityLot& Lot, const double Rise)
+	{
+		const bool bShops = Lot.Use == ShopUse || Lot.Values.FindRef(DreamCity::LotValues::Shops) > 0.0;
+		if (bShops && Rise < ShopFront)
+		{
+			return Shop;
+		}
+		return Lot.Use == HomeUse || Lot.Use == ShopUse ? Home : Lot.Use == OfficeUse ? Office : Other;
+	}
+
+	FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, const double Rise)
+	{
+		const FDreamCityId& Building = Lot.Building.IsValid() ? Lot.Building : Lot.Id;
+		return FVector3f(UseOf(Lot, Rise), Unit(DreamCity::SeedFor(Building.Value, TEXT("night/building"))), Unit(DreamCity::SeedFor(Instance.Value, TEXT("night/window"))));
+	}
 }

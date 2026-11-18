@@ -3,9 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityNight.h"
 #include "KitMeshes/DreamCityKitPieceBuilder.h"
 
 class UMaterial;
+class UMaterialFunction;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
 class UMaterialParameterCollection;
@@ -34,11 +36,17 @@ namespace DreamCity::KitMeshes
 		float NightGlow = 0.0f;
 		float NightShare = 1.0f;
 		FColor NightColour = FColor(255, 214, 160);
+		/** What it lights at night is, for how brightly a city has it lit (DreamCity::Night::GlowOf): a window, a street lamp,
+		 *  a shop's sign. */
+		float NightGroup = DreamCity::Night::WindowGroup;
 		/** How much of a piece's grime it takes (the master's grime: FDreamCityInstanceGroup::Grimes), 1 for all of it; a lens,
 		 *  a lamp or a sign's lit letters none. */
 		float Grimy = 1.0f;
 		/** How much of the weather it takes (DreamCity::Weather: wet, snow), 1 for all of it; water none. */
 		float Weathered = 1.0f;
+		/** How much its light at night takes its corners' colour, as its colour by day does: 1 for a brand's letters, painted
+		 *  and lit in its colour (DreamCity::Brands); 0, none. */
+		float NightTint = 0.0f;
 	};
 
 	/** The master every library material instance is made from. */
@@ -46,6 +54,15 @@ namespace DreamCity::KitMeshes
 
 	/** The parameters every library material reads the time of day from (DreamCity::Night::CollectionPath). */
 	UMaterialParameterCollection* CreateParameters(UObject* Outer, FName Name);
+
+	/** Where a pack's own material for a window -- a room seen through its glass -- finds how the library lights it at night. */
+	inline constexpr const TCHAR* WindowFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWindow");
+
+	/** A window as the library's masters light it at night (Kits.md, Lit windows), for a pack's own material to light its glass
+	 *  the same: Lit, how bright the window is lit -- Night times its own light, 0 where it is not lit or is no window -- and
+	 *  Colour, the colour it is lit in, white for no window. It reads the instance's custom data 4 to 7 and Parameters' Hour
+	 *  and Night. */
+	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");

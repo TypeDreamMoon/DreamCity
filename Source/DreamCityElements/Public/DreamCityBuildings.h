@@ -43,6 +43,10 @@ struct FDreamCityPlacedPiece
 	float Grime = 0.0f;
 	float Rise = 0.0f;
 
+	/** A window's light (FDreamCityGrammarInstance::Light): what its part of its building is for and its randoms; zero for
+	 *  anything that is no window. */
+	FVector3f Light = FVector3f::ZeroVector;
+
 	/** It is a decal (FDreamCityKitSlot::bDecal), its group drawn with nothing colliding with it and no shadow. */
 	bool bDecal = false;
 
@@ -61,6 +65,9 @@ struct FDreamCityLetters
 	FString Material;
 	TArray<FVector> Corners;
 	TArray<FVector2D> UVs;
+	/** A brand's letters, their colour, sRGB, given their corners for their material to paint and light them in; none for
+	 *  others, drawn as their material is. */
+	TOptional<FColor> Colour;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
@@ -178,8 +185,10 @@ namespace DreamCity
 		TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf, TFunctionRef<bool(const FString&)> MeshExists,
 		TConstArrayView<FDreamCityGrammarDeform> Deforms = TConstArrayView<FDreamCityGrammarDeform>());
 
-	/** What a sign's words are drawn in where its rule names nothing: the plugin's white neon, painted by day and lit at night. */
+	/** What a sign's words are drawn in where its rule names nothing: the plugin's white neon, painted by day and lit at night;
+	 *  and a brand's, the same neon painted and lit in its letters' colour (Kits.md). */
 	inline const TCHAR* const SignLettersMaterial = TEXT("/DreamCity/Kits/Materials/MI_NeonWhite");
+	inline const TCHAR* const BrandLettersMaterial = TEXT("/DreamCity/Kits/Materials/MI_NeonBrand");
 
 	/** Which of Words a sign of a lot's building is written with: H(the building's seed, "sign/<Word>"), so the signs of a
 	 *  building that give one number say one word. Empty where there are no words. */
@@ -188,11 +197,13 @@ namespace DreamCity
 	/**
 	 * The words on a lot's signs: at each point its grammar marked "sign" (DreamCity::Grammar::SignTag), SignWord of Words for
 	 * the point's Word, written on a face as big as its Size, upright, facing its way (DreamCity::Lettering::StandSign), in its
-	 * Material or SignLettersMaterial. A sign of no size, or with no words to write, has none. Characters the font has no glyph
-	 * for are gathered in OutMissing.
+	 * Material or SignLettersMaterial. A lot whose shops are of a brand of Brands (DreamCity::Brands) writes the brand's word
+	 * on every sign instead, in its face -- Droid Sans Fallback where the face has no glyph for all of it -- and its colour,
+	 * in its Material or BrandLettersMaterial. A sign of no size, or with no words to write, has none. Characters the font has
+	 * no glyph for are gathered in OutMissing.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
-		FString* OutMissing = nullptr);
+		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr);
 
 	/**
 	 * A lot's building made from what its city's asset keeps: expanded with the grammar it names and that grammar's kit,

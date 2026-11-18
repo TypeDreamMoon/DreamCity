@@ -30,7 +30,13 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     DoorLeaf                           -> mesh(Kit.Door)
     Way                                -> point("door")
     GroundWall(Size = auto, Scalable)  -> mesh(Kit.GroundWall)
-    Shop(Size = auto, Scalable)        -> mesh(Kit.Shop)
+    // A shop front with a lantern over it at night (Runtime.md, By night), and where the lot has shops their sign over it,
+    // along its side of the street's band, in front of the jettied storey above (City.md, Shops and brands).
+    Shop(Size = Kit.Shop.Size.x, Scalable) -> ShopFront ShopLight ShopSign
+    ShopFront                          -> mesh(Kit.Shop)
+    ShopLight                          -> point("light", Offset = (0, Ground - 40cm, 60cm))
+    ShopSign when lot.shops > 0        -> point("sign", Size = (scope.size.x - 20cm, 40cm), Offset = (0, lot.sign_band + 20cm, 35cm))
+    ShopSign                           -> nil
     Panel(Size = auto, Scalable)       -> mesh(Kit.Panel)
     PanelWindow(Size = auto, Scalable) -> mesh(Kit.PanelWindow)
 

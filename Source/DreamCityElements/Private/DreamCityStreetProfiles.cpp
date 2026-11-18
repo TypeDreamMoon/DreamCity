@@ -8,6 +8,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityDecks.h"
+#include "DreamCityDoors.h"
 #include "DreamCityGores.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLines.h"
@@ -19,6 +20,19 @@ namespace DreamCityStreetProfilesPrivate
 {
 	/** Two stations closer than this are one point, cm. */
 	constexpr double SameStation = 1e-3;
+
+	/** A piece no door opens onto -- a stop, a bridge's floor -- its doors on either side none. */
+	void NoDoors(FDreamCityRoadSection& Section)
+	{
+		using namespace DreamCity::RoadValues;
+		for (const bool bRight : { true, false })
+		{
+			for (const FName Name : { Doors, ShopDoors, HomeDoors, Drives })
+			{
+				Section.Values.Add(OnSide(Name, bRight), 0.0);
+			}
+		}
+	}
 
 	/** A corner opening this wide or wider, degrees, is no corner traffic turns round -- the kerb across from a road that ends
 	 *  on another runs straight on -- and has no posts along it (corner.posts). */
@@ -278,6 +292,16 @@ namespace DreamCity
 		Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
 		// From where the carriageway starts the way the profile runs, to where the piece does.
 		Section.Values.Add(RoadValues::U, bReverse ? Along.Last() - To : From - Along[0]);
+		// The doors along each side, to 100 m of its street line: the profile's right is the road's own as it runs from its
+		// start node, its left where the profile runs the other way.
+		for (const bool bProfileRight : { true, false })
+		{
+			const FDreamCityStreetDoors* Side = DreamCity::Doors::Along(Layout.StreetDoors, Edge.Id, bReverse ? !bProfileRight : bProfileRight);
+			Section.Values.Add(RoadValues::OnSide(RoadValues::Doors, bProfileRight), Side ? Side->Per100m(Side->Doors()) : 0.0);
+			Section.Values.Add(RoadValues::OnSide(RoadValues::ShopDoors, bProfileRight), Side ? Side->Per100m(Side->Shop) : 0.0);
+			Section.Values.Add(RoadValues::OnSide(RoadValues::HomeDoors, bProfileRight), Side ? Side->Per100m(Side->Home) : 0.0);
+			Section.Values.Add(RoadValues::OnSide(RoadValues::Drives, bProfileRight), Side ? Side->Per100m(Side->Drives) : 0.0);
+		}
 		// The carriageway across the section, its sidewalks a kerb above it.
 		const double RightKerb = bReverse ? -Carriageway.LeftUV[0].Y : Carriageway.RightUV[0].Y;
 		const double LeftKerb = bReverse ? -Carriageway.RightUV[0].Y : Carriageway.LeftUV[0].Y;
@@ -383,6 +407,7 @@ namespace DreamCity
 			Section.Values.Add(RoadValues::Parking, 0.0);
 			Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
 			Section.Values.Add(RoadValues::U, 0.0);
+			NoDoors(Section);
 			FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
 			Street.Source = EDreamCityDressingSource::Bridge;
 			Street.Bridge = Index;
@@ -495,6 +520,7 @@ namespace DreamCity
 		Section.Values.Add(RoadValues::Parking, 0.0);
 		Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
 		Section.Values.Add(RoadValues::U, 0.0);
+		NoDoors(Section);
 		OutPiece = MoveTemp(Piece);
 		return true;
 	}

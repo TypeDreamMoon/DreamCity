@@ -8,6 +8,7 @@
 #include "DreamCityAgentsState.h"
 #include "DreamCityBehaviour.h"
 #include "DreamCityClock.h"
+#include "DreamCityNight.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCityAgentsSubsystem.generated.h"
 
@@ -22,10 +23,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDreamCityAgentEventSignature, const
  * start again at a new round, when every one of them is made afresh. The agents of every city in the world, for one to
  * find another -- the crowd the traffic whose lights it crosses by. The players' points of view, gathered once a frame. And
  * what happens to the agents, told to whoever listens, as events tagged DreamCity.Event.* (DreamCityAgentEvents.h); and
- * what a game says to their behaviours (DreamCityBehaviour.h).
+ * what a game says to their behaviours (DreamCityBehaviour.h). Its clock is the world's city clock the night goes by too
+ * (IDreamCityClock, DreamCityNight.h): the hour the windows are lit by and the shops shut at is the one the agents move by.
  */
 UCLASS()
-class DREAMCITYAGENTS_API UDreamCityAgentsSubsystem : public UTickableWorldSubsystem
+class DREAMCITYAGENTS_API UDreamCityAgentsSubsystem : public UTickableWorldSubsystem, public IDreamCityClock
 {
 	GENERATED_BODY()
 
@@ -34,6 +36,19 @@ public:
 	static UDreamCityAgentsSubsystem* Get(const UObject* Context);
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	// IDreamCityClock: the hour of the day, and making it another.
+	virtual double GetClockHour() const override
+	{
+		return GetHourOfDay();
+	}
+
+	virtual void SetClockHour(const double Hour) override
+	{
+		SetHourOfDay(static_cast<float>(Hour));
+	}
+
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 

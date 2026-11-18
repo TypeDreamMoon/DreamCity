@@ -173,6 +173,50 @@ bool FDreamCityPlacesIndexTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlacesLightTest, "DreamCity.Agents.Places.ALampOverAShopOrAStreetIsNoPlaceToGoTo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPlacesLightTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(BakeUses(*this));
+	const FDreamCityLot* Shop = City->Lots.FindByPredicate([](const FDreamCityLot& Lot) { return Lot.Use == TEXT("Shop") && !Lot.Polygon.IsEmpty(); });
+	if (!TestNotNull(TEXT("a shop"), Shop))
+	{
+		return true;
+	}
+	// A lamp over its front, on its lot, as a building's grammar marks one; and one over the street, on none, as a profile does.
+	const int32 First = City->Points.Num();
+	FDreamCityPoint& OverShop = City->Points.AddDefaulted_GetRef();
+	OverShop.Tags = { DreamCity::PointTags::Light };
+	OverShop.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 360.0);
+	OverShop.Lot = Shop->Id;
+	FDreamCityPoint& OverStreet = City->Points.AddDefaulted_GetRef();
+	OverStreet.Tags = { DreamCity::PointTags::Light };
+	OverStreet.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 830.0);
+	// And a signal head over the road, and a screen on the shop's front.
+	FDreamCityPoint& Head = City->Points.AddDefaulted_GetRef();
+	Head.Tags = { DreamCity::PointTags::Signal };
+	Head.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 540.0);
+	FDreamCityPoint& Screen = City->Points.AddDefaulted_GetRef();
+	Screen.Tags = { DreamCity::PointTags::Screen };
+	Screen.Location = FVector(Shop->Polygon[0], Shop->BaseZ + 250.0);
+	Screen.Lot = Shop->Id;
+	++City->Revision;
+	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*City);
+	if (!TestTrue(TEXT("the city has its places"), Graphs.IsValid()))
+	{
+		return true;
+	}
+	const FDreamCityPlaces& Places = *Graphs.Places;
+	TestFalse(TEXT("neither lamp, nor the signal head, nor the screen, is a place"), Places.GetPlaces().ContainsByPredicate([First](const FDreamCityPlace& Place) { return Place.Point >= First; }));
+	TestTrue(TEXT("nor found by its tag"), Places.WithTag(DreamCity::PointTags::Light).IsEmpty() && Places.WithTag(DreamCity::PointTags::Signal).IsEmpty());
+	TestTrue(TEXT("what is no place to go to listed in one place"), DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Barrier)
+		&& DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Signal) && DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Light)
+		&& DreamCity::Places::NotPlaces().Contains(DreamCity::PointTags::Screen));
+	TestTrue(TEXT("the shop's places are still its own"), !Places.OfUse(TEXT("Shop")).IsEmpty());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdGoalTest, "DreamCity.Crowd.Sim.SomeoneSentSomewhereWalksTheShortestWayThereAndStands",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

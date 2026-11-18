@@ -55,6 +55,10 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	UPROPERTY()
 	TArray<FVector2f> Grimes;
 
+	/** Each piece's window light, once one of them is a window; empty when none is. */
+	UPROPERTY()
+	TArray<FVector3f> Lights;
+
 	/** Its pieces are decals: nothing collides with them, and they cast no shadow. */
 	UPROPERTY()
 	bool bDecal = false;

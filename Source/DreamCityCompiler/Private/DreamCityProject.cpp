@@ -4,8 +4,10 @@
 
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
+#include "DreamCityBrands.h"
 #include "DreamCityCeilings.h"
 #include "DreamCityConnections.h"
+#include "DreamCityDoors.h"
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityFields.h"
 #include "DreamCityFingerprint.h"
@@ -1378,6 +1380,12 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is a settle table, which a city names as its Settle; a district, a landmark or a wall names a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (Grammar->bBrands)
+			{
+				Report(Out.Diagnostics, BrandsNotFound, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is a brands table, which a city names as its Brands; a district, a landmark or a wall names a grammar"), *Name.ToString()),
+					NamedAt[Name]);
+			}
 			else if (Grammar->bYard)
 			{
 				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
@@ -1416,6 +1424,57 @@ namespace DreamCity::Project
 				{
 					Report(Out.Diagnostics, SettleNotFound, EDreamCityDiagnosticSeverity::Warning, File,
 						FString::Printf(TEXT("settle table %s declares no limit %s: nothing holds it"), *Name.ToString(), *Each), Out.Definition.SettlePosition);
+				}
+			}
+		}
+
+		// The brands table the city names; what its districts' shops sell that no brand of it does; and the limits its chains
+		// count against that the city's settle table does not declare.
+		if (!Out.Definition.Brands.IsNone())
+		{
+			const FName Name = Out.Definition.Brands;
+			const FDreamCityGrammarIR* Table = Out.Grammars.Find(Name);
+			if (!Table || !Table->bBrands)
+			{
+				Report(Out.Diagnostics, BrandsNotFound, EDreamCityDiagnosticSeverity::Warning, File, !Table
+					? FString::Printf(TEXT("no import holds brands table %s: its shops are of no brand, their signs written with its words"), *Name.ToString())
+					: FString::Printf(TEXT("%s is a %s, not a brands table: its shops are of no brand, their signs written with its words"), *Name.ToString(),
+						Table->bSettle ? TEXT("settle table") : Table->bProfile ? TEXT("profile") : TEXT("grammar")),
+					Out.Definition.BrandsPosition);
+			}
+			else
+			{
+				TSet<FName> Sold;
+				for (const FDreamCityBrand& Brand : Table->Brands)
+				{
+					Sold.Add(Brand.Category);
+				}
+				TSet<FString> Said;
+				for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+				{
+					for (const TPair<FName, double>& Shop : District.Shops)
+					{
+						// A patch takes its district's Shops, and where it said them: said once.
+						const FString Key = FString::Printf(TEXT("%d:%d:%s"), District.ShopsPosition.Line, District.ShopsPosition.Column, *Shop.Key.ToString());
+						if (!Sold.Contains(Shop.Key) && !Said.Contains(Key))
+						{
+							Said.Add(Key);
+							Report(Out.Diagnostics, NoBrandSells, EDreamCityDiagnosticSeverity::Warning, File,
+								FString::Printf(TEXT("no brand of %s sells %s, which %s's Shops names: no shop of it sells that"), *Name.ToString(), *Shop.Key.ToString(), *District.Name.ToString()),
+								District.ShopsPosition);
+						}
+					}
+				}
+				const FDreamCityGrammarIR* Settle = Out.Definition.Settle.IsNone() ? nullptr : Out.Grammars.Find(Out.Definition.Settle);
+				for (const FDreamCityBrand& Brand : Table->Brands)
+				{
+					if (!Brand.Limit.IsNone() && (!Settle || !Settle->bSettle || !Settle->Settle.FindLimit(Brand.Limit)))
+					{
+						Report(Out.Diagnostics, SettleNotFound, EDreamCityDiagnosticSeverity::Warning, File, Settle && Settle->bSettle
+							? FString::Printf(TEXT("settle table %s declares no limit %s, which brand %s counts against: nothing holds it"), *Out.Definition.Settle.ToString(), *Brand.Limit.ToString(), *Brand.Name.ToString())
+							: FString::Printf(TEXT("the city has no settle table to hold limit %s, which brand %s counts against: nothing holds it"), *Brand.Limit.ToString(), *Brand.Name.ToString()),
+							Out.Definition.BrandsPosition);
+					}
 				}
 			}
 		}
@@ -1735,6 +1794,27 @@ namespace DreamCity::Project
 			}
 		}
 
+		// Each lot's shops and their brands (DreamCity::Brands): before the buildings grow, so that their grammars read them.
+		{
+			const FDreamCityGrammarIR* Brands = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+			const FDreamCityGrammarIR* Settle = City.Definition.Settle.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Settle);
+			TMap<FDreamCityId, const TArray<TPair<FName, double>>*> ShopsOf;
+			for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+			{
+				if (!District.Shops.IsEmpty())
+				{
+					ShopsOf.Add(DreamCity::DistrictId(Out.Layout.City, District.Name), &District.Shops);
+				}
+			}
+			DreamCity::Brands::Assign(Out.Layout.Lots, Brands && Brands->bBrands ? TConstArrayView<FDreamCityBrand>(Brands->Brands) : TConstArrayView<FDreamCityBrand>(),
+				[&ShopsOf](const FDreamCityLot& Lot)
+				{
+					const TArray<TPair<FName, double>>* const* Found = ShopsOf.Find(Lot.District);
+					return Found ? *Found : nullptr;
+				},
+				Settle && Settle->bSettle ? &Settle->Settle : nullptr);
+		}
+
 		// The stations the city has, for those moved by hand that it no longer has to be said.
 		TSet<FDreamCityId> StationsMade;
 		for (const FDreamCityStation& Station : Out.Layout.Transit.Stations)
@@ -1930,14 +2010,26 @@ namespace DreamCity::Project
 						continue;
 					}
 					FDreamCityConnectionAnchor& Anchor = Anchors.AddDefaulted_GetRef();
+					const FDreamCityLot& Lot = Out.Layout.Lots[Index];
 					Anchor.Source = Point.Instance;
-					Anchor.Lot = Out.Layout.Lots[Index].Id;
+					Anchor.Lot = Lot.Id;
 					Anchor.Kind = bDrive ? EDreamCityConnectionKind::Vehicle : EDreamCityConnectionKind::Foot;
+					// What a door opens into: as its point says, else a shop where its lot has shops -- it is for Shop, or its district
+					// says what its shops sell (DreamCity::Brands) -- else as its lot is for.
+					using namespace DreamCity::PointTags;
+					Anchor.Door = bDrive ? EDreamCityDoorKind::Other
+						: Point.Tags.Contains(Shop) ? EDreamCityDoorKind::Shop
+						: Point.Tags.Contains(Home) ? EDreamCityDoorKind::Home
+						: Lot.Use == DreamCity::Doors::ShopUse || Lot.Values.FindRef(DreamCity::LotValues::Shops) > 0.0 ? EDreamCityDoorKind::Shop
+						: Lot.Use == DreamCity::Doors::HomeUse ? EDreamCityDoorKind::Home
+						: EDreamCityDoorKind::Other;
 					Anchor.Location = Point.Transform.GetLocation();
 					Anchor.Facing = Point.Transform.GetUnitAxis(EAxis::X);
 				}
 			}
 			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
+			// And how many open onto each side of each street, for the profiles to read.
+			Out.Layout.StreetDoors = DreamCity::Doors::Count(Out.Layout);
 		}
 		// The ground round the buildings where zoning dresses it (DreamCityYards.h): each lot's yards and ways out, with the yard
 		// grammar its district, a zone over it or its landmark names, and each block's land no lot holds, with its block's. A lot

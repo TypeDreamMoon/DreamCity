@@ -1345,7 +1345,7 @@ namespace DreamCity::Yards
 			{ Area, Yard.Area },
 			{ Depth, Yard.Depth },
 			{ Length, Yard.Length },
-			{ Doors, static_cast<double>(Yard.Doors) },
+			{ YardValues::Doors, static_cast<double>(Yard.Doors) },
 			{ Street, bStreet ? 1.0 : 0.0 },
 			{ Connected, Yard.bConnected ? 1.0 : 0.0 },
 		};

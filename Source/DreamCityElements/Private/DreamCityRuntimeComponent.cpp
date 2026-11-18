@@ -600,10 +600,12 @@ int32 UDreamCityRuntimeComponent::AddPending(const int32 Budget)
 		Component->AddInstances(TArray<FTransform>(Front.Transforms.GetData() + Front.Next, Count), /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
 		const bool bTints = Front.Tints.Num() >= Front.Next + Count;
 		const bool bGrimes = Front.Grimes.Num() >= Front.Next + Count;
-		if (bTints || bGrimes)
+		const bool bLights = Front.Lights.Num() >= Front.Next + Count;
+		if (bTints || bGrimes || bLights)
 		{
 			DreamCity::ApplyCustomData(*Component, First, bTints ? MakeArrayView(Front.Tints.GetData() + Front.Next, Count) : TConstArrayView<FVector3f>(),
-				bGrimes ? MakeArrayView(Front.Grimes.GetData() + Front.Next, Count) : TConstArrayView<FVector2f>());
+				bGrimes ? MakeArrayView(Front.Grimes.GetData() + Front.Next, Count) : TConstArrayView<FVector2f>(),
+				bLights ? MakeArrayView(Front.Lights.GetData() + Front.Next, Count) : TConstArrayView<FVector3f>());
 		}
 		Front.Next += Count;
 		Added += Count;
@@ -681,12 +683,13 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		if (Pieces.Component)
 		{
 			Pieces.Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
-			DreamCity::ApplyCustomData(*Pieces.Component, 0, Group.Tints, Group.Grimes);
+			DreamCity::ApplyCustomData(*Pieces.Component, 0, Group.Tints, Group.Grimes, Group.Lights);
 		}
 		Pieces.Instances = Group.Instances;
 		Pieces.Lots = Group.Lots;
 		Pieces.Tints = Group.Tints;
 		Pieces.Grimes = Group.Grimes;
+		Pieces.Lights = Group.Lights;
 		Pieces.Baked = Group.Transforms;
 	}
 	return true;
@@ -758,6 +761,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Add.Transforms = Group.Transforms;
 				Add.Tints = Group.Tints;
 				Add.Grimes = Group.Grimes;
+				Add.Lights = Group.Lights;
 				PendingCount += Group.Transforms.Num();
 			}
 			// Tints run beside the pieces once one is tinted, the others white.
@@ -779,6 +783,15 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
 				{
 					Pieces->Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
+				}
+			}
+			// And windows' light once one is a window, the others none.
+			if (!Group.Lights.IsEmpty() || !Pieces->Lights.IsEmpty())
+			{
+				Pieces->Lights.SetNumZeroed(Pieces->Baked.Num());
+				for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+				{
+					Pieces->Lights.Add(Group.Lights.IsValidIndex(Index) ? Group.Lights[Index] : FVector3f::ZeroVector);
 				}
 			}
 			Pieces->Instances.Append(Group.Instances);

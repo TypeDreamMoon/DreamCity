@@ -13,6 +13,7 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDesaturation.h"
+#include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
@@ -31,6 +32,7 @@
 #include "Materials/MaterialExpressionVertexInterpolator.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
+#include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "DreamCityWalkBake.h"
@@ -63,6 +65,8 @@ namespace DreamCity::KitMeshes
 		const FName NightGlowName(TEXT("NightGlow"));
 		const FName NightShareName(TEXT("NightShare"));
 		const FName NightColourName(TEXT("NightColour"));
+		const FName NightGroupName(TEXT("NightGroup"));
+		const FName NightTintName(TEXT("NightTint"));
 		const FName GrimyName(TEXT("Grimy"));
 		const FName GrimeHeightName(TEXT("GrimeHeight"));
 		const FName LedgeDustName(TEXT("LedgeDust"));
@@ -97,6 +101,7 @@ namespace DreamCity::KitMeshes
 		// random its corners carry in their colour's alpha, an instanced piece's colour white -- Share of them lit, and where
 		// not all are, each a little brighter or dimmer than the next.
 		const TCHAR* const NightLit = TEXT(
+			"if (WindowLit >= 0.0) { return Night * WindowLit; }\n"
 			"float r = frac(Random + Shade);\n"
 			"if (r >= Share) { return 0.0; }\n"
 			"return Night * (Share < 1.0 ? 0.6 + 0.8 * frac(r * 7.31) : 1.0);\n");
@@ -244,6 +249,7 @@ namespace DreamCity::KitMeshes
 			// Every lamp lit at night.
 			FSurfaceLook Lens = Look(FColor(226, 220, 204), 0.3f);
 			Lens.NightGlow = 25.0f;
+			Lens.NightGroup = DreamCity::Night::LampGroup;
 			Lens.NightColour = FColor(255, 226, 184);
 			Lens.Grimy = 0.0f;
 			return Lens;
@@ -285,6 +291,7 @@ namespace DreamCity::KitMeshes
 			// A column of light: a milky white by day, every one lit a cool white at night.
 			FSurfaceLook Strip = Look(FColor(228, 232, 236), 0.3f);
 			Strip.NightGlow = 12.0f;
+			Strip.NightGroup = DreamCity::Night::LampGroup;
 			Strip.NightColour = FColor(226, 236, 255);
 			Strip.Grimy = 0.0f;
 			return Strip;
@@ -295,6 +302,7 @@ namespace DreamCity::KitMeshes
 			FSurfaceLook Panel = Look(FColor(26, 38, 64), 0.12f);
 			Panel.Specular = 0.6f;
 			Panel.NightGlow = 1.5f;
+			Panel.NightGroup = DreamCity::Night::ShopGroup;
 			Panel.NightColour = FColor(120, 150, 220);
 			return Panel;
 		}
@@ -436,15 +444,22 @@ namespace DreamCity::KitMeshes
 			Lit.Specular = 0.6f;
 			Lit.NightGlow = 12.0f;
 			Lit.NightColour = Colour;
+			Lit.NightGroup = DreamCity::Night::ShopGroup;
 			Lit.Grimy = 0.0f;
 			return Lit;
 		};
+		// And a brand's letters: white neon, painted and lit in the colour its corners carry -- a brand's own, muted -- a
+		// little brighter, so a muted colour still reads at night (DreamCity::Brands).
+		FSurfaceLook Brand = Neon(FColor::White);
+		Brand.NightTint = 1.0f;
+		Brand.NightGlow = 18.0f;
 		return {
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"), Neon(FColor(58, 198, 186)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), Neon(FColor(228, 96, 156)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), Neon(FColor(240, 236, 226)) },
+			{ TEXT("/DreamCity/Kits/Materials/MI_NeonBrand"), Brand },
 		};
 	}
 
@@ -557,8 +572,92 @@ namespace DreamCity::KitMeshes
 			Weather.Id = DreamCity::Weather::ParameterId(Name);
 			Weather.DefaultValue = 0.0f;
 		}
+		// And the hour, as the night is worked out from (DreamCity::Night::FromHour): noon unless a city says.
+		FCollectionScalarParameter& Hour = Parameters->ScalarParameters.AddDefaulted_GetRef();
+		Hour.ParameterName = DreamCity::Night::HourParameter;
+		Hour.Id = FGuid(0x4E697465, 0x486F7572, 0x44726561, 0x6D436974);
+		Hour.DefaultValue = 12.0f;
+		// And how brightly the shops, the windows and the street lamps are lit (FDreamCityNightLight): as made, unless a city
+		// says.
+		const TPair<FName, FGuid> Glows[] = {
+			{ DreamCity::Night::ShopGlowParameter, FGuid(0x4E697465, 0x53686F70, 0x476C6F77, 0x44726561) },
+			{ DreamCity::Night::WindowGlowParameter, FGuid(0x4E697465, 0x57696E64, 0x476C6F77, 0x44726561) },
+			{ DreamCity::Night::LampGlowParameter, FGuid(0x4E697465, 0x4C616D70, 0x476C6F77, 0x44726561) },
+		};
+		for (const TPair<FName, FGuid>& Each : Glows)
+		{
+			FCollectionScalarParameter& Glow = Parameters->ScalarParameters.AddDefaulted_GetRef();
+			Glow.ParameterName = Each.Key;
+			Glow.Id = Each.Value;
+			Glow.DefaultValue = 1.0f;
+		}
 		Parameters->PostEditChange();
 		return Parameters;
+	}
+
+	UMaterialFunction* CreateWindowFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("A window as the Dream City masters light it at night: Lit, how bright, and Colour, in what (Kits.md, Lit windows).");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		UMaterialExpressionPerInstanceCustomData3Vector* Light = CastChecked<UMaterialExpressionPerInstanceCustomData3Vector>(Make(UMaterialExpressionPerInstanceCustomData3Vector::StaticClass()));
+		Light->DataIndex = 5;
+		Light->ConstDefaultValue = FLinearColor::Black;
+		UMaterialExpressionPerInstanceCustomData* Rise = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+		Rise->DataIndex = 4;
+		Rise->ConstDefaultValue = 0.0f;
+		const auto Collected = [&Make, Parameters](const FName Parameter)
+		{
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+		const auto Custom = [&Make](const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description, const TArray<TPair<FName, UMaterialExpression*>>& Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Code = Code;
+			Expression->OutputType = Output;
+			Expression->Description = Description;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Added = Expression->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		UMaterialExpressionConstant3Vector* White = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		White->Constant = FLinearColor::White;
+		UMaterialExpression* Lit = Custom(DreamCity::Night::WindowLitCode() + TEXT("return Night * max(WindowLit, 0.0);\n"), CMOT_Float1, TEXT("Window lit"),
+			{ { TEXT("Light"), Light }, { TEXT("Rise"), Rise }, { TEXT("Hour"), Collected(DreamCity::Night::HourParameter) }, { TEXT("Night"), Collected(DreamCity::Night::Parameter) } });
+		// As brightly as the city has its windows, or its shops' fronts.
+		UMaterialExpressionConstant* Window = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+		Window->R = DreamCity::Night::WindowGroup;
+		UMaterialExpression* Glow = Custom(DreamCity::Night::GlowCode(), CMOT_Float1, TEXT("Night glow"),
+			{ { TEXT("Group"), Window }, { TEXT("Light"), Light }, { TEXT("ShopGlow"), Collected(DreamCity::Night::ShopGlowParameter) },
+				{ TEXT("WindowGlow"), Collected(DreamCity::Night::WindowGlowParameter) }, { TEXT("LampGlow"), Collected(DreamCity::Night::LampGlowParameter) } });
+		UMaterialExpressionMultiply* Bright = CastChecked<UMaterialExpressionMultiply>(Make(UMaterialExpressionMultiply::StaticClass()));
+		Bright->A.Connect(0, Lit);
+		Bright->B.Connect(0, Glow);
+		Lit = Bright;
+		UMaterialExpression* Colour = Custom(DreamCity::Night::WindowColourCode() + TEXT("return WindowColour;\n"), CMOT_Float3, TEXT("Window colour"),
+			{ { TEXT("Light"), Light }, { TEXT("NightColour"), White } });
+		int32 Priority = 0;
+		for (const TPair<FName, UMaterialExpression*>& Each : { TPair<FName, UMaterialExpression*>(TEXT("Lit"), Lit), TPair<FName, UMaterialExpression*>(TEXT("Colour"), Colour) })
+		{
+			UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+			Output->OutputName = Each.Key;
+			Output->SortPriority = Priority++;
+			Output->A.Connect(0, Each.Value);
+		}
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
 	}
 
 	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters)
@@ -814,8 +913,17 @@ namespace DreamCity::KitMeshes
 			Night->Collection = Parameters;
 			Night->ParameterName = DreamCity::Night::Parameter;
 			Night->ParameterId = Parameters->GetParameterId(DreamCity::Night::Parameter);
+			// A window's light, as the instance's custom data 5 to 7, and its rise, 4: none for a piece that is no window, which
+			// is lit as before. The hour the window is lit by is the collection's.
+			UMaterialExpressionPerInstanceCustomData3Vector* Light = CastChecked<UMaterialExpressionPerInstanceCustomData3Vector>(Make(UMaterialExpressionPerInstanceCustomData3Vector::StaticClass()));
+			Light->DataIndex = 5;
+			Light->ConstDefaultValue = FLinearColor::Black;
+			UMaterialExpressionCollectionParameter* Hour = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Hour->Collection = Parameters;
+			Hour->ParameterName = DreamCity::Night::HourParameter;
+			Hour->ParameterId = Parameters->GetParameterId(DreamCity::Night::HourParameter);
 			UMaterialExpressionCustom* Lit = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
-			Lit->Code = NightLit;
+			Lit->Code = DreamCity::Night::WindowLitCode() + NightLit;
 			Lit->OutputType = CMOT_Float1;
 			Lit->Description = TEXT("Lit at night");
 			Lit->Inputs.Reset();
@@ -824,6 +932,9 @@ namespace DreamCity::KitMeshes
 				{ TEXT("Shade"), Make(UMaterialExpressionVertexColor::StaticClass()) },
 				{ TEXT("Share"), Scalar(NightShareName, 1.0f) },
 				{ TEXT("Night"), Night },
+				{ TEXT("Light"), Light },
+				{ TEXT("Rise"), Data(4) },
+				{ TEXT("Hour"), Hour },
 			};
 			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
 			{
@@ -835,7 +946,51 @@ namespace DreamCity::KitMeshes
 			UMaterialExpressionVectorParameter* NightColour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
 			NightColour->ParameterName = NightColourName;
 			NightColour->DefaultValue = FLinearColor::White;
-			Glow = Sum(Glow, Product(Product(NightColour, Scalar(NightGlowName, 0.0f)), Lit));
+			// A window's colour as what it is in says; anything else's NightColour.
+			UMaterialExpressionCustom* LitColour = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			LitColour->Code = DreamCity::Night::WindowColourCode() + TEXT("return WindowColour;\n");
+			LitColour->OutputType = CMOT_Float3;
+			LitColour->Description = TEXT("Night colour");
+			LitColour->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : { TPair<FName, UMaterialExpression*>(TEXT("Light"), Light), TPair<FName, UMaterialExpression*>(TEXT("NightColour"), NightColour) })
+			{
+				FCustomInput& Added = LitColour->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+			// As brightly as the city has what it is: a window, a shop's front or sign, a street lamp.
+			const auto Collected = [&Make, Parameters](const FName Parameter)
+			{
+				UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+				Expression->Collection = Parameters;
+				Expression->ParameterName = Parameter;
+				Expression->ParameterId = Parameters->GetParameterId(Parameter);
+				return Expression;
+			};
+			UMaterialExpressionCustom* Bright = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Bright->Code = DreamCity::Night::GlowCode();
+			Bright->OutputType = CMOT_Float1;
+			Bright->Description = TEXT("Night glow");
+			Bright->Inputs.Reset();
+			const TPair<FName, UMaterialExpression*> Factors[] = {
+				{ TEXT("Group"), Scalar(NightGroupName, DreamCity::Night::WindowGroup) },
+				{ TEXT("Light"), Light },
+				{ TEXT("ShopGlow"), Collected(DreamCity::Night::ShopGlowParameter) },
+				{ TEXT("WindowGlow"), Collected(DreamCity::Night::WindowGlowParameter) },
+				{ TEXT("LampGlow"), Collected(DreamCity::Night::LampGlowParameter) },
+			};
+			for (const TPair<FName, UMaterialExpression*>& Input : Factors)
+			{
+				FCustomInput& Added = Bright->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+			// Tinted by its corners' colour as much as NightTint says: a brand's letters lit in its colour.
+			UMaterialExpressionLinearInterpolate* Tinted = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+			Connect(LitColour, Tinted, TEXT("A"));
+			Connect(Product(LitColour, Make(UMaterialExpressionVertexColor::StaticClass())), Tinted, TEXT("B"));
+			Connect(Scalar(NightTintName, 0.0f), Tinted, TEXT("Alpha"));
+			Glow = Sum(Glow, Product(Product(Product(Tinted, Scalar(NightGlowName, 0.0f)), Lit), Bright));
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(Glow, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Roughness, FString(), MP_Roughness);
@@ -1234,9 +1389,10 @@ namespace DreamCity::KitMeshes
 			"float2 cell = frac(float2(along, up) * 16.0);\n"
 			"c *= 0.8 + 0.2 * step(0.18, min(cell.x, cell.y));\n"
 			"float fade = smoothstep(0.0, 0.06, phase) * smoothstep(1.0, 0.94, phase);\n"
-			"return c * lerp(Day, AtNight, Night) * (0.35 + 0.65 * fade);\n");
+			"return c * lerp(Day, AtNight * Shops, Night) * (0.35 + 0.65 * fade);\n");
 		Picture->Inputs.Reset();
 		UMaterialExpression* NightInput = Scalar(TEXT("NightValue"), 0.0f);
+		UMaterialExpression* ShopsInput = Scalar(TEXT("ShopsValue"), 1.0f);
 		if (Parameters)
 		{
 			UMaterialExpressionCollectionParameter* Night = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
@@ -1244,12 +1400,19 @@ namespace DreamCity::KitMeshes
 			Night->ParameterName = DreamCity::Night::Parameter;
 			Night->ParameterId = Parameters->GetParameterId(DreamCity::Night::Parameter);
 			NightInput = Night;
+			// A screen is a shop's sign, as brightly lit as the city has its shops (FDreamCityNightLight).
+			UMaterialExpressionCollectionParameter* Shops = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Shops->Collection = Parameters;
+			Shops->ParameterName = DreamCity::Night::ShopGlowParameter;
+			Shops->ParameterId = Parameters->GetParameterId(DreamCity::Night::ShopGlowParameter);
+			ShopsInput = Shops;
 		}
 		const TPair<FName, UMaterialExpression*> Inputs[] = {
 			{ TEXT("Pos"), Make(UMaterialExpressionWorldPosition::StaticClass()) },
 			{ TEXT("Time"), Make(UMaterialExpressionTime::StaticClass()) },
 			{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) },
 			{ TEXT("Night"), NightInput },
+			{ TEXT("Shops"), ShopsInput },
 			{ TEXT("Hold"), Scalar(TEXT("Hold"), 8.0f) },
 			{ TEXT("Saturation"), Scalar(TEXT("Saturation"), 0.7f) },
 			{ TEXT("Day"), Scalar(TEXT("Day"), 2.0f) },
@@ -1324,6 +1487,14 @@ namespace DreamCity::KitMeshes
 		{
 			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightGlowName), Look.NightGlow);
 			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightShareName), Look.NightShare);
+			if (Look.NightGroup != DreamCity::Night::WindowGroup)
+			{
+				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightGroupName), Look.NightGroup);
+			}
+			if (Look.NightTint > 0.0f)
+			{
+				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(NightTintName), Look.NightTint);
+			}
 			Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(NightColourName), FLinearColor::FromSRGBColor(Look.NightColour));
 		}
 		Instance->PostEditChange();

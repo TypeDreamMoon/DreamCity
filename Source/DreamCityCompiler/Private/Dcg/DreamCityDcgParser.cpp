@@ -57,7 +57,11 @@ namespace DreamCity::Dcg
 					}
 					else if (IsWord(Peek(), TEXT("settle")))
 					{
-						ParseSettle();
+						File.Settles.Add(ParseTable());
+					}
+					else if (IsWord(Peek(), TEXT("brands")))
+					{
+						File.Brands.Add(ParseTable());
 					}
 					else if (IsWord(Peek(), TEXT("preset")))
 					{
@@ -69,7 +73,7 @@ namespace DreamCity::Dcg
 					}
 					else
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle', 'preset' or 'import', found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle', 'brands', 'preset' or 'import', found %s"), *Describe(Peek())));
 						Advance();
 						while (!AtEnd() && !AtBlock() && !IsWord(Peek(), TEXT("import")))
 						{
@@ -82,10 +86,11 @@ namespace DreamCity::Dcg
 		private:
 			FAstFile& File;
 
-			/** At the word that starts a grammar, a profile, a settle table or a preset. */
+			/** At the word that starts a grammar, a profile, a settle table, a brands table or a preset. */
 			bool AtBlock() const
 			{
-				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle")) || IsWord(Peek(), TEXT("preset"));
+				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle")) || IsWord(Peek(), TEXT("brands"))
+					|| IsWord(Peek(), TEXT("preset"));
 			}
 
 			bool IsRuleStart(const int32 Index) const
@@ -127,17 +132,18 @@ namespace DreamCity::Dcg
 				Accept(TEXT(";"));
 			}
 
-			/** settle Name { ... }: the block's tokens, from settle to the brace that closes it, read as a .dct's statements are. */
-			void ParseSettle()
+			/** settle Name { ... }, brands Name { ... }: the block's tokens, from its word to the brace that closes it, read as a
+			 *  .dct's statements are. */
+			FAstTable ParseTable()
 			{
-				FAstSettle Settle;
-				Settle.Pos = Peek().Pos;
-				Settle.Name = Peek(1).Kind == ETokenKind::Identifier ? Peek(1).Text : FString();
-				Settle.Statements = ReadBlock();
-				File.Settles.Add(MoveTemp(Settle));
+				FAstTable Table;
+				Table.Pos = Peek().Pos;
+				Table.Name = Peek(1).Kind == ETokenKind::Identifier ? Peek(1).Text : FString();
+				Table.Statements = ReadBlock();
+				return Table;
 			}
 
-			/** preset Name { ... }: read as a settle table is, and where its statements' text lies between its braces. */
+			/** preset Name { ... }: read as a table is, and where its statements' text lies between its braces. */
 			void ParsePreset()
 			{
 				FAstPreset Preset;

@@ -6,6 +6,7 @@
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
 #include "DreamCityDecks.h"
+#include "DreamCityDoors.h"
 #include "DreamCityId.h"
 #include "DreamCityKeptStreets.h"
 #include "DreamCityLayoutCache.h"
@@ -324,6 +325,11 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	 *  driveway the bake drops the kerb for and paves, a path it paves. */
 	UPROPERTY()
 	TArray<FDreamCityConnection> Connections;
+
+	/** How many of them open onto each side of each road on the ground, by what they open into (DreamCityDoors.h): what the
+	 *  street profiles read as road.doors and the rest. */
+	UPROPERTY()
+	TArray<FDreamCityStreetDoors> StreetDoors;
 
 	/** What the fills laid, as it would be kept (DreamCityKeptStreets.h): each small road, and each block filled -- or that
 	 *  took its kept roads -- with its patches. What keeping a city's small roads keeps. */

@@ -292,12 +292,12 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)), `Settle = Name` (the settle table its dressing is settled by: [below](#settling)), `Preset = Name` (the preset it takes what it does not say itself from: [below](#presets)), `Season = Spring | Summer | Autumn | Winter` (the season it is dressed for: [below](#seasons)), `DropHidden = true` (the bake leaves out what no one can see: [Project.md](Project.md#auditing-a-city)); `area Name = shape`; one `network`; `district`s; one `surfaces`; `rule`s of play ([below](#rules-of-play)) |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)), `Settle = Name` (the settle table its dressing is settled by: [below](#settling)), `Night = night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8)` (how brightly its shops, windows and street lamps give light at night, and how many of the lights near the view are the shops': [Runtime.md](Runtime.md#by-night)), `Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6)` (how busy its sidewalks are one to the next: [Agents.md](Agents.md#where-and-when)), `Brands = Name` (the brands table its shops are of: [below](#shops-and-brands)), `Preset = Name` (the preset it takes what it does not say itself from: [below](#presets)), `Season = Spring | Summer | Autumn | Winter` (the season it is dressed for: [below](#seasons)), `DropHidden = true` (the bake leaves out what no one can see: [Project.md](Project.md#auditing-a-city)); `area Name = shape`; one `network`; `district`s; one `surfaces`; `rule`s of play ([below](#rules-of-play)) |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane`, `MarkingYellow`, `BikeLane`, `ColourPaving`, `Tactile`, `Hump`, `LightPanel`, `HumpYellow` -- as `"path"` or `material("path", Tile = 4m)`; the plugin's own for the paint are decals ([Roads.md](Roads.md#paint----dreamcityroadpaint)) |
 | `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `roundabout Name { ... }` ([below](#roundabouts)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Guides` (`true`, dashed guide lines through its junctions for the lanes turning across the oncoming: [Roads.md](Roads.md)), `Midblock` (a length: a crossing over its roads every so far between their junctions, 10 m at the least: [Roads.md](Roads.md)), `CentreLine` (`White`, `Yellow`, `DoubleYellow` or `Dashed`: how its centre line is painted, [Roads.md](Roads.md)), `LaneLine` (`Solid` or `Dashed`, broken but for the last 30 m before a stop line: the lines between its lanes, [Roads.md](Roads.md)), `EdgeLine` and `BikeLane` (lengths: a white line that far in from each kerb, a shoulder outside it, and a painted lane for bicycles inside that, [Roads.md](Roads.md)), `Diamonds` (`true`, a diamond in each lane before a crossing it comes to: [Roads.md](Roads.md)), `JunctionPaving` (`true`, the junctions its roads come into paved in colour: [Roads.md](Roads.md)), `Channelize` (`true`, what no traffic crosses of the junctions its roads come into hatched in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `Tactile` (a length: tactile paving on its sidewalks, a guiding strip that far in from the kerb and tiles warning of each crossing: [Roads.md](Roads.md)), `Humps` (`true`, a hump across its carriageway before each stop line: [Roads.md](Roads.md)), `NoParking` (`Solid` or `Dashed`: a yellow line along each kerb of its roads nobody parks by, [Roads.md](Roads.md)), `KeepClear` (`Grid` or `Cross`: a box in the middle of the junctions its roads come into nobody stops in, painted in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `CornerPosts` (`true`, a row of short posts along the kerb round the corners of those junctions, where their corner profile stands them: [Grammar.md](Grammar.md#corner-profiles)), `Directions` (`true`, a sign before each junction its roads come into showing which way leads where: [Grammar.md](Grammar.md#direction-signs)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below), `Gores` (the gore profile the gores where its roads part are dressed with: below), and a value for each of the city's fields |
 | `transit` | rail classes, `class Name { Tracks, Spacing, Gauge, Width, Piers, Platform, PlatformWidth, Speed }`; rail lines, `Name = shape(..., Class = C, Level = n)`; `station Name { Line, At \| Near }`; bus and tram lines, `bus Name { Title, Vehicles, Stop, StopBox, stop Name = (x, y) or stop Name { At, Title } ... }` and `tram Name { ... }` ([Transit.md](Transit.md#buses-and-trams)) |
-| `district Name` | `Where`, `Fill`, `Infill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `SignWords` (its own words for its signs, in place of the city's), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)), `Reserve`, `Party = Shared \| None`, a value for each of the city's fields, and `patch`es |
+| `district Name` | `Where`, `Fill`, `Infill`, `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges` ([below](#skybridges)), `Spans` ([below](#ways-through-buildings)), `Grammar`, `Use` (a word, or a weighted set as `Grammar`), `SignWords` (its own words for its signs, in place of the city's), `Shops` (what its shops sell, a word or a weighted set as `Grammar`: [below](#shops-and-brands)), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)), `Reserve`, `Party = Shared \| None`, a value for each of the city's fields, and `patch`es |
 | `patch Name` | the same but patches, and `Weight`; it starts from its district's `Lots`, `Height`, `Setback`, `Coverage`, `Skybridges`, `Spans`, `Grammar`, `Use` and `Reserve`, each of which it may say again, and from its `Party` |
 | `landmark Name` | `Footprint = shape` (closed; the ground is its lowest point), `Grammar`, `Yard` (a yard grammar, or `none`: [Yards](#yards)), `Height` (as a district's), `Setback`, `Arch` (how high it stands over the streets under it: [Landmarks](#landmarks)), `Use` (a word), `Title` (what direction signs call it: [Grammar.md](Grammar.md#direction-signs)) |
 | `deck Name` | `Area = shape` (closed; the ground is its lowest point where the city stands on none of its own), `Height` (its floor over the ground; 6 m), `Spacing` (its columns'; 12 m) ([below](#raised-and-sunken-roads)) |
@@ -827,7 +827,11 @@ the nearest, its carriageway's edge for a garage and its street line for a door,
 than 60 degrees off the way the point faces, reached in a straight line that crosses no other lot, no other road and no
 junction's face -- a door by a roundabout's junction never meets the island's kerb past it -- and for a garage not within
 3 m of either end of its road's own stretch, by the junction; the nearest first, then the road of
-the higher `Priority`. The city never guesses a way out from a mesh: where the grammar marks none, there is none -- and a
+the higher `Priority`. A road's own street line ends where its junction is cut; round the corner, behind the sidewalk the
+corner carries on to the next road, runs the junction's (`FDreamCityJunction::StreetLines`), and a door meets that as it
+meets a road's: one a few metres from a block's corner, facing the corner's sidewalk, meets the street there, as the nearer
+of the corner's two roads -- its `Road` that road, `bRight` its side, `Along` its end there -- and comes to the kerb round the
+corner (`DreamCity.Streets.Connections.ADoorBesideACornerMeetsTheCornersStreetLine`). A garage meets no corner. The city never guesses a way out from a mesh: where the grammar marks none, there is none -- and a
 building made by hand marks its own with Dream City Doors ([Plots](#plots)).
 
 The library's buildings mark theirs. A medieval house has a doorway in its ground floor onto the street and one in the
@@ -849,6 +853,17 @@ that meets none is not said, since most face a yard. The asset keeps every conne
 `FDreamCityConnection`): the road it meets and on which side, how far along it, where it leaves the building, crosses the
 street line and ends -- where a game's car comes out of a garage and its people out of a door. Cars do not drive into the
 garages yet, and a door's path is not a way of the walk graph.
+
+Once they are met, the doors along each street are counted (`DreamCity::Doors::Count`, `DreamCityDoors.h`): each side of each
+road on the ground -- every sub-edge's two, whether or not a door meets it -- keeps how many doors meet it, by what each
+opens into, and how many garages' driveways, with how long its street line runs (`FDreamCityLayout::StreetDoors`,
+`FDreamCityStreetDoors`, sorted by road and side). What a door opens into (`FDreamCityConnection::Door`) is what its point
+says first -- tagged `shop`, a shop's, tagged `home`, a home's -- else what its lot is for: a lot whose `Use` is `Shop` opens
+into shops, `Home` into homes, any other into neither. A door that meets no street is counted nowhere, and one moved changes
+the side it meets and the side it met alone (`DreamCity.Streets.Doors.ADoorTakenAwayChangesOnlyTheSideItMet`). A street's
+profile reads them to 100 m of its street line, on the side its scope is on (`Grammar.md`, Street profiles:
+`road.doors`, `road.shop_doors`, `road.home_doors`, `road.drives`); the asset keeps them for the crowd and a game
+(`UDreamCityData::StreetDoors`, `Runtime.md`). A building's grammar reads none of them: its own doors are what they count.
 
 ### Yards
 
@@ -1158,6 +1173,36 @@ stops', not the open ground's -- kept clear of every driveway and of the stretch
 ground's clear of what is over the street; each piece measured by its slot's box and each point where it is, whatever
 footprint its terminal gave. A piece tagged `decal` is a decal under it too (`DreamCity.Settle.ACityWithoutATableIsAsItWas`).
 
+### Shops and brands
+
+A lot on a street has shops on its ground floor where it is for `Shop`, or its district -- or patch, which takes its
+district's unless it says -- says what its shops sell: `Shops = { Cafe: 3, Convenience: 2, Florist: 1 };`, or one word
+(`DreamCity::Brands`, `DreamCityBrands.h`). Each shop is of a brand of the city's brands table, `Brands = Town;`, a table
+its imports hold (Grammar.md, Brands tables): what it sells it draws from its district's `Shops` by weight, H(its seed,
+"brand/category"), or from everything the brands sell alike where its district says none; and of the brands that sell it
+it takes, in an order of its own, H(its seed, "brand/<name>"), the first that is not the brand of the shop before it along
+its side of the street -- the lots of a block along one road, in their order along it -- and has not stood its limit. A brand
+that is no chain stands once along a road; a chain as often as its `Limit` lets, a limit of the city's settle table counted
+per city, district, block, road or street (Settling, above, and Grammar.md, Settle tables), side by side in their order; a
+chain with no limit as often as it likes. A shop no brand is left for has none, and its signs are written with the words, as
+any sign is. A change to one shop changes no more than the shop after it, and only where it took the brand that one would
+have (`DreamCity.Signs.Brands.NeighboursAlongAStreetNeverShareABrand`, `DreamCity.Signs.Brands.AChainStandsNoMoreTimesThanItsLimit`).
+
+A shop's lot says so to its grammar before its building grows: `lot.shops` 1, `lot.brand` its brand -- 1 for the table's
+first, 0 for none -- and `lot.sign_band`, how high over its ground its side of the street's signs stand, 3 to 4.5 m in
+10 cm steps, H(the side's identity), the same along the side, for its grammar to mark its signs on
+(`DreamCity.Signs.Brands.TheSignsOfAStreetSideShareOneBand`); what it is for is still its `Use`. Its windows lower than
+4.5 m are a shop's fronts (Kits.md, Lit windows), and a door of it opens into a shop unless its point says it opens into a
+home: what a door's point says first, then whether its lot has shops, then what its lot is for (Ways out, above). Its signs
+say its brand's word, in its brand's face and colour (Grammar.md, Signs). The library's towers mark a sign on the fascia
+of each front onto a street, over its middle, its machiya a signboard over each way in and its medieval houses one over each shop, each along the
+band, none higher than 9 m; the island's business district has shops of the library's town brands (`Brands.dcg`).
+
+A `Brands` that names no table the imports hold, or a grammar, a profile or a settle table, is said at it (`DCT2096`, a
+warning), and the city's shops are of no brand; a table named as a district's, a landmark's or a wall's grammar is an error
+(`DCT2096`). What a district's `Shops` names that no brand of the table sells is said at it (`DCT2097`, a warning), and a
+chain's `Limit` the city's settle table does not declare at its `Brands` (`DCT2094`, a warning), which then holds nothing.
+
 ### Presets
 
 A preset is a way of dressing a city -- Tokyo's, New York's -- that a city takes in one line, `Preset = Tokyo;`, and says
@@ -1291,8 +1336,10 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | DCT1011 | unexpected token | DCT2091 | not supported yet: left out (warning) |
 | DCT2001 | no city, or more than one | DCT2092 | a grammar no import holds (warning; project compile) |
 | | | DCT2093 | a profile no import holds, or a grammar and a profile named one for the other (project compile) |
-| | | DCT2094 | a settle table no import holds, a grammar or a profile named as one or one named as a grammar, or a limit it does not declare (warning; project compile) |
+| | | DCT2094 | a settle table no import holds, a grammar or a profile named as one or one named as a grammar, or a limit it does not declare -- a grammar's or a brand's (warning; project compile) |
 | | | DCT2095 | a district's or a landmark's `Yard` names no yard grammar, or lots are to be built with a yard grammar (project compile) |
+| | | DCT2096 | a brands table no import holds, a grammar, a profile or a settle table named as one (warning), or one named as a grammar (project compile) |
+| | | DCT2097 | a district's `Shops` names what no brand of the city's table sells (warning; project compile) |
 | | | DCT2098 | a preset no import holds, or a grammar named as one; a preset's kit the city draws nothing with, or a palette or colour of it the kit does not have (warning; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |

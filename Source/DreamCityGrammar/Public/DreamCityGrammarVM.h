@@ -133,6 +133,17 @@ namespace DreamCity::RoadValues
 	/** How far along the road, the way the profile runs along it, the piece starts from where the road does: what paving laid
 	 *  along the whole road is measured from, and the scatters over the piece are laid from. */
 	inline const FName U = TEXT("u");
+
+	/** How many doors open onto the side of the road the scope is on, to 100 m of its street line -- of them those into shops
+	 *  and into homes -- and how many garages' driveways (DreamCityDoors.h). */
+	inline const FName Doors = TEXT("doors");
+	inline const FName ShopDoors = TEXT("shop_doors");
+	inline const FName HomeDoors = TEXT("home_doors");
+	inline const FName Drives = TEXT("drives");
+
+	/** A value a piece of road gives each of its sides apart, Name on the right -- the side X starts from -- or on the left:
+	 *  road.<Name> reads the one on the side the middle of the scope's box lies on. */
+	DREAMCITYGRAMMAR_API FName OnSide(FName Name, bool bRight);
 }
 
 /** What a street profile measures from the middle of a scope's box across its road, as dist.<name>, cm. A grammar measures
@@ -353,4 +364,37 @@ namespace DreamCity::Grammar
 	 */
 	DREAMCITYGRAMMAR_API FTransform PlaceInBox(const FVector& BoxOrigin, const FVector& BoxSize, const FDreamCityKitSlot* Slot, EDreamCityMeshFit Fit, bool bMirror = false,
 		TOptional<double> Across = TOptional<double>(), const FVector& Offset = FVector::ZeroVector);
+}
+
+/**
+ * A building's windows as they are lit at night: what the part of the building a window is in is for, as its material reads it
+ * (Kits.md, Lit windows) -- a shop's front low on a building that has shops, else what its lot is for -- and two randoms, its
+ * building's and its own, from their identities alone, so the same window of the same building is lit alike every time it is
+ * grown.
+ */
+namespace DreamCity::Windows
+{
+	inline constexpr float Home = 1.0f;
+	inline constexpr float Shop = 2.0f;
+	inline constexpr float Office = 3.0f;
+	inline constexpr float Other = 4.0f;
+
+	/** What a kit slot's Tags or a rule's say of a piece that is a window. */
+	inline const FName Tag = TEXT("window");
+
+	/** How high a shop's front reaches over its building's foot, cm: a window lower on a building that has shops is a shop's. */
+	inline constexpr double ShopFront = 450.0;
+
+	/** What a lot's Use says it is for: Shop, Home, Office. */
+	inline const FName ShopUse = TEXT("Shop");
+	inline const FName HomeUse = TEXT("Home");
+	inline const FName OfficeUse = TEXT("Office");
+
+	/** What the part of Lot's building a window Rise cm over its foot is in is for: a shop's front where the lot has shops --
+	 *  its Use Shop, or lot.shops above 0 -- and the window is lower than ShopFront; else Home for a home or a shop's upper
+	 *  floors, Office for an office, Other for anything else or nothing. */
+	DREAMCITYGRAMMAR_API float UseOf(const FDreamCityLot& Lot, double Rise);
+
+	/** The window's light: UseOf, its building's random and its own. */
+	DREAMCITYGRAMMAR_API FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, double Rise);
 }

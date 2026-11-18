@@ -790,6 +790,14 @@ namespace DreamCity::Dct
 								City->Outskirts = Outskirts;
 							}
 						}
+						else if (Statement.Name == TEXT("Night"))
+						{
+							CompileNight(Statement);
+						}
+						else if (Statement.Name == TEXT("Crowd"))
+						{
+							CompileCrowd(Statement);
+						}
 						else if (Statement.Name == TEXT("PierLights"))
 						{
 							// A panel of light on each face of every pier holding a raised road or rail line up.
@@ -884,6 +892,20 @@ namespace DreamCity::Dct
 								City->Season = FName(Word);
 							}
 						}
+						else if (Statement.Name == TEXT("Brands"))
+						{
+							// The brands table its shops are of.
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Brands is the name of a brands table, as in Brands = Town"));
+							}
+							else
+							{
+								City->Brands = FName(Word);
+								City->BrandsPosition = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("Kerb"))
 						{
 							// How high the sidewalks stand above the carriageways: up to a step's height.
@@ -934,7 +956,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Preset, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 
@@ -1226,6 +1248,69 @@ namespace DreamCity::Dct
 						continue;
 					}
 					City->StreetMaterials.Add(FName(Statement.Name), Street);
+				}
+			}
+
+			/** Night = night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8): how brightly the city gives light at night, each
+			 *  not negative, and how many of the lights near the view are its shops', up to 256; what is not given as it was. */
+			void CompileNight(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("night"))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Night is night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8): how brightly the shops, the windows and the street lamps give light at night, and how many of the lights near the view are the shops'"));
+					return;
+				}
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { TEXT("Shops"), TEXT("Windows"), TEXT("Lamps"), TEXT("ShopLights") }, Bound))
+				{
+					return;
+				}
+				Bound.SetNumZeroed(4);
+				FDreamCityNightLight& Light = City->NightLight;
+				float* const Factors[] = { &Light.Shops, &Light.Windows, &Light.Lamps };
+				const TCHAR* const Names[] = { TEXT("Shops"), TEXT("Windows"), TEXT("Lamps") };
+				for (int32 Index = 0; Index < 3; ++Index)
+				{
+					double Value = 0;
+					if (Bound[Index] && ReadBetween(Bound[Index], EDim::Scalar, Names[Index], 0.0, TNumericLimits<double>::Max(), Value))
+					{
+						*Factors[Index] = static_cast<float>(Value);
+					}
+				}
+				int64 ShopLights = 0;
+				if (Bound[3] && ReadWhole(ArgExpr(*Bound[3], TEXT("ShopLights")), TEXT("ShopLights"), 0, ShopLights, 256))
+				{
+					Light.ShopLights = static_cast<int32>(ShopLights);
+				}
+			}
+
+			/** Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6): how busy its
+			 *  sidewalks are one to the next, each not negative, Night up to 1; what is not given as it was. */
+			void CompileCrowd(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("crowd"))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Crowd is crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6): how much busier a main street, a door into a shop or a home to 100 m, a station's way up and a crossing make a sidewalk, and how much of a shopping street's crowd goes as its shops shut"));
+					return;
+				}
+				const TCHAR* const Names[] = { TEXT("Main"), TEXT("ShopDoors"), TEXT("HomeDoors"), TEXT("Station"), TEXT("Crossing"), TEXT("Night") };
+				TArray<const FAstArg*> Bound;
+				if (!Bind(*Call, { Names[0], Names[1], Names[2], Names[3], Names[4], Names[5] }, Bound))
+				{
+					return;
+				}
+				Bound.SetNumZeroed(6);
+				FDreamCityCrowdLevels& Levels = City->Crowd;
+				float* const Values[] = { &Levels.Main, &Levels.ShopDoors, &Levels.HomeDoors, &Levels.Station, &Levels.Crossing, &Levels.Night };
+				for (int32 Index = 0; Index < 6; ++Index)
+				{
+					double Value = 0;
+					if (Bound[Index] && ReadBetween(Bound[Index], EDim::Scalar, Names[Index], 0.0, Index == 5 ? 1.0 : TNumericLimits<double>::Max(), Value))
+					{
+						*Values[Index] = static_cast<float>(Value);
+					}
 				}
 			}
 
@@ -4521,6 +4606,8 @@ namespace DreamCity::Dct
 					Rules.Spans = From.Spans;
 					Rules.Grammars = From.Grammars;
 					Rules.Uses = From.Uses;
+					Rules.Shops = From.Shops;
+					Rules.ShopsPosition = From.ShopsPosition;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
 					Rules.Fields = From.Fields;
@@ -4647,6 +4734,11 @@ namespace DreamCity::Dct
 					{
 						ReadSignWords(Statement, Rules.SignWords);
 					}
+					else if (Name == TEXT("Shops"))
+					{
+						CompileWeighted(Statement, Rules.Shops, TEXT("Shops"), TEXT("category"), TEXT("Shops is what the shops sell, as in Cafe, or a weighted set, as in { Cafe: 3, Florist: 1 }"));
+						Rules.ShopsPosition = PositionOf(Statement.Pos);
+					}
 					else if (Name == TEXT("Title"))
 					{
 						ReadTitle(Statement, *FString::Printf(TEXT("a %s"), *Block.Keyword), Rules.Title);
@@ -4685,7 +4777,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, Shops, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}

@@ -46,6 +46,20 @@ namespace DreamCityPlacesPrivate
 	}
 }
 
+namespace DreamCity::Places
+{
+	TConstArrayView<FName> NotPlaces()
+	{
+		static const FName Tags[] = { DreamCity::PointTags::Barrier, DreamCity::PointTags::Signal, DreamCity::PointTags::Light, DreamCity::PointTags::Screen };
+		return Tags;
+	}
+
+	bool IsPlace(const FDreamCityPoint& Point)
+	{
+		return !NotPlaces().ContainsByPredicate([&Point](const FName Tag) { return Point.HasTag(Tag); });
+	}
+}
+
 FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityWalkGraph& Walks, const FDreamCityLaneGraph& Lanes)
 {
 	using namespace DreamCityPlacesPrivate;
@@ -63,8 +77,8 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 	for (int32 Index = 0; Index < City.Points.Num(); ++Index)
 	{
 		const FDreamCityPoint& Point = City.Points[Index];
-		// A rail along a kerb is no place to go to.
-		if (Point.HasTag(DreamCity::PointTags::Barrier))
+		// A rail along a kerb is no place to go to, nor a signal head, nor a lamp: what NotPlaces lists.
+		if (!DreamCity::Places::IsPlace(Point))
 		{
 			continue;
 		}
@@ -251,6 +265,89 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 	{
 		LaneLots[Lane] = LotBy(City.Traffic.Lanes[Lane].SubEdge, Lanes.PointAt(Lane, Lanes.GetTrack(Lane).Length * 0.5));
 	}
+
+	// Each sidewalk's share of a crowd: by its street's lanes, the doors onto its side of it, and how near a station's way up
+	// and a crossing it is.
+	Levels = City.Crowd;
+	TMap<FDreamCityId, int32> LanesOf;
+	for (const FDreamCityLane& Lane : City.Traffic.Lanes)
+	{
+		++LanesOf.FindOrAdd(Lane.SubEdge);
+	}
+	TArray<FVector> Stations;
+	for (const FDreamCityPlace& Place : Places)
+	{
+		if (Place.Station != INDEX_NONE)
+		{
+			Stations.Add(Place.Location);
+		}
+	}
+	TArray<FVector> Crossings;
+	for (const FDreamCityWalkEdge& Edge : Edges)
+	{
+		if (Edge.Kind == EDreamCityWalkwayKind::Crossing && Edge.Points.Num() >= 2)
+		{
+			Crossings.Add(Edge.Points[0]);
+			Crossings.Add(Edge.Points.Last());
+		}
+	}
+	const auto Nearest = [](const TArray<FVector>& Points, const FVector& From)
+	{
+		double Least = TNumericLimits<double>::Max();
+		for (const FVector& Point : Points)
+		{
+			Least = FMath::Min(Least, FVector::Dist2D(Point, From));
+		}
+		return Least;
+	};
+	// Which side of its road a lot is on, as its doors were met to it.
+	TMap<TPair<FDreamCityId, FDreamCityId>, bool> SideOfLot;
+	for (const FDreamCityConnection& Connection : City.Connections)
+	{
+		SideOfLot.Add({ Connection.Lot, Connection.Road }, Connection.bRight);
+	}
+	WalkBases.Init(1.0f, Edges.Num());
+	WalkShops.Init(0, Edges.Num());
+	for (int32 Edge = 0; Edge < Edges.Num(); ++Edge)
+	{
+		const int32 Walkway = Edges[Edge].Walkway;
+		if (Edges[Edge].Kind == EDreamCityWalkwayKind::Crossing || !City.Traffic.Walkways.IsValidIndex(Walkway) || Edges[Edge].Points.Num() < 2)
+		{
+			continue;
+		}
+		const FDreamCityId& Road = City.Traffic.Walkways[Walkway].SubEdge;
+		const FVector Middle = Walks.PointAt(Edge, Edges[Edge].Length * 0.5);
+		// Its side of its road: the side its lot's doors were met to, else the side of the road's line its middle is on, the
+		// right of the road's way +Y of +X.
+		const int32 Piece = City.Network.FindSubEdge(Road);
+		const FDreamCityStreetDoors* Doors = nullptr;
+		const bool* Known = City.Lots.IsValidIndex(WalkLots[Edge]) ? SideOfLot.Find({ City.Lots[WalkLots[Edge]].Id, Road }) : nullptr;
+		if (Known)
+		{
+			Doors = City.DoorsAlong(Road, *Known);
+		}
+		else if (Piece != INDEX_NONE && City.Network.SubEdges[Piece].Points.Num() >= 2)
+		{
+			const TArray<FVector>& Line = City.Network.SubEdges[Piece].Points;
+			int32 At = 0;
+			double Least = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+			{
+				const double Distance = FMath::PointDistToSegmentSquared(FVector(FVector2D(Middle), 0.0), FVector(FVector2D(Line[Index]), 0.0), FVector(FVector2D(Line[Index + 1]), 0.0));
+				if (Distance < Least)
+				{
+					Least = Distance;
+					At = Index;
+				}
+			}
+			const FVector2D Way = FVector2D(Line[At + 1] - Line[At]);
+			const FVector2D Out = FVector2D(Middle - Line[At]);
+			Doors = City.DoorsAlong(Road, Way.X * Out.Y - Way.Y * Out.X > 0.0);
+		}
+		WalkShops[Edge] = Doors ? Doors->Shop : 0;
+		WalkBases[Edge] = static_cast<float>(DreamCity::CrowdLevels::Base(Levels, LanesOf.FindRef(Road), Doors ? Doors->Per100m(Doors->Shop) : 0.0,
+			Doors ? Doors->Per100m(Doors->Home) : 0.0, Nearest(Stations, Middle), Nearest(Crossings, Middle)));
+	}
 }
 
 TConstArrayView<int32> FDreamCityPlaces::OfUse(const FName Use) const
@@ -378,12 +475,17 @@ FDreamCityDensity FDreamCityPlaces::Density(const TConstArrayView<FDreamCityDens
 			}
 		}
 	}
-	if (Holding.IsEmpty())
+	// A sidewalk's share of a crowd, whatever rules hold.
+	if (Holding.IsEmpty() && bLanes)
 	{
 		return Out;
 	}
 	const TArray<int32>& Lots = bLanes ? LaneLots : WalkLots;
 	Out.Scale.Init(1.0f, Lots.Num());
+	for (int32 Way = 0; !bLanes && Way < Lots.Num() && Way < WalkBases.Num(); ++Way)
+	{
+		Out.Scale[Way] = static_cast<float>(WalkBases[Way] * DreamCity::CrowdLevels::AtHour(Levels, WalkShops[Way], Hour));
+	}
 	Out.Sets.Init(INDEX_NONE, Lots.Num());
 	TMap<uint32, int32> SetOf;
 	for (int32 Way = 0; Way < Lots.Num(); ++Way)
