@@ -190,6 +190,28 @@ struct DREAMCITYELEMENTS_API FDreamCityStreets
 	TArray<TArray<FVector2D>> RoadSurface(int32 SubEdge) const;
 };
 
+/**
+ * Two roads that do not meet lying on each other on one layer (DCT5209): a road's sidewalk or carriageway on another's
+ * carriageway, or on the face of a junction it does not end at -- a road laid too near beside another, a road ending in
+ * another's carriageway with no junction there.
+ */
+struct FDreamCityRoadsOverlap
+{
+	/** The road, by its sub-edge; the other, by its sub-edge, or INDEX_NONE where the road lies on a junction's face. */
+	int32 Road = INDEX_NONE;
+	int32 Other = INDEX_NONE;
+
+	/** The junction, by its node, whose face the road lies on; INDEX_NONE where it lies on another road. */
+	int32 Node = INDEX_NONE;
+
+	/** How much of a carriageway or a face lies under what should not be on it, cm2: of two roads, each one's carriageway
+	 *  under the other's carriageway and sidewalks, what of their carriageways lies under both counted once. */
+	double Area = 0;
+
+	/** About where: the middle of the largest piece of it. */
+	FVector2D At = FVector2D::ZeroVector;
+};
+
 namespace DreamCity
 {
 	/** Shapes every junction and every road of the network. A pure function of its inputs. */
@@ -239,4 +261,15 @@ namespace DreamCity
 	 * for that pair.
 	 */
 	DREAMCITYELEMENTS_API TArray<int32> OverlapsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const FDreamCityStreets& Streets, double Slack);
+
+	/** Less than this of a carriageway or a face under what should not be on it, cm2, is the arithmetic's: a square metre. */
+	inline constexpr double RoadsOverlapLeast = 10000.0;
+
+	/** Where two roads that do not meet lie on each other, RoadsOverlapLeast and more of it, as the streets are shaped: by
+	 *  road, then the other road, then the junction. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityRoadsOverlap> RoadsLyingOnEachOther(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets);
+
+	/** Says each of RoadsLyingOnEachOther as DCT5209, a warning: the two roads, or the road and the junction, how much and
+	 *  about where. */
+	DREAMCITYELEMENTS_API void SayRoadsLyingOnEachOther(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, TArray<FDreamCityDiagnostic>& OutDiagnostics);
 }
