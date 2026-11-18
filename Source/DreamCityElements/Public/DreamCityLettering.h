@@ -64,6 +64,9 @@ namespace DreamCity::Lettering
 	 *  as high as it is wide, where it is more than one character. */
 	DREAMCITYELEMENTS_API bool SignUpright(const FString& Text, double Width, double Height);
 
+	/** How many characters Text is: code points, a pair of surrogates one. */
+	DREAMCITYELEMENTS_API int32 CharactersOf(const FString& Text);
+
 	/** The face a brand's word is written in: FontFile, or, where it lacks a character of Text -- Chinese, Japanese -- the
 	 *  default face, which writes every script. FontFile where it cannot be read. */
 	DREAMCITYELEMENTS_API FString FaceFor(const FString& Text, const FString& FontFile);

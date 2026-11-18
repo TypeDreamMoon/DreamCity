@@ -494,7 +494,7 @@ namespace DreamCity
 				// The word's cell as big as the word is written on the face, cut to the face, its corners where they fall in it.
 				const double Scale = DreamCity::Words::ScaleOf(*Cell, Glyphs);
 				const FVector2D Half = 0.5 * Point.Size;
-				const FVector2D Box = 0.5 * Scale * DreamCity::Words::CellBox(Cell->bUpright);
+				const FVector2D Box = 0.5 * Scale * DreamCity::Words::CellBox(Cell->bUpright, Cell->Text);
 				const FVector2D Low(FMath::Max(-Half.X, -Box.X), FMath::Max(-Half.Y, -Box.Y));
 				const FVector2D High(FMath::Min(Half.X, Box.X), FMath::Min(Half.Y, Box.Y));
 				const FVector2D Quad[] = { Low, { High.X, Low.Y }, High, Low, High, { Low.X, High.Y } };

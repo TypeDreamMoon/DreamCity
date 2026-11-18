@@ -135,8 +135,20 @@ namespace DreamCityWordsPrivate
 	/** A word's glyphs as ShapeSign writes it in its cell's box; false where its face cannot be read. */
 	bool Glyphs(const FWord& Word, TArray<FVector2D>& OutCorners)
 	{
-		const FVector2D Box = CellBox(Word.bUpright);
+		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
 		return DreamCity::Lettering::ShapeSign(Word.Text, Word.Font, Box.X, Box.Y, OutCorners);
+	}
+
+	/** The share of a box W by H, in ShapeSign's units, its middle at the origin, the triangles cover, a sample a unit. */
+	float InkOf(TConstArrayView<FVector2D> Corners, const int32 W, const int32 H)
+	{
+		const TArray<bool> Inside = Covered(Corners, W, H, 1.0);
+		int32 Count = 0;
+		for (const bool bInside : Inside)
+		{
+			Count += bInside ? 1 : 0;
+		}
+		return Inside.IsEmpty() ? 0.0f : static_cast<float>(Count) / Inside.Num();
 	}
 
 	/** A word's texels, the cell W by H as it lies in the atlas, row by row. */
@@ -184,7 +196,8 @@ namespace DreamCityWordsPrivate
 	}
 
 	/** Where each word goes on a grid Width by Height of Short squares, in order, each at the first place its cell fits:
-	 *  along a line four squares wide on every fourth column, upright four high; INDEX_NONE where none is left. */
+	 *  along a line four squares wide on every fourth column, upright as many high as its box; INDEX_NONE where none is
+	 *  left. */
 	TArray<FIntPoint> Place(TConstArrayView<FWord> Words, const int32 Height)
 	{
 		const int32 Columns = Width / Short;
@@ -195,7 +208,7 @@ namespace DreamCityWordsPrivate
 		TArray<FIntPoint> Out;
 		for (const FWord& Word : Words)
 		{
-			const FIntPoint Cell = Word.bUpright ? FIntPoint(1, Span) : FIntPoint(Span, 1);
+			const FIntPoint Cell = Word.bUpright ? FIntPoint(1, FMath::RoundToInt32(CellBox(true, Word.Text).Y) / Short) : FIntPoint(Span, 1);
 			FIntPoint Found(INDEX_NONE, INDEX_NONE);
 			for (int32 Row = 0; Row + Cell.Y <= Rows && Found.X == INDEX_NONE; ++Row)
 			{
@@ -293,16 +306,38 @@ namespace DreamCity::Words
 		return Found ? Found->Words : Material;
 	}
 
-	FVector2D CellBox(const bool bUpright)
+	FVector2D CellBox(const bool bUpright, const FString& Text)
 	{
-		return bUpright ? FVector2D(Short, Long) : FVector2D(Long, Short);
+		if (!bUpright)
+		{
+			return FVector2D(Long, Short);
+		}
+		const int32 Characters = Lettering::CharactersOf(Text.TrimStartAndEnd());
+		const int32 High = FMath::Clamp(FMath::DivideAndRoundUp(Characters * LineTexels, Short) * Short, Long, MostLong);
+		return FVector2D(Short, High);
+	}
+
+	double InkArea(const FDreamCityWordCell& Cell, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> Local)
+	{
+		double Area = 0.0;
+		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+		{
+			Area += 0.5 * FVector::CrossProduct(Corners[Index + 1] - Corners[Index], Corners[Index + 2] - Corners[Index]).Size();
+		}
+		FBox2D Shown(ForceInit);
+		for (const FVector2D& At : Local)
+		{
+			Shown += At;
+		}
+		const double Share = Shown.bIsValid ? Shown.GetSize().X * Shown.GetSize().Y : 0.0;
+		return Share > UE_DOUBLE_SMALL_NUMBER ? Area / Share * Cell.Ink : 0.0;
 	}
 
 	FAtlas Lay(const TConstArrayView<FWord> Words)
 	{
 		// Each word once, along a line first, each sorted; those whose face cannot be read left out.
 		TArray<FWord> Order;
-		TMap<FWord, FVector2f> Extents;
+		TMap<FWord, TPair<FVector2f, float>> Extents;
 		for (const FWord& Word : Words)
 		{
 			if (Extents.Contains(Word))
@@ -319,7 +354,9 @@ namespace DreamCity::Words
 			{
 				Bounds += Corner;
 			}
-			Extents.Add(Word, Bounds.bIsValid ? FVector2f(Bounds.GetSize()) : FVector2f::ZeroVector);
+			const FVector2D Box = CellBox(Word.bUpright, Word.Text);
+			Extents.Add(Word, { Bounds.bIsValid ? FVector2f(Bounds.GetSize()) : FVector2f::ZeroVector,
+				InkOf(Corners, FMath::RoundToInt32(Box.X), FMath::RoundToInt32(Box.Y)) });
 			Order.Add(Word);
 		}
 		Order.Sort([](const FWord& A, const FWord& B)
@@ -349,12 +386,13 @@ namespace DreamCity::Words
 				Out.Left.Add(Word);
 				continue;
 			}
-			const FVector2D Box = CellBox(Word.bUpright);
+			const FVector2D Box = CellBox(Word.bUpright, Word.Text);
 			FDreamCityWordCell& Cell = Out.Cells.AddDefaulted_GetRef();
 			Cell.Text = Word.Text;
 			Cell.Font = Word.Font;
 			Cell.bUpright = Word.bUpright;
-			Cell.Extent = Extents.FindChecked(Word);
+			Cell.Extent = Extents.FindChecked(Word).Key;
+			Cell.Ink = Extents.FindChecked(Word).Value;
 			const FIntPoint Corner = Places[Index] * Short;
 			Cell.Origin = FVector2f(static_cast<float>(Corner.X) / Out.Width, static_cast<float>(Corner.Y) / Out.Height);
 			Cell.Size = FVector2f(static_cast<float>(Box.X) / Out.Width, static_cast<float>(Box.Y) / Out.Height);
@@ -412,7 +450,7 @@ namespace DreamCity::Words
 
 	FVector2f LocalAt(const FDreamCityWordCell& Cell, const double Scale, const FVector2D& Middle, const FVector2D& At)
 	{
-		const FVector2D Box = CellBox(Cell.bUpright);
+		const FVector2D Box = CellBox(Cell.bUpright, Cell.Text);
 		const FVector2D In = Scale > 0.0 ? (At - Middle) / Scale : FVector2D(-Box.X, Box.Y);
 		return FVector2f(static_cast<float>((In.X + Box.X * 0.5) / Box.X), static_cast<float>((Box.Y * 0.5 - In.Y) / Box.Y));
 	}

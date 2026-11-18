@@ -413,6 +413,11 @@ namespace DreamCity::Lettering
 		return Width > 0.0 && Height >= Width * 1.5 && CodesOf(Text.TrimStartAndEnd()).Num() > 1;
 	}
 
+	int32 CharactersOf(const FString& Text)
+	{
+		return CodesOf(Text).Num();
+	}
+
 	FString FaceFor(const FString& Text, const FString& FontFile)
 	{
 		const FString Default = DefaultFont();

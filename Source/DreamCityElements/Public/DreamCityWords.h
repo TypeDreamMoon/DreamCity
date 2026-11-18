@@ -38,6 +38,11 @@ struct DREAMCITYELEMENTS_API FDreamCityWordCell
 
 	UPROPERTY()
 	FVector2f Size = FVector2f::ZeroVector;
+
+	/** The share of its cell's texels its glyphs cover: what of a quad of its cell gives light, for measuring a city's light
+	 *  as its triangles' area did (DreamCity::Words::InkArea). */
+	UPROPERTY()
+	float Ink = 0.0f;
 };
 
 /** A material a city's words are drawn in, and the city's own child of it, "<city>_Words_<its name>" beside the city's asset,
@@ -66,11 +71,14 @@ namespace DreamCity::Words
 	/** What a city draws Material's words in, by its Materials: its own child of it, or Material where it has none. */
 	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material);
 
-	/** A cell's sides, texels -- a word along a line Long wide and Short high, an upright one Short wide and Long high --
-	 *  cells laid on a grid Short square; how far either side of a glyph's edge its distance runs, texels; and how much
-	 *  finer the glyphs are drawn than the cell before their distance is taken. */
+	/** A cell's sides, texels -- a word along a line Long wide and Short high, an upright one Short wide and Long high, or
+	 *  higher, LineTexels a character, in steps of Short, up to MostLong -- cells laid on a grid Short square; how far either
+	 *  side of a glyph's edge its distance runs, texels; and how much finer the glyphs are drawn than the cell before their
+	 *  distance is taken. */
 	inline constexpr int32 Long = 512;
 	inline constexpr int32 Short = 128;
+	inline constexpr int32 LineTexels = 64;
+	inline constexpr int32 MostLong = 1024;
 	inline constexpr int32 Spread = 8;
 	inline constexpr int32 Fine = 4;
 
@@ -114,9 +122,13 @@ namespace DreamCity::Words
 	/** The cell of Word among Cells, or none. */
 	DREAMCITYELEMENTS_API const FDreamCityWordCell* Find(TConstArrayView<FDreamCityWordCell> Cells, const FWord& Word);
 
-	/** The box a word is drawn in, in ShapeSign's units, its middle at the origin: Long by Short along a line, Short by Long
-	 *  upright -- a cell, texel for unit. */
-	DREAMCITYELEMENTS_API FVector2D CellBox(bool bUpright);
+	/** The box Text is drawn in, in ShapeSign's units, its middle at the origin: Long by Short along a line; upright, Short
+	 *  wide and LineTexels a character high in steps of Short, Long at least and MostLong at most -- a cell, texel for unit. */
+	DREAMCITYELEMENTS_API FVector2D CellBox(bool bUpright, const FString& Text);
+
+	/** How much of a quad of a word's cell gives light: its area -- of Corners, three a triangle -- over the share of the cell
+	 *  it shows, by where its corners fall in it (Local, 0 to 1 across and down the cell), times the share the glyphs cover. */
+	DREAMCITYELEMENTS_API double InkArea(const FDreamCityWordCell& Cell, TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> Local);
 
 	/**
 	 * Lays Words out in an atlas Width wide, each once, in a cell of its own, its Extent as ShapeSign writes it in the cell's

@@ -98,7 +98,7 @@ namespace DreamCityWordsTests
 			Bounds += LocalOf(Quad, Local, Corner);
 		}
 		// Where the cell's glyphs stand in it, down from its top, as ShapeSign writes them in its box.
-		const FVector2D Box = CellBox(Cell.bUpright);
+		const FVector2D Box = CellBox(Cell.bUpright, Cell.Text);
 		TArray<FVector2D> Glyphs;
 		DreamCity::Lettering::ShapeSign(Cell.Text, Cell.Font, Box.X, Box.Y, Glyphs);
 		FBox2D Expected(ForceInit);
@@ -170,7 +170,7 @@ bool FDreamCityWordsDrawTest::RunTest(const FString& Parameters)
 	TArray<FBox2D> Taken;
 	for (const FDreamCityWordCell& Cell : Atlas.Cells)
 	{
-		const FVector2D Box = CellBox(Cell.bUpright);
+		const FVector2D Box = CellBox(Cell.bUpright, Cell.Text);
 		const FIntPoint Corner(FMath::RoundToInt32(Cell.Origin.X * Atlas.Width), FMath::RoundToInt32(Cell.Origin.Y * Atlas.Height));
 		const FIntPoint Size(FMath::RoundToInt32(Cell.Size.X * Atlas.Width), FMath::RoundToInt32(Cell.Size.Y * Atlas.Height));
 		TestTrue(FString::Printf(TEXT("%s's cell as big as its box (%d by %d)"), *Cell.Text, Size.X, Size.Y), Size == FIntPoint(FMath::RoundToInt32(Box.X), FMath::RoundToInt32(Box.Y)));
@@ -206,12 +206,25 @@ bool FDreamCityWordsDrawTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(FString::Printf(TEXT("%s drawn where its triangles are (%d texels, %d not, %d of them past its edges' texels)"), *Cell.Text, Inside, Wrong, FarWrong),
 			Inside > 500 && Wrong * 20 <= Inside && FarWrong == 0);
+		// Its ink the share of its cell its glyphs cover, as drawn.
+		const double Drawn = static_cast<double>(Inside) / (Size.X * Size.Y);
+		TestTrue(FString::Printf(TEXT("%s's ink its glyphs' share of its cell (%.4f, drawn %.4f)"), *Cell.Text, Cell.Ink, Drawn), Cell.Ink > 0.0f && FMath::IsNearlyEqual(Cell.Ink, Drawn, 0.002));
 		// A texel past 144 is more than a texel inside; 0 is Spread or more outside.
 		TestTrue(FString::Printf(TEXT("%s's middle of a stroke well inside (%d), its cell's corner well out"), *Cell.Text, Most),
 			Most > 144 && Atlas.Texels[Corner.Y * Atlas.Width + Corner.X] == 0);
 	}
 	const FDreamCityWordCell* Upright = Find(Atlas.Cells, Words[2]);
 	TestTrue(TEXT("an upright word an upright cell"), Upright && Upright->Size.X < Upright->Size.Y);
+	// An upright word of many letters a cell as high as they need, 64 texels a line, up to 1024.
+	const FVector2D Short4 = CellBox(true, TEXT("Inns"));
+	const FVector2D Thirteen = CellBox(true, TEXT(" Kettle & Moss "));
+	const FVector2D Forty = CellBox(true, TEXT("Forty letters long, and longer than that."));
+	TestTrue(FString::Printf(TEXT("upright cells as high as their letters (%.0f, %.0f, %.0f)"), Short4.Y, Thirteen.Y, Forty.Y),
+		Short4 == FVector2D(Short, Long) && Thirteen == FVector2D(Short, 896.0) && Forty == FVector2D(Short, MostLong) && CellBox(false, TEXT("Inns")) == FVector2D(Long, Short));
+	const FAtlas Tall = MakeAtlas({ Word(TEXT("Kettle & Moss"), EDreamCityBrandFont::Light, true), Word(TEXT("Inn"), EDreamCityBrandFont::Sans) });
+	const FDreamCityWordCell* Kettle = Find(Tall.Cells, Word(TEXT("Kettle & Moss"), EDreamCityBrandFont::Light, true));
+	TestTrue(TEXT("laid in a cell 128 by 896, each of its letters near 58 texels high"), Kettle && FMath::RoundToInt32(Kettle->Size.Y * Tall.Height) == 896
+		&& FMath::RoundToInt32(Kettle->Size.X * Tall.Width) == Short && Kettle->Extent.Y > 13 * 50.0f);
 
 	// The same whatever order its words come in, and again; a face that cannot be read neither drawn nor said.
 	TArray<FWord> Reversed = Words;
@@ -284,7 +297,7 @@ bool FDreamCityWordsQuadTest::RunTest(const FString& Parameters)
 	for (const FCase& Case : Cases)
 	{
 		const TArray<FString> Words = { Case.Text };
-		const TArray<FDreamCityGrammarPoint> Points = { Sign(FVector(100.0, -40.0, 320.0), Case.Size) };
+		TArray<FDreamCityGrammarPoint> Points = { Sign(FVector(100.0, -40.0, 320.0), Case.Size) };
 		TArray<FWord> Wanted;
 		DreamCity::SignWordsOf(Lot, Points, Words, {}, Wanted);
 		if (!TestTrue(FString::Printf(TEXT("%s: its word gathered"), Case.What), Wanted.Num() == 1 && Wanted[0].Text == Case.Text && Wanted[0].bUpright == Case.bUpright))
@@ -307,6 +320,27 @@ bool FDreamCityWordsQuadTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s: the quad no bigger than its face"), Case.What), Face.GetSize().Y <= Case.Size.X + 0.01 && Face.GetSize().Z <= Case.Size.Y + 0.01);
 			Compare(*this, Case.What, Triangles[0].Corners, Quads[0].Corners, Scaled(Quads[0].UVs, 0.01), Atlas, Cell);
 		}
+	}
+
+	// A blade's two faces back to back, each written for whoever stands before it: across its cell to that one's right, the
+	// way its face's forward crossed with up runs.
+	{
+		const TArray<FString> Words = { TEXT("Kettle & Moss") };
+		TArray<FDreamCityGrammarPoint> Faces = { Sign(FVector(0.0, 0.0, 400.0), FVector2D(100.0, 220.0)), Sign(FVector(0.0, 0.0, 400.0), FVector2D(100.0, 220.0)) };
+		Faces[1].Transform = FTransform(FRotator(0.0, 180.0, 0.0), FVector(0.0, 0.0, 400.0));
+		TArray<FWord> Wanted;
+		DreamCity::SignWordsOf(Lot, Faces, Words, {}, Wanted);
+		const FAtlas Blade = MakeAtlas(Wanted);
+		const TArray<FDreamCityLetters> Both = DreamCity::LetterSigns(Lot, Faces, Words, {}, nullptr, Blade.Cells);
+		bool bEachRight = Both.Num() == 2 && Wanted.Num() == 1 && Wanted[0].bUpright;
+		for (int32 Face = 0; bEachRight && Face < 2; ++Face)
+		{
+			const FVector Right = FVector::CrossProduct(Faces[Face].Transform.GetUnitAxis(EAxis::X), FVector::UpVector);
+			// Its first two corners the quad's foot, one end and the other.
+			const double Across = Both[Face].UVs[1].X - Both[Face].UVs[0].X;
+			bEachRight = Both[Face].Cell.IsSet() && FMath::Abs(Across) > 1.0 && ((Both[Face].Corners[1] - Both[Face].Corners[0]) | Right) * Across > 0.0;
+		}
+		TestTrue(TEXT("a blade's two faces, each across its cell to its reader's right"), bEachRight);
 	}
 
 	// An ad's face: its brand's word over its picture, drawn by the picture's material from the atlas where it has the word.
