@@ -348,6 +348,13 @@ namespace DreamCity::KitMeshes
 			Glass.NightColour = None.NightColour;
 			return Glass;
 		}
+		case ESurface::Showcase:
+		{
+			// The offices' pale glass by day, and every one lit at night, as a vending machine stands lit all night.
+			FSurfaceLook Glass = LookOf(ESurface::PaleGlass);
+			Glass.NightShare = 1.0f;
+			return Glass;
+		}
 		default:
 			return FSurfaceLook();
 		}
@@ -394,6 +401,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Cable"), Look(FColor(26, 26, 28), 0.55f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Kerb"), Look(FColor(150, 148, 142), 0.8f, 0.0f, 0.0f, 0.08f, 0.1f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Glazing"), Glazing },
+			// A lift's glass, round its shaft or its kiosk: the street kit's panes, dark at night.
+			{ TEXT("/DreamCity/Materials/Streets/MI_LiftGlass"), LookOf(ESurface::Pane) },
 			// A name plate's words, an off-white enamel over its dark plate.
 			{ TEXT("/DreamCity/Materials/Streets/MI_Lettering"), Look(FColor(232, 232, 226), 0.45f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },

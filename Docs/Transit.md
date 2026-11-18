@@ -247,7 +247,8 @@ for the kiosk has none. A line on the ground has none: its stairs are level with
 
 Baked (`DreamCity::BakeLifts`), a raised station's shaft is glass from the street to 3 m over the bridge (`LiftHeadroom`),
 a post at each corner and a roof; an underground one's kiosk is glass 3 m high, roofed, its shaft walled down through the
-ground to over the passage's ceiling. Each lift is one walkway of kind `Lift`, from the sidewalk by its door -- the street's,
+ground to over the passage's ceiling. The glass is a surface of the kind `LiftGlass` (`MI_LiftGlass`): the street kit's
+`Pane`, pale by day and dark at night, nothing lit behind it as a bridge's glazing is. Each lift is one walkway of kind `Lift`, from the sidewalk by its door -- the street's,
 parted there, never a way on foot's -- in at the door, up or down the middle of the shaft, and out at its way's end:
 walked either way, at `EscalatorCost` of its length and `LiftWait` (15 m) more, so people take it where it saves a long way
 round, not before the stair or the escalator beside it. Someone in it stands, carried at `LiftSpeed` (1.5 m/s). A lift is
