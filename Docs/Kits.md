@@ -731,9 +731,21 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's
   random; lit `Day` by day (2) and `AtNight` at night (6) -- times the city's shops' factor, the collection's `ShopGlow` -- as
   the collection's `Night` says. Positions in the world say where on
-  the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`; a
-  shelter's advertisements are another, `MI_Lightbox`, in their `Lightbox` slot: their pictures in full colour, lit 0.8 by
-  day, as a poster lit from behind is, and 4 at night, each held 12 s.
+  the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`.
+- A fourth master, `/DreamCity/Materials/M_DreamCityAd`, is an advertisement's picture (City.md, Adverts): of its `Atlas`,
+  `Columns` by `Rows` cells `Pad` texels in from their edges in an atlas `Texels` square, the cell its corners carry as their
+  second texture coordinates -- the face's place on the picture their first -- turned every `Hold` seconds to the next
+  version's cell, cut, rolled down as a scrolling lightbox's or faded (`Mode`) over `Turn`, each face at a time of its own
+  (its third coordinates' second); read with the face's own gradients, shortened so no lower mip reaches past the padding;
+  drawn towards its grey by `Saturation` and `Tint`ed; its colour `Paper` of its picture over a screen's dark glass, its light
+  its picture `Day` by day and `AtNight` times the city's shops' factor at night, switched off from `OffFrom` to `OffTo`.
+  Its instances `MI_AdPaper` (a printed poster, no light of its own), `MI_AdBack` (a lightbox's: 0.8 by day, 4 at night, out
+  from one to six) and `MI_AdFront` (a billboard's lamps: 1.5 at night, out from one to six), under
+  `/DreamCity/Kits/Materials`, are what each atlas's own are made of; an ad's words are `MI_AdWords`, printed in the ink their
+  corners carry, and `MI_AdWordsLit`, lit with a lightbox's picture as much as their ink is light. A shelter's lightboxes,
+  their `Lightbox` slot, are `MI_Lightbox`: the ads' master showing no picture of its own, its panel alone, a warm white lit
+  0.6 by day and 2.5 at night; a city shows its pictures in front of it, where the stop's profile marks the faces
+  `point("ad")`.
 - A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
   coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the
   next and are lapped by it, tiles waved or flat with joints between them, every other course staggered, each tile a

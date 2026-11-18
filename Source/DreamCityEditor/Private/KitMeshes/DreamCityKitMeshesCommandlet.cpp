@@ -196,6 +196,15 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Failed += Save(Panel) ? 0 : 1;
 	}
 
+	// The advertisements' master, and the instances each atlas's own are made of: for a face lit no way, from behind and from
+	// the front (DreamCity::Adverts).
+	UMaterial* AdMaster = CreateAdMaster(PackageFor(AdMasterPath), FName(FPackageName::GetShortName(AdMasterPath)), Parameters);
+	Failed += Save(AdMaster) ? 0 : 1;
+	for (const TPair<FString, FAdLook>& Each : AdLooks())
+	{
+		Failed += Save(CreateAdInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), AdMaster, Each.Value)) ? 0 : 1;
+	}
+
 	for (int32 Index = 0; Index < static_cast<int32>(ESurface::Num); ++Index)
 	{
 		const ESurface Surface = static_cast<ESurface>(Index);
@@ -204,17 +213,11 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		{
 			continue;
 		}
-		// A lit advertisement is of the screens' master: its pictures in their full colour, as bright as a poster lit from
-		// behind by day and less than a wall's screen at night, held longer.
+		// A shelter's lightbox is of the ads' master, showing no picture of its own: its panel, lit. The picture a city shows
+		// there is drawn in front of it, where its profile marks the face point("ad").
 		if (Surface == ESurface::Lightbox)
 		{
-			UMaterialInstanceConstant* Lightbox = NewObject<UMaterialInstanceConstant>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
-			Lightbox->SetParentEditorOnly(ScreenMaster);
-			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Saturation")), 1.0f);
-			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Day")), 0.8f);
-			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("AtNight")), 4.0f);
-			Lightbox->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Hold")), 12.0f);
-			Lightbox->PostEditChange();
+			UMaterialInstanceConstant* Lightbox = CreateAdInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), AdMaster, BlankLightboxLook());
 			Materials.Add(Surface, Lightbox);
 			Failed += Save(Lightbox) ? 0 : 1;
 			continue;

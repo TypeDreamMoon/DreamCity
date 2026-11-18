@@ -70,6 +70,35 @@ namespace DreamCity::KitMeshes
 	/** The ground's decals' master (CreateDecalMaster). */
 	constexpr const TCHAR* DecalMasterPath = TEXT("/DreamCity/Materials/M_Decal");
 
+	/** The advertisements' master (CreateAdMaster), and the instances for a face lit no way, from behind and from the front
+	 *  that each atlas's own are made of (DreamCity::Adverts::MaterialOf; the DreamCityAdAtlas commandlet). */
+	constexpr const TCHAR* AdMasterPath = TEXT("/DreamCity/Materials/M_DreamCityAd");
+	constexpr const TCHAR* AdPaperPath = TEXT("/DreamCity/Kits/Materials/MI_AdPaper");
+	constexpr const TCHAR* AdBackPath = TEXT("/DreamCity/Kits/Materials/MI_AdBack");
+	constexpr const TCHAR* AdFrontPath = TEXT("/DreamCity/Kits/Materials/MI_AdFront");
+
+	/** How an advertisement's face looks and is lit, as an instance of the ads' master says. */
+	struct FAdLook
+	{
+		/** Its light of its own by day, and at night times the city's shops' factor. */
+		float Day = 0.0f;
+		float AtNight = 0.0f;
+		/** The hours it is switched off between; the same hour for never. */
+		float OffFrom = 0.0f;
+		float OffTo = 0.0f;
+		/** How much its picture is its colour: 1 printed, 0 a screen's dark glass. */
+		float Paper = 1.0f;
+		float Saturation = 0.85f;
+		/** Seconds a picture holds before it turns to the next version (0 never), seconds it turns over, and how: 0 cut, 1
+		 *  rolled as a scrolling lightbox's, 2 faded. */
+		float Hold = 0.0f;
+		float Turn = 1.2f;
+		float Mode = 0.0f;
+		float Roughness = 0.35f;
+		/** Linear. */
+		FLinearColor Tint = FLinearColor::White;
+	};
+
 	/** The screens' master (CreateScreenMaster), and the instance kits draw a screen in. */
 	constexpr const TCHAR* ScreenMasterPath = TEXT("/DreamCity/Materials/M_Screen");
 	constexpr const TCHAR* ScreenPath = TEXT("/DreamCity/Kits/Materials/MI_Screen");
@@ -202,6 +231,24 @@ namespace DreamCity::KitMeshes
 	 * Night says.
 	 */
 	UMaterial* CreateScreenMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/**
+	 * The advertisements' master (DreamCity::Adverts): of its Atlas, Columns by Rows cells Pad texels in from their edges in an
+	 * atlas Texels square, the cell its face's corners carry as their second texture coordinates, the face's place on the
+	 * picture its first; turned every Hold seconds to the next version's cell, cut, rolled or faded (Mode) over Turn; drawn
+	 * towards its grey by Saturation and Tinted; its colour Paper of its picture over a screen's dark glass, its light its
+	 * picture Day by day and AtNight times the city's shops' factor at night, out from OffFrom to OffTo.
+	 */
+	UMaterial* CreateAdMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** An instance of an ads' material that looks and is lit as Look says. */
+	UMaterialInstanceConstant* CreateAdInstance(UObject* Outer, FName Name, UMaterialInterface* Parent, const FAdLook& Look);
+
+	/** The instances for a face lit no way, from behind and from the front, by path. */
+	TArray<TPair<FString, FAdLook>> AdLooks();
+
+	/** A shelter's lightbox showing no picture (MI_Lightbox): its panel alone, a warm white, lit. */
+	FAdLook BlankLightboxLook();
 
 	/**
 	 * The master the crowd's baked walks are drawn with (DreamCity::Crowd::BakeWalk, DreamCity::Crowd::WalkMasterPath): each

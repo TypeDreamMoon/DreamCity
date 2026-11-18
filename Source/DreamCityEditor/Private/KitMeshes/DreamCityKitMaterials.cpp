@@ -453,6 +453,15 @@ namespace DreamCity::KitMeshes
 		FSurfaceLook Brand = Neon(FColor::White);
 		Brand.NightTint = 1.0f;
 		Brand.NightGlow = 18.0f;
+		// An ad's words (DreamCity::Adverts): printed in the ink their corners carry; and on a lightbox, lit with its picture at
+		// night as much as their ink is light -- a light word shines, a dark one stands dark against the light.
+		FSurfaceLook Printed = Look(FColor::White, 0.6f);
+		Printed.Grimy = 0.0f;
+		FSurfaceLook LitWords = Printed;
+		LitWords.NightGlow = 4.0f;
+		LitWords.NightColour = FColor::White;
+		LitWords.NightGroup = DreamCity::Night::ShopGroup;
+		LitWords.NightTint = 1.0f;
 		return {
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
@@ -460,6 +469,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), Neon(FColor(228, 96, 156)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), Neon(FColor(240, 236, 226)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonBrand"), Brand },
+			{ TEXT("/DreamCity/Kits/Materials/MI_AdWords"), Printed },
+			{ TEXT("/DreamCity/Kits/Materials/MI_AdWordsLit"), LitWords },
 		};
 	}
 
@@ -1432,6 +1443,234 @@ namespace DreamCity::KitMeshes
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;
+	}
+
+	UMaterial* CreateAdMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Coordinates = [&Make](const int32 Channel)
+		{
+			UMaterialExpressionTextureCoordinate* Expression = CastChecked<UMaterialExpressionTextureCoordinate>(Make(UMaterialExpressionTextureCoordinate::StaticClass()));
+			Expression->CoordinateIndex = Channel;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Type, const FString& Code, const TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->OutputType = Type;
+			Expression->Description = Description;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		UMaterialExpression* NightInput = Scalar(TEXT("NightValue"), 0.0f);
+		UMaterialExpression* ShopsInput = Scalar(TEXT("ShopsValue"), 1.0f);
+		UMaterialExpression* HourInput = Scalar(TEXT("HourValue"), 12.0f);
+		if (Parameters)
+		{
+			NightInput = CollectionParameter(Material, Parameters, DreamCity::Night::Parameter);
+			// An ad is a shop's sign, as brightly lit as the city has its shops (FDreamCityNightLight).
+			ShopsInput = CollectionParameter(Material, Parameters, DreamCity::Night::ShopGlowParameter);
+			HourInput = CollectionParameter(Material, Parameters, DreamCity::Night::HourParameter);
+		}
+
+		// The picture its face shows (DreamCity::Adverts): of the atlas, the cell its corners carry, the face's place on the
+		// picture inside the cell's padding; turned every Hold seconds to the cell of the next version, cut, rolled down as a
+		// scrolling lightbox's or faded across Turn seconds, each face at a time of its own. Read with the face's own gradients,
+		// not the atlas's, which jump where the picture turns, shortened so no lower mip reaches past the padding into a
+		// neighbour; drawn towards its own grey by Saturation and tinted.
+		UMaterialExpressionTextureObjectParameter* Atlas = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Atlas->ParameterName = TEXT("Atlas");
+		Atlas->SamplerType = SAMPLERTYPE_Color;
+		Atlas->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		UMaterialExpressionVectorParameter* Tint = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		Tint->ParameterName = TEXT("Tint");
+		Tint->DefaultValue = FLinearColor::White;
+		UMaterialExpression* Picture = Custom(TEXT("Ad picture"), CMOT_Float3, TEXT(
+			"float cols = max(Columns, 1.0);\n"
+			"float rows = max(Rows, 1.0);\n"
+			"float span = max(Span.x, 1.0);\n"
+			"float2 cell = float2(1.0 / cols, 1.0 / rows);\n"
+			"float2 pad = Pad / max(Texels, 1.0);\n"
+			"float2 inner = max(float2(span * cell.x, cell.y) - 2.0 * pad, 1e-6);\n"
+			"float2 uv = saturate(Face);\n"
+			"float page = 0.0;\n"
+			"float turn = 0.0;\n"
+			"if (Hold > 0.0)\n"
+			"{\n"
+			"    float clock = Time / Hold + Span.y * 7.31;\n"
+			"    page = floor(clock);\n"
+			"    turn = saturate((frac(clock) * Hold - (Hold - Turn)) / max(Turn, 0.01));\n"
+			"}\n"
+			"bool even = frac(page * 0.5) < 0.25;\n"
+			"float a = even ? Cells.x : Cells.y;\n"
+			"float b = even ? Cells.y : Cells.x;\n"
+			"float eased = turn * turn * (3.0 - 2.0 * turn);\n"
+			"float2 uvA = uv;\n"
+			"float2 uvB = uv;\n"
+			"float toB = 0.0;\n"
+			"float seam = 1.0;\n"
+			"if (Mode > 0.5 && Mode < 1.5)\n"
+			"{\n"
+			"    toB = uv.y < eased ? 1.0 : 0.0;\n"
+			"    uvA.y = uv.y - eased;\n"
+			"    uvB.y = uv.y - eased + 1.0;\n"
+			"    seam = turn > 0.0 && turn < 1.0 ? lerp(1.0 - Seam, 1.0, smoothstep(0.0, 0.012, abs(uv.y - eased))) : 1.0;\n"
+			"}\n"
+			"else if (Mode > 1.5)\n"
+			"{\n"
+			"    toB = eased;\n"
+			"}\n"
+			"else\n"
+			"{\n"
+			"    toB = step(0.5, turn);\n"
+			"}\n"
+			"float2 originA = float2(fmod(a, cols), floor(a / cols)) * cell;\n"
+			"float2 originB = float2(fmod(b, cols), floor(b / cols)) * cell;\n"
+			"float2 atlasA = originA + pad + saturate(uvA) * inner;\n"
+			"float2 atlasB = originB + pad + saturate(uvB) * inner;\n"
+			"float2 gx = ddx(uv) * inner;\n"
+			"float2 gy = ddy(uv) * inner;\n"
+			"float footprint = max(length(gx), length(gy)) * max(Texels, 1.0);\n"
+			"float shorten = min(1.0, max(Pad, 1.0) / max(footprint, 1e-6));\n"
+			"gx *= shorten;\n"
+			"gy *= shorten;\n"
+			"float3 c = lerp(Texture2DSampleGrad(Tex, TexSampler, atlasA, gx, gy).rgb, Texture2DSampleGrad(Tex, TexSampler, atlasB, gx, gy).rgb, toB) * seam;\n"
+			"float grey = dot(c, float3(0.2126, 0.7152, 0.0722));\n"
+			"return lerp(grey.xxx, c, Saturation) * Tint.rgb;\n"),
+			{
+				{ TEXT("Tex"), Atlas },
+				{ TEXT("Face"), Coordinates(0) },
+				{ TEXT("Cells"), Coordinates(1) },
+				{ TEXT("Span"), Coordinates(2) },
+				{ TEXT("Time"), Make(UMaterialExpressionTime::StaticClass()) },
+				{ TEXT("Columns"), Scalar(TEXT("Columns"), 1.0f) },
+				{ TEXT("Rows"), Scalar(TEXT("Rows"), 1.0f) },
+				{ TEXT("Pad"), Scalar(TEXT("Pad"), 0.0f) },
+				{ TEXT("Texels"), Scalar(TEXT("Texels"), 2048.0f) },
+				{ TEXT("Hold"), Scalar(TEXT("Hold"), 0.0f) },
+				{ TEXT("Turn"), Scalar(TEXT("Turn"), 1.2f) },
+				{ TEXT("Mode"), Scalar(TEXT("Mode"), 0.0f) },
+				{ TEXT("Seam"), Scalar(TEXT("Seam"), 0.6f) },
+				{ TEXT("Saturation"), Scalar(TEXT("Saturation"), 0.85f) },
+				{ TEXT("Tint"), Tint },
+			});
+
+		// How brightly it gives light: Day by day, AtNight times the city's shops' factor at night, as Night goes between;
+		// switched off from OffFrom to OffTo, each face within half an hour of the others by its own random, its third
+		// coordinates' second (none where the two are one hour).
+		UMaterialExpression* Glow = Custom(TEXT("Ad glow"), CMOT_Float1, TEXT(
+			"float on = 1.0;\n"
+			"float span = fmod(OffTo - OffFrom + 24.0, 24.0);\n"
+			"if (span > 0.01)\n"
+			"{\n"
+			"    float since = fmod(Hour - OffFrom - Random.y * 0.5 + 48.0, 24.0);\n"
+			"    on = since < span ? 0.0 : 1.0;\n"
+			"}\n"
+			"return lerp(Day, AtNight * Shops, Night) * on;\n"),
+			{
+				{ TEXT("Random"), Coordinates(2) },
+				{ TEXT("Night"), NightInput },
+				{ TEXT("Shops"), ShopsInput },
+				{ TEXT("Hour"), HourInput },
+				{ TEXT("Day"), Scalar(TEXT("Day"), 0.0f) },
+				{ TEXT("AtNight"), Scalar(TEXT("AtNight"), 0.0f) },
+				{ TEXT("OffFrom"), Scalar(TEXT("OffFrom"), 0.0f) },
+				{ TEXT("OffTo"), Scalar(TEXT("OffTo"), 0.0f) },
+			});
+		// A printed face shows its picture as its colour, Paper of it; a screen's glass is dark. Its light is its picture's.
+		UMaterialExpressionLinearInterpolate* Printed = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+		UMaterialExpressionConstant3Vector* Glass = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		Glass->Constant = FLinearColor(0.012f, 0.013f, 0.015f);
+		Printed->A.Connect(0, Glass);
+		Printed->B.Connect(0, Picture);
+		Printed->Alpha.Connect(0, Scalar(TEXT("Paper"), 1.0f));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Printed, FString(), MP_BaseColor);
+		UMaterialExpressionMultiply* Lit = CastChecked<UMaterialExpressionMultiply>(Make(UMaterialExpressionMultiply::StaticClass()));
+		Lit->A.Connect(0, Picture);
+		Lit->B.Connect(0, Glow);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.35f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterialInstanceConstant* CreateAdInstance(UObject* Outer, const FName Name, UMaterialInterface* Parent, const FAdLook& Look)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
+		Instance->SetParentEditorOnly(Parent);
+		const TPair<FName, float> Values[] = {
+			{ TEXT("Day"), Look.Day }, { TEXT("AtNight"), Look.AtNight }, { TEXT("OffFrom"), Look.OffFrom }, { TEXT("OffTo"), Look.OffTo },
+			{ TEXT("Paper"), Look.Paper }, { TEXT("Saturation"), Look.Saturation }, { TEXT("Hold"), Look.Hold }, { TEXT("Turn"), Look.Turn },
+			{ TEXT("Mode"), Look.Mode }, { RoughnessName, Look.Roughness },
+		};
+		for (const TPair<FName, float>& Value : Values)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(Value.Key), Value.Value);
+		}
+		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("Tint")), Look.Tint);
+		Instance->PostEditChange();
+		return Instance;
+	}
+
+	TArray<TPair<FString, FAdLook>> AdLooks()
+	{
+		// A printed poster: its picture, no light of its own -- the street's lights and the sky light it.
+		FAdLook Paper;
+		Paper.Roughness = 0.75f;
+		Paper.Saturation = 0.8f;
+		// A lightbox's: lit from behind, a little by day and as a shop's sign at night, out from one to six in the morning.
+		FAdLook Back;
+		Back.Day = 0.8f;
+		Back.AtNight = 4.0f;
+		Back.OffFrom = 1.0f;
+		Back.OffTo = 6.0f;
+		Back.Paper = 0.8f;
+		Back.Roughness = 0.3f;
+		// A billboard's: printed, its lamps on it at night, out from one to six.
+		FAdLook Front;
+		Front.AtNight = 1.5f;
+		Front.OffFrom = 1.0f;
+		Front.OffTo = 6.0f;
+		Front.Roughness = 0.6f;
+		return {
+			{ FString(AdPaperPath), Paper },
+			{ FString(AdBackPath), Back },
+			{ FString(AdFrontPath), Front },
+		};
+	}
+
+	FAdLook BlankLightboxLook()
+	{
+		// A lightbox with no picture: its panel alone, a warm white, lit as a lightbox is but softer.
+		FAdLook Blank;
+		Blank.Day = 0.6f;
+		Blank.AtNight = 2.5f;
+		Blank.Paper = 0.8f;
+		Blank.Saturation = 1.0f;
+		Blank.Roughness = 0.3f;
+		Blank.Tint = FLinearColor(0.92f, 0.88f, 0.80f);
+		return Blank;
 	}
 
 	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
