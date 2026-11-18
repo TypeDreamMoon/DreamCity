@@ -184,7 +184,7 @@ namespace DreamCity::KitMeshes
 		{
 			B.Box(FVector(0, 0, 0), FVector(72, 100, 183), ESurface::Ceramic);
 			B.Box(FVector(72, 8, 170), FVector(75, 92, 178), ESurface::Lens, 0);
-			B.Box(FVector(72, 8, 92), FVector(75, 92, 166), ESurface::PaleGlass, 0);
+			B.Box(FVector(72, 8, 92), FVector(75, 92, 166), ESurface::Showcase, 0);
 			B.Box(FVector(72, 10, 80), FVector(74, 90, 88), ESurface::Trim, 0);
 			B.Box(FVector(72, 76, 42), FVector(75, 92, 76), ESurface::Aluminium, 0);
 			B.Box(FVector(72, 10, 14), FVector(77, 66, 38), ESurface::Shadow, 0);

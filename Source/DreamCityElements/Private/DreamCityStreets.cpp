@@ -1565,4 +1565,233 @@ namespace DreamCity
 		}
 		return VictimsOf(Network, Settings, Pairs);
 	}
+
+	TArray<FDreamCityRoadsOverlap> RoadsLyingOnEachOther(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets)
+	{
+		using namespace DreamCityStreetsPrivate;
+		using DreamCityGeometry::FPolygon;
+
+		// What is driven on -- each road's carriageway, each junction's face -- and what each road takes of the ground: its
+		// carriageway and its sidewalks.
+		struct FTaken
+		{
+			TArray<FPolygon> Carriageway;
+			TArray<FPolygon> All;
+			FBox2D Box = FBox2D(ForceInit);
+			int32 Layer = 0;
+		};
+		TArray<FTaken> Roads;
+		Roads.SetNum(Network.SubEdges.Num());
+		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num() && SubEdge < Streets.Roads.Num(); ++SubEdge)
+		{
+			if (!IsRoad(Network, SubEdge))
+			{
+				continue;
+			}
+			const FDreamCityRoadSurface& Road = Streets.Roads[SubEdge];
+			FTaken& Taken = Roads[SubEdge];
+			Taken.Layer = Network.SubEdges[SubEdge].Layer;
+			for (const FDreamCityRoadStrip* Strip : { &Road.Carriageway, &Road.LeftSidewalk, &Road.RightSidewalk })
+			{
+				TArray<TArray<FVector2D>> Ring;
+				if (!Strip->IsEmpty())
+				{
+					AddCounterClockwise(Ring, Outline(*Strip));
+				}
+				for (const TArray<FVector2D>& Each : Ring)
+				{
+					const FPolygon Polygon = DreamCityGeometry::RingPolygon(Each);
+					Taken.All.Add(Polygon);
+					if (Strip == &Road.Carriageway)
+					{
+						Taken.Carriageway.Add(Polygon);
+					}
+					for (const FVector2D& Point : Each)
+					{
+						Taken.Box += Point;
+					}
+				}
+			}
+		}
+		struct FFace
+		{
+			TArray<FPolygon> Face;
+			FBox2D Box = FBox2D(ForceInit);
+		};
+		TArray<FFace> Faces;
+		Faces.SetNum(Network.Nodes.Num());
+		for (int32 Node = 0; Node < Network.Nodes.Num() && Node < Streets.Junctions.Num(); ++Node)
+		{
+			const FDreamCityJunction& Junction = Streets.Junctions[Node];
+			TArray<TArray<FVector2D>> Pieces;
+			if (Junction.bMerge)
+			{
+				Pieces = Junction.Tapers;
+			}
+			else if (!Junction.Polygon.IsEmpty())
+			{
+				// The face as NodeSurface fans it round the node, but its corners' sidewalks.
+				const FVector2D Center = Streets.NodeCenters.IsValidIndex(Node) ? Streets.NodeCenters[Node] : FVector2D::ZeroVector;
+				for (const FDreamCityJunctionCut& Cut : Junction.Cuts)
+				{
+					AddCounterClockwise(Pieces, { Center, Cut.Left, Cut.Right });
+				}
+				for (const TArray<FVector2D>& Line : Junction.Kerbs)
+				{
+					TArray<FVector2D> Piece = { Center };
+					Piece.Append(Line);
+					AddCounterClockwise(Pieces, MoveTemp(Piece));
+				}
+			}
+			TArray<FPolygon> Polygons;
+			for (const TArray<FVector2D>& Piece : Pieces)
+			{
+				if (Piece.Num() >= 3)
+				{
+					Polygons.Add(DreamCityGeometry::RingPolygon(Piece));
+					for (const FVector2D& Point : Piece)
+					{
+						Faces[Node].Box += Point;
+					}
+				}
+			}
+			Faces[Node].Face = Polygons.IsEmpty() ? Polygons : DreamCityGeometry::Union(Polygons);
+		}
+
+		// Which of them lie near which: by squares of 50 m.
+		constexpr double Square = 5000.0;
+		TMap<FIntPoint, TArray<int32>> RoadsIn;
+		TMap<FIntPoint, TArray<int32>> FacesIn;
+		const auto ForSquares = [](const FBox2D& Box, const TFunctionRef<void(const FIntPoint&)> Visit)
+		{
+			for (int32 X = FMath::FloorToInt32(Box.Min.X / Square); X <= FMath::FloorToInt32(Box.Max.X / Square); ++X)
+			{
+				for (int32 Y = FMath::FloorToInt32(Box.Min.Y / Square); Y <= FMath::FloorToInt32(Box.Max.Y / Square); ++Y)
+				{
+					Visit(FIntPoint(X, Y));
+				}
+			}
+		};
+		for (int32 Road = 0; Road < Roads.Num(); ++Road)
+		{
+			if (Roads[Road].Box.bIsValid)
+			{
+				ForSquares(Roads[Road].Box, [&](const FIntPoint& At) { RoadsIn.FindOrAdd(At).Add(Road); });
+			}
+		}
+		for (int32 Node = 0; Node < Faces.Num(); ++Node)
+		{
+			if (!Faces[Node].Face.IsEmpty())
+			{
+				ForSquares(Faces[Node].Box, [&](const FIntPoint& At) { FacesIn.FindOrAdd(At).Add(Node); });
+			}
+		}
+
+		// How much one lies under the other, and the largest piece of it.
+		const auto Under = [](TConstArrayView<FPolygon> A, TConstArrayView<FPolygon> B, double& InOutLargest, FVector2D& InOutAt)
+		{
+			double Sum = 0.0;
+			if (A.IsEmpty() || B.IsEmpty())
+			{
+				return Sum;
+			}
+			for (const FPolygon& Piece : DreamCityGeometry::Intersection(A, B))
+			{
+				const double Area = DreamCityGeometry::PolygonArea(Piece);
+				Sum += Area;
+				if (Area > InOutLargest)
+				{
+					InOutLargest = Area;
+					InOutAt = DreamCityGeometry::PolygonBounds(Piece).GetCenter();
+				}
+			}
+			return Sum;
+		};
+		TArray<FDreamCityRoadsOverlap> Out;
+		for (int32 Road = 0; Road < Roads.Num(); ++Road)
+		{
+			const FTaken& Taken = Roads[Road];
+			if (!Taken.Box.bIsValid)
+			{
+				continue;
+			}
+			const FDreamCitySubEdge& Edge = Network.SubEdges[Road];
+			TSet<int32> Others;
+			TSet<int32> Nodes;
+			ForSquares(Taken.Box, [&](const FIntPoint& At)
+			{
+				if (const TArray<int32>* Near = RoadsIn.Find(At))
+				{
+					Others.Append(*Near);
+				}
+				if (const TArray<int32>* Near = FacesIn.Find(At))
+				{
+					Nodes.Append(*Near);
+				}
+			});
+			TArray<int32> Sorted = Others.Array();
+			Sorted.Sort();
+			for (const int32 Other : Sorted)
+			{
+				const FDreamCitySubEdge& OtherEdge = Network.SubEdges[Other];
+				// Each pair once; and not two that meet, nor two on different layers, one over the other.
+				if (Other <= Road || OtherEdge.Layer != Taken.Layer || !Roads[Other].Box.Intersect(Taken.Box)
+					|| OtherEdge.StartNode == Edge.StartNode || OtherEdge.StartNode == Edge.EndNode || OtherEdge.EndNode == Edge.StartNode || OtherEdge.EndNode == Edge.EndNode)
+				{
+					continue;
+				}
+				double Largest = 0.0;
+				FVector2D At = FVector2D::ZeroVector;
+				const double Both = Under(Taken.Carriageway, Roads[Other].Carriageway, Largest, At);
+				const double Area = Under(Taken.Carriageway, Roads[Other].All, Largest, At) + Under(Roads[Other].Carriageway, Taken.All, Largest, At) - Both;
+				if (Area >= RoadsOverlapLeast)
+				{
+					Out.Add({ Road, Other, INDEX_NONE, Area, At });
+				}
+			}
+			Sorted = Nodes.Array();
+			Sorted.Sort();
+			for (const int32 Node : Sorted)
+			{
+				if (Node == Edge.StartNode || Node == Edge.EndNode || Network.Nodes[Node].Layer != Taken.Layer || !Faces[Node].Box.Intersect(Taken.Box))
+				{
+					continue;
+				}
+				double Largest = 0.0;
+				FVector2D At = FVector2D::ZeroVector;
+				const double Area = Under(Faces[Node].Face, Taken.All, Largest, At);
+				if (Area >= RoadsOverlapLeast)
+				{
+					Out.Add({ Road, INDEX_NONE, Node, Area, At });
+				}
+			}
+		}
+		return Out;
+	}
+
+	void SayRoadsLyingOnEachOther(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, TArray<FDreamCityDiagnostic>& OutDiagnostics)
+	{
+		using namespace DreamCityStreetsPrivate;
+
+		for (const FDreamCityRoadsOverlap& Overlap : RoadsLyingOnEachOther(Network, Streets))
+		{
+			const FDreamCityId& Road = Network.SubEdges[Overlap.Road].Id;
+			if (Overlap.Other != INDEX_NONE)
+			{
+				const FDreamCityId& Other = Network.SubEdges[Overlap.Other].Id;
+				OutDiagnostics.Add(Diagnostic(TEXT("DCT5209"), EDreamCityDiagnosticSeverity::Warning,
+					FString::Printf(TEXT("Roads %s and %s do not meet, yet lie on each other: %.1f m2 of a carriageway under the other road, about (%.0f m, %.0f m)."),
+						*Road.ToString(), *Other.ToString(), Overlap.Area / 1.0e4, Overlap.At.X / 100.0, Overlap.At.Y / 100.0),
+					{ Road, Other }));
+			}
+			else
+			{
+				const FDreamCityId& Node = Network.Nodes[Overlap.Node].Id;
+				OutDiagnostics.Add(Diagnostic(TEXT("DCT5209"), EDreamCityDiagnosticSeverity::Warning,
+					FString::Printf(TEXT("Road %s lies on the face of junction %s, which it does not end at: %.1f m2 of it, about (%.0f m, %.0f m)."),
+						*Road.ToString(), *Node.ToString(), Overlap.Area / 1.0e4, Overlap.At.X / 100.0, Overlap.At.Y / 100.0),
+					{ Road, Node }));
+			}
+		}
+	}
 }

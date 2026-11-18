@@ -57,6 +57,9 @@ namespace DreamCity::DctCodes
 	/** Words of the city's signs and ads its atlas of words has no room for, written as triangles: said once, naming them
 	 *  (warning). */
 	inline const TCHAR* const WordsLeft = TEXT("DCT2104");
+	/** A preset of the city's own, imported from anywhere but the library, named as one of the library's (@dreamcity): the
+	 *  city's own is the one Preset takes, the library's hidden (info). */
+	inline const TCHAR* const PresetHidden = TEXT("DCT2105");
 	/** What a rule of play did: the lots it kept open, the cover it found and laid, the pieces it lowered away (info). */
 	inline const TCHAR* const RulePlayed = TEXT("DCT9002");
 

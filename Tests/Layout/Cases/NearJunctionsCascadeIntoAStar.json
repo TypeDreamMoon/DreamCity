@@ -1529,6 +1529,8 @@
 		"DCT5201 DC:edge:a2d55b8f428ff947 DC:node:4820a86c4e7d0040 DC:node:f90c3f99350a8caa",
 		"DCT5201 DC:edge:c538ce69378a7a48 DC:node:ab5c05980dc4ef32 DC:node:2d06795214efc969",
 		"DCT5202 DC:node:6babb1dd22ce66c3",
-		"DCT5202 DC:node:e22a72a5552306ee"
+		"DCT5202 DC:node:e22a72a5552306ee",
+		"DCT5209 DC:edge:0a920864f9015ba1 DC:node:6babb1dd22ce66c3",
+		"DCT5209 DC:edge:5c0705d9c6d00366 DC:node:0ffb301c7db2053e"
 	]
 }

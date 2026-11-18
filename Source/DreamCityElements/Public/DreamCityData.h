@@ -103,6 +103,9 @@ enum class EDreamCitySurfaceKind : uint8
 	LightPanel,
 	/** A hump's yellow blocks, between its dark ones. */
 	HumpYellow,
+	/** The glass round a lift's shaft or its kiosk (DreamCityStationStairs.h): the street kit's panes, nothing lit behind
+	 *  them, where a bridge's Glazing is lit inside at night. */
+	LiftGlass,
 };
 
 /**

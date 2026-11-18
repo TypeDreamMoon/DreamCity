@@ -2810,6 +2810,7 @@ namespace DreamCity
 		const int32 KerbAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Kerb);
 		const int32 GlazingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Glazing);
 		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);
+		const int32 LiftGlassAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::LiftGlass);
 		// The bus lanes' paint, where the city has any.
 		const int32 BusLaneAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftBusLane.IsEmpty() || !Road.RightBusLane.IsEmpty(); })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::BusLane) : INDEX_NONE;
@@ -3831,7 +3832,7 @@ namespace DreamCity
 			}
 		}
 		DreamCity::BakeSkybridges(Layout.Skybridges, Viaduct, Plaza, OutSurfaces[GlazingAt]);
-		DreamCity::BakeLifts(Layout.Lifts, Viaduct, OutSurfaces[GlazingAt], OutSurfaces[TunnelAt]);
+		DreamCity::BakeLifts(Layout.Lifts, Viaduct, OutSurfaces[LiftGlassAt], OutSurfaces[TunnelAt]);
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk, OutSurfaces[TunnelAt], OutSurfaces[LampAt] });
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
 		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt], OutSurfaces[LampAt]);

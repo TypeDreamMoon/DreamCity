@@ -143,6 +143,7 @@ crossings at a road's ends need none: a street's profile runs between them.
 | `DCT5206` | Warning | a junction cut a road off its centreline: the road bends inside the junction |
 | `DCT5207` | Warning | two junctions overlap but may not be merged: too many roads, two leaving together, or too far apart |
 | `DCT5208` | Info | a junction where roads drawn by hand meet slid along its road to part it from the next, as `JunctionSpacing` or `JunctionRoom` told `Hand` does (`Layout.md`) |
+| `DCT5209` | Warning | two roads that do not meet lie on each other, on one layer: a road's carriageway or sidewalk on another's carriageway, or on the face of a junction it does not end at -- a road laid too near beside another, a road ending in another's carriageway with no junction there. Said once the streets are shaped, once for each pair, a square metre and more of it (`DreamCity::RoadsOverlapLeast`): how much of a carriageway or a face lies under what should not be on it, and about where (`DreamCity::RoadsLyingOnEachOther`; `DreamCity.Streets.TwoRoadsThatDoNotMeetLyingOnEachOtherAreSaid`). A city's build says where each of the two roads came from, or each road of the junction: drawn in the `.dct` -- its name there and its line (`FDreamCityDefinition::DrawnNames`, `DrawnAt`) -- a small road drawn by hand, a roundabout's ring, laid by a district's fill or a patch's -- which kind, and whether as its infill -- a street a fill laid along a landmark's ground, or made by the layout itself (`DreamCity.Library.ARoadLyingOnAnotherIsSaidWhereItCameFrom`). No other code says it: a junction's says what its own roads need of each other, and a seam is a hole or a step, where a sidewalk on a carriageway is a kerb's height |
 
 A project compile says each at the `.dct` statement making the road, or the first road through the junction, it is
 about (`Project.md`, Compiling).
@@ -174,6 +175,22 @@ refused. They were junctions the rules keep apart on purpose, and what parts the
 None of it moves a node a road drawn by hand reaches. Overlaps between roads drawn by hand alone -- a road that starts on
 the vertex of another, so that the two cross twice a metre apart -- are still said: nothing a fill laid is there to leave
 out.
+
+`DreamCity.Library.TheCitiesRoadsLyingOnEachOtherOnlyGoDown` holds them to the roads they lay on each other today
+(`DCT5209`): the island seven pairs, the medieval town four, the night town and the wards none. All of them are a fill's
+roads on another's:
+
+- On the island, where the patchwork's borders meet 8 m off arterial B's middle -- the border that would run on to B
+  shorter than `MinRoad` and left out, the two left meeting in a bend -- that bend's face lies on B, 121 m2 of it, B on
+  one of the two collectors, and the other on the face of B's junction 21 m north: `JoinFillEnds` joins only an end left
+  loose, and the two at the bend are joined to each other. A quarter's street ends 9 m off arterial A's middle, in its
+  carriageway, 44 m2.
+- The street laid round the business district's tower runs 4 to 5.5 m beside a street of the quarter's grid for some
+  60 m: 471 m2 of the two lie on each other, and 48 m2 of the one on a junction's face by the corner it turns at.
+- A collector by arterial B, some 20 m from its crossing with A, lies on the face of a junction it does not end at, 29 m2.
+- In the medieval town a lane ends 55 cm off the West road's middle with no junction on it, 28 m2; another ends 2 m short
+  of a junction on the East road it is not joined to, and lies on its face, 15 m2, and on the East road, 2 m2; and a
+  lane's sidewalk reaches a junction's face, 2 m2.
 
 ## A road's surface -- `BuildRoadSurface`
 

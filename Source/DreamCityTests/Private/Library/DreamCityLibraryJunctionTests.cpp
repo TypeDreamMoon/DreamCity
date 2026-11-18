@@ -25,6 +25,14 @@ namespace DreamCityLibraryJunctionTests
 		{ TEXT("@dreamcity/cities/Island"), 0, 0, 0 },
 		{ TEXT("@dreamcity/cities/Medieval"), 0, 0, 0 },
 	};
+
+	/** At most how many pairs of roads that do not meet each city lays on each other (DCT5209), as Docs/Roads.md says why. */
+	const TPair<const TCHAR*, int32> LyingOnEachOther[] = {
+		{ TEXT("@dreamcity/cities/Island"), 7 },
+		{ TEXT("@dreamcity/cities/Medieval"), 4 },
+		{ TEXT("@dreamcity/cities/Night"), 0 },
+		{ TEXT("@dreamcity/cities/Wards"), 0 },
+	};
 }
 
 using namespace DreamCityLibraryJunctionTests;
@@ -61,6 +69,90 @@ bool FDreamCityLibraryJunctionWarningsTest::RunTest(const FString& Parameters)
 		if (Overlaps < Most.Overlaps || CutOff < Most.CutOff || Unmerged < Most.Unmerged)
 		{
 			AddInfo(FString::Printf(TEXT("%s says fewer than it may: lower its counts here to %d, %d and %d."), Most.City, Overlaps, CutOff, Unmerged));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryOverlapOriginTest, "DreamCity.Library.ARoadLyingOnAnotherIsSaidWhereItCameFrom",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLibraryOverlapOriginTest::RunTest(const FString& Parameters)
+{
+	// Each road a DCT5209 names is said where it came from: on the island arterial B, drawn in its .dct, and the patchwork's
+	// collector that ends in it; the street laid along the tower's ground and the business patch's grid street beside it; and
+	// a junction's roads, A among them; in the medieval town the West road and the lane the old town's organic fill ended in it.
+	const auto Said = [this](const TCHAR* Package)
+	{
+		TArray<FString> Messages;
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(Package));
+		if (TestFalse(FString::Printf(TEXT("%s compiles"), Package), City.HasErrors()))
+		{
+			for (const FDreamCityDiagnostic& Diagnostic : DreamCity::BuildCity(City.Definition).Diagnostics)
+			{
+				if (Diagnostic.Code == TEXT("DCT5209"))
+				{
+					Messages.Add(Diagnostic.Message);
+					AddInfo(FString::Printf(TEXT("%s: %s"), Package, *Diagnostic.Message));
+				}
+			}
+		}
+		return Messages;
+	};
+	const TArray<FString> Island = Said(TEXT("@dreamcity/cities/Island"));
+	const TArray<FString> Medieval = Said(TEXT("@dreamcity/cities/Medieval"));
+	const auto Any = [](const TArray<FString>& Messages, const TArray<const TCHAR*>& Parts)
+	{
+		return Messages.ContainsByPredicate([&Parts](const FString& Message)
+		{
+			return !Parts.ContainsByPredicate([&Message](const TCHAR* Part) { return !Message.Contains(Part); });
+		});
+	};
+	TestTrue(TEXT("arterial B, drawn, and the patchwork's collector that ends in it"), Any(Island, { TEXT("The one is a road of class Arterial drawn as B (line "),
+		TEXT("the other is a road of class Collector laid by district Patchwork's patchwork fill") }));
+	TestTrue(TEXT("the street along the tower's ground, and the business patch's grid street beside it"), Any(Island, {
+		TEXT("a road of class Local laid by patch Business of Patchwork's fill along landmark SkyTower's ground"), TEXT("a road of class Local laid by patch Business of Patchwork's grid fill") }));
+	TestTrue(TEXT("a junction's roads, A among them"), Any(Island, { TEXT("The junction's roads: "), TEXT("a road of class Arterial drawn as A (line ") }));
+	TestTrue(TEXT("the West road, drawn, and the old town's lane"), Any(Medieval, { TEXT("a road of class Road drawn as West (line "),
+		TEXT("a road of class Lane laid by district OldTown's organic fill") }));
+	TArray<FString> Every = Island;
+	Every.Append(Medieval);
+	TestTrue(TEXT("each city says some"), !Island.IsEmpty() && !Medieval.IsEmpty());
+	for (const FString& Message : Every)
+	{
+		TestTrue(FString::Printf(TEXT("where both came from: %s"), *Message), (Message.Contains(TEXT(" The one is ")) && Message.Contains(TEXT("; the other is ")))
+			|| (Message.Contains(TEXT(" The road is ")) && Message.Contains(TEXT(" The junction's roads: "))));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryRoadsOverlapTest, "DreamCity.Library.TheCitiesRoadsLyingOnEachOtherOnlyGoDown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLibraryRoadsOverlapTest::RunTest(const FString& Parameters)
+{
+	// Each pair of roads that do not meet yet lie on each other is said (DCT5209); a city says no more of them than below.
+	for (const TPair<const TCHAR*, int32>& Most : LyingOnEachOther)
+	{
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(Most.Key));
+		if (!TestFalse(FString::Printf(TEXT("%s compiles"), Most.Key), City.HasErrors()))
+		{
+			continue;
+		}
+		const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+		int32 Said = 0;
+		for (const FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
+		{
+			if (Diagnostic.Code == TEXT("DCT5209"))
+			{
+				++Said;
+				AddInfo(FString::Printf(TEXT("%s: %s"), Most.Key, *Diagnostic.ToString()));
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: %d pairs of roads lying on each other (DCT5209), at most %d"), Most.Key, Said, Most.Value), Said <= Most.Value);
+		if (Said < Most.Value)
+		{
+			AddInfo(FString::Printf(TEXT("%s says fewer than it may: lower its count here to %d."), Most.Key, Said));
 		}
 	}
 	return true;

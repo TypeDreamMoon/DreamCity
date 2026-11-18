@@ -1369,6 +1369,7 @@ namespace DreamCity::Dct
 				Road.bClosed = true;
 				Road.Kind = EDreamCityRoadKind::Boundary;
 				City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
+				City->DrawnNames.Add(Road.Source, Shape.bInline || Spline.Source.IsEmpty() ? FString(TEXT("Boundary")) : FString::Printf(TEXT("Boundary (%s)"), *Spline.Source));
 			}
 
 			/**
@@ -2715,6 +2716,7 @@ namespace DreamCity::Dct
 					Road.Median = Own.bMedian ? FMath::Max(Own.Median, 0.0) : -1.0;
 					Road.Layer = Own.bLevel ? Own.Level : Road.Layer;
 					City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
+					City->DrawnNames.Add(Road.Source, Shape.bInline || Spline.Source.IsEmpty() ? Statement.Name : FString::Printf(TEXT("%s (%s)"), *Statement.Name, *Spline.Source));
 				}
 			}
 
@@ -2806,6 +2808,7 @@ namespace DreamCity::Dct
 					}
 					Street.bClosed = Spline.bClosed;
 					City->DrawnAt.Add(Spline.Guid, PositionOf(Statement.Pos));
+					City->DrawnNames.Add(Spline.Guid, Source);
 				}
 			}
 
@@ -2935,6 +2938,7 @@ namespace DreamCity::Dct
 					Road.Width = Class->Width;
 					Road.Sidewalk = Class->Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					City->DrawnNames.Add(Road.Source, Block.Name + TEXT("/") + Ramps[Index].Label);
 					Lines.Add(LineOf(Road.Points, false));
 				}
 			}
@@ -3082,6 +3086,7 @@ namespace DreamCity::Dct
 					Road.Width = Of.Width;
 					Road.Sidewalk = Of.Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					City->DrawnNames.Add(Road.Source, Block.Name + TEXT("/") + Line.Label);
 					Drawn.Add(LineOf(Road.Points, false));
 				}
 			}
@@ -3244,6 +3249,7 @@ namespace DreamCity::Dct
 					Road.Width = Of.Width;
 					Road.Sidewalk = Of.Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					City->DrawnNames.Add(Road.Source, Block.Name + TEXT("/") + Line.Label);
 					Drawn.Add(LineOf(Road.Points, false));
 				}
 			}
@@ -3319,6 +3325,7 @@ namespace DreamCity::Dct
 					Water.Bank = Bank;
 					Water.Bridges = Bridges;
 					City->DrawnAt.Add(Water.Source, PositionOf(Statement.Pos));
+					City->DrawnNames.Add(Water.Source, Shape.bInline || Spline.Source.IsEmpty() ? Statement.Name : FString::Printf(TEXT("%s (%s)"), *Statement.Name, *Spline.Source));
 				}
 			}
 
@@ -3372,6 +3379,7 @@ namespace DreamCity::Dct
 					Out.Points = Spline.Points;
 					Out.bClosed = Spline.bClosed;
 					City->DrawnAt.Add(Out.Source, PositionOf(Statement.Pos));
+					City->DrawnNames.Add(Out.Source, Shape.bInline || Spline.Source.IsEmpty() ? Statement.Name : FString::Printf(TEXT("%s (%s)"), *Statement.Name, *Spline.Source));
 				}
 			}
 
@@ -4490,6 +4498,7 @@ namespace DreamCity::Dct
 					Road.Width = Stairs->Width;
 					Road.Sidewalk = Stairs->Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					City->DrawnNames.Add(Road.Source, FString::Printf(TEXT("%s/stair/%d"), *Block.Name, Index));
 					Drawn.Add(LineOf(Road.Points, false));
 				}
 			}

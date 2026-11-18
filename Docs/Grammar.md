@@ -373,8 +373,8 @@ pictures of its `Town` brands, every one made up, in one 2048 texel sample atlas
 `/DreamCity/Ads`: twelve brands' posters, two versions each, and two chains' billboards; its island shows them.
 
 **Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
-(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles, tables and presets (City.md, Presets) share one set of names, and are
-imported alike. Its statements are written as a `.dct`'s are:
+(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles and tables share one set of names, and are
+imported alike -- presets (City.md, Presets) have names of their own. Its statements are written as a `.dct`'s are:
 
 ```text
 settle NYC

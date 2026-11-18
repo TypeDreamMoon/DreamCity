@@ -41,6 +41,7 @@ namespace DreamCityEnvironmentPrivate
 		case EDreamCitySurfaceKind::Rail:
 		case EDreamCitySurfaceKind::Retaining:
 		case EDreamCitySurfaceKind::Glazing:
+		case EDreamCitySurfaceKind::LiftGlass:
 		case EDreamCitySurfaceKind::StreetPiece:
 		case EDreamCitySurfaceKind::Building:
 			return { false, false, true };
