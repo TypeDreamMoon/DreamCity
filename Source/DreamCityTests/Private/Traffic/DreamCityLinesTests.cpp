@@ -433,7 +433,17 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 						FVector2D::Distance(FVector2D(At), FVector2D(Stop.Kerb) + Way * Ahead) < 60.0);
 					TestTrue(TEXT("on the sidewalk"), FMath::Abs(At.Z - Stop.Kerb.Z - City.Definition.Kerb) < 1.0);
 				}
-				Shelters += Instance.Slot == TEXT("BusShelter") ? 1 : 0;
+				if (Instance.Slot == TEXT("BusShelter"))
+				{
+					++Shelters;
+					// By the kerb, in the street's furniture: open to the road 1.07 m back from it, 1.5 m deep -- its middle
+					// 1.82 m from the kerb -- and facing the road.
+					const FVector2D Way = FVector2D(Stop.Direction).GetSafeNormal();
+					const FVector2D Off = FVector2D(At - Stop.Kerb) - Way * FVector2D::DotProduct(FVector2D(At - Stop.Kerb), Way);
+					TestEqual(TEXT("the shelter's middle 1.82 m back from the kerb"), Off.Size(), 182.0, 2.0);
+					const FVector2D Open = FVector2D(Instance.Transform.GetRotation().RotateVector(FVector::XAxisVector)).GetSafeNormal();
+					TestTrue(TEXT("open to the road"), FVector2D::DotProduct(Open, -Off.GetSafeNormal()) > 0.99);
+				}
 			}
 			TArray<const FDreamCityGrammarPoint*> Faces;
 			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)

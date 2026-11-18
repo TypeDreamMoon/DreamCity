@@ -899,8 +899,11 @@ dark however close its junctions come. Each lamp marks where its light falls wit
 
 The library's street profile marks the middle of each bench it stands with `point("seat")`, facing the road, and its bus
 stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
-The shelter marks each face of its advertisements with `point("screen", Size = ...)`, as big as the face, 1.25 m up its
-middle: the two faces of the lightbox along its back, facing the road and the street line, and the two of the one across
+The shelter stands by the kerb, open to the road 1.07 m back from it, and the stop marks the walk behind it with its own
+`walk(Min = 1.5m)`; the boulevards mark theirs whole, but by a stop -- one as near as the stretch is long -- in paces of a
+metre or so and none where `near.stop` is 0, so where a stop stands the walk is the stop's. The shelter marks each face of its advertisements with `point("screen", Size = ...)`, as big
+as the face, 1.25 m up its middle: the two faces of the lightbox along its back, facing the road and the walk, and the two
+of the one across
 its last end, facing in and out along the street -- the lit lightbox the kit draws, where a game may draw a live picture
 over it (`Runtime.md`, What the asset keeps; the bridge to DreamGUI, `Extras/DreamCityDreamGUI`).
 
