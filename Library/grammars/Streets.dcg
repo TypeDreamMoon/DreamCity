@@ -269,10 +269,16 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Walk(Size = 1m, Scalable) -> walk(Min = 1.5m)
     Clear(Size = 37cm) -> nil
     Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
-    Shed(Size = 4m) -> ShedMesh ShedSeat RoadScreen LineScreen InScreen OutScreen
+    Shed(Size = 4m) -> ShedMesh ShedSeat RoadScreen LineScreen InScreen OutScreen ShedFront
     // Free to slide along the kerb, its seat and screens with it, as far as the stop's 12 m leave it either way: to where the
-    // street's lamps, standing first, leave it room -- a gap between two lamps always does.
+    // street's lamps, standing first, leave it room, and leave the way from its open side to the kerb clear -- where people
+    // step on board.
     ShedMesh -> mesh(Kit.BusShelter, Fit = None, Place = 0.5, Slide = 4m)
+    // That way: from its open side to half a metre past the kerb, where a lamp's post stands at its edge, as long as it.
+    // Where the lamps stand too close for any of the 4 m it slides to leave it clear, it stands where one lamp alone is in
+    // it, the nearest such place, and takes that lamp's place: a post where people step on board is worse than a lamp the
+    // fewer, and the shelter's lightboxes light the stop.
+    ShedFront -> point("boarding", Offset = (153.5cm, 0, 0), Footprint = (157cm, 4m), Takes = "lamp")
     // Somewhere to sit while waiting: the middle of the shelter's bench, facing the road.
     ShedSeat -> point("seat", Offset = (-40cm, 0, 0), Facing = (1, 0, 0))
     // Each face of its advertisements (Runtime.md, What the asset keeps): the long one along its back, facing the road and
@@ -293,7 +299,7 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Ahead(Size = 80cm) -> nil
     Pole(Size = 60cm) -> BusSign SignFront SignBack TimetableFront TimetableBack
     // Placed after the street's lamps, and free to slide 1.5 m along the kerb, its plate and timetable with it, to stand clear
-    // of them: a stop takes no lamp away.
+    // of them: the sign takes no lamp away.
     BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5, Slide = 1.5m, Rank = -1)
     // Each face of its plate, where the bake writes the line's title; and of its timetable, where it writes the line's stops.
     SignFront -> point("title", Offset = (0, 1cm, 2.45m), Facing = (0, 1, 0))

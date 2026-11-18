@@ -36,7 +36,7 @@ city Night(Seed = 21)
                 Title = "N1";
                 Vehicles = 1;
                 Stop = BusStop;
-                stop Kettle = (-35m, 10m);
+                stop Kettle = (-25m, 10m);
                 stop Market = (-5m, 10m);
                 stop Lantern = (25m, 10m);
             }
@@ -44,9 +44,9 @@ city Night(Seed = 21)
                 Title = "N2";
                 Vehicles = 1;
                 Stop = BusStop;
-                stop Bakery = (35m, -10m);
+                stop Bakery = (25m, -10m);
                 stop Square = (-5m, -10m);
-                stop Willow = (-40m, -10m);
+                stop Willow = (-25m, -10m);
             }
         }
     }

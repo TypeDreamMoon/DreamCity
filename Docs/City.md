@@ -1166,7 +1166,11 @@ street (Ceilings); a piece reaching no more than a centimetre into a zone's grou
 however its edge lies along the zone's (`DreamCity::SettleTouch`, as a walk is judged: Grammar.md, Walks); an anchor stands in a zone that keeps anchors all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if each of its
 limits and its caps have room; otherwise it is moved along its row, 10 cm at a time, nearer before farther and ahead before behind,
 as far as its `Slide` lets it -- along a street on the street, bent on again where it comes to, and on ground of its own no
-farther than its ground -- to the first place it may stand; else it is left out. The cells of one split, laid as the profile
+farther than its ground -- to the first place it may stand; else, where a terminal of it says what it `Takes` (Grammar.md,
+Settling), it stands where it was laid or along its row the nearer first in the place of one piece placed before it: where
+that one alone stands too near it, is of a class it takes, stands on what that terminal laid, and with it gone nothing else
+keeps it out, that one is left out, said, and no longer counts against its limits or caps
+(`DreamCity.Library.Stops.AShelterSlidesClearOfTheLampsOnTheKerbOrTakesTheOneInItsWay`); else it is left out. The cells of one split, laid as the profile
 wrote them, keep the rhythm it gave them: they are not kept apart from one another unless one of them moved. A decal keeps
 nothing away and is kept from nothing; only a limit holds it. The order is the whole city's and the same whatever the threads,
 and what a piece keeps or loses turns only on what was placed near it, so a change somewhere changes the dressing only as far
@@ -1182,7 +1186,7 @@ and a table's `Territory` zone keeps the ground clear of everyone else's (`Dream
 settled (`FDreamCitySettleReport::Territories`).
 
 What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap, its
-occupant's ground -- how
+occupant's ground, the piece that took its place -- how
 many were kept and moved, which anchors stand in a zone and in which, and how many a zone left out, is the build's (`FDreamCityBuiltCity::Settled`, `FDreamCitySettleReport`), said once in the
 log and, for a city that names a table, at its `Settle` (`DCT9001`, info). A table no import holds, or a grammar or a profile
 named as one, is said there too (`DCT2094`, a warning), and the dressing settled by the built-in table; as is a limit a

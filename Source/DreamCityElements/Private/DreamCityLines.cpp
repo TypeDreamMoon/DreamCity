@@ -120,6 +120,21 @@ namespace DreamCityLinesPrivate
 		}
 	};
 
+	/** Why a stop's vehicle stands elsewhere along its lane than where the stop is drawn. */
+	enum class EMoved : uint8
+	{
+		/** Where it is drawn. */
+		None,
+		/** The lane is too short to stand StopFromStart past its start and StopBeforeEnd before its end. */
+		ShortLane,
+		/** Drawn nearer the lane's start than StopFromStart. */
+		NearStart,
+		/** Drawn nearer the lane's end -- its stop line -- than StopBeforeEnd. */
+		NearEnd,
+		/** Drawn past the lane's end: in the junction there, or beyond. */
+		PastEnd,
+	};
+
 	/** A place on a lane: the lane, and how far along it. */
 	struct FSpot
 	{
@@ -128,6 +143,10 @@ namespace DreamCityLinesPrivate
 
 		/** How far it is from where the stop was drawn, as the round counts it. */
 		double Off = 0.0;
+
+		/** How far along the lane the stop is drawn, and why the vehicle stands elsewhere where it does. */
+		double Drawn = 0.0;
+		EMoved Moved = EMoved::None;
 	};
 
 	/** The way from From to each of To, shortest first: how far, and the tracks taken, From's and its lane's both in. */
@@ -350,7 +369,10 @@ namespace DreamCity::Lines
 					const double High = End - StopBeforeEnd;
 					// On a lane too short for both, its back clear of the lane's start where the lane lets it be.
 					const double Short = FMath::Min(FMath::Max(StopLength + StopBackClear, Length * 0.5), FMath::Max(End, Length * 0.5));
-					return FSpot{ Lane, High >= Low ? FMath::Clamp(On.Along, Low, High) : Short, Score };
+					const EMoved Moved = High < Low ? EMoved::ShortLane : On.Along < Low ? EMoved::NearStart
+						: On.Along >= Length - 1.0 && FVector2D::DotProduct(Drawn.At - FVector2D(Each.Points.Last()), FVector2D(Each.Points.Last() - Each.Points.Last(1))) > 0.0 ? EMoved::PastEnd
+						: On.Along > High ? EMoved::NearEnd : EMoved::None;
+					return FSpot{ Lane, High >= Low ? FMath::Clamp(On.Along, Low, High) : Short, Score, On.Along, Moved };
 				};
 				// The nearest of each road each way, on the ground before over it or under it.
 				TMap<TPair<FDreamCityId, bool>, TPair<double, int32>> ByRoad;
@@ -490,6 +512,42 @@ namespace DreamCity::Lines
 				Stop.Title = Line.Stops[Stops[S].Index].Title.IsEmpty() ? StopName.ToString() : Line.Stops[Stops[S].Index].Title;
 				Stop.Lane = Spot.Lane;
 				Stop.Distance = static_cast<float>(Spot.Distance);
+				// A vehicle standing more than half a stop's stretch along its lane from where the stop is drawn: said, with why.
+				if (FMath::Abs(Spot.Distance - Spot.Drawn) > StopMovedSaid)
+				{
+					const FDreamCityLineStopDefinition& Drawn = Line.Stops[Stops[S].Index];
+					const double LaneLength = LengthOf(Lane.Points);
+					FString Why;
+					switch (Spot.Moved)
+					{
+					case EMoved::ShortLane:
+						Why = FString::Printf(TEXT("its lane, %.0f m between its junctions, is too short for a vehicle to stand %.0f m past its start and %.0f m before its end, so it stands with its back %.0f m past the start"),
+							LaneLength / 100.0, StopFromStart / 100.0, StopBeforeEnd / 100.0, StopBackClear / 100.0);
+						break;
+					case EMoved::NearStart:
+						Why = FString::Printf(TEXT("it is drawn within %.0f m of its lane's start, the junction there"), StopFromStart / 100.0);
+						break;
+					case EMoved::NearEnd:
+						Why = FString::Printf(TEXT("it is drawn within %.0f m of its lane's end, the junction there"), StopBeforeEnd / 100.0);
+						break;
+					case EMoved::PastEnd:
+						Why = TEXT("it is drawn past its lane's end, in the junction there");
+						break;
+					default:
+						Why = TEXT("its lane leaves it no nearer");
+						break;
+					}
+					if (Spot.Moved == EMoved::PastEnd && LaneLength < StopFromStart + StopBeforeEnd)
+					{
+						Why += FString::Printf(TEXT(", and the lane, %.0f m between its junctions, is too short for a vehicle to stand %.0f m past its start and %.0f m before its end"),
+							LaneLength / 100.0, StopFromStart / 100.0, StopBeforeEnd / 100.0);
+					}
+					FVector Way;
+					const FVector Front = PointAt(Lane.Points, Spot.Distance, Way);
+					Result.Diagnostics.Add(Warning(TEXT("DCT5706"), Drawn.Position, FString::Printf(TEXT("line %s: stop %s, drawn at (%.0f m, %.0f m), stands %.0f m along its road from there, a vehicle's front at (%.1f m, %.1f m): %s. Draw it where it stands, or where its road between two junctions is %.0f m long and more."),
+						*LineName, *Drawn.Name.ToString(), Drawn.At.X / 100.0, Drawn.At.Y / 100.0, FMath::Abs(Spot.Distance - Spot.Drawn) / 100.0, Front.X / 100.0, Front.Y / 100.0, *Why,
+						(StopFromStart + StopBeforeEnd) / 100.0)));
+				}
 				// Its doors a little behind its front; the kerb beside them on the side traffic keeps to, and people waiting
 				// a little in from it.
 				FVector Direction;

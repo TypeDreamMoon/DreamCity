@@ -325,6 +325,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	TArray<FName> Limits;
 
+	/** Mesh and point: the classes whose one piece standing on its ground where it was laid it takes the place of -- left out
+	 *  -- where what it stands in finds no room within its Slide; none where the source names none. */
+	UPROPERTY()
+	TArray<FName> Takes;
+
 	/** Mesh and point: an expression, how early of its stage it is placed, the higher the earlier; INDEX_NONE where the
 	 *  source gives none. */
 	UPROPERTY()

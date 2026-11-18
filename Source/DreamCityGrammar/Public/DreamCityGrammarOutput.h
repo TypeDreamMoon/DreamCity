@@ -181,8 +181,9 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 
 /**
  * What a rule said of a piece or a point it laid for the city to settle its dressing by (DreamCity::Settle): its mesh's
- * Tags, its Footprint, Stage, Slide and Limit. Only a terminal that says one of them makes one, so the output keeps them in
- * a table, each naming the piece or the point it is of by its identity -- which holds while others are left out round it.
+ * Tags, its Footprint, Stage, Slide, Limit, Rank and Takes. Only a terminal that says one of them makes one, so the output
+ * keeps them in a table, each naming the piece or the point it is of by its identity -- which holds while others are left
+ * out round it.
  */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarSettle
@@ -223,6 +224,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSettle
 	/** The limits of the city's settle table it counts against; none where its rule names none. */
 	UPROPERTY()
 	TArray<FName> Limits;
+
+	/** The classes whose one piece standing on its ground where it was laid it takes the place of, where what it stands in
+	 *  finds no room within its slide; none where its rule names none. */
+	UPROPERTY()
+	TArray<FName> Takes;
 
 	/** How early of its stage it is placed: of one stage the higher first; 0 where its rule gives none. */
 	UPROPERTY()

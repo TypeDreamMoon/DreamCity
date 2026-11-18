@@ -39,6 +39,10 @@ namespace DreamCity::Lines
 	/** How long a stretch of sidewalk a stop takes, behind where a vehicle's front stands there: a bus's length, cm. */
 	inline constexpr double StopLength = 1200.0;
 
+	/** A stop whose vehicle's front stands further along its lane than this from where it is drawn -- half its stretch, so that
+	 *  its shelter and sign are no longer about where they were put -- is said, DCT5706, with why, cm. */
+	inline constexpr double StopMovedSaid = StopLength * 0.5;
+
 	/** The places a stop may stand at: by the lane by the kerb of the roads near where it is drawn, each way, the nearest so
 	 *  many; and how much further each centimetre from where it is drawn counts the round. */
 	inline constexpr int32 StopPlaces = 6;

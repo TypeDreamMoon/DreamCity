@@ -1507,8 +1507,8 @@ namespace DreamCity::Dcg
 				};
 
 				// What a mesh or a point says for settling the city's dressing, from its arguments Footprint, Stage, Slide and
-				// Limit, in that order from First, and Rank.
-				const auto ReadSettle = [this, &Allowed, &Bound, &Terminal](const int32 First, const int32 RankAt)
+				// Limit, in that order from First, Rank and Takes.
+				const auto ReadSettle = [this, &Allowed, &Bound, &Terminal, &ReadTags](const int32 First, const int32 RankAt, const int32 TakesAt)
 				{
 					if (const FAstArg* Footprint = Bound[First])
 					{
@@ -1577,6 +1577,11 @@ namespace DreamCity::Dcg
 							Error(Codes::WrongArgument, Limit->Pos, TEXT("Limit names a limit of the city's settle table, or several, as in Limit = Kiosk or Limit = (Story, Moving)"));
 						}
 					}
+					if (const FAstArg* Takes = Bound[TakesAt])
+					{
+						ReadTags(*Takes, TEXT("Takes names the classes whose one piece, standing on its ground where it was laid, it takes the place of where it finds no room within its Slide, as in Takes = \"lamp\" or Takes = (\"lamp\", \"tree\")"),
+							Terminal.Takes);
+					}
 					// A number of any measure: a plain one, a length, an area, an angle.
 					if (const FAstArg* Rank = Bound[RankAt])
 					{
@@ -1594,7 +1599,7 @@ namespace DreamCity::Dcg
 				{
 					Terminal.Kind = EDreamCityTerminalKind::Point;
 					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
-						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit") }, Bound))
+						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes") }, Bound))
 					{
 						return;
 					}
@@ -1608,7 +1613,7 @@ namespace DreamCity::Dcg
 					{
 						return;
 					}
-					ReadSettle(7, 11);
+					ReadSettle(7, 11, 14);
 					if (Bound[1])
 					{
 						Terminal.Place = ReadValue(Bound[1], Allowed, EDim::Scalar, TEXT("Place"));
@@ -1703,7 +1708,7 @@ namespace DreamCity::Dcg
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
 				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset"),
-					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank"), TEXT("Shown") }, Bound))
+					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank"), TEXT("Shown"), TEXT("Takes") }, Bound))
 				{
 					return;
 				}
@@ -1766,7 +1771,7 @@ namespace DreamCity::Dcg
 				{
 					ReadTags(*Bound[7], TEXT("a mesh's Tags are words, as in Tags = \"tree\" or Tags = (\"bin\", \"recycling\")"), Terminal.Tags);
 				}
-				ReadSettle(8, 14);
+				ReadSettle(8, 14, 16);
 				Terminal.Scale = ReadValue(Bound[12], Allowed, EDim::Scalar, TEXT("Scale"));
 				Terminal.Grime = ReadValue(Bound[13], Allowed, EDim::Scalar, TEXT("Grime"));
 				if (Bound[15])
