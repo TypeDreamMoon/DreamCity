@@ -1220,8 +1220,11 @@ chain's `Limit` the city's settle table does not declare at its `Brands` (`DCT20
 ### Presets
 
 A preset is a way of dressing a city -- Tokyo's, New York's -- that a city takes in one line, `Preset = Tokyo;`, and says
-again whatever it would have otherwise. It is written beside the grammars, profiles and settle tables of a `.dcg`, shares their
-names and is imported as they are; its statements are a city's, of what the city says of itself:
+again whatever it would have otherwise. It is written beside the grammars, profiles and settle tables of a `.dcg` and is
+imported as they are, but its name is its own: a preset is only ever named by a city's `Preset = X`, so a grammar, a profile or
+a table may be called as one is -- a city's `grammar Tokyo` and the library's `preset Tokyo` are two things, whichever is imported
+first (`DreamCity.Preset.AGrammarMayBeNamedAsAPresetIs`). Only two presets of one name are one too many: in one file it is an
+error (`DCG2002`), from two imports too (`DCT2002`). Its statements are a city's, of what the city says of itself:
 
 ```text
 preset Tokyo

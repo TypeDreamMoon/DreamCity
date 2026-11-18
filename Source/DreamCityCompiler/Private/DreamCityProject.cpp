@@ -1172,7 +1172,8 @@ namespace DreamCity::Project
 		Out.Sources.Add(SourceOf(Sources.Packages, File), Fingerprint(Text));
 		FDreamCityDctResult City = Dct::Compile(Text, Sources.Splines);
 
-		// The grammars it imports, and where each names its kit; and the presets they hold.
+		// The grammars it imports, and where each names its kit; and the presets they hold, by names of their own (City.md,
+		// Presets): a grammar may be called as a preset is, whichever is imported first.
 		TMap<FName, FDreamCitySourcePosition> KitNamedAt;
 		TMap<FName, FDreamCityPresetSource> Presets;
 		for (const FDreamCityDctImport& Import : City.Imports)
@@ -1198,10 +1199,10 @@ namespace DreamCity::Project
 			}
 			for (FDreamCityPresetSource& Preset : Grammars.Presets)
 			{
-				if (Out.Grammars.Contains(Preset.Name) || Presets.Contains(Preset.Name))
+				if (Presets.Contains(Preset.Name))
 				{
 					Report(Out.Diagnostics, DuplicateName, EDreamCityDiagnosticSeverity::Error, GrammarFile,
-						FString::Printf(TEXT("preset %s comes from two imports, or shares a grammar's name"), *Preset.Name.ToString()), Grammars.GrammarPositions.FindRef(Preset.Name));
+						FString::Printf(TEXT("preset %s comes from two imports"), *Preset.Name.ToString()), Grammars.PresetPositions.FindRef(Preset.Name));
 					continue;
 				}
 				Presets.Add(Preset.Name, MoveTemp(Preset));
