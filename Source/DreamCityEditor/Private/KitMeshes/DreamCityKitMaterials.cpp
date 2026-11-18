@@ -126,8 +126,11 @@ namespace DreamCity::KitMeshes
 
 		// A word of a city's atlas (CreateWordsFunction): none of its own -- the material's default, a few texels -- or no cell,
 		// as it is drawn without words; else the distance read in its cell, half a texel of the mip it is read at in from the
-		// cell's edges, its glyphs inside its 0.5, their edge a pixel wide.
-		const FString WordsCode = FString(TEXT(
+		// cell's edges, its glyphs inside its 0.5, their edge a pixel wide -- read at a coarser mip than the atlas's own, the
+		// edge moved out by Bolden of a texel of that mip less one of its own, MostBolden of its own at most
+		// (DreamCity::Words::Bolden), so a stroke thinner than a texel there is not lost to the mip's mean. The mip by the finer
+		// of the pixel's two sides: a face seen edge on is read finely along it, and is not made a smear of light.
+		const FString WordsCode = FString::Printf(TEXT(
 			"uint w = 0;\n"
 			"uint h = 0;\n"
 			"Atlas.GetDimensions(w, h);\n"
@@ -144,8 +147,10 @@ namespace DreamCity::KitMeshes
 			"float2 at = clamp(uv, Origin + inset, Origin + Size - inset);\n"
 			"float d = Texture2DSampleGrad(Atlas, AtlasSampler, at, gx, gy).r;\n"
 			"float edge = max(fwidth(d), 1e-4) * 0.5;\n"
+			"float across = max(log2(max(min(length(gx * texels), length(gy * texels)), 1e-6)), 0.0);\n"
+			"float cut = 0.5 - min(max(Bolden, 0.0) * (exp2(across) - 1.0), %.1f) / %.1f;\n"
 			"float inside = all(Local >= 0.0) && all(Local <= 1.0) ? 1.0 : 0.0;\n"
-			"return inside * smoothstep(0.5 - edge, 0.5 + edge, d);\n"));
+			"return inside * smoothstep(cut - edge, cut + edge, d);\n"), DreamCity::Words::MostBolden, 2.0f * DreamCity::Words::Spread);
 
 		/** How a city's atlas of words is read (DreamCity::Words::bAtlasBC4): as BC4 is, or as G8 kept linear. */
 		EMaterialSamplerType WordsSampler()
@@ -948,13 +953,16 @@ namespace DreamCity::KitMeshes
 		UMaterialExpressionFunctionInput* Size = Input(TEXT("Size"), FunctionInput_Vector2, FVector4f(0.0f), TEXT("The cell's size, a fraction of the atlas; none, no cell."));
 		UMaterialExpressionFunctionInput* Solid = Input(TEXT("Solid"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f),
 			TEXT("What it is with no atlas of its own or no cell: 1, a sign's letters drawn whole; 0, no word."));
+		UMaterialExpressionFunctionInput* Bolden = Input(TEXT("Bolden"), FunctionInput_Scalar, FVector4f(DreamCity::Words::Bolden, 0.0f, 0.0f, 0.0f),
+			TEXT("How much bolder its glyphs are read from far: their edge out by this share of a texel of the mip read, less one of the atlas's own."));
 		UMaterialExpressionCustom* Read = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
 		Read->Code = WordsCode;
 		Read->OutputType = CMOT_Float1;
 		Read->Description = TEXT("Word");
 		Read->Inputs.Reset();
 		for (const TPair<FName, UMaterialExpression*>& Each : { TPair<FName, UMaterialExpression*>(TEXT("Atlas"), Atlas), TPair<FName, UMaterialExpression*>(TEXT("Local"), Local),
-			TPair<FName, UMaterialExpression*>(TEXT("Origin"), Origin), TPair<FName, UMaterialExpression*>(TEXT("Size"), Size), TPair<FName, UMaterialExpression*>(TEXT("Solid"), Solid) })
+			TPair<FName, UMaterialExpression*>(TEXT("Origin"), Origin), TPair<FName, UMaterialExpression*>(TEXT("Size"), Size), TPair<FName, UMaterialExpression*>(TEXT("Solid"), Solid),
+			TPair<FName, UMaterialExpression*>(TEXT("Bolden"), Bolden) })
 		{
 			FCustomInput& Added = Read->Inputs.AddDefaulted_GetRef();
 			Added.InputName = Each.Key;
@@ -993,6 +1001,10 @@ namespace DreamCity::KitMeshes
 		UMaterialExpressionConstant* What = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
 		What->R = Solid;
 		UMaterialEditingLibrary::ConnectMaterialExpressions(What, FString(), Read, TEXT("Solid"));
+		UMaterialExpressionScalarParameter* Bolden = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+		Bolden->ParameterName = DreamCity::Words::BoldenParameter;
+		Bolden->DefaultValue = DreamCity::Words::Bolden;
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Bolden, FString(), Read, TEXT("Bolden"));
 		return Read;
 	}
 

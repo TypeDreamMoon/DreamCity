@@ -41,6 +41,13 @@ namespace DreamCityWordsMasterTests
 		UTexture* Texture = nullptr;
 		return Material.GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Texture) ? Texture : nullptr;
 	}
+
+	/** How much bolder Material draws its words read from far (DreamCity::Words::BoldenParameter), or none where it says not. */
+	TOptional<float> BoldenOf(const UMaterialInterface& Material)
+	{
+		float Value = 0.0f;
+		return Material.GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::BoldenParameter), Value) ? TOptional<float>(Value) : TOptional<float>();
+	}
 }
 
 using namespace DreamCityWordsMasterTests;
@@ -72,6 +79,25 @@ bool FDreamCityWordsMasterTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("one function reads a word, inside its cell at every mip"), bRead);
+	// Read from far, at a coarser mip than the atlas's own, its glyphs' edge moved out, so a stroke thinner than a texel of
+	// that mip is kept; by the materials' WordsBolden, the library's default unless an instance says.
+	bool bBolder = false;
+	for (const UMaterialExpression* Expression : Words->GetExpressions())
+	{
+		if (const UMaterialExpressionCustom* Custom = Cast<UMaterialExpressionCustom>(Expression))
+		{
+			bBolder |= Custom->Code.Contains(TEXT("min(length(gx * texels), length(gy * texels))")) && Custom->Code.Contains(TEXT("float cut = 0.5 - min(max(Bolden, 0.0) * (exp2(across) - 1.0)"))
+				&& Custom->Code.Contains(TEXT("smoothstep(cut - edge, cut + edge, d)"))
+				&& Custom->Inputs.ContainsByPredicate([](const FCustomInput& Input) { return Input.InputName == TEXT("Bolden") && Input.Input.Expression; });
+		}
+	}
+	TestTrue(TEXT("its glyphs bolder read from far, by its Bolden"), bBolder);
+	for (const UMaterial* Reading : { Letters, Ads })
+	{
+		const TOptional<float> Bolden = BoldenOf(*Reading);
+		TestTrue(FString::Printf(TEXT("%s says how much bolder, the library's %.2f (%s)"), *Reading->GetName(), DreamCity::Words::Bolden,
+			Bolden.IsSet() ? *FString::Printf(TEXT("%.2f"), Bolden.GetValue()) : TEXT("none")), Bolden.IsSet() && Bolden.GetValue() == DreamCity::Words::Bolden);
+	}
 	TestTrue(TEXT("the atlas of no words a few texels, kept as a city's is"), None->Source.GetSizeX() <= 8 && None->CompressionSettings == (DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale));
 
 	// The letters' master: masked by the function at its first three texture coordinates, clipped at 0.5; else the master,

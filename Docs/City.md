@@ -1300,7 +1300,13 @@ one layout. The quad draws the word where its triangles would have drawn it
 One function reads a word of an atlas, `/DreamCity/Materials/MF_DreamCityWords` (`Kits.md`, The library's meshes): the
 distance read inside the word's cell, half a texel of the mip it is read at in from the cell's edges, so no neighbour's texel
 is reached -- the cells lie on a grid of 128 and each mip is a plain mean of the one above, so no texel of one is mixed with a
-neighbour's -- its glyphs inside 0.5 of it, their edge a pixel wide: sharp near, soft far. With no atlas of its own -- a
+neighbour's -- its glyphs inside 0.5 of it, their edge a pixel wide: sharp near, soft far. Read from far, at a coarser mip
+than the atlas's own -- by the finer of the pixel's two sides, so a face seen edge on is not made a smear -- the glyphs' edge
+moves out by `WordsBolden` of a texel of that mip, less one of the atlas's own, four of its own at most
+(`DreamCity::Words::Bolden`, 0.5 unless an instance says): each mip is a plain mean of the one above, and
+a stroke narrower than a texel there would fall under 0.5 and be lost -- Kettle & Moss down a blade in its light face broke
+into dots at 15 m and was gone at 30 m; bolder, it reads at 15 m and 30 m as its triangles do, and is a line of dots at
+60 m, where they are next to nothing. With no atlas of its own -- a
 material's default, `T_NoWords`, a few texels -- or no cell, a sign's letters are drawn whole, as triangles are, and an ad's
 picture no word. The neon a sign's letters are drawn in is of `M_DreamCityWords`, the master's own code masked by it and
 clipped at its 0.5 (`DreamCity.Editor.KitMeshes.TheLettersMasterMasksASignsQuadByItsWordsGlyphs`); the ads' master inks its

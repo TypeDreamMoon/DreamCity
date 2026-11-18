@@ -96,6 +96,14 @@ namespace DreamCity::Words
 	/** How a city's atlas is kept: BC4, a byte a texel halved, or as it is drawn, G8. What a material reads it as follows. */
 	inline constexpr bool bAtlasBC4 = true;
 
+	/** How much bolder a word is drawn read from far: where its atlas is read at a mip coarser than its own, the edge of its
+	 *  glyphs moves out by this share of a texel of that mip, less one of the atlas's own -- so a stroke narrower than a texel
+	 *  there is kept rather than lost to the mip's mean -- and by MostBolden texels of the atlas's own at most. What the
+	 *  BoldenParameter of the materials that read words defaults to; a material instance may say its own. */
+	inline constexpr float Bolden = 0.5f;
+	inline constexpr float MostBolden = 4.0f;
+	inline const TCHAR* const BoldenParameter = TEXT("WordsBolden");
+
 	/** What a sign or an ad writes, as its atlas keeps it. */
 	struct DREAMCITYELEMENTS_API FWord
 	{
