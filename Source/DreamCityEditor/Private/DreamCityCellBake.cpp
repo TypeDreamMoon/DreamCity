@@ -458,6 +458,21 @@ namespace DreamCityCellBakePrivate
 		Source.BuildSettings.DistanceFieldResolutionScale = DistanceFieldScale(DistanceFields, Bounds.IsValid ? Bounds.GetSize() : FVector3f::ZeroVector);
 		Mesh->CreateMeshDescription(0, MoveTemp(Description));
 		Mesh->CommitMeshDescription(0);
+		// A masked surface -- a sign's word drawn from its city's atlas -- is drawn where its mask lets it, but a distance field
+		// is built of all of it, and rays traced past it -- Lumen's -- take it whole: a slab before its wall that shades the
+		// wall. It takes no part in what distance fields or traced rays light; it is drawn, and shadowed, by its mask.
+		for (int32 Section = 0; Section < Materials.Num(); ++Section)
+		{
+			const UMaterialInterface* Drawn = Materials[Section].MaterialInterface;
+			if (Drawn && Drawn->GetBlendMode() == BLEND_Masked)
+			{
+				FMeshSectionInfo Info = Mesh->GetSectionInfoMap().Get(0, Section);
+				Info.MaterialIndex = Section;
+				Info.bAffectDistanceFieldLighting = false;
+				Info.bVisibleInRayTracing = false;
+				Mesh->GetSectionInfoMap().Set(0, Section, Info);
+			}
+		}
 		Mesh->CreateBodySetup();
 		Mesh->GetBodySetup()->CollisionTraceFlag = CTF_UseComplexAsSimple;
 		// PostEditChange builds it, once, and in the background: the next cell's mesh is laid while this one builds, and its
