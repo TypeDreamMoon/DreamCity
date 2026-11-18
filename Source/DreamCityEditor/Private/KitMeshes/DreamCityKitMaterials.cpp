@@ -13,7 +13,9 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDesaturation.h"
+#include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
@@ -73,17 +75,6 @@ namespace DreamCity::KitMeshes
 		const FName DirtColourName(TEXT("DirtColour"));
 		const FName WeatheredName(TEXT("Weathered"));
 
-		/** A parameter of the collection the masters read the night and the weather from, read by its identity. */
-		UMaterialExpressionCollectionParameter* CollectionParameter(UMaterial* Material, UMaterialParameterCollection* Parameters, const FName Parameter)
-		{
-			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(
-				UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionCollectionParameter::StaticClass()));
-			Expression->Collection = Parameters;
-			Expression->ParameterName = Parameter;
-			Expression->ParameterId = Parameters->GetParameterId(Parameter);
-			return Expression;
-		}
-
 		// How much of a piece's grime shows at a point (FDreamCityInstanceGroup::Grimes): none where it has none; else all of it
 		// at its foot, up to a fifth of GrimeHeight over the ground it stands on, then fading smoothly out by GrimeHeight --
 		// higher here and lower there over the world -- a little blotted, and dust on what faces up, ledges and sills, in blots over the world. Rel is the point from
@@ -109,8 +100,8 @@ namespace DreamCity::KitMeshes
 		// How much snow lies on a point that faces Up as the collection's Snow says (DreamCity::Weather): on what faces up, the
 		// flatter the sooner -- none steeper than about 52 degrees -- in drifts over the world, sooner by Foot; none at all while
 		// Snow is 0. It comes on slowly enough to be seen all the way: flat ground takes its first patches at about 0.06 and is
-		// white all over at about 0.65, a roof at 45 degrees mostly covered only at 1. The ground's decals and paint read the
-		// same, so they are gone just where the snow lies over them.
+		// white all over at about 0.65, a roof at 45 degrees mostly covered only at 1. The ground's decals and paint take it from
+		// the weather's function as it lies on flat ground, so they are gone just where the snow lies over them.
 		const TCHAR* const SnowCover = TEXT(
 			"float snowAt = 0.3 + (1.0 - Up) * 2.6 - 0.22 * Drift - Foot;\n"
 			"float snow = saturate((saturate(Snow) * 1.3 - max(snowAt, 0.05)) * 3.0);\n");
@@ -118,15 +109,40 @@ namespace DreamCity::KitMeshes
 		// How the weather lies on a point, x wet, y snow, z a film of water: none of it while the collection's weather is 0. Wet
 		// as far as it is open to the sky -- all of what faces up, half of a wall, none of what faces down; snow as SnowCover says,
 		// sooner by SnowFoot at the foot of a piece that carries how high it stands (Rise, its custom data 4: very low for one
-		// that does not); a film of water on what faces up, in sheets over the world. Weathered is how much of it a surface
-		// takes: water none.
+		// that does not); a film of water on what faces up, in sheets over the world. Water stands, wet and as smooth as a film,
+		// where what faces up lies as low as PuddleMask says -- 0, as nothing says, never; 1, the first to fill -- once Puddles
+		// has risen past 1 - PuddleMask, filling in over a tenth of it. Weathered is how much of it a surface takes: water none.
 		const FString WeatherMask = FString(TEXT(
 			"float Up = saturate(Normal.z);\n"
 			"float wet = saturate(Wetness) * Weathered * saturate(0.5 + 0.5 * Normal.z);\n"
 			"float Foot = Rise > -50000.0 ? SnowFoot * saturate(1.0 - (Rel.z + Rise) / 60.0) : 0.0;\n"))
 			+ SnowCover + TEXT(
-			"float film = wet * smoothstep(0.75, 0.98, Up) * (0.55 + 0.45 * Sheet);\n"
-			"return float3(wet, snow * Weathered, film);\n");
+			"float level = smoothstep(0.75, 0.98, Up);\n"
+			"float film = wet * level * (0.55 + 0.45 * Sheet);\n"
+			"float pool = saturate((saturate(Puddles) - 1.0 + PuddleMask) * 10.0) * Weathered * level;\n"
+			"return float3(max(wet, pool), snow * Weathered, max(film, pool));\n");
+
+		/** A call of the weather's function (CreateWeatherFunction) in a material. */
+		UMaterialExpressionMaterialFunctionCall* CallWeather(UMaterial* Material, UMaterialFunction* Weather)
+		{
+			UMaterialExpressionMaterialFunctionCall* Call = CastChecked<UMaterialExpressionMaterialFunctionCall>(
+				UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionMaterialFunctionCall::StaticClass()));
+			Call->SetMaterialFunction(Weather);
+			return Call;
+		}
+
+		/** Feeds a custom expression's input named Name from a function call's output named Output. */
+		void FeedFrom(UMaterialExpressionCustom* To, const FName Name, UMaterialExpressionMaterialFunctionCall* Call, const FName Output)
+		{
+			const int32 Index = Call->FunctionOutputs.IndexOfByPredicate([Output](const FFunctionExpressionOutput& Each)
+			{
+				return Each.ExpressionOutput && Each.ExpressionOutput->OutputName == Output;
+			});
+			check(Index != INDEX_NONE);
+			FCustomInput& Added = To->Inputs.AddDefaulted_GetRef();
+			Added.InputName = Name;
+			Added.Input.Connect(Index, Call);
+		}
 
 		// A roof's tiles, as FRoofLook says them.
 		const FName TileWidthName(TEXT("TileWidth"));
@@ -660,7 +676,176 @@ namespace DreamCity::KitMeshes
 		return Function;
 	}
 
-	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters)
+	UMaterialFunction* CreateWeatherFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("The weather the city is in, from MPC_DreamCity's Wetness, Snow and Puddles, on a surface's colour, roughness and normal "
+			"before it is lit (Environment.md, The weather it is drawn in). With all three 0 it gives back what it is given.");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		const auto Connect = [](UMaterialExpression* From, UMaterialExpression* To, const TCHAR* Input)
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(From, FString(), To, Input);
+		};
+		const auto Product = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionMultiply::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Lerp = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B, UMaterialExpression* Alpha)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionLinearInterpolate::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			Connect(Alpha, Expression, TEXT("Alpha"));
+			return Expression;
+		};
+		const auto Noise = [&Make](const float Scale, const int32 Levels)
+		{
+			UMaterialExpressionNoise* Expression = CastChecked<UMaterialExpressionNoise>(Make(UMaterialExpressionNoise::StaticClass()));
+			Expression->Scale = Scale;
+			Expression->Levels = Levels;
+			Expression->NoiseFunction = NOISEFUNCTION_GradientTex;
+			Expression->OutputMin = -1.0f;
+			Expression->OutputMax = 1.0f;
+			return Expression;
+		};
+		// Every input has what it is when nothing is given: a material gives what it has.
+		int32 Priority = 0;
+		const auto Input = [&Make, &Priority](const FName InputName, const EFunctionInputType Type, const FVector4f& Default, const TCHAR* Description)
+		{
+			UMaterialExpressionFunctionInput* Expression = CastChecked<UMaterialExpressionFunctionInput>(Make(UMaterialExpressionFunctionInput::StaticClass()));
+			Expression->InputName = InputName;
+			Expression->InputType = Type;
+			Expression->PreviewValue = Default;
+			Expression->bUsePreviewValueAsDefault = true;
+			Expression->Description = Description;
+			Expression->SortPriority = Priority++;
+			return Expression;
+		};
+		const auto Collected = [&Make, Parameters](const FName Parameter)
+		{
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+
+		UMaterialExpressionFunctionInput* BaseColour = Input(TEXT("BaseColor"), FunctionInput_Vector3, FVector4f(0.5f, 0.5f, 0.5f, 0.0f), TEXT("The colour before the weather."));
+		UMaterialExpressionFunctionInput* Roughness = Input(TEXT("Roughness"), FunctionInput_Scalar, FVector4f(0.5f, 0.0f, 0.0f, 0.0f), TEXT("The roughness before the weather."));
+		UMaterialExpressionFunctionInput* Normal = Input(TEXT("Normal"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 1.0f, 0.0f),
+			TEXT("The normal in tangent space, a normal map's: flattened under a film of water and under snow."));
+		UMaterialExpressionFunctionInput* Facing = Input(TEXT("SurfaceNormal"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 1.0f, 0.0f),
+			TEXT("Which way the surface faces, in the world: what faces up takes all the weather, a wall half the wet, what faces down none. The vertex normal unless given."));
+		Facing->Preview.Connect(0, Make(UMaterialExpressionVertexNormalWS::StaticClass()));
+		UMaterialExpressionFunctionInput* Weathered = Input(WeatheredName, FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("How much of the weather the surface takes, 0 to 1: water none."));
+		UMaterialExpressionFunctionInput* PuddleMask = Input(TEXT("PuddleMask"), FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How low the point lies, 0 to 1, for water to stand in as Puddles rises: 0, never (the puddles are the city's decals); 1, the first to fill."));
+		UMaterialExpressionFunctionInput* Rise = Input(TEXT("Rise"), FunctionInput_Scalar, FVector4f(-100000.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How high the piece's origin stands over its ground, cm, for snow to lie sooner at its foot; far below, none."));
+		UMaterialExpressionFunctionInput* Rel = Input(TEXT("Rel"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f), TEXT("The point from the piece's origin, cm, with Rise."));
+		UMaterialExpressionFunctionInput* WetDarken = Input(TEXT("WetDarken"), FunctionInput_Scalar, FVector4f(0.6f, 0.0f, 0.0f, 0.0f), TEXT("How dark it is wet through, of its colour."));
+		UMaterialExpressionFunctionInput* WetRoughness = Input(TEXT("WetRoughness"), FunctionInput_Scalar, FVector4f(0.6f, 0.0f, 0.0f, 0.0f), TEXT("How rough it is wet through, of its roughness."));
+		UMaterialExpressionFunctionInput* FilmRoughness = Input(TEXT("FilmRoughness"), FunctionInput_Scalar, FVector4f(0.06f, 0.0f, 0.0f, 0.0f), TEXT("How rough a film of water is."));
+		UMaterialExpressionFunctionInput* SnowColour = Input(TEXT("SnowColour"), FunctionInput_Vector3, FVector4f(0.86f, 0.88f, 0.92f, 0.0f), TEXT("The snow's colour."));
+		UMaterialExpressionFunctionInput* SnowRoughness = Input(TEXT("SnowRoughness"), FunctionInput_Scalar, FVector4f(0.7f, 0.0f, 0.0f, 0.0f), TEXT("The snow's roughness."));
+		UMaterialExpressionFunctionInput* SnowFoot = Input(TEXT("SnowFoot"), FunctionInput_Scalar, FVector4f(0.35f, 0.0f, 0.0f, 0.0f), TEXT("How much sooner snow lies at a piece's foot."));
+
+		// How it lies on the point (WeatherMask): x wet, y snow, z a film of water.
+		UMaterialExpressionCustom* Mask = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Mask->Code = WeatherMask;
+		Mask->OutputType = CMOT_Float3;
+		Mask->Description = TEXT("Weather");
+		Mask->Inputs.Reset();
+		UMaterialExpressionCollectionParameter* Puddles = Collected(DreamCity::Weather::Puddles);
+		const TPair<FName, UMaterialExpression*> MaskInputs[] = {
+			{ TEXT("Normal"), Facing },
+			{ TEXT("Rel"), Rel },
+			{ TEXT("Rise"), Rise },
+			{ TEXT("Wetness"), Collected(DreamCity::Weather::Wetness) },
+			{ TEXT("Snow"), Collected(DreamCity::Weather::Snow) },
+			{ TEXT("Puddles"), Puddles },
+			{ TEXT("PuddleMask"), PuddleMask },
+			{ TEXT("Drift"), Noise(0.003f, 2) },
+			{ TEXT("Sheet"), Noise(0.01f, 2) },
+			{ WeatheredName, Weathered },
+			{ TEXT("SnowFoot"), SnowFoot },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Each : MaskInputs)
+		{
+			FCustomInput& Added = Mask->Inputs.AddDefaulted_GetRef();
+			Added.InputName = Each.Key;
+			Added.Input.Connect(0, Each.Value);
+		}
+		const auto Channel = [&Make, Mask](const int32 Index)
+		{
+			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Expression->Input.Connect(0, Mask);
+			Expression->R = Index == 0;
+			Expression->G = Index == 1;
+			Expression->B = Index == 2;
+			Expression->A = false;
+			return Expression;
+		};
+		UMaterialExpression* Wet = Channel(0);
+		UMaterialExpression* Snowed = Channel(1);
+		UMaterialExpression* Film = Channel(2);
+
+		// Wet, darker by WetDarken and smoother; glossy under a film of water; snow over that. Each a lerp by how much of it
+		// there is, so with none of it what is given is given back, to the bit.
+		UMaterialExpressionLinearInterpolate* Darker = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+		Darker->ConstA = 1.0f;
+		Connect(WetDarken, Darker, TEXT("B"));
+		Connect(Wet, Darker, TEXT("Alpha"));
+		UMaterialExpression* ColourOut = Lerp(Product(BaseColour, Darker), SnowColour, Snowed);
+		UMaterialExpression* RoughnessOut = Lerp(Roughness, Product(Roughness, WetRoughness), Wet);
+		RoughnessOut = Lerp(RoughnessOut, FilmRoughness, Film);
+		RoughnessOut = Lerp(RoughnessOut, SnowRoughness, Snowed);
+		UMaterialExpressionConstant3Vector* Flat = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		Flat->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
+		UMaterialExpressionAdd* Smoothing = CastChecked<UMaterialExpressionAdd>(Make(UMaterialExpressionAdd::StaticClass()));
+		Connect(Film, Smoothing, TEXT("A"));
+		Connect(Snowed, Smoothing, TEXT("B"));
+		UMaterialExpressionSaturate* Smoothed = CastChecked<UMaterialExpressionSaturate>(Make(UMaterialExpressionSaturate::StaticClass()));
+		Smoothed->Input.Connect(0, Smoothing);
+		UMaterialExpression* NormalOut = Lerp(Normal, Flat, Smoothed);
+		UMaterialExpressionSaturate* PuddlesOut = CastChecked<UMaterialExpressionSaturate>(Make(UMaterialExpressionSaturate::StaticClass()));
+		PuddlesOut->Input.Connect(0, Puddles);
+
+		struct FOut
+		{
+			const TCHAR* Name;
+			UMaterialExpression* Expression;
+			const TCHAR* Description;
+		};
+		const FOut Outputs[] = {
+			{ TEXT("BaseColor"), ColourOut, TEXT("The colour under the weather.") },
+			{ TEXT("Roughness"), RoughnessOut, TEXT("The roughness under the weather.") },
+			{ TEXT("Normal"), NormalOut, TEXT("The normal in tangent space, flattened under water and snow.") },
+			{ TEXT("Wet"), Wet, TEXT("How wet it is, 0 to 1, standing water's 1.") },
+			{ TEXT("Snow"), Snowed, TEXT("How much snow lies on it, 0 to 1.") },
+			{ TEXT("Film"), Film, TEXT("How much of a film of water, or standing water, lies on it, 0 to 1.") },
+			{ TEXT("Puddles"), PuddlesOut, TEXT("How far the city's puddles have spread, 0 to 1, for a puddle decal.") },
+		};
+		int32 OutputPriority = 0;
+		for (const FOut& Each : Outputs)
+		{
+			UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+			Output->OutputName = Each.Name;
+			Output->Description = Each.Description;
+			Output->SortPriority = OutputPriority++;
+			Output->A.Connect(0, Each.Expression);
+		}
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
+	}
+
+	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -828,82 +1013,55 @@ namespace DreamCity::KitMeshes
 			BaseColour = Product(BaseColour, Custom(FString(RoofPlace) + RoofShade, CMOT_Float1, TEXT("Tile shade")));
 			TileNormal = Custom(FString(RoofPlace) + RoofNormal, CMOT_Float3, TEXT("Tile normal"));
 		}
-		// The weather, as the collection says (DreamCity::Weather), on the colour before it is lit: wet, darker by WetDarken and
-		// smoother -- glossy under a film of water where it faces up -- and snow over that, a tiled roof's tiles smoothed under
-		// water or snow. Each step is a lerp by how much of it there is, nothing while the collection's weather is 0, so a
-		// surface under no weather is drawn as it was, to the pixel.
+		// The weather (CreateWeatherFunction), on the colour before it is lit, a tiled roof's tiles smoothed under water or snow:
+		// how wet, how glossy and how snowy as the master's parameters say, how high the piece stands as its custom data 4 says.
+		// Nothing while the collection's weather is 0, so a surface under no weather is drawn as it was, to the pixel.
 		UMaterialExpression* Roughness = Rougher;
-		if (Parameters)
+		FString ColourPin;
+		FString RoughnessPin;
+		FString NormalPin;
+		if (Weather)
 		{
-			const auto Collected = [Material, Parameters](const FName Parameter) { return CollectionParameter(Material, Parameters, Parameter); };
-			const auto Lerp = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B, UMaterialExpression* Alpha)
-			{
-				UMaterialExpressionLinearInterpolate* Expression = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
-				Connect(A, Expression, TEXT("A"));
-				Connect(B, Expression, TEXT("B"));
-				Connect(Alpha, Expression, TEXT("Alpha"));
-				return Expression;
-			};
-			UMaterialExpressionCustom* Weather = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
-			Weather->Code = WeatherMask;
-			Weather->OutputType = CMOT_Float3;
-			Weather->Description = TEXT("Weather");
-			Weather->Inputs.Reset();
-			const TPair<FName, UMaterialExpression*> Inputs[] = {
-				{ TEXT("Normal"), Make(UMaterialExpressionVertexNormalWS::StaticClass()) },
-				{ TEXT("Rel"), Rel },
-				{ TEXT("Rise"), Data(4, -100000.0f) },
-				{ TEXT("Wetness"), Collected(DreamCity::Weather::Wetness) },
-				{ TEXT("Snow"), Collected(DreamCity::Weather::Snow) },
-				{ TEXT("Drift"), Noise(0.003f, 2) },
-				{ TEXT("Sheet"), Noise(0.01f, 2) },
-				{ WeatheredName, Scalar(WeatheredName, 1.0f) },
-				{ TEXT("SnowFoot"), Scalar(TEXT("SnowFoot"), 0.35f) },
-			};
-			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
-			{
-				FCustomInput& Added = Weather->Inputs.AddDefaulted_GetRef();
-				Added.InputName = Input.Key;
-				Added.Input.Connect(0, Input.Value);
-			}
-			const auto Channel = [&Make, Weather](const int32 Index)
-			{
-				UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
-				Expression->Input.Connect(0, Weather);
-				Expression->R = Index == 0;
-				Expression->G = Index == 1;
-				Expression->B = Index == 2;
-				Expression->A = false;
-				return Expression;
-			};
-			UMaterialExpression* Wet = Channel(0);
-			UMaterialExpression* Snowed = Channel(1);
-			UMaterialExpression* Film = Channel(2);
-			UMaterialExpressionLinearInterpolate* Darker = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
-			Darker->ConstA = 1.0f;
-			Connect(Scalar(TEXT("WetDarken"), 0.6f), Darker, TEXT("B"));
-			Connect(Wet, Darker, TEXT("Alpha"));
+			UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
 			UMaterialExpressionVectorParameter* SnowColour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
 			SnowColour->ParameterName = TEXT("SnowColour");
 			SnowColour->DefaultValue = FLinearColor(0.86f, 0.88f, 0.92f);
-			BaseColour = Lerp(Product(BaseColour, Darker), SnowColour, Snowed);
-			Roughness = Lerp(Rougher, Product(Rougher, Scalar(TEXT("WetRoughness"), 0.6f)), Wet);
-			Roughness = Lerp(Roughness, Scalar(TEXT("FilmRoughness"), 0.06f), Film);
-			Roughness = Lerp(Roughness, Scalar(TEXT("SnowRoughness"), 0.7f), Snowed);
+			const TPair<const TCHAR*, UMaterialExpression*> Inputs[] = {
+				{ TEXT("BaseColor"), BaseColour },
+				{ TEXT("Roughness"), Rougher },
+				{ TEXT("Normal"), TileNormal },
+				{ TEXT("Rel"), Rel },
+				{ TEXT("Rise"), Data(4, -100000.0f) },
+				{ TEXT("Weathered"), Scalar(WeatheredName, 1.0f) },
+				{ TEXT("WetDarken"), Scalar(TEXT("WetDarken"), 0.6f) },
+				{ TEXT("WetRoughness"), Scalar(TEXT("WetRoughness"), 0.6f) },
+				{ TEXT("FilmRoughness"), Scalar(TEXT("FilmRoughness"), 0.06f) },
+				{ TEXT("SnowColour"), SnowColour },
+				{ TEXT("SnowRoughness"), Scalar(TEXT("SnowRoughness"), 0.7f) },
+				{ TEXT("SnowFoot"), Scalar(TEXT("SnowFoot"), 0.35f) },
+			};
+			for (const TPair<const TCHAR*, UMaterialExpression*>& Input : Inputs)
+			{
+				if (Input.Value)
+				{
+					Connect(Input.Value, Weathering, Input.Key);
+				}
+			}
+			BaseColour = Weathering;
+			ColourPin = TEXT("BaseColor");
+			Roughness = Weathering;
+			RoughnessPin = TEXT("Roughness");
 			if (TileNormal)
 			{
-				UMaterialExpressionConstant3Vector* Flat = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
-				Flat->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
-				UMaterialExpressionSaturate* Smoothed = CastChecked<UMaterialExpressionSaturate>(Make(UMaterialExpressionSaturate::StaticClass()));
-				Smoothed->Input.Connect(0, Sum(Film, Snowed));
-				TileNormal = Lerp(TileNormal, Flat, Smoothed);
+				TileNormal = Weathering;
+				NormalPin = TEXT("Normal");
 			}
 		}
 		if (TileNormal)
 		{
-			UMaterialEditingLibrary::ConnectMaterialProperty(TileNormal, FString(), MP_Normal);
+			UMaterialEditingLibrary::ConnectMaterialProperty(TileNormal, NormalPin, MP_Normal);
 		}
-		UMaterialEditingLibrary::ConnectMaterialProperty(BaseColour, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(BaseColour, ColourPin, MP_BaseColor);
 		// Light of its own, a lamp's: its colour times Emissive, none by default; and at night, as the collection's Night
 		// says, NightColour times NightGlow where the piece is lit.
 		UMaterialExpression* Glow = Product(Colour, Scalar(EmissiveName, 0.0f));
@@ -993,7 +1151,7 @@ namespace DreamCity::KitMeshes
 			Glow = Sum(Glow, Product(Product(Product(Tinted, Scalar(NightGlowName, 0.0f)), Lit), Bright));
 		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(Glow, FString(), MP_EmissiveColor);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Roughness, FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Roughness, RoughnessPin, MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
@@ -1007,7 +1165,7 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
-	UMaterial* CreateDecalMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	UMaterial* CreateDecalMaster(UObject* Outer, const FName Name, UMaterialFunction* Weather)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		Material->MaterialDomain = MD_DeferredDecal;
@@ -1061,8 +1219,12 @@ namespace DreamCity::KitMeshes
 		Colour->DefaultValue = FLinearColor(0.01f, 0.01f, 0.01f);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Colour, Sum(Constant(1.0f), Product(Noise(0.05f, 3), Scalar(GrainName, 0.15f)))), FString(), MP_BaseColor);
 
-		// Under the weather (DreamCity::Weather), wet as the ground round it is, as smooth as its film of water at the most.
-		const auto Collected = [Material, Parameters](const FName Parameter) { return CollectionParameter(Material, Parameters, Parameter); };
+		// Under the weather (CreateWeatherFunction), as it lies on the flat ground the decal lies on: wet as the ground round it
+		// is, as smooth as its film of water at the most.
+		UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
+		UMaterialExpressionConstant3Vector* Up = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		Up->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
+		Connect(Up, Weathering, TEXT("SurfaceNormal"));
 		const auto Custom = [&Make](const TCHAR* Description, const FString& Code, const TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
 		{
 			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
@@ -1078,16 +1240,18 @@ namespace DreamCity::KitMeshes
 			}
 			return Expression;
 		};
-		const TPair<FName, UMaterialExpression*> Wet[] = { { TEXT("Roughness"), Scalar(RoughnessName, 0.4f) }, { TEXT("Wetness"), Collected(DreamCity::Weather::Wetness) } };
-		UMaterialEditingLibrary::ConnectMaterialProperty(Custom(TEXT("Wet"), TEXT("return lerp(Roughness, min(Roughness, 0.08), saturate(Wetness));\n"), Wet), FString(), MP_Roughness);
+		const TPair<FName, UMaterialExpression*> Smooth[] = { { TEXT("Roughness"), Scalar(RoughnessName, 0.4f) } };
+		UMaterialExpressionCustom* Wetted = Custom(TEXT("Wet"), TEXT("return lerp(Roughness, min(Roughness, 0.08), Wet);\n"), Smooth);
+		FeedFrom(Wetted, TEXT("Wet"), Weathering, TEXT("Wet"));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Wetted, FString(), MP_Roughness);
 
 		// How much of it there is: Opacity inside its shape -- round, square or a strip across X, from the piece's texture,
 		// solid to Softness of the way from its edge and gone at it -- the edge ragged by a noise over the world, and flecked
 		// finer within, so no two pieces are the same shape. A puddle (Pool) spreads as the collection's Puddles says, from its
 		// deepest part, its middle, outwards, each piece as far as a draw of its own -- filling most of the piece but no further
 		// than a line round its corners and short of its edge, ragged as its own edge is, so that however far it spreads it never
-		// shows the piece's square; what it covered dry it covers still. Where snow lies over the ground (SnowCover) none of it
-		// shows. None of that while the weather is 0: the shape is as it was, to the pixel.
+		// shows the piece's square; what it covered dry it covers still. Where snow lies over the ground none of it shows. None of
+		// that while the weather is 0: the shape is as it was, to the pixel.
 		const FString Shaped = FString(TEXT(
 			"float2 p = float2(UV.x, -UV.y) * 2.0 - 1.0;\n"
 			"float r = lerp(length(p), max(abs(p.x), abs(p.y)), Square);\n"
@@ -1100,10 +1264,7 @@ namespace DreamCity::KitMeshes
 			"float rounded = sqrt(sqrt(q.x * q.x + q.y * q.y));\n"
 			"float reach = 0.9 + 0.06 * Coarse + 0.04 * Fine;\n"
 			"a = max(a, saturate((edge + spread) / max(Softness, 0.01)) * fleck * saturate((reach - rounded) / 0.1));\n"
-			"float Up = 1.0;\n"
-			"float Foot = 0.0;\n"))
-			+ SnowCover + TEXT(
-			"return saturate(a * Opacity) * (1.0 - snow);\n");
+			"return saturate(a * Opacity) * (1.0 - Snowed);\n"));
 		const TPair<FName, UMaterialExpression*> Inputs[] = {
 			{ TEXT("UV"), Make(UMaterialExpressionTextureCoordinate::StaticClass()) },
 			{ TEXT("Coarse"), Noise(0.012f, 2) },
@@ -1115,11 +1276,11 @@ namespace DreamCity::KitMeshes
 			{ TEXT("Ragged"), Scalar(TEXT("Ragged"), 0.45f) },
 			{ TEXT("Pool"), Scalar(TEXT("Pool"), 0.0f) },
 			{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) },
-			{ TEXT("Puddles"), Collected(DreamCity::Weather::Puddles) },
-			{ TEXT("Snow"), Collected(DreamCity::Weather::Snow) },
-			{ TEXT("Drift"), Noise(0.003f, 2) },
 		};
-		UMaterialEditingLibrary::ConnectMaterialProperty(Custom(TEXT("Decal shape"), Shaped, Inputs), FString(), MP_Opacity);
+		UMaterialExpressionCustom* Shape = Custom(TEXT("Decal shape"), Shaped, Inputs);
+		FeedFrom(Shape, TEXT("Puddles"), Weathering, TEXT("Puddles"));
+		FeedFrom(Shape, TEXT("Snowed"), Weathering, TEXT("Snow"));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Shape, FString(), MP_Opacity);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
 		// Drawn by the kit's instanced pieces as well as by surfaces a bake makes.
@@ -1151,7 +1312,7 @@ namespace DreamCity::KitMeshes
 		return Instance;
 	}
 
-	UMaterial* CreatePaintMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	UMaterial* CreatePaintMaster(UObject* Outer, const FName Name, UMaterialFunction* Weather)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		Material->MaterialDomain = MD_DeferredDecal;
@@ -1200,43 +1361,46 @@ namespace DreamCity::KitMeshes
 		};
 
 		// Its colour, mottled finely over the world; smoother than what it lies on, which keeps its bumps: no normal is written.
-		// Wet (DreamCity::Weather), darker and as smooth as the wet carriageway's film; none of it while the weather is 0.
+		// Under the weather (CreateWeatherFunction), as it lies on the flat carriageway: wet, darker and as smooth as the wet
+		// carriageway's film; none of it while the weather is 0.
 		UMaterialExpressionVectorParameter* Colour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
 		Colour->ParameterName = BaseColorName;
 		Colour->DefaultValue = FLinearColor(0.7f, 0.7f, 0.65f);
-		UMaterialExpression* Wetness = CollectionParameter(Material, Parameters, DreamCity::Weather::Wetness);
+		UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
+		UMaterialExpressionConstant3Vector* Up = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		Up->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
+		Connect(Up, Weathering, TEXT("SurfaceNormal"));
+		const auto FromWet = [Weathering](UMaterialExpression* To)
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Weathering, TEXT("Wet"), To, TEXT("Alpha"));
+		};
 		UMaterialExpressionLinearInterpolate* Darker = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
 		Darker->ConstA = 1.0f;
 		Darker->ConstB = 0.75f;
-		Connect(Wetness, Darker, TEXT("Alpha"));
+		FromWet(Darker);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Product(Product(Colour, Sum(Constant(1.0f), Product(Noise(0.05f, 3), Scalar(GrainName, 0.06f)))), Darker), FString(), MP_BaseColor);
 		UMaterialExpressionLinearInterpolate* Smoother = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
 		Connect(Scalar(RoughnessName, 0.6f), Smoother, TEXT("A"));
 		Smoother->ConstB = 0.12f;
-		Connect(Wetness, Smoother, TEXT("Alpha"));
+		FromWet(Smoother);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Smoother, FString(), MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(SpecularName, 0.5f), FString(), MP_Specular);
 
 		// How much of it is there: Opacity, less where it is worn -- in patches a few metres across, flecked finer within them --
-		// and none where snow lies over the carriageway (SnowCover), none of which there is while the weather is 0.
+		// and none where snow lies over the carriageway, none of which there is while the weather is 0.
 		UMaterialExpressionCustom* Worn = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
 		Worn->OutputType = CMOT_Float1;
 		Worn->Description = TEXT("Worn paint");
-		Worn->Code = FString(TEXT(
+		Worn->Code = TEXT(
 			"float patch = smoothstep(0.1, 0.8, Patches * 0.5 + 0.5);\n"
 			"float fleck = Flecks * 0.5 + 0.5;\n"
-			"float Up = 1.0;\n"
-			"float Foot = 0.0;\n"))
-			+ SnowCover + TEXT(
-			"return saturate(Opacity * (1.0 - Wear * patch * (0.4 + 0.6 * fleck))) * (1.0 - snow);\n");
+			"return saturate(Opacity * (1.0 - Wear * patch * (0.4 + 0.6 * fleck))) * (1.0 - Snowed);\n");
 		Worn->Inputs.Reset();
 		const TPair<FName, UMaterialExpression*> Inputs[] = {
 			{ TEXT("Patches"), Noise(0.0035f, 2) },
 			{ TEXT("Flecks"), Noise(0.12f, 2) },
 			{ TEXT("Opacity"), Scalar(TEXT("Opacity"), 0.95f) },
 			{ TEXT("Wear"), Scalar(TEXT("Wear"), 0.3f) },
-			{ TEXT("Snow"), CollectionParameter(Material, Parameters, DreamCity::Weather::Snow) },
-			{ TEXT("Drift"), Noise(0.003f, 2) },
 		};
 		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
 		{
@@ -1244,6 +1408,7 @@ namespace DreamCity::KitMeshes
 			Each.InputName = Input.Key;
 			Each.Input.Connect(0, Input.Value);
 		}
+		FeedFrom(Worn, TEXT("Snowed"), Weathering, TEXT("Snow"));
 		UMaterialEditingLibrary::ConnectMaterialProperty(Worn, FString(), MP_Opacity);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
@@ -1434,14 +1599,14 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
-	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather)
 	{
-		return MakeMaster(Outer, Name, false, Parameters);
+		return MakeMaster(Outer, Name, false, Parameters, Weather);
 	}
 
-	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather)
 	{
-		return MakeMaster(Outer, Name, true, Parameters);
+		return MakeMaster(Outer, Name, true, Parameters, Weather);
 	}
 
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FRoofLook& Look)
