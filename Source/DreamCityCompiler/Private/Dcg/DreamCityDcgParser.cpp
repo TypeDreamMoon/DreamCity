@@ -63,6 +63,10 @@ namespace DreamCity::Dcg
 					{
 						File.Brands.Add(ParseTable());
 					}
+					else if (IsWord(Peek(), TEXT("adverts")))
+					{
+						File.Adverts.Add(ParseTable());
+					}
 					else if (IsWord(Peek(), TEXT("preset")))
 					{
 						ParsePreset();
@@ -73,7 +77,7 @@ namespace DreamCity::Dcg
 					}
 					else
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle', 'brands', 'preset' or 'import', found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle', 'brands', 'adverts', 'preset' or 'import', found %s"), *Describe(Peek())));
 						Advance();
 						while (!AtEnd() && !AtBlock() && !IsWord(Peek(), TEXT("import")))
 						{
@@ -86,11 +90,11 @@ namespace DreamCity::Dcg
 		private:
 			FAstFile& File;
 
-			/** At the word that starts a grammar, a profile, a settle table, a brands table or a preset. */
+			/** At the word that starts a grammar, a profile, a settle table, a brands table, an adverts table or a preset. */
 			bool AtBlock() const
 			{
 				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle")) || IsWord(Peek(), TEXT("brands"))
-					|| IsWord(Peek(), TEXT("preset"));
+					|| IsWord(Peek(), TEXT("adverts")) || IsWord(Peek(), TEXT("preset"));
 			}
 
 			bool IsRuleStart(const int32 Index) const

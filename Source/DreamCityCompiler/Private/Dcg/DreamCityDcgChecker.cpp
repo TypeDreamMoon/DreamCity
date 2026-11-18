@@ -1948,7 +1948,7 @@ namespace DreamCity::Dcg
 		 * A settle block (Grammar.md, Settling), read as a .dct or a .dck is: its statements by the shared statement parser,
 		 * its values fixed ones -- numbers, lengths, words, strings -- checked here and kept in the table.
 		 */
-		/** A table of a file's own, its values fixed -- a settle table, a brands table -- as its checker reads it. */
+		/** A table of a file's own, its values fixed -- a settle table, a brands table, an adverts table -- as its checker reads it. */
 		class FTableChecker : public FExprCompiler
 		{
 		public:
@@ -2479,6 +2479,297 @@ namespace DreamCity::Dcg
 				}
 			}
 		};
+
+		/**
+		 * adverts Name { Brands = Town; Atlas = "/Game/Ads/T_Ads"; Grid = (8, 4); Pad = 16; ad Lumen { Cells = (0, 1);
+		 * Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#5A4433"; } ... } (Adverts): the pictures of one atlas, each a
+		 * brand's, in the cells of its grid.
+		 */
+		class FAdvertsChecker final : public FTableChecker
+		{
+		public:
+			FAdvertsChecker(const FStatementFile& InFile, TArray<FDreamCityDiagnostic>& InDiagnostics)
+				: FTableChecker(InFile, InDiagnostics, TEXT("an adverts table"))
+			{
+			}
+
+			void Run(FDreamCityAdverts& Out)
+			{
+				for (const int32 Top : File.Top)
+				{
+					const FStatement& Block = File.Statements[Top];
+					TSet<FString> Seen;
+					bool bBrands = false;
+					bool bAtlas = false;
+					bool bGrid = false;
+					// Where each ad block stands, by its place in Out.Ads.
+					TArray<FSourcePos> Placed;
+					for (const int32 Child : Block.Children)
+					{
+						const FStatement& Statement = File.Statements[Child];
+						// A brand may have several pictures, a poster and a billboard: its ad blocks are not given twice.
+						const bool bAd = Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("ad");
+						if (!bAd && !Once(Statement, Seen))
+						{
+							continue;
+						}
+						const FAstExpr* Expr = Statement.Kind == EStatement::Property && !Statement.bSet && Statement.Value != INDEX_NONE ? &ExprAt(Statement.Value) : nullptr;
+						if (bAd && !Statement.Name.IsEmpty())
+						{
+							Ad(Statement, Out.Ads.AddDefaulted_GetRef(), Placed);
+						}
+						else if (Statement.Kind != EStatement::Property)
+						{
+							Unknown(Statement, TEXT("an adverts table"), TEXT("Brands, Atlas, Grid, Pad and blocks ad Brand { ... }"));
+						}
+						else if (Statement.Name == TEXT("Brands"))
+						{
+							const FString Brands = Name(Statement, TEXT("the brands table its pictures' brands are of"));
+							bBrands |= !Brands.IsEmpty();
+							Out.Brands = Brands.IsEmpty() ? NAME_None : FName(Brands);
+						}
+						else if (Statement.Name == TEXT("Atlas"))
+						{
+							if (Expr && Expr->Kind == EAstExpr::String && !Expr->Text.TrimStartAndEnd().IsEmpty())
+							{
+								Out.Atlas = Expr->Text;
+								bAtlas = true;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Atlas is the texture its pictures are cells of, a path as in Atlas = \"/Game/Ads/T_Ads\""));
+							}
+						}
+						else if (Statement.Name == TEXT("Grid"))
+						{
+							TArray<double> Counts;
+							if (Wholes(Statement, 2, 1, Counts))
+							{
+								Out.Grid = FIntPoint(static_cast<int32>(Counts[0]), static_cast<int32>(Counts[1]));
+								bGrid = true;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Grid is how many cells across and down the atlas holds, as in Grid = (8, 4)"));
+							}
+						}
+						else if (Statement.Name == TEXT("Pad"))
+						{
+							TArray<double> Texels;
+							if (Wholes(Statement, 1, 0, Texels))
+							{
+								Out.Pad = static_cast<int32>(Texels[0]);
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Pad is how many texels in from each edge of a cell its picture starts, a whole number as in Pad = 16"));
+							}
+						}
+						else
+						{
+							Unknown(Statement, TEXT("an adverts table"), TEXT("Brands, Atlas, Grid, Pad and blocks ad Brand { ... }"));
+						}
+					}
+					if (!bBrands)
+					{
+						Error(Codes::MissingArgument, Block.Pos, TEXT("an adverts table says whose brands its pictures are, as in Brands = Town"));
+					}
+					if (!bAtlas)
+					{
+						Error(Codes::MissingArgument, Block.Pos, TEXT("an adverts table names the atlas its pictures are cells of, as in Atlas = \"/Game/Ads/T_Ads\""));
+					}
+					if (!bGrid)
+					{
+						Error(Codes::MissingArgument, Block.Pos, TEXT("an adverts table says how many cells across and down its atlas holds, as in Grid = (8, 4)"));
+						continue;
+					}
+					// Each version's cells within the grid, a span starting on a multiple of itself, and no cell taken twice.
+					TMap<int32, int32> Taken;
+					for (int32 Index = 0; Index < Out.Ads.Num(); ++Index)
+					{
+						const FDreamCityAd& Each = Out.Ads[Index];
+						for (const int32 Cell : Each.Cells)
+						{
+							const FSourcePos& Pos = Placed[Index];
+							const int32 Column = Cell % Out.Grid.X;
+							const int32 Row = Cell / Out.Grid.X;
+							if (Row + Each.Span.Y > Out.Grid.Y || Column + Each.Span.X > Out.Grid.X || Column % Each.Span.X != 0 || Row % Each.Span.Y != 0)
+							{
+								Error(Codes::WrongArgument, Pos, FString::Printf(TEXT("ad %s's cell %d does not hold a picture %d by %d cells in a grid %d by %d: it starts on a multiple of its span, and its span lies within the grid"),
+									*Each.Brand.ToString(), Cell, Each.Span.X, Each.Span.Y, Out.Grid.X, Out.Grid.Y));
+								continue;
+							}
+							for (int32 Down = 0; Down < Each.Span.Y; ++Down)
+							{
+								for (int32 Across = 0; Across < Each.Span.X; ++Across)
+								{
+									const int32 Under = (Row + Down) * Out.Grid.X + Column + Across;
+									if (const int32* Other = Taken.Find(Under))
+									{
+										Error(Codes::DuplicateName, Pos, FString::Printf(TEXT("cell %d is given twice, to ad %s and ad %s"), Under,
+											*Out.Ads[*Other].Brand.ToString(), *Each.Brand.ToString()));
+									}
+									else
+									{
+										Taken.Add(Under, Index);
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+
+		private:
+			/** Count whole numbers, each Least or more, as a number alone or a tuple of them: Grid = (8, 4), Pad = 16. */
+			bool Wholes(const FStatement& Statement, const int32 Count, const double Least, TArray<double>& Out)
+			{
+				Out.Reset();
+				const FAstExpr* Expr = !Statement.bSet && Statement.Value != INDEX_NONE ? &ExprAt(Statement.Value) : nullptr;
+				if (!Expr)
+				{
+					return false;
+				}
+				TArray<const FAstExpr*, TInlineAllocator<8>> Items;
+				if (Expr->Kind == EAstExpr::Tuple)
+				{
+					for (const int32 Child : Expr->Children)
+					{
+						Items.Add(&ExprAt(Child));
+					}
+				}
+				else
+				{
+					Items.Add(Expr);
+				}
+				for (const FAstExpr* Item : Items)
+				{
+					if (Item->Kind != EAstExpr::Number || Item->Unit != EUnit::None || Item->Number < Least || Item->Number != FMath::FloorToDouble(Item->Number))
+					{
+						return false;
+					}
+					Out.Add(Item->Number);
+				}
+				return Count == INDEX_NONE ? !Out.IsEmpty() : Out.Num() == Count;
+			}
+
+			/** Count plain numbers from Least to Most, as a tuple: Shape = (2, 3), Words = (0.08, 0.05, 0.84, 0.2). */
+			bool Numbers(const FStatement& Statement, const int32 Count, const double Least, const double Most, TArray<double>& Out)
+			{
+				Out.Reset();
+				const FAstExpr* Expr = !Statement.bSet && Statement.Value != INDEX_NONE ? &ExprAt(Statement.Value) : nullptr;
+				if (!Expr || Expr->Kind != EAstExpr::Tuple || Expr->Children.Num() != Count)
+				{
+					return false;
+				}
+				for (const int32 Child : Expr->Children)
+				{
+					const FAstExpr& Item = ExprAt(Child);
+					if (Item.Kind != EAstExpr::Number || Item.Unit != EUnit::None || !(Item.Number >= Least) || !(Item.Number <= Most))
+					{
+						return false;
+					}
+					Out.Add(Item.Number);
+				}
+				return true;
+			}
+
+			void Ad(const FStatement& Block, FDreamCityAd& Out, TArray<FSourcePos>& Placed)
+			{
+				Out.Brand = FName(Block.Name);
+				Placed.Add(Block.Pos);
+				TSet<FString> Seen;
+				bool bCells = false;
+				const FString Where = FString::Printf(TEXT("ad %s"), *Block.Name);
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					const FAstExpr* Expr = Each.Kind == EStatement::Property && !Each.bSet && Each.Value != INDEX_NONE ? &ExprAt(Each.Value) : nullptr;
+					TArray<double> Values;
+					if (Each.Kind != EStatement::Property)
+					{
+						Unknown(Each, *Where, TEXT("Cells, Span, Shape, Words and Ink"));
+					}
+					else if (Each.Name == TEXT("Cells"))
+					{
+						if (Wholes(Each, INDEX_NONE, 0, Values))
+						{
+							for (const double Value : Values)
+							{
+								Out.Cells.Add(static_cast<int32>(Value));
+							}
+							bCells = true;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Cells are the cells its versions are drawn in, counted along the rows from 0, as in Cells = (0, 1)"));
+						}
+					}
+					else if (Each.Name == TEXT("Span"))
+					{
+						if (Wholes(Each, 2, 1, Values))
+						{
+							Out.Span = FIntPoint(static_cast<int32>(Values[0]), static_cast<int32>(Values[1]));
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Span is how many cells across and down each version takes, as in Span = (4, 1)"));
+						}
+					}
+					else if (Each.Name == TEXT("Shape"))
+					{
+						if (Numbers(Each, 2, UE_SMALL_NUMBER, UE_BIG_NUMBER, Values))
+						{
+							Out.Shape = FVector2f(static_cast<float>(Values[0]), static_cast<float>(Values[1]));
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Shape is the picture's width to its height, as in Shape = (2, 3)"));
+						}
+					}
+					else if (Each.Name == TEXT("Words"))
+					{
+						if (Numbers(Each, 4, 0.0, 1.0, Values) && Values[0] + Values[2] <= 1.0 && Values[1] + Values[3] <= 1.0 && Values[2] > 0.0 && Values[3] > 0.0)
+						{
+							Out.Words = FVector4f(static_cast<float>(Values[0]), static_cast<float>(Values[1]), static_cast<float>(Values[2]), static_cast<float>(Values[3]));
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Words is where its words go over the picture, x, y, width and height as fractions of it, within it, as in Words = (0.08, 0.05, 0.84, 0.2)"));
+						}
+					}
+					else if (Each.Name == TEXT("Ink"))
+					{
+						const FString Hex = Expr && Expr->Kind == EAstExpr::String ? Expr->Text : FString();
+						bool bHex = Hex.Len() == 7 && Hex[0] == TEXT('#');
+						for (int32 Index = 1; bHex && Index < Hex.Len(); ++Index)
+						{
+							bHex = FChar::IsHexDigit(Hex[Index]);
+						}
+						if (bHex)
+						{
+							Out.Ink = FColor::FromHex(Hex);
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Ink is what its words are written in, as \"#RRGGBB\", as in Ink = \"#5A4433\""));
+						}
+					}
+					else
+					{
+						Unknown(Each, *Where, TEXT("Cells, Span, Shape, Words and Ink"));
+					}
+				}
+				if (!bCells)
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("ad %s is drawn in cells of the atlas: give it Cells = (0, 1)"), *Block.Name));
+				}
+			}
+		};
 	}
 
 	FDreamCityDcgResult Compile(const FStringView Source, const FString& FileName, const FDreamCityKit* Kit)
@@ -2503,7 +2794,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Grammar.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Grammar.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables and brands tables share one set of names"), *Grammar.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and presets share one set of names"), *Grammar.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -2533,7 +2824,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Settle.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Settle.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Settle.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and presets share one set of names"), *Settle.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -2559,7 +2850,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Brands.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Brands.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Brands.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and presets share one set of names"), *Brands.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -2571,6 +2862,32 @@ namespace DreamCity::Dcg
 			{
 				FBrandsChecker Checker(Brands.Statements, Result.Diagnostics);
 				Checker.Run(IR.Brands);
+			}
+		}
+
+		// An adverts table too.
+		for (const FAstTable& Adverts : File.Adverts)
+		{
+			if (Adverts.Name.IsEmpty())
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::MissingArgument, EDreamCityDiagnosticSeverity::Error, Adverts.Pos, TEXT("an adverts table has a name, as in adverts TownAds { ... }"));
+				continue;
+			}
+			if (Result.Find(FName(Adverts.Name)))
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Adverts.Pos,
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and presets share one set of names"), *Adverts.Name));
+				continue;
+			}
+			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
+			IR.Name = FName(Adverts.Name);
+			IR.bAdverts = true;
+			IR.SourceFile = FileName;
+			Result.GrammarPositions.Add(IR.Name, { Adverts.Pos.Line, Adverts.Pos.Column });
+			if (bParsed)
+			{
+				FAdvertsChecker Checker(Adverts.Statements, Result.Diagnostics);
+				Checker.Run(IR.Adverts);
 			}
 		}
 
@@ -2587,7 +2904,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(Name) || Result.Presets.ContainsByPredicate([Name](const FDreamCityPresetSource& Each) { return Each.Name == Name; }))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Preset.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and presets share one set of names"), *Preset.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and presets share one set of names"), *Preset.Name));
 				continue;
 			}
 			if (Preset.Statements.Top.IsEmpty() || Preset.BodyEnd < Preset.BodyBegin)

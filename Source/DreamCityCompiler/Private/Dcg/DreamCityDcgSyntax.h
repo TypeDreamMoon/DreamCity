@@ -95,7 +95,7 @@ namespace DreamCity::Dcg
 		TArray<FAstRule> Rules;
 	};
 
-	/** A table of a file's own -- a settle table, a brands table -- its block's statements, read by the shared statement parser as
+	/** A table of a file's own -- a settle table, a brands table, an adverts table -- its block's statements, read by the shared statement parser as
 	 *  a .dct's are (Text/DreamCityTextStatements.h), the block itself the one statement at its top. */
 	struct FAstTable
 	{
@@ -126,6 +126,7 @@ namespace DreamCity::Dcg
 		TArray<FAstGrammar> Grammars;
 		TArray<FAstTable> Settles;
 		TArray<FAstTable> Brands;
+		TArray<FAstTable> Adverts;
 		TArray<FAstPreset> Presets;
 		TArray<FAstImport> Imports;
 	};

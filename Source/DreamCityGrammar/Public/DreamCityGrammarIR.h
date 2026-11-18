@@ -699,6 +699,71 @@ struct DREAMCITYGRAMMAR_API FDreamCityBrand
 	FName Limit;
 };
 
+/**
+ * One brand's pictures in an adverts table (adverts Name { ad Lumen { ... } }): the versions of one picture, each in its own
+ * cell of the table's atlas, alike in their shape, where their words go and the ink they are written in, so a face may turn
+ * from one to the next while its words stand.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityAd
+{
+	GENERATED_BODY()
+
+	/** The brand of the table's brands table the pictures are of. */
+	UPROPERTY()
+	FName Brand;
+
+	/** Each version's cell, its top left one where it spans several, counted along the rows of the table's grid from the top. */
+	UPROPERTY()
+	TArray<int32> Cells;
+
+	/** How many cells across and down each version takes. */
+	UPROPERTY()
+	FIntPoint Span = FIntPoint(1, 1);
+
+	/** The picture's own proportions, width to height -- (2, 3) a poster, (2, 1) a billboard -- however its cells hold it;
+	 *  zero where the table says none: its cells' own. */
+	UPROPERTY()
+	FVector2f Shape = FVector2f::ZeroVector;
+
+	/** Where its words are written over the picture, as fractions of it from its top left: x, y, width, height. */
+	UPROPERTY()
+	FVector4f Words = FVector4f(0.08f, 0.05f, 0.84f, 0.2f);
+
+	/** What its words are written in, sRGB: dark on a light picture, light on a dark one. */
+	UPROPERTY()
+	FColor Ink = FColor::Black;
+};
+
+/**
+ * An adverts table (adverts Name { ... }): the pictures of one atlas, each of a brand of one brands table, which a city shows on
+ * the faces its grammars and profiles mark point("ad") (City.md, Adverts).
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityAdverts
+{
+	GENERATED_BODY()
+
+	/** The brands table its pictures' brands are of. */
+	UPROPERTY()
+	FName Brands;
+
+	/** The atlas texture its pictures are cells of; its materials stand beside it (DreamCity::Adverts::MaterialOf). */
+	UPROPERTY()
+	FString Atlas;
+
+	/** How many cells across and down the atlas holds. */
+	UPROPERTY()
+	FIntPoint Grid = FIntPoint(1, 1);
+
+	/** How far in from each edge of a cell its picture starts, texels: the picture's own edge stretched out to it. */
+	UPROPERTY()
+	int32 Pad = 0;
+
+	UPROPERTY()
+	TArray<FDreamCityAd> Ads;
+};
+
 /** At most Count pieces of these classes in any Within of one side of a street. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCitySettleCap
@@ -803,6 +868,13 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 
 	UPROPERTY()
 	TArray<FDreamCityBrand> Brands;
+
+	/** An adverts table (Adverts) rather than a grammar: it has no rules, and a city names it with Adverts. */
+	UPROPERTY()
+	bool bAdverts = false;
+
+	UPROPERTY()
+	FDreamCityAdverts Adverts;
 
 	/** A grammar that dresses the ground round buildings instead of building on lots (Yard = true): each yard, way out and
 	 *  piece of open land starts as the symbol of its kind (DreamCity::YardStarts) -- Start is none -- and reads yard.* as

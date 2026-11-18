@@ -340,6 +340,36 @@ A property a brand has not (`DCG2004`), anything in the table but a brand (`DCG2
 there is not or a `Chain` neither true nor false (`DCG2006`), a brand that sells nothing or a table with no name (`DCG2005`)
 and a brand given twice (`DCG2007`) are errors (`DreamCity.Signs.Brands.ATableIsReadAndItsMistakesSaid`).
 
+**Adverts tables.** An `adverts` block beside them is a table of the pictures a city shows on the faces its grammars and
+profiles mark `point("ad")` (City.md, Adverts), which a city names with `Adverts = TownAds;` -- or several, `Adverts =
+(TownAds, TownAds2);` -- sharing their names and imported alike. Its pictures are cells of one atlas, `Atlas`, a texture's
+path, `Grid` cells across and down, each picture `Pad` texels in from its cell's edges, the picture's own edge stretched out
+to them; and each is a brand's of the brands table `Brands`. Each `ad Brand { ... }` is one picture of its brand, in
+`Cells` -- a version in each, counted along the rows from the top left, 0 first -- each version `Span` cells across and down
+(1 by 1 unless it says), a picture `Shape` wide to high -- (2, 3) a poster, (2, 1) a billboard -- however its cells hold it,
+its cells' own proportions where it says none; its words written over it in `Words`, x, y, width and height as fractions of
+it from its top left, in `Ink`, `"#RRGGBB"`. The versions of one ad are alike in shape, words and ink, so a face may turn from
+one to the next while its words stand; a brand may have several ads -- a poster and a billboard. The tool that makes the
+pictures and packs them writes the table (`Tools/Ads`):
+
+```text
+adverts TownAds
+{
+    Brands = Town;
+    Atlas  = "/DreamCity/Ads/T_Ads_Town";
+    Grid   = (8, 4);
+    Pad    = 8;
+    ad Brindlo { Cells = (0, 1); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#5A4433"; }
+    ad Brindlo { Cells = (24); Span = (4, 1); Shape = (2, 1); Words = (0.05, 0.22, 0.42, 0.56); Ink = "#5A4433"; }
+}
+```
+
+A property the table or an ad has not, or anything in it but an ad (`DCG2004`); a path, a grid, a padding, a cell, a span, a
+shape, words or ink that is not as said -- a cell past the grid, a span that does not start on a multiple of itself or runs
+past the grid, words outside the picture (`DCG2006`); a table with no name, brands, atlas or grid, or an ad in no cell
+(`DCG2005`); a property given twice (`DCG2007`); and a cell two ads take (`DCG2002`) are errors
+(`DreamCity.Adverts.ATableIsReadAndItsMistakesSaid`).
+
 **Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
 (City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles, tables and presets (City.md, Presets) share one set of names, and are
 imported alike. Its statements are written as a `.dct`'s are:
