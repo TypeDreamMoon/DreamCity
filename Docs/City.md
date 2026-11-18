@@ -1223,8 +1223,12 @@ A preset is a way of dressing a city -- Tokyo's, New York's -- that a city takes
 again whatever it would have otherwise. It is written beside the grammars, profiles and settle tables of a `.dcg` and is
 imported as they are, but its name is its own: a preset is only ever named by a city's `Preset = X`, so a grammar, a profile or
 a table may be called as one is -- a city's `grammar Tokyo` and the library's `preset Tokyo` are two things, whichever is imported
-first (`DreamCity.Preset.AGrammarMayBeNamedAsAPresetIs`). Only two presets of one name are one too many: in one file it is an
-error (`DCG2002`), from two imports too (`DCT2002`). Its statements are a city's, of what the city says of itself:
+first (`DreamCity.Preset.AGrammarMayBeNamedAsAPresetIs`). A preset of the city's own -- in a file it imports from anywhere but
+the library, `@dreamcity` -- hides the library's of its name, whichever is imported first: the city's `Preset = Tokyo` takes its
+own, written after the library's, and a note says so where its own is written, naming the library's it hides (`DCT2105`, info;
+`DreamCity.Preset.ACitysOwnPresetHidesTheLibrarysOfItsName`). Otherwise two presets of one name are one too many: in one file it
+is an error (`DCG2002`), from two of the city's own imports, or two of the library's, too (`DCT2002`). Its statements are a
+city's, of what the city says of itself:
 
 ```text
 preset Tokyo
@@ -1367,6 +1371,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2097 | a district's `Shops` names what no brand of the city's table sells (warning; project compile) |
 | | | DCT2098 | a preset no import holds, or a grammar named as one; a preset's kit the city draws nothing with, or a palette or colour of it the kit does not have (warning; project compile) |
 | | | DCT2100 | a grammar lots are built with reads `near.*` or `vista`, which a building reads as nothing near, being built before the city knows its ways out (warning, project compile) |
+| | | DCT2105 | a preset of the city's own, imported from anywhere but the library, hides the library's of its name: `Preset` takes the city's own (info; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

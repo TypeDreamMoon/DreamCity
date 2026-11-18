@@ -37,6 +37,9 @@
 
 namespace DreamCityProjectPrivate
 {
+	/** How an import of the library's own begins: its package, the plugin's Library (FDreamCityPackages::Default). */
+	const TCHAR* const LibraryPackage = TEXT("@dreamcity/");
+
 	class FDiskFiles final : public IDreamCityTextFiles
 	{
 	public:
@@ -1173,11 +1176,20 @@ namespace DreamCity::Project
 		FDreamCityDctResult City = Dct::Compile(Text, Sources.Splines);
 
 		// The grammars it imports, and where each names its kit; and the presets they hold, by names of their own (City.md,
-		// Presets): a grammar may be called as a preset is, whichever is imported first.
+		// Presets): a grammar may be called as a preset is, whichever is imported first. A preset of the city's own -- in a file
+		// imported from anywhere but the library -- hides the library's of its name, whichever is imported first, and says so;
+		// two of the city's own of one name, or two of the library's, are one too many.
+		struct FImportedPreset
+		{
+			FDreamCityPresetSource Source;
+			bool bLibrary = false;
+			FDreamCitySourcePosition At;
+		};
 		TMap<FName, FDreamCitySourcePosition> KitNamedAt;
-		TMap<FName, FDreamCityPresetSource> Presets;
+		TMap<FName, FImportedPreset> Presets;
 		for (const FDreamCityDctImport& Import : City.Imports)
 		{
+			const bool bLibrary = Import.Path.StartsWith(LibraryPackage, ESearchCase::IgnoreCase);
 			FString GrammarFile;
 			FString GrammarText;
 			if (!ReadPackage(Sources, Files, Import.Path, TEXT(".dcg"), File, Import.Position, GrammarFile, GrammarText, Out))
@@ -1199,13 +1211,30 @@ namespace DreamCity::Project
 			}
 			for (FDreamCityPresetSource& Preset : Grammars.Presets)
 			{
-				if (Presets.Contains(Preset.Name))
+				const FName Name = Preset.Name;
+				FImportedPreset Imported{ MoveTemp(Preset), bLibrary, Grammars.PresetPositions.FindRef(Name) };
+				FImportedPreset* Earlier = Presets.Find(Name);
+				if (!Earlier)
 				{
-					Report(Out.Diagnostics, DuplicateName, EDreamCityDiagnosticSeverity::Error, GrammarFile,
-						FString::Printf(TEXT("preset %s comes from two imports"), *Preset.Name.ToString()), Grammars.PresetPositions.FindRef(Preset.Name));
+					Presets.Add(Name, MoveTemp(Imported));
 					continue;
 				}
-				Presets.Add(Preset.Name, MoveTemp(Preset));
+				if (Earlier->bLibrary == Imported.bLibrary)
+				{
+					Report(Out.Diagnostics, DuplicateName, EDreamCityDiagnosticSeverity::Error, GrammarFile,
+						FString::Printf(TEXT("preset %s comes from two imports"), *Imported.Source.Name.ToString()), Imported.At);
+					continue;
+				}
+				// The city's own stands, said where it is written, naming the library's it hides.
+				const FImportedPreset& Own = Imported.bLibrary ? *Earlier : Imported;
+				const FImportedPreset& Hidden = Imported.bLibrary ? Imported : *Earlier;
+				Report(Out.Diagnostics, PresetHidden, EDreamCityDiagnosticSeverity::Info, Own.Source.File,
+					FString::Printf(TEXT("preset %s is the city's own and hides the library's preset %s (%s:%d): Preset = %s takes this one"), *Own.Source.Name.ToString(),
+						*Hidden.Source.Name.ToString(), *FPaths::GetCleanFilename(Hidden.Source.File), Hidden.At.Line, *Own.Source.Name.ToString()), Own.At);
+				if (!Imported.bLibrary)
+				{
+					*Earlier = MoveTemp(Imported);
+				}
 			}
 		}
 
@@ -1214,7 +1243,8 @@ namespace DreamCity::Project
 		const FDreamCityPresetSource* Taken = nullptr;
 		if (!City.City.Preset.IsNone())
 		{
-			Taken = Presets.Find(City.City.Preset);
+			const FImportedPreset* Found = Presets.Find(City.City.Preset);
+			Taken = Found ? &Found->Source : nullptr;
 			if (!Taken)
 			{
 				Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File, Out.Grammars.Contains(City.City.Preset)

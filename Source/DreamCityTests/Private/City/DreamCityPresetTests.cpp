@@ -217,6 +217,61 @@ bool FDreamCityPresetGrammarNameTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPresetOwnTest, "DreamCity.Preset.ACitysOwnPresetHidesTheLibrarysOfItsName",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPresetOwnTest::RunTest(const FString& Parameters)
+{
+	// The town writes a preset Tokyo of its own, as the library's is written, and imports the library's street profiles, which
+	// hold one: whichever it imports first, Preset = Tokyo takes its own, and that is said once, naming the library's. Two of the
+	// town's own files each holding one are one too many, as before.
+	const FString Own = TEXT("import \"@game/grammars/Presets.dcg\";\n");
+	const FString Library = TEXT("import \"@dreamcity/grammars/Streets.dcg\";\n");
+	const auto Compile = [&Own, &Library](const bool bOwnFirst, const bool bTwiceOwn)
+	{
+		DreamCityTests::FFileTable Table = DreamCityTests::DressedFiles();
+		FString& Town = Table.Texts[TEXT("Cities/Small.dct")];
+		Town = Town.Replace(*Library, TEXT(""), ESearchCase::CaseSensitive);
+		const FString Second = bTwiceOwn ? FString(TEXT("import \"@game/grammars/More.dcg\";\n")) : FString();
+		Town = (bOwnFirst ? Own + Second + Library : Library + Own + Second) + TownSaying(Town, TEXT("Preset = Tokyo;"));
+		Table.Texts[TEXT("Lib/grammars/Streets.dcg")] += TEXT("\npreset Tokyo\n{\n    Kerb = 12cm;\n}\n");
+		Table.Texts.Add(TEXT("Game/grammars/Presets.dcg"), TEXT("// The town's own.\npreset Tokyo\n{\n    Kerb = 18cm;\n}\n"));
+		Table.Texts.Add(TEXT("Game/grammars/More.dcg"), TEXT("preset Tokyo\n{\n    Kerb = 9cm;\n}\n"));
+		FDreamCityProjectSources Sources = DreamCityTests::SmallSources(Table);
+		Sources.Packages.Roots.Add(TEXT("game"), TEXT("Game"));
+		return DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), Sources);
+	};
+	for (const bool bOwnFirst : { true, false })
+	{
+		const FDreamCityCompiledCity City = Compile(bOwnFirst, false);
+		const TCHAR* What = bOwnFirst ? TEXT("its own first") : TEXT("the library's first");
+		TestFalse(FString::Printf(TEXT("%s: compiles"), What), City.HasErrors());
+		TestEqual(FString::Printf(TEXT("%s: its own preset taken"), What), City.Definition.Kerb, 18.0);
+		TArray<const FDreamCityDiagnostic*> Hidden;
+		for (const FDreamCityDiagnostic& Each : City.Diagnostics)
+		{
+			if (Each.Code == DreamCity::DctCodes::PresetHidden)
+			{
+				Hidden.Add(&Each);
+			}
+		}
+		if (TestEqual(FString::Printf(TEXT("%s: said once"), What), Hidden.Num(), 1))
+		{
+			const FDreamCityDiagnostic& Said = *Hidden[0];
+			TestEqual(FString::Printf(TEXT("%s: as a note"), What), static_cast<int32>(Said.Severity), static_cast<int32>(EDreamCityDiagnosticSeverity::Info));
+			TestTrue(FString::Printf(TEXT("%s: at its own, line 2 of its file (%s)"), What, *Said.ToString()), Said.File.EndsWith(TEXT("Game/grammars/Presets.dcg")) && Said.Line == 2);
+			TestTrue(FString::Printf(TEXT("%s: naming the library's it hides"), What), Said.Message.Contains(TEXT("Streets.dcg")));
+		}
+	}
+	for (const bool bOwnFirst : { true, false })
+	{
+		const FDreamCityCompiledCity Twice = Compile(bOwnFirst, true);
+		TestTrue(FString::Printf(TEXT("two of its own, %s: one too many"), bOwnFirst ? TEXT("before the library's") : TEXT("after it")),
+			Twice.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::DctCodes::DuplicateName && Each.Severity == EDreamCityDiagnosticSeverity::Error; }));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPresetLibraryTest, "DreamCity.Preset.TheLibrarysFourPresetsEachDressTheWards",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
