@@ -45,7 +45,8 @@ enum class EDreamCityPipelineOp : uint8
 	/** Runs of road through nodes where nothing else meets are smoothed, their ends held. */
 	Smooth,
 
-	/** Two junctions nearer each other along a road than MinSpacing are parted by leaving out a side street. */
+	/** Two junctions nearer each other along a road than MinSpacing are parted by leaving out a side street, or by drawing
+	 *  in one a fill laid shorter than MinSpacing to a corner of the fill's own. */
 	JunctionSpacing,
 
 	/** A road a fill laid that leaves a node less than MinAngle from its neighbour is bent, over its first Reach, to

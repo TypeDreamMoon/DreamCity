@@ -512,6 +512,93 @@ bool FDreamCityPipelineSharedNodeToleranceTest::RunTest(const FString& Parameter
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineSpacingDrawInTest, "DreamCity.Layout.Pipeline.JunctionSpacingDrawsInAShortSideStreetToTheFillsOwnCorner",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineSpacingDrawInTest::RunTest(const FString& Parameters)
+{
+	// An avenue across the square; a laid street meets it from the south at x = 80 m, and 10 m on a stub of 2 m leaves it
+	// for a corner of the fill's own, 2 m off its middle -- in its carriageway -- where its lanes go on north. The two
+	// junctions on the avenue are nearer than the spacing.
+	FDreamCityPipelineStep Step;
+	Step.Op = EDreamCityPipelineOp::JunctionSpacing;
+	Step.MinSpacing = 2500;
+	const FVector2D Corner(90, 102);
+	const auto Town = [&Corner](const TArray<TPair<const TCHAR*, FVector2D>>& Lanes)
+	{
+		TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+		Roads.Add(MakeRoad(TEXT("Middle"), { FVector2D(-20, 100), FVector2D(220, 100) }, 12.0, 2.0, false, 0, TEXT("Avenue")));
+		Roads.Add(LaidRoad(TEXT("Long"), { FVector2D(80, 0), FVector2D(80, 100) }));
+		Roads.Add(LaidRoad(TEXT("Stub"), { FVector2D(90, 100), Corner }));
+		for (const TPair<const TCHAR*, FVector2D>& Lane : Lanes)
+		{
+			Roads.Add(LaidRoad(Lane.Key, { Corner, Lane.Value }));
+		}
+		return Roads;
+	};
+	// Where the roads a fill laid of these names end, the nearest to Corner.
+	const auto EndsNear = [&Corner](const FDreamCityNetwork& Network, const FStringView Name)
+	{
+		FVector2D Best(TNumericLimits<double>::Max());
+		for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+		{
+			if (Edge.Parent == LaidRoadId(Name))
+			{
+				for (const FVector& End : { Edge.Points[0], Edge.Points.Last() })
+				{
+					if (FVector2D::Distance(FVector2D(End), Corner * 100.0) < FVector2D::Distance(Best, Corner * 100.0))
+					{
+						Best = FVector2D(End);
+					}
+				}
+			}
+		}
+		return Best;
+	};
+
+	// Two lanes go on from the corner: the stub is drawn in, and they meet the avenue where it left it; the junctions on the
+	// avenue still too near, the street from the south goes, as any side street would.
+	{
+		const TArray<FDreamCityRoad> Roads = Town({ { TEXT("BranchA"), FVector2D(40, 200) }, { TEXT("BranchB"), FVector2D(150, 200) } });
+		const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+		FDreamCityNetwork After = Before;
+		const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+		TestEqual(TEXT("the stub drawn in, the street from the south left out"), LaidGone(After, Roads), TArray<FString>({ TEXT("Long"), TEXT("Stub") }));
+		for (const TCHAR* Lane : { TEXT("BranchA"), TEXT("BranchB") })
+		{
+			const FVector2D End = EndsNear(After, Lane);
+			TestTrue(FString::Printf(TEXT("%s meets the avenue where the stub left it (%.0f, %.0f)"), Lane, End.X, End.Y), End.Equals(FVector2D(9000, 10000), 1.0));
+		}
+		TestFalse(TEXT("nothing is left where the corner was"), After.Nodes.ContainsByPredicate([&Corner](const FDreamCityNode& Node)
+		{
+			return FVector2D::Distance(FVector2D(Node.Position), Corner * 100.0) < 150.0;
+		}));
+		TestFalse(TEXT("nothing to report"), Warns(Result, TEXT("DCT5402")));
+		CheckKept(*this, Before, After);
+	}
+
+	// Four lanes go on from it: drawn in, the junction would be of six roads, more than a merge may make. The stub is left
+	// out, and the corner drawn back square from the avenue, out of the room the two need side by side -- the avenue's 6 m
+	// and 2 m, a lane's 4 m and 2 m -- its four lanes meeting there still.
+	{
+		const TArray<FDreamCityRoad> Roads = Town({ { TEXT("L1"), FVector2D(30, 200) }, { TEXT("L2"), FVector2D(70, 200) }, { TEXT("L3"), FVector2D(120, 200) },
+			{ TEXT("Bendable"), FVector2D(170, 200) } });
+		const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+		FDreamCityNetwork After = Before;
+		const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+		TestEqual(TEXT("the stub left out, the street from the south kept"), LaidGone(After, Roads), TArray<FString>({ TEXT("Stub") }));
+		const FVector2D Drawn = EndsNear(After, TEXT("L1"));
+		TestTrue(FString::Printf(TEXT("the corner drawn back 14 m off the avenue's middle (%.0f, %.0f)"), Drawn.X, Drawn.Y), Drawn.Equals(FVector2D(9000, 11400), 1.0));
+		for (const TCHAR* Lane : { TEXT("L2"), TEXT("L3"), TEXT("Bendable") })
+		{
+			TestTrue(FString::Printf(TEXT("%s meets the others there"), Lane), EndsNear(After, Lane).Equals(Drawn, 1.0));
+		}
+		TestFalse(TEXT("nothing to report"), Warns(Result, TEXT("DCT5402")));
+		CheckKept(*this, Before, After);
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineSpacingTest, "DreamCity.Layout.Pipeline.JunctionSpacingPartsNearJunctionsByASideStreet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

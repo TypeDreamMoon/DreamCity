@@ -177,8 +177,8 @@ the vertex of another, so that the two cross twice a metre apart -- are still sa
 out.
 
 `DreamCity.Library.TheCitiesRoadsLyingOnEachOtherOnlyGoDown` holds them to the roads they lay on each other today
-(`DCT5209`): the island seven pairs, the medieval town four, the night town and the wards none. All of them are a fill's
-roads on another's:
+(`DCT5209`): the island seven pairs, the medieval town, the night town and the wards none. All of the island's are a
+fill's roads on another's:
 
 - On the island, where the patchwork's borders meet 8 m off arterial B's middle -- the border that would run on to B
   shorter than `MinRoad` and left out, the two left meeting in a bend -- that bend's face lies on B, 121 m2 of it, B on
@@ -188,9 +188,11 @@ roads on another's:
 - The street laid round the business district's tower runs 4 to 5.5 m beside a street of the quarter's grid for some
   60 m: 471 m2 of the two lie on each other, and 48 m2 of the one on a junction's face by the corner it turns at.
 - A collector by arterial B, some 20 m from its crossing with A, lies on the face of a junction it does not end at, 29 m2.
-- In the medieval town a lane ends 55 cm off the West road's middle with no junction on it, 28 m2; another ends 2 m short
-  of a junction on the East road it is not joined to, and lies on its face, 15 m2, and on the East road, 2 m2; and a
-  lane's sidewalk reaches a junction's face, 2 m2.
+
+The medieval town said four, all of one kind: its lanes met three at a time a hand's breadth beside the West road and the
+East, the third a stub of a metre or two on to the road, and `JunctionSpacing` left the stub out as a side street
+crowding the next junction -- the lanes it joined left ending in the road's carriageway. `JunctionSpacing` draws such a
+stub in now, its far corner brought on to the road (`Layout.md`), and the town says none.
 
 ## A road's surface -- `BuildRoadSurface`
 
