@@ -164,7 +164,8 @@ def main():
     for ad in spec["ads"]:
         for version in ad["versions"]:
             if "id" in version:
-                version.setdefault("image", os.path.relpath(os.path.join(os.path.abspath(args.images), version["id"] + ".png"), here))
+                # Whole paths: the spec, the pictures and the atlas may each be on a drive of its own.
+                version.setdefault("image", os.path.join(os.path.abspath(args.images), version["id"] + ".png"))
                 side = os.path.join(os.path.abspath(args.images), version["id"] + ".json")
                 if os.path.exists(side):
                     with open(side, encoding="utf-8") as f:
@@ -174,7 +175,7 @@ def main():
                         ad.setdefault(key, items[version["id"]][key])
     for key in ("out", "package", "table"):
         if getattr(args, key):
-            spec[key] = os.path.relpath(os.path.abspath(args.out), here) if key == "out" else getattr(args, key)
+            spec[key] = os.path.abspath(args.out) if key == "out" else getattr(args, key)
     if not spec.get("out"):
         sys.exit("say where to write the atlas: --out <folder>/<name>, outside the plugin")
     size = args.size or spec["size"]
