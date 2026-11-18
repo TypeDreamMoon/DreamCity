@@ -671,6 +671,17 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   line, X = 0, glazed along the first two-thirds of its back and part of the way out at its first end, a bench along the
   back facing the road, and two lit advertisements in aluminium frames, `Lightbox` on both faces: along the last third of
   its back, facing the road and the street line, and across its last end, facing out along the street and in.
+- Its poster column, `AdColumn`, for a shop street: a dark plinth, a square shaft 1.12 m across and a cap, 3 m high, its
+  pivot at its foot's middle, and on each of its four faces an aluminium frame 2 cm proud of it, 1.08 m wide and 1.65 m high
+  from 60 cm up, where a 4-sheet poster (1.016 m by 1.524 m) shows: a profile marks each face `point("ad")`, 58 cm out from
+  the middle and 1.425 m up (City.md, Adverts).
+- The tower's advertisements: `L00_Posters`, a ground floor's module where there is no shop, as wide and high as its shop
+  front `L00_Foundation_02` and with its piers, plinth and sign band, a wall where the glass would be and two posters'
+  frames on it side by side, 1.12 m wide and 1.65 m high from 80 cm up, each a 4-sheet's, marked `point("ad")` 63 cm
+  either side of the middle, 1.625 m up and 27 cm out; and `AdBillboard`, standing on the roof (`Up = Y`), a 48-sheet's
+  board 6.4 m wide and 3.2 m high from 3 m up on two steel legs, its face to -Y 1.1 m back from its front, a walkway along
+  its foot and two lamps out in front on arms, their `Lens` lit at night, marked `point("ad", Size = (6.1m, 3.05m))` 4.6 m
+  up.
 - Its guard rail along a kerb, in two pieces so a profile can stop it at a post: `Rail`, a span 1 m along Y -- a sill on the
   ground, a rail along its top 90 cm up and upright bars between, meant to be laid with `Fit = Deform` round a bend -- and
   `RailPost`, a post 10 cm square with a pale cap; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,

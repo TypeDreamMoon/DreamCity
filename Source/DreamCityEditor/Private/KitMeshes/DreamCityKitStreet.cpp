@@ -351,6 +351,23 @@ namespace DreamCity::KitMeshes
 			}
 		}
 
+		/**
+		 * A poster column for a shop street: a dark plinth, a square shaft 112 cm across and a cap, 3 m high, and on each of its
+		 * four faces a poster's frame 2 cm proud of it, 108 cm wide and 165 cm high from 60 cm up -- a 4-sheet poster, 101.6 cm by
+		 * 152.4 cm, shows in its middle, where a street's profile marks the face point("ad"), 58 cm out from the middle and
+		 * 142.5 cm up.
+		 */
+		void AdColumn(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(120, 120, 20), ESurface::Paint);
+			B.Box(FVector(4, 4, 20), FVector(116, 116, 280), ESurface::Paint);
+			B.Box(FVector(0, 0, 280), FVector(120, 120, 300), ESurface::Paint);
+			B.Box(FVector(116, 6, 60), FVector(118, 114, 225), ESurface::Aluminium, 0);
+			B.Box(FVector(2, 6, 60), FVector(4, 114, 225), ESurface::Aluminium, 0);
+			B.Box(FVector(6, 116, 60), FVector(114, 118, 225), ESurface::Aluminium, 0);
+			B.Box(FVector(6, 2, 60), FVector(114, 4, 225), ESurface::Aluminium, 0);
+		}
+
 		/** A decal on the ground: a flat square a metre across, a centimetre up, facing up and nothing else; its decal material
 		 *  draws the stain, the patch or the puddle on what lies under it, and nothing at its edges. */
 		void Stain(FPieceBuilder& B)
@@ -629,6 +646,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("YieldEnd"), FVector(60, 9, 240), FVector(30, 4, 0), &StreetMeshes::GiveWayEnd),
 			StreetPiece(TEXT("BusSign"), FVector(50, 60, 270), FVector(25, 30, 0), &StreetMeshes::BusSign),
 			StreetPiece(TEXT("BusShelter"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelter),
+			StreetPiece(TEXT("AdColumn"), FVector(120, 120, 300), FVector(60, 60, 0), &StreetMeshes::AdColumn),
 			StreetPiece(TEXT("Rail"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
 			StreetPiece(TEXT("RailPost"), FVector(10, 10, 95), FVector(5, 5, 0), &StreetMeshes::RailPost),
 			StreetPiece(TEXT("Bin"), FVector(50, 50, 90), FVector(25, 25, 0), &StreetMeshes::Bin),

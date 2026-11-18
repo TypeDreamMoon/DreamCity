@@ -5,6 +5,8 @@ kit "@dreamcity/kits/Tower"
 {
     L00_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L00_CornerEx"; Size = (60cm, 480cm, 40cm); }
     L00_Foundation_02   { Mesh = "/DreamCity/Kits/Tower/SM_L00_Foundation_02"; Size = (300cm, 480cm, 30cm); Tags = "window"; }
+    // A ground floor's wall with no shop: two 4-sheet posters' frames, marked point("ad") 63 cm either side, 162.5 cm up.
+    L00_Posters         { Mesh = "/DreamCity/Kits/Tower/SM_L00_Posters"; Size = (300cm, 480cm, 30cm); }
     L01_CornerEx        { Mesh = "/DreamCity/Kits/Tower/SM_L01_CornerEx"; Size = (60cm, 420cm, 40cm); }
     L01_WindowSmall_01  { Mesh = "/DreamCity/Kits/Tower/SM_L01_WindowSmall_01"; Size = (150cm, 420cm, 30cm); Tags = "window"; }
     L01_Window_01       { Mesh = "/DreamCity/Kits/Tower/SM_L01_Window_01"; Size = (300cm, 420cm, 30cm); Tags = "window"; }
@@ -35,4 +37,6 @@ kit "@dreamcity/kits/Tower"
     RoofHousing         { Mesh = "/DreamCity/Kits/Tower/SM_RoofHousing"; Size = (420cm, 320cm, 380cm); Up = Y; }
     WaterTank           { Mesh = "/DreamCity/Kits/Tower/SM_WaterTank"; Size = (320cm, 320cm, 760cm); Up = Y; }
     RoofUnit            { Mesh = "/DreamCity/Kits/Tower/SM_RoofUnit"; Size = (240cm, 140cm, 150cm); Up = Y; }
+    // A billboard, its face to the front 110 cm back, marked point("ad") 460 cm up.
+    AdBillboard         { Mesh = "/DreamCity/Kits/Tower/SM_AdBillboard"; Size = (640cm, 150cm, 620cm); Up = Y; }
 }

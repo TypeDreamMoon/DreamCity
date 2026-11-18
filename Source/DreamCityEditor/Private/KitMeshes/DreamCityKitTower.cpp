@@ -180,6 +180,52 @@ namespace DreamCity::KitMeshes
 			Glazing(B, 25, W - 25, 70, 390, 2, 300, 8);
 		}
 
+		/**
+		 * A shop front's blank twin, for a ground floor with no shop: its stone piers, plinth and sign band, a wall where its glass
+		 * would be, and on the wall two posters' frames side by side, 112 cm wide and 165 cm high from 80 cm up -- a 4-sheet
+		 * poster, 101.6 cm by 152.4 cm, shows in each, where the tower's grammar marks them point("ad"), 63 cm either side of
+		 * the middle, 162.5 cm up and 27 cm out.
+		 */
+		void PosterWall(FPieceBuilder& B)
+		{
+			constexpr double W = 300.0;
+			constexpr double D = 30.0;
+			B.Box(FVector(0, 0, 0), FVector(W, 30, D), ESurface::Stone);
+			B.Box(FVector(0, 30, 0), FVector(25, 390, D), ESurface::Stone);
+			B.Box(FVector(W - 25, 30, 0), FVector(W, 390, D), ESurface::Stone);
+			B.Box(FVector(25, 30, 0), FVector(W - 25, 390, 24), ESurface::Wall);
+			B.Box(FVector(0, 390, 0), FVector(W, 402, D), ESurface::Stone);
+			B.Box(FVector(0, 402, 0), FVector(W, 462, 22), ESurface::Metal);
+			B.Box(FVector(0, 462, 0), FVector(W, 480, D), ESurface::Stone);
+			for (const double X0 : { 31.0, 157.0 })
+			{
+				B.Box(FVector(X0, 80, 24), FVector(X0 + 112, 245, 27), ESurface::Aluminium, 0);
+			}
+		}
+
+		/**
+		 * A billboard on a roof, a 48-sheet's: a board 640 cm wide and 320 cm high from 3 m up on two steel legs, its face to -Y
+		 * 110 cm back from its front, a walkway along its foot, and two lamps out in front on arms over the walkway's rail,
+		 * lighting it. A 6.1 m by 3.05 m picture shows on its face, where the tower's grammar marks it point("ad"), 460 cm up.
+		 */
+		void Billboard(FPieceBuilder& B)
+		{
+			constexpr double W = 640.0;
+			for (const double X : { 140.0, 480.0 })
+			{
+				B.Box(FVector(X, 130, 0), FVector(X + 20, 150, 600), ESurface::Metal);
+			}
+			B.Box(FVector(0, 110, 300), FVector(W, 130, 620), ESurface::Metal);
+			B.Box(FVector(0, 70, 280), FVector(W, 130, 290), ESurface::Metal);
+			B.Box(FVector(0, 70, 290), FVector(W, 74, 380), ESurface::Metal, 0);
+			for (const double X : { 160.0, 480.0 })
+			{
+				B.Box(FVector(X - 2, 70, 380), FVector(X + 2, 74, 410), ESurface::Metal, 0);
+				B.Box(FVector(X - 2, 10, 406), FVector(X + 2, 74, 410), ESurface::Metal, 0);
+				B.Box(FVector(X - 14, 0, 396), FVector(X + 14, 20, 406), ESurface::Lens, 0);
+			}
+		}
+
 		void Pilaster(FPieceBuilder& B)
 		{
 			B.Box(FVector(0, 0, 0), FVector(40, 24, 35), ESurface::Trim);
@@ -363,6 +409,7 @@ namespace DreamCity::KitMeshes
 		// The ground floor: shop fronts between stone corners.
 		Pieces.Add(TowerPiece(TEXT("L00_CornerEx"), FVector(60, 480, 40), &GroundCorner));
 		Pieces.Add(TowerPiece(TEXT("L00_Foundation_02"), FVector(300, 480, 30), &ShopFront));
+		Pieces.Add(TowerPiece(TEXT("L00_Posters"), FVector(300, 480, 30), &PosterWall));
 
 		// The first level: a belt course over the shops, tall windows with transoms.
 		{
@@ -464,7 +511,8 @@ namespace DreamCity::KitMeshes
 		// Standing on the roof, modelled standing: Z up from the deck, as the deck is laid.
 		for (FKitPiece Plant : { TowerPiece(TEXT("RoofHousing"), FVector(420, 320, 380), &RoofHousing),
 			TowerPiece(TEXT("WaterTank"), FVector(320, 320, 760), &WaterTank),
-			TowerPiece(TEXT("RoofUnit"), FVector(240, 140, 150), &RoofUnit) })
+			TowerPiece(TEXT("RoofUnit"), FVector(240, 140, 150), &RoofUnit),
+			TowerPiece(TEXT("AdBillboard"), FVector(640, 150, 620), &Billboard) })
 		{
 			Plant.Up = FVector::YAxisVector;
 			Pieces.Add(MoveTemp(Plant));

@@ -53,6 +53,8 @@ kit "@dreamcity/kits/Street"
     // below it; and a shelter, its back on the street line and open to the road, a bench along its back.
     BusSign    { Mesh = "/DreamCity/Kits/Street/SM_BusSign";    Size = (50cm, 60cm, 270cm);   Pivot = (25cm, 30cm, 0);  Up = Y; Material = Paint; Tags = "stop"; }
     BusShelter { Mesh = "/DreamCity/Kits/Street/SM_BusShelter"; Size = (150cm, 400cm, 260cm); Pivot = (75cm, 200cm, 0); Up = Y; Material = Paint; Tags = "shelter"; }
+    // A poster column, its four faces each a 4-sheet poster's, marked point("ad") 58 cm out and 142.5 cm up.
+    AdColumn { Mesh = "/DreamCity/Kits/Street/SM_AdColumn"; Size = (120cm, 120cm, 300cm); Pivot = (60cm, 60cm, 0); Up = Y; Material = Paint; Tags = "column"; }
 
     // A guard rail along a kerb: its span, 1 m along Y, and the post at either end of one; a litter bin; and litter scattered
     // over a metre of the ground.
