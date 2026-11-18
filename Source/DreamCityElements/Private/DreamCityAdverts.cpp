@@ -239,4 +239,9 @@ namespace DreamCity::Adverts
 		}
 		return Out;
 	}
+
+	const FDreamCityBrand* BrandOf(const TConstArrayView<FDreamCityAdverts> Tables, const TConstArrayView<FDreamCityBrand> Brands, const int32 Table, const int32 Ad)
+	{
+		return Tables.IsValidIndex(Table) && Tables[Table].Ads.IsValidIndex(Ad) ? FindBrand(Brands, Tables[Table].Ads[Ad].Brand) : nullptr;
+	}
 }

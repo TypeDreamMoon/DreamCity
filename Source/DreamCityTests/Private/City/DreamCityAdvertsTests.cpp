@@ -438,7 +438,7 @@ bool FDreamCityAdvertsBakeTest::RunTest(const FString& Parameters)
 		}
 		if (Point.Size.X == Point.Size.Y)
 		{
-			Squares += Point.AdTable == INDEX_NONE ? 1 : 0;
+			Squares += Point.AdTable == INDEX_NONE && !DreamCity::Adverts::BrandOf(Data->Expansion.Adverts, Data->Expansion.Brands, Point.AdTable, Point.Ad) ? 1 : 0;
 			continue;
 		}
 		++Posters;
@@ -448,7 +448,9 @@ bool FDreamCityAdvertsBakeTest::RunTest(const FString& Parameters)
 		if (Shop)
 		{
 			++Branded;
-			OwnBrand += Point.AdTable == 0 && Data->Expansion.Adverts[0].Ads[Point.Ad].Brand == Shop->Name ? 1 : 0;
+			// What else stands on the face -- a live page over a screen -- shows the brand the asset says it shows.
+			const FDreamCityBrand* Shown = DreamCity::Adverts::BrandOf(Data->Expansion.Adverts, Data->Expansion.Brands, Point.AdTable, Point.Ad);
+			OwnBrand += Point.AdTable == 0 && Shown && Shown->Name == Shop->Name && Data->Expansion.Adverts[0].Ads[Point.Ad].Brand == Shop->Name ? 1 : 0;
 		}
 	}
 	TestTrue(FString::Printf(TEXT("posters (%d), each a picture (%d)"), Posters, Pictured), Posters > 2 && Pictured == Posters);

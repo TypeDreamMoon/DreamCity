@@ -1248,7 +1248,8 @@ where its ad's `Words` say, in its brand's face -- Droid Sans Fallback where the
 (`DreamCity.Adverts.AFaceShowsThePicturesMiddleAndItsBrandsWords`). A building's pictures are its own, as its signs are -- the
 bake's, the Expand Building node's and a city grown at run time's alike (`FDreamCityBuilding::Adverts`) -- and a street's and
 open ground's are the bake's; each face keeps the picture it shows, of the city's tables the table, of its ads the ad and of its
-versions the one (`FDreamCityPoint::AdTable`, `Ad`, `AdVersion`), and its `Size`, for a game to know what is shown where
+versions the one (`FDreamCityPoint::AdTable`, `Ad`, `AdVersion`), and its `Size`, for a game to know what is shown where --
+whose brand, `DreamCity::Adverts::BrandOf`, so that a live page over a face that is a screen too shows the same --
 (`DreamCity.Adverts.AGrownBuildingShowsTheAdsTheBakeShowed`). Data version 41.
 
 An `Adverts` that names a table no import holds, or a grammar, a profile, a settle table or a brands table, is said at it

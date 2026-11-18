@@ -67,4 +67,9 @@ namespace DreamCity::Adverts
 	 *  drawn, in their order. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityAdvert> AdvertSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FDreamCityAdverts> Tables,
 		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr);
+
+	/** The brand whose picture a face shows -- the ad Ad of Tables' Table, as the asset keeps them (FDreamCityPoint::AdTable,
+	 *  Ad; FDreamCityExpansion::Adverts, Brands) -- for what else stands on the face, a live page over a screen, to show the
+	 *  same. None where it shows none. */
+	DREAMCITYELEMENTS_API const FDreamCityBrand* BrandOf(TConstArrayView<FDreamCityAdverts> Tables, TConstArrayView<FDreamCityBrand> Brands, int32 Table, int32 Ad);
 }
