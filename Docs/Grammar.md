@@ -1020,7 +1020,9 @@ are marked on each face that is read -- here a blade sign standing out from a ba
 ```
 
 A sign's words are read from across a street, and there are many of them: each curve of their glyphs is drawn with fewer
-pieces than a name plate's -- within a fortieth of the em of it, three at most (`DreamCity::Lettering::Shape`, Coarse).
+pieces than a name plate's -- within a fortieth of the em of it, three at most (`DreamCity::Lettering::Shape`, Coarse). Each
+word is drawn once into its city's atlas of words, and a sign is a quad of its cell, as big as the word is written on it
+(`City.md`, The atlas of words); only a word the atlas has no room for is written as triangles.
 
 ### Direction signs
 

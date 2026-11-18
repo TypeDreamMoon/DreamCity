@@ -1243,10 +1243,12 @@ material beside its table's atlas for how the face is lit -- `MI_<atlas, less it
 `T_<atlas>` -- showing as much of the middle of the picture as the face's proportions hold: the shelter's end lightbox, 0.82 m
 by 1.98 m, the middle 62% of a poster's width. Each corner carries its place on the picture as its first texture coordinates;
 the cell of the version shown and the cell of the next as its second, which a face that turns turns to; and how many cells
-across a version takes, and a random of the face's own, as its third. Its brand's word is written over it a centimetre in front,
-where its ad's `Words` say, in its brand's face -- Droid Sans Fallback where the face has no glyph for all of it -- and its ad's
-`Ink`, in `MI_AdWordsLit` where the face is lit from behind, so its light words shine with the picture, else in `MI_AdWords`
-(`DreamCity.Adverts.AFaceShowsThePicturesMiddleAndItsBrandsWords`). A building's pictures are its own, as its signs are -- the
+across a version takes, and a random of the face's own, as its third. Its brand's word is drawn over it where its ad's `Words`
+say, in its brand's face -- Droid Sans Fallback where the face has no glyph for all of it -- and its ad's `Ink`: from the city's
+atlas of words by the picture's own material (below, [The atlas of words](#the-atlas-of-words)), or, where the atlas has no
+cell for it, written a centimetre in front as triangles, in `MI_AdWordsLit` where the face is lit from behind, so its light
+words shine with the picture, else in `MI_AdWords` (`DreamCity.Adverts.AFaceShowsThePicturesMiddleAndItsBrandsWords`). A
+building's pictures are its own, as its signs are -- the
 bake's, the Expand Building node's and a city grown at run time's alike (`FDreamCityBuilding::Adverts`) -- and a street's and
 open ground's are the bake's; each face keeps the picture it shows, of the city's tables the table, of its ads the ad and of its
 versions the one (`FDreamCityPoint::AdTable`, `Ad`, `AdVersion`), and its `Size`, for a game to know what is shown where --
@@ -1259,6 +1261,36 @@ an error (`DCT2101`). A table of another brands table than the city's `Brands`, 
 brands table has not, are said at it (`DCT2102`, a warning), and are not shown
 (`DreamCity.Adverts.ACityNamesItsTablesAndTheirBrandsMustBeItsOwn`). The faces that show no picture -- of no shape or brand an ad
 of the city's has, or in a city showing no table -- are said once, with how many, at its `Adverts` (`DCT2103`, a warning).
+
+#### The atlas of words
+
+Every word a city's signs and ads write is drawn once, into one atlas of its own (`DreamCity::Words`, `DreamCityWords.h`): each
+word -- in the face it is written in, along a line or upright as its sign writes it ([Grammar.md](Grammar.md#signs)) -- in a
+cell of its own, 512 by 128 texels along a line and 128 by 512 upright, its glyphs as `DreamCity::Lettering::ShapeSign` writes
+them in the cell, as the distance of each texel from their edges: drawn four times finer, the distance taken exactly inside and
+out, and each texel the mean of its finer ones, 0.5 at an edge and running eight texels either side. The atlas is 2048 by 1024,
+32 words along a line, an upright one in the room of one along a line; 2048 by 2048 where that holds too few, 64. The words
+are laid out when the city is built (`FDreamCityBuiltCity::Words`), along a line first, then upright, each sorted; those even
+2048 by 2048 has no room for are said once, by name, at its `Brands` (`DCT2104`, a warning), and written as triangles still
+(`DreamCity.Words.ACityWithMoreWordsThanItsAtlasHoldsSaysWhichAndWritesThemAsTriangles`). The library's cities write few: the
+island 17, the Night city 15, the medieval town and the wards none (`DreamCity.Library.Words.EachCitysWordsHaveRoomInItsAtlas`).
+
+A sign whose word has a cell is one quad, its cell as big as the sign writes the word, cut to the sign's face: each corner's
+first texture coordinates where it falls in the cell, 0 to 1 across it and down it (in centimetres, a hundred to the cell);
+its second and third the cell's top-left corner and its size, as fractions of the atlas; and a brand's colour, as its glyphs'
+were. An ad's picture keeps its word in its own corners: where each falls in its word's cell as its fourth texture
+coordinates -- beyond 0 and 1 where the picture runs past the cell, -1 where it has no word drawn so -- the cell as its fifth
+and sixth, and its ad's `Ink` as its colour; every face of a city with an atlas carries them, so that its table's surfaces keep
+one layout. The quad draws the word where its triangles would have drawn it
+(`DreamCity.Words.AQuadDrawsItsWordWhereItsTrianglesDrawIt`).
+
+The editor's bake keeps the atlas beside the city's asset, `<asset>_Words` (`UDreamCityData::WordAtlas`), one channel, and
+draws it again only when what it is drawn from has changed -- its words, their faces' files, the cells' sides and how it is
+drawn (`DreamCity::Words::Fingerprint`, `UDreamCityData::WordAtlasFingerprint`;
+`DreamCity.Words.ACitysAtlasIsKeptBesideItAndDrawnAgainOnlyWhenItsWordsChange`). The asset keeps the atlas's words
+(`FDreamCityExpansion::Words`), so a lot grown again writes the quads the bake wrote. A lot whose signs or ads write words is
+baked again when the atlas changes. An asset baked before there were atlases keeps the triangles it was baked with, and grows
+them. Data version 42.
 
 How much a city advertises, and where, is the library's grammars' and profiles' to say, by a field of the city's
 ([Fields](#fields)): `field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);`, a class's or
@@ -1423,6 +1455,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2101 | an adverts table no import holds, a grammar, a profile, a settle table or a brands table named as one (warning), or one named as a grammar (project compile) |
 | | | DCT2102 | an adverts table of another brands table than the city's `Brands`, or an ad of no brand of it (warning; project compile) |
 | | | DCT2103 | faces marked `point("ad")` that show no picture, said once with how many (warning; project build) |
+| | | DCT2104 | words of the city's signs and ads its atlas of words has no room for, written as triangles, said once naming them (warning; project build) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
