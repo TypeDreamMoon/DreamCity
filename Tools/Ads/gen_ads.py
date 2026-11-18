@@ -25,6 +25,7 @@ import io
 import json
 import os
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -148,6 +149,28 @@ def fetch_bytes(url, secret, base_host, timeout):
         return read_all(resp, deadline)
 
 
+def call_within(seconds, fn):
+    """fn() in a thread of its own, waited on no longer than seconds: what it gives, or TimeoutError. A service that holds
+    a connection open and answers nothing never trips a socket's own timeout, which waits for each read alone; the thread
+    left waiting is given up, and goes when the run does."""
+    box = {}
+
+    def run():
+        try:
+            box["value"] = fn()
+        except BaseException as e:  # noqa: BLE001
+            box["error"] = e
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(seconds)
+    if worker.is_alive():
+        raise TimeoutError(f"no reply within the call's {seconds} s")
+    if "error" in box:
+        raise box["error"]
+    return box["value"]
+
+
 def save_png(raw, path):
     img = Image.open(io.BytesIO(raw))
     img.load()
@@ -230,12 +253,12 @@ def main():
         with open(args.ledger, "a", encoding="utf-8") as f:
             f.write(json.dumps(dict(record, phase="start"), ensure_ascii=False) + "\n")
         try:
-            status, body = request_json(endpoint, payload, secret, args.timeout)
+            status, body = call_within(args.timeout, lambda: request_json(endpoint, payload, secret, args.timeout))
             entry = (body.get("data") or [{}])[0]
             if entry.get("b64_json"):
                 raw = base64.b64decode(entry["b64_json"])
             elif entry.get("url"):
-                raw = fetch_bytes(entry["url"], secret, base_host, args.timeout)
+                raw = call_within(args.timeout, lambda: fetch_bytes(entry["url"], secret, base_host, args.timeout))
             else:
                 raise ValueError("response has neither b64_json nor url: keys " + ",".join(sorted(entry.keys())))
             got = save_png(raw, png)
