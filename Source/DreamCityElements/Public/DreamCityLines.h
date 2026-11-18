@@ -75,8 +75,10 @@ namespace DreamCity::Lines
 	 * there with its front where the stop is along the lane, held off the lane's ends. The way from each stop to the next is
 	 * the shortest along the lanes and through the junctions, a bus moving over from one lane to the one beside it where it
 	 * must. A stop near no such lane is said, DCT5510, and left out; a line with no way from one of its stops to the next, or
-	 * fewer than two stops, DCT5511, and the line left out; a stop whose vehicle's front stands more than StopMovedSaid along
-	 * its lane from where it is drawn, DCT5706, with why. A pure function of its inputs.
+	 * fewer than two stops, DCT5511, and the line left out; a stop by the other kerb than it is drawn by, its vehicle's front
+	 * more than StopMovedSaid along its road from where it is drawn, or drawn on no road and standing beyond its road's
+	 * sidewalk, DCT5706, with how far, by which kerb, why and where to draw it -- the road it stands by named afterwards, its
+	 * sub-edge the diagnostic's first identity. A pure function of its inputs.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityLinesResult PlanLines(const FDreamCityTraffic& Traffic, const FDreamCityNetwork& Network, const FDreamCityStreets& Streets,
 		TConstArrayView<FDreamCityLineDefinition> Lines, const FDreamCityId& City, bool bKeepRight);

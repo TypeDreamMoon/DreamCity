@@ -1993,12 +1993,18 @@ namespace DreamCity
 			TMap<FDreamCityId, FName> Rings;
 		};
 
-		/** Each road a DCT5209 names, and each road of a junction it names, said where it came from. */
+		/** Each road a DCT5209 names, and each road of a junction it names, said where it came from; and the road a stop a DCT5706
+		 *  says stands by. */
 		void SayWhereTheyCameFrom(FDreamCityLayout& Layout, const FDreamCityDefinition& Definition, const FDreamCityOrigins& Origins)
 		{
 			const FRoadOrigins Where(Layout, Definition, Origins);
 			for (FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
 			{
+				if (const int32 Stood = Diagnostic.Code == TEXT("DCT5706") && Diagnostic.Ids.Num() >= 1 ? Layout.Network.FindSubEdge(Diagnostic.Ids[0]) : INDEX_NONE; Stood != INDEX_NONE)
+				{
+					Diagnostic.Message += FString::Printf(TEXT(" Its road is %s."), *Where.Of(Stood));
+					continue;
+				}
 				const int32 Road = Diagnostic.Code == TEXT("DCT5209") && Diagnostic.Ids.Num() >= 2 ? Layout.Network.FindSubEdge(Diagnostic.Ids[0]) : INDEX_NONE;
 				if (Road == INDEX_NONE)
 				{

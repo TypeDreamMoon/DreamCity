@@ -155,6 +155,12 @@ namespace DreamCityLinesPrivate
 	/** A stop drawn no further than this either side of its road's middle is drawn on neither side, cm. */
 	constexpr double StopSideMiddle = 50.0;
 
+	/** The way a direction in plan points, as a map's: +Y north, +X east. */
+	const TCHAR* CompassOf(const FVector2D& Way)
+	{
+		return FMath::Abs(Way.X) >= FMath::Abs(Way.Y) ? (Way.X >= 0.0 ? TEXT("east") : TEXT("west")) : (Way.Y >= 0.0 ? TEXT("north") : TEXT("south"));
+	}
+
 	/** The way from From to each of To, shortest first: how far, and the tracks taken, From's and its lane's both in. */
 	struct FWay
 	{
@@ -602,66 +608,104 @@ namespace DreamCity::Lines
 				Stop.Title = Line.Stops[Stops[S].Index].Title.IsEmpty() ? StopName.ToString() : Line.Stops[Stops[S].Index].Title;
 				Stop.Lane = Spot.Lane;
 				Stop.Distance = static_cast<float>(Spot.Distance);
-				// A vehicle standing more than half a stop's stretch along its lane from where the stop is drawn: said, with why.
-				if (FMath::Abs(Spot.Distance - Spot.Drawn) > StopMovedSaid)
+				// The kerb of its lane's side abreast of a place along its lane, and the way out from the road there: where people
+				// wait by its doors, and where to draw it to stand where it does.
+				const int32 SubEdge = Network.FindSubEdge(Lane.SubEdge);
+				const bool bRightSide = Lane.bForward == bKeepRight;
+				const bool bRoad = Streets.Roads.IsValidIndex(SubEdge) && Network.SubEdges.IsValidIndex(SubEdge);
+				const double Sidewalk = bRoad ? Network.SubEdges[SubEdge].Sidewalk : 0.0;
+				const auto KerbAt = [&](const double Along, FVector& OutDirection, FVector2D& OutOut)
 				{
-					const FDreamCityLineStopDefinition& Drawn = Line.Stops[Stops[S].Index];
-					const double LaneLength = LengthOf(Lane.Points);
-					FString Why;
-					switch (Spot.Moved)
+					const FVector At = PointAt(Lane.Points, Along, OutDirection);
+					OutOut = (bKeepRight ? FVector2D(-OutDirection.Y, OutDirection.X) : FVector2D(OutDirection.Y, -OutDirection.X)).GetSafeNormal();
+					FVector Kerb = At + FVector(OutOut * Lane.Width * 0.5, 0.0);
+					if (bRoad)
 					{
-					case EMoved::ShortLane:
-						Why = FString::Printf(TEXT("its lane, %.0f m between its junctions, is too short for a vehicle to stand %.0f m past its start and %.0f m before its end, so it stands with its back %.0f m past the start"),
-							LaneLength / 100.0, StopFromStart / 100.0, StopBeforeEnd / 100.0, StopBackClear / 100.0);
-						break;
-					case EMoved::NearStart:
-						Why = FString::Printf(TEXT("it is drawn within %.0f m of its lane's start, the junction there"), StopFromStart / 100.0);
-						break;
-					case EMoved::NearEnd:
-						Why = FString::Printf(TEXT("it is drawn within %.0f m of its lane's end, the junction there"), StopBeforeEnd / 100.0);
-						break;
-					case EMoved::PastEnd:
-						Why = TEXT("it is drawn past its lane's end, in the junction there");
-						break;
-					default:
-						Why = TEXT("its lane leaves it no nearer");
-						break;
+						const FDreamCityRoadStrip& Carriageway = Streets.Roads[SubEdge].Carriageway;
+						const FOnLine Edge = Nearest(bRightSide ? Carriageway.Right : Carriageway.Left, FVector2D(At));
+						if (Edge.Off < Unreached)
+						{
+							Kerb = Edge.Point;
+						}
 					}
-					if (Spot.Moved == EMoved::PastEnd && LaneLength < StopFromStart + StopBeforeEnd)
-					{
-						Why += FString::Printf(TEXT(", and the lane, %.0f m between its junctions, is too short for a vehicle to stand %.0f m past its start and %.0f m before its end"),
-							LaneLength / 100.0, StopFromStart / 100.0, StopBeforeEnd / 100.0);
-					}
+					return Kerb;
+				};
+				// A vehicle standing by another side of its road than the stop is drawn on, or more than half a stop's stretch along
+				// it from there, or the stop drawn on no road and standing beyond its road's sidewalk from there: said, how far it
+				// stands, by which road's kerb and why, and where to draw it.
+				{
+					const FStop& Of = Stops[S];
+					const FDreamCityLineStopDefinition& Drawn = Line.Stops[Of.Index];
 					FVector Way;
+					FVector2D Outward;
 					const FVector Front = PointAt(Lane.Points, Spot.Distance, Way);
-					Result.Diagnostics.Add(Warning(TEXT("DCT5706"), Drawn.Position, FString::Printf(TEXT("line %s: stop %s, drawn at (%.0f m, %.0f m), stands %.0f m along its road from there, a vehicle's front at (%.1f m, %.1f m): %s. Draw it where it stands, or where its road between two junctions is %.0f m long and more."),
-						*LineName, *Drawn.Name.ToString(), Drawn.At.X / 100.0, Drawn.At.Y / 100.0, FMath::Abs(Spot.Distance - Spot.Drawn) / 100.0, Front.X / 100.0, Front.Y / 100.0, *Why,
-						(StopFromStart + StopBeforeEnd) / 100.0)));
+					const FVector FrontKerb = KerbAt(Spot.Distance, Way, Outward);
+					const FVector2D Along2D = FVector2D(Way).GetSafeNormal();
+					const FVector2D FromFront = Drawn.At - FVector2D(Front);
+					const double Along = FMath::Abs(FVector2D::DotProduct(FromFront, Along2D));
+					const double Across = FMath::Abs(FVector2D::CrossProduct(Along2D, FromFront));
+					const bool bOtherSide = Of.Road != INDEX_NONE && Of.Side != 0 && Spot.Side != Of.Side;
+					const bool bOffRoad = Of.Road == INDEX_NONE && (Along > StopMovedSaid || Across > Lane.Width * 0.5 + Sidewalk + 1.0);
+					if (bOtherSide || bOffRoad || Along > StopMovedSaid)
+					{
+						const double LaneLength = LengthOf(Lane.Points);
+						TArray<FString> Why;
+						if (Of.Road == INDEX_NONE)
+						{
+							Why.Add(TEXT("it is drawn on no road's carriageway or sidewalk beside a lane of it, so it stands by the road near it that makes its line's round shortest"));
+						}
+						if (bOtherSide)
+						{
+							Why.Add(Of.bSideHasLane
+								? FString::Printf(TEXT("it is drawn by its road's %s kerb, and no way round its line runs with it there"), CompassOf(-Outward))
+								: FString::Printf(TEXT("it is drawn by its road's %s kerb, and its road's traffic runs one way, by its %s kerb"), CompassOf(-Outward), CompassOf(Outward)));
+						}
+						if (Along > StopMovedSaid)
+						{
+							switch (Spot.Moved)
+							{
+							case EMoved::ShortLane:
+								Why.Add(FString::Printf(TEXT("its lane, %.0f m between its junctions, is too short for a vehicle to stand %.0f m past its start and %.0f m before its end, so it stands with its back %.0f m past the start"),
+									LaneLength / 100.0, StopFromStart / 100.0, StopBeforeEnd / 100.0, StopBackClear / 100.0));
+								break;
+							case EMoved::NearStart:
+								Why.Add(FString::Printf(TEXT("it is drawn within %.0f m of its lane's start, the junction there"), StopFromStart / 100.0));
+								break;
+							case EMoved::NearEnd:
+								Why.Add(FString::Printf(TEXT("it is drawn within %.0f m of its lane's end, the junction there"), StopBeforeEnd / 100.0));
+								break;
+							case EMoved::PastEnd:
+								Why.Add(LaneLength < StopFromStart + StopBeforeEnd
+									? FString::Printf(TEXT("it is drawn past its lane's end, in the junction there, and the lane, %.0f m between its junctions, is too short for a vehicle to stand %.0f m past its start and %.0f m before its end"),
+										LaneLength / 100.0, StopFromStart / 100.0, StopBeforeEnd / 100.0)
+									: FString(TEXT("it is drawn past its lane's end, in the junction there")));
+								break;
+							default:
+								if (Of.Road != INDEX_NONE)
+								{
+									Why.Add(TEXT("its lane leaves it no nearer"));
+								}
+								break;
+							}
+						}
+						const bool bShort = Along > StopMovedSaid && (Spot.Moved == EMoved::ShortLane || (Spot.Moved == EMoved::PastEnd && LaneLength < StopFromStart + StopBeforeEnd));
+						const FVector2D Here = FVector2D(FrontKerb) + Outward * Sidewalk * 0.5;
+						FDreamCityDiagnostic Said = Warning(TEXT("DCT5706"), Drawn.Position, FString::Printf(TEXT("line %s: stop %s, drawn at (%.0f m, %.0f m), stands %.0f m from there, a vehicle's front at (%.1f m, %.1f m) by its road's %s kerb: %s. Draw it on the sidewalk of the road and the side it stands by, about (%.0f m, %.0f m)%s."),
+							*LineName, *Drawn.Name.ToString(), Drawn.At.X / 100.0, Drawn.At.Y / 100.0, FVector2D::Distance(Drawn.At, FVector2D(Front)) / 100.0, Front.X / 100.0, Front.Y / 100.0,
+							CompassOf(Outward), *FString::Join(Why, TEXT("; ")), Here.X / 100.0, Here.Y / 100.0,
+							bShort ? *FString::Printf(TEXT(", or where its road between two junctions is %.0f m long and more"), (StopFromStart + StopBeforeEnd) / 100.0) : TEXT("")));
+						Said.Ids = { Lane.SubEdge };
+						Result.Diagnostics.Add(MoveTemp(Said));
+					}
 				}
 				// Its doors a little behind its front; the kerb beside them on the side traffic keeps to, and people waiting
 				// a little in from it.
 				FVector Direction;
-				const FVector Doors = PointAt(Lane.Points, FMath::Max(Spot.Distance - 300.0, 0.0), Direction);
+				FVector2D Out2D;
+				const FVector Kerb = KerbAt(FMath::Max(Spot.Distance - 300.0, 0.0), Direction, Out2D);
 				Stop.Direction = Direction;
-				const FVector2D Out2D = (bKeepRight ? FVector2D(-Direction.Y, Direction.X) : FVector2D(Direction.Y, -Direction.X)).GetSafeNormal();
-				const int32 SubEdge = Network.FindSubEdge(Lane.SubEdge);
-				const bool bRightSide = Lane.bForward == bKeepRight;
-				FVector Kerb = Doors + FVector(Out2D * Lane.Width * 0.5, 0.0);
-				double Sidewalk = 0.0;
-				double KerbHeight = 0.0;
-				if (Streets.Roads.IsValidIndex(SubEdge) && Network.SubEdges.IsValidIndex(SubEdge))
-				{
-					const FDreamCityRoadStrip& Carriageway = Streets.Roads[SubEdge].Carriageway;
-					const FOnLine Edge = Nearest(bRightSide ? Carriageway.Right : Carriageway.Left, FVector2D(Doors));
-					if (Edge.Off < Unreached)
-					{
-						Kerb = Edge.Point;
-					}
-					Sidewalk = Network.SubEdges[SubEdge].Sidewalk;
-					KerbHeight = Streets.KerbOf(SubEdge, bRightSide);
-				}
 				Stop.Kerb = Kerb;
-				Stop.Waiting = Kerb + FVector(Out2D * (Sidewalk > 0.0 ? FMath::Min(WaitIn, Sidewalk * 0.5) : 0.0), KerbHeight);
+				Stop.Waiting = Kerb + FVector(Out2D * (Sidewalk > 0.0 ? FMath::Min(WaitIn, Sidewalk * 0.5) : 0.0), bRoad ? Streets.KerbOf(SubEdge, bRightSide) : 0.0);
 				FDreamCityLineLeg& Leg = Out.Legs.AddDefaulted_GetRef();
 				const FWay& Way = Ways[S][Chosen[S]][Chosen[(S + 1) % Count]];
 				Leg.Tracks = Way.Tracks;
