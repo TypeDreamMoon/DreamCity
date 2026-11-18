@@ -259,9 +259,13 @@ namespace DreamCity
 		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>());
 
 	/** The words LetterSigns writes on a lot's signs, each in its face and along a line or upright as the sign writes it, added
-	 *  to Out: what its city's atlas of words is drawn of. */
+	 *  to Out: what its city's atlas of words is drawn of; and, to OutMaterials, each with what it is drawn in. */
 	DREAMCITYELEMENTS_API void SignWordsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
-		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out);
+		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials = nullptr);
+
+	/** Signs' quads and ads' pictures that read their words from their city's atlas drawn in the city's own children of their
+	 *  materials (FDreamCityExpansion::WordMaterials): the rest as they are. */
+	DREAMCITYELEMENTS_API void UseWordMaterials(TArrayView<FDreamCityLetters> Letters, TArrayView<FDreamCityAdvert> Adverts, TConstArrayView<FDreamCityWordMaterial> Materials);
 
 	/**
 	 * A lot's building made from what its city's asset keeps: expanded with the grammar it names and that grammar's kit,

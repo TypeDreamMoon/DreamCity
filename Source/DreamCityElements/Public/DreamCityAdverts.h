@@ -76,9 +76,9 @@ namespace DreamCity::Adverts
 		DreamCity::Words::FWord& Out);
 
 	/** The words written over the pictures of the ads' faces among Points as Choose chooses them for Shop's brand, added to Out:
-	 *  what its city's atlas of words is drawn of. */
+	 *  what its city's atlas of words is drawn of; and, to OutMaterials, what every picture among them is drawn in. */
 	DREAMCITYELEMENTS_API void WordsOf(TConstArrayView<FDreamCityGrammarPoint> Points, const FDreamCityBrand* Shop, TConstArrayView<FDreamCityAdverts> Tables,
-		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out);
+		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<FString>* OutMaterials = nullptr);
 
 	/** The pictures on a lot's ads' faces among Points: chosen, its shops' brand (DreamCity::Brands) the one Shop shows, and
 	 *  drawn, in their order, their words of Cells read from its city's atlas of words. */

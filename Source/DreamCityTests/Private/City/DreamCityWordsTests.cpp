@@ -16,6 +16,7 @@
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Engine/Texture2D.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
@@ -411,13 +412,24 @@ bool FDreamCityWordsLeftTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("said once, a warning, naming every word left: %s"), Said.IsEmpty() ? TEXT("nothing") : *Said[0].Message),
 		bNamed && Said[0].Severity == EDreamCityDiagnosticSeverity::Warning && Said[0].Count == Built.Words.Left.Num());
 
-	// The words it has written as quads of their cells, the rest as triangles; what grows again the same.
-	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	// The words it has written as quads of their cells, in its own child of their neon beside it, the rest as triangles in the
+	// neon itself; what grows again the same.
+	const FString Asset = TEXT("/Temp/DreamCityWords/Small_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(CreatePackage(*Asset), *FPackageName::GetShortName(Asset), RF_Public | RF_Standalone));
 	DreamCity::Project::Bake(Compiled, Built, *Data, [](const FString&) { return false; });
 	TestEqual(TEXT("its asset keeps the atlas's words"), Data->Expansion.Words.Num(), 64);
-	const FDreamCitySurfaceMesh* Quads = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface)
+	const FString Child = Asset + TEXT("_Words_MI_NeonWhite");
+	TestTrue(TEXT("its quads' neon its own child's"), Data->Expansion.WordMaterials.Num() == 1 && Data->Expansion.WordMaterials[0].Material == DreamCity::SignLettersMaterial
+		&& Data->Expansion.WordMaterials[0].Words == Child);
+#if WITH_EDITOR
+	const UMaterialInstanceConstant* Made = FindObject<UMaterialInstanceConstant>(nullptr, *(Child + TEXT(".") + FPackageName::GetShortName(Child)));
+	UTexture* Reads = nullptr;
+	TestTrue(TEXT("made beside it, of the neon, reading its atlas"), Made && Made->Parent && Made->Parent->GetPathName().StartsWith(DreamCity::SignLettersMaterial)
+		&& Made->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Reads, true) && Reads && Reads == Data->WordAtlas.Get());
+#endif
+	const FDreamCitySurfaceMesh* Quads = Data->Surfaces.FindByPredicate([&Child](const FDreamCitySurfaceMesh& Surface)
 	{
-		return Surface.Material == DreamCity::SignLettersMaterial && Surface.ExtraUVChannels == 2;
+		return Surface.Material == Child && Surface.ExtraUVChannels == 2;
 	});
 	const FDreamCitySurfaceMesh* Triangles = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface)
 	{
@@ -436,6 +448,24 @@ bool FDreamCityWordsLeftTest::RunTest(const FString& Parameters)
 	}
 	const TArray<FDreamCitySurfaceMesh> Baked = Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
 	TestTrue(TEXT("grown again, the bake's"), DreamCityTests::SameSurfaces(Surfaces, Baked));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsMaterialsTest, "DreamCity.Words.ACitysOwnMaterialsForItsWordsAreNamedBesideIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsMaterialsTest::RunTest(const FString& Parameters)
+{
+	// Each material once, sorted, its child beside the city named for it; two of one name told apart; none for no city.
+	const TArray<FDreamCityWordMaterial> Made = MaterialsOf(TEXT("/Game/DreamCity/Island"),
+		{ TEXT("/Game/Ads/MI_Ads_Back"), TEXT("/DreamCity/Kits/Materials/MI_NeonBrand"), TEXT("/DreamCity/Ads/MI_Ads_Back"), TEXT("/Game/Ads/MI_Ads_Back") });
+	const TArray<FString> Children = { TEXT("/Game/DreamCity/Island_Words_MI_Ads_Back"), TEXT("/Game/DreamCity/Island_Words_MI_NeonBrand"),
+		TEXT("/Game/DreamCity/Island_Words_MI_Ads_Back_2") };
+	TestTrue(TEXT("each once, sorted, beside the city, a second of a name its _2"), Made.Num() == 3 && Made[0].Material == TEXT("/DreamCity/Ads/MI_Ads_Back")
+		&& Made[0].Words == Children[0] && Made[1].Words == Children[1] && Made[2].Material == TEXT("/Game/Ads/MI_Ads_Back") && Made[2].Words == Children[2]);
+	TestEqual(TEXT("a material's own child"), MaterialFor(Made, TEXT("/Game/Ads/MI_Ads_Back")), Children[2]);
+	TestEqual(TEXT("one it has none of, itself"), MaterialFor(Made, TEXT("/Game/M_Other")), FString(TEXT("/Game/M_Other")));
+	TestTrue(TEXT("no city, none"), MaterialsOf(FString(), { TEXT("/Game/Ads/MI_Ads_Back") }).IsEmpty());
 	return true;
 }
 

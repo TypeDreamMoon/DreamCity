@@ -7,6 +7,7 @@
 #include "HAL/FileManager.h"
 #include "Hash/CityHash.h"
 #include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 
@@ -256,6 +257,40 @@ namespace DreamCity::Words
 		{
 			return Cell.bUpright == Word.bUpright && Cell.Text.Equals(Word.Text, ESearchCase::CaseSensitive) && Cell.Font.Equals(Word.Font, ESearchCase::CaseSensitive);
 		});
+	}
+
+	TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, const TConstArrayView<FString> Materials)
+	{
+		TArray<FDreamCityWordMaterial> Out;
+		if (City.IsEmpty())
+		{
+			return Out;
+		}
+		TArray<FString> Sorted(Materials);
+		Sorted.Sort();
+		TSet<FString> Taken;
+		for (const FString& Material : Sorted)
+		{
+			if (Material.IsEmpty() || Out.ContainsByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; }))
+			{
+				continue;
+			}
+			const FString Base = City + TEXT("_Words_") + FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(Material));
+			FString Child = Base;
+			for (int32 Next = 2; Taken.Contains(Child); ++Next)
+			{
+				Child = FString::Printf(TEXT("%s_%d"), *Base, Next);
+			}
+			Taken.Add(Child);
+			Out.Add({ Material, Child });
+		}
+		return Out;
+	}
+
+	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material)
+	{
+		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; });
+		return Found ? Found->Words : Material;
 	}
 
 	FVector2D CellBox(const bool bUpright)

@@ -531,16 +531,44 @@ namespace DreamCity
 	}
 
 	void SignWordsOf(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out)
+		const TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials)
 	{
 		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
 		const FString Font = Brand ? Brands::FontFile(Brand->Font) : Lettering::DefaultFont();
 		for (const FDreamCityGrammarPoint& Point : Points)
 		{
 			DreamCity::Words::FWord Word;
-			if (SignWordAt(Lot, Point, Words, Brand, Font, Word))
+			if (!SignWordAt(Lot, Point, Words, Brand, Font, Word))
 			{
-				Out.AddUnique(MoveTemp(Word));
+				continue;
+			}
+			// What LetterSigns draws it in.
+			if (OutMaterials)
+			{
+				OutMaterials->AddUnique({ Word, !Point.Material.IsNone() ? Point.Material.ToString() : FString(Brand ? BrandLettersMaterial : SignLettersMaterial) });
+			}
+			Out.AddUnique(MoveTemp(Word));
+		}
+	}
+
+	void UseWordMaterials(const TArrayView<FDreamCityLetters> Letters, const TArrayView<FDreamCityAdvert> Adverts, const TConstArrayView<FDreamCityWordMaterial> Materials)
+	{
+		if (Materials.IsEmpty())
+		{
+			return;
+		}
+		for (FDreamCityLetters& Sign : Letters)
+		{
+			if (Sign.Cell.IsSet())
+			{
+				Sign.Material = DreamCity::Words::MaterialFor(Materials, Sign.Material);
+			}
+		}
+		for (FDreamCityAdvert& Advert : Adverts)
+		{
+			if (Advert.bWordsLaid)
+			{
+				Advert.Material = DreamCity::Words::MaterialFor(Materials, Advert.Material);
 			}
 		}
 	}
@@ -567,6 +595,7 @@ namespace DreamCity
 		Building.Polygons = MoveTemp(Expanded.Polygons);
 		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, nullptr, Expansion.Words);
 		Building.Adverts = Adverts::AdvertSigns(Lot, Expanded.Points, Expansion.Adverts, Expansion.Brands, nullptr, Expansion.Words);
+		UseWordMaterials(Building.Letters, Building.Adverts, Expansion.WordMaterials);
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
 		return Building;
 	}

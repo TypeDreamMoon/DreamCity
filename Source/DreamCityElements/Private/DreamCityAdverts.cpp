@@ -279,7 +279,7 @@ namespace DreamCity::Adverts
 	}
 
 	void WordsOf(const TConstArrayView<FDreamCityGrammarPoint> Points, const FDreamCityBrand* Shop, const TConstArrayView<FDreamCityAdverts> Tables,
-		const TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out)
+		const TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<FString>* OutMaterials)
 	{
 		if (Tables.IsEmpty())
 		{
@@ -288,6 +288,10 @@ namespace DreamCity::Adverts
 		const TArray<FDreamCityAdPick> Picks = Choose(Points, Shop, Tables, Brands);
 		for (int32 Index = 0; Index < Points.Num(); ++Index)
 		{
+			if (OutMaterials && IsPicked(Picks[Index], Tables))
+			{
+				OutMaterials->AddUnique(MaterialOf(Tables[Picks[Index].Table], Points[Index].Lit));
+			}
 			DreamCity::Words::FWord Word;
 			if (WordOf(Points[Index], Picks[Index], Tables, Brands, Word))
 			{

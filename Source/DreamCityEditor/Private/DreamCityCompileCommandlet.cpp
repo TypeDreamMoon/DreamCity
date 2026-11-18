@@ -374,11 +374,21 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	{
 		return 1;
 	}
-	// And its atlas of words beside it, where the bake drew it again.
+	// And its atlas of words beside it, where the bake drew it again, and its own children of the materials its words are
+	// drawn in; what it no longer uses of them taken away, where nothing else refers to it.
 	if (UTexture2D* Atlas = Data->WordAtlas.Get(); Atlas && Atlas->GetOutermost()->IsDirty() && !SaveAsset(*Atlas))
 	{
 		return 1;
 	}
+	for (const FDreamCityWordMaterial& Each : Data->Expansion.WordMaterials)
+	{
+		UObject* Child = FindObject<UObject>(nullptr, *(Each.Words + TEXT(".") + FPackageName::GetShortName(Each.Words)));
+		if (Child && Child->GetOutermost()->IsDirty() && !SaveAsset(*Child))
+		{
+			return 1;
+		}
+	}
+	DreamCityEditor::DropUnusedWords(*Data);
 	// Where each override's lot or piece now stands, for a later compile that no longer makes it to find one like it there.
 	if (Overrides && Overrides->GetOutermost() != GetTransientPackage() && DreamCity::Project::AnchorOverrides(Built, *Overrides) > 0)
 	{
@@ -416,6 +426,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			}
 			return 1;
 		}
+		DreamCityEditor::DropUnusedWords(*Data);
 	}
 	// A map never saved has no file to save to yet: written first, by hand, then everything else.
 	bool bSaved = true;

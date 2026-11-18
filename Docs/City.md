@@ -1287,7 +1287,16 @@ one layout. The quad draws the word where its triangles would have drawn it
 The editor's bake keeps the atlas beside the city's asset, `<asset>_Words` (`UDreamCityData::WordAtlas`), one channel, and
 draws it again only when what it is drawn from has changed -- its words, their faces' files, the cells' sides and how it is
 drawn (`DreamCity::Words::Fingerprint`, `UDreamCityData::WordAtlasFingerprint`;
-`DreamCity.Words.ACitysAtlasIsKeptBesideItAndDrawnAgainOnlyWhenItsWordsChange`). The asset keeps the atlas's words
+`DreamCity.Words.ACitysAtlasIsKeptBesideItAndDrawnAgainOnlyWhenItsWordsChange`). The materials its words are drawn in are
+shared, its tables' and the kits', and cannot read one city's atlas: beside the atlas the bake keeps the city's own child of
+each one that does -- a sign's whose word has a cell, and every picture of a city with an atlas -- `<asset>_Words_<material>`,
+setting only its `WordsAtlas`, and the quads and pictures are drawn in those
+(`FDreamCityExpansion::WordMaterials`, `DreamCity::Words::MaterialsOf`;
+`DreamCity.Words.ACitysOwnMaterialsForItsWordsAreNamedBesideIt`). Baked again with other words, the editor takes away those it
+no longer uses -- and the atlas, where it keeps none -- unless something else, loaded or on disk, refers to them, and then
+after a later bake (`DreamCityEditor::DropUnusedWords`;
+`DreamCity.Editor.Words.ACityBakedAgainWithOtherWordsKeepsBesideItOnlyWhatItUses`). None of these are the plugin's: they go
+with the project's content, as the city's asset does. The asset keeps the atlas's words
 (`FDreamCityExpansion::Words`), so a lot grown again writes the quads the bake wrote. A lot whose signs or ads write words is
 baked again when the atlas changes. An asset baked before there were atlases keeps the triangles it was baked with, and grows
 them. Data version 42.

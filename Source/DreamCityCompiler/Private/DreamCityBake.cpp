@@ -22,6 +22,7 @@
 #include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
 #include "Algo/Reverse.h"
+#include "Hash/CityHash.h"
 #include "Misc/ScopeExit.h"
 
 namespace DreamCityBakePrivate
@@ -191,15 +192,18 @@ namespace DreamCityBakePrivate
 	 *  made pieces of into Made too, each by its piece, and the meshes it made them of into MadeOf. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
 		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts, const TConstArrayView<FDreamCityWordCell> Cells, FString& OutMissing,
-		TArray<FString>* MadeOf = nullptr)
+		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts, const TConstArrayView<FDreamCityWordCell> Cells,
+		const TConstArrayView<FDreamCityWordMaterial> WordMaterials, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
-		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells));
-		Target.AddAdverts(DreamCity::Adverts::AdvertSigns(Lot, Building.Points, Adverts, Brands, &OutMissing, Cells));
+		TArray<FDreamCityLetters> Letters = DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells);
+		TArray<FDreamCityAdvert> Pictures = DreamCity::Adverts::AdvertSigns(Lot, Building.Points, Adverts, Brands, &OutMissing, Cells);
+		DreamCity::UseWordMaterials(Letters, Pictures, WordMaterials);
+		Target.AddLetters(Letters);
+		Target.AddAdverts(Pictures);
 		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists, Building.Deforms))
 		{
 			if (Piece.Clip.IsEmpty() && !Piece.Bend)
@@ -602,7 +606,17 @@ namespace DreamCity::Project
 		// The words its signs and ads write that its atlas of words has: written as quads of their cells; and what the atlas is
 		// drawn from, for the lots that write any.
 		const TConstArrayView<FDreamCityWordCell> Cells = Built.Words.Cells;
-		const uint64 WordsPrint = Cells.IsEmpty() ? 0 : DreamCity::Words::Fingerprint(Cells);
+		// And the city's own children of the materials they are drawn in, beside its asset, which read its atlas: none for an
+		// asset in no package of its own.
+		const UPackage* Owner = Out.GetOutermost();
+		const TArray<FDreamCityWordMaterial> WordMaterials = Cells.IsEmpty() || !Owner || Owner == GetTransientPackage() ? TArray<FDreamCityWordMaterial>()
+			: DreamCity::Words::MaterialsOf(Owner->GetName(), Built.WordMaterials);
+		uint64 WordsPrint = Cells.IsEmpty() ? 0 : DreamCity::Words::Fingerprint(Cells);
+		for (const FDreamCityWordMaterial& Each : WordMaterials)
+		{
+			const FTCHARToUTF8 Utf8(*(Each.Material + TEXT('|') + Each.Words));
+			WordsPrint = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), WordsPrint);
+		}
 		FString SignsMissing;
 		// The lots of a city baked again and again mostly come out as they did: what baking each one reads is boiled down
 		// to a fingerprint, and a lot with the fingerprint it had is taken as it was.
@@ -631,7 +645,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, AdvertTables, Cells, SignsMissing);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, AdvertTables, Cells, WordMaterials, SignsMissing);
 				continue;
 			}
 
@@ -657,7 +671,7 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, AdvertTables, Cells, SignsMissing, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, AdvertTables, Cells, WordMaterials, SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -874,6 +888,7 @@ namespace DreamCity::Project
 				FDreamCityAdvert Advert;
 				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing, Cells))
 				{
+					DreamCity::UseWordMaterials({}, MakeArrayView(&Advert, 1), WordMaterials);
 					Streets.AddAdverts({ Advert });
 					Point.AdTable = Picks[Index].Table;
 					Point.Ad = Picks[Index].Ad;
@@ -924,6 +939,7 @@ namespace DreamCity::Project
 				FDreamCityAdvert Advert;
 				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing, Cells))
 				{
+					DreamCity::UseWordMaterials({}, MakeArrayView(&Advert, 1), WordMaterials);
 					Streets.AddAdverts({ Advert });
 					Point.AdTable = Picks[Index].Table;
 					Point.Ad = Picks[Index].Ad;
@@ -1050,8 +1066,11 @@ namespace DreamCity::Project
 		Out.Expansion.Brands = Brands;
 		Out.Expansion.Adverts = AdvertTables;
 		Out.Expansion.Words = Built.Words.Cells;
-		// Its atlas of words beside it, drawn again where what it is drawn of changed.
+		Out.Expansion.WordMaterials = WordMaterials;
+		// Its atlas of words beside it, drawn again where what it is drawn of changed, and its own children of the materials
+		// its words are drawn in, reading it.
 		KeepWordAtlas(Out, Built.Words);
+		KeepWordMaterials(Out);
 		Out.Expansion.Sort();
 		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground
 		// taken out of the lots' pieces and the dressing's, and kept by identity, so that a lot grown again lays none of it

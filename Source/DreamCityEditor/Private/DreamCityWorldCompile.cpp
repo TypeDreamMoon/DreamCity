@@ -491,6 +491,8 @@ namespace DreamCityEditor
 		Actor.City = Data;
 		// Only what changed is drawn again: a spline dragged redraws the squares round it.
 		Actor.Redraw();
+		// What it kept for its words and no longer uses, where nothing else refers to it.
+		DropUnusedWords(*Data);
 		Record.Seconds = FPlatformTime::Seconds() - Started;
 		Compiled.Broadcast(Actor);
 
@@ -525,6 +527,8 @@ namespace DreamCityEditor
 			OpenHandEdits();
 			return;
 		}
+		// The cells' meshes now read what it uses for its words: what it no longer uses, nothing else refers to.
+		DropUnusedWords(*Actor.City);
 		if (bQuiet)
 		{
 			UE_LOG(LogDreamCity, Log, TEXT("Baked %s again into %d cells (%d new, %d removed, %d unchanged)"), *Actor.City->City, LastBake.Cells, LastBake.Added, LastBake.Removed, LastBake.Unchanged);

@@ -431,6 +431,12 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FDreamCityWordCell> Words;
 
+	/** The materials its words are drawn in from its atlas, each with the city's own child of it that reads the atlas
+	 *  (DreamCity::Words::MaterialsOf), sorted: what a quad of a sign's words, or an ad's picture that draws its word, is
+	 *  drawn in instead. Empty for a city of none, or baked into no package of its own. */
+	UPROPERTY()
+	TArray<FDreamCityWordMaterial> WordMaterials;
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;

@@ -5,6 +5,7 @@
 #include "DreamCityLevelFingerprint.h"
 #include "DreamCityLog.h"
 #include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "DreamCityLevelPlots.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityLevelZones.h"
@@ -316,5 +317,57 @@ namespace DreamCity::Project
 #else
 		return nullptr;
 #endif
+	}
+
+	int32 KeepWordMaterials(UDreamCityData& Data)
+	{
+		int32 Kept = 0;
+#if WITH_EDITOR
+		UTexture2D* Atlas = Data.WordAtlas.Get();
+		for (const FDreamCityWordMaterial& Each : Data.Expansion.WordMaterials)
+		{
+			UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Each.Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!Parent)
+			{
+				UE_LOG(LogDreamCity, Warning, TEXT("%s draws words, but cannot be loaded: %s is not made"), *Each.Material, *Each.Words);
+				continue;
+			}
+			const FString Name = FPackageName::GetShortName(Each.Words);
+			const FString ObjectPath = Each.Words + TEXT(".") + Name;
+			UMaterialInstanceConstant* Child = FindObject<UMaterialInstanceConstant>(nullptr, *ObjectPath);
+			if (!Child && FPackageName::DoesPackageExist(Each.Words))
+			{
+				Child = LoadObject<UMaterialInstanceConstant>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+			const bool bNew = Child == nullptr;
+			if (bNew)
+			{
+				UPackage* Package = CreatePackage(*Each.Words);
+				Package->FullyLoad();
+				Child = NewObject<UMaterialInstanceConstant>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+			}
+			UTexture* Reads = nullptr;
+			const bool bReads = Child->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Reads, /*bOveriddenOnly=*/true);
+			if (!bNew && Child->Parent == Parent && bReads && Reads == Atlas)
+			{
+				continue;
+			}
+			Child->PreEditChange(nullptr);
+			Child->SetParentEditorOnly(Parent);
+			Child->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
+			Child->PostEditChange();
+			Child->MarkPackageDirty();
+			if (bNew)
+			{
+				FAssetRegistryModule::AssetCreated(Child);
+			}
+			++Kept;
+		}
+		if (Kept > 0)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("Made or set again %d of the %d materials %s draws its words in"), Kept, Data.Expansion.WordMaterials.Num(), *Data.GetOutermost()->GetName());
+		}
+#endif
+		return Kept;
 	}
 }

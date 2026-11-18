@@ -40,8 +40,32 @@ struct DREAMCITYELEMENTS_API FDreamCityWordCell
 	FVector2f Size = FVector2f::ZeroVector;
 };
 
+/** A material a city's words are drawn in, and the city's own child of it, "<city>_Words_<its name>" beside the city's asset,
+ *  which reads the city's atlas of words: what its signs' quads and its ads' pictures are drawn in instead. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityWordMaterial
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Material;
+
+	UPROPERTY()
+	FString Words;
+};
+
 namespace DreamCity::Words
 {
+	/** What a city's own child of a material its words are drawn in reads its atlas as. */
+	inline const TCHAR* const AtlasParameter = TEXT("WordsAtlas");
+
+	/** The city's own children of Materials, each "<City>_Words_<its name>" beside the city's asset at the package City --
+	 *  "_2", "_3" after a name an earlier one took -- sorted by material. None for a city of no package. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, TConstArrayView<FString> Materials);
+
+	/** What a city draws Material's words in, by its Materials: its own child of it, or Material where it has none. */
+	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material);
+
 	/** A cell's sides, texels -- a word along a line Long wide and Short high, an upright one Short wide and Long high --
 	 *  cells laid on a grid Short square; how far either side of a glyph's edge its distance runs, texels; and how much
 	 *  finer the glyphs are drawn than the cell before their distance is taken. */

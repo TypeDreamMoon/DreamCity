@@ -2467,7 +2467,7 @@ namespace DreamCity::Project
 
 		// The words its signs and its ads write, each drawn once in its atlas of words; those it has no room for said once, by
 		// name, at its Brands -- or its Adverts, or the top of the .dct.
-		Out.Words = LayWords(City, Out);
+		Out.Words = LayWords(City, Out, &Out.WordMaterials);
 		if (!Out.Words.Left.IsEmpty())
 		{
 			TArray<FString> Named;
@@ -2518,32 +2518,57 @@ namespace DreamCity::Project
 			: DreamCity::Adverts::TablesOf(City.Definition.Adverts, City.Definition.Brands, [&City](const FName Name) { return City.Grammars.Find(Name); });
 	}
 
-	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built)
+	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)
 	{
+		using DreamCity::Words::FWord;
 		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
 		const TArray<FDreamCityAdverts> Tables = AdvertsOf(City, Brands);
 		const TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Built.Layout);
 		// Each lot's, and each street's, apart, then all of them in order: the same whatever runs them.
 		const int32 Lots = FMath::Min(Built.Buildings.Num(), Built.Layout.Lots.Num());
-		TArray<TArray<DreamCity::Words::FWord>> Each;
+		TArray<TArray<FWord>> Each;
+		TArray<TArray<TPair<FWord, FString>>> Signs;
+		TArray<TArray<FString>> Pictures;
 		Each.SetNum(Lots + Built.Streets.Num());
+		Signs.SetNum(Each.Num());
+		Pictures.SetNum(Each.Num());
 		ParallelFor(Each.Num(), [&](const int32 Index)
 		{
 			if (Index < Lots)
 			{
 				const FDreamCityLot& Lot = Built.Layout.Lots[Index];
 				const TConstArrayView<FDreamCityGrammarPoint> Points = Built.Buildings[Index].Points;
-				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, Each[Index]);
-				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index]);
+				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, Each[Index], &Signs[Index]);
+				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index], &Pictures[Index]);
 				return;
 			}
-			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index]);
+			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index]);
 		});
-		TArray<DreamCity::Words::FWord> All;
-		for (const TArray<DreamCity::Words::FWord>& Words : Each)
+		TArray<FWord> All;
+		for (const TArray<FWord>& Words : Each)
 		{
 			All.Append(Words);
 		}
-		return DreamCity::Words::Lay(All);
+		DreamCity::Words::FAtlas Laid = DreamCity::Words::Lay(All);
+		// What reads the atlas: the signs whose words it has, and, where it has any, every picture -- each table keeps one
+		// layout of surface, its faces with words and without alike.
+		if (OutMaterials)
+		{
+			TSet<FString> Materials;
+			for (int32 Index = 0; Index < Each.Num() && !Laid.Cells.IsEmpty(); ++Index)
+			{
+				for (const TPair<FWord, FString>& Sign : Signs[Index])
+				{
+					if (DreamCity::Words::Find(Laid.Cells, Sign.Key))
+					{
+						Materials.Add(Sign.Value);
+					}
+				}
+				Materials.Append(Pictures[Index]);
+			}
+			*OutMaterials = Materials.Array();
+			OutMaterials->Sort();
+		}
+		return Laid;
 	}
 }
