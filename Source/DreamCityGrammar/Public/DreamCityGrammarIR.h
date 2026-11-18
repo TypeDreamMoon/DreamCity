@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityExpr.h"
 #include "DreamCityFit.h"
+#include "DreamCityKit.h"
 #include "DreamCityGrammarIR.generated.h"
 
 /**
@@ -18,10 +19,14 @@
 namespace DreamCity::GrammarIR
 {
 	/** Bumped whenever the meaning of the data below changes, so a stale compiled grammar is rebuilt, not misread. */
-	inline constexpr int32 FormatVersion = 1;
+	inline constexpr int32 FormatVersion = 2;
 
 	/** Scopes nest at most this deep; recursion past it stops with a diagnostic. */
 	inline constexpr int32 DefaultMaxDepth = 64;
+
+	/** How wide a walk() is to stay clear at the least where it says not, and how far apart along it it is looked across, cm. */
+	inline constexpr double WalkMin = 120.0;
+	inline constexpr double WalkStep = 50.0;
 }
 
 /** What a face of a mass is, for comp(Faces): the footprint edge categories, plus a mass's top and bottom; and on a
@@ -122,6 +127,29 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSplit
 	TArray<int32> Overrides;
 };
 
+/**
+ * scatter(Spacing, Density, Margin) Symbol: the symbol on places strewn over a level or upright scope, no two nearer than
+ * Spacing, each Margin at least in from the scope's outline, as many of them kept as Density says where each is
+ * (DreamCity::Scatter). The symbol is the rule's one successor.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarScatter
+{
+	GENERATED_BODY()
+
+	/** A length, evaluated in the scope scattered over. */
+	UPROPERTY()
+	int32 Spacing = INDEX_NONE;
+
+	/** From 0 to 1, evaluated in each place's own scope; INDEX_NONE keeps every place. */
+	UPROPERTY()
+	int32 Density = INDEX_NONE;
+
+	/** A length, evaluated in the scope scattered over; INDEX_NONE for none. */
+	UPROPERTY()
+	int32 Margin = INDEX_NONE;
+};
+
 /** comp(Faces) { Front: A  Side: B ... }, or comp(Edges) { Front: A ... }. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarComp
@@ -161,6 +189,8 @@ enum class EDreamCityTerminalKind : uint8
 	Poly,
 	/** A place people go to, marked with tags: a door, a seat, a stop. */
 	Point,
+	/** A way along the scope people walk, to be kept clear as the city settles its dressing: nothing is drawn. */
+	Walk,
 };
 
 UENUM()
@@ -179,7 +209,25 @@ enum class EDreamCityMeshFit : uint8
 	Deform,
 };
 
-/** mesh(...), poly(...) or point(...). */
+/**
+ * When a piece of dressing is placed as the city settles what its streets and its open ground hold (DreamCity::Settle):
+ * what is placed later makes way for what is placed sooner. Posts, lamps, signals, stops and hydrants first; then fixtures;
+ * then trees, benches and bins; then clutter; and last what lies on the ground and takes no room.
+ */
+UENUM()
+enum class EDreamCitySettleStage : uint8
+{
+	Anchor,
+	Fixture,
+	Filler,
+	Clutter,
+	/** Lies on the ground: makes way for nothing and keeps nothing away. */
+	Decal,
+	/** Not said: the settle table's word for its tags, else Filler. */
+	Unset = 255 UMETA(Hidden),
+};
+
+/** mesh(...), poly(...), point(...) or walk(...). */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 {
@@ -225,9 +273,47 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	TArray<int32> Offset;
 
-	/** Point: what it is, as words -- door, seat, stop. */
+	/** Mesh: an expression, how much bigger the piece is made, the same along every axis, about its own origin once it is
+	 *  placed; INDEX_NONE leaves it as placed. */
+	UPROPERTY()
+	int32 Scale = INDEX_NONE;
+
+	/** Mesh: an expression, how grimy the piece is, from 0 to 1 (Kits.md, Grime); INDEX_NONE for as grimy as its place is
+	 *  let go, 1 - field.Upkeep, and clean where the city has no field Upkeep. */
+	UPROPERTY()
+	int32 Grime = INDEX_NONE;
+
+	/** Point: what it is, as words -- door, seat, stop. Mesh: what the piece is besides what its kit slot's Tags say, as
+	 *  the city settles its dressing -- tree, bench. */
 	UPROPERTY()
 	TArray<FName> Tags;
+
+	/** Mesh and point: two expressions, how much ground the piece or the point takes along the scope's X and Y, centred on
+	 *  where it stands; empty where the source gives none -- a piece then takes its slot's box, a point none. */
+	UPROPERTY()
+	TArray<int32> Footprint;
+
+	/** Mesh and point: when it is placed as the city settles its dressing; Unset where the source says not. */
+	UPROPERTY()
+	EDreamCitySettleStage Stage = EDreamCitySettleStage::Unset;
+
+	/** Mesh and point: an expression, how far along the row it stands in it may move to make room; INDEX_NONE where the
+	 *  source gives none. */
+	UPROPERTY()
+	int32 Slide = INDEX_NONE;
+
+	/** Mesh and point: the limits of the city's settle table it counts against; none where the source names none. */
+	UPROPERTY()
+	TArray<FName> Limits;
+
+	/** Mesh and point: an expression, how early of its stage it is placed, the higher the earlier; INDEX_NONE where the
+	 *  source gives none. */
+	UPROPERTY()
+	int32 Rank = INDEX_NONE;
+
+	/** Mesh: when what it lays is drawn, by day, by night or always. */
+	UPROPERTY()
+	EDreamCityShown Shown = EDreamCityShown::Always;
 
 	/** Point: three expressions, the way it faces along the scope's axes; empty faces out of a side face, along Y on a level
 	 *  scope. */
@@ -243,6 +329,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	 *  say one word. INDEX_NONE is 0. */
 	UPROPERTY()
 	int32 Word = INDEX_NONE;
+
+	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
+	UPROPERTY()
+	int32 Min = INDEX_NONE;
 };
 
 UENUM()
@@ -259,6 +349,36 @@ enum class EDreamCityRuleTail : uint8
 	Terminal,
 	/** nil: nothing. */
 	Nil,
+	/** The one successor on places strewn over the scope. */
+	Scatter,
+	/** The one successor on ground an occupant holds: the scope's, or a street's either side of its doors. */
+	Occupy,
+};
+
+/** Whose ground occupy holds (Grammar.md, Occupying). */
+UENUM()
+enum class EDreamCityOccupyOf : uint8
+{
+	/** The scope's own, held by the scope. */
+	Scope,
+	/** Along a street, either side of each way out on foot: of a door into anything, a shop's, a home's. */
+	Door,
+	Shop,
+	Home,
+};
+
+/** occupy(Of, Reach). */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarOccupy
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCityOccupyOf Of = EDreamCityOccupyOf::Scope;
+
+	/** An expression: how far along the street a door's ground reaches either side of it at most, cm; INDEX_NONE for 6 m. */
+	UPROPERTY()
+	int32 Reach = INDEX_NONE;
 };
 
 USTRUCT()
@@ -294,9 +414,17 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarRule
 	UPROPERTY()
 	EDreamCityRuleTail Tail = EDreamCityRuleTail::None;
 
-	/** Successors and Weighted. */
+	/** Successors and Weighted; Scatter's one symbol. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarSuccessor> Successors;
+
+	/** Scatter only. */
+	UPROPERTY()
+	FDreamCityGrammarScatter Scatter;
+
+	/** Occupy only. */
+	UPROPERTY()
+	FDreamCityGrammarOccupy Occupy;
 
 	/** Comp only. */
 	UPROPERTY()
@@ -387,7 +515,244 @@ enum class EDreamCityProfileAlign : uint8
 	Right,
 };
 
-/** One compiled grammar, or a street profile: the same rules, run by the same interpreter, over a piece of road. */
+/** The ground a settle table keeps clear, each of a kind the city knows how to find (Docs/Grammar.md, Settling). */
+UENUM()
+enum class EDreamCitySettleZone : uint8
+{
+	/** Each way on foot out of a building: from where its path crosses the street line, across the sidewalk to the kerb. */
+	Door,
+	/** Each driveway: from the street line across the sidewalk to the carriageway. */
+	Drive,
+	/** Each crossing, at a junction or between two, carried on across both sidewalks it comes to. */
+	Crossing,
+	/** Each corner's sidewalk round its junction, and Reach of each road's sidewalk back from it. */
+	Corner,
+	/** At each corner, the triangle a driver coming in sees across: from where the street lines meet to the kerb Reach back
+	 *  along each road; only what stands higher than Height is kept out of it. */
+	Sight,
+	/** The stretch of sidewalk each bus or tram stop takes. */
+	Stop,
+	/** Wherever a field of the city reads more than Above. */
+	Painted,
+	/** The ground each occupant holds (occupy), as it is settled: kept clear for its occupant's pieces alone. */
+	Territory,
+};
+
+/** What a zone does with an anchor standing in it. */
+UENUM()
+enum class EDreamCitySettleAnchors : uint8
+{
+	/** It stands where it was laid all the same, and is said. */
+	Keep,
+	/** It is kept out as anything else is: moved along its row out of the zone as far as it may slide, else left out. */
+	Clear,
+};
+
+/** Of what a limit counts its pieces. */
+UENUM()
+enum class EDreamCitySettlePer : uint8
+{
+	City,
+	District,
+	Block,
+	/** A road as drawn, every piece of it between its junctions. */
+	Road,
+	/** One piece of road from junction to junction. */
+	Street,
+};
+
+/** How far a class keeps from another. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleKeep
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Of;
+
+	/** cm, edge to edge. */
+	UPROPERTY()
+	double Clear = 0;
+};
+
+/** One class of a settle table: what is tagged so, and how it stands. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleClass
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Tag;
+
+	/** How far it keeps from any other class of the table, cm, edge to edge; negative, the table's Default. */
+	UPROPERTY()
+	double Clear = -1;
+
+	UPROPERTY()
+	EDreamCitySettleStage Stage = EDreamCitySettleStage::Unset;
+
+	/** How far it keeps from these, in place of Clear. */
+	UPROPERTY()
+	TArray<FDreamCitySettleKeep> Keep;
+};
+
+/** One kind of ground a table keeps clear, and what may stand on it all the same. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleZoneRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EDreamCitySettleZone Zone = EDreamCitySettleZone::Door;
+
+	/** Door, Drive, Crossing, Stop: how much wider than the way, the crossing or the stop's ground on either side, cm. */
+	UPROPERTY()
+	double Margin = 0;
+
+	/** Corner, Sight: how far back along each road from the corner, cm. */
+	UPROPERTY()
+	double Reach = 0;
+
+	/** Sight: what stands no higher than this may stand in it, cm. */
+	UPROPERTY()
+	double Height = 0;
+
+	/** Painted: the field, and how much of it keeps the ground clear. */
+	UPROPERTY()
+	FName Field;
+
+	UPROPERTY()
+	double Above = 0.5;
+
+	/** The classes that may stand in it. */
+	UPROPERTY()
+	TArray<FName> Allow;
+
+	/** What it does with an anchor that stands in it, a class it does not allow. */
+	UPROPERTY()
+	EDreamCitySettleAnchors Anchors = EDreamCitySettleAnchors::Keep;
+};
+
+/** At most Count pieces of one limit in each city, district, block, road or street. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleLimit
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	int32 Count = 1;
+
+	UPROPERTY()
+	EDreamCitySettlePer Per = EDreamCitySettlePer::City;
+};
+
+/** The face of the letters a brand's signs are written in: the engine's Roboto -- regular, bold, bold condensed, light,
+ *  black, italic -- its Droid Sans Mono, or its Droid Sans Fallback, which writes Chinese and Japanese. */
+UENUM()
+enum class EDreamCityBrandFont : uint8
+{
+	Sans,
+	Bold,
+	Condensed,
+	Light,
+	Black,
+	Italic,
+	Mono,
+	CJK,
+};
+
+/**
+ * A shop's brand, as a brands table says (brands Name { brand Lumen { ... } }): what its signs say, in what colour and face;
+ * what it sells, for a district's Shops to choose it by; and whether it is a chain, as many of its shops standing as its
+ * Limit -- a limit of the city's settle table -- lets.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityBrand
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	/** What its signs say: its name unless it says, in any script its face writes. */
+	UPROPERTY()
+	FString Word;
+
+	UPROPERTY()
+	FName Category;
+
+	/** Its colour, sRGB: the letters' paint by day and the colour their light is tinted by night. */
+	UPROPERTY()
+	FColor Colour = FColor::White;
+
+	UPROPERTY()
+	EDreamCityBrandFont Font = EDreamCityBrandFont::Sans;
+
+	UPROPERTY()
+	bool bChain = false;
+
+	/** A chain's limit in the city's settle table; none for no more than one shop to a street side's neighbours. */
+	UPROPERTY()
+	FName Limit;
+};
+
+/** At most Count pieces of these classes in any Within of one side of a street. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleCap
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName Name;
+
+	UPROPERTY()
+	TArray<FName> Of;
+
+	UPROPERTY()
+	int32 Count = 1;
+
+	/** cm. */
+	UPROPERTY()
+	double Within = 0;
+};
+
+/** A settle table (Docs/Grammar.md, Settling): how the dressing of a city keeps apart and clear, as a city names it with
+ *  Settle = Name. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCitySettleRules
+{
+	GENERATED_BODY()
+
+	/** How far two classes of the table keep apart where neither says, cm. */
+	UPROPERTY()
+	double Default = 152.0;
+
+	/** What of a piece hangs this much higher than its lowest part takes no ground, cm. */
+	UPROPERTY()
+	double Headroom = 210.0;
+
+	UPROPERTY()
+	TArray<FDreamCitySettleClass> Classes;
+
+	UPROPERTY()
+	TArray<FDreamCitySettleZoneRule> Zones;
+
+	UPROPERTY()
+	TArray<FDreamCitySettleLimit> Limits;
+
+	UPROPERTY()
+	TArray<FDreamCitySettleCap> Caps;
+
+	const FDreamCitySettleClass* FindClass(FName Tag) const;
+	const FDreamCitySettleZoneRule* FindZone(EDreamCitySettleZone Zone) const;
+	const FDreamCitySettleLimit* FindLimit(FName Name) const;
+};
+
+/** One compiled grammar, or a street profile: the same rules, run by the same interpreter, over a piece of road; or a
+ *  settle table, which has no rules. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 {
@@ -424,6 +789,26 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	 *  gore.* where a street profile reads road.*. */
 	UPROPERTY()
 	bool bGore = false;
+
+	/** A settle table (Settle) rather than a grammar or a profile: it has no rules, and a city names it with Settle. */
+	UPROPERTY()
+	bool bSettle = false;
+
+	UPROPERTY()
+	FDreamCitySettleRules Settle;
+
+	/** A brands table (Brands) rather than a grammar: it has no rules, and a city names it with Brands. */
+	UPROPERTY()
+	bool bBrands = false;
+
+	UPROPERTY()
+	TArray<FDreamCityBrand> Brands;
+
+	/** A grammar that dresses the ground round buildings instead of building on lots (Yard = true): each yard, way out and
+	 *  piece of open land starts as the symbol of its kind (DreamCity::YardStarts) -- Start is none -- and reads yard.* as
+	 *  well as lot.*; no district's setbacks or coverage shape its scope. */
+	UPROPERTY()
+	bool bYard = false;
 
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()

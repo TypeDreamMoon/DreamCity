@@ -3,9 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityNight.h"
 #include "KitMeshes/DreamCityKitPieceBuilder.h"
 
 class UMaterial;
+class UMaterialFunction;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
 class UMaterialParameterCollection;
@@ -34,6 +36,17 @@ namespace DreamCity::KitMeshes
 		float NightGlow = 0.0f;
 		float NightShare = 1.0f;
 		FColor NightColour = FColor(255, 214, 160);
+		/** What it lights at night is, for how brightly a city has it lit (DreamCity::Night::GlowOf): a window, a street lamp,
+		 *  a shop's sign. */
+		float NightGroup = DreamCity::Night::WindowGroup;
+		/** How much of a piece's grime it takes (the master's grime: FDreamCityInstanceGroup::Grimes), 1 for all of it; a lens,
+		 *  a lamp or a sign's lit letters none. */
+		float Grimy = 1.0f;
+		/** How much of the weather it takes (DreamCity::Weather: wet, snow), 1 for all of it; water none. */
+		float Weathered = 1.0f;
+		/** How much its light at night takes its corners' colour, as its colour by day does: 1 for a brand's letters, painted
+		 *  and lit in its colour (DreamCity::Brands); 0, none. */
+		float NightTint = 0.0f;
 	};
 
 	/** The master every library material instance is made from. */
@@ -42,11 +55,20 @@ namespace DreamCity::KitMeshes
 	/** The parameters every library material reads the time of day from (DreamCity::Night::CollectionPath). */
 	UMaterialParameterCollection* CreateParameters(UObject* Outer, FName Name);
 
+	/** Where a pack's own material for a window -- a room seen through its glass -- finds how the library lights it at night. */
+	inline constexpr const TCHAR* WindowFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWindow");
+
+	/** A window as the library's masters light it at night (Kits.md, Lit windows), for a pack's own material to light its glass
+	 *  the same: Lit, how bright the window is lit -- Night times its own light, 0 where it is not lit or is no window -- and
+	 *  Colour, the colour it is lit in, white for no window. It reads the instance's custom data 4 to 7 and Parameters' Hour
+	 *  and Night. */
+	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
 
-	/** The stains' master (CreateStainMaster). */
-	constexpr const TCHAR* StainMasterPath = TEXT("/DreamCity/Materials/M_Stain");
+	/** The ground's decals' master (CreateDecalMaster). */
+	constexpr const TCHAR* DecalMasterPath = TEXT("/DreamCity/Materials/M_Decal");
 
 	/** The screens' master (CreateScreenMaster), and the instance kits draw a screen in. */
 	constexpr const TCHAR* ScreenMasterPath = TEXT("/DreamCity/Materials/M_Screen");
@@ -107,9 +129,10 @@ namespace DreamCity::KitMeshes
 	/**
 	 * A decal master for the paint on the streets (DreamCity::RoadPaint): drawn on whatever lies under it, colouring it and
 	 * making it smoother but leaving its bumps, and casting no shadow. Its colour mottled finely over the world by Grain; as
-	 * much of it there as Opacity says, less where Wear wears it away in patches a few metres across, flecked finer.
+	 * much of it there as Opacity says, less where Wear wears it away in patches a few metres across, flecked finer. Under
+	 * Parameters' weather (DreamCity::Weather) darker and smoother when wet, and gone where snow lies over the carriageway.
 	 */
-	UMaterial* CreatePaintMaster(UObject* Outer, FName Name);
+	UMaterial* CreatePaintMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	UMaterialInstanceConstant* CreatePaintInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FPaintLook& Look);
 
@@ -117,8 +140,29 @@ namespace DreamCity::KitMeshes
 	 *  lit by night as neon is. */
 	TArray<TPair<FString, FSurfaceLook>> SignLooks();
 
-	/** The stains but the oil's (ESurface::Stain), by their paths under /DreamCity/Kits/Materials: instances of the stain master. */
-	TArray<TPair<FString, FSurfaceLook>> StainLooks();
+	/**
+	 * How a decal on the ground looks (CreateDecalMaster): its colour, sRGB, and roughness, a fine mottle in it, and how much
+	 * of it there is at its middle; its shape across the piece -- round, or square as Square says, or, as Streak says, a
+	 * strip that fades only across X, the way a gutter's grime runs along the kerb -- solid inside and fading over Softness
+	 * of the way out to its edge, the edge made ragged by Ragged of a noise over the world.
+	 */
+	struct FDecalLook
+	{
+		FColor Colour = FColor(20, 20, 21);
+		float Roughness = 0.4f;
+		float Grain = 0.15f;
+		float Opacity = 0.85f;
+		float Square = 0.0f;
+		float Streak = 0.0f;
+		float Softness = 0.4f;
+		float Ragged = 0.45f;
+		/** 1 for a puddle, which spreads as the weather's Puddles says (DreamCity::Weather); 0 for what does not. */
+		float Pool = 0.0f;
+	};
+
+	/** The ground's decals, by their paths under /DreamCity/Kits/Materials: oil (the Stain surface's), grime, an asphalt
+	 *  patch, a puddle and a gutter's grime. */
+	TArray<TPair<FString, FDecalLook>> DecalLooks();
 
 	/** The street surfaces laid in blocks rather than poured: a retaining wall's coursed stone, a sidewalk's pavers, a
 	 *  plaza's flags -- drawn by the roof tiles' master, its tiles their blocks, joints between them and no waves. */
@@ -127,7 +171,10 @@ namespace DreamCity::KitMeshes
 	/**
 	 * An opaque master: a base colour, roughness, metallic and specular, its brightness varied per instance, over the
 	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
-	 * Night says, none by default.
+	 * Night says, none by default; and a piece's grime, as its custom data 3 and 4 say -- darker and rougher at its foot
+	 * up to GrimeHeight over its ground, dust on what faces up, blotched over the world -- none for a piece without, which
+	 * is drawn as it was, to the pixel; and Parameters' weather (DreamCity::Weather) -- wet, darker and smoother, glossy
+	 * where it faces up; snow on what faces up, the flatter the sooner -- none while it is 0, drawn as it was to the pixel.
 	 */
 	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
@@ -136,12 +183,17 @@ namespace DreamCity::KitMeshes
 	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/**
-	 * A masked master for a stain on the ground: the base colour, mottled finely over the world by Grain, its roughness and
-	 * specular; solid at the middle of a piece modelled a metre across from its corner -- its texture running a unit to the
-	 * metre, so its middle is at (0.5, -0.5) -- fading to nothing half a unit out, its edge made ragged by a coarser noise over
-	 * the world and dithered, so the frames between soften it.
+	 * A decal master for what lies on the ground -- oil, grime, a patch, a puddle -- drawn on a flat piece a metre across
+	 * modelled from its corner, its texture running a unit to the metre, so its middle is at (0.5, -0.5): it colours what lies
+	 * under it and changes its roughness, leaving its bumps, and casts no shadow, as the paint does. Its shape and look are
+	 * an FDecalLook's; each piece's edge is ragged where it lies in the world, so two stretched alike differ. Drawn by
+	 * instanced meshes, never Nanite, which draws no decal. Under Parameters' weather (DreamCity::Weather) it is as smooth as
+	 * the wet ground round it, gone where snow lies over the ground, and a puddle's (Pool 1) spreads from its middle out to
+	 * the piece's edge as Puddles says, each piece as far as a draw of its own.
 	 */
-	UMaterial* CreateStainMaster(UObject* Outer, FName Name);
+	UMaterial* CreateDecalMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	UMaterialInstanceConstant* CreateDecalInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FDecalLook& Look);
 
 	/**
 	 * The master a screen on a wall is drawn with: a dark glass panel showing a picture of its own that changes every Hold

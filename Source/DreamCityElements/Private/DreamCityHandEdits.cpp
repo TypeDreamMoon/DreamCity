@@ -137,6 +137,8 @@ namespace DreamCityHandEditsPrivate
 		FDreamCityCellPieces Pieces;
 		TArray<FTransform> Now;
 		TArray<FVector3f> Tints;
+		TArray<FVector2f> Grimes;
+		TArray<FVector3f> Lights;
 		TArray<int32> NowOf;
 		bool bResetMesh = false;
 	};
@@ -148,6 +150,8 @@ namespace DreamCityHandEditsPrivate
 		FSelectionGroup Part;
 		Part.Pieces.Mesh = Group.Pieces.Mesh;
 		Part.Pieces.Materials = Group.Pieces.Materials;
+		Part.Pieces.bDecal = Group.Pieces.bDecal;
+		Part.Pieces.Shown = Group.Pieces.Shown;
 		Part.bResetMesh = Group.bResetMesh;
 		const auto AddNow = [&Group, &Part](const int32 Current)
 		{
@@ -155,6 +159,14 @@ namespace DreamCityHandEditsPrivate
 			if (!Group.Tints.IsEmpty())
 			{
 				Part.Tints.Add(Group.Tints[Current]);
+			}
+			if (!Group.Grimes.IsEmpty())
+			{
+				Part.Grimes.Add(Group.Grimes[Current]);
+			}
+			if (!Group.Lights.IsEmpty())
+			{
+				Part.Lights.Add(Group.Lights[Current]);
 			}
 		};
 		for (const int32 Piece : Pieces)
@@ -165,6 +177,14 @@ namespace DreamCityHandEditsPrivate
 			if (!Group.Pieces.Tints.IsEmpty())
 			{
 				Part.Pieces.Tints.Add(Group.Pieces.Tints[Piece]);
+			}
+			if (!Group.Pieces.Grimes.IsEmpty())
+			{
+				Part.Pieces.Grimes.Add(Group.Pieces.Grimes[Piece]);
+			}
+			if (!Group.Pieces.Lights.IsEmpty())
+			{
+				Part.Pieces.Lights.Add(Group.Pieces.Lights[Piece]);
 			}
 			const int32 Current = Group.NowOf[Piece];
 			Part.NowOf.Add(Current == INDEX_NONE ? INDEX_NONE : Part.Now.Num());
@@ -286,6 +306,10 @@ namespace DreamCityHandEditsPrivate
 				FSelectionGroup Kept, Split;
 				Kept.Pieces.Mesh = Old.Mesh;
 				Kept.Pieces.Materials = Old.Materials;
+				Kept.Pieces.bDecal = Old.bDecal;
+				Split.Pieces.bDecal = Old.bDecal;
+				Kept.Pieces.Shown = Old.Shown;
+				Split.Pieces.Shown = Old.Shown;
 				Split.Pieces.Mesh = bAdopt ? MeshOf(*Old.Component) : Old.Mesh;
 				Split.Pieces.Materials = bAdopt ? TArray<FString>() : Old.Materials;
 				Split.bResetMesh = true;
@@ -314,6 +338,16 @@ namespace DreamCityHandEditsPrivate
 					{
 						Target.Pieces.Tints.Add(Tint);
 					}
+					const FVector2f Grime = Old.Grimes.IsValidIndex(Piece) ? Old.Grimes[Piece] : FVector2f::ZeroVector;
+					if (!Old.Grimes.IsEmpty())
+					{
+						Target.Pieces.Grimes.Add(Grime);
+					}
+					const FVector3f Light = Old.Lights.IsValidIndex(Piece) ? Old.Lights[Piece] : FVector3f::ZeroVector;
+					if (!Old.Lights.IsEmpty())
+					{
+						Target.Pieces.Lights.Add(Light);
+					}
 					const bool bPresent = Current != INDEX_NONE || bRestoreRemoved;
 					Target.NowOf.Add(bPresent ? Target.Now.Num() : INDEX_NONE);
 					if (bPresent)
@@ -322,6 +356,14 @@ namespace DreamCityHandEditsPrivate
 						if (!Old.Tints.IsEmpty())
 						{
 							Target.Tints.Add(Tint);
+						}
+						if (!Old.Grimes.IsEmpty())
+						{
+							Target.Grimes.Add(Grime);
+						}
+						if (!Old.Lights.IsEmpty())
+						{
+							Target.Lights.Add(Light);
 						}
 					}
 				}
@@ -337,6 +379,14 @@ namespace DreamCityHandEditsPrivate
 						if (!Old.Tints.IsEmpty())
 						{
 							Kept.Tints.Add(FVector3f::OneVector);
+						}
+						if (!Old.Grimes.IsEmpty())
+						{
+							Kept.Grimes.Add(FVector2f::ZeroVector);
+						}
+						if (!Old.Lights.IsEmpty())
+						{
+							Kept.Lights.Add(FVector3f::ZeroVector);
 						}
 					}
 				}
@@ -384,7 +434,7 @@ namespace DreamCityHandEditsPrivate
 					}
 					Component.ClearInstances();
 					Component.AddInstances(Group.Now, false, true);
-					DreamCity::ApplyTints(Component, 0, Group.Tints);
+					DreamCity::ApplyCustomData(Component, 0, Group.Tints, Group.Grimes, Group.Lights);
 					if (Index == 0)
 					{
 						Cell->Pieces[GroupIndex] = MoveTemp(Group.Pieces);

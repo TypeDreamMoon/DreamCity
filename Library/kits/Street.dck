@@ -9,68 +9,100 @@ kit "@dreamcity/kits/Street"
     palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" };
     palette Grime = { "/DreamCity/Kits/Materials/MI_Stain": 2, "/DreamCity/Kits/Materials/MI_StainGrime": 3 };
 
-    Lamp    { Mesh = "/DreamCity/Kits/Street/SM_Lamp";    Size = (180cm, 40cm, 870cm);  Pivot = (20cm, 20cm, 0);   Up = Y; Material = Paint; }
-    Tree    { Mesh = "/DreamCity/Kits/Street/SM_Tree";    Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; }
-    Bollard { Mesh = "/DreamCity/Kits/Street/SM_Bollard"; Size = (24cm, 24cm, 100cm);   Pivot = (12cm, 12cm, 0);   Up = Y; Materials = ("", Paint); }
-    Bench   { Mesh = "/DreamCity/Kits/Street/SM_Bench";   Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); }
-    Kerb    { Mesh = "/DreamCity/Kits/Street/SM_Kerb";    Size = (30cm, 100cm, 12cm);   Pivot = (15cm, 0, 0);      Up = Y; }
-    Vending { Mesh = "/DreamCity/Kits/Street/SM_Vending"; Size = (77cm, 100cm, 183cm);  Pivot = (38.5cm, 50cm, 0); Up = Y; }
+    Lamp    { Mesh = "/DreamCity/Kits/Street/SM_Lamp";    Size = (180cm, 40cm, 870cm);  Pivot = (20cm, 20cm, 0);   Up = Y; Material = Paint; Tags = "lamp"; }
+    // A street tree in leaf; in autumn its crown rust and ochre, in winter its boughs bare (Kits.md, Seasons).
+    Tree    { Mesh = "/DreamCity/Kits/Street/SM_Tree";    Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; Tags = "tree";
+              Autumn { Materials = ("", "", "/DreamCity/Kits/Materials/MI_LeavesAutumn"); }
+              Winter { Mesh = "/DreamCity/Kits/Street/SM_TreeBare"; } }
+    Bollard { Mesh = "/DreamCity/Kits/Street/SM_Bollard"; Size = (24cm, 24cm, 100cm);   Pivot = (12cm, 12cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bollard"; }
+    Bench   { Mesh = "/DreamCity/Kits/Street/SM_Bench";   Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bench"; }
+    Kerb    { Mesh = "/DreamCity/Kits/Street/SM_Kerb";    Size = (30cm, 100cm, 12cm);   Pivot = (15cm, 0, 0);      Up = Y; Tags = "kerb"; }
+    Vending { Mesh = "/DreamCity/Kits/Street/SM_Vending"; Size = (77cm, 100cm, 183cm);  Pivot = (38.5cm, 50cm, 0); Up = Y; Tags = "vending"; }
 
     // A traffic light on a post, its arm reaching 4 m along X over the carriageway and its head of three lenses across the
     // arm's end: SignalStart's facing back along -Y, for traffic coming along +Y -- by a corner's start -- and SignalEnd's
     // along +Y, by a corner's end. The middle lens's front is 3.4 m out along X from the post, 12 cm along Y and 5.4 m up.
-    SignalStart { Mesh = "/DreamCity/Kits/Street/SM_SignalStart"; Size = (420cm, 40cm, 606cm); Pivot = (20cm, 20cm, 0); Up = Y; Material = Paint; }
-    SignalEnd   { Mesh = "/DreamCity/Kits/Street/SM_SignalEnd";   Size = (420cm, 40cm, 606cm); Pivot = (20cm, 20cm, 0); Up = Y; Material = Paint; }
+    SignalStart { Mesh = "/DreamCity/Kits/Street/SM_SignalStart"; Size = (420cm, 40cm, 606cm); Pivot = (20cm, 20cm, 0); Up = Y; Material = Paint; Tags = "signal"; }
+    SignalEnd   { Mesh = "/DreamCity/Kits/Street/SM_SignalEnd";   Size = (420cm, 40cm, 606cm); Pivot = (20cm, 20cm, 0); Up = Y; Material = Paint; Tags = "signal"; }
 
     // A street name plate on its pole, the plate along Y about the pole's axis, its faces 1 cm either side of it and their
     // middles 2.64 m up: where a profile marks them with point("name"), the bake writes the road's title.
-    NamePlate { Mesh = "/DreamCity/Kits/Street/SM_NamePlate"; Size = (8cm, 92cm, 277cm); Pivot = (4cm, 46cm, 0); Up = Y; Material = Paint; }
+    NamePlate { Mesh = "/DreamCity/Kits/Street/SM_NamePlate"; Size = (8cm, 92cm, 277cm); Pivot = (4cm, 46cm, 0); Up = Y; Material = Paint; Tags = ("sign", "name"); }
 
     // A direction sign: a post, an arm along X over the carriageway and a plate hanging from it, a guide sign's blue framed
     // in white, its face along -Y; each from its corner at the origin. A corner profile stands them before a junction and
     // marks the plate's face with point("directions"), where the bake draws which way leads where.
-    DirectionPost  { Mesh = "/DreamCity/Kits/Street/SM_DirectionPost";  Size = (20cm, 20cm, 730cm);  Pivot = (0, 0, 0); Up = Y; Material = Paint; }
-    DirectionArm   { Mesh = "/DreamCity/Kits/Street/SM_DirectionArm";   Size = (600cm, 18cm, 18cm);  Pivot = (0, 0, 0); Up = Y; Material = Paint; }
-    DirectionPlate { Mesh = "/DreamCity/Kits/Street/SM_DirectionPlate"; Size = (440cm, 12cm, 240cm); Pivot = (0, 0, 0); Up = Y; Material = Paint; }
+    DirectionPost  { Mesh = "/DreamCity/Kits/Street/SM_DirectionPost";  Size = (20cm, 20cm, 730cm);  Pivot = (0, 0, 0); Up = Y; Material = Paint; Tags = "sign"; }
+    DirectionArm   { Mesh = "/DreamCity/Kits/Street/SM_DirectionArm";   Size = (600cm, 18cm, 18cm);  Pivot = (0, 0, 0); Up = Y; Material = Paint; Tags = "sign"; }
+    DirectionPlate { Mesh = "/DreamCity/Kits/Street/SM_DirectionPlate"; Size = (440cm, 12cm, 240cm); Pivot = (0, 0, 0); Up = Y; Material = Paint; Tags = "sign"; }
 
-    // A stain on the ground, a slab a metre square and a centimetre thick, solid at its middle and ragged to nothing at its edge: oil or
-    // grime, drawn once per road. Stretch it to the size of the stain.
-    Stain { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = Grime; }
+    // A stain on the ground, a decal a metre square laid a centimetre up, solid at its middle and ragged to nothing at its edge:
+    // oil or grime, drawn once per road. Stretch it to the size of the stain.
+    Stain { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = Grime; Tags = "stain"; Decal = true; }
 
     // Traffic signs on their posts, as the traffic lights face: a stop sign, an octagon with STOP across it, and a give-way
     // sign, a triangle point down -- Start's facing back along -Y, for traffic coming along +Y by a corner's start, and
     // End's along +Y by its end.
-    StopStart  { Mesh = "/DreamCity/Kits/Street/SM_StopStart";  Size = (60cm, 9cm, 255cm); Pivot = (30cm, 5cm, 0); Up = Y; Material = Paint; }
-    StopEnd    { Mesh = "/DreamCity/Kits/Street/SM_StopEnd";    Size = (60cm, 9cm, 255cm); Pivot = (30cm, 4cm, 0); Up = Y; Material = Paint; }
-    YieldStart { Mesh = "/DreamCity/Kits/Street/SM_YieldStart"; Size = (60cm, 9cm, 240cm); Pivot = (30cm, 5cm, 0); Up = Y; Material = Paint; }
-    YieldEnd   { Mesh = "/DreamCity/Kits/Street/SM_YieldEnd";   Size = (60cm, 9cm, 240cm); Pivot = (30cm, 4cm, 0); Up = Y; Material = Paint; }
+    StopStart  { Mesh = "/DreamCity/Kits/Street/SM_StopStart";  Size = (60cm, 9cm, 255cm); Pivot = (30cm, 5cm, 0); Up = Y; Material = Paint; Tags = "sign"; }
+    StopEnd    { Mesh = "/DreamCity/Kits/Street/SM_StopEnd";    Size = (60cm, 9cm, 255cm); Pivot = (30cm, 4cm, 0); Up = Y; Material = Paint; Tags = "sign"; }
+    YieldStart { Mesh = "/DreamCity/Kits/Street/SM_YieldStart"; Size = (60cm, 9cm, 240cm); Pivot = (30cm, 5cm, 0); Up = Y; Material = Paint; Tags = "sign"; }
+    YieldEnd   { Mesh = "/DreamCity/Kits/Street/SM_YieldEnd";   Size = (60cm, 9cm, 240cm); Pivot = (30cm, 4cm, 0); Up = Y; Material = Paint; Tags = "sign"; }
 
     // A bus or tram stop: its sign, a round plate on a pole, its faces 1 cm either side of the pole's axis along Y and their
     // middles 2.45 m up -- where a profile marks them with point("title"), the bake writes the line's title -- a timetable
     // below it; and a shelter, its back on the street line and open to the road, a bench along its back.
-    BusSign    { Mesh = "/DreamCity/Kits/Street/SM_BusSign";    Size = (50cm, 60cm, 270cm);   Pivot = (25cm, 30cm, 0);  Up = Y; Material = Paint; }
-    BusShelter { Mesh = "/DreamCity/Kits/Street/SM_BusShelter"; Size = (150cm, 400cm, 260cm); Pivot = (75cm, 200cm, 0); Up = Y; Material = Paint; }
+    BusSign    { Mesh = "/DreamCity/Kits/Street/SM_BusSign";    Size = (50cm, 60cm, 270cm);   Pivot = (25cm, 30cm, 0);  Up = Y; Material = Paint; Tags = "stop"; }
+    BusShelter { Mesh = "/DreamCity/Kits/Street/SM_BusShelter"; Size = (150cm, 400cm, 260cm); Pivot = (75cm, 200cm, 0); Up = Y; Material = Paint; Tags = "shelter"; }
 
     // A guard rail along a kerb: its span, 1 m along Y, and the post at either end of one; a litter bin; and litter scattered
     // over a metre of the ground.
-    Rail     { Mesh = "/DreamCity/Kits/Street/SM_Rail";     Size = (10cm, 100cm, 90cm); Pivot = (5cm, 0, 0);     Up = Y; Material = Paint; }
-    RailPost { Mesh = "/DreamCity/Kits/Street/SM_RailPost"; Size = (10cm, 10cm, 95cm);  Pivot = (5cm, 5cm, 0);   Up = Y; Material = Paint; }
-    Bin      { Mesh = "/DreamCity/Kits/Street/SM_Bin";      Size = (50cm, 50cm, 90cm);  Pivot = (25cm, 25cm, 0); Up = Y; Materials = ("", Paint); }
-    Litter   { Mesh = "/DreamCity/Kits/Street/SM_Litter";   Size = (100cm, 100cm, 6cm); Pivot = (50cm, 50cm, 0); Up = Y; }
+    Rail     { Mesh = "/DreamCity/Kits/Street/SM_Rail";     Size = (10cm, 100cm, 90cm); Pivot = (5cm, 0, 0);     Up = Y; Material = Paint; Tags = "rail"; }
+    RailPost { Mesh = "/DreamCity/Kits/Street/SM_RailPost"; Size = (10cm, 10cm, 95cm);  Pivot = (5cm, 5cm, 0);   Up = Y; Material = Paint; Tags = "rail"; }
+    Bin      { Mesh = "/DreamCity/Kits/Street/SM_Bin";      Size = (50cm, 50cm, 90cm);  Pivot = (25cm, 25cm, 0); Up = Y; Materials = ("", Paint); Tags = "bin"; }
+    Litter   { Mesh = "/DreamCity/Kits/Street/SM_Litter";   Size = (100cm, 100cm, 6cm); Pivot = (50cm, 50cm, 0); Up = Y; Tags = "litter"; }
 
     // What stands in a gore where a ramp parts from its freeway: a crash cushion along Y, its face to the traffic at Y = 0 and
     // its back against the nose, and a post that marks the gore's middle.
-    Cushion    { Mesh = "/DreamCity/Kits/Street/SM_Cushion";    Size = (80cm, 450cm, 85cm); Pivot = (40cm, 0, 0);     Up = Y; }
-    Delineator { Mesh = "/DreamCity/Kits/Street/SM_Delineator"; Size = (20cm, 20cm, 80cm);  Pivot = (10cm, 10cm, 0); Up = Y; }
+    Cushion    { Mesh = "/DreamCity/Kits/Street/SM_Cushion";    Size = (80cm, 450cm, 85cm); Pivot = (40cm, 0, 0);     Up = Y; Tags = "cushion"; }
+    Delineator { Mesh = "/DreamCity/Kits/Street/SM_Delineator"; Size = (20cm, 20cm, 80cm);  Pivot = (10cm, 10cm, 0); Up = Y; Tags = "post"; }
 
     // An escalator's side, a metre of it along Y, its inside at X = 0: a skirt, a glass panel and a handrail on top.
-    Balustrade { Mesh = "/DreamCity/Kits/Street/SM_Balustrade"; Size = (8cm, 100cm, 100cm); Pivot = (0, 0, 0);     Up = Y; }
+    Balustrade { Mesh = "/DreamCity/Kits/Street/SM_Balustrade"; Size = (8cm, 100cm, 100cm); Pivot = (0, 0, 0);     Up = Y; Tags = "rail"; }
 
     // A column of light for a walk or a square: a dark plinth, a shaft 16 cm square milky white by day and lit a cool white
     // at night on every face, and a dark cap.
-    LightColumn { Mesh = "/DreamCity/Kits/Street/SM_LightColumn"; Size = (30cm, 30cm, 340cm); Pivot = (15cm, 15cm, 0); Up = Y; }
+    LightColumn { Mesh = "/DreamCity/Kits/Street/SM_LightColumn"; Size = (30cm, 30cm, 340cm); Pivot = (15cm, 15cm, 0); Up = Y; Tags = "lamp"; }
 
     // A short post that keeps vehicles off a corner's sidewalk, 80 cm high: dark, amber and dark bands in turn over its upper
     // part. The library's corner profiles stand a row of them along the kerb where corner.posts says.
-    HazardPost { Mesh = "/DreamCity/Kits/Street/SM_HazardPost"; Size = (16cm, 16cm, 80cm); Pivot = (8cm, 8cm, 0); Up = Y; }
+    HazardPost { Mesh = "/DreamCity/Kits/Street/SM_HazardPost"; Size = (16cm, 16cm, 80cm); Pivot = (8cm, 8cm, 0); Up = Y; Tags = "post"; }
+
+    // More decals on the ground, the stain's flat square in other materials: a patch of fresher asphalt, square and nearly
+    // sharp-edged; a puddle, dark and mirror-smooth; and a gutter's grime, solid along the kerb's side, X = 0, and fading out
+    // across X, to lay along a gutter with Fit = Deform.
+    Patch  { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Patch"; Decal = true; }
+    Puddle { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Puddle"; Decal = true; }
+    Gutter { Mesh = "/DreamCity/Kits/Street/SM_Stain"; Size = (100cm, 100cm, 1cm); Pivot = (50cm, 50cm, 0); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Gutter"; Decal = true; }
+
+    // What lies in the ground: a manhole's cover in its frame, 80 cm across; a gully's grate by the kerb, 45 cm across and
+    // 75 cm along; and a cover in a sidewalk, 60 cm across and 80 cm along, filled with stone as its paving is.
+    Manhole { Mesh = "/DreamCity/Kits/Street/SM_Manhole"; Size = (80cm, 80cm, 2cm);   Pivot = (40cm, 40cm, 0);     Up = Y; }
+    Drain   { Mesh = "/DreamCity/Kits/Street/SM_Drain";   Size = (45cm, 75cm, 2cm);   Pivot = (22.5cm, 37.5cm, 0); Up = Y; }
+    Cover   { Mesh = "/DreamCity/Kits/Street/SM_Cover";   Size = (60cm, 80cm, 1.5cm); Pivot = (30cm, 40cm, 0);     Up = Y; }
+
+    // What is dropped and blows about, for a grammar to scatter: a fallen leaf, a sheet of paper folded across, a cigarette's
+    // end -- matte card each, a leaf tinted with the dull browns and ochres of fallen leaves, paper grey-white or beige.
+    Leaf  { Mesh = "/DreamCity/Kits/Street/SM_Leaf";  Size = (12cm, 8cm, 1.5cm);   Pivot = (6cm, 4cm, 0);      Up = Y; }
+    Paper { Mesh = "/DreamCity/Kits/Street/SM_Paper"; Size = (16cm, 21cm, 2cm);    Pivot = (8cm, 10.5cm, 0);   Up = Y; }
+    Butt  { Mesh = "/DreamCity/Kits/Street/SM_Butt";  Size = (3.2cm, 0.8cm, 0.8cm); Pivot = (1.6cm, 0.4cm, 0); Up = Y; }
+
+    // Snow shovelled into a heap along a kerb in winter, its length down Y.
+    SnowPile { Mesh = "/DreamCity/Kits/Street/SM_SnowPile"; Size = (40cm, 120cm, 25cm); Pivot = (20cm, 60cm, 0); Up = Y; Tags = "snow"; }
+
+    color Rust  = "#6F5440";
+    color Ochre = "#8A7550";
+    color Umber = "#5E4E3C";
+    color Sere  = "#857B62";
+    color Chalk = "#D6D4CE";
+    color Bone  = "#CEC4AE";
 }

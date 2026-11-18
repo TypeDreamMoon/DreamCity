@@ -2,7 +2,9 @@
 
 #include "DreamCityPopulation.h"
 
+#include "Animation/AnimClassInterface.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Animation/Skeleton.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -27,6 +29,38 @@ namespace DreamCityPopulationPrivate
 			Object = Hard->GetObjectPropertyValue_InContainer(Container);
 		}
 		return Cast<T>(Object);
+	}
+
+	/** The path a soft object property of a struct holds, by its name; none where it is no soft property or holds none. */
+	FSoftObjectPath PathNamed(const UStruct* Struct, const void* Container, const TCHAR* Name)
+	{
+		const FSoftObjectProperty* Soft = CastField<FSoftObjectProperty>(Struct->FindPropertyByName(FName(Name)));
+		return Soft ? Soft->GetPropertyValue_InContainer(Container).ToSoftObjectPath() : FSoftObjectPath();
+	}
+
+	/**
+	 * Why a variant's body is no body to walk in, or nothing where it is one or there is none: it does not load from where
+	 * the variant says it is; or it cannot be moved, and worn would stand in its bind pose -- it has no skeleton, or the anim
+	 * blueprint it runs after its animation has none (it could not be compiled).
+	 */
+	FString WhyNoBody(const USkeletalMesh* Body, const FSoftObjectPath& Path)
+	{
+		if (!Body)
+		{
+			return Path.IsNull() ? FString() : FString::Printf(TEXT("its skeletal mesh %s does not load"), *Path.ToString());
+		}
+		if (!Body->GetSkeleton())
+		{
+			return FString::Printf(TEXT("its skeletal mesh %s has no skeleton to move it by, and worn would stand in its bind pose"), *Body->GetPathName());
+		}
+		const UClass* After = Body->GetPostProcessAnimBlueprint().Get();
+		const IAnimClassInterface* Anim = IAnimClassInterface::GetFromClass(After);
+		if (Anim && !Anim->GetTargetSkeleton())
+		{
+			return FString::Printf(TEXT("the anim blueprint %s its skeletal mesh %s runs after its animation has no skeleton (it could not be compiled), and worn it would stand in its bind pose"),
+				*After->GetPathName(), *Body->GetPathName());
+		}
+		return FString();
 	}
 
 	/** A number property of a struct by its name, Default where there is none. */
@@ -124,11 +158,17 @@ namespace DreamCity
 				Say(FString::Printf(TEXT("%s of %s has no far mesh to be drawn by: left out"), *Called, *Population->GetName()));
 				continue;
 			}
+			USkeletalMesh* Body = ObjectNamed<USkeletalMesh>(Struct, Item, TEXT("SkeletalMesh"));
+			if (const FString Why = WhyNoBody(Body, PathNamed(Struct, Item, TEXT("SkeletalMesh"))); !Why.IsEmpty())
+			{
+				Say(FString::Printf(TEXT("%s of %s is left out, the others coming instead: %s"), *Called, *Population->GetName(), *Why));
+				continue;
+			}
 			FDreamCityPersonType& Type = Types.AddDefaulted_GetRef();
 			Type.Name = Id;
 			Type.Mesh = Far;
 			Type.Weight = static_cast<float>(FMath::Max(NumberNamed(Struct, Item, TEXT("Weight"), 1.0), 0.0));
-			Type.Body = ObjectNamed<USkeletalMesh>(Struct, Item, TEXT("SkeletalMesh"));
+			Type.Body = Body;
 			Type.PhysicsAsset = Physics;
 			Type.WalkAnimation = Walk;
 			Type.IdleAnimation = Idle;

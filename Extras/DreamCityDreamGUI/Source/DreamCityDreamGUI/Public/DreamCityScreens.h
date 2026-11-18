@@ -1,0 +1,83 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DeveloperSettings.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "DreamCityScreens.generated.h"
+
+class UDreamUserWidget;
+
+namespace DreamCity::Screens
+{
+	/** A screen given a picture, and how much of it shows over the kit's own. */
+	struct FShown
+	{
+		int32 Screen = INDEX_NONE;
+		float Opacity = 0.0f;
+	};
+
+	/**
+	 * Which of the screens -- each a face at Faces[i] looking out along Outs[i] -- show a picture to a view at View looking along
+	 * Facing (none, every way alike): no more than Count, none farther than Reach; those turned to the view and before it first,
+	 * nearest first, then the rest while there are pictures to spare. Each shows wholly up to FadeFrom of the reach and fades out
+	 * beyond it, to nothing at Reach -- or, where more screens are turned to the view than are shown, at the nearest of them
+	 * left out, so that a screen given a picture or left to the kit's own is never seen to change.
+	 */
+	DREAMCITYDREAMGUI_API TArray<FShown> Choose(TConstArrayView<FVector> Faces, TConstArrayView<FVector> Outs, const FVector& View, const FVector& Facing,
+		int32 Count, double Reach, double FadeFrom);
+
+	/** Where a picture lies over a screen's face at Face looking out along Out: a centimetre before it, its own face (a DreamGUI
+	 *  panel's looks along its -X) turned out, upright, a unit of it Scale centimetres. */
+	DREAMCITYDREAMGUI_API FTransform Placement(const FVector& Face, const FVector& Out, double Scale);
+}
+
+/** What the screens of every Dream City show near the view, where the city's actor has no UDreamCityScreensComponent of its own. */
+UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Dream City Screens"))
+class DREAMCITYDREAMGUI_API UDreamCityScreensSettings : public UDeveloperSettings
+{
+	GENERATED_BODY()
+
+public:
+	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
+
+	/** The pages the screens show, one each by its identity. None, a city's screens are the kit's alone. */
+	UPROPERTY(Config, EditAnywhere, Category = "Screens")
+	TArray<TSoftClassPtr<UDreamUserWidget>> Widgets;
+
+	/** How many screens show a page at once: each is a DreamGUI canvas and a draw of its own. */
+	UPROPERTY(Config, EditAnywhere, Category = "Screens", meta = (ClampMin = 0, ClampMax = 64))
+	int32 MaxScreens = 6;
+
+	/** How far off a screen shows a page, cm, fading out from FadeFrom. */
+	UPROPERTY(Config, EditAnywhere, Category = "Screens", meta = (ClampMin = 0, Units = "cm"))
+	float Reach = 4000.0f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Screens", meta = (ClampMin = 0, Units = "cm"))
+	float FadeFrom = 2500.0f;
+
+	/** How many of a page's units to a centimetre of its screen: a 116 by 198 cm face is a page 464 by 792 at 4. */
+	UPROPERTY(Config, EditAnywhere, Category = "Screens", meta = (ClampMin = 0.25, ClampMax = 64))
+	float Density = 4.0f;
+};
+
+/** Puts a UDreamCityScreensComponent, as the settings say, on each city's actor in a game world that has none. */
+UCLASS()
+class DREAMCITYDREAMGUI_API UDreamCityScreensSubsystem : public UWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Deinitialize() override;
+
+private:
+	void Dress(AActor* Actor);
+
+	UPROPERTY(Transient)
+	TArray<TSubclassOf<UDreamUserWidget>> Widgets;
+
+	FDelegateHandle Spawned;
+};

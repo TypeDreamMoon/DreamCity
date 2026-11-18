@@ -1,0 +1,147 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityGrammarIR.h"
+#include "DreamCityId.h"
+#include "DreamCityStreetProfiles.h"
+
+class FDreamCityCeilings;
+class IDreamCityFields;
+struct FDreamCityKitSlot;
+struct FDreamCityLayout;
+struct FDreamCityRoadClass;
+
+// The city's dressing settled among itself (Docs/City.md, Settling): every piece the profiles, the corners, the stops and
+// the open ground laid -- what stands together, the cell of a split it stands in, as one -- placed one by one in an order of
+// the whole city's, the earliest stage first, of one stage the larger first, of one size by identity; each where nothing
+// kept clear forbids it, clear of what was placed before as its table says, within its limits and caps, or moved along its
+// row as far as it may slide to where it is, or left out with why. A pure function of the dressing, the layout and the
+// table, whatever the threads: what one piece keeps or loses turns only on what stands near it.
+
+/** Why a piece was left out. */
+enum class EDreamCitySettleReason : uint8
+{
+	/** It stands on ground a zone keeps clear. */
+	Zone,
+	/** It reaches what is over the street (DreamCityCeilings.h). */
+	Overhead,
+	/** It stands too near a piece placed before it. */
+	Apart,
+	/** Its limit has as many as it allows where it stands. */
+	Limit,
+	/** A cap has as many of its classes on that stretch of the street. */
+	Cap,
+	/** It is an occupant's and stands off the ground its occupant holds. */
+	Territory,
+};
+
+/** One piece left out. */
+struct DREAMCITYELEMENTS_API FDreamCitySettleLeft
+{
+	/** The least identity of what stands together in it, and where the first of them stands. */
+	FDreamCityId Id;
+	FVector At = FVector::ZeroVector;
+
+	EDreamCityDressingSource Source = EDreamCityDressingSource::Street;
+	EDreamCitySettleReason Reason = EDreamCitySettleReason::Zone;
+
+	/** When it was placed. */
+	EDreamCitySettleStage Stage = EDreamCitySettleStage::Filler;
+
+	/** The zone's, the limit's or the cap's name; for Apart, the first class of the piece it stood too near. */
+	FName What;
+
+	/** Apart: the piece it stood too near. */
+	FDreamCityId Other;
+
+	TArray<FName> Tags;
+};
+
+/** The ground an occupant holds, as it is settled: what occupy held, less the walks, the ways out and what was held before. */
+struct FDreamCitySettleTerritory
+{
+	FDreamCityId Owner;
+	EDreamCityDressingSource Source = EDreamCityDressingSource::Street;
+
+	/** Its outlines in plan, world space, none holed; none where nothing of it is left. */
+	TArray<TArray<FVector2D>> Ground;
+};
+
+/** What settling did. */
+struct DREAMCITYELEMENTS_API FDreamCitySettleReport
+{
+	/** The table, or none for the built-in one. */
+	FName Table;
+
+	/** The pieces there were; of them those kept where they were laid, those moved, and those left out, in the order they
+	 *  were placed in. */
+	int32 Pieces = 0;
+	int32 Kept = 0;
+	int32 Moved = 0;
+	TArray<FDreamCitySettleLeft> Left;
+
+	/** The anchors that stand where a zone that keeps them keeps ground clear, kept there all the same: what is said of each
+	 *  as of a piece left out, What the zone. */
+	TArray<FDreamCitySettleLeft> InZone;
+
+	/** Each occupant's ground as it was settled, in the order it was held. */
+	TArray<FDreamCitySettleTerritory> Territories;
+
+	double Seconds = 0;
+
+	int32 LeftFor(EDreamCitySettleReason Reason) const;
+
+	/** One line: how many kept, moved and left out, and why -- of those left out of a zone, how many anchors -- and how many
+	 *  anchors stand in a zone. */
+	FString Summary() const;
+};
+
+/** What the dressing is settled by. */
+struct FDreamCitySettleInputs
+{
+	/**
+	 * The city's table; none for the built-in one, None: no classes, no pieces kept apart, only the driveways and the stops
+	 * kept clear of the streets' dressing and what is over the streets clear of all of it but the open ground's, each piece
+	 * measured by its slot's box and each point where it is, as the dressing always was. A piece tagged decal is a decal
+	 * under it, and stands wherever it was laid.
+	 */
+	const FDreamCitySettleRules* Rules = nullptr;
+	FName Table;
+
+	/** What is over the streets; none for nothing. Not owned. */
+	const FDreamCityCeilings* Ceilings = nullptr;
+
+	/** The city's fields, for a Painted zone. Not owned. */
+	const IDreamCityFields* Fields = nullptr;
+
+	/** The road classes, for the corners a Corner or a Sight zone keeps clear. */
+	TConstArrayView<FDreamCityRoadClass> Classes;
+
+	bool bKeepRight = true;
+};
+
+namespace DreamCity
+{
+	/** What a slot or a mark is tagged that settles as a decal under the built-in table. */
+	inline const FName DecalTag = TEXT("decal");
+
+	/** How far a piece is moved at a time as it slides, cm. */
+	inline constexpr double SettleStep = 10.0;
+
+	/** How far a piece looks for the lot -- its block and district -- it stands by, cm. */
+	inline constexpr double SettleLotReach = 2000.0;
+
+	/**
+	 * The dressing settled (above): what is left out taken out of it, with what was said for settling it and where it stood
+	 * before it was bent, and what moved moved, its place before it was bent with it. SlotOf gives each piece's slot, by the
+	 * profile that laid it.
+	 */
+	DREAMCITYELEMENTS_API FDreamCitySettleReport Settle(TArray<FDreamCityDressedStreet>& Streets, const FDreamCityLayout& Layout, const FDreamCitySettleInputs& Inputs,
+		TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf);
+
+	/** The ground a zone of a table keeps clear in plan, each piece of it a ring; none for Painted, which a field paints. */
+	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> SettleZoneGround(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityDressedStreet> Streets,
+		const FDreamCitySettleZoneRule& Zone, const FDreamCitySettleInputs& Inputs);
+}

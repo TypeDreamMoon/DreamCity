@@ -103,6 +103,20 @@ enum class EDreamCityExprOp : uint8
 	/** Index: how far the outline turns where the face the scope is of begins (0) or ends (1), degrees: 90 at a square
 	 *  outside corner, -90 at an inside one; 0 for a scope that is of no side face or edge. */
 	EdgeTurn,
+	/** Index: near.<what> -- how far in plan the middle of the scope's box lies from the nearest of what EDreamCityNear names
+	 *  (IDreamCityNodes), cm: in a street, corner or gore profile laid on the road, in a grammar of open ground or of yards
+	 *  where it stands. */
+	Near,
+	/** dist.<Name>, from the middle of the scope's box: in a grammar, how far in plan to the nearest edge of the lot of a
+	 *  face category (Index) or carrying a tag (Name, Index INDEX_NONE); in a profile, how far across to the nearer kerb
+	 *  (Name kerb) or street line (Name line). */
+	ScopeDistance,
+	/** Name: the field season.<Season> -- 1 where the city is dressed for that season, 0 where it is dressed for another (City.md,
+	 *  Seasons) -- read as field.<Name> is; 0, unsaid, in a city dressed for none. */
+	Season,
+	/** vista, from the middle of the scope's box, where near.* reads: how long a straight run of street looks at it, cm
+	 *  (IDreamCityNodes::Vista). */
+	Vista,
 };
 
 /** One node of an expression tree. Expressions share one node array; A, B and C index into it. */

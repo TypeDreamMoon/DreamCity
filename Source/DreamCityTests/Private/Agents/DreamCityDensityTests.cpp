@@ -125,6 +125,9 @@ bool FDreamCityDensityRulesTest::RunTest(const FString& Parameters)
 
 	const FDreamCityDensity Noon = Places.Density(Rules, 12.0, false, Kinds, Types, Id);
 	const FDreamCityDensity Midnight = Places.Density(Rules, 23.0, false, Kinds, Types, Id);
+	// Each way's own share of a crowd at the hour, the rules over it (DreamCity::CrowdLevels).
+	const FDreamCityDensity OwnNoon = Places.Density({}, 12.0, false, Kinds, Types, Id);
+	const FDreamCityDensity OwnMidnight = Places.Density({}, 23.0, false, Kinds, Types, Id);
 	if (!TestEqual(TEXT("a factor for every walk edge"), Noon.Scale.Num(), Graphs.Walks->GetEdges().Num()))
 	{
 		return true;
@@ -136,7 +139,7 @@ bool FDreamCityDensityRulesTest::RunTest(const FString& Parameters)
 	{
 		const FName Use = Places.UseAlongWalk(Edge);
 		const double Day = Use == TEXT("Shop") ? 2.0 : 1.0;
-		Wrong += FMath::IsNearlyEqual(Noon.Scale[Edge], Day) && FMath::IsNearlyEqual(Midnight.Scale[Edge], Day * 0.5) ? 0 : 1;
+		Wrong += FMath::IsNearlyEqual(Noon.Scale[Edge], Day * OwnNoon.Scale[Edge], 1e-4f) && FMath::IsNearlyEqual(Midnight.Scale[Edge], Day * 0.5 * OwnMidnight.Scale[Edge], 1e-4f) ? 0 : 1;
 		ShopWays += Use == TEXT("Shop") ? 1 : 0;
 		if (Use == TEXT("Home"))
 		{
@@ -151,7 +154,9 @@ bool FDreamCityDensityRulesTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("ways along shops, %d, and homes, %d"), ShopWays, HomeWays), ShopWays > 0 && HomeWays > 0);
 	TestEqual(TEXT("each as busy, and of what types, as the rules that hold there say; a district the city has not, nowhere"), Wrong, 0);
-	TestTrue(TEXT("with no rule holding, nothing is said"), Places.Density({}, 12.0, false, Kinds, Types, Id).IsEmpty());
+	TestTrue(TEXT("with no rule holding, each sidewalk its own share and the kinds their own"), OwnNoon.Scale.Num() == Noon.Scale.Num()
+		&& !OwnNoon.Sets.ContainsByPredicate([](const int32 Set) { return Set != INDEX_NONE; }));
+	TestTrue(TEXT("and of the lanes nothing is said"), Places.Density({}, 12.0, true, Kinds, Types, Id).IsEmpty());
 	return true;
 }
 

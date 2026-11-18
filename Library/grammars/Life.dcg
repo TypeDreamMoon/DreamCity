@@ -1,0 +1,103 @@
+// What people set out along their streets and hang out in their yards, and what tells what happened where, over
+// @dreamcity/kits/Life: a street whose shops set out cafes, pots and crates before their doors and where stalls stand by its
+// stops and crossings; yards where washing hangs; and a square where carts stand where people come by and where a tale is told
+// at its most conspicuous places (Grammar.md, Occupying; City.md, Settling). What is set out by day is packed away by night.
+
+// A street of shops. On each sidewalk, from the street line: the ground before the shops, each shop's door holding it either
+// side, as deep as the sidewalk spares beyond its strip and a walk half its width -- 2.44 m at the least -- where the shops
+// along that side come five or more to 100 m; the walk; a strip of lamps, trees and stalls, a stall by each stop and
+// crossing; the kerb's edge.
+profile CafeStreet(Kit = "@dreamcity/kits/Life", MinWidth = 14m)
+{
+    Section -> split(X) "[RightWalk][Road][LeftWalk]"
+    Road(Size = road.width, Scalable) -> nil
+    RightWalk(Size = road.sidewalk) -> split(X) "[RightFront][RightPath][RightStrip][Edge]"
+    LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftStrip][LeftPath][LeftFront]"
+    Edge(Size = 30cm) -> nil
+    RightPath(Size = 1m, Scalable) -> walk(Min = 1.5m)
+    LeftPath(Size = 1m, Scalable)  -> walk(Min = 1.5m)
+
+    RightFront(Size = max(0, road.sidewalk - 1.5m - max(0.5 * road.sidewalk, 2.44m))) when road.shop_doors >= 5 -> occupy(Of = Shop, Reach = 6m) SetOut
+    RightFront -> nil
+    LeftFront(Size = max(0, road.sidewalk - 1.5m - max(0.5 * road.sidewalk, 2.44m))) when road.shop_doors >= 5 -> occupy(Of = Shop, Reach = 6m) SetOut
+    LeftFront -> nil
+
+    // What a shop sets out either side of its door: tables and chairs under a parasol where there is room for them, else its
+    // pots, else a stack of crates, each side its door's own draw.
+    SetOut when scope.size.x >= 1.6m && scope.size.y >= 2.4m -> { Cafe: 3, Pots: 1, Crates: 1 }
+    SetOut when scope.size.x >= 60cm && scope.size.y >= 1.2m -> { Pots: 2, Crates: 1 }
+    SetOut -> nil
+    Cafe    -> CafeOut CafeIn Shade
+    CafeOut -> mesh(Kit.CafeSet, Fit = Center, Shown = Day)
+    CafeIn  -> mesh(Kit.CafeSetStacked, Fit = Center, Shown = Night)
+    Shade   -> mesh(Kit.Parasol, Fit = Center, Footprint = 40cm, Shown = Day)
+    Pots    -> mesh(Kit.PotGroup, Fit = Center)
+    Crates  -> mesh(Kit.CrateStack, Fit = Center)
+
+    RightStrip(Size = 1.2m) when road.length > 16m -> split(Y) "[Gap, RightLamp, Gap, Stand]*[Gap, RightLamp, Gap]"
+    RightStrip -> nil
+    LeftStrip(Size = 1.2m) when road.length > 16m -> split(Y) "[Gap, LeftLamp, Gap, Stand]*[Gap, LeftLamp, Gap]"
+    LeftStrip -> nil
+    Gap(Size = 5m, Scalable) -> nil
+    RightLamp(Size = 40cm) -> RightPost RightGlow
+    LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
+    RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm, Slide = 2m)
+    LeftPost  -> mesh(Kit.Lamp, Fit = None, Place = 0, Offset = (-1.4m, 0, 0), Mirror = true, Footprint = 40cm, Slide = 2m)
+    RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
+    LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
+
+    // By a stop or a crossing a stall, its stretch of the strip its own, covered at night; elsewhere a tree.
+    Stand(Size = 2.4m) when near.stop < 15m || near.crossing < 10m -> occupy() Cart
+    Stand -> Tree
+    Cart    -> CartOut CartIn
+    CartOut -> mesh(Kit.CartStall, Fit = Center, Shown = Day)
+    CartIn  -> mesh(Kit.CartCovered, Fit = Center, Shown = Night)
+    Tree    -> mesh(Kit.Tree, Fit = Center, Footprint = 1.2m, Slide = 2m)
+}
+
+// Washing hung out: behind a house, or beside it where the gap is wide enough, a drying rack, the yard its household's ground,
+// the washing on the rack by day.
+grammar Washing(Kit = "@dreamcity/kits/Life", Yard = true)
+{
+    BackYard when yard.depth >= 2m && yard.length >= 3m -> occupy() Drying
+    BackYard -> nil
+    SideYard when yard.depth >= 1.2m && yard.length >= 3m -> occupy() Drying
+    SideYard -> nil
+    Drying -> Rack Cloth
+    Rack   -> mesh(Kit.LaundryRack, Fit = Center)
+    Cloth  -> mesh(Kit.LaundryCloth, Fit = Center, Offset = (0, 0, 75cm), Shown = Day)
+}
+
+// A square where things are sold and tales are told. Along its edge, where people come by -- a stop or a crossing near -- a
+// cart on each pitch, the pitch its own, covered at night; elsewhere along it a column of light, a tree, a bench or
+// nothing; and over the rest of it a column of light every 12 m or so, the columns lit at night. And where the square is
+// conspicuous -- seen down a street ending on it, at a corner of its junctions -- a tale: a move, an accident, a memorial,
+// works. The city's table tells two in a district at most, each tale once, the most conspicuous places first.
+grammar MarketSquare(Kit = "@dreamcity/kits/Life")
+{
+    Lot -> Rim Lights Tales
+    Rim when scope.inradius < 6m -> nil
+    Rim -> scatter(Spacing = 6m, Density = dist.Side < 4m ? 1 : 0, Margin = 1.5m) Pitch
+    Pitch when near.stop < 30m || near.crossing < 15m -> occupy() Cart
+    Pitch -> { Light: 1, Tree: 1, Seat: 1, Bare: 1 }
+    Cart    -> CartOut CartIn
+    CartOut -> mesh(Kit.CartStall, Fit = Center, Shown = Day)
+    CartIn  -> mesh(Kit.CartCovered, Fit = Center, Shown = Night)
+    Tree    -> mesh(Kit.Tree, Fit = Center, Footprint = 1.2m)
+    Seat    -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center)
+    Light   -> Column Glow
+    Column  -> mesh(Kit.LightColumn, Fit = Center, Footprint = 30cm)
+    Glow    -> point("light", Offset = (0, 0, 3.3m))
+    Bare    -> nil
+
+    Lights when scope.inradius < 12m -> nil
+    Lights -> scatter(Spacing = 12m, Density = dist.Side > 8m ? 1 : 0, Margin = 4m) Light
+
+    Tales -> scatter(Spacing = 10m, Density = vista > 20m ? 1 : 0, Margin = 2m) Tale
+    Tale  -> occupy() Told
+    Told  -> { Moving: 1, Accident: 1, Memorial: 1, Works: 1 }
+    Moving   -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Moving, Fit = Center, Stage = Fixture, Limit = (Story, Moving), Rank = vista)
+    Accident -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Accident, Fit = Center, Stage = Fixture, Limit = (Story, Accident), Rank = vista)
+    Memorial -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Memorial, Fit = Center, Stage = Fixture, Limit = (Story, Memorial), Rank = vista)
+    Works    -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Works, Fit = Center, Stage = Fixture, Limit = (Story, Works), Rank = vista)
+}

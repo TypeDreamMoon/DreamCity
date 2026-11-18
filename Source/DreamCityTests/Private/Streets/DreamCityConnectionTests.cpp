@@ -365,4 +365,152 @@ bool FDreamCityConnectionJunctionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityConnectionCornerTest, "DreamCity.Streets.Connections.ADoorBesideACornerMeetsTheCornersStreetLine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityConnectionCornerTest::RunTest(const FString& Parameters)
+{
+	// Two streets crossing, 8 m of carriageway and 3 m of sidewalk each side, their corners rounded 9 m: their street lines 7 m
+	// from the middles, a road's own ending some 13 m out where its junction is cut, the corner's street line round each block
+	// between. A door 2 m from a block's corner and a metre behind the street line, facing its street, has the corner's
+	// sidewalk before it and its street's own too far round to face, and meets the street there, as the nearer of the
+	// corner's two roads; one in the middle of the block meets its own.
+	FFileTable Table = Files();
+	Table.Texts.Add(TEXT("Cities/Drives.dct"), TEXT(R"DCT(city Drives(Seed = 3)
+{
+    Boundary = rect(Size = (200m, 200m), Center = (0m, 0m));
+    network {
+        Down   = line((0m, -110m), (0m, 110m), Class = Street);
+        Across = line((-110m, 0m), (110m, 0m), Class = Street);
+        class Street { Width = 8m; Sidewalk = 3m; Lanes = (1, 1); Corner = 9m; Crossing = 3m; }
+    }
+    district All { Fill = none; }
+}
+)DCT"));
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Drives.dct"), SmallSources(Table));
+	if (!TestFalse(TEXT("the city compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const FDreamCityLayout& Layout = Built.Layout;
+	const auto LotAt = [&Layout](const FVector2D& Point)
+	{
+		for (const FDreamCityLot& Lot : Layout.Lots)
+		{
+			bool bInside = false;
+			for (int32 Index = 0, Previous = Lot.Polygon.Num() - 1; Index < Lot.Polygon.Num(); Previous = Index++)
+			{
+				const FVector2D& P = Lot.Polygon[Index];
+				const FVector2D& Q = Lot.Polygon[Previous];
+				bInside ^= (P.Y > Point.Y) != (Q.Y > Point.Y) && Point.X < (Q.X - P.X) * (Point.Y - P.Y) / (Q.Y - P.Y) + P.X;
+			}
+			if (bInside)
+			{
+				return Lot.Id;
+			}
+		}
+		return FDreamCityId();
+	};
+	TArray<FDreamCityConnectionAnchor> Anchors;
+	for (const FVector2D& At : { FVector2D(900.0, 800.0), FVector2D(3000.0, 800.0) })
+	{
+		FDreamCityConnectionAnchor& Door = Anchors.AddDefaulted_GetRef();
+		Door.Source = FDreamCityId(EDreamCityIdKind::Lot, Anchors.Num());
+		Door.Lot = LotAt(At);
+		Door.Kind = EDreamCityConnectionKind::Foot;
+		Door.Location = FVector(At, 0.0);
+		Door.Facing = FVector(0.0, -1.0, 0.0);
+	}
+	TArray<FDreamCityDiagnostic> Said;
+	const TArray<FDreamCityConnection> Connections = DreamCity::Connections::Connect(Layout, City.Definition.Classes, Anchors, Said);
+	if (!TestEqual(TEXT("a way out for each door"), Connections.Num(), 2))
+	{
+		return false;
+	}
+	const auto FromLine = [](const FVector2D& Point, const TArray<FVector2D>& Line)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D Ab = Line[Index + 1] - Line[Index];
+			const double T = Ab.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - Line[Index], Ab) / Ab.SizeSquared(), 0.0, 1.0) : 0.0;
+			Best = FMath::Min(Best, FVector2D::Distance(Point, Line[Index] + Ab * T));
+		}
+		return Best;
+	};
+	const auto Flat = [](const TArray<FVector>& Line)
+	{
+		TArray<FVector2D> Out;
+		for (const FVector& Point : Line)
+		{
+			Out.Add(FVector2D(Point));
+		}
+		return Out;
+	};
+	// The road's own street line on the side the connection says.
+	const auto StreetLineOf = [&Layout, &Flat](const FDreamCityConnection& Connection)
+	{
+		const int32 SubEdge = Layout.Network.FindSubEdge(Connection.Road);
+		if (!Layout.Streets.Roads.IsValidIndex(SubEdge))
+		{
+			return TArray<FVector2D>();
+		}
+		const FDreamCityRoadSurface& Road = Layout.Streets.Roads[SubEdge];
+		const FDreamCityRoadStrip& Walk = Connection.bRight ? Road.RightSidewalk : Road.LeftSidewalk;
+		return Flat(Connection.bRight ? Walk.Right : Walk.Left);
+	};
+
+	// No road's own street line comes before the door by the corner: the nearest is round the corner, well over a metre off.
+	double Nearest = TNumericLimits<double>::Max();
+	for (const FDreamCityRoadSurface& Road : Layout.Streets.Roads)
+	{
+		for (const FDreamCityRoadStrip* Walk : { &Road.LeftSidewalk, &Road.RightSidewalk })
+		{
+			for (const TArray<FVector>* Line : { &Walk->Left, &Walk->Right })
+			{
+				Nearest = FMath::Min(Nearest, FromLine(FVector2D(Anchors[0].Location), Flat(*Line)));
+			}
+		}
+	}
+	TestTrue(FString::Printf(TEXT("no street's own street line is before the door by the corner (the nearest %.0f cm off)"), Nearest), Nearest > 150.0);
+
+	// By the corner: on the corner's street line, the nearer road's, on its side.
+	const FDreamCityConnection& Corner = Connections[0];
+	TestTrue(FString::Printf(TEXT("the door by the corner meets the street (%s)"), *Corner.Reason), Corner.bConnected);
+	const TArray<FVector2D>* Round = nullptr;
+	for (const FDreamCityJunction& Junction : Layout.Streets.Junctions)
+	{
+		for (const TArray<FVector2D>& Line : Junction.StreetLines)
+		{
+			Round = Line.Num() >= 2 && FromLine(FVector2D(Corner.StreetLine), Line) < 1.0 ? &Line : Round;
+		}
+	}
+	if (TestNotNull(TEXT("on the street line round the corner"), Round))
+	{
+		TestTrue(TEXT("straight ahead of it, a metre off"), FMath::IsNearlyEqual(FVector2D::Distance(FVector2D(Corner.From), FVector2D(Corner.StreetLine)), 100.0, 1.0));
+		const FVector2D Near = FVector2D::Distance(FVector2D(Corner.StreetLine), (*Round)[0]) <= FVector2D::Distance(FVector2D(Corner.StreetLine), Round->Last()) ? (*Round)[0] : Round->Last();
+		const TArray<FVector2D> Own = StreetLineOf(Corner);
+		TestTrue(TEXT("as the nearer of its two roads', on its side: that road's street line ends where the corner's does"),
+			Own.Num() >= 2 && FMath::Min(FVector2D::Distance(Own[0], Near), FVector2D::Distance(Own.Last(), Near)) < 1.0);
+	}
+	const FVector2D Kerb(DreamCity::Connections::Kerb(Layout, Corner));
+	bool bOnCornerKerb = false;
+	for (const FDreamCityJunction& Junction : Layout.Streets.Junctions)
+	{
+		for (const TArray<FVector2D>& Line : Junction.Kerbs)
+		{
+			bOnCornerKerb |= Line.Num() >= 2 && FromLine(Kerb, Line) < 1.0;
+		}
+	}
+	TestTrue(TEXT("and comes to the kerb round the corner"), bOnCornerKerb);
+
+	// In the middle of the block: its own street's street line, as before.
+	const FDreamCityConnection& Middle = Connections[1];
+	TestTrue(TEXT("the door in the middle of the block meets its street"), Middle.bConnected);
+	TestTrue(TEXT("on its own street line"), FromLine(FVector2D(Middle.StreetLine), StreetLineOf(Middle)) < 1.0);
+	TestTrue(TEXT("a metre off"), FMath::IsNearlyEqual(FVector2D::Distance(FVector2D(Middle.From), FVector2D(Middle.StreetLine)), 100.0, 1.0));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

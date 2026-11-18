@@ -110,6 +110,32 @@ namespace DreamCityIds
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Building).Text(TEXT("piece")).Int(Ordinal));
 	}
 
+	FMade Yard(const FDreamCityId& Lot, const int32 Cell, const int32 Ordinal, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Lot).Text(TEXT("yard")).Int(Cell).Int(Ordinal));
+	}
+
+	FMade WholeYard(const FDreamCityId& Lot, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Lot).Text(TEXT("yard")).Text(TEXT("whole")));
+	}
+
+	FMade Way(const FDreamCityId& Point, const int32 Ordinal, const bool bRecord)
+	{
+		FDreamCityIdBuilder Builder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord);
+		Builder.Id(Point).Text(TEXT("way"));
+		if (Ordinal > 0)
+		{
+			Builder.Int(Ordinal);
+		}
+		return Make(Builder);
+	}
+
+	FMade OpenLand(const FDreamCityId& Block, const int32 Ordinal, const bool bRecord)
+	{
+		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Block).Text(TEXT("open land")).Int(Ordinal));
+	}
+
 	FMade LotOver(const FDreamCityId& Piece, const bool bRecord)
 	{
 		return Make(FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), bRecord).Id(Piece).Text(TEXT("over")));

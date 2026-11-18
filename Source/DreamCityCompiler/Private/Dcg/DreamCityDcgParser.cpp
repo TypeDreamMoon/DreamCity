@@ -5,7 +5,8 @@
 // Rules have no terminator: a rule's body runs until the next thing that can only start a rule -- a symbol
 // followed by "->", by "when", by its attribute list or by the "{" of a group -- or a const, or the closing brace of the
 // grammar or the group. Inside a body a lower-case keyword starts an operator, a tail or a terminal, and any other name
-// is a successor. A street profile is written as a grammar is, under the word profile.
+// is a successor. A street profile is written as a grammar is, under the word profile. A settle table, settle Name { ... },
+// is written as a .dct is: its block's tokens go to the shared statement parser.
 //
 // Two things are written here that the checker never sees as such. A group, Name { rules }, qualifies the symbols of the
 // rules in it -- L00 { Cell -> ... } is a rule of L00.Cell -- and a rule remembers the group it was written in, for the
@@ -19,7 +20,7 @@ namespace DreamCity::Dcg
 	namespace
 	{
 		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof"), TEXT("fillet") };
-		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("geoscript") };
+		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("scatter"), TEXT("occupy"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("walk"), TEXT("geoscript") };
 		/** A switch, and the words of its cases. */
 		const TCHAR* const SwitchWords[] = { TEXT("switch"), TEXT("case"), TEXT("else") };
 		/** What a case of a switch with a subject may compare it by; a case with none compares it by ==. */
@@ -54,13 +55,25 @@ namespace DreamCity::Dcg
 					{
 						ParseImport();
 					}
+					else if (IsWord(Peek(), TEXT("settle")))
+					{
+						File.Settles.Add(ParseTable());
+					}
+					else if (IsWord(Peek(), TEXT("brands")))
+					{
+						File.Brands.Add(ParseTable());
+					}
+					else if (IsWord(Peek(), TEXT("preset")))
+					{
+						ParsePreset();
+					}
 					else if (AtBlock())
 					{
 						ParseGrammar();
 					}
 					else
 					{
-						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile' or 'import', found %s"), *Describe(Peek())));
+						Error(Peek(), Codes::UnexpectedToken, FString::Printf(TEXT("expected 'grammar', 'profile', 'settle', 'brands', 'preset' or 'import', found %s"), *Describe(Peek())));
 						Advance();
 						while (!AtEnd() && !AtBlock() && !IsWord(Peek(), TEXT("import")))
 						{
@@ -73,10 +86,11 @@ namespace DreamCity::Dcg
 		private:
 			FAstFile& File;
 
-			/** At the word that starts a grammar or a profile. */
+			/** At the word that starts a grammar, a profile, a settle table, a brands table or a preset. */
 			bool AtBlock() const
 			{
-				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile"));
+				return IsWord(Peek(), TEXT("grammar")) || IsWord(Peek(), TEXT("profile")) || IsWord(Peek(), TEXT("settle")) || IsWord(Peek(), TEXT("brands"))
+					|| IsWord(Peek(), TEXT("preset"));
 			}
 
 			bool IsRuleStart(const int32 Index) const
@@ -116,6 +130,59 @@ namespace DreamCity::Dcg
 				}
 				Import.Path = Advance().Text;
 				Accept(TEXT(";"));
+			}
+
+			/** settle Name { ... }, brands Name { ... }: the block's tokens, from its word to the brace that closes it, read as a
+			 *  .dct's statements are. */
+			FAstTable ParseTable()
+			{
+				FAstTable Table;
+				Table.Pos = Peek().Pos;
+				Table.Name = Peek(1).Kind == ETokenKind::Identifier ? Peek(1).Text : FString();
+				Table.Statements = ReadBlock();
+				return Table;
+			}
+
+			/** preset Name { ... }: read as a table is, and where its statements' text lies between its braces. */
+			void ParsePreset()
+			{
+				FAstPreset Preset;
+				Preset.Pos = Peek().Pos;
+				Preset.Name = Peek(1).Kind == ETokenKind::Identifier ? Peek(1).Text : FString();
+				Preset.Statements = ReadBlock();
+				if (!Preset.Statements.Top.IsEmpty())
+				{
+					const Text::FStatement& Block = Preset.Statements.Statements[Preset.Statements.Top[0]];
+					Preset.BodyBegin = Block.OpenBrace + 1;
+					Preset.BodyEnd = Block.CloseBrace;
+				}
+				File.Presets.Add(MoveTemp(Preset));
+			}
+
+			/** The tokens of a block read as a .dct's statements are, from the word that opens it to the brace that closes it. */
+			Text::FStatementFile ReadBlock()
+			{
+				const int32 From = Cursor;
+				Advance();
+				int32 Depth = 0;
+				while (!AtEnd())
+				{
+					const FToken& Token = Advance();
+					Depth += IsPunct(Token, TEXT("{")) ? 1 : IsPunct(Token, TEXT("}")) ? -1 : 0;
+					// The brace that closes it; or, for one never opened, the next block.
+					if (Depth == 0 && (IsPunct(Token, TEXT("}")) || AtBlock() || IsWord(Peek(), TEXT("import"))))
+					{
+						break;
+					}
+				}
+				TArray<FToken> Block(Tokens.GetData() + From, Cursor - From);
+				FToken End;
+				End.Kind = ETokenKind::End;
+				End.Pos = Block.Last().Pos;
+				End.Offset = Block.Last().EndOffset;
+				End.EndOffset = End.Offset;
+				Block.Add(MoveTemp(End));
+				return Text::ParseStatements(MoveTemp(Block), TextCodes, Diagnostics);
 			}
 
 			void ParseGrammar()
@@ -532,6 +599,26 @@ namespace DreamCity::Dcg
 								if (!ParseCompEntries(Rule))
 								{
 									return false;
+								}
+							}
+							else if (Name == TEXT("scatter") || Name == TEXT("occupy"))
+							{
+								// The one symbol it strews, or that grows on the ground held, qualified by its groups as a successor may be.
+								const bool bScatter = Name == TEXT("scatter");
+								Rule.Tail = bScatter ? EAstTail::Scatter : EAstTail::Occupy;
+								if (Peek().Kind != ETokenKind::Identifier || IsBodyKeyword(Peek().Text) || IsWord(Peek(), TEXT("nil")) || IsWord(Peek(), TEXT("const")))
+								{
+									Error(Peek(), Codes::Expected, bScatter ? FString::Printf(TEXT("expected the symbol to strew after scatter(...), found %s"), *Describe(Peek()))
+										: FString::Printf(TEXT("expected the symbol to grow on the ground held after occupy(...), found %s"), *Describe(Peek())));
+									return false;
+								}
+								FAstItem& Strewn = Rule.Successors.AddDefaulted_GetRef();
+								Strewn.Pos = Peek().Pos;
+								Strewn.Name = Advance().Text;
+								while (IsPunct(Peek(), TEXT(".")) && Peek(1).Kind == ETokenKind::Identifier)
+								{
+									Advance();
+									Strewn.Name += TEXT(".") + Advance().Text;
 								}
 							}
 							else

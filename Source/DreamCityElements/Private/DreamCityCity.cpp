@@ -2552,6 +2552,67 @@ namespace DreamCity
 			}
 		}
 
+		// A district whose Where holds in none of the city's blocks, and that no zone names, is never chosen, and nothing of it
+		// is built; so is a patch none of its patchwork's patches takes. The compile says so of one after an else (DCT2020);
+		// which of the rest are is known only now, the blocks found: said here, at the district or patch, by the same code.
+		{
+			TSet<int32> Chosen;
+			for (const int32 District : DistrictOfPrimary)
+			{
+				Chosen.Add(District);
+			}
+			for (const FPatchOf& Of : Patches)
+			{
+				Chosen.Add(Of.District);
+			}
+			const auto SayNeverChosen = [&](const TArray<int32>& Order, const FString& Why)
+			{
+				for (const int32 District : Order)
+				{
+					if (!Definition.Districts.IsValidIndex(District))
+					{
+						continue;
+					}
+					const FDreamCityDistrictRules& Rules = Definition.Districts[District];
+					if (Rules.Where == INDEX_NONE)
+					{
+						// An else: what follows it the compile has said is never chosen.
+						if (Rules.Weight >= 1.0)
+						{
+							break;
+						}
+						continue;
+					}
+					if (!Chosen.Contains(District))
+					{
+						FDreamCityDiagnostic& Diagnostic = Early.AddDefaulted_GetRef();
+						Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+						Diagnostic.Code = TEXT("DCT2020");
+						Diagnostic.Message = FString::Printf(TEXT("%s %s is never chosen: %s"), bPatchOnly[District] ? TEXT("patch") : TEXT("district"), *Rules.Name.ToString(), *Why);
+						Diagnostic.Ids = { Ids[District] };
+					}
+				}
+			};
+			TArray<int32> PrimaryOrder;
+			for (int32 District = 0; District < NumDistricts; ++District)
+			{
+				if (!bPatchOnly[District])
+				{
+					PrimaryOrder.Add(District);
+				}
+			}
+			SayNeverChosen(PrimaryOrder, TEXT("its Where holds in none of the city's blocks, and no zone names it"));
+			// A patchwork's patches, where the patchwork has blocks of its own: one that has none is said itself.
+			for (int32 District = 0; District < NumDistricts; ++District)
+			{
+				const TArray<int32>& Order = Definition.Districts[District].PatchDistricts;
+				if (!Order.IsEmpty() && DistrictOfPrimary.Contains(District))
+				{
+					SayNeverChosen(Order, FString::Printf(TEXT("none of %s's patches takes it, and no zone names it"), *Definition.Districts[District].Name.ToString()));
+				}
+			}
+		}
+
 		// The blocks a patchwork made, each filled as its patch's district says.
 		const auto PatchOf = [&Patches](const int32 PrimaryIndex, const FVector2D& Point) -> const FPatchOf*
 		{
@@ -3095,6 +3156,9 @@ namespace DreamCity
 				const int32 Pick = Random.Weighted(Weights);
 				Lot.Use = Pick != INDEX_NONE ? Rules.Uses[Pick].Key : NAME_None;
 			}
+			// The yard grammar the ground round its building is dressed with: a zone's, else the district's.
+			const FDreamCityZone* YardZone = Zoning.Find(Centre, &FDreamCityZoneRules::bYard);
+			Lot.Yard = YardZone ? YardZone->Rules.Yard : Rules.Yard;
 			if (Rules.Fill.Kind == EDreamCityFillKind::Fields && ReservedFor[Block].IsNone())
 			{
 				Lot.Values.Add(LotValues::Field, 1.0);
@@ -3149,6 +3213,17 @@ namespace DreamCity
 				Lot.Values.Add(LotValues::Coverage, Zone->Rules.Coverage.Draw(Random));
 			}
 		}
+		// And a block's land no lot holds, the block's: a zone's over its centroid, else its district's.
+		for (FDreamCityOpenLand& Land : Layout.OpenLand)
+		{
+			const int32 Block = Layout.FindBlock(Land.Block);
+			if (Block == INDEX_NONE || !DistrictOfBlock.IsValidIndex(Block) || DistrictOfBlock[Block] == INDEX_NONE)
+			{
+				continue;
+			}
+			const FDreamCityZone* Zone = Zoning.Find(Layout.Blocks[Block].Centroid, &FDreamCityZoneRules::bYard);
+			Land.Yard = Zone ? Zone->Rules.Yard : Definition.Districts[DistrictOfBlock[Block]].Yard;
+		}
 		// The raised ways of the classes that say Through, which pass through the buildings along them.
 		TMap<FName, double> ThroughClasses;
 		for (const FDreamCityRoadClass& Class : Definition.Classes)
@@ -3179,6 +3254,7 @@ namespace DreamCity
 			FDreamCityLot& Lot = Landmarks.Add_GetRef(LandmarkLot(Layout, Landmark, Id));
 			Lot.Use = Landmark.Use;
 			Lot.Story = Landmark.Story;
+			Lot.Yard = Landmark.Yard;
 			LandmarkHeights.Add(Landmark.Height);
 			LandmarkArches.Add(Landmark.Arch);
 			LandmarkUnderDeck.Add(Landmark.bUnderDeck);
@@ -3491,6 +3567,42 @@ namespace DreamCity
 						Open.Area = DreamCityGeometry::ToArea(Piece);
 					}
 				}
+			}
+		}
+
+		// Open ground is paved over a landmark's footprint as round it, but dressed round it alone: the land it is dressed on
+		// (FDreamCityLayout::BlockLand) has a hole where each landmark standing in the block stands, its footprint a building.
+		for (FDreamCityBlockLand& DressedOn : Layout.BlockLand)
+		{
+			FBox2D Bounds(ForceInit);
+			for (const FDreamCityArea& Area : DressedOn.Land)
+			{
+				for (const FVector2D& Point : Area.Outer.Points)
+				{
+					Bounds += Point;
+				}
+			}
+			TArray<FPolygon> Standing;
+			for (const FKeepClear& Clear : Clears)
+			{
+				if (Bounds.Intersect(Clear.Bounds))
+				{
+					Standing.Add(Clear.Footprint);
+				}
+			}
+			if (Standing.IsEmpty())
+			{
+				continue;
+			}
+			TArray<FPolygon> Pieces;
+			for (const FDreamCityArea& Area : DressedOn.Land)
+			{
+				Pieces.Add(DreamCityGeometry::ToPolygon(Area));
+			}
+			DressedOn.Land.Reset();
+			for (const FPolygon& Piece : DreamCityGeometry::Difference(Pieces, Standing))
+			{
+				DressedOn.Land.Add(DreamCityGeometry::ToArea(Piece));
 			}
 		}
 

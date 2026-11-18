@@ -31,6 +31,8 @@ struct FDreamCityPreviewPieces
 
 	TArray<uint64> Drawn;
 	bool bTinted = false;
+	bool bGrimed = false;
+	bool bLit = false;
 };
 
 /** One square of a city's preview: its surfaces as one mesh, with a fingerprint of what they were drawn from, and its

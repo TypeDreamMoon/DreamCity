@@ -96,6 +96,10 @@ namespace DreamCityWorldCompilePrivate
 		{
 			return TEXT("a grammar the city does not import");
 		}
+		if (Said.Code == ZoneYardNotFound)
+		{
+			return FString::Printf(TEXT("the city imports no yard grammar %s"), *Zone.Rules.Yard.ToString());
+		}
 		if (Said.Code == ZoneWithoutArea)
 		{
 			return TEXT("it covers no ground");

@@ -338,10 +338,12 @@ wide 2.5 cm over the carriageway as it lies, across a slope as well as along it,
 `H(Station, city, "stop", line, name)`. Where its line names a profile, `Stop = BusStop`, each of its stops is dressed with it
 on the stretch of sidewalk it takes: from the street line to the kerb, 12 m long, ending abreast of where a vehicle's front
 stands (`DreamCity::StopPiece`, `DreamCityStreetProfiles.h`); and nothing the road's own profile stands there is kept --
-a lamp, a tree, a bench and what stands with each are left out (`DreamCity::KeepClearOf`). A name a city's imports hold no
+a lamp, a tree, a bench and what stands with each are left out as the city settles its dressing (`City.md`, Settling). A name a city's imports hold no
 street profile of is an error. The library's `BusStop` stands a sign on its pole by the kerb a little behind where a
-vehicle's front stands, the line's title written on both faces of its plate, and on a sidewalk 3 m wide or more a shelter
-behind it, its back to the street line (`Grammar.md`, Name plates; `Kits.md`).
+vehicle's front stands, the line's title written on both faces of its plate, and on a sidewalk 4 m wide or more a shelter
+by the kerb, in the zone the street's furniture stands in, as New York sites one: open to the road 1.07 m back from the
+kerb, its back to the walk, which runs behind it 1.5 m clear at the least -- the stop's own walk, the boulevards' giving way
+to it where a stop stands (`Grammar.md`, Walks, Name plates; `Kits.md`). A sidewalk narrower than 4 m has the sign alone.
 
 ## Not yet
 

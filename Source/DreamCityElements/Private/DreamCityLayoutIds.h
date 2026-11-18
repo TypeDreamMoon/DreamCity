@@ -58,6 +58,17 @@ namespace DreamCityIds
 	FMade LotPiece(const FDreamCityId& Building, int32 Ordinal, bool bRecord);
 	FMade LotOver(const FDreamCityId& Piece, bool bRecord);
 
+	/** H(Lot, lot, "yard", cell, k): a yard of a lot, by the cell round its building it lies in first and its order there;
+	 *  H(Lot, lot, "yard", "whole"): all of a lot nothing is built on (DreamCityYards.h). */
+	FMade Yard(const FDreamCityId& Lot, int32 Cell, int32 Ordinal, bool bRecord);
+	FMade WholeYard(const FDreamCityId& Lot, bool bRecord);
+
+	/** H(Lot, point, "way"), k appended for the pieces after the first: the ground a building's way out takes. */
+	FMade Way(const FDreamCityId& Point, int32 Ordinal, bool bRecord);
+
+	/** H(Lot, block, "open land", k): a piece of a block's land no lot holds, k by its centroid quantised to a metre. */
+	FMade OpenLand(const FDreamCityId& Block, int32 Ordinal, bool bRecord);
+
 	/** H(Lot, "span", smaller lot, larger lot): the piece of a building over a street, joining two lots across it. */
 	FMade LotSpan(const FDreamCityId& A, const FDreamCityId& B, bool bRecord);
 

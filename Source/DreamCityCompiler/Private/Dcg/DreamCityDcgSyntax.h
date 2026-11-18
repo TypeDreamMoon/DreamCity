@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityGrammarCodes.h"
+#include "Text/DreamCityTextStatements.h"
 #include "Text/DreamCityTextSyntax.h"
 
 // The .dcg front end's syntax tree. The shared lexer turns text into tokens and the parser, built on the shared value
@@ -36,6 +37,8 @@ namespace DreamCity::Dcg
 		Split,
 		Terminal,
 		Nil,
+		Scatter,
+		Occupy,
 	};
 
 	struct FAstAttr
@@ -60,9 +63,9 @@ namespace DreamCity::Dcg
 		TArray<int32> Ops;
 		EAstTail Tail = EAstTail::None;
 		FSourcePos TailPos;
-		/** Successors: the symbols. Weighted: the entries with their weights. */
+		/** Successors: the symbols. Weighted: the entries with their weights. Scatter: the symbol it strews. */
 		TArray<FAstItem> Successors;
-		/** Comp, Split and Terminal: the call. */
+		/** Comp, Split, Scatter and Terminal: the call. */
 		int32 TailCall = INDEX_NONE;
 		/** Split: the fit string. */
 		FString Pattern;
@@ -92,6 +95,26 @@ namespace DreamCity::Dcg
 		TArray<FAstRule> Rules;
 	};
 
+	/** A table of a file's own -- a settle table, a brands table -- its block's statements, read by the shared statement parser as
+	 *  a .dct's are (Text/DreamCityTextStatements.h), the block itself the one statement at its top. */
+	struct FAstTable
+	{
+		FString Name;
+		FSourcePos Pos;
+		Text::FStatementFile Statements;
+	};
+
+	/** preset Name { ... }: its statements, read as a .dct's are, and where its text between the braces lies. */
+	struct FAstPreset
+	{
+		FString Name;
+		FSourcePos Pos;
+		Text::FStatementFile Statements;
+		int32 BodyBegin = 0;
+		int32 BodyEnd = 0;
+		FSourcePos BodyPos;
+	};
+
 	struct FAstImport
 	{
 		FString Path;
@@ -101,6 +124,9 @@ namespace DreamCity::Dcg
 	struct FAstFile : Text::FAstExprs
 	{
 		TArray<FAstGrammar> Grammars;
+		TArray<FAstTable> Settles;
+		TArray<FAstTable> Brands;
+		TArray<FAstPreset> Presets;
 		TArray<FAstImport> Imports;
 	};
 

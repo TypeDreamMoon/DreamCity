@@ -188,6 +188,10 @@ FString ADreamCityZoneActor::Describe() const
 	{
 		Parts.Add(TEXT("use"));
 	}
+	if (Rules.bYard)
+	{
+		Parts.Add(Rules.Yard.IsNone() ? TEXT("no yards") : TEXT("yards"));
+	}
 	if (Rules.bParty)
 	{
 		Parts.Add(Rules.Party == EDreamCityZoneParty::Shared ? TEXT("shared walls") : TEXT("detached"));

@@ -11,7 +11,8 @@
 /**
  * What a street or corner profile reads as field.<Name>: a city's fields where a place is, as a road of a class on a layer
  * sees them -- what was painted over them, what stands there, the road's class, the block, each field's default
- * (FDreamCityFields). Read from any thread while roads are dressed.
+ * (FDreamCityFields); and what ground dressed as a lot of its own reads, as the lot has them. Read from any thread while
+ * roads are dressed.
  */
 class IDreamCityFields
 {
@@ -21,7 +22,56 @@ public:
 	/** The field's value at a point of the world for a road of Class on Layer: an amount, or a kind's number. False for a
 	 *  field the city does not have. */
 	virtual bool Sample(FName Field, const FVector& Point, FName Class, int32 Layer, double& OutValue) const = 0;
+
+	/** The field's value as a lot has it, for a grammar to read as field.<Name> (FDreamCityLot::Fields). False for a field the
+	 *  city does not have. */
+	virtual bool SampleLot(FName Field, const FDreamCityLot& Lot, double& OutValue) const = 0;
 };
+
+/** What near.<what> measures to, in a street, corner or gore profile. */
+enum class EDreamCityNear : uint8
+{
+	/** The stretch of sidewalk a way out of a building on foot crosses, street line to kerb. */
+	Door,
+	/** A driveway, street line to carriageway. */
+	Drive,
+	/** A crossing, at a junction or between two: 0 on it. */
+	Crossing,
+	/** The stretch of sidewalk a bus or tram stop takes: 0 on it. */
+	Stop,
+	/** A junction's face: 0 on it. */
+	Junction,
+	/** Where a station's way down or up meets the street: a lift's door, or the station itself. */
+	Station,
+};
+
+/**
+ * What a profile or a grammar of open ground or of yards reads as near.<what>: how far in plan a place is from the nearest of
+ * what the city made before its streets were dressed -- ways out, crossings, stops, junctions, stations -- as a road on Layer
+ * sees them, cm; NearReach where none is nearer. And as vista, how long a straight run of street looks at a place. Read from
+ * any thread while the dressing is laid.
+ */
+class IDreamCityNodes
+{
+public:
+	virtual ~IDreamCityNodes() = default;
+
+	virtual double Near(EDreamCityNear What, const FVector& Point, int32 Layer) const = 0;
+
+	/** How conspicuous a place is, cm: of the ends of the views down the city's streets on Layer (FDreamCityNodes), the most
+	 *  any gives it -- its weight, the length of the straight run looking at it, in full within VistaNear of it and less
+	 *  farther, to nothing at twice that; 0 where none is so near. */
+	virtual double Vista(const FVector& Point, int32 Layer) const = 0;
+};
+
+namespace DreamCity
+{
+	/** How far near.<what> looks, and what it reads with nothing so near, cm. */
+	inline constexpr double NearReach = 20000.0;
+
+	/** Within how far of the end of a view down a street vista reads its weight in full, cm; it fades to 0 at twice that. */
+	inline constexpr double VistaNear = 800.0;
+}
 
 struct FDreamCityExpandOptions
 {
@@ -48,6 +98,13 @@ struct FDreamCityExpandOptions
 
 	/** The city's fields, for a profile's field.<Name>; none, and every field reads 0 with a warning. Not owned. */
 	const IDreamCityFields* Fields = nullptr;
+
+	/** What the city made before its streets were dressed, for a profile's near.<what>; none, and each reads
+	 *  DreamCity::NearReach. Not owned. */
+	const IDreamCityNodes* Nodes = nullptr;
+
+	/** For a yard grammar: the yard's values, its yard.<name> by DreamCity::YardValues. Not owned. */
+	const TMap<FName, double>* Values = nullptr;
 };
 
 /** What a street profile reads of the road it dresses, as road.<name>: centimetres for lengths. */
@@ -75,6 +132,38 @@ namespace DreamCity::RoadValues
 
 	/** 1 where the road has a title to write on its name plates, else 0. */
 	inline const FName Titled = TEXT("titled");
+
+	/** How wide the strip by each kerb cars park in is, as the road's class says; 0 where nobody parks. */
+	inline const FName Parking = TEXT("parking");
+
+	/** How steeply the piece of road climbs the way the profile runs along it, from its start to its end, per cent. */
+	inline const FName Grade = TEXT("grade");
+
+	/** How far along the road, the way the profile runs along it, the piece starts from where the road does: what paving laid
+	 *  along the whole road is measured from, and the scatters over the piece are laid from. */
+	inline const FName U = TEXT("u");
+
+	/** How many doors open onto the side of the road the scope is on, to 100 m of its street line -- of them those into shops
+	 *  and into homes -- and how many garages' driveways (DreamCityDoors.h). */
+	inline const FName Doors = TEXT("doors");
+	inline const FName ShopDoors = TEXT("shop_doors");
+	inline const FName HomeDoors = TEXT("home_doors");
+	inline const FName Drives = TEXT("drives");
+
+	/** A value a piece of road gives each of its sides apart, Name on the right -- the side X starts from -- or on the left:
+	 *  road.<Name> reads the one on the side the middle of the scope's box lies on. */
+	DREAMCITYGRAMMAR_API FName OnSide(FName Name, bool bRight);
+}
+
+/** What a street profile measures from the middle of a scope's box across its road, as dist.<name>, cm. A grammar measures
+ *  in plan to the nearest edge of its lot of a face category or with a tag, as dist.Front or dist.wall. */
+namespace DreamCity::ScopeDistances
+{
+	/** To the nearer kerb: an edge of the carriageway, or the kerb a corner or a stop runs along. */
+	inline const FName Kerb = TEXT("kerb");
+
+	/** To the nearer street line. */
+	inline const FName Line = TEXT("line");
 }
 
 /**
@@ -92,6 +181,10 @@ namespace DreamCity::CornerValues
 
 	/** How many roads meet at the junction. */
 	inline const FName Legs = TEXT("legs");
+
+	/** Which of the junction's corners it is, counted round it from 0 to legs - 1 the way its roads come round: every other one
+	 *  is 0, 2, ..., two diagonally across a crossroads. */
+	inline const FName Number = TEXT("number");
 
 	/** 1 where the junction has traffic lights, else 0. */
 	inline const FName Signals = TEXT("signals");
@@ -152,10 +245,78 @@ namespace DreamCity::GoreValues
 }
 
 /**
+ * What a yard grammar reads of the yard, way out or piece of open land it dresses, as yard.<name>: centimetres for lengths,
+ * square centimetres for areas. A yard's scope starts at its outer edge -- along its street, else its lot's line -- X along it
+ * and Y in from it (DreamCityYards.h).
+ */
+namespace DreamCity::YardValues
+{
+	/** How much ground it is. */
+	inline const FName Area = TEXT("area");
+
+	/** How far it reaches in from its outer edge: a front yard's from the street to the building, a side yard's how wide the
+	 *  gap between the building and the lot's line is; a way's, how far it runs out from its door. */
+	inline const FName Depth = TEXT("depth");
+
+	/** How long it runs along its outer edge; a way's, how wide it is. */
+	inline const FName Length = TEXT("length");
+
+	/** How many ways out open onto it. */
+	inline const FName Doors = TEXT("doors");
+
+	/** 1 where it faces a street or open public ground, else 0. */
+	inline const FName Street = TEXT("street");
+
+	/** A way's: 1 where it meets a street, else 0. */
+	inline const FName Connected = TEXT("connected");
+}
+
+/** The symbols a yard grammar's yards start as, one for each kind of ground: a yard without its symbol is not dressed. */
+namespace DreamCity::YardStarts
+{
+	inline const FName FrontYard = TEXT("FrontYard");
+	inline const FName SideYard = TEXT("SideYard");
+	inline const FName BackYard = TEXT("BackYard");
+	inline const FName CornerYard = TEXT("CornerYard");
+	inline const FName Courtyard = TEXT("Courtyard");
+	inline const FName Spare = TEXT("Spare");
+	inline const FName Door = TEXT("Door");
+	inline const FName Drive = TEXT("Drive");
+
+	inline TConstArrayView<FName> All()
+	{
+		static const FName Names[] = { FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door, Drive };
+		return Names;
+	}
+}
+
+/**
  * A piece of road as a street profile sees it, straightened: a footprint scope with X across the road, from the street
  * line on a driver's right to the one on the left, Y along it from where the piece starts, and Z up; its origin where X
  * and Y start. Whoever lays the profile along the road bends what it places back onto the road's centreline.
  */
+/** What a way out along a road opens from, as occupy(Of) reads it. */
+enum class EDreamCityWayKind : uint8
+{
+	Other,
+	Shop,
+	Home,
+	Drive,
+};
+
+/** A way out along a road, where its path crosses the street line: Along the section's Y, its width, on a driver's right or
+ *  left as the section runs, what it opens from, and its identity; and what lot.* reads on the ground its door holds, the
+ *  values of the lot it leads out of (DreamCity::Grammar::LotValuesOf) -- none where it leads out of none. */
+struct FDreamCitySectionWay
+{
+	FDreamCityId Id;
+	double Along = 0.0;
+	double Width = 0.0;
+	bool bRight = true;
+	EDreamCityWayKind Kind = EDreamCityWayKind::Other;
+	TMap<FName, double> LotValues;
+};
+
 struct FDreamCityRoadSection
 {
 	/** Every scope's identity hangs off it, H(Scope, Id, path): the sub-edge the piece lies on. */
@@ -190,6 +351,9 @@ struct FDreamCityRoadSection
 	 *  what the class gives a field, and which layer's paint lies over it. */
 	FName Class;
 	int32 Layer = 0;
+
+	/** A road's: its ways out, connected, along it, in no order; none for a corner, a gore, a bridge or a stop. */
+	TArray<FDreamCitySectionWay> Ways;
 };
 
 namespace DreamCity::Grammar
@@ -214,6 +378,22 @@ namespace DreamCity::Grammar
 	DREAMCITYGRAMMAR_API FDreamCityGrammarOutput ExpandProfile(const FDreamCityRoadSection& Section, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit,
 		const FDreamCityExpandOptions& Options = FDreamCityExpandOptions());
 
+	/** Every lot.<name> a lot has, as a grammar growing it reads them: what zoning set, and over what it did not, what is
+	 *  measured from its footprint -- area, frontage, depth, corner, inner. */
+	DREAMCITYGRAMMAR_API TMap<FName, double> LotValuesOf(const FDreamCityLot& Lot);
+
+	/** The field a piece that says no Grime is as grimy as its place is let go by: 1 - field.Upkeep (City.md, The district's
+	 *  character). */
+	inline const FName UpkeepField = TEXT("Upkeep");
+
+	/** The city's fields a grammar reads, each once, sorted -- the seasons it reads (season.<Season>) among them, and Upkeep too
+	 *  where one of its meshes says no Grime: what a lot it grows must have in FDreamCityLot::Fields before it grows. */
+	DREAMCITYGRAMMAR_API TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar);
+
+	/** Whether a grammar reads near.* or vista: what a building's grammar cannot, its building being built before the city
+	 *  knows its ways out. */
+	DREAMCITYGRAMMAR_API bool ReadsNodes(const FDreamCityGrammarIR& Grammar);
+
 	/** The identity of a scope: H(Scope, root, path), root being the building, a shared wall or a road. */
 	DREAMCITYGRAMMAR_API FDreamCityId ScopeId(const FDreamCityId& Root, FStringView Path);
 
@@ -230,4 +410,37 @@ namespace DreamCity::Grammar
 	 */
 	DREAMCITYGRAMMAR_API FTransform PlaceInBox(const FVector& BoxOrigin, const FVector& BoxSize, const FDreamCityKitSlot* Slot, EDreamCityMeshFit Fit, bool bMirror = false,
 		TOptional<double> Across = TOptional<double>(), const FVector& Offset = FVector::ZeroVector);
+}
+
+/**
+ * A building's windows as they are lit at night: what the part of the building a window is in is for, as its material reads it
+ * (Kits.md, Lit windows) -- a shop's front low on a building that has shops, else what its lot is for -- and two randoms, its
+ * building's and its own, from their identities alone, so the same window of the same building is lit alike every time it is
+ * grown.
+ */
+namespace DreamCity::Windows
+{
+	inline constexpr float Home = 1.0f;
+	inline constexpr float Shop = 2.0f;
+	inline constexpr float Office = 3.0f;
+	inline constexpr float Other = 4.0f;
+
+	/** What a kit slot's Tags or a rule's say of a piece that is a window. */
+	inline const FName Tag = TEXT("window");
+
+	/** How high a shop's front reaches over its building's foot, cm: a window lower on a building that has shops is a shop's. */
+	inline constexpr double ShopFront = 450.0;
+
+	/** What a lot's Use says it is for: Shop, Home, Office. */
+	inline const FName ShopUse = TEXT("Shop");
+	inline const FName HomeUse = TEXT("Home");
+	inline const FName OfficeUse = TEXT("Office");
+
+	/** What the part of Lot's building a window Rise cm over its foot is in is for: a shop's front where the lot has shops --
+	 *  its Use Shop, or lot.shops above 0 -- and the window is lower than ShopFront; else Home for a home or a shop's upper
+	 *  floors, Office for an office, Other for anything else or nothing. */
+	DREAMCITYGRAMMAR_API float UseOf(const FDreamCityLot& Lot, double Rise);
+
+	/** The window's light: UseOf, its building's random and its own. */
+	DREAMCITYGRAMMAR_API FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, double Rise);
 }

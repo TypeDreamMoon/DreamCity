@@ -60,7 +60,8 @@ namespace DreamCityKitMeshesCommandletPrivate
 
 	/**
 	 * A piece made into a static mesh: Nanite, which turns the faces of a mirrored instance back out where an instanced
-	 * mesh without it would draw them inside out, and a box to collide with.
+	 * mesh without it would draw them inside out, and a box to collide with -- but a decal, which Nanite cannot draw and
+	 * nothing collides with.
 	 */
 	UStaticMesh* CreateMesh(const FKitPiece& Piece, const TMap<ESurface, UMaterialInterface*>& Materials, int32& OutTriangles)
 	{
@@ -107,8 +108,13 @@ namespace DreamCityKitMeshesCommandletPrivate
 		Mesh->GetOriginalSectionInfoMap().CopyFrom(Mesh->GetSectionInfoMap());
 
 		FMeshNaniteSettings Nanite = Mesh->GetNaniteSettings();
-		Nanite.bEnabled = true;
+		Nanite.bEnabled = !Piece.bDecal;
 		Mesh->SetNaniteSettings(Nanite);
+		if (Piece.bDecal)
+		{
+			Mesh->PostEditChange();
+			return Mesh;
+		}
 
 		Mesh->CreateBodySetup();
 		UBodySetup* Body = Mesh->GetBodySetup();
@@ -143,14 +149,27 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	int32 Failed = 0;
-	// The time of day every material reads, then the masters reading it.
+	// The time of day and the weather every material reads, then the masters reading them.
 	const FString ParametersPath = FPackageName::ObjectPathToPackageName(FString(DreamCity::Night::CollectionPath));
 	UMaterialParameterCollection* Parameters = CreateParameters(PackageFor(ParametersPath), FName(FPackageName::GetShortName(ParametersPath)));
 	Failed += Save(Parameters) ? 0 : 1;
 	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters);
 	Failed += Save(Master) ? 0 : 1;
-	UMaterial* StainMaster = CreateStainMaster(PackageFor(StainMasterPath), FName(FPackageName::GetShortName(StainMasterPath)));
-	Failed += Save(StainMaster) ? 0 : 1;
+	// How the masters light a window, for a pack's own window material.
+	Failed += Save(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters)) ? 0 : 1;
+	// The ground's decals: oil, grime, a patch, a puddle and a gutter's grime, oil the Stain surface's.
+	TMap<ESurface, UMaterialInterface*> Materials;
+	UMaterial* DecalMaster = CreateDecalMaster(PackageFor(DecalMasterPath), FName(FPackageName::GetShortName(DecalMasterPath)), Parameters);
+	Failed += Save(DecalMaster) ? 0 : 1;
+	for (const TPair<FString, FDecalLook>& Each : DecalLooks())
+	{
+		UMaterialInstanceConstant* Instance = CreateDecalInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), DecalMaster, Each.Value);
+		Failed += Save(Instance) ? 0 : 1;
+		if (Each.Key == SurfaceMaterialPath(ESurface::Stain))
+		{
+			Materials.Add(ESurface::Stain, Instance);
+		}
+	}
 	// The crowd's walks' master, every baked walk an instance of it.
 	const FString WalkMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Crowd::WalkMasterPath));
 	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
@@ -177,11 +196,14 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Failed += Save(Panel) ? 0 : 1;
 	}
 
-	TMap<ESurface, UMaterialInterface*> Materials;
 	for (int32 Index = 0; Index < static_cast<int32>(ESurface::Num); ++Index)
 	{
 		const ESurface Surface = static_cast<ESurface>(Index);
 		const FString Path = SurfaceMaterialPath(Surface);
+		if (Surface == ESurface::Stain)
+		{
+			continue;
+		}
 		// A lit advertisement is of the screens' master: its pictures in their full colour, as bright as a poster lit from
 		// behind by day and less than a wall's screen at night, held longer.
 		if (Surface == ESurface::Lightbox)
@@ -197,7 +219,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 			Failed += Save(Lightbox) ? 0 : 1;
 			continue;
 		}
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Surface == ESurface::Stain ? StainMaster : Master, LookOf(Surface));
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Path), FName(FPackageName::GetShortName(Path)), Master, LookOf(Surface));
 		Materials.Add(Surface, Instance);
 		Failed += Save(Instance) ? 0 : 1;
 	}
@@ -208,13 +230,8 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), Master, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
-	for (const TPair<FString, FSurfaceLook>& Each : StainLooks())
-	{
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), StainMaster, Each.Value);
-		Failed += Save(Instance) ? 0 : 1;
-	}
 	// The streets' paint, decals of the paint master.
-	UMaterial* PaintMaster = CreatePaintMaster(PackageFor(PaintMasterPath), FName(FPackageName::GetShortName(PaintMasterPath)));
+	UMaterial* PaintMaster = CreatePaintMaster(PackageFor(PaintMasterPath), FName(FPackageName::GetShortName(PaintMasterPath)), Parameters);
 	Failed += Save(PaintMaster) ? 0 : 1;
 	for (const TPair<FString, FPaintLook>& Each : PaintLooks())
 	{

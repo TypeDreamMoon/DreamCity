@@ -1,9 +1,10 @@
 // Medieval: a hand-written style pack for a walled market town. Half-timbered houses stand in terraces on the street
 // line, their upper storeys jettied out over the ground floor, under steep tiled roofs turning their gables to the
-// street. A town wall's stretches carry a parapet of merlons over a wall walk; its gatehouses are two towers either side
-// of an arched gateway. A castle keeps a curtain wall round a tall keep; a cathedral is a buttressed nave with a tower
-// and spire at its west end; the market is paved round its cross; and fields are hedged round their grain, pasture or
-// orchard. Every grammar is built from @dreamcity/kits/Medieval.
+// street, a door onto the street and one onto the yard behind. A town wall's stretches carry a parapet of merlons over
+// a wall walk; its gatehouses are two towers either side of an arched gateway. A castle keeps a curtain wall round a
+// tall keep; a cathedral is a buttressed nave with a tower and spire at its west end; the market is paved round its
+// cross; and fields are hedged round their grain, pasture or orchard. Every grammar is built from
+// @dreamcity/kits/Medieval.
 
 // The town houses. With Party = Shared in their district the houses of a terrace build against each other and share
 // their side walls; a house backing onto the town wall builds right up to it.
@@ -13,7 +14,7 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     const Storey = Kit.Panel.Size.y;
 
     Lot  -> setback(Street = 0m, Sides = 0m, Rear = edge.wall ? 0m : 2m) extrude(lot.height) Mass
-    Mass -> comp(Faces) { Front: Facade  Party: PartyWall  Side: Flank  Back: Flank  Top: RoofBase }
+    Mass -> comp(Faces) { Front: Facade  Party: PartyWall  Side: Flank  Back: Rear  Top: RoofBase }
 
     // A doorway and shop fronts or walls on the ground floor; storeys of framed panels above it, each jettied out. A
     // front too narrow for a doorway and a wall beside it is built as a side is.
@@ -24,9 +25,18 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     GroundFloor(Size = Ground, Scalable) -> split(X) "[Door]{GroundWall: 3, Shop: 1}+"
     Upper(Size = Storey, Scalable) -> translate(0, 0, 25cm) split(X) "{PanelWindow: 2, Panel: 1}+"
 
-    Door(Size = auto)                  -> mesh(Kit.Door)
+    // A doorway is the house's way out (City.md, Ways out): its door, and where a person steps out of it.
+    Door(Size = Kit.Door.Size.x)       -> DoorLeaf Way
+    DoorLeaf                           -> mesh(Kit.Door)
+    Way                                -> point("door")
     GroundWall(Size = auto, Scalable)  -> mesh(Kit.GroundWall)
-    Shop(Size = auto, Scalable)        -> mesh(Kit.Shop)
+    // A shop front with a lantern over it at night (Runtime.md, By night), and where the lot has shops their sign over it,
+    // along its side of the street's band, in front of the jettied storey above (City.md, Shops and brands).
+    Shop(Size = Kit.Shop.Size.x, Scalable) -> ShopFront ShopLight ShopSign
+    ShopFront                          -> mesh(Kit.Shop)
+    ShopLight                          -> point("light", Offset = (0, Ground - 40cm, 60cm))
+    ShopSign when lot.shops > 0        -> point("sign", Size = (scope.size.x - 20cm, 40cm), Offset = (0, lot.sign_band + 20cm, 35cm))
+    ShopSign                           -> nil
     Panel(Size = auto, Scalable)       -> mesh(Kit.Panel)
     PanelWindow(Size = auto, Scalable) -> mesh(Kit.PanelWindow)
 
@@ -38,6 +48,13 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     FlankGround(Size = Ground, Scalable) -> mesh(Kit.GroundWall, Fit = Tile)
     FlankUpper(Size = Storey, Scalable)  -> mesh(Kit.Panel, Fit = Tile)
     PartyWall -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+
+    // The back is a side with a doorway in the middle of its ground floor, onto the yard behind; one against the town wall,
+    // too narrow for a doorway and a wall either side, too low for a ground floor, or in the air, is a side.
+    Rear when edge.wall || scope.size.x < 2.4m || scope.size.y < Ground || lot.over > 0 || scope.elevation > 50cm -> Flank
+    Rear -> split(Y) "[RearGround][FlankUpper]*"
+    RearGround(Size = Ground, Scalable) -> split(X) "[RearWall][Door][RearWall]"
+    RearWall(Size = 60cm, Scalable)     -> mesh(Kit.GroundWall, Fit = Tile)
 
     // A deep, narrow house turns its gable to the street, as a terrace's do; only a wide one runs its ridge along it.
     // Either way the roof rises over the house's short side, so a deep plot never raises a roof taller than its walls.

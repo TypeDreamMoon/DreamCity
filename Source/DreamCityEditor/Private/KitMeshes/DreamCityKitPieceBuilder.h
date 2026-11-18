@@ -52,8 +52,8 @@ namespace DreamCity::KitMeshes
 		SignRed,
 		/** A traffic sign's white enamel: its letters, a give-way sign's middle. */
 		SignWhite,
-		/** A stain on the ground, oil dark and glossy, drawn by the stain master (CreateStainMaster): solid at the piece's middle,
-		 *  ragged towards its edge and gone at it. */
+		/** A stain on the ground, oil dark and glossy, a decal of the ground's decals' master (CreateDecalMaster): solid at the
+		 *  piece's middle, ragged towards its edge and gone at it. */
 		Stain,
 		/** What warns traffic off: a crash cushion's body, a post's bands -- a muted amber. */
 		Hazard,
@@ -66,6 +66,13 @@ namespace DreamCity::KitMeshes
 		Lightbox,
 		/** A column of light's shaft: a milky white by day, every one lit a cool white at night. */
 		LightStrip,
+		/** What lies dropped on the ground -- paper, fallen leaves, a cigarette's end -- a matte off-white card a kit's colours
+		 *  tint. */
+		Litter,
+		/** A street tree's crown in autumn: rust and ochre, each tree a little warmer or duller than the next. */
+		LeavesAutumn,
+		/** Snow shovelled into a heap: white a little blue, rough. */
+		Snow,
 		Num,
 	};
 

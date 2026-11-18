@@ -3,8 +3,10 @@
 #include "DreamCityFields.h"
 
 #include "DreamCityCity.h"
+#include "DreamCityKit.h"
 #include "DreamCityLayout.h"
 #include "DreamCityPaint.h"
+#include "DreamCityPolygon.h"
 
 namespace DreamCityFieldsPrivate
 {
@@ -51,7 +53,6 @@ namespace DreamCityFieldsPrivate
 
 FDreamCityFields::FDreamCityFields(const FDreamCityDefinition& InDefinition, const FDreamCityLayout& Layout, TArray<FDreamCityFieldStamp> InStamps)
 	: Definition(InDefinition)
-	, Stamps(MoveTemp(InStamps))
 {
 	using namespace DreamCityFieldsPrivate;
 	for (const FDreamCityFieldDefinition& Field : Definition.Fields)
@@ -69,6 +70,15 @@ FDreamCityFields::FDreamCityFields(const FDreamCityDefinition& InDefinition, con
 			}
 		}
 	}
+	// The season the city is dressed for, a field of its own the same everywhere: season.<Season> 1 for its season and 0 for
+	// each other, painted, given and stood on by nothing. A city dressed for none holds none of them.
+	if (!Definition.Season.IsNone())
+	{
+		for (const FName Season : { DreamCity::Seasons::Spring, DreamCity::Seasons::Summer, DreamCity::Seasons::Autumn, DreamCity::Seasons::Winter })
+		{
+			Fields.Add(DreamCity::Seasons::FieldOf(Season)).Default = Season == Definition.Season ? 1.0 : 0.0;
+		}
+	}
 	for (const FDreamCityRoadClass& Class : Definition.Classes)
 	{
 		if (!Class.Fields.IsEmpty())
@@ -76,16 +86,12 @@ FDreamCityFields::FDreamCityFields(const FDreamCityDefinition& InDefinition, con
 			ByClass.Add(Class.Name, Class.Fields);
 		}
 	}
-	TMap<FDreamCityId, int32> DistrictOf;
 	for (int32 Index = 0; Index < Definition.Districts.Num(); ++Index)
 	{
 		ByDistrict.Add(Definition.Districts[Index].Fields);
 		DistrictOf.Add(DreamCity::DistrictId(Layout.City, Definition.Districts[Index].Name), Index);
 	}
-	for (const FDreamCityFieldStamp& Stamp : Stamps)
-	{
-		StampBounds.Add(FBox2D(Stamp.Polygon));
-	}
+	AddStamps(MoveTemp(InStamps));
 	// The lots of districts that give a field something, found by where they lie.
 	bool bAnyDistrict = false;
 	for (const TMap<FName, double>& Given : ByDistrict)
@@ -171,6 +177,32 @@ double FDreamCityFields::Given(const FName Field, const FField& Info, const FVec
 	return Info.Default;
 }
 
+void FDreamCityFields::AddStamps(TArray<FDreamCityFieldStamp> More)
+{
+	Stamps.Reserve(Stamps.Num() + More.Num());
+	for (FDreamCityFieldStamp& Stamp : More)
+	{
+		StampsOf.FindOrAdd(Stamp.Field).Add(Stamps.Num());
+		StampBounds.Add(FBox2D(Stamp.Polygon));
+		Stamps.Add(MoveTemp(Stamp));
+	}
+}
+
+double FDreamCityFields::Painted(const FName Field, const FField& Info, const FVector2D& Point, const int32 Layer, const double Auto) const
+{
+	const int32* Painted = PaintLayers.Find(TPair<FName, int32>(Field, Layer));
+	if (!Painted)
+	{
+		return Auto;
+	}
+	if (Info.bKinds)
+	{
+		int32 Kind = 0;
+		return Definition.Paint.KindAt(*Painted, Point, Kind) ? Kind : Auto;
+	}
+	return Definition.Paint.Amount(*Painted, Point, Auto);
+}
+
 bool FDreamCityFields::Sample(const FName Field, const FVector2D& Point, const FName Class, const int32 Layer, double& OutValue) const
 {
 	using namespace DreamCityFieldsPrivate;
@@ -182,13 +214,16 @@ bool FDreamCityFields::Sample(const FName Field, const FVector2D& Point, const F
 	// What stands there: the most of the stamps that hold the place, else what the city gives it.
 	bool bStamped = false;
 	double Auto = 0;
-	for (int32 Index = 0; Index < Stamps.Num(); ++Index)
+	if (const TArray<int32>* OfField = StampsOf.Find(Field))
 	{
-		const FDreamCityFieldStamp& Stamp = Stamps[Index];
-		if (Stamp.Field == Field && Stamp.Layer == Layer && StampBounds[Index].IsInside(Point) && Inside(Stamp.Polygon, Point))
+		for (const int32 Index : *OfField)
 		{
-			Auto = bStamped ? FMath::Max(Auto, Stamp.Value) : Stamp.Value;
-			bStamped = true;
+			const FDreamCityFieldStamp& Stamp = Stamps[Index];
+			if (Stamp.Layer == Layer && StampBounds[Index].IsInside(Point) && Inside(Stamp.Polygon, Point))
+			{
+				Auto = bStamped ? FMath::Max(Auto, Stamp.Value) : Stamp.Value;
+				bStamped = true;
+			}
 		}
 	}
 	if (!bStamped)
@@ -196,18 +231,39 @@ bool FDreamCityFields::Sample(const FName Field, const FVector2D& Point, const F
 		Auto = Given(Field, *Info, Point, Class);
 	}
 	// What a hand painted over it, where it did.
-	const int32* Painted = PaintLayers.Find(TPair<FName, int32>(Field, Layer));
-	if (!Painted)
-	{
-		OutValue = Auto;
-		return true;
-	}
-	if (Info->bKinds)
-	{
-		int32 Kind = 0;
-		OutValue = Definition.Paint.KindAt(*Painted, Point, Kind) ? Kind : Auto;
-		return true;
-	}
-	OutValue = Definition.Paint.Amount(*Painted, Point, Auto);
+	OutValue = Painted(Field, *Info, Point, Layer, Auto);
 	return true;
+}
+
+bool FDreamCityFields::SampleLot(const FName Field, const FDreamCityLot& Lot, double& OutValue) const
+{
+	const FField* Info = Fields.Find(Field);
+	if (!Info)
+	{
+		return false;
+	}
+	if (Lot.Polygon.Num() < 3)
+	{
+		OutValue = Info->Default;
+		return true;
+	}
+	const FVector2D Centre = DreamCity::Polygon::Centroid(Lot.Polygon);
+	const int32* Own = DistrictOf.Find(Lot.District);
+	const int32 District = Own ? *Own : DistrictAt(Centre);
+	const double* Given = District != INDEX_NONE ? ByDistrict[District].Find(Field) : nullptr;
+	OutValue = Painted(Field, *Info, Centre, 0, Given ? *Given : Info->Default);
+	return true;
+}
+
+void FDreamCityFields::FillLot(FDreamCityLot& Lot, const TConstArrayView<FName> Read) const
+{
+	Lot.Fields.Reset();
+	for (const FName& Field : Read)
+	{
+		double Value = 0;
+		if (SampleLot(Field, Lot, Value))
+		{
+			Lot.Fields.Add(Field, Value);
+		}
+	}
 }

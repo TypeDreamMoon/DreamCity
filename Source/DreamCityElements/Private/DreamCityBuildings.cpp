@@ -2,6 +2,7 @@
 
 #include "DreamCityBuildings.h"
 
+#include "DreamCityBrands.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLettering.h"
 #include "DreamCityRandom.h"
@@ -91,7 +92,21 @@ void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetter
 {
 	for (const FDreamCityLetters& Sign : Letters)
 	{
-		AddTriangles(Sign.Material, Sign.Corners, Sign.UVs);
+		if (!Sign.Colour.IsSet())
+		{
+			AddTriangles(Sign.Material, Sign.Corners, Sign.UVs);
+			continue;
+		}
+		// A brand's letters in its colour, its corners' colour linear as a material reads it.
+		FDreamCitySurfaceLayout Coloured;
+		Coloured.bColors = true;
+		FDreamCitySurfaceMesh& Surface = SurfaceFor(Sign.Material, Coloured);
+		Surface.AddTriangles(Sign.Corners, Sign.UVs);
+		const FColor Colour = FLinearColor::FromSRGBColor(Sign.Colour.GetValue()).ToFColor(false);
+		while (Surface.Colors.Num() < Surface.Positions.Num())
+		{
+			Surface.Colors.Add(Colour);
+		}
 	}
 }
 
@@ -116,14 +131,23 @@ FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Mater
 	return (*Surfaces)[*Found];
 }
 
-FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials)
+FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh, const TConstArrayView<FString> Materials, const bool bDecal, const EDreamCityShown Shown)
 {
-	// A group is a mesh made of given materials: the key holds both, a character no path has between them.
+	// A group is a mesh made of given materials, drawn as a decal or not, by day, by night or always: the key holds them all,
+	// a character no path has between them.
 	FString Key = Mesh;
 	for (const FString& Material : Materials)
 	{
 		Key += TEXT('|');
 		Key += Material;
+	}
+	if (bDecal)
+	{
+		Key += TEXT("|decal");
+	}
+	if (Shown != EDreamCityShown::Always)
+	{
+		Key += Shown == EDreamCityShown::Day ? TEXT("|day") : TEXT("|night");
 	}
 	int32* Found = GroupOf.Find(Key);
 	if (!Found)
@@ -131,6 +155,8 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 		FDreamCityInstanceGroup& Added = Instances->AddDefaulted_GetRef();
 		Added.Mesh = Mesh;
 		Added.Materials = TArray<FString>(Materials.GetData(), Materials.Num());
+		Added.bDecal = bDecal;
+		Added.Shown = Shown;
 		if (const int32* Expected = ExpectedPieces.Find(Key))
 		{
 			Added.Transforms.Reserve(*Expected);
@@ -144,11 +170,12 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 
 void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot)
 {
-	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials);
+	FDreamCityInstanceGroup& Group = GroupFor(Piece.Mesh, Piece.Materials, Piece.bDecal, Piece.Shown);
 	Group.Transforms.Add(Piece.Transform);
 	Group.Instances.Add(Piece.Instance);
 	Group.Lots.Add(Lot);
-	// Tints run beside the transforms once a piece of the group has one, the pieces without white.
+	// Tints run beside the transforms once a piece of the group has one, the pieces without white; and grime once one has
+	// some, the pieces without none.
 	if (Piece.bTinted || !Group.Tints.IsEmpty())
 	{
 		while (Group.Tints.Num() < Group.Transforms.Num() - 1)
@@ -156,6 +183,25 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 			Group.Tints.Add(FVector3f::OneVector);
 		}
 		Group.Tints.Add(Piece.bTinted ? FVector3f(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B) : FVector3f::OneVector);
+	}
+	// A window keeps how high it stands, grimy or not: its material tells its floor by it.
+	const bool bLit = Piece.Light.X > 0.0f;
+	if (Piece.Grime > 0.0f || bLit || !Group.Grimes.IsEmpty())
+	{
+		while (Group.Grimes.Num() < Group.Transforms.Num() - 1)
+		{
+			Group.Grimes.Add(FVector2f::ZeroVector);
+		}
+		Group.Grimes.Add(Piece.Grime > 0.0f || bLit ? FVector2f(Piece.Grime, Piece.Rise) : FVector2f::ZeroVector);
+	}
+	// And windows' light once one is a window, the others none.
+	if (bLit || !Group.Lights.IsEmpty())
+	{
+		while (Group.Lights.Num() < Group.Transforms.Num() - 1)
+		{
+			Group.Lights.Add(FVector3f::ZeroVector);
+		}
+		Group.Lights.Add(Piece.Light);
 	}
 }
 
@@ -177,7 +223,7 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 	}
 	for (const FDreamCityInstanceGroup& Part : OtherGroups)
 	{
-		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials);
+		FDreamCityInstanceGroup& Group = GroupFor(Part.Mesh, Part.Materials, Part.bDecal, Part.Shown);
 		const int32 Before = Group.Transforms.Num();
 		Group.Transforms.Append(Part.Transforms);
 		Group.Instances.Append(Part.Instances);
@@ -199,6 +245,30 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 			else
 			{
 				Group.Tints.Append(Part.Tints);
+			}
+		}
+		if (!Part.Grimes.IsEmpty() || !Group.Grimes.IsEmpty())
+		{
+			Group.Grimes.SetNumZeroed(Before);
+			if (Part.Grimes.IsEmpty())
+			{
+				Group.Grimes.AddZeroed(Part.Transforms.Num());
+			}
+			else
+			{
+				Group.Grimes.Append(Part.Grimes);
+			}
+		}
+		if (!Part.Lights.IsEmpty() || !Group.Lights.IsEmpty())
+		{
+			Group.Lights.SetNumZeroed(Before);
+			if (Part.Lights.IsEmpty())
+			{
+				Group.Lights.AddZeroed(Part.Transforms.Num());
+			}
+			else
+			{
+				Group.Lights.Append(Part.Lights);
 			}
 		}
 	}
@@ -284,7 +354,14 @@ namespace DreamCity
 				Piece.Instance = Instance.Instance;
 				Piece.bTinted = Instance.bTinted;
 				Piece.Tint = Instance.Tint;
+				Piece.Grime = Instance.Grime;
+				Piece.Light = Instance.Light;
+				// A piece moved by hand stands as much higher over its ground as it was moved up.
+				Piece.Rise = Instance.Rise + (Override ? static_cast<float>(Piece.Transform.GetLocation().Z - Instance.Transform.GetLocation().Z) : 0.0f);
 				Piece.Clip = Instance.Clip;
+				const int32 SlotOf = Kit && !Instance.Slot.IsNone() ? Kit->FindSlot(Instance.Slot) : INDEX_NONE;
+				Piece.bDecal = SlotOf != INDEX_NONE && Kit->Slots[SlotOf].bDecal;
+				Piece.Shown = Instance.Shown;
 				if (Deform && !Piece.Mesh.IsEmpty())
 				{
 					const TSharedRef<FDreamCityPlacedBend> Bend = MakeShared<FDreamCityPlacedBend>();
@@ -319,25 +396,47 @@ namespace DreamCity
 		return Words[static_cast<int32>(Seed % static_cast<uint64>(Words.Num()))];
 	}
 
-	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words, FString* OutMissing)
+	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing)
 	{
 		TArray<FDreamCityLetters> Out;
-		const FString Font = Lettering::DefaultFont();
+		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
+		const FString Default = Lettering::DefaultFont();
+		const FString Font = Brand ? Brands::FontFile(Brand->Font) : Default;
 		for (const FDreamCityGrammarPoint& Point : Points)
 		{
 			if (!Point.Tags.Contains(Grammar::SignTag) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
 			{
 				continue;
 			}
-			const FString Word = SignWord(Lot, Point.Word, Words);
+			const FString Word = Brand ? Brand->Word : SignWord(Lot, Point.Word, Words);
 			if (Word.TrimStartAndEnd().IsEmpty())
 			{
 				continue;
 			}
 			FDreamCityLetters Sign;
-			Sign.Material = Point.Material.IsNone() ? FString(SignLettersMaterial) : Point.Material.ToString();
-			if (Lettering::StandSign(Word, Point.Transform.GetLocation(), Point.Transform.GetUnitAxis(EAxis::X), Point.Size.X, Point.Size.Y, Font, Sign.Corners, Sign.UVs, OutMissing)
-				&& !Sign.Corners.IsEmpty())
+			Sign.Material = !Point.Material.IsNone() ? Point.Material.ToString() : FString(Brand ? BrandLettersMaterial : SignLettersMaterial);
+			const FVector Location = Point.Transform.GetLocation();
+			const FVector Forward = Point.Transform.GetUnitAxis(EAxis::X);
+			FString Missing;
+			bool bStood = Lettering::StandSign(Word, Location, Forward, Point.Size.X, Point.Size.Y, Font, Sign.Corners, Sign.UVs, &Missing);
+			// A brand's word its face cannot write all of -- Chinese, Japanese -- in the face that writes every script.
+			if (Brand && !Missing.IsEmpty() && Font != Default)
+			{
+				Sign.Corners.Reset();
+				Sign.UVs.Reset();
+				Missing.Reset();
+				bStood = Lettering::StandSign(Word, Location, Forward, Point.Size.X, Point.Size.Y, Default, Sign.Corners, Sign.UVs, &Missing);
+			}
+			if (OutMissing)
+			{
+				OutMissing->Append(Missing);
+			}
+			if (Brand)
+			{
+				Sign.Colour = Brand->Colour;
+			}
+			if (bStood && !Sign.Corners.IsEmpty())
 			{
 				Out.Add(MoveTemp(Sign));
 			}
@@ -359,8 +458,13 @@ namespace DreamCity
 		FDreamCityGrammarOutput Expanded = Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoKit);
 		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
 			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
+		// What the bake dropped as no one can see it, left out as it was.
+		if (!Expansion.Culled.IsEmpty())
+		{
+			Building.Pieces.RemoveAll([&Expansion](const FDreamCityPlacedPiece& Piece) { return Expansion.IsCulled(Piece.Instance); });
+		}
 		Building.Polygons = MoveTemp(Expanded.Polygons);
-		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot));
+		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands);
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
 		return Building;
 	}

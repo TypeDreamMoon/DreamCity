@@ -42,11 +42,12 @@ namespace DreamCitySignTests
 {
     Lot   -> extrude(lot.height) Mass
     Mass  -> comp(Faces) { Front: Front  Side: Wall  Back: Wall  Top: Roof }
-    Front -> Wall Fascia Blade Other
+    Front -> Wall Fascia Blade Other Screen
     Wall  -> mesh(Kit.Panel, Fit = Stretch)
     Fascia -> point("sign", Size = (2m, 60cm), Offset = (0, 3m, 5cm))
     Blade  -> point("sign", Size = (50cm, 2.4m), Offset = (0, 5m, 5cm), Material = "Neon")
     Other  -> point("sign", Size = (2m, 60cm), Offset = (0, 7m, 5cm), Word = 1)
+    Screen -> point("screen", Size = (1.2m, 1.8m), Offset = (0, 1.5m, 5cm))
     Roof  -> poly(Material = "/Game/M_Roof")
 }
 )DCG");
@@ -209,6 +210,10 @@ bool FDreamCitySignWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the fascias' words, in the plugin's neon"), TrianglesIn(Data->Surfaces, DreamCity::SignLettersMaterial) > 0);
 	TestTrue(TEXT("the blades', in the palette's"), TrianglesIn(Data->Surfaces, TEXT("/Game/Signs/MI_Red")) + TrianglesIn(Data->Surfaces, TEXT("/Game/Signs/MI_Teal")) > 0);
 	TestFalse(TEXT("no sign is a place"), Data->Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.Tags.Contains(DreamCity::Grammar::SignTag); }));
+	// A screen's face is kept, as big as it said, for what draws over it.
+	const FDreamCityPoint* Screen = Data->Points.FindByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Screen); });
+	TestTrue(TEXT("a screen kept with its size"), Screen && Screen->Size.Equals(FVector2D(120.0, 180.0)) && Screen->Lot.IsValid());
+	TestTrue(TEXT("and no other point has a size"), !Data->Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return !Point.HasTag(DreamCity::PointTags::Screen) && !Point.Size.IsZero(); }));
 	TestTrue(TEXT("the asset keeps the words"), DreamCity::SignWordsFor(Data->Expansion.SignWords, Lot).Num() == 1);
 	TestTrue(TEXT("and what they are drawn in, to cook"), Data->RuntimeAssets.ContainsByPredicate([](const FSoftObjectPath& Path) { return Path.ToString().StartsWith(DreamCity::SignLettersMaterial); }));
 

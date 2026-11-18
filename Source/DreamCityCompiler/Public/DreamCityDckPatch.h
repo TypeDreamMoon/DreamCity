@@ -6,6 +6,7 @@
 #include "DreamCityDiagnostic.h"
 
 struct FDreamCityKit;
+struct FDreamCityKitPackMember;
 
 // Field-level edits of .dck text, for tools that show a kit and write what is changed back into its file: the kit
 // editor, an importer. The text stays the only truth. Each edit finds what it changes through the parser's source
@@ -52,6 +53,8 @@ struct DREAMCITYCOMPILER_API FDreamCityDckOutlineKit
 
 	TArray<FDreamCityDckOutlineSlot> Slots;
 	TArray<FString> Categories;
+	/** The packs' names (pack Name { ... }), in file order. */
+	TArray<FString> Packs;
 
 	const FDreamCityDckOutlineSlot* Find(FStringView Slot) const;
 };
@@ -162,6 +165,20 @@ namespace DreamCity::Dck
 
 	/** Text as a .dck string literal, quoted and escaped: a mesh's path for SetProperty. */
 	DREAMCITYCOMPILER_API FString Quote(FStringView Text);
+
+	/**
+	 * Writes a pack into a kit (Kits.md, Packs): Tags, and each of Members as place Slot { At = ...; Rotation = ...;
+	 * Scale = ...; } -- or place "/path/to/Mesh" where it names no slot -- Rotation left out when the piece is not turned and
+	 * Scale when it is not scaled, every number written so that it reads back as the same number. A pack of that name in
+	 * the kit is written over where it stands; else the pack goes after the kit's last slot or pack, in its indentation. A
+	 * slot or a category of that name refuses it, as no members do.
+	 */
+	DREAMCITYCOMPILER_API FDreamCityDckEdit SetPack(FStringView Source, FStringView Kit, FStringView Pack, TConstArrayView<FString> Tags,
+		TConstArrayView<FDreamCityKitPackMember> Members);
+
+	/** A number as a .dck writes it, with Unit after it: the fewest digits that read back as the very same number, never with
+	 *  an exponent, which the lexer does not read; a negative number with its minus, -0 too. */
+	DREAMCITYCOMPILER_API FString NumberText(double Value, FStringView Unit = FStringView());
 
 	/** Whether Name can name a slot or a property: a letter or '_', then letters, digits and '_'. */
 	DREAMCITYCOMPILER_API bool IsName(FStringView Name);

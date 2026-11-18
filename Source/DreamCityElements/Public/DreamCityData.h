@@ -5,15 +5,19 @@
 #include "CoreMinimal.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
+#include "DreamCityCrowdLevels.h"
 #include "DreamCityDeform.h"
+#include "DreamCityDoors.h"
 #include "DreamCityEnvironment.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
+#include "DreamCityNightLight.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityTransit.h"
+#include "DreamCityYards.h"
 #include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
 
@@ -245,6 +249,25 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	TArray<FVector3f> Tints;
 
+	/** Per instance, its grime and how high its origin stands over its ground, cm (FDreamCityPlacedPiece::Grime, Rise), once a
+	 *  piece of the group has grime -- the others none; empty when none has. */
+	UPROPERTY()
+	TArray<FVector2f> Grimes;
+
+	/** Per instance, a window's light (FDreamCityPlacedPiece::Light), once a piece of the group is a window -- the others none;
+	 *  empty when none is. A window keeps its rise in Grimes, grimy or not. */
+	UPROPERTY()
+	TArray<FVector3f> Lights;
+
+	/** Its pieces are decals (FDreamCityKitSlot::bDecal): nothing collides with them, and they cast no shadow. */
+	UPROPERTY()
+	bool bDecal = false;
+
+	/** When its pieces are drawn: by day alone, by night alone, or always; switched as the city's night falls and lifts
+	 *  (UDreamCityShownSubsystem). */
+	UPROPERTY()
+	EDreamCityShown Shown = EDreamCityShown::Always;
+
 	UPROPERTY()
 	TArray<FTransform> Transforms;
 
@@ -376,10 +399,20 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FString> MissingMeshes;
 
+	/** The pieces of the lots a city that drops what no one can see (DropHidden; Project.md, Auditing a city) was baked
+	 *  without, by identity, sorted: a lot grown again lays none of them. */
+	UPROPERTY()
+	TArray<FDreamCityId> Culled;
+
 	/** The words signs are written with (DreamCity::LetterSigns): the city's, its district invalid, and each district's that
 	 *  gives its own. */
 	UPROPERTY()
 	TArray<FDreamCitySignWords> SignWords;
+
+	/** The brands the city's shops are of, its brands table's (DreamCity::Brands): what a shop's signs say, in what face and
+	 *  colour, by each lot's lot.brand. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityBrand> Brands;
 
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
@@ -397,6 +430,9 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	TConstArrayView<FString> WordsFor(const FDreamCityLot& Lot) const;
 	const FDreamCityInstanceOverride* FindPiece(const FDreamCityId& Instance) const;
 	bool MeshExists(const FString& Mesh) const;
+
+	/** Whether the bake dropped the piece as no one can see it (Culled). */
+	bool IsCulled(const FDreamCityId& Instance) const;
 
 	/** Puts every array in the order the finds above search: grammars, kits and meshes by name, pieces by identity. */
 	void Sort();
@@ -493,6 +529,10 @@ namespace DreamCity::PointTags
 	/** Where a car comes out of a building, a garage's door: the city lays a driveway from it across the sidewalk, the kerb
 	 *  dropped, to the nearest carriageway it faces (DreamCityConnections.h). */
 	inline const FName Drive(TEXT("drive"));
+	/** A door that opens into a shop, or into a home: what the doors along a street count it as (DreamCityDoors.h), whatever its
+	 *  lot is for. */
+	inline const FName Shop(TEXT("shop"));
+	inline const FName Home(TEXT("home"));
 	/** A way onto open ground: a park, a plaza, a square. */
 	inline const FName Entry(TEXT("entry"));
 	/** Somewhere to sit. */
@@ -504,6 +544,11 @@ namespace DreamCity::PointTags
 	inline const FName Wire(TEXT("wire"));
 	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
 	inline const FName Light(TEXT("light"));
+	/** A traffic signal's head, which a street or corner profile marks where its lamps stand (DreamCitySignalLamps.h). */
+	inline const FName Signal(TEXT("signal"));
+	/** A screen's face, point("screen", Size = (w, h)): where a game may draw a live picture over the screen the kit draws,
+	 *  its middle at the point, facing its way, as big as its Size (FDreamCityPoint::Size; Extras/DreamCityDreamGUI). */
+	inline const FName Screen(TEXT("screen"));
 	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
 	 *  and keeps no point there (DreamCity::Lettering). */
 	inline const FName Name(TEXT("name"));
@@ -546,6 +591,10 @@ struct DREAMCITYELEMENTS_API FDreamCityPoint
 	/** The way it faces, level: out of the building, from a seat. */
 	UPROPERTY()
 	FVector Forward = FVector::ForwardVector;
+
+	/** How wide and how high a face it marks is, cm, as its point(..., Size = ...) said: a screen's; none for anything else. */
+	UPROPERTY()
+	FVector2D Size = FVector2D::ZeroVector;
 
 	/** The lot it is on; none for a street profile's. */
 	UPROPERTY()
@@ -597,6 +646,16 @@ public:
 	UPROPERTY()
 	EDreamCityDistanceFields DistanceFields = EDreamCityDistanceFields::Full;
 
+	/** How brightly it gives light at night (Night = night(...) in the .dct): what its night component gives the materials and
+	 *  the lights it stands (UDreamCityNightComponent). */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityNightLight NightLight;
+
+	/** How busy its sidewalks are, one to the next (Crowd = crowd(...) in the .dct): what its places share a crowd out by
+	 *  (FDreamCityPlaces::Density). */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	FDreamCityCrowdLevels Crowd;
+
 	/** The root every seed of the city derives from (DreamCity::SeedFor), for what draws its randomness from identities
 	 *  at run time as the bake did. */
 	UPROPERTY()
@@ -631,7 +690,9 @@ public:
 	TArray<FDreamCityInstanceGroup> StreetPieces;
 
 	/** The places people and vehicles go to (FDreamCityPoint): what the grammars and street profiles marked with point(...),
-	 *  and the doors and entries the bake made where they marked none. */
+	 *  and the doors and entries the bake made where they marked none. Among them what is no place to go to, whose tags
+	 *  DreamCity::Places::NotPlaces lists: a rail along a kerb, a signal head, a lamp -- a street's, or one over a shop's
+	 *  front, on its lot -- that the night lights (UDreamCityNightComponent), and a screen's face. */
 	UPROPERTY()
 	TArray<FDreamCityPoint> Points;
 
@@ -654,6 +715,20 @@ public:
 	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
 	UPROPERTY()
 	TArray<FDreamCityConnection> Connections;
+
+	/** How many doors and driveways open onto each side of each road on the ground, by what the doors open into, as the bake
+	 *  met them (DreamCityDoors.h): sorted by road and side, for DoorsAlong. */
+	UPROPERTY()
+	TArray<FDreamCityStreetDoors> StreetDoors;
+
+	/** The doors and driveways along the side of Road -- its right as it runs from its start node, or its left -- null for a
+	 *  road the asset has none of. */
+	const FDreamCityStreetDoors* DoorsAlong(const FDreamCityId& Road, bool bRight) const;
+
+	/** The ground round the buildings as the bake laid it (DreamCityYards.h): each lot's yards and ways out, and the courtyards
+	 *  and spare land of its blocks, where their districts dress them, by identity. */
+	UPROPERTY()
+	TArray<FDreamCityYard> Yards;
 
 	/** What the fills laid when it was baked, as keeping its small roads keeps them (FDreamCityLayout::Filled). */
 	UPROPERTY()
@@ -860,9 +935,20 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API void ApplyMaterials(UMeshComponent& Component, TConstArrayView<FString> Materials);
 
 	/** Gives an instanced mesh's instances from First on their tints, as custom data 0 to 2 where a material reads them,
-	 *  white past the end of Tints. A mesh given tints for the first time carries three floats of custom data from then
-	 *  on, the instances it had white. Nothing when Tints is empty and the mesh carries none. */
-	DREAMCITYELEMENTS_API void ApplyTints(UInstancedStaticMeshComponent& Component, int32 First, TConstArrayView<FVector3f> Tints);
+	 *  white past the end of Tints, their grime and rise, as custom data 3 and 4, none past the end of Grimes, and their
+	 *  windows' light, as custom data 5 to 7, none past the end of Lights. A mesh given tints for the first time carries three
+	 *  floats of custom data from then on, given grime five, and given light eight, the instances it had white, clean and
+	 *  unlit. Nothing when all are empty and the mesh carries none. */
+	DREAMCITYELEMENTS_API void ApplyCustomData(UInstancedStaticMeshComponent& Component, int32 First, TConstArrayView<FVector3f> Tints,
+		TConstArrayView<FVector2f> Grimes = TConstArrayView<FVector2f>(), TConstArrayView<FVector3f> Lights = TConstArrayView<FVector3f>());
+
+	/** Draws an instanced mesh as a group's pieces are drawn where it says they are decals: nothing collides with it and it
+	 *  casts no shadow. */
+	DREAMCITYELEMENTS_API void ApplyDecal(UInstancedStaticMeshComponent& Component, bool bDecal);
+
+	/** An instanced mesh of pieces drawn by day alone or by night alone: switched with its world's night
+	 *  (UDreamCityShownSubsystem) from now on, as it is now, and kept out of HLODs, which cannot switch. Always: nothing. */
+	DREAMCITYELEMENTS_API void ApplyShown(UPrimitiveComponent& Component, EDreamCityShown Shown);
 
 	/**
 	 * The layout's ground and streets as triangles: each block's land a little below the streets, its back alleys

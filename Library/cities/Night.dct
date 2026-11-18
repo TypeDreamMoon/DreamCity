@@ -1,0 +1,74 @@
+// A small town to see a city by night in (Runtime.md, By night; City.md, Shops and brands): a main street of shops under
+// blocks of flats and offices, their fronts lit and signed with the town's brands (Brands.dcg), and behind it streets of
+// homes, their yards and gardens the library's (Yards.dcg). The main street is a boulevard, lamps and trees along it, two
+// bus lines stopping along it at shelters whose advertisements are screens (Streets.dcg, BusStop); the others streets with
+// lamps; all of it settled as Beijing and Shanghai set their streets out (Settle = EastAsia).
+//
+// Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Night
+import "@dreamcity/grammars/Brands.dcg";
+import "@dreamcity/grammars/Kyoto.dcg";
+import "@dreamcity/grammars/NY_Tower.dcg";
+import "@dreamcity/grammars/Streets.dcg";
+import "@dreamcity/grammars/Yards.dcg";
+
+city Night(Seed = 21)
+{
+    Settle = EastAsia;
+    Brands = Town;
+    Boundary = rect(Size = (320m, 220m), Center = (0m, 0m));
+
+    network {
+        High = line((-170m, 0m), (170m, 0m), Class = Main);
+        // A street behind it on either side, closing the main street's blocks off from the homes'; and two across it, each
+        // crossing it whole, so that each stretch of it between them is long enough for its lamps and trees -- streets
+        // coming into it from either side apart would leave it stretches too short for either.
+        North = line((-170m, 50m), (170m, 50m), Class = Street);
+        South = line((-170m, -50m), (170m, -50m), Class = Street);
+        West  = line((-60m, -50m), (-60m, 50m), Class = Street);
+        East  = line((60m, -50m), (60m, 50m), Class = Street);
+
+        class Main   { Width = 16m; Sidewalk = 5m; Lanes = 4; Priority = 3; Corner = 8m; Crossing = 4m; Profile = Boulevard; Corners = StreetCorner; }
+        class Street { Width = 10m; Sidewalk = 2.5m; Priority = 1; Corner = 5m; Crossing = 3m; Profile = Street; Corners = StreetCorner; }
+
+        // Round the blocks either side of the main street between the streets across it, each stopping three times along it.
+        transit {
+            bus Uptown {
+                Title = "N1";
+                Vehicles = 1;
+                Stop = BusStop;
+                stop Kettle = (-35m, 10m);
+                stop Market = (-5m, 10m);
+                stop Lantern = (25m, 10m);
+            }
+            bus Downtown {
+                Title = "N2";
+                Vehicles = 1;
+                Stop = BusStop;
+                stop Bakery = (35m, -10m);
+                stop Square = (-5m, -10m);
+                stop Willow = (-40m, -10m);
+            }
+        }
+    }
+
+    // Along the main street: shops on the ground floors of blocks of flats and offices.
+    district Shops {
+        Where   = dist(High) < 45m;
+        Fill    = none;
+        Lots    = subdivide(Frontage = 16m .. 28m, MaxDepth = 26m, MinArea = 120m2);
+        Height  = 36m .. 60m;
+        Grammar = NY_Tower;
+        Use     = { Home: 2, Office: 1 };
+        Shops   = { Cafe: 3, Convenience: 2, Bakery: 2, Noodles: 2, Books: 1, Florist: 1, Pharmacy: 1, Bar: 2, Grocer: 1 };
+    }
+
+    // Behind it: homes.
+    district Homes {
+        Fill    = grid(Cell = (70m, 45m), Class = Street);
+        Lots    = subdivide(Frontage = 12m .. 18m, MaxDepth = 24m, MinArea = 70m2);
+        Height  = 7m .. 11m;
+        Grammar = Kyoto;
+        Use     = Home;
+        Yard    = Yards;
+    }
+}

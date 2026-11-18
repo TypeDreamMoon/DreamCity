@@ -99,13 +99,24 @@ namespace DreamCity::Zones
 				for (const FDreamCityZoneGrammar& Grammar : Zone.Rules.Grammars)
 				{
 					const FDreamCityGrammarIR* Found = City.Grammars.Find(Grammar.Name);
-					if (!Found || Found->bProfile)
+					if (!Found || Found->bProfile || Found->bYard)
 					{
 						Warn(City, ZoneGrammarNotFound, File, Zone, FString::Printf(TEXT("zone %s names grammar %s, which no import of %s holds: it is left out"),
 							*Zone.Path, Grammar.Name.IsNone() ? TEXT("(none)") : *Grammar.Name.ToString(), *City.Definition.City));
 						bGrammarsFound = false;
 						break;
 					}
+				}
+			}
+			// None is a yard rule too: it leaves the ground round the buildings as it is.
+			if (bGrammarsFound && Zone.Rules.bYard && !Zone.Rules.Yard.IsNone())
+			{
+				const FDreamCityGrammarIR* Found = City.Grammars.Find(Zone.Rules.Yard);
+				if (!Found || !Found->bYard)
+				{
+					Warn(City, ZoneYardNotFound, File, Zone, FString::Printf(TEXT("zone %s names yard grammar %s, which no import of %s holds as a yard grammar: it is left out"),
+						*Zone.Path, *Zone.Rules.Yard.ToString(), *City.Definition.City));
+					bGrammarsFound = false;
 				}
 			}
 			if (bGrammarsFound)

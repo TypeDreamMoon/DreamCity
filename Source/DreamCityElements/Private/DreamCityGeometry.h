@@ -21,6 +21,10 @@ namespace DreamCityGeometry
 	/** Even-odd test; a point on the ring may go either way. */
 	bool PointInRing(const FVector2D& Point, TConstArrayView<FVector2D> Ring);
 
+	/** Whether a ring and a footprint -- a ring, or a single point -- overlap in plan: a corner of either in the other, or two
+	 *  edges crossing. */
+	bool Overlaps(TConstArrayView<FVector2D> Ring, TConstArrayView<FVector2D> Footprint);
+
 	/** Inside the outer ring and outside every hole. */
 	bool PointInPolygon(const FVector2D& Point, const FPolygon& Polygon);
 
@@ -70,6 +74,9 @@ namespace DreamCityGeometry
 	TArray<FPolygon> Union(TConstArrayView<FPolygon> Polygons);
 	TArray<FPolygon> Difference(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips);
 	TArray<FPolygon> Intersection(TConstArrayView<FPolygon> Subjects, TConstArrayView<FPolygon> Clips);
+
+	/** A polygon split along a vertical line through a hole, and its parts again, until no part has a hole. */
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon);
 
 	/** Grows (positive) or shrinks (negative) polygons, mitred; on the booleans' grid, as Buffer's surfaces and ClipPolylines'
 	 *  pieces are. */

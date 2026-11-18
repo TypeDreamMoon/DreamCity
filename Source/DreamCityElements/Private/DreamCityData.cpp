@@ -2,6 +2,8 @@
 
 #include "DreamCityData.h"
 
+#include "DreamCityNight.h"
+
 #include "Algo/BinarySearch.h"
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
@@ -9,6 +11,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "TextureResource.h"
 #include "ConstrainedDelaunay2.h"
 #include "DreamCityArrows.h"
@@ -1626,8 +1629,21 @@ namespace DreamCityDataVersion
 		WaysOut = 32,
 		/** What its fills laid, for keeping its small roads. */
 		Fills = 33,
+		/** Its dressing settled among itself, as its table says: what stands where it was laid, where it was moved to, what was
+		 *  left out. */
+		Settled = 35,
+		/** The ground round its buildings: each lot's yards and ways out, and its blocks' courtyards and spare land. */
+		Yards = 36,
+		/** The fields its lots' grammars read, kept on each lot; the grime of an instance group's instances, and whether they
+		 *  are decals. */
+		Wear = 37,
+		/** How many doors open onto each side of each street, and what each way out's door opens into; the light of an instance
+		 *  group's windows. */
+		Night = 39,
+		/** When an instance group's pieces are drawn: by day, by night or always. */
+		Life = 40,
 
-		Latest = Fills,
+		Latest = Life,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1655,6 +1671,11 @@ namespace DreamCityDataVersion
 			Id.Kind = static_cast<EDreamCityIdKind>(Kind);
 		}
 	}
+}
+
+const FDreamCityStreetDoors* UDreamCityData::DoorsAlong(const FDreamCityId& Road, const bool bRight) const
+{
+	return DreamCity::Doors::Along(StreetDoors, Road, bRight);
 }
 
 FDreamCityEnvironmentSample UDreamCityData::SampleEnvironment(const FVector Location) const
@@ -1747,13 +1768,26 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 	const bool bGroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer == 0; });
 	const bool bUndergroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer < 0; });
 	const bool bBusLines = !Traffic.Lines.IsEmpty();
-	// A grammar that bends or tiles its pieces may have made some of triangles.
+	// A grammar that bends or tiles its pieces may have made some of triangles; one that reads the city's fields needs them
+	// on its lots.
 	bool bMadePieces = false;
+	bool bReadsFields = false;
+	// A grammar or a pack that draws a piece by day or by night alone.
+	bool bShown = false;
 	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
 	{
 		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
 		{
 			bMadePieces |= Rule.Terminal.Fit == EDreamCityMeshFit::Deform || Rule.Terminal.Fit == EDreamCityMeshFit::Tile;
+			bShown |= Rule.Terminal.Shown != EDreamCityShown::Always;
+		}
+		bReadsFields |= !DreamCity::Grammar::FieldsRead(Grammar).IsEmpty();
+	}
+	for (const FDreamCityKit& Kit : Expansion.Kits)
+	{
+		for (const FDreamCityKitSlot& Slot : Kit.Slots)
+		{
+			bShown |= Slot.Members.ContainsByPredicate([](const FDreamCityKitPackMember& Member) { return Member.Shown != EDreamCityShown::Always; });
 		}
 	}
 	struct FAdded
@@ -1787,6 +1821,9 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::WaysOut, !Lots.IsEmpty(), TEXT("the ways from its garages and doors to its streets") },
 		// Fills are as old as blocks: one could have laid roads in any of them.
 		{ Version::Fills, !Blocks.IsEmpty(), TEXT("what its fills laid, for keeping its small roads") },
+		{ Version::Settled, !StreetPieces.IsEmpty(), TEXT("its dressing settled among itself") },
+		{ Version::Wear, bReadsFields, TEXT("the fields its lots' grammars read") },
+		{ Version::Life, bShown, TEXT("which of its pieces it draws by day alone and which by night") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -1915,6 +1952,19 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	{
 		Ar << Tints;
 	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Wear)
+	{
+		Ar << Grimes;
+		Ar << bDecal;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Night)
+	{
+		Ar << Lights;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Life)
+	{
+		Ar << Shown;
+	}
 	return true;
 }
 
@@ -1994,6 +2044,12 @@ const FDreamCityInstanceOverride* FDreamCityExpansion::FindPiece(const FDreamCit
 	return Pieces.IsValidIndex(Index) && Pieces[Index].Instance == Instance ? &Pieces[Index] : nullptr;
 }
 
+bool FDreamCityExpansion::IsCulled(const FDreamCityId& Instance) const
+{
+	const int32 Index = Algo::LowerBound(Culled, Instance);
+	return Culled.IsValidIndex(Index) && Culled[Index] == Instance;
+}
+
 bool FDreamCityExpansion::MeshExists(const FString& Mesh) const
 {
 	const int32 Index = Algo::LowerBound(MissingMeshes, Mesh, [](const FString& Missing, const FString& Value) { return Missing.Compare(Value, ESearchCase::IgnoreCase) < 0; });
@@ -2006,6 +2062,7 @@ void FDreamCityExpansion::Sort()
 	Kits.StableSort([](const FDreamCityKit& A, const FDreamCityKit& B) { return A.Name.Compare(B.Name, ESearchCase::IgnoreCase) < 0; });
 	Pieces.StableSort([](const FDreamCityInstanceOverride& A, const FDreamCityInstanceOverride& B) { return A.Instance < B.Instance; });
 	MissingMeshes.StableSort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::IgnoreCase) < 0; });
+	Culled.Sort();
 }
 
 void UDreamCityData::RebuildRuntimeAssets()
@@ -2270,6 +2327,8 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			FDreamCityInstanceGroup& Added = Into.AddDefaulted_GetRef();
 			Added.Mesh = Group.Mesh;
 			Added.Materials = Group.Materials;
+			Added.bDecal = Group.bDecal;
+			Added.Shown = Group.Shown;
 			for (const int32 Index : *Here)
 			{
 				Added.Transforms.Add(Group.Transforms[Index]);
@@ -2284,6 +2343,14 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 				if (!Group.Tints.IsEmpty())
 				{
 					Added.Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+				}
+				if (!Group.Grimes.IsEmpty())
+				{
+					Added.Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
+				}
+				if (!Group.Lights.IsEmpty())
+				{
+					Added.Lights.Add(Group.Lights.IsValidIndex(Index) ? Group.Lights[Index] : FVector3f::ZeroVector);
 				}
 				Cell.Bounds += Group.Transforms[Index].GetLocation();
 			}
@@ -2381,28 +2448,66 @@ namespace DreamCity
 		}
 	}
 
-	void ApplyTints(UInstancedStaticMeshComponent& Component, const int32 First, const TConstArrayView<FVector3f> Tints)
+	void ApplyCustomData(UInstancedStaticMeshComponent& Component, const int32 First, const TConstArrayView<FVector3f> Tints, const TConstArrayView<FVector2f> Grimes,
+		const TConstArrayView<FVector3f> Lights)
 	{
-		if (Tints.IsEmpty() && Component.NumCustomDataFloats == 0)
+		if (Tints.IsEmpty() && Grimes.IsEmpty() && Lights.IsEmpty() && Component.NumCustomDataFloats == 0)
 		{
 			return;
 		}
-		int32 From = First;
-		if (Component.NumCustomDataFloats < 3)
-		{
-			// Every instance's custom data starts again at zero, black: the ones it had are white again.
-			Component.SetNumCustomDataFloats(3);
-			From = 0;
-		}
+		const int32 Had = Component.NumCustomDataFloats;
+		const int32 Wanted = FMath::Max(!Lights.IsEmpty() ? 8 : !Grimes.IsEmpty() ? 5 : 3, Had);
 		const int32 Count = Component.GetInstanceCount();
-		for (int32 Index = FMath::Max(From, 0); Index < Count; ++Index)
+		if (Had < Wanted)
+		{
+			// Every instance's custom data starts again at zero, black: the ones it had keep what they carried, white and clean
+			// past it.
+			const TArray<float> Old = Component.PerInstanceSMCustomData;
+			Component.SetNumCustomDataFloats(Wanted);
+			for (int32 Index = 0; Index < FMath::Min(First, Count); ++Index)
+			{
+				float Floats[8] = { 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+				for (int32 Kept = 0; Kept < Had && Old.IsValidIndex(Index * Had + Kept); ++Kept)
+				{
+					Floats[Kept] = Old[Index * Had + Kept];
+				}
+				Component.SetCustomData(Index, MakeArrayView(Floats, Wanted), false);
+			}
+		}
+		for (int32 Index = FMath::Max(First, 0); Index < Count; ++Index)
 		{
 			const int32 Entry = Index - First;
 			const FVector3f Tint = Entry >= 0 && Tints.IsValidIndex(Entry) ? Tints[Entry] : FVector3f::OneVector;
-			const float Floats[3] = { Tint.X, Tint.Y, Tint.Z };
-			Component.SetCustomData(Index, MakeArrayView(Floats), false);
+			const FVector2f Grime = Entry >= 0 && Grimes.IsValidIndex(Entry) ? Grimes[Entry] : FVector2f::ZeroVector;
+			const FVector3f Light = Entry >= 0 && Lights.IsValidIndex(Entry) ? Lights[Entry] : FVector3f::ZeroVector;
+			const float Floats[8] = { Tint.X, Tint.Y, Tint.Z, Grime.X, Grime.Y, Light.X, Light.Y, Light.Z };
+			Component.SetCustomData(Index, MakeArrayView(Floats, Wanted), false);
 		}
 		Component.MarkRenderStateDirty();
+	}
+
+	void ApplyDecal(UInstancedStaticMeshComponent& Component, const bool bDecal)
+	{
+		if (!bDecal)
+		{
+			return;
+		}
+		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component.SetCastShadow(false);
+	}
+
+	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown)
+	{
+		if (Shown == EDreamCityShown::Always)
+		{
+			return;
+		}
+		Component.bEnableAutoLODGeneration = false;
+		UWorld* World = Component.GetWorld();
+		if (UDreamCityShownSubsystem* Switch = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr)
+		{
+			Switch->Add(Component, Shown);
+		}
 	}
 
 	void AddWire(FDreamCitySurfaceMesh& Mesh, const FDreamCityWire& Wire)

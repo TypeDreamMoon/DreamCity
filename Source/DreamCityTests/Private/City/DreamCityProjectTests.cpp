@@ -3,9 +3,10 @@
 // A city compiled with what it names: the .dct finds its grammars through its imports and the grammars their kits
 // through their Kit, every file is fingerprinted, every lot with a grammar is built, and what cannot be found is
 // reported against the file that names it, where it names it; a problem the layout finds, where the .dct makes what it
-// is about. Baked, it is an asset of triangles and instances an actor can draw.
+// is about, a district or patch no block takes at it. Baked, it is an asset of triangles and instances an actor can draw.
 
 #include "Components/StaticMeshComponent.h"
+#include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityLayout.h"
@@ -49,6 +50,36 @@ namespace DreamCityProjectTests
 
     district Tight {
         Fill = grid(Cell = (16m, 16m), Class = Road);
+    }
+}
+)DCT");
+
+	/** A town with a district whose Where holds only far outside it, in no block, and a patchwork with a patch whose Where
+	 *  does the same; the patchwork, and the district after them, do have blocks. */
+	const TCHAR* const UnchosenCity = TEXT(R"DCT(city Unchosen(Seed = 4)
+{
+    Boundary = rect(Size = (200m, 150m), Center = (100m, 75m));
+    area Away = polygon((400m, 400m), (500m, 400m), (500m, 500m), (400m, 500m));
+
+    network {
+        class Road { Width = 10m; Sidewalk = 2m; }
+        Main = line((-10m, 75m), (210m, 75m), Class = Road);
+    }
+
+    district Far {
+        Where = inside(Away);
+        Fill  = grid(Cell = (40m, 30m), Class = Road);
+    }
+
+    district Mixed {
+        Where = block.y > 75m;
+        Fill  = patchwork(Size = 40m, Class = Road);
+        patch Lake  { Where = inside(Away); Fill = none; }
+        patch Homes { Fill = grid(Cell = (30m, 20m), Class = Road); }
+    }
+
+    district Rest {
+        Fill = grid(Cell = (40m, 30m), Class = Road);
     }
 }
 )DCT");
@@ -220,6 +251,61 @@ bool FDreamCityProjectLayoutPlacesTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("on streets the fill laid (%d)"), Laid), Laid > 0);
 	AddInfo(FString::Printf(TEXT("%d on the road drawn"), Drawn));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProjectUnchosenTest, "DreamCity.City.Project.ADistrictOrPatchNoBlockTakesIsSaidAtIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityProjectUnchosenTest::RunTest(const FString& Parameters)
+{
+	FFileTable Files;
+	Files.Texts.Add(TEXT("Cities/Unchosen.dct"), UnchosenCity);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Unchosen.dct"), SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+	}
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	TestFalse(TEXT("the compile cannot tell: no district or patch stands after an else"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Code == TEXT("DCT2020");
+	}));
+
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	TArray<const FDreamCityDiagnostic*> Unchosen;
+	for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+	{
+		AddInfo(Diagnostic.ToString());
+		if (Diagnostic.Code == TEXT("DCT2020"))
+		{
+			Unchosen.Add(&Diagnostic);
+		}
+	}
+	const FDreamCityId CityId = DreamCity::CityId(City.Definition.City);
+	const auto SaidOf = [&](const TCHAR* Name, const int32 Line)
+	{
+		const FDreamCityId District = DreamCity::DistrictId(CityId, Name);
+		return Unchosen.ContainsByPredicate([&](const FDreamCityDiagnostic* Diagnostic)
+		{
+			return Diagnostic->Severity == EDreamCityDiagnosticSeverity::Warning && Diagnostic->Ids.Contains(District) && Diagnostic->File == TEXT("Cities/Unchosen.dct")
+				&& Diagnostic->Line == Line;
+		});
+	};
+	TestTrue(TEXT("the district whose Where holds in no block is never chosen, said at it"), SaidOf(TEXT("Far"), 11));
+	TestTrue(TEXT("and the patch none of the patchwork's patches takes, at it"), SaidOf(TEXT("Lake"), 19));
+	TestEqual(TEXT("and nothing else is: the patchwork, its other patch and the district after them have blocks"), Unchosen.Num(), 2);
+
+	TSet<FDreamCityId> BuiltDistricts;
+	for (const FDreamCityLot& Lot : Built.Layout.Lots)
+	{
+		BuiltDistricts.Add(Lot.District);
+	}
+	TestTrue(TEXT("the patchwork's homes and the rest are built, the far district not"), BuiltDistricts.Contains(DreamCity::DistrictId(CityId, TEXT("Homes")))
+		&& BuiltDistricts.Contains(DreamCity::DistrictId(CityId, TEXT("Rest"))) && !BuiltDistricts.Contains(DreamCity::DistrictId(CityId, TEXT("Far"))));
 	return true;
 }
 

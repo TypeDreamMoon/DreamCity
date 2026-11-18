@@ -1,5 +1,6 @@
 // Kyoto: a hand-written style pack. Machiya stand on the street line with a gabled roof whose ridge runs along
-// the street; narrow lots get a flat roof instead.
+// the street; narrow lots get a flat roof instead. Each has a door under its noren onto the street, a sliding door onto
+// the garden behind, and now and then a garage.
 grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
 {
     const FloorH = Kit.KoshiWindow.Size.y;   // storeys are as tall as the lattice window measures
@@ -7,7 +8,7 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     // Whole storeys, the nearest number of them to the lot's height and at least the shop and one above it, so the
     // floors fill the facade.
     Lot  -> setback(Street = 0m, Sides = 0.9m, Rear = 2m) extrude(FloorH * max(2, round(lot.height / FloorH))) Mass
-    Mass -> comp(Faces) { Front: Facade  Side: Plaster  Back: Plaster  Top: RoofBase }
+    Mass -> comp(Faces) { Front: Facade  Side: Plaster  Back: Rear  Top: RoofBase }
 
     // A front too narrow for a shop's door between its posts is plastered; one too narrow for a shoji beside the
     // door widens the door to meet the posts.
@@ -18,15 +19,43 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     Facade when lot.over > 0 || scope.elevation > 50cm -> split(Y) "[Koshi]+"
     Facade -> split(Y) "[Shop][Koshi]+"
     Shop(Size = FloorH) when scope.size.x < 2.97m -> split(X) "[Post][WideNoren][Post]"
+    // A front wide enough on a street keeps, one house in three, a garage for a car at its end behind a lattice door --
+    // not a corner house's, whose end is by the junction, nor one that faces open ground no car drives on.
+    Shop when scope.size.x >= 6.5m && lot.corner == 0 && !edge.open -> { Garaged: 1, Shopfront: 2 }
     Shop -> split(X) "[Post][Noren][Shoji]*[Post]"
+    Shopfront -> split(X) "[Post][Noren][Shoji]*[Post]"
+    Garaged   -> split(X) "[Post][Noren][Shoji]*[Garage][Post]"
     Koshi(Size = FloorH) -> split(X) "[Post][Lattice]+[Post]"
 
+    // The noren hangs in the house's way out (City.md, Ways out), and the garage's lattice door in the way its car drives
+    // out by.
     Post(Size = auto)              -> mesh(Kit.Post)
-    Noren(Size = auto)             -> mesh(Kit.NorenDoor)
-    WideNoren(Size = auto, Scalable) -> mesh(Kit.NorenDoor, Fit = Stretch)
+    Noren(Size = Kit.NorenDoor.Size.x) -> NorenDoor Way ShopLight ShopSign
+    WideNoren(Size = Kit.NorenDoor.Size.x, Scalable) -> WideDoor Way ShopLight ShopSign
+    NorenDoor                      -> mesh(Kit.NorenDoor)
+    WideDoor                       -> mesh(Kit.NorenDoor, Fit = Stretch)
+    Way                            -> point("door")
+    // A light under the eaves over the shop's way in at night (Runtime.md, By night); and where the lot has shops their
+    // signboard over it, along its side of the street's band (City.md, Shops and brands).
+    ShopLight                      -> point("light", Offset = (0, FloorH - 40cm, 70cm))
+    ShopSign when lot.shops > 0    -> point("sign", Size = (2 * Kit.NorenDoor.Size.x, 45cm), Offset = (0, lot.sign_band + 22cm, 12cm))
+    ShopSign                       -> nil
+    Garage(Size = 3 * Kit.KoshiWindow.Size.x) -> GarageDoor Drive
+    GarageDoor                     -> mesh(Kit.KoshiWindow, Fit = Stretch)
+    Drive                          -> point("drive")
     Shoji(Size = auto, Scalable)   -> mesh(Kit.ShojiPanel, Fit = Stretch)
     Lattice(Size = auto, Scalable) -> mesh(Kit.KoshiWindow, Fit = Stretch)
     Plaster                        -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+
+    // The back is plaster with a sliding door in the middle of its ground storey, onto the garden behind; one too narrow
+    // for the door and plaster either side, too low for a storey, or in the air, is plaster.
+    Rear when scope.size.x < 2.06m || scope.size.y < FloorH || lot.over > 0 || scope.elevation > 50cm -> Plaster
+    Rear -> split(Y) "[RearFloor][RearUpper]"
+    RearFloor(Size = FloorH)       -> split(X) "[RearWall][BackDoor][RearWall]"
+    RearUpper(Size = 1m, Scalable) -> Plaster
+    RearWall(Size = 55cm, Scalable) -> Plaster
+    BackDoor(Size = Kit.ShojiPanel.Size.x) -> ShojiDoor Way
+    ShojiDoor                      -> mesh(Kit.ShojiPanel, Fit = Stretch)
 
     RoofBase when lot.frontage < 6m -> roof(Type = Flat) RoofFlat
     RoofBase                        -> roof(Type = Gable, Pitch = 30deg, Overhang = 60cm) Roof

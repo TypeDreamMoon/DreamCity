@@ -109,6 +109,16 @@ namespace DreamCityStreetPiecesPrivate
 			{
 				View.Tint = FLinearColor(Group.Tints[Index].X, Group.Tints[Index].Y, Group.Tints[Index].Z);
 			}
+			if (Group.Grimes.IsValidIndex(Index))
+			{
+				View.Grime = Group.Grimes[Index].X;
+				View.Rise = Group.Grimes[Index].Y;
+			}
+			if (Group.Lights.IsValidIndex(Index))
+			{
+				View.Light = Group.Lights[Index];
+			}
+			View.Shown = Group.Shown;
 			return View;
 		});
 		FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
@@ -139,6 +149,8 @@ namespace DreamCity
 					Into = &Taken.AddDefaulted_GetRef();
 					Into->Mesh = Group.Mesh;
 					Into->Materials = Group.Materials;
+					Into->bDecal = Group.bDecal;
+					Into->Shown = Group.Shown;
 				}
 				Into->Transforms.Add(Group.Transforms[Index]);
 				if (Group.Instances.IsValidIndex(Index))
@@ -152,6 +164,14 @@ namespace DreamCity
 				if (!Group.Tints.IsEmpty())
 				{
 					Into->Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+				}
+				if (!Group.Grimes.IsEmpty())
+				{
+					Into->Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
+				}
+				if (!Group.Lights.IsEmpty())
+				{
+					Into->Lights.Add(Group.Lights.IsValidIndex(Index) ? Group.Lights[Index] : FVector3f::ZeroVector);
 				}
 			}
 		}

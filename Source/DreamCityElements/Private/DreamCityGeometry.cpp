@@ -82,6 +82,45 @@ namespace DreamCityGeometry
 		return bInside;
 	}
 
+	bool Overlaps(const TConstArrayView<FVector2D> Ring, const TConstArrayView<FVector2D> Footprint)
+	{
+		for (const FVector2D& Point : Footprint)
+		{
+			if (PointInRing(Point, Ring))
+			{
+				return true;
+			}
+		}
+		if (Footprint.Num() < 3)
+		{
+			return false;
+		}
+		for (const FVector2D& Point : Ring)
+		{
+			if (PointInRing(Point, Footprint))
+			{
+				return true;
+			}
+		}
+		// Two edges crossing: each one's ends either side of the other.
+		const auto Side = [](const FVector2D& P, const FVector2D& Q, const FVector2D& R) { return FVector2D::CrossProduct(Q - P, R - P); };
+		for (int32 A = 0; A < Ring.Num(); ++A)
+		{
+			const FVector2D& P = Ring[A];
+			const FVector2D& Q = Ring[(A + 1) % Ring.Num()];
+			for (int32 B = 0; B < Footprint.Num(); ++B)
+			{
+				const FVector2D& R = Footprint[B];
+				const FVector2D& S = Footprint[(B + 1) % Footprint.Num()];
+				if ((Side(R, S, P) > 0.0) != (Side(R, S, Q) > 0.0) && (Side(P, Q, R) > 0.0) != (Side(P, Q, S) > 0.0))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	bool PointInPolygon(const FVector2D& Point, const FPolygon& Polygon)
 	{
 		if (!PointInRing(Point, Polygon.GetOuter().GetVertices()))
@@ -351,6 +390,44 @@ namespace DreamCityGeometry
 		AddWorld(Framed);
 		UE::Geometry::PolygonsIntersection(Subjects, Framed, Result);
 		return Settled(MoveTemp(Result));
+	}
+
+	TArray<FPolygon> WithoutHoles(const FPolygon& Polygon)
+	{
+		TArray<FPolygon> Done;
+		TArray<FPolygon> Pending = { Polygon };
+		for (int32 Guard = 0; !Pending.IsEmpty() && Guard < 64; ++Guard)
+		{
+			const FPolygon Current = Pending.Pop(EAllowShrinking::No);
+			if (!Current.HasHoles())
+			{
+				Done.Add(Current);
+				continue;
+			}
+			// A point strictly inside the first hole: off the middle of its longest edge, on the hole's side.
+			const TArray<FVector2D>& Hole = Current.GetHoles()[0].GetVertices();
+			int32 Longest = 0;
+			for (int32 Index = 1; Index < Hole.Num(); ++Index)
+			{
+				if (FVector2D::DistSquared(Hole[Index], Hole[(Index + 1) % Hole.Num()]) > FVector2D::DistSquared(Hole[Longest], Hole[(Longest + 1) % Hole.Num()]))
+				{
+					Longest = Index;
+				}
+			}
+			const FVector2D A = Hole[Longest];
+			const FVector2D B = Hole[(Longest + 1) % Hole.Num()];
+			const FVector2D Along = (B - A).GetSafeNormal();
+			const bool bClockwise = SignedArea(Hole) < 0;
+			const FVector2D IntoHole = bClockwise ? FVector2D(Along.Y, -Along.X) : FVector2D(-Along.Y, Along.X);
+			const double CutX = ((A + B) * 0.5 + IntoHole * 0.5).X;
+
+			const FBox2D Bounds = PolygonBounds(Current).ExpandBy(100.0);
+			const FPolygon Left = RingPolygon({ Bounds.Min, FVector2D(CutX, Bounds.Min.Y), FVector2D(CutX, Bounds.Max.Y), FVector2D(Bounds.Min.X, Bounds.Max.Y) });
+			const FPolygon Right = RingPolygon({ FVector2D(CutX, Bounds.Min.Y), FVector2D(Bounds.Max.X, Bounds.Min.Y), Bounds.Max, FVector2D(CutX, Bounds.Max.Y) });
+			Pending.Append(Intersection({ Current }, { Left }));
+			Pending.Append(Intersection({ Current }, { Right }));
+		}
+		return Done;
 	}
 
 	TArray<FPolygon> Offset(const TConstArrayView<FPolygon> Polygons, const double Distance)

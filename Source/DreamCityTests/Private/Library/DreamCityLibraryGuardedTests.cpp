@@ -2,7 +2,7 @@
 
 // The library's Guarded profile over a street whose fields say how busy and how littered it is and where it is open: more
 // crowd stands more bins and more litter lies, each where it stood with less -- nothing moved -- and the rail along the kerb
-// stops at a post either side of where it is open.
+// stops at a post either side of where it is open; settled by the library's EastAsia, nothing else stands there.
 
 #include "DreamCityPaint.h"
 #include "DreamCityProject.h"
@@ -18,8 +18,9 @@ namespace DreamCityLibraryGuardedTests
 {
 	using namespace DreamCityTests;
 
-	/** A street along X, its class's crowd and litter as given, guarded by the library's profile. */
-	FFileTable Files(const double Crowd, const double Litter)
+	/** A street along X, its class's crowd and litter as given, guarded by the library's profile, settled by the table Settle
+	 *  names, none for none. */
+	FFileTable Files(const double Crowd, const double Litter, const TCHAR* Settle = TEXT(""))
 	{
 		FFileTable Table;
 		const FString Library = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("DreamCity"))->GetBaseDir(), TEXT("Library"));
@@ -32,6 +33,7 @@ namespace DreamCityLibraryGuardedTests
 
 city Guarded(Seed = 6)
 {
+    %s
     field Opening = amount();
     field Crowd = amount();
     field Litter = amount();
@@ -42,7 +44,7 @@ city Guarded(Seed = 6)
     }
     district All { Fill = none; }
 }
-)DCT"), Crowd, Litter));
+)DCT"), Settle, Crowd, Litter));
 		return Table;
 	}
 
@@ -124,7 +126,7 @@ bool FDreamCityLibraryGuardedTest::RunTest(const FString& Parameters)
 		}
 	}
 	FDreamCityBuiltCity Opened;
-	if (!Build(*this, Files(0.25, 0.2), Opened, &Paint))
+	if (!Build(*this, Files(0.25, 0.2, TEXT("Settle = EastAsia;")), Opened, &Paint))
 	{
 		return false;
 	}

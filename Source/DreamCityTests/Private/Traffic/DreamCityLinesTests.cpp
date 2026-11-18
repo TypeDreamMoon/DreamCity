@@ -408,6 +408,9 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 	int32 Shelters = 0;
 	int32 Titles = 0;
 	int32 Timetables = 0;
+	int32 Screens = 0;
+	int32 BackToBack = 0;
+	int32 Wide = 0;
 	int32 InTheWay = 0;
 	int32 RoadPieces = 0;
 	for (const FDreamCityDressedStreet& Street : Built.Streets)
@@ -430,12 +433,42 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 						FVector2D::Distance(FVector2D(At), FVector2D(Stop.Kerb) + Way * Ahead) < 60.0);
 					TestTrue(TEXT("on the sidewalk"), FMath::Abs(At.Z - Stop.Kerb.Z - City.Definition.Kerb) < 1.0);
 				}
-				Shelters += Instance.Slot == TEXT("BusShelter") ? 1 : 0;
+				if (Instance.Slot == TEXT("BusShelter"))
+				{
+					++Shelters;
+					// By the kerb, in the street's furniture: open to the road 1.07 m back from it, 1.5 m deep -- its middle
+					// 1.82 m from the kerb -- and facing the road.
+					const FVector2D Way = FVector2D(Stop.Direction).GetSafeNormal();
+					const FVector2D Off = FVector2D(At - Stop.Kerb) - Way * FVector2D::DotProduct(FVector2D(At - Stop.Kerb), Way);
+					TestEqual(TEXT("the shelter's middle 1.82 m back from the kerb"), Off.Size(), 182.0, 2.0);
+					const FVector2D Open = FVector2D(Instance.Transform.GetRotation().RotateVector(FVector::XAxisVector)).GetSafeNormal();
+					TestTrue(TEXT("open to the road"), FVector2D::DotProduct(Open, -Off.GetSafeNormal()) > 0.99);
+				}
 			}
+			TArray<const FDreamCityGrammarPoint*> Faces;
 			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
 			{
 				Titles += Point.Tags.Contains(DreamCity::PointTags::Title) ? 1 : 0;
 				Timetables += Point.Tags.Contains(DreamCity::PointTags::Timetable) && Point.Size.X > 0.0 && Point.Size.Y > 0.0 ? 1 : 0;
+				if (Point.Tags.Contains(DreamCity::PointTags::Screen))
+				{
+					Faces.Add(&Point);
+				}
+			}
+			// Each face of the shelter's advertisements a screen as big as it, 1.25 m up: each lightbox's two faces back to back,
+			// 7 mm apart, facing away from each other.
+			for (const FDreamCityGrammarPoint* Face : Faces)
+			{
+				const FVector At = Face->Transform.GetLocation();
+				const FVector Out = Face->Transform.GetRotation().GetForwardVector();
+				Screens += FMath::Abs(At.Z - Stop.Kerb.Z - City.Definition.Kerb - 125.0) < 1.0 && FMath::Abs(Out.Z) < 1e-3 ? 1 : 0;
+				for (const FDreamCityGrammarPoint* Other : Faces)
+				{
+					const FVector Apart = Other->Transform.GetLocation() - At;
+					BackToBack += Other != Face && Other->Size.Equals(Face->Size) && Other->Transform.GetRotation().GetForwardVector().Equals(-Out, 1e-3)
+						&& FMath::IsNearlyEqual(FVector::DotProduct(Apart, Out), -7.0, 0.1) && (Apart - Out * FVector::DotProduct(Apart, Out)).Size() < 0.1 ? 1 : 0;
+				}
+				Wide += Face->Size.Equals(FVector2D(116.0, 198.0)) ? 1 : Face->Size.Equals(FVector2D(82.0, 198.0)) ? 100 : 0;
 			}
 			continue;
 		}
@@ -454,6 +487,9 @@ bool FDreamCityStopsDressedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a shelter at each, the sidewalk 4 m wide"), Shelters, 4);
 	TestEqual(TEXT("both faces of each plate marked"), Titles, 8);
 	TestEqual(TEXT("both faces of each timetable marked"), Timetables, 8);
+	TestEqual(TEXT("each face of each shelter's advertisements a screen, 1.25 m up and upright"), Screens, 16);
+	TestEqual(TEXT("each lightbox's two faces back to back"), BackToBack, 16);
+	TestEqual(TEXT("two faces of each shelter its back's lightbox's size and two its end's"), Wide, 4 * (2 + 200));
 	TestTrue(TEXT("the boulevard dressed"), RoadPieces > 20);
 	TestEqual(TEXT("nothing of the boulevard's where a stop is"), InTheWay, 0);
 

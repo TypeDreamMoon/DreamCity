@@ -8,6 +8,9 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityDecks.h"
+#include "DreamCityConnections.h"
+#include "DreamCityDoors.h"
+#include "DreamCityGeometry.h"
 #include "DreamCityGores.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLines.h"
@@ -19,6 +22,19 @@ namespace DreamCityStreetProfilesPrivate
 {
 	/** Two stations closer than this are one point, cm. */
 	constexpr double SameStation = 1e-3;
+
+	/** A piece no door opens onto -- a stop, a bridge's floor -- its doors on either side none. */
+	void NoDoors(FDreamCityRoadSection& Section)
+	{
+		using namespace DreamCity::RoadValues;
+		for (const bool bRight : { true, false })
+		{
+			for (const FName Name : { Doors, ShopDoors, HomeDoors, Drives })
+			{
+				Section.Values.Add(OnSide(Name, bRight), 0.0);
+			}
+		}
+	}
 
 	/** A corner opening this wide or wider, degrees, is no corner traffic turns round -- the kerb across from a road that ends
 	 *  on another runs straight on -- and has no posts along it (corner.posts). */
@@ -57,10 +73,55 @@ namespace DreamCityStreetProfilesPrivate
 		return FMath::Lerp(Points[Segment], Points[Segment + 1], T);
 	}
 
+	/** How steeply a piece of road climbs from its first point to its last, Length along it, per cent: road.grade. */
+	double GradeOf(const TArray<FVector>& Points, const double Length)
+	{
+		return Points.Num() >= 2 && Length > SameStation ? (Points.Last().Z - Points[0].Z) / Length * 100.0 : 0.0;
+	}
+
 	/** What a profile placed in a piece's straightened frame, bent onto it; each point kept level, facing the way it was
 	 *  turned. */
 	void BendOnto(const FDreamCityStreetPiece& Piece, FDreamCityGrammarOutput& Output)
 	{
+		// What the rules said for settling: its ways turned with the road where the piece or the point it is of stands.
+		if (!Output.Settles.IsEmpty())
+		{
+			TMap<FDreamCityId, FVector> Where;
+			for (const FDreamCityGrammarInstance& Instance : Output.Instances)
+			{
+				Where.Add(Instance.Instance, Instance.Transform.GetLocation());
+			}
+			for (const FDreamCityGrammarPoint& Point : Output.Points)
+			{
+				Where.Add(Point.Instance, Point.Transform.GetLocation());
+			}
+			for (FDreamCityGrammarSettle& Settle : Output.Settles)
+			{
+				if (const FVector* At = Where.Find(Settle.Of))
+				{
+					const FQuat Turn = Piece.Bend(FTransform(*At)).GetRotation();
+					Settle.Across = Turn.RotateVector(Settle.Across);
+					Settle.Along = Turn.RotateVector(Settle.Along);
+				}
+			}
+		}
+		for (FDreamCityGrammarWalk& Walk : Output.Walks)
+		{
+			for (TArray<FVector>* Side : { &Walk.From, &Walk.To })
+			{
+				for (FVector& Point : *Side)
+				{
+					Point = Piece.Bend(FTransform(Point)).GetLocation();
+				}
+			}
+		}
+		for (FDreamCityGrammarTerritory& Territory : Output.Territories)
+		{
+			for (FVector& Point : Territory.Ring)
+			{
+				Point = Piece.Bend(FTransform(Point)).GetLocation();
+			}
+		}
 		for (FDreamCityGrammarInstance& Instance : Output.Instances)
 		{
 			Instance.Transform = Piece.Bend(Instance.Transform);
@@ -70,6 +131,23 @@ namespace DreamCityStreetProfilesPrivate
 			const FTransform Bent = Piece.Bend(Point.Transform);
 			FVector Level = Bent.GetUnitAxis(EAxis::X) * FVector(1.0, 1.0, 0.0);
 			Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector), FVector::UpVector).ToQuat(), Bent.GetLocation());
+		}
+	}
+
+	/** What a profile placed on a piece of street, as it stands before it is bent on: how far along the piece each point and
+	 *  each piece stands and how far across, and the piece itself, to move what it placed along it and bend that on again. */
+	void KeepStraight(FDreamCityDressedStreet& Street, const FDreamCityStreetPiece& Piece)
+	{
+		Street.Piece = Piece;
+		for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
+		{
+			Street.PointAlong.Add(Point.Transform.GetLocation().Y);
+			Street.PointAcross.Add(Point.Transform.GetLocation().X);
+		}
+		for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+		{
+			Street.InstanceAlong.Add(Instance.Transform.GetLocation().Y);
+			Street.InstanceAcross.Add(Instance.Transform.GetLocation().X);
 		}
 	}
 
@@ -116,6 +194,26 @@ FTransform FDreamCityStreetPiece::Bend(const FTransform& Straight) const
 		Out = (Wide * 0.5 - Local.X) * Wider / Wide;
 	}
 	return FTransform(Turn * Straight.GetRotation(), Point + ToRight * Out + FVector(0.0, 0.0, Local.Z), Straight.GetScale3D());
+}
+
+bool FDreamCityDressingGround::Holds(const FVector2D& Point) const
+{
+	// Even-odd, each ring alone.
+	const auto InRing = [&Point](const TArray<FVector2D>& Ring)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
+		{
+			const FVector2D& A = Ring[Previous];
+			const FVector2D& B = Ring[Index];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	};
+	return Rings.ContainsByPredicate(InRing) && !Holes.ContainsByPredicate(InRing);
 }
 
 namespace DreamCity
@@ -199,6 +297,47 @@ namespace DreamCity
 		Section.Values.Add(RoadValues::Length, Length);
 		Section.Values.Add(RoadValues::Layer, Edge.Layer);
 		Section.Values.Add(RoadValues::Titled, Layout.Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && !Layout.Network.ParentEdges[Edge.ParentIndex].Title.IsEmpty() ? 1.0 : 0.0);
+		Section.Values.Add(RoadValues::Parking, Class.Street.Parking);
+		Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
+		// From where the carriageway starts the way the profile runs, to where the piece does.
+		Section.Values.Add(RoadValues::U, bReverse ? Along.Last() - To : From - Along[0]);
+		// The doors along each side, to 100 m of its street line: the profile's right is the road's own as it runs from its
+		// start node, its left where the profile runs the other way.
+		for (const bool bProfileRight : { true, false })
+		{
+			const FDreamCityStreetDoors* Side = DreamCity::Doors::Along(Layout.StreetDoors, Edge.Id, bReverse ? !bProfileRight : bProfileRight);
+			Section.Values.Add(RoadValues::OnSide(RoadValues::Doors, bProfileRight), Side ? Side->Per100m(Side->Doors()) : 0.0);
+			Section.Values.Add(RoadValues::OnSide(RoadValues::ShopDoors, bProfileRight), Side ? Side->Per100m(Side->Shop) : 0.0);
+			Section.Values.Add(RoadValues::OnSide(RoadValues::HomeDoors, bProfileRight), Side ? Side->Per100m(Side->Home) : 0.0);
+			Section.Values.Add(RoadValues::OnSide(RoadValues::Drives, bProfileRight), Side ? Side->Per100m(Side->Drives) : 0.0);
+		}
+		// Its ways out, connected, as occupy reads them: how far along the piece each path crosses the street line, on which
+		// side of it as the profile runs, and what each opens from.
+		for (const FDreamCityConnection& Connection : Layout.Connections)
+		{
+			if (!Connection.bConnected || Connection.Road != Edge.Id)
+			{
+				continue;
+			}
+			const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(FVector2D(Connection.StreetLine), Piece.Points, false);
+			if (Hit.Segment == INDEX_NONE || !Piece.Stations.IsValidIndex(Hit.Segment + 1))
+			{
+				continue;
+			}
+			FDreamCitySectionWay& Way = Section.Ways.AddDefaulted_GetRef();
+			Way.Id = Connection.Id;
+			Way.Along = FMath::Lerp(Piece.Stations[Hit.Segment], Piece.Stations[Hit.Segment + 1], Hit.T);
+			Way.Width = Connection.Width;
+			Way.bRight = bReverse ? !Connection.bRight : Connection.bRight;
+			Way.Kind = Connection.Kind == EDreamCityConnectionKind::Vehicle ? EDreamCityWayKind::Drive
+				: Connection.Door == EDreamCityDoorKind::Shop ? EDreamCityWayKind::Shop : Connection.Door == EDreamCityDoorKind::Home ? EDreamCityWayKind::Home
+				: EDreamCityWayKind::Other;
+			const int32 LotIndex = Layout.FindLot(Connection.Lot);
+			if (Layout.Lots.IsValidIndex(LotIndex))
+			{
+				Way.LotValues = Grammar::LotValuesOf(Layout.Lots[LotIndex]);
+			}
+		}
 		// The carriageway across the section, its sidewalks a kerb above it.
 		const double RightKerb = bReverse ? -Carriageway.LeftUV[0].Y : Carriageway.RightUV[0].Y;
 		const double LeftKerb = bReverse ? -Carriageway.RightUV[0].Y : Carriageway.LeftUV[0].Y;
@@ -251,14 +390,11 @@ namespace DreamCity
 			if (StreetPiece(Layout, Each.SubEdge, *Each.Class, Each.Profile->bReverse, Piece))
 			{
 				FDreamCityDressedStreet& Street = Dressed[Index];
+				Street.Source = EDreamCityDressingSource::Street;
 				Street.SubEdge = Each.SubEdge;
 				Street.Profile = Each.Profile->Name;
 				Street.Output = Grammar::ExpandProfile(Piece.Section, *Each.Profile, *Each.Kit, Options);
-				for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
-				{
-					Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-					Street.PointAcross.Add(Point.Transform.GetLocation().X);
-				}
+				KeepStraight(Street, Piece);
 				BendOnto(Piece, Street.Output);
 			}
 		});
@@ -304,15 +440,16 @@ namespace DreamCity
 			Section.Values.Add(RoadValues::Length, Length);
 			Section.Values.Add(RoadValues::Layer, 1.0);
 			Section.Values.Add(RoadValues::Titled, 0.0);
+			Section.Values.Add(RoadValues::Parking, 0.0);
+			Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
+			Section.Values.Add(RoadValues::U, 0.0);
+			NoDoors(Section);
 			FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
+			Street.Source = EDreamCityDressingSource::Bridge;
 			Street.Bridge = Index;
 			Street.Profile = Profile->Name;
 			Street.Output = Grammar::ExpandProfile(Section, *Profile, Kit ? *Kit : NoKit, Options);
-			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
-			{
-				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-				Street.PointAcross.Add(Point.Transform.GetLocation().X);
-			}
+			KeepStraight(Street, Piece);
 			BendOnto(Piece, Street.Output);
 		}
 		return Dressed;
@@ -415,6 +552,11 @@ namespace DreamCity
 		Section.Values.Add(RoadValues::Length, Length);
 		Section.Values.Add(RoadValues::Layer, Lane.Layer);
 		Section.Values.Add(RoadValues::Titled, 1.0);
+		// Nobody parks at a stop.
+		Section.Values.Add(RoadValues::Parking, 0.0);
+		Section.Values.Add(RoadValues::Grade, GradeOf(Piece.Points, Length));
+		Section.Values.Add(RoadValues::U, 0.0);
+		NoDoors(Section);
 		OutPiece = MoveTemp(Piece);
 		return true;
 	}
@@ -458,16 +600,13 @@ namespace DreamCity
 					continue;
 				}
 				FDreamCityDressedStreet& Street = Dressed.AddDefaulted_GetRef();
+				Street.Source = EDreamCityDressingSource::Stop;
 				Street.SubEdge = Piece.SubEdge;
 				Street.Line = LineIndex;
 				Street.Stop = StopIndex;
 				Street.Profile = Profile->Name;
 				Street.Output = Grammar::ExpandProfile(Piece.Section, *Profile, Kit ? *Kit : NoKit, Options);
-				for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
-				{
-					Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-					Street.PointAcross.Add(Point.Transform.GetLocation().X);
-				}
+				KeepStraight(Street, Piece);
 				BendOnto(Piece, Street.Output);
 			}
 		}
@@ -643,6 +782,8 @@ namespace DreamCity
 				Section.Values.Add(CornerValues::Length, Length);
 				Section.Values.Add(CornerValues::Sidewalk, Sidewalk);
 				Section.Values.Add(CornerValues::Legs, Junction.Cuts.Num());
+				// Which corner it is, by its first road's place round the junction.
+				Section.Values.Add(CornerValues::Number, LegI);
 				Section.Values.Add(CornerValues::Signals, Signalled.Contains(Node) ? 1.0 : 0.0);
 				Section.Values.Add(CornerValues::Angle, FMath::RadiansToDegrees(Opening));
 				Section.Values.Add(CornerValues::FirstRank, RankOf(Corner.First));
@@ -759,6 +900,7 @@ namespace DreamCity
 			const FWork& Each = Work[Index];
 			const FDreamCityCornerPiece& Corner = Corners[Each.Corner];
 			FDreamCityDressedStreet& Street = Dressed[Index];
+			Street.Source = EDreamCityDressingSource::Corner;
 			Street.SubEdge = Corner.First;
 			Street.Node = Corner.Node;
 			Street.LastSubEdge = Corner.Last;
@@ -769,9 +911,8 @@ namespace DreamCity
 			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
 			{
 				Street.PointRoads.Add(Point.Transform.GetLocation().Y < Half ? Corner.First : Corner.Last);
-				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-				Street.PointAcross.Add(Point.Transform.GetLocation().X);
 			}
+			KeepStraight(Street, Corner.Piece);
 			BendOnto(Corner.Piece, Street.Output);
 		});
 		return Dressed;
@@ -878,16 +1019,13 @@ namespace DreamCity
 			const FWork& Each = Work[Index];
 			const FDreamCityGorePiece& Gore = Pieces[Each.Piece];
 			FDreamCityDressedStreet& Street = Dressed[Index];
+			Street.Source = EDreamCityDressingSource::Gore;
 			Street.SubEdge = Each.SubEdge;
 			Street.LastSubEdge = Each.SubEdge == Gore.First ? Gore.Last : Gore.First;
 			Street.GoreNode = Gore.Node;
 			Street.Profile = Each.Profile->Name;
 			Street.Output = Grammar::ExpandProfile(Gore.Piece.Section, *Each.Profile, *Each.Kit, Options);
-			for (const FDreamCityGrammarPoint& Point : Street.Output.Points)
-			{
-				Street.PointAlong.Add(Point.Transform.GetLocation().Y);
-				Street.PointAcross.Add(Point.Transform.GetLocation().X);
-			}
+			KeepStraight(Street, Gore.Piece);
 			BendOnto(Gore.Piece, Street.Output);
 		});
 		return Dressed;
@@ -909,7 +1047,12 @@ namespace DreamCity
 		TMap<TTuple<int32, FName, int32>, int32> LineOf;
 		for (int32 Piece = 0; Piece < Streets.Num(); ++Piece)
 		{
+			// Ground dressed by a grammar of its own hangs none: it lies along no street.
 			const FDreamCityDressedStreet& Street = Streets[Piece];
+			if (Street.IsGround())
+			{
+				continue;
+			}
 			for (int32 Index = 0; Index < Street.Output.Points.Num(); ++Index)
 			{
 				const FDreamCityGrammarPoint& Point = Street.Output.Points[Index];

@@ -8,12 +8,17 @@
 #include "DreamCityDckPatch.h"
 #include "DreamCitySlotRename.h"
 #include "DreamCitySourceLinks.h"
+#include "EditorModeManager.h"
+#include "Editor.h"
+#include "Engine/Selection.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/FileManager.h"
 #include "IContentBrowserSingleton.h"
 #include "KitEditor/DreamCityKitFiles.h"
+#include "KitEditor/DreamCityPackActors.h"
 #include "KitEditor/SDreamCityKitFitPreview.h"
 #include "KitEditor/SDreamCityKitRename.h"
 #include "KitEditor/SDreamCityKitViewport.h"
@@ -602,6 +607,32 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Center)
 					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
 					[
+						SNew(SButton)
+						.Text(LOCTEXT("SavePack", "Save selection as pack"))
+						.ToolTipText(LOCTEXT("SavePackTip", "The static mesh actors selected in the level, as a pack of this kit: each by the slot whose mesh it draws, else by its mesh's path, about the last one selected at their lowest foot. Actors placed from a pack save into that pack again"))
+						.IsEnabled_Lambda([this] { const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile(); return File && File->Outline.Find(SelectedKit) != nullptr && SelectedCompiledKit() != nullptr; })
+						.OnClicked(this, &SDreamCityKitEditor::SaveSelectionAsPack)
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(SComboButton)
+						.ToolTipText(LOCTEXT("PlacePackTip", "Place one of the kit's packs in the level at the editor's pivot, its pieces as actors to arrange by hand and save again"))
+						.IsEnabled_Lambda([this] { const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile(); const FDreamCityDckOutlineKit* Kit = File ? File->Outline.Find(SelectedKit) : nullptr; return Kit && !Kit->Packs.IsEmpty() && SelectedCompiledKit() != nullptr; })
+						.OnGetMenuContent(this, &SDreamCityKitEditor::MakePlacePackMenu)
+						.ButtonContent()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("PlacePack", "Place pack"))
+						]
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
 						SNew(SComboButton)
 						.ToolTipText(LOCTEXT("PivotButtonTip", "Set the Pivot of the selected slots -- click a row's icon, with Ctrl or Shift for several -- in one edit of the file"))
 						.IsEnabled_Lambda([this] { return SlotList->GetNumItemsSelected() > 0 && SelectedCompiledKit() != nullptr; })
@@ -1083,6 +1114,129 @@ FReply SDreamCityKitEditor::AddSlotsFromSelectedMeshes()
 	Write(*File, Edit, FString::Printf(TEXT("added %s"), *FString::Join(Names, TEXT(", "))));
 	Refresh();
 	return FReply::Handled();
+}
+
+FReply SDreamCityKitEditor::SaveSelectionAsPack()
+{
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	const FDreamCityKit* Compiled = SelectedCompiledKit();
+	if (!File || !Compiled || !File->Outline.Find(SelectedKit) || !GEditor)
+	{
+		return FReply::Handled();
+	}
+	// In the order they were selected: the last is the pivot.
+	TArray<AStaticMeshActor*> Selected;
+	GEditor->GetSelectedActors()->GetSelectedObjects<AStaticMeshActor>(Selected);
+	if (Selected.IsEmpty())
+	{
+		SetStatus(TEXT("Select static mesh actors in the level first"), true);
+		return FReply::Handled();
+	}
+	// The pack they were placed as, when they all were, of this kit.
+	FString Name;
+	for (const AStaticMeshActor* Actor : Selected)
+	{
+		FString Kit;
+		FString Pack;
+		if (!DreamCityEditor::Packs::PackOf(*Actor, Kit, Pack) || !Kit.Equals(SelectedKit, ESearchCase::IgnoreCase) || (!Name.IsEmpty() && Name != Pack))
+		{
+			Name.Reset();
+			break;
+		}
+		Name = Pack;
+	}
+	if (Name.IsEmpty())
+	{
+		Name = AskPackName(TEXT("Pack"));
+		if (Name.IsEmpty())
+		{
+			SetStatus(TEXT("No pack written: no name was given"), false);
+			return FReply::Handled();
+		}
+	}
+	const TArray<const AStaticMeshActor*> Actors(Selected);
+	const FVector Origin = DreamCityEditor::Packs::OriginOf(Actors);
+	const TArray<FDreamCityKitPackMember> Members = DreamCityEditor::Packs::PiecesOf(Actors, *Compiled, Origin);
+	// A pack written over keeps its tags.
+	TArray<FString> Tags;
+	const int32 Existing = Compiled->FindSlot(FName(Name));
+	if (Existing != INDEX_NONE && Compiled->Slots[Existing].IsPack())
+	{
+		Tags = Compiled->Slots[Existing].Tags;
+	}
+	const FDreamCityDckEdit Edit = DreamCity::Dck::SetPack(File->Text, SelectedKit, Name, Tags, Members);
+	if (Write(*File, Edit, FString::Printf(TEXT("saved pack %s, %d pieces"), *Name, Members.Num())))
+	{
+		const FName PackTag = DreamCityEditor::Packs::TagOf(SelectedKit, Name);
+		for (AStaticMeshActor* Actor : Selected)
+		{
+			Actor->Modify();
+			Actor->Tags.AddUnique(PackTag);
+		}
+	}
+	Refresh();
+	return FReply::Handled();
+}
+
+TSharedRef<SWidget> SDreamCityKitEditor::MakePlacePackMenu()
+{
+	FMenuBuilder Menu(true, nullptr);
+	const TSharedPtr<FDreamCityKitFile> File = SelectedKitFile();
+	const FDreamCityDckOutlineKit* Kit = File ? File->Outline.Find(SelectedKit) : nullptr;
+	for (const FString& Pack : Kit ? Kit->Packs : TArray<FString>())
+	{
+		Menu.AddMenuEntry(FText::FromString(Pack), FText::Format(LOCTEXT("PlaceOnePackTip", "Place {0} at the editor's pivot"), FText::FromString(Pack)), FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([this, Pack] { PlacePack(Pack); })));
+	}
+	return Menu.MakeWidget();
+}
+
+void SDreamCityKitEditor::PlacePack(const FString& Pack)
+{
+	const FDreamCityKit* Compiled = SelectedCompiledKit();
+	const int32 Index = Compiled ? Compiled->FindSlot(FName(Pack)) : INDEX_NONE;
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (Index == INDEX_NONE || !Compiled->Slots[Index].IsPack() || !World)
+	{
+		SetStatus(FString::Printf(TEXT("%s is no pack of the kit as it compiles now"), *Pack), true);
+		return;
+	}
+	const TArray<AStaticMeshActor*> Placed = DreamCityEditor::Packs::Spawn(*World, *Compiled, SelectedKit, Compiled->Slots[Index], GLevelEditorModeTools().PivotLocation);
+	GEditor->SelectNone(false, true);
+	for (AStaticMeshActor* Actor : Placed)
+	{
+		GEditor->SelectActor(Actor, true, false);
+	}
+	GEditor->NoteSelectionChange();
+	SetStatus(FString::Printf(TEXT("placed %s, %d of its %d pieces"), *Pack, Placed.Num(), Compiled->Slots[Index].Members.Num()), Placed.Num() != Compiled->Slots[Index].Members.Num());
+}
+
+FString SDreamCityKitEditor::AskPackName(const FString& Suggested)
+{
+	FString Name;
+	TSharedPtr<SEditableTextBox> Box;
+	const TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(LOCTEXT("PackNameTitle", "Save selection as pack"))
+		.ClientSize(FVector2D(360.0, 80.0))
+		.SupportsMinimize(false)
+		.SupportsMaximize(false);
+	Window->SetContent(SNew(SBox)
+		.Padding(8.0f)
+		[
+			SAssignNew(Box, SEditableTextBox)
+			.Text(FText::FromString(Suggested))
+			.HintText(LOCTEXT("PackNameHint", "the pack's name: a letter, then letters, digits and _"))
+			.OnTextCommitted_Lambda([&Name, &Window](const FText& Text, const ETextCommit::Type How)
+			{
+				if (How == ETextCommit::OnEnter)
+				{
+					Name = Text.ToString().TrimStartAndEnd();
+				}
+				Window->RequestDestroyWindow();
+			})
+		]);
+	FSlateApplication::Get().AddModalWindow(Window, SharedThis(this));
+	return DreamCity::Dck::IsName(Name) ? Name : FString();
 }
 
 void SDreamCityKitEditor::OpenFile(const int32 Line, const int32 Column) const

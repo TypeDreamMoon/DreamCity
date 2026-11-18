@@ -32,6 +32,24 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const NotSupported = TEXT("DCT2091");
 	inline const TCHAR* const GrammarNotFound = TEXT("DCT2092");
 	inline const TCHAR* const ProfileNotFound = TEXT("DCT2093");
+	inline const TCHAR* const SettleNotFound = TEXT("DCT2094");
+	/** A district's Yard names a grammar that is not a yard grammar, or a district, a landmark or a wall names a yard grammar as
+	 *  the grammar its lots are built with. */
+	inline const TCHAR* const NotAYardGrammar = TEXT("DCT2095");
+	/** A city's Brands names no brands table its imports hold, or a district, a landmark or a wall names one as its grammar. */
+	inline const TCHAR* const BrandsNotFound = TEXT("DCT2096");
+	/** A district's Shops names what no brand of the city's brands table sells. */
+	inline const TCHAR* const NoBrandSells = TEXT("DCT2097");
+	/** A preset no import holds, or a grammar named as one; or a preset's kit the city draws nothing with, or a palette or colour
+	 *  of it the kit does not have. */
+	inline const TCHAR* const PresetNotFound = TEXT("DCT2098");
+	/** A rule of play that does not say one thing to do, or where: no Area, no road drawn by its Along, no Every or Lay. */
+	inline const TCHAR* const RuleWrong = TEXT("DCT2099");
+	/** A grammar a district, a landmark or a wall builds lots with reads near.* or vista, which read as nothing near there: a
+	 *  building is built before the city knows its ways out. */
+	inline const TCHAR* const BuildingReadsNodes = TEXT("DCT2100");
+	/** What a rule of play did: the lots it kept open, the cover it found and laid, the pieces it lowered away (info). */
+	inline const TCHAR* const RulePlayed = TEXT("DCT9002");
 
 	// Assets.
 	inline const TCHAR* const SplineNotFound = TEXT("DCT8001");
@@ -46,6 +64,7 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const ZoneDistrictNotFound = TEXT("DCT7001");
 	inline const TCHAR* const ZoneGrammarNotFound = TEXT("DCT7002");
 	inline const TCHAR* const ZoneWithoutArea = TEXT("DCT7003");
+	inline const TCHAR* const ZoneYardNotFound = TEXT("DCT7004");
 
 	// Hand edits.
 	inline const TCHAR* const OverriddenLotGone = TEXT("DCT6001");
@@ -53,4 +72,7 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const ClaimedLotGone = TEXT("DCT6003");
 	inline const TCHAR* const MovedStationGone = TEXT("DCT6004");
 	inline const TCHAR* const OverrideFollows = TEXT("DCT6005");
+
+	// Settling the dressing.
+	inline const TCHAR* const Settled = TEXT("DCT9001");
 }

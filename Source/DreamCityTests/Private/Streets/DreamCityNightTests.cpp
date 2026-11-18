@@ -1,11 +1,13 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A city by night: how dark it is from how high the sun stands; the street lights nearest the view, those that shed light;
+// A city by night: how dark it is from how high the sun stands; the street lights nearest the view, those before it first,
+// those that shed light, each straight down in its cone, and how much light such a cone sends out;
 // the library's lamps each marked where its light falls from, and those marks kept by the bake; and the library's
 // materials reading the time of day from one collection, its lamps, windows and neon lit at night.
 
 #include "DreamCityActor.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "DreamCityData.h"
 #include "DreamCityDckCompiler.h"
@@ -47,6 +49,18 @@ namespace DreamCityNightTests
 			return Mesh != nullptr;
 		}
 	};
+
+	float NightGroupOf(const TCHAR* Path)
+	{
+		const FString Object = FString(Path) + TEXT(".") + FPackageName::GetShortName(Path);
+		const UMaterialInstance* Material = LoadObject<UMaterialInstance>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		float Group = -1.0f;
+		if (Material && !Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGroup")), Group))
+		{
+			Group = DreamCity::Night::WindowGroup;
+		}
+		return Group;
+	}
 
 	float NightGlowOf(const TCHAR* Path)
 	{
@@ -132,15 +146,60 @@ bool FDreamCityNightLampsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a light for each"), Lights, Lamps);
 	TestEqual(TEXT("each under a lamp's lens"), Astray, 0);
 
-	// Kept by the bake, where the night component reads them.
+	// Kept by the bake, where the night component reads them: on no lot, as the lights over the shops' fronts are.
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	int32 Kept = 0;
 	for (const FDreamCityPoint& Point : Data->Points)
 	{
-		Kept += Point.HasTag(DreamCity::PointTags::Light) ? 1 : 0;
+		Kept += Point.HasTag(DreamCity::PointTags::Light) && !Point.Lot.IsValid() ? 1 : 0;
 	}
 	TestEqual(TEXT("every light kept"), Kept, Lights);
+
+	// And the lights the island's buildings mark over their shops' fronts, on their lots.
+	int32 Shops = 0;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		Shops += Point.HasTag(DreamCity::PointTags::Light) && Point.Lot.IsValid() ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("the shops' fronts have lights over them (%d)"), Shops), Shops > 20);
+
+	// A lot grown again from the asset, as a city grown at run time grows it, marks the lights the bake kept for it.
+	TMap<FDreamCityId, TArray<FVector>> LotLights;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		if (Point.HasTag(DreamCity::PointTags::Light) && Point.Lot.IsValid())
+		{
+			LotLights.FindOrAdd(Point.Lot).Add(Point.Location);
+		}
+	}
+	int32 Grown = 0;
+	int32 Unlike = 0;
+	for (const FDreamCityLot& Lot : Data->Lots)
+	{
+		const TArray<FVector>* Baked = LotLights.Find(Lot.Id);
+		const FDreamCityGrammarIR* Grammar = Baked ? Data->Expansion.FindGrammar(Lot.Grammar) : nullptr;
+		const FDreamCityKit* Kit = Grammar ? Data->Expansion.FindKit(Grammar->Kit) : nullptr;
+		if (!Kit)
+		{
+			continue;
+		}
+		TArray<FVector> Again;
+		for (const FDreamCityGrammarPoint& Point : DreamCity::Grammar::Expand(Lot, *Grammar, *Kit).Points)
+		{
+			if (Point.Tags.Contains(DreamCity::PointTags::Light))
+			{
+				Again.Add(Point.Transform.GetLocation());
+			}
+		}
+		++Grown;
+		Unlike += Again.Num() == Baked->Num() && !Again.ContainsByPredicate([Baked](const FVector& At)
+		{
+			return !Baked->ContainsByPredicate([&At](const FVector& Was) { return FVector::Dist(At, Was) < 0.01; });
+		}) ? 0 : 1;
+	}
+	TestEqual(TEXT("every lot with lights grown again"), Grown, LotLights.Num());
+	TestEqual(TEXT("with the lights the bake kept"), Unlike, 0);
 	return true;
 }
 
@@ -154,7 +213,39 @@ bool FDreamCityNightMaterialsTest::RunTest(const FString& Parameters)
 	{
 		const FCollectionScalarParameter* Night = Collection->GetScalarParameterByName(DreamCity::Night::Parameter);
 		TestTrue(TEXT("its Night, day unless set"), Night && Night->DefaultValue == 0.0f);
+		// How brightly a city has its shops, windows and lamps lit, as made unless it says; their identities fixed.
+		const TPair<FName, FGuid> Glows[] = {
+			{ DreamCity::Night::ShopGlowParameter, FGuid(0x4E697465, 0x53686F70, 0x476C6F77, 0x44726561) },
+			{ DreamCity::Night::WindowGlowParameter, FGuid(0x4E697465, 0x57696E64, 0x476C6F77, 0x44726561) },
+			{ DreamCity::Night::LampGlowParameter, FGuid(0x4E697465, 0x4C616D70, 0x476C6F77, 0x44726561) },
+		};
+		for (const TPair<FName, FGuid>& Each : Glows)
+		{
+			const FCollectionScalarParameter* Glow = Collection->GetScalarParameterByName(Each.Key);
+			TestTrue(FString::Printf(TEXT("its %s, as made unless set"), *Each.Key.ToString()), Glow && Glow->DefaultValue == 1.0f && Glow->Id == Each.Value);
+		}
 	}
+	// What each lights as: a street lamp's lens and a column of light the lamps, a sign's neon the shops, glass a window.
+	for (const TCHAR* Lamp : { TEXT("/DreamCity/Kits/Materials/MI_Lens"), TEXT("/DreamCity/Kits/Materials/MI_LightStrip") })
+	{
+		TestEqual(FString::Printf(TEXT("%s lights as a lamp"), Lamp), NightGroupOf(Lamp), DreamCity::Night::LampGroup);
+	}
+	for (const TCHAR* Sign : { TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonWhite"), TEXT("/DreamCity/Kits/Materials/MI_Timetable"),
+		TEXT("/DreamCity/Kits/Materials/MI_NeonBrand") })
+	{
+		TestEqual(FString::Printf(TEXT("%s lights as a shop's sign"), Sign), NightGroupOf(Sign), DreamCity::Night::ShopGroup);
+	}
+	// A brand's letters lit in their corners' colour, the brand's; no other sign's.
+	const auto TintOf = [](const TCHAR* Path)
+	{
+		const UMaterialInstance* Material = LoadObject<UMaterialInstance>(nullptr, *(FString(Path) + TEXT(".") + FPackageName::GetShortName(Path)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		float Tint = -1.0f;
+		return Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightTint")), Tint) ? Tint : -1.0f;
+	};
+	TestTrue(TEXT("a brand's neon gives light at night"), NightGlowOf(TEXT("/DreamCity/Kits/Materials/MI_NeonBrand")) > 0.0f);
+	TestEqual(TEXT("in its letters' colour"), TintOf(TEXT("/DreamCity/Kits/Materials/MI_NeonBrand")), 1.0f);
+	TestEqual(TEXT("white neon in its own"), TintOf(TEXT("/DreamCity/Kits/Materials/MI_NeonWhite")), 0.0f);
+	TestEqual(TEXT("glass as a window"), NightGroupOf(TEXT("/DreamCity/Kits/Materials/MI_Glass")), DreamCity::Night::WindowGroup);
 	for (const TCHAR* Lit : { TEXT("/DreamCity/Kits/Materials/MI_Lens"), TEXT("/DreamCity/Kits/Materials/MI_Glass"), TEXT("/DreamCity/Kits/Materials/MI_PaleGlass"),
 		TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"),
 		TEXT("/DreamCity/Kits/Materials/MI_NeonPink"), TEXT("/DreamCity/Kits/Materials/MI_NeonWhite") })
@@ -187,8 +278,9 @@ bool FDreamCityNightShadowsTest::RunTest(const FString& Parameters)
 	City->City = Data;
 	UDreamCityNightComponent& Night = *City->Night;
 	Night.bFollowSun = false;
+	Night.bFollowClock = false;
 	Night.bSetMaterials = false;
-	Night.Night = 1.0f;
+	Night.Hour = 22.0f;
 	Night.MaxLights = 4;
 	Night.ShadowedLights = 2;
 	Night.Refresh(FVector(-500.0, 0.0, 200.0));
@@ -215,6 +307,138 @@ bool FDreamCityNightShadowsTest::RunTest(const FString& Parameters)
 	Night.ShadowedLights = 0;
 	Night.Refresh(FVector(-500.0, 0.0, 200.0));
 	TestFalse(TEXT("by default none"), Lights.ContainsByPredicate([](const UPointLightComponent* Light) { return Light->IsVisible() && Light->CastShadows; }));
+	return true;
+}
+
+namespace DreamCityNightTests
+{
+	/** A city of six street lights 10 m apart along a street, 8 m up, at ten at night, as many lights shining as asked. */
+	ADreamCityActor* StreetOfLights(FAutomationTestBase& Test, DreamCityTests::FPhysicsWorld& World, const int32 MaxLights)
+	{
+		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+		for (int32 Index = 0; Index < 6; ++Index)
+		{
+			FDreamCityPoint& Point = Data->Points.AddDefaulted_GetRef();
+			Point.Tags = { DreamCity::PointTags::Light };
+			Point.Location = FVector(1000.0 * Index, 0.0, 800.0);
+		}
+		ADreamCityActor* City = World.Get().SpawnActor<ADreamCityActor>();
+		if (!Test.TestNotNull(TEXT("a city"), City) || !Test.TestNotNull(TEXT("its night"), City->Night.Get()))
+		{
+			return nullptr;
+		}
+		City->City = Data;
+		UDreamCityNightComponent& Night = *City->Night;
+		Night.bFollowSun = false;
+		Night.bFollowClock = false;
+		Night.bSetMaterials = false;
+		Night.Hour = 22.0f;
+		Night.MaxLights = MaxLights;
+		return City;
+	}
+
+	/** Where along the street the lights shining stand, in order. */
+	TArray<double> ShiningAt(const ADreamCityActor& City)
+	{
+		TArray<USpotLightComponent*> Lights;
+		City.GetComponents(Lights);
+		TArray<double> Out;
+		for (const USpotLightComponent* Light : Lights)
+		{
+			if (Light->IsVisible())
+			{
+				Out.Add(FMath::RoundToDouble(Light->GetComponentLocation().X));
+			}
+		}
+		Out.Sort();
+		return Out;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightSpotFluxTest, "DreamCity.Night.Light.ASpotLightSendsOutWhatItsConeLetsThrough",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightSpotFluxTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Night;
+	// A hard edge: the cap of the cone, 2 pi (1 - cos half angle) candelas.
+	TestEqual(TEXT("a cone with a hard edge sends out its cap's worth"), SpotFlux(1000.0, 30.0, 30.0), 2.0 * UE_DOUBLE_PI * (1.0 - FMath::Cos(FMath::DegreesToRadians(30.0))) * 1000.0, 1e-6);
+	TestEqual(TEXT("fading from straight down to sideways, a third of the half sphere's"), SpotFlux(1000.0, 0.0, 90.0), 2.0 * UE_DOUBLE_PI / 3.0 * 1000.0, 1e-6);
+	// A soft edge, as the engine fades it: the square of how far between the cones' cosines, summed over the sphere.
+	const double Inner = FMath::Cos(FMath::DegreesToRadians(20.0));
+	const double Outer = FMath::Cos(FMath::DegreesToRadians(45.0));
+	double Summed = 0.0;
+	constexpr int32 Steps = 20000;
+	const double Step = FMath::DegreesToRadians(45.0) / Steps;
+	for (int32 Index = 0; Index < Steps; ++Index)
+	{
+		const double Angle = (Index + 0.5) * Step;
+		const double Fade = FMath::Square(FMath::Clamp((FMath::Cos(Angle) - Outer) / (Inner - Outer), 0.0, 1.0));
+		Summed += 2.0 * UE_DOUBLE_PI * FMath::Sin(Angle) * Fade * Step * 1000.0;
+	}
+	TestEqual(FString::Printf(TEXT("a soft edge, as the engine fades it (%.1f lm summed)"), Summed), SpotFlux(1000.0, 20.0, 45.0), Summed, Summed * 1e-4);
+	TestTrue(TEXT("less than a light shining every way"), SpotFlux(1000.0, 20.0, 45.0) < 4.0 * UE_DOUBLE_PI * 1000.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightConeTest, "DreamCity.Night.Light.EachLightShinesStraightDownInItsCone",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightConeTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = StreetOfLights(*this, World, 4);
+	if (!City)
+	{
+		return false;
+	}
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.InnerConeAngle = 15.0f;
+	Night.OuterConeAngle = 40.0f;
+	Night.Refresh(FVector(-500.0, 0.0, 200.0));
+	TArray<USpotLightComponent*> Lights;
+	City->GetComponents(Lights);
+	int32 Shining = 0;
+	for (const USpotLightComponent* Light : Lights)
+	{
+		if (Light->IsVisible())
+		{
+			++Shining;
+			TestTrue(FString::Printf(TEXT("the light at %.0f shines straight down"), Light->GetComponentLocation().X), Light->GetForwardVector().Equals(FVector(0.0, 0.0, -1.0), 1e-4));
+			TestEqual(TEXT("full within the inner cone the night has"), Light->InnerConeAngle, 15.0f);
+			TestEqual(TEXT("none past the outer"), Light->OuterConeAngle, 40.0f);
+		}
+	}
+	TestEqual(TEXT("as many as asked shine, each a spot light"), Shining, 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightFacingTest, "DreamCity.Night.Light.TheLightsBeforeTheViewAreLitFirst",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightFacingTest::RunTest(const FString& Parameters)
+{
+	using DreamCity::Night::Nearest;
+	// Looking along X from 0: the lamp 5 m behind still before the view, 10 m given; the one 20 m behind after all before it,
+	// though nearer than some.
+	const TArray<FVector> Lamps = { FVector(0, 0, 0), FVector(3000, 0, 0), FVector(1000, 0, 0), FVector(20000, 0, 0), FVector(-2000, 0, 0), FVector(-500, 0, 0) };
+	TestTrue(TEXT("every way alike, the nearest first"), Nearest(Lamps, FVector::ZeroVector, 10, 10000.0) == TArray<int32>({ 0, 5, 2, 4, 1 }));
+	TestTrue(TEXT("looking along X, those before it first"), Nearest(Lamps, FVector::ZeroVector, 10, 10000.0, FVector(1, 0, 0), 1000.0) == TArray<int32>({ 0, 5, 2, 1, 4 }));
+	TestTrue(TEXT("the one behind left out when there are too few"), Nearest(Lamps, FVector::ZeroVector, 4, 10000.0, FVector(1, 0, 0), 1000.0) == TArray<int32>({ 0, 5, 2, 1 }));
+	TestTrue(TEXT("however long the facing"), Nearest(Lamps, FVector::ZeroVector, 4, 10000.0, FVector(50, 0, 0), 1000.0) == TArray<int32>({ 0, 5, 2, 1 }));
+
+	// The night's: four lights for six lamps, the view between the third and the fourth. Looking back down the street, the four
+	// before it; looking every way alike, the four nearest.
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = StreetOfLights(*this, World, 4);
+	if (!City)
+	{
+		return false;
+	}
+	City->Night->Refresh(FVector(2500.0, 0.0, 200.0), FVector(-1.0, 0.0, 0.0));
+	TestTrue(TEXT("looking back down the street, the lights before the view"), ShiningAt(*City) == TArray<double>({ 0.0, 1000.0, 2000.0, 3000.0 }));
+	City->Night->Refresh(FVector(2500.0, 0.0, 200.0));
+	TestTrue(TEXT("looking every way alike, the nearest"), ShiningAt(*City) == TArray<double>({ 1000.0, 2000.0, 3000.0, 4000.0 }));
 	return true;
 }
 

@@ -11,6 +11,8 @@
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityGrowCache.h"
 #include "DreamCityKit.h"
+#include "DreamCityPlay.h"
+#include "DreamCitySettle.h"
 #include "DreamCityStreetProfiles.h"
 
 class ADreamCityActor;
@@ -118,9 +120,16 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	/** One per lot, in the layout's order; empty for a lot with no grammar to expand. */
 	TArray<FDreamCityGrammarOutput> Buildings;
 
-	/** Every road whose class's profile the city holds, dressed with it, in the network's order; then every corner whose roads'
-	 *  classes name a corner profile it holds, by junction and kerb (FDreamCityDressedStreet::IsCorner). */
+	/** The city's dressing, settled (DreamCity::Settle): every road whose class's profile the city holds, dressed with it, in the
+	 *  network's order; then every corner whose roads' classes name a corner profile it holds, by junction and kerb
+	 *  (FDreamCityDressedStreet::IsCorner); the gores, the bridges between buildings, the stops and the open ground. */
 	TArray<FDreamCityDressedStreet> Streets;
+
+	/** What settling the dressing kept, moved and left out, and why. */
+	FDreamCitySettleReport Settled;
+
+	/** What each of the city's rules of play did, by its index (City.md, Rules of play). */
+	TArray<FDreamCityPlayReport> Played;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a

@@ -38,7 +38,8 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Flip` | `true` turns the mesh's `Forward` the other way: `Forward = Y; Flip = true;` is `Forward = -Y;`, in whichever order they are written |
 | `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
 | `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
-| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools |
+| `Decal` | `true` says the piece is a decal on the ground -- a flat piece in a decal material, oil or a puddle: nothing collides with it and it casts no shadow, and it is tagged `decal` too (below) |
+| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
 or facing the other way is measured as it will stand. Without a mesh, or with nothing to read meshes from, `auto` is
@@ -60,11 +61,50 @@ a tiling -- is textured so, one piece's texture after the next from where the ti
 it is cut from would be in its cell: a flat roof's floor and its cut edges read as the tiles they stand for.
 
 A **category** is a weighted set of slots, `{ A: 3, B }`, a weight defaulting to 1; a grammar that names it gets one
-of its slots, drawn per scope.
+of its slots, drawn per scope -- a pack among them, so a category of packs is a set of variants of one arrangement, each
+place drawing its own.
 
-`Scalable`, `Tileable`, `Mirrorable` and `Flip` are `true` or `false`, anything else is a wrong kind of value
-(`DCK2006`); so is a `Tags` that is not words. `FDreamCityKitSlot` keeps `bScalable`, `bTileable`, `bMirrorable` and
-`Tags`; `Flip` is folded into the slot's `MeshRotation`.
+A **pack** is several pieces placed together as one: a set of cafe tables with its parasol and its menu board, a stall
+with its crates, what a moving family leaves on the pavement. It is a slot of the kit, named as one, whose pieces are
+other slots -- or meshes by their paths -- each where it stands in it:
+
+```text
+pack CafeSet
+{
+    Tags = "cafe";
+    place Table   { At = (0, 0, 0); }
+    place Chair   { At = (60cm, 0, 0); Rotation = (0, 180deg, 0); }
+    place Chair   { At = (-60cm, 0, 0); Scale = 0.9; }
+    place "/Game/Props/SM_Menu" { At = (0, 80cm, 0); Rotation = (0, 90deg, 0); }
+}
+```
+
+`At` is where the piece's slot's pivot stands, three lengths in the pack's axes -- the scope's it is laid in, as a slot's
+box is measured; `Rotation` how it is turned, pitch, yaw and roll, kept as written; `Scale` one factor or three; `Shown`
+when it is drawn, `Day` or `Night` alone or `Always`, whatever the rule laying the pack says unless `Always` -- a parasol up
+by day and furled by night in one pack; a slot as often as it stands there. `Tags` are what each of its pieces is besides what its own slot says. Its box is its pieces'
+boxes taken together as they stand -- a mesh by its path measured where meshes can be read, a point elsewhere -- and its
+pivot where its own origin is from that box's minimum corner, so a grammar reads `Kit.CafeSet.Size.x` as of any slot. A
+grammar lays it with `mesh(Kit.CafeSet, Fit = None)` or `Center`: the pack is placed as a slot of its box would be,
+bent onto a road with it, and each piece laid where it stands in it -- a piece each, of its own identity, its own slot's
+mesh and materials, tinted and grimed as the rule says -- and the dressing settles it as one piece, every piece tagged as
+the pack is (`Grammar.md`, Settling; `DreamCity.Kits.Pack.APackReadsAsWrittenAndPlacesToTheBit`). A pack is laid whole: a
+rule that would stretch, tile or deform it lays none (DCG5062). A pack places slots and meshes, not packs (`DCK2006`), a
+slot it names that the kit lacks is `DCK2003`, and one that places nothing `DCK2005`. The kit editor lists packs apart
+from slots (`FDreamCityDckOutlineKit::Packs`).
+
+`Scalable`, `Tileable`, `Mirrorable`, `Decal` and `Flip` are `true` or `false`, anything else is a wrong kind of value
+(`DCK2006`); so is a `Tags` that is not words. `FDreamCityKitSlot` keeps `bScalable`, `bTileable`, `bMirrorable`, `bDecal`
+and `Tags`; `Flip` is folded into the slot's `MeshRotation`.
+
+A **decal** (`Decal = true`) is what lies on the ground and is no thing of its own: a stain, a patch of asphalt, a puddle.
+Its mesh is a flat piece facing up a little over the ground, drawn in a deferred decal material -- which colours what lies
+under it and leaves its bumps -- and so not Nanite, which draws no decal. Its pieces are gathered apart from any other of the
+same mesh (`FDreamCityInstanceGroup::bDecal`), and every path that draws them -- the cell bake, a city grown at run time, the
+preview -- draws them with nothing colliding with them and no shadow (`DreamCity::ApplyDecal`). The slot carries the tag
+`decal` besides, for whatever reads what pieces are by their tags to take them last; a decal a scatter strews is settled at
+the stage `Decal` (`Grammar.md`, Settling). A decal takes no grime, being dirt itself, and a grammar lays it on level ground
+only: a rule that would lay it up a wall or a roof's slope lays none (DCG5061).
 
 A slot that is `Scalable` makes the symbols sized from it Scalable: in a split, a symbol whose rule says `Size = auto`
 or `Size = Kit.<Slot>.Size.x` stretches to fill the face as if its rule said `Scalable`, unless the rule says
@@ -73,6 +113,24 @@ split makes.
 
 A kit's arguments -- `kit "@a/k"(...) { }` -- mean nothing: a kit is named by its package alone, and no grammar or
 tool passes it a value. They are accepted and left out with a warning (`DCK2091`), as an import is (`DCK2090`).
+
+## Seasons
+
+A slot says how it is drawn in a season of the city's (`City.md`, Seasons) in a block named for the season -- `Spring`,
+`Summer`, `Autumn` or `Winter` -- with another `Mesh`, other `Materials` (or `Material`), another `Flat`:
+
+```text
+Tree { Mesh = "/DreamCity/Kits/Street/SM_Tree"; Size = (400cm, 400cm, 760cm); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Leaves";
+       Autumn { Material = "/DreamCity/Kits/Materials/MI_LeavesAutumn"; }
+       Winter { Mesh = "/DreamCity/Kits/Street/SM_TreeBare"; } }
+```
+
+A city dressed for that season draws the slot so, and in any other season, or none, as the slot itself says
+(`DreamCity::Kit::InSeason`): the kit the city keeps in its asset is the one it draws, so a city grown at run time draws what
+the bake drew. A season changes only how the piece is drawn, never where it stands or what it is: its `Size`, `Pivot`, axes,
+`Scalable`, `Decal` and `Tags` are the slot's alone (`DCK2008`), so a city dressed for another season lays every piece where it
+lay. A season's mesh is drawn in the slot's box as the slot's own is, so it is modelled to the same size. A season said twice
+is `DCK2002`. `FDreamCityKitSlot::Seasons` keeps what each says (`FDreamCityKitSeason`), none once the kit is drawn for one.
 
 ## Materials and palettes
 
@@ -128,6 +186,92 @@ their colour by both, the custom data and the vertex colour's RGB, which the kit
 white; a pack's materials show a tint only where they read it. A colour that is not `"#RRGGBB"` is an error (`DCK2006`), and
 one declared twice too (`DCK2002`).
 
+### Grime
+
+How worn a piece is (`Grammar.md`, Terminals: `mesh(..., Grime = ...)`, by default as its place is kept) reaches the material
+as the instance's custom data 3, from 0, clean, to 1, and how high the piece's origin stands over the ground it stands on, cm,
+as 4 -- Per Instance Custom Data nodes with those indices and a default of 0 read them. A group of pieces carries eight floats
+of custom data an instance once one of them is a window (Lit windows, below), five once one has grime, its tint white where
+it has none; three once one is tinted; else none, as before (`DreamCity::ApplyCustomData`). The plugin's surfaces (`M_Surface`, `M_RoofTiles`) grey a grimy piece's colour by
+`GrimeWash` of it and darken it towards `DirtColour`, a dull grey-brown, before it is lit -- so that it shows in the sun and in
+the shade alike -- and roughen it: all of it at its foot, up to a fifth of `GrimeHeight` (1.7 m) over its ground, then fading
+smoothly out by it --
+higher here and lower there over the world -- with dust on what faces up, sills and ledges, in blots over the world; an instance's `Grimy` says how much
+of it a surface takes (glass half, a lamp's lens, a light's shaft and a sign's lit letters none). A piece with no grime is
+drawn as it always was, to the pixel. A piece the bake makes of triangles -- bent, or cut where its tiling ends -- and a
+grammar's polygons carry none: a surface has no custom data, and its corners' colour is the tint's and the night's.
+
+### Lit windows
+
+A building's window is a piece whose kit slot or rule says `window` among its `Tags` (`Window { ...; Tags = "window"; }`,
+`mesh(Kit.Glass, Tags = "window")`): what a material lights it by at night reaches it as the instance's custom data 5 to 7
+(`FDreamCityGrammarInstance::Light`, `DreamCity::Windows`, `DreamCityGrammarVM.h`), and its rise, 4, whatever its grime:
+
+| Custom data | What |
+| --- | --- |
+| 4 | how high its origin stands over its building's foot, cm: its floor, to a material that knows how high a storey is |
+| 5 | what the part of its building it is in is for: 1 a home -- a home's, or a shop's floors over its front -- 2 a shop's front, 3 an office, 4 anything else or nothing |
+| 6 | a random of its building's, 0 to 1: `H(seed, building, "night/building")` -- the same for every window of it, and of every piece of a building a way passes through |
+| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` |
+
+A window is a shop's front where its building has shops -- its lot is for `Shop`, or says `lot.shops` -- and it stands lower
+than 4.5 m over the building's foot (`DreamCity::Windows::ShopFront`); else it is as its lot is for, `Home`, `Shop` -- its
+floors over its front homes -- and `Office`. They come from identities alone, so a window is lit alike every time its building
+is grown, by the bake, at run time and in the PCG graphs (`DC/Light`, `Runtime.md`); a piece that is no window carries none,
+and a group of pieces none of which is a window, nothing more than before
+(`DreamCity.Night.Windows.AWindowCarriesWhatItsBuildingIsForAndRandomsOfItsOwn`,
+`DreamCity.Night.Windows.TheBakeKeepsEachWindowsLightAndRiseForItsMaterial`). A material of a pack's own -- a room seen
+through the glass -- reads them as these indices with a Per Instance Custom Data node, default 0. The library's kits say
+`window` of their glass and their shop fronts.
+
+The library's masters light a window at night as the hour (`Runtime.md`, By night) and what it is for say
+(`DreamCity::Night::WindowShare`, `WindowLit`, `DreamCityNight.h`): of the windows of a use, the share its table gives for the
+hour -- an hour apart, straight between -- are lit, those whose own random is under it, each a little brighter or dimmer than
+the next, times `Night`:
+
+| | Lit |
+| --- | --- |
+| A home | from dusk: three in ten at five, most at eight and nine (72 % and 70 %), fewer through the night (7 % at four), a third again at seven in the morning |
+| A shop's front | while it is open, ten to ten (97 %), few after |
+| An office | through the working day (90 %), few after; and whole floors stay lit into the evening -- a fifth to a quarter of them from six to nine, fewer into the small hours -- every window of a floor, by its building's random and the floor, 3.2 m a storey (`StoreyHeight`) |
+| Anything else | as a home, fewer |
+
+A home's are lit warm, a shop's nearly white, an office's cool, each building leaning its own way (`WindowColour`). A piece
+that is no window is lit as before, as its material's `NightShare` says
+(`DreamCity.Night.WindowsAreLitAsTheHourAndWhatTheyAreForSay`).
+
+**A pack's own window.** A material of a pack's own for a window -- a room seen through its glass, an interior drawn by
+parallax -- lights it as the library's masters do with the material function `/DreamCity/Materials/MF_DreamCityWindow`.
+It takes no inputs: it reads what it needs itself, as the masters do.
+
+| It reads | |
+| --- | --- |
+| Per Instance Custom Data 4 | the window's rise over its building's foot, cm, its floor to an office's floors lit whole |
+| Per Instance Custom Data 5 to 7 | its light: what its part of the building is for, its building's random and its own (above) |
+| `MPC_DreamCity` `Hour`, `Night` | the hour it is lit at, and how dark it is (`Runtime.md`, By night) |
+| `MPC_DreamCity` `WindowGlow`, `ShopGlow` | how brightly the city has its windows lit, and its shops' fronts |
+
+| It gives | |
+| --- | --- |
+| `Lit` | how bright the window is lit, 0 by day, where it is not lit at the hour and where it is no window: `Night` times its own light -- 0.75 to 1.25, each window its own -- times the city's factor for a window or a shop's front |
+| `Colour` | the colour it is lit in, linear: warm in a home, nearly white in a shop, cool in an office, as its building leans; white for no window |
+
+Its glow is `Colour` times `Lit` times as bright as the pack likes; what it draws by day is its own. The least of it, a window
+lit as the masters light theirs:
+
+```text
+MF_DreamCityWindow
+  Lit    --+
+           Multiply -- Multiply (Brightness, a scalar parameter: 2.5, as the library's glass) -- Emissive Color
+  Colour --+
+```
+
+and a room seen by parallax takes the same glow onto its own picture of the room: Emissive Color = the room's colour times
+`Colour` times `Lit` times Brightness, Base Color the room as it is by day. The window's pieces must be a kit slot's or a
+rule's tagged `window` (above), so they carry their light; a piece that carries none -- one placed by hand, a mesh of the
+level's -- is never lit. The function and the masters are made from the same code (`WindowLitCode`, `WindowColourCode`,
+`GlowCode`), so they light a window alike (`DreamCity.Night.TheMastersLightWindowsAsTheLibraryWorksThemOut`).
+
 ## The kit editor
 
 **Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
@@ -147,6 +291,15 @@ cell a property not written, with what the slot compiles to greyed in it and in 
 - A static mesh dropped on a row is its Mesh. **Add slot** adds `Slot { }` after the last slot, to be named in its
   row; **Add slots from selected meshes** adds a slot per static mesh selected in the Content Browser, named and
   written as an import writes it; the bin at the end of a row removes the slot.
+- **Save selection as pack** writes the static mesh actors selected in the level as a pack of the kit (Packs above,
+  `DreamCity::Dck::SetPack`): each by the kit's slot whose mesh it draws, turned back out of the slot's axes, else by its
+  mesh's path, about the last one selected -- the editor's pivot -- at the height of their lowest foot. Actors placed from
+  a pack save into that pack again, written over where it stands and keeping its tags; others are asked for a name.
+  **Place pack** places one of the kit's packs at the editor's pivot, its pieces as static mesh actors -- each where the
+  bake draws it, in a folder of the pack's, tagged with the kit and the pack -- to be arranged by hand and saved again. A
+  piece of a slot that turns nothing keeps its rotation as it was typed in, and every number is written so that it reads
+  back the same, so the actors a pack is placed as stand where the ones it was saved from stood
+  (`DreamCity.Editor.Pack.ActorsSavedAsAPackComeBackWhereTheyStood`).
 - An edit is written at once, in the encoding the file was read in (UTF-8 with or without a byte-order mark,
   UTF-16), and the file is then read back and compiled again; the tab keeps nothing the file does not say. A
   read-only file is not written. A file that changed on disk since it was read is read again and the edit refused,
@@ -463,7 +616,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine, a traffic light, a
   street name plate and a stain on the ground -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
-  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The kerb stone is the
+  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The tree is drawn for the
+  city's season (Seasons above): in autumn its crown in `MI_LeavesAutumn`, a dull brownish rust going to ochre, of a kind with the fallen leaves, and in winter
+  `SM_TreeBare`, its grate, trunk and bare boughs in the same box; and `SnowPile` is snow shovelled into a heap along a kerb,
+  40 cm across, 1.2 m down Y and 25 cm high, in `MI_Snow`. The kerb stone is the
   piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
   mesh is cut at every joint of the road, so one with few triangles follows a curve as well as one with many. The lamp's arm reaches
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
@@ -478,10 +634,22 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - Its `NamePlate` is a slender post with a plate on its top, 90 cm along Y, 24 cm high and 2 cm thick about the post's
   axis, a dark blue-grey enamel (`MI_SignPlate`): its faces lie 1 cm either side of the axis, their middles 2.64 m up,
   where a profile marks them with `point("name")` for the bake to write the road's title on (`Grammar.md`, Name plates).
-  Its `Stain` is a slab a metre square and a centimetre thick, in the palette `Grime` -- oil, nearly black and a little
-  glossy, or a dull brown-grey grime -- drawn by the masked master `/DreamCity/Materials/M_Stain`: solid at the
-  middle, fading to nothing at the edge, which a coarser noise over the world makes ragged and a dither, moving from
-  frame to frame, softens. Stretched to any size, a piece stays a stain.
+  Its `Stain` is a decal (`Decal = true`), a flat square a metre across laid a centimetre up, in the palette `Grime` -- oil,
+  nearly black and a little glossy, or a dull brown-grey grime -- drawn by the decal master `/DreamCity/Materials/M_Decal`:
+  solid at the middle, fading to nothing at the edge, which a coarser noise over the world makes ragged, so that two stains
+  stretched alike are not one shape. Stretched to any size, a piece stays a stain. `Patch`, `Puddle` and `Gutter` are the
+  same square in the master's other instances: a patch of fresher asphalt, square and nearly sharp-edged (`MI_Patch`); a
+  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`), which alone of them spreads in the rain, towards the square's
+  edge as the weather's `Puddles` says but never to it, its own ragged edge kept (`Environment.md`, The weather it is drawn in); and a gutter's grime, solid along X = 0 and fading out across
+  X, to lay along a gutter with `Fit = Deform` (`MI_Gutter`). What lies in the ground: `Manhole`, a cover 68 cm across in its
+  frame, 80 cm, 2 cm proud; `Drain`, a gully's grate 45 cm across and 75 cm along, its bars along Y over the dark under it;
+  and `Cover`, a cover in a sidewalk 60 cm across and 80 cm along, framed and filled with stone as the paving round it is --
+  laid on the sidewalk's pavers' courses (40 by 20 cm, from where the road starts) it reads as part of them. And what is
+  dropped, for a grammar to scatter: `Leaf`, 12 cm, two halves of card meeting along a raised midrib, which the kit's colours
+  `Rust`, `Ochre`, `Umber` and `Sere` tint the dull browns and ochres of fallen leaves; `Paper`, a sheet folded once, which
+  `Chalk` and `Bone` tint grey-white and beige; `Butt`, a cigarette's end 3.2 cm long with its amber filter -- each of
+  `MI_Litter`, a matte off-white card. A grammar scatters them at sizes of their own with `Scale` (`Wards.dcg`: a leaf 5 cm to
+  12 cm, paper 8 cm to 25 cm, a butt 3 cm to 8 cm).
 - Its traffic signs stand as its traffic lights do, `Start` facing back along -Y for traffic coming along +Y by a corner's
   start and `End` along +Y by its end: `StopStart` and `StopEnd`, a red octagon 60 cm across its flats, blank -- the library's
   corner profiles mark its face with `point("word")` and the bake writes the city's `StopWord` on it in the name plates'
@@ -515,32 +683,54 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   wider, and amber (`MI_Hazard`) and dark bands in turn over its upper part (`Grammar.md`, Corner profiles, `corner.posts`).
 - A column of light for a walk or a square, `LightColumn`: a dark plinth 30 cm square and 50 cm high, a shaft 16 cm square
   up to 3.2 m in `LightStrip` -- a milky white by day, every one lit a cool white at night -- and a dark cap, 3.4 m high.
+- The life kit, `@dreamcity/kits/Life`, models nothing of its own: its furniture -- `Lamp`, `Tree`, `Bench`, `Bin`,
+  `LightColumn` -- names
+  the street kit's meshes, and what people set out and what tales are told with are boxes of their sizes in the library's
+  materials -- wood, canvas, green paint, hazard amber -- for a project's kit of its own with these slots to give meshes, as a
+  street profile's section has its axes: a cafe's tables and chairs,
+  `CafeSet`, and `CafeSetStacked`, the same stacked against the wall by night; its `Parasol`; a cart, `CartStall`, and
+  `CartCovered`, covered by night; `CrateStack`; `PotGroup`; a `LaundryRack` and the washing on it, `LaundryCloth`; and what
+  the tales are told with -- cartons, a sofa, a mattress, cones, barriers, flowers, candles, a photograph, sand and a works
+  sign -- arranged as the packs `Moving`, `Accident`, `Memorial` and `Works` (Packs above), each tagged `story`.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
   instance where an instanced mesh without it draws them inside out. Each has a box to collide with.
+- The decal master, `/DreamCity/Materials/M_Decal`, is a deferred decal as the paint's is: it colours what lies under a flat
+  piece and changes its roughness, writes no normal and casts no shadow; its shape across the piece is round, square
+  (`Square`) or a strip fading only across X (`Streak`), solid inside and fading over `Softness` to its edge, made ragged
+  by `Ragged` of a noise over the world, its colour mottled by `Grain`; `Opacity` is how much of it there is. It is marked
+  for instanced meshes, which draw the decals the kits lay as pieces (`Decal = true` above), never Nanite ones.
 - One opaque master material, `/DreamCity/Materials/M_Surface`, takes a base colour, roughness, metallic and specular,
-  and varies brightness per instance, over the world and as a fine grain. It is marked for instanced and Nanite meshes,
+  and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It,
+  `M_RoofTiles`, the decal master and the paint's draw the weather `MPC_DreamCity` holds -- wet, snow, puddles spreading --
+  as much as an instance's `Weathered` says, water's none (`Environment.md`, The weather it is drawn in). It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
-  modelled in it), Leaves, Lens, and a modern city's Ceramic (nearly white, for a kit's colours to tint), PaleGlass and
-  Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  modelled in it), Leaves, LeavesAutumn (a street tree's crown in autumn), Lens, Litter (a matte card for a kit's colours to tint), Snow (a heap of it by a kerb), and a modern city's Ceramic (nearly white,
+  for a kit's colours to tint), PaleGlass and Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
   `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
   coordinates are positions projected along a face's main axis, in metres.
 - Both masters give light of their own as `Emissive` says -- a traffic light's lamps, a tunnel's -- and at night as
   `/DreamCity/Materials/MPC_DreamCity` says, its `Night` from 0 by day to 1 (`Runtime.md`, By night): `NightColour`
-  times `NightGlow`, in `NightShare` of the pieces drawn in it, each a little brighter or dimmer than the next where not
+  times `NightGlow` -- times the city's factor of what it lights as, `NightGroup`: 0 a window (the collection's
+  `WindowGlow`, or `ShopGlow` for a shop's front), 1 a street lamp (`LampGlow`), 2 a shop's sign (`ShopGlow`) -- in
+  `NightShare` of the pieces drawn in it -- tinted by its corners' colour as much as `NightTint` says, 0 unless it says -- each a little brighter or dimmer than the next where not
   all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
-  gives its corners, from its identity, in their colour's alpha -- white otherwise. A street lamp's `Lens` lights at night, every one; two windows in five
+  gives its corners, from its identity, in their colour's alpha -- white otherwise; a building's window as the hour and what it
+  is for say instead, in a colour of its own (Lit windows, above). A street lamp's `Lens` lights at night, every one; two windows in five
   of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`. Five
   materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
   name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).
+  A sixth, `MI_NeonBrand`, is a brand's letters: that white neon, a little brighter, painted and lit in the colour its corners
+  carry (`NightTint` 1), its brand's (`City.md`, Shops and brands).
 - A third master, `/DreamCity/Materials/M_Screen`, is a screen on a wall: dark glossy glass showing a picture of its own that
   changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
   sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's
-  random; lit `Day` by day (2) and `AtNight` at night (6), as the collection's `Night` says. Positions in the world say where on
+  random; lit `Day` by day (2) and `AtNight` at night (6) -- times the city's shops' factor, the collection's `ShopGlow` -- as
+  the collection's `Night` says. Positions in the world say where on
   the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`; a
   shelter's advertisements are another, `MI_Lightbox`, in their `Lightbox` slot: their pictures in full colour, lit 0.8 by
   day, as a poster lit from behind is, and 4 at night, each held 12 s.
@@ -563,6 +753,6 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 | DCK1010 | expected a token | DCK2090 | import not resolved (warning) |
 | DCK1011 | unexpected token | DCK2091 | a kit's argument: left out (warning) |
 | DCK2001 | no kit | DCK8001 | `auto` with no bounds to read |
-| DCK2002 | slot, category, palette or colour declared twice | DCK8002 | no mesh at the path |
+| DCK2002 | slot, pack, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
-| DCK2004 | unknown property or statement | | |
+| DCK2004 | unknown property or statement | DCK2008 | a slot's season saying what places the piece, not only how it is drawn |

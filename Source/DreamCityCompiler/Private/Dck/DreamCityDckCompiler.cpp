@@ -220,7 +220,7 @@ namespace DreamCity::Dck
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
-					if (Statement.Kind == EStatement::Block)
+					if (Statement.Kind == EStatement::Block && !IsPack(Statement))
 					{
 						if (Kit.FindSlot(FName(Statement.Keyword)) != INDEX_NONE)
 						{
@@ -236,6 +236,15 @@ namespace DreamCity::Dck
 						Kit.Slots.Add(MoveTemp(Slot));
 					}
 				}
+				// Packs after the slots they place, before the categories that may pick them.
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (IsPack(Statement))
+					{
+						CompilePack(Statement, Kit);
+					}
+				}
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
@@ -245,9 +254,312 @@ namespace DreamCity::Dck
 					}
 					else if (Statement.Kind != EStatement::Block && !(Statement.Kind == EStatement::Declaration && (Statement.Keyword == TEXT("palette") || Statement.Keyword == TEXT("color"))))
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, categories, as in category Window = { A, B };, palettes, as in palette Plaster = { \"/Game/Kit/MI_White\", \"/Game/Kit/MI_Cream\" };, and colours, as in color Rust = \"#B7552A\";"));
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a kit holds slots, as in Wall { Mesh = \"...\"; }, packs, as in pack CafeSet { place Table { At = (0, 0, 0); } }, categories, as in category Window = { A, B };, palettes, as in palette Plaster = { \"/Game/Kit/MI_White\", \"/Game/Kit/MI_Cream\" };, and colours, as in color Rust = \"#B7552A\";"));
 					}
 				}
+			}
+
+			/** What a surface tiled with the piece is drawn in, for a game: a material's path or one of the kit's palettes. */
+			void ReadFlat(const FStatement& Statement, const FDreamCityKit& Kit, const FName SlotName, FString& OutFlat)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (Value && Value->Kind == EAstExpr::String && Value->Text.StartsWith(TEXT("/")))
+				{
+					OutFlat = Value->Text;
+					if (Meshes && !Meshes->MaterialExists(OutFlat))
+					{
+						Error(Codes::MaterialNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's Flat material %s is not there"), *SlotName.ToString(), *OutFlat));
+					}
+				}
+				else if (Value && Value->Kind == EAstExpr::Name)
+				{
+					OutFlat = Value->Text;
+					if (Kit.FindPalette(FName(OutFlat)) == INDEX_NONE)
+					{
+						Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the kit has no palette %s"), *OutFlat));
+					}
+				}
+				else
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the material a surface tiled with the piece is drawn in, its path or one of the kit's palettes, as in \"/Game/Kit/MI_RoofTiles\""));
+				}
+			}
+
+			/**
+			 * Autumn { Mesh = "..."; Materials = (...); Flat = ...; }: how the slot is drawn in one of the city's seasons -- another
+			 * mesh, other materials, another Flat -- and nothing that places the piece, so a city dressed for another season lays
+			 * every piece where it lay (DCK2008 for what would).
+			 */
+			void CompileSeason(const FStatement& Block, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)
+			{
+				const FName Season(Block.Keyword);
+				if (Slot.Seasons.ContainsByPredicate([Season](const FDreamCityKitSeason& Each) { return Each.Season == Season; }))
+				{
+					Error(Codes::DuplicateName, Block.Pos, FString::Printf(TEXT("slot %s says how it is drawn in %s twice"), *Slot.Name.ToString(), *Block.Keyword));
+					return;
+				}
+				if (!Block.Name.IsEmpty() || Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("a season takes its values in braces, as in %s { Material = \"...\"; }"), *Block.Keyword));
+				}
+				FDreamCityKitSeason& Variant = Slot.Seasons.AddDefaulted_GetRef();
+				Variant.Season = Season;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a season of slot %s holds Mesh, Materials and Flat"), *Slot.Name.ToString()));
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					bool bAlready = false;
+					Given.Add(Name == TEXT("Material") ? FString(TEXT("Materials")) : Name, &bAlready);
+					if (bAlready)
+					{
+						Error(Codes::DuplicateArgument, Statement.NamePos, FString::Printf(TEXT("%s is given twice"), *Name));
+						continue;
+					}
+					if (Name == TEXT("Mesh"))
+					{
+						if (Statement.bSet || !Tree.Exprs.IsValidIndex(Statement.Value) || ExprAt(Statement.Value).Kind != EAstExpr::String)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Mesh is the mesh asset's path, a string"));
+							continue;
+						}
+						Variant.Mesh = ExprAt(Statement.Value).Text;
+						FBox Bounds(ForceInit);
+						if (Meshes && !Meshes->Bounds(Variant.Mesh, Bounds))
+						{
+							Error(Codes::MeshNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's %s mesh %s is not there"), *Slot.Name.ToString(), *Block.Keyword, *Variant.Mesh));
+						}
+					}
+					else if (Name == TEXT("Material") || Name == TEXT("Materials"))
+					{
+						FDreamCityKitSlot Read;
+						Read.Name = Slot.Name;
+						ReadMaterials(Statement, Kit, Read);
+						Variant.Materials = MoveTemp(Read.Materials);
+						Variant.bMaterials = true;
+					}
+					else if (Name == TEXT("Flat"))
+					{
+						ReadFlat(Statement, Kit, Slot.Name, Variant.Flat);
+					}
+					else if (Name == TEXT("Size") || Name == TEXT("Pivot") || Name == TEXT("Forward") || Name == TEXT("Up") || Name == TEXT("Flip") || Name == TEXT("Scalable")
+						|| Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Decal") || Name == TEXT("Tags"))
+					{
+						Error(Codes::SeasonPlaces, Statement.NamePos, FString::Printf(TEXT("a season changes how slot %s is drawn, not where it stands or what it is: %s is the slot's alone"), *Slot.Name.ToString(), *Name));
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a season of slot %s has no %s; it takes Mesh, Materials and Flat"), *Slot.Name.ToString(), *Name));
+					}
+				}
+			}
+
+			/** pack Name { ... }: a block that is no slot named pack. */
+			static bool IsPack(const FStatement& Statement)
+			{
+				return Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("pack") && !Statement.Name.IsEmpty();
+			}
+
+			/**
+			 * A pack: its Tags, and its pieces, each `place Slot { At; Rotation; Scale; }` or `place "/path/to/Mesh" { ... }`,
+			 * a slot of the kit -- not a pack -- or a mesh by its path; one slot as often as it stands in it. Its box is its
+			 * pieces' boxes taken together, as each stands in it; its pivot where its own origin is from that box's minimum
+			 * corner.
+			 */
+			void CompilePack(const FStatement& Block, FDreamCityKit& Kit)
+			{
+				const FName Name(Block.Name);
+				if (Kit.FindSlot(Name) != INDEX_NONE)
+				{
+					Error(Codes::DuplicateName, Block.NamePos, FString::Printf(TEXT("pack %s is named as another slot or pack of the kit is"), *Block.Name));
+					return;
+				}
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("pack %s takes its pieces in braces, as in pack %s { place Table { At = (0, 0, 0); } }"), *Block.Name, *Block.Name));
+				}
+				FDreamCityKitSlot Pack;
+				Pack.Name = Name;
+				FBox Box(ForceInit);
+				bool bTags = false;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Tags"))
+					{
+						if (bTags)
+						{
+							Error(Codes::DuplicateArgument, Statement.NamePos, TEXT("Tags is given twice"));
+							continue;
+						}
+						bTags = true;
+						ReadTags(Statement, Pack);
+						continue;
+					}
+					if (Statement.Kind != EStatement::Block || Statement.Keyword != TEXT("place"))
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("pack %s holds Tags and its pieces, as in place Chair { At = (60cm, 0, 0); Rotation = (0, 180deg, 0); }"), *Block.Name));
+						continue;
+					}
+					FDreamCityKitPackMember Member;
+					if (!CompileMember(Statement, Kit, Member))
+					{
+						continue;
+					}
+					// Its box as it stands in the pack: its slot's, or its mesh's bounds; a mesh none can measure is a point.
+					FBox Own(ForceInit);
+					if (!Member.Slot.IsNone())
+					{
+						const FDreamCityKitSlot& Slot = Kit.Slots[Kit.FindSlot(Member.Slot)];
+						Own = FBox(-Slot.Pivot, Slot.Size - Slot.Pivot);
+					}
+					else if (!(Meshes && Meshes->Bounds(Member.Mesh, Own)))
+					{
+						Own = FBox(FVector::ZeroVector, FVector::ZeroVector);
+					}
+					Box += Own.TransformBy(Member.Transform());
+					Pack.Members.Add(MoveTemp(Member));
+				}
+				if (Pack.Members.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("pack %s places no piece: give it some, as in place Chair { At = (60cm, 0, 0); }"), *Block.Name));
+					return;
+				}
+				Pack.Size = Box.GetSize();
+				Pack.Pivot = -Box.Min;
+				Kit.Slots.Add(MoveTemp(Pack));
+			}
+
+			/** One piece of a pack, place Slot { At = (x, y, z); Rotation = (pitch, yaw, roll); Scale = s or (x, y, z); }; false,
+			 *  said, where it is none. */
+			bool CompileMember(const FStatement& Place, const FDreamCityKit& Kit, FDreamCityKitPackMember& Member)
+			{
+				if (Place.Name.IsEmpty())
+				{
+					Error(Codes::MissingArgument, Place.Pos, TEXT("place names the slot it lays, or a mesh's path, as in place Chair { At = (60cm, 0, 0); }"));
+					return false;
+				}
+				if (Place.bQuotedName)
+				{
+					if (!Place.Name.StartsWith(TEXT("/")))
+					{
+						Error(Codes::WrongArgument, Place.NamePos, FString::Printf(TEXT("place \"%s\": a mesh is placed by its path, as in place \"/Game/Props/SM_Menu\""), *Place.Name));
+						return false;
+					}
+					Member.Mesh = Place.Name;
+					if (Meshes)
+					{
+						FBox Ignored;
+						if (!Meshes->Bounds(Member.Mesh, Ignored))
+						{
+							Error(Codes::MeshNotFound, Place.NamePos, FString::Printf(TEXT("mesh %s is not there"), *Member.Mesh));
+						}
+					}
+				}
+				else
+				{
+					const int32 Slot = Kit.FindSlot(FName(Place.Name));
+					if (Slot == INDEX_NONE)
+					{
+						Error(Codes::UnknownName, Place.NamePos, FString::Printf(TEXT("the kit has no slot %s to place"), *Place.Name));
+						return false;
+					}
+					if (Kit.Slots[Slot].IsPack())
+					{
+						Error(Codes::WrongArgument, Place.NamePos, FString::Printf(TEXT("%s is a pack; a pack places slots and meshes, not packs"), *Place.Name));
+						return false;
+					}
+					Member.Slot = FName(Place.Name);
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Place.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					bool bAlready = false;
+					if (Statement.Kind == EStatement::Property)
+					{
+						Given.Add(Statement.Name, &bAlready);
+					}
+					if (bAlready)
+					{
+						Error(Codes::DuplicateArgument, Statement.NamePos, FString::Printf(TEXT("%s is given twice"), *Statement.Name));
+						continue;
+					}
+					if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("At"))
+					{
+						ReadThree(Statement, EDim::Length, TEXT("At is where the piece stands in the pack, three lengths, as in At = (60cm, 0, 0)"), Member.At);
+					}
+					else if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Rotation"))
+					{
+						FVector Angles = FVector::ZeroVector;
+						if (ReadThree(Statement, EDim::Angle, TEXT("Rotation is how the piece is turned, three angles -- pitch, yaw, roll -- as in Rotation = (0, 90deg, 0)"), Angles))
+						{
+							Member.Rotation = FRotator(Angles.X, Angles.Y, Angles.Z);
+						}
+					}
+					else if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Scale"))
+					{
+						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+						double Uniform = 1.0;
+						if (Value && Value->Kind != EAstExpr::Tuple)
+						{
+							if (ReadFixed(Statement.Value, EDim::Scalar, TEXT("Scale"), Uniform))
+							{
+								Member.Scale = FVector(Uniform);
+							}
+						}
+						else
+						{
+							ReadThree(Statement, EDim::Scalar, TEXT("Scale is a factor, or three, as in Scale = 0.8 or Scale = (1, 1, 1.2)"), Member.Scale);
+						}
+					}
+					else if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Shown"))
+					{
+						// In the order EDreamCityShown has them.
+						const FString Word = WordOf(Statement);
+						const int32 When = Word == TEXT("Always") ? 0 : Word == TEXT("Day") ? 1 : Word == TEXT("Night") ? 2 : INDEX_NONE;
+						if (When == INDEX_NONE)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Shown is when the piece is drawn: Day, Night or Always"));
+						}
+						else
+						{
+							Member.Shown = static_cast<EDreamCityShown>(When);
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a piece of a pack takes At, Rotation, Scale and Shown"));
+					}
+				}
+				return true;
+			}
+
+			/** (x, y, z) of fixed values of one measure into Out; false, said with Usage, where it is not one. */
+			bool ReadThree(const FStatement& Statement, const EDim Want, const TCHAR* Usage, FVector& Out)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (!Value || Value->Kind != EAstExpr::Tuple || Value->Children.Num() != 3)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+					return false;
+				}
+				FVector Read = FVector::ZeroVector;
+				bool bAll = true;
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					bAll &= ReadFixed(Value->Children[Axis], Want, *Statement.Name, Read[Axis]);
+				}
+				if (bAll)
+				{
+					Out = Read;
+				}
+				return bAll;
 			}
 
 			void CompileSlot(const FStatement& Block, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)
@@ -264,9 +576,14 @@ namespace DreamCity::Dck
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Block && DreamCity::Seasons::IsSeason(Statement.Keyword))
+					{
+						CompileSeason(Statement, Kit, Slot);
+						continue;
+					}
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable and Tags"), *Block.Keyword));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags, and how it is drawn in a season, as in Autumn { Material = \"...\"; }"), *Block.Keyword));
 						continue;
 					}
 					bool bAlready = false;
@@ -315,35 +632,15 @@ namespace DreamCity::Dck
 					}
 					else if (Name == TEXT("Flat"))
 					{
-						// What a surface tiled with the piece is drawn in, for a game: a material's path or a palette.
-						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
-						if (Value && Value->Kind == EAstExpr::String && Value->Text.StartsWith(TEXT("/")))
-						{
-							Slot.Flat = Value->Text;
-							if (Meshes && !Meshes->MaterialExists(Slot.Flat))
-							{
-								Error(Codes::MaterialNotFound, Statement.ValuePos, FString::Printf(TEXT("slot %s's Flat material %s is not there"), *Slot.Name.ToString(), *Slot.Flat));
-							}
-						}
-						else if (Value && Value->Kind == EAstExpr::Name)
-						{
-							Slot.Flat = Value->Text;
-							if (Kit.FindPalette(FName(Slot.Flat)) == INDEX_NONE)
-							{
-								Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the kit has no palette %s"), *Slot.Flat));
-							}
-						}
-						else
-						{
-							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Flat is the material a surface tiled with the piece is drawn in, its path or one of the kit's palettes, as in \"/Game/Kit/MI_RoofTiles\""));
-						}
+						ReadFlat(Statement, Kit, Slot.Name, Slot.Flat);
 					}
-					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip"))
+					else if (Name == TEXT("Scalable") || Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Flip") || Name == TEXT("Decal"))
 					{
 						bool bValue = false;
 						if (ReadFlag(Statement, bValue))
 						{
-							(Name == TEXT("Scalable") ? Slot.bScalable : Name == TEXT("Tileable") ? Slot.bTileable : Name == TEXT("Mirrorable") ? Slot.bMirrorable : bFlip) = bValue;
+							(Name == TEXT("Scalable") ? Slot.bScalable : Name == TEXT("Tileable") ? Slot.bTileable : Name == TEXT("Mirrorable") ? Slot.bMirrorable
+								: Name == TEXT("Decal") ? Slot.bDecal : bFlip) = bValue;
 						}
 					}
 					else if (Name == TEXT("Tags"))
@@ -352,7 +649,7 @@ namespace DreamCity::Dck
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable and Tags"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags"), *Name));
 					}
 				}
 				// Flip turns the mesh's Forward the other way, as writing the opposite axis does, whichever of the two comes first.
@@ -363,6 +660,11 @@ namespace DreamCity::Dck
 				if (MaterialsOf)
 				{
 					ReadMaterials(*MaterialsOf, Kit, Slot);
+				}
+				// A decal is tagged so too, for whatever reads what the pieces are by their tags.
+				if (Slot.bDecal)
+				{
+					Slot.Tags.AddUnique(DreamCity::Kit::DecalTag);
 				}
 
 				// The mesh's axes to the scope's: X runs along Forward, Y up Up, Z out of the face, Forward x Up.

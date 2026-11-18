@@ -1,0 +1,83 @@
+// The library's yards: what stands round a town's houses, over @dreamcity/kits/Yard. A district dresses the ground round its
+// buildings with it by Yard = Yards (City.md, Yards). Before a house, paving and a hedge along the street; beside the path to
+// its door a bed each side and a letter box by the street; along each of its lot's lines it owns a fence; in a gap wide
+// enough beside it an air conditioner on the wall and a bin; behind it a lawn, a drying rack and a bicycle shed; at a corner
+// lot's corner a tree; in a block's courtyard grass, rows of trees and benches and a play frame; grass on spare land.
+grammar Yards(Kit = "@dreamcity/kits/Yard", Yard = true)
+{
+    // The lines a yard is bounded by: a hedge along the street, a fence on the lot's line where this lot builds on it. Each
+    // stands inside the yard, its back on the line.
+    Lines      -> comp(Edges) { Front: StreetLine  Side: LotLine }
+    StreetLine -> mesh(Kit.HedgeLine, Fit = Tile, Offset = (0, 0, -30cm))
+    LotLine when edge.lot && edge.own -> mesh(Kit.FenceLine, Fit = Tile, Offset = (0, 0, -4cm))
+    LotLine    -> nil
+
+    Lawn       -> poly(Material = "/DreamCity/Kits/Materials/MI_Hedge")
+    Paving     -> poly(Material = "/DreamCity/Kits/Materials/MI_Stone")
+
+    // Before the house.
+    FrontYard when yard.depth < 1.2m -> Paving
+    FrontYard  -> Paving Lines
+
+    // Beside it: nothing in a gap narrower than 80 cm, a fence in one under 1.2 m, and in a wider one air conditioners along
+    // the wall, a few metres apart, and a bin by the street end.
+    SideYard when yard.depth < 80cm -> nil
+    SideYard when yard.depth < 1.2m -> Lines
+    SideYard   -> Lines Gap
+    Gap        -> split(Y) "[Clear][ByWall]"
+    Clear(Size = 50cm, Scalable) -> nil
+    ByWall(Size = Kit.AirCon.Size.y) when scope.size.x >= 4m -> split(X) "[Bins][Space, Unit]*[Space]"
+    ByWall     -> nil
+    Bins(Size = 1m) -> mesh(Kit.Bin, Fit = Center)
+    Space(Size = 3m, Scalable) -> nil
+    Unit(Size = Kit.AirCon.Size.x) -> mesh(Kit.AirCon, Fit = Center)
+
+    // Behind it: a lawn, a drying rack and a bicycle shed where there is room for them.
+    BackYard when yard.depth < 3.4m -> Lawn Lines
+    BackYard   -> Lawn Lines Behind
+    Behind     -> split(Y) "[Open][Things][Near]"
+    Open(Size = 40cm) -> nil
+    Near(Size = 1m, Scalable) -> nil
+    Things(Size = Kit.Shed.Size.y) when scope.size.x >= 7.2m -> split(X) "[Margin][Rack][Between][Shed][Margin]"
+    Things     -> nil
+    Margin(Size = 60cm) -> nil
+    Between(Size = 1m, Scalable) -> nil
+    Rack(Size = Kit.Rack.Size.x) -> mesh(Kit.Rack, Fit = Center)
+    Shed(Size = Kit.Shed.Size.x) -> mesh(Kit.Shed, Fit = Center)
+
+    // At a corner lot's corner: a tree where it has the room.
+    CornerYard when scope.inradius > 2.1m -> Paving Lines CornerTree
+    CornerYard -> Paving Lines
+    CornerTree -> mesh(Kit.Tree, Fit = Center)
+
+    // A block's courtyard: grass, and in from its edges a row of trees and benches either side of a play frame.
+    Courtyard when yard.area < 150m2 || scope.inradius < 4m -> Lawn
+    Courtyard  -> Lawn Middle
+    Middle     -> setback(Street = 3m, Sides = 3m, Rear = 3m) Rows
+    Rows when scope.size.x >= 22m -> split(X) "[Grove][Play][Grove]"
+    Rows when scope.size.x >= 8m -> Grove
+    Rows       -> nil
+    Grove(Size = 8m, Scalable) when scope.size.y >= 6m -> split(Y) "[Spot]*"
+    Grove      -> nil
+    Spot(Size = 6m, Scalable) -> SpotTree SpotBench
+    SpotTree   -> mesh(Kit.Tree, Fit = Center)
+    SpotBench  -> mesh(Kit.Bench, Fit = None, Place = 0)
+    Play(Size = 6m) when scope.inradius > 2.1m -> mesh(Kit.Play, Fit = Center)
+    Play       -> nil
+
+    // Land no one builds on: grass, and a tree where it has the room.
+    Spare when scope.inradius > 2.1m -> Lawn SpareTree
+    Spare      -> Lawn
+    SpareTree  -> mesh(Kit.Tree, Fit = Center)
+
+    // A door's way: a bed either side of it, from 30 cm out from the door, and a letter box by the street.
+    Door when yard.depth < 1.4m -> nil
+    Door when yard.connected > 0 -> BedLeft BedRight Letters
+    Door       -> BedLeft BedRight
+    BedLeft    -> mesh(Kit.Bed, Fit = None, Place = 0, Offset = (-55cm, 30cm, 0))
+    BedRight   -> mesh(Kit.Bed, Fit = None, Place = 1, Offset = (55cm, 30cm, 0))
+    Letters    -> mesh(Kit.Letters, Fit = None, Place = 1, Offset = (45cm, yard.depth - 60cm, 0))
+
+    // A garage's: kept clear.
+    Drive      -> nil
+}

@@ -152,6 +152,9 @@ recipe does; the sidecar's `parent` is the thing an identity belongs to, recorde
 | Inner lot | `lot(face, "inner", k)` | k by centroid quantised to 1 m: position-anchored |
 | Part of a block taken whole | `lot(face, "whole", frontage edge, k)`, or `lot(face, "whole", "inner", k)` facing no street | a block reserved for one grammar, or a field: never the identity of a lot the block cut into lots would have, so that what was said of one -- a claim, an override -- does not fall on the park or the field made of it |
 | Shared wall | `party(smaller lot, larger lot, k)` | k counts the pair's walls along the smaller lot from its `Polygon[0]` |
+| Yard | `lot(lot, "yard", cell, k)`, `lot(lot, "yard", "whole")` | laid once the buildings have grown (`City.md`, Yards): the cell round its building, k along it |
+| Way out's ground | `lot(point, "way")` | the point its building's grammar marked; k appended for a second piece |
+| Block's open land | `lot(face, "open land", k)` | k by centroid quantised to 1 m: position-anchored |
 
 Identities shared by two things are an error, `DCT5103`, with both recipes: a road copied with its source GUID is
 the usual cause. Lot seeds are `SeedFor(SeedRoot(city, seed), lot)`; nothing else in the layout reads the seed.
@@ -264,7 +267,14 @@ corner once, every boundary once, corners closer than a centimetre one corner, a
 -- lots grown each its own way into the land behind them can meet a hair apart. From then on nothing is done to one lot
 alone: what joins a scrap or a sliver to a lot, straightens a boundary or trims a tip changes the mesh, so whatever lies on
 either side changes with it, and the lots meet edge to edge, to the last bit, with no slit between them. A lot's neighbour
-across an edge is the region of the mesh across it.
+across an edge is the region of the mesh across it. The land no lot holds once they are finished is kept as the mesh has
+it (`FDreamCityLayout::OpenLand`, each block's from its westmost corner): a ring each, and across each of its edges what a
+lot's edge there would face -- a lot, a street, open public ground, or nothing. It changes nothing of the lots; the yards
+are laid on it, with the yard grammar zoning chose for its block (`FDreamCityOpenLand::Yard`; `City.md`, Yards), and the asset
+does not keep it. Nor does it keep each block inside its street lines (`FDreamCityLayout::BlockLand`): the block's land less
+what its streets and dead ends, and their junctions, pave and walk on as they are shaped -- what the mesh was built from, before
+anything was kept out of it -- less the footprints of the landmarks standing in it, where the open public ground in the
+block is dressed (`City.md`, Dressing open ground).
 
 A block's lots are then tidied, so that none is a shape no one would build on. A lot no wider than `MinWidth` -- the diameter of the largest circle that fits in it, so a strip is thin however
 long it is, and a lot with a thin tail is as wide as its body -- joins a lot beside it, the thinnest first: of the lots

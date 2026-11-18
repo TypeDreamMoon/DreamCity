@@ -39,6 +39,19 @@ namespace DreamCity::PieceAttributes
 	/** The piece's tint, linear RGB, white when its rule gives none: what a spawner's instance data packer by attribute
 	 *  hands a material as the instance's custom data 0 to 2. */
 	inline const FName Tint = TEXT("DC/Tint");
+
+	/** The piece's grime, 0 to 1, and how high its origin stands over its ground, cm: packed after the tint, the instance's
+	 *  custom data 3 and 4, which the plugin's surfaces darken its foot by (Kits.md, Grime). */
+	inline const FName Grime = TEXT("DC/Grime");
+	inline const FName Rise = TEXT("DC/Rise");
+
+	/** A window's light (Kits.md, Lit windows): what its part of its building is for and its randoms, packed after the grime and
+	 *  rise as the instance's custom data 5 to 7; zero for a piece that is no window. */
+	inline const FName Light = TEXT("DC/Light");
+
+	/** When the piece is drawn: 0 always, 1 by day alone, 2 by night alone (EDreamCityShown); a spawner shows what the time
+	 *  of day shows. It is no custom data: the spawner draws it apart. */
+	inline const FName Shown = TEXT("DC/Shown");
 }
 
 /**

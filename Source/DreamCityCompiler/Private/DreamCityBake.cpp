@@ -2,8 +2,10 @@
 
 #include "Async/ParallelFor.h"
 #include "DreamCityArrows.h"
+#include "DreamCityAudit.h"
 #include "DreamCityBakeCache.h"
 #include "DreamCityBakeSource.h"
+#include "DreamCityBrands.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityDirections.h"
@@ -41,7 +43,7 @@ namespace DreamCityBakePrivate
 	 * hands changed in those pieces. A field the bake starts to read has to go in here too.
 	 */
 	uint64 LotFingerprint(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides,
-		const TConstArrayView<FString> Words)
+		const TConstArrayView<FString> Words, const FDreamCityBrand* Brand)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
@@ -67,6 +69,14 @@ namespace DreamCityBakePrivate
 			{
 				Fingerprint.Put(Word);
 			}
+			// Its brand's word, face and colour, where its shops are a brand's.
+			Fingerprint.Put(Brand ? 1 : 0);
+			if (Brand)
+			{
+				Fingerprint.Put(Brand->Word);
+				Fingerprint.Put(static_cast<int32>(Brand->Font));
+				Fingerprint.Put(static_cast<int32>(Brand->Colour.ToPackedARGB()));
+			}
 		}
 		Fingerprint.Put(Building.Polygons.Num());
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
@@ -91,7 +101,13 @@ namespace DreamCityBakePrivate
 			Fingerprint.Put(Instance.Instance);
 			Fingerprint.Put(Instance.Materials);
 			Fingerprint.Put(Instance.bTinted);
+			Fingerprint.Put(static_cast<uint8>(Instance.Shown));
 			Fingerprint.Put(Instance.Tint);
+			Fingerprint.Put(Instance.Grime);
+			Fingerprint.Put(Instance.Rise);
+			Fingerprint.Put(Instance.Light.X);
+			Fingerprint.Put(Instance.Light.Y);
+			Fingerprint.Put(Instance.Light.Z);
 			Fingerprint.Put(Instance.Clip);
 			// What bends its mesh, if anything: by what it is, not by where the table holds it.
 			const bool bBent = Building.Deforms.IsValidIndex(Instance.Deform);
@@ -128,14 +144,14 @@ namespace DreamCityBakePrivate
 	/** One lot's polygons, then the words on its signs, written with Words, then its pieces, into Target; the triangles it
 	 *  made pieces of into Made too, each by its piece, and the meshes it made them of into MadeOf. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
-		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words, FString& OutMissing,
-		TArray<FString>* MadeOf = nullptr)
+		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
-		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, &OutMissing));
+		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing));
 		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists, Building.Deforms))
 		{
 			if (Piece.Clip.IsEmpty() && !Piece.Bend)
@@ -176,45 +192,12 @@ namespace DreamCityBakePrivate
 		Point.Tags = Marked.Tags;
 		Point.Location = Marked.Transform.GetLocation();
 		Point.Forward = Marked.Transform.GetUnitAxis(EAxis::X);
+		// A screen's face keeps its size, for what draws over it.
+		if (Marked.Tags.Contains(DreamCity::PointTags::Screen))
+		{
+			Point.Size = Marked.Size;
+		}
 		return Point;
-	}
-
-	/** A ring's middle: the mean of its points. */
-	FVector2D OpenRingMiddle(const TArray<FVector2D>& Ring)
-	{
-		FVector2D Sum = FVector2D::ZeroVector;
-		for (const FVector2D& Point : Ring)
-		{
-			Sum += Point;
-		}
-		return Ring.IsEmpty() ? Sum : Sum / Ring.Num();
-	}
-
-	/** Whether a point lies within a ring: even-odd. */
-	bool OpenRingHas(const TArray<FVector2D>& Ring, const FVector2D& Point)
-	{
-		bool bInside = false;
-		for (int32 Index = 0, Previous = Ring.Num() - 1; Index < Ring.Num(); Previous = Index++)
-		{
-			const FVector2D& A = Ring[Previous];
-			const FVector2D& B = Ring[Index];
-			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * (B.X - A.X) / (B.Y - A.Y))
-			{
-				bInside = !bInside;
-			}
-		}
-		return bInside;
-	}
-
-	/** A ring's area, cm2: above nought where it winds counter-clockwise. */
-	double OpenRingArea(const TArray<FVector2D>& Ring)
-	{
-		double Twice = 0.0;
-		for (int32 Index = 0; Index < Ring.Num(); ++Index)
-		{
-			Twice += FVector2D::CrossProduct(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
-		}
-		return Twice * 0.5;
 	}
 
 	/**
@@ -313,6 +296,54 @@ namespace DreamCityBakePrivate
 		bool bExists = false;
 		int32 AskedBy = INDEX_NONE;
 	};
+
+	/** Takes the pieces of these identities out of the groups, the rest in their order, and a group left with none out with
+	 *  them; how many went. */
+	int32 DropPieces(TArray<FDreamCityInstanceGroup>& Groups, const TSet<FDreamCityId>& Dropped)
+	{
+		if (Dropped.IsEmpty())
+		{
+			return 0;
+		}
+		int32 Count = 0;
+		for (FDreamCityInstanceGroup& Group : Groups)
+		{
+			int32 Kept = 0;
+			for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+			{
+				if (Group.Instances.IsValidIndex(Index) && Dropped.Contains(Group.Instances[Index]))
+				{
+					++Count;
+					continue;
+				}
+				if (Kept != Index)
+				{
+					Group.Transforms[Kept] = Group.Transforms[Index];
+					Group.Instances[Kept] = Group.Instances[Index];
+					if (Group.Lots.IsValidIndex(Index))
+					{
+						Group.Lots[Kept] = Group.Lots[Index];
+					}
+					if (Group.Tints.IsValidIndex(Index))
+					{
+						Group.Tints[Kept] = Group.Tints[Index];
+					}
+					if (Group.Grimes.IsValidIndex(Index))
+					{
+						Group.Grimes[Kept] = Group.Grimes[Index];
+					}
+				}
+				++Kept;
+			}
+			Group.Transforms.SetNum(Kept);
+			Group.Instances.SetNum(FMath::Min(Kept, Group.Instances.Num()));
+			Group.Lots.SetNum(FMath::Min(Kept, Group.Lots.Num()));
+			Group.Tints.SetNum(FMath::Min(Kept, Group.Tints.Num()));
+			Group.Grimes.SetNum(FMath::Min(Kept, Group.Grimes.Num()));
+		}
+		Groups.RemoveAll([](const FDreamCityInstanceGroup& Group) { return Group.Transforms.IsEmpty(); });
+		return Count;
+	}
 }
 
 namespace DreamCity::Project
@@ -372,6 +403,8 @@ namespace DreamCity::Project
 		Out.JunctionControls = Layout.JunctionControls;
 		Out.bKeepRight = City.Definition.bKeepRight;
 		Out.DistanceFields = City.Definition.DistanceFields;
+		Out.NightLight = City.Definition.NightLight;
+		Out.Crowd = City.Definition.Crowd;
 		Out.SeedRoot = Layout.SeedRoot;
 		Out.Traffic = Layout.Traffic;
 		Out.Transit = Layout.Transit;
@@ -381,6 +414,8 @@ namespace DreamCity::Project
 		Out.LevelPaths = City.LevelPaths;
 		Out.LevelFingerprint = City.LevelFingerprint;
 		Out.Connections = Layout.Connections;
+		Out.StreetDoors = Layout.StreetDoors;
+		Out.Yards = Layout.Yards;
 		Out.FilledStreets = Layout.Filled;
 		Out.FilledAreas = Layout.FilledAreas;
 		TMap<FDreamCityId, const FDreamCityLotOverride*> LotOverrides = Overrides ? Overrides->LotsById() : TMap<FDreamCityId, const FDreamCityLotOverride*>();
@@ -508,6 +543,9 @@ namespace DreamCity::Project
 		{
 			Kits[Index] = KitOf(City, Layout.Lots[Index]);
 		}
+		// The brands its shops are of: its brands table's, what their signs say.
+		const FDreamCityGrammarIR* BrandsTable = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+		const TArray<FDreamCityBrand> Brands = BrandsTable && BrandsTable->bBrands ? BrandsTable->Brands : TArray<FDreamCityBrand>();
 		// The words the signs are written with: the city's, and each district's that gives its own.
 		TArray<FDreamCitySignWords> SignWords;
 		if (!City.Definition.SignWords.IsEmpty())
@@ -537,10 +575,11 @@ namespace DreamCity::Project
 				}
 			}
 			Fingerprints.SetNumUninitialized(Count);
-			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf](const int32 Index)
+			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &Brands](const int32 Index)
 			{
 				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
-				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]));
+				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]),
+					DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands));
 			});
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -549,7 +588,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), SignsMissing);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, SignsMissing);
 				continue;
 			}
 
@@ -575,7 +614,7 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), SignsMissing, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -672,6 +711,11 @@ namespace DreamCity::Project
 		double WaysSeconds = 0.0;
 		for (const FDreamCityDressedStreet& Street : Built.Streets)
 		{
+			// The open ground's, below.
+			if (Street.IsGround())
+			{
+				continue;
+			}
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			const FDreamCityKit* Kit = Profile ? City.Kits.Find(Profile->Kit) : nullptr;
 			// A bridge's under the street it crosses, or itself where it crosses none.
@@ -791,157 +835,31 @@ namespace DreamCity::Project
 		}
 		const FString PlaceNote = FString::Printf(TEXT("; placing the streets' pieces %.2f, of which bending %.2f; finding the ways out direction signs show %.2f"), PlaceSeconds, BendSeconds, WaysSeconds);
 		Lap(TEXT("street pieces"));
-		// The open ground dressed with the city's grammars (City.md, PlazaGrammar and ParkGrammar): each plaza and square, and
-		// each park -- each terrace of one cut into terraces (DreamCity::Parks) -- expanded as a lot of its own, in no block's
-		// lots, at the height it is drawn at; where it follows ground of its own, each of its pieces, polygons and places
-		// stands on the ground where it lies. What it puts off its ground -- outside its outline, or in a hole in it, where a
-		// landmark stands -- is left out.
-		if (!City.Definition.PlazaGrammar.IsNone() || !City.Definition.ParkGrammar.IsNone())
+		// The open ground dressed with the city's grammars (City.md, PlazaGrammar and ParkGrammar) as the city was built: each piece
+		// of it a lot of its own, what it placed standing on its ground. Its polygons, then its places, then its pieces, each
+		// under its lot.
+		for (const FDreamCityDressedStreet& Ground : Built.Streets)
 		{
-			static const FDreamCityKit NoOpenKit;
-			const FDreamCityFittedGround Fitted(Layout);
-			const FDreamCityParkTerraces Terraced = DreamCity::Parks::Terraces(Layout, Fitted);
-			struct FOpenLot
+			if (!Ground.IsGround())
 			{
-				FDreamCityId Id;
-				int32 Block = INDEX_NONE;
-				TArray<FVector2D> Ring;
-				TArray<TArray<FVector2D>> Holes;
-				double Z = 0;
-				bool bLevel = true;
-				FName Grammar;
-				FName Use;
-			};
-			TArray<FOpenLot> OpenLots;
-			const auto AddOpen = [&Layout, &Fitted, &OpenLots](const FDreamCityId& Id, const FDreamCityId& Block, const FDreamCityArea& Area, const FName Grammar, const FName Use)
-			{
-				FOpenLot& Open = OpenLots.AddDefaulted_GetRef();
-				Open.Id = Id;
-				Open.Block = Layout.FindBlock(Block);
-				Open.Ring = Area.Outer.Points;
-				for (const FDreamCityRing& Hole : Area.Holes)
-				{
-					Open.Holes.Add(Hole.Points);
-				}
-				Open.Z = DreamCity::OpenGroundHeight(Layout, Fitted, Open.Block, OpenRingMiddle(Open.Ring));
-				Open.bLevel = !Fitted.IsSet();
-				Open.Grammar = Grammar;
-				Open.Use = Use;
-			};
-			for (int32 Index = 0; !City.Definition.PlazaGrammar.IsNone() && Index < Layout.Plazas.Num(); ++Index)
-			{
-				const FDreamCityOpenArea& Open = Layout.Plazas[Index];
-				AddOpen(FDreamCityIdBuilder(EDreamCityIdKind::Lot).Text(TEXT("open ground")).Text(TEXT("plaza")).Id(Open.Block).Int(Index).Build(), Open.Block, Open.Area,
-					City.Definition.PlazaGrammar, TEXT("Plaza"));
+				continue;
 			}
-			for (int32 Index = 0; !City.Definition.ParkGrammar.IsNone() && Index < Layout.Parks.Num(); ++Index)
+			const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Ground.Profile);
+			const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
+			for (const FDreamCityGrammarPolygon& Polygon : Ground.Output.Polygons)
 			{
-				const FDreamCityOpenArea& Open = Layout.Parks[Index];
-				if (!Terraced.Terraced.Contains(Index))
-				{
-					AddOpen(FDreamCityIdBuilder(EDreamCityIdKind::Lot).Text(TEXT("open ground")).Text(TEXT("park")).Id(Open.Block).Int(Index).Build(), Open.Block, Open.Area,
-						City.Definition.ParkGrammar, TEXT("Park"));
-				}
+				Streets.AddPolygon(Polygon);
 			}
-			for (const FDreamCityParkTerrace& Terrace : City.Definition.ParkGrammar.IsNone() ? TArray<FDreamCityParkTerrace>() : Terraced.Terraces)
+			for (const FDreamCityGrammarPoint& Marked : Ground.Output.Points)
 			{
-				FOpenLot& Open = OpenLots.AddDefaulted_GetRef();
-				Open.Id = Terrace.Id;
-				Open.Block = Layout.FindBlock(Layout.Parks[Terrace.Park].Block);
-				Open.Ring = Terrace.Outline.Num() >= 3 ? Terrace.Outline : Terrace.Ring;
-				Open.Z = Terrace.Z;
-				Open.Grammar = City.Definition.ParkGrammar;
-				Open.Use = TEXT("Park");
+				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Marked));
+				// A light it marks -- a square's column -- is a street light's, over no shop's front: on no lot.
+				Point.Lot = Point.HasTag(DreamCity::PointTags::Light) ? FDreamCityId() : Ground.Lot;
 			}
-			int32 Dressed = 0;
-			int32 Placed = 0;
-			TSet<FString> Said;
-			for (FOpenLot& Open : OpenLots)
+			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Ground.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Ground.Output.Deforms))
 			{
-				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Open.Grammar);
-				if (!Grammar || Grammar->bProfile || Open.Ring.Num() < 3)
-				{
-					continue;
-				}
-				++Dressed;
-				const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
-				if (OpenRingArea(Open.Ring) < 0.0)
-				{
-					Algo::Reverse(Open.Ring);
-				}
-				FDreamCityLot Lot;
-				Lot.Id = Open.Id;
-				Lot.Building = Open.Id;
-				Lot.Face = Layout.Blocks.IsValidIndex(Open.Block) ? Layout.Blocks[Open.Block].Id : FDreamCityId();
-				Lot.bInner = true;
-				Lot.Seed = FDreamCityIdBuilder(EDreamCityIdKind::Seed).Id(Open.Id).Int(City.Definition.Seed).Build().Value;
-				Lot.Polygon = Open.Ring;
-				Lot.Edges.SetNum(Open.Ring.Num());
-				Lot.BaseZ = Open.Z;
-				Lot.Grammar = Open.Grammar;
-				Lot.Use = Open.Use;
-				Lot.Values.Add(DreamCity::LotValues::Area, FMath::Abs(OpenRingArea(Open.Ring)));
-				Lot.Values.Add(DreamCity::LotValues::Inner, 1.0);
-				const FDreamCityGrammarOutput Output = DreamCity::Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoOpenKit);
-				// What the grammar said of it, each thing once.
-				for (const FDreamCityDiagnostic& Diagnostic : Output.Diagnostics)
-				{
-					if (Said.Num() < 16 && !Said.Contains(Diagnostic.Message))
-					{
-						Said.Add(Diagnostic.Message);
-						UE_LOG(LogDreamCity, Warning, TEXT("Dressing open ground with %s: %s"), *Open.Grammar.ToString(), *Diagnostic.ToString());
-					}
-				}
-				// How far a thing at a point of it stands below the ground there, where it follows the ground.
-				const auto Settle = [&Layout, &Fitted, &Open](const FVector& At)
-				{
-					return Open.bLevel ? 0.0 : DreamCity::OpenGroundHeight(Layout, Fitted, Open.Block, FVector2D(At)) - Open.Z;
-				};
-				// Whether a point lies on the ground: within its outline, in none of its holes.
-				const auto OnIt = [&Open](const FVector& At)
-				{
-					return OpenRingHas(Open.Ring, FVector2D(At)) && !Open.Holes.ContainsByPredicate([&At](const TArray<FVector2D>& Hole) { return OpenRingHas(Hole, FVector2D(At)); });
-				};
-				for (FDreamCityGrammarPolygon Polygon : Output.Polygons)
-				{
-					FVector Middle = FVector::ZeroVector;
-					for (const FVector& Point : Polygon.Points)
-					{
-						Middle += Point / FMath::Max(Polygon.Points.Num(), 1);
-					}
-					if (!OnIt(Middle))
-					{
-						continue;
-					}
-					const double Lift = Settle(Middle);
-					for (FVector& Point : Polygon.Points)
-					{
-						Point.Z += Lift;
-					}
-					Streets.AddPolygon(Polygon);
-				}
-				for (const FDreamCityGrammarPoint& Marked : Output.Points)
-				{
-					if (!OnIt(Marked.Transform.GetLocation()))
-					{
-						continue;
-					}
-					FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Marked));
-					Point.Location.Z += Settle(Point.Location);
-					Point.Lot = Open.Id;
-				}
-				for (FDreamCityPlacedPiece Piece : DreamCity::PlacePieces(Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Output.Deforms))
-				{
-					if (!OnIt(Piece.Transform.GetLocation()))
-					{
-						continue;
-					}
-					Piece.Transform.AddToTranslation(FVector(0.0, 0.0, Settle(Piece.Transform.GetLocation())));
-					Streets.AddPiece(Piece, Open.Id);
-					++Placed;
-				}
+				Streets.AddPiece(Piece, Ground.Lot);
 			}
-			UE_LOG(LogDreamCity, Display, TEXT("Dressed %d of %d pieces of open ground with the city's grammars: %d pieces placed"), Dressed, OpenLots.Num(), Placed);
 		}
 		Lap(TEXT("open ground"));
 		Out.Surfaces.Append(MoveTemp(StreetSurfaces));
@@ -1055,7 +973,32 @@ namespace DreamCity::Project
 			}
 		}
 		Out.Expansion.SignWords = MoveTemp(SignWords);
+		Out.Expansion.Brands = Brands;
 		Out.Expansion.Sort();
+		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground
+		// taken out of the lots' pieces and the dressing's, and kept by identity, so that a lot grown again lays none of it
+		// (Project.md, Auditing a city). A lot let go of is the hands', and keeps all it has.
+		if (City.Definition.bDropHidden)
+		{
+			FDreamCityAuditOptions Looking;
+			Looking.CellSize = 0.0;
+			const FDreamCityAudit Audit = DreamCity::Project::AuditCity(Out, Looking);
+			TSet<FDreamCityId> Hidden;
+			int32 Shut = 0;
+			for (const FDreamCityAuditHidden& Each : Audit.Hidden)
+			{
+				if (Each.Source != EDreamCityAuditSource::Detached)
+				{
+					Hidden.Add(Each.Instance);
+					Out.Expansion.Culled.Add(Each.Instance);
+					Shut += Each.Why == EDreamCityAuditHiding::InBuilding ? 1 : 0;
+				}
+			}
+			Out.Expansion.Culled.Sort();
+			const int32 Dropped = DropPieces(Out.Instances, Hidden) + DropPieces(Out.StreetPieces, Hidden);
+			UE_LOG(LogDreamCity, Display, TEXT("Dropped %d pieces no one can see: %d shut in buildings, %d sunk under the ground (%.2f s)"), Dropped, Shut, Hidden.Num() - Shut,
+				Audit.Seconds);
+		}
 		Out.RebuildRuntimeAssets();
 
 		Lap(TEXT("rails and what grows again"));

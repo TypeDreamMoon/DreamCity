@@ -135,10 +135,21 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	FName Grammar;
 
+	/** The yard grammar the ground round its building is dressed with (DreamCityYards.h), as chosen by zoning: a zone's over
+	 *  it, else its district's; a landmark's own. None leaves that ground as it is. */
+	UPROPERTY()
+	FName Yard;
+
 	/** The lot.* values a grammar reads: those in DreamCity::LotValues, and whatever zoning adds. Centimetres and
 	 *  square centimetres for lengths and areas. */
 	UPROPERTY()
 	TMap<FName, double> Values;
+
+	/** The city's fields as the lot has them, for its grammar's field.<Name>: each field its grammar reads that the city
+	 *  declares, read once at the lot's centre (FDreamCityFields::SampleLot) before it grows. A field not here is one the
+	 *  city does not have. */
+	UPROPERTY()
+	TMap<FName, double> Fields;
 
 	/** What the lot is for -- Home, Shop, Office, a reservation's name, a landmark's own -- as zoning chose it from its
 	 *  district's or zone's Use; none where nothing says. People and vehicles go to lots by it. */
@@ -234,6 +245,13 @@ namespace DreamCity::LotValues
 	/** For the piece of a building over a way passing through it, how high its floor stands over the base of the piece under
 	 *  the way, cm, for its grammar to know it starts in the air. Written by zoning. */
 	inline const FName Over = TEXT("over");
+
+	/** A shop's lot (DreamCityBrands.h): 1 where it has shops on its ground floor -- it is for Shop, or its district says what
+	 *  its shops sell -- its brand, 1 for its city's brands table's first and 0 for none, and how high over its ground its
+	 *  side of the street's signs stand, cm, the same along the side. 0 on any other lot. Written before its building grows. */
+	inline const FName Shops = TEXT("shops");
+	inline const FName Brand = TEXT("brand");
+	inline const FName SignBand = TEXT("sign_band");
 }
 
 /** The tags of FDreamCityLotEdge::Tags that more than one part of DreamCity writes or reads. */

@@ -39,6 +39,20 @@ struct FDreamCityPlacedPiece
 	bool bTinted = false;
 	FLinearColor Tint = FLinearColor::White;
 
+	/** How grimy it is, 0 to 1 (FDreamCityGrammarInstance::Grime), and how high its origin stands over its ground, cm. */
+	float Grime = 0.0f;
+	float Rise = 0.0f;
+
+	/** A window's light (FDreamCityGrammarInstance::Light): what its part of its building is for and its randoms; zero for
+	 *  anything that is no window. */
+	FVector3f Light = FVector3f::ZeroVector;
+
+	/** It is a decal (FDreamCityKitSlot::bDecal), its group drawn with nothing colliding with it and no shadow. */
+	bool bDecal = false;
+
+	/** When it is drawn (FDreamCityGrammarInstance::Shown), its group switched by the time of day. */
+	EDreamCityShown Shown = EDreamCityShown::Always;
+
 	/** World space: of a piece laid offline where its tiling's edge cuts it, what of it to draw (FDreamCityGrammarInstance::Clip). */
 	TArray<FVector> Clip;
 
@@ -54,6 +68,9 @@ struct FDreamCityLetters
 	FString Material;
 	TArray<FVector> Corners;
 	TArray<FVector2D> UVs;
+	/** A brand's letters, their colour, sRGB, given their corners for their material to paint and light them in; none for
+	 *  others, drawn as their material is. */
+	TOptional<FColor> Colour;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
@@ -132,7 +149,7 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 
 private:
 	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout());
-	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials);
+	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown);
 
 	TMap<FString, int32> SurfaceOf;
 	TMap<FString, int32> GroupOf;
@@ -171,8 +188,10 @@ namespace DreamCity
 		TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf, TFunctionRef<bool(const FString&)> MeshExists,
 		TConstArrayView<FDreamCityGrammarDeform> Deforms = TConstArrayView<FDreamCityGrammarDeform>());
 
-	/** What a sign's words are drawn in where its rule names nothing: the plugin's white neon, painted by day and lit at night. */
+	/** What a sign's words are drawn in where its rule names nothing: the plugin's white neon, painted by day and lit at night;
+	 *  and a brand's, the same neon painted and lit in its letters' colour (Kits.md). */
 	inline const TCHAR* const SignLettersMaterial = TEXT("/DreamCity/Kits/Materials/MI_NeonWhite");
+	inline const TCHAR* const BrandLettersMaterial = TEXT("/DreamCity/Kits/Materials/MI_NeonBrand");
 
 	/** Which of Words a sign of a lot's building is written with: H(the building's seed, "sign/<Word>"), so the signs of a
 	 *  building that give one number say one word. Empty where there are no words. */
@@ -181,11 +200,13 @@ namespace DreamCity
 	/**
 	 * The words on a lot's signs: at each point its grammar marked "sign" (DreamCity::Grammar::SignTag), SignWord of Words for
 	 * the point's Word, written on a face as big as its Size, upright, facing its way (DreamCity::Lettering::StandSign), in its
-	 * Material or SignLettersMaterial. A sign of no size, or with no words to write, has none. Characters the font has no glyph
-	 * for are gathered in OutMissing.
+	 * Material or SignLettersMaterial. A lot whose shops are of a brand of Brands (DreamCity::Brands) writes the brand's word
+	 * on every sign instead, in its face -- Droid Sans Fallback where the face has no glyph for all of it -- and its colour,
+	 * in its Material or BrandLettersMaterial. A sign of no size, or with no words to write, has none. Characters the font has
+	 * no glyph for are gathered in OutMissing.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
-		FString* OutMissing = nullptr);
+		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr);
 
 	/**
 	 * A lot's building made from what its city's asset keeps: expanded with the grammar it names and that grammar's kit,

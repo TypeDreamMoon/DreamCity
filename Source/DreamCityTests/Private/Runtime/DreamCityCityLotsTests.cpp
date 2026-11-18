@@ -169,8 +169,12 @@ bool FDreamCityBuildingsGraphTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("each piece drawn with the mesh and the materials it names"), Selector && Selector->AttributeName == DreamCity::PieceAttributes::Mesh
 		&& Selector->bUseAttributeMaterialOverrides && Selector->MaterialOverrideAttributes == Materials);
 	const UPCGInstanceDataPackerByAttribute* Packer = Spawner ? Cast<UPCGInstanceDataPackerByAttribute>(Spawner->InstanceDataPackerParameters) : nullptr;
-	TestTrue(TEXT("and its tint handed to the material"), Packer && Packer->AttributeSelectors.Num() == 1
-		&& Packer->AttributeSelectors[0].GetAttributeName() == DreamCity::PieceAttributes::Tint);
+	// The instance's custom data 0 to 2, 3 and 4, and 5 to 7, as M_Surface reads them.
+	TestTrue(TEXT("and its tint, its grime and how high it stands and a window's light handed to the material"), Packer && Packer->AttributeSelectors.Num() == 4
+		&& Packer->AttributeSelectors[0].GetAttributeName() == DreamCity::PieceAttributes::Tint
+		&& Packer->AttributeSelectors[1].GetAttributeName() == DreamCity::PieceAttributes::Grime
+		&& Packer->AttributeSelectors[2].GetAttributeName() == DreamCity::PieceAttributes::Rise
+		&& Packer->AttributeSelectors[3].GetAttributeName() == DreamCity::PieceAttributes::Light);
 	return true;
 }
 

@@ -5,9 +5,9 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     const Storey = Kit.Wall.Size.y;
 
     Lot when lot.corner -> setback(Street = 1m, Sides = 50cm, Rear = 2m) extrude(lot.height) Tower
-    Lot                 -> offset(-1m) fillet(1m) extrude(lot.height) Mass
+    Lot                 -> offset(-1m) fillet(1m) occupy() Footing
 
-    Tower -> taper(Top = 80%) comp(Faces) { Front: Facade  Side: Plain  Back: Plain  Top: Cap  Bottom: nil }
+    Tower -> taper(Top = 80%) comp(Faces) { Front: Facade  Side: Plain  Back: Plain  Top: Cap  Bottom: Underside }
     Mass  -> comp(Faces) { Front: Facade  Side: Plain  Back: Back  Top: Hipped }
 
     Facade -> split(Y, Fit = Start) "[Ground][Floor]*[Attic]"
@@ -16,13 +16,18 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     Attic(Size = 1.2m)    -> split(X, Fit = Pitch) "[Crest]+"
 
     Edge(Size = auto)           -> mesh(Kit.Wall, Mirror = scope.last)
-    Door(Size = Kit.Door.Size.x) -> Doorway Entrance
+    Door(Size = Kit.Door.Size.x) -> Doorway Entrance Threshold
     Doorway                     -> mesh(Kit.Door, Fit = None)
     Entrance                    -> point("door", Offset = (0, 0, 10cm))
+    Threshold                   -> walk(Min = 90cm)
     Shop(Size = auto, Scalable) -> mesh(Kit.Glazing, Fit = Deform)
     Bay(Size = auto, Scalable)  -> translate(0, 0, 5cm) mesh(Kit.Window, Fit = Center, Material = "/Game/M_Glass")
     Gap(Size = 40cm)            -> nil
     Crest(Size = 1m)            -> size(X = 100%, Y = 50%) poly(Material = "/Game/M_Crest")
+
+    // Studs strewn under the tower, some, each its own size and as grimy as it says.
+    Underside -> scatter(Spacing = 1.5m, Density = 0.4, Margin = 30cm) Stud
+    Stud      -> rotate(Z, 0deg .. 90deg) mesh(Kit.Window, Fit = Center, Scale = 0.2 .. 0.3, Grime = 0.5)
 
     Plain -> split(X) "[Panel]3"
     Panel(Size = 2m, Scalable) -> mesh(Kit.Wall)
@@ -39,4 +44,7 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     Capping -> mesh(Kit.RidgeCap, Fit = Tile)
     Sheet  -> comp(Faces) { Top: Metal }
     Metal  -> poly(Material = "/Game/M_Metal")
+
+    // The block's ground held as its own (occupy), its building raised on it.
+    Footing -> extrude(lot.height) Mass
 }
