@@ -2426,10 +2426,8 @@ namespace DreamCity::Project
 		// The faces marked point("ad") that show no picture -- no ad of the city's tables of their shape, or of the brand they
 		// want -- said once, with how many, at the city's Adverts.
 		{
-			const FDreamCityGrammarIR* BrandsTable = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
-			const TArray<FDreamCityBrand> Brands = BrandsTable && BrandsTable->bBrands ? BrandsTable->Brands : TArray<FDreamCityBrand>();
-			const TArray<FDreamCityAdverts> Tables = Brands.IsEmpty() ? TArray<FDreamCityAdverts>()
-				: DreamCity::Adverts::TablesOf(City.Definition.Adverts, City.Definition.Brands, [&City](const FName Name) { return City.Grammars.Find(Name); });
+			const TArray<FDreamCityBrand> Brands = BrandsOf(City);
+			const TArray<FDreamCityAdverts> Tables = AdvertsOf(City, Brands);
 			int32 Faces = 0;
 			int32 Bare = 0;
 			const auto Look = [&](const TConstArrayView<FDreamCityGrammarPoint> Points, const FDreamCityBrand* Shop)
@@ -2466,6 +2464,86 @@ namespace DreamCity::Project
 					: FString::Printf(TEXT("%d of %d face(s) marked point(\"ad\") show no picture: no ad of the city's tables is of their shape, or of the brand they want"), Bare, Faces);
 			}
 		}
+
+		// The words its signs and its ads write, each drawn once in its atlas of words; those it has no room for said once, by
+		// name, at its Brands -- or its Adverts, or the top of the .dct.
+		Out.Words = LayWords(City, Out);
+		if (!Out.Words.Left.IsEmpty())
+		{
+			TArray<FString> Named;
+			for (const DreamCity::Words::FWord& Word : Out.Words.Left)
+			{
+				Named.Add(FString::Printf(TEXT("\"%s\"%s"), *Word.Text, Word.bUpright ? TEXT(" (upright)") : TEXT("")));
+			}
+			const FDreamCitySourcePosition& At = City.Definition.BrandsPosition.Line > 0 ? City.Definition.BrandsPosition : City.Definition.AdvertsPosition;
+			FDreamCityDiagnostic& Left = Out.Diagnostics.AddDefaulted_GetRef();
+			Left.Code = DreamCity::DctCodes::WordsLeft;
+			Left.Severity = EDreamCityDiagnosticSeverity::Warning;
+			Left.File = City.File;
+			Left.Line = At.Line;
+			Left.Column = At.Column;
+			Left.Count = Out.Words.Left.Num();
+			Left.Message = FString::Printf(TEXT("the city's atlas of words has room for %d words; %d more of its signs and ads are written as triangles: %s"),
+				Out.Words.Cells.Num(), Out.Words.Left.Num(), *FString::Join(Named, TEXT(", ")));
+		}
 		return Out;
+	}
+
+	TArray<FDreamCitySignWords> SignWordsOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout)
+	{
+		TArray<FDreamCitySignWords> SignWords;
+		if (!City.Definition.SignWords.IsEmpty())
+		{
+			SignWords.Add({ FDreamCityId(), City.Definition.SignWords });
+		}
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			if (!District.SignWords.IsEmpty())
+			{
+				SignWords.Add({ DreamCity::DistrictId(Layout.City, District.Name), District.SignWords });
+			}
+		}
+		return SignWords;
+	}
+
+	TArray<FDreamCityBrand> BrandsOf(const FDreamCityCompiledCity& City)
+	{
+		const FDreamCityGrammarIR* Table = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+		return Table && Table->bBrands ? Table->Brands : TArray<FDreamCityBrand>();
+	}
+
+	TArray<FDreamCityAdverts> AdvertsOf(const FDreamCityCompiledCity& City, const TConstArrayView<FDreamCityBrand> Brands)
+	{
+		return Brands.IsEmpty() ? TArray<FDreamCityAdverts>()
+			: DreamCity::Adverts::TablesOf(City.Definition.Adverts, City.Definition.Brands, [&City](const FName Name) { return City.Grammars.Find(Name); });
+	}
+
+	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built)
+	{
+		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
+		const TArray<FDreamCityAdverts> Tables = AdvertsOf(City, Brands);
+		const TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Built.Layout);
+		// Each lot's, and each street's, apart, then all of them in order: the same whatever runs them.
+		const int32 Lots = FMath::Min(Built.Buildings.Num(), Built.Layout.Lots.Num());
+		TArray<TArray<DreamCity::Words::FWord>> Each;
+		Each.SetNum(Lots + Built.Streets.Num());
+		ParallelFor(Each.Num(), [&](const int32 Index)
+		{
+			if (Index < Lots)
+			{
+				const FDreamCityLot& Lot = Built.Layout.Lots[Index];
+				const TConstArrayView<FDreamCityGrammarPoint> Points = Built.Buildings[Index].Points;
+				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, Each[Index]);
+				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index]);
+				return;
+			}
+			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index]);
+		});
+		TArray<DreamCity::Words::FWord> All;
+		for (const TArray<DreamCity::Words::FWord>& Words : Each)
+		{
+			All.Append(Words);
+		}
+		return DreamCity::Words::Lay(All);
 	}
 }

@@ -87,23 +87,38 @@ void FDreamCityBuildingTarget::AddPolygon(const FDreamCityGrammarPolygon& Polygo
 
 void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetters> Letters)
 {
-	// Each sign's words a mesh of their own glyphs, their corners shared.
+	// Each sign's words a mesh of their own glyphs, or a quad of their atlas's cell, their corners shared.
 	for (const FDreamCityLetters& Sign : Letters)
 	{
-		if (!Sign.Colour.IsSet())
+		if (!Sign.Colour.IsSet() && !Sign.Cell.IsSet())
 		{
 			SurfaceFor(Sign.Material).AddWeldedTriangles(Sign.Corners, Sign.UVs);
 			continue;
 		}
-		// A brand's letters in its colour, its corners' colour linear as a material reads it.
-		FDreamCitySurfaceLayout Coloured;
-		Coloured.bColors = true;
-		FDreamCitySurfaceMesh& Surface = SurfaceFor(Sign.Material, Coloured);
+		// A brand's letters in its colour, its corners' colour linear as a material reads it; a quad's corners each with its
+		// cell.
+		FDreamCitySurfaceLayout Layout;
+		Layout.bColors = Sign.Colour.IsSet();
+		Layout.ExtraUVs = Sign.Cell.IsSet() ? 2 : 0;
+		FDreamCitySurfaceMesh& Surface = SurfaceFor(Sign.Material, Layout);
 		Surface.AddWeldedTriangles(Sign.Corners, Sign.UVs);
-		const FColor Colour = FLinearColor::FromSRGBColor(Sign.Colour.GetValue()).ToFColor(false);
-		while (Surface.Colors.Num() < Surface.Positions.Num())
+		if (Sign.Colour.IsSet())
 		{
-			Surface.Colors.Add(Colour);
+			const FColor Colour = FLinearColor::FromSRGBColor(Sign.Colour.GetValue()).ToFColor(false);
+			while (Surface.Colors.Num() < Surface.Positions.Num())
+			{
+				Surface.Colors.Add(Colour);
+			}
+		}
+		if (Sign.Cell.IsSet())
+		{
+			const FVector4f& Cell = Sign.Cell.GetValue();
+			Surface.ExtraUVChannels = 2;
+			while (Surface.ExtraUVs.Num() < Surface.Positions.Num() * 2)
+			{
+				Surface.ExtraUVs.Emplace(Cell.X, Cell.Y);
+				Surface.ExtraUVs.Emplace(Cell.Z, Cell.W);
+			}
 		}
 	}
 }
@@ -112,15 +127,29 @@ void FDreamCityBuildingTarget::AddAdverts(const TConstArrayView<FDreamCityAdvert
 {
 	FDreamCitySurfaceLayout Pictured;
 	Pictured.ExtraUVs = 2;
+	// Where its city lays its words in an atlas, each corner also where it falls in its word's cell, the cell, and the ink.
+	FDreamCitySurfaceLayout Worded;
+	Worded.ExtraUVs = 5;
+	Worded.bColors = true;
 	for (const FDreamCityAdvert& Advert : Adverts)
 	{
-		FDreamCitySurfaceMesh& Surface = SurfaceFor(Advert.Material, Pictured);
-		Surface.ExtraUVChannels = 2;
+		FDreamCitySurfaceMesh& Surface = SurfaceFor(Advert.Material, Advert.bWordsLaid ? Worded : Pictured);
+		const int32 First = Surface.Positions.Num();
+		Surface.ExtraUVChannels = Advert.bWordsLaid ? 5 : 2;
 		Surface.AddTriangles(Advert.Corners, Advert.UVs);
-		while (Surface.ExtraUVs.Num() < Surface.Positions.Num() * 2)
+		const FColor Ink = FLinearColor::FromSRGBColor(Advert.Ink).ToFColor(false);
+		for (int32 Vertex = First; Vertex < Surface.Positions.Num(); ++Vertex)
 		{
 			Surface.ExtraUVs.Add(Advert.Cells);
 			Surface.ExtraUVs.Add(Advert.Span);
+			if (Advert.bWordsLaid)
+			{
+				const int32 Corner = Vertex - First;
+				Surface.ExtraUVs.Add(Advert.WordUVs.IsValidIndex(Corner) ? Advert.WordUVs[Corner] : FVector2f(-1.0f, -1.0f));
+				Surface.ExtraUVs.Emplace(Advert.WordCell.X, Advert.WordCell.Y);
+				Surface.ExtraUVs.Emplace(Advert.WordCell.Z, Advert.WordCell.W);
+				Surface.Colors.Add(Ink);
+			}
 		}
 	}
 	TArray<FDreamCityLetters, TInlineAllocator<8>> Words;
@@ -420,21 +449,35 @@ namespace DreamCity
 		return Words[static_cast<int32>(Seed % static_cast<uint64>(Words.Num()))];
 	}
 
+	/** What a sign of a lot's building writes, in what face, along a line or upright; false where it writes nothing. */
+	static bool SignWordAt(const FDreamCityLot& Lot, const FDreamCityGrammarPoint& Point, const TConstArrayView<FString> Words, const FDreamCityBrand* Brand, const FString& Font,
+		DreamCity::Words::FWord& Out)
+	{
+		if (!Point.Tags.Contains(Grammar::SignTag) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
+		{
+			return false;
+		}
+		Out.Text = Brand ? Brand->Word : SignWord(Lot, Point.Word, Words);
+		if (Out.Text.TrimStartAndEnd().IsEmpty())
+		{
+			return false;
+		}
+		// A brand's word its face cannot write all of -- Chinese, Japanese -- in the face that writes every script.
+		Out.Font = Brand ? Lettering::FaceFor(Out.Text, Font) : Font;
+		Out.bUpright = Lettering::SignUpright(Out.Text, Point.Size.X, Point.Size.Y);
+		return true;
+	}
+
 	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing)
+		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells)
 	{
 		TArray<FDreamCityLetters> Out;
 		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
-		const FString Default = Lettering::DefaultFont();
-		const FString Font = Brand ? Brands::FontFile(Brand->Font) : Default;
+		const FString Font = Brand ? Brands::FontFile(Brand->Font) : Lettering::DefaultFont();
 		for (const FDreamCityGrammarPoint& Point : Points)
 		{
-			if (!Point.Tags.Contains(Grammar::SignTag) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
-			{
-				continue;
-			}
-			const FString Word = Brand ? Brand->Word : SignWord(Lot, Point.Word, Words);
-			if (Word.TrimStartAndEnd().IsEmpty())
+			DreamCity::Words::FWord Word;
+			if (!SignWordAt(Lot, Point, Words, Brand, Font, Word))
 			{
 				continue;
 			}
@@ -443,14 +486,33 @@ namespace DreamCity
 			const FVector Location = Point.Transform.GetLocation();
 			const FVector Forward = Point.Transform.GetUnitAxis(EAxis::X);
 			FString Missing;
-			bool bStood = Lettering::StandSign(Word, Location, Forward, Point.Size.X, Point.Size.Y, Font, Sign.Corners, Sign.UVs, &Missing);
-			// A brand's word its face cannot write all of -- Chinese, Japanese -- in the face that writes every script.
-			if (Brand && !Missing.IsEmpty() && Font != Default)
+			bool bStood = false;
+			const FDreamCityWordCell* Cell = Cells.IsEmpty() ? nullptr : DreamCity::Words::Find(Cells, Word);
+			TArray<FVector2D> Glyphs;
+			if (Cell && Lettering::ShapeSign(Word.Text, Word.Font, Point.Size.X, Point.Size.Y, Glyphs, &Missing) && !Glyphs.IsEmpty())
 			{
-				Sign.Corners.Reset();
-				Sign.UVs.Reset();
+				// The word's cell as big as the word is written on the face, cut to the face, its corners where they fall in it.
+				const double Scale = DreamCity::Words::ScaleOf(*Cell, Glyphs);
+				const FVector2D Half = 0.5 * Point.Size;
+				const FVector2D Box = 0.5 * Scale * DreamCity::Words::CellBox(Cell->bUpright);
+				const FVector2D Low(FMath::Max(-Half.X, -Box.X), FMath::Max(-Half.Y, -Box.Y));
+				const FVector2D High(FMath::Min(Half.X, Box.X), FMath::Min(Half.Y, Box.Y));
+				const FVector2D Quad[] = { Low, { High.X, Low.Y }, High, Low, High, { Low.X, High.Y } };
+				TArray<FVector2D> Flats;
+				if (Scale > 0.0 && Lettering::Stand(Quad, Location, Forward, Lettering::SignWordsLift, Sign.Corners, Flats))
+				{
+					for (const FVector2D& Flat : Flats)
+					{
+						Sign.UVs.Add(100.0 * FVector2D(DreamCity::Words::LocalAt(*Cell, Scale, FVector2D::ZeroVector, Flat)));
+					}
+					Sign.Cell = FVector4f(Cell->Origin.X, Cell->Origin.Y, Cell->Size.X, Cell->Size.Y);
+					bStood = true;
+				}
+			}
+			else
+			{
 				Missing.Reset();
-				bStood = Lettering::StandSign(Word, Location, Forward, Point.Size.X, Point.Size.Y, Default, Sign.Corners, Sign.UVs, &Missing);
+				bStood = Lettering::StandSign(Word.Text, Location, Forward, Point.Size.X, Point.Size.Y, Word.Font, Sign.Corners, Sign.UVs, &Missing);
 			}
 			if (OutMissing)
 			{
@@ -466,6 +528,21 @@ namespace DreamCity
 			}
 		}
 		return Out;
+	}
+
+	void SignWordsOf(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
+		const TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out)
+	{
+		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
+		const FString Font = Brand ? Brands::FontFile(Brand->Font) : Lettering::DefaultFont();
+		for (const FDreamCityGrammarPoint& Point : Points)
+		{
+			DreamCity::Words::FWord Word;
+			if (SignWordAt(Lot, Point, Words, Brand, Font, Word))
+			{
+				Out.AddUnique(MoveTemp(Word));
+			}
+		}
 	}
 
 	FDreamCityBuilding GrowBuilding(const FDreamCityLot& Lot, const FDreamCityExpansion& Expansion)
@@ -488,8 +565,8 @@ namespace DreamCity
 			Building.Pieces.RemoveAll([&Expansion](const FDreamCityPlacedPiece& Piece) { return Expansion.IsCulled(Piece.Instance); });
 		}
 		Building.Polygons = MoveTemp(Expanded.Polygons);
-		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands);
-		Building.Adverts = Adverts::AdvertSigns(Lot, Expanded.Points, Expansion.Adverts, Expansion.Brands);
+		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, nullptr, Expansion.Words);
+		Building.Adverts = Adverts::AdvertSigns(Lot, Expanded.Points, Expansion.Adverts, Expansion.Brands, nullptr, Expansion.Words);
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);
 		return Building;
 	}

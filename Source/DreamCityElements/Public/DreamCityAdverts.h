@@ -62,14 +62,28 @@ namespace DreamCity::Adverts
 	 * and its brand's word written WordsLift in front of it over the ad's Words, in its brand's face -- Droid Sans Fallback
 	 * where the face has no glyph for all of it -- and the ad's Ink, in LitWordsMaterial where it is lit from behind, else
 	 * WordsMaterial. False, drawing nothing, for no pick or an upright face. Characters no font has go into OutMissing.
+	 *
+	 * Where Cells -- its city's atlas of words -- is not empty, each corner also keeps where it falls in the cell its word is
+	 * drawn in and the cell, and the ad's Ink (FDreamCityAdvert::bWordsLaid); a word Cells has is not written over it, the
+	 * picture's material drawing it from the atlas.
 	 */
 	DREAMCITYELEMENTS_API bool Draw(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, TConstArrayView<FDreamCityAdverts> Tables, TConstArrayView<FDreamCityBrand> Brands,
-		FDreamCityAdvert& Out, FString* OutMissing = nullptr);
+		FDreamCityAdvert& Out, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>());
+
+	/** The word Draw writes over Point's picture as Pick says, in its face, along a line or upright as Draw writes it; false
+	 *  where it writes none. */
+	DREAMCITYELEMENTS_API bool WordOf(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, TConstArrayView<FDreamCityAdverts> Tables, TConstArrayView<FDreamCityBrand> Brands,
+		DreamCity::Words::FWord& Out);
+
+	/** The words written over the pictures of the ads' faces among Points as Choose chooses them for Shop's brand, added to Out:
+	 *  what its city's atlas of words is drawn of. */
+	DREAMCITYELEMENTS_API void WordsOf(TConstArrayView<FDreamCityGrammarPoint> Points, const FDreamCityBrand* Shop, TConstArrayView<FDreamCityAdverts> Tables,
+		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out);
 
 	/** The pictures on a lot's ads' faces among Points: chosen, its shops' brand (DreamCity::Brands) the one Shop shows, and
-	 *  drawn, in their order. */
+	 *  drawn, in their order, their words of Cells read from its city's atlas of words. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityAdvert> AdvertSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FDreamCityAdverts> Tables,
-		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr);
+		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>());
 
 	/** The brand whose picture a face shows -- the ad Ad of Tables' Table, as the asset keeps them (FDreamCityPoint::AdTable,
 	 *  Ad; FDreamCityExpansion::Adverts, Brands) -- for what else stands on the face, a live page over a screen, to show the

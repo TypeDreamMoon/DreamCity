@@ -259,4 +259,184 @@ bool FDreamCityWordsRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsQuadTest, "DreamCity.Words.AQuadDrawsItsWordWhereItsTrianglesDrawIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsQuadTest::RunTest(const FString& Parameters)
+{
+	// Signs along a line -- the cell as big as the face, smaller, cut to it -- and upright, each written with its lot's one word.
+	struct FCase
+	{
+		const TCHAR* What;
+		const TCHAR* Text;
+		FVector2D Size;
+		bool bUpright;
+	};
+	const FCase Cases[] = {
+		{ TEXT("a long word along a fascia"), TEXT("Kettle & Moss"), FVector2D(240.0, 60.0), false },
+		{ TEXT("a short word, its cell wider than its face"), TEXT("Inn"), FVector2D(200.0, 60.0), false },
+		{ TEXT("a short word, its cell narrower"), TEXT("Inn"), FVector2D(300.0, 60.0), false },
+		{ TEXT("an upright blade"), TEXT("花ミヌエ"), FVector2D(50.0, 160.0), true },
+	};
+	FDreamCityLot Lot;
+	Lot.Seed = 7;
+	for (const FCase& Case : Cases)
+	{
+		const TArray<FString> Words = { Case.Text };
+		const TArray<FDreamCityGrammarPoint> Points = { Sign(FVector(100.0, -40.0, 320.0), Case.Size) };
+		TArray<FWord> Wanted;
+		DreamCity::SignWordsOf(Lot, Points, Words, {}, Wanted);
+		if (!TestTrue(FString::Printf(TEXT("%s: its word gathered"), Case.What), Wanted.Num() == 1 && Wanted[0].Text == Case.Text && Wanted[0].bUpright == Case.bUpright))
+		{
+			continue;
+		}
+		const FAtlas Atlas = MakeAtlas(Wanted);
+		const TArray<FDreamCityLetters> Triangles = DreamCity::LetterSigns(Lot, Points, Words, {});
+		const TArray<FDreamCityLetters> Quads = DreamCity::LetterSigns(Lot, Points, Words, {}, nullptr, Atlas.Cells);
+		if (TestTrue(FString::Printf(TEXT("%s: written both ways"), Case.What), Triangles.Num() == 1 && Quads.Num() == 1 && !Triangles[0].Cell.IsSet() && Quads[0].Cell.IsSet()))
+		{
+			const FDreamCityWordCell& Cell = Atlas.Cells[0];
+			TestTrue(FString::Printf(TEXT("%s: its cell's corner and size every corner's"), Case.What),
+				Quads[0].Cell.GetValue() == FVector4f(Cell.Origin.X, Cell.Origin.Y, Cell.Size.X, Cell.Size.Y));
+			FBox Face(ForceInit);
+			for (const FVector& Corner : Quads[0].Corners)
+			{
+				Face += Corner;
+			}
+			TestTrue(FString::Printf(TEXT("%s: the quad no bigger than its face"), Case.What), Face.GetSize().Y <= Case.Size.X + 0.01 && Face.GetSize().Z <= Case.Size.Y + 0.01);
+			Compare(*this, Case.What, Triangles[0].Corners, Quads[0].Corners, Scaled(Quads[0].UVs, 0.01), Atlas, Cell);
+		}
+	}
+
+	// An ad's face: its brand's word over its picture, drawn by the picture's material from the atlas where it has the word.
+	const FString Brands = TEXT("brands Town { brand Hana { Word = \"花ノ灯\"; Category = Florist; Colour = \"#A07A86\"; Font = CJK; }")
+		TEXT(" brand Lumen { Category = Cafe; Colour = \"#A88452\"; Font = Bold; } }");
+	const FString Table = TEXT("adverts TownAds { Brands = Town; Atlas = \"/Game/Ads/T_Ads\"; Grid = (8, 4);")
+		TEXT(" ad Hana { Cells = (2, 3); Shape = (2, 3); Words = (0.08, 0.8, 0.84, 0.15); Ink = \"#F3EFE7\"; }")
+		TEXT(" ad Lumen { Cells = (0, 1); Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); } }");
+	const FDreamCityDcgResult ReadBrands = DreamCity::Dcg::Compile(Brands, TEXT("Town.dcg"));
+	const FDreamCityDcgResult ReadTable = DreamCity::Dcg::Compile(Table, TEXT("TownAds.dcg"));
+	if (!TestTrue(TEXT("the brands and the table read"), !ReadBrands.Grammars.IsEmpty() && !ReadTable.Grammars.IsEmpty()))
+	{
+		return false;
+	}
+	const TArray<FDreamCityBrand>& Town = ReadBrands.Grammars[0].Brands;
+	const TArray<FDreamCityAdverts> Tables = { ReadTable.Grammars[0].Adverts };
+	FDreamCityGrammarPoint Poster;
+	Poster.Tags = { DreamCity::Grammar::AdTag };
+	Poster.Transform = FTransform(FQuat::Identity, FVector(0.0, 0.0, 200.0));
+	Poster.Size = FVector2D(120.0, 180.0);
+	Poster.Lit = EDreamCityAdLit::Back;
+	for (const int32 Ad : { 0, 1 })
+	{
+		FDreamCityAdPick Pick;
+		Pick.Table = 0;
+		Pick.Ad = Ad;
+		Pick.Version = 0;
+		const FString What = Ad == 0 ? TEXT("a Japanese word at a poster's foot") : TEXT("a word at a poster's head");
+		FWord Wanted;
+		if (!TestTrue(What + TEXT(": its word"), DreamCity::Adverts::WordOf(Poster, Pick, Tables, Town, Wanted) && !Wanted.bUpright))
+		{
+			continue;
+		}
+		const FAtlas Atlas = MakeAtlas({ Wanted });
+		FDreamCityAdvert Written;
+		FDreamCityAdvert Drawn;
+		DreamCity::Adverts::Draw(Poster, Pick, Tables, Town, Written);
+		DreamCity::Adverts::Draw(Poster, Pick, Tables, Town, Drawn, nullptr, Atlas.Cells);
+		TestTrue(What + TEXT(": written over it without an atlas, not with one"), !Written.bWordsLaid && !Written.Words.Corners.IsEmpty() && Drawn.bWordsLaid && Drawn.Words.Corners.IsEmpty()
+			&& Drawn.WordCell.Z > 0.0f && Drawn.Corners == Written.Corners && Drawn.UVs == Written.UVs);
+		TArray<FVector2D> Local;
+		for (const FVector2f& Each : Drawn.WordUVs)
+		{
+			Local.Add(FVector2D(Each));
+		}
+		Compare(*this, What, Written.Words.Corners, Drawn.Corners, Local, Atlas, Atlas.Cells[0]);
+	}
+
+	// A word the atlas has not: written over it still, its corners in no cell.
+	FDreamCityAdPick Hana;
+	Hana.Table = 0;
+	Hana.Ad = 0;
+	Hana.Version = 0;
+	const FAtlas Other = MakeAtlas({ Word(TEXT("Elsewhere"), EDreamCityBrandFont::Sans) });
+	FDreamCityAdvert Left;
+	DreamCity::Adverts::Draw(Poster, Hana, Tables, Town, Left, nullptr, Other.Cells);
+	TestTrue(TEXT("a word not in the atlas written over its picture, its corners in no cell"), Left.bWordsLaid && !Left.Words.Corners.IsEmpty() && Left.WordCell.Z == 0.0f
+		&& !Left.WordUVs.ContainsByPredicate([](const FVector2f& Each) { return Each != FVector2f(-1.0f, -1.0f); }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsLeftTest, "DreamCity.Words.ACityWithMoreWordsThanItsAtlasHoldsSaysWhichAndWritesThemAsTriangles",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWordsLeftTest::RunTest(const FString& Parameters)
+{
+	// The small town's fronts each sixteen signs, its words seventy: more than the most an atlas holds.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	TArray<FString> Quoted;
+	for (int32 Index = 0; Index < 70; ++Index)
+	{
+		Quoted.Add(FString::Printf(TEXT("\"Word%02d\""), Index));
+	}
+	FString& City = Files.Texts[TEXT("Cities/Small.dct")];
+	City = City.Replace(TEXT("    Boundary = rect("), *FString::Printf(TEXT("    SignWords = (%s);\n    Boundary = rect("), *FString::Join(Quoted, TEXT(", "))));
+	FString Signs;
+	FString Rules;
+	for (int32 Index = 0; Index < 16; ++Index)
+	{
+		Signs += FString::Printf(TEXT(" S%d"), Index);
+		Rules += FString::Printf(TEXT("    S%d -> point(\"sign\", Size = (2m, 50cm), Offset = (0, %dcm, 5cm), Word = %d)\n"), Index, 100 + 60 * Index, Index);
+	}
+	Files.Texts[TEXT("Lib/grammars/Box.dcg")] = FString::Printf(TEXT("grammar Box(Kit = \"@dreamcity/kits/Box\")\n{\n")
+		TEXT("    Lot   -> extrude(lot.height) Mass\n")
+		TEXT("    Mass  -> comp(Faces) { Front: Front  Side: Wall  Back: Wall  Top: Roof }\n")
+		TEXT("    Front -> Wall%s\n")
+		TEXT("    Wall  -> mesh(Kit.Panel, Fit = Stretch)\n")
+		TEXT("    Roof  -> poly(Material = \"/Game/M_Roof\")\n%s}\n"), *Signs, *Rules);
+	const FDreamCityCompiledCity Compiled = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(Compiled);
+	const int32 Written = Built.Words.Cells.Num() + Built.Words.Left.Num();
+	TestTrue(FString::Printf(TEXT("its atlas full (%d words, %d high), the rest left (%d of %d)"), Built.Words.Cells.Num(), Built.Words.Height, Built.Words.Left.Num(), Written),
+		Written > 64 && Built.Words.Cells.Num() == 64 && Built.Words.Height == MostHeight && Built.Words.Left.Num() == Written - 64);
+	const TArray<FDreamCityDiagnostic> Said = Built.Diagnostics.FilterByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::DctCodes::WordsLeft; });
+	const bool bNamed = Said.Num() == 1 && !Built.Words.Left.ContainsByPredicate([&Said](const FWord& Word)
+	{
+		return !Said[0].Message.Contains(FString::Printf(TEXT("\"%s\""), *Word.Text), ESearchCase::CaseSensitive);
+	});
+	TestTrue(FString::Printf(TEXT("said once, a warning, naming every word left: %s"), Said.IsEmpty() ? TEXT("nothing") : *Said[0].Message),
+		bNamed && Said[0].Severity == EDreamCityDiagnosticSeverity::Warning && Said[0].Count == Built.Words.Left.Num());
+
+	// The words it has written as quads of their cells, the rest as triangles; what grows again the same.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(Compiled, Built, *Data, [](const FString&) { return false; });
+	TestEqual(TEXT("its asset keeps the atlas's words"), Data->Expansion.Words.Num(), 64);
+	const FDreamCitySurfaceMesh* Quads = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface)
+	{
+		return Surface.Material == DreamCity::SignLettersMaterial && Surface.ExtraUVChannels == 2;
+	});
+	const FDreamCitySurfaceMesh* Triangles = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface)
+	{
+		return Surface.Material == DreamCity::SignLettersMaterial && Surface.ExtraUVChannels == 0;
+	});
+	TestTrue(FString::Printf(TEXT("its quads four corners each (%d corners, %d indices), the words left triangles (%d)"), Quads ? Quads->Positions.Num() : 0,
+		Quads ? Quads->Indices.Num() : 0, Triangles ? Triangles->Positions.Num() : 0),
+		Quads && Quads->Positions.Num() % 4 == 0 && Quads->Indices.Num() * 2 == Quads->Positions.Num() * 3 && Quads->ExtraUVs.Num() == Quads->Positions.Num() * 2
+		&& Triangles && Triangles->Positions.Num() > 0);
+	TArray<FDreamCitySurfaceMesh> Surfaces;
+	TArray<FDreamCityInstanceGroup> Instances;
+	FDreamCityBuildingTarget Whole(Surfaces, Instances);
+	for (const FDreamCityLot& Lot : Data->Lots)
+	{
+		Whole.Add(DreamCity::GrowBuilding(Lot, Data->Expansion));
+	}
+	const TArray<FDreamCitySurfaceMesh> Baked = Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
+	TestTrue(TEXT("grown again, the bake's"), DreamCityTests::SameSurfaces(Surfaces, Baked));
+	return true;
+}
+
 #endif

@@ -63,7 +63,7 @@ namespace DreamCityBakePrivate
 	}
 
 	uint64 LotFingerprint(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides,
-		const TConstArrayView<FString> Words, const FDreamCityBrand* Brand, const uint64 Adverts)
+		const TConstArrayView<FString> Words, const FDreamCityBrand* Brand, const uint64 Adverts, const uint64 WordAtlas)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
@@ -88,6 +88,8 @@ namespace DreamCityBakePrivate
 		{
 			Fingerprint.Put(Adverts);
 			Fingerprint.Put(Brand ? Brand->Name : FName());
+			// Where its city's atlas of words draws their words.
+			Fingerprint.Put(WordAtlas);
 		}
 		int32 Signs = 0;
 		for (const FDreamCityGrammarPoint& Point : Building.Points)
@@ -118,6 +120,8 @@ namespace DreamCityBakePrivate
 				Fingerprint.Put(static_cast<int32>(Brand->Font));
 				Fingerprint.Put(static_cast<int32>(Brand->Colour.ToPackedARGB()));
 			}
+			// Where its city's atlas of words draws its words.
+			Fingerprint.Put(WordAtlas);
 		}
 		Fingerprint.Put(Building.Polygons.Num());
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
@@ -183,18 +187,19 @@ namespace DreamCityBakePrivate
 	}
 
 	/** One lot's polygons, then the words on its signs, written with Words, then the pictures on its ads' faces, of Adverts,
-	 *  then its pieces, into Target; the triangles it made pieces of into Made too, each by its piece, and the meshes it made
-	 *  them of into MadeOf. */
+	 *  then its pieces, into Target, the words its city's atlas of words has (Cells) as quads of their cells; the triangles it
+	 *  made pieces of into Made too, each by its piece, and the meshes it made them of into MadeOf. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
 		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
+		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts, const TConstArrayView<FDreamCityWordCell> Cells, FString& OutMissing,
+		TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
-		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing));
-		Target.AddAdverts(DreamCity::Adverts::AdvertSigns(Lot, Building.Points, Adverts, Brands, &OutMissing));
+		Target.AddLetters(DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells));
+		Target.AddAdverts(DreamCity::Adverts::AdvertSigns(Lot, Building.Points, Adverts, Brands, &OutMissing, Cells));
 		for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Building.Instances, Kit, OverrideOf, Exists, Building.Deforms))
 		{
 			if (Piece.Clip.IsEmpty() && !Piece.Bend)
@@ -587,26 +592,17 @@ namespace DreamCity::Project
 			Kits[Index] = KitOf(City, Layout.Lots[Index]);
 		}
 		// The brands its shops are of: its brands table's, what their signs say.
-		const FDreamCityGrammarIR* BrandsTable = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
-		const TArray<FDreamCityBrand> Brands = BrandsTable && BrandsTable->bBrands ? BrandsTable->Brands : TArray<FDreamCityBrand>();
+		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
 		// The pictures its faces show: its adverts tables', in the order it names them, those of its own brands table alone.
-		const TArray<FDreamCityAdverts> AdvertTables = Brands.IsEmpty() ? TArray<FDreamCityAdverts>()
-			: DreamCity::Adverts::TablesOf(City.Definition.Adverts, City.Definition.Brands, [&City](const FName Name) { return City.Grammars.Find(Name); });
+		const TArray<FDreamCityAdverts> AdvertTables = AdvertsOf(City, Brands);
 		const uint64 AdvertsPrint = AdvertsFingerprint(AdvertTables, Brands);
 		// The words the signs are written with: the city's, and each district's that gives its own.
-		TArray<FDreamCitySignWords> SignWords;
-		if (!City.Definition.SignWords.IsEmpty())
-		{
-			SignWords.Add({ FDreamCityId(), City.Definition.SignWords });
-		}
-		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
-		{
-			if (!District.SignWords.IsEmpty())
-			{
-				SignWords.Add({ DreamCity::DistrictId(Layout.City, District.Name), District.SignWords });
-			}
-		}
+		TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Layout);
 		const auto WordsOf = [&SignWords](const FDreamCityLot& Lot) { return DreamCity::SignWordsFor(SignWords, Lot); };
+		// The words its signs and ads write that its atlas of words has: written as quads of their cells; and what the atlas is
+		// drawn from, for the lots that write any.
+		const TConstArrayView<FDreamCityWordCell> Cells = Built.Words.Cells;
+		const uint64 WordsPrint = Cells.IsEmpty() ? 0 : DreamCity::Words::Fingerprint(Cells);
 		FString SignsMissing;
 		// The lots of a city baked again and again mostly come out as they did: what baking each one reads is boiled down
 		// to a fingerprint, and a lot with the fingerprint it had is taken as it was.
@@ -622,11 +618,11 @@ namespace DreamCity::Project
 				}
 			}
 			Fingerprints.SetNumUninitialized(Count);
-			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &Brands, AdvertsPrint](const int32 Index)
+			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &Brands, AdvertsPrint, WordsPrint](const int32 Index)
 			{
 				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
 				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]),
-					DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands), AdvertsPrint);
+					DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands), AdvertsPrint, WordsPrint);
 			});
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -635,7 +631,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, AdvertTables, SignsMissing);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, AdvertTables, Cells, SignsMissing);
 				continue;
 			}
 
@@ -661,7 +657,7 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, AdvertTables, SignsMissing, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, AdvertTables, Cells, SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -876,7 +872,7 @@ namespace DreamCity::Project
 				Point.Junction = Street.IsCorner() ? Layout.Network.Nodes[Street.Node].Id : FDreamCityId();
 				// An ad's face shows its picture, and keeps which.
 				FDreamCityAdvert Advert;
-				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing))
+				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing, Cells))
 				{
 					Streets.AddAdverts({ Advert });
 					Point.AdTable = Picks[Index].Table;
@@ -926,7 +922,7 @@ namespace DreamCity::Project
 				// A light it marks -- a square's column -- is a street light's, over no shop's front: on no lot.
 				Point.Lot = Point.HasTag(DreamCity::PointTags::Light) ? FDreamCityId() : Ground.Lot;
 				FDreamCityAdvert Advert;
-				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing))
+				if (Picks.IsValidIndex(Index) && DreamCity::Adverts::Draw(Marked, Picks[Index], AdvertTables, Brands, Advert, &Missing, Cells))
 				{
 					Streets.AddAdverts({ Advert });
 					Point.AdTable = Picks[Index].Table;
@@ -1053,6 +1049,7 @@ namespace DreamCity::Project
 		Out.Expansion.SignWords = MoveTemp(SignWords);
 		Out.Expansion.Brands = Brands;
 		Out.Expansion.Adverts = AdvertTables;
+		Out.Expansion.Words = Built.Words.Cells;
 		Out.Expansion.Sort();
 		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground
 		// taken out of the lots' pieces and the dressing's, and kept by identity, so that a lot grown again lays none of it

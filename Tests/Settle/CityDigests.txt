@@ -1,7 +1,7 @@
 == Island
 street pieces 2907 02ba8b601f1edd66
 points 3377 5bfd081cbffe9c73
-surfaces 20 134924 6d562e36faecabaf
+surfaces 19 55898 75f3f31ee54e861c
 == Medieval
 street pieces 3143 bcb9b18bdbf315b3
 points 3724 75dcd787f5cfbb60

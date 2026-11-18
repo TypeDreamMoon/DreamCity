@@ -17,6 +17,7 @@
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityTransit.h"
+#include "DreamCityWords.h"
 #include "DreamCityYards.h"
 #include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
@@ -423,6 +424,12 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	 *  its brands table alone (DreamCity::Adverts). Empty for none. */
 	UPROPERTY()
 	TArray<FDreamCityAdverts> Adverts;
+
+	/** The words of its atlas of words (DreamCity::Words): what its signs and its ads write, each in the cell it is drawn in.
+	 *  A word not here -- the atlas had no room for it, or the city was baked before there were atlases -- is written as
+	 *  triangles. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityWordCell> Words;
 
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */

@@ -14,6 +14,7 @@
 #include "DreamCityPlay.h"
 #include "DreamCitySettle.h"
 #include "DreamCityStreetProfiles.h"
+#include "DreamCityWords.h"
 
 class ADreamCityActor;
 class FDreamCityPCGRunner;
@@ -130,6 +131,10 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 
 	/** What each of the city's rules of play did, by its index (City.md, Rules of play). */
 	TArray<FDreamCityPlayReport> Played;
+
+	/** The words its signs and its ads write, laid out in its atlas of words (DreamCity::Words::Lay): what the bake writes as
+	 *  quads of their cells. Those it has no room for are said (DCT2104) and written as triangles. */
+	DreamCity::Words::FAtlas Words;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
@@ -261,6 +266,19 @@ namespace DreamCity::Project
 	 */
 	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr,
 		const UDreamCityOverrides* Overrides = nullptr, bool bOffline = false, FDreamCityBuildCache* Cache = nullptr);
+
+	/** The words a city's signs are written with (SignWords): the city's, its district invalid, then each district's that gives
+	 *  its own, in the order the .dct declares them. */
+	DREAMCITYCOMPILER_API TArray<FDreamCitySignWords> SignWordsOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout);
+
+	/** The brands a city's shops are of, its brands table's; and the adverts tables it shows, in the order it names them, those
+	 *  of its own brands table alone. */
+	DREAMCITYCOMPILER_API TArray<FDreamCityBrand> BrandsOf(const FDreamCityCompiledCity& City);
+	DREAMCITYCOMPILER_API TArray<FDreamCityAdverts> AdvertsOf(const FDreamCityCompiledCity& City, TConstArrayView<FDreamCityBrand> Brands);
+
+	/** The words a built city's signs and ads write -- its lots' signs and ads, its streets' and its open ground's ads -- laid out
+	 *  in its atlas of words (DreamCity::Words::Lay), not yet drawn. */
+	DREAMCITYCOMPILER_API DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built);
 
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as

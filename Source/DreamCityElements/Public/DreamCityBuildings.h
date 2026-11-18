@@ -62,7 +62,8 @@ struct FDreamCityPlacedPiece
 };
 
 /** The words written on one sign: triangles, three corners each, wound out, world space, and their flat corners as texture
- *  coordinates, in what they are drawn in. */
+ *  coordinates, in what they are drawn in -- or, where its city's atlas of words has them (DreamCity::Words), one quad of
+ *  two, each corner's texture coordinates where it falls in the word's cell (DreamCity::Words::LocalAt). */
 struct FDreamCityLetters
 {
 	FString Material;
@@ -71,6 +72,9 @@ struct FDreamCityLetters
 	/** A brand's letters, their colour, sRGB, given their corners for their material to paint and light them in; none for
 	 *  others, drawn as their material is. */
 	TOptional<FColor> Colour;
+	/** A quad of the atlas: the word's cell, its top-left corner and its size as fractions of the atlas, the second and third
+	 *  texture coordinates of every corner. */
+	TOptional<FVector4f> Cell;
 };
 
 /** The picture an ad's face shows (DreamCity::Adverts): of the city's adverts tables (FDreamCityExpansion::Adverts) the table,
@@ -103,8 +107,16 @@ struct FDreamCityAdvert
 	FVector2f Cells = FVector2f::ZeroVector;
 	/** Every corner's third: how many cells across a version takes, and a random of the face's own, 0 to 1. */
 	FVector2f Span = FVector2f::ZeroVector;
-	/** Its brand's words, in its brand's face and its ad's ink; no corners where it has none. */
+	/** Its brand's words, in its brand's face and its ad's ink; no corners where it has none, or where its city's atlas of
+	 *  words draws them. */
 	FDreamCityLetters Words;
+	/** Its city lays its words in an atlas (DreamCity::Words): every corner also keeps where it falls in its word's cell, 0 to
+	 *  1 across and down it -- -1 where it has no word drawn so -- its fourth texture coordinates; the cell's top-left corner
+	 *  and size as fractions of the atlas, its fifth and sixth; and the ad's ink, sRGB, its colour. */
+	bool bWordsLaid = false;
+	TArray<FVector2f> WordUVs;
+	FVector4f WordCell = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	FColor Ink = FColor::White;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
@@ -240,10 +252,16 @@ namespace DreamCity
 	 * Material or SignLettersMaterial. A lot whose shops are of a brand of Brands (DreamCity::Brands) writes the brand's word
 	 * on every sign instead, in its face -- Droid Sans Fallback where the face has no glyph for all of it -- and its colour,
 	 * in its Material or BrandLettersMaterial. A sign of no size, or with no words to write, has none. Characters the font has
-	 * no glyph for are gathered in OutMissing.
+	 * no glyph for are gathered in OutMissing. A sign whose word, in its face, along a line or upright as the sign writes it, is
+	 * one of Cells -- its city's atlas of words -- is a quad of its cell, as big as the word is written, cut to the sign's face.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
-		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr);
+		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>());
+
+	/** The words LetterSigns writes on a lot's signs, each in its face and along a line or upright as the sign writes it, added
+	 *  to Out: what its city's atlas of words is drawn of. */
+	DREAMCITYELEMENTS_API void SignWordsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
+		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out);
 
 	/**
 	 * A lot's building made from what its city's asset keeps: expanded with the grammar it names and that grammar's kit,

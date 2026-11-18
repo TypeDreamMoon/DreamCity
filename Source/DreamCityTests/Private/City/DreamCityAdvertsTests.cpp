@@ -459,21 +459,48 @@ bool FDreamCityAdvertsBakeTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("posters (%d), each a picture (%d)"), Posters, Pictured), Posters > 2 && Pictured == Posters);
 	TestTrue(FString::Printf(TEXT("a branded shop's (%d) of its brand (%d)"), Branded, OwnBrand), Branded > 0 && OwnBrand == Branded);
 	TestTrue(TEXT("square faces none"), Squares > 2);
+	// Their brands' words in the city's atlas of words: drawn by the pictures' material, each corner where it falls in its
+	// word's cell, the cell, and the ink; none written over them.
+	TestTrue(FString::Printf(TEXT("the brands' words in the city's atlas (%d)"), Data->Expansion.Words.Num()), Data->Expansion.Words.Num() >= 2);
 	const FDreamCitySurfaceMesh* Pictures = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == TEXT("/Game/Ads/MI_Ads_Back"); });
-	TestTrue(TEXT("their pictures in their atlas's material, two more texture coordinates a corner"), Pictures && Pictures->ExtraUVChannels == 2
-		&& Pictures->ExtraUVs.Num() == Pictures->Positions.Num() * 2);
-	TestTrue(TEXT("their words lit with them"), Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == DreamCity::Adverts::LitWordsMaterial; }));
-
-	// Grown again from the asset, lot by lot: the bake's, triangle for triangle.
-	TArray<FDreamCitySurfaceMesh> Surfaces;
-	TArray<FDreamCityInstanceGroup> Instances;
-	FDreamCityBuildingTarget Whole(Surfaces, Instances);
-	for (const FDreamCityLot& Each : Data->Lots)
+	TestTrue(TEXT("their pictures in their atlas's material, five more texture coordinates and a colour a corner"), Pictures && Pictures->ExtraUVChannels == 5
+		&& Pictures->ExtraUVs.Num() == Pictures->Positions.Num() * 5 && Pictures->Colors.Num() == Pictures->Positions.Num());
+	int32 InCell = 0;
+	for (int32 Vertex = 0; Pictures && Vertex < Pictures->Positions.Num(); ++Vertex)
 	{
-		Whole.Add(DreamCity::GrowBuilding(Each, Data->Expansion));
+		// A cell of some size: a word drawn from the atlas.
+		InCell += Pictures->ExtraUVs[Vertex * 5 + 4].X > 0.0f && Pictures->ExtraUVs[Vertex * 5 + 4].Y > 0.0f ? 1 : 0;
 	}
-	const TArray<FDreamCitySurfaceMesh> Baked = Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
-	TestTrue(TEXT("grown again, the bake's"), DreamCityTests::SameSurfaces(Surfaces, Baked));
+	TestTrue(FString::Printf(TEXT("their corners each in their word's cell (%d)"), InCell), Pictures && InCell == Pictures->Positions.Num());
+	TestFalse(TEXT("no words written over them"), Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface)
+	{
+		return Surface.Material == DreamCity::Adverts::LitWordsMaterial || Surface.Material == DreamCity::Adverts::WordsMaterial;
+	}));
+
+	// Its atlas holding none of them -- baked before there were atlases, or with no room -- its words are written over them.
+	FDreamCityBuiltCity Wordless = Built;
+	Wordless.Words = DreamCity::Words::FAtlas();
+	const TStrongObjectPtr<UDreamCityData> Written(NewObject<UDreamCityData>());
+	DreamCity::Project::Bake(Compiled, Wordless, *Written, [](const FString&) { return false; });
+	const FDreamCitySurfaceMesh* Plain = Written->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == TEXT("/Game/Ads/MI_Ads_Back"); });
+	TestTrue(TEXT("without an atlas, two more texture coordinates a corner"), Plain && Plain->ExtraUVChannels == 2 && Plain->ExtraUVs.Num() == Plain->Positions.Num() * 2
+		&& Plain->Colors.IsEmpty());
+	TestTrue(TEXT("without an atlas, their words lit with them"), Written->Expansion.Words.IsEmpty()
+		&& Written->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Material == DreamCity::Adverts::LitWordsMaterial; }));
+
+	// Grown again from the asset, lot by lot: the bake's, triangle for triangle, with an atlas and without.
+	for (const UDreamCityData* Each : { Data.Get(), Written.Get() })
+	{
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		TArray<FDreamCityInstanceGroup> Instances;
+		FDreamCityBuildingTarget Whole(Surfaces, Instances);
+		for (const FDreamCityLot& Lot : Each->Lots)
+		{
+			Whole.Add(DreamCity::GrowBuilding(Lot, Each->Expansion));
+		}
+		const TArray<FDreamCitySurfaceMesh> Baked = Each->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
+		TestTrue(FString::Printf(TEXT("grown again, the bake's (%s)"), Each == Data.Get() ? TEXT("an atlas") : TEXT("none")), DreamCityTests::SameSurfaces(Surfaces, Baked));
+	}
 	return true;
 }
 

@@ -30,6 +30,56 @@ namespace DreamCity::Adverts
 			OutMiddle = FVector2D((0.5 * (Left + Right) - 0.5) * Size.X, (0.5 - 0.5 * (Top + Bottom)) * Size.Y);
 			return OutSize.X > 1.0 && OutSize.Y > 1.0;
 		}
+
+		/** Of an ad's picture, the part a face Size big shows: its middle, as much of it as the face's proportions hold. */
+		void Shown(const FDreamCityAdverts& Table, const FDreamCityAd& Ad, const FVector2D& Size, FVector2D& OutFrom, FVector2D& OutTo)
+		{
+			const double Face = Size.X / Size.Y;
+			const double Picture = ShapeOf(Table, Ad);
+			OutFrom = FVector2D(0.0, 0.0);
+			OutTo = FVector2D(1.0, 1.0);
+			if (Face < Picture)
+			{
+				OutFrom.X = 0.5 - 0.5 * Face / Picture;
+				OutTo.X = 0.5 + 0.5 * Face / Picture;
+			}
+			else
+			{
+				OutFrom.Y = 0.5 - 0.5 * Picture / Face;
+				OutTo.Y = 0.5 + 0.5 * Picture / Face;
+			}
+		}
+
+		bool IsPicked(const FDreamCityAdPick& Pick, const TConstArrayView<FDreamCityAdverts> Tables)
+		{
+			return Pick.IsSet() && Tables.IsValidIndex(Pick.Table) && Tables[Pick.Table].Ads.IsValidIndex(Pick.Ad) && Tables[Pick.Table].Ads[Pick.Ad].Cells.IsValidIndex(Pick.Version);
+		}
+
+		/** The word written over a face's picture: its brand's, in the face that writes it, along a line or upright as the room
+		 *  for it on the face says, its middle on the face and that room. False where it has none. */
+		bool WordOnFace(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, const TConstArrayView<FDreamCityAdverts> Tables, const TConstArrayView<FDreamCityBrand> Brands,
+			DreamCity::Words::FWord& Out, FVector2D& OutMiddle, FVector2D& OutRoom)
+		{
+			if (!IsPicked(Pick, Tables) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
+			{
+				return false;
+			}
+			const FDreamCityAdverts& Table = Tables[Pick.Table];
+			const FDreamCityAd& Ad = Table.Ads[Pick.Ad];
+			const FDreamCityBrand* Brand = FindBrand(Brands, Ad.Brand);
+			FVector2D From;
+			FVector2D To;
+			Shown(Table, Ad, Point.Size, From, To);
+			if (!Brand || Brand->Word.TrimStartAndEnd().IsEmpty() || !WordsOnFace(Ad.Words, From, To, Point.Size, OutMiddle, OutRoom))
+			{
+				return false;
+			}
+			// In its brand's face, else the face that writes every script.
+			Out.Text = Brand->Word;
+			Out.Font = Lettering::FaceFor(Brand->Word, DreamCity::Brands::FontFile(Brand->Font));
+			Out.bUpright = Lettering::SignUpright(Brand->Word, OutRoom.X, OutRoom.Y);
+			return true;
+		}
 	}
 
 	TArray<FDreamCityAdverts> TablesOf(const TConstArrayView<FName> Named, const FName Brands, const TFunctionRef<const FDreamCityGrammarIR*(FName)> Find)
@@ -135,9 +185,9 @@ namespace DreamCity::Adverts
 	}
 
 	bool Draw(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, const TConstArrayView<FDreamCityAdverts> Tables, const TConstArrayView<FDreamCityBrand> Brands,
-		FDreamCityAdvert& Out, FString* OutMissing)
+		FDreamCityAdvert& Out, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells)
 	{
-		if (!Pick.IsSet() || !Tables.IsValidIndex(Pick.Table) || !Tables[Pick.Table].Ads.IsValidIndex(Pick.Ad) || !Tables[Pick.Table].Ads[Pick.Ad].Cells.IsValidIndex(Pick.Version))
+		if (!IsPicked(Pick, Tables))
 		{
 			return false;
 		}
@@ -148,20 +198,9 @@ namespace DreamCity::Adverts
 		const FVector2D Size = Point.Size;
 
 		// Of the picture, the part the face shows: its middle, as much of it as the face's proportions hold.
-		const double Face = Size.X / Size.Y;
-		const double Picture = ShapeOf(Table, Ad);
-		FVector2D From(0.0, 0.0);
-		FVector2D To(1.0, 1.0);
-		if (Face < Picture)
-		{
-			From.X = 0.5 - 0.5 * Face / Picture;
-			To.X = 0.5 + 0.5 * Face / Picture;
-		}
-		else
-		{
-			From.Y = 0.5 - 0.5 * Picture / Face;
-			To.Y = 0.5 + 0.5 * Picture / Face;
-		}
+		FVector2D From;
+		FVector2D To;
+		Shown(Table, Ad, Size, From, To);
 		const FVector2D Half = 0.5 * Size;
 		const FVector2D Flat[] = { { -Half.X, -Half.Y }, { Half.X, -Half.Y }, { Half.X, Half.Y }, { -Half.X, -Half.Y }, { Half.X, Half.Y }, { -Half.X, Half.Y } };
 		TArray<FVector> Corners;
@@ -184,27 +223,38 @@ namespace DreamCity::Adverts
 		Out.Cells = FVector2f(static_cast<float>(Ad.Cells[Pick.Version]), static_cast<float>(Ad.Cells[(Pick.Version + 1) % Versions]));
 		FDreamCityRandom Turn(DreamCity::SeedFor(Point.Instance.Value, TEXT("ad/turn")));
 		Out.Span = FVector2f(static_cast<float>(FMath::Max(Ad.Span.X, 1)), static_cast<float>(Turn.Fraction()));
+		// A city that lays its words in an atlas: every face keeps where its corners fall in its word's cell, none by default.
+		if (!Cells.IsEmpty())
+		{
+			Out.bWordsLaid = true;
+			Out.WordUVs.Init(FVector2f(-1.0f, -1.0f), Out.Corners.Num());
+			Out.Ink = Ad.Ink;
+		}
 
 		// Its brand's word over it where its ad says, in its brand's face, else the face that writes every script.
-		const FDreamCityBrand* Brand = FindBrand(Brands, Ad.Brand);
+		DreamCity::Words::FWord Word;
 		FVector2D Middle = FVector2D::ZeroVector;
 		FVector2D Room = FVector2D::ZeroVector;
-		if (Brand && !Brand->Word.TrimStartAndEnd().IsEmpty() && WordsOnFace(Ad.Words, From, To, Size, Middle, Room))
+		if (WordOnFace(Point, Pick, Tables, Brands, Word, Middle, Room))
 		{
-			const FString Default = Lettering::DefaultFont();
-			const FString Font = DreamCity::Brands::FontFile(Brand->Font);
 			TArray<FVector2D> Shape;
 			FString Missing;
-			bool bShaped = Lettering::ShapeSign(Brand->Word, Font, Room.X, Room.Y, Shape, &Missing);
-			if (!Missing.IsEmpty() && Font != Default)
-			{
-				Shape.Reset();
-				Missing.Reset();
-				bShaped = Lettering::ShapeSign(Brand->Word, Default, Room.X, Room.Y, Shape, &Missing);
-			}
+			const bool bShaped = Lettering::ShapeSign(Word.Text, Word.Font, Room.X, Room.Y, Shape, &Missing);
 			if (OutMissing)
 			{
 				OutMissing->Append(Missing);
+			}
+			// Drawn from the atlas where it has the word: the picture's corners where they fall in the word's cell.
+			const FDreamCityWordCell* Cell = Cells.IsEmpty() || !bShaped || Shape.IsEmpty() ? nullptr : DreamCity::Words::Find(Cells, Word);
+			const double Scale = Cell ? DreamCity::Words::ScaleOf(*Cell, Shape) : 0.0;
+			if (Cell && Scale > 0.0)
+			{
+				for (int32 Index = 0; Index < Flats.Num(); ++Index)
+				{
+					Out.WordUVs[Index] = DreamCity::Words::LocalAt(*Cell, Scale, Middle, Flats[Index]);
+				}
+				Out.WordCell = FVector4f(Cell->Origin.X, Cell->Origin.Y, Cell->Size.X, Cell->Size.Y);
+				return true;
 			}
 			for (FVector2D& Each : Shape)
 			{
@@ -220,8 +270,34 @@ namespace DreamCity::Adverts
 		return true;
 	}
 
+	bool WordOf(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, const TConstArrayView<FDreamCityAdverts> Tables, const TConstArrayView<FDreamCityBrand> Brands,
+		DreamCity::Words::FWord& Out)
+	{
+		FVector2D Middle;
+		FVector2D Room;
+		return WordOnFace(Point, Pick, Tables, Brands, Out, Middle, Room);
+	}
+
+	void WordsOf(const TConstArrayView<FDreamCityGrammarPoint> Points, const FDreamCityBrand* Shop, const TConstArrayView<FDreamCityAdverts> Tables,
+		const TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out)
+	{
+		if (Tables.IsEmpty())
+		{
+			return;
+		}
+		const TArray<FDreamCityAdPick> Picks = Choose(Points, Shop, Tables, Brands);
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			DreamCity::Words::FWord Word;
+			if (WordOf(Points[Index], Picks[Index], Tables, Brands, Word))
+			{
+				Out.AddUnique(MoveTemp(Word));
+			}
+		}
+	}
+
 	TArray<FDreamCityAdvert> AdvertSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FDreamCityAdverts> Tables,
-		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing)
+		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells)
 	{
 		TArray<FDreamCityAdvert> Out;
 		if (Tables.IsEmpty())
@@ -232,7 +308,7 @@ namespace DreamCity::Adverts
 		for (int32 Index = 0; Index < Points.Num(); ++Index)
 		{
 			FDreamCityAdvert Advert;
-			if (Draw(Points[Index], Picks[Index], Tables, Brands, Advert, OutMissing))
+			if (Draw(Points[Index], Picks[Index], Tables, Brands, Advert, OutMissing, Cells))
 			{
 				Out.Add(MoveTemp(Advert));
 			}

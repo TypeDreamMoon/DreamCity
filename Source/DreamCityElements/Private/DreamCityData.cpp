@@ -1662,8 +1662,10 @@ namespace DreamCityDataVersion
 		Life = 40,
 		/** The adverts tables its faces' pictures are of, and the picture each ad's face shows. */
 		Ads = 41,
+		/** Its signs' and its ads' words drawn once each in an atlas, and the cell each is drawn in; its quads read them there. */
+		Words = 42,
 
-		Latest = Ads,
+		Latest = Words,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1844,6 +1846,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Settled, !StreetPieces.IsEmpty(), TEXT("its dressing settled among itself") },
 		{ Version::Wear, bReadsFields, TEXT("the fields its lots' grammars read") },
 		{ Version::Life, bShown, TEXT("which of its pieces it draws by day alone and which by night") },
+		// Signs write words wherever there are words or brands to write.
+		{ Version::Words, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words drawn once each in an atlas") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

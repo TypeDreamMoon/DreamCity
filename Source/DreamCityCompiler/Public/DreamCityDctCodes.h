@@ -54,6 +54,9 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const AdvertOfNoBrand = TEXT("DCT2102");
 	/** Faces marked point("ad") no picture of the city's adverts tables can be shown on: said once with how many (warning). */
 	inline const TCHAR* const NoAdvert = TEXT("DCT2103");
+	/** Words of the city's signs and ads its atlas of words has no room for, written as triangles: said once, naming them
+	 *  (warning). */
+	inline const TCHAR* const WordsLeft = TEXT("DCT2104");
 	/** What a rule of play did: the lots it kept open, the cover it found and laid, the pieces it lowered away (info). */
 	inline const TCHAR* const RulePlayed = TEXT("DCT9002");
 
