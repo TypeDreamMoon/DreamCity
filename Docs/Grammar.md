@@ -41,6 +41,7 @@ any dimension. Readable values:
 | `Kit.<Slot>.Size.x/y/z` | a kit slot's size |
 | `dist.Front`, `dist.Side`, `dist.Back`, `dist.Party`, `dist.<tag>` | how far, cm, in plan, the middle of the scope's box is from the nearest edge of the lot's footprint of that category, or with that tag (`edge.<tag>` above): 10 km where the lot has none. A scatter's places read it where each lies, so what it strews can thin out away from the street (Scattering, below) |
 | `field.<Name>` | the city's field (`City.md`, Fields) as the lot has it: read once, at the centre of its footprint, before it grows -- what a hand painted there over what its district gives it, else the field's default -- and kept on the lot (`FDreamCityLot::Fields`), so a city grown at run time reads what the bake read; `field.<Name>.max` and `.min` are the same. A profile reads it where it lays a piece instead ([below](#street-profiles)) |
+| `season.<Season>` | the season the city is dressed for (`City.md`, Seasons): `season.Autumn` 1 in autumn and 0 in any other season -- `Spring`, `Summer`, `Autumn` and `Winter` -- read as a field of the city's the same everywhere, kept on the lot as its fields are; 0, unsaid, in a city dressed for none |
 
 A `const` may use numbers, kit sizes and earlier consts only. Draws come from the stream of the scope they are
 evaluated in, left to right.
@@ -279,7 +280,7 @@ a street's keeping where it stood along its street; and it is settled whether it
 whose terminal gives no `Stage` is `Clutter`, a decal's `Decal`, with its terminal's `Tags`.
 
 **Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
-(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles and tables share one set of names, and are
+(City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles, tables and presets (City.md, Presets) share one set of names, and are
 imported alike. Its statements are written as a `.dct`'s are:
 
 ```text
@@ -601,8 +602,8 @@ nothing else: `roof` and `poly` are a grammar's (DCG2081), since the road's own 
 piece keeps its own shape: it is bent onto a curved road by where its origin stands, turned with the road there, so
 what runs along the road -- a hedge, a guard rail -- is split along Y into short pieces, or says `Fit = Deform` and has its
 mesh bent along the road's centreline, at its height and offset from it (Deforming above). The library holds four profiles over `@dreamcity/kits/Street`, `Boulevard`,
-`BoulevardMidpoint`, `Street` and `Guarded` (`@dreamcity/grammars/Streets.dcg`), and two settle tables, `EastAsia` and `NYC`
-(Settle tables above). A `Boulevard`'s lamps and trees stand in turn on one line along each verge, as Beijing and Shanghai
+`BoulevardMidpoint`, `Street` and `Guarded` (`@dreamcity/grammars/Streets.dcg`), two settle tables, `EastAsia` and `NYC`
+(Settle tables above), and four presets that take them, `Tokyo`, `NewYork`, `Beijing` and `Shanghai` (City.md, Presets). A `Boulevard`'s lamps and trees stand in turn on one line along each verge, as Beijing and Shanghai
 plant them, its footpath walked at least 1.5 m wide; a `BoulevardMidpoint`'s trees midway between lamps far enough apart for
 `NYC`'s 25 ft between a tree and a lamp. A `Street` stands a bench within 8 m of a stop or 6 m of a crossing and nowhere else,
 and a bin by each crossing (`near.*` above; `DreamCity.Library.Settle.BinsAndBenchesGatherByStopsAndCrossings`). `Guarded` reads the fields `Opening`, `Crowd` and `Litter`, which a
@@ -618,7 +619,10 @@ district's character): `Lived`, a collector's profile, lays a gutter along each 
 every 30 m, a puddle where the road lies level, and leaves, paper and butts strewn thicker by the kerb and where the street is
 let go -- oil on each half of the carriageway, thicker before the end its traffic stops at, patches of fresher asphalt where
 the road is old, manholes every 35 m along the whole road and covers in the paving on its 50 cm courses, all measured from
-where the road starts (`road.u`); `Walkup` builds walk-ups on the tower kit, a finer front the better off the ward; and
+where the road starts (`road.u`); `Walkup` builds walk-ups on the tower kit, a finer front the better off the ward, its shop
+fronts and corner piers only on its fronts -- a side, a metre from its neighbour, is window bays from the ground up, for
+no one could see into the slit between two walls' piers, and its back, on the lot's rear line, a plain wall
+(`DreamCity.Library.Wards.AWalkUpsShopFrontsAreOnItsFrontsAndItsFrontsAsTheyWere`); and
 `WornSquare` dresses a square with trees and benches and strews it as it is kept. A ward kept to 1 is clean; a ward let go is
 littered and grimy (`DreamCity.Library.Wards.AWardLetGoIsStrewnAndGrimyAndAKeptOneLiesClean`).
 

@@ -2,6 +2,7 @@
 
 #include "Async/ParallelFor.h"
 #include "DreamCityArrows.h"
+#include "DreamCityAudit.h"
 #include "DreamCityBakeCache.h"
 #include "DreamCityBakeSource.h"
 #include "DreamCityBuildings.h"
@@ -277,6 +278,54 @@ namespace DreamCityBakePrivate
 		bool bExists = false;
 		int32 AskedBy = INDEX_NONE;
 	};
+
+	/** Takes the pieces of these identities out of the groups, the rest in their order, and a group left with none out with
+	 *  them; how many went. */
+	int32 DropPieces(TArray<FDreamCityInstanceGroup>& Groups, const TSet<FDreamCityId>& Dropped)
+	{
+		if (Dropped.IsEmpty())
+		{
+			return 0;
+		}
+		int32 Count = 0;
+		for (FDreamCityInstanceGroup& Group : Groups)
+		{
+			int32 Kept = 0;
+			for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+			{
+				if (Group.Instances.IsValidIndex(Index) && Dropped.Contains(Group.Instances[Index]))
+				{
+					++Count;
+					continue;
+				}
+				if (Kept != Index)
+				{
+					Group.Transforms[Kept] = Group.Transforms[Index];
+					Group.Instances[Kept] = Group.Instances[Index];
+					if (Group.Lots.IsValidIndex(Index))
+					{
+						Group.Lots[Kept] = Group.Lots[Index];
+					}
+					if (Group.Tints.IsValidIndex(Index))
+					{
+						Group.Tints[Kept] = Group.Tints[Index];
+					}
+					if (Group.Grimes.IsValidIndex(Index))
+					{
+						Group.Grimes[Kept] = Group.Grimes[Index];
+					}
+				}
+				++Kept;
+			}
+			Group.Transforms.SetNum(Kept);
+			Group.Instances.SetNum(FMath::Min(Kept, Group.Instances.Num()));
+			Group.Lots.SetNum(FMath::Min(Kept, Group.Lots.Num()));
+			Group.Tints.SetNum(FMath::Min(Kept, Group.Tints.Num()));
+			Group.Grimes.SetNum(FMath::Min(Kept, Group.Grimes.Num()));
+		}
+		Groups.RemoveAll([](const FDreamCityInstanceGroup& Group) { return Group.Transforms.IsEmpty(); });
+		return Count;
+	}
 }
 
 namespace DreamCity::Project
@@ -899,6 +948,30 @@ namespace DreamCity::Project
 		}
 		Out.Expansion.SignWords = MoveTemp(SignWords);
 		Out.Expansion.Sort();
+		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground
+		// taken out of the lots' pieces and the dressing's, and kept by identity, so that a lot grown again lays none of it
+		// (Project.md, Auditing a city). A lot let go of is the hands', and keeps all it has.
+		if (City.Definition.bDropHidden)
+		{
+			FDreamCityAuditOptions Looking;
+			Looking.CellSize = 0.0;
+			const FDreamCityAudit Audit = DreamCity::Project::AuditCity(Out, Looking);
+			TSet<FDreamCityId> Hidden;
+			int32 Shut = 0;
+			for (const FDreamCityAuditHidden& Each : Audit.Hidden)
+			{
+				if (Each.Source != EDreamCityAuditSource::Detached)
+				{
+					Hidden.Add(Each.Instance);
+					Out.Expansion.Culled.Add(Each.Instance);
+					Shut += Each.Why == EDreamCityAuditHiding::InBuilding ? 1 : 0;
+				}
+			}
+			Out.Expansion.Culled.Sort();
+			const int32 Dropped = DropPieces(Out.Instances, Hidden) + DropPieces(Out.StreetPieces, Hidden);
+			UE_LOG(LogDreamCity, Display, TEXT("Dropped %d pieces no one can see: %d shut in buildings, %d sunk under the ground (%.2f s)"), Dropped, Shut, Hidden.Num() - Shut,
+				Audit.Seconds);
+		}
 		Out.RebuildRuntimeAssets();
 
 		Lap(TEXT("rails and what grows again"));

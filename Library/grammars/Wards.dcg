@@ -5,7 +5,9 @@
 //     field Age    = amount(Default = 0.5);  -- how old what stands is: 0 new, 1 old
 // A piece none of these rules gives a Grime is as grimy as its place is let go, 1 - Upkeep: the walls, the lamps and the
 // benches of a ward let go are dirty at their foot and on their ledges, a kept ward's clean (Kits.md, Grime). Spacing,
-// stages and sizes are the street kit's (Street.dck) and the tower kit's (Tower.dck).
+// stages and sizes are the street kit's (Street.dck) and the tower kit's (Tower.dck). Dressed for a season (City.md, Seasons),
+// their streets and squares are strewn with more leaves in autumn, a kept ward's with nothing but them, and their gutters
+// heaped with snow in winter; their trees are the street kit's, drawn for the season.
 
 // A collector's, as the library's Street but lived in. On each sidewalk a footpath with a bench every 30 m or so, a verge
 // of lamps and a cover in the paving every 24 m on its 50 cm courses; on the carriageway a gutter along each kerb -- its
@@ -20,8 +22,8 @@ profile Lived(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Floor -> split(X) "[RightGutter][Lanes][LeftGutter]"
 
     // The gutter: the kerb on its right at X = 0, on the left at its end.
-    RightGutter(Size = 45cm) -> RightSilt Gullies Wet Dropped
-    LeftGutter(Size = 45cm)  -> LeftSilt Gullies Wet Dropped
+    RightGutter(Size = 45cm) -> RightSilt Gullies Wet Dropped Heaped
+    LeftGutter(Size = 45cm)  -> LeftSilt Gullies Wet Dropped Heaped
     RightSilt when field.Upkeep < 0.85 -> split(Y) "[RightGrimed]*"
     RightSilt -> nil
     LeftSilt when field.Upkeep < 0.85 -> split(Y) "[LeftGrimed]*"
@@ -43,15 +45,24 @@ profile Lived(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Puddle -> mesh(Kit.Puddle, Fit = Stretch)
     NoPool -> nil
 
-    // Kept 9 cm in from the gutter's edges, so that a clump's leaves, up to 9 cm from its place, lie in the gutter too.
-    Dropped -> scatter(Spacing = 22cm, Density = 0.9 * (1 - field.Upkeep) * lerp(1, 0.2, dist.kerb / 45cm), Margin = 9cm) Litter
+    // Kept 9 cm in from the gutter's edges, so that a clump's leaves, up to 9 cm from its place, lie in the gutter too. In
+    // autumn leaves fall in every ward, kept or not: more of them, and in a kept ward nothing but them.
+    Dropped -> scatter(Spacing = 22cm, Density = (0.9 * (1 - field.Upkeep) + 0.45 * season.Autumn) * lerp(1, 0.2, dist.kerb / 45cm), Margin = 9cm) Litter
     // A leaf 5 cm to 12 cm, or a clump of them about as wide as the place; paper 8 cm to 25 cm; a butt 3 cm to 8 cm: each
     // its own size, way round and colour, dull.
-    Litter -> { Leaf: 5, Clump: 1, Paper: 1, Butt: 2 }
+    Litter -> { Leaf: 5 + 20 * season.Autumn, Clump: 1 + 3 * season.Autumn, Paper: 1 - season.Autumn * field.Upkeep, Butt: 2 - 2 * season.Autumn * field.Upkeep }
     Clump -> scatter(Spacing = 6cm, Density = 0.7, Margin = 2cm) Leaf
     Leaf  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Leaf, Fit = Center, Scale = 0.45 .. 1.0, Tint = { Umber: 3, Rust: 2, Ochre: 2, Sere })
     Paper -> rotate(Z, 0deg .. 360deg) mesh(Kit.Paper, Fit = Center, Scale = 0.4 .. 1.2, Tint = { Chalk: 2, Bone: 1 })
     Butt  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Butt, Fit = Center, Scale = 1 .. 2.5)
+
+    // In winter, snow shovelled into heaps along the kerb, one in most 1.4 m of the gutter between thawed stretches.
+    Heaped when season.Winter > 0 -> split(Y) "[Thaw, Heap]*[Thaw]"
+    Heaped -> nil
+    Thaw(Size = 4m, Scalable) -> nil
+    Heap(Size = 1.4m) -> { Pile: 3, NoPile: 1 }
+    Pile -> mesh(Kit.SnowPile, Fit = Center, Scale = 0.8 .. 1.1)
+    NoPile -> nil
 
     // The lanes, half each way: the right half's traffic runs to the road's end and stops there, the left half's to its start.
     Lanes(Size = 1m, Scalable) -> Halves Patches
@@ -120,15 +131,19 @@ profile Lived(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
 }
 
-// A walk-up of four to six storeys on the tower kit: a shop floor, window storeys and a parapet, a cornice over a front
-// whose ward is well off. How well off its ward is says how fine its front is -- the finer storeys of bays and pilasters
-// the more likely the richer it is -- and its walls and windows are as grimy as its ward is let go.
+// A walk-up of four to six storeys on the tower kit: a shop floor on its fronts, window storeys and a parapet, a cornice
+// over a front whose ward is well off. How well off its ward is says how fine its front is -- the finer storeys of bays
+// and pilasters the more likely the richer it is -- and its walls and windows are as grimy as its ward is let go.
 grammar Walkup(Kit = "@dreamcity/kits/Tower")
 {
     Lot  -> setback(Street = 1m, Sides = 50cm) extrude(6m + clamp(round((lot.height - 6m) / 3.6m), 1, 4) * 3.6m) Mass
     Mass -> { Fine: field.Wealth, Plain: 1 - field.Wealth }
-    Fine  -> comp(Faces) { Front: FineFront  Side: Wall  Back: Wall  Top: Roof }
-    Plain -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: Roof }
+    Fine  -> comp(Faces) { Front: FineFront  Side: Wall  Back: Blank  Top: Roof }
+    Plain -> comp(Faces) { Front: Wall  Side: Wall  Back: Blank  Top: Roof }
+
+    // Its back, built to the lot's rear line -- against the back of the walk-up behind it or onto the block's inside: a plain
+    // wall, as high as the parapet, that no one sees but over a lower neighbour's roof.
+    Blank -> poly(Material = "/DreamCity/Kits/Materials/MI_Wall")
 
     // Its bays and pilasters, the cornice over them: from four storeys up, as many as the walk-up has.
     FineFront when scope.elevation > 50cm || scope.size.y < 16.5m -> Wall
@@ -137,12 +152,17 @@ grammar Walkup(Kit = "@dreamcity/kits/Tower")
     Wall when scope.elevation > 50cm -> split(Y) "[L06]*[L20]"
     Wall -> split(Y) "[L00][L06]*[L20]"
 
-    L00(Size = 480cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
-    L00 -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
+    // Its shop fronts, and the piers at the corners of every storey, only on a front, onto a street or open ground. A side
+    // looks onto a neighbour a metre off, where no one could see into the slit the piers and shop fronts of two walls would
+    // leave between them: it is window bays from the ground up, sunk flush with the wall so that the gap is a metre clear.
+    L00(Size = 480cm) when edge.Front && scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
+    L00 when edge.Front -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
+    L00 -> mesh(Kit.L06_Window_01, Fit = Tile, Offset = (0, 0, -30cm))
     L02(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L02_FC][L02_LC]"
     L02 -> split(X) "[L02_FC][L02_W1, L02_P]*[L02_W1][L02_LC]"
-    L06(Size = 360cm, Scalable) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L06_FC][L06_LC]"
-    L06 -> split(X) "[L06_FC][L06_W1]+[L06_LC]"
+    L06(Size = 360cm, Scalable) when edge.Front && scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L06_FC][L06_LC]"
+    L06 when edge.Front -> split(X) "[L06_FC][L06_W1]+[L06_LC]"
+    L06 -> mesh(Kit.L06_Window_01, Fit = Tile, Offset = (0, 0, -30cm))
     L10(Size = 300cm) -> split(X, Fit = Pitch) "[L10_Cornice]+"
     L20(Size = 120cm) -> split(X, Fit = Pitch) "[L20_Parapet]+"
 
@@ -176,8 +196,8 @@ grammar WornSquare(Kit = "@dreamcity/kits/Street")
     Seat -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center)
 
     Ground -> Dropped Spilt
-    Dropped -> scatter(Spacing = 40cm, Density = 0.45 * (1 - field.Upkeep), Margin = 50cm) Litter
-    Litter -> { Leaf: 7, Clump: 1, Paper: 2, Butt: 3 }
+    Dropped -> scatter(Spacing = 40cm, Density = 0.45 * (1 - field.Upkeep) + 0.3 * season.Autumn, Margin = 50cm) Litter
+    Litter -> { Leaf: 7 + 20 * season.Autumn, Clump: 1 + 3 * season.Autumn, Paper: 2 - 2 * season.Autumn * field.Upkeep, Butt: 3 - 3 * season.Autumn * field.Upkeep }
     Clump -> scatter(Spacing = 6cm, Density = 0.7, Margin = 2cm) Leaf
     Leaf  -> rotate(Z, 0deg .. 360deg) mesh(Kit.Leaf, Fit = Center, Scale = 0.45 .. 1.0, Tint = { Umber: 3, Rust: 2, Ochre: 2, Sere })
     Paper -> rotate(Z, 0deg .. 360deg) mesh(Kit.Paper, Fit = Center, Scale = 0.4 .. 1.2, Tint = { Chalk: 2, Bone: 1 })

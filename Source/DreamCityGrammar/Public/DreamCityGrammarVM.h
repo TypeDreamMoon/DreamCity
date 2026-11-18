@@ -333,8 +333,8 @@ namespace DreamCity::Grammar
 	 *  character). */
 	inline const FName UpkeepField = TEXT("Upkeep");
 
-	/** The city's fields a grammar reads, each once, sorted -- Upkeep too where one of its meshes says no Grime: what a lot it
-	 *  grows must have in FDreamCityLot::Fields before it grows. */
+	/** The city's fields a grammar reads, each once, sorted -- the seasons it reads (season.<Season>) among them, and Upkeep too
+	 *  where one of its meshes says no Grime: what a lot it grows must have in FDreamCityLot::Fields before it grows. */
 	DREAMCITYGRAMMAR_API TArray<FName> FieldsRead(const FDreamCityGrammarIR& Grammar);
 
 	/** The identity of a scope: H(Scope, root, path), root being the building, a shared wall or a road. */

@@ -84,6 +84,24 @@ split makes.
 A kit's arguments -- `kit "@a/k"(...) { }` -- mean nothing: a kit is named by its package alone, and no grammar or
 tool passes it a value. They are accepted and left out with a warning (`DCK2091`), as an import is (`DCK2090`).
 
+## Seasons
+
+A slot says how it is drawn in a season of the city's (`City.md`, Seasons) in a block named for the season -- `Spring`,
+`Summer`, `Autumn` or `Winter` -- with another `Mesh`, other `Materials` (or `Material`), another `Flat`:
+
+```text
+Tree { Mesh = "/DreamCity/Kits/Street/SM_Tree"; Size = (400cm, 400cm, 760cm); Up = Y; Material = "/DreamCity/Kits/Materials/MI_Leaves";
+       Autumn { Material = "/DreamCity/Kits/Materials/MI_LeavesAutumn"; }
+       Winter { Mesh = "/DreamCity/Kits/Street/SM_TreeBare"; } }
+```
+
+A city dressed for that season draws the slot so, and in any other season, or none, as the slot itself says
+(`DreamCity::Kit::InSeason`): the kit the city keeps in its asset is the one it draws, so a city grown at run time draws what
+the bake drew. A season changes only how the piece is drawn, never where it stands or what it is: its `Size`, `Pivot`, axes,
+`Scalable`, `Decal` and `Tags` are the slot's alone (`DCK2008`), so a city dressed for another season lays every piece where it
+lay. A season's mesh is drawn in the slot's box as the slot's own is, so it is modelled to the same size. A season said twice
+is `DCK2002`. `FDreamCityKitSlot::Seasons` keeps what each says (`FDreamCityKitSeason`), none once the kit is drawn for one.
+
 ## Materials and palettes
 
 A kit made of one set of meshes dressed many ways -- the same wall panel white, cream or black, the same window lit
@@ -488,7 +506,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine, a traffic light, a
   street name plate and a stain on the ground -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece
-  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The kerb stone is the
+  onto the road: a post's or a trunk's foot, so on a curved road the piece turns about itself. The tree is drawn for the
+  city's season (Seasons above): in autumn its crown in `MI_LeavesAutumn`, a dull brownish rust going to ochre, of a kind with the fallen leaves, and in winter
+  `SM_TreeBare`, its grate, trunk and bare boughs in the same box; and `SnowPile` is snow shovelled into a heap along a kerb,
+  40 cm across, 1.2 m down Y and 25 cm high, in `MI_Snow`. The kerb stone is the
   piece to lay with `Fit = Deform` along a whole road, its mesh bent along the centreline (`Grammar.md`, Terminals): a
   mesh is cut at every joint of the road, so one with few triangles follows a curve as well as one with many. The lamp's arm reaches
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
@@ -508,7 +529,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   solid at the middle, fading to nothing at the edge, which a coarser noise over the world makes ragged, so that two stains
   stretched alike are not one shape. Stretched to any size, a piece stays a stain. `Patch`, `Puddle` and `Gutter` are the
   same square in the master's other instances: a patch of fresher asphalt, square and nearly sharp-edged (`MI_Patch`); a
-  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`); and a gutter's grime, solid along X = 0 and fading out across
+  puddle, dark and mirror-smooth, its edge soft (`MI_Puddle`), which alone of them spreads in the rain, towards the square's
+  edge as the weather's `Puddles` says but never to it, its own ragged edge kept (`Environment.md`, The weather it is drawn in); and a gutter's grime, solid along X = 0 and fading out across
   X, to lay along a gutter with `Fit = Deform` (`MI_Gutter`). What lies in the ground: `Manhole`, a cover 68 cm across in its
   frame, 80 cm, 2 cm proud; `Drain`, a gully's grate 45 cm across and 75 cm along, its bars along Y over the dark under it;
   and `Cover`, a cover in a sidewalk 60 cm across and 80 cm along, framed and filled with stone as the paving round it is --
@@ -560,11 +582,13 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   by `Ragged` of a noise over the world, its colour mottled by `Grain`; `Opacity` is how much of it there is. It is marked
   for instanced meshes, which draw the decals the kits lay as pieces (`Decal = true` above), never Nanite ones.
 - One opaque master material, `/DreamCity/Materials/M_Surface`, takes a base colour, roughness, metallic and specular,
-  and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It is marked for instanced and Nanite meshes,
+  and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It,
+  `M_RoofTiles`, the decal master and the paint's draw the weather `MPC_DreamCity` holds -- wet, snow, puddles spreading --
+  as much as an instance's `Weathered` says, water's none (`Environment.md`, The weather it is drawn in). It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
-  modelled in it), Leaves, Lens, Litter (a matte card for a kit's colours to tint), and a modern city's Ceramic (nearly white,
+  modelled in it), Leaves, LeavesAutumn (a street tree's crown in autumn), Lens, Litter (a matte card for a kit's colours to tint), Snow (a heap of it by a kerb), and a modern city's Ceramic (nearly white,
   for a kit's colours to tint), PaleGlass and Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
   `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
@@ -606,4 +630,4 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 | DCK2001 | no kit | DCK8001 | `auto` with no bounds to read |
 | DCK2002 | slot, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
-| DCK2004 | unknown property or statement | | |
+| DCK2004 | unknown property or statement | DCK2008 | a slot's season saying what places the piece, not only how it is drawn |

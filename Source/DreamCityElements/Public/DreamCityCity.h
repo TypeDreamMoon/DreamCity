@@ -26,6 +26,45 @@ class FDreamCityPCGRunner;
 // over the districts. Landmarks come before all of it: fills lay no road across them, no lot takes their ground, and each
 // stands on a lot of its own.
 
+/** What a rule of play does where it rules (City.md, Rules of play). */
+enum class EDreamCityPlay : uint8
+{
+	/** Its lots grow nothing -- no building, no way out, nothing they are for -- laid out so before anything grows. */
+	Open,
+	/** A piece of cover in each stretch of so long along each side of its road, laid before the dressing is settled. */
+	Cover,
+	/** No piece of the dressing in it stands higher than so over its ground, once the dressing is settled. */
+	Lower,
+};
+
+/** A rule of play (rule Name { ... }; City.md, Rules of play): one thing it does, where it says. */
+struct FDreamCityPlayRule
+{
+	FName Name;
+	EDreamCityPlay Play = EDreamCityPlay::Open;
+
+	/** Open's and Lower's: the ground it rules, a closed ring, cm. */
+	TArray<FVector2D> Area;
+
+	/** Cover's: the roads it rules, by their index in FDreamCityDefinition::Roads -- those drawn by the name it gives. */
+	TArray<int32> Roads;
+
+	/** Lower's: the tags of the pieces it lowers; none for every piece of the dressing. And the most one may stand, cm. */
+	TArray<FName> Of;
+	double Height = 0.0;
+
+	/** Cover's: the tag a piece of cover carries; how long a stretch of each side of the road keeps one, cm; the slot of the
+	 *  road's kit laid where a stretch has none; which sides; how far onto the sidewalk from the kerb, cm. */
+	FName Cover;
+	double Every = 0.0;
+	FName Lay;
+	bool bRight = true;
+	bool bLeft = true;
+	double Offset = 60.0;
+
+	FDreamCitySourcePosition Position;
+};
+
 /** A road class: its cross-section, and what it adds at junctions. */
 struct FDreamCityRoadClass
 {
@@ -612,6 +651,22 @@ struct FDreamCityDefinition
 	 *  built-in one. */
 	FName Settle;
 	FDreamCitySourcePosition SettlePosition;
+
+	/** The preset the city takes what it does not say itself from (Preset; City.md, Presets): one its imports hold. Read where
+	 *  the city is compiled with its imports, which write the preset into the city; none for none. */
+	FName Preset;
+	FDreamCitySourcePosition PresetPosition;
+
+	/** The season the city is dressed for (Season; City.md, Seasons): Spring, Summer, Autumn or Winter (DreamCity::Seasons), which
+	 *  its grammars read as season.<Season> and its kits' slots are drawn for; none for none, the city dressed as ever. */
+	FName Season;
+
+	/** The bake leaves out what no one can see -- a piece shut in a building, one sunk under the ground -- as an audit finds it
+	 *  (DropHidden; Project.md, Auditing a city), and a lot grown again lays none of it. */
+	bool bDropHidden = false;
+
+	/** The rules of play, in the order written (City.md, Rules of play). */
+	TArray<FDreamCityPlayRule> Rules;
 
 	/** Rivers and lakes: each closes blocks along its bank, and keeps them off its water. */
 	TArray<FDreamCityWater> Waters;

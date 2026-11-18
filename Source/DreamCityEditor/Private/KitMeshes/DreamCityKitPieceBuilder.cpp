@@ -80,6 +80,10 @@ namespace DreamCity::KitMeshes
 			return TEXT("LightStrip");
 		case ESurface::Litter:
 			return TEXT("Litter");
+		case ESurface::LeavesAutumn:
+			return TEXT("LeavesAutumn");
+		case ESurface::Snow:
+			return TEXT("Snow");
 		default:
 			return TEXT("Surface");
 		}

@@ -19,6 +19,7 @@
 #include "DreamCityNodes.h"
 #include "DreamCityLots.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityPlay.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityRoadSurface.h"
 #include "DreamCitySettle.h"
@@ -1168,13 +1169,10 @@ namespace DreamCity::Project
 		}
 		Out.Sources.Add(SourceOf(Sources.Packages, File), Fingerprint(Text));
 		FDreamCityDctResult City = Dct::Compile(Text, Sources.Splines);
-		// The imports are resolved here, so the front end's word that they are not is moot.
-		City.Diagnostics.RemoveAll([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == ImportNotResolved; });
-		Attribute(Out.Diagnostics, MoveTemp(City.Diagnostics), File);
-		Out.Definition = MoveTemp(City.City);
 
-		// The grammars it imports, and where each names its kit.
+		// The grammars it imports, and where each names its kit; and the presets they hold.
 		TMap<FName, FDreamCitySourcePosition> KitNamedAt;
+		TMap<FName, FDreamCityPresetSource> Presets;
 		for (const FDreamCityDctImport& Import : City.Imports)
 		{
 			FString GrammarFile;
@@ -1196,7 +1194,52 @@ namespace DreamCity::Project
 				KitNamedAt.Add(Grammar.Name, Grammars.KitPositions.FindRef(Grammar.Name));
 				Out.Grammars.Add(Grammar.Name, MoveTemp(Grammar));
 			}
+			for (FDreamCityPresetSource& Preset : Grammars.Presets)
+			{
+				if (Out.Grammars.Contains(Preset.Name) || Presets.Contains(Preset.Name))
+				{
+					Report(Out.Diagnostics, DuplicateName, EDreamCityDiagnosticSeverity::Error, GrammarFile,
+						FString::Printf(TEXT("preset %s comes from two imports, or shares a grammar's name"), *Preset.Name.ToString()), Grammars.GrammarPositions.FindRef(Preset.Name));
+					continue;
+				}
+				Presets.Add(Preset.Name, MoveTemp(Preset));
+			}
 		}
+
+		// The preset it takes (City.md, Presets): written into its text where it says none of it, and the city compiled again as
+		// that, as if a hand had written it so; what is said of what the preset wrote is said at the preset's lines.
+		const FDreamCityPresetSource* Taken = nullptr;
+		if (!City.City.Preset.IsNone())
+		{
+			Taken = Presets.Find(City.City.Preset);
+			if (!Taken)
+			{
+				Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File, Out.Grammars.Contains(City.City.Preset)
+					? FString::Printf(TEXT("%s is a grammar, a profile or a settle table, not a preset: the city takes none"), *City.City.Preset.ToString())
+					: FString::Printf(TEXT("no import holds a preset %s: the city takes none"), *City.City.Preset.ToString()), City.City.PresetPosition);
+			}
+			else
+			{
+				TArray<FDreamCityPresetSpan> Spans;
+				City = Dct::Compile(Dct::WithPreset(Text, *Taken, Spans), Sources.Splines);
+				for (FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+				{
+					for (const FDreamCityPresetSpan& Span : Spans)
+					{
+						if (Diagnostic.Line >= Span.Line && Diagnostic.Line < Span.Line + Span.Lines)
+						{
+							Diagnostic.File = Taken->File;
+							Diagnostic.Line = Span.PresetLine + (Diagnostic.Line - Span.Line);
+							break;
+						}
+					}
+				}
+			}
+		}
+		// The imports are resolved here, so the front end's word that they are not is moot.
+		City.Diagnostics.RemoveAll([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == ImportNotResolved; });
+		Attribute(Out.Diagnostics, MoveTemp(City.Diagnostics), File);
+		Out.Definition = MoveTemp(City.City);
 
 		// The kits those grammars are built from.
 		TArray<FName> Names;
@@ -1225,6 +1268,48 @@ namespace DreamCity::Project
 			if (!Out.Kits.Contains(Grammar.Kit))
 			{
 				Report(Out.Diagnostics, PackageNotFound, EDreamCityDiagnosticSeverity::Error, KitFile, FString::Printf(TEXT("there is no kit %s here"), *Grammar.Kit));
+			}
+		}
+		// Each kit as it is drawn in the season the city is dressed for (Kits.md, Seasons): the kit the city keeps, so a city
+		// grown at run time draws its pieces as the bake did.
+		for (TPair<FString, FDreamCityKit>& Kit : Out.Kits)
+		{
+			DreamCity::Kit::InSeason(Kit.Value, Out.Definition.Season);
+		}
+		// And drawn with the palettes and colours the preset gives it, each over the kit's own of that name.
+		if (Taken)
+		{
+			for (const FDreamCityKit& Given : Dct::PresetKits(*Taken, Out.Diagnostics))
+			{
+				FDreamCityKit* Kit = Out.Kits.Find(Given.Name);
+				if (!Kit)
+				{
+					Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File,
+						FString::Printf(TEXT("preset %s gives kit %s palettes and colours, and the city draws nothing with it"), *Taken->Name.ToString(), *Given.Name), Out.Definition.PresetPosition);
+					continue;
+				}
+				for (const FDreamCityKitPalette& Palette : Given.Palettes)
+				{
+					const int32 Index = Kit->FindPalette(Palette.Name);
+					if (Index == INDEX_NONE)
+					{
+						Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File, FString::Printf(TEXT("preset %s gives kit %s a palette %s it does not have"),
+							*Taken->Name.ToString(), *Given.Name, *Palette.Name.ToString()), Out.Definition.PresetPosition);
+						continue;
+					}
+					Kit->Palettes[Index] = Palette;
+				}
+				for (const FDreamCityKitColor& Color : Given.Colors)
+				{
+					const int32 Index = Kit->FindColor(Color.Name);
+					if (Index == INDEX_NONE)
+					{
+						Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File, FString::Printf(TEXT("preset %s gives kit %s a colour %s it does not have"),
+							*Taken->Name.ToString(), *Given.Name, *Color.Name.ToString()), Out.Definition.PresetPosition);
+						continue;
+					}
+					Kit->Colors[Index] = Color;
+				}
 			}
 		}
 
@@ -1555,6 +1640,27 @@ namespace DreamCity::Project
 		}
 		Out.Diagnostics = Out.Layout.Diagnostics;
 		PlaceLayoutDiagnostics(Out.Diagnostics, City, Out.Layout, Origins);
+
+		// The lots the city's rules of play keep open (City.md, Rules of play): laid out with nothing to grow on them, before
+		// anything grows -- so no way out opens from them, and what is dressed and settled round them is as round open ground. A
+		// lot a hand changed is the hand's, kept as it changed it.
+		Out.Played.SetNum(City.Definition.Rules.Num());
+		if (City.Definition.Rules.ContainsByPredicate([](const FDreamCityPlayRule& Rule) { return Rule.Play == EDreamCityPlay::Open; }))
+		{
+			TSet<FDreamCityId> Held;
+			if (Overrides)
+			{
+				for (const TPair<FDreamCityId, const FDreamCityLotOverride*>& Each : Overrides->LotsById())
+				{
+					Held.Add(Each.Key);
+				}
+				for (const TPair<FDreamCityId, FDreamCityId>& Follows : DreamCity::FollowLots(*Overrides, Out.Layout.Lots))
+				{
+					Held.Add(Follows.Value);
+				}
+			}
+			DreamCity::Play::OpenLots(Out.Layout, City.Definition.Rules, Held, Out.Played);
+		}
 
 		// Lots overridden by hand: another grammar, other lot.* values, or claimed for a building made by hand. An override
 		// whose lot is gone applies to the lot like it that stands where its anchor says it stood, as that lot's own.
@@ -1951,7 +2057,23 @@ namespace DreamCity::Project
 			Settling.Fields = Dressing.Fields;
 			Settling.Classes = City.Definition.Classes;
 			Settling.bKeepRight = City.Definition.bKeepRight;
+			// The cover the rules of play keep along their roads laid first, as anchors the rest gives way to; and once all is
+			// settled, what stands too high where a rule lowers the dressing taken away. Hands come after, at the bake.
+			DreamCity::Play::LayCover(Out.Streets, Out.Layout, City.Definition.Rules, SlotOf, Out.Played);
 			Out.Settled = DreamCity::Settle(Out.Streets, Out.Layout, Settling, SlotOf);
+			DreamCity::Play::CountCover(Out.Streets, City.Definition.Rules, Out.Played);
+			DreamCity::Play::Lower(Out.Streets, City.Definition.Rules, SlotOf, Out.Played);
+			for (int32 Index = 0; Index < City.Definition.Rules.Num(); ++Index)
+			{
+				const FDreamCityPlayRule& Rule = City.Definition.Rules[Index];
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = DreamCity::DctCodes::RulePlayed;
+				Said.Severity = EDreamCityDiagnosticSeverity::Info;
+				Said.File = City.File;
+				Said.Line = Rule.Position.Line;
+				Said.Column = Rule.Position.Column;
+				Said.Message = Out.Played[Index].Summary(Rule);
+			}
 			UE_LOG(LogDreamCity, Display, TEXT("%s (%.2f s)"), *Out.Settled.Summary(), Out.Settled.Seconds);
 			if (Settling.Rules)
 			{

@@ -243,9 +243,9 @@ namespace DreamCity::Dcg
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s is a rule symbol, not a value"), *Expr.Text));
 				}
 				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
-					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist"))
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist") || Expr.Text == TEXT("season"))
 				{
-					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth, dist.Front or scope.size.x"), *Expr.Text));
+					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth, dist.Front, season.Autumn or scope.size.x"), *Expr.Text));
 				}
 				else
 				{
@@ -256,9 +256,9 @@ namespace DreamCity::Dcg
 
 			virtual const TCHAR* MemberRoots() const override
 			{
-				return IR && IR->bCorner ? TEXT("corner, field, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, near, dist, scope and Kit")
-					: IR && IR->bProfile ? TEXT("road, field, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, dist, scope, edge and Kit")
-					: TEXT("lot, field, dist, scope, edge and Kit");
+				return IR && IR->bCorner ? TEXT("corner, field, season, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, season, near, dist, scope and Kit")
+					: IR && IR->bProfile ? TEXT("road, field, season, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, season, dist, scope, edge and Kit")
+					: TEXT("lot, field, season, dist, scope, edge and Kit");
 			}
 
 			virtual int32 CompileMember(const TConstArrayView<FString> Parts, const FSourcePos& Pos, const FAllowed& Allowed, EDim& Dim) override
@@ -327,6 +327,25 @@ namespace DreamCity::Dcg
 					const int32 Node = Emit(EDreamCityExprOp::Field);
 					IR->Expressions[Node].Name = FName(Parts[1]);
 					IR->Expressions[Node].Index = !bWhere ? 0 : Parts[2].Equals(TEXT("max"), ESearchCase::CaseSensitive) ? 1 : 2;
+					return Node;
+				}
+
+				// The season the city is dressed for: season.Autumn 1 in autumn and 0 in any other season, or none. The city's to
+				// say, the same everywhere in it.
+				if (Root.Equals(TEXT("season"), ESearchCase::CaseSensitive))
+				{
+					if (!Allow(Allowed.bLot || Allowed.bRoad || Allowed.bCorner || Allowed.bGore, Pos, TEXT("season.*"), Allowed))
+					{
+						return INDEX_NONE;
+					}
+					if (Parts.Num() != 2 || !DreamCity::Seasons::IsSeason(Parts[1]))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a season is season.Spring, season.Summer, season.Autumn or season.Winter"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::Season);
+					IR->Expressions[Node].Name = DreamCity::Seasons::FieldOf(FName(Parts[1]));
 					return Node;
 				}
 
@@ -2207,6 +2226,48 @@ namespace DreamCity::Dcg
 				FSettleChecker Checker(Settle.Statements, Result.Diagnostics);
 				Checker.Run(IR.Settle);
 			}
+		}
+
+		// A preset is what a city says of itself, kept as written for the city that takes it to read as its own (City.md,
+		// Presets); it shares the names too.
+		for (const FAstPreset& Preset : File.Presets)
+		{
+			if (Preset.Name.IsEmpty())
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::MissingArgument, EDreamCityDiagnosticSeverity::Error, Preset.Pos, TEXT("a preset has a name, as in preset Tokyo { ... }"));
+				continue;
+			}
+			const FName Name(Preset.Name);
+			if (Result.Find(Name) || Result.Presets.ContainsByPredicate([Name](const FDreamCityPresetSource& Each) { return Each.Name == Name; }))
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Preset.Pos,
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables and presets share one set of names"), *Preset.Name));
+				continue;
+			}
+			if (Preset.Statements.Top.IsEmpty() || Preset.BodyEnd < Preset.BodyBegin)
+			{
+				continue;
+			}
+			for (const int32 Child : Preset.Statements.Statements[Preset.Statements.Top[0]].Children)
+			{
+				const Text::FStatement& Statement = Preset.Statements.Statements[Child];
+				const bool bHeld = Statement.Kind == Text::EStatement::Property || (Statement.Kind == Text::EStatement::Declaration && Statement.Keyword == TEXT("field"))
+					|| (Statement.Kind == Text::EStatement::Block && (Statement.Keyword == TEXT("class") || Statement.Keyword == TEXT("surfaces") || Statement.Keyword == TEXT("kit")));
+				if (!bHeld)
+				{
+					AddDiagnostic(Result.Diagnostics, Codes::UnknownArgument, EDreamCityDiagnosticSeverity::Error, Statement.Pos,
+						TEXT("a preset holds what a city says of itself -- its properties, as in Settle = NYC;, its fields, its classes' properties, as in class Arterial { Profile = Boulevard; }, ")
+						TEXT("its surfaces -- and its kits' palettes and colours, as in kit \"@dreamcity/kits/Street\" { palette Paint = { ... }; }"));
+				}
+			}
+			FDreamCityPresetSource& Out = Result.Presets.AddDefaulted_GetRef();
+			Out.Name = Name;
+			Out.Text = FString(Source.Mid(Preset.BodyBegin, Preset.BodyEnd - Preset.BodyBegin));
+			Out.File = FileName;
+			const FSourcePos Body = Lines.At(Preset.BodyBegin);
+			Out.Line = Body.Line;
+			Out.Column = Body.Column;
+			Result.GrammarPositions.Add(Name, { Preset.Pos.Line, Preset.Pos.Column });
 		}
 
 		Result.Diagnostics.StableSort([](const FDreamCityDiagnostic& A, const FDreamCityDiagnostic& B)

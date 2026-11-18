@@ -292,7 +292,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)), `Settle = Name` (the settle table its dressing is settled by: [below](#settling)); `area Name = shape`; one `network`; `district`s; one `surfaces` |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)), `Settle = Name` (the settle table its dressing is settled by: [below](#settling)), `Preset = Name` (the preset it takes what it does not say itself from: [below](#presets)), `Season = Spring | Summer | Autumn | Winter` (the season it is dressed for: [below](#seasons)), `DropHidden = true` (the bake leaves out what no one can see: [Project.md](Project.md#auditing-a-city)); `area Name = shape`; one `network`; `district`s; one `surfaces`; `rule`s of play ([below](#rules-of-play)) |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane`, `MarkingYellow`, `BikeLane`, `ColourPaving`, `Tactile`, `Hump`, `LightPanel`, `HumpYellow` -- as `"path"` or `material("path", Tile = 4m)`; the plugin's own for the paint are decals ([Roads.md](Roads.md#paint----dreamcityroadpaint)) |
 | `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `roundabout Name { ... }` ([below](#roundabouts)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Guides` (`true`, dashed guide lines through its junctions for the lanes turning across the oncoming: [Roads.md](Roads.md)), `Midblock` (a length: a crossing over its roads every so far between their junctions, 10 m at the least: [Roads.md](Roads.md)), `CentreLine` (`White`, `Yellow`, `DoubleYellow` or `Dashed`: how its centre line is painted, [Roads.md](Roads.md)), `LaneLine` (`Solid` or `Dashed`, broken but for the last 30 m before a stop line: the lines between its lanes, [Roads.md](Roads.md)), `EdgeLine` and `BikeLane` (lengths: a white line that far in from each kerb, a shoulder outside it, and a painted lane for bicycles inside that, [Roads.md](Roads.md)), `Diamonds` (`true`, a diamond in each lane before a crossing it comes to: [Roads.md](Roads.md)), `JunctionPaving` (`true`, the junctions its roads come into paved in colour: [Roads.md](Roads.md)), `Channelize` (`true`, what no traffic crosses of the junctions its roads come into hatched in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `Tactile` (a length: tactile paving on its sidewalks, a guiding strip that far in from the kerb and tiles warning of each crossing: [Roads.md](Roads.md)), `Humps` (`true`, a hump across its carriageway before each stop line: [Roads.md](Roads.md)), `NoParking` (`Solid` or `Dashed`: a yellow line along each kerb of its roads nobody parks by, [Roads.md](Roads.md)), `KeepClear` (`Grid` or `Cross`: a box in the middle of the junctions its roads come into nobody stops in, painted in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `CornerPosts` (`true`, a row of short posts along the kerb round the corners of those junctions, where their corner profile stands them: [Grammar.md](Grammar.md#corner-profiles)), `Directions` (`true`, a sign before each junction its roads come into showing which way leads where: [Grammar.md](Grammar.md#direction-signs)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below), `Gores` (the gore profile the gores where its roads part are dressed with: below), and a value for each of the city's fields |
@@ -1158,6 +1158,80 @@ stops', not the open ground's -- kept clear of every driveway and of the stretch
 ground's clear of what is over the street; each piece measured by its slot's box and each point where it is, whatever
 footprint its terminal gave. A piece tagged `decal` is a decal under it too (`DreamCity.Settle.ACityWithoutATableIsAsItWas`).
 
+### Presets
+
+A preset is a way of dressing a city -- Tokyo's, New York's -- that a city takes in one line, `Preset = Tokyo;`, and says
+again whatever it would have otherwise. It is written beside the grammars, profiles and settle tables of a `.dcg`, shares their
+names and is imported as they are; its statements are a city's, of what the city says of itself:
+
+```text
+preset Tokyo
+{
+    Drive  = Left;
+    Settle = EastAsia;
+    field Upkeep = amount(Default = 0.95);
+    class Arterial  { Profile = Boulevard; Corners = StreetCorner; }
+    kit "@dreamcity/kits/Street" { palette Paint = { "/DreamCity/Kits/Materials/MI_Paint" }; }
+}
+```
+
+-- its properties (`Settle`, `Drive`, `Kerb`, `PlazaGrammar`, ...), its fields, its classes' properties, its `surfaces`, and the
+palettes and colours of the kits it draws with. Anything else in one is an error (`DCG2004`). A project compile writes it into
+the city's text where the city says none of it (`DreamCity::Dct::WithPreset`) and compiles that: each property the city does
+not give and each field it does not declare before its closing brace, its `surfaces` where it has none, and into each of the
+city's classes, and its `surfaces`, each property of the preset's of that name the city's does not give. A class the city does
+not have takes nothing from it -- a road class is the city's to make. What the city says itself always stands. So a city that
+takes a preset is the city that writes by hand what it takes, to the bit (`DreamCity.Preset.ACityThatTakesAPresetIsTheCityThatWritesItByHand`);
+and what is wrong with what the preset wrote is said at the preset's own lines. A kit's palettes and colours the preset gives
+are drawn instead of the kit's own of those names for this city alone, the kit the city keeps drawn so. A preset no import holds
+is said, and the city takes none (`DCT2098`, a warning), as is a kit, a palette or a colour it gives that the city does not draw
+with.
+
+The library's street profiles (`@dreamcity/grammars/Streets.dcg`) hold four: `Tokyo`, `NewYork`, `Beijing` and `Shanghai`
+(`Grammar.md`, Street profiles).
+
+### Rules of play
+
+A game asks things of a city that no district says: that a square stay open, that a street keep cover along it, that nothing
+stand higher than a crouching player where a fight is laid out. A rule of play says one such thing, where it says, by name:
+
+```text
+area Arena = rect(Size = (80m, 60m), Center = (0m, 0m));
+rule Clear  { Area = Arena; Open = true; }
+rule Shelter { Along = Main; Cover = "cover"; Every = 15m; Lay = Bench; Sides = Both; Offset = 60cm; }
+rule Low    { Area = Arena; Lower = 1.2m; Of = ("bench", "bin"); }
+```
+
+| Does | Where | What it does, and when |
+| --- | --- | --- |
+| `Open = true` | `Area`, an area the city declares or a shape | each lot whose footprint lies wholly in it grows nothing: no grammar, no use, no height. It is laid out so before anything grows, so no door opens from it, no way out runs to the street, and what is dressed and settled round it, and the people who walk by, take it for open ground -- a building grown and then taken away would leave its way out kept clear for nothing |
+| `Cover = "<tag>"` | `Along`, a road the network draws by that name | along each side (`Sides`: `Both`, `Right` or `Left`) of each piece of the road a profile dressed, the stretches `Every` long from where the road starts; in each whose middle lies on the piece and that holds no piece tagged so -- by its slot or its rule -- the slot `Lay` of the kit the road's profile draws with is laid in the middle, `Offset` (60 cm) onto the sidewalk from the kerb, facing the road. It is laid as the dressing is gathered, before it is settled, as an anchor: the rest gives way to it, and it moves no farther than a third of its stretch to find room |
+| `Lower = <length>` | `Area`; `Of`, the tags of what it lowers -- none for every piece | once the dressing is settled, each piece of it in the area whose top stands higher than that over its ground -- its origin's rise and its slot's height -- is taken away, with what was said of it for settling |
+
+Each rule acts on what it says alone, in the order written: a stretch's cover, a lot kept open, a piece lowered turn on what
+lies there and nothing else, so a change at one end of the city changes nothing at the other
+(`DreamCity.Play.ACoverRuleLaysCoverWhereAStretchHasNoneTheSameEveryTime`). What it laid is a piece of dressing of its own
+(`EDreamCityDressingSource::Rule`), each piece's identity H(the road, "rule/<name>/<side>/<stretch>"). What a hand changes comes
+after every rule: a lot a hand gave a grammar, claimed, let go of or reshaped is the hand's, and `Open` leaves it as the hand
+changed it (`DreamCity.Play.AnOpenRuleKeepsItsLotsFromGrowingButLeavesAHandsLot`); a hand's piece overrides apply at the bake,
+to what the rules left. What each did is said at the rule (`DCT9002`, info, and `FDreamCityBuiltCity::Played`); a rule that
+does not say one thing to do, or where -- no `Area`, a road the network does not draw, no `Every` or `Lay` -- is `DCT2099`.
+
+### Seasons
+
+`Season = Autumn;` dresses the city for a season: `Spring`, `Summer`, `Autumn` or `Winter`. Its grammars and profiles read it
+as `season.<Season>` -- `season.Autumn` 1 in autumn and 0 in any other season (`Grammar.md`, Expressions) -- so a street can
+strew more leaves in autumn, `Density = ... * (1 + 2 * season.Autumn)`, or pile snow along its kerbs in winter, `Pile when
+season.Winter > 0 -> ...`; and each kit's slot is drawn as it says for the season, another mesh or other materials, never
+placed elsewhere (`Kits.md`, Seasons). The season is a field of the city's, the same everywhere (`DreamCity::Seasons::FieldOf`):
+a lot keeps it with its fields, so a city grown at run time reads what the bake read, and dressing the city for another season
+grows again only the lots whose grammar reads it or whose kit is drawn for it. What reads no season and is drawn for none is
+the same piece in the same place whatever the season; a city that names none is dressed as it always was, its grammars reading
+0 for every season, unsaid (`DreamCity.Season.AnotherSeasonChangesOnlyWhatReadsItOrIsDrawnForIt`).
+
+The weather is not the season's: how wet the city is, how much snow lies on it, how far its puddles have spread, its world
+says at run time, and its materials draw (`Environment.md`, The weather it is drawn in).
+
 ### Dressing open ground
 
 `PlazaGrammar = Gardens;` and `ParkGrammar = Grove;` name grammars the open ground is dressed with: each plaza and square
@@ -1219,6 +1293,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2093 | a profile no import holds, or a grammar and a profile named one for the other (project compile) |
 | | | DCT2094 | a settle table no import holds, a grammar or a profile named as one or one named as a grammar, or a limit it does not declare (warning; project compile) |
 | | | DCT2095 | a district's or a landmark's `Yard` names no yard grammar, or lots are to be built with a yard grammar (project compile) |
+| | | DCT2098 | a preset no import holds, or a grammar named as one; a preset's kit the city draws nothing with, or a palette or colour of it the kit does not have (warning; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
@@ -1236,6 +1311,8 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT7003 | a zone covers no ground -- fewer than three points, or points in a line: left out (warning; project compile) |
 | | | DCT7004 | a zone's `Yard` names no yard grammar an import holds: left out (warning; project compile) |
 | | | DCT9001 | what settling the dressing by the city's table kept, moved and left out, and why (info; at `Settle`) |
+| | | DCT2099 | a rule of play that does not say one thing to do, or where: no `Area`, no road drawn by its `Along`, no `Every` or `Lay` |
+| | | DCT9002 | what a rule of play did: the lots it kept open, the cover it found and laid and kept, what it lowered away (info; at the rule) |
 
 Each is said at the line and column it is about. A project compile says `DCT8002` and `DCT8003` at the `import`, or
 at the grammar's `Kit`; `DCT2092` and `DCT2093` where a district, a landmark or a wall first names the grammar;

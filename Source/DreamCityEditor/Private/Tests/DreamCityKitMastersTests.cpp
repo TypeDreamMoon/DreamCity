@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// The plugin's master materials, as committed: each reads the night from the collection by an identity the collection
-// committed with them has. A master made again with a collection made again would otherwise point at a parameter the
+// The plugin's master materials, as committed: each reads the night and the weather from the collection by identities the
+// collection committed with them has. A master made again with a collection made again would otherwise point at a parameter the
 // collection on disk does not have, and fail to compile in the game -- every piece of the kits drawn in the default
 // material -- while the editor's own tests, which never compile it, pass.
 
@@ -15,7 +15,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKitMastersNightTest, "DreamCity.Editor.KitMeshes.EveryMasterReadsTheNightTheCollectionHas",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKitMastersNightTest, "DreamCity.Editor.KitMeshes.EveryMasterReadsWhatTheCollectionHasByItsIdentity",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityKitMastersNightTest::RunTest(const FString& Parameters)
@@ -25,6 +25,7 @@ bool FDreamCityKitMastersNightTest::RunTest(const FString& Parameters)
 	TArray<FAssetData> Assets;
 	Registry.GetAssetsByPath(TEXT("/DreamCity/Materials"), Assets, /*bRecursive=*/true);
 	int32 Read = 0;
+	int32 Nights = 0;
 	for (const FAssetData& Asset : Assets)
 	{
 		const UMaterial* Material = Asset.IsInstanceOf(UMaterial::StaticClass()) ? Cast<UMaterial>(Asset.GetAsset()) : nullptr;
@@ -34,19 +35,20 @@ bool FDreamCityKitMastersNightTest::RunTest(const FString& Parameters)
 		}
 		for (const UMaterialExpression* Expression : Material->GetExpressions())
 		{
-			const UMaterialExpressionCollectionParameter* Night = Cast<UMaterialExpressionCollectionParameter>(Expression);
-			if (!Night)
+			const UMaterialExpressionCollectionParameter* Parameter = Cast<UMaterialExpressionCollectionParameter>(Expression);
+			if (!Parameter)
 			{
 				continue;
 			}
 			++Read;
 			// Loaded, the expression takes its name from the collection by its identity: None where the collection has none.
-			const FName Found = Night->Collection ? Night->Collection->GetParameterName(Night->ParameterId) : NAME_None;
-			TestEqual(FString::Printf(TEXT("%s reads the night from %s by an identity it has"), *Material->GetName(),
-				Night->Collection ? *Night->Collection->GetName() : TEXT("nothing")), Found, DreamCity::Night::Parameter);
+			const FName Found = Parameter->Collection ? Parameter->Collection->GetParameterName(Parameter->ParameterId) : NAME_None;
+			TestTrue(FString::Printf(TEXT("%s reads %s from %s by an identity it has"), *Material->GetName(), *Parameter->ParameterName.ToString(),
+				Parameter->Collection ? *Parameter->Collection->GetName() : TEXT("nothing")), !Found.IsNone() && Found == Parameter->ParameterName);
+			Nights += Found == DreamCity::Night::Parameter ? 1 : 0;
 		}
 	}
-	TestTrue(FString::Printf(TEXT("the masters that light up at night read it (%d)"), Read), Read >= 2);
+	TestTrue(FString::Printf(TEXT("the masters that light up at night read it (%d of %d)"), Nights, Read), Nights >= 2);
 	return true;
 }
 

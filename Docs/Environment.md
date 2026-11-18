@@ -42,6 +42,29 @@ and `CityGroundHeight` (cm, 0 where the city draws none); then, as it is asked:
 It runs at run time too, on any thread, the environment taken from the asset as it was when the graph started: a city
 baked again while the graph runs does not change under it.
 
+## The weather it is drawn in
+
+A city is drawn in whatever weather its world is in, read by the library's materials from the collection they read the night
+from, `/DreamCity/Materials/MPC_DreamCity` (`Runtime.md`, By night): three scalars, each 0 to 1 and 0 -- dry and clear --
+unless something sets them (`DreamCity::Weather`, `DreamCityWeather.h`).
+
+| | |
+| --- | --- |
+| `Wetness` | how wet what lies open to the sky is: all of what faces up, half of a wall, none of what faces down -- darker by `WetDarken` (0.6 at the most) and smoother, and glossy under a film of water, in sheets, where it faces up; the streets' paint and the ground's decals as smooth as the wet carriageway |
+| `Snow` | how much snow lies on what faces up: the flattest first -- none steeper than about 52 degrees, so a steep roof sheds it -- in drifts some metres across, coming on slowly enough to see all the way (flat ground patchy from about 0.06, white all over from about 0.65), and sooner at the foot of a piece that carries how high it stands (`Kits.md`, Grime); `SnowColour` and rougher; the paint and the decals gone where it lies over the ground |
+| `Puddles` | how far each puddle has spread: from its middle, its deepest part, out towards the edge of the piece laid for it (`Kits.md`, the decal `MI_Puddle`), each as far as a draw of its own, so some fill sooner than others; even full it stops at a ragged line short of that edge and never shows the piece's square |
+
+A surface takes as much of it as its material's `Weathered` says: water none. It is all in the materials, before they are lit:
+nothing a bake keeps changes with it, and with all three at 0 every step is a lerp by nothing, so the city is drawn as it was, to
+the pixel. A puddle spreads only where the dressing laid one -- the library's streets lay them in a gutter where the road lies
+level and the ward is let go (`Library/grammars/Wards.dcg`) -- and none is laid unseen for rain to show.
+
+DreamCity sets none of it of its own and needs no weather of its own: a game's weather sets the collection's three parameters,
+by these names, in its world -- as `UDreamCityWeatherLibrary::SetWeather` does, in Blueprint too, and the console's
+`DreamCity.Weather <Wetness> [Snow] [Puddles]` (`DreamCity.Weather.AWorldsWeatherIsSetInTheCollectionFromCodeAndTheConsole`).
+Each parameter keeps its identity in the collection however often the library's materials are made again, so the masters read
+it by that (`DreamCity.Weather.TheLibrarysMastersReadTheWeatherByItsIdentities`).
+
 ## The landscape under it: Write To Landscape
 
 A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves
