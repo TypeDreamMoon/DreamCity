@@ -37,6 +37,12 @@
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryWriter.h"
 
+namespace DreamCityProjectWords
+{
+	TAutoConsoleVariable<bool> CVarWordAtlas(TEXT("DreamCity.WordAtlas"), true,
+		TEXT("Lay out a city's signs' and ads' words in its atlas of words (City.md, The atlas of words); false writes them all as triangles, as a city baked before atlases."));
+}
+
 namespace DreamCityProjectPrivate
 {
 	class FDiskFiles final : public IDreamCityTextFiles
@@ -2522,6 +2528,15 @@ namespace DreamCity::Project
 	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)
 	{
 		using DreamCity::Words::FWord;
+		// Its words as triangles, as a city baked before there were atlases: for setting the two side by side.
+		if (!DreamCityProjectWords::CVarWordAtlas.GetValueOnAnyThread())
+		{
+			if (OutMaterials)
+			{
+				OutMaterials->Reset();
+			}
+			return DreamCity::Words::FAtlas();
+		}
 		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
 		const TArray<FDreamCityAdverts> Tables = AdvertsOf(City, Brands);
 		const TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Built.Layout);

@@ -485,6 +485,17 @@ bool FDreamCityWordsLeftTest::RunTest(const FString& Parameters)
 	}
 	const TArray<FDreamCitySurfaceMesh> Baked = Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; });
 	TestTrue(TEXT("grown again, the bake's"), DreamCityTests::SameSurfaces(Surfaces, Baked));
+
+	// With DreamCity.WordAtlas false, its words all triangles, as a city baked before atlases.
+	IConsoleVariable* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.WordAtlas"));
+	if (TestNotNull(TEXT("the switch"), Switch))
+	{
+		Switch->Set(false);
+		const FDreamCityBuiltCity Glyphs = DreamCity::Project::BuildCity(Compiled);
+		Switch->Set(true);
+		TestTrue(TEXT("switched off, no atlas"), Glyphs.Words.Cells.IsEmpty() && Glyphs.Words.Left.IsEmpty() && Glyphs.WordMaterials.IsEmpty()
+			&& !Glyphs.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::DctCodes::WordsLeft; }));
+	}
 	return true;
 }
 

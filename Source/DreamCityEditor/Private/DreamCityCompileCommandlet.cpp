@@ -275,6 +275,14 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FDreamCityCompiledCity City;
 	FDreamCityBuiltCity Built;
 	const bool bOffline = FParse::Param(*Params, TEXT("Offline"));
+	// -NoWordAtlas writes its words as triangles, as a city baked before atlases (DreamCity.WordAtlas): to set the two side by side.
+	if (FParse::Param(*Params, TEXT("NoWordAtlas")))
+	{
+		if (IConsoleVariable* Atlas = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.WordAtlas")))
+		{
+			Atlas->Set(false);
+		}
+	}
 	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline, nullptr, Placed))
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
