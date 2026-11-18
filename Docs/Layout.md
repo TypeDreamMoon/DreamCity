@@ -102,7 +102,14 @@ shorter, then the larger identity.
 
 `Straighten`, `Smooth` and `Realign` never make a road cross another: a node, a run or a bend whose move would is left
 where it was (a bend is tried at half its turn first), and said. Merging near junctions gathers roads that met apart,
-so when it merges any, `MinAngle`, `Realign` and `Conform` run once more on what it made. Where the design says little, these are the readings chosen, each the one that changes least:
+so when it merges any, `MinAngle`, `Realign` and `Conform` run once more on what it made. It merges across a road too:
+where the streets of the blocks either side of an arterial end on it a few metres apart, the two T junctions become one
+crossing, the streets aligned, at their middle (a merged junction stands at the centroid of its highest-class sites,
+`Roads.md`) -- so each street's end moves half the way to the other's, and where a district's street ends there turns on
+whether and where the district across the road has one. A change to one side's streets moves the other's at such a
+crossing: the blocks with a corner there, and, the street there now running another way, those at the junction at its
+other end where that is shaped otherwise for it -- and only those (`DreamCity.City.ALandmarkStandsOnItsOwnGround`). Where the
+design says little, these are the readings chosen, each the one that changes least:
 
 - `MinAngle` leaves a road out rather than merging the two: merging would make one road of two identities.
 - `MinLength` is the length below which a dead end goes, as the design's example `RemoveLeaves(MinLength = 40m)` keeps
