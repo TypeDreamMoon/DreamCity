@@ -906,6 +906,36 @@ namespace DreamCity::Dct
 								City->BrandsPosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("Adverts"))
+						{
+							// The adverts tables its faces' pictures are of: one, or several in a tuple.
+							const FAstExpr* Expr = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+							TArray<FName> Tables;
+							bool bNames = Expr != nullptr;
+							if (Expr && Expr->Kind == EAstExpr::Tuple)
+							{
+								for (const int32 Named : Expr->Children)
+								{
+									const FAstExpr& Item = ExprAt(Named);
+									bNames &= Item.Kind == EAstExpr::Name && !Item.Text.IsEmpty();
+									Tables.AddUnique(FName(Item.Text));
+								}
+							}
+							else if (Expr)
+							{
+								bNames = Expr->Kind == EAstExpr::Name && !Expr->Text.IsEmpty();
+								Tables.Add(FName(Expr->Text));
+							}
+							if (!bNames || Tables.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Adverts names adverts tables, as in Adverts = TownAds or Adverts = (TownAds, TownAds2)"));
+							}
+							else
+							{
+								City->Adverts = MoveTemp(Tables);
+								City->AdvertsPosition = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("Kerb"))
 						{
 							// How high the sidewalks stand above the carriageways: up to a step's height.
@@ -956,7 +986,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Preset, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 

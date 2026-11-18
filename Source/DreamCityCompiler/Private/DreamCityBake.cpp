@@ -546,6 +546,16 @@ namespace DreamCity::Project
 		// The brands its shops are of: its brands table's, what their signs say.
 		const FDreamCityGrammarIR* BrandsTable = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
 		const TArray<FDreamCityBrand> Brands = BrandsTable && BrandsTable->bBrands ? BrandsTable->Brands : TArray<FDreamCityBrand>();
+		// The pictures its faces show: its adverts tables', in the order it names them, those of its own brands table alone.
+		TArray<FDreamCityAdverts> Adverts;
+		for (const FName Name : City.Definition.Adverts)
+		{
+			const FDreamCityGrammarIR* Table = City.Grammars.Find(Name);
+			if (Table && Table->bAdverts && !Brands.IsEmpty() && Table->Adverts.Brands == City.Definition.Brands)
+			{
+				Adverts.Add(Table->Adverts);
+			}
+		}
 		// The words the signs are written with: the city's, and each district's that gives its own.
 		TArray<FDreamCitySignWords> SignWords;
 		if (!City.Definition.SignWords.IsEmpty())
@@ -974,6 +984,7 @@ namespace DreamCity::Project
 		}
 		Out.Expansion.SignWords = MoveTemp(SignWords);
 		Out.Expansion.Brands = Brands;
+		Out.Expansion.Adverts = Adverts;
 		Out.Expansion.Sort();
 		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground
 		// taken out of the lots' pieces and the dressing's, and kept by identity, so that a lot grown again lays none of it

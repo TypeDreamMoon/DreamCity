@@ -671,6 +671,11 @@ struct FDreamCityDefinition
 	FName Brands;
 	FDreamCitySourcePosition BrandsPosition;
 
+	/** The adverts tables the pictures on its faces marked point("ad") are of (Adverts; City.md, Adverts): tables its imports
+	 *  hold, in the order it names them; none for no pictures. */
+	TArray<FName> Adverts;
+	FDreamCitySourcePosition AdvertsPosition;
+
 	/** The preset the city takes what it does not say itself from (Preset; City.md, Presets): one its imports hold. Read where
 	 *  the city is compiled with its imports, which write the preset into the city; none for none. */
 	FName Preset;

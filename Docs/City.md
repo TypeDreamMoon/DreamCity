@@ -1216,6 +1216,21 @@ warning), and the city's shops are of no brand; a table named as a district's, a
 (`DCT2096`). What a district's `Shops` names that no brand of the table sells is said at it (`DCT2097`, a warning), and a
 chain's `Limit` the city's settle table does not declare at its `Brands` (`DCT2094`, a warning), which then holds nothing.
 
+### Adverts
+
+A city shows advertisements -- a poster in a shelter's lightbox, on a wall or a column, a billboard -- where its grammars and
+profiles mark a face for one, and its pictures are those of the adverts tables it names: `Adverts = TownAds;`, or several,
+`Adverts = (TownAds, TownAds2);`, tables its imports hold (Grammar.md, Adverts tables), each the pictures of one atlas, each
+picture a brand's of its brands table. The city keeps them in the order it names them, those of its own `Brands` alone -- an
+ad's words are its brand's -- with the asset, so a city grown at run time shows what the bake showed
+(`FDreamCityExpansion::Adverts`).
+
+An `Adverts` that names a table no import holds, or a grammar, a profile, a settle table or a brands table, is said at it
+(`DCT2101`, a warning), and none of its pictures is shown; a table named as a district's, a landmark's or a wall's grammar is
+an error (`DCT2101`). A table of another brands table than the city's `Brands`, or a city with none, and an ad of a brand its
+brands table has not, are said at it (`DCT2102`, a warning), and are not shown
+(`DreamCity.Adverts.ACityNamesItsTablesAndTheirBrandsMustBeItsOwn`).
+
 ### Presets
 
 A preset is a way of dressing a city -- Tokyo's, New York's -- that a city takes in one line, `Preset = Tokyo;`, and says
@@ -1361,6 +1376,8 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2097 | a district's `Shops` names what no brand of the city's table sells (warning; project compile) |
 | | | DCT2098 | a preset no import holds, or a grammar named as one; a preset's kit the city draws nothing with, or a palette or colour of it the kit does not have (warning; project compile) |
 | | | DCT2100 | a grammar lots are built with reads `near.*` or `vista`, which a building reads as nothing near, being built before the city knows its ways out (warning, project compile) |
+| | | DCT2101 | an adverts table no import holds, a grammar, a profile, a settle table or a brands table named as one (warning), or one named as a grammar (project compile) |
+| | | DCT2102 | an adverts table of another brands table than the city's `Brands`, or an ad of no brand of it (warning; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

@@ -1392,6 +1392,12 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is a brands table, which a city names as its Brands; a district, a landmark or a wall names a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (Grammar->bAdverts)
+			{
+				Report(Out.Diagnostics, AdvertsNotFound, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is an adverts table, which a city names as its Adverts; a district, a landmark or a wall names a grammar"), *Name.ToString()),
+					NamedAt[Name]);
+			}
 			else if (Grammar->bYard)
 			{
 				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
@@ -1491,6 +1497,45 @@ namespace DreamCity::Project
 							Out.Definition.BrandsPosition);
 					}
 				}
+			}
+		}
+
+		// The adverts tables the city names, their brands the city's own: an ad of another table's brand has no word to write.
+		for (const FName Name : Out.Definition.Adverts)
+		{
+			const FDreamCityGrammarIR* Table = Out.Grammars.Find(Name);
+			if (!Table || !Table->bAdverts)
+			{
+				Report(Out.Diagnostics, AdvertsNotFound, EDreamCityDiagnosticSeverity::Warning, File, !Table
+					? FString::Printf(TEXT("no import holds adverts table %s: none of its pictures is shown"), *Name.ToString())
+					: FString::Printf(TEXT("%s is a %s, not an adverts table: none of its pictures is shown"), *Name.ToString(),
+						Table->bSettle ? TEXT("settle table") : Table->bBrands ? TEXT("brands table") : Table->bProfile ? TEXT("profile") : TEXT("grammar")),
+					Out.Definition.AdvertsPosition);
+				continue;
+			}
+			const FDreamCityGrammarIR* Brands = Out.Definition.Brands.IsNone() ? nullptr : Out.Grammars.Find(Out.Definition.Brands);
+			if (Table->Adverts.Brands != Out.Definition.Brands || !Brands || !Brands->bBrands)
+			{
+				Report(Out.Diagnostics, AdvertOfNoBrand, EDreamCityDiagnosticSeverity::Warning, File, Out.Definition.Brands.IsNone()
+					? FString::Printf(TEXT("adverts table %s is of brands table %s, and the city's shops are of none: none of its pictures is shown"), *Name.ToString(), *Table->Adverts.Brands.ToString())
+					: FString::Printf(TEXT("adverts table %s is of brands table %s, not the city's %s: none of its pictures is shown"), *Name.ToString(),
+						*Table->Adverts.Brands.ToString(), *Out.Definition.Brands.ToString()),
+					Out.Definition.AdvertsPosition);
+				continue;
+			}
+			TArray<FString> Strangers;
+			for (const FDreamCityAd& Ad : Table->Adverts.Ads)
+			{
+				if (!Brands->Brands.ContainsByPredicate([&Ad](const FDreamCityBrand& Brand) { return Brand.Name == Ad.Brand; }))
+				{
+					Strangers.AddUnique(Ad.Brand.ToString());
+				}
+			}
+			for (const FString& Stranger : Strangers)
+			{
+				Report(Out.Diagnostics, AdvertOfNoBrand, EDreamCityDiagnosticSeverity::Warning, File,
+					FString::Printf(TEXT("adverts table %s has an ad of %s, which is no brand of %s: it is not shown"), *Name.ToString(), *Stranger, *Out.Definition.Brands.ToString()),
+					Out.Definition.AdvertsPosition);
 			}
 		}
 

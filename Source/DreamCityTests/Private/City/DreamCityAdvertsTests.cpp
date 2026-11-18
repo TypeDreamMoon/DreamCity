@@ -2,9 +2,14 @@
 
 // A city's advertisements (City.md, Adverts): an adverts table read and its mistakes said.
 
+#include "DreamCityData.h"
 #include "DreamCityDcgCompiler.h"
+#include "DreamCityDctCodes.h"
 #include "DreamCityGrammarCodes.h"
+#include "DreamCityProject.h"
+#include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -30,6 +35,29 @@ namespace DreamCityAdvertsTests
 	FString With(const TCHAR* Ad)
 	{
 		return FString::Printf(TEXT("adverts T { Brands = Town; Atlas = \"/Game/T\"; Grid = (8, 4); %s }"), Ad);
+	}
+
+	/** The brands the tables' pictures are of. */
+	const FString Brands = FString(TEXT("brands Town\n{\n"))
+		+ TEXT("    brand Lumen { Category = Cafe; Colour = \"#A88452\"; Font = Bold; }\n")
+		+ TEXT("    brand Hana  { Word = \"花ノ灯\"; Category = Florist; Colour = \"#A07A86\"; Font = CJK; }\n")
+		+ TEXT("}\n");
+
+	/** TownAds; OtherAds, of another brands table; OddAds, with an ad of a brand Town has not. */
+	const FString MoreTables = FString(TEXT("adverts OtherAds { Brands = Elsewhere; Atlas = \"/Game/O\"; Grid = (2, 1); ad Lumen { Cells = (0); } }\n"))
+		+ TEXT("adverts OddAds { Brands = Town; Atlas = \"/Game/D\"; Grid = (2, 1); ad Lumen { Cells = (0); } ad Nobody { Cells = (1); } }\n");
+
+	/** The small town, of Town's brands, its city saying CityLines. */
+	DreamCityTests::FFileTable AdFiles(const FString& CityLines)
+	{
+		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+		FString& City = Files.Texts[TEXT("Cities/Small.dct")];
+		City = City.Replace(TEXT("import \"@dreamcity/grammars/Box.dcg\";"),
+			TEXT("import \"@dreamcity/grammars/Box.dcg\";\nimport \"@dreamcity/grammars/Town.dcg\";\nimport \"@dreamcity/grammars/Ads.dcg\";"));
+		City = City.Replace(TEXT("    Boundary = rect("), *(CityLines + TEXT("    Boundary = rect(")));
+		Files.Texts.Add(TEXT("Lib/grammars/Town.dcg"), Brands);
+		Files.Texts.Add(TEXT("Lib/grammars/Ads.dcg"), Table + MoreTables);
+		return Files;
 	}
 }
 
@@ -78,6 +106,42 @@ bool FDreamCityAdvertsTableTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no brands, no atlas, no grid"), Count(Said(TEXT("adverts T { ad A { Cells = (0); } }")), MissingArgument), 3);
 	TestEqual(TEXT("a table with no name"), Count(Said(TEXT("adverts { Brands = Town; Atlas = \"/Game/T\"; Grid = (1, 1); }")), MissingArgument), 1);
 	TestEqual(TEXT("a name a brands table has"), Count(Said(FString(TEXT("brands Town { brand A { Category = Cafe; } }\n")) + TEXT("adverts Town { Brands = Town; Atlas = \"/Game/T\"; Grid = (1, 1); }")), DuplicateName), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdvertsCityTest, "DreamCity.Adverts.ACityNamesItsTablesAndTheirBrandsMustBeItsOwn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAdvertsCityTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::DctCodes;
+	const auto Compiled = [](const DreamCityTests::FFileTable& Files) { return DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files)); };
+	const auto Said = [&Compiled](const FString& CityLines, const TCHAR* Code) { return Count(Compiled(AdFiles(CityLines)).Diagnostics, Code); };
+
+	const FDreamCityCompiledCity City = Compiled(AdFiles(TEXT("    Brands = Town;\n    Adverts = (TownAds, OtherAds);\n")));
+	TestEqual(TEXT("a table of its brands, nothing said of it"), Count(City.Diagnostics, AdvertsNotFound), 0);
+	TestEqual(TEXT("a table of another brands table said"), Count(City.Diagnostics, AdvertOfNoBrand), 1);
+	TestTrue(TEXT("the tables in the order named"), City.Definition.Adverts == TArray<FName>({ TEXT("TownAds"), TEXT("OtherAds") }));
+	if (TestFalse(TEXT("compiles"), City.HasErrors()))
+	{
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>());
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+		TestTrue(TEXT("the asset keeps its own brands' table alone"), Data->Expansion.Adverts.Num() == 1 && Data->Expansion.Adverts[0].Atlas == TEXT("/Game/Ads/T_Ads")
+			&& Data->Expansion.Adverts[0].Ads.Num() == 3);
+	}
+
+	TestEqual(TEXT("a table no import holds"), Said(TEXT("    Brands = Town;\n    Adverts = Nowhere;\n"), AdvertsNotFound), 1);
+	TestEqual(TEXT("a brands table named as one"), Said(TEXT("    Brands = Town;\n    Adverts = Town;\n"), AdvertsNotFound), 1);
+	TestEqual(TEXT("a city of no brands"), Said(TEXT("    Adverts = TownAds;\n"), AdvertOfNoBrand), 1);
+	TestEqual(TEXT("an ad of a brand the city has not"), Said(TEXT("    Brands = Town;\n    Adverts = OddAds;\n"), AdvertOfNoBrand), 1);
+	TestEqual(TEXT("anything but names"), Count(Compiled(AdFiles(TEXT("    Adverts = 3;\n"))).Diagnostics, TEXT("DCT2006")), 1);
+	DreamCityTests::FFileTable Built = AdFiles(TEXT("    Brands = Town;\n"));
+	Built.Texts[TEXT("Cities/Small.dct")] = Built.Texts[TEXT("Cities/Small.dct")].Replace(TEXT("        Grammar = Box;"), TEXT("        Grammar = TownAds;"));
+	TestTrue(TEXT("a table named for a grammar"), Compiled(Built).Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each)
+	{
+		return Each.Code == AdvertsNotFound && Each.Severity == EDreamCityDiagnosticSeverity::Error;
+	}));
 	return true;
 }
 

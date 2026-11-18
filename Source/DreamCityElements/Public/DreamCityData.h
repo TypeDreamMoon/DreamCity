@@ -414,6 +414,11 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FDreamCityBrand> Brands;
 
+	/** The pictures shown on the faces marked point("ad"), the adverts tables the city names (Adverts) in their order, those of
+	 *  its brands table alone (DreamCity::Adverts). Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityAdverts> Adverts;
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;
