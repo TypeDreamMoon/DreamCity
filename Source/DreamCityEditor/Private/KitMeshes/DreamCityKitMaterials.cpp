@@ -565,11 +565,11 @@ namespace DreamCity::KitMeshes
 		Night.Id = FGuid(0x4E696768, 0x74447265, 0x616D4369, 0x74790001);
 		Night.DefaultValue = 0.0f;
 		// The weather, dry and clear unless something sets it (DreamCity::Weather), each the same identity every time too.
-		for (const FName Name : { DreamCity::Weather::Wetness, DreamCity::Weather::Snow, DreamCity::Weather::Puddles })
+		for (const FName Parameter : { DreamCity::Weather::Wetness, DreamCity::Weather::Snow, DreamCity::Weather::Puddles })
 		{
 			FCollectionScalarParameter& Weather = Parameters->ScalarParameters.AddDefaulted_GetRef();
-			Weather.ParameterName = Name;
-			Weather.Id = DreamCity::Weather::ParameterId(Name);
+			Weather.ParameterName = Parameter;
+			Weather.Id = DreamCity::Weather::ParameterId(Parameter);
 			Weather.DefaultValue = 0.0f;
 		}
 		// And the hour, as the night is worked out from (DreamCity::Night::FromHour): noon unless a city says.

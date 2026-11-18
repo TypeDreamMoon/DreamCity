@@ -649,7 +649,9 @@ splines are compiled again, as for any change to them (`Project.md`, Following t
 back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
 
 - **Where** asks a block (or a patch) and is a condition; `else`, or no `Where`, takes everything. A district after an
-  `else` is never chosen (a warning), and likewise a patch.
+  `else` is never chosen (a warning), and likewise a patch. So is one whose `Where` holds in none of the city's blocks and
+  that no zone names, or a patch none of its patchwork's patches takes -- which the compile cannot tell, and the build
+  says, at the district or patch (`DCT2020` both; `DreamCity.City.Project.ADistrictOrPatchNoBlockTakesIsSaidAtIt`).
 - **Weight**, a patch's alone, is a share: where the patch's `Where` holds, it takes the patch with that chance, drawn
   from a stream of the patch's own (`H(seed, patch seed, "weight/<name>")`), and otherwise the next patch is asked. A
   patch with a `Weight` and no `Where` is not the `else`: `patch Park { Weight = 6%; }` before the `else` makes about
@@ -1340,7 +1342,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | --- | --- | --- | --- |
 | DCT1001 | unknown character | DCT2007 | property or argument given twice |
 | DCT1002 | string not closed | DCT2010 | dimensions do not match |
-| DCT1003 | comment not closed | DCT2020 | district or patch never chosen (warning) |
+| DCT1003 | comment not closed | DCT2020 | district or patch never chosen: after an `else`, said when compiled, or taken by no block or patch, said when built (warning) |
 | DCT1004 | malformed number or unknown unit | DCT2040 | not allowed where it stands, or not a fixed value; left out where it is (warning) |
 | DCT1005 | unknown escape | DCT2060 | bad shape: too few points, open where closed |
 | DCT1010 | expected a token | DCT2090 | import not resolved (warning) |

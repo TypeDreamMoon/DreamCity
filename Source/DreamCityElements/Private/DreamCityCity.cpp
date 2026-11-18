@@ -2552,6 +2552,67 @@ namespace DreamCity
 			}
 		}
 
+		// A district whose Where holds in none of the city's blocks, and that no zone names, is never chosen, and nothing of it
+		// is built; so is a patch none of its patchwork's patches takes. The compile says so of one after an else (DCT2020);
+		// which of the rest are is known only now, the blocks found: said here, at the district or patch, by the same code.
+		{
+			TSet<int32> Chosen;
+			for (const int32 District : DistrictOfPrimary)
+			{
+				Chosen.Add(District);
+			}
+			for (const FPatchOf& Of : Patches)
+			{
+				Chosen.Add(Of.District);
+			}
+			const auto SayNeverChosen = [&](const TArray<int32>& Order, const FString& Why)
+			{
+				for (const int32 District : Order)
+				{
+					if (!Definition.Districts.IsValidIndex(District))
+					{
+						continue;
+					}
+					const FDreamCityDistrictRules& Rules = Definition.Districts[District];
+					if (Rules.Where == INDEX_NONE)
+					{
+						// An else: what follows it the compile has said is never chosen.
+						if (Rules.Weight >= 1.0)
+						{
+							break;
+						}
+						continue;
+					}
+					if (!Chosen.Contains(District))
+					{
+						FDreamCityDiagnostic& Diagnostic = Early.AddDefaulted_GetRef();
+						Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+						Diagnostic.Code = TEXT("DCT2020");
+						Diagnostic.Message = FString::Printf(TEXT("%s %s is never chosen: %s"), bPatchOnly[District] ? TEXT("patch") : TEXT("district"), *Rules.Name.ToString(), *Why);
+						Diagnostic.Ids = { Ids[District] };
+					}
+				}
+			};
+			TArray<int32> PrimaryOrder;
+			for (int32 District = 0; District < NumDistricts; ++District)
+			{
+				if (!bPatchOnly[District])
+				{
+					PrimaryOrder.Add(District);
+				}
+			}
+			SayNeverChosen(PrimaryOrder, TEXT("its Where holds in none of the city's blocks, and no zone names it"));
+			// A patchwork's patches, where the patchwork has blocks of its own: one that has none is said itself.
+			for (int32 District = 0; District < NumDistricts; ++District)
+			{
+				const TArray<int32>& Order = Definition.Districts[District].PatchDistricts;
+				if (!Order.IsEmpty() && DistrictOfPrimary.Contains(District))
+				{
+					SayNeverChosen(Order, FString::Printf(TEXT("none of %s's patches takes it, and no zone names it"), *Definition.Districts[District].Name.ToString()));
+				}
+			}
+		}
+
 		// The blocks a patchwork made, each filled as its patch's district says.
 		const auto PatchOf = [&Patches](const int32 PrimaryIndex, const FVector2D& Point) -> const FPatchOf*
 		{
