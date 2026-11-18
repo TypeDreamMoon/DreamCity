@@ -619,7 +619,10 @@ district's character): `Lived`, a collector's profile, lays a gutter along each 
 every 30 m, a puddle where the road lies level, and leaves, paper and butts strewn thicker by the kerb and where the street is
 let go -- oil on each half of the carriageway, thicker before the end its traffic stops at, patches of fresher asphalt where
 the road is old, manholes every 35 m along the whole road and covers in the paving on its 50 cm courses, all measured from
-where the road starts (`road.u`); `Walkup` builds walk-ups on the tower kit, a finer front the better off the ward; and
+where the road starts (`road.u`); `Walkup` builds walk-ups on the tower kit, a finer front the better off the ward, its shop
+fronts and corner piers only on its fronts -- a side, a metre from its neighbour, is window bays from the ground up, for
+no one could see into the slit between two walls' piers, and its back, on the lot's rear line, a plain wall
+(`DreamCity.Library.Wards.AWalkUpsShopFrontsAreOnItsFrontsAndItsFrontsAsTheyWere`); and
 `WornSquare` dresses a square with trees and benches and strews it as it is kept. A ward kept to 1 is clean; a ward let go is
 littered and grimy (`DreamCity.Library.Wards.AWardLetGoIsStrewnAndGrimyAndAKeptOneLiesClean`).
 

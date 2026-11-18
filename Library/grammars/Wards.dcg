@@ -131,15 +131,19 @@ profile Lived(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
 }
 
-// A walk-up of four to six storeys on the tower kit: a shop floor, window storeys and a parapet, a cornice over a front
-// whose ward is well off. How well off its ward is says how fine its front is -- the finer storeys of bays and pilasters
-// the more likely the richer it is -- and its walls and windows are as grimy as its ward is let go.
+// A walk-up of four to six storeys on the tower kit: a shop floor on its fronts, window storeys and a parapet, a cornice
+// over a front whose ward is well off. How well off its ward is says how fine its front is -- the finer storeys of bays
+// and pilasters the more likely the richer it is -- and its walls and windows are as grimy as its ward is let go.
 grammar Walkup(Kit = "@dreamcity/kits/Tower")
 {
     Lot  -> setback(Street = 1m, Sides = 50cm) extrude(6m + clamp(round((lot.height - 6m) / 3.6m), 1, 4) * 3.6m) Mass
     Mass -> { Fine: field.Wealth, Plain: 1 - field.Wealth }
-    Fine  -> comp(Faces) { Front: FineFront  Side: Wall  Back: Wall  Top: Roof }
-    Plain -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: Roof }
+    Fine  -> comp(Faces) { Front: FineFront  Side: Wall  Back: Blank  Top: Roof }
+    Plain -> comp(Faces) { Front: Wall  Side: Wall  Back: Blank  Top: Roof }
+
+    // Its back, built to the lot's rear line -- against the back of the walk-up behind it or onto the block's inside: a plain
+    // wall, as high as the parapet, that no one sees but over a lower neighbour's roof.
+    Blank -> poly(Material = "/DreamCity/Kits/Materials/MI_Wall")
 
     // Its bays and pilasters, the cornice over them: from four storeys up, as many as the walk-up has.
     FineFront when scope.elevation > 50cm || scope.size.y < 16.5m -> Wall
@@ -148,12 +152,17 @@ grammar Walkup(Kit = "@dreamcity/kits/Tower")
     Wall when scope.elevation > 50cm -> split(Y) "[L06]*[L20]"
     Wall -> split(Y) "[L00][L06]*[L20]"
 
-    L00(Size = 480cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
-    L00 -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
+    // Its shop fronts, and the piers at the corners of every storey, only on a front, onto a street or open ground. A side
+    // looks onto a neighbour a metre off, where no one could see into the slit the piers and shop fronts of two walls would
+    // leave between them: it is window bays from the ground up, sunk flush with the wall so that the gap is a metre clear.
+    L00(Size = 480cm) when edge.Front && scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
+    L00 when edge.Front -> split(X) "[L00_FC][L00_FS2]+[L00_LC]"
+    L00 -> mesh(Kit.L06_Window_01, Fit = Tile, Offset = (0, 0, -30cm))
     L02(Size = 360cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L02_FC][L02_LC]"
     L02 -> split(X) "[L02_FC][L02_W1, L02_P]*[L02_W1][L02_LC]"
-    L06(Size = 360cm, Scalable) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L06_FC][L06_LC]"
-    L06 -> split(X) "[L06_FC][L06_W1]+[L06_LC]"
+    L06(Size = 360cm, Scalable) when edge.Front && scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L06_FC][L06_LC]"
+    L06 when edge.Front -> split(X) "[L06_FC][L06_W1]+[L06_LC]"
+    L06 -> mesh(Kit.L06_Window_01, Fit = Tile, Offset = (0, 0, -30cm))
     L10(Size = 300cm) -> split(X, Fit = Pitch) "[L10_Cornice]+"
     L20(Size = 120cm) -> split(X, Fit = Pitch) "[L20_Parapet]+"
 
