@@ -6,12 +6,18 @@
 #include "Core/DreamWorldWidgetComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
-#include "DreamCityNight.h"
+#include "DreamCityScreens.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
-#include "Modules/ModuleManager.h"
+#include "HAL/IConsoleManager.h"
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, DreamCityDreamGUI)
+namespace DreamCityScreensPrivate
+{
+	TAutoConsoleVariable<int32> CVarMax(TEXT("DreamCity.Screens.Max"), -1,
+		TEXT("How many of each city's screens show a page at once; below 0, as its screens component says."));
+	TAutoConsoleVariable<float> CVarReach(TEXT("DreamCity.Screens.Reach"), -1.0f,
+		TEXT("How far off, cm, a city's screen shows a page, fading out as far into it as its component's does; below 0, as the component says."));
+}
 
 UDreamCityScreensComponent::UDreamCityScreensComponent()
 {
@@ -19,48 +25,113 @@ UDreamCityScreensComponent::UDreamCityScreensComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 }
 
-void UDreamCityScreensComponent::Refresh(const FVector& View)
+void UDreamCityScreensComponent::Refresh(const FVector& View, const FVector& Facing)
 {
+	// The screens, in the city's space.
 	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
 	const UDreamCityData* Data = Owner ? Owner->City.Get() : nullptr;
-	TArray<FVector> Places;
-	TArray<const FDreamCityPoint*> Screens;
-	for (const FDreamCityPoint& Point : Data ? Data->Points : TArray<FDreamCityPoint>())
+	TArray<int32> Screens;
+	TArray<FVector> Faces;
+	TArray<FVector> Outs;
+	if (Data && !Widgets.IsEmpty())
 	{
-		if (Point.HasTag(DreamCity::PointTags::Screen) && !Point.Size.IsZero())
+		for (int32 Index = 0; Index < Data->Points.Num(); ++Index)
 		{
-			Places.Add(Point.Location);
-			Screens.Add(&Point);
+			const FDreamCityPoint& Point = Data->Points[Index];
+			if (Point.HasTag(DreamCity::PointTags::Screen) && Point.Size.X > 0.0 && Point.Size.Y > 0.0)
+			{
+				Screens.Add(Index);
+				Faces.Add(Point.Location);
+				Outs.Add(Point.Forward);
+			}
 		}
 	}
-	// The nearest, as the night stands its lights (DreamCity::Night::Nearest).
-	const FTransform& CitySpace = GetOwner() ? GetOwner()->GetActorTransform() : FTransform::Identity;
-	const TArray<int32> Near = Widgets.IsEmpty() ? TArray<int32>() : DreamCity::Night::Nearest(Places, CitySpace.InverseTransformPosition(View), MaxScreens, Reach);
-	while (Pool.Num() < Near.Num())
+	const FTransform CitySpace = GetOwner() ? GetOwner()->GetActorTransform() : FTransform::Identity;
+	const int32 Count = DreamCityScreensPrivate::CVarMax.GetValueOnGameThread() >= 0 ? DreamCityScreensPrivate::CVarMax.GetValueOnGameThread() : MaxScreens;
+	const float HeldReach = DreamCityScreensPrivate::CVarReach.GetValueOnGameThread();
+	const double ReachNow = HeldReach >= 0.0f ? HeldReach : Reach;
+	const double FadeNow = Reach > 0.0f ? FadeFrom / Reach * ReachNow : 0.0;
+	const TArray<DreamCity::Screens::FShown> Chosen = Screens.IsEmpty() ? TArray<DreamCity::Screens::FShown>()
+		: DreamCity::Screens::Choose(Faces, Outs, CitySpace.InverseTransformPosition(View), CitySpace.InverseTransformVectorNoScale(Facing), Count, ReachNow, FadeNow);
+
+	// A screen still shown keeps its widget; the others take the widgets left, one already of the page they show where there
+	// is one, so a widget's tree is built again only when it must be.
+	Showing.SetNum(Pool.Num());
+	TArray<int32> SlotOf;
+	SlotOf.Init(INDEX_NONE, Chosen.Num());
+	TArray<bool> Taken;
+	Taken.Init(false, Pool.Num());
+	const auto PageOf = [this, Data](const int32 Point)
 	{
-		UDreamWorldWidgetComponent* Widget = NewObject<UDreamWorldWidgetComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
-		Widget->SetupAttachment(this);
-		Widget->SetBackend(EDreamWorldWidgetBackend::DreamUIRenderer);
-		Widget->SetUseDesignSize(false);
-		Widget->RegisterComponent();
-		Pool.Add(Widget);
-	}
-	for (int32 Index = 0; Index < Pool.Num(); ++Index)
+		return Widgets[static_cast<int32>(GetTypeHash(Data->Points[Point].Id.Value) % static_cast<uint32>(Widgets.Num()))];
+	};
+	for (int32 Each = 0; Each < Chosen.Num(); ++Each)
 	{
-		UDreamWorldWidgetComponent* Widget = Pool[Index];
-		const bool bOn = Near.IsValidIndex(Index);
-		if (bOn)
+		const int32 Slot = Showing.Find(Screens[Chosen[Each].Screen]);
+		if (Slot != INDEX_NONE)
 		{
-			const FDreamCityPoint& Screen = *Screens[Near[Index]];
-			const FVector At = CitySpace.TransformPosition(Screen.Location + Screen.Forward * 1.0);
-			Widget->SetWorldLocationAndRotation(At, CitySpace.TransformRotation(Screen.Forward.ToOrientationQuat()));
-			Widget->SetWidgetClass(Widgets[static_cast<int32>(GetTypeHash(Screen.Id.Value) % static_cast<uint32>(Widgets.Num()))]);
-			Widget->SetDrawSize(Screen.Size);
-			const double Distance = FVector::Dist(At, View);
-			Widget->SetWidgetOpacity(static_cast<float>(FMath::Clamp((Reach - Distance) / FMath::Max(Reach - FadeFrom, 1.0f), 0.0, 1.0)));
+			SlotOf[Each] = Slot;
+			Taken[Slot] = true;
 		}
-		Widget->SetVisibility(bOn);
 	}
+	for (int32 Each = 0; Each < Chosen.Num(); ++Each)
+	{
+		if (SlotOf[Each] != INDEX_NONE)
+		{
+			continue;
+		}
+		const TSubclassOf<UDreamUserWidget> Page = PageOf(Screens[Chosen[Each].Screen]);
+		int32 Free = INDEX_NONE;
+		for (int32 Slot = 0; Slot < Pool.Num(); ++Slot)
+		{
+			if (!Taken[Slot] && (Free == INDEX_NONE || Pool[Slot]->GetWidgetClass() == Page))
+			{
+				Free = Slot;
+			}
+		}
+		if (Free == INDEX_NONE)
+		{
+			UDreamWorldWidgetComponent* Widget = NewObject<UDreamWorldWidgetComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
+			Widget->SetupAttachment(this);
+			Widget->SetBackend(EDreamWorldWidgetBackend::DreamUIRenderer);
+			Widget->SetUseDesignSize(false);
+			Widget->RegisterComponent();
+			Free = Pool.Add(Widget);
+			Showing.Add(INDEX_NONE);
+			Taken.Add(false);
+		}
+		SlotOf[Each] = Free;
+		Taken[Free] = true;
+	}
+	for (int32 Slot = 0; Slot < Pool.Num(); ++Slot)
+	{
+		if (!Taken[Slot])
+		{
+			Showing[Slot] = INDEX_NONE;
+			Pool[Slot]->SetWidgetVisible(false);
+		}
+	}
+	for (int32 Each = 0; Each < Chosen.Num(); ++Each)
+	{
+		UDreamWorldWidgetComponent* Widget = Pool[SlotOf[Each]];
+		const int32 Point = Screens[Chosen[Each].Screen];
+		const FDreamCityPoint& Screen = Data->Points[Point];
+		Showing[SlotOf[Each]] = Point;
+		Widget->SetWorldTransform(DreamCity::Screens::Placement(Screen.Location, Screen.Forward, 1.0 / Density) * CitySpace);
+		const TSubclassOf<UDreamUserWidget> Page = PageOf(Point);
+		if (Widget->GetWidgetClass() != Page)
+		{
+			Widget->SetWidgetClass(Page);
+		}
+		const FVector2D Size = Screen.Size * Density;
+		if (!Widget->GetDrawSize().Equals(Size, 0.01))
+		{
+			Widget->SetDrawSize(Size);
+		}
+		Widget->SetWidgetOpacity(Chosen[Each].Opacity);
+		Widget->SetWidgetVisible(true);
+	}
+	Shown = Chosen.Num();
 }
 
 void UDreamCityScreensComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -79,9 +150,9 @@ void UDreamCityScreensComponent::TickComponent(const float DeltaTime, const ELev
 		return;
 	}
 	FVector View;
-	FRotator Ignored;
-	Player->GetPlayerViewPoint(View, Ignored);
-	Refresh(View);
+	FRotator Looking;
+	Player->GetPlayerViewPoint(View, Looking);
+	Refresh(View, Looking.Vector());
 }
 
 void UDreamCityScreensComponent::OnUnregister()
@@ -94,5 +165,7 @@ void UDreamCityScreensComponent::OnUnregister()
 		}
 	}
 	Pool.Reset();
+	Showing.Reset();
+	Shown = 0;
 	Super::OnUnregister();
 }
