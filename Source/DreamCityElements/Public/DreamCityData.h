@@ -554,6 +554,9 @@ namespace DreamCity::PointTags
 	/** A screen's face, point("screen", Size = (w, h)): where a game may draw a live picture over the screen the kit draws,
 	 *  its middle at the point, facing its way, as big as its Size (FDreamCityPoint::Size; Extras/DreamCityDreamGUI). */
 	inline const FName Screen(TEXT("screen"));
+	/** An advertisement's face, point("ad", Size = (w, h)): a picture of the city's adverts tables is shown there, its brand's
+	 *  words written over it (DreamCity::Adverts; Grammar::AdTag). */
+	inline const FName Ad(TEXT("ad"));
 	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
 	 *  and keeps no point there (DreamCity::Lettering). */
 	inline const FName Name(TEXT("name"));

@@ -127,7 +127,8 @@ namespace DreamCity::Places
 {
 	/**
 	 * The tags of a point of the asset that is no place to go to, whatever else it says: a rail along a kerb (barrier), a
-	 * signal head (signal), a lamp (light) -- a street's, or one over a shop's front -- and a screen's face (screen). A feature
+	 * signal head (signal), a lamp (light) -- a street's, or one over a shop's front -- a screen's face (screen) and an
+	 * advertisement's (ad). A feature
 	 * that marks a point for anything but people and vehicles to go to adds its tag here (Runtime.md, What the asset keeps).
 	 */
 	DREAMCITYAGENTS_API TConstArrayView<FName> NotPlaces();

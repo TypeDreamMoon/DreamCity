@@ -3526,6 +3526,9 @@ namespace DreamCityGrammarVMPrivate
 				Point.Size = Size;
 				Point.Word = Word;
 				Point.Material = Material;
+				Point.Ad = Terminal.Ad;
+				Point.AdBrand = Terminal.AdBrand;
+				Point.Lit = Terminal.Lit;
 				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
 				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);

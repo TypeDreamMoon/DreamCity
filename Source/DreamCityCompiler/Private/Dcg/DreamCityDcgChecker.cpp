@@ -1594,7 +1594,7 @@ namespace DreamCity::Dcg
 				{
 					Terminal.Kind = EDreamCityTerminalKind::Point;
 					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
-						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank") }, Bound))
+						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit") }, Bound))
 					{
 						return;
 					}
@@ -1641,6 +1641,50 @@ namespace DreamCity::Dcg
 					else if (Terminal.Tags.Contains(DreamCity::Grammar::SignTag) || Terminal.Tags.Contains(DreamCity::Grammar::DirectionsTag))
 					{
 						Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("a sign says how big its face is: %s"), SizeUsage));
+					}
+					else if (Terminal.Tags.Contains(DreamCity::Grammar::AdTag))
+					{
+						Error(Codes::MissingArgument, Call.Pos, TEXT("an ad says how big its face is: Size is how wide and how high its picture is, its middle at the point, as in Size = (1.2m, 1.8m)"));
+					}
+					// What an ad's face shows: any picture of the city's, its lot's brand's, or one brand's; and how it is lit.
+					const bool bAd = Terminal.Tags.Contains(DreamCity::Grammar::AdTag);
+					if (const FAstArg* Ad = Bound[12])
+					{
+						const FAstExpr* Value = !Ad->bBraced && File.Exprs.IsValidIndex(Ad->Expr) ? &ExprAt(Ad->Expr) : nullptr;
+						if (!bAd)
+						{
+							Error(Codes::WrongArgument, Ad->Pos, TEXT("Ad says what an ad's face shows; only a point(\"ad\") shows one"));
+						}
+						else if (!Value || Value->Kind != EAstExpr::Name || Value->Text.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Ad->Pos, TEXT("Ad is Any, a picture of any of the city's brands; Shop, its lot's brand's; or a brand's name, as in Ad = Brindlo"));
+						}
+						else if (Value->Text.Equals(TEXT("Any"), ESearchCase::CaseSensitive))
+						{
+							Terminal.Ad = EDreamCityAdChoice::Any;
+						}
+						else if (Value->Text.Equals(TEXT("Shop"), ESearchCase::CaseSensitive))
+						{
+							Terminal.Ad = EDreamCityAdChoice::Shop;
+						}
+						else
+						{
+							Terminal.Ad = EDreamCityAdChoice::Brand;
+							Terminal.AdBrand = FName(Value->Text);
+						}
+					}
+					if (Bound[13])
+					{
+						if (!bAd)
+						{
+							Error(Codes::WrongArgument, Bound[13]->Pos, TEXT("Lit says how an ad's face is lit; only a point(\"ad\") is one"));
+						}
+						else
+						{
+							// In the order EDreamCityAdLit has them.
+							const int32 Lit = ReadWord(Bound[13], { TEXT("None"), TEXT("Back"), TEXT("Front") }, TEXT("how an ad's face is lit"));
+							Terminal.Lit = Lit == INDEX_NONE ? EDreamCityAdLit::None : static_cast<EDreamCityAdLit>(Lit);
+						}
 					}
 					if (Bound[5])
 					{

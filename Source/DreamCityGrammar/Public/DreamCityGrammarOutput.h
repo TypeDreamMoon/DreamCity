@@ -119,6 +119,10 @@ namespace DreamCity::Grammar
 	/** The point a corner profile marks a direction sign's face with: which way leads where is drawn there, as big as its Size
 	 *  (DreamCity::Directions), for the traffic coming in by the road the point stands nearer the end of. */
 	inline const FName DirectionsTag(TEXT("directions"));
+
+	/** The point a rule marks an advertisement's face with: a picture of the city's adverts tables is shown there, as big as its
+	 *  Size, its brand's words written over it (DreamCity::Adverts), and it is no place to go to. */
+	inline const FName AdTag(TEXT("ad"));
 }
 
 /**
@@ -163,6 +167,16 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	 *  rule named none. */
 	UPROPERTY()
 	FName Material;
+
+	/** An ad's face (AdTag): which pictures it shows, the brand where its rule named one, and how it is lit. */
+	UPROPERTY()
+	EDreamCityAdChoice Ad = EDreamCityAdChoice::Any;
+
+	UPROPERTY()
+	FName AdBrand;
+
+	UPROPERTY()
+	EDreamCityAdLit Lit = EDreamCityAdLit::None;
 };
 
 /**

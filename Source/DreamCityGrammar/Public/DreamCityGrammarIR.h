@@ -227,6 +227,25 @@ enum class EDreamCitySettleStage : uint8
 	Unset = 255 UMETA(Hidden),
 };
 
+/** Which pictures an ad's face shows (point("ad", Ad = ...)): any of the city's, those of its lot's brand, or one brand's. */
+UENUM()
+enum class EDreamCityAdChoice : uint8
+{
+	Any,
+	Shop,
+	Brand,
+};
+
+/** How an ad's face is lit (point("ad", Lit = ...)): not at all, a printed picture; from behind, a lightbox's; or from the
+ *  front, a billboard's lamps. */
+UENUM()
+enum class EDreamCityAdLit : uint8
+{
+	None,
+	Back,
+	Front,
+};
+
 /** mesh(...), poly(...), point(...) or walk(...). */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
@@ -329,6 +348,16 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	 *  say one word. INDEX_NONE is 0. */
 	UPROPERTY()
 	int32 Word = INDEX_NONE;
+
+	/** Point: an ad's face (point("ad")): which pictures it shows, the brand where it names one, and how it is lit. */
+	UPROPERTY()
+	EDreamCityAdChoice Ad = EDreamCityAdChoice::Any;
+
+	UPROPERTY()
+	FName AdBrand;
+
+	UPROPERTY()
+	EDreamCityAdLit Lit = EDreamCityAdLit::None;
 
 	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
 	UPROPERTY()

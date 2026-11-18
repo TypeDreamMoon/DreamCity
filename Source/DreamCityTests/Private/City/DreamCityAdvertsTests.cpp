@@ -6,8 +6,10 @@
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityGrammarCodes.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -142,6 +144,65 @@ bool FDreamCityAdvertsCityTest::RunTest(const FString& Parameters)
 	{
 		return Each.Code == AdvertsNotFound && Each.Severity == EDreamCityDiagnosticSeverity::Error;
 	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdvertsFaceTest, "DreamCity.Adverts.AnAdsFaceSaysWhatItShowsAndIsNoPlace",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAdvertsFaceTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests::Grammar;
+	const FString Source = TEXT(R"DCG(grammar Ads(Kit = "@dreamcity/kits/Box")
+{
+    Lot   -> extrude(6m) Mass
+    Mass  -> comp(Faces) { Front: Front  Side: Wall  Back: Wall  Top: Roof }
+    Front -> Shop Any Lumen
+    Shop  -> point("ad", Size = (1.2m, 1.8m), Offset = (0, 2m, 2cm), Ad = Shop, Lit = Back)
+    Any   -> point("ad", Size = (6.1m, 3.05m), Offset = (0, 4m, 2cm))
+    Lumen -> point(("ad", "screen"), Size = (1.2m, 1.8m), Offset = (0, 2m, 2cm), Ad = Lumen, Lit = Front)
+    Wall  -> nil
+    Roof  -> nil
+}
+)DCG");
+	FDreamCityGrammarIR Grammar;
+	if (!CompileGrammar(*this, Source, TEXT("Ads"), Grammar))
+	{
+		return false;
+	}
+	const FDreamCityLot Lot = MakeRectLot(TEXT("Ads"), FVector2D::ZeroVector, 0.0, 1200.0, 1000.0, 600.0);
+	const FDreamCityGrammarOutput Output = ExpandForTest(Lot, Grammar, FDreamCityKit());
+	const auto Find = [&Output](const FName Rule) { return Output.Points.FindByPredicate([Rule](const FDreamCityGrammarPoint& Point) { return Point.Rule == Rule; }); };
+	const FDreamCityGrammarPoint* Shop = Find(TEXT("Shop"));
+	const FDreamCityGrammarPoint* Any = Find(TEXT("Any"));
+	const FDreamCityGrammarPoint* Lumen = Find(TEXT("Lumen"));
+	if (!TestTrue(TEXT("three faces marked"), Shop && Any && Lumen))
+	{
+		return false;
+	}
+	TestTrue(TEXT("a shop's own brand's, lit from behind, as big as it says"), Shop->Ad == EDreamCityAdChoice::Shop && Shop->Lit == EDreamCityAdLit::Back
+		&& Shop->Size.Equals(FVector2D(120.0, 180.0)));
+	TestTrue(TEXT("any picture, unlit, where it says neither"), Any->Ad == EDreamCityAdChoice::Any && Any->Lit == EDreamCityAdLit::None && Any->AdBrand.IsNone());
+	TestTrue(TEXT("one brand's, lit from the front, a screen's face as well"), Lumen->Ad == EDreamCityAdChoice::Brand && Lumen->AdBrand == TEXT("Lumen")
+		&& Lumen->Lit == EDreamCityAdLit::Front && Lumen->Tags.Contains(DreamCity::PointTags::Screen));
+
+	// Its mistakes.
+	using namespace DreamCity::GrammarCodes;
+	const auto Said = [](const TCHAR* Terminal, const TCHAR* Code)
+	{
+		const FString Text = FString::Printf(TEXT("grammar G(Kit = \"@dreamcity/kits/Box\")\n{\n    Lot -> %s\n}\n"), Terminal);
+		return Count(DreamCity::Dcg::Compile(Text, TEXT("G.dcg")).Diagnostics, Code);
+	};
+	TestEqual(TEXT("an ad with no size"), Said(TEXT("point(\"ad\")"), MissingArgument), 1);
+	TestEqual(TEXT("Ad on a point no ad"), Said(TEXT("point(\"door\", Ad = Shop)"), WrongArgument), 1);
+	TestEqual(TEXT("Lit on a point no ad"), Said(TEXT("point(\"door\", Lit = Back)"), WrongArgument), 1);
+	TestEqual(TEXT("a brand by no name"), Said(TEXT("point(\"ad\", Size = (1m, 1m), Ad = \"Lumen\")"), WrongArgument), 1);
+	TestEqual(TEXT("lit no way there is"), Said(TEXT("point(\"ad\", Size = (1m, 1m), Lit = Bright)"), WrongArgument), 1);
+
+	// No place for people and vehicles to go to.
+	FDreamCityPoint Face;
+	Face.Tags = { DreamCity::PointTags::Ad };
+	TestFalse(TEXT("an ad's face is no place"), DreamCity::Places::IsPlace(Face));
 	return true;
 }
 

@@ -115,7 +115,7 @@ local Z:
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
-| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
@@ -1019,6 +1019,22 @@ facing the traffic (the street kit's `DirectionPost`, `DirectionArm`, `Direction
     WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m))
     WaysStartPlate -> mesh(Kit.DirectionPlate, Fit = None, Place = 0, Offset = (1.4m, -12.12m, 4.7m))
     WaysStartFace  -> point("directions", Size = (4.2m, 2.2m), Place = 0, Offset = (3.6m, -12.33m, 5.9m), Facing = (0, -1, 0))
+```
+
+### Ads
+
+A grammar or a profile marks the face of an advertisement with `point("ad", Size = (w, h))` -- a shelter's lightbox, a poster
+on a wall or a column, a billboard -- its middle at the point, facing its way, `w` wide and `h` high; one that says no `Size`
+is an error. What it shows, `Ad`: `Any` picture of the city's adverts tables (City.md, Adverts), unless it says; `Shop`,
+one of its lot's brand (`lot.brand`); or a brand's own, by its name, `Ad = Brindlo`. How it is lit, `Lit`: `None`, a printed
+picture, unless it says; `Back`, a lightbox's, lit from behind; or `Front`, a billboard's, lit by its lamps. A point that is no
+ad saying either, or either saying anything else, is an error (`DCG2006`). An ad's face is no place to go to; a point may be a
+screen's face as well, `point(("ad", "screen"), ...)`, for a game to draw a live picture over (Runtime.md)
+(`DreamCity.Adverts.AnAdsFaceSaysWhatItShowsAndIsNoPlace`).
+
+```text
+    Poster -> point("ad", Size = (101.6cm, 152.4cm), Offset = (0, 1.4m, 2cm), Ad = Shop)
+    Board  -> point("ad", Size = (6.1m, 3.05m), Offset = (0, 3m, 30cm), Lit = Front)
 ```
 
 ## Diagnostics

@@ -14,7 +14,7 @@ marked no door, a door the bake made in the middle of its front, at the line its
 on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Among them is what is no
 place to go to, whose tags one list holds, `DreamCity::Places::NotPlaces` (`DreamCityPlaces.h`): a rail along a kerb
 (`barrier`), a signal head (`signal`), a lamp (`light`), a street's or, on its lot, one over a shop's front, which the
-night lights (By night, below), and a screen's face (`screen`), kept with the `Size` its point gave it
+night lights (By night, below), an advertisement's face (`ad`, Grammar.md, Ads), and a screen's face (`screen`), kept with the `Size` its point gave it
 (`FDreamCityPoint::Size`), where a game may draw a live picture over the screen the kit draws: the bridge to DreamGUI,
 `Extras/DreamCityDreamGUI`, stands a world widget at the nearest few. A feature that marks a point for anything but people and vehicles to go to -- a screen, a
 light -- adds its tag to that list, or the crowd and the traffic are sent to it. A city grown at
