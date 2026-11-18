@@ -4,13 +4,16 @@
 // out from it; and a building's windows lit as the hour and what they are for say (Kits.md, Lit windows), the library's
 // masters and the window function lighting them with the same code.
 
+#include "Components/PointLightComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityData.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityNight.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
@@ -184,6 +187,79 @@ bool FDreamCityNightClockTest::RunTest(const FString& Parameters)
 	Refresh();
 	TestEqual(TEXT("as set"), Night.Hour, 14.0f);
 	TestEqual(TEXT("light at 14"), Night.Night, 0.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightConsoleTest, "DreamCity.Night.TheConsoleHoldsTheHourAndScalesEachLight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightConsoleTest::RunTest(const FString& Parameters)
+{
+	IConsoleVariable* Held = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Hour"));
+	IConsoleVariable* Shops = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.Shops"));
+	if (!TestNotNull(TEXT("the hour"), Held) || !TestNotNull(TEXT("the shops' light"), Shops))
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	UWorld& Into = World.Get();
+	IDreamCityClock* const Was = DreamCity::Night::ClockOf(&Into);
+	FClock Clock;
+	DreamCity::Night::SetClock(&Into, &Clock);
+	ON_SCOPE_EXIT
+	{
+		Held->Set(-1.0f, ECVF_SetByCode);
+		Shops->Set(1.0f, ECVF_SetByCode);
+		DreamCity::Night::SetClock(&Into, Was);
+	};
+	// A street light, and a light over a shop's front.
+	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+	for (const bool bShop : { false, true })
+	{
+		FDreamCityPoint& Point = Data->Points.AddDefaulted_GetRef();
+		Point.Tags = { DreamCity::PointTags::Light };
+		Point.Location = FVector(bShop ? 300.0 : 0.0, 0.0, 400.0);
+		Point.Lot = bShop ? FDreamCityId(EDreamCityIdKind::Lot, 7) : FDreamCityId();
+	}
+	ADreamCityActor* City = Into.SpawnActor<ADreamCityActor>();
+	if (!TestNotNull(TEXT("a city"), City) || !TestNotNull(TEXT("its night"), City->Night.Get()))
+	{
+		return false;
+	}
+	City->City = Data;
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.bSetMaterials = false;
+
+	// Held at 23, whatever the clock says, the clock held to it.
+	Clock.Hour = 9.0;
+	Held->Set(23.0f, ECVF_SetByCode);
+	Night.Refresh(FVector::ZeroVector);
+	TestEqual(TEXT("the hour held"), Night.Hour, 23.0f);
+	TestEqual(TEXT("the clock held to it"), Clock.Hour, 23.0, 1e-6);
+	TestEqual(TEXT("night"), Night.Night, 1.0f);
+
+	// The shops' light none: their lights dark, the street's as they were.
+	Shops->Set(0.0f, ECVF_SetByCode);
+	Night.Refresh(FVector::ZeroVector);
+	TArray<UPointLightComponent*> Lights;
+	City->GetComponents(Lights);
+	float Street = -1.0f;
+	float Shop = -1.0f;
+	for (const UPointLightComponent* Light : Lights)
+	{
+		if (Light->IsVisible())
+		{
+			(Light->GetComponentLocation().X > 150.0 ? Shop : Street) = Light->Intensity;
+		}
+	}
+	TestEqual(TEXT("the shop's light dark"), Shop, 0.0f);
+	TestEqual(TEXT("the street's as it was"), Street, Night.Intensity);
+
+	// Let go, the clock's hour again.
+	Held->Set(-1.0f, ECVF_SetByCode);
+	Clock.Hour = 10.0;
+	Night.Refresh(FVector::ZeroVector);
+	TestEqual(TEXT("the clock's hour once let go"), Night.Hour, 10.0f);
 	return true;
 }
 

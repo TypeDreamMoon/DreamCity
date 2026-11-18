@@ -130,7 +130,8 @@ public:
 	/** The hour of the day, 0 to 24: the one time the city's night and its agents go by. The level's sun's while bFollowSun
 	 *  and it has one -- when it is first seen and whenever it moves, and all the while where no clock is followed; else the
 	 *  world's city clock's while bFollowClock and the world has one, the clock running the hour on from where the sun left
-	 *  it; else as set. Where the hour is not the clock's, the clock is set to it. */
+	 *  it; else as set. Where the hour is not the clock's, the clock is set to it. The console's DreamCity.Hour, 0 or more,
+	 *  is the hour over all of these; and DreamCity.NightLight.Shops, .Windows and .Lamps scale the city's light of each. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 24))
 	float Hour = 12.0f;
 

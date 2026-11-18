@@ -9,6 +9,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -16,6 +17,19 @@
 
 namespace DreamCityNightPrivate
 {
+	/** The hour every city's night is at where 0 or more, whatever its sun and clock say, the clock held to it: to look at a city
+	 *  by an hour of its night. */
+	TAutoConsoleVariable<float> CVarHour(TEXT("DreamCity.Hour"), -1.0f,
+		TEXT("The hour, 0 to 24, every city's night is at, its clock held to it, whatever its sun says; -1, as its sun and clock say."));
+
+	/** Factors of each city's own of its shops', windows' and street lamps' light at night: 0 to look at the others alone. */
+	TAutoConsoleVariable<float> CVarShops(TEXT("DreamCity.NightLight.Shops"), 1.0f,
+		TEXT("A factor of each city's shops' light at night -- their fronts, signs, screens and lights -- over its own: 0 for none."));
+	TAutoConsoleVariable<float> CVarWindows(TEXT("DreamCity.NightLight.Windows"), 1.0f,
+		TEXT("A factor of each city's windows' light at night over its own: 0 for none."));
+	TAutoConsoleVariable<float> CVarLamps(TEXT("DreamCity.NightLight.Lamps"), 1.0f,
+		TEXT("A factor of each city's street lamps' light at night -- their lenses, columns and lights -- over its own: 0 for none."));
+
 	/** The share of a use's windows lit at each hour, 0 to 24, an hour apart: what the materials' code is written from too. */
 	constexpr float HomeShare[25] = { 0.30f, 0.18f, 0.11f, 0.08f, 0.07f, 0.09f, 0.20f, 0.35f, 0.20f, 0.10f, 0.08f, 0.08f, 0.10f, 0.08f, 0.08f, 0.10f,
 		0.15f, 0.30f, 0.50f, 0.66f, 0.72f, 0.70f, 0.60f, 0.45f, 0.30f };
@@ -334,8 +348,15 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 	// -- else from the world's clock, else as set; the clock set to it where it is not the clock's. Night is how dark it is.
 	UWorld* World = GetWorld();
 	IDreamCityClock* Clock = DreamCity::Night::ClockOf(World);
-	const bool bClockFollowed = Clock && bFollowClock;
-	const bool bSun = bFollowSun && FollowSun(bClockFollowed);
+	// An hour the console holds every city's night at, over all of it.
+	const float Held = DreamCityNightPrivate::CVarHour.GetValueOnGameThread();
+	const bool bHeld = Held >= 0.0f;
+	if (bHeld)
+	{
+		Hour = FMath::Min(Held, 24.0f);
+	}
+	const bool bClockFollowed = !bHeld && Clock && bFollowClock;
+	const bool bSun = !bHeld && bFollowSun && FollowSun(bClockFollowed);
 	if (!bSun && bClockFollowed)
 	{
 		Hour = static_cast<float>(Clock->GetClockHour());
@@ -347,7 +368,11 @@ void UDreamCityNightComponent::Refresh(const FVector& View)
 	Night = static_cast<float>(DreamCity::Night::FromHour(Hour));
 	// How brightly the city has its shops, windows and lamps lit.
 	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
-	const FDreamCityNightLight Glow = Owner && Owner->City ? Owner->City->NightLight : FDreamCityNightLight();
+	FDreamCityNightLight Glow = Owner && Owner->City ? Owner->City->NightLight : FDreamCityNightLight();
+	// As the console scales each, to look at the others alone.
+	Glow.Shops *= FMath::Max(DreamCityNightPrivate::CVarShops.GetValueOnGameThread(), 0.0f);
+	Glow.Windows *= FMath::Max(DreamCityNightPrivate::CVarWindows.GetValueOnGameThread(), 0.0f);
+	Glow.Lamps *= FMath::Max(DreamCityNightPrivate::CVarLamps.GetValueOnGameThread(), 0.0f);
 	if (bSetMaterials && World && (!FMath::IsNearlyEqual(Night, NightSet) || !FMath::IsNearlyEqual(Hour, HourSet, 1.0f / 3600.0f) || !GlowSet.IsSet() || !(GlowSet.GetValue() == Glow)))
 	{
 		if (!Collection)

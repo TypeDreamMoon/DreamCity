@@ -273,6 +273,11 @@ windows are lit by: a city's night and its agents keep one time
 (`DreamCity.Night.TheCityGoesByOneHourTheSunsTheClocksOrTheOneSet`). A level whose own day and night sets the collection
 turns `bSetMaterials` off, and sets `Hour` and `Night` together as `FromHour` does.
 
+To look at a city by an hour of its night, `DreamCity.Hour` in the console -- or `-ExecCmds` -- holds every city's night at
+that hour, 0 to 24, over its sun and its clock, the clock held to it; -1, as before. `DreamCity.NightLight.Shops`,
+`.Windows` and `.Lamps` are factors of each city's own light of each (below), 1 unless set: 0 to see the rest without it,
+as the street lamps alone (`DreamCity.Night.TheConsoleHoldsTheHourAndScalesEachLight`).
+
 A street profile marks where a street light sheds light with `point("light")` under its lamp, and the bake keeps the
 place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its arm's end. A building's grammar marks a
 light over a shop's front the same way, and the bake keeps it on its lot: the library's towers over each shop front onto a
