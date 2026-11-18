@@ -256,6 +256,38 @@ bool FDreamCityNightMaterialsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightPaneTest, "DreamCity.Night.GlassWithNothingLitBehindItGivesNoLight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightPaneTest::RunTest(const FString& Parameters)
+{
+	// A shelter's sides and an escalator's balustrade are panes, the offices' pale glass by day and dark at night, a shelter
+	// lit by its advertisements alone; a vending machine's window, lit from inside, gives light as the offices' glass does.
+	const auto Lit = [this](const TCHAR* Path)
+	{
+		TArray<FString> Slots;
+		const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(FString(Path) + TEXT(".") + FPackageName::GetShortName(Path)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (TestNotNull(FString::Printf(TEXT("%s is made"), Path), Mesh))
+		{
+			for (const FStaticMaterial& Each : Mesh->GetStaticMaterials())
+			{
+				const UMaterialInstance* Material = Cast<UMaterialInstance>(Each.MaterialInterface);
+				float Glow = 0.0f;
+				if (Each.MaterialSlotName != TEXT("Lightbox") && Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGlow")), Glow) && Glow > 0.0f)
+				{
+					Slots.Add(Each.MaterialSlotName.ToString());
+				}
+			}
+		}
+		return FString::Join(Slots, TEXT(", "));
+	};
+	TestEqual(TEXT("a pane gives no light at night"), NightGlowOf(TEXT("/DreamCity/Kits/Materials/MI_Pane")), 0.0f);
+	TestEqual(TEXT("a shelter lit at night by its advertisements alone"), Lit(TEXT("/DreamCity/Kits/Street/SM_BusShelter")), FString());
+	TestEqual(TEXT("an escalator's balustrade not at all"), Lit(TEXT("/DreamCity/Kits/Street/SM_Balustrade")), FString());
+	TestEqual(TEXT("a vending machine's sign lit, and its window"), Lit(TEXT("/DreamCity/Kits/Street/SM_Vending")), FString(TEXT("Lens, PaleGlass")));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightShadowsTest, "DreamCity.Night.TheNearestStreetLightsCastShadowsAsAsked",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

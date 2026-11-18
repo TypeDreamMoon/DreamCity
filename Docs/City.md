@@ -1156,7 +1156,8 @@ pieces and the points of one split's cell, a lamp's post with its light, or of o
 (Grammar.md, Occupying), its cafe's tables with their parasol -- is one piece of it, and every piece of the city is
 placed in one order: the earliest stage first, of one stage the highest `Rank` (Grammar.md, Settling), of as high the one
 that takes the most ground, of as much the least identity. Each stands where it was laid if nothing keeps that ground clear of it -- a zone of the table, or what is over the
-street (Ceilings); an anchor stands in a zone that keeps anchors all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if each of its
+street (Ceilings); a piece reaching no more than a centimetre into a zone's ground only touches it, and stands outside it,
+however its edge lies along the zone's (`DreamCity::SettleTouch`, as a walk is judged: Grammar.md, Walks); an anchor stands in a zone that keeps anchors all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if each of its
 limits and its caps have room; otherwise it is moved along its row, 10 cm at a time, nearer before farther and ahead before behind,
 as far as its `Slide` lets it -- along a street on the street, bent on again where it comes to, and on ground of its own no
 farther than its ground -- to the first place it may stand; else it is left out. The cells of one split, laid as the profile

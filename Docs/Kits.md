@@ -668,7 +668,7 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   two faces 36 cm wide and 79 cm high in `Timetable` (a deep navy behind glass, every one softly lit at night), 3.5 cm
   either side of the axis and their middles 1.375 m up, where the profile marks them with `point("timetable")` and the
   bake writes the line's stops; and `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street
-  line, X = 0, glazed along the first two-thirds of its back and part of the way out at its first end, a bench along the
+  line, X = 0, glazed in `Pane` along the first two-thirds of its back and part of the way out at its first end, a bench along the
   back facing the road, and two lit advertisements in aluminium frames, `Lightbox` on both faces: along the last third of
   its back, facing the road and the street line, and across its last end, facing out along the street and in.
 - Its poster column, `AdColumn`, for a shop street: a dark plinth, a square shaft 1.12 m across and a cap, 3 m high, its
@@ -720,7 +720,8 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
   modelled in it), Leaves, LeavesAutumn (a street tree's crown in autumn), Lens, Litter (a matte card for a kit's colours to tint), Snow (a heap of it by a kerb), and a modern city's Ceramic (nearly white,
-  for a kit's colours to tint), PaleGlass and Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  for a kit's colours to tint), PaleGlass, Aluminium, and Pane (a pane of glass with nothing lit behind it -- a shelter's
+  sides, an escalator's balustrade -- PaleGlass by day, dark at night) -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
   `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
   coordinates are positions projected along a face's main axis, in metres.
@@ -732,7 +733,9 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
   gives its corners, from its identity, in their colour's alpha -- white otherwise; a building's window as the hour and what it
   is for say instead, in a colour of its own (Lit windows, above). A street lamp's `Lens` lights at night, every one; two windows in five
-  of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`. Five
+  of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white -- a vending machine's window too, lit from inside
+  -- and half the rooms behind `Shoji`; a `Pane` never, a shelter lit by its advertisements alone
+  (`DreamCity.Night.GlassWithNothingLitBehindItGivesNoLight`). Five
   materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
   name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).

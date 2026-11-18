@@ -335,8 +335,8 @@ namespace DreamCity::KitMeshes
 				}
 			}
 			B.Box(FVector(0, 0, 240), FVector(150, 400, 260), ESurface::Paint, 0);
-			B.Box(FVector(3, 10, 20), FVector(5, 262, 230), ESurface::PaleGlass, 0);
-			B.Box(FVector(10, 3, 20), FVector(100, 5, 230), ESurface::PaleGlass, 0);
+			B.Box(FVector(3, 10, 20), FVector(5, 262, 230), ESurface::Pane, 0);
+			B.Box(FVector(10, 3, 20), FVector(100, 5, 230), ESurface::Pane, 0);
 			// The advertisements: a frame, and a screen a little proud of it on each face.
 			B.Box(FVector(1, 262, 20), FVector(7, 390, 230), ESurface::Aluminium, 0);
 			B.Box(FVector(0.5, 268, 26), FVector(1, 384, 224), ESurface::Lightbox, 0);
@@ -591,12 +591,12 @@ namespace DreamCity::KitMeshes
 			Column(B, 10, 10, 4, 74, 80, ESurface::SignWhite);
 		}
 
-		/** An escalator's side along Y, a metre of it, its inside at X = 0: an aluminium skirt by the steps, a pale glass panel
-		 *  above it and a dark handrail along its top, 1 m up. */
+		/** An escalator's side along Y, a metre of it, its inside at X = 0: an aluminium skirt by the steps, a glass panel above
+		 *  it -- pale, and dark at night -- and a dark handrail along its top, 1 m up. */
 		void Balustrade(FPieceBuilder& B)
 		{
 			B.Box(FVector(0, 0, 0), FVector(8, 100, 12), ESurface::Aluminium, 0);
-			B.Box(FVector(3, 0, 12), FVector(5, 100, 92), ESurface::PaleGlass, 0);
+			B.Box(FVector(3, 0, 12), FVector(5, 100, 92), ESurface::Pane, 0);
 			B.Box(FVector(1, 0, 92), FVector(7, 100, 100), ESurface::Shadow, 0);
 		}
 

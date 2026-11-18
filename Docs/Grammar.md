@@ -428,8 +428,10 @@ or block (`DCG2004`), a wrong value (`DCG2006`), one given twice (`DCG2007`), a 
 least -- 1.2 m where it says not; nothing is drawn. Once the city's dressing is settled, each walk is looked at across every
 50 cm of it: where a piece of the dressing stands in it, that is said (`DCG5070`, a warning), and where what is left clear
 across it is narrower than `Min`, that too (`DCG5071`) -- each once for the walk() however many walks it marked, counting
-the places and saying where the first is (`DreamCity.Settle.AWalkTooNarrowIsSaid`). A city settled by no table checks no
-walks.
+the places and saying where the first is (`DreamCity.Settle.AWalkTooNarrowIsSaid`). A piece that reaches no more than a
+centimetre into a walk, across it or along it, only touches it and takes none of it -- a tree's pit flush with the way, a
+walk stopping where a bench begins (`DreamCity::SettleTouch`; `DreamCity.Settle.WhatOnlyTouchesAZoneOrAWalkTakesNoneOfIt`).
+A city settled by no table checks no walks.
 
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
@@ -941,7 +943,11 @@ The library's street profile marks the middle of each bench it stands with `poin
 stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
 The shelter stands by the kerb, open to the road 1.07 m back from it, and the stop marks the walk behind it with its own
 `walk(Min = 1.5m)`; the boulevards mark theirs whole, but by a stop -- one as near as the stretch is long -- in paces of a
-metre or so and none where `near.stop` is 0, so where a stop stands the walk is the stop's. The shelter marks each face of its advertisements with `point("screen", Size = ...)`, as big
+metre or so and none where `near.stop` is 0, so where a stop stands the walk is the stop's. The street's lamps stand where
+they were laid, a stop's stretch or not: the shelter is free to slide 4 m along the kerb either way -- as far as the
+stop's 12 m leave it -- its seat and screens with it, to where they leave it room, which a gap between two of them always
+does; and the sign, placed after them (`Rank = -1`), slides up to 1.5 m clear of them too, so a stop takes no lamp away
+(`DreamCity.Library.Stops.AShelterStandsBetweenTheStreetsLampsUnderEitherTable`). The shelter marks each face of its advertisements with `point("screen", Size = ...)`, as big
 as the face, 1.25 m up its middle: the two faces of the lightbox along its back, facing the road and the walk, and the two
 of the one across
 its last end, facing in and out along the street -- the lit lightbox the kit draws, where a game may draw a live picture
@@ -966,9 +972,8 @@ library's `BusStop`:
 ```text
     Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
     Kerbside -> split(Y) "[Ahead][Pole][Space]"
-    Pole(Size = 60cm) -> split(X) "[Edge][Sign][Edge]"
-    Sign(Size = 50cm) -> BusSign SignFront SignBack TimetableFront TimetableBack
-    BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5)
+    Pole(Size = 60cm) -> BusSign SignFront SignBack TimetableFront TimetableBack
+    BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5, Slide = 1.5m, Rank = -1)
     SignFront -> point("title", Offset = (0, 1cm, 2.45m), Facing = (0, 1, 0))
     SignBack  -> point("title", Offset = (0, -1cm, 2.45m), Facing = (0, -1, 0))
     TimetableFront -> point("timetable", Size = (36cm, 79cm), Offset = (0, 3.5cm, 1.375m), Facing = (0, 1, 0))

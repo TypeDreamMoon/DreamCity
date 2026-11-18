@@ -270,7 +270,9 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Clear(Size = 37cm) -> nil
     Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
     Shed(Size = 4m) -> ShedMesh ShedSeat RoadScreen LineScreen InScreen OutScreen
-    ShedMesh -> mesh(Kit.BusShelter, Fit = None, Place = 0.5)
+    // Free to slide along the kerb, its seat and screens with it, as far as the stop's 12 m leave it either way: to where the
+    // street's lamps, standing first, leave it room -- a gap between two lamps always does.
+    ShedMesh -> mesh(Kit.BusShelter, Fit = None, Place = 0.5, Slide = 4m)
     // Somewhere to sit while waiting: the middle of the shelter's bench, facing the road.
     ShedSeat -> point("seat", Offset = (-40cm, 0, 0), Facing = (1, 0, 0))
     // Each face of its advertisements (Runtime.md, What the asset keeps): the long one along its back, facing the road and
@@ -289,10 +291,10 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
     Kerbside -> split(Y) "[Ahead][Pole][Space]"
     Ahead(Size = 80cm) -> nil
-    Pole(Size = 60cm) -> split(X) "[Edge][Sign][Edge]"
-    Edge(Size = 10cm, Scalable) -> nil
-    Sign(Size = 50cm) -> BusSign SignFront SignBack TimetableFront TimetableBack
-    BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5)
+    Pole(Size = 60cm) -> BusSign SignFront SignBack TimetableFront TimetableBack
+    // Placed after the street's lamps, and free to slide 1.5 m along the kerb, its plate and timetable with it, to stand clear
+    // of them: a stop takes no lamp away.
+    BusSign -> mesh(Kit.BusSign, Fit = None, Place = 0.5, Slide = 1.5m, Rank = -1)
     // Each face of its plate, where the bake writes the line's title; and of its timetable, where it writes the line's stops.
     SignFront -> point("title", Offset = (0, 1cm, 2.45m), Facing = (0, 1, 0))
     SignBack  -> point("title", Offset = (0, -1cm, 2.45m), Facing = (0, -1, 0))
