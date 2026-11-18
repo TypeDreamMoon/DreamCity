@@ -903,6 +903,68 @@ namespace DreamCity
 			return Roads == 2 && Others > 0;
 		};
 
+		// A junction's road to such a node, shorter than the junction asks of it -- a riverside street's crossing a hand's
+		// breadth from where the road crossing it goes onto its bridge -- carries on past the node along the road on beyond: the
+		// junction takes what it asks of the two, as far as the far end of the road on beyond leaves it -- what the junction
+		// there asks, or, where a junction at its far side carries on onto it too, its share of it -- and is shaped whole. The
+		// node is no end of anything the streets are: nothing is there to merge, move or turn. Keyed by the road, twice over
+		// and one more where the node is its end.
+		struct FOnward
+		{
+			int32 Through = INDEX_NONE;
+			int32 Beyond = INDEX_NONE;
+			bool bBeyondLeaves = true;
+			double Over = 0;
+			double Room = 0;
+		};
+		TMap<int32, FOnward> Onward;
+		for (int32 SubEdge = 0; SubEdge < NumEdges; ++SubEdge)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+			if (!IsRoad(Network, SubEdge) || Edge.StartNode == Edge.EndNode)
+			{
+				continue;
+			}
+			for (const bool bAtEnd : { true, false })
+			{
+				const int32 Through = bAtEnd ? Edge.EndNode : Edge.StartNode;
+				const int32 From = bAtEnd ? Edge.StartNode : Edge.EndNode;
+				const double Asked = bAtEnd ? AskStart[SubEdge] : AskEnd[SubEdge];
+				if (!PassesThrough(Through) || PassesThrough(From) || Asked <= Lengths[SubEdge])
+				{
+					continue;
+				}
+				for (const FDreamCityNodeLink& Link : Network.Nodes[Through].Links)
+				{
+					if (Link.SubEdge != SubEdge && IsRoad(Network, Link.SubEdge) && Network.SubEdges[Link.SubEdge].StartNode != Network.SubEdges[Link.SubEdge].EndNode)
+					{
+						FOnward& Each = Onward.Add(SubEdge * 2 + (bAtEnd ? 1 : 0));
+						Each.Through = Through;
+						Each.Beyond = Link.SubEdge;
+						Each.bBeyondLeaves = Link.bLeaves;
+						Each.Over = Asked - Lengths[SubEdge];
+						break;
+					}
+				}
+			}
+		}
+		for (TPair<int32, FOnward>& Each : Onward)
+		{
+			const FOnward& Here = Each.Value;
+			const FDreamCitySubEdge& Beyond = Network.SubEdges[Here.Beyond];
+			const int32 Far = Here.bBeyondLeaves ? Beyond.EndNode : Beyond.StartNode;
+			double There = Here.bBeyondLeaves ? AskEnd[Here.Beyond] : AskStart[Here.Beyond];
+			for (const TPair<int32, FOnward>& Other : Onward)
+			{
+				if (Other.Key != Each.Key && Other.Value.Beyond == Here.Beyond && Other.Value.Through == Far)
+				{
+					There = Other.Value.Over;
+				}
+			}
+			const double Length = Lengths[Here.Beyond];
+			Each.Value.Room = Here.Over + There <= Length ? Length - There : (Here.Over + There > 0 ? Length * Here.Over / (Here.Over + There) : 0.0);
+		}
+
 		// Share each road between its ends.
 		TArray<double> RoomStart;
 		TArray<double> RoomEnd;
@@ -947,6 +1009,13 @@ namespace DreamCity
 				FString::Printf(TEXT("The junctions at the ends of road %s need %.0f cm of its %.0f cm: they overlap, and belong merged or moved apart."),
 					*Edge.Id.ToString(), A + B, Length),
 				{ Edge.Id, Network.Nodes[Edge.StartNode].Id, Network.Nodes[Edge.EndNode].Id }));
+		}
+		for (const TPair<int32, FOnward>& Each : Onward)
+		{
+			const int32 SubEdge = Each.Key / 2;
+			const bool bAtEnd = Each.Key % 2 == 1;
+			(bAtEnd ? RoomStart : RoomEnd)[SubEdge] = Lengths[SubEdge] + Each.Value.Room;
+			(bAtEnd ? RoomEnd : RoomStart)[SubEdge] = 0.0;
 		}
 
 		// The junctions, each road cut no further than its share.
@@ -997,6 +1066,54 @@ namespace DreamCity
 				}
 			}
 		}
+
+		// Where a junction carried on past such a node, its road hands over to the road on beyond after the junction's cut and
+		// crossing -- a metre past its cut at the least, so it keeps its lanes -- measured from the junction: the road's surface
+		// runs on that far along the road on beyond, and the road on beyond's starts there, across both alike.
+		constexpr double LeastCarried = 100.0;
+		TMap<int32, double> Carried;
+		for (const TPair<int32, FOnward>& Each : Onward)
+		{
+			const int32 SubEdge = Each.Key / 2;
+			const bool bAtEnd = Each.Key % 2 == 1;
+			const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+			const int32 Junction = bAtEnd ? Edge.StartNode : Edge.EndNode;
+			const TArray<int32>& Legs = Out.LegLinks[Junction];
+			for (int32 Leg = 0; Leg < Legs.Num(); ++Leg)
+			{
+				const FDreamCityNodeLink& Link = Network.Nodes[Junction].Links[Legs[Leg]];
+				if (Link.SubEdge != SubEdge || Link.bLeaves != bAtEnd)
+				{
+					continue;
+				}
+				const double Cut = Out.Junctions[Junction].Cuts[Leg].Setback;
+				const double Crossing = Inputs[Junction].Legs[Leg].CrossingDepth;
+				if (Cut + Crossing > Lengths[SubEdge] - LeastCarried)
+				{
+					Carried.Add(Each.Key, FMath::Max(Lengths[SubEdge], FMath::Min(Cut + FMath::Max(Crossing, LeastCarried), Lengths[SubEdge] + Each.Value.Room)));
+				}
+			}
+		}
+		// A cut square across a road at a point, Ahead the way its leg leaves the node it is a cut of.
+		const auto CutAcross = [](const FVector& At, const FVector2D& Ahead, const double Half, const double Walk, const double Setback)
+		{
+			FDreamCityJunctionCut Cut;
+			const FVector2D N(-Ahead.Y, Ahead.X);
+			const FVector2D Here(At);
+			Cut.Setback = Setback;
+			Cut.Needed = Setback;
+			Cut.Left = Here - N * Half;
+			Cut.Right = Here + N * Half;
+			Cut.StreetLeft = Here - N * (Half + Walk);
+			Cut.StreetRight = Here + N * (Half + Walk);
+			return Cut;
+		};
+		// The way a polyline runs at a distance along it.
+		const auto WayAt = [](const TArray<FVector>& Points, const double Distance)
+		{
+			const FVector2D Way = FVector2D(PointAlong(Points, Distance + 50.0) - PointAlong(Points, FMath::Max(Distance - 50.0, 0.0)));
+			return Way.GetSafeNormal();
+		};
 
 		// Each road between its junctions' cuts.
 		const auto CutOf = [&Network, &Out, &Inputs](const int32 Node, const int32 SubEdge, const bool bLeaves, double& OutCrossing, FVector2D& OutDirection) -> const FDreamCityJunctionCut*
@@ -1055,11 +1172,79 @@ namespace DreamCity
 			double EndCrossing = 0;
 			FVector2D StartDirection = FVector2D::ZeroVector;
 			FVector2D EndDirection = FVector2D::ZeroVector;
-			const FDreamCityJunctionCut* Start = CutOf(Edge.StartNode, SubEdge, true, StartCrossing, StartDirection);
-			const FDreamCityJunctionCut* End = CutOf(Edge.EndNode, SubEdge, false, EndCrossing, EndDirection);
-			if (!Start || !End)
+			const FDreamCityJunctionCut* JunctionStart = CutOf(Edge.StartNode, SubEdge, true, StartCrossing, StartDirection);
+			const FDreamCityJunctionCut* JunctionEnd = CutOf(Edge.EndNode, SubEdge, false, EndCrossing, EndDirection);
+			if (!JunctionStart || !JunctionEnd)
 			{
 				continue;
+			}
+			FDreamCityJunctionCut StartCut = *JunctionStart;
+			FDreamCityJunctionCut EndCut = *JunctionEnd;
+			const FDreamCityJunctionCut* Start = &StartCut;
+			const FDreamCityJunctionCut* End = &EndCut;
+			// A road a junction carried on past the node it passes over a shore at: on along the road on beyond to where it
+			// hands over, its own end there.
+			for (const bool bAtEnd : { true, false })
+			{
+				const double* Over = Carried.Find(SubEdge * 2 + (bAtEnd ? 1 : 0));
+				if (!Over)
+				{
+					continue;
+				}
+				const FOnward& Each = Onward[SubEdge * 2 + (bAtEnd ? 1 : 0)];
+				TArray<FVector> Beyond = Network.SubEdges[Each.Beyond].Points;
+				if (!Each.bBeyondLeaves)
+				{
+					Algo::Reverse(Beyond);
+				}
+				TArray<FVector> Whole;
+				if (bAtEnd)
+				{
+					Whole = Input.Centerline;
+					Whole.Append(Beyond.GetData() + 1, Beyond.Num() - 1);
+				}
+				else
+				{
+					Algo::Reverse(Beyond);
+					Whole = Beyond;
+					Whole.Pop();
+					Whole.Append(Input.Centerline);
+				}
+				const double Total = Length2D(Whole);
+				const double At = bAtEnd ? *Over : Total - *Over;
+				const FVector2D Way = WayAt(Whole, At);
+				Input.Centerline = Whole;
+				if (bAtEnd)
+				{
+					EndCut = CutAcross(PointAlong(Whole, At), -Way, Edge.Width * 0.5, Edge.Sidewalk, Total - At);
+					EndCrossing = 0;
+				}
+				else
+				{
+					StartCut = CutAcross(PointAlong(Whole, At), Way, Edge.Width * 0.5, Edge.Sidewalk, At);
+					StartCrossing = 0;
+				}
+			}
+			// The road on beyond such a road: from where that hands over to it.
+			for (const TPair<int32, double>& Over : Carried)
+			{
+				const FOnward& Each = Onward[Over.Key];
+				if (Each.Beyond != SubEdge)
+				{
+					continue;
+				}
+				const double Past = Over.Value - Lengths[Over.Key / 2];
+				if (Each.bBeyondLeaves)
+				{
+					StartCut = CutAcross(PointAlong(Input.Centerline, Past), WayAt(Input.Centerline, Past), Edge.Width * 0.5, Edge.Sidewalk, Past);
+					StartCrossing = 0;
+				}
+				else
+				{
+					const double Length = Length2D(Input.Centerline);
+					EndCut = CutAcross(PointAlong(Input.Centerline, Length - Past), -WayAt(Input.Centerline, Length - Past), Edge.Width * 0.5, Edge.Sidewalk, Past);
+					EndCrossing = 0;
+				}
 			}
 			Input.Start = { *Start, StartCrossing, StartCrossing > 0 };
 			Input.End = { *End, EndCrossing, EndCrossing > 0 };

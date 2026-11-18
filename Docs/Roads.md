@@ -114,7 +114,16 @@ A road's paint -- its lines and median -- stops a metre short of a junction, and
 where the road runs straight on into the next, its cut taking nothing. Where three roads or more meet at a slant the
 crossing's ends lean with the cut, and its bars still keep to the carriageway, none out past a kerb. Each road's length is shared between its ends: each first
 asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
-shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
+shared in proportion and the overlap reported. A node where a road only passes a shore or a wall's gate -- two roads
+there and nothing else of the streets -- is no end of anything there: a junction whose road to it is shorter than it
+asks -- a riverside street's crossing with a road a few metres before that road goes onto its bridge -- takes the rest on
+along the road on beyond, as far as what the junction at that road's far end asks of it leaves, or its share where a
+junction on the far side carries on onto it too; and is shaped whole. Its road then runs on past the node to a metre past
+the junction's cut and crossing, and the road on beyond starts there, the two cut square across alike: the bridge
+begins where the junction is done with, and its first metres lie on the bank. Cut short against the node, as it was, the
+junction left a road crossing it at a slant lying on its face and on the street beside -- a bridge's first edge, square
+across it, reaching back over the bank by half its width over the tangent of the angle it crosses at
+(`DreamCity.Streets.AJunctionByAShoreIsShapedWholeAndItsBridgeStartsWhereItIsDone`). `NodeSurface` and `RoadSurface` give what is paved or walked on,
 for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still
 covers what it should.
 
@@ -135,7 +144,7 @@ crossings at a road's ends need none: a street's profile runs between them.
 
 | Code | Severity | |
 | --- | --- | --- |
-| `DCT5201` | Warning | the junctions at a road's ends overlap: they belong merged, or moved apart. Not said where one end is a node at which the road only passes a wall's gate or a shore -- two roads meet there and nothing else of the streets: the junction at the other end is cut short against it, as it has to be |
+| `DCT5201` | Warning | the junctions at a road's ends overlap: they belong merged, or moved apart. Not said where one end is a node at which the road only passes a wall's gate or a shore -- two roads meet there and nothing else of the streets: the junction at the other end takes what it asks on along the road on beyond (below) |
 | `DCT5202` | Warning | a junction's face crosses itself, usually where overlapping junctions were cut short |
 | `DCT5203` | Info | two roads meet at an acute angle |
 | `DCT5204` | Error | a road leaves a node in no direction |
