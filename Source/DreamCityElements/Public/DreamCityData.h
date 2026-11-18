@@ -203,6 +203,13 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	UPROPERTY()
 	int32 ExtraUVChannels = 0;
 
+	/** Whether it is words, written as triangles or as quads of an atlas -- a sign's, an ad's (FDreamCityBuildingTarget::AddLetters):
+	 *  a surface of its own, never shared with anything else of its material. Baked into a cell, it takes no part in what
+	 *  distance fields or traced rays light, as a street's lettering does not: glyphs half a centimetre before a wall, in a
+	 *  cell's coarse distance field, would shade the wall behind them. */
+	UPROPERTY()
+	bool bLetters = false;
+
 	/** What it keeps of each vertex. */
 	FDreamCitySurfaceLayout Layout() const;
 

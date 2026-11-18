@@ -2401,6 +2401,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			FDreamCitySurfaceMesh& Piece = Cell.Surfaces.AddDefaulted_GetRef();
 			Piece.Kind = Surface.Kind;
 			Piece.Material = Surface.Material;
+			Piece.bLetters = Surface.bLetters;
 			Piece.ExtraUVChannels = Surface.ExtraUVChannels;
 			Remap.Reset();
 			Piece.Indices.Reserve(Here->Num() * 3);

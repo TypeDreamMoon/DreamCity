@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A cell's masked surface -- a sign's word drawn from its city's atlas (City.md, The atlas of words) -- baked to take no
-// part in what distance fields or traced rays light, which would take the whole of its quad; the rest as they were.
+// A cell's words -- a sign's drawn from its city's atlas (City.md, The atlas of words), masked; a sign's or an ad's written
+// as triangles; a street's lettering -- baked to take no part in what distance fields or traced rays light, which would
+// shade the wall behind them; the rest as they were, a surface of the same material as words but not words among them.
 
 #include "DreamCityCellActor.h"
 #include "DreamCityCellBake.h"
@@ -23,7 +24,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCellWordsTest, "DreamCity.Editor.Cells.ASignsWordsQuadTakesNoPartInDistanceFieldsOrTracedRays",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCellWordsTest, "DreamCity.Editor.Cells.WordsTakeNoPartInDistanceFieldsOrTracedRays",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityCellWordsTest::RunTest(const FString& Parameters)
@@ -77,8 +78,25 @@ bool FDreamCityCellWordsTest::RunTest(const FString& Parameters)
 	{
 		Quad.ExtraUVs.Append({ FVector2f(0.0f, 0.0f), FVector2f(0.25f, 0.125f) });
 	}
+	Quad.bLetters = true;
+	// An ad's words written as triangles, in its opaque ink; a wall of that very material, not words; a street's lettering.
+	const auto Triangle = [](const EDreamCitySurfaceKind Kind, const TCHAR* Material, const float X)
+	{
+		FDreamCitySurfaceMesh Surface;
+		Surface.Kind = Kind;
+		Surface.Material = Material;
+		Surface.Positions = { FVector3f(X, 100, 300), FVector3f(X + 50, 100, 300), FVector3f(X, 100, 350) };
+		Surface.UVs = { FVector2f(0, 0), FVector2f(50, 0), FVector2f(0, 50) };
+		Surface.Indices = { 0, 2, 1 };
+		return Surface;
+	};
+	FDreamCitySurfaceMesh Ink = Triangle(EDreamCitySurfaceKind::Building, TEXT("/DreamCity/Kits/Materials/MI_AdWords"), 100.0f);
+	Ink.bLetters = true;
+	const FDreamCitySurfaceMesh Wall = Triangle(EDreamCitySurfaceKind::Building, TEXT("/DreamCity/Kits/Materials/MI_AdWords"), 200.0f);
+	const FDreamCitySurfaceMesh Lettering = Triangle(EDreamCitySurfaceKind::Lettering, TEXT("/DreamCity/Materials/Streets/MI_Lettering"), 300.0f);
 	Data->City = TEXT("CellWords");
-	Data->Surfaces = { Ground, Quad };
+	Data->Surfaces = { Ground, Quad, Ink, Wall, Lettering };
+	const bool Words[] = { false, true, true, false, true };
 
 	FDreamCityBakeOptions Options;
 	Options.CellSize = 1000.0;
@@ -92,18 +110,17 @@ bool FDreamCityCellWordsTest::RunTest(const FString& Parameters)
 		Cell = *It;
 	}
 	UStaticMesh* Mesh = Cell && Cell->Surfaces ? Cell->Surfaces->GetStaticMesh() : nullptr;
-	if (!TestNotNull(TEXT("a baked cell's mesh"), Mesh) || !TestEqual(TEXT("two materials"), Mesh->GetStaticMaterials().Num(), 2))
+	if (!TestNotNull(TEXT("a baked cell's mesh"), Mesh) || !TestEqual(TEXT("a section each"), Mesh->GetStaticMaterials().Num(), static_cast<int32>(UE_ARRAY_COUNT(Words))))
 	{
 		return false;
 	}
-	for (int32 Section = 0; Section < 2; ++Section)
+	for (int32 Section = 0; Section < static_cast<int32>(UE_ARRAY_COUNT(Words)); ++Section)
 	{
 		const UMaterialInterface* Drawn = Mesh->GetStaticMaterials()[Section].MaterialInterface;
-		const bool bMasked = Drawn && Drawn->GetBlendMode() == BLEND_Masked;
 		const FMeshSectionInfo Info = Mesh->GetSectionInfoMap().Get(0, Section);
-		TestEqual(FString::Printf(TEXT("section %d, %s, %s distance fields' lighting"), Section, Drawn ? *Drawn->GetName() : TEXT("none"), bMasked ? TEXT("masked, out of") : TEXT("in")),
-			Info.bAffectDistanceFieldLighting, !bMasked);
-		TestEqual(FString::Printf(TEXT("section %d %s traced rays"), Section, bMasked ? TEXT("out of") : TEXT("in")), Info.bVisibleInRayTracing, !bMasked);
+		TestEqual(FString::Printf(TEXT("section %d, %s, %s distance fields' lighting"), Section, Drawn ? *Drawn->GetName() : TEXT("none"), Words[Section] ? TEXT("words, out of") : TEXT("in")),
+			Info.bAffectDistanceFieldLighting, !Words[Section]);
+		TestEqual(FString::Printf(TEXT("section %d %s traced rays"), Section, Words[Section] ? TEXT("out of") : TEXT("in")), Info.bVisibleInRayTracing, !Words[Section]);
 		TestTrue(FString::Printf(TEXT("section %d still casts its shadow"), Section), Info.bCastShadow);
 	}
 	TestTrue(TEXT("the neon masked, the ground not"), Mesh->GetStaticMaterials().ContainsByPredicate([](const FStaticMaterial& Each)

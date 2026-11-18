@@ -1316,7 +1316,9 @@ it as triangles still. The atlas is kept as BC4. A quad gives light where its gl
 the share of its cell it shows and its ink as its triangles' area was (`DreamCity::Words::InkArea`; the island's signs'
 letters 856 lm as quads, 857 as glyphs, `DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). Baked into
 cells, a masked surface takes no part in what distance fields or traced rays light, which would take its whole quad -- a slab
-shading the wall behind it (`DreamCity.Editor.Cells.ASignsWordsQuadTakesNoPartInDistanceFieldsOrTracedRays`).
+shading the wall behind it; and so do words written as triangles -- a sign's or an ad's, a surface of their own
+(`FDreamCitySurfaceMesh::bLetters`), and a street's lettering -- which half a centimetre before a wall, in a cell's coarse
+distance field, shade it as much (`DreamCity.Editor.Cells.WordsTakeNoPartInDistanceFieldsOrTracedRays`).
 `DreamCity.WordAtlas` false, or the compile commandlet's `-NoWordAtlas`, lays out no atlas, every word written as triangles, to
 set the two side by side.
 

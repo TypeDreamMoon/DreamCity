@@ -198,6 +198,123 @@ bool FDreamCitySignUprightFormsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace DreamCitySignTests
+{
+	/**
+	 * Of each character of Text in Face, alone on a face 200 square: the points of a grid over it where its triangles
+	 * (ShapeSign) fill otherwise than its outline does (ShapeSignOutline, Fills: wherever it winds round a point, as a font
+	 * fills), more than a thirtieth of the em from the outline's edges -- the triangles' curves cut coarser stand off it less
+	 * than that -- and where two triangles lie over one point. "X 12" for each character with any, none where the face
+	 * cannot be read.
+	 */
+	void FillsOf(const FString& Face, const FString& Text, TArray<FString>& OutWrong, TArray<FString>& OutTwice)
+	{
+		for (const TCHAR Character : Text)
+		{
+			const FString One(1, &Character);
+			TArray<FVector2D> Corners;
+			TArray<TArray<FVector2D>> Rings;
+			if (!DreamCity::Lettering::ShapeSign(One, Face, 200.0, 200.0, Corners) || !DreamCity::Lettering::ShapeSignOutline(One, Face, 200.0, 200.0, Rings) || Rings.IsEmpty())
+			{
+				continue;
+			}
+			FBox2D Box(ForceInit);
+			for (const TArray<FVector2D>& Ring : Rings)
+			{
+				for (const FVector2D& At : Ring)
+				{
+					Box += At;
+				}
+			}
+			const double Near = 200.0 * (1.0 - 2.0 * DreamCity::Lettering::SignMargin) * DreamCity::Lettering::SignLine / 30.0;
+			int32 Wrong = 0;
+			int32 Twice = 0;
+			constexpr int32 N = 64;
+			for (int32 Y = 0; Y < N; ++Y)
+			{
+				for (int32 X = 0; X < N; ++X)
+				{
+					const FVector2D At(FMath::Lerp(Box.Min.X, Box.Max.X, (X + 0.5) / N), FMath::Lerp(Box.Min.Y, Box.Max.Y, (Y + 0.5) / N));
+					double Edge = TNumericLimits<double>::Max();
+					for (const TArray<FVector2D>& Ring : Rings)
+					{
+						for (int32 Index = 0; Index < Ring.Num(); ++Index)
+						{
+							const FVector2D A = Ring[Index];
+							const FVector2D AB = Ring[(Index + 1) % Ring.Num()] - A;
+							const double T = FMath::Clamp(FVector2D::DotProduct(At - A, AB) / FMath::Max(AB.SizeSquared(), UE_DOUBLE_SMALL_NUMBER), 0.0, 1.0);
+							Edge = FMath::Min(Edge, FVector2D::Distance(At, A + AB * T));
+						}
+					}
+					if (Edge < Near)
+					{
+						continue;
+					}
+					// Covered on a triangle's edge or in it; inside two, not on an edge they share.
+					int32 Covering = 0;
+					int32 Within = 0;
+					for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+					{
+						const FVector2D& A = Corners[Index];
+						const FVector2D& B = Corners[Index + 1];
+						const FVector2D& C = Corners[Index + 2];
+						const double S = FVector2D::CrossProduct(B - A, C - A) >= 0.0 ? 1.0 : -1.0;
+						const double Least = FMath::Min3(FVector2D::CrossProduct(B - A, At - A) * S, FVector2D::CrossProduct(C - B, At - B) * S, FVector2D::CrossProduct(A - C, At - C) * S);
+						Covering += Least >= 0.0 ? 1 : 0;
+						Within += Least > 1e-6 ? 1 : 0;
+					}
+					Wrong += (Covering > 0) != DreamCity::Lettering::Fills(Rings, At) ? 1 : 0;
+					Twice += Within > 1 ? 1 : 0;
+				}
+			}
+			if (Wrong > 0)
+			{
+				OutWrong.Add(FString::Printf(TEXT("%s %d"), *One, Wrong));
+			}
+			if (Twice > 0)
+			{
+				OutTwice.Add(FString::Printf(TEXT("%s %d"), *One, Twice));
+			}
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignFillTest, "DreamCity.Grammar.Signs.ASignsTrianglesFillItsGlyphsAsTheirFaceDoesThoughTheirContoursOverlap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySignFillTest::RunTest(const FString& Parameters)
+{
+	// The library's faces, and Windows' Bahnschrift where the machine has it: a variable face whose e, M and 6 are of contours
+	// that overlap, which sorted into outers and holes filled them otherwise than the face does.
+	const FString Fonts = FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts"));
+	const FString Latin = TEXT("eM6aBgKettle&Moss0123456789");
+	struct FFace
+	{
+		FString File;
+		FString Text;
+	};
+	TArray<FFace> Faces = { { FPaths::Combine(Fonts, TEXT("Roboto-Regular.ttf")), Latin }, { FPaths::Combine(Fonts, TEXT("Roboto-Black.ttf")), Latin },
+		{ DreamCity::Lettering::DefaultFont(), FString() + TCHAR(0x82B1) + TCHAR(0x66F8) + TCHAR(0x623F) + TCHAR(0x9EBA) + TCHAR(0x9152) + TCHAR(0x5834) } };
+	const FString Bahnschrift = TEXT("C:/Windows/Fonts/bahnschrift.ttf");
+	if (FPaths::FileExists(Bahnschrift))
+	{
+		Faces.Add({ Bahnschrift, Latin });
+	}
+	else
+	{
+		AddInfo(TEXT("no Bahnschrift here: a face whose contours overlap not tried"));
+	}
+	for (const FFace& Face : Faces)
+	{
+		TArray<FString> Wrong;
+		TArray<FString> Twice;
+		FillsOf(Face.File, Face.Text, Wrong, Twice);
+		TestTrue(FString::Printf(TEXT("%s's glyphs filled as their outlines (otherwise: %s)"), *FPaths::GetCleanFilename(Face.File), *FString::Join(Wrong, TEXT(", "))), Wrong.IsEmpty());
+		TestTrue(FString::Printf(TEXT("%s's triangles over none of each other (%s)"), *FPaths::GetCleanFilename(Face.File), *FString::Join(Twice, TEXT(", "))), Twice.IsEmpty());
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignOutlineTest, "DreamCity.Grammar.Signs.ASignsOutlineStandsWhereItsTrianglesDoItsCurvesCutFiner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -364,6 +481,12 @@ bool FDreamCitySignWordsTest::RunTest(const FString& Parameters)
 	};
 	TestTrue(TEXT("the fascias' words, in the plugin's neon"), TrianglesIn(Data->Surfaces, DreamCity::SignLettersMaterial) > 0);
 	TestTrue(TEXT("the blades', in the palette's"), TrianglesIn(Data->Surfaces, TEXT("/Game/Signs/MI_Red")) + TrianglesIn(Data->Surfaces, TEXT("/Game/Signs/MI_Teal")) > 0);
+	// Each a surface of words, which a cell bakes out of distance fields and traced rays; no other surface said to be words.
+	const auto IsSign = [](const FString& Material) { return Material == DreamCity::SignLettersMaterial || Material == TEXT("/Game/Signs/MI_Red") || Material == TEXT("/Game/Signs/MI_Teal"); };
+	TestTrue(TEXT("the signs' words surfaces of words, nothing else"), !Data->Surfaces.ContainsByPredicate([&IsSign](const FDreamCitySurfaceMesh& Surface)
+	{
+		return Surface.bLetters != (Surface.Kind == EDreamCitySurfaceKind::Building && IsSign(Surface.Material));
+	}));
 	TestFalse(TEXT("no sign is a place"), Data->Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.Tags.Contains(DreamCity::Grammar::SignTag); }));
 	// A screen's face is kept, as big as it said, for what draws over it.
 	const FDreamCityPoint* Screen = Data->Points.FindByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Screen); });

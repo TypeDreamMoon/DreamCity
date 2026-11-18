@@ -151,23 +151,49 @@ namespace DreamCityLetteringPrivate
 		}
 	};
 
-	/** The filled shapes of an outline's contours: those wound the way the font fills, each with the contours wound the other
-	 *  way that the smallest of them holds as its holes, made one where they overlap. */
-	TArray<FPolygon> Filled(TArray<TArray<FVector2D>> Contours, const bool bClockwiseFills)
+	/** Contours as rings: the last point dropped where it closes the ring on the first, none of fewer than three points or of
+	 *  no area. */
+	TArray<TArray<FVector2D>> Rings(TArray<TArray<FVector2D>> Contours)
 	{
-		TArray<TArray<FVector2D>> Outers;
-		TArray<TArray<FVector2D>> Holes;
+		TArray<TArray<FVector2D>> Out;
 		for (TArray<FVector2D>& Contour : Contours)
 		{
 			if (Contour.Num() > 1 && Contour[0].Equals(Contour.Last()))
 			{
 				Contour.Pop();
 			}
-			const double Area = DreamCityGeometry::SignedArea(Contour);
-			if (Contour.Num() < 3 || FMath::IsNearlyZero(Area))
+			if (Contour.Num() >= 3 && !FMath::IsNearlyZero(DreamCityGeometry::SignedArea(Contour)))
 			{
-				continue;
+				Out.Add(MoveTemp(Contour));
 			}
+		}
+		return Out;
+	}
+
+	/**
+	 * The filled shapes of an outline's contours as the font fills them: wherever they wind round a point, either way, however
+	 * they overlap -- each contour a polygon wound as it is, all made one by the non-zero rule (UE::Geometry::PolygonsUnion),
+	 * each shape an outer ring and the holes in it. Should that fail, those wound the way the font fills, each with the
+	 * contours wound the other way that the smallest of them holds as its holes, made one where they overlap.
+	 */
+	TArray<FPolygon> Filled(TArray<TArray<FVector2D>> Contours, const bool bClockwiseFills)
+	{
+		Contours = Rings(MoveTemp(Contours));
+		TArray<FPolygon> Wound;
+		for (const TArray<FVector2D>& Contour : Contours)
+		{
+			Wound.Emplace(UE::Geometry::FPolygon2d(Contour));
+		}
+		TArray<FPolygon> United;
+		if (!Wound.IsEmpty() && UE::Geometry::PolygonsUnion(Wound, United, /*bCopyInputOnFailure=*/false))
+		{
+			return United;
+		}
+		TArray<TArray<FVector2D>> Outers;
+		TArray<TArray<FVector2D>> Holes;
+		for (TArray<FVector2D>& Contour : Contours)
+		{
+			const double Area = DreamCityGeometry::SignedArea(Contour);
 			const bool bFill = (Area < 0.0) == bClockwiseFills;
 			// Every ring counter-clockwise; a hole is turned the other way as it is added.
 			if (Area < 0.0)
@@ -199,7 +225,6 @@ namespace DreamCityLetteringPrivate
 				Shapes[Holder].AddHole(UE::Geometry::FPolygon2d(Hole), /*bCheckContainment=*/false, /*bCheckOrientation=*/false);
 			}
 		}
-		TArray<FPolygon> United;
 		return Shapes.Num() > 1 && UE::Geometry::PolygonsUnion(Shapes, United, /*bCopyInputOnFailure=*/true) ? United : Shapes;
 	}
 

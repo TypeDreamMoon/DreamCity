@@ -92,7 +92,7 @@ void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetter
 	{
 		if (!Sign.Colour.IsSet() && !Sign.Cell.IsSet())
 		{
-			SurfaceFor(Sign.Material).AddWeldedTriangles(Sign.Corners, Sign.UVs);
+			SurfaceFor(Sign.Material, FDreamCitySurfaceLayout(), /*bLetters=*/true).AddWeldedTriangles(Sign.Corners, Sign.UVs);
 			continue;
 		}
 		// A brand's letters in its colour, its corners' colour linear as a material reads it; a quad's corners each with its
@@ -100,7 +100,7 @@ void FDreamCityBuildingTarget::AddLetters(const TConstArrayView<FDreamCityLetter
 		FDreamCitySurfaceLayout Layout;
 		Layout.bColors = Sign.Colour.IsSet();
 		Layout.ExtraUVs = Sign.Cell.IsSet() ? 2 : 0;
-		FDreamCitySurfaceMesh& Surface = SurfaceFor(Sign.Material, Layout);
+		FDreamCitySurfaceMesh& Surface = SurfaceFor(Sign.Material, Layout, /*bLetters=*/true);
 		Surface.AddWeldedTriangles(Sign.Corners, Sign.UVs);
 		if (Sign.Colour.IsSet())
 		{
@@ -168,17 +168,19 @@ void FDreamCityBuildingTarget::AddMeshTriangles(const FString& Material, const F
 	SurfaceFor(Material, Layout).AddMeshTriangles(Layout, Corners);
 }
 
-FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout)
+FDreamCitySurfaceMesh& FDreamCityBuildingTarget::SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout, const bool bLetters)
 {
 	// A surface keeps one layout: what a mesh authored is not made up for a polygon, a polygon's colour is its own, and a
-	// mesh without colours is not given them. The key adds the layout to the material by a character no path has.
-	const FString Key = Layout.IsPlain() ? Material : Material + TEXT('|') + Layout.Key();
+	// mesh without colours is not given them; and words are a surface of their own. The key adds the layout, and the words,
+	// to the material by a character no path has.
+	const FString Key = (Layout.IsPlain() ? Material : Material + TEXT('|') + Layout.Key()) + (bLetters ? TEXT("|letters") : TEXT(""));
 	int32* Found = SurfaceOf.Find(Key);
 	if (!Found)
 	{
 		FDreamCitySurfaceMesh& Surface = Surfaces->AddDefaulted_GetRef();
 		Surface.Kind = Kind;
 		Surface.Material = Material;
+		Surface.bLetters = bLetters;
 		Found = &SurfaceOf.Add(Key, Surfaces->Num() - 1);
 	}
 	return (*Surfaces)[*Found];
@@ -272,7 +274,7 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 {
 	for (const FDreamCitySurfaceMesh& Part : OtherSurfaces)
 	{
-		SurfaceFor(Part.Material, Part.Layout()).Append(Part);
+		SurfaceFor(Part.Material, Part.Layout(), Part.bLetters).Append(Part);
 	}
 	for (const FDreamCityInstanceGroup& Part : OtherGroups)
 	{

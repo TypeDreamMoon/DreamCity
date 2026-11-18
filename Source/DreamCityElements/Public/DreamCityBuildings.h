@@ -197,7 +197,7 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	void AddMeshTriangles(const FString& Material, const FDreamCitySurfaceLayout& Layout, TConstArrayView<FDreamCityMeshCorner> Corners);
 
 private:
-	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout());
+	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout(), bool bLetters = false);
 	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown);
 
 	TMap<FString, int32> SurfaceOf;
