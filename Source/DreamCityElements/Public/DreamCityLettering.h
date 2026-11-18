@@ -55,8 +55,11 @@ namespace DreamCity::Lettering
 	/**
 	 * Text written on a sign's face Width wide and Height high, as Shape writes it, its middle at the origin, as big as the
 	 * face holds less SignMargin at each edge: along one line, or, on a face half again as high as it is wide, a character a
-	 * line down from the top, as an upright sign is written. Leading and trailing spaces are left out. False where the font
-	 * cannot be read.
+	 * line down from the top, as an upright sign is written: each character in its face's form for upright text where it has
+	 * one (its OpenType vert or vrt2 substitution: a long vowel mark running down, a comma at the top right) and the form is of
+	 * the character's own box, moved or turned a quarter (DroidSansFallback's table names other glyphs, and is not believed),
+	 * else, if it runs along a line -- a long vowel mark, a dash, a tilde, a bracket -- turned a quarter clockwise, else as it
+	 * stands. Leading and trailing spaces are left out. False where the font cannot be read.
 	 */
 	DREAMCITYELEMENTS_API bool ShapeSign(const FString& Text, const FString& FontFile, double Width, double Height, TArray<FVector2D>& OutCorners, FString* OutMissing = nullptr);
 

@@ -17,6 +17,8 @@ THIRD_PARTY_INCLUDES_START
 #include "ft2build.h"
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
+#include FT_TRUETYPE_TABLES_H
+#include FT_TRUETYPE_TAGS_H
 THIRD_PARTY_INCLUDES_END
 
 namespace DreamCityLetteringPrivate
@@ -201,7 +203,161 @@ namespace DreamCityLetteringPrivate
 		return Shapes.Num() > 1 && UE::Geometry::PolygonsUnion(Shapes, United, /*bCopyInputOnFailure=*/true) ? United : Shapes;
 	}
 
-	/** A font read once: FreeType's face over the file's bytes, and the glyphs drawn from it so far. */
+	/** Characters that run along a line -- the long vowel mark, dashes, tildes, brackets -- an upright sign writes turned a
+	 *  quarter clockwise where its face has no form of its own for upright text. */
+	bool Turned(const uint32 Code)
+	{
+		return Code == 0x30FC || Code == 0xFF70 || Code == 0x301C || Code == 0xFF5E || Code == 0xFF0D || Code == 0x2025 || Code == 0x2026
+			|| (Code >= 0x2010 && Code <= 0x2015) || (Code >= 0x3008 && Code <= 0x3011) || (Code >= 0x3014 && Code <= 0x301B)
+			|| Code == '-' || Code == '~' || Code == '(' || Code == ')' || Code == '[' || Code == ']' || Code == '{' || Code == '}' || Code == '<' || Code == '>'
+			|| Code == 0xFF08 || Code == 0xFF09 || Code == 0xFF3B || Code == 0xFF3D || Code == 0xFF5B || Code == 0xFF5D || Code == 0xFF1C || Code == 0xFF1E;
+	}
+
+	/** A table's bytes read big-endian, as OpenType keeps them; a read past their end marks them unreadable. */
+	struct FBytes
+	{
+		TConstArrayView<uint8> Data;
+		bool bGood = true;
+
+		uint32 U16(const int64 At)
+		{
+			if (At < 0 || At + 2 > Data.Num())
+			{
+				bGood = false;
+				return 0;
+			}
+			return (static_cast<uint32>(Data[static_cast<int32>(At)]) << 8) | Data[static_cast<int32>(At + 1)];
+		}
+
+		uint32 U32(const int64 At)
+		{
+			const uint32 High = U16(At);
+			return (High << 16) | U16(At + 2);
+		}
+	};
+
+	/**
+	 * The glyphs a face writes upright text with in place of others, by glyph: the single substitutions of the vert and vrt2
+	 * features of its GSUB table (OpenType), as their lookups come, the first a glyph meets kept. None where it has no such
+	 * table, or one that cannot be read whole.
+	 */
+	TMap<uint32, uint32> VerticalForms(FT_Face Face)
+	{
+		TMap<uint32, uint32> Out;
+		FT_ULong Length = 0;
+		if (FT_Load_Sfnt_Table(Face, TTAG_GSUB, 0, nullptr, &Length) != 0 || Length < 10 || Length > 64u * 1024u * 1024u)
+		{
+			return Out;
+		}
+		TArray<uint8> Table;
+		Table.SetNumUninitialized(static_cast<int32>(Length));
+		if (FT_Load_Sfnt_Table(Face, TTAG_GSUB, 0, Table.GetData(), &Length) != 0)
+		{
+			return Out;
+		}
+		FBytes Bytes{ Table };
+		const int64 FeatureList = Bytes.U16(6);
+		const int64 LookupList = Bytes.U16(8);
+		TArray<uint32> Lookups;
+		const uint32 Features = Bytes.U16(FeatureList);
+		for (uint32 Index = 0; Index < Features && Bytes.bGood; ++Index)
+		{
+			const int64 Record = FeatureList + 2 + 6 * Index;
+			if (Record + 6 > Table.Num())
+			{
+				Bytes.bGood = false;
+				break;
+			}
+			const uint8* Tag = Table.GetData() + Record;
+			if (FMemory::Memcmp(Tag, "vert", 4) != 0 && FMemory::Memcmp(Tag, "vrt2", 4) != 0)
+			{
+				continue;
+			}
+			const int64 Feature = FeatureList + Bytes.U16(Record + 4);
+			const uint32 Count = Bytes.U16(Feature + 2);
+			for (uint32 Each = 0; Each < Count && Bytes.bGood; ++Each)
+			{
+				Lookups.AddUnique(Bytes.U16(Feature + 4 + 2 * Each));
+			}
+		}
+		Lookups.Sort();
+		const uint32 LookupCount = Bytes.U16(LookupList);
+		for (const uint32 Lookup : Lookups)
+		{
+			if (Lookup >= LookupCount || !Bytes.bGood)
+			{
+				continue;
+			}
+			const int64 At = LookupList + Bytes.U16(LookupList + 2 + 2 * Lookup);
+			const uint32 Type = Bytes.U16(At);
+			const uint32 Subtables = Bytes.U16(At + 4);
+			for (uint32 Sub = 0; Sub < Subtables && Bytes.bGood; ++Sub)
+			{
+				int64 Subtable = At + Bytes.U16(At + 6 + 2 * Sub);
+				uint32 SubType = Type;
+				// An extension lookup points on to the subtable it stands for.
+				if (SubType == 7)
+				{
+					SubType = Bytes.U16(Subtable + 2);
+					Subtable += Bytes.U32(Subtable + 4);
+				}
+				if (SubType != 1)
+				{
+					continue;
+				}
+				// The glyphs its coverage table names, each with its index in it.
+				TArray<TPair<uint32, uint32>> Covered;
+				const int64 Coverage = Subtable + Bytes.U16(Subtable + 2);
+				const uint32 CoverageFormat = Bytes.U16(Coverage);
+				const uint32 Entries = Bytes.U16(Coverage + 2);
+				for (uint32 Entry = 0; Entry < Entries && Bytes.bGood; ++Entry)
+				{
+					if (CoverageFormat == 1)
+					{
+						Covered.Emplace(Bytes.U16(Coverage + 4 + 2 * Entry), Entry);
+						continue;
+					}
+					const int64 Range = Coverage + 4 + 6 * Entry;
+					const uint32 First = Bytes.U16(Range);
+					const uint32 Last = Bytes.U16(Range + 2);
+					const uint32 Start = Bytes.U16(Range + 4);
+					if (CoverageFormat != 2 || Last < First)
+					{
+						Bytes.bGood = false;
+						break;
+					}
+					for (uint32 Glyph = First; Glyph <= Last; ++Glyph)
+					{
+						Covered.Emplace(Glyph, Start + (Glyph - First));
+					}
+				}
+				const uint32 Format = Bytes.U16(Subtable);
+				const uint32 Delta = Bytes.U16(Subtable + 4);
+				for (const TPair<uint32, uint32>& Each : Covered)
+				{
+					if (!Bytes.bGood || Out.Contains(Each.Key))
+					{
+						continue;
+					}
+					if (Format == 1)
+					{
+						Out.Add(Each.Key, (Each.Key + Delta) & 0xFFFF);
+					}
+					else if (Format == 2 && Each.Value < Delta)
+					{
+						Out.Add(Each.Key, Bytes.U16(Subtable + 6 + 2 * Each.Value));
+					}
+				}
+			}
+		}
+		return Bytes.bGood ? Out : TMap<uint32, uint32>();
+	}
+
+	/** What a glyph is kept by besides its character: written upright in its face's form for it, or turned. */
+	constexpr uint32 UprightForm = 1u << 30;
+	constexpr uint32 UprightTurned = 1u << 31;
+
+	/** A font read once: FreeType's face over the file's bytes, its forms for upright text, and the glyphs drawn from it so far. */
 	class FFont
 	{
 	public:
@@ -223,7 +379,12 @@ namespace DreamCityLetteringPrivate
 			{
 				return false;
 			}
-			return FT_New_Memory_Face(Library, Bytes.GetData(), static_cast<FT_Long>(Bytes.Num()), 0, &Face) == 0 && Face->units_per_EM > 0;
+			if (FT_New_Memory_Face(Library, Bytes.GetData(), static_cast<FT_Long>(Bytes.Num()), 0, &Face) != 0 || Face->units_per_EM <= 0)
+			{
+				return false;
+			}
+			Vertical = VerticalForms(Face);
+			return true;
 		}
 
 		double Em() const
@@ -237,21 +398,80 @@ namespace DreamCityLetteringPrivate
 			return (static_cast<double>(Face->ascender) + static_cast<double>(Face->descender)) * 0.5;
 		}
 
-		/** The glyph for Code, drawn the first time it is asked for at Detail, null where the font has none. It stays where it is
-		 *  however many more are drawn after it. */
-		const FGlyph* Glyph(const uint32 Code, const EDetail Detail)
+		/** The box of the outline of the glyph at Index, its control points', in the font's units; none where it cannot be
+		 *  loaded. It loads the glyph: what was loaded before is gone. */
+		TOptional<FBox2D> BoxOf(const FT_UInt Index) const
 		{
-			TMap<uint32, TUniquePtr<FGlyph>>& Glyphs = Drawn[static_cast<int32>(Detail)];
-			if (const TUniquePtr<FGlyph>* Kept = Glyphs.Find(Code))
+			if (FT_Load_Glyph(Face, Index, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_IGNORE_TRANSFORM) != 0)
 			{
-				return Kept->Get();
+				return {};
 			}
-			const FT_UInt Index = FT_Get_Char_Index(Face, Code);
-			if (Index == 0 || FT_Load_Glyph(Face, Index, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_IGNORE_TRANSFORM) != 0)
+			FT_BBox Box;
+			FT_Outline_Get_CBox(&Face->glyph->outline, &Box);
+			return FBox2D(FVector2D(static_cast<double>(Box.xMin), static_cast<double>(Box.yMin)), FVector2D(static_cast<double>(Box.xMax), static_cast<double>(Box.yMax)));
+		}
+
+		/**
+		 * Whether the glyph Form its table gives for Base in upright text is a form of it: of Base's box, moved or turned a quarter,
+		 * each side within a fifth of itself or a twentieth of the em. A table that names other glyphs -- DroidSansFallback's
+		 * gives a ring for the long vowel mark and two bars for a comma -- is not believed, glyph by glyph.
+		 */
+		bool Holds(const FT_UInt Base, const FT_UInt Form)
+		{
+			if (const bool* Known = Checked.Find(Base))
+			{
+				return *Known;
+			}
+			const TOptional<FBox2D> Was = BoxOf(Base);
+			const TOptional<FBox2D> Is = BoxOf(Form);
+			bool bHolds = false;
+			if (Was.IsSet() && Is.IsSet())
+			{
+				const FVector2D A = Was->GetSize();
+				const FVector2D B = Is->GetSize();
+				const auto Near = [this](const double X, const double Y) { return FMath::Abs(X - Y) <= FMath::Max(0.2 * FMath::Max(X, Y), 0.05 * Em()); };
+				bHolds = (Near(A.X, B.X) && Near(A.Y, B.Y)) || (Near(A.X, B.Y) && Near(A.Y, B.X));
+			}
+			Checked.Add(Base, bHolds);
+			return bHolds;
+		}
+
+		/** The glyph for Code, drawn the first time it is asked for at Detail, null where the font has none. Upright, the face's
+		 *  own form of it for upright text where it has one, else, where it runs along a line, turned a quarter clockwise about
+		 *  the middle of its square; any other as it stands. It stays where it is however many more are drawn after it. */
+		const FGlyph* Glyph(const uint32 Code, const EDetail Detail, const bool bUpright)
+		{
+			FT_UInt Index = FT_Get_Char_Index(Face, Code);
+			if (Index == 0)
 			{
 				return nullptr;
 			}
-			FGlyph& Glyph = *Glyphs.Add(Code, MakeUnique<FGlyph>());
+			uint32 Key = Code;
+			bool bTurn = false;
+			if (bUpright)
+			{
+				const uint32* Form = Vertical.Find(Index);
+				if (Form && Holds(Index, *Form))
+				{
+					Index = *Form;
+					Key = Code | UprightForm;
+				}
+				else if (Turned(Code))
+				{
+					bTurn = true;
+					Key = Code | UprightTurned;
+				}
+			}
+			TMap<uint32, TUniquePtr<FGlyph>>& Glyphs = Drawn[static_cast<int32>(Detail)];
+			if (const TUniquePtr<FGlyph>* Kept = Glyphs.Find(Key))
+			{
+				return Kept->Get();
+			}
+			if (FT_Load_Glyph(Face, Index, FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_IGNORE_TRANSFORM) != 0)
+			{
+				return nullptr;
+			}
+			FGlyph& Glyph = *Glyphs.Add(Key, MakeUnique<FGlyph>());
 			Glyph.Advance = static_cast<double>(Face->glyph->advance.x);
 			FT_Outline& Outline = Face->glyph->outline;
 			if (Outline.n_contours <= 0)
@@ -271,6 +491,19 @@ namespace DreamCityLetteringPrivate
 			if (FT_Outline_Decompose(&Outline, &Funcs, &Walk) != 0)
 			{
 				return &Glyph;
+			}
+			// Turned a quarter clockwise about the middle of its square, which keeps how its contours wind.
+			if (bTurn)
+			{
+				const FVector2D Centre(Glyph.Advance * 0.5, Middle());
+				for (TArray<FVector2D>& Contour : Walk.Contours)
+				{
+					for (FVector2D& Point : Contour)
+					{
+						const FVector2D Off = Point - Centre;
+						Point = Centre + FVector2D(Off.Y, -Off.X);
+					}
+				}
 			}
 			// Its outline as it is: filled where it winds round a point, however its contours overlap.
 			if (Detail == EDetail::Outline)
@@ -313,6 +546,9 @@ namespace DreamCityLetteringPrivate
 		TArray<uint8> Bytes;
 		FT_Library Library = nullptr;
 		FT_Face Face = nullptr;
+		/** Its forms for upright text, by glyph (VerticalForms), and whether each one asked for so far is believed (Holds). */
+		TMap<uint32, uint32> Vertical;
+		TMap<uint32, bool> Checked;
 		/** The glyphs drawn so far, by detail. */
 		TMap<uint32, TUniquePtr<FGlyph>> Drawn[3];
 	};
@@ -351,10 +587,11 @@ namespace DreamCityLetteringPrivate
 	/**
 	 * Text's glyphs along a line as Shape writes it, each drawn at Detail and handed to Emit with where it goes, Shift on from
 	 * there where it is given: the em Height high, all of it smaller where it would run wider than Width; a character the font
-	 * has no glyph for a space half an em wide, gathered in OutMissing. False where the font cannot be read.
+	 * has no glyph for a space half an em wide, gathered in OutMissing; upright, each in its form for upright text
+	 * (FFont::Glyph). False where the font cannot be read.
 	 */
 	bool Layout(const FString& Text, const FString& FontFile, const double Height, const double Width, const EDetail Detail, FString* OutMissing,
-		const TOptional<FVector2D>& Shift, const TFunctionRef<void(const FGlyph&, const FPlace&)> Emit)
+		const TOptional<FVector2D>& Shift, const TFunctionRef<void(const FGlyph&, const FPlace&)> Emit, const bool bUpright = false)
 	{
 		FScopeLock Lock(&FontsLock);
 		TUniquePtr<FFont>& Font = Fonts().FindOrAdd(FPaths::ConvertRelativePathToFull(FontFile));
@@ -373,7 +610,7 @@ namespace DreamCityLetteringPrivate
 		double Pen = 0.0;
 		for (const uint32 Code : CodesOf(Text))
 		{
-			const FGlyph* Glyph = Font->Glyph(Code, Detail);
+			const FGlyph* Glyph = Font->Glyph(Code, Detail, bUpright);
 			if (!Glyph)
 			{
 				if (OutMissing && !FChar::IsWhitespace(static_cast<TCHAR>(Code)))
@@ -441,7 +678,7 @@ namespace DreamCityLetteringPrivate
 			for (int32 Index = 0; Index < Characters.Num(); ++Index)
 			{
 				const double Middle = (0.5 * (Characters.Num() - 1) - Index) * Em;
-				if (!Layout(Characters[Index], FontFile, Em, Across, Detail, OutMissing, FVector2D(0.0, Middle), Emit))
+				if (!Layout(Characters[Index], FontFile, Em, Across, Detail, OutMissing, FVector2D(0.0, Middle), Emit, /*bUpright=*/true))
 				{
 					return false;
 				}

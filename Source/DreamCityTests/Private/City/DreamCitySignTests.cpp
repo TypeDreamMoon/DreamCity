@@ -11,6 +11,7 @@
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -91,6 +92,109 @@ bool FDreamCitySignShapeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("words too long for it drawn smaller"), Bounds(Long).GetSize().X <= 100.0 * (1.0 - 2.0 * DreamCity::Lettering::SignMargin) + 0.5);
 	TArray<FVector2D> None;
 	TestTrue(TEXT("nothing written for no words"), DreamCity::Lettering::ShapeSign(TEXT("  "), Font, 100.0, 40.0, None) && None.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignUprightFormsTest, "DreamCity.Grammar.Signs.AnUprightSignWritesEachCharacterInItsUprightForm",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySignUprightFormsTest::RunTest(const FString& Parameters)
+{
+	const FString Cjk = DreamCity::Lettering::DefaultFont();
+	const FString Latin = FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/Roboto-Regular.ttf"));
+	const auto Of = [](const std::initializer_list<uint32> Codes)
+	{
+		FString Text;
+		for (const uint32 Code : Codes)
+		{
+			Text.AppendChar(static_cast<TCHAR>(Code));
+		}
+		return Text;
+	};
+	// The second of two characters down a face 60 wide and 240 high: what is written below its middle; its line's middle 50.4 x
+	// 0.5 below it, the em the face's width less its margins.
+	const auto Second = [](TConstArrayView<FVector2D> Points)
+	{
+		FBox2D Box(ForceInit);
+		for (const FVector2D& At : Points)
+		{
+			if (At.Y < 0.0)
+			{
+				Box += At;
+			}
+		}
+		return Box;
+	};
+	const double LineMiddle = -0.5 * 60.0 * (1.0 - 2.0 * DreamCity::Lettering::SignMargin);
+
+	// The long vowel mark down an upright sign: a stroke running down it, where along a line it runs across; its outline alike.
+	TArray<FVector2D> Up;
+	TArray<FVector2D> Along;
+	TArray<TArray<FVector2D>> Rings;
+	DreamCity::Lettering::ShapeSign(Of({ 0x30E9, 0x30FC }), Cjk, 60.0, 240.0, Up);
+	DreamCity::Lettering::ShapeSign(Of({ 0x30FC }), Cjk, 240.0, 60.0, Along);
+	DreamCity::Lettering::ShapeSignOutline(Of({ 0x30E9, 0x30FC }), Cjk, 60.0, 240.0, Rings);
+	TArray<FVector2D> Outline;
+	for (const TArray<FVector2D>& Ring : Rings)
+	{
+		Outline.Append(Ring);
+	}
+	const FBox2D Mark = Second(Up);
+	const FBox2D Across = Bounds(Along);
+	const FBox2D Drawn = Second(Outline);
+	TestTrue(FString::Printf(TEXT("the long vowel mark runs down an upright sign (%s), across a line along one (%s)"), *Mark.ToString(), *Across.ToString()),
+		Mark.bIsValid && Mark.GetSize().Y > 2.0 * Mark.GetSize().X && Across.GetSize().X > 2.0 * Across.GetSize().Y);
+	TestTrue(FString::Printf(TEXT("its outline the same (%s)"), *Drawn.ToString()), Drawn.bIsValid && Drawn.GetSize().Y > 2.0 * Drawn.GetSize().X);
+
+	// A comma, along a line at the bottom left of its square. DroidSansFallback's table of forms for upright text names other
+	// glyphs -- a ring for the long vowel mark, two bars for the comma -- and is not believed: its comma stands upright as it is,
+	// and its long vowel mark above is turned. A face whose table holds -- Windows' NotoSansSC-VF, where the machine has it --
+	// writes its own form: the comma at the top right.
+	const auto CommaAt = [&Of, &Second, LineMiddle](const FString& Face, const bool bUpright)
+	{
+		TArray<FVector2D> Corners;
+		if (bUpright)
+		{
+			DreamCity::Lettering::ShapeSign(Of({ 0x3042, 0x3001 }), Face, 60.0, 240.0, Corners);
+			return Second(Corners).GetCenter() - FVector2D(0.0, LineMiddle);
+		}
+		DreamCity::Lettering::ShapeSign(Of({ 0x3001 }), Face, 240.0, 60.0, Corners);
+		return Bounds(Corners).GetCenter();
+	};
+	const FVector2D DroidUp = CommaAt(Cjk, true);
+	const FVector2D DroidAlong = CommaAt(Cjk, false);
+	TestTrue(FString::Printf(TEXT("DroidSansFallback's comma as it stands upright (%s), as along a line (%s)"), *DroidUp.ToString(), *DroidAlong.ToString()),
+		DroidUp.X < 0.0 && DroidUp.Y < 0.0 && DroidAlong.X < 0.0 && DroidAlong.Y < 0.0);
+	const FString Noto = TEXT("C:/Windows/Fonts/NotoSansSC-VF.ttf");
+	if (FPaths::FileExists(Noto))
+	{
+		const FVector2D NotoUp = CommaAt(Noto, true);
+		const FVector2D NotoAlong = CommaAt(Noto, false);
+		TestTrue(FString::Printf(TEXT("NotoSansSC-VF's comma at the top right upright, its own form (%s), the bottom left along a line (%s)"), *NotoUp.ToString(),
+			*NotoAlong.ToString()), NotoUp.X > 0.0 && NotoUp.Y > 0.0 && NotoAlong.X < 0.0 && NotoAlong.Y < 0.0);
+		TArray<FVector2D> NotoMark;
+		DreamCity::Lettering::ShapeSign(Of({ 0x30E9, 0x30FC }), Noto, 60.0, 240.0, NotoMark);
+		const FBox2D Down = Second(NotoMark);
+		TestTrue(FString::Printf(TEXT("NotoSansSC-VF's long vowel mark runs down, its own form (%s)"), *Down.ToString()), Down.bIsValid && Down.GetSize().Y > 2.0 * Down.GetSize().X);
+	}
+	else
+	{
+		AddInfo(TEXT("no NotoSansSC-VF here: a face's own forms for upright text not tried"));
+	}
+
+	// A face with no forms for upright text: a hyphen down an upright sign turned to run down it; a letter as it stands.
+	TArray<FVector2D> Hyphen;
+	TArray<FVector2D> HyphenAlong;
+	DreamCity::Lettering::ShapeSign(TEXT("A-"), Latin, 60.0, 240.0, Hyphen);
+	DreamCity::Lettering::ShapeSign(TEXT("-"), Latin, 240.0, 60.0, HyphenAlong);
+	const FBox2D Dash = Second(Hyphen);
+	const FBox2D DashAlong = Bounds(HyphenAlong);
+	TestTrue(FString::Printf(TEXT("a hyphen turned to run down an upright sign (%s), across along a line (%s)"), *Dash.ToString(), *DashAlong.ToString()),
+		Dash.bIsValid && Dash.GetSize().Y > 2.0 * Dash.GetSize().X && DashAlong.GetSize().X > 2.0 * DashAlong.GetSize().Y);
+	TArray<FVector2D> Letters;
+	DreamCity::Lettering::ShapeSign(TEXT("AB"), Latin, 60.0, 240.0, Letters);
+	const FBox2D B = Second(Letters);
+	TestTrue(FString::Printf(TEXT("a letter upright as it stands, taller than wide (%s)"), *B.ToString()), B.bIsValid && B.GetSize().Y > B.GetSize().X);
 	return true;
 }
 

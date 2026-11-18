@@ -1001,7 +1001,13 @@ A building's grammar marks the face of a sign with `point("sign", Size = (w, h))
 (`DreamCity::LetterSigns`, `DreamCityBuildings.h`), as big as a face `w` wide and `h` high holds less 8% at each edge, its
 middle at the point, standing upright and facing the way the point faces, half a centimetre in front of it -- along one
 line, or, on a face half again as high as it is wide, a character a line down from the top, as an upright sign is
-written (`DreamCity::Lettering::ShapeSign`). A sign says its `Size`; one that does not is an error. The words are the city's
+written (`DreamCity::Lettering::ShapeSign`): each character in its face's form for upright text where the face has one --
+its OpenType `vert` or `vrt2` substitution, the long vowel mark running down the line, a comma at the top right of its
+square -- where that form is of the character's own box, moved or turned a quarter (the engine's DroidSansFallback names
+other glyphs in its table, a ring for the long vowel mark, and is not believed); else, if it runs along a line (a long
+vowel mark, a dash, a tilde, a bracket), turned a quarter clockwise, else as it stands; its triangles and the outline an
+atlas of words draws it from alike
+(`DreamCity.Grammar.Signs.AnUprightSignWritesEachCharacterInItsUprightForm`). A sign says its `Size`; one that does not is an error. The words are the city's
 `SignWords`, or its district's where it gives its own (`City.md`); a city with none writes nothing. Which word is
 `H(the building's seed, "sign/<Word>")` of them, so the signs of a building that give one `Word` -- 0 unless they say --
 say one word: a shop's name on its fascia and down its upright sign alike, and `Word = scope.level` a name for each floor
