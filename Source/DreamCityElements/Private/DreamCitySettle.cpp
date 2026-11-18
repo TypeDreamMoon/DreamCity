@@ -612,6 +612,10 @@ namespace DreamCitySettlePrivate
 		FVector Row = FVector::ZeroVector;
 		FVector2D StraightRow = FVector2D::ZeroVector;
 		TArray<FName> Limits;
+		/** The classes whose one piece on the ground of its members that take it -- Takers -- it takes the place of where it
+		 *  was laid, where it finds no room within its slide. */
+		TArray<FName> Takes;
+		TArray<int32> Takers;
 		/** Of its stage, the higher placed the earlier: its members' highest. */
 		double Rank = 0.0;
 		/** The occupant whose ground it was laid on, by its index in Territories; INDEX_NONE for none. */
@@ -1226,6 +1230,14 @@ namespace DreamCitySettlePrivate
 					{
 						Piece.Limits.AddUnique(Limit);
 					}
+					if (!Member.Said->Takes.IsEmpty())
+					{
+						for (const FName Taken : Member.Said->Takes)
+						{
+							Piece.Takes.AddUnique(Taken);
+						}
+						Piece.Takers.Add(static_cast<int32>(&Member - Piece.Members.GetData()));
+					}
 					Piece.Rank = bAnyRank ? FMath::Max(Piece.Rank, Member.Said->Rank) : Member.Said->Rank;
 					bAnyRank = true;
 				}
@@ -1540,6 +1552,11 @@ namespace DreamCitySettlePrivate
 			{
 				const FPiece& Them = Pieces[Other];
 				const FOutcome& Theirs = Outcomes[Other];
+				// A piece another took the place of stands no more.
+				if (!Theirs.bKept)
+				{
+					continue;
+				}
 				// One split's cells, laid as written, keep the rhythm their profile gave them; and one occupant arranges its own.
 				if (Them.Entry == Piece.Entry && !Piece.Parent.IsEmpty() && Them.Parent == Piece.Parent && !bMoved && !Theirs.bMoved)
 				{
@@ -1833,6 +1850,34 @@ namespace DreamCitySettlePrivate
 					}
 				}
 			}
+			// Nowhere along its row: where it was laid, else along its row the nearer first, in the place of the one piece of a
+			// class it takes on the ground of a member that takes it, where nothing else keeps it out.
+			if (!bPlaced && !Piece.Takes.IsEmpty() && Take(Index, Piece.Laid, false, Report))
+			{
+				bPlaced = true;
+				Outcome.bMoved = false;
+				Outcome.Place = Piece.Laid;
+				KeptIn = NAME_None;
+			}
+			for (int32 Step = 1; !bPlaced && !Piece.Takes.IsEmpty() && Step <= Steps; ++Step)
+			{
+				for (const double Sign : { 1.0, -1.0 })
+				{
+					FPlace Tried;
+					FVector2D Straight = FVector2D::ZeroVector;
+					FVector World = FVector::ZeroVector;
+					if (TryAt(Piece, Sign * Step * SettleStep, Tried, Straight, World) && Take(Index, Tried, true, Report))
+					{
+						bPlaced = true;
+						Outcome.bMoved = true;
+						Outcome.Place = MoveTemp(Tried);
+						Outcome.StraightBy = Straight;
+						Outcome.By = World;
+						KeptIn = NAME_None;
+						break;
+					}
+				}
+			}
 			if (!bPlaced)
 			{
 				Leave(Index, Reason, What, Other, Report);
@@ -1868,6 +1913,105 @@ namespace DreamCitySettlePrivate
 					Capped.FindOrAdd(TPair<int32, int64>(Cap, Piece.Stretch)).Add(Piece.Station + StationBy(Piece, Outcome.Place));
 				}
 			}
+		}
+
+		/**
+		 * Where a piece that takes the place of pieces of some classes finds no room along its row: at Place, the pieces placed
+		 * before it that it stands too near there -- if just one, of a class it takes, on the ground of a member that takes it,
+		 * and with that one gone nothing else keeps it out -- that one is left out, said, and no longer counts against its
+		 * limits or caps; true then, else nothing changes.
+		 */
+		bool Take(const int32 Index, const FPlace& Place, const bool bMoved, FDreamCitySettleReport& Report)
+		{
+			const FPiece& Piece = Pieces[Index];
+			if (!Rules || Place.Ground.IsEmpty())
+			{
+				return false;
+			}
+			TArray<int32> Taking;
+			for (const int32 Member : Piece.Takers)
+			{
+				if (Place.GroundOf.IsValidIndex(Member) && Place.GroundOf[Member] != INDEX_NONE)
+				{
+					Taking.Add(Place.GroundOf[Member]);
+				}
+			}
+			TArray<int32> Near;
+			Placed.Find(Place.Box.ExpandBy(MostClear + 1.0), Near);
+			int32 Taken = INDEX_NONE;
+			for (const int32 Other : Near)
+			{
+				const FPiece& Them = Pieces[Other];
+				const FOutcome& Theirs = Outcomes[Other];
+				if (!Theirs.bKept || (Them.Entry == Piece.Entry && !Piece.Parent.IsEmpty() && Them.Parent == Piece.Parent && !bMoved && !Theirs.bMoved)
+					|| (Piece.Territory != INDEX_NONE && Them.Territory == Piece.Territory))
+				{
+					continue;
+				}
+				const double Keep = ClearOf(Piece, Them);
+				bool bNear = false;
+				bool bOnTaking = false;
+				for (int32 Mine = 0; Mine < Place.Ground.Num(); ++Mine)
+				{
+					for (const FShape& Their : Theirs.Place.Ground)
+					{
+						if (Place.Ground[Mine].Box.ExpandBy(Keep).Intersect(Their.Box) && (Keep <= 0.0 ? Meet(Place.Ground[Mine], Their) : Apart(Place.Ground[Mine], Their) < Keep))
+						{
+							bNear = true;
+							bOnTaking |= Taking.Contains(Mine);
+						}
+					}
+				}
+				if (!bNear)
+				{
+					continue;
+				}
+				if (Taken != INDEX_NONE || !bOnTaking || !Them.Tags.ContainsByPredicate([&Piece](const FName Tag) { return Piece.Takes.Contains(Tag); }))
+				{
+					return false;
+				}
+				Taken = Other;
+			}
+			if (Taken == INDEX_NONE)
+			{
+				return false;
+			}
+			FOutcome& Theirs = Outcomes[Taken];
+			Theirs.bKept = false;
+			EDreamCitySettleReason Reason = EDreamCitySettleReason::Zone;
+			FName What;
+			FDreamCityId Other;
+			FName InZone;
+			if (Forbidden(Index, Place, bMoved, Reason, What, Other, InZone))
+			{
+				Theirs.bKept = true;
+				return false;
+			}
+			const FPiece& Them = Pieces[Taken];
+			--(Theirs.bMoved ? Report.Moved : Report.Kept);
+			Note(Report.Left, Taken, EDreamCitySettleReason::Taken, Piece.Tags.IsEmpty() ? NAME_None : Piece.Tags[0], Piece.Id);
+			for (const FName Name : Them.Limits)
+			{
+				if (const FDreamCitySettleLimit* Limit = Rules->FindLimit(Name))
+				{
+					const TPair<FName, FDreamCityId> LimitKey(Limit->Name, Limit->Per == EDreamCitySettlePer::City ? FDreamCityId()
+						: Limit->Per == EDreamCitySettlePer::District ? Them.District : Limit->Per == EDreamCitySettlePer::Block ? Them.Block
+						: Limit->Per == EDreamCitySettlePer::Road ? Them.Road : Them.Street);
+					if (int32* Count = Counts.Find(LimitKey))
+					{
+						*Count = FMath::Max(*Count - 1, 0);
+					}
+				}
+			}
+			for (int32 Cap = 0; Cap < Rules->Caps.Num() && Them.Stretch != TNumericLimits<int64>::Min(); ++Cap)
+			{
+				const FDreamCitySettleCap& Rule = Rules->Caps[Cap];
+				if (TArray<double>* Stations = Them.Tags.ContainsByPredicate([&Rule](const FName Tag) { return Rule.Of.Contains(Tag); }) ? Capped.Find(TPair<int32, int64>(Cap, Them.Stretch)) : nullptr)
+				{
+					Stations->RemoveSingle(Them.Station + StationBy(Them, Theirs.Place));
+				}
+			}
+			return true;
 		}
 
 		void Leave(const int32 Index, const EDreamCitySettleReason Reason, const FName What, const FDreamCityId& Other, FDreamCitySettleReport& Report)
@@ -1932,6 +2076,10 @@ namespace DreamCitySettlePrivate
 						TArray<FVector2D> Taken;
 						for (const int32 Index : Near)
 						{
+							if (!Outcomes[Index].bKept)
+							{
+								continue;
+							}
 							for (const FShape& Shape : Outcomes[Index].Place.Ground)
 							{
 								double In = 0.0;
@@ -2112,6 +2260,10 @@ FString FDreamCitySettleReport::Summary() const
 	if (!Territories.IsEmpty())
 	{
 		Held = FString::Printf(TEXT("; %d occupants hold ground, %d of their pieces left out off it"), Territories.Num(), LeftFor(EDreamCitySettleReason::Territory));
+	}
+	if (const int32 Taken = LeftFor(EDreamCitySettleReason::Taken))
+	{
+		Held += FString::Printf(TEXT("; %d left out, their places taken by what found no room else"), Taken);
 	}
 	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d of them anchors, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept%s"),
 		Pieces, *By, Kept, Moved, Left.Num(),

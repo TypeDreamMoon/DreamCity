@@ -343,8 +343,14 @@ wide 2.5 cm over the carriageway as it lies, across a slope as well as along it,
 **Its stops.** Each stop is a place people go to, tagged `stop`, where they wait, facing the road; its identity the stop's,
 `H(Station, city, "stop", line, name)`. Where its line names a profile, `Stop = BusStop`, each of its stops is dressed with it
 on the stretch of sidewalk it takes: from the street line to the kerb, 12 m long, ending abreast of where a vehicle's front
-stands (`DreamCity::StopPiece`, `DreamCityStreetProfiles.h`); and nothing the road's own profile stands there is kept --
-a lamp, a tree, a bench and what stands with each are left out as the city settles its dressing (`City.md`, Settling). A name a city's imports hold no
+stands (`DreamCity::StopPiece`, `DreamCityStreetProfiles.h`); and of what the road's own profile stands there, a city's
+table leaves out what its `Stop` zone keeps off, an anchor kept all the same -- the library's tables keep the street's lamps
+where they were laid, and a tree, a bench and a bin -- and the built-in table keeps nothing: a lamp, a tree, a bench and what
+stands with each are left out as the city settles its dressing (`City.md`, Settling). A stop takes no lamp away but the one in front of its
+shelter's opening, and that one only where the shelter has no room else: the shelter slides along the kerb, 4 m either way,
+to where no lamp stands on its way on board -- from its open side to half a metre past the kerb -- and where the lamps stand
+too close for that, stands where one alone does, the nearest such place, and that one is left out, said (`Grammar.md`, the
+library's bus stop; `DreamCity.Library.Stops.AShelterSlidesClearOfTheLampsOnTheKerbOrTakesTheOneInItsWay`). A name a city's imports hold no
 street profile of is an error. The library's `BusStop` stands a sign on its pole by the kerb a little behind where a
 vehicle's front stands, the line's title written on both faces of its plate, and on a sidewalk 4 m wide or more a shelter
 by the kerb, in the zone the street's furniture stands in, as New York sites one: open to the road 1.07 m back from the

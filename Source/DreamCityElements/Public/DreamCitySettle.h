@@ -17,8 +17,9 @@ struct FDreamCityRoadClass;
 // the open ground laid -- what stands together, the cell of a split it stands in, as one -- placed one by one in an order of
 // the whole city's, the earliest stage first, of one stage the larger first, of one size by identity; each where nothing
 // kept clear forbids it, clear of what was placed before as its table says, within its limits and caps, or moved along its
-// row as far as it may slide to where it is, or left out with why. A pure function of the dressing, the layout and the
-// table, whatever the threads: what one piece keeps or loses turns only on what stands near it.
+// row as far as it may slide to where it is, or in the place of the one piece it takes there, or left out with why. A pure
+// function of the dressing, the layout and the table, whatever the threads: what one piece keeps or loses turns only on what
+// stands near it.
 
 /** Why a piece was left out. */
 enum class EDreamCitySettleReason : uint8
@@ -35,6 +36,8 @@ enum class EDreamCitySettleReason : uint8
 	Cap,
 	/** It is an occupant's and stands off the ground its occupant holds. */
 	Territory,
+	/** A piece placed after it, finding no room along its row, took its place (Takes). */
+	Taken,
 };
 
 /** One piece left out. */
@@ -50,10 +53,11 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleLeft
 	/** When it was placed. */
 	EDreamCitySettleStage Stage = EDreamCitySettleStage::Filler;
 
-	/** The zone's, the limit's or the cap's name; for Apart, the first class of the piece it stood too near. */
+	/** The zone's, the limit's or the cap's name; for Apart, the first class of the piece it stood too near; for Taken, of
+	 *  the piece that took its place. */
 	FName What;
 
-	/** Apart: the piece it stood too near. */
+	/** Apart: the piece it stood too near; Taken: the piece that took its place. */
 	FDreamCityId Other;
 
 	TArray<FName> Tags;
