@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// The bus and tram lines: each stop by the kerb lane of the road nearest where the .dct puts it, on the side that makes the
-// round shortest; the way from each stop to the next along the lanes and through the junctions, a bus moving over where it
-// must and a tram never; and what is said where a stop is near no road or a line has no way round.
+// The bus and tram lines: each stop by the kerb lane of the road the .dct draws it on, by the kerb it is drawn by where a
+// round runs so; drawn on no road, of the road near it that makes the round shortest; the way from each stop to the next
+// along the lanes and through the junctions, a bus moving over where it must and a tram never; and what is said where a stop
+// is near no road, stands elsewhere than it is drawn, or a line has no way round.
 
 #include "DreamCityCity.h"
 #include "DreamCityCrowdComponent.h"
@@ -54,6 +55,60 @@ namespace DreamCityLinesTests
     district Town { Fill = none; Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m); }
 }
 )DCT");
+
+	/** The town, its line round the other way: its stops drawn by the avenues' outer kerbs, whose lanes run that way round. */
+	FString OtherWayRound()
+	{
+		return FString(Town).Replace(TEXT("stop Westside = (12m, 100m);\n                stop Southside = (100m, 12m);\n                stop Eastside = (188m, 100m);\n                stop Northside = (100m, 188m);"),
+			TEXT("stop Westside = (-12m, 100m);\n                stop Northside = (100m, 212m);\n                stop Eastside = (212m, 100m);\n                stop Southside = (100m, -12m);"));
+	}
+
+	/**
+	 * An avenue east and west, one lane each way, and another across it; a street across it 44 m west of that and 52 m east,
+	 * and a street behind it either side 60 m off: its stretches between junctions short of the 45 m a stop wants. A bus line
+	 * of two stops drawn on its south sidewalk, one either side of the avenue across, East where {East} says -- as the A+D
+	 * blocks draw theirs.
+	 */
+	const TCHAR* const Blocks = TEXT(R"DCT(city Blocks(Seed = 8)
+{
+    Boundary = rect(Size = (260m, 140m), Center = (0m, 0m));
+    network {
+        Main      = line((-120m, 0m), (120m, 0m), Class = Avenue);
+        Cross     = line((0m, -60m), (0m, 60m), Class = Avenue);
+        WestSide  = line((-44m, -60m), (-44m, 60m), Class = Street);
+        EastSide  = {EastSide};
+        SouthBack = line((-120m, -60m), (120m, -60m), Class = Street);
+        NorthBack = line((-120m, 60m), (120m, 60m), Class = Street);
+        class Avenue { Width = 12m; Sidewalk = 5m; Lanes = 2; Priority = 2; Corner = 6m; Crossing = 3m; }
+        class Street { Width = 9m; Sidewalk = 3.5m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
+        transit {
+            bus Line1 { stop West = (-24m, -8.5m); stop East = {East}; }
+        }
+    }
+    district Town { Fill = none; Lots = whole; }
+}
+)DCT");
+
+	/** The blocks, the street across the avenue east of the other one as Way says, the east stop at East. */
+	FString BlocksWith(const TCHAR* East, const TCHAR* Way = TEXT("line((52m, -60m), (52m, 60m), Class = Street)"))
+	{
+		return FString(Blocks).Replace(TEXT("{EastSide}"), Way).Replace(TEXT("{East}"), East);
+	}
+
+	/** Each DCT5706 said, by the stop it names. */
+	TMap<FName, FString> StopsSaid(const TArray<FDreamCityDiagnostic>& Diagnostics)
+	{
+		TMap<FName, FString> Said;
+		for (const FDreamCityDiagnostic& Diagnostic : Diagnostics)
+		{
+			FString Name;
+			if (Diagnostic.Code == TEXT("DCT5706") && Diagnostic.Message.Split(TEXT(": stop "), nullptr, &Name) && Name.Split(TEXT(","), &Name, nullptr))
+			{
+				Said.Add(FName(*Name), Diagnostic.Message);
+			}
+		}
+		return Said;
+	}
 
 	FDreamCityCompiledCity Compile(FAutomationTestBase& Test, const FString& Text, const bool bErrorsAreFine = false)
 	{
@@ -196,10 +251,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesTramTest, "DreamCity.Traffic.Lin
 
 bool FDreamCityLinesTramTest::RunTest(const FString& Parameters)
 {
-	// The same round as a bus, and round the other way, shortest turning across at each corner: a bus moves over to turn so,
-	// a tram keeps to its lane and goes the way round its lane takes it.
-	const FString Reversed = FString(Town).Replace(TEXT("stop Southside = (100m, 12m);\n                stop Eastside = (188m, 100m);\n                stop Northside = (100m, 188m);"),
-		TEXT("stop Northside = (100m, 188m);\n                stop Eastside = (188m, 100m);\n                stop Southside = (100m, 12m);"));
+	// The same round as a bus, and round the other way, its stops by the outer kerbs, turning across at each corner: a bus
+	// moves over to turn so, a tram keeps to its lane and goes the way round its lane takes it.
+	const FString Reversed = OtherWayRound();
 	for (const bool bTram : { false, true })
 	{
 		for (const bool bReversed : { false, true })
@@ -578,11 +632,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLineVehiclesTest, "DreamCity.Traffic.
 
 bool FDreamCityLineVehiclesTest::RunTest(const FString& Parameters)
 {
-	// Round the square each way, by bus and by tram: each of the line's vehicles there from the start, spread round it, standing
-	// at each stop it comes to, its front where the stop is, the stops in turn; never taken away; a tram never moving over,
-	// and no car ever in a bus lane.
-	const FString Reversed = FString(Town).Replace(TEXT("stop Southside = (100m, 12m);\n                stop Eastside = (188m, 100m);\n                stop Northside = (100m, 188m);"),
-		TEXT("stop Northside = (100m, 188m);\n                stop Eastside = (188m, 100m);\n                stop Southside = (100m, 12m);"));
+	// Round the square each way, by bus and by tram -- the other way by the outer kerbs: each of the line's vehicles there from
+	// the start, spread round it, standing at each stop it comes to, its front where the stop is, the stops in turn; never taken
+	// away; a tram never moving over, and no car ever in a bus lane.
+	const FString Reversed = OtherWayRound();
 	struct FCase
 	{
 		const TCHAR* Name;
@@ -857,52 +910,201 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesKeepToTheirRoadsTest, "DreamCity
 
 bool FDreamCityLinesKeepToTheirRoadsTest::RunTest(const FString& Parameters)
 {
-	// A side street off the south avenue, the south stop drawn by it, nearer its lanes than the avenue's: the stop keeps to the
-	// avenue the round runs along, and the round turns into no side street.
-	const FString Text = FString(Town)
-		.Replace(TEXT("        class Avenue {"), TEXT("        Spur = line((70m, 0m), (70m, -64m), Class = Avenue);\n        class Avenue {"))
-		.Replace(TEXT("stop Southside = (100m, 12m);"), TEXT("stop Southside = (73m, -16m);"));
-	const FDreamCityCompiledCity City = Compile(*this, Text);
-	if (City.HasErrors())
+	// A side street off the south avenue into the square, a dead end. The south stop drawn on the avenue's sidewalk beside it,
+	// within 30 m of its lanes: the stop keeps to the avenue it is drawn on, and the round turns into no side street. Drawn on
+	// the side street's sidewalk, it stands by the side street, by the kerb it is drawn by, the round turning in and back for
+	// it, and nothing is said: it stands where it is drawn.
+	for (const bool bOnTheSpur : { false, true })
+	{
+		const FString Case = bOnTheSpur ? TEXT("drawn on the side street") : TEXT("drawn on the avenue by it");
+		const FString Text = FString(Town)
+			.Replace(TEXT("        class Avenue {"), TEXT("        Spur = line((70m, 0m), (70m, 64m), Class = Avenue);\n        class Avenue {"))
+			.Replace(TEXT("stop Southside = (100m, 12m);"), bOnTheSpur ? TEXT("stop Southside = (83m, 40m);") : TEXT("stop Southside = (95m, 12m);"));
+		const FDreamCityCompiledCity City = Compile(*this, Text);
+		if (City.HasErrors())
+		{
+			return false;
+		}
+		const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+		if (!TestEqual(*FString::Printf(TEXT("the line planned (%s)"), *Case), Layout.Traffic.Lines.Num(), 1))
+		{
+			continue;
+		}
+		const FDreamCityLine& Line = Layout.Traffic.Lines[0];
+		const auto RoadOf = [&Layout](const int32 Lane)
+		{
+			const int32 SubEdge = Layout.Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge);
+			return SubEdge == INDEX_NONE ? INDEX_NONE : Layout.Network.SubEdges[SubEdge].ParentIndex;
+		};
+		// The spur, the road whose lanes run north and south at its x.
+		int32 Spur = INDEX_NONE;
+		for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
+		{
+			const FDreamCityLane& Each = Layout.Traffic.Lanes[Lane];
+			const FVector2D Way = FVector2D(Each.Points.Last() - Each.Points[0]).GetSafeNormal();
+			if (FMath::Abs(Way.Y) > 0.99 && FMath::Abs(Each.Points[0].X - 7000.0) < 1000.0)
+			{
+				Spur = RoadOf(Lane);
+			}
+		}
+		TestTrue(TEXT("the spur laid"), Spur != INDEX_NONE);
+		for (const FDreamCityLineStop& Stop : Line.Stops)
+		{
+			const bool bSouth = Stop.Name == TEXT("Southside");
+			TestEqual(FString::Printf(TEXT("stop %s by the road it is drawn on (%s)"), *Stop.Name.ToString(), *Case), RoadOf(Stop.Lane) == Spur, bSouth && bOnTheSpur);
+			if (bSouth && bOnTheSpur)
+			{
+				TestTrue(FString::Printf(TEXT("by the side street's east kerb, where it is drawn (%s)"), *Stop.Kerb.ToString()), Stop.Kerb.X > 7000.0);
+			}
+		}
+		int32 IntoTheSpur = 0;
+		for (const FDreamCityLineLeg& Leg : Line.Legs)
+		{
+			for (const int32 Track : Leg.Tracks)
+			{
+				IntoTheSpur += Track < Layout.Traffic.Lanes.Num() && RoadOf(Track) == Spur ? 1 : 0;
+			}
+		}
+		TestEqual(*FString::Printf(TEXT("the round turns into the side street only for a stop drawn on it (%s)"), *Case), IntoTheSpur > 0, bOnTheSpur);
+		// Drawn on the avenue within 25 m of its lane's start, the junction with the side street, it is said standing further on
+		// along the avenue; drawn on the side street, nothing is said.
+		const TMap<FName, FString> Said = StopsSaid(Layout.Diagnostics);
+		for (const TPair<FName, FString>& Each : Said)
+		{
+			AddInfo(Each.Value);
+		}
+		if (bOnTheSpur)
+		{
+			TestEqual(*FString::Printf(TEXT("nothing said (%s)"), *Case), Said.Num(), 0);
+		}
+		else
+		{
+			TestTrue(*FString::Printf(TEXT("said, if at all, of the south stop alone (%s)"), *Case), Said.Num() <= 1 && (Said.IsEmpty() || Said.Contains(TEXT("Southside"))));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesDrawnOnARoadTest, "DreamCity.Traffic.Lines.AStopDrawnOnARoadStandsByItAndByTheKerbItIsDrawnBy",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLinesDrawnOnARoadTest::RunTest(const FString& Parameters)
+{
+	// The blocks' line, its east stop drawn on the avenue's south sidewalk at a few places along it -- some within 30 m of the
+	// end of a lane of the avenue across, whose round would be shorter: each stop stands by the avenue it is drawn on, by its
+	// south kerb, whatever the round, and only one whose vehicle's front stands more than 6 m along from where it is drawn is
+	// said.
+	struct FPlaced
+	{
+		bool bOnMain = false;
+		bool bSouth = false;
+		int32 Lane = INDEX_NONE;
+		double Distance = 0.0;
+		double Along = 0.0;
+	};
+	const auto Place = [this](const FString& Text, TMap<FName, FPlaced>& OutPlaced, TMap<FName, FString>& OutSaid)
+	{
+		const FDreamCityCompiledCity City = Compile(*this, Text);
+		const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+		OutSaid = StopsSaid(Layout.Diagnostics);
+		if (City.HasErrors() || !TestEqual(TEXT("the line planned"), Layout.Traffic.Lines.Num(), 1))
+		{
+			return false;
+		}
+		const FDreamCityLaneGraph Graph(Layout.Traffic);
+		for (const FDreamCityLineStop& Stop : Layout.Traffic.Lines[0].Stops)
+		{
+			const FDreamCityLane& Lane = Layout.Traffic.Lanes[Stop.Lane];
+			const FVector2D Way = FVector2D(Lane.Points.Last() - Lane.Points[0]).GetSafeNormal();
+			const FDreamCityLineStopDefinition* Drawn = City.Definition.Routes[0].Stops.FindByPredicate([&Stop](const FDreamCityLineStopDefinition& Each) { return Each.Name == Stop.Name; });
+			FPlaced& Placed = OutPlaced.Add(Stop.Name);
+			Placed.bOnMain = FMath::Abs(Way.X) > 0.99 && FMath::Abs(Lane.Points[0].Y) < 1000.0;
+			Placed.bSouth = Stop.Kerb.Y < 0.0;
+			Placed.Lane = Stop.Lane;
+			Placed.Distance = Stop.Distance;
+			Placed.Along = Drawn ? FMath::Abs(FVector2D::DotProduct(Drawn->At - FVector2D(Graph.PointAt(Stop.Lane, Stop.Distance)), FVector2D(Stop.Direction).GetSafeNormal())) : 0.0;
+		}
+		return true;
+	};
+	for (const TCHAR* East : { TEXT("(20m, -8.5m)"), TEXT("(27.5m, -8.5m)"), TEXT("(30.5m, -8.5m)"), TEXT("(40m, -8.5m)") })
+	{
+		TMap<FName, FPlaced> Placed;
+		TMap<FName, FString> Said;
+		if (!Place(BlocksWith(East), Placed, Said))
+		{
+			continue;
+		}
+		for (const TPair<FName, FPlaced>& Each : Placed)
+		{
+			const FString Case = FString::Printf(TEXT("stop %s, the east one at %s"), *Each.Key.ToString(), East);
+			const FString* Message = Said.Find(Each.Key);
+			if (Message)
+			{
+				AddInfo(*Message);
+			}
+			TestTrue(FString::Printf(TEXT("%s: by the avenue it is drawn on"), *Case), Each.Value.bOnMain);
+			TestTrue(FString::Printf(TEXT("%s: by its south kerb, where it is drawn"), *Case), Each.Value.bSouth);
+			TestEqual(FString::Printf(TEXT("%s: said where its front stands more than 6 m along from where it is drawn (%.1f m)"), *Case, Each.Value.Along / 100.0),
+				Message != nullptr, Each.Value.Along > DreamCity::Lines::StopMovedSaid);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesNoRoadTest, "DreamCity.Traffic.Lines.AStopDrawnOnNoRoadStandsWhereItsVehiclesFrontIsNearest",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLinesNoRoadTest::RunTest(const FString& Parameters)
+{
+	// The square's south stop drawn in the south-east junction, on neither avenue's sidewalk beside a lane of it, as near the end
+	// of the south avenue's lane coming in as the start of the east avenue's going out -- the junction is the same either way
+	// of its diagonal -- the round the same whichever it stands by: it stands by the one its vehicle's front stands nearer,
+	// 20 m before the lane's stop line, not 25 m past the other's start.
+	const FDreamCityCompiledCity City = Compile(*this, FString(Town).Replace(TEXT("stop Southside = (100m, 12m);"), TEXT("stop Southside = (184m, 16m);")));
+	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+	if (City.HasErrors() || !TestEqual(TEXT("the line planned"), Layout.Traffic.Lines.Num(), 1))
 	{
 		return false;
 	}
+	const FDreamCityLineStop* South = Layout.Traffic.Lines[0].Stops.FindByPredicate([](const FDreamCityLineStop& Stop) { return Stop.Name == TEXT("Southside"); });
+	if (!TestNotNull(TEXT("the south stop"), South))
+	{
+		return false;
+	}
+	const FDreamCityLane& Lane = Layout.Traffic.Lanes[South->Lane];
+	TestTrue(FString::Printf(TEXT("by the south avenue's lane coming in (%s)"), *South->Kerb.ToString()), FMath::Abs(Lane.Points[0].Y - Lane.Points.Last().Y) < 1.0 && South->Kerb.Y > 0.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesOwnKerbTest, "DreamCity.Traffic.Lines.AStopKeepsTheKerbItIsDrawnByThoughTheRoundBeLonger",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLinesOwnKerbTest::RunTest(const FString& Parameters)
+{
+	// The square's line listed the other way round, its stops still drawn by the inner kerbs, whose lanes run the first way:
+	// each stands by the kerb it is drawn by, its round the longer for it, and nothing is said -- each stands where it is drawn.
+	const FString Text = FString(Town).Replace(TEXT("stop Southside = (100m, 12m);\n                stop Eastside = (188m, 100m);\n                stop Northside = (100m, 188m);"),
+		TEXT("stop Northside = (100m, 188m);\n                stop Eastside = (188m, 100m);\n                stop Southside = (100m, 12m);"));
+	const FDreamCityCompiledCity City = Compile(*this, Text);
 	const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
-	if (!TestEqual(TEXT("the line planned"), Layout.Traffic.Lines.Num(), 1))
+	if (City.HasErrors() || !TestEqual(TEXT("the line planned"), Layout.Traffic.Lines.Num(), 1))
 	{
 		return false;
 	}
 	const FDreamCityLine& Line = Layout.Traffic.Lines[0];
-	const auto RoadOf = [&Layout](const int32 Lane)
-	{
-		const int32 SubEdge = Layout.Network.FindSubEdge(Layout.Traffic.Lanes[Lane].SubEdge);
-		return SubEdge == INDEX_NONE ? INDEX_NONE : Layout.Network.SubEdges[SubEdge].ParentIndex;
-	};
-	// The spur, the road whose lanes run north and south at its x.
-	int32 Spur = INDEX_NONE;
-	for (int32 Lane = 0; Lane < Layout.Traffic.Lanes.Num(); ++Lane)
-	{
-		const FDreamCityLane& Each = Layout.Traffic.Lanes[Lane];
-		const FVector2D Way = FVector2D(Each.Points.Last() - Each.Points[0]).GetSafeNormal();
-		if (FMath::Abs(Way.Y) > 0.99 && FMath::Abs(Each.Points[0].X - 7000.0) < 1000.0)
-		{
-			Spur = RoadOf(Lane);
-		}
-	}
-	TestTrue(TEXT("the spur laid"), Spur != INDEX_NONE);
-	for (const FDreamCityLineStop& Stop : Line.Stops)
-	{
-		TestTrue(FString::Printf(TEXT("stop %s on the square"), *Stop.Name.ToString()), RoadOf(Stop.Lane) != Spur);
-	}
-	int32 IntoTheSpur = 0;
+	double Round = 0.0;
 	for (const FDreamCityLineLeg& Leg : Line.Legs)
 	{
-		for (const int32 Track : Leg.Tracks)
-		{
-			IntoTheSpur += Track < Layout.Traffic.Lanes.Num() && RoadOf(Track) == Spur ? 1 : 0;
-		}
+		Round += Leg.Length;
 	}
-	TestEqual(TEXT("the round turns into no side street"), IntoTheSpur, 0);
+	for (const FDreamCityLineStop& Stop : Line.Stops)
+	{
+		// The inner kerbs: inside the square, 11 m from each avenue's middle.
+		const bool bInside = Stop.Kerb.X > 500.0 && Stop.Kerb.X < 19500.0 && Stop.Kerb.Y > 500.0 && Stop.Kerb.Y < 19500.0;
+		TestTrue(FString::Printf(TEXT("stop %s by the inner kerb it is drawn by (%s)"), *Stop.Name.ToString(), *Stop.Kerb.ToString()), bInside);
+	}
+	TestTrue(FString::Printf(TEXT("round the square more than once to come to each in turn (%.0f m)"), Round / 100.0), Round > 100000.0);
+	TestEqual(TEXT("nothing said"), StopsSaid(Layout.Diagnostics).Num(), 0);
 	return true;
 }
 

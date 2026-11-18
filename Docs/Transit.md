@@ -312,15 +312,27 @@ traffic keeps right, that is clockwise -- the lanes by that kerb run so -- and l
 the shortest way they can to each next stop, through side streets if they must. A line's name is one of the transit's: two lines of a name are an error.
 
 **Laid out** (`DreamCity::Lines::PlanLines`, `DreamCityLines.h`), after the traffic: each stop stands by the lane by the kerb
--- a bus lane, where its road has one -- of one of the roads near where it is drawn, within 30 m, on the ground where one is
-near: of the nearest six, each road each way, the one that makes the whole round shortest, each metre off where it is
-drawn counting three -- so a line drawn along an avenue keeps to it, and does not turn into a side street for a stop; a vehicle stands there with its front abreast of where it is
-drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than 20 m; on a lane too short
-for both, with its back 3 m past the lane's start, clear of the crossing there, as far as its stop line lets it. One whose
-vehicle stands more than half its stretch (6 m) along the road from where it is drawn is said, `DCT5706`, with why -- its
-road between two junctions shorter than the 45 m those want, or it drawn within 25 m of its lane's start, within 20 m of its
-end, or past it in the junction there -- and where the vehicle's front stands, to draw it there or on a longer stretch
-(`DreamCity.Traffic.Lines.AStopStandingFarFromWhereItIsDrawnIsSaid`). People wait for it
+-- a bus lane, where its road has one -- of the road it is drawn on, by the kerb of the side it is drawn on. It is drawn on
+a road where it lies on its carriageway or a sidewalk -- within its half width and a sidewalk of its middle -- beside a
+lane of it by the kerb, not before that lane's start nor past its end; on two, on the one on the ground, else the one whose
+middle is nearer. It stands by that road whatever its line's round, so a line whose stops are drawn on an avenue's
+sidewalks keeps to the avenue and turns into no side street for a stop, however much shorter its round would be, and a stop
+drawn on a side street's sidewalk stands by the side street
+(`DreamCity.Traffic.Lines.AStopDrawnOnARoadStandsByItAndByTheKerbItIsDrawnBy`, `DreamCity.Traffic.Lines.AStopKeepsToItsLinesRoad`).
+It stands by the kerb of the side it is drawn on wherever a round of its line runs so, the round the longer for it if it
+must be -- a line listed the other way round from its kerbs' lanes goes round again for each stop
+(`DreamCity.Traffic.Lines.AStopKeepsTheKerbItIsDrawnByThoughTheRoundBeLonger`) -- and by the other only where none does, or
+where its road's traffic runs one way, by the other kerb. A stop drawn on no road -- in a
+junction, past a lane's end, off the roads -- stands by one of the roads near it, within 30 m, on the ground where one is
+near: of the nearest six, each road each way, the one that makes the whole round shortest, each metre its vehicle's front
+stands from where it is drawn counting three
+(`DreamCity.Traffic.Lines.AStopDrawnOnNoRoadStandsWhereItsVehiclesFrontIsNearest`). A vehicle stands there with its front
+abreast of where it is drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than
+20 m; on a lane too short for both, with its back 3 m past the lane's start, clear of the crossing there, as far as its
+stop line lets it. One whose vehicle stands more than half its stretch (6 m) along the road from where it is drawn is said,
+`DCT5706`, with why -- its road between two junctions shorter than the 45 m those want, or it drawn within 25 m of its lane's
+start, within 20 m of its end, or past it in the junction there -- and where the vehicle's front stands, to draw it there or
+on a longer stretch (`DreamCity.Traffic.Lines.AStopStandingFarFromWhereItIsDrawnIsSaid`). People wait for it
 on the sidewalk beside its doors, 1.2 m in from the kerb or halfway across a narrower sidewalk. The way from each stop to the
 next is the shortest along the lanes and through the junctions: a bus moves over to the lane beside its own where it must --
 to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further, and only going on:
