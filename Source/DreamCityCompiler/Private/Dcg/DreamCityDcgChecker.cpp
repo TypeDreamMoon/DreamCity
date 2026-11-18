@@ -411,14 +411,14 @@ namespace DreamCity::Dcg
 					using namespace DreamCity::CornerValues;
 					const FName Lengths[] = { Length, Sidewalk };
 					const FName Angles[] = { Angle };
-					const FName Counts[] = { Legs, Signals, FirstRank, LastRank, FirstIn, LastIn, FirstTitled, LastTitled, FirstControl, LastControl, FirstDirections, LastDirections, Posts };
+					const FName Counts[] = { Legs, Number, Signals, FirstRank, LastRank, FirstIn, LastIn, FirstTitled, LastTitled, FirstControl, LastControl, FirstDirections, LastDirections, Posts };
 					const auto Has = [&Parts](const TConstArrayView<FName> Names)
 					{
 						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
 					};
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Angles) || Has(Counts)))
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, signals, angle, first_rank, last_rank, first_in, last_in, first_titled, last_titled, first_control, last_control, first_directions, last_directions and posts"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, number, signals, angle, first_rank, last_rank, first_in, last_in, first_titled, last_titled, first_control, last_control, first_directions, last_directions and posts"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;

@@ -273,7 +273,8 @@ lot's edge there would face -- a lot, a street, open public ground, or nothing. 
 are laid on it, with the yard grammar zoning chose for its block (`FDreamCityOpenLand::Yard`; `City.md`, Yards), and the asset
 does not keep it. Nor does it keep each block inside its street lines (`FDreamCityLayout::BlockLand`): the block's land less
 what its streets and dead ends, and their junctions, pave and walk on as they are shaped -- what the mesh was built from, before
-anything was kept out of it -- where the open public ground in the block is dressed (`City.md`, Dressing open ground).
+anything was kept out of it -- less the footprints of the landmarks standing in it, where the open public ground in the
+block is dressed (`City.md`, Dressing open ground).
 
 A block's lots are then tidied, so that none is a shape no one would build on. A lot no wider than `MinWidth` -- the diameter of the largest circle that fits in it, so a strip is thin however
 long it is, and a lot with a thin tail is as wide as its body -- joins a lot beside it, the thinnest first: of the lots

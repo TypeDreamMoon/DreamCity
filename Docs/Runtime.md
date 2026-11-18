@@ -15,8 +15,10 @@ on its longest side -- and, on open ground, an entry in the middle of each stree
 place to go to, whose tags one list holds, `DreamCity::Places::NotPlaces` (`DreamCityPlaces.h`): a rail along a kerb
 (`barrier`), a signal head (`signal`), a lamp (`light`), a street's or, on its lot, one over a shop's front, which the
 night lights (By night, below), an advertisement's face (`ad`, Grammar.md, Ads), and a screen's face (`screen`), kept with the `Size` its point gave it
-(`FDreamCityPoint::Size`), where a game may draw a live picture over the screen the kit draws: the bridge to DreamGUI,
-`Extras/DreamCityDreamGUI`, stands a world widget at the nearest few. A feature that marks a point for anything but people and vehicles to go to -- a screen, a
+(`FDreamCityPoint::Size`), where a game may draw a live picture over the screen the kit draws -- the library's bus shelters
+mark each face of their advertisements (`Grammar.md`) -- and the bridge to DreamGUI, a plugin of its own in
+`Extras/DreamCityDreamGUI` (its `README.md`), stands a world widget at the nearest few turned to the view, fading back to
+the kit's screen as they go farther off; Dream City builds and runs without it. A feature that marks a point for anything but people and vehicles to go to -- a screen, a
 light -- adds its tag to that list, or the crowd and the traffic are sent to it. A city grown at
 run time grows its buildings' meshes again but keeps the points the bake kept, so its lamps are the bake's. Each lot keeps
 what it is for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.
@@ -285,12 +287,19 @@ place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its 
 light over a shop's front the same way, and the bake keeps it on its lot: the library's towers over each shop front onto a
 street, its machiya under the eaves over each way in, its medieval houses over each shop; a light open ground marks -- a
 square's column -- the bake keeps on no lot, a street light. While it is dark the component
-stands a light of its own at each of the `MaxLights` lights nearest the view (32, up to 256), within `Reach` (120 m),
+stands a light of its own at each of the `MaxLights` lights nearest the view (48, up to 256), within `Reach` (150 m),
 moved every `Interval` (a quarter of a second) as the view moves (`DreamCity::Night::Nearest`): as many of the shops' as
-the city says (`ShopLights`, below), nearest first, and the street lights' the rest. They are point lights: a street
-light's `Intensity` candelas times `Night`, `Radius` far, the `ShadowedLights` nearest of them casting shadows (none unless
-asked: each costs a shadow of its own); a shop's warmer, `ShopIntensity` candelas, `ShopRadius` far, casting none. The rest
-of the lamps are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareTheBudget`).
+the city says (`ShopLights`, below), nearest first, and the street lights' the rest. Those before the view come first,
+with those no more than 10 m behind it, whose pools still reach before it; those farther behind only while there are
+lights to spare. In a game the view is the first player's camera, looking the way it looks; in the editor, where the last
+view was drawn from, every way alike (`DreamCity.Night.Light.TheLightsBeforeTheViewAreLitFirst`). They are spot lights,
+each shining straight down from its lamp: full within `InnerConeAngle` of straight down (20 degrees), fading to none at
+`OuterConeAngle` (45), so the ground under each lamp has a pool of light of its own and the road and sidewalk between
+lamps are darker (`DreamCity.Night.Light.EachLightShinesStraightDownInItsCone`). A street light's is `Intensity` (2700
+candelas) times `Night`, `Radius` far (26 m), the `ShadowedLights` nearest of them casting shadows (none unless asked:
+each costs a shadow of its own); a shop's warmer, `ShopIntensity` (1500 candelas), `ShopRadius` far (10 m), casting none.
+What a cone sends out is `DreamCity::Night::SpotFlux` (`Environment.md`, How much light, and whose). The rest of the lamps
+are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareTheBudget`).
 
 How brightly the city gives light at night is its own: in its `.dct`, `Night = night(Shops = 1, Windows = 1, Lamps = 1,
 ShopLights = 8)` -- what it does not say as here -- kept by the bake (`UDreamCityData::NightLight`, `FDreamCityNightLight`,

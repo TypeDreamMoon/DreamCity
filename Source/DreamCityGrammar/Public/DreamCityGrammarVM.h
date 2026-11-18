@@ -182,6 +182,10 @@ namespace DreamCity::CornerValues
 	/** How many roads meet at the junction. */
 	inline const FName Legs = TEXT("legs");
 
+	/** Which of the junction's corners it is, counted round it from 0 to legs - 1 the way its roads come round: every other one
+	 *  is 0, 2, ..., two diagonally across a crossroads. */
+	inline const FName Number = TEXT("number");
+
 	/** 1 where the junction has traffic lights, else 0. */
 	inline const FName Signals = TEXT("signals");
 

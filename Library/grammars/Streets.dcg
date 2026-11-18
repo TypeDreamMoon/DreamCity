@@ -22,12 +22,21 @@ profile Boulevard(Kit = "@dreamcity/kits/Street", Align = Center, MinWidth = 20m
     RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Edge]"
     LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][Path]"
     Edge(Size = 30cm) -> nil
-    Path(Size = 1m, Scalable) -> walk(Min = 1.5m)
+    // Its walk whole; or by a stop -- one as near as the stretch is long -- in paces along it and none where the stop stands:
+    // the stop's walk is its own (BusStop), as nothing else of the boulevard's stands there.
+    Path(Size = 1m, Scalable) when near.stop >= 200m || near.stop > road.length -> walk(Min = 1.5m)
+    Path -> split(Y) "[Pace]*"
+    Pace(Size = 1m, Scalable) when near.stop > 0 -> walk(Min = 1.5m)
+    Pace -> nil
 
+    // A stretch between junctions too short for a row, 6 m or more: still a lamp in the middle of each verge.
     RightVerge(Size = 1.2m) when road.length > 18m -> split(Y) "[RightGuard][RightRow][RightGuard]"
+    RightVerge when road.length > 6m -> split(Y) "[Half][RightLamp][Half]"
     RightVerge -> nil
     LeftVerge(Size = 1.2m) when road.length > 18m -> split(Y) "[LeftGuard][LeftRow][LeftGuard]"
+    LeftVerge when road.length > 6m -> split(Y) "[Half][LeftLamp][Half]"
     LeftVerge -> nil
+    Half(Size = 1m, Scalable) -> nil
 
     RightGuard(Size = 3m) -> split(Y) "[Space, RightBollard]3[Space]"
     LeftGuard(Size = 3m)  -> split(Y) "[Space, LeftBollard]3[Space]"
@@ -64,12 +73,21 @@ profile BoulevardMidpoint(Kit = "@dreamcity/kits/Street", Align = Center, MinWid
     RightWalk(Size = road.sidewalk) -> split(X) "[Path][RightVerge][Edge]"
     LeftWalk(Size = road.sidewalk)  -> split(X) "[Edge][LeftVerge][Path]"
     Edge(Size = 30cm) -> nil
-    Path(Size = 1m, Scalable) -> walk(Min = 1.5m)
+    // Its walk whole; or by a stop -- one as near as the stretch is long -- in paces along it and none where the stop stands:
+    // the stop's walk is its own (BusStop), as nothing else of the boulevard's stands there.
+    Path(Size = 1m, Scalable) when near.stop >= 200m || near.stop > road.length -> walk(Min = 1.5m)
+    Path -> split(Y) "[Pace]*"
+    Pace(Size = 1m, Scalable) when near.stop > 0 -> walk(Min = 1.5m)
+    Pace -> nil
 
+    // A stretch between junctions too short for a row, 6 m or more: still a lamp in the middle of each verge.
     RightVerge(Size = 1.2m) when road.length > 24m -> split(Y) "[RightGuard][RightRow][RightGuard]"
+    RightVerge when road.length > 6m -> split(Y) "[Half][RightLamp][Half]"
     RightVerge -> nil
     LeftVerge(Size = 1.2m) when road.length > 24m -> split(Y) "[LeftGuard][LeftRow][LeftGuard]"
+    LeftVerge when road.length > 6m -> split(Y) "[Half][LeftLamp][Half]"
     LeftVerge -> nil
+    Half(Size = 1m, Scalable) -> nil
 
     RightGuard(Size = 3m) -> split(Y) "[Space, RightBollard]3[Space]"
     LeftGuard(Size = 3m)  -> split(Y) "[Space, LeftBollard]3[Space]"
@@ -127,11 +145,16 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     RightSeat -> point("seat", Place = 1, Offset = (-35cm, 0, 0), Facing = (1, 0, 0))
     LeftSeat  -> point("seat", Place = 0, Offset = (35cm, 0, 0), Facing = (-1, 0, 0))
 
-    RightVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, RightLamp]*[Gap]"
+    // A stretch between junctions too short for a row -- whose first lamp asks for 20.4 m -- and 6 m or more: still a lamp in
+    // the middle of each verge.
+    RightVerge(Size = 90cm) when road.length > 21m -> split(Y) "[Gap, RightLamp]*[Gap]"
+    RightVerge when road.length > 6m -> split(Y) "[Half][RightLamp][Half]"
     RightVerge -> nil
-    LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
+    LeftVerge(Size = 90cm) when road.length > 21m -> split(Y) "[Gap, LeftLamp]*[Gap]"
+    LeftVerge when road.length > 6m -> split(Y) "[Half][LeftLamp][Half]"
     LeftVerge -> nil
     Gap(Size = 10m, Scalable) -> nil
+    Half(Size = 1m, Scalable) -> nil
     RightLamp(Size = 40cm) -> RightPost RightGlow
     LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
     RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
@@ -234,11 +257,16 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0)
     LeftStop -> nil
 
-    RightVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, RightLamp]*[Gap]"
+    // A stretch between junctions too short for a row -- whose first lamp asks for 20.4 m -- and 6 m or more: still a lamp in
+    // the middle of each verge.
+    RightVerge(Size = 90cm) when road.length > 21m -> split(Y) "[Gap, RightLamp]*[Gap]"
+    RightVerge when road.length > 6m -> split(Y) "[Half][RightLamp][Half]"
     RightVerge -> nil
-    LeftVerge(Size = 90cm) when road.length > 12m -> split(Y) "[Gap, LeftLamp]*[Gap]"
+    LeftVerge(Size = 90cm) when road.length > 21m -> split(Y) "[Gap, LeftLamp]*[Gap]"
+    LeftVerge when road.length > 6m -> split(Y) "[Half][LeftLamp][Half]"
     LeftVerge -> nil
     Gap(Size = 10m, Scalable) -> nil
+    Half(Size = 1m, Scalable) -> nil
     RightLamp(Size = 40cm) -> RightPost RightGlow
     LeftLamp(Size = 40cm)  -> LeftPost LeftGlow
     RightPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
@@ -276,20 +304,29 @@ profile Escalator(Kit = "@dreamcity/kits/Street")
 }
 
 // A bus or tram stop's (Transit.md, Buses and trams): by the kerb where a vehicle's front stands, a sign on its pole with the
-// line's title on both faces of its plate and its stops on both faces of the timetable below it; and on a sidewalk 3 m wide
-// or more a shelter behind it, its back to the street line, its bench facing the road and its advertisements lit. The section runs from the street line to the kerb; the vehicles' fronts stand at its
-// end where road.forward is 1, and at its start where it is 0.
+// line's title on both faces of its plate and its stops on both faces of the timetable below it; and on a sidewalk 4 m wide
+// or more a shelter by the kerb, in the zone the street's furniture stands in, as New York sites one: open to the road 1.07 m
+// back from the kerb, its back to the walk, its bench facing the road and its advertisements lit, each face of them a screen
+// a game may draw a live picture over. The walk past it runs behind it, kept 1.5 m clear: the stop's own, the street's
+// giving way to it. The section runs from the street line to the kerb; the vehicles' fronts stand at its end where
+// road.forward is 1, and at its start where it is 0.
 profile BusStop(Kit = "@dreamcity/kits/Street")
 {
-    Section when road.sidewalk >= 3m -> split(X) "[Back][Shelter][Walk][Kerbside]"
+    Section when road.sidewalk >= 4m -> split(X) "[Walk][Shelter][Clear][Kerbside]"
     Section -> split(X) "[Walk][Kerbside]"
-    Back(Size = 30cm) -> nil
-    Walk(Size = 20cm, Scalable) -> nil
+    Walk(Size = 1m, Scalable) -> walk(Min = 1.5m)
+    Clear(Size = 37cm) -> nil
     Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
-    Shed(Size = 4m) -> ShedMesh ShedSeat
+    Shed(Size = 4m) -> ShedMesh ShedSeat RoadScreen LineScreen InScreen OutScreen
     ShedMesh -> mesh(Kit.BusShelter, Fit = None, Place = 0.5)
     // Somewhere to sit while waiting: the middle of the shelter's bench, facing the road.
     ShedSeat -> point("seat", Offset = (-40cm, 0, 0), Facing = (1, 0, 0))
+    // Each face of its advertisements (Runtime.md, What the asset keeps): the long one along its back, facing the road and
+    // the street line, and the short one across its last end, facing in and out along the street.
+    RoadScreen -> point("screen", Size = (116cm, 198cm), Offset = (-67.5cm, 126cm, 1.25m), Facing = (1, 0, 0))
+    LineScreen -> point("screen", Size = (116cm, 198cm), Offset = (-74.5cm, 126cm, 1.25m), Facing = (-1, 0, 0))
+    InScreen   -> point("screen", Size = (82cm, 198cm), Offset = (-18cm, 191.5cm, 1.25m), Facing = (0, -1, 0))
+    OutScreen  -> point("screen", Size = (82cm, 198cm), Offset = (-18cm, 198.5cm, 1.25m), Facing = (0, 1, 0))
     Space(Size = 1m, Scalable) -> nil
     Kerbside(Size = 70cm) when road.forward > 0 -> split(Y) "[Space][Pole][Ahead]"
     Kerbside -> split(Y) "[Ahead][Pole][Space]"
@@ -308,7 +345,11 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
 // A junction's corners, the boulevards' and the streets' alike: where the junction has lights, a traffic light by each
 // end of a corner the traffic comes in by, and where a road stops or gives way instead, a stop or a give-way sign there -- its arm over the lanes coming in, the middle lens of its head marked for the
 // traffic to light -- and a bollard by the kerb in the middle of a long corner, or where a road's class says CornerPosts a
-// row of short posts along the kerb instead; nothing on a corner too short for them.
+// row of short posts along the kerb instead; nothing on a corner too short for them. A junction is lit first and its
+// stretches after, its lamps about as far apart as lamps along a street stand, 2.5 to 3.5 times as high as they are: on each
+// corner of a junction of wide roads -- rounded more than 8 m -- and at a smaller one's, 4 m round or more, on every other
+// corner, two diagonally across a crossroads; by the corner's middle -- a long one's beside its bollard -- clear of the
+// crossings at its ends, its arm over the junction.
 profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1.3m)
 {
     Section -> split(X) "[Path][Verge][Edge]"
@@ -337,11 +378,17 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     StopEnd -> mesh(Kit.StopEnd, Fit = None, Place = 0.5)
     StopEndWord -> point("word", Offset = (0, -10.9cm, 2.25m), Facing = (0, 1, 0))
 
-    Middle(Size = 1m, Scalable) when corner.length > 8m && corner.posts > 0 -> split(Y) "[FirstName][Space][LastName]"
-    Middle when corner.length > 8m -> split(Y) "[FirstName][Space][Bollard][Space][LastName]"
+    Middle(Size = 1m, Scalable) when corner.length > 8m && corner.posts > 0 -> split(Y) "[FirstName][Space][CornerLamp][Space][LastName]"
+    Middle when corner.length > 8m -> split(Y) "[FirstName][Space][Bollard][Beside][CornerLamp][Space][LastName]"
+    Middle when corner.length > 4m && (corner.number == 0 || corner.number == 2) -> split(Y) "[Space][CornerLamp][Space]"
     Middle -> nil
     Space(Size = 1m, Scalable) -> nil
+    Beside(Size = 1m) -> nil
     Bollard(Size = auto) -> mesh(Kit.Bollard, Fit = None, Place = 0.85)
+    CornerLamp(Size = 40cm) -> CornerPost CornerGlow
+    CornerPost -> mesh(Kit.Lamp, Fit = None, Place = 1, Offset = (1.4m, 0, 0), Footprint = 40cm)
+    // Where its lamp sheds light at night: under its lens, at the arm's end.
+    CornerGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
 
     // Where corner.posts says, a row of short posts along the kerb, 1.2 m or so apart and as far from either end, by the
     // crossings, each 14 cm back from the kerb.

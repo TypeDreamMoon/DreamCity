@@ -3570,6 +3570,42 @@ namespace DreamCity
 			}
 		}
 
+		// Open ground is paved over a landmark's footprint as round it, but dressed round it alone: the land it is dressed on
+		// (FDreamCityLayout::BlockLand) has a hole where each landmark standing in the block stands, its footprint a building.
+		for (FDreamCityBlockLand& DressedOn : Layout.BlockLand)
+		{
+			FBox2D Bounds(ForceInit);
+			for (const FDreamCityArea& Area : DressedOn.Land)
+			{
+				for (const FVector2D& Point : Area.Outer.Points)
+				{
+					Bounds += Point;
+				}
+			}
+			TArray<FPolygon> Standing;
+			for (const FKeepClear& Clear : Clears)
+			{
+				if (Bounds.Intersect(Clear.Bounds))
+				{
+					Standing.Add(Clear.Footprint);
+				}
+			}
+			if (Standing.IsEmpty())
+			{
+				continue;
+			}
+			TArray<FPolygon> Pieces;
+			for (const FDreamCityArea& Area : DressedOn.Land)
+			{
+				Pieces.Add(DreamCityGeometry::ToPolygon(Area));
+			}
+			DressedOn.Land.Reset();
+			for (const FPolygon& Piece : DreamCityGeometry::Difference(Pieces, Standing))
+			{
+				DressedOn.Land.Add(DreamCityGeometry::ToArea(Piece));
+			}
+		}
+
 		// Town walls: what of each stands inside the boundary, less the openings its gates leave; the gates; and, for a
 		// wall with a grammar, its stretches and gatehouses as lots of their own, in no block.
 		const TArray<FGateFound> Gates = FindGates(City, Roads, Walls, Definition.bRecordRecipes);

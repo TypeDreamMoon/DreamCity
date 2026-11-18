@@ -194,8 +194,8 @@ namespace DreamCityNightLightTests
 	/**
 	 * The light a city gives at an hour of the night, lumens, as its materials and its night component give it: of each face
 	 * lit, pi times its glow -- a luminance, nits -- times its area, m2, the share of it lit and the city's factor for what it
-	 * is; and of each light the night stands, 4 pi times its candelas times the city's factor -- every street lamp's and every
-	 * shop's, as if all of them stood, as all of them are lit.
+	 * is; and of each light the night stands, what its cone sends down (DreamCity::Night::SpotFlux) of its candelas times the
+	 * city's factor -- every street lamp's and every shop's, as if all of them stood, as all of them are lit.
 	 */
 	struct FLight
 	{
@@ -321,13 +321,14 @@ namespace DreamCityNightLightTests
 				Out.Add(City, Glow, FVector3f::ZeroVector, Glow.Share * AreaOf(Corners));
 			}
 		}
-		// The lights the night stands, at their candelas, every one.
+		// The lights the night stands, every one, each the light its cone sends down (DreamCity::Night::SpotFlux).
 		const UDreamCityNightComponent* Night = GetDefault<UDreamCityNightComponent>();
 		for (const FDreamCityPoint& Point : Data.Points)
 		{
 			if (Point.HasTag(DreamCity::PointTags::Light) && Within(Point.Location))
 			{
-				(Point.Lot.IsValid() ? Out.Shops : Out.Lamps) += 4.0 * UE_DOUBLE_PI * (Point.Lot.IsValid() ? Night->ShopIntensity * City.Shops : Night->Intensity * City.Lamps);
+				const double Candelas = Point.Lot.IsValid() ? Night->ShopIntensity * City.Shops : Night->Intensity * City.Lamps;
+				(Point.Lot.IsValid() ? Out.Shops : Out.Lamps) += DreamCity::Night::SpotFlux(Candelas, Night->InnerConeAngle, Night->OuterConeAngle);
 			}
 		}
 		return Out;

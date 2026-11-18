@@ -86,6 +86,50 @@ grammar Amiss(Kit = "@dreamcity/kits/Box")
 }
 )DCG");
 
+	/** A grammar for open ground that lays a box in every eight metres of the ground's box, on the ground or off it. */
+	const TCHAR* const Spots = TEXT(R"DCG(
+grammar Spots(Kit = "@dreamcity/kits/Box")
+{
+    Lot   -> split(X) "[Strip]*"
+    Strip(Size = 8m, Scalable) -> split(Y) "[Spot]*"
+    Spot(Size = 8m, Scalable) -> mesh(Kit.Panel, Fit = Center)
+}
+)DCG");
+
+	/** Four streets round a block of homes, a tower of 30 m by 30 m in its middle and the ground its setback keeps clear round it
+	 *  a plaza. */
+	const TCHAR* const Towered = TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
+import "@dreamcity/grammars/Grove.dcg";
+
+city Towered(Seed = 7)
+{
+    Boundary = rect(Size = (320m, 220m));
+    PlazaGrammar = Spots;
+
+    network {
+        South = line((-150m, -50m), (150m, -50m), Class = Street);
+        North = line((-150m, 50m), (150m, 50m), Class = Street);
+        West  = line((-110m, -100m), (-110m, 100m), Class = Street);
+        East  = line((110m, -100m), (110m, 100m), Class = Street);
+        class Street { Width = 8m; Sidewalk = 2m; Lanes = (1, 1); Priority = 1; Corner = 4m; Crossing = 3m; }
+    }
+
+    district Homes {
+        Fill    = none;
+        Lots    = subdivide(Frontage = 18m .. 24m, MaxDepth = 18m, MinArea = 150m2);
+        Height  = 9m .. 12m;
+        Grammar = Box;
+    }
+
+    landmark Tower {
+        Footprint = rect(Size = (30m, 30m), Center = (0m, 0m));
+        Grammar   = Box;
+        Height    = 50m;
+        Setback   = 14m;
+    }
+}
+)DCT");
+
 	FDreamCityCompiledCity Compile(FAutomationTestBase& Test, const FString& Terraces, const FString& Dress, const FString& Kind = TEXT("Park"), const bool bFlat = false)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
@@ -95,7 +139,7 @@ grammar Amiss(Kit = "@dreamcity/kits/Box")
 			Text = Text.Replace(TEXT("Ground = Height(dist(Foot) * 0.08);"), TEXT(""));
 		}
 		Files.Texts.Add(TEXT("Cities/Terraced.dct"), Text);
-		Files.Texts.Add(TEXT("Lib/grammars/Grove.dcg"), FString(Grove) + Rims + Amiss);
+		Files.Texts.Add(TEXT("Lib/grammars/Grove.dcg"), FString(Grove) + Rims + Amiss + Spots);
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Terraced.dct"), DreamCityTests::SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -564,6 +608,72 @@ bool FDreamCityOpenSaidTest::RunTest(const FString& Parameters)
 	{
 		return Each.Code == TEXT("DCG5040") && Each.Severity == EDreamCityDiagnosticSeverity::Error;
 	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOpenLandmarkTest, "DreamCity.City.Parks.WhatOpenGroundsGrammarLaysWhereALandmarkStandsIsLeftOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOpenLandmarkTest::RunTest(const FString& Parameters)
+{
+	// A tower of 30 m by 30 m: the ground its setback keeps clear round it a plaza, and a block reserved as a plaza it stands
+	// in. Either is paved under the tower as round it, but dressed round a hole where it stands: of the boxes its grammar lays
+	// in every eight metres of the ground's box none is kept on the tower's footprint, though the rest of the ground is dressed.
+	const FString Tower = TEXT("landmark Tower { Footprint = rect(Size = (30m, 30m), Center = (0m, 0m)); Grammar = Grove; Height = 50m; }");
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts.Add(TEXT("Cities/Towered.dct"), Towered);
+	Files.Texts.Add(TEXT("Lib/grammars/Grove.dcg"), FString(Grove) + Rims + Amiss + Spots);
+	const TPair<const TCHAR*, FDreamCityCompiledCity> Cities[] = {
+		{ TEXT("round a landmark"), DreamCity::Project::CompileCity(TEXT("Cities/Towered.dct"), DreamCityTests::SmallSources(Files)) },
+		{ TEXT("a block reserved as a plaza"), Compile(*this, Tower, TEXT("PlazaGrammar = Spots;"), TEXT("Plaza"), /*bFlat=*/true) },
+	};
+	const TArray<FVector2D> Footprint = { FVector2D(-1500.0, -1500.0), FVector2D(1500.0, -1500.0), FVector2D(1500.0, 1500.0), FVector2D(-1500.0, 1500.0) };
+	// Inside the footprint, by more than a centimetre.
+	const auto OnTower = [](const FVector& At) { return FMath::Abs(At.X) < 1499.0 && FMath::Abs(At.Y) < 1499.0; };
+	for (const TPair<const TCHAR*, FDreamCityCompiledCity>& Each : Cities)
+	{
+		const TCHAR* What = Each.Key;
+		if (!TestFalse(FString::Printf(TEXT("%s: compiles"), What), Each.Value.HasErrors()))
+		{
+			continue;
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(Each.Value);
+		// A box stands where its middle is.
+		const FDreamCityKit* Kit = Each.Value.Kits.Find(TEXT("@dreamcity/kits/Box"));
+		const int32 Slot = Kit ? Kit->FindSlot(TEXT("Panel")) : INDEX_NONE;
+		const FVector Middle = Kit && Kit->Slots.IsValidIndex(Slot) ? Kit->Slots[Slot].Size * 0.5 : FVector(50.0);
+		// Paved under the tower as round it.
+		TestTrue(FString::Printf(TEXT("%s: paved under the tower"), What), Built.Layout.Plazas.ContainsByPredicate([](const FDreamCityOpenArea& Plaza)
+		{
+			return InRing(FVector2D::ZeroVector, Plaza.Area.Outer.Points) && !Plaza.Area.Holes.ContainsByPredicate([](const FDreamCityRing& Hole) { return InRing(FVector2D::ZeroVector, Hole.Points); });
+		}));
+		int32 Holed = 0;
+		int32 Kept = 0;
+		int32 Astray = 0;
+		for (const FDreamCityDressedStreet& Street : Built.Streets)
+		{
+			if (!Street.IsGround())
+			{
+				continue;
+			}
+			Holed += Street.Ground.Holes.ContainsByPredicate([](const TArray<FVector2D>& Hole)
+			{
+				return InRing(FVector2D::ZeroVector, Hole) && FMath::IsNearlyEqual(AreaOf(Hole), 9.0e6, 1.0e3);
+			}) ? 1 : 0;
+			for (const FDreamCityGrammarInstance& Piece : Street.Output.Instances)
+			{
+				++Kept;
+				Astray += OnTower(Piece.Transform.TransformPosition(Middle)) ? 1 : 0;
+			}
+		}
+		TestEqual(FString::Printf(TEXT("%s: dressed round a hole where the tower stands"), What), Holed, 1);
+		TestTrue(FString::Printf(TEXT("%s: its ground dressed (%d boxes)"), What, Kept), Kept > 10);
+		TestEqual(FString::Printf(TEXT("%s: none on the tower"), What), Astray, 0);
+		TestTrue(FString::Printf(TEXT("%s: the tower a lot of its own"), What), Built.Layout.Lots.ContainsByPredicate([&Footprint](const FDreamCityLot& Lot)
+		{
+			return InRing(FVector2D::ZeroVector, Lot.Polygon) && FMath::IsNearlyEqual(AreaOf(Lot.Polygon), AreaOf(Footprint), 1.0e3);
+		}));
+	}
 	return true;
 }
 
