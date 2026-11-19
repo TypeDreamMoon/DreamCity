@@ -943,6 +943,11 @@ namespace DreamCity::KitMeshes
 			Glow.Id = Each.Value;
 			Glow.DefaultValue = 1.0f;
 		}
+		// And the wind the leaves fall in (DreamCity::Weather::Wind): none unless something sets it, the same identity every time.
+		FCollectionVectorParameter& Wind = Parameters->VectorParameters.AddDefaulted_GetRef();
+		Wind.ParameterName = DreamCity::Weather::Wind;
+		Wind.Id = DreamCity::Weather::ParameterId(DreamCity::Weather::Wind);
+		Wind.DefaultValue = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 		Parameters->PostEditChange();
 		return Parameters;
 	}

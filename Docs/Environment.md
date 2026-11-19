@@ -139,6 +139,7 @@ it is baked (`City.md`, Seasons) is dressed so whatever its world's season.
 | --- | --- |
 | `Season` | the season, 0 to 4 and round again: 0 the middle of spring, 1 of summer, 2 of autumn, 3 of winter -- as Ultra Dynamic Weather counts them -- each held over the middle half of its season, a quarter either side of its whole number, and turning into the next over the rest; 1 unless set |
 | `Litter` | how many fallen leaves lie on the ground, 0 to 1: on what faces up, the flattest first, in patches some metres across, sooner at the foot of a wall, a kerb or what stands on the ground; 0 unless set |
+| `Wind` | a vector: the way the wind blows and how fast, m/s, in the world's X and Y, and how gusty, 0 to 1, in Z; what the fallen leaves' particles fall in; none unless set |
 
 A plant takes the season as its material says: in the middle of each season its colour times a tint of that season's, and as
 many of its leaves as it keeps then, each turning into the next; a masked plant's leaves -- a pack's tree, its leaves cut out
@@ -154,6 +155,9 @@ litter -- the collection as it is unless set -- every step is a lerp by nothing:
 -- the leaves as the season leaves them (`LitterOfSeason`: none until autumn starts at 1.6, all by its end at 2.6, 0.4 by the
 middle of winter at 3, none by spring at 3.6); `SetLitter` sets the leaves alone, for a game that sweeps them; and the console's
 `DreamCity.Season <Season> [Litter]` does the same (`DreamCity.Season.AWorldsSeasonIsSetInTheCollectionFromCodeAndTheConsole`).
+`UDreamCityWeatherLibrary::SetWind(World, Velocity, Gust)` sets the wind, and `DreamCity.Wind <X> <Y> [Gust]` the same
+(`DreamCity.Season.TheWindIsHeldInTheCollectionAndSetFromCodeAndTheConsole`): a weather plugin -- DreamDynamicWorld, Ultra Dynamic
+Weather -- copies its wind into it, as it copies its season.
 A world has one season: the collection is the world's, every city in it alike. **Set it in steps, not every frame**: the leaves
 a masked plant keeps change its shadows, and a season that moves every frame has every tree's virtual shadow maps drawn again
 every frame -- a hundredth of a season at a time, or once a day, leaves them cached between. With Ultra Dynamic Weather, whose

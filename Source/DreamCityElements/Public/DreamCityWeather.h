@@ -27,6 +27,10 @@ namespace DreamCity::Weather
 	/** How many fallen leaves lie on the ground, 0 to 1: 0 unless set (SetSeason sets it from the season, LitterOf). */
 	inline const FName Litter(TEXT("Litter"));
 
+	/** The wind, a vector: X and Y the way it blows and how fast, m/s, in the world's axes; Z how gusty, 0 to 1; W unused. None
+	 *  unless set: DreamCity sets none of its own, a game's weather does (SetWind) -- what the leaves' particles fall in. */
+	inline const FName Wind(TEXT("Wind"));
+
 	/** What the collection holds each at unless something sets it. */
 	inline constexpr float DefaultSeason = 1.0f;
 
@@ -187,6 +191,15 @@ public:
 	/** How many fallen leaves lie in a season, as SetSeason leaves them (DreamCity::Weather::LitterOf). */
 	UFUNCTION(BlueprintPure, Category = "Dream City|Weather")
 	static float LitterOfSeason(float Season);
+
+	/** Sets the wind in the world's collection (DreamCity::Weather::Wind): Velocity the way it blows and how fast, m/s, in the
+	 *  world's X and Y; Gust how gusty, 0 to 1. What the leaves' particles fall in; DreamCity sets none of its own. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Weather", meta = (WorldContext = "WorldContext"))
+	static void SetWind(const UObject* WorldContext, FVector2D Velocity, float Gust = 0.0f);
+
+	/** The wind the world's collection holds, m/s, and how gusty it is: none unless set. */
+	UFUNCTION(BlueprintPure, Category = "Dream City|Weather", meta = (WorldContext = "WorldContext"))
+	static FVector2D GetWind(const UObject* WorldContext, float& OutGust);
 
 	/** Sets the collection's weather in the world, each value held to 0 to 1. Console: DreamCity.Weather Wetness Snow Puddles. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Weather", meta = (WorldContext = "WorldContext"))

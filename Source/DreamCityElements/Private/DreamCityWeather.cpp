@@ -31,6 +31,11 @@ namespace DreamCity::Weather
 				return FGuid(0x53656173, 0x6F6E4472, 0x65616D43, 0x69740001 + Index);
 			}
 		}
+		// And the wind's: "Wind", "Drea", "mCit", "y" and 1.
+		if (Parameter == Wind)
+		{
+			return FGuid(0x57696E64, 0x44726561, 0x6D436974, 0x79000001);
+		}
 		return FGuid();
 	}
 
@@ -234,7 +239,46 @@ namespace DreamCity::Weather
 				}
 				UE_LOG(LogDreamCity, Display, TEXT("Dream City season: %.2f, litter %.2f"), UDreamCityWeatherLibrary::GetSeason(World), UDreamCityWeatherLibrary::GetLitter(World));
 			}));
+
+		FAutoConsoleCommandWithWorldAndArgs WindCommand(
+			TEXT("DreamCity.Wind"),
+			TEXT("Sets the wind the leaves' particles fall in: DreamCity.Wind <X> <Y> [Gust] -- the way it blows and how fast, m/s, in the world's X ")
+			TEXT("and Y, and how gusty, 0 to 1 (0 unless given); with nothing, says what it is."),
+			FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+			{
+				if (!World)
+				{
+					return;
+				}
+				if (Args.Num() >= 2)
+				{
+					UDreamCityWeatherLibrary::SetWind(World, FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1])), Args.Num() >= 3 ? FCString::Atof(*Args[2]) : 0.0f);
+				}
+				float Gust = 0.0f;
+				const FVector2D Velocity = UDreamCityWeatherLibrary::GetWind(World, Gust);
+				UE_LOG(LogDreamCity, Display, TEXT("Dream City wind: %.2f, %.2f m/s, gusts %.2f"), Velocity.X, Velocity.Y, Gust);
+			}));
 	}
+}
+
+void UDreamCityWeatherLibrary::SetWind(const UObject* WorldContext, const FVector2D Velocity, const float Gust)
+{
+	UMaterialParameterCollection* Collection = DreamCity::Weather::Collection();
+	if (!Collection || !WorldContext)
+	{
+		return;
+	}
+	UKismetMaterialLibrary::SetVectorParameterValue(const_cast<UObject*>(WorldContext), Collection, DreamCity::Weather::Wind,
+		FLinearColor(static_cast<float>(Velocity.X), static_cast<float>(Velocity.Y), FMath::Clamp(Gust, 0.0f, 1.0f), 0.0f));
+}
+
+FVector2D UDreamCityWeatherLibrary::GetWind(const UObject* WorldContext, float& OutGust)
+{
+	UMaterialParameterCollection* Collection = DreamCity::Weather::Collection();
+	const FLinearColor Value = Collection && WorldContext ? UKismetMaterialLibrary::GetVectorParameterValue(const_cast<UObject*>(WorldContext), Collection, DreamCity::Weather::Wind)
+		: FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	OutGust = Value.B;
+	return FVector2D(Value.R, Value.G);
 }
 
 void UDreamCityWeatherLibrary::SetWeather(const UObject* WorldContext, const FDreamCityWeather& Weather)
