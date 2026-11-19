@@ -1572,7 +1572,7 @@ namespace DreamCity::KitMeshes
 		const TPair<const TCHAR*, UMaterialExpressionMaterialFunctionCall*> Outputs[] = {
 			{ TEXT("BaseColor"), Weathering }, { TEXT("Roughness"), Weathering }, { TEXT("Normal"), Weathering }, { TEXT("OpacityMask"), Seasoning },
 			{ TEXT("Leaves"), Seasoning }, { TEXT("Litter"), Seasoning }, { TEXT("Wet"), Weathering }, { TEXT("Snow"), Weathering }, { TEXT("Film"), Weathering },
-			{ TEXT("Puddles"), Weathering },
+			{ TEXT("Puddles"), Weathering }, { TEXT("AmbientOcclusion"), Seasoning },
 		};
 		int32 OutputPriority = 0;
 		for (const TPair<const TCHAR*, UMaterialExpressionMaterialFunctionCall*>& Each : Outputs)

@@ -3,7 +3,8 @@
 // The season a city is drawn in at run time: the collection the library's materials read holding the season its plants are in
 // and how many fallen leaves lie on the ground -- the middle of summer and none unless set -- each by an identity of its own;
 // setting them in a world, from code and from the console, the leaves as the season leaves them unless said; the one function
-// that works the season out, its weights for a material's own use, and the season and the weather in one; and the library's
+// that works the season out, its weights for a material's own use, and the season and the weather in one, a ground's ambient
+// occlusion through both as the season gives it; and the library's
 // masters taking it from that function before the weather, a plant's colour and the fallen leaves each off unless an instance
 // says.
 
@@ -14,11 +15,14 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionStaticBool.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
+#include "Materials/MaterialExpressionStaticSwitch.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
@@ -299,6 +303,74 @@ bool FDreamCitySeasonFunctionTest::RunTest(const FString& Parameters)
 	for (const TCHAR* Name : { TEXT("BaseColor"), TEXT("Roughness"), TEXT("Normal"), TEXT("OpacityMask"), TEXT("Leaves"), TEXT("Litter"), TEXT("Wet"), TEXT("Snow"), TEXT("Film"), TEXT("Puddles") })
 	{
 		TestTrue(FString::Printf(TEXT("both in one give %s"), Name), Both.Outputs.Contains(Name));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySeasonOcclusionTest, "DreamCity.Season.BothInOneTakeAndGiveTheOcclusionAsTheSeasonDoes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySeasonOcclusionTest::RunTest(const FString& Parameters)
+{
+	// A ground's ambient occlusion goes into the season and the weather in one and comes out of it as the season gives it: in at
+	// the season's own input, out straight from the season's own output, nothing between. The season gives back what it is given
+	// with no ground, and with a ground a lerp from it to none by as much as fallen leaves cover the point -- the very cover it
+	// gives as Litter -- so wherever none lie, in the middle of summer with no litter everywhere, what it is given to the bit.
+	const UMaterialParameterCollection* Held = Collection();
+	const UMaterialFunction* Season = Load<UMaterialFunction>(SeasonPath);
+	const UMaterialFunction* Nature = Load<UMaterialFunction>(NaturePath);
+	if (!TestNotNull(TEXT("the collection"), Held) || !TestNotNull(TEXT("the season's function"), Season) || !TestNotNull(TEXT("the season and the weather in one"), Nature))
+	{
+		return false;
+	}
+	const auto OutputOf = [](const UMaterialFunction& Function, const FName Name) -> const UMaterialExpressionFunctionOutput*
+	{
+		for (const UMaterialExpression* Expression : Function.GetExpressions())
+		{
+			const UMaterialExpressionFunctionOutput* Output = Cast<UMaterialExpressionFunctionOutput>(Expression);
+			if (Output && Output->OutputName == Name)
+			{
+				return Output;
+			}
+		}
+		return nullptr;
+	};
+	const FName Occlusion(TEXT("AmbientOcclusion"));
+
+	// The season's own: as given with no ground; with one, a lerp from it to 1 by the cover it gives as Litter.
+	const FShape Seasons = ShapeOf(*Season, Held);
+	const UMaterialExpressionFunctionInput* const* SeasonsIn = Seasons.Inputs.Find(Occlusion);
+	const UMaterialExpressionFunctionInput* const* Ground = Seasons.Inputs.Find(TEXT("Ground"));
+	const UMaterialExpressionFunctionOutput* SeasonsOut = OutputOf(*Season, Occlusion);
+	const UMaterialExpressionFunctionOutput* SeasonsLitter = OutputOf(*Season, TEXT("Litter"));
+	const UMaterialExpressionStaticSwitch* Switch = SeasonsOut ? Cast<UMaterialExpressionStaticSwitch>(SeasonsOut->A.Expression) : nullptr;
+	const UMaterialExpressionStaticSwitch* LitterSwitch = SeasonsLitter ? Cast<UMaterialExpressionStaticSwitch>(SeasonsLitter->A.Expression) : nullptr;
+	const UMaterialExpressionLinearInterpolate* Toward = Switch ? Cast<UMaterialExpressionLinearInterpolate>(Switch->A.Expression) : nullptr;
+	const UMaterialExpressionConstant* None = Toward ? Cast<UMaterialExpressionConstant>(Toward->B.Expression) : nullptr;
+	if (TestTrue(TEXT("the season takes and gives it, ground or not"), SeasonsIn && Ground && Switch && LitterSwitch && Switch->Value.Expression == *Ground))
+	{
+		TestTrue(TEXT("with no ground, what it is given"), Switch->B.Expression == *SeasonsIn);
+		TestTrue(TEXT("with a ground, a lerp from what it is given to none"), Toward && Toward->A.Expression == *SeasonsIn && None && None->R == 1.0f);
+		TestTrue(TEXT("by as much as fallen leaves cover the point, as it gives Litter"), Toward && LitterSwitch->Value.Expression == *Ground
+			&& Toward->Alpha.Expression && Toward->Alpha.Expression == LitterSwitch->A.Expression);
+	}
+
+	// Both in one: in at the season's input, 1 unless given; out straight from the season's output.
+	const FShape Both = ShapeOf(*Nature, Held);
+	const UMaterialExpressionMaterialFunctionCall* const* Seasoning = Both.Calls.FindByPredicate([Season](const UMaterialExpressionMaterialFunctionCall* Call) { return Call->MaterialFunction == Season; });
+	const UMaterialExpressionFunctionInput* const* BothIn = Both.Inputs.Find(Occlusion);
+	TestTrue(TEXT("both in one take it, 1 unless given"), BothIn && (*BothIn)->bUsePreviewValueAsDefault && (*BothIn)->PreviewValue.X == 1.0f);
+	TestTrue(TEXT("into the season's own input"), Seasoning && BothIn && FeedOf(**Seasoning, Occlusion) == *BothIn);
+	const UMaterialExpressionFunctionOutput* BothOut = OutputOf(*Nature, Occlusion);
+	if (TestNotNull(TEXT("both in one give it"), BothOut) && TestNotNull(TEXT("a call of the season"), Seasoning))
+	{
+		// A call finds its function's outputs by their identities, as its inputs; the index of the season's own among them.
+		const int32 Index = (*Seasoning)->FunctionOutputs.IndexOfByPredicate([SeasonsOut, Occlusion](const FFunctionExpressionOutput& Each)
+		{
+			return (Each.ExpressionOutput && Each.ExpressionOutput->OutputName == Occlusion) || Each.Output.OutputName == Occlusion
+				|| (SeasonsOut && Each.ExpressionOutputId == SeasonsOut->Id);
+		});
+		TestTrue(TEXT("straight from the season's own output, nothing between"), Index != INDEX_NONE && BothOut->A.Expression == *Seasoning && BothOut->A.OutputIndex == Index);
 	}
 	return true;
 }

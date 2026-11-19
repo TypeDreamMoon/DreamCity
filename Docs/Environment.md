@@ -213,6 +213,7 @@ every one of its vertices.
 | `BaseColor`, `Roughness`, `Normal` | the three in the season, for the weather's function or the material's outputs |
 | `OpacityMask` | a masked plant's opacity, its fallen leaves gone, for the material's output |
 | `Leaves`, `Litter` | how many of its leaves a plant keeps at the point and how much of it fallen leaves cover, each 0 to 1, for a material that does its own with them |
+| `AmbientOcclusion` | the ambient occlusion in the season, none where fallen leaves lie, for the material's output: what it is given wherever none lie |
 
 The library's kinds of plant, as they follow the season from its own mid greens (`DreamCity::Season::Looks`, `DreamCityWeather.h`, one table for its materials and for what draws the season at run time), a start
 for a pack's leaves of another green: `Deciduous`, a street tree's -- fresher in spring (1.40, 1.44, 1.07), rust going to ochre
@@ -232,7 +233,8 @@ Texture (opacity) -- MF_DreamCitySeason.OpacityMask   MF_DreamCitySeason.Opacity
 
 `/DreamCity/Materials/MF_DreamCityNature` is the two in one node for a material that would take both from one: every input of
 each, once, the season's colour, roughness and normal going on to the weather; out come the weather's three, the season's
-opacity, and how much of each -- leaves, litter, wet, snow, a film of water -- lies at the point. And
+opacity, how much of each -- leaves, litter, wet, snow, a film of water -- lies at the point, and the season's ambient
+occlusion. And
 `/DreamCity/Materials/MF_DreamCitySeasonWeights` gives the four seasons' weights, together 1, and the season itself, for a
 material's own use, as Ultra Dynamic Weather's Sample Seasons.
 

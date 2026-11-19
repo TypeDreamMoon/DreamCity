@@ -165,7 +165,8 @@ namespace DreamCity::KitMeshes
 
 	/** Season and then Weather in one function, for a material that would take both from one node: every input of each, once,
 	 *  the season's colour, roughness and normal going on to the weather; out come the weather's colour, roughness and normal,
-	 *  the season's OpacityMask, and how much of each -- leaves, litter, wet, snow, a film of water -- is at the point. */
+	 *  the season's OpacityMask, how much of each -- leaves, litter, wet, snow, a film of water -- is at the point, and the
+	 *  season's AmbientOcclusion. */
 	UMaterialFunction* CreateNatureFunction(UObject* Outer, FName Name, UMaterialFunction* Season, UMaterialFunction* Weather);
 
 	/** Where a city's words are read from its atlas (DreamCity::Words; City.md, The atlas of words): the function every material
