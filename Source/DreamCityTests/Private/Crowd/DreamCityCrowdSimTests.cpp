@@ -502,6 +502,64 @@ bool FDreamCityCrowdSimLetOutTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace DreamCityCrowdSimTests
+{
+	/** A crossing at lights coming to a corner at its End: a long sidewalk comes to its end there and runs on into the
+	 *  corner round to the next road -- facing along the one towards the kerb is facing along the other away -- and a
+	 *  walkway goes on from its Start. INDEX_NONE where the grid has none. */
+	struct FCorner
+	{
+		int32 Over = INDEX_NONE;
+		int32 Sidewalk = INDEX_NONE;
+		int32 Corner = INDEX_NONE;
+		int32 Back = INDEX_NONE;
+	};
+
+	FCorner CornerOf(const FGraphs& Found)
+	{
+		const TArray<FDreamCityWalkEdge>& Edges = Found.Walks->GetEdges();
+		FCorner Out;
+		for (const FDreamCityCrossing& Crossing : Found.Crossings->GetCrossings())
+		{
+			const FDreamCityWalkEdge& Edge = Edges[Crossing.Edge];
+			if (Out.Over != INDEX_NONE || Crossing.Node == INDEX_NONE || Edge.Kind != EDreamCityWalkwayKind::Crossing)
+			{
+				continue;
+			}
+			const int32 Node = Edge.End;
+			const auto Towards = [&Edges, Node](const int32 At)
+			{
+				const TArray<FVector>& Points = Edges[At].Points;
+				return (Edges[At].End == Node ? Points.Last() - Points[Points.Num() - 2] : Points[0] - Points[1]).GetSafeNormal2D();
+			};
+			int32 Along = INDEX_NONE;
+			int32 Round = INDEX_NONE;
+			for (const int32 At : Found.Walks->EdgesAt(Node))
+			{
+				for (const int32 On : Found.Walks->EdgesAt(Node))
+				{
+					if (At != Crossing.Edge && Edges[At].Kind == EDreamCityWalkwayKind::Sidewalk && Edges[At].Length > 1000.0 && Edges[On].Kind == EDreamCityWalkwayKind::Corner
+						&& FVector::DotProduct(Towards(At), -Towards(On)) > 0.9)
+					{
+						Along = At;
+						Round = On;
+					}
+				}
+			}
+			int32 Behind = INDEX_NONE;
+			for (const int32 At : Found.Walks->EdgesAt(Edge.Start))
+			{
+				Behind = At != Crossing.Edge && Edges[At].Kind != EDreamCityWalkwayKind::Crossing && Edges[At].Length > 400.0 ? At : Behind;
+			}
+			if (Along != INDEX_NONE && Round != INDEX_NONE && Behind != INDEX_NONE)
+			{
+				Out = { Crossing.Edge, Along, Round, Behind };
+			}
+		}
+		return Out;
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimComingOffTest, "DreamCity.Crowd.Sim.SomeoneComingOffACrossingGoesBeforeThoseWaitingToGoOnIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -515,59 +573,18 @@ bool FDreamCityCrowdSimComingOffTest::RunTest(const FString& Parameters)
 	Cars.MaxVehicles = 0;
 	Cars.Density = 0.0;
 
-	// A crossing at lights coming to a corner: a long sidewalk comes to its end there, and the corner round to the next road
-	// goes on from it; and a walkway going on from its start.
+	// A crossing at lights coming to a corner, and the walkways round it.
 	const FGraphs Found(Layout);
 	const TArray<FDreamCityWalkEdge>& Edges = Found.Walks->GetEdges();
-	int32 Over = INDEX_NONE;
-	int32 Sidewalk = INDEX_NONE;
-	int32 Corner = INDEX_NONE;
-	int32 Back = INDEX_NONE;
-	for (const FDreamCityCrossing& Crossing : Found.Crossings->GetCrossings())
-	{
-		const FDreamCityWalkEdge& Edge = Edges[Crossing.Edge];
-		if (Over != INDEX_NONE || Crossing.Node == INDEX_NONE || Edge.Kind != EDreamCityWalkwayKind::Crossing)
-		{
-			continue;
-		}
-		// The sidewalk running on into the corner there: facing along the one towards the kerb is facing along the other away.
-		const int32 Node = Edge.End;
-		const auto Towards = [&Edges, Node](const int32 At)
-		{
-			const TArray<FVector>& Points = Edges[At].Points;
-			return (Edges[At].End == Node ? Points.Last() - Points[Points.Num() - 2] : Points[0] - Points[1]).GetSafeNormal2D();
-		};
-		int32 Along = INDEX_NONE;
-		int32 Round = INDEX_NONE;
-		for (const int32 At : Found.Walks->EdgesAt(Node))
-		{
-			for (const int32 On : Found.Walks->EdgesAt(Node))
-			{
-				if (At != Crossing.Edge && Edges[At].Kind == EDreamCityWalkwayKind::Sidewalk && Edges[At].Length > 1000.0 && Edges[On].Kind == EDreamCityWalkwayKind::Corner
-					&& FVector::DotProduct(Towards(At), -Towards(On)) > 0.9)
-				{
-					Along = At;
-					Round = On;
-				}
-			}
-		}
-		int32 Behind = INDEX_NONE;
-		for (const int32 At : Found.Walks->EdgesAt(Edge.Start))
-		{
-			Behind = At != Crossing.Edge && Edges[At].Kind != EDreamCityWalkwayKind::Crossing && Edges[At].Length > 400.0 ? At : Behind;
-		}
-		if (Along != INDEX_NONE && Round != INDEX_NONE && Behind != INDEX_NONE)
-		{
-			Over = Crossing.Edge;
-			Sidewalk = Along;
-			Corner = Round;
-			Back = Behind;
-		}
-	}
-	if (!TestTrue(TEXT("a crossing at lights coming to a corner"), Over != INDEX_NONE))
+	const FCorner At = CornerOf(Found);
+	if (!TestTrue(TEXT("a crossing at lights coming to a corner"), At.Over != INDEX_NONE))
 	{
 		return false;
 	}
+	const int32 Over = At.Over;
+	const int32 Sidewalk = At.Sidewalk;
+	const int32 Corner = At.Corner;
+	const int32 Back = At.Back;
 	const FDreamCityWalkEdge& Crossing = Edges[Over];
 	const int32 Kerb = Crossing.End;
 	const FDreamCityCrossing& Light = *Found.Crossings->Find(Over);
@@ -673,6 +690,114 @@ bool FDreamCityCrowdSimComingOffTest::RunTest(const FString& Parameters)
 		{ Sidewalk, 75.0, -40.0 }, { Sidewalk, 75.0, 0.0 }, { Sidewalk, 75.0, 40.0 }, { Corner, 20.0, -40.0 }, { Corner, 20.0, 0.0 }, { Corner, 20.0, 40.0 } };
 	Go(false, Kerbful, { { INDEX_NONE, 260.0, -30.0, true }, { INDEX_NONE, 330.0, 30.0, false } }, LastOff, InTheWay);
 	TestTrue(FString::Printf(TEXT("by a kerb full of people kept waiting, both off before the light lets those go: the last after %.1f s"), LastOff), LastOff >= 0.0 && LastOff < 10.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimNoLockTest, "DreamCity.Crowd.Sim.TrafficAndABusyCrowdNeverHoldEachOtherUpAtTheCrossings",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimNoLockTest::RunTest(const FString& Parameters)
+{
+	// A crowd so busy that someone is always coming to each crossing, and traffic: no vehicle stands just short of a crossing
+	// long, but for a red light. Were vehicles to stand on the crossings, the people they kept off them would stand at the
+	// corners in the way of those coming off the next crossings, keeping those crossings taken and the vehicles at them waiting
+	// for good (Traffic.md, Driving). The traffic never drives onto anyone, and people go on crossing.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityCrowdSettings Busy = Settings();
+	Busy.MaxPeople = 400;
+	Busy.Density = 400.0;
+	FStreets Streets(Layout, 5, /*bTraffic*/ true, Busy);
+	const FDreamCityCrowdSim& Crowd = Streets.Crowd;
+	const FDreamCityVehicleSim& Traffic = *Streets.Traffic;
+	const FDreamCityLaneGraph& Graph = Traffic.GetGraph();
+	const FDreamCityCrossings& Crossings = *Streets.Graphs.Crossings;
+	const TArray<FDreamCityWalkEdge>& Edges = Crowd.GetWalks().GetEdges();
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
+	Streets.Populate(Viewers);
+
+	// How far short of a crossing's place on its track a vehicle's front is, where it is on that track or on the one before it.
+	const auto ShortOf = [&Graph](const FDreamCityVehicle& Vehicle, const FDreamCityConflict& Conflict, const double ZoneStart) -> TOptional<double>
+	{
+		if (Vehicle.Place.Track == Conflict.Track)
+		{
+			return ZoneStart - Vehicle.Place.Distance;
+		}
+		const TConstArrayView<int32> Next = Graph.NextOf(Vehicle.Place.Track);
+		if (Next.Contains(Conflict.Track) && (!Graph.GetTrack(Vehicle.Place.Track).IsLane() || Vehicle.NextMovement == Conflict.Track))
+		{
+			return Graph.GetTrack(Vehicle.Place.Track).Length - Vehicle.Place.Distance + ZoneStart;
+		}
+		return {};
+	};
+	int32 Crossed = 0;
+	int32 DroveOn = 0;
+	int32 Passed = 0;
+	double Longest = 0.0;
+	uint32 LongestNumber = 0;
+	TMap<uint32, double> Waiting;
+	for (int32 Round = 0; Round < 30 * 240; ++Round)
+	{
+		TSet<int32> Taken;
+		Crowd.GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			if (Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing)
+			{
+				Taken.Add(Person.Place.Edge);
+			}
+		});
+		Streets.Step(Viewers);
+		Crowd.GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			Crossed += Person.Previous.Edge != Person.Place.Edge && Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
+		});
+		// Each vehicle standing just short of a crossing, but for a red light: how long it has stood there; and whether one drove
+		// onto a crossing someone was on, or over one.
+		TMap<uint32, bool> Held;
+		for (const FDreamCityCrossing& Crossing : Crossings.GetCrossings())
+		{
+			const double Half = Edges[Crossing.Edge].Width * 0.5 + 50.0;
+			for (const FDreamCityConflict& Conflict : Crossing.Conflicts)
+			{
+				const double ZoneStart = Conflict.AlongTrack - Half;
+				Traffic.GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+				{
+					const TOptional<double> Short = ShortOf(Vehicle, Conflict, ZoneStart);
+					if (!Short)
+					{
+						return;
+					}
+					if (Vehicle.Place.Track == Conflict.Track && Vehicle.Previous.Track == Conflict.Track && Vehicle.Previous.Distance <= ZoneStart + 0.01
+						&& Vehicle.Place.Distance > ZoneStart + 0.01)
+					{
+						++Passed;
+						DroveOn += Taken.Contains(Crossing.Edge) ? 1 : 0;
+					}
+					const bool bRed = Graph.GetTrack(Vehicle.Place.Track).IsLane() && Vehicle.NextMovement != INDEX_NONE
+						&& Traffic.SignalOf(Vehicle.NextMovement) != EDreamCitySignal::Green && Traffic.SignalOf(Vehicle.NextMovement) != EDreamCitySignal::None;
+					if (*Short >= 0.0 && *Short < 500.0 && Vehicle.Speed < 10.0 && !bRed)
+					{
+						Held.Add(Vehicle.Number, true);
+					}
+				});
+			}
+		}
+		TMap<uint32, double> Still;
+		for (const TPair<uint32, bool>& Each : Held)
+		{
+			const double For = Waiting.FindRef(Each.Key) + Step;
+			Still.Add(Each.Key, For);
+			if (For > Longest)
+			{
+				Longest = For;
+				LongestNumber = Each.Key;
+			}
+		}
+		Waiting = MoveTemp(Still);
+	}
+	TestTrue(FString::Printf(TEXT("people cross the roads: %d times"), Crossed), Crossed > 50);
+	TestTrue(FString::Printf(TEXT("vehicles go over the crossings: %d times"), Passed), Passed > 20);
+	TestEqual(TEXT("and none onto a crossing anyone is on"), DroveOn, 0);
+	TestTrue(FString::Printf(TEXT("none waits at a crossing long, but for a red light: at most %.1f s (vehicle %u)"), Longest, LongestNumber), Longest < 30.0);
 	return true;
 }
 

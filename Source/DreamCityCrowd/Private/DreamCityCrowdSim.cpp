@@ -852,6 +852,11 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 	bool bLetOff = false;
 	const bool bOnCrossing = Edge.Kind == EDreamCityWalkwayKind::Crossing;
 	const int32 OffAt = Place.bForward ? Edge.End : Edge.Start;
+	// The walk node they are near, and how far short of it they are, below 0 past it: the one they come to, near it; else the
+	// one they have just come from.
+	const int32 FromAt = Place.bForward ? Edge.Start : Edge.End;
+	const int32 NearNode = Left < Settings.LookAhead ? OffAt : Edge.Length - Left < Settings.LookAhead ? FromAt : INDEX_NONE;
+	const double OursTo = NearNode == OffAt ? Left : Left - Edge.Length;
 	// Slows them for someone in their way, Ahead of them and Across to their right.
 	const auto Keep = [&](const FDreamCityPerson& Other, const double Ahead, const double Across, const double Along, const double Both)
 	{
@@ -902,6 +907,23 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				// face across each other where they stand, as though their ways crossed.
 				const bool bSameWay = Other.Place.Edge == Place.Edge;
 				const bool bNextWay = !bSameWay && Round && Other.Place.Edge == Person.NextEdge;
+				// Near a walk node -- the one they come to, or the one they have just come from -- someone on another walkway
+				// that comes to it or goes on from it: how far short of it each is along their own, below 0 past it, as both see
+				// it alike; ahead as each faces, two meeting at a corner from two sides can each see the other. Whoever is nearer
+				// it, or further past, goes first, as near the one made first: one further back, going their way, is no one to wait
+				// behind.
+				bool bBehindUs = false;
+				if (!bSameWay && NearNode != INDEX_NONE)
+				{
+					const int32 TheirEnd = Other.Place.bForward ? TheirWay.End : TheirWay.Start;
+					const int32 TheirStart = Other.Place.bForward ? TheirWay.Start : TheirWay.End;
+					if (TheirEnd == NearNode || TheirStart == NearNode)
+					{
+						const double TheirsLeft = ToEnd(Other.Place, TheirWay.Length);
+						const double TheirsTo = TheirEnd == NearNode ? TheirsLeft : TheirsLeft - TheirWay.Length;
+						bBehindUs = TheirsTo > OursTo || (TheirsTo == OursTo && Other.Number > Person.Number);
+					}
+				}
 				double Ahead = 0.0;
 				double There = 0.0;
 				double Along = 0.0;
@@ -950,9 +972,10 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 					// Round the corner: past where they turn, as they will face then.
 					const FVector FromTurn = Theirs.Location - Round->Location;
 					const double Beyond = FVector::DotProduct(FromTurn, Round->Facing);
-					if (Beyond > -Both && Left + Beyond <= Settings.LookAhead)
+					const double RoundAlong = bWaitingForOurs ? -1.0 : FVector::DotProduct(Theirs.Facing, Round->Facing);
+					if (Beyond > -Both && Left + Beyond <= Settings.LookAhead && !(bBehindUs && RoundAlong > 0.5))
 					{
-						Keep(Other, Left + Beyond, FVector::DotProduct(FromTurn, Round->Right), bWaitingForOurs ? -1.0 : FVector::DotProduct(Theirs.Facing, Round->Facing), Both);
+						Keep(Other, Left + Beyond, FVector::DotProduct(FromTurn, Round->Right), RoundAlong, Both);
 					}
 				}
 				if (Ahead > Settings.LookAhead || Ahead <= -Both)
@@ -972,7 +995,10 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				{
 					Coming.Emplace(There, Both);
 				}
-				Keep(Other, Ahead, There - Here, Along, Both);
+				if (!(bBehindUs && bSame))
+				{
+					Keep(Other, Ahead, There - Here, Along, Both);
+				}
 				const bool bSlower = bSame && Other.Speed < Person.Pace * SlowerThan;
 				// Whoever is in the line they would keep: someone coming, ahead; someone going their way, slower, ahead or
 				// beside.
