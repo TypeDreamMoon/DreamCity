@@ -4,6 +4,8 @@
 
 #include "Core/DreamUserWidget.h"
 #include "DreamCityActor.h"
+#include "DreamCityAdverts.h"
+#include "DreamCityData.h"
 #include "DreamCityScreensComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -66,6 +68,19 @@ namespace DreamCity::Screens
 		const FVector Outward = Out.GetSafeNormal();
 		return FTransform((-Outward).ToOrientationQuat(), Face + Outward, FVector(Scale));
 	}
+
+	TSubclassOf<UDreamUserWidget> PageFor(const FDreamCityPoint& Point, const FDreamCityExpansion& Expansion, const TConstArrayView<TSubclassOf<UDreamUserWidget>> Widgets,
+		const TMap<FName, TSubclassOf<UDreamUserWidget>>& BrandWidgets)
+	{
+		// An ad's face showing its picture: its brand's page, or none, so no other brand's page stands over the picture.
+		if (Point.AdTable != INDEX_NONE && Point.Ad != INDEX_NONE)
+		{
+			const FDreamCityBrand* Brand = DreamCity::Adverts::BrandOf(Expansion.Adverts, Expansion.Brands, Point.AdTable, Point.Ad);
+			const TSubclassOf<UDreamUserWidget>* Page = Brand ? BrandWidgets.Find(Brand->Name) : nullptr;
+			return Page ? *Page : TSubclassOf<UDreamUserWidget>();
+		}
+		return Widgets.IsEmpty() ? TSubclassOf<UDreamUserWidget>() : Widgets[static_cast<int32>(GetTypeHash(Point.Id.Value) % static_cast<uint32>(Widgets.Num()))];
+	}
 }
 
 bool UDreamCityScreensSubsystem::ShouldCreateSubsystem(UObject* Outer) const
@@ -78,6 +93,7 @@ void UDreamCityScreensSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 {
 	Super::OnWorldBeginPlay(InWorld);
 	Widgets.Reset();
+	BrandWidgets.Reset();
 	for (const TSoftClassPtr<UDreamUserWidget>& Each : GetDefault<UDreamCityScreensSettings>()->Widgets)
 	{
 		if (UClass* Class = Each.LoadSynchronous())
@@ -85,7 +101,14 @@ void UDreamCityScreensSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 			Widgets.Add(Class);
 		}
 	}
-	if (Widgets.IsEmpty())
+	for (const TPair<FName, TSoftClassPtr<UDreamUserWidget>>& Each : GetDefault<UDreamCityScreensSettings>()->BrandWidgets)
+	{
+		if (UClass* Class = Each.Value.LoadSynchronous())
+		{
+			BrandWidgets.Add(Each.Key, Class);
+		}
+	}
+	if (Widgets.IsEmpty() && BrandWidgets.IsEmpty())
 	{
 		return;
 	}
@@ -116,6 +139,7 @@ void UDreamCityScreensSubsystem::Dress(AActor* Actor)
 	const UDreamCityScreensSettings* Settings = GetDefault<UDreamCityScreensSettings>();
 	UDreamCityScreensComponent* Screens = NewObject<UDreamCityScreensComponent>(City, TEXT("DreamCityScreens"), RF_Transient);
 	Screens->Widgets = Widgets;
+	Screens->BrandWidgets = BrandWidgets;
 	Screens->MaxScreens = Settings->MaxScreens;
 	Screens->Reach = Settings->Reach;
 	Screens->FadeFrom = Settings->FadeFrom;

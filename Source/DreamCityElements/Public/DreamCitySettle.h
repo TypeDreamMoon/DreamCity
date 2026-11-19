@@ -17,8 +17,9 @@ struct FDreamCityRoadClass;
 // the open ground laid -- what stands together, the cell of a split it stands in, as one -- placed one by one in an order of
 // the whole city's, the earliest stage first, of one stage the larger first, of one size by identity; each where nothing
 // kept clear forbids it, clear of what was placed before as its table says, within its limits and caps, or moved along its
-// row as far as it may slide to where it is, or left out with why. A pure function of the dressing, the layout and the
-// table, whatever the threads: what one piece keeps or loses turns only on what stands near it.
+// row as far as it may slide to where it is, or in the place of the one piece it takes there, or left out with why. A pure
+// function of the dressing, the layout and the table, whatever the threads: what one piece keeps or loses turns only on what
+// stands near it.
 
 /** Why a piece was left out. */
 enum class EDreamCitySettleReason : uint8
@@ -35,6 +36,8 @@ enum class EDreamCitySettleReason : uint8
 	Cap,
 	/** It is an occupant's and stands off the ground its occupant holds. */
 	Territory,
+	/** A piece placed after it, finding no room along its row, took its place (Takes). */
+	Taken,
 };
 
 /** One piece left out. */
@@ -50,10 +53,11 @@ struct DREAMCITYELEMENTS_API FDreamCitySettleLeft
 	/** When it was placed. */
 	EDreamCitySettleStage Stage = EDreamCitySettleStage::Filler;
 
-	/** The zone's, the limit's or the cap's name; for Apart, the first class of the piece it stood too near. */
+	/** The zone's, the limit's or the cap's name; for Apart, the first class of the piece it stood too near; for Taken, of
+	 *  the piece that took its place. */
 	FName What;
 
-	/** Apart: the piece it stood too near. */
+	/** Apart: the piece it stood too near; Taken: the piece that took its place. */
 	FDreamCityId Other;
 
 	TArray<FName> Tags;
@@ -133,6 +137,10 @@ namespace DreamCity
 	/** How far a piece looks for the lot -- its block and district -- it stands by, cm. */
 	inline constexpr double SettleLotReach = 2000.0;
 
+	/** How far a piece may reach into the ground a zone keeps clear, or into a walk, and only touch it, cm: what reaches no
+	 *  farther, across or along, takes none of it -- a piece flush with a zone's edge, a walk ending where a bench begins. */
+	inline constexpr double SettleTouch = 1.0;
+
 	/**
 	 * The dressing settled (above): what is left out taken out of it, with what was said for settling it and where it stood
 	 * before it was bent, and what moved moved, its place before it was bent with it. SlotOf gives each piece's slot, by the
@@ -144,4 +152,12 @@ namespace DreamCity
 	/** The ground a zone of a table keeps clear in plan, each piece of it a ring; none for Painted, which a field paints. */
 	DREAMCITYELEMENTS_API TArray<TArray<FVector2D>> SettleZoneGround(const FDreamCityLayout& Layout, TConstArrayView<FDreamCityDressedStreet> Streets,
 		const FDreamCitySettleZoneRule& Zone, const FDreamCitySettleInputs& Inputs);
+
+	/** Whether a piece of Footprint -- a convex ring either way round, or a point -- stands on the ground Ring keeps clear, as
+	 *  every zone judges a piece: reaches into it farther than SettleTouch. */
+	DREAMCITYELEMENTS_API bool SettleStandsIn(TConstArrayView<FVector2D> Ring, TConstArrayView<FVector2D> Footprint);
+
+	/** How much of a walk's cross-section from A to B a piece of Footprint takes, cm, as the walks are checked: none where it
+	 *  reaches no farther than SettleTouch into it, across it or along it. */
+	DREAMCITYELEMENTS_API double SettleWalkTaken(const FVector2D& A, const FVector2D& B, TConstArrayView<FVector2D> Footprint);
 }

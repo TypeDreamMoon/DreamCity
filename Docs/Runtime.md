@@ -14,11 +14,12 @@ marked no door, a door the bake made in the middle of its front, at the line its
 on its longest side -- and, on open ground, an entry in the middle of each street side (`bMade`). Among them is what is no
 place to go to, whose tags one list holds, `DreamCity::Places::NotPlaces` (`DreamCityPlaces.h`): a rail along a kerb
 (`barrier`), a signal head (`signal`), a lamp (`light`), a street's or, on its lot, one over a shop's front, which the
-night lights (By night, below), and a screen's face (`screen`), kept with the `Size` its point gave it
+night lights (By night, below), an advertisement's face (`ad`, Grammar.md, Ads), and a screen's face (`screen`), kept with the `Size` its point gave it
 (`FDreamCityPoint::Size`), where a game may draw a live picture over the screen the kit draws -- the library's bus shelters
 mark each face of their advertisements (`Grammar.md`) -- and the bridge to DreamGUI, a plugin of its own in
 `Extras/DreamCityDreamGUI` (its `README.md`), stands a world widget at the nearest few turned to the view, fading back to
-the kit's screen as they go farther off; Dream City builds and runs without it. A feature that marks a point for anything but people and vehicles to go to -- a screen, a
+the kit's screen as they go farther off -- over a face that shows an ad's picture too, the page the ad's brand is given
+(`DreamCity::Adverts::BrandOf`), or none, the picture alone; Dream City builds and runs without it. A feature that marks a point for anything but people and vehicles to go to -- a screen, a
 light -- adds its tag to that list, or the crowd and the traffic are sent to it. A city grown at
 run time grows its buildings' meshes again but keeps the points the bake kept, so its lamps are the bake's. Each lot keeps
 what it is for and its story (`FDreamCityLot::Use`, `Story`). Data version 11.

@@ -17,6 +17,7 @@
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityTransit.h"
+#include "DreamCityWords.h"
 #include "DreamCityYards.h"
 #include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
@@ -102,6 +103,9 @@ enum class EDreamCitySurfaceKind : uint8
 	LightPanel,
 	/** A hump's yellow blocks, between its dark ones. */
 	HumpYellow,
+	/** The glass round a lift's shaft or its kiosk (DreamCityStationStairs.h): the street kit's panes, nothing lit behind
+	 *  them, where a bridge's Glazing is lit inside at night. */
+	LiftGlass,
 };
 
 /**
@@ -199,6 +203,13 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 	UPROPERTY()
 	int32 ExtraUVChannels = 0;
 
+	/** Whether it is words, written as triangles or as quads of an atlas -- a sign's, an ad's (FDreamCityBuildingTarget::AddLetters):
+	 *  a surface of its own, never shared with anything else of its material. Baked into a cell, it takes no part in what
+	 *  distance fields or traced rays light, as a street's lettering does not: glyphs half a centimetre before a wall, in a
+	 *  cell's coarse distance field, would shade the wall behind them. */
+	UPROPERTY()
+	bool bLetters = false;
+
 	/** What it keeps of each vertex. */
 	FDreamCitySurfaceLayout Layout() const;
 
@@ -209,6 +220,11 @@ struct DREAMCITYELEMENTS_API FDreamCitySurfaceMesh
 
 	/** Adds triangles as they are, three corners each wound out, with their texture coordinates, cm. */
 	void AddTriangles(TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
+
+	/** Adds triangles as AddTriangles does, but the corners among them that stand at one place with one texture coordinate
+	 *  one vertex: a word's, whose glyphs' triangles meet at their corners, a third as many vertices as corners or fewer.
+	 *  Corners of two calls are never one. */
+	void AddWeldedTriangles(TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
 
 	/** Adds another mesh's triangles after its own, as if they had been added one by one. Its kind and material are not
 	 *  taken. */
@@ -414,6 +430,29 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FDreamCityBrand> Brands;
 
+	/** The pictures shown on the faces marked point("ad"), the adverts tables the city names (Adverts) in their order, those of
+	 *  its brands table alone (DreamCity::Adverts). Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityAdverts> Adverts;
+
+	/** The words of its atlas of words (DreamCity::Words): what its signs and its ads write, each in the cell it is drawn in.
+	 *  A word not here -- the atlas had no room for it, or the city was baked before there were atlases -- is written as
+	 *  triangles. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityWordCell> Words;
+
+	/** The materials its words are drawn in from its atlas, each with the city's own child of it that reads the atlas
+	 *  (DreamCity::Words::MaterialsOf), sorted: what a quad of a sign's words, or an ad's picture that draws its word, is
+	 *  drawn in instead. Empty for a city of none, or baked into no package of its own. */
+	UPROPERTY()
+	TArray<FDreamCityWordMaterial> WordMaterials;
+
+	/** Its signs' and its ads' words along a line as the engine shaped them when it was baked
+	 *  (DreamCity::Lettering::ShapeWithEngine): what a sign writes its word by, quad or triangles, so a lot grown again writes
+	 *  what the bake wrote, shaping nothing of its own. A word not here is written by its glyphs' own advances. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityShapedLine> Shaped;
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;
@@ -549,6 +588,9 @@ namespace DreamCity::PointTags
 	/** A screen's face, point("screen", Size = (w, h)): where a game may draw a live picture over the screen the kit draws,
 	 *  its middle at the point, facing its way, as big as its Size (FDreamCityPoint::Size; Extras/DreamCityDreamGUI). */
 	inline const FName Screen(TEXT("screen"));
+	/** An advertisement's face, point("ad", Size = (w, h)): a picture of the city's adverts tables is shown there, its brand's
+	 *  words written over it (DreamCity::Adverts; Grammar::AdTag). */
+	inline const FName Ad(TEXT("ad"));
 	/** The face of a street name plate: the bake writes the title of the road the point is kept with on it, facing its way,
 	 *  and keeps no point there (DreamCity::Lettering). */
 	inline const FName Name(TEXT("name"));
@@ -592,9 +634,22 @@ struct DREAMCITYELEMENTS_API FDreamCityPoint
 	UPROPERTY()
 	FVector Forward = FVector::ForwardVector;
 
-	/** How wide and how high a face it marks is, cm, as its point(..., Size = ...) said: a screen's; none for anything else. */
+	/** How wide and how high a face it marks is, cm, as its point(..., Size = ...) said: a screen's or an ad's; none for anything
+	 *  else. */
 	UPROPERTY()
 	FVector2D Size = FVector2D::ZeroVector;
+
+	/** An ad's face (PointTags::Ad): the picture it shows, as DreamCity::Adverts chose it -- of the city's adverts tables
+	 *  (FDreamCityExpansion::Adverts) the table, of its ads the ad, of the ad's versions the one; INDEX_NONE where it shows
+	 *  none, and for anything else. */
+	UPROPERTY()
+	int32 AdTable = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Ad = INDEX_NONE;
+
+	UPROPERTY()
+	int32 AdVersion = INDEX_NONE;
 
 	/** The lot it is on; none for a street profile's. */
 	UPROPERTY()
@@ -754,6 +809,16 @@ public:
 	UPROPERTY()
 	FDreamCityExpansion Expansion;
 
+	/** Its atlas of words (DreamCity::Words; FDreamCityExpansion::Words), as the editor saved it beside it when it baked it:
+	 *  what its signs' and its ads' quads read their words from. None where it was baked with none. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TSoftObjectPtr<UTexture2D> WordAtlas;
+
+	/** What its atlas of words was drawn from (DreamCity::Words::Fingerprint): a bake that lays out the same words does not
+	 *  draw them again. */
+	UPROPERTY()
+	uint64 WordAtlasFingerprint = 0;
+
 	/** Resources runtime drawing may load. Kept as real soft references outside the bulk data so the cooker follows
 	 *  them even when no baked cell actor references their meshes or materials. */
 	UPROPERTY()
@@ -849,6 +914,14 @@ public:
 	 * revision, a load or an undo makes a new copy; one still held stays as it was.
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionSnapshot() const;
+
+	/**
+	 * What its lots grow by, where they grow again from it -- at run time, in a level's PCG, into far cells: its expansion as
+	 * it is (GetExpansionSnapshot), or, where its words are laid in an atlas but its WordAtlas is none or does not load, a
+	 * copy of it with no atlas's cells nor its own materials for them, so every word is written as triangles in the
+	 * material it was given (City.md, The atlas of words). Game thread only.
+	 */
+	TSharedRef<const FDreamCityExpansion> GetExpansionToGrow() const;
 
 	/** The data version what it holds was made at: the one it was saved at while it is as it was read, this build's once
 	 *  it is baked again or when it was never read from a package; and the one this build writes. An asset made at an

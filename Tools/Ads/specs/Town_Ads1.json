@@ -1,0 +1,27 @@
+{
+  "about": "The first atlas of the library's Town brands: twelve brands' posters, two versions each side by side, and two chains' billboards across the last row. Pictures by specs/Town.json.",
+  "table": "TownAds",
+  "brands": "Town",
+  "package": "/Game/Ads/T_Ads_Town1",
+  "provenance": "Pictures made with gpt-image-2.6-sunburst (some with gpt-image-2.6, quality low); the manifest says which.",
+  "size": 4096,
+  "grid": [8, 4],
+  "pad": 16,
+  "sheet_per_row": 8,
+  "ads": [
+    { "versions": [ { "id": "brindlo_a", "at": [0, 0] }, { "id": "brindlo_b", "at": [1, 0] } ] },
+    { "versions": [ { "id": "kettlemoss_a", "at": [2, 0] }, { "id": "kettlemoss_b", "at": [3, 0] } ] },
+    { "versions": [ { "id": "crumbhall_a", "at": [4, 0] }, { "id": "crumbhall_b", "at": [5, 0] } ] },
+    { "versions": [ { "id": "owlstop_a", "at": [6, 0] }, { "id": "owlstop_b", "at": [7, 0] } ] },
+    { "versions": [ { "id": "dailyten_a", "at": [0, 1] }, { "id": "dailyten_b", "at": [1, 1] } ] },
+    { "versions": [ { "id": "petalwick_a", "at": [2, 1] }, { "id": "petalwick_b", "at": [3, 1] } ] },
+    { "versions": [ { "id": "hanaminue_a", "at": [4, 1] }, { "id": "hanaminue_b", "at": [5, 1] } ] },
+    { "versions": [ { "id": "wotori_a", "at": [6, 1] }, { "id": "wotori_b", "at": [7, 1] } ] },
+    { "versions": [ { "id": "nemuka_a", "at": [0, 2] }, { "id": "nemuka_b", "at": [1, 2] } ] },
+    { "versions": [ { "id": "salviacare_a", "at": [2, 2] }, { "id": "salviacare_b", "at": [3, 2] } ] },
+    { "versions": [ { "id": "duskmere_a", "at": [4, 2] }, { "id": "duskmere_b", "at": [5, 2] } ] },
+    { "versions": [ { "id": "marrowby_a", "at": [6, 2] }, { "id": "marrowby_b", "at": [7, 2] } ] },
+    { "span": [4, 1], "versions": [ { "id": "brindlo_board", "at": [0, 3] } ] },
+    { "span": [4, 1], "versions": [ { "id": "owlstop_board", "at": [4, 3] } ] }
+  ]
+}

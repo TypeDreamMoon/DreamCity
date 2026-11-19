@@ -570,7 +570,13 @@ both sides is a shore, a closed edge of the network that closes blocks as the bo
 street frontage: what lies inside it is not a block, and no lot reaches into the water or onto a bank. The lots along it
 face the water and its promenade, though: their edges there are `Front`, tagged `open`, `water` and `boundary`
 (`Layout.md`, Open ground). Roads drawn by hand of
-the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. The water is drawn a little
+the classes in Bridges cross it; every other one ends at the bank, cut as at the boundary. A junction a few metres
+short of where a bridging road goes onto its bridge -- a street along the river crossing it -- is shaped whole all the
+same, its face reaching on past the bank's edge and the bridge starting where it is done (`Roads.md`, The streets of a
+network). A street along the river that is to pass under the road rather than cross it is drawn on
+the ground, and the road raised over it on a deck of its own from before the street to past the bank, coming down to
+the ground at a landing either side (a road's `Level` in the table above; `Roads.md`, A raised road coming down to a junction): on two
+levels the two never meet, and the river's bridge is the deck's. The water is drawn a little
 below the ground and the banks as a promenade, both inside the boundary (out to the outskirts where the city draws them),
 a quay along the water's edge from the bank down a metre into it. A river's identity is its source, as a
 road's.
@@ -657,7 +663,8 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   patch with a `Weight` and no `Where` is not the `else`: `patch Park { Weight = 6%; }` before the `else` makes about
   one patch in sixteen a park, the same ones every time.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
-  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class)`,
+  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class, Room)` (`Room = true`
+  keeps its patches' corners out of the room its roads need beside the block's, `Fills.md`, Patchwork),
   `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class, Orient)`, `loop(Depth, Span, MinSpan, Radius,
   Class)` (lanes in a U off the block's quietest road, `Fills.md`) or `none`. A grid's `Turn` and a
   fields fill's `Orient` turn it from the block's own axis: a fixed angle, or one asked of each block --
@@ -1156,10 +1163,15 @@ pieces and the points of one split's cell, a lamp's post with its light, or of o
 (Grammar.md, Occupying), its cafe's tables with their parasol -- is one piece of it, and every piece of the city is
 placed in one order: the earliest stage first, of one stage the highest `Rank` (Grammar.md, Settling), of as high the one
 that takes the most ground, of as much the least identity. Each stands where it was laid if nothing keeps that ground clear of it -- a zone of the table, or what is over the
-street (Ceilings); an anchor stands in a zone that keeps anchors all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if each of its
+street (Ceilings); a piece reaching no more than a centimetre into a zone's ground only touches it, and stands outside it,
+however its edge lies along the zone's (`DreamCity::SettleTouch`, as a walk is judged: Grammar.md, Walks); an anchor stands in a zone that keeps anchors all the same, and is said -- if it stands clear of every piece placed before it as far as their classes keep apart, and if each of its
 limits and its caps have room; otherwise it is moved along its row, 10 cm at a time, nearer before farther and ahead before behind,
 as far as its `Slide` lets it -- along a street on the street, bent on again where it comes to, and on ground of its own no
-farther than its ground -- to the first place it may stand; else it is left out. The cells of one split, laid as the profile
+farther than its ground -- to the first place it may stand; else, where a terminal of it says what it `Takes` (Grammar.md,
+Settling), it stands where it was laid or along its row the nearer first in the place of one piece placed before it: where
+that one alone stands too near it, is of a class it takes, stands on what that terminal laid, and with it gone nothing else
+keeps it out, that one is left out, said, and no longer counts against its limits or caps
+(`DreamCity.Library.Stops.AShelterSlidesClearOfTheLampsOnTheKerbOrTakesTheOneInItsWay`); else it is left out. The cells of one split, laid as the profile
 wrote them, keep the rhythm it gave them: they are not kept apart from one another unless one of them moved. A decal keeps
 nothing away and is kept from nothing; only a limit holds it. The order is the whole city's and the same whatever the threads,
 and what a piece keeps or loses turns only on what was placed near it, so a change somewhere changes the dressing only as far
@@ -1175,7 +1187,7 @@ and a table's `Territory` zone keeps the ground clear of everyone else's (`Dream
 settled (`FDreamCitySettleReport::Territories`).
 
 What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap, its
-occupant's ground -- how
+occupant's ground, the piece that took its place -- how
 many were kept and moved, which anchors stand in a zone and in which, and how many a zone left out, is the build's (`FDreamCityBuiltCity::Settled`, `FDreamCitySettleReport`), said once in the
 log and, for a city that names a table, at its `Settle` (`DCT9001`, info). A table no import holds, or a grammar or a profile
 named as one, is said there too (`DCT2094`, a warning), and the dressing settled by the built-in table; as is a limit a
@@ -1216,11 +1228,173 @@ warning), and the city's shops are of no brand; a table named as a district's, a
 (`DCT2096`). What a district's `Shops` names that no brand of the table sells is said at it (`DCT2097`, a warning), and a
 chain's `Limit` the city's settle table does not declare at its `Brands` (`DCT2094`, a warning), which then holds nothing.
 
+### Adverts
+
+A city shows advertisements -- a poster in a shelter's lightbox, on a wall or a column, a billboard -- where its grammars and
+profiles mark a face for one, and its pictures are those of the adverts tables it names: `Adverts = TownAds;`, or several,
+`Adverts = (TownAds, TownAds2);`, tables its imports hold (Grammar.md, Adverts tables), each the pictures of one atlas, each
+picture a brand's of its brands table. The city keeps them in the order it names them, those of its own `Brands` alone -- an
+ad's words are its brand's -- with the asset, so a city grown at run time shows what the bake showed
+(`FDreamCityExpansion::Adverts`). The plugin's `Tools/Ads` makes a table's pictures with an image model and packs them into an
+atlas with the table that names them, and `UnrealEditor-Cmd <project> -run=DreamCityAdAtlas -Png=<file> -Package=/Game/Ads/T_<name>
+-Columns=8 -Rows=4 -Pad=16` brings the atlas into a project with the materials its pictures are drawn in beside it
+(`Tools/Ads/README.md`).
+
+Each face marked `point("ad", Size = (w, h))` (Grammar.md, Ads) shows one picture (`DreamCity::Adverts`,
+`DreamCityAdverts.h`). Of the ads of its tables of a brand of its brands table whose picture's shape is near its own -- the
+log of the ratio of their proportions no more than 0.35 where the face is the wider, so that the words at the picture's top or
+bottom stay on it, and 0.5 where it is the narrower, the picture's middle shown; so a poster's 2:3 face shows no 2:1 billboard, a
+square face no poster, and a shelter's lightbox, 1.16 m by 1.98 m, and its end, 0.82 m by 1.98 m, a poster -- and of the brand its `Ad` wants -- its lot's brand for `Shop`, any where the lot is of none -- it
+shows the one H(its identity, "ad") draws, kept off the brand of an earlier face of the same building or piece of street within
+10 m while another is left, so the four faces of a shelter or the two posters of a wall are of four and two brands; and of the
+ad's versions H(its identity, "ad/version")'s. All of it from identities: a face moved or another taken away changes no other
+face's picture (`DreamCity.Adverts.AnAdIsChosenFromIdentityItsShapeAndItsBrand`).
+
+The picture is drawn as two triangles half a centimetre in front of the face, as big as it, upright, facing its way, in the
+material beside its table's atlas for how the face is lit -- `MI_<atlas, less its T_>_Paper`, `_Back` or `_Front` beside
+`T_<atlas>` -- showing as much of the middle of the picture as the face's proportions hold: the shelter's end lightbox, 0.82 m
+by 1.98 m, the middle 62% of a poster's width. Each corner carries its place on the picture as its first texture coordinates;
+the cell of the version shown and the cell of the next as its second, which a face that turns turns to; and how many cells
+across a version takes, and a random of the face's own, as its third. Its brand's word is drawn over it where its ad's `Words`
+say, in its brand's face -- what the face has no glyph for in Droid Sans Fallback -- and its ad's `Ink`: from the city's
+atlas of words by the picture's own material (below, [The atlas of words](#the-atlas-of-words)), or, where the atlas has no
+cell for it, written a centimetre in front as triangles, in `MI_AdWordsLit` where the face is lit from behind, so its light
+words shine with the picture, else in `MI_AdWords` (`DreamCity.Adverts.AFaceShowsThePicturesMiddleAndItsBrandsWords`). A
+building's pictures are its own, as its signs are -- the
+bake's, the Expand Building node's and a city grown at run time's alike (`FDreamCityBuilding::Adverts`) -- and a street's and
+open ground's are the bake's; each face keeps the picture it shows, of the city's tables the table, of its ads the ad and of its
+versions the one (`FDreamCityPoint::AdTable`, `Ad`, `AdVersion`), and its `Size`, for a game to know what is shown where --
+whose brand, `DreamCity::Adverts::BrandOf`, so that a live page over a face that is a screen too shows the same --
+(`DreamCity.Adverts.AGrownBuildingShowsTheAdsTheBakeShowed`). Data version 41.
+
+An `Adverts` that names a table no import holds, or a grammar, a profile, a settle table or a brands table, is said at it
+(`DCT2101`, a warning), and none of its pictures is shown; a table named as a district's, a landmark's or a wall's grammar is
+an error (`DCT2101`). A table of another brands table than the city's `Brands`, or a city with none, and an ad of a brand its
+brands table has not, are said at it (`DCT2102`, a warning), and are not shown
+(`DreamCity.Adverts.ACityNamesItsTablesAndTheirBrandsMustBeItsOwn`). The faces that show no picture -- of no shape or brand an ad
+of the city's has, or in a city showing no table -- are said once, with how many, at its `Adverts` (`DCT2103`, a warning).
+
+#### The atlas of words
+
+Every word a city's signs and ads write is drawn once, into one atlas of its own (`DreamCity::Words`, `DreamCityWords.h`): each
+word -- in the face it is written in, along a line or upright as its sign writes it ([Grammar.md](Grammar.md#signs)) -- in a
+cell of its own, 512 by 128 texels along a line; upright, 128 wide and 64 a character high in steps of 128, from 512 to 1024
+-- Kettle & Moss down a blade 58 texels a letter -- its glyphs as `DreamCity::Lettering::ShapeSign` writes them in the cell,
+their middle the cell's own, as the distance of each texel from their edges. They are drawn from their outlines
+(`ShapeSignOutline`), in the same places at the same size as the triangles a sign is written with, but their curves cut within a
+thousandth of the em, sixteen pieces at most, where the triangles' are cut within a fortieth, three at most: pieces cost an
+atlas nothing on screen, so an o is round where its triangles are a polygon
+(`DreamCity.Grammar.Signs.ASignsOutlineStandsWhereItsTrianglesDoItsCurvesCutFiner`). The outline is filled four times finer,
+where it winds round a point, the distance taken exactly inside and out, and each texel the mean of its finer ones, 0.5 at an
+edge and running eight texels either side: within four tenths of a texel of the outline's edges
+(`DreamCity.Words.AnAtlasDrawsEachWordsDistanceFromItsOutlineWhereItsTrianglesDrawIt`). Each cell keeps the share of its texels
+its outline fills, its ink (`FDreamCityWordCell::Ink`), and how big its triangles stand, which a face's are measured by. The atlas is 2048 by 1024, 32 words along a
+line, an upright one of up to eight characters in the room of one along a line; 2048 by 2048 where that holds too few. The words
+are laid out when the city is built (`FDreamCityBuiltCity::Words`), along a line first, then upright, each sorted; those even
+2048 by 2048 has no room for are said once, by name, at its `Brands` (`DCT2104`, a warning), and written as triangles still
+(`DreamCity.Words.ACityWithMoreWordsThanItsAtlasHoldsSaysWhichAndWritesThemAsTriangles`); so is an upright word of more than
+sixteen characters, which no cell holds, whatever room there is, said with why
+(`DreamCity.Words.AnUprightWordTooLongForACellIsWrittenAsTrianglesAndSaid`). The library's cities write few: the
+island 17, the Night city 15, the medieval town and the wards none (`DreamCity.Library.Words.EachCitysWordsHaveRoomInItsAtlas`).
+
+A word along a line is written as the engine writes text: when the city is built, on the game thread, each of its signs' and
+ads' words along a line is shaped once by the engine's font cache, with HarfBuzz (`DreamCity::Lettering::ShapeWithEngine`;
+`FDreamCityShapedLine`) -- kerned where its face has a table of kerning, as the engine's Slate kerns, so AVATAR in Roboto Bold
+draws its A and V, A and T closer, and Roboto Light, which has none, as before; a ligature's characters one glyph, the fi of
+fifty -- and its signs, quads and triangles alike, and its atlas's cells are written by where each glyph stands
+(`DreamCity.Grammar.Signs.ALineTheEngineShapesIsKernedItsLigaturesOneGlyphAndElseAsItsGlyphsAdvance`,
+`DreamCity.Words.AnAtlasDrawsAWordAlongALineAsTheEngineShapedIt`). A line is shaped an em to the pixel, so what the engine
+gives back, in whole pixels, is the face's own units: a word whose pairs kern not stands to the bit where its glyphs' own
+advances put it. Its characters run by run, each run of one face, shaped in that face alone: the word's own, or, for the
+characters it lacks -- by its own table of characters, not the engine's, which writes them in a face of its own and says
+nothing -- Droid Sans Fallback's, at the word's em; so a brand's word of Latin and Chinese keeps its Latin in the brand's face,
+and only a word its face has none of is written in Droid Sans Fallback whole (`DreamCity::Lettering::FaceFor`). A character
+neither face has is a space half an em wide, said, as before; an upright word is written a character a line as it was. The
+asset keeps the lines (`FDreamCityExpansion::Shaped`), so a lot grown again, at run time or by the Expand Building node, writes
+what the bake wrote and shapes nothing of its own -- the engine's font cache is the editor's -- and the atlas's fingerprint
+and each lot's take them in (`DreamCity.Signs.Brands.ABrandsWordIsWrittenAsTheEngineShapesItBakedAndGrownAgain`). Data
+version 43. `DreamCity.ShapeWords` false writes every word by its glyphs' own advances, as a city baked before.
+
+A sign whose word has a cell is one quad, its cell as big as the sign writes the word, cut to the sign's face: each corner's
+first texture coordinates where it falls in the cell, 0 to 1 across it and down it (in centimetres, a hundred to the cell);
+its second and third the cell's top-left corner and its size, as fractions of the atlas; and a brand's colour, as its glyphs'
+were, else white, all four corners' alpha one random of the sign's own, H(its identity), as a polygon's, where its material
+reads which of its kind are lit (`NightShare`). A blade's two faces are each written to their own reader's right. An ad's
+picture keeps its word in its own corners: where each falls in its word's cell as its fourth texture
+coordinates -- beyond 0 and 1 where the picture runs past the cell, -1 where it has no word drawn so -- the cell as its fifth
+and sixth, and its ad's `Ink` as its colour; every face of a city with an atlas carries them, so that its table's surfaces keep
+one layout. The quad draws the word where its triangles would have drawn it
+(`DreamCity.Words.AQuadDrawsItsWordWhereItsTrianglesDrawIt`).
+
+One function reads a word of an atlas, `/DreamCity/Materials/MF_DreamCityWords` (`Kits.md`, The library's meshes): the
+distance read inside the word's cell, half a texel of the mip it is read at in from the cell's edges, so no neighbour's texel
+is reached -- the cells lie on a grid of 128 and each mip is a plain mean of the one above, so no texel of one is mixed with a
+neighbour's -- its glyphs inside 0.5 of it, their edge a pixel wide: sharp near, soft far. Read from far, at a coarser mip
+than the atlas's own -- by the finer of the pixel's two sides, so a face seen edge on is not made a smear -- the glyphs' edge
+moves out by `WordsBolden` of a texel of that mip, less one of the atlas's own, four of its own at most
+(`DreamCity::Words::Bolden`, 0.5 unless an instance says): each mip is a plain mean of the one above, and
+a stroke narrower than a texel there would fall under 0.5 and be lost -- Kettle & Moss down a blade in its light face broke
+into dots at 15 m and was gone at 30 m; bolder, it reads at 15 m and 30 m as its triangles do, and is a line of dots at
+60 m, where they are next to nothing. With no atlas of its own -- a
+material's default, `T_NoWords`, a few texels -- or no cell, a sign's letters are drawn whole, as triangles are, and an ad's
+picture no word. The neon a sign's letters are drawn in is of `M_DreamCityWords`, the master's own code masked by it and
+clipped at its 0.5 (`DreamCity.Editor.KitMeshes.TheLettersMasterMasksASignsQuadByItsWordsGlyphs`); the ads' master inks its
+picture with it, as much of the ad's `Ink` as the word covers. A sign's word goes into the atlas only where its material reads
+words -- `WordsAtlas`, a child of the letters' master -- so a project's own material, which would draw the quad whole, writes
+it as triangles still. The atlas is kept as BC4. A quad gives light where its glyphs are: a city's light at night measured by
+the share of its cell it shows and its ink as its triangles' area was (`DreamCity::Words::InkArea`; the island's signs'
+letters 856 lm as quads, 857 as glyphs, `DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). Baked into
+cells, a masked surface takes no part in what distance fields or traced rays light, which would take its whole quad -- a slab
+shading the wall behind it; and so do words written as triangles -- a sign's or an ad's, a surface of their own
+(`FDreamCitySurfaceMesh::bLetters`), and a street's lettering -- which half a centimetre before a wall, in a cell's coarse
+distance field, shade it as much (`DreamCity.Editor.Cells.WordsTakeNoPartInDistanceFieldsOrTracedRays`).
+`DreamCity.WordAtlas` false, or the compile commandlet's `-NoWordAtlas`, lays out no atlas, every word written as triangles, to
+set the two side by side.
+
+The editor's bake keeps the atlas beside the city's asset, `<asset>_Words` (`UDreamCityData::WordAtlas`), one channel, and
+draws it again only when what it is drawn from has changed -- its words, their faces' files, the cells' sides and how it is
+drawn (`DreamCity::Words::Fingerprint`, `UDreamCityData::WordAtlasFingerprint`;
+`DreamCity.Words.ACitysAtlasIsKeptBesideItAndDrawnAgainOnlyWhenItsWordsChange`). The materials its words are drawn in are
+shared, its tables' and the kits', and cannot read one city's atlas: beside the atlas the bake keeps the city's own child of
+each one that does -- a sign's whose word has a cell, and every picture of a city with an atlas -- `<asset>_Words_<material>`,
+setting only its `WordsAtlas`, and the quads and pictures are drawn in those
+(`FDreamCityExpansion::WordMaterials`, `DreamCity::Words::MaterialsOf`;
+`DreamCity.Words.ACitysOwnMaterialsForItsWordsAreNamedBesideIt`). Baked again with other words, the editor takes away those it
+no longer uses -- and the atlas, where it keeps none -- unless something else, loaded or on disk, refers to them, and then
+after a later bake (`DreamCityEditor::DropUnusedWords`;
+`DreamCity.Editor.Words.ACityBakedAgainWithOtherWordsKeepsBesideItOnlyWhatItUses`). None of these are the plugin's: they go
+with the project's content, as the city's asset does. The asset keeps the atlas's words
+(`FDreamCityExpansion::Words`), so a lot grown again writes the quads the bake wrote. A lot whose signs or ads write words is
+baked again when the atlas changes. An asset baked before there were atlases keeps the triangles it was baked with, and grows
+them; and one whose `WordAtlas` is none or does not load grows its words as triangles too, in the materials they were given
+-- at run time, in a level's PCG and into far cells alike (`UDreamCityData::GetExpansionToGrow`;
+`DreamCity.Words.ACityWhoseAtlasIsGoneGrowsItsWordsAsTriangles`). Data version 42.
+
+How much a city advertises, and where, is the library's grammars' and profiles' to say, by a field of the city's
+([Fields](#fields)): `field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);`, a class's or
+a district's own value over its default -- `district Old { ...; Advertising = Strict; }` -- and a hand's paint over those. A lot
+has it as `lot.advertising` (Grammar.md, Expressions), written by zoning where the city declares the field and 0 where it does
+not, so a building's grammar reads it with nothing said of a field the city has not; a street profile has it as
+`road.advertising` (Grammar.md, Street profiles), as silently. Of the library's, at None nothing advertises; at Strict the shops' signs alone; at General a
+tower with no shops has two posters on its ground floor's front, `L00_Posters` in place of its first shop front, where the
+front is three modules wide (`NY_Tower.dcg`), a shop street's sidewalks a column of four posters lit at night near each end
+(`Street`), and a bus shelter's lightboxes pictures (`BusStop`, Grammar.md, Street profiles); at Showcase a corner tower 20 m high or more, its roof near its box's shape, a
+48-sheet's billboard on its roof over its front, lit at night (`DreamCity.Library.Adverts.TowersStreetsAndSheltersAdvertiseAsTheirCityLetsThem`). The four presets
+declare it, Tokyo's and New York's General, Beijing's and Shanghai's Strict; the
+library's island advertises at General, its business district at Showcase.
+
 ### Presets
 
 A preset is a way of dressing a city -- Tokyo's, New York's -- that a city takes in one line, `Preset = Tokyo;`, and says
-again whatever it would have otherwise. It is written beside the grammars, profiles and settle tables of a `.dcg`, shares their
-names and is imported as they are; its statements are a city's, of what the city says of itself:
+again whatever it would have otherwise. It is written beside the grammars, profiles and settle tables of a `.dcg` and is
+imported as they are, but its name is its own: a preset is only ever named by a city's `Preset = X`, so a grammar, a profile or
+a table may be called as one is -- a city's `grammar Tokyo` and the library's `preset Tokyo` are two things, whichever is imported
+first (`DreamCity.Preset.AGrammarMayBeNamedAsAPresetIs`). A preset of the city's own -- in a file it imports from anywhere but
+the library, `@dreamcity` -- hides the library's of its name, whichever is imported first: the city's `Preset = Tokyo` takes its
+own, written after the library's, and a note says so where its own is written, naming the library's it hides (`DCT2105`, info;
+`DreamCity.Preset.ACitysOwnPresetHidesTheLibrarysOfItsName`). Otherwise two presets of one name are one too many: in one file it
+is an error (`DCG2002`), from two of the city's own imports, or two of the library's, too (`DCT2002`). Its statements are a
+city's, of what the city says of itself:
 
 ```text
 preset Tokyo
@@ -1363,6 +1537,11 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2097 | a district's `Shops` names what no brand of the city's table sells (warning; project compile) |
 | | | DCT2098 | a preset no import holds, or a grammar named as one; a preset's kit the city draws nothing with, or a palette or colour of it the kit does not have (warning; project compile) |
 | | | DCT2100 | a grammar lots are built with reads `near.*` or `vista`, which a building reads as nothing near, being built before the city knows its ways out (warning, project compile) |
+| | | DCT2101 | an adverts table no import holds, a grammar, a profile, a settle table or a brands table named as one (warning), or one named as a grammar (project compile) |
+| | | DCT2102 | an adverts table of another brands table than the city's `Brands`, or an ad of no brand of it (warning; project compile) |
+| | | DCT2103 | faces marked `point("ad")` that show no picture, said once with how many (warning; project build) |
+| | | DCT2104 | words of the city's signs and ads its atlas of words has no room for, written as triangles, said once naming them (warning; project build) |
+| | | DCT2105 | a preset of the city's own, imported from anywhere but the library, hides the library's of its name: `Preset` takes the city's own (info; project compile) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

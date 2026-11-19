@@ -25,6 +25,14 @@ namespace DreamCityLibraryJunctionTests
 		{ TEXT("@dreamcity/cities/Island"), 0, 0, 0 },
 		{ TEXT("@dreamcity/cities/Medieval"), 0, 0, 0 },
 	};
+
+	/** At most how many pairs of roads that do not meet each city lays on each other (DCT5209), as Docs/Roads.md says why. */
+	const TPair<const TCHAR*, int32> LyingOnEachOther[] = {
+		{ TEXT("@dreamcity/cities/Island"), 1 },
+		{ TEXT("@dreamcity/cities/Medieval"), 0 },
+		{ TEXT("@dreamcity/cities/Night"), 0 },
+		{ TEXT("@dreamcity/cities/Wards"), 0 },
+	};
 }
 
 using namespace DreamCityLibraryJunctionTests;
@@ -61,6 +69,38 @@ bool FDreamCityLibraryJunctionWarningsTest::RunTest(const FString& Parameters)
 		if (Overlaps < Most.Overlaps || CutOff < Most.CutOff || Unmerged < Most.Unmerged)
 		{
 			AddInfo(FString::Printf(TEXT("%s says fewer than it may: lower its counts here to %d, %d and %d."), Most.City, Overlaps, CutOff, Unmerged));
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryRoadsOverlapTest, "DreamCity.Library.TheCitiesRoadsLyingOnEachOtherOnlyGoDown",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLibraryRoadsOverlapTest::RunTest(const FString& Parameters)
+{
+	// Each pair of roads that do not meet yet lie on each other is said (DCT5209); a city says no more of them than below.
+	for (const TPair<const TCHAR*, int32>& Most : LyingOnEachOther)
+	{
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(Most.Key));
+		if (!TestFalse(FString::Printf(TEXT("%s compiles"), Most.Key), City.HasErrors()))
+		{
+			continue;
+		}
+		const FDreamCityLayout Layout = DreamCity::BuildCity(City.Definition);
+		int32 Said = 0;
+		for (const FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
+		{
+			if (Diagnostic.Code == TEXT("DCT5209"))
+			{
+				++Said;
+				AddInfo(FString::Printf(TEXT("%s: %s"), Most.Key, *Diagnostic.ToString()));
+			}
+		}
+		TestTrue(FString::Printf(TEXT("%s: %d pairs of roads lying on each other (DCT5209), at most %d"), Most.Key, Said, Most.Value), Said <= Most.Value);
+		if (Said < Most.Value)
+		{
+			AddInfo(FString::Printf(TEXT("%s says fewer than it may: lower its count here to %d."), Most.Key, Said));
 		}
 	}
 	return true;

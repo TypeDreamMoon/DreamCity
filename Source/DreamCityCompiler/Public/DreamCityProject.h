@@ -14,6 +14,7 @@
 #include "DreamCityPlay.h"
 #include "DreamCitySettle.h"
 #include "DreamCityStreetProfiles.h"
+#include "DreamCityWords.h"
 
 class ADreamCityActor;
 class FDreamCityPCGRunner;
@@ -21,6 +22,7 @@ struct FDreamCityBuildingTarget;
 struct FDreamCityPlacedPiece;
 class UDreamCityData;
 class UDreamCityOverrides;
+class UTexture2D;
 class UWorld;
 
 // A city and everything it names, compiled together: the .dct, the .dcg grammars it imports, the .dck kits those name.
@@ -130,6 +132,14 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 
 	/** What each of the city's rules of play did, by its index (City.md, Rules of play). */
 	TArray<FDreamCityPlayReport> Played;
+
+	/** The words its signs and its ads write, laid out in its atlas of words (DreamCity::Words::Lay): what the bake writes as
+	 *  quads of their cells. Those it has no room for are said (DCT2104) and written as triangles. */
+	DreamCity::Words::FAtlas Words;
+
+	/** The materials words of Words are drawn in -- a sign's whose word has a cell, and, where it has any, every ad's picture --
+	 *  sorted: those the city draws in children of its own that read its atlas. */
+	TArray<FString> WordMaterials;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
@@ -262,6 +272,21 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner = nullptr, const IDreamCityGround* Ground = nullptr,
 		const UDreamCityOverrides* Overrides = nullptr, bool bOffline = false, FDreamCityBuildCache* Cache = nullptr);
 
+	/** The words a city's signs are written with (SignWords): the city's, its district invalid, then each district's that gives
+	 *  its own, in the order the .dct declares them. */
+	DREAMCITYCOMPILER_API TArray<FDreamCitySignWords> SignWordsOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout);
+
+	/** The brands a city's shops are of, its brands table's; and the adverts tables it shows, in the order it names them, those
+	 *  of its own brands table alone. */
+	DREAMCITYCOMPILER_API TArray<FDreamCityBrand> BrandsOf(const FDreamCityCompiledCity& City);
+	DREAMCITYCOMPILER_API TArray<FDreamCityAdverts> AdvertsOf(const FDreamCityCompiledCity& City, TConstArrayView<FDreamCityBrand> Brands);
+
+	/** The words a built city's signs and ads write -- its lots' signs and ads, its streets' and its open ground's ads -- laid out
+	 *  in its atlas of words (DreamCity::Words::Lay), not yet drawn, those along a line shaped as the engine writes them, on the
+	 *  game thread (DreamCity::Lettering::ShapeWithEngine; FAtlas::Shaped), whether the atlas holds them or not; and, in
+	 *  OutMaterials, what they are drawn in (FDreamCityBuiltCity::WordMaterials). */
+	DREAMCITYCOMPILER_API DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials = nullptr);
+
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as
 	 * triangles, its kit pieces grouped by mesh, and what the street profiles placed grouped the same way, apart from
@@ -342,6 +367,23 @@ namespace DreamCity::Project
 
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);
+
+	/**
+	 * A city's atlas of words beside its asset, "<asset>_Words", its words as Laid lays them out (DreamCity::Words): drawn
+	 * again, and the asset's WordAtlas and WordAtlasFingerprint set, where what it is drawn from has changed or it is not
+	 * there; left as it is where it has not. None for a city that writes no words, its WordAtlas emptied, or for an asset in
+	 * no package of its own. Its package is left dirty for whoever saves the city's. The bake keeps it so; editor only.
+	 */
+	DREAMCITYCOMPILER_API UTexture2D* KeepWordAtlas(UDreamCityData& Data, const DreamCity::Words::FAtlas& Laid);
+
+	/**
+	 * A city's own children of the materials its words are drawn in (FDreamCityExpansion::WordMaterials), each beside its
+	 * asset as the table names it: a material instance of the material, its WordsAtlas the city's atlas of words; made where
+	 * it is not there, set again where its parent or its atlas is not these, left as it is where they are. A material that
+	 * cannot be loaded has none. Their packages are left dirty for whoever saves the city's; how many it made or set again.
+	 * The ones the table no longer names are DreamCityEditor's to take away (DropUnusedWords). Editor only.
+	 */
+	DREAMCITYCOMPILER_API int32 KeepWordMaterials(UDreamCityData& Data);
 
 	/** The overrides asset at a package path: the one saved there, or a new, empty one. */
 	DREAMCITYCOMPILER_API UDreamCityOverrides* LoadOrCreateOverrides(const FString& Path);

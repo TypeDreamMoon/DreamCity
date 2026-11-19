@@ -1,0 +1,228 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityWords.generated.h"
+
+// A city's words drawn once each into one atlas of signed distances: every word its signs and its ads write -- a brand's,
+// in the brand's face, and the city's or a district's SignWords -- along a line or upright as DreamCity::Lettering::ShapeSign
+// would write it there, in a cell of its own. A face shows its word as a quad of the cell's box, scaled as ShapeSign
+// would scale the word to the face, and its material draws the glyphs where the distance says they are: sharp near, smooth
+// far, the same glyphs ShapeSign's triangles draw in the same places, but drawn from their outlines with their curves cut
+// finely (ShapeSignOutline) -- round where the triangles, which cost vertices, are cut coarsely. Words the atlas has no room
+// for are written as triangles still.
+
+/** A word of a city's atlas: what it writes, in what face, along a line or upright, the size of its glyphs as ShapeSign
+ *  writes it in its cell's box, and where its cell lies in the atlas -- the cell's top-left corner and its size, as
+ *  fractions of the atlas. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityWordCell
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Text;
+
+	UPROPERTY()
+	FString Font;
+
+	UPROPERTY()
+	bool bUpright = false;
+
+	/** How wide and high its glyphs' triangles stand in the cell's box (DreamCity::Words::CellBox), where ShapeSign writes them
+	 *  about the box's middle: how much bigger a face writes it is the size it writes its triangles at over this
+	 *  (DreamCity::Words::ScaleOf). */
+	UPROPERTY()
+	FVector2f Extent = FVector2f::ZeroVector;
+
+	UPROPERTY()
+	FVector2f Origin = FVector2f::ZeroVector;
+
+	UPROPERTY()
+	FVector2f Size = FVector2f::ZeroVector;
+
+	/** The share of its cell's texels its glyphs' outline fills: what of a quad of its cell gives light, for measuring a
+	 *  city's light as its triangles' area did (DreamCity::Words::InkArea). */
+	UPROPERTY()
+	float Ink = 0.0f;
+};
+
+/** A material a city's words are drawn in, and the city's own child of it, "<city>_Words_<its name>" beside the city's asset,
+ *  which reads the city's atlas of words: what its signs' quads and its ads' pictures are drawn in instead. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityWordMaterial
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Material;
+
+	UPROPERTY()
+	FString Words;
+};
+
+/** A glyph of a line of text as the engine shapes it (DreamCity::Lettering::ShapeWithEngine): its index in the face the line
+ *  was asked in, or, where that face has no glyph for a run of the line's characters, in the default face; and where it
+ *  stands, its pen along the line and its offset from it, in the units of the face the line was asked in, Y up. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityShapedGlyph
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Glyph = 0;
+
+	UPROPERTY()
+	bool bFallback = false;
+
+	UPROPERTY()
+	FVector2f At = FVector2f::ZeroVector;
+};
+
+/** A line of text as the engine shapes it in a face -- kerned, a ligature's characters one glyph -- its glyphs and how far it
+ *  moves the pen on, in the face's units: what a sign writes the line by along a line where it is given one; what a city's
+ *  asset keeps of every word its signs and ads write (FDreamCityExpansion::Shaped), so a lot grown again writes what the bake
+ *  wrote, with no shaping of its own. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityShapedLine
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Text;
+
+	UPROPERTY()
+	FString Font;
+
+	UPROPERTY()
+	TArray<FDreamCityShapedGlyph> Glyphs;
+
+	UPROPERTY()
+	float Advance = 0.0f;
+};
+
+namespace DreamCity::Words
+{
+	/** Text shaped in Font among Shaped, or none. */
+	DREAMCITYELEMENTS_API const FDreamCityShapedLine* FindShaped(TConstArrayView<FDreamCityShapedLine> Shaped, const FString& Text, const FString& Font);
+
+	/** What a city's own child of a material its words are drawn in reads its atlas as. */
+	inline const TCHAR* const AtlasParameter = TEXT("WordsAtlas");
+
+	/** The city's own children of Materials, each "<City>_Words_<its name>" beside the city's asset at the package City --
+	 *  "_2", "_3" after a name an earlier one took -- sorted by material. None for a city of no package. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, TConstArrayView<FString> Materials);
+
+	/** What a city draws Material's words in, by its Materials: its own child of it, or Material where it has none. */
+	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material);
+
+	/** A cell's sides, texels -- a word along a line Long wide and Short high, an upright one Short wide and Long high, or
+	 *  higher, LineTexels a character, in steps of Short, up to MostLong -- cells laid on a grid Short square; how far either
+	 *  side of a glyph's edge its distance runs, texels; and how much finer the glyphs are drawn than the cell before their
+	 *  distance is taken. */
+	inline constexpr int32 Long = 512;
+	inline constexpr int32 Short = 128;
+	inline constexpr int32 LineTexels = 64;
+	inline constexpr int32 MostLong = 1024;
+	inline constexpr int32 Spread = 8;
+	inline constexpr int32 Fine = 4;
+
+	/** An atlas's width, texels; the height it starts at, and the most it grows to when that holds too few. */
+	inline constexpr int32 Width = 2048;
+	inline constexpr int32 FirstHeight = 1024;
+	inline constexpr int32 MostHeight = 2048;
+
+	/** What draws an atlas: a city's whose fingerprint was taken by another is drawn again. 2: from the glyphs' outlines; 3: an
+	 *  upright word's characters in their forms for upright text; 4: a word along a line as the engine shapes it. */
+	inline constexpr int32 Drawer = 4;
+
+	/** How a city's atlas is kept: BC4, a byte a texel halved, or as it is drawn, G8. What a material reads it as follows. */
+	inline constexpr bool bAtlasBC4 = true;
+
+	/** How much bolder a word is drawn read from far: where its atlas is read at a mip coarser than its own, the edge of its
+	 *  glyphs moves out by this share of a texel of that mip, less one of the atlas's own -- so a stroke narrower than a texel
+	 *  there is kept rather than lost to the mip's mean -- and by MostBolden texels of the atlas's own at most. What the
+	 *  BoldenParameter of the materials that read words defaults to; a material instance may say its own. */
+	inline constexpr float Bolden = 0.5f;
+	inline constexpr float MostBolden = 4.0f;
+	inline const TCHAR* const BoldenParameter = TEXT("WordsBolden");
+
+	/** What a sign or an ad writes, as its atlas keeps it. */
+	struct DREAMCITYELEMENTS_API FWord
+	{
+		FString Text;
+		FString Font;
+		bool bUpright = false;
+
+		bool operator==(const FWord& Other) const
+		{
+			return bUpright == Other.bUpright && Text.Equals(Other.Text, ESearchCase::CaseSensitive) && Font.Equals(Other.Font, ESearchCase::CaseSensitive);
+		}
+
+		friend uint32 GetTypeHash(const FWord& Word)
+		{
+			return HashCombine(HashCombine(GetTypeHash(Word.Text), GetTypeHash(Word.Font)), Word.bUpright ? 1u : 0u);
+		}
+	};
+
+	/** A city's atlas: its texels, one byte each, 0.5 at a glyph's edge (128), more inside it, 0 beyond Spread outside;
+	 *  its cells; the words it had no room for; and the lines its words along a line are written by, as the engine shaped
+	 *  them (FDreamCityShapedLine), its cells drawn by. */
+	struct DREAMCITYELEMENTS_API FAtlas
+	{
+		int32 Width = 0;
+		int32 Height = 0;
+		TArray<uint8> Texels;
+		TArray<FDreamCityWordCell> Cells;
+		TArray<FWord> Left;
+		TArray<FDreamCityShapedLine> Shaped;
+	};
+
+	/** The cell of Word among Cells, or none. */
+	DREAMCITYELEMENTS_API const FDreamCityWordCell* Find(TConstArrayView<FDreamCityWordCell> Cells, const FWord& Word);
+
+	/** The box Text is drawn in, in ShapeSign's units, its middle at the origin: Long by Short along a line; upright, Short
+	 *  wide and LineTexels a character high in steps of Short, Long at least and MostLong at most -- a cell, texel for unit. */
+	DREAMCITYELEMENTS_API FVector2D CellBox(bool bUpright, const FString& Text);
+
+	/** Whether a cell holds Word: along a line any; upright, one of no more characters than MostLong holds LineTexels each,
+	 *  sixteen. A longer one is written as triangles, and said (Lay leaves it Left). */
+	DREAMCITYELEMENTS_API bool FitsACell(const FWord& Word);
+
+	/** How much of a quad of a word's cell gives light: its area -- of Corners, three a triangle -- over the share of the cell
+	 *  it shows, by where its corners fall in it (Local, 0 to 1 across and down the cell), times the share the glyphs cover. */
+	DREAMCITYELEMENTS_API double InkArea(const FDreamCityWordCell& Cell, TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> Local);
+
+	/**
+	 * Lays Words out in an atlas Width wide, each once, in a cell of its own, its Extent as ShapeSign writes it in the cell's
+	 * box, its texels not yet drawn: the words along a line first, then the upright ones, each sorted, each at the first place
+	 * on the grid its cell fits, rows from the top -- FirstHeight high, or MostHeight where that holds too few; what no cell
+	 * holds (FitsACell), then what MostHeight has no room for, is Left, in order. A word whose face cannot be read is left
+	 * out, neither laid nor Left. A word along a line written by its line among Shaped where there is one, which the atlas
+	 * keeps with it.
+	 */
+	DREAMCITYELEMENTS_API FAtlas Lay(TConstArrayView<FWord> Words, TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
+
+	/** Draws the texels of an atlas Lay laid out, each word in its cell as ShapeSign writes it in the cell's box -- along a
+	 *  line by its line among the atlas's Shaped where it has one -- its glyphs' outlines (ShapeSignOutline) filled Fine times
+	 *  finer, the distance of each texel from their edges taken exactly inside and out, and the texel the mean of its finer
+	 *  ones. */
+	DREAMCITYELEMENTS_API void Draw(FAtlas& Atlas);
+
+	/** Lays Words out and draws them. */
+	DREAMCITYELEMENTS_API FAtlas MakeAtlas(TConstArrayView<FWord> Words, TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
+
+	/** How much bigger than in its cell's box a word is written where ShapeSign wrote it as Glyphs: the same glyphs in the same
+	 *  places, the same about their middle; 0 for none. */
+	DREAMCITYELEMENTS_API double ScaleOf(const FDreamCityWordCell& Cell, TConstArrayView<FVector2D> Glyphs);
+
+	/** Where a point of a face falls in a word's cell, 0 to 1 across it from the left and down it from the top, the word written
+	 *  Scale times as big as in its box (ScaleOf), its middle at Middle on the face: beyond 0 and 1 outside the cell. */
+	DREAMCITYELEMENTS_API FVector2f LocalAt(const FDreamCityWordCell& Cell, double Scale, const FVector2D& Middle, const FVector2D& At);
+
+	/** What an atlas of Cells is drawn from: its words, its faces' files as they are now, Drawer and the cells' sides, and the
+	 *  lines among Shaped its words along a line are written by -- a city's atlas whose fingerprint has changed is drawn
+	 *  again. */
+	DREAMCITYELEMENTS_API uint64 Fingerprint(TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
+}

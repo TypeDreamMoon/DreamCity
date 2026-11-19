@@ -184,7 +184,7 @@ namespace DreamCity::KitMeshes
 		{
 			B.Box(FVector(0, 0, 0), FVector(72, 100, 183), ESurface::Ceramic);
 			B.Box(FVector(72, 8, 170), FVector(75, 92, 178), ESurface::Lens, 0);
-			B.Box(FVector(72, 8, 92), FVector(75, 92, 166), ESurface::PaleGlass, 0);
+			B.Box(FVector(72, 8, 92), FVector(75, 92, 166), ESurface::Showcase, 0);
 			B.Box(FVector(72, 10, 80), FVector(74, 90, 88), ESurface::Trim, 0);
 			B.Box(FVector(72, 76, 42), FVector(75, 92, 76), ESurface::Aluminium, 0);
 			B.Box(FVector(72, 10, 14), FVector(77, 66, 38), ESurface::Shadow, 0);
@@ -335,8 +335,8 @@ namespace DreamCity::KitMeshes
 				}
 			}
 			B.Box(FVector(0, 0, 240), FVector(150, 400, 260), ESurface::Paint, 0);
-			B.Box(FVector(3, 10, 20), FVector(5, 262, 230), ESurface::PaleGlass, 0);
-			B.Box(FVector(10, 3, 20), FVector(100, 5, 230), ESurface::PaleGlass, 0);
+			B.Box(FVector(3, 10, 20), FVector(5, 262, 230), ESurface::Pane, 0);
+			B.Box(FVector(10, 3, 20), FVector(100, 5, 230), ESurface::Pane, 0);
 			// The advertisements: a frame, and a screen a little proud of it on each face.
 			B.Box(FVector(1, 262, 20), FVector(7, 390, 230), ESurface::Aluminium, 0);
 			B.Box(FVector(0.5, 268, 26), FVector(1, 384, 224), ESurface::Lightbox, 0);
@@ -349,6 +349,23 @@ namespace DreamCity::KitMeshes
 			{
 				B.Box(FVector(20, Y0, 0), FVector(50, Y0 + 6, 42), ESurface::Paint);
 			}
+		}
+
+		/**
+		 * A poster column for a shop street: a dark plinth, a square shaft 112 cm across and a cap, 3 m high, and on each of its
+		 * four faces a poster's frame 2 cm proud of it, 108 cm wide and 165 cm high from 60 cm up -- a 4-sheet poster, 101.6 cm by
+		 * 152.4 cm, shows in its middle, where a street's profile marks the face point("ad"), 58 cm out from the middle and
+		 * 142.5 cm up.
+		 */
+		void AdColumn(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(120, 120, 20), ESurface::Paint);
+			B.Box(FVector(4, 4, 20), FVector(116, 116, 280), ESurface::Paint);
+			B.Box(FVector(0, 0, 280), FVector(120, 120, 300), ESurface::Paint);
+			B.Box(FVector(116, 6, 60), FVector(118, 114, 225), ESurface::Aluminium, 0);
+			B.Box(FVector(2, 6, 60), FVector(4, 114, 225), ESurface::Aluminium, 0);
+			B.Box(FVector(6, 116, 60), FVector(114, 118, 225), ESurface::Aluminium, 0);
+			B.Box(FVector(6, 2, 60), FVector(114, 4, 225), ESurface::Aluminium, 0);
 		}
 
 		/** A decal on the ground: a flat square a metre across, a centimetre up, facing up and nothing else; its decal material
@@ -574,12 +591,12 @@ namespace DreamCity::KitMeshes
 			Column(B, 10, 10, 4, 74, 80, ESurface::SignWhite);
 		}
 
-		/** An escalator's side along Y, a metre of it, its inside at X = 0: an aluminium skirt by the steps, a pale glass panel
-		 *  above it and a dark handrail along its top, 1 m up. */
+		/** An escalator's side along Y, a metre of it, its inside at X = 0: an aluminium skirt by the steps, a glass panel above
+		 *  it -- pale, and dark at night -- and a dark handrail along its top, 1 m up. */
 		void Balustrade(FPieceBuilder& B)
 		{
 			B.Box(FVector(0, 0, 0), FVector(8, 100, 12), ESurface::Aluminium, 0);
-			B.Box(FVector(3, 0, 12), FVector(5, 100, 92), ESurface::PaleGlass, 0);
+			B.Box(FVector(3, 0, 12), FVector(5, 100, 92), ESurface::Pane, 0);
 			B.Box(FVector(1, 0, 92), FVector(7, 100, 100), ESurface::Shadow, 0);
 		}
 
@@ -629,6 +646,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("YieldEnd"), FVector(60, 9, 240), FVector(30, 4, 0), &StreetMeshes::GiveWayEnd),
 			StreetPiece(TEXT("BusSign"), FVector(50, 60, 270), FVector(25, 30, 0), &StreetMeshes::BusSign),
 			StreetPiece(TEXT("BusShelter"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelter),
+			StreetPiece(TEXT("AdColumn"), FVector(120, 120, 300), FVector(60, 60, 0), &StreetMeshes::AdColumn),
 			StreetPiece(TEXT("Rail"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
 			StreetPiece(TEXT("RailPost"), FVector(10, 10, 95), FVector(5, 5, 0), &StreetMeshes::RailPost),
 			StreetPiece(TEXT("Bin"), FVector(50, 50, 90), FVector(25, 25, 0), &StreetMeshes::Bin),

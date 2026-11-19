@@ -1537,6 +1537,24 @@ void FDreamCitySurfaceMesh::AddTriangles(const TConstArrayView<FVector> Corners,
 	}
 }
 
+void FDreamCitySurfaceMesh::AddWeldedTriangles(const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> CornerUVs)
+{
+	using namespace DreamCityDataPrivate;
+	// A corner is one vertex with every other at the same place, as kept, with the same texture coordinate.
+	TMap<TPair<FVector3f, FVector2f>, int32> Welded;
+	Welded.Reserve(Corners.Num() / 2);
+	for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+	{
+		for (int32 Corner = 0; Corner < 3; ++Corner)
+		{
+			const TPair<FVector3f, FVector2f> Key(FVector3f(Corners[Index + Corner]),
+				FVector2f(CornerUVs.IsValidIndex(Index + Corner) ? CornerUVs[Index + Corner] : FVector2D::ZeroVector));
+			const int32* Found = Welded.Find(Key);
+			Indices.Add(Found ? *Found : Welded.Add(Key, AddVertex(*this, FVector(Key.Key), FVector2D(Key.Value))));
+		}
+	}
+}
+
 void FDreamCitySurfaceMesh::Append(const FDreamCitySurfaceMesh& Part)
 {
 	const int32 First = Positions.Num();
@@ -1642,8 +1660,14 @@ namespace DreamCityDataVersion
 		Night = 39,
 		/** When an instance group's pieces are drawn: by day, by night or always. */
 		Life = 40,
+		/** The adverts tables its faces' pictures are of, and the picture each ad's face shows. */
+		Ads = 41,
+		/** Its signs' and its ads' words drawn once each in an atlas, and the cell each is drawn in; its quads read them there. */
+		Words = 42,
+		/** Its signs' and its ads' words along a line as the engine shaped them: kerned, a ligature's characters one glyph. */
+		Shaped = 43,
 
-		Latest = Life,
+		Latest = Shaped,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1824,6 +1848,9 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Settled, !StreetPieces.IsEmpty(), TEXT("its dressing settled among itself") },
 		{ Version::Wear, bReadsFields, TEXT("the fields its lots' grammars read") },
 		{ Version::Life, bShown, TEXT("which of its pieces it draws by day alone and which by night") },
+		// Signs write words wherever there are words or brands to write.
+		{ Version::Words, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words drawn once each in an atlas") },
+		{ Version::Shaped, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words as the engine shapes them, kerned") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2152,6 +2179,11 @@ void UDreamCityData::RebuildRuntimeAssets()
 	{
 		AddMesh(Piece.Mesh);
 	}
+	// What its quads of words read their words from.
+	if (!WordAtlas.IsNull())
+	{
+		Assets.Add(WordAtlas.ToSoftObjectPath());
+	}
 	RuntimeAssets = Assets.Array();
 	RuntimeAssets.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });
 }
@@ -2165,6 +2197,21 @@ TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionSnapshot() con
 		ExpansionSnapshotRevision = Revision;
 	}
 	return ExpansionSnapshot.ToSharedRef();
+}
+
+TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionToGrow() const
+{
+	check(IsInGameThread());
+	const TSharedRef<const FDreamCityExpansion> Snapshot = GetExpansionSnapshot();
+	if (Snapshot->Words.IsEmpty() || (!WordAtlas.IsNull() && WordAtlas.LoadSynchronous()))
+	{
+		return Snapshot;
+	}
+	// No atlas to read the words from: every one written as triangles, in the material it was given.
+	const TSharedRef<FDreamCityExpansion> Triangles = MakeShared<FDreamCityExpansion>(*Snapshot);
+	Triangles->Words.Reset();
+	Triangles->WordMaterials.Reset();
+	return Triangles;
 }
 
 #if WITH_EDITOR
@@ -2372,6 +2419,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			FDreamCitySurfaceMesh& Piece = Cell.Surfaces.AddDefaulted_GetRef();
 			Piece.Kind = Surface.Kind;
 			Piece.Material = Surface.Material;
+			Piece.bLetters = Surface.bLetters;
 			Piece.ExtraUVChannels = Surface.ExtraUVChannels;
 			Remap.Reset();
 			Piece.Indices.Reserve(Here->Num() * 3);
@@ -2781,6 +2829,7 @@ namespace DreamCity
 		const int32 KerbAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Kerb);
 		const int32 GlazingAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Glazing);
 		const int32 TunnelAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::Tunnel);
+		const int32 LiftGlassAt = SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::LiftGlass);
 		// The bus lanes' paint, where the city has any.
 		const int32 BusLaneAt = Streets.Roads.ContainsByPredicate([](const FDreamCityRoadSurface& Road) { return !Road.LeftBusLane.IsEmpty() || !Road.RightBusLane.IsEmpty(); })
 			? SurfaceFor(OutSurfaces, EDreamCitySurfaceKind::BusLane) : INDEX_NONE;
@@ -3802,7 +3851,7 @@ namespace DreamCity
 			}
 		}
 		DreamCity::BakeSkybridges(Layout.Skybridges, Viaduct, Plaza, OutSurfaces[GlazingAt]);
-		DreamCity::BakeLifts(Layout.Lifts, Viaduct, OutSurfaces[GlazingAt], OutSurfaces[TunnelAt]);
+		DreamCity::BakeLifts(Layout.Lifts, Viaduct, OutSurfaces[LiftGlassAt], OutSurfaces[TunnelAt]);
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk, OutSurfaces[TunnelAt], OutSurfaces[LampAt] });
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
 		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt], OutSurfaces[LampAt]);

@@ -256,6 +256,42 @@ bool FDreamCityNightMaterialsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightPaneTest, "DreamCity.Night.GlassWithNothingLitBehindItGivesNoLight",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightPaneTest::RunTest(const FString& Parameters)
+{
+	// A shelter's sides, an escalator's balustrade and a lift's glass are panes, the offices' pale glass by day and dark at
+	// night, a shelter lit by its advertisements alone; a vending machine's window, lit from inside, is lit in every one.
+	const auto Lit = [this](const TCHAR* Path)
+	{
+		TArray<FString> Slots;
+		const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(FString(Path) + TEXT(".") + FPackageName::GetShortName(Path)), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (TestNotNull(FString::Printf(TEXT("%s is made"), Path), Mesh))
+		{
+			for (const FStaticMaterial& Each : Mesh->GetStaticMaterials())
+			{
+				const UMaterialInstance* Material = Cast<UMaterialInstance>(Each.MaterialInterface);
+				float Glow = 0.0f;
+				if (Each.MaterialSlotName != TEXT("Lightbox") && Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGlow")), Glow) && Glow > 0.0f)
+				{
+					Slots.Add(Each.MaterialSlotName.ToString());
+				}
+			}
+		}
+		return FString::Join(Slots, TEXT(", "));
+	};
+	TestEqual(TEXT("a pane gives no light at night"), NightGlowOf(TEXT("/DreamCity/Kits/Materials/MI_Pane")), 0.0f);
+	TestEqual(TEXT("a shelter lit at night by its advertisements alone"), Lit(TEXT("/DreamCity/Kits/Street/SM_BusShelter")), FString());
+	TestEqual(TEXT("an escalator's balustrade not at all"), Lit(TEXT("/DreamCity/Kits/Street/SM_Balustrade")), FString());
+	TestEqual(TEXT("a lift's glass gives none"), NightGlowOf(TEXT("/DreamCity/Materials/Streets/MI_LiftGlass")), 0.0f);
+	TestEqual(TEXT("a vending machine's sign lit, and its window"), Lit(TEXT("/DreamCity/Kits/Street/SM_Vending")), FString(TEXT("Lens, Showcase")));
+	const UMaterialInstance* Showcase = LoadObject<UMaterialInstance>(nullptr, TEXT("/DreamCity/Kits/Materials/MI_Showcase.MI_Showcase"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	float Share = -1.0f;
+	TestTrue(TEXT("its window lit in every one"), Showcase && Showcase->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightShare")), Share) && Share == 1.0f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightShadowsTest, "DreamCity.Night.TheNearestStreetLightsCastShadowsAsAsked",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

@@ -668,9 +668,20 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   two faces 36 cm wide and 79 cm high in `Timetable` (a deep navy behind glass, every one softly lit at night), 3.5 cm
   either side of the axis and their middles 1.375 m up, where the profile marks them with `point("timetable")` and the
   bake writes the line's stops; and `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street
-  line, X = 0, glazed along the first two-thirds of its back and part of the way out at its first end, a bench along the
+  line, X = 0, glazed in `Pane` along the first two-thirds of its back and part of the way out at its first end, a bench along the
   back facing the road, and two lit advertisements in aluminium frames, `Lightbox` on both faces: along the last third of
   its back, facing the road and the street line, and across its last end, facing out along the street and in.
+- Its poster column, `AdColumn`, for a shop street: a dark plinth, a square shaft 1.12 m across and a cap, 3 m high, its
+  pivot at its foot's middle, and on each of its four faces an aluminium frame 2 cm proud of it, 1.08 m wide and 1.65 m high
+  from 60 cm up, where a 4-sheet poster (1.016 m by 1.524 m) shows: a profile marks each face `point("ad")`, 58 cm out from
+  the middle and 1.425 m up (City.md, Adverts).
+- The tower's advertisements: `L00_Posters`, a ground floor's module where there is no shop, as wide and high as its shop
+  front `L00_Foundation_02` and with its piers, plinth and sign band, a wall where the glass would be and two posters'
+  frames on it side by side, 1.12 m wide and 1.65 m high from 80 cm up, each a 4-sheet's, marked `point("ad")` 63 cm
+  either side of the middle, 1.625 m up and 27 cm out; and `AdBillboard`, standing on the roof (`Up = Y`), a 48-sheet's
+  board 6.4 m wide and 3.2 m high from 3 m up on two steel legs, its face to -Y 1.1 m back from its front, a walkway along
+  its foot and two lamps out in front on arms, their `Lens` lit at night, marked `point("ad", Size = (6.1m, 3.05m))` 4.6 m
+  up.
 - Its guard rail along a kerb, in two pieces so a profile can stop it at a post: `Rail`, a span 1 m along Y -- a sill on the
   ground, a rail along its top 90 cm up and upright bars between, meant to be laid with `Fit = Deform` round a bend -- and
   `RailPost`, a post 10 cm square with a pale cap; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
@@ -703,12 +714,15 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
 - One opaque master material, `/DreamCity/Materials/M_Surface`, takes a base colour, roughness, metallic and specular,
   and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It,
   `M_RoofTiles`, the decal master and the paint's draw the weather `MPC_DreamCity` holds -- wet, snow, puddles spreading --
-  as much as an instance's `Weathered` says, water's none (`Environment.md`, The weather it is drawn in). It is marked for instanced and Nanite meshes,
+  as much as an instance's `Weathered` says, water's none, taking it from the one function that works it out,
+  `MF_DreamCityWeather`, which a pack's own material may call too (`Environment.md`, The weather it is drawn in). It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
   modelled in it), Leaves, LeavesAutumn (a street tree's crown in autumn), Lens, Litter (a matte card for a kit's colours to tint), Snow (a heap of it by a kerb), and a modern city's Ceramic (nearly white,
-  for a kit's colours to tint), PaleGlass and Aluminium -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
+  for a kit's colours to tint), PaleGlass, Aluminium, Pane (a pane of glass with nothing lit behind it -- a shelter's
+  sides, an escalator's balustrade -- PaleGlass by day, dark at night) and Showcase (a window lit from inside all night, a
+  vending machine's -- PaleGlass by day) -- and `/DreamCity/Materials/Streets/MI_<kind>` for each
   kind of street surface, a town wall's and a viaduct's among them, but the paint, whose are instances of a decal master,
   `/DreamCity/Materials/M_Paint` ([Roads.md](Roads.md#paint----dreamcityroadpaint)). Texture
   coordinates are positions projected along a face's main axis, in metres.
@@ -720,20 +734,36 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   all are lit, chosen at random: an instanced piece by its instance, a grammar's polygon by a random of its own the bake
   gives its corners, from its identity, in their colour's alpha -- white otherwise; a building's window as the hour and what it
   is for say instead, in a colour of its own (Lit windows, above). A street lamp's `Lens` lights at night, every one; two windows in five
-  of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`. Five
+  of `Glass`, warm, nearly half the offices' `PaleGlass`, a cooler white, and half the rooms behind `Shoji`; a vending
+  machine's `Showcase` every one, in the offices' white; a `Pane` never, nor a lift's glass, of its look (`MI_LiftGlass`),
+  a shelter lit by its advertisements alone (`DreamCity.Night.GlassWithNothingLitBehindItGivesNoLight`). Five
   materials for signs, `MI_NeonRed`, `MI_NeonAmber`, `MI_NeonTeal`, `MI_NeonPink` and `MI_NeonWhite` under
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
   name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).
   A sixth, `MI_NeonBrand`, is a brand's letters: that white neon, a little brighter, painted and lit in the colour its corners
-  carry (`NightTint` 1), its brand's (`City.md`, Shops and brands).
+  carry (`NightTint` 1), its brand's (`City.md`, Shops and brands). The six are of `/DreamCity/Materials/M_DreamCityWords`,
+  the master made by the same code, its letters masked where a city's atlas of words says its word's glyphs are not
+  (`MF_DreamCityWords`; `City.md`, The atlas of words) and whole where it has none.
 - A third master, `/DreamCity/Materials/M_Screen`, is a screen on a wall: dark glossy glass showing a picture of its own that
   changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
   sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's
   random; lit `Day` by day (2) and `AtNight` at night (6) -- times the city's shops' factor, the collection's `ShopGlow` -- as
   the collection's `Night` says. Positions in the world say where on
-  the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`; a
-  shelter's advertisements are another, `MI_Lightbox`, in their `Lightbox` slot: their pictures in full colour, lit 0.8 by
-  day, as a poster lit from behind is, and 4 at night, each held 12 s.
+  the screen, so a box piece of any size shows it. Kits name its instance, `/DreamCity/Kits/Materials/MI_Screen`.
+- A fourth master, `/DreamCity/Materials/M_DreamCityAd`, is an advertisement's picture (City.md, Adverts): of its `Atlas`,
+  `Columns` by `Rows` cells `Pad` texels in from their edges in an atlas `Texels` square, the cell its corners carry as their
+  second texture coordinates -- the face's place on the picture their first -- turned every `Hold` seconds to the next
+  version's cell, cut, rolled down as a scrolling lightbox's or faded (`Mode`) over `Turn`, each face at a time of its own
+  (its third coordinates' second); read with the face's own gradients, shortened so no lower mip reaches past the padding;
+  drawn towards its grey by `Saturation` and `Tint`ed; its colour `Paper` of its picture over a screen's dark glass, its light
+  its picture `Day` by day and `AtNight` times the city's shops' factor at night, switched off from `OffFrom` to `OffTo`.
+  Its instances `MI_AdPaper` (a printed poster, no light of its own), `MI_AdBack` (a lightbox's: 0.8 by day, 4 at night, out
+  from one to six) and `MI_AdFront` (a billboard's lamps: 1.5 at night, out from one to six), under
+  `/DreamCity/Kits/Materials`, are what each atlas's own are made of; an ad's words are `MI_AdWords`, printed in the ink their
+  corners carry, and `MI_AdWordsLit`, lit with a lightbox's picture as much as their ink is light. A shelter's lightboxes,
+  their `Lightbox` slot, are `MI_Lightbox`: the ads' master showing no picture of its own, its panel alone, a warm white lit
+  0.6 by day and 2.5 at night; a city shows its pictures in front of it, where the stop's profile marks the faces
+  `point("ad")`.
 - A second master, `/DreamCity/Materials/M_RoofTiles`, is the first with a roof's tiles drawn into it from its texture
   coordinates -- along the eaves and up the slope, a metre to a unit: courses that fall from their lower edge to the
   next and are lapped by it, tiles waved or flat with joints between them, every other course staggered, each tile a

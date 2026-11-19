@@ -11,6 +11,8 @@ class UMaterialFunction;
 class UMaterialInstanceConstant;
 class UMaterialInterface;
 class UMaterialParameterCollection;
+class UTexture;
+class UTexture2D;
 
 namespace DreamCity::KitMeshes
 {
@@ -64,11 +66,78 @@ namespace DreamCity::KitMeshes
 	 *  and Night. */
 	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
+	/** Where any material -- the library's masters, a pack's own -- finds the weather the city is drawn in. */
+	inline constexpr const TCHAR* WeatherFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWeather");
+
+	/**
+	 * The weather the city is in (DreamCity::Weather), the one place it is worked out: Parameters' Wetness, Snow and Puddles on
+	 * a surface's BaseColor, Roughness and Normal (tangent space) before it is lit, as much as its Weathered says -- wet,
+	 * darker by WetDarken and smoother by WetRoughness, as much of it as its SurfaceNormal (the vertex normal unless given)
+	 * faces the sky; a film of water, FilmRoughness, in sheets over what faces up; water standing where PuddleMask says it
+	 * lies low enough for Puddles, none where it is 0, as it is unless given; snow, SnowColour and SnowRoughness, on what
+	 * faces up, the flatter the sooner, sooner by SnowFoot at the foot of a piece whose Rise and Rel say where it stands --
+	 * the normal flattened under water and snow. Out come the three, how wet, snowy and filmed the point is, each 0 to 1,
+	 * and Puddles, for a puddle's decal. With all three 0 every step is a lerp by nothing: what is given is given back.
+	 */
+	UMaterialFunction* CreateWeatherFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** Where a city's words are read from its atlas (DreamCity::Words; City.md, The atlas of words): the function every material
+	 *  that draws them reads them with, the master of a sign's letters, and the atlas a material reads with none of its own. */
+	inline constexpr const TCHAR* WordsFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWords");
+	constexpr const TCHAR* WordsMasterPath = TEXT("/DreamCity/Materials/M_DreamCityWords");
+	constexpr const TCHAR* NoWordsPath = TEXT("/DreamCity/Materials/T_NoWords");
+
+	/** An atlas of no words, a few texels of nothing, kept as a city's atlas is: what a material reads with none of its own. */
+	UTexture2D* CreateNoWords(UObject* Outer, FName Name);
+
+	/**
+	 * A word read from a city's atlas of words: of Atlas, the cell Origin and Size say (fractions of the atlas), at Local in it
+	 * (0 to 1 across and down it), the distance read inside the cell, half a texel of the mip it is read at in from its edges,
+	 * so no texel of a neighbour's is reached; out comes Coverage, 1 inside its glyphs and 0 outside them, the edge a pixel
+	 * wide -- 0 where Local is beyond the cell -- and Solid where the material has no atlas of its own (NoWords) or the point
+	 * no cell, as it is drawn without words.
+	 */
+	UMaterialFunction* CreateWordsFunction(UObject* Outer, FName Name, UTexture* NoWords);
+
+	/** A sign's letters' master: the master's look and its light at night, made by the same code as it is (CreateMaster), its
+	 *  letters masked where its quad's corners say its word's glyphs are not (CreateWordsFunction, its WordsAtlas): clipped at
+	 *  the glyphs' edge, 0.5 of their distance, solid with no atlas. */
+	UMaterial* CreateWordsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Words, UTexture* NoWords);
+
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
 
 	/** The ground's decals' master (CreateDecalMaster). */
 	constexpr const TCHAR* DecalMasterPath = TEXT("/DreamCity/Materials/M_Decal");
+
+	/** The advertisements' master (CreateAdMaster), and the instances for a face lit no way, from behind and from the front
+	 *  that each atlas's own are made of (DreamCity::Adverts::MaterialOf; the DreamCityAdAtlas commandlet). */
+	constexpr const TCHAR* AdMasterPath = TEXT("/DreamCity/Materials/M_DreamCityAd");
+	constexpr const TCHAR* AdPaperPath = TEXT("/DreamCity/Kits/Materials/MI_AdPaper");
+	constexpr const TCHAR* AdBackPath = TEXT("/DreamCity/Kits/Materials/MI_AdBack");
+	constexpr const TCHAR* AdFrontPath = TEXT("/DreamCity/Kits/Materials/MI_AdFront");
+
+	/** How an advertisement's face looks and is lit, as an instance of the ads' master says. */
+	struct FAdLook
+	{
+		/** Its light of its own by day, and at night times the city's shops' factor. */
+		float Day = 0.0f;
+		float AtNight = 0.0f;
+		/** The hours it is switched off between; the same hour for never. */
+		float OffFrom = 0.0f;
+		float OffTo = 0.0f;
+		/** How much its picture is its colour: 1 printed, 0 a screen's dark glass. */
+		float Paper = 1.0f;
+		float Saturation = 0.85f;
+		/** Seconds a picture holds before it turns to the next version (0 never), seconds it turns over, and how: 0 cut, 1
+		 *  rolled as a scrolling lightbox's, 2 faded. */
+		float Hold = 0.0f;
+		float Turn = 1.2f;
+		float Mode = 0.0f;
+		float Roughness = 0.35f;
+		/** Linear. */
+		FLinearColor Tint = FLinearColor::White;
+	};
 
 	/** The screens' master (CreateScreenMaster), and the instance kits draw a screen in. */
 	constexpr const TCHAR* ScreenMasterPath = TEXT("/DreamCity/Materials/M_Screen");
@@ -130,9 +199,10 @@ namespace DreamCity::KitMeshes
 	 * A decal master for the paint on the streets (DreamCity::RoadPaint): drawn on whatever lies under it, colouring it and
 	 * making it smoother but leaving its bumps, and casting no shadow. Its colour mottled finely over the world by Grain; as
 	 * much of it there as Opacity says, less where Wear wears it away in patches a few metres across, flecked finer. Under
-	 * Parameters' weather (DreamCity::Weather) darker and smoother when wet, and gone where snow lies over the carriageway.
+	 * the weather (Weather, CreateWeatherFunction, as it lies on flat ground) darker and smoother when wet, and gone where
+	 * snow lies over the carriageway.
 	 */
-	UMaterial* CreatePaintMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreatePaintMaster(UObject* Outer, FName Name, UMaterialFunction* Weather);
 
 	UMaterialInstanceConstant* CreatePaintInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FPaintLook& Look);
 
@@ -173,25 +243,26 @@ namespace DreamCity::KitMeshes
 	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
 	 * Night says, none by default; and a piece's grime, as its custom data 3 and 4 say -- darker and rougher at its foot
 	 * up to GrimeHeight over its ground, dust on what faces up, blotched over the world -- none for a piece without, which
-	 * is drawn as it was, to the pixel; and Parameters' weather (DreamCity::Weather) -- wet, darker and smoother, glossy
-	 * where it faces up; snow on what faces up, the flatter the sooner -- none while it is 0, drawn as it was to the pixel.
+	 * is drawn as it was, to the pixel; and the weather (Weather, CreateWeatherFunction) -- wet, darker and smoother, glossy
+	 * where it faces up; snow on what faces up, the flatter the sooner -- as its WetDarken, SnowColour and the rest say,
+	 * none while it is 0, drawn as it was to the pixel.
 	 */
-	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather);
 
 	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
 	 *  shaded by them. */
-	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather);
 
 	/**
 	 * A decal master for what lies on the ground -- oil, grime, a patch, a puddle -- drawn on a flat piece a metre across
 	 * modelled from its corner, its texture running a unit to the metre, so its middle is at (0.5, -0.5): it colours what lies
 	 * under it and changes its roughness, leaving its bumps, and casts no shadow, as the paint does. Its shape and look are
 	 * an FDecalLook's; each piece's edge is ragged where it lies in the world, so two stretched alike differ. Drawn by
-	 * instanced meshes, never Nanite, which draws no decal. Under Parameters' weather (DreamCity::Weather) it is as smooth as
-	 * the wet ground round it, gone where snow lies over the ground, and a puddle's (Pool 1) spreads from its middle out to
-	 * the piece's edge as Puddles says, each piece as far as a draw of its own.
+	 * instanced meshes, never Nanite, which draws no decal. Under the weather (Weather, CreateWeatherFunction, as it lies on
+	 * flat ground) it is as smooth as the wet ground round it, gone where snow lies over the ground, and a puddle's (Pool 1)
+	 * spreads from its middle out to the piece's edge as Puddles says, each piece as far as a draw of its own.
 	 */
-	UMaterial* CreateDecalMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterial* CreateDecalMaster(UObject* Outer, FName Name, UMaterialFunction* Weather);
 
 	UMaterialInstanceConstant* CreateDecalInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FDecalLook& Look);
 
@@ -202,6 +273,26 @@ namespace DreamCity::KitMeshes
 	 * Night says.
 	 */
 	UMaterial* CreateScreenMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/**
+	 * The advertisements' master (DreamCity::Adverts): of its Atlas, Columns by Rows cells Pad texels in from their edges in an
+	 * atlas Texels square, the cell its face's corners carry as their second texture coordinates, the face's place on the
+	 * picture its first; turned every Hold seconds to the next version's cell, cut, rolled or faded (Mode) over Turn; drawn
+	 * towards its grey by Saturation and Tinted; its colour Paper of its picture over a screen's dark glass, its light its
+	 * picture Day by day and AtNight times the city's shops' factor at night, out from OffFrom to OffTo. Its brand's word over
+	 * it in its ink, its corners' colour, where its city's atlas of words (WordsAtlas) has it: read with Words at its fourth
+	 * texture coordinates in the cell its fifth and sixth say.
+	 */
+	UMaterial* CreateAdMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr);
+
+	/** An instance of an ads' material that looks and is lit as Look says. */
+	UMaterialInstanceConstant* CreateAdInstance(UObject* Outer, FName Name, UMaterialInterface* Parent, const FAdLook& Look);
+
+	/** The instances for a face lit no way, from behind and from the front, by path. */
+	TArray<TPair<FString, FAdLook>> AdLooks();
+
+	/** A shelter's lightbox showing no picture (MI_Lightbox): its panel alone, a warm white, lit. */
+	FAdLook BlankLightboxLook();
 
 	/**
 	 * The master the crowd's baked walks are drawn with (DreamCity::Crowd::BakeWalk, DreamCity::Crowd::WalkMasterPath): each

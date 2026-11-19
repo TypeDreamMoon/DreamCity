@@ -136,6 +136,107 @@ namespace DreamCitySettlePrivate
 		return DreamCityGeometry::Overlaps(A.View(), B.View());
 	}
 
+	/**
+	 * A shape as what it may only touch judges it -- the ground a zone keeps clear, a walk: each edge of a ring drawn in by
+	 * DreamCity::SettleTouch, so that what reaches no farther into either takes none of it, however its edge lies along theirs.
+	 * A ring too small to draw in is a point at its middle; a point is as it is.
+	 */
+	FShape Judged(const FShape& Shape)
+	{
+		if (Shape.IsPoint())
+		{
+			return Shape;
+		}
+		const int32 Count = Shape.Points.Num();
+		const double Turn = DreamCityGeometry::SignedArea(Shape.View()) >= 0.0 ? 1.0 : -1.0;
+		TArray<FVector2D, TInlineAllocator<4>> Inner;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			// Where the two edges at this corner meet, each moved in along its own normal: inside is on the left of each edge
+			// of a counter-clockwise ring.
+			const FVector2D& Before = Shape.Points[(Index + Count - 1) % Count];
+			const FVector2D& Corner = Shape.Points[Index];
+			const FVector2D& After = Shape.Points[(Index + 1) % Count];
+			const FVector2D In = (Corner - Before).GetSafeNormal();
+			const FVector2D Out = (After - Corner).GetSafeNormal();
+			const FVector2D OnIn = Corner + FVector2D(-In.Y, In.X) * (Turn * DreamCity::SettleTouch);
+			const FVector2D OnOut = Corner + FVector2D(-Out.Y, Out.X) * (Turn * DreamCity::SettleTouch);
+			const double Cross = FVector2D::CrossProduct(In, Out);
+			Inner.Add(FMath::Abs(Cross) < UE_SMALL_NUMBER ? (OnIn + OnOut) * 0.5 : OnIn + In * (FVector2D::CrossProduct(OnOut - OnIn, Out) / Cross));
+		}
+		if (Turn * DreamCityGeometry::SignedArea(TConstArrayView<FVector2D>(Inner.GetData(), Inner.Num())) <= 0.0)
+		{
+			FVector2D Middle = FVector2D::ZeroVector;
+			for (const FVector2D& Point : Shape.Points)
+			{
+				Middle += Point / Count;
+			}
+			const FVector2D Single[] = { Middle };
+			return FShape::Of(Single);
+		}
+		return FShape::Of(TConstArrayView<FVector2D>(Inner.GetData(), Inner.Num()));
+	}
+
+	/** Whether a shape stands on the ground a ring keeps clear, as it is judged (Judged). */
+	bool StandsIn(const TConstArrayView<FVector2D> Ring, const FBox2D& RingBox, const FShape& Shape)
+	{
+		const FShape Inner = Judged(Shape);
+		return RingBox.Intersect(Inner.Box) && DreamCityGeometry::Overlaps(Ring, Inner.View());
+	}
+
+	/** Where segment AB runs through a convex ring, as fractions along it; false where it misses. */
+	bool Clip(const FVector2D& A, const FVector2D& B, const FShape& Shape, double& OutIn, double& OutOut)
+	{
+		if (Shape.IsPoint())
+		{
+			return false;
+		}
+		const FVector2D Way = B - A;
+		const double Turn = DreamCityGeometry::SignedArea(Shape.View()) >= 0.0 ? 1.0 : -1.0;
+		double In = 0.0;
+		double Out = 1.0;
+		for (int32 Index = 0; Index < Shape.Points.Num(); ++Index)
+		{
+			const FVector2D& P = Shape.Points[Index];
+			const FVector2D& Q = Shape.Points[(Index + 1) % Shape.Points.Num()];
+			// Inside is on the left of each edge of a counter-clockwise ring.
+			const FVector2D Edge = Q - P;
+			const double Here = Turn * FVector2D::CrossProduct(Edge, A - P);
+			const double Along = Turn * FVector2D::CrossProduct(Edge, Way);
+			if (FMath::Abs(Along) < UE_SMALL_NUMBER)
+			{
+				if (Here < 0.0)
+				{
+					return false;
+				}
+				continue;
+			}
+			const double T = -Here / Along;
+			if (Along > 0.0)
+			{
+				In = FMath::Max(In, T);
+			}
+			else
+			{
+				Out = FMath::Min(Out, T);
+			}
+			if (In >= Out)
+			{
+				return false;
+			}
+		}
+		OutIn = In;
+		OutOut = Out;
+		return true;
+	}
+
+	/** Where a shape takes a walk's cross-section from A to B, as fractions along it, as it is judged (Judged); false where it
+	 *  takes none of it -- misses it, or reaches no farther than DreamCity::SettleTouch into it, across it or along it. */
+	bool Takes(const FVector2D& A, const FVector2D& B, const FShape& Shape, double& OutIn, double& OutOut)
+	{
+		return Clip(A, B, Judged(Shape), OutIn, OutOut) && (OutOut - OutIn) * FVector2D::Distance(A, B) > DreamCity::SettleTouch;
+	}
+
 	/** How far apart two shapes are, edge to edge; 0 where they meet. */
 	double Apart(const FShape& A, const FShape& B)
 	{
@@ -511,6 +612,10 @@ namespace DreamCitySettlePrivate
 		FVector Row = FVector::ZeroVector;
 		FVector2D StraightRow = FVector2D::ZeroVector;
 		TArray<FName> Limits;
+		/** The classes whose one piece on the ground of its members that take it -- Takers -- it takes the place of where it
+		 *  was laid, where it finds no room within its slide. */
+		TArray<FName> Takes;
+		TArray<int32> Takers;
 		/** Of its stage, the higher placed the earlier: its members' highest. */
 		double Rank = 0.0;
 		/** The occupant whose ground it was laid on, by its index in Territories; INDEX_NONE for none. */
@@ -1125,6 +1230,14 @@ namespace DreamCitySettlePrivate
 					{
 						Piece.Limits.AddUnique(Limit);
 					}
+					if (!Member.Said->Takes.IsEmpty())
+					{
+						for (const FName Taken : Member.Said->Takes)
+						{
+							Piece.Takes.AddUnique(Taken);
+						}
+						Piece.Takers.Add(static_cast<int32>(&Member - Piece.Members.GetData()));
+					}
 					Piece.Rank = bAnyRank ? FMath::Max(Piece.Rank, Member.Said->Rank) : Member.Said->Rank;
 					bAnyRank = true;
 				}
@@ -1439,6 +1552,11 @@ namespace DreamCitySettlePrivate
 			{
 				const FPiece& Them = Pieces[Other];
 				const FOutcome& Theirs = Outcomes[Other];
+				// A piece another took the place of stands no more.
+				if (!Theirs.bKept)
+				{
+					continue;
+				}
 				// One split's cells, laid as written, keep the rhythm their profile gave them; and one occupant arranges its own.
 				if (Them.Entry == Piece.Entry && !Piece.Parent.IsEmpty() && Them.Parent == Piece.Parent && !bMoved && !Theirs.bMoved)
 				{
@@ -1535,7 +1653,7 @@ namespace DreamCitySettlePrivate
 				{
 					for (const FShape& Shape : Place.Zone)
 					{
-						if (Zone.Box.Intersect(Shape.Box) && DreamCityGeometry::Overlaps(Zone.Ring, Shape.View()))
+						if (StandsIn(Zone.Ring, Zone.Box, Shape))
 						{
 							if (bAnchor && KeepsAnchors(Zone.Rule))
 							{
@@ -1732,6 +1850,34 @@ namespace DreamCitySettlePrivate
 					}
 				}
 			}
+			// Nowhere along its row: where it was laid, else along its row the nearer first, in the place of the one piece of a
+			// class it takes on the ground of a member that takes it, where nothing else keeps it out.
+			if (!bPlaced && !Piece.Takes.IsEmpty() && Take(Index, Piece.Laid, false, Report))
+			{
+				bPlaced = true;
+				Outcome.bMoved = false;
+				Outcome.Place = Piece.Laid;
+				KeptIn = NAME_None;
+			}
+			for (int32 Step = 1; !bPlaced && !Piece.Takes.IsEmpty() && Step <= Steps; ++Step)
+			{
+				for (const double Sign : { 1.0, -1.0 })
+				{
+					FPlace Tried;
+					FVector2D Straight = FVector2D::ZeroVector;
+					FVector World = FVector::ZeroVector;
+					if (TryAt(Piece, Sign * Step * SettleStep, Tried, Straight, World) && Take(Index, Tried, true, Report))
+					{
+						bPlaced = true;
+						Outcome.bMoved = true;
+						Outcome.Place = MoveTemp(Tried);
+						Outcome.StraightBy = Straight;
+						Outcome.By = World;
+						KeptIn = NAME_None;
+						break;
+					}
+				}
+			}
 			if (!bPlaced)
 			{
 				Leave(Index, Reason, What, Other, Report);
@@ -1767,6 +1913,105 @@ namespace DreamCitySettlePrivate
 					Capped.FindOrAdd(TPair<int32, int64>(Cap, Piece.Stretch)).Add(Piece.Station + StationBy(Piece, Outcome.Place));
 				}
 			}
+		}
+
+		/**
+		 * Where a piece that takes the place of pieces of some classes finds no room along its row: at Place, the pieces placed
+		 * before it that it stands too near there -- if just one, of a class it takes, on the ground of a member that takes it,
+		 * and with that one gone nothing else keeps it out -- that one is left out, said, and no longer counts against its
+		 * limits or caps; true then, else nothing changes.
+		 */
+		bool Take(const int32 Index, const FPlace& Place, const bool bMoved, FDreamCitySettleReport& Report)
+		{
+			const FPiece& Piece = Pieces[Index];
+			if (!Rules || Place.Ground.IsEmpty())
+			{
+				return false;
+			}
+			TArray<int32> Taking;
+			for (const int32 Member : Piece.Takers)
+			{
+				if (Place.GroundOf.IsValidIndex(Member) && Place.GroundOf[Member] != INDEX_NONE)
+				{
+					Taking.Add(Place.GroundOf[Member]);
+				}
+			}
+			TArray<int32> Near;
+			Placed.Find(Place.Box.ExpandBy(MostClear + 1.0), Near);
+			int32 Taken = INDEX_NONE;
+			for (const int32 Other : Near)
+			{
+				const FPiece& Them = Pieces[Other];
+				const FOutcome& Theirs = Outcomes[Other];
+				if (!Theirs.bKept || (Them.Entry == Piece.Entry && !Piece.Parent.IsEmpty() && Them.Parent == Piece.Parent && !bMoved && !Theirs.bMoved)
+					|| (Piece.Territory != INDEX_NONE && Them.Territory == Piece.Territory))
+				{
+					continue;
+				}
+				const double Keep = ClearOf(Piece, Them);
+				bool bNear = false;
+				bool bOnTaking = false;
+				for (int32 Mine = 0; Mine < Place.Ground.Num(); ++Mine)
+				{
+					for (const FShape& Their : Theirs.Place.Ground)
+					{
+						if (Place.Ground[Mine].Box.ExpandBy(Keep).Intersect(Their.Box) && (Keep <= 0.0 ? Meet(Place.Ground[Mine], Their) : Apart(Place.Ground[Mine], Their) < Keep))
+						{
+							bNear = true;
+							bOnTaking |= Taking.Contains(Mine);
+						}
+					}
+				}
+				if (!bNear)
+				{
+					continue;
+				}
+				if (Taken != INDEX_NONE || !bOnTaking || !Them.Tags.ContainsByPredicate([&Piece](const FName Tag) { return Piece.Takes.Contains(Tag); }))
+				{
+					return false;
+				}
+				Taken = Other;
+			}
+			if (Taken == INDEX_NONE)
+			{
+				return false;
+			}
+			FOutcome& Theirs = Outcomes[Taken];
+			Theirs.bKept = false;
+			EDreamCitySettleReason Reason = EDreamCitySettleReason::Zone;
+			FName What;
+			FDreamCityId Other;
+			FName InZone;
+			if (Forbidden(Index, Place, bMoved, Reason, What, Other, InZone))
+			{
+				Theirs.bKept = true;
+				return false;
+			}
+			const FPiece& Them = Pieces[Taken];
+			--(Theirs.bMoved ? Report.Moved : Report.Kept);
+			Note(Report.Left, Taken, EDreamCitySettleReason::Taken, Piece.Tags.IsEmpty() ? NAME_None : Piece.Tags[0], Piece.Id);
+			for (const FName Name : Them.Limits)
+			{
+				if (const FDreamCitySettleLimit* Limit = Rules->FindLimit(Name))
+				{
+					const TPair<FName, FDreamCityId> LimitKey(Limit->Name, Limit->Per == EDreamCitySettlePer::City ? FDreamCityId()
+						: Limit->Per == EDreamCitySettlePer::District ? Them.District : Limit->Per == EDreamCitySettlePer::Block ? Them.Block
+						: Limit->Per == EDreamCitySettlePer::Road ? Them.Road : Them.Street);
+					if (int32* Count = Counts.Find(LimitKey))
+					{
+						*Count = FMath::Max(*Count - 1, 0);
+					}
+				}
+			}
+			for (int32 Cap = 0; Cap < Rules->Caps.Num() && Them.Stretch != TNumericLimits<int64>::Min(); ++Cap)
+			{
+				const FDreamCitySettleCap& Rule = Rules->Caps[Cap];
+				if (TArray<double>* Stations = Them.Tags.ContainsByPredicate([&Rule](const FName Tag) { return Rule.Of.Contains(Tag); }) ? Capped.Find(TPair<int32, int64>(Cap, Them.Stretch)) : nullptr)
+				{
+					Stations->RemoveSingle(Them.Station + StationBy(Them, Theirs.Place));
+				}
+			}
+			return true;
 		}
 
 		void Leave(const int32 Index, const EDreamCitySettleReason Reason, const FName What, const FDreamCityId& Other, FDreamCitySettleReport& Report)
@@ -1831,12 +2076,17 @@ namespace DreamCitySettlePrivate
 						TArray<FVector2D> Taken;
 						for (const int32 Index : Near)
 						{
+							if (!Outcomes[Index].bKept)
+							{
+								continue;
+							}
 							for (const FShape& Shape : Outcomes[Index].Place.Ground)
 							{
 								double In = 0.0;
 								double Out = 0.0;
-								// What only touches it, to within a centimetre -- a tree's pit flush with the way -- takes none of it.
-								if (Shape.Box.Intersect(Box) && Clip(A, B, Shape, In, Out) && (Out - In) * Length > 1.0)
+								// What only touches it, to within a centimetre either way -- a tree's pit flush with the way, a
+								// bench where the way stops -- takes none of it.
+								if (Shape.Box.Intersect(Box) && Takes(A, B, Shape, In, Out))
 								{
 									Taken.Add(FVector2D(In, Out));
 								}
@@ -1883,52 +2133,6 @@ namespace DreamCitySettlePrivate
 					}
 				}
 			}
-		}
-
-		/** Where segment AB runs through a convex ring, as fractions along it; false where it misses. */
-		static bool Clip(const FVector2D& A, const FVector2D& B, const FShape& Shape, double& OutIn, double& OutOut)
-		{
-			if (Shape.IsPoint())
-			{
-				return false;
-			}
-			const FVector2D Way = B - A;
-			const double Turn = DreamCityGeometry::SignedArea(Shape.View()) >= 0.0 ? 1.0 : -1.0;
-			double In = 0.0;
-			double Out = 1.0;
-			for (int32 Index = 0; Index < Shape.Points.Num(); ++Index)
-			{
-				const FVector2D& P = Shape.Points[Index];
-				const FVector2D& Q = Shape.Points[(Index + 1) % Shape.Points.Num()];
-				// Inside is on the left of each edge of a counter-clockwise ring.
-				const FVector2D Edge = Q - P;
-				const double Here = Turn * FVector2D::CrossProduct(Edge, A - P);
-				const double Along = Turn * FVector2D::CrossProduct(Edge, Way);
-				if (FMath::Abs(Along) < UE_SMALL_NUMBER)
-				{
-					if (Here < 0.0)
-					{
-						return false;
-					}
-					continue;
-				}
-				const double T = -Here / Along;
-				if (Along > 0.0)
-				{
-					In = FMath::Max(In, T);
-				}
-				else
-				{
-					Out = FMath::Min(Out, T);
-				}
-				if (In >= Out)
-				{
-					return false;
-				}
-			}
-			OutIn = In;
-			OutOut = Out;
-			return true;
 		}
 
 		// ---------------------------------------------------------------- the dressing settled
@@ -2057,6 +2261,10 @@ FString FDreamCitySettleReport::Summary() const
 	{
 		Held = FString::Printf(TEXT("; %d occupants hold ground, %d of their pieces left out off it"), Territories.Num(), LeftFor(EDreamCitySettleReason::Territory));
 	}
+	if (const int32 Taken = LeftFor(EDreamCitySettleReason::Taken))
+	{
+		Held += FString::Printf(TEXT("; %d left out, their places taken by what found no room else"), Taken);
+	}
 	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d of them anchors, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept%s"),
 		Pieces, *By, Kept, Moved, Left.Num(),
 		LeftFor(EDreamCitySettleReason::Zone), Anchors, LeftFor(EDreamCitySettleReason::Overhead), LeftFor(EDreamCitySettleReason::Apart), LeftFor(EDreamCitySettleReason::Limit),
@@ -2076,5 +2284,22 @@ namespace DreamCity
 		const FDreamCitySettleInputs& Inputs)
 	{
 		return DreamCitySettlePrivate::ZoneRings(Layout, Streets, Zone.Zone, Zone.Margin, Zone.Reach, Inputs);
+	}
+
+	bool SettleStandsIn(const TConstArrayView<FVector2D> Ring, const TConstArrayView<FVector2D> Footprint)
+	{
+		FBox2D Box(ForceInit);
+		for (const FVector2D& Point : Ring)
+		{
+			Box += Point;
+		}
+		return DreamCitySettlePrivate::StandsIn(Ring, Box, DreamCitySettlePrivate::FShape::Of(Footprint));
+	}
+
+	double SettleWalkTaken(const FVector2D& A, const FVector2D& B, const TConstArrayView<FVector2D> Footprint)
+	{
+		double In = 0.0;
+		double Out = 0.0;
+		return DreamCitySettlePrivate::Takes(A, B, DreamCitySettlePrivate::FShape::Of(Footprint), In, Out) ? (Out - In) * FVector2D::Distance(A, B) : 0.0;
 	}
 }

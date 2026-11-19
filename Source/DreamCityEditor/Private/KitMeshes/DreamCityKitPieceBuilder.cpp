@@ -84,6 +84,10 @@ namespace DreamCity::KitMeshes
 			return TEXT("LeavesAutumn");
 		case ESurface::Snow:
 			return TEXT("Snow");
+		case ESurface::Pane:
+			return TEXT("Pane");
+		case ESurface::Showcase:
+			return TEXT("Showcase");
 		default:
 			return TEXT("Surface");
 		}

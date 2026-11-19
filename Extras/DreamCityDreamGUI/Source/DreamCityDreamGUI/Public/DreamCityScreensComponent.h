@@ -13,9 +13,10 @@ class UDreamWorldWidgetComponent;
  * Live pages over a city's screens: at each of the MaxScreens screens nearest the view and turned to it (a grammar's or a
  * profile's point("screen", Size = ...), kept by the bake with its size: FDreamCityPoint::Size), a DreamGUI world widget a
  * centimetre before its face, as big as it, drawn by DreamUI's renderer behind what stands before it, fading out to the kit's
- * own screen beneath it as it goes farther off (DreamCity::Screens::Choose). Which of Widgets a screen shows is H(its
- * identity), so a screen shows the same one every time. Nothing is changed in the city's materials. Put it on a city's
- * actor, or let UDreamCityScreensSubsystem put one on each as the project's settings say.
+ * own screen beneath it as it goes farther off (DreamCity::Screens::Choose). A screen that is an ad's face too shows its
+ * ad's brand's page of BrandWidgets, or none -- the bake's picture alone; any other, one of Widgets by H(its identity), so a
+ * screen shows the same one every time (DreamCity::Screens::PageFor). Nothing is changed in the city's materials. Put it on
+ * a city's actor, or let UDreamCityScreensSubsystem put one on each as the project's settings say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent))
 class DREAMCITYDREAMGUI_API UDreamCityScreensComponent : public USceneComponent
@@ -25,9 +26,14 @@ class DREAMCITYDREAMGUI_API UDreamCityScreensComponent : public USceneComponent
 public:
 	UDreamCityScreensComponent();
 
-	/** What the screens show: one of these each, by its identity. None, nothing is shown. */
+	/** What the screens that are no ad's face show: one of these each, by its identity. None, nothing is shown there. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Screens")
 	TArray<TSubclassOf<UDreamUserWidget>> Widgets;
+
+	/** What a screen that is an ad's face too shows, by the name of its ad's brand in the city's brands table; a brand of none
+	 *  shows the picture the bake drew there alone. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Screens")
+	TMap<FName, TSubclassOf<UDreamUserWidget>> BrandWidgets;
 
 	/** How many screens show a page at once (the console's DreamCity.Screens.Max, where it is 0 or more, instead). */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Screens", meta = (ClampMin = 0, ClampMax = 64))

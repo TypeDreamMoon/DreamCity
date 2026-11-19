@@ -8,6 +8,7 @@
 // ground floors are shops of the town's brands, their signs along each street side's band (Brands.dcg).
 //
 // Compile it into the project with:  Tools/dcc.ps1 compile -City @dreamcity/cities/Island
+import "@dreamcity/grammars/Adverts.dcg";
 import "@dreamcity/grammars/Brands.dcg";
 import "@dreamcity/grammars/Kyoto.dcg";
 import "@dreamcity/grammars/NY_Tower.dcg";
@@ -18,6 +19,10 @@ city Island(Seed = 7)
 {
     Settle = EastAsia;
     Brands = Town;
+    // Posters on the towers' ground floors that have no shops, and over the business district a billboard on each corner
+    // tower's roof, their pictures the library's sample of the town's brands (City.md, Adverts).
+    Adverts = TownAds;
+    field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);
     Boundary = polygon(
         (341.3m, 0m), (337m, 44.4m), (319.1m, 85.5m), (293.4m, 121.5m),
         (265.5m, 153.3m), (238m, 182.6m), (210.5m, 210.5m), (181m, 235.8m),
@@ -87,7 +92,9 @@ city Island(Seed = 7)
     }
 
     district Patchwork {
-        Fill  = patchwork(Size = 200m, Jitter = 0.5, Class = Collector);
+        // Its quarters' corners kept out of the room their roads need beside the arterials (Fills.md, Patchwork): else a
+        // border runs on to an arterial a few metres short, or along it inside that room.
+        Fill  = patchwork(Size = 200m, Jitter = 0.5, Class = Collector, Room = true);
         Lots  = subdivide(Frontage = 14m .. 24m, MaxDepth = 30m, Angle = 1deg, MinArea = 80m2);
         Party = None;
 
@@ -110,6 +117,7 @@ city Island(Seed = 7)
             Reserve = { Plaza: 8% };
             // Shops on the ground floors, of the town's brands (Brands.dcg).
             Shops   = { Cafe: 3, Convenience: 2, Bakery: 2, Noodles: 2, Books: 1, Florist: 1, Pharmacy: 1, Bar: 1, Grocer: 1 };
+            Advertising = Showcase;
         }
 
         // Where the noise field is high: mid-rise blocks, and the odd square.

@@ -44,6 +44,14 @@ namespace DreamCityEditor
 	 *  those of actors that are gone), and the assets a bake wrote. For the commandlet: nothing else is dirty there. */
 	bool SaveAll(const FString& Root = FString());
 
+	/**
+	 * Takes away what a city's bake kept beside its asset for its words and no longer uses: its own children of materials
+	 * ("<city>_Words_...") its table of them (FDreamCityExpansion::WordMaterials) no longer names, and its atlas
+	 * ("<city>_Words") where it keeps none -- each only where nothing else refers to it, loaded or on disk; the city's own
+	 * asset, whose references are as it is now, does not count. The paths of those taken away, sorted.
+	 */
+	TArray<FString> DropUnusedWords(UDreamCityData& Data);
+
 	/** Compiles the actor's Source with its level's splines, bakes it into the actor's asset (a new one under
 	 *  /Game/DreamCity when it has none) and draws it; what is said goes to the Dream City message log. Quiet, as when
 	 *  the city follows a change, it shows no progress and says nothing there: what it found is its LastCompile. False

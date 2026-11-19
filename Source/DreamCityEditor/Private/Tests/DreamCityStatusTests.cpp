@@ -64,6 +64,11 @@ bool FDreamCityStatusReasonsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("one that read its level lacks what it read"), Since.Contains(TEXT("what it read of its level, for telling when it falls behind it")));
 	TestTrue(TEXT("one with lots lacks their ways out"), Since.Contains(TEXT("the ways from its garages and doors to its streets")));
 	TestTrue(TEXT("one with blocks lacks what its fills laid"), Since.Contains(TEXT("what its fills laid, for keeping its small roads")));
+	// Its signs' words: lacking where it has words or brands to write, saved before there were atlases of them.
+	const TCHAR* const Atlas = TEXT("its signs' and ads' words drawn once each in an atlas");
+	TestFalse(TEXT("a city with no words or brands lacks no atlas of them"), Plain->LackingSince(41).Contains(Atlas));
+	Plain->Expansion.SignWords.Add({ FDreamCityId(), { TEXT("Inn") } });
+	TestTrue(TEXT("one with words saved before atlases lacks one"), Plain->LackingSince(41).Contains(Atlas));
 	TestEqual(TEXT("nothing at the latest version"), Plain->LackingSince(UDreamCityData::LatestVersion()).Num(), 0);
 
 	// Made in memory -- or baked since it was read -- it is this build's, and keeps what its fills laid.

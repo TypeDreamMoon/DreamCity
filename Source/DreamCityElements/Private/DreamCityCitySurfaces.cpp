@@ -124,6 +124,7 @@ namespace DreamCity
 			FDreamCitySurfaceMesh Piece;
 			Piece.Kind = Surface.Kind;
 			Piece.Material = Surface.Material;
+			Piece.bLetters = Surface.bLetters;
 			Piece.ExtraUVChannels = Surface.ExtraUVChannels;
 			TMap<int32, int32> Remap;
 			for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)

@@ -370,7 +370,7 @@ namespace DreamCityGrammarVMPrivate
 		namespace Values = DreamCity::LotValues;
 		static const FName Marks[] = { Values::Over, Values::Walkway, Values::Bridges, Values::BridgeFloor, Values::Through, Values::Claimed, Values::Reserved,
 			Values::Landmark, Values::Field, Values::Hedge, Values::Wall, Values::Gate, Values::Opening, Values::Tower, Values::Flag, Values::Shops,
-			Values::Brand, Values::SignBand };
+			Values::Brand, Values::SignBand, Values::Advertising };
 		for (const FName& Mark : Marks)
 		{
 			if (Name == Mark)
@@ -816,6 +816,14 @@ namespace DreamCityGrammarVMPrivate
 		/** road.<Name>: what the piece of road says of itself. */
 		double RoadNumber(const FName Name, const FScope* Scope, const int32 Line, const int32 Column)
 		{
+			// How far the city lets the street advertise: its field where the scope lies, as field.Advertising reads it, and 0 --
+			// with nothing said -- where the city has no such field.
+			if (Section && !Grammar.bYard && Name == DreamCity::RoadValues::Advertising)
+			{
+				double Value = 0;
+				return Scope && Options.Fields && Options.Fields->Sample(DreamCity::Grammar::AdvertisingField, OnRoad(Scope->Geo.Frame.ToWorld(Scope->Geo.Size * 0.5)),
+					Section->Class, Section->Layer, Value) ? Value : 0.0;
+			}
 			// A yard grammar's yard.<name>, from the yard it dresses; a profile's road.*, corner.* or gore.*, from its piece.
 			const TMap<FName, double>* Values = Section ? &Section->Values : Grammar.bYard ? Options.Values : nullptr;
 			if (const double* Found = Values ? Values->Find(Name) : nullptr)
@@ -3390,15 +3398,15 @@ namespace DreamCityGrammarVMPrivate
 
 		/**
 		 * What a mesh or a point says for the city to settle its dressing by -- a mesh's Tags, a Footprint, a Stage, a Slide,
-		 * its Limits, a Rank -- evaluated in its scope, for each piece or point it lays to take with its identity and its ways; false where
-		 * it says none of it, which is nearly every terminal.
+		 * its Limits, a Rank, what it Takes -- evaluated in its scope, for each piece or point it lays to take with its identity
+		 * and its ways; false where it says none of it, which is nearly every terminal.
 		 */
 		bool SettleOf(const FDreamCityGrammarRule& Rule, FScope& Scope, FDreamCityGrammarSettle& Out)
 		{
 			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
 			const bool bPoint = Terminal.Kind == EDreamCityTerminalKind::Point;
 			if ((bPoint || Terminal.Tags.IsEmpty()) && Terminal.Footprint.IsEmpty() && Terminal.Stage == EDreamCitySettleStage::Unset
-				&& Terminal.Slide == INDEX_NONE && Terminal.Limits.IsEmpty() && Terminal.Rank == INDEX_NONE)
+				&& Terminal.Slide == INDEX_NONE && Terminal.Limits.IsEmpty() && Terminal.Rank == INDEX_NONE && Terminal.Takes.IsEmpty())
 			{
 				return false;
 			}
@@ -3419,6 +3427,7 @@ namespace DreamCityGrammarVMPrivate
 				Out.Slide = FMath::IsFinite(Given) ? FMath::Max(Given, 0.0) : 0.0;
 			}
 			Out.Limits = Terminal.Limits;
+			Out.Takes = Terminal.Takes;
 			if (Terminal.Rank != INDEX_NONE)
 			{
 				const double Given = Eval(Terminal.Rank, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
@@ -3526,6 +3535,9 @@ namespace DreamCityGrammarVMPrivate
 				Point.Size = Size;
 				Point.Word = Word;
 				Point.Material = Material;
+				Point.Ad = Terminal.Ad;
+				Point.AdBrand = Terminal.AdBrand;
+				Point.Lit = Terminal.Lit;
 				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
 				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);

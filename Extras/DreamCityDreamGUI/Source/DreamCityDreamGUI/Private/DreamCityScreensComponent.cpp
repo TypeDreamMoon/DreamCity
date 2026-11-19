@@ -27,20 +27,26 @@ UDreamCityScreensComponent::UDreamCityScreensComponent()
 
 void UDreamCityScreensComponent::Refresh(const FVector& View, const FVector& Facing)
 {
-	// The screens, in the city's space.
+	// The screens that have a page to show, and the page each shows, in the city's space.
 	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
 	const UDreamCityData* Data = Owner ? Owner->City.Get() : nullptr;
 	TArray<int32> Screens;
+	TArray<TSubclassOf<UDreamUserWidget>> Pages;
 	TArray<FVector> Faces;
 	TArray<FVector> Outs;
-	if (Data && !Widgets.IsEmpty())
+	if (Data && (!Widgets.IsEmpty() || !BrandWidgets.IsEmpty()))
 	{
 		for (int32 Index = 0; Index < Data->Points.Num(); ++Index)
 		{
 			const FDreamCityPoint& Point = Data->Points[Index];
-			if (Point.HasTag(DreamCity::PointTags::Screen) && Point.Size.X > 0.0 && Point.Size.Y > 0.0)
+			if (!Point.HasTag(DreamCity::PointTags::Screen) || Point.Size.X <= 0.0 || Point.Size.Y <= 0.0)
+			{
+				continue;
+			}
+			if (const TSubclassOf<UDreamUserWidget> Page = DreamCity::Screens::PageFor(Point, Data->Expansion, Widgets, BrandWidgets))
 			{
 				Screens.Add(Index);
+				Pages.Add(Page);
 				Faces.Add(Point.Location);
 				Outs.Add(Point.Forward);
 			}
@@ -61,10 +67,6 @@ void UDreamCityScreensComponent::Refresh(const FVector& View, const FVector& Fac
 	SlotOf.Init(INDEX_NONE, Chosen.Num());
 	TArray<bool> Taken;
 	Taken.Init(false, Pool.Num());
-	const auto PageOf = [this, Data](const int32 Point)
-	{
-		return Widgets[static_cast<int32>(GetTypeHash(Data->Points[Point].Id.Value) % static_cast<uint32>(Widgets.Num()))];
-	};
 	for (int32 Each = 0; Each < Chosen.Num(); ++Each)
 	{
 		const int32 Slot = Showing.Find(Screens[Chosen[Each].Screen]);
@@ -80,7 +82,7 @@ void UDreamCityScreensComponent::Refresh(const FVector& View, const FVector& Fac
 		{
 			continue;
 		}
-		const TSubclassOf<UDreamUserWidget> Page = PageOf(Screens[Chosen[Each].Screen]);
+		const TSubclassOf<UDreamUserWidget> Page = Pages[Chosen[Each].Screen];
 		int32 Free = INDEX_NONE;
 		for (int32 Slot = 0; Slot < Pool.Num(); ++Slot)
 		{
@@ -118,7 +120,7 @@ void UDreamCityScreensComponent::Refresh(const FVector& View, const FVector& Fac
 		const FDreamCityPoint& Screen = Data->Points[Point];
 		Showing[SlotOf[Each]] = Point;
 		Widget->SetWorldTransform(DreamCity::Screens::Placement(Screen.Location, Screen.Forward, 1.0 / Density) * CitySpace);
-		const TSubclassOf<UDreamUserWidget> Page = PageOf(Point);
+		const TSubclassOf<UDreamUserWidget> Page = Pages[Chosen[Each].Screen];
 		if (Widget->GetWidgetClass() != Page)
 		{
 			Widget->SetWidgetClass(Page);

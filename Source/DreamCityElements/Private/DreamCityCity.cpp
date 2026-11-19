@@ -1883,10 +1883,157 @@ namespace DreamCity
 		return Builder.Build();
 	}
 
-	FDreamCityLayout BuildCity(const FDreamCityDefinition& AsDrawn, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OutOrigins,
+	namespace
+	{
+		const TCHAR* FillKindName(const EDreamCityFillKind Kind)
+		{
+			switch (Kind)
+			{
+			case EDreamCityFillKind::Grid: return TEXT("grid");
+			case EDreamCityFillKind::Organic: return TEXT("organic");
+			case EDreamCityFillKind::Patchwork: return TEXT("patchwork");
+			case EDreamCityFillKind::Tensor: return TEXT("tensor");
+			case EDreamCityFillKind::Fields: return TEXT("fields");
+			case EDreamCityFillKind::Loop: return TEXT("loop");
+			default: return TEXT("no");
+			}
+		}
+
+		/**
+		 * Where a road of the layout came from, in words: drawn in the .dct -- its name there and its line -- a small road
+		 * drawn by hand, a roundabout's ring, laid by a district's fill or a patch's -- which kind, and whether as its
+		 * infill -- a street a fill laid along a landmark's ground, or made by the layout itself.
+		 */
+		class FRoadOrigins
+		{
+		public:
+			FRoadOrigins(const FDreamCityLayout& InLayout, const FDreamCityDefinition& InDefinition, const FDreamCityOrigins& InOrigins)
+				: Layout(InLayout)
+				, Definition(InDefinition)
+				, Origins(InOrigins)
+			{
+				for (const FDreamCityKeptStreet& Street : Layout.Filled)
+				{
+					Filled.Add(Street.Id, &Street);
+				}
+				for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
+				{
+					Landmarks.Add(LandmarkId(Layout.City, Landmark.Name), Landmark.Name);
+				}
+				for (int32 District = 0; District < Definition.Districts.Num(); ++District)
+				{
+					for (const int32 Patch : Definition.Districts[District].PatchDistricts)
+					{
+						PatchOf.Add(Patch, District);
+					}
+				}
+				for (const TPair<FGuid, FString>& Name : Definition.DrawnNames)
+				{
+					SmallRoads.Add(Kept::DrawnId(Name.Key), &Name.Value);
+				}
+				for (const FDreamCityRoundaboutDefinition& Roundabout : Definition.Roundabouts)
+				{
+					Rings.Add(ParentEdgeId(SourceId(RoundaboutSource(Roundabout.Name))), Roundabout.Name);
+				}
+			}
+
+			FString Of(const int32 SubEdge) const
+			{
+				const FDreamCityNetwork& Network = Layout.Network;
+				if (!Network.SubEdges.IsValidIndex(SubEdge) || !Network.ParentEdges.IsValidIndex(Network.SubEdges[SubEdge].ParentIndex))
+				{
+					return TEXT("a road of nothing known");
+				}
+				const FDreamCityParentEdge& Parent = Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex];
+				const FString What = Parent.Kind != EDreamCityRoadKind::Road ? FString(TEXT("an edge")) : Parent.Class.IsNone() ? FString(TEXT("a road"))
+					: FString::Printf(TEXT("a road of class %s"), *Parent.Class.ToString());
+				if (const FGuid* Whole = Origins.Drawn.Find(Parent.Id))
+				{
+					const FString* Name = Definition.DrawnNames.Find(*Whole);
+					const FDreamCitySourcePosition At = Definition.DrawnAt.FindRef(*Whole);
+					return FString::Printf(TEXT("%s drawn as %s%s"), *What, Name ? **Name : TEXT("one of the definition's roads"),
+						At.IsSet() ? *FString::Printf(TEXT(" (line %d)"), At.Line) : TEXT(""));
+				}
+				if (const FName* Ring = Rings.Find(Parent.Id))
+				{
+					return FString::Printf(TEXT("%s, the ring of roundabout %s"), *What, *Ring->ToString());
+				}
+				const FDreamCityKeptStreet* const* Street = Filled.Find(Parent.Id);
+				if (Street && (*Street)->bDrawn)
+				{
+					const FString* const* Name = SmallRoads.Find(Parent.Id);
+					return FString::Printf(TEXT("%s drawn by hand as the small road %s"), *What, Name ? ***Name : TEXT("of a spline"));
+				}
+				if (const int32* District = Origins.Laid.Find(Parent.Id))
+				{
+					const FDreamCityDistrictRules& Rules = Definition.Districts[*District];
+					const int32* Patchwork = PatchOf.Find(*District);
+					const FString Who = Patchwork ? FString::Printf(TEXT("patch %s of %s"), *Rules.Name.ToString(), *Definition.Districts[*Patchwork].Name.ToString())
+						: FString::Printf(TEXT("district %s"), *Rules.Name.ToString());
+					if (Street && (*Street)->Along.IsValid())
+					{
+						const FName* Landmark = Landmarks.Find((*Street)->Along);
+						return FString::Printf(TEXT("%s laid by %s's fill along %s"), *What, *Who,
+							Landmark ? *FString::Printf(TEXT("landmark %s's ground"), *Landmark->ToString()) : TEXT("what its block keeps clear"));
+					}
+					const bool bInfill = Street && (*Street)->Pass == 2;
+					return FString::Printf(TEXT("%s laid by %s's %s %s"), *What, *Who, FillKindName(bInfill ? Rules.Infill.Kind : Rules.Fill.Kind), bInfill ? TEXT("infill") : TEXT("fill"));
+				}
+				return FString::Printf(TEXT("%s made by the layout itself, drawn by nothing and laid by no fill"), *What);
+			}
+
+		private:
+			const FDreamCityLayout& Layout;
+			const FDreamCityDefinition& Definition;
+			const FDreamCityOrigins& Origins;
+			TMap<FDreamCityId, const FDreamCityKeptStreet*> Filled;
+			TMap<FDreamCityId, FName> Landmarks;
+			TMap<int32, int32> PatchOf;
+			TMap<FDreamCityId, const FString*> SmallRoads;
+			TMap<FDreamCityId, FName> Rings;
+		};
+
+		/** Each road a DCT5209 names, and each road of a junction it names, said where it came from; and the road a stop a DCT5706
+		 *  says stands by. */
+		void SayWhereTheyCameFrom(FDreamCityLayout& Layout, const FDreamCityDefinition& Definition, const FDreamCityOrigins& Origins)
+		{
+			const FRoadOrigins Where(Layout, Definition, Origins);
+			for (FDreamCityDiagnostic& Diagnostic : Layout.Diagnostics)
+			{
+				if (const int32 Stood = Diagnostic.Code == TEXT("DCT5706") && Diagnostic.Ids.Num() >= 1 ? Layout.Network.FindSubEdge(Diagnostic.Ids[0]) : INDEX_NONE; Stood != INDEX_NONE)
+				{
+					Diagnostic.Message += FString::Printf(TEXT(" Its road is %s."), *Where.Of(Stood));
+					continue;
+				}
+				const int32 Road = Diagnostic.Code == TEXT("DCT5209") && Diagnostic.Ids.Num() >= 2 ? Layout.Network.FindSubEdge(Diagnostic.Ids[0]) : INDEX_NONE;
+				if (Road == INDEX_NONE)
+				{
+					continue;
+				}
+				if (const int32 Other = Layout.Network.FindSubEdge(Diagnostic.Ids[1]); Other != INDEX_NONE)
+				{
+					Diagnostic.Message += FString::Printf(TEXT(" The one is %s; the other is %s."), *Where.Of(Road), *Where.Of(Other));
+				}
+				else if (const int32 Node = Layout.Network.FindNode(Diagnostic.Ids[1]); Node != INDEX_NONE)
+				{
+					TArray<FString> Ways;
+					for (const FDreamCityNodeLink& Link : Layout.Network.Nodes[Node].Links)
+					{
+						Ways.AddUnique(Where.Of(Link.SubEdge));
+					}
+					Diagnostic.Message += FString::Printf(TEXT(" The road is %s. The junction's roads: %s."), *Where.Of(Road), *FString::Join(Ways, TEXT("; ")));
+				}
+			}
+		}
+	}
+
+	FDreamCityLayout BuildCity(const FDreamCityDefinition& AsDrawn, FDreamCityPCGRunner* Runner, FDreamCityOrigins* OriginsAsked,
 		TFunction<double(const FDreamCityLot&)> LotBaseZ, FDreamCityLotCache* LotCache, FDreamCityLayoutCache* LayoutCache)
 	{
 		using namespace DreamCityCityPrivate;
+		// What its roads and blocks come from, noted whether or not the caller asks: what a warning says of its roads reads it.
+		FDreamCityOrigins OwnOrigins;
+		FDreamCityOrigins* const OutOrigins = OriginsAsked ? OriginsAsked : &OwnOrigins;
 		// The points the city is drawn with, to a micron: what lies finer is the last bits of how a point was drawn or
 		// moved, and nothing laid out turns on it.
 		const FDreamCityDefinition Definition = SettledToMicron(AsDrawn);
@@ -3779,6 +3926,7 @@ namespace DreamCity
 		Layout.Filled = MoveTemp(FilledStreets);
 		Layout.FilledAreas = MoveTemp(FilledAreas);
 		Layout.Diagnostics.Append(MoveTemp(KeptSaid));
+		SayWhereTheyCameFrom(Layout, Definition, *OutOrigins);
 		return Layout;
 	}
 }

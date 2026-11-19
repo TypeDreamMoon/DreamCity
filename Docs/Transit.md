@@ -92,6 +92,7 @@ its line from its start (`25%`) or a distance along it (`50m`), `Near` the point
 | `DCT5703` | Warning | a station is asked for more than 50 m from its line |
 | `DCT5704` | Warning | a line is shorter than a platform of its class: its stations stand at its middle |
 | `DCT5705` | Warning | a road crosses a station's platforms on the ground: move the station or the road |
+| `DCT5706` | Warning | a bus or tram stop stands by the other kerb of its road than it is drawn by, more than 6 m along its road from where it is drawn, or drawn on no road, beyond its road's sidewalk from there: no round of its line runs by its kerb, or its road runs one way by the other; its road between two junctions is too short for a vehicle to stand where it is drawn; or it is drawn by or in a junction, or off the roads. Said with how far from where it is drawn its vehicle's front stands, by which kerb of which road, and where to draw it to stand there |
 
 ## Baked
 
@@ -247,7 +248,8 @@ for the kiosk has none. A line on the ground has none: its stairs are level with
 
 Baked (`DreamCity::BakeLifts`), a raised station's shaft is glass from the street to 3 m over the bridge (`LiftHeadroom`),
 a post at each corner and a roof; an underground one's kiosk is glass 3 m high, roofed, its shaft walled down through the
-ground to over the passage's ceiling. Each lift is one walkway of kind `Lift`, from the sidewalk by its door -- the street's,
+ground to over the passage's ceiling. The glass is a surface of the kind `LiftGlass` (`MI_LiftGlass`): the street kit's
+`Pane`, pale by day and dark at night, nothing lit behind it as a bridge's glazing is. Each lift is one walkway of kind `Lift`, from the sidewalk by its door -- the street's,
 parted there, never a way on foot's -- in at the door, up or down the middle of the shaft, and out at its way's end:
 walked either way, at `EscalatorCost` of its length and `LiftWait` (15 m) more, so people take it where it saves a long way
 round, not before the stair or the escalator beside it. Someone in it stands, carried at `LiftSpeed` (1.5 m/s). A lift is
@@ -310,14 +312,38 @@ traffic keeps right, that is clockwise -- the lanes by that kerb run so -- and l
 the shortest way they can to each next stop, through side streets if they must. A line's name is one of the transit's: two lines of a name are an error.
 
 **Laid out** (`DreamCity::Lines::PlanLines`, `DreamCityLines.h`), after the traffic: each stop stands by the lane by the kerb
--- a bus lane, where its road has one -- of one of the roads near where it is drawn, within 30 m, on the ground where one is
-near: of the nearest six, each road each way, the one that makes the whole round shortest, each metre off where it is
-drawn counting three -- so a line drawn along an avenue keeps to it, and does not turn into a side street for a stop; a vehicle stands there with its front abreast of where it is
-drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than 20 m; on a lane too short
-for both, with its back 3 m past the lane's start, clear of the crossing there, as far as its stop line lets it. People wait for it
+-- a bus lane, where its road has one -- of the road it is drawn on, by the kerb of the side it is drawn on. It is drawn on
+a road where it lies on its carriageway or a sidewalk -- within its half width and a sidewalk of its middle -- beside a
+lane of it by the kerb, not before that lane's start nor past its end; on two, on the one on the ground, else the one whose
+middle is nearer. It stands by that road whatever its line's round, so a line whose stops are drawn on an avenue's
+sidewalks keeps to the avenue and turns into no side street for a stop, however much shorter its round would be, and a stop
+drawn on a side street's sidewalk stands by the side street
+(`DreamCity.Traffic.Lines.AStopDrawnOnARoadStandsByItAndByTheKerbItIsDrawnBy`, `DreamCity.Traffic.Lines.AStopKeepsToItsLinesRoad`).
+It stands by the kerb of the side it is drawn on wherever a round of its line runs so, the round the longer for it if it
+must be -- a line listed the other way round from its kerbs' lanes goes round again for each stop
+(`DreamCity.Traffic.Lines.AStopKeepsTheKerbItIsDrawnByThoughTheRoundBeLonger`) -- and by the other only where none does, or
+where its road's traffic runs one way, by the other kerb, said
+(`DreamCity.Traffic.Lines.AStopStandsByTheOtherKerbOnlyWhereItsOwnHasNoLaneAndSaysSo`). A stop drawn on no road -- in a
+junction, past a lane's end, off the roads -- stands by one of the roads near it, within 30 m, on the ground where one is
+near: of the nearest six, each road each way, the one that makes the whole round shortest, each metre its vehicle's front
+stands from where it is drawn counting three
+(`DreamCity.Traffic.Lines.AStopDrawnOnNoRoadStandsWhereItsVehiclesFrontIsNearest`). A vehicle stands there with its front
+abreast of where it is drawn, no nearer its lane's start than 25 m nor its end -- its stop line, where it has one -- than
+20 m; on a lane too short for both, with its back 3 m past the lane's start, clear of the crossing there, as far as its
+stop line lets it. One standing by the other kerb than it is drawn by, or more than half its stretch (6 m) along its road
+from where it is drawn, or drawn on no road and standing beyond its road's sidewalk from there, is said, `DCT5706`: how far
+its vehicle's front stands from where it is drawn, in a straight line, and where; by which kerb -- north, east, south or
+west -- of which road, named as `DCT5209` names a road (Roads.md); why -- drawn on no road, drawn by a kerb no round runs by
+or no lane, its road between two junctions shorter than the 45 m those want, or it drawn within 25 m of its lane's start,
+within 20 m of its end, or past it in the junction there -- and where to draw it: on the sidewalk of the road and the side
+it stands by, about where its front stands, or on a longer stretch. Drawn there, it stands there and nothing is said
+(`DreamCity.Traffic.Lines.AStopStandingFarFromWhereItIsDrawnIsSaid`). People wait for it
 on the sidewalk beside its doors, 1.2 m in from the kerb or halfway across a narrower sidewalk. The way from each stop to the
 next is the shortest along the lanes and through the junctions: a bus moves over to the lane beside its own where it must --
-to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further; a tram never
+to turn across, from the innermost lane -- on a lane 40 m long or more, each move counting as 15 m further, and only going on:
+moved over and back again it is no nearer the lane's start than where it moved over, so from a stop to one behind it on the
+same lane it goes on round, never back along the lane
+(`DreamCity.Traffic.Lines.FromItsLastStopALineGoesRoundTheBlockNeverBackAlongTheLane`); a tram never
 moves over, and keeps to the lanes its rails are laid along. Each line's stops (`FDreamCityLineStop`: its lane, how far
 along it, where people wait) and the way from each to the next (`FDreamCityLineLeg`: the tracks taken, numbered as the lane
 graph numbers them) are baked with the traffic (`FDreamCityTraffic::Lines`). A stop near no road is said, `DCT5510`, and
@@ -337,8 +363,14 @@ wide 2.5 cm over the carriageway as it lies, across a slope as well as along it,
 **Its stops.** Each stop is a place people go to, tagged `stop`, where they wait, facing the road; its identity the stop's,
 `H(Station, city, "stop", line, name)`. Where its line names a profile, `Stop = BusStop`, each of its stops is dressed with it
 on the stretch of sidewalk it takes: from the street line to the kerb, 12 m long, ending abreast of where a vehicle's front
-stands (`DreamCity::StopPiece`, `DreamCityStreetProfiles.h`); and nothing the road's own profile stands there is kept --
-a lamp, a tree, a bench and what stands with each are left out as the city settles its dressing (`City.md`, Settling). A name a city's imports hold no
+stands (`DreamCity::StopPiece`, `DreamCityStreetProfiles.h`); and of what the road's own profile stands there, a city's
+table leaves out what its `Stop` zone keeps off, an anchor kept all the same -- the library's tables keep the street's lamps
+where they were laid, and a tree, a bench and a bin -- and the built-in table keeps nothing: a lamp, a tree, a bench and what
+stands with each are left out as the city settles its dressing (`City.md`, Settling). A stop takes no lamp away but the one in front of its
+shelter's opening, and that one only where the shelter has no room else: the shelter slides along the kerb, 4 m either way,
+to where no lamp stands on its way on board -- from its open side to half a metre past the kerb -- and where the lamps stand
+too close for that, stands where one alone does, the nearest such place, and that one is left out, said (`Grammar.md`, the
+library's bus stop; `DreamCity.Library.Stops.AShelterSlidesClearOfTheLampsOnTheKerbOrTakesTheOneInItsWay`). A name a city's imports hold no
 street profile of is an error. The library's `BusStop` stands a sign on its pole by the kerb a little behind where a
 vehicle's front stands, the line's title written on both faces of its plate, and on a sidewalk 4 m wide or more a shelter
 by the kerb, in the zone the street's furniture stands in, as New York sites one: open to the road 1.07 m back from the

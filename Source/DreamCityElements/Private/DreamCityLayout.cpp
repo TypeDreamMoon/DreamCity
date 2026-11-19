@@ -158,6 +158,11 @@ namespace DreamCityLayoutPrivate
 			DreamCity::RemoveSubEdges(Layout.Network, Overlapping);
 			DreamCityLayoutPrivate::ForgetGone(Layout, TSet<FDreamCityId>());
 		}
+		// Once the streets stand as they will: two roads that do not meet lying on each other, which no junction says.
+		if (Input.bShapeStreets)
+		{
+			DreamCity::SayRoadsLyingOnEachOther(Layout.Network, Layout.Streets, Layout.Diagnostics);
+		}
 		return true;
 	}
 }

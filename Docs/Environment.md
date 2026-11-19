@@ -59,11 +59,49 @@ nothing a bake keeps changes with it, and with all three at 0 every step is a le
 the pixel. A puddle spreads only where the dressing laid one -- the library's streets lay them in a gutter where the road lies
 level and the ward is let go (`Library/grammars/Wards.dcg`) -- and none is laid unseen for rain to show.
 
-DreamCity sets none of it of its own and needs no weather of its own: a game's weather sets the collection's three parameters,
-by these names, in its world -- as `UDreamCityWeatherLibrary::SetWeather` does, in Blueprint too, and the console's
-`DreamCity.Weather <Wetness> [Snow] [Puddles]` (`DreamCity.Weather.AWorldsWeatherIsSetInTheCollectionFromCodeAndTheConsole`).
-Each parameter keeps its identity in the collection however often the library's materials are made again, so the masters read
-it by that (`DreamCity.Weather.TheLibrarysMastersReadTheWeatherByItsIdentities`).
+**Driving it from a weather of your own.** DreamCity sets none of it of its own, needs no weather of its own and depends on no
+weather plugin: it only reads the collection. A game's weather -- its own system, or another plugin -- sets the collection's
+three scalars, by these names, in its world, each 0 to 1 (a value outside that is held to it), as often as it likes: every frame
+as rain sets in and dries off, or once. `UDreamCityWeatherLibrary::SetWeather` does just that, in Blueprint too, and so does the
+console's `DreamCity.Weather <Wetness> [Snow] [Puddles]`; setting the collection's parameters directly, as any material parameter
+collection's are set (`UKismetMaterialLibrary::SetScalarParameterValue`), is the same
+(`DreamCity.Weather.AWorldsWeatherIsSetInTheCollectionFromCodeAndTheConsole`). Each parameter keeps its identity in the
+collection however often the library's materials are made again, and is read by that.
+
+**The weather on materials of your own: `MF_DreamCityWeather`.** The weather is worked out in one place, the material function
+`/DreamCity/Materials/MF_DreamCityWeather`, which reads the collection's three by their identities
+(`DreamCity.Weather.TheWeathersFunctionReadsItByItsIdentitiesForAnyMaterial`). The library's masters -- `M_Surface`,
+`M_RoofTiles`, the decals' and the paint's -- take it from there and read none of it themselves, the surfaces keeping their
+own `WetDarken`, `SnowColour` and the rest as parameters for their instances to change
+(`DreamCity.Weather.TheLibrarysMastersTakeTheWeatherFromItsFunctionAlone`); a material of a pack's own, a landscape's or a
+ground's of another pack, is wet, snowy and flooded the same by putting it between what it has and the material's outputs.
+Every input has what it is when nothing is given, so a colour is all it needs.
+
+| It takes | When not given | |
+| --- | --- | --- |
+| `BaseColor` | grey | the colour before the weather |
+| `Roughness` | 0.5 | the roughness before the weather |
+| `Normal` | (0, 0, 1) | the normal in tangent space, a normal map's: flattened under a film of water and under snow |
+| `SurfaceNormal` | the vertex normal | which way the surface faces, in the world: what faces up takes all of it, a wall half the wet, what faces down none, and snow lies only where it is flat enough |
+| `Weathered` | 1 | how much of the weather the surface takes, 0 to 1: give it 0 indoors, under a roof, for water |
+| `PuddleMask` | 0 | how low the point lies, 0 to 1, for water to stand in: where it is above 1 - `Puddles` water stands, wet through and as smooth as a film, filling in over a tenth of the way -- 1, the first to fill; 0, never. Unless given it is 0 everywhere and water stands only in the city's puddle decals; a weather of your own may give it, a texture of the hollows of a ground or a noise over the world |
+| `Rise`, `Rel` | none | how high a piece's origin stands over its ground and the point from that origin, cm, for snow to lie sooner at its foot: the library's masters give a kit piece's (its custom data 4); leave them be |
+| `WetDarken`, `WetRoughness`, `FilmRoughness` | 0.6, 0.6, 0.06 | how dark and how rough it is wet through, of its colour and roughness, and how rough a film of water is |
+| `SnowColour`, `SnowRoughness`, `SnowFoot` | (0.86, 0.88, 0.92), 0.7, 0.35 | the snow, and how much sooner it lies at a piece's foot |
+
+| It gives | |
+| --- | --- |
+| `BaseColor`, `Roughness`, `Normal` | the three under the weather, for the material's outputs |
+| `Wet`, `Snow`, `Film` | how wet the point is, how much snow lies on it and how much of a film of water, or standing water, each 0 to 1, for a material that does its own with them -- the decals and the paint take these, as they lie on flat ground |
+| `Puddles` | how far the city's puddles have spread, 0 to 1, for a puddle's decal |
+
+With all three of the collection's at 0 -- and `PuddleMask` 0 -- what it is given it gives back, to the bit. The least of it:
+
+```text
+Texture (colour) -- MF_DreamCityWeather.BaseColor   MF_DreamCityWeather.BaseColor -- Base Color
+Texture (rough)  -- MF_DreamCityWeather.Roughness   MF_DreamCityWeather.Roughness -- Roughness
+Texture (normal) -- MF_DreamCityWeather.Normal      MF_DreamCityWeather.Normal    -- Normal
+```
 
 ## The landscape under it: Write To Landscape
 
@@ -128,14 +166,15 @@ gives -- so the windows are lit by the same hour.
 **How much light, and whose.** What a city gives at night is measured as the light it sends out, lumens: of each face lit at
 night, pi times its glow -- read as a luminance, nits -- times its area, the share of it lit at the hour (a window as the hour
 and what it is for say, `Kits.md`, Lit windows; anything else its material's `NightShare`) and the city's factor for what it
-is (`Runtime.md`, By night); and of each light the night stands, what its cone sends down of its candelas times the
+is (`Runtime.md`, By night) -- a screen, a shelter's lightbox and an advertisement's picture its `AtNight` as a shop's,
+lit, as all of the library's are, at ten; and of each light the night stands, what its cone sends down of its candelas times the
 city's factor -- every street lamp's and every light over a shop's front, as if all of them stood. Each shines straight
 down, full within `InnerConeAngle` and fading as the engine fades a spot light -- the square of how far it is between the
 two cones' cosines -- to none at `OuterConeAngle`, so it sends out 2 pi (1 - cos inner + (cos inner - cos outer) / 3)
 times its candelas (`DreamCity::Night::SpotFlux`): a street lamp some 2340 lumens, at 2700 candelas and 20 and 45 degrees,
 where one as bright every way would send out 4 pi times its candelas, some 14 times as much. Counted so, at ten at night
-and each factor 1, the street lamps give 19% of the island's light and 22% of the night town's shopping street's (`@dreamcity/cities/Night`), and the
-shops and their signs more than the windows in both (2.7 against 0.8 million lumens, and 0.50 against 0.19); in the night
+and each factor 1, the street lamps give 20% of the island's light and 22% of the night town's shopping street's (`@dreamcity/cities/Night`), and the
+shops and their signs more than the windows in both (2.4 against 0.8 million lumens, and 0.50 against 0.19); in the night
 town's homes, as in homes anywhere, the street lamps give most of it, 60%
 (`DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights`). It is a measure of the share of each, not of how
 bright any of it looks: the lights stand as bright as lamps are, while the faces' glows are set for the view -- luminances

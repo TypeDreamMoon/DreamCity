@@ -62,7 +62,8 @@ struct FDreamCityPlacedPiece
 };
 
 /** The words written on one sign: triangles, three corners each, wound out, world space, and their flat corners as texture
- *  coordinates, in what they are drawn in. */
+ *  coordinates, in what they are drawn in -- or, where its city's atlas of words has them (DreamCity::Words), one quad of
+ *  two, each corner's texture coordinates where it falls in the word's cell (DreamCity::Words::LocalAt). */
 struct FDreamCityLetters
 {
 	FString Material;
@@ -71,16 +72,63 @@ struct FDreamCityLetters
 	/** A brand's letters, their colour, sRGB, given their corners for their material to paint and light them in; none for
 	 *  others, drawn as their material is. */
 	TOptional<FColor> Colour;
+	/** A quad of the atlas: the word's cell, its top-left corner and its size as fractions of the atlas, the second and third
+	 *  texture coordinates of every corner. */
+	TOptional<FVector4f> Cell;
+};
+
+/** The picture an ad's face shows (DreamCity::Adverts): of the city's adverts tables (FDreamCityExpansion::Adverts) the table,
+ *  of its ads the ad, of the ad's versions the one; none where no picture fits the face. */
+struct FDreamCityAdPick
+{
+	int32 Table = INDEX_NONE;
+	int32 Ad = INDEX_NONE;
+	int32 Version = INDEX_NONE;
+
+	bool IsSet() const
+	{
+		return Table != INDEX_NONE;
+	}
+};
+
+/** One ad's face drawn (DreamCity::Adverts::Draw): its picture, two triangles in its atlas's material just in front of the
+ *  face, and its brand's words over it. */
+struct FDreamCityAdvert
+{
+	FDreamCityAdPick Pick;
+	/** The picture's material: its atlas's, for how the face is lit (DreamCity::Adverts::MaterialOf). */
+	FString Material;
+	/** Three corners a triangle, wound out, world space. */
+	TArray<FVector> Corners;
+	/** Each corner's place on the picture, cm -- 100 its whole width or height -- from its top left: of the picture, the part
+	 *  the face shows, its middle, as much of it as the face's proportions hold. */
+	TArray<FVector2D> UVs;
+	/** Every corner's second texture coordinates: the cell of the version shown and of the one a face that turns turns to. */
+	FVector2f Cells = FVector2f::ZeroVector;
+	/** Every corner's third: how many cells across a version takes, and a random of the face's own, 0 to 1. */
+	FVector2f Span = FVector2f::ZeroVector;
+	/** Its brand's words, in its brand's face and its ad's ink; no corners where it has none, or where its city's atlas of
+	 *  words draws them. */
+	FDreamCityLetters Words;
+	/** Its city lays its words in an atlas (DreamCity::Words): every corner also keeps where it falls in its word's cell, 0 to
+	 *  1 across and down it -- -1 where it has no word drawn so -- its fourth texture coordinates; the cell's top-left corner
+	 *  and size as fractions of the atlas, its fifth and sixth; and the ad's ink, sRGB, its colour. */
+	bool bWordsLaid = false;
+	TArray<FVector2f> WordUVs;
+	FVector4f WordCell = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+	FColor Ink = FColor::White;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
- *  polygons as the grammar made them; the words on its signs (DreamCity::LetterSigns). */
+ *  polygons as the grammar made them; the words on its signs (DreamCity::LetterSigns); the pictures on its ads' faces
+ *  (DreamCity::Adverts::AdvertSigns). */
 struct FDreamCityBuilding
 {
 	FDreamCityId Lot;
 	TArray<FDreamCityPlacedPiece> Pieces;
 	TArray<FDreamCityGrammarPolygon> Polygons;
 	TArray<FDreamCityLetters> Letters;
+	TArray<FDreamCityAdvert> Adverts;
 	TArray<FDreamCityDiagnostic> Diagnostics;
 };
 
@@ -119,19 +167,20 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	{
 	}
 
-	/** Its polygons, then the words on its signs, then its pieces: each the triangles MadeOf gives it, where it gives some,
-	 *  else an instance. */
+	/** Its polygons, then the words on its signs, then the pictures on its ads' faces, then its pieces: each the triangles
+	 *  MadeOf gives it, where it gives some, else an instance. */
 	void Add(const FDreamCityBuilding& Building);
 
 	/** The words on signs, each into the surface of its material. */
 	void AddLetters(TConstArrayView<FDreamCityLetters> Letters);
 
+	/** The pictures on ads' faces, each into the surface of its material, every corner its cells and span as its second and
+	 *  third texture coordinates; then their words. */
+	void AddAdverts(TConstArrayView<FDreamCityAdvert> Adverts);
+
 	/** A polygon into the surface of its material; one drawn in a mesh's material loads the mesh to find it. */
 	void AddPolygon(const FDreamCityGrammarPolygon& Polygon);
 	void AddPiece(const FDreamCityPlacedPiece& Piece, const FDreamCityId& Lot);
-
-	/** Triangles into the surface of a material, three corners each, wound out (FDreamCitySurfaceMesh::AddTriangles). */
-	void AddTriangles(const FString& Material, TConstArrayView<FVector> Corners, TConstArrayView<FVector2D> CornerUVs);
 
 	/**
 	 * What another target gathered, after what this one has: each of its surfaces into the surface of its material, each
@@ -148,7 +197,7 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 	void AddMeshTriangles(const FString& Material, const FDreamCitySurfaceLayout& Layout, TConstArrayView<FDreamCityMeshCorner> Corners);
 
 private:
-	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout());
+	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout(), bool bLetters = false);
 	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown);
 
 	TMap<FString, int32> SurfaceOf;
@@ -201,12 +250,25 @@ namespace DreamCity
 	 * The words on a lot's signs: at each point its grammar marked "sign" (DreamCity::Grammar::SignTag), SignWord of Words for
 	 * the point's Word, written on a face as big as its Size, upright, facing its way (DreamCity::Lettering::StandSign), in its
 	 * Material or SignLettersMaterial. A lot whose shops are of a brand of Brands (DreamCity::Brands) writes the brand's word
-	 * on every sign instead, in its face -- Droid Sans Fallback where the face has no glyph for all of it -- and its colour,
+	 * on every sign instead, in its face -- what the face has no glyph for in Droid Sans Fallback -- and its colour,
 	 * in its Material or BrandLettersMaterial. A sign of no size, or with no words to write, has none. Characters the font has
-	 * no glyph for are gathered in OutMissing.
+	 * no glyph for are gathered in OutMissing. A sign whose word, in its face, along a line or upright as the sign writes it, is
+	 * one of Cells -- its city's atlas of words -- is a quad of its cell, as big as the word is written, cut to the sign's face.
+	 * A word along a line is written by its line among Shaped where it has one, as the engine shaped it
+	 * (DreamCity::Lettering::ShapeWithEngine).
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
-		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr);
+		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(),
+		TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
+
+	/** The words LetterSigns writes on a lot's signs, each in its face and along a line or upright as the sign writes it, added
+	 *  to Out: what its city's atlas of words is drawn of; and, to OutMaterials, each with what it is drawn in. */
+	DREAMCITYELEMENTS_API void SignWordsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
+		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials = nullptr);
+
+	/** Signs' quads and ads' pictures that read their words from their city's atlas drawn in the city's own children of their
+	 *  materials (FDreamCityExpansion::WordMaterials): the rest as they are. */
+	DREAMCITYELEMENTS_API void UseWordMaterials(TArrayView<FDreamCityLetters> Letters, TArrayView<FDreamCityAdvert> Adverts, TConstArrayView<FDreamCityWordMaterial> Materials);
 
 	/**
 	 * A lot's building made from what its city's asset keeps: expanded with the grammar it names and that grammar's kit,

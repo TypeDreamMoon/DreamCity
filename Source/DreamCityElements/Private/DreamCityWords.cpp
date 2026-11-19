@@ -1,0 +1,560 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityWords.h"
+
+#include "Async/ParallelFor.h"
+#include "DreamCityLettering.h"
+#include "HAL/FileManager.h"
+#include "Hash/CityHash.h"
+#include "Misc/FileHelper.h"
+#include "Misc/PackageName.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeLock.h"
+
+namespace DreamCityWordsPrivate
+{
+	using namespace DreamCity::Words;
+
+	/** Far enough that nothing in a cell is farther, squared. */
+	constexpr float Far = 1.0e20f;
+
+	/**
+	 * The squared distance of each of N samples to the nearest of those whose F is 0, along a line: the lower envelope of
+	 * parabolas rooted at each sample (Felzenszwalb and Huttenlocher, Distance Transforms of Sampled Functions).
+	 */
+	void Line(const float* F, float* D, const int32 N, int32* V, float* Z)
+	{
+		int32 K = 0;
+		V[0] = 0;
+		Z[0] = -Far;
+		Z[1] = Far;
+		for (int32 Q = 1; Q < N; ++Q)
+		{
+			float S = ((F[Q] + Q * Q) - (F[V[K]] + V[K] * V[K])) / (2.0f * Q - 2.0f * V[K]);
+			while (S <= Z[K])
+			{
+				--K;
+				S = ((F[Q] + Q * Q) - (F[V[K]] + V[K] * V[K])) / (2.0f * Q - 2.0f * V[K]);
+			}
+			++K;
+			V[K] = Q;
+			Z[K] = S;
+			Z[K + 1] = Far;
+		}
+		K = 0;
+		for (int32 Q = 0; Q < N; ++Q)
+		{
+			while (Z[K + 1] < Q)
+			{
+				++K;
+			}
+			D[Q] = (Q - V[K]) * (Q - V[K]) + F[V[K]];
+		}
+	}
+
+	/** The squared distance of each sample of a grid W by H to the nearest whose Seed is set, exact: down the columns,
+	 *  then along the rows. */
+	TArray<float> Distances(const TArray<bool>& Seed, const int32 W, const int32 H)
+	{
+		TArray<float> Grid;
+		Grid.SetNumUninitialized(W * H);
+		for (int32 Index = 0; Index < W * H; ++Index)
+		{
+			Grid[Index] = Seed[Index] ? 0.0f : Far;
+		}
+		const int32 Most = FMath::Max(W, H);
+		TArray<float> F;
+		TArray<float> D;
+		TArray<int32> V;
+		TArray<float> Z;
+		F.SetNumUninitialized(Most);
+		D.SetNumUninitialized(Most);
+		V.SetNumUninitialized(Most);
+		Z.SetNumUninitialized(Most + 1);
+		for (int32 X = 0; X < W; ++X)
+		{
+			for (int32 Y = 0; Y < H; ++Y)
+			{
+				F[Y] = Grid[Y * W + X];
+			}
+			Line(F.GetData(), D.GetData(), H, V.GetData(), Z.GetData());
+			for (int32 Y = 0; Y < H; ++Y)
+			{
+				Grid[Y * W + X] = D[Y];
+			}
+		}
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			Line(Grid.GetData() + Y * W, D.GetData(), W, V.GetData(), Z.GetData());
+			FMemory::Memcpy(Grid.GetData() + Y * W, D.GetData(), W * sizeof(float));
+		}
+		return Grid;
+	}
+
+	/** Which samples of a grid W by H an outline fills -- its rings in ShapeSign's units, the grid's middle at the origin, Y
+	 *  up, a sample PerUnit to the unit -- each sample at its middle, where the rings wind round it: row by row, where each
+	 *  piece of a ring crosses the row, from its lower end to just short of its upper one. */
+	TArray<bool> Covered(TConstArrayView<TArray<FVector2D>> Rings, const int32 W, const int32 H, const double PerUnit)
+	{
+		TArray<bool> Inside;
+		Inside.SetNumZeroed(W * H);
+		const auto ToGrid = [W, H, PerUnit](const FVector2D& At) { return FVector2D(At.X * PerUnit + W * 0.5, H * 0.5 - At.Y * PerUnit); };
+		// Each row's crossings: where along it, and which way the ring winds there.
+		TArray<TArray<TPair<double, int32>>> Rows;
+		Rows.SetNum(H);
+		for (const TArray<FVector2D>& Ring : Rings)
+		{
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				const FVector2D A = ToGrid(Ring[Index]);
+				const FVector2D B = ToGrid(Ring[(Index + 1) % Ring.Num()]);
+				if (A.Y == B.Y)
+				{
+					continue;
+				}
+				const double Low = FMath::Min(A.Y, B.Y);
+				const double High = FMath::Max(A.Y, B.Y);
+				const int32 First = FMath::Max(FMath::CeilToInt32(Low - 0.5), 0);
+				const int32 Last = FMath::Min(FMath::CeilToInt32(High - 0.5) - 1, H - 1);
+				const int32 Way = B.Y > A.Y ? 1 : -1;
+				for (int32 Y = First; Y <= Last; ++Y)
+				{
+					const double T = (Y + 0.5 - A.Y) / (B.Y - A.Y);
+					Rows[Y].Emplace(A.X + T * (B.X - A.X), Way);
+				}
+			}
+		}
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			TArray<TPair<double, int32>>& Crossings = Rows[Y];
+			Crossings.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+			int32 Winding = 0;
+			for (int32 Index = 0; Index + 1 < Crossings.Num(); ++Index)
+			{
+				Winding += Crossings[Index].Value;
+				if (Winding == 0)
+				{
+					continue;
+				}
+				// The samples whose middles lie from this crossing to just short of the next.
+				const int32 From = FMath::Max(FMath::CeilToInt32(Crossings[Index].Key - 0.5), 0);
+				const int32 To = FMath::Min(FMath::CeilToInt32(Crossings[Index + 1].Key - 0.5) - 1, W - 1);
+				for (int32 X = From; X <= To; ++X)
+				{
+					Inside[Y * W + X] = true;
+				}
+			}
+		}
+		return Inside;
+	}
+
+	/** The line a word along a line is written by among Shaped, or none. */
+	const FDreamCityShapedLine* LineOf(const FWord& Word, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	{
+		return Word.bUpright ? nullptr : FindShaped(Shaped, Word.Text, Word.Font);
+	}
+
+	/** A word's glyphs as ShapeSign writes it in its cell's box -- by its line among Shaped where it has one -- its triangles;
+	 *  false where its face cannot be read. */
+	bool Glyphs(const FWord& Word, TArray<FVector2D>& OutCorners, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	{
+		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
+		return DreamCity::Lettering::ShapeSign(Word.Text, Word.Font, Box.X, Box.Y, OutCorners, nullptr, LineOf(Word, Shaped));
+	}
+
+	/** The same glyphs as their outlines, their curves drawn finely (ShapeSignOutline): what its cell's texels are drawn from. */
+	bool Outline(const FWord& Word, TArray<TArray<FVector2D>>& OutRings, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	{
+		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
+		return DreamCity::Lettering::ShapeSignOutline(Word.Text, Word.Font, Box.X, Box.Y, OutRings, nullptr, LineOf(Word, Shaped));
+	}
+
+	/** The share of a box W by H, in ShapeSign's units, its middle at the origin, an outline fills, a sample a unit. */
+	float InkOf(TConstArrayView<TArray<FVector2D>> Rings, const int32 W, const int32 H)
+	{
+		const TArray<bool> Inside = Covered(Rings, W, H, 1.0);
+		int32 Count = 0;
+		for (const bool bInside : Inside)
+		{
+			Count += bInside ? 1 : 0;
+		}
+		return Inside.IsEmpty() ? 0.0f : static_cast<float>(Count) / Inside.Num();
+	}
+
+	/** A word's texels, the cell W by H as it lies in the atlas, row by row. */
+	TArray<uint8> DrawCell(TConstArrayView<TArray<FVector2D>> Rings, const int32 W, const int32 H)
+	{
+		const int32 FineW = W * Fine;
+		const int32 FineH = H * Fine;
+		const TArray<bool> Inside = Covered(Rings, FineW, FineH, Fine);
+		TArray<bool> Outside;
+		Outside.SetNumUninitialized(Inside.Num());
+		bool bAny = false;
+		for (int32 Index = 0; Index < Inside.Num(); ++Index)
+		{
+			Outside[Index] = !Inside[Index];
+			bAny |= Inside[Index];
+		}
+		TArray<uint8> Texels;
+		Texels.SetNumZeroed(W * H);
+		if (!bAny)
+		{
+			return Texels;
+		}
+		const TArray<float> ToInside = Distances(Inside, FineW, FineH);
+		const TArray<float> ToOutside = Distances(Outside, FineW, FineH);
+		// The signed distance of each fine sample from the edge between, half a sample from either side's, plus inside;
+		// a texel the mean of its fine ones, in texels.
+		for (int32 Y = 0; Y < H; ++Y)
+		{
+			for (int32 X = 0; X < W; ++X)
+			{
+				double Sum = 0.0;
+				for (int32 SY = 0; SY < Fine; ++SY)
+				{
+					for (int32 SX = 0; SX < Fine; ++SX)
+					{
+						const int32 Index = (Y * Fine + SY) * FineW + X * Fine + SX;
+						Sum += Inside[Index] ? FMath::Sqrt(ToOutside[Index]) - 0.5 : 0.5 - FMath::Sqrt(ToInside[Index]);
+					}
+				}
+				const double Distance = Sum / (Fine * Fine) / Fine;
+				Texels[Y * W + X] = static_cast<uint8>(FMath::Clamp(FMath::RoundToInt32((0.5 + Distance / (2.0 * Spread)) * 255.0), 0, 255));
+			}
+		}
+		return Texels;
+	}
+
+	/** Where each word goes on a grid Width by Height of Short squares, in order, each at the first place its cell fits:
+	 *  along a line four squares wide on every fourth column, upright as many high as its box; INDEX_NONE where none is
+	 *  left. */
+	TArray<FIntPoint> Place(TConstArrayView<FWord> Words, const int32 Height)
+	{
+		const int32 Columns = Width / Short;
+		const int32 Rows = Height / Short;
+		const int32 Span = Long / Short;
+		TArray<bool> Taken;
+		Taken.SetNumZeroed(Columns * Rows);
+		TArray<FIntPoint> Out;
+		for (const FWord& Word : Words)
+		{
+			const FIntPoint Cell = Word.bUpright ? FIntPoint(1, FMath::RoundToInt32(CellBox(true, Word.Text).Y) / Short) : FIntPoint(Span, 1);
+			FIntPoint Found(INDEX_NONE, INDEX_NONE);
+			for (int32 Row = 0; Row + Cell.Y <= Rows && Found.X == INDEX_NONE; ++Row)
+			{
+				for (int32 Column = 0; Column + Cell.X <= Columns && Found.X == INDEX_NONE; Column += Word.bUpright ? 1 : Span)
+				{
+					bool bFree = true;
+					for (int32 Y = Row; Y < Row + Cell.Y && bFree; ++Y)
+					{
+						for (int32 X = Column; X < Column + Cell.X && bFree; ++X)
+						{
+							bFree = !Taken[Y * Columns + X];
+						}
+					}
+					if (bFree)
+					{
+						Found = FIntPoint(Column, Row);
+						for (int32 Y = Row; Y < Row + Cell.Y; ++Y)
+						{
+							for (int32 X = Column; X < Column + Cell.X; ++X)
+							{
+								Taken[Y * Columns + X] = true;
+							}
+						}
+					}
+				}
+			}
+			Out.Add(Found);
+		}
+		return Out;
+	}
+
+	/** Hash on, with a line as the engine shaped it: its glyphs, where each stands, and its advance. */
+	uint64 Print(const FDreamCityShapedLine& Line, uint64 Hash)
+	{
+		for (const FDreamCityShapedGlyph& Glyph : Line.Glyphs)
+		{
+			const int32 Values[] = { Glyph.Glyph, Glyph.bFallback ? 1 : 0 };
+			Hash = CityHash64WithSeed(reinterpret_cast<const char*>(Values), sizeof(Values), Hash);
+			Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Glyph.At), sizeof(Glyph.At), Hash);
+		}
+		return CityHash64WithSeed(reinterpret_cast<const char*>(&Line.Advance), sizeof(Line.Advance), Hash);
+	}
+
+	/** A face's file as it is now: its bytes' hash, read once while its file's time stands. */
+	uint64 FaceHash(const FString& Font)
+	{
+		static FCriticalSection Lock;
+		static TMap<FString, TPair<FDateTime, uint64>> Known;
+		const FString Full = FPaths::ConvertRelativePathToFull(Font);
+		const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*Full);
+		FScopeLock Locked(&Lock);
+		if (const TPair<FDateTime, uint64>* Found = Known.Find(Full); Found && Found->Key == Stamp)
+		{
+			return Found->Value;
+		}
+		TArray<uint8> Bytes;
+		FFileHelper::LoadFileToArray(Bytes, *Full, FILEREAD_Silent);
+		const uint64 Hash = CityHash64(reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num());
+		Known.Add(Full, { Stamp, Hash });
+		return Hash;
+	}
+}
+
+namespace DreamCity::Words
+{
+	using namespace DreamCityWordsPrivate;
+
+	const FDreamCityShapedLine* FindShaped(const TConstArrayView<FDreamCityShapedLine> Shaped, const FString& Text, const FString& Font)
+	{
+		if (Shaped.IsEmpty())
+		{
+			return nullptr;
+		}
+		const FString Line = Text.TrimStartAndEnd();
+		return Shaped.FindByPredicate([&Line, &Font](const FDreamCityShapedLine& Each)
+		{
+			return Each.Text.Equals(Line, ESearchCase::CaseSensitive) && Each.Font.Equals(Font, ESearchCase::CaseSensitive);
+		});
+	}
+
+	const FDreamCityWordCell* Find(const TConstArrayView<FDreamCityWordCell> Cells, const FWord& Word)
+	{
+		return Cells.FindByPredicate([&Word](const FDreamCityWordCell& Cell)
+		{
+			return Cell.bUpright == Word.bUpright && Cell.Text.Equals(Word.Text, ESearchCase::CaseSensitive) && Cell.Font.Equals(Word.Font, ESearchCase::CaseSensitive);
+		});
+	}
+
+	TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, const TConstArrayView<FString> Materials)
+	{
+		TArray<FDreamCityWordMaterial> Out;
+		if (City.IsEmpty())
+		{
+			return Out;
+		}
+		TArray<FString> Sorted(Materials);
+		Sorted.Sort();
+		TSet<FString> Taken;
+		for (const FString& Material : Sorted)
+		{
+			if (Material.IsEmpty() || Out.ContainsByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; }))
+			{
+				continue;
+			}
+			const FString Base = City + TEXT("_Words_") + FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(Material));
+			FString Child = Base;
+			for (int32 Next = 2; Taken.Contains(Child); ++Next)
+			{
+				Child = FString::Printf(TEXT("%s_%d"), *Base, Next);
+			}
+			Taken.Add(Child);
+			Out.Add({ Material, Child });
+		}
+		return Out;
+	}
+
+	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material)
+	{
+		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; });
+		return Found ? Found->Words : Material;
+	}
+
+	FVector2D CellBox(const bool bUpright, const FString& Text)
+	{
+		if (!bUpright)
+		{
+			return FVector2D(Long, Short);
+		}
+		const int32 Characters = Lettering::CharactersOf(Text.TrimStartAndEnd());
+		const int32 High = FMath::Clamp(FMath::DivideAndRoundUp(Characters * LineTexels, Short) * Short, Long, MostLong);
+		return FVector2D(Short, High);
+	}
+
+	bool FitsACell(const FWord& Word)
+	{
+		return !Word.bUpright || Lettering::CharactersOf(Word.Text.TrimStartAndEnd()) * LineTexels <= MostLong;
+	}
+
+	double InkArea(const FDreamCityWordCell& Cell, const TConstArrayView<FVector> Corners, const TConstArrayView<FVector2D> Local)
+	{
+		double Area = 0.0;
+		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
+		{
+			Area += 0.5 * FVector::CrossProduct(Corners[Index + 1] - Corners[Index], Corners[Index + 2] - Corners[Index]).Size();
+		}
+		FBox2D Shown(ForceInit);
+		for (const FVector2D& At : Local)
+		{
+			Shown += At;
+		}
+		const double Share = Shown.bIsValid ? Shown.GetSize().X * Shown.GetSize().Y : 0.0;
+		return Share > UE_DOUBLE_SMALL_NUMBER ? Area / Share * Cell.Ink : 0.0;
+	}
+
+	FAtlas Lay(const TConstArrayView<FWord> Words, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	{
+		// Each word once, along a line first, each sorted; those whose face cannot be read left out.
+		TArray<FWord> Order;
+		TMap<FWord, TPair<FVector2f, float>> Extents;
+		for (const FWord& Word : Words)
+		{
+			if (Extents.Contains(Word))
+			{
+				continue;
+			}
+			// Its extent the triangles', which a face measures its own by (ScaleOf); its ink its outline's, as its texels draw it.
+			TArray<FVector2D> Corners;
+			TArray<TArray<FVector2D>> Rings;
+			if (!Glyphs(Word, Corners, Shaped) || !Outline(Word, Rings, Shaped))
+			{
+				continue;
+			}
+			FBox2D Bounds(ForceInit);
+			for (const FVector2D& Corner : Corners)
+			{
+				Bounds += Corner;
+			}
+			const FVector2D Box = CellBox(Word.bUpright, Word.Text);
+			Extents.Add(Word, { Bounds.bIsValid ? FVector2f(Bounds.GetSize()) : FVector2f::ZeroVector,
+				InkOf(Rings, FMath::RoundToInt32(Box.X), FMath::RoundToInt32(Box.Y)) });
+			Order.Add(Word);
+		}
+		Order.Sort([](const FWord& A, const FWord& B)
+		{
+			if (A.bUpright != B.bUpright)
+			{
+				return !A.bUpright;
+			}
+			const int32 ByText = A.Text.Compare(B.Text, ESearchCase::CaseSensitive);
+			return ByText != 0 ? ByText < 0 : A.Font.Compare(B.Font, ESearchCase::CaseSensitive) < 0;
+		});
+
+		FAtlas Out;
+		Out.Width = Width;
+		Out.Height = FirstHeight;
+		Out.Shaped = Shaped;
+		// What no cell holds, an upright word of too many characters, left first: written as triangles.
+		for (int32 Index = Order.Num() - 1; Index >= 0; --Index)
+		{
+			if (!FitsACell(Order[Index]))
+			{
+				Out.Left.Insert(Order[Index], 0);
+				Order.RemoveAt(Index);
+			}
+		}
+		TArray<FIntPoint> Places = Place(Order, FirstHeight);
+		if (Places.ContainsByPredicate([](const FIntPoint& At) { return At.X == INDEX_NONE; }))
+		{
+			Out.Height = MostHeight;
+			Places = Place(Order, MostHeight);
+		}
+		for (int32 Index = 0; Index < Order.Num(); ++Index)
+		{
+			const FWord& Word = Order[Index];
+			if (Places[Index].X == INDEX_NONE)
+			{
+				Out.Left.Add(Word);
+				continue;
+			}
+			const FVector2D Box = CellBox(Word.bUpright, Word.Text);
+			FDreamCityWordCell& Cell = Out.Cells.AddDefaulted_GetRef();
+			Cell.Text = Word.Text;
+			Cell.Font = Word.Font;
+			Cell.bUpright = Word.bUpright;
+			Cell.Extent = Extents.FindChecked(Word).Key;
+			Cell.Ink = Extents.FindChecked(Word).Value;
+			const FIntPoint Corner = Places[Index] * Short;
+			Cell.Origin = FVector2f(static_cast<float>(Corner.X) / Out.Width, static_cast<float>(Corner.Y) / Out.Height);
+			Cell.Size = FVector2f(static_cast<float>(Box.X) / Out.Width, static_cast<float>(Box.Y) / Out.Height);
+		}
+		return Out;
+	}
+
+	void Draw(FAtlas& Atlas)
+	{
+		Atlas.Texels.Reset();
+		Atlas.Texels.SetNumZeroed(Atlas.Width * Atlas.Height);
+		// Each word's outline again, then each cell drawn apart from the others, into its own texels: the same whatever runs them.
+		TArray<TArray<TArray<FVector2D>>> Shapes;
+		Shapes.SetNum(Atlas.Cells.Num());
+		for (int32 Index = 0; Index < Atlas.Cells.Num(); ++Index)
+		{
+			const FDreamCityWordCell& Cell = Atlas.Cells[Index];
+			Outline(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, Shapes[Index], Atlas.Shaped);
+		}
+		ParallelFor(Atlas.Cells.Num(), [&Atlas, &Shapes](const int32 Index)
+		{
+			const FDreamCityWordCell& Cell = Atlas.Cells[Index];
+			const FIntPoint Box(FMath::RoundToInt32(Cell.Size.X * Atlas.Width), FMath::RoundToInt32(Cell.Size.Y * Atlas.Height));
+			const FIntPoint Corner(FMath::RoundToInt32(Cell.Origin.X * Atlas.Width), FMath::RoundToInt32(Cell.Origin.Y * Atlas.Height));
+			const TArray<uint8> Texels = DrawCell(Shapes[Index], Box.X, Box.Y);
+			for (int32 Y = 0; Y < Box.Y; ++Y)
+			{
+				FMemory::Memcpy(Atlas.Texels.GetData() + (Corner.Y + Y) * Atlas.Width + Corner.X, Texels.GetData() + Y * Box.X, Box.X);
+			}
+		});
+	}
+
+	FAtlas MakeAtlas(const TConstArrayView<FWord> Words, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	{
+		FAtlas Out = Lay(Words, Shaped);
+		Draw(Out);
+		return Out;
+	}
+
+	double ScaleOf(const FDreamCityWordCell& Cell, const TConstArrayView<FVector2D> Glyphs)
+	{
+		FBox2D Bounds(ForceInit);
+		for (const FVector2D& Corner : Glyphs)
+		{
+			Bounds += Corner;
+		}
+		if (!Bounds.bIsValid)
+		{
+			return 0.0;
+		}
+		// By its longer side, the one known the finer.
+		const FVector2D Size = Bounds.GetSize();
+		return Cell.Extent.X >= Cell.Extent.Y ? (Cell.Extent.X > 0.0f ? Size.X / Cell.Extent.X : 0.0) : Size.Y / Cell.Extent.Y;
+	}
+
+	FVector2f LocalAt(const FDreamCityWordCell& Cell, const double Scale, const FVector2D& Middle, const FVector2D& At)
+	{
+		const FVector2D Box = CellBox(Cell.bUpright, Cell.Text);
+		const FVector2D In = Scale > 0.0 ? (At - Middle) / Scale : FVector2D(-Box.X, Box.Y);
+		return FVector2f(static_cast<float>((In.X + Box.X * 0.5) / Box.X), static_cast<float>((Box.Y * 0.5 - In.Y) / Box.Y));
+	}
+
+	uint64 Fingerprint(const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	{
+		uint64 Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Drawer), sizeof(Drawer), static_cast<uint64>(Long * 31 + Short * 7 + Spread * 3 + Fine));
+		// The default face too, which writes what a word's own face lacks.
+		TSet<FString> Faces;
+		if (!Cells.IsEmpty())
+		{
+			Faces.Add(Lettering::DefaultFont());
+		}
+		for (const FDreamCityWordCell& Cell : Cells)
+		{
+			const FString Line = FString::Printf(TEXT("%s|%s|%d|%g,%g|%g,%g|%g,%g"), *Cell.Text, *Cell.Font, Cell.bUpright ? 1 : 0, Cell.Extent.X, Cell.Extent.Y,
+				Cell.Origin.X, Cell.Origin.Y, Cell.Size.X, Cell.Size.Y);
+			const FTCHARToUTF8 Utf8(*Line);
+			Hash = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), Hash);
+			Faces.Add(Cell.Font);
+			if (const FDreamCityShapedLine* Written = LineOf(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, Shaped))
+			{
+				Hash = Print(*Written, Hash);
+			}
+		}
+		TArray<FString> Sorted = Faces.Array();
+		Sorted.Sort();
+		for (const FString& Face : Sorted)
+		{
+			const uint64 Bytes = FaceHash(Face);
+			Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Bytes), sizeof(Bytes), Hash);
+		}
+		return Hash;
+	}
+}

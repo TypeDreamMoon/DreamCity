@@ -16,6 +16,7 @@
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
 #include "Engine/Level.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
@@ -274,6 +275,14 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FDreamCityCompiledCity City;
 	FDreamCityBuiltCity Built;
 	const bool bOffline = FParse::Param(*Params, TEXT("Offline"));
+	// -NoWordAtlas writes its words as triangles, as a city baked before atlases (DreamCity.WordAtlas): to set the two side by side.
+	if (FParse::Param(*Params, TEXT("NoWordAtlas")))
+	{
+		if (IConsoleVariable* Atlas = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.WordAtlas")))
+		{
+			Atlas->Set(false);
+		}
+	}
 	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline, nullptr, Placed))
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
@@ -373,6 +382,21 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	{
 		return 1;
 	}
+	// And its atlas of words beside it, where the bake drew it again, and its own children of the materials its words are
+	// drawn in; what it no longer uses of them taken away, where nothing else refers to it.
+	if (UTexture2D* Atlas = Data->WordAtlas.Get(); Atlas && Atlas->GetOutermost()->IsDirty() && !SaveAsset(*Atlas))
+	{
+		return 1;
+	}
+	for (const FDreamCityWordMaterial& Each : Data->Expansion.WordMaterials)
+	{
+		UObject* Child = FindObject<UObject>(nullptr, *(Each.Words + TEXT(".") + FPackageName::GetShortName(Each.Words)));
+		if (Child && Child->GetOutermost()->IsDirty() && !SaveAsset(*Child))
+		{
+			return 1;
+		}
+	}
+	DreamCityEditor::DropUnusedWords(*Data);
 	// Where each override's lot or piece now stands, for a later compile that no longer makes it to find one like it there.
 	if (Overrides && Overrides->GetOutermost() != GetTransientPackage() && DreamCity::Project::AnchorOverrides(Built, *Overrides) > 0)
 	{
@@ -410,6 +434,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			}
 			return 1;
 		}
+		DreamCityEditor::DropUnusedWords(*Data);
 	}
 	// A map never saved has no file to save to yet: written first, by hand, then everything else.
 	bool bSaved = true;

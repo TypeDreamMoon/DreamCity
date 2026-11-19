@@ -4,6 +4,7 @@
 
 #include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
+#include "DreamCityAdverts.h"
 #include "DreamCityBrands.h"
 #include "DreamCityCeilings.h"
 #include "DreamCityConnections.h"
@@ -14,6 +15,7 @@
 #include "DreamCityGrammarVM.h"
 #include "DreamCityGroundDressing.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLettering.h"
 #include "DreamCityLevelZones.h"
 #include "DreamCityLines.h"
 #include "DreamCityLog.h"
@@ -30,13 +32,25 @@
 #include "DreamCityYards.h"
 #include "Hash/xxhash.h"
 #include "Interfaces/IPluginManager.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryWriter.h"
 
+namespace DreamCityProjectWords
+{
+	TAutoConsoleVariable<bool> CVarWordAtlas(TEXT("DreamCity.WordAtlas"), true,
+		TEXT("Lay out a city's signs' and ads' words in its atlas of words (City.md, The atlas of words); false writes them all as triangles, as a city baked before atlases."));
+	TAutoConsoleVariable<bool> CVarShapeWords(TEXT("DreamCity.ShapeWords"), true,
+		TEXT("Shape a city's signs' and ads' words along a line as the engine writes text (City.md, The atlas of words): kerned, a ligature's characters one glyph; false writes them by their glyphs' own advances, as a city baked before."));
+}
+
 namespace DreamCityProjectPrivate
 {
+	/** How an import of the library's own begins: its package, the plugin's Library (FDreamCityPackages::Default). */
+	const TCHAR* const LibraryPackage = TEXT("@dreamcity/");
+
 	class FDiskFiles final : public IDreamCityTextFiles
 	{
 	public:
@@ -1172,11 +1186,21 @@ namespace DreamCity::Project
 		Out.Sources.Add(SourceOf(Sources.Packages, File), Fingerprint(Text));
 		FDreamCityDctResult City = Dct::Compile(Text, Sources.Splines);
 
-		// The grammars it imports, and where each names its kit; and the presets they hold.
+		// The grammars it imports, and where each names its kit; and the presets they hold, by names of their own (City.md,
+		// Presets): a grammar may be called as a preset is, whichever is imported first. A preset of the city's own -- in a file
+		// imported from anywhere but the library -- hides the library's of its name, whichever is imported first, and says so;
+		// two of the city's own of one name, or two of the library's, are one too many.
+		struct FImportedPreset
+		{
+			FDreamCityPresetSource Source;
+			bool bLibrary = false;
+			FDreamCitySourcePosition At;
+		};
 		TMap<FName, FDreamCitySourcePosition> KitNamedAt;
-		TMap<FName, FDreamCityPresetSource> Presets;
+		TMap<FName, FImportedPreset> Presets;
 		for (const FDreamCityDctImport& Import : City.Imports)
 		{
+			const bool bLibrary = Import.Path.StartsWith(LibraryPackage, ESearchCase::IgnoreCase);
 			FString GrammarFile;
 			FString GrammarText;
 			if (!ReadPackage(Sources, Files, Import.Path, TEXT(".dcg"), File, Import.Position, GrammarFile, GrammarText, Out))
@@ -1198,13 +1222,30 @@ namespace DreamCity::Project
 			}
 			for (FDreamCityPresetSource& Preset : Grammars.Presets)
 			{
-				if (Out.Grammars.Contains(Preset.Name) || Presets.Contains(Preset.Name))
+				const FName Name = Preset.Name;
+				FImportedPreset Imported{ MoveTemp(Preset), bLibrary, Grammars.PresetPositions.FindRef(Name) };
+				FImportedPreset* Earlier = Presets.Find(Name);
+				if (!Earlier)
 				{
-					Report(Out.Diagnostics, DuplicateName, EDreamCityDiagnosticSeverity::Error, GrammarFile,
-						FString::Printf(TEXT("preset %s comes from two imports, or shares a grammar's name"), *Preset.Name.ToString()), Grammars.GrammarPositions.FindRef(Preset.Name));
+					Presets.Add(Name, MoveTemp(Imported));
 					continue;
 				}
-				Presets.Add(Preset.Name, MoveTemp(Preset));
+				if (Earlier->bLibrary == Imported.bLibrary)
+				{
+					Report(Out.Diagnostics, DuplicateName, EDreamCityDiagnosticSeverity::Error, GrammarFile,
+						FString::Printf(TEXT("preset %s comes from two imports"), *Imported.Source.Name.ToString()), Imported.At);
+					continue;
+				}
+				// The city's own stands, said where it is written, naming the library's it hides.
+				const FImportedPreset& Own = Imported.bLibrary ? *Earlier : Imported;
+				const FImportedPreset& Hidden = Imported.bLibrary ? Imported : *Earlier;
+				Report(Out.Diagnostics, PresetHidden, EDreamCityDiagnosticSeverity::Info, Own.Source.File,
+					FString::Printf(TEXT("preset %s is the city's own and hides the library's preset %s (%s:%d): Preset = %s takes this one"), *Own.Source.Name.ToString(),
+						*Hidden.Source.Name.ToString(), *FPaths::GetCleanFilename(Hidden.Source.File), Hidden.At.Line, *Own.Source.Name.ToString()), Own.At);
+				if (!Imported.bLibrary)
+				{
+					*Earlier = MoveTemp(Imported);
+				}
 			}
 		}
 
@@ -1213,7 +1254,8 @@ namespace DreamCity::Project
 		const FDreamCityPresetSource* Taken = nullptr;
 		if (!City.City.Preset.IsNone())
 		{
-			Taken = Presets.Find(City.City.Preset);
+			const FImportedPreset* Found = Presets.Find(City.City.Preset);
+			Taken = Found ? &Found->Source : nullptr;
 			if (!Taken)
 			{
 				Report(Out.Diagnostics, PresetNotFound, EDreamCityDiagnosticSeverity::Warning, File, Out.Grammars.Contains(City.City.Preset)
@@ -1392,6 +1434,12 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is a brands table, which a city names as its Brands; a district, a landmark or a wall names a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (Grammar->bAdverts)
+			{
+				Report(Out.Diagnostics, AdvertsNotFound, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is an adverts table, which a city names as its Adverts; a district, a landmark or a wall names a grammar"), *Name.ToString()),
+					NamedAt[Name]);
+			}
 			else if (Grammar->bYard)
 			{
 				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
@@ -1491,6 +1539,45 @@ namespace DreamCity::Project
 							Out.Definition.BrandsPosition);
 					}
 				}
+			}
+		}
+
+		// The adverts tables the city names, their brands the city's own: an ad of another table's brand has no word to write.
+		for (const FName Name : Out.Definition.Adverts)
+		{
+			const FDreamCityGrammarIR* Table = Out.Grammars.Find(Name);
+			if (!Table || !Table->bAdverts)
+			{
+				Report(Out.Diagnostics, AdvertsNotFound, EDreamCityDiagnosticSeverity::Warning, File, !Table
+					? FString::Printf(TEXT("no import holds adverts table %s: none of its pictures is shown"), *Name.ToString())
+					: FString::Printf(TEXT("%s is a %s, not an adverts table: none of its pictures is shown"), *Name.ToString(),
+						Table->bSettle ? TEXT("settle table") : Table->bBrands ? TEXT("brands table") : Table->bProfile ? TEXT("profile") : TEXT("grammar")),
+					Out.Definition.AdvertsPosition);
+				continue;
+			}
+			const FDreamCityGrammarIR* Brands = Out.Definition.Brands.IsNone() ? nullptr : Out.Grammars.Find(Out.Definition.Brands);
+			if (Table->Adverts.Brands != Out.Definition.Brands || !Brands || !Brands->bBrands)
+			{
+				Report(Out.Diagnostics, AdvertOfNoBrand, EDreamCityDiagnosticSeverity::Warning, File, Out.Definition.Brands.IsNone()
+					? FString::Printf(TEXT("adverts table %s is of brands table %s, and the city's shops are of none: none of its pictures is shown"), *Name.ToString(), *Table->Adverts.Brands.ToString())
+					: FString::Printf(TEXT("adverts table %s is of brands table %s, not the city's %s: none of its pictures is shown"), *Name.ToString(),
+						*Table->Adverts.Brands.ToString(), *Out.Definition.Brands.ToString()),
+					Out.Definition.AdvertsPosition);
+				continue;
+			}
+			TArray<FString> Strangers;
+			for (const FDreamCityAd& Ad : Table->Adverts.Ads)
+			{
+				if (!Brands->Brands.ContainsByPredicate([&Ad](const FDreamCityBrand& Brand) { return Brand.Name == Ad.Brand; }))
+				{
+					Strangers.AddUnique(Ad.Brand.ToString());
+				}
+			}
+			for (const FString& Stranger : Strangers)
+			{
+				Report(Out.Diagnostics, AdvertOfNoBrand, EDreamCityDiagnosticSeverity::Warning, File,
+					FString::Printf(TEXT("adverts table %s has an ad of %s, which is no brand of %s: it is not shown"), *Name.ToString(), *Stranger, *Out.Definition.Brands.ToString()),
+					Out.Definition.AdvertsPosition);
 			}
 		}
 
@@ -1857,6 +1944,12 @@ namespace DreamCity::Project
 			ParallelFor(Out.Layout.Lots.Num(), [&Out, &Fields, &ReadBy](const int32 Index)
 			{
 				FDreamCityLot& Lot = Out.Layout.Lots[Index];
+				// How far it may advertise, as a value of its own that a grammar reads whether or not its city has the field.
+				double Advertising = 0;
+				if (Fields.SampleLot(Grammar::AdvertisingField, Lot, Advertising) && Advertising > 0)
+				{
+					Lot.Values.Add(DreamCity::LotValues::Advertising, Advertising);
+				}
 				const TArray<FName>* Read = ReadBy.Find(Lot.Grammar);
 				if (Read && !Read->IsEmpty())
 				{
@@ -2370,6 +2463,228 @@ namespace DreamCity::Project
 				}
 			}
 		}
+
+		// The faces marked point("ad") that show no picture -- no ad of the city's tables of their shape, or of the brand they
+		// want -- said once, with how many, at the city's Adverts.
+		{
+			const TArray<FDreamCityBrand> Brands = BrandsOf(City);
+			const TArray<FDreamCityAdverts> Tables = AdvertsOf(City, Brands);
+			int32 Faces = 0;
+			int32 Bare = 0;
+			const auto Look = [&](const TConstArrayView<FDreamCityGrammarPoint> Points, const FDreamCityBrand* Shop)
+			{
+				const TArray<FDreamCityAdPick> Picks = DreamCity::Adverts::Choose(Points, Shop, Tables, Brands);
+				for (int32 Index = 0; Index < Points.Num(); ++Index)
+				{
+					if (Points[Index].Tags.Contains(DreamCity::Grammar::AdTag))
+					{
+						++Faces;
+						Bare += Picks[Index].IsSet() ? 0 : 1;
+					}
+				}
+			};
+			for (int32 Index = 0; Index < Out.Buildings.Num() && Index < Out.Layout.Lots.Num(); ++Index)
+			{
+				Look(Out.Buildings[Index].Points, DreamCity::Brands::BrandOf(Out.Layout.Lots[Index], Brands));
+			}
+			for (const FDreamCityDressedStreet& Street : Out.Streets)
+			{
+				Look(Street.Output.Points, nullptr);
+			}
+			if (Bare > 0)
+			{
+				FDreamCityDiagnostic& Unshown = Out.Diagnostics.AddDefaulted_GetRef();
+				Unshown.Code = DreamCity::DctCodes::NoAdvert;
+				Unshown.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Unshown.File = City.File;
+				Unshown.Line = City.Definition.AdvertsPosition.Line;
+				Unshown.Column = City.Definition.AdvertsPosition.Column;
+				Unshown.Count = Bare;
+				Unshown.Message = Tables.IsEmpty()
+					? FString::Printf(TEXT("%d face(s) marked point(\"ad\") show no picture: the city shows no adverts table of its brands"), Bare)
+					: FString::Printf(TEXT("%d of %d face(s) marked point(\"ad\") show no picture: no ad of the city's tables is of their shape, or of the brand they want"), Bare, Faces);
+			}
+		}
+
+		// The words its signs and its ads write, each drawn once in its atlas of words; those it has no room for said once, by
+		// name, at its Brands -- or its Adverts, or the top of the .dct.
+		Out.Words = LayWords(City, Out, &Out.WordMaterials);
+		if (!Out.Words.Left.IsEmpty())
+		{
+			TArray<FString> Named;
+			for (const DreamCity::Words::FWord& Word : Out.Words.Left)
+			{
+				Named.Add(FString::Printf(TEXT("\"%s\"%s"), *Word.Text, !DreamCity::Words::FitsACell(Word) ? TEXT(" (upright, too long for a cell: more than 16 characters)")
+					: Word.bUpright ? TEXT(" (upright)") : TEXT("")));
+			}
+			const FDreamCitySourcePosition& At = City.Definition.BrandsPosition.Line > 0 ? City.Definition.BrandsPosition : City.Definition.AdvertsPosition;
+			FDreamCityDiagnostic& Left = Out.Diagnostics.AddDefaulted_GetRef();
+			Left.Code = DreamCity::DctCodes::WordsLeft;
+			Left.Severity = EDreamCityDiagnosticSeverity::Warning;
+			Left.File = City.File;
+			Left.Line = At.Line;
+			Left.Column = At.Column;
+			Left.Count = Out.Words.Left.Num();
+			Left.Message = FString::Printf(TEXT("the city's atlas of words holds %d words; %d more of its signs and ads, for no room or no cell long enough, are written as triangles: %s"),
+				Out.Words.Cells.Num(), Out.Words.Left.Num(), *FString::Join(Named, TEXT(", ")));
+		}
 		return Out;
+	}
+
+	TArray<FDreamCitySignWords> SignWordsOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout)
+	{
+		TArray<FDreamCitySignWords> SignWords;
+		if (!City.Definition.SignWords.IsEmpty())
+		{
+			SignWords.Add({ FDreamCityId(), City.Definition.SignWords });
+		}
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			if (!District.SignWords.IsEmpty())
+			{
+				SignWords.Add({ DreamCity::DistrictId(Layout.City, District.Name), District.SignWords });
+			}
+		}
+		return SignWords;
+	}
+
+	TArray<FDreamCityBrand> BrandsOf(const FDreamCityCompiledCity& City)
+	{
+		const FDreamCityGrammarIR* Table = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+		return Table && Table->bBrands ? Table->Brands : TArray<FDreamCityBrand>();
+	}
+
+	TArray<FDreamCityAdverts> AdvertsOf(const FDreamCityCompiledCity& City, const TConstArrayView<FDreamCityBrand> Brands)
+	{
+		return Brands.IsEmpty() ? TArray<FDreamCityAdverts>()
+			: DreamCity::Adverts::TablesOf(City.Definition.Adverts, City.Definition.Brands, [&City](const FName Name) { return City.Grammars.Find(Name); });
+	}
+
+	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)
+	{
+		using DreamCity::Words::FWord;
+		// Its words as triangles, as a city baked before there were atlases: for setting the two side by side. And, as one baked
+		// before they were shaped, by their glyphs' own advances.
+		const bool bAtlas = DreamCityProjectWords::CVarWordAtlas.GetValueOnAnyThread();
+		const bool bShape = DreamCityProjectWords::CVarShapeWords.GetValueOnAnyThread();
+		if (!bAtlas && OutMaterials)
+		{
+			OutMaterials->Reset();
+		}
+		if (!bAtlas && !bShape)
+		{
+			return DreamCity::Words::FAtlas();
+		}
+		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
+		const TArray<FDreamCityAdverts> Tables = AdvertsOf(City, Brands);
+		const TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Built.Layout);
+		// Each lot's, and each street's, apart, then all of them in order: the same whatever runs them.
+		const int32 Lots = FMath::Min(Built.Buildings.Num(), Built.Layout.Lots.Num());
+		TArray<TArray<FWord>> Each;
+		TArray<TArray<TPair<FWord, FString>>> Signs;
+		TArray<TArray<FString>> Pictures;
+		Each.SetNum(Lots + Built.Streets.Num());
+		Signs.SetNum(Each.Num());
+		Pictures.SetNum(Each.Num());
+		ParallelFor(Each.Num(), [&](const int32 Index)
+		{
+			if (Index < Lots)
+			{
+				const FDreamCityLot& Lot = Built.Layout.Lots[Index];
+				const TConstArrayView<FDreamCityGrammarPoint> Points = Built.Buildings[Index].Points;
+				TArray<FWord> SignsWords;
+				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, SignsWords, &Signs[Index]);
+				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index], &Pictures[Index]);
+				return;
+			}
+			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index]);
+		});
+		// A sign's word only where its material reads words from an atlas (DreamCity::Words::AtlasParameter): one that does
+		// not, a project's own, would draw its quad whole. A material not found is taken to.
+		TMap<FString, bool> Reads;
+		const auto ReadsWords = [&Reads](const FString& Material)
+		{
+			if (const bool* Known = Reads.Find(Material))
+			{
+				return *Known;
+			}
+			const UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			UTexture* Atlas = nullptr;
+			const bool bReads = !Loaded || Loaded->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
+			return Reads.Add(Material, bReads);
+		};
+		// Every word along a line its signs and ads write, once each, shaped here, on the game thread, as the engine writes text:
+		// those the atlas lays and those written as triangles alike, sorted, so the bake writes the same whatever runs it.
+		TArray<FDreamCityShapedLine> Shaped;
+		if (bShape)
+		{
+			TArray<TPair<FString, FString>> Lines;
+			TSet<TPair<FString, FString>> Seen;
+			const auto Add = [&Lines, &Seen](const FWord& Word)
+			{
+				const TPair<FString, FString> Line(Word.Text.TrimStartAndEnd(), Word.Font);
+				if (!Word.bUpright && !Seen.Contains(Line))
+				{
+					Seen.Add(Line);
+					Lines.Add(Line);
+				}
+			};
+			for (int32 Index = 0; Index < Each.Num(); ++Index)
+			{
+				for (const TPair<FWord, FString>& Sign : Signs[Index])
+				{
+					Add(Sign.Key);
+				}
+				for (const FWord& Word : Each[Index])
+				{
+					Add(Word);
+				}
+			}
+			Shaped = DreamCity::Lettering::ShapeWithEngine(Lines);
+			Shaped.Sort([](const FDreamCityShapedLine& A, const FDreamCityShapedLine& B)
+			{
+				const int32 ByText = A.Text.Compare(B.Text, ESearchCase::CaseSensitive);
+				return ByText != 0 ? ByText < 0 : A.Font.Compare(B.Font, ESearchCase::CaseSensitive) < 0;
+			});
+		}
+		if (!bAtlas)
+		{
+			DreamCity::Words::FAtlas Lines;
+			Lines.Shaped = MoveTemp(Shaped);
+			return Lines;
+		}
+		TArray<FWord> All;
+		for (int32 Index = 0; Index < Each.Num(); ++Index)
+		{
+			for (TPair<FWord, FString>& Sign : Signs[Index])
+			{
+				if (ReadsWords(Sign.Value))
+				{
+					All.AddUnique(Sign.Key);
+				}
+			}
+			All.Append(Each[Index]);
+		}
+		DreamCity::Words::FAtlas Laid = DreamCity::Words::Lay(All, Shaped);
+		// What reads the atlas: the signs whose words it has, and, where it has any, every picture -- each table keeps one
+		// layout of surface, its faces with words and without alike.
+		if (OutMaterials)
+		{
+			TSet<FString> Materials;
+			for (int32 Index = 0; Index < Each.Num() && !Laid.Cells.IsEmpty(); ++Index)
+			{
+				for (const TPair<FWord, FString>& Sign : Signs[Index])
+				{
+					if (ReadsWords(Sign.Value) && DreamCity::Words::Find(Laid.Cells, Sign.Key))
+					{
+						Materials.Add(Sign.Value);
+					}
+				}
+				Materials.Append(Pictures[Index]);
+			}
+			*OutMaterials = Materials.Array();
+			OutMaterials->Sort();
+		}
+		return Laid;
 	}
 }

@@ -289,7 +289,7 @@ namespace DreamCity::Project
 		{
 			return 0;
 		}
-		const TSharedRef<const FDreamCityExpansion> Expansion = Data.GetExpansionSnapshot();
+		const TSharedRef<const FDreamCityExpansion> Expansion = Data.GetExpansionToGrow();
 		TMap<FIntPoint, TArray<int32>> LotsByCell;
 		for (int32 Index = 0; Index < Data.Lots.Num(); ++Index)
 		{

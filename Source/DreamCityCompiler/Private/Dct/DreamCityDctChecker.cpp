@@ -906,6 +906,36 @@ namespace DreamCity::Dct
 								City->BrandsPosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("Adverts"))
+						{
+							// The adverts tables its faces' pictures are of: one, or several in a tuple.
+							const FAstExpr* Expr = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+							TArray<FName> Tables;
+							bool bNames = Expr != nullptr;
+							if (Expr && Expr->Kind == EAstExpr::Tuple)
+							{
+								for (const int32 Named : Expr->Children)
+								{
+									const FAstExpr& Item = ExprAt(Named);
+									bNames &= Item.Kind == EAstExpr::Name && !Item.Text.IsEmpty();
+									Tables.AddUnique(FName(Item.Text));
+								}
+							}
+							else if (Expr)
+							{
+								bNames = Expr->Kind == EAstExpr::Name && !Expr->Text.IsEmpty();
+								Tables.Add(FName(Expr->Text));
+							}
+							if (!bNames || Tables.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Adverts names adverts tables, as in Adverts = TownAds or Adverts = (TownAds, TownAds2)"));
+							}
+							else
+							{
+								City->Adverts = MoveTemp(Tables);
+								City->AdvertsPosition = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("Kerb"))
 						{
 							// How high the sidewalks stand above the carriageways: up to a step's height.
@@ -956,7 +986,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Preset, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 
@@ -1339,6 +1369,7 @@ namespace DreamCity::Dct
 				Road.bClosed = true;
 				Road.Kind = EDreamCityRoadKind::Boundary;
 				City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
+				City->DrawnNames.Add(Road.Source, Shape.bInline || Spline.Source.IsEmpty() ? FString(TEXT("Boundary")) : FString::Printf(TEXT("Boundary (%s)"), *Spline.Source));
 			}
 
 			/**
@@ -2685,6 +2716,7 @@ namespace DreamCity::Dct
 					Road.Median = Own.bMedian ? FMath::Max(Own.Median, 0.0) : -1.0;
 					Road.Layer = Own.bLevel ? Own.Level : Road.Layer;
 					City->DrawnAt.Add(Road.Source, PositionOf(Statement.Pos));
+					City->DrawnNames.Add(Road.Source, Shape.bInline || Spline.Source.IsEmpty() ? Statement.Name : FString::Printf(TEXT("%s (%s)"), *Statement.Name, *Spline.Source));
 				}
 			}
 
@@ -2776,6 +2808,7 @@ namespace DreamCity::Dct
 					}
 					Street.bClosed = Spline.bClosed;
 					City->DrawnAt.Add(Spline.Guid, PositionOf(Statement.Pos));
+					City->DrawnNames.Add(Spline.Guid, Source);
 				}
 			}
 
@@ -2905,6 +2938,7 @@ namespace DreamCity::Dct
 					Road.Width = Class->Width;
 					Road.Sidewalk = Class->Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					City->DrawnNames.Add(Road.Source, Block.Name + TEXT("/") + Ramps[Index].Label);
 					Lines.Add(LineOf(Road.Points, false));
 				}
 			}
@@ -3052,6 +3086,7 @@ namespace DreamCity::Dct
 					Road.Width = Of.Width;
 					Road.Sidewalk = Of.Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					City->DrawnNames.Add(Road.Source, Block.Name + TEXT("/") + Line.Label);
 					Drawn.Add(LineOf(Road.Points, false));
 				}
 			}
@@ -3214,6 +3249,7 @@ namespace DreamCity::Dct
 					Road.Width = Of.Width;
 					Road.Sidewalk = Of.Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					City->DrawnNames.Add(Road.Source, Block.Name + TEXT("/") + Line.Label);
 					Drawn.Add(LineOf(Road.Points, false));
 				}
 			}
@@ -3289,6 +3325,7 @@ namespace DreamCity::Dct
 					Water.Bank = Bank;
 					Water.Bridges = Bridges;
 					City->DrawnAt.Add(Water.Source, PositionOf(Statement.Pos));
+					City->DrawnNames.Add(Water.Source, Shape.bInline || Spline.Source.IsEmpty() ? Statement.Name : FString::Printf(TEXT("%s (%s)"), *Statement.Name, *Spline.Source));
 				}
 			}
 
@@ -3342,6 +3379,7 @@ namespace DreamCity::Dct
 					Out.Points = Spline.Points;
 					Out.bClosed = Spline.bClosed;
 					City->DrawnAt.Add(Out.Source, PositionOf(Statement.Pos));
+					City->DrawnNames.Add(Out.Source, Shape.bInline || Spline.Source.IsEmpty() ? Statement.Name : FString::Printf(TEXT("%s (%s)"), *Statement.Name, *Spline.Source));
 				}
 			}
 
@@ -4460,6 +4498,7 @@ namespace DreamCity::Dct
 					Road.Width = Stairs->Width;
 					Road.Sidewalk = Stairs->Sidewalk;
 					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
+					City->DrawnNames.Add(Road.Source, FString::Printf(TEXT("%s/stair/%d"), *Block.Name, Index));
 					Drawn.Add(LineOf(Road.Points, false));
 				}
 			}
@@ -4889,7 +4928,7 @@ namespace DreamCity::Dct
 				}
 				else if (Call->Name == TEXT("patchwork"))
 				{
-					if (!Bind(*Call, { TEXT("Size"), TEXT("Jitter"), TEXT("MinRoad"), TEXT("Class") }, Bound))
+					if (!Bind(*Call, { TEXT("Size"), TEXT("Jitter"), TEXT("MinRoad"), TEXT("Class"), TEXT("Room") }, Bound))
 					{
 						return;
 					}
@@ -4897,7 +4936,8 @@ namespace DreamCity::Dct
 					if ((Bound[0] && !ReadBetween(Bound[0], EDim::Length, TEXT("Size"), 1.0, TNumericLimits<double>::Max(), Patchwork.Spacing))
 						|| (Bound[1] && !ReadBetween(Bound[1], EDim::Scalar, TEXT("Jitter"), 0, 1, Patchwork.Jitter))
 						|| (Bound[2] && !ReadBetween(Bound[2], EDim::Scalar, TEXT("MinRoad"), 0, 1, Patchwork.MinRoad))
-						|| !ReadFillClass(*Call, Bound[3], Patchwork.Class))
+						|| !ReadFillClass(*Call, Bound[3], Patchwork.Class)
+						|| (Bound[4] && !ReadBool(Bound[4], TEXT("Room"), Patchwork.bRoom)))
 					{
 						return;
 					}

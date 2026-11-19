@@ -114,7 +114,16 @@ A road's paint -- its lines and median -- stops a metre short of a junction, and
 where the road runs straight on into the next, its cut taking nothing. Where three roads or more meet at a slant the
 crossing's ends lean with the cut, and its bars still keep to the carriageway, none out past a kerb. Each road's length is shared between its ends: each first
 asks for its cut and its crossing; where both fit, each gets what it asked for, and where they do not, the road is
-shared in proportion and the overlap reported. `NodeSurface` and `RoadSurface` give what is paved or walked on,
+shared in proportion and the overlap reported. A node where a road only passes a shore or a wall's gate -- two roads
+there and nothing else of the streets -- is no end of anything there: a junction whose road to it is shorter than it
+asks -- a riverside street's crossing with a road a few metres before that road goes onto its bridge -- takes the rest on
+along the road on beyond, as far as what the junction at that road's far end asks of it leaves, or its share where a
+junction on the far side carries on onto it too; and is shaped whole. Its road then runs on past the node to a metre past
+the junction's cut and crossing, and the road on beyond starts there, the two cut square across alike: the bridge
+begins where the junction is done with, and its first metres lie on the bank. Cut short against the node, as it was, the
+junction left a road crossing it at a slant lying on its face and on the street beside -- a bridge's first edge, square
+across it, reaching back over the bank by half its width over the tangent of the angle it crosses at
+(`DreamCity.Streets.AJunctionByAShoreIsShapedWholeAndItsBridgeStartsWhereItIsDone`). `NodeSurface` and `RoadSurface` give what is paved or walked on,
 for cutting lots; the face is given as a fan of pieces round the node, so a face that crosses itself still
 covers what it should.
 
@@ -135,7 +144,7 @@ crossings at a road's ends need none: a street's profile runs between them.
 
 | Code | Severity | |
 | --- | --- | --- |
-| `DCT5201` | Warning | the junctions at a road's ends overlap: they belong merged, or moved apart. Not said where one end is a node at which the road only passes a wall's gate or a shore -- two roads meet there and nothing else of the streets: the junction at the other end is cut short against it, as it has to be |
+| `DCT5201` | Warning | the junctions at a road's ends overlap: they belong merged, or moved apart. Not said where one end is a node at which the road only passes a wall's gate or a shore -- two roads meet there and nothing else of the streets: the junction at the other end takes what it asks on along the road on beyond (below) |
 | `DCT5202` | Warning | a junction's face crosses itself, usually where overlapping junctions were cut short |
 | `DCT5203` | Info | two roads meet at an acute angle |
 | `DCT5204` | Error | a road leaves a node in no direction |
@@ -143,6 +152,7 @@ crossings at a road's ends need none: a street's profile runs between them.
 | `DCT5206` | Warning | a junction cut a road off its centreline: the road bends inside the junction |
 | `DCT5207` | Warning | two junctions overlap but may not be merged: too many roads, two leaving together, or too far apart |
 | `DCT5208` | Info | a junction where roads drawn by hand meet slid along its road to part it from the next, as `JunctionSpacing` or `JunctionRoom` told `Hand` does (`Layout.md`) |
+| `DCT5209` | Warning | two roads that do not meet lie on each other, on one layer: a road's carriageway or sidewalk on another's carriageway, or on the face of a junction it does not end at -- a road laid too near beside another, a road ending in another's carriageway with no junction there. Said once the streets are shaped, once for each pair, a square metre and more of it (`DreamCity::RoadsOverlapLeast`): how much of a carriageway or a face lies under what should not be on it, and about where (`DreamCity::RoadsLyingOnEachOther`; `DreamCity.Streets.TwoRoadsThatDoNotMeetLyingOnEachOtherAreSaid`). A city's build says where each of the two roads came from, or each road of the junction: drawn in the `.dct` -- its name there and its line (`FDreamCityDefinition::DrawnNames`, `DrawnAt`) -- a small road drawn by hand, a roundabout's ring, laid by a district's fill or a patch's -- which kind, and whether as its infill -- a street a fill laid along a landmark's ground, or made by the layout itself (`DreamCity.City.ARoadLyingOnAnotherIsSaidWhereItCameFrom`). No other code says it: a junction's says what its own roads need of each other, and a seam is a hole or a step, where a sidewalk on a carriageway is a kerb's height |
 
 A project compile says each at the `.dct` statement making the road, or the first road through the junction, it is
 about (`Project.md`, Compiling).
@@ -174,6 +184,24 @@ refused. They were junctions the rules keep apart on purpose, and what parts the
 None of it moves a node a road drawn by hand reaches. Overlaps between roads drawn by hand alone -- a road that starts on
 the vertex of another, so that the two cross twice a metre apart -- are still said: nothing a fill laid is there to leave
 out.
+
+`DreamCity.Library.TheCitiesRoadsLyingOnEachOtherOnlyGoDown` holds them to the roads they lay on each other today
+(`DCT5209`): the island one pair, the medieval town, the night town and the wards none. It is a fill's road on another's:
+
+- On the island a street of the business patch's grid ends 9 m off arterial A's middle, in its carriageway, 44 m2.
+
+The island said seven while its patchwork's borders met 8 m off arterial B's middle -- the border that would run on to B
+shorter than `MinRoad` and left out, the two left meeting in a bend, its face on B and B on the collectors -- and ran a
+border 12 m inside A, a strip the business grid laid streets in. Its patchwork keeps room by its roads now,
+`Room = true`, carrying such a border on to the road (`Fills.md`, Patchwork), and those went, and so did a collector lying
+on a junction's face by B's crossing with A. So did the street
+laid round the business district's tower running 4 to 5.5 m beside a street of the grid: the patches cut otherwise, the
+grid falls otherwise there, not mended -- a grid's street may still run so beside one laid round a landmark.
+
+The medieval town said four, all of one kind: its lanes met three at a time a hand's breadth beside the West road and the
+East, the third a stub of a metre or two on to the road, and `JunctionSpacing` left the stub out as a side street
+crowding the next junction -- the lanes it joined left ending in the road's carriageway. `JunctionSpacing` draws such a
+stub in now, its far corner brought on to the road (`Layout.md`), and the town says none.
 
 ## A road's surface -- `BuildRoadSurface`
 

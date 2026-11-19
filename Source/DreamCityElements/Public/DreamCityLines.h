@@ -26,7 +26,7 @@ struct FDreamCityLinesResult
 
 namespace DreamCity::Lines
 {
-	/** A stop is by the kerb lane of a road no further than this from where the .dct puts it, cm. */
+	/** A stop drawn on no road is by the kerb lane of a road no further than this from where the .dct puts it, cm. */
 	inline constexpr double StopReach = 3000.0;
 
 	/** A vehicle at a stop stands with its front no nearer the start of the lane than this, nor nearer its end -- its stop
@@ -39,8 +39,13 @@ namespace DreamCity::Lines
 	/** How long a stretch of sidewalk a stop takes, behind where a vehicle's front stands there: a bus's length, cm. */
 	inline constexpr double StopLength = 1200.0;
 
-	/** The places a stop may stand at: by the lane by the kerb of the roads near where it is drawn, each way, the nearest so
-	 *  many; and how much further each centimetre from where it is drawn counts the round. */
+	/** A stop whose vehicle's front stands further along its lane than this from where it is drawn -- half its stretch, so that
+	 *  its shelter and sign are no longer about where they were put -- is said, DCT5706, with why, cm. */
+	inline constexpr double StopMovedSaid = StopLength * 0.5;
+
+	/** The places a stop drawn on no road may stand at: by the lane by the kerb of the roads near where it is drawn, each way,
+	 *  the nearest so many; and, of any stop's places, how much further each centimetre its vehicle's front stands from where
+	 *  it is drawn counts the round. */
 	inline constexpr int32 StopPlaces = 6;
 	inline constexpr double OffCost = 3.0;
 
@@ -63,13 +68,17 @@ namespace DreamCity::Lines
 
 	/**
 	 * Each line's stops and the way between them. A stop stands by the lane by the kerb -- a bus lane, where its road has one
-	 * -- of one of the roads near where the .dct puts it, within StopReach, on the ground where one is near: of the nearest
-	 * StopPlaces of them, each road each way, the one that makes the whole round shortest, each centimetre off where it is
-	 * drawn counting OffCost; a vehicle stands there with its front where the stop is along the lane, held off the
-	 * lane's ends. The way from each stop to the next is the shortest along the lanes and through the junctions, a bus
-	 * moving over from one lane to the one beside it where it must. A stop near no such lane is said, DCT5510, and left out;
-	 * a line with no way from one of its stops to the next, or fewer than two stops, DCT5511, and the line left out. A pure
-	 * function of its inputs.
+	 * -- of the road the .dct draws it on, its carriageway or a sidewalk beside a lane of it, by the kerb of the side it is
+	 * drawn on wherever a round runs so, else by the other; drawn on no road, of one of the roads near it, within StopReach,
+	 * on the ground where one is near: of the nearest StopPlaces of them, each road each way, the one that makes the whole
+	 * round shortest, each centimetre its vehicle's front stands from where it is drawn counting OffCost. A vehicle stands
+	 * there with its front where the stop is along the lane, held off the lane's ends. The way from each stop to the next is
+	 * the shortest along the lanes and through the junctions, a bus moving over from one lane to the one beside it where it
+	 * must. A stop near no such lane is said, DCT5510, and left out; a line with no way from one of its stops to the next, or
+	 * fewer than two stops, DCT5511, and the line left out; a stop by the other kerb than it is drawn by, its vehicle's front
+	 * more than StopMovedSaid along its road from where it is drawn, or drawn on no road and standing beyond its road's
+	 * sidewalk, DCT5706, with how far, by which kerb, why and where to draw it -- the road it stands by named afterwards, its
+	 * sub-edge the diagnostic's first identity. A pure function of its inputs.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityLinesResult PlanLines(const FDreamCityTraffic& Traffic, const FDreamCityNetwork& Network, const FDreamCityStreets& Streets,
 		TConstArrayView<FDreamCityLineDefinition> Lines, const FDreamCityId& City, bool bKeepRight);

@@ -153,7 +153,7 @@ bool UDreamCityRuntimeComponent::Prepare()
 	PreparedCellSize = CellSize;
 	Prepared = NewObject<UDreamCityData>(this, NAME_None, RF_Transient);
 	Prepared->Lots = Data->Lots;
-	PreparedExpansion = Data->GetExpansionSnapshot();
+	PreparedExpansion = Data->GetExpansionToGrow();
 	Prepared->Surfaces = Data->Surfaces;
 	Prepared->StreetPieces = Data->StreetPieces;
 	Prepared->MadePieces = Data->MadePieces;

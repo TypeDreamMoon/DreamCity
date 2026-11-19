@@ -160,10 +160,14 @@ bool FDreamCityRaisedLiftTest::RunTest(const FString& Parameters)
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	for (const FDreamCityLift& Lift : Layout.Lifts)
 	{
-		TestTrue(TEXT("its glass, from the street"), HasIn(*Data, EDreamCitySurfaceKind::Glazing, Lift, Lift.Street.Z, Lift.Street.Z + 300.0));
-		TestTrue(TEXT("its glass, up past the platform"), HasIn(*Data, EDreamCitySurfaceKind::Glazing, Lift, Lift.Way.Z, Lift.Way.Z + DreamCity::LiftHeadroom));
+		TestTrue(TEXT("its glass, from the street"), HasIn(*Data, EDreamCitySurfaceKind::LiftGlass, Lift, Lift.Street.Z, Lift.Street.Z + 300.0));
+		TestTrue(TEXT("its glass, up past the platform"), HasIn(*Data, EDreamCitySurfaceKind::LiftGlass, Lift, Lift.Way.Z, Lift.Way.Z + DreamCity::LiftHeadroom));
 		TestTrue(TEXT("its roof"), HasIn(*Data, EDreamCitySurfaceKind::Viaduct, Lift, Lift.Way.Z + DreamCity::LiftHeadroom - 1.0, Lift.Way.Z + DreamCity::LiftHeadroom + DreamCity::LiftRoof + 1.0));
 	}
+	// Its glass the street kit's panes, dark at night -- no room lit behind it, as a bridge's glazing has.
+	const FDreamCitySurfaceMesh* Glass = Data->Surfaces.FindByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::LiftGlass; });
+	TestTrue(TEXT("the lifts' glass in the plugin's lift glass"), Glass && DreamCity::SurfaceMaterialPath(*Glass) == TEXT("/DreamCity/Materials/Streets/MI_LiftGlass"));
+	TestFalse(TEXT("none of it a bridge's glazing"), Data->Surfaces.ContainsByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Glazing; }));
 	const TSharedRef<const FDreamCityWalkGraph> Walks = MakeShared<const FDreamCityWalkGraph>(Data->Traffic);
 	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
 	const TArray<int32> Lifts = LiftEdges(*Walks);
@@ -252,7 +256,7 @@ bool FDreamCityUndergroundLiftTest::RunTest(const FString& Parameters)
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	for (const FDreamCityLift& Lift : Layout.Lifts)
 	{
-		TestTrue(TEXT("its kiosk's glass on the street"), HasIn(*Data, EDreamCitySurfaceKind::Glazing, Lift, Lift.Street.Z, Lift.Street.Z + DreamCity::LiftHeadroom));
+		TestTrue(TEXT("its kiosk's glass on the street"), HasIn(*Data, EDreamCitySurfaceKind::LiftGlass, Lift, Lift.Street.Z, Lift.Street.Z + DreamCity::LiftHeadroom));
 		TestTrue(TEXT("its shaft walled through the ground"), HasIn(*Data, EDreamCitySurfaceKind::Tunnel, Lift, Lift.Way.Z + DreamCity::LiftHeadroom, Lift.Street.Z));
 	}
 	const TSharedRef<const FDreamCityWalkGraph> Walks = MakeShared<const FDreamCityWalkGraph>(Data->Traffic);

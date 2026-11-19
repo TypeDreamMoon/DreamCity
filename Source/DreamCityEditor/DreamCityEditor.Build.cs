@@ -35,6 +35,7 @@ public class DreamCityEditor : ModuleRules
 			"InputCore",
 			"RenderCore",
 			"MaterialEditor",
+			"ImageCore",
 			"DreamCityGrammar",
 			"DreamCityElements",
 			"DreamCityCompiler",

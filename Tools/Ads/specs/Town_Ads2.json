@@ -1,0 +1,23 @@
+{
+  "about": "The second atlas of the library's Town brands: the five brands the first leaves out, two posters each -- Mistwick's and Inkwell Row's three -- and five chains' billboards. Pictures by specs/Town.json.",
+  "table": "TownAds2",
+  "brands": "Town",
+  "package": "/Game/DreamCity/Ads/T_Ads_Town2",
+  "provenance": "Pictures made with gpt-image-2.6-sunburst; the manifest says which.",
+  "size": 4096,
+  "grid": [8, 4],
+  "pad": 16,
+  "sheet_per_row": 8,
+  "ads": [
+    { "versions": [ { "id": "mistwick_a", "at": [0, 0] }, { "id": "mistwick_b", "at": [1, 0] }, { "id": "mistwick_c", "at": [2, 1] } ] },
+    { "versions": [ { "id": "crustwell_a", "at": [2, 0] }, { "id": "crustwell_b", "at": [3, 0] } ] },
+    { "versions": [ { "id": "inkwellrow_a", "at": [4, 0] }, { "id": "inkwellrow_b", "at": [5, 0] }, { "id": "inkwellrow_c", "at": [3, 1] } ] },
+    { "versions": [ { "id": "bowlwright_a", "at": [6, 0] }, { "id": "bowlwright_b", "at": [7, 0] } ] },
+    { "versions": [ { "id": "yurase_a", "at": [0, 1] }, { "id": "yurase_b", "at": [1, 1] } ] },
+    { "span": [4, 1], "versions": [ { "id": "dailyten_board", "at": [4, 1] } ] },
+    { "span": [4, 1], "versions": [ { "id": "salviacare_board", "at": [0, 2] } ] },
+    { "span": [4, 1], "versions": [ { "id": "marrowby_board", "at": [4, 2] } ] },
+    { "span": [4, 1], "versions": [ { "id": "crustwell_board", "at": [0, 3] } ] },
+    { "span": [4, 1], "versions": [ { "id": "bowlwright_board", "at": [4, 3] } ] }
+  ]
+}

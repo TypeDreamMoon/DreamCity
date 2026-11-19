@@ -1,7 +1,11 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "DreamCityData.h"
 #include "DreamCityLevelFingerprint.h"
+#include "DreamCityLog.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "DreamCityLevelPlots.h"
 #include "DreamCityLevelSplines.h"
 #include "DreamCityLevelZones.h"
@@ -252,5 +256,121 @@ namespace DreamCity::Project
 			return Found;
 		}
 		return NewObject<UDreamCityData>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+	}
+
+	UTexture2D* KeepWordAtlas(UDreamCityData& Data, const DreamCity::Words::FAtlas& Laid)
+	{
+#if WITH_EDITOR
+		if (Laid.Cells.IsEmpty())
+		{
+			Data.WordAtlas.Reset();
+			Data.WordAtlasFingerprint = 0;
+			return nullptr;
+		}
+		const UPackage* Owner = Data.GetOutermost();
+		if (!Owner || Owner == GetTransientPackage())
+		{
+			return nullptr;
+		}
+		const uint64 Print = DreamCity::Words::Fingerprint(Laid.Cells, Laid.Shaped);
+		const FString Path = Owner->GetName() + TEXT("_Words");
+		const FString Name = FPackageName::GetShortName(Path);
+		UTexture2D* Atlas = FindObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name));
+		if (!Atlas && FPackageName::DoesPackageExist(Path))
+		{
+			Atlas = LoadObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		const bool bNew = Atlas == nullptr;
+		if (bNew)
+		{
+			UPackage* Package = CreatePackage(*Path);
+			Package->FullyLoad();
+			Atlas = NewObject<UTexture2D>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+		}
+		// Drawn from the same words, faces and drawer, and there: as it is.
+		if (bNew || Print != Data.WordAtlasFingerprint || Atlas->Source.GetSizeX() != Laid.Width || Atlas->Source.GetSizeY() != Laid.Height
+			|| Atlas->CompressionSettings != (DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale))
+		{
+			const double Started = FPlatformTime::Seconds();
+			DreamCity::Words::FAtlas Drawn = Laid;
+			DreamCity::Words::Draw(Drawn);
+			Atlas->PreEditChange(nullptr);
+			Atlas->Source.Init(Drawn.Width, Drawn.Height, 1, 1, TSF_G8, Drawn.Texels.GetData());
+			// One channel of distance, read as it is.
+			Atlas->SRGB = false;
+			Atlas->CompressionSettings = DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale;
+			// Each mip a plain mean of the one above: a cell's texels, on a grid of 128, never mixed with a neighbour's.
+			Atlas->MipGenSettings = TMGS_SimpleAverage;
+			Atlas->AddressX = TA_Clamp;
+			Atlas->AddressY = TA_Clamp;
+			Atlas->PostEditChange();
+			Atlas->MarkPackageDirty();
+			if (bNew)
+			{
+				FAssetRegistryModule::AssetCreated(Atlas);
+			}
+			UE_LOG(LogDreamCity, Display, TEXT("Drew %d words into %s, %d by %d, in %.2f s"), Drawn.Cells.Num(), *Path, Drawn.Width, Drawn.Height, FPlatformTime::Seconds() - Started);
+		}
+		if (Data.WordAtlas.Get() != Atlas || Data.WordAtlasFingerprint != Print)
+		{
+			Data.WordAtlas = Atlas;
+			Data.WordAtlasFingerprint = Print;
+		}
+		return Atlas;
+#else
+		return nullptr;
+#endif
+	}
+
+	int32 KeepWordMaterials(UDreamCityData& Data)
+	{
+		int32 Kept = 0;
+#if WITH_EDITOR
+		UTexture2D* Atlas = Data.WordAtlas.Get();
+		for (const FDreamCityWordMaterial& Each : Data.Expansion.WordMaterials)
+		{
+			UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Each.Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			if (!Parent)
+			{
+				UE_LOG(LogDreamCity, Warning, TEXT("%s draws words, but cannot be loaded: %s is not made"), *Each.Material, *Each.Words);
+				continue;
+			}
+			const FString Name = FPackageName::GetShortName(Each.Words);
+			const FString ObjectPath = Each.Words + TEXT(".") + Name;
+			UMaterialInstanceConstant* Child = FindObject<UMaterialInstanceConstant>(nullptr, *ObjectPath);
+			if (!Child && FPackageName::DoesPackageExist(Each.Words))
+			{
+				Child = LoadObject<UMaterialInstanceConstant>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+			const bool bNew = Child == nullptr;
+			if (bNew)
+			{
+				UPackage* Package = CreatePackage(*Each.Words);
+				Package->FullyLoad();
+				Child = NewObject<UMaterialInstanceConstant>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+			}
+			UTexture* Reads = nullptr;
+			const bool bReads = Child->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Reads, /*bOveriddenOnly=*/true);
+			if (!bNew && Child->Parent == Parent && bReads && Reads == Atlas)
+			{
+				continue;
+			}
+			Child->PreEditChange(nullptr);
+			Child->SetParentEditorOnly(Parent);
+			Child->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
+			Child->PostEditChange();
+			Child->MarkPackageDirty();
+			if (bNew)
+			{
+				FAssetRegistryModule::AssetCreated(Child);
+			}
+			++Kept;
+		}
+		if (Kept > 0)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("Made or set again %d of the %d materials %s draws its words in"), Kept, Data.Expansion.WordMaterials.Num(), *Data.GetOutermost()->GetName());
+		}
+#endif
+		return Kept;
 	}
 }

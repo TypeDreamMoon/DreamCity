@@ -43,6 +43,91 @@ namespace DreamCityCityTests
 		return bInside;
 	}
 
+	/**
+	 * The blocks with a corner at a junction merged across a road drawn by hand: a node such a road runs through, where
+	 * streets fills laid on both sides of it meet. A fill lays a block's streets alone, out to its own outline, so only the
+	 * merging of near junctions brings the ends of two blocks' streets across a road to one node -- two T junctions made a
+	 * crossing at their middle, each street's end moved half the way to the other's (Layout.md). Where the street on one side
+	 * ends so turns on whether and where the other side has one; and so does how the junction at the street's other end is
+	 * shaped, the street leaving it the way it now runs. The blocks with a corner there are those too, where that junction
+	 * comes out otherwise in the other layout -- with the tower and without.
+	 */
+	TSet<FDreamCityId> BlocksAtMergedCrossings(const FDreamCityLayout& Layout, const FDreamCityLayout& Other)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		TSet<FDreamCityId> Filled;
+		for (const FDreamCityKeptStreet& Kept : Layout.Filled)
+		{
+			Filled.Add(Kept.Id);
+		}
+		const auto Leaving = [&Network](const FDreamCityNodeLink& Link)
+		{
+			const TArray<FVector>& Points = Network.SubEdges[Link.SubEdge].Points;
+			return Link.bLeaves ? FVector2D(Points[1] - Points[0]) : FVector2D(Points.Last(1) - Points.Last());
+		};
+		TSet<int32> Crossings;
+		for (int32 Node = 0; Node < Network.Nodes.Num(); ++Node)
+		{
+			TArray<FVector2D> Drawn;
+			TArray<FVector2D> Laid;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				const FDreamCityParentEdge& Parent = Network.ParentEdges[Network.SubEdges[Link.SubEdge].ParentIndex];
+				if (Parent.Kind == EDreamCityRoadKind::Road)
+				{
+					(Filled.Contains(Parent.Id) ? Laid : Drawn).Add(Leaving(Link));
+				}
+			}
+			if (Drawn.Num() != 2 || Laid.Num() < 2)
+			{
+				continue;
+			}
+			const FVector2D Through = (Drawn[0].GetSafeNormal() - Drawn[1].GetSafeNormal()).GetSafeNormal();
+			const bool bLeft = Laid.ContainsByPredicate([&Through](const FVector2D& Way) { return FVector2D::CrossProduct(Through, Way) > 0.0; });
+			const bool bRight = Laid.ContainsByPredicate([&Through](const FVector2D& Way) { return FVector2D::CrossProduct(Through, Way) < 0.0; });
+			if (bLeft && bRight)
+			{
+				Crossings.Add(Node);
+			}
+		}
+		// The merge moved each street's end there -- the road drawn by hand only slides along itself -- so the junction at its
+		// other end is shaped for it again: those too, where it comes out otherwise in the other layout.
+		TSet<int32> Turned = Crossings;
+		for (const int32 Node : Crossings)
+		{
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+				const int32 Far = Edge.StartNode == Node ? Edge.EndNode : Edge.StartNode;
+				if (!Filled.Contains(Network.ParentEdges[Edge.ParentIndex].Id))
+				{
+					continue;
+				}
+				const int32 There = Other.Network.FindNode(Network.Nodes[Far].Id);
+				const bool bSame = There != INDEX_NONE && Layout.Streets.Junctions.IsValidIndex(Far) && Other.Streets.Junctions.IsValidIndex(There)
+					&& Layout.Streets.Junctions[Far].Polygon == Other.Streets.Junctions[There].Polygon;
+				if (!bSame)
+				{
+					Turned.Add(Far);
+				}
+			}
+		}
+		TSet<FDreamCityId> Blocks;
+		for (const FDreamCityBlock& Block : Layout.Blocks)
+		{
+			for (const FDreamCityBlockSide& Side : Block.Sides)
+			{
+				const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
+				if (Turned.Contains(Edge.StartNode) || Turned.Contains(Edge.EndNode))
+				{
+					Blocks.Add(Block.Id);
+					break;
+				}
+			}
+		}
+		return Blocks;
+	}
+
 	/** Distance from a point to an axis-aligned box, 0 inside. */
 	double DistanceToBox(const FBox2D& Box, const FVector2D& Point)
 	{
@@ -152,10 +237,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkTest, "DreamCity.City.ALandma
 
 bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 {
-	// A tower in the new town's north-east block, 40 m by 30 m, with 6 m of open ground round it.
+	// A tower in the new town's north-east block, 40 m by 30 m, with 6 m of open ground round it; the quarter's patchwork
+	// keeping room by its roads (Fills.md, Patchwork), which leaves its blocks by the arterials deeper.
 	const FBox2D Footprint(FVector2D(28000, 21000), FVector2D(32000, 24000));
 	constexpr double Setback = 600.0;
-	FDreamCityDefinition Definition = TwinTowns();
+	FDreamCityDefinition Plain = TwinTowns();
+	Plain.Districts[QuarterDistrict].Fill.Patchwork.bRoom = true;
+	FDreamCityDefinition Definition = Plain;
 	FDreamCityLandmark& Tower = Definition.Landmarks.AddDefaulted_GetRef();
 	Tower.Name = TEXT("Tower");
 	Tower.Footprint = { Footprint.Min, FVector2D(Footprint.Max.X, Footprint.Min.Y), Footprint.Max, FVector2D(Footprint.Min.X, Footprint.Max.Y) };
@@ -165,7 +253,7 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 	Tower.Height = Build.Constant(24000);
 
 	const FDreamCityLayout With = DreamCity::BuildCity(Definition);
-	const FDreamCityLayout Without = DreamCity::BuildCity(TwinTowns());
+	const FDreamCityLayout Without = DreamCity::BuildCity(Plain);
 	TestFalse(TEXT("no errors"), With.HasErrors());
 	TestFalse(TEXT("nothing to say about where it stands"), With.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code.StartsWith(TEXT("DCT530")); }));
 
@@ -239,8 +327,12 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no road on its ground or its setback"), Near, 0);
 	TestTrue(TEXT("and streets cut short to reach it"), Cut > 0);
 
-	// The other districts do not notice, but across the arterials the new town shares with them: a street its grid lays, or
-	// leaves to the street round the tower, meets those where it will, and the lots across them face its junctions.
+	// The other districts do not notice, but where a street the new town's grid lays, or leaves to the street round the
+	// tower, ends by an arterial it shares with them across from one of theirs: the two junctions are merged into a crossing
+	// at their middle, so the other district's street there moves with the new town's, and so do the blocks with a corner
+	// at that crossing, those at the junction at the street's other end where it is shaped otherwise for the street's new
+	// way, and the lots cut from them. Those are left out, with the tower and without; every other lot of theirs is where it
+	// was, the ones along the arterials too.
 	TSet<FDreamCityId> Elsewhere;
 	const FDreamCityId City = DreamCity::CityId(TEXT("Twin"));
 	for (const FDreamCityDistrictRules& Rules : Definition.Districts)
@@ -250,16 +342,16 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 			Elsewhere.Add(DreamCity::DistrictId(City, Rules.Name));
 		}
 	}
-	const auto ByTheArterials = [](const FDreamCityLot& Lot)
-	{
-		// Cross runs along y = 150 m, Spine along x = 200 m.
-		return Lot.Polygon.ContainsByPredicate([](const FVector2D& Point) { return FMath::Abs(Point.Y - 15000.0) < 5000.0 || FMath::Abs(Point.X - 20000.0) < 5000.0; });
-	};
+	const TSet<FDreamCityId> MergedWithout = BlocksAtMergedCrossings(Without, With);
+	const TSet<FDreamCityId> MergedWith = BlocksAtMergedCrossings(With, Without);
+	TestTrue(FString::Printf(TEXT("streets across the arterials are merged into crossings with the new town's (%d blocks at them, %d with the tower)"),
+		MergedWithout.Num(), MergedWith.Num()), !MergedWithout.IsEmpty() && !MergedWith.IsEmpty());
 	int32 Compared = 0;
 	int32 Moved = 0;
 	for (const FDreamCityLot& Before : Without.Lots)
 	{
-		if (!Elsewhere.Contains(Before.District) || ByTheArterials(Before))
+		const int32 Same = With.FindLot(Before.Id);
+		if (!Elsewhere.Contains(Before.District) || MergedWithout.Contains(Before.Face) || (Same != INDEX_NONE && MergedWith.Contains(With.Lots[Same].Face)))
 		{
 			continue;
 		}
@@ -278,7 +370,9 @@ bool FDreamCityLandmarkTest::RunTest(const FString& Parameters)
 		}
 		Moved += bMoved ? 1 : 0;
 	}
-	TestTrue(FString::Printf(TEXT("the old town and the quarter keep every lot away from the arterials (%d of %d moved by more than a millimetre)"), Moved, Compared),
+	AddInfo(FString::Printf(TEXT("%d of the other districts' lots compared, %d moved; %d blocks at merged crossings without the tower, %d with"),
+		Compared, Moved, MergedWithout.Num(), MergedWith.Num()));
+	TestTrue(FString::Printf(TEXT("the old town and the quarter keep every lot but at those crossings (%d of %d moved by more than a millimetre)"), Moved, Compared),
 		Compared > 100 && Moved == 0);
 
 	DrawLayout(*this, TEXT("City_TwinLandmark"), With);

@@ -5,9 +5,12 @@
 #include "CoreMinimal.h"
 #include "Engine/DeveloperSettings.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Templates/SubclassOf.h"
 #include "DreamCityScreens.generated.h"
 
 class UDreamUserWidget;
+struct FDreamCityExpansion;
+struct FDreamCityPoint;
 
 namespace DreamCity::Screens
 {
@@ -31,6 +34,15 @@ namespace DreamCity::Screens
 	/** Where a picture lies over a screen's face at Face looking out along Out: a centimetre before it, its own face (a DreamGUI
 	 *  panel's looks along its -X) turned out, upright, a unit of it Scale centimetres. */
 	DREAMCITYDREAMGUI_API FTransform Placement(const FVector& Face, const FVector& Out, double Scale);
+
+	/**
+	 * The page a city's screen shows: where the screen is the face of an ad too and shows its picture (FDreamCityPoint::AdTable,
+	 * Ad), the page BrandWidgets gives the ad's brand (DreamCity::Adverts::BrandOf, by its name in the city's brands table), so
+	 * the page and the picture beneath it are of one brand -- none for a brand it gives none, the picture the bake drew there
+	 * shown alone; any other screen, one of Widgets by H(its identity), as ever. None for none.
+	 */
+	DREAMCITYDREAMGUI_API TSubclassOf<UDreamUserWidget> PageFor(const FDreamCityPoint& Point, const FDreamCityExpansion& Expansion,
+		TConstArrayView<TSubclassOf<UDreamUserWidget>> Widgets, const TMap<FName, TSubclassOf<UDreamUserWidget>>& BrandWidgets);
 }
 
 /** What the screens of every Dream City show near the view, where the city's actor has no UDreamCityScreensComponent of its own. */
@@ -42,9 +54,14 @@ class DREAMCITYDREAMGUI_API UDreamCityScreensSettings : public UDeveloperSetting
 public:
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
 
-	/** The pages the screens show, one each by its identity. None, a city's screens are the kit's alone. */
+	/** The pages the screens show, one each by its identity -- those that are no ad's face. None, they are the kit's alone. */
 	UPROPERTY(Config, EditAnywhere, Category = "Screens")
 	TArray<TSoftClassPtr<UDreamUserWidget>> Widgets;
+
+	/** The page a screen that is an ad's face too shows, by the name of the ad's brand in the city's brands table: a brand of
+	 *  none shows the picture the bake drew there alone. */
+	UPROPERTY(Config, EditAnywhere, Category = "Screens")
+	TMap<FName, TSoftClassPtr<UDreamUserWidget>> BrandWidgets;
 
 	/** How many screens show a page at once: each is a DreamGUI canvas and a draw of its own. */
 	UPROPERTY(Config, EditAnywhere, Category = "Screens", meta = (ClampMin = 0, ClampMax = 64))
@@ -78,6 +95,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TSubclassOf<UDreamUserWidget>> Widgets;
+
+	UPROPERTY(Transient)
+	TMap<FName, TSubclassOf<UDreamUserWidget>> BrandWidgets;
 
 	FDelegateHandle Spawned;
 };

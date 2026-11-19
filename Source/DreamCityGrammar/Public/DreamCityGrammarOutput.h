@@ -119,6 +119,10 @@ namespace DreamCity::Grammar
 	/** The point a corner profile marks a direction sign's face with: which way leads where is drawn there, as big as its Size
 	 *  (DreamCity::Directions), for the traffic coming in by the road the point stands nearer the end of. */
 	inline const FName DirectionsTag(TEXT("directions"));
+
+	/** The point a rule marks an advertisement's face with: a picture of the city's adverts tables is shown there, as big as its
+	 *  Size, its brand's words written over it (DreamCity::Adverts), and it is no place to go to. */
+	inline const FName AdTag(TEXT("ad"));
 }
 
 /**
@@ -163,12 +167,23 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	 *  rule named none. */
 	UPROPERTY()
 	FName Material;
+
+	/** An ad's face (AdTag): which pictures it shows, the brand where its rule named one, and how it is lit. */
+	UPROPERTY()
+	EDreamCityAdChoice Ad = EDreamCityAdChoice::Any;
+
+	UPROPERTY()
+	FName AdBrand;
+
+	UPROPERTY()
+	EDreamCityAdLit Lit = EDreamCityAdLit::None;
 };
 
 /**
  * What a rule said of a piece or a point it laid for the city to settle its dressing by (DreamCity::Settle): its mesh's
- * Tags, its Footprint, Stage, Slide and Limit. Only a terminal that says one of them makes one, so the output keeps them in
- * a table, each naming the piece or the point it is of by its identity -- which holds while others are left out round it.
+ * Tags, its Footprint, Stage, Slide, Limit, Rank and Takes. Only a terminal that says one of them makes one, so the output
+ * keeps them in a table, each naming the piece or the point it is of by its identity -- which holds while others are left
+ * out round it.
  */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarSettle
@@ -209,6 +224,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarSettle
 	/** The limits of the city's settle table it counts against; none where its rule names none. */
 	UPROPERTY()
 	TArray<FName> Limits;
+
+	/** The classes whose one piece standing on its ground where it was laid it takes the place of, where what it stands in
+	 *  finds no room within its slide; none where its rule names none. */
+	UPROPERTY()
+	TArray<FName> Takes;
 
 	/** How early of its stage it is placed: of one stage the higher first; 0 where its rule gives none. */
 	UPROPERTY()

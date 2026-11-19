@@ -48,6 +48,18 @@ namespace DreamCity::DctCodes
 	/** A grammar a district, a landmark or a wall builds lots with reads near.* or vista, which read as nothing near there: a
 	 *  building is built before the city knows its ways out. */
 	inline const TCHAR* const BuildingReadsNodes = TEXT("DCT2100");
+	/** A city's Adverts names no adverts table its imports hold, or a district, a landmark or a wall names one as its grammar. */
+	inline const TCHAR* const AdvertsNotFound = TEXT("DCT2101");
+	/** An adverts table the city names is of another brands table than the city's Brands, or an ad of it is of no brand of it. */
+	inline const TCHAR* const AdvertOfNoBrand = TEXT("DCT2102");
+	/** Faces marked point("ad") no picture of the city's adverts tables can be shown on: said once with how many (warning). */
+	inline const TCHAR* const NoAdvert = TEXT("DCT2103");
+	/** Words of the city's signs and ads its atlas of words has no room for, written as triangles: said once, naming them
+	 *  (warning). */
+	inline const TCHAR* const WordsLeft = TEXT("DCT2104");
+	/** A preset of the city's own, imported from anywhere but the library, named as one of the library's (@dreamcity): the
+	 *  city's own is the one Preset takes, the library's hidden (info). */
+	inline const TCHAR* const PresetHidden = TEXT("DCT2105");
 	/** What a rule of play did: the lots it kept open, the cover it found and laid, the pieces it lowered away (info). */
 	inline const TCHAR* const RulePlayed = TEXT("DCT9002");
 

@@ -112,7 +112,7 @@ namespace DreamCityExpandBuildingPrivate
 		if (const UDreamCityData* City = Settings->City.Get())
 		{
 			Context->bHasCity = true;
-			Context->Expansion = City->GetExpansionSnapshot();
+			Context->Expansion = City->GetExpansionToGrow();
 			// City Lots took its lots from the asset as it was then; the grammars grown from now are of the asset as it is
 			// now. A bake between the two makes new grammars of old lots, which a new execution corrects.
 			for (const FPCGTaggedData& Input : Context->InputData.GetInputsByPin(UDreamCityExpandBuildingSettings::LotsPin))
