@@ -501,7 +501,9 @@ DreamCity::RoadPaint::FLaid DreamCity::RoadPaint::Lay(TArray<FDreamCitySurfaceMe
 	for (int32 Index = 0; Index < Surfaces.Num(); ++Index)
 	{
 		const FDreamCitySurfaceMesh& Surface = Surfaces[Index];
-		if (IsPaintedOn(Surface.Kind) && Surface.Layout().IsPlain())
+		// The city's own carriageway, which keeps how far its kerbs are in its second texture coordinates (DreamCity::KerbUV) or
+		// nothing, not a mesh's that keeps the normals it was authored with: the paint reads its triangles alone.
+		if (IsPaintedOn(Surface.Kind) && Surface.Normals.IsEmpty() && Surface.Tangents.IsEmpty() && Surface.Colors.IsEmpty())
 		{
 			for (int32 First = 0; First + 2 < Surface.Indices.Num(); First += 3)
 			{

@@ -32,6 +32,7 @@
 #include "DreamCityThrough.h"
 #include "DreamCityViaducts.h"
 #include "DreamCityWalkways.h"
+#include "DreamCityWeather.h"
 #include "Hash/xxhash.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -601,6 +602,44 @@ namespace DreamCityDataPrivate
 			AddTriangle(Mesh, L0, R0, R1, FVector::UpVector);
 			AddTriangle(Mesh, L0, R1, L1, FVector::UpVector);
 		}
+	}
+
+	/** A carriageway's second texture coordinates for every vertex it has (DreamCity::KerbUV): those it has none for -- a
+	 *  junction's face, a gore's -- far from any kerb. */
+	void PadKerbUVs(FDreamCitySurfaceMesh& Mesh)
+	{
+		if (Mesh.Positions.IsEmpty())
+		{
+			return;
+		}
+		Mesh.ExtraUVChannels = 1;
+		while (Mesh.ExtraUVs.Num() < Mesh.Positions.Num())
+		{
+			Mesh.ExtraUVs.Add(DreamCity::KerbUV::None());
+		}
+	}
+
+	/** A road's carriageway, as AddStrip lays it, each vertex saying how far it is from either edge -- 0 from its own, the
+	 *  strip's width from the other (DreamCity::KerbUV). */
+	void AddCarriageway(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const float Lift)
+	{
+		PadKerbUVs(Mesh);
+		const int32 First = Mesh.Positions.Num();
+		AddStrip(Mesh, Strip, Lift);
+		if (Mesh.Positions.Num() == First)
+		{
+			return;
+		}
+		Mesh.ExtraUVChannels = 1;
+		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const double Width = Strip.LeftUV.IsValidIndex(Index) && Strip.RightUV.IsValidIndex(Index) ? Strip.RightUV[Index].Y - Strip.LeftUV[Index].Y
+				: FVector2D::Distance(FVector2D(Strip.Left[Index]), FVector2D(Strip.Right[Index]));
+			Mesh.ExtraUVs.Add(DreamCity::KerbUV::Of(0.0, Width));
+			Mesh.ExtraUVs.Add(DreamCity::KerbUV::Of(Width, 0.0));
+		}
+		check(Mesh.ExtraUVs.Num() == Mesh.Positions.Num());
 	}
 
 	/** A strip's quads, as AddStrip lays them, but for each whose middle lies within one of Rings. */
@@ -1666,8 +1705,10 @@ namespace DreamCityDataVersion
 		Words = 42,
 		/** Its signs' and its ads' words along a line as the engine shaped them: kerned, a ligature's characters one glyph. */
 		Shaped = 43,
+		/** Its carriageways' second texture coordinates: how far each point is from the kerbs either side (DreamCity::KerbUV). */
+		Gutters = 44,
 
-		Latest = Shaped,
+		Latest = Gutters,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1851,6 +1892,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Signs write words wherever there are words or brands to write.
 		{ Version::Words, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words drawn once each in an atlas") },
 		{ Version::Shaped, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words as the engine shapes them, kerned") },
+		{ Version::Gutters, !Network.SubEdges.IsEmpty(), TEXT("how far its carriageways are from their kerbs, for fallen leaves to gather along them") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -3529,7 +3571,7 @@ namespace DreamCity
 			}
 			else
 			{
-				AddStrip(Carriageway, Road.Carriageway, 0.0f);
+				AddCarriageway(Carriageway, Road.Carriageway, 0.0f);
 			}
 			const double LeftKerb = Streets.KerbOf(Index, false);
 			const double RightKerb = Streets.KerbOf(Index, true);
@@ -3855,6 +3897,13 @@ namespace DreamCity
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk, OutSurfaces[TunnelAt], OutSurfaces[LampAt] });
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
 		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt], OutSurfaces[LampAt]);
+		// How far the carriageways are from their kerbs, at every vertex they have: a junction's face, a gore's, a junction paved
+		// in colour, far from any, no fallen leaves gathering on it.
+		PadKerbUVs(Carriageway);
+		if (PavedAt != INDEX_NONE)
+		{
+			PadKerbUVs(OutSurfaces[PavedAt]);
+		}
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 		Lap(TEXT("raised and sunken"));
 		UE_LOG(LogDreamCity, Display, TEXT("Drew the streets: %s"), *Laps);

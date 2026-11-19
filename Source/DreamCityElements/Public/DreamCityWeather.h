@@ -42,6 +42,40 @@ namespace DreamCity::Weather
 	DREAMCITYELEMENTS_API float LitterOf(float Season);
 }
 
+/**
+ * How a carriageway says how far each of its points is from its kerbs, for fallen leaves to gather along them alone: its second
+ * texture coordinates, cm, (-1 - the distance from its left edge, -1 - the distance from its right), as the bake writes them
+ * across each road -- linear across it, so exact between its edges -- and far from both on a junction's face. Both below 0:
+ * a mesh's own second coordinates (a pack's, a lightmap's), or a mesh with none read as its first, are 0 or above, and say
+ * nothing of kerbs. The season's function reads them (MF_DreamCitySeason's Gutter).
+ *
+ * What second texture coordinates mean is each surface's own, as its material reads them: a cell's mesh has as many for every
+ * section once one has them, so a section of none has them 0, and an ad's or a sign's face has the cell of its picture or its
+ * word in an atlas there (Kits.md). Only a material with a Gutter -- a carriageway's -- reads them as kerbs.
+ */
+namespace DreamCity::KerbUV
+{
+	/** How far a junction's face, or anything with no kerb near, is said to be from one, cm: within what a half float holds,
+	 *  as a mesh may keep its texture coordinates. */
+	inline constexpr float Far = 50000.0f;
+
+	inline FVector2f Of(const double FromLeft, const double FromRight)
+	{
+		return FVector2f(-1.0f - static_cast<float>(FMath::Max(FromLeft, 0.0)), -1.0f - static_cast<float>(FMath::Max(FromRight, 0.0)));
+	}
+
+	inline FVector2f None()
+	{
+		return Of(Far, Far);
+	}
+
+	/** How far from the nearer kerb a pair says a point is, cm; below 0 for a pair that says nothing of kerbs. */
+	inline float DistanceOf(const FVector2f& UV)
+	{
+		return UV.X < 0.0f && UV.Y < 0.0f ? FMath::Min(-UV.X, -UV.Y) - 1.0f : -1.0f;
+	}
+}
+
 /** How wet, snowy and flooded a city is drawn, each 0 to 1. */
 USTRUCT(BlueprintType)
 struct DREAMCITYELEMENTS_API FDreamCityWeather
