@@ -18,6 +18,8 @@
 #include "Engine/World.h"
 #include "Fixtures/DreamCityAgentFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -67,12 +69,14 @@ namespace DreamCityVehicleLookTests
 		Traffic->MaxBodies = 0;
 		Traffic->MaxParkedActors = 6;
 		Traffic->Paints = TwoPaints();
-		// A car painted from the traffic's palette, and one of the same mesh in its own livery: a taxi.
+		// A car painted from the traffic's palette, and one of the same mesh in its own livery: a taxi. Each told to carry the
+		// look, which the mesh's own material does not read.
 		for (const EDreamCityVehiclePaintRule Rule : { EDreamCityVehiclePaintRule::Auto, EDreamCityVehiclePaintRule::Livery })
 		{
 			FDreamCityVehicleType& Type = Traffic->Vehicles.AddDefaulted_GetRef();
 			Type.Mesh = Mesh;
 			Type.Weight = 1.0f;
+			Type.Look = EDreamCityVehicleLookRule::DreamCity;
 			Type.Paint = Rule;
 		}
 		if (bWithoutLook)
@@ -554,6 +558,70 @@ bool FDreamCityVehicleWithoutLookTest::RunTest(const FString& Parameters)
 	Tick(World, *Traffic, 2);
 	const FCount Night = Count();
 	TestEqual(TEXT("at night not a float on them either"), Night.Wrong, 0);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleAutoLookTest, "DreamCity.Traffic.Look.AKindLeftToItselfCarriesTheLookWhereItsMaterialsReadIt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleAutoLookTest::RunTest(const FString& Parameters)
+{
+	// A box drawn in the library's vehicle paint, whose material draws with the vehicle function; and the engine's cube, whose
+	// own does not.
+	const DreamCityTests::Grammar::FTestBoxMesh Box;
+	UStaticMesh* Painted = LoadObject<UStaticMesh>(nullptr, *(Box.Path() + TEXT(".") + FPackageName::GetShortName(Box.Path())));
+	UMaterialInterface* Paint = LoadObject<UMaterialInterface>(nullptr, *(FString(VehiclePaintMasterPath) + TEXT(".") + FPackageName::GetShortName(VehiclePaintMasterPath)));
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("the box"), Painted) || !TestNotNull(TEXT("the vehicle paint"), Paint) || !TestNotNull(TEXT("the cube"), Cube))
+	{
+		return false;
+	}
+	Painted->GetStaticMaterials()[0].MaterialInterface = Paint;
+	Painted->Build(/*bInSilent*/ true);
+	TestTrue(TEXT("the painted box's material reads the look"), ReadsVehicleLook(*Painted));
+	TestFalse(TEXT("the cube's does not"), ReadsVehicleLook(*Cube));
+
+	// Three kinds left to themselves or told: the painted box left to itself carries the look; the cube left to itself carries
+	// none; the painted box told None carries none, whatever its material.
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentAvenue(*this));
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City, Cube);
+	Traffic->Vehicles.Reset();
+	const TPair<UStaticMesh*, EDreamCityVehicleLookRule> Kinds[] = { { Painted, EDreamCityVehicleLookRule::Auto }, { Cube, EDreamCityVehicleLookRule::Auto },
+		{ Painted, EDreamCityVehicleLookRule::None } };
+	for (const TPair<UStaticMesh*, EDreamCityVehicleLookRule>& Kind : Kinds)
+	{
+		FDreamCityVehicleType& Type = Traffic->Vehicles.AddDefaulted_GetRef();
+		Type.Mesh = Kind.Key;
+		Type.Weight = 1.0f;
+		Type.Look = Kind.Value;
+	}
+	Traffic->Restart();
+	Tick(World, *Traffic, 90);
+	const TArray<TObjectPtr<UInstancedStaticMeshComponent>>& Meshes = Traffic->GetMeshes();
+	if (!TestTrue(TEXT("a mesh for each kind"), Meshes.Num() >= 3))
+	{
+		return false;
+	}
+	TestEqual(TEXT("the painted box left to itself: its instances carry the look"), Meshes[0]->NumCustomDataFloats, VehicleLookFloats);
+	TestEqual(TEXT("the cube left to itself: not a float"), Meshes[1]->NumCustomDataFloats, 0);
+	TestEqual(TEXT("the painted box told None: not a float"), Meshes[2]->NumCustomDataFloats, 0);
+	const FDreamCityVehicleSim* Sim = Traffic->GetSim();
+	int32 Lit = 0;
+	int32 Wrong = 0;
+	for (int32 Slot = 0; Sim && Slot < Sim->GetVehicles().Slots(); ++Slot)
+	{
+		if (!Sim->GetVehicles().IsAlive(Slot))
+		{
+			continue;
+		}
+		const bool bCarries = Sim->GetVehicles()[Slot].Kind == 0;
+		const bool bLook = (Traffic->GetVehicleLook(Slot).Flags & VehicleFlags::FrontPosition) != 0u;
+		Lit += bCarries && bLook ? 1 : 0;
+		Wrong += bCarries == bLook ? 0 : 1;
+	}
+	TestTrue(FString::Printf(TEXT("vehicles of the painted box left to itself given a look (%d)"), Lit), Lit > 0);
+	TestEqual(TEXT("and only they"), Wrong, 0);
 	return !HasAnyErrors();
 }
 

@@ -59,6 +59,9 @@ enum class EDreamCityVehiclePaintRule : uint8
 UENUM(BlueprintType)
 enum class EDreamCityVehicleLookRule : uint8
 {
+	/** As its mesh's materials are: the look where any of them reads it, drawing with MF_DreamCityVehicle; else none. */
+	Auto,
+
 	/** Its instances and actors carry the look, for MF_DreamCityVehicle to read. */
 	DreamCity,
 
@@ -96,10 +99,11 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Schema = "/Script/DreamCityTraffic.DreamCityVehicleSchema"))
 	FStateTreeReference Behaviour;
 
-	/** Whether it carries the traffic's look at all (Traffic.md, Paint and lights): None for a vehicle whose materials have a
-	 *  way of their own with what they read of their instances, and then Paint and Paints are nothing to it. */
+	/** Whether it carries the traffic's look at all (Traffic.md, Paint and lights): as its mesh's materials are, unless told --
+	 *  None for a vehicle whose materials have a way of their own with what they read of their instances, and then Paint and
+	 *  Paints are nothing to it. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
-	EDreamCityVehicleLookRule Look = EDreamCityVehicleLookRule::DreamCity;
+	EDreamCityVehicleLookRule Look = EDreamCityVehicleLookRule::Auto;
 
 	/** How it is painted: from a palette or in its livery (Traffic.md, Paint and lights). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")

@@ -480,7 +480,8 @@ bool UDreamCityTrafficComponent::Prepare()
 
 	// Each vehicle carries its look (DreamCityVehicleLook.h), an instance as its custom data: painted from its kind's palette
 	// -- its own, else the traffic's -- or in its livery, a bus's and a tram's unless it says, the box's from the traffic's.
-	// But a vehicle of a kind that carries none, whose materials read their instances their own way.
+	// But a vehicle of a kind that carries none, whose materials read their instances their own way -- told so, or left to its
+	// mesh's materials, none of which draws with the vehicle function.
 	for (int32 Kind = 0; Kind < KindMeshes.Num(); ++Kind)
 	{
 		const FDreamCityVehicleType* Type = KindTypes.IsValidIndex(Kind) && Vehicles.IsValidIndex(KindTypes[Kind]) ? &Vehicles[KindTypes[Kind]] : nullptr;
@@ -488,7 +489,9 @@ bool UDreamCityTrafficComponent::Prepare()
 		const bool bLine = Type && Type->Role != EDreamCityVehicleRole::Car;
 		KindLiveries.Add(Rule == EDreamCityVehiclePaintRule::Livery || (Rule == EDreamCityVehiclePaintRule::Auto && bLine));
 		KindPalettes.Add(Type && !Type->Paints.IsEmpty() ? Type->Paints : Paints);
-		KindLooks.Add(!Type || Type->Look == EDreamCityVehicleLookRule::DreamCity);
+		const EDreamCityVehicleLookRule Look = Type ? Type->Look : EDreamCityVehicleLookRule::DreamCity;
+		KindLooks.Add(Look == EDreamCityVehicleLookRule::DreamCity
+			|| (Look == EDreamCityVehicleLookRule::Auto && KindMeshes[Kind] && DreamCity::Traffic::ReadsVehicleLook(*KindMeshes[Kind])));
 	}
 	for (int32 Kind = 0; Kind < KindMeshes.Num(); ++Kind)
 	{

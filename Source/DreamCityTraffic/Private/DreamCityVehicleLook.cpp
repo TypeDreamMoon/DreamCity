@@ -4,7 +4,12 @@
 
 #include "Components/PrimitiveComponent.h"
 #include "DreamCityRandom.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
+#include "MaterialCachedData.h"
+#include "Materials/MaterialFunctionInterface.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 
 namespace DreamCityVehicleLookPrivate
 {
@@ -214,6 +219,27 @@ namespace DreamCity::Traffic
 			}
 		});
 		return Look;
+	}
+
+	bool ReadsVehicleLook(const UStaticMesh& Mesh)
+	{
+		const FString Function = FString(VehicleFunctionPath) + TEXT(".") + FPackageName::GetShortName(VehicleFunctionPath);
+		for (const FStaticMaterial& Slot : Mesh.GetStaticMaterials())
+		{
+			const UMaterialInterface* Material = Slot.MaterialInterface;
+			if (!Material)
+			{
+				continue;
+			}
+			for (const FMaterialFunctionInfo& Info : Material->GetCachedExpressionData().FunctionInfos)
+			{
+				if (Info.Function && Info.Function->GetPathName() == Function)
+				{
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	FDreamCityVehicleLook PaintFor(const uint64 Seed, const TConstArrayView<FDreamCityVehiclePaint> Palette, const bool bLivery)

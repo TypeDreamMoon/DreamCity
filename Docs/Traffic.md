@@ -244,7 +244,11 @@ a panel knocked loose keeps its paint.
 But a kind whose `Look` is `None` carries not a float of it: its materials keep a way of their own with what they read of
 their instances -- a vehicle made for another city, whose material takes its custom data 0 for a random or a lamp. Its
 instances have no custom data, its actors' components none written, `GetVehicleLook` and `GetParkedLook` give it none, and
-its `Paint` and `Paints` are nothing to it; it drives and parks as any other. `DreamCity`, the default, carries the look.
+its `Paint` and `Paints` are nothing to it; it drives and parks as any other. `DreamCity` carries the look. `Auto`, the
+default, goes by the kind's mesh: it carries the look where any of the mesh's materials draws with the vehicle function
+(`MF_DreamCityVehicle`), as the functions each material depends on say -- kept in a packaged game too -- and none where
+none does, so a vehicle made for another city carries none without being told. The boxes the traffic draws where it has
+no kinds carry the look.
 
 | Float | What it is |
 | --- | --- |

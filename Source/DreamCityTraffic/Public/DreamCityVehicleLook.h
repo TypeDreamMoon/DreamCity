@@ -6,6 +6,7 @@
 #include "DreamCityVehicleLook.generated.h"
 
 class AActor;
+class UStaticMesh;
 
 // How a vehicle looks, as DreamCity's vehicles are made to be drawn (Traffic.md, Paint and lights): its paint and which of its
 // lights are on, seven floats each vehicle carries -- an instance's custom data 0 to 6, every component of an actor its custom
@@ -153,6 +154,10 @@ namespace DreamCity::Traffic
 
 	/** The look Actor's components carry: the first's with all seven floats; none where none has. */
 	DREAMCITYTRAFFIC_API FDreamCityVehicleLook VehicleLookOn(const AActor& Actor);
+
+	/** Whether a mesh's materials read a vehicle's look: any of them draws with the vehicle function (VehicleFunctionPath),
+	 *  as the functions each depends on say -- which a cooked game keeps too. */
+	DREAMCITYTRAFFIC_API bool ReadsVehicleLook(const UStaticMesh& Mesh);
 
 	/** A vehicle's paint from its identity's Seed: a paint of Palette by their weights, its random with it; painted unless
 	 *  bLivery, or the palette is empty. No light on. */
