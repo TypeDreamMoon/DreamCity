@@ -1899,7 +1899,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Words, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words drawn once each in an atlas") },
 		{ Version::Shaped, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words as the engine shapes them, kerned") },
 		{ Version::Gutters, !Network.SubEdges.IsEmpty(), TEXT("how far its carriageways are from their kerbs, for fallen leaves to gather along them") },
-		{ Version::Trees, bTrees, TEXT("where its trees stand, for their leaves to fall from") },
+		// The kits only its street profiles name are not kept with it: any city they dressed may have trees among their pieces.
+		{ Version::Trees, bTrees || !StreetPieces.IsEmpty(), TEXT("where its trees stand, for their leaves to fall from") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
