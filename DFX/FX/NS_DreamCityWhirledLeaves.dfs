@@ -3,7 +3,8 @@
 // first, drawn out as it goes -- and lifted up to WhirlHeight until Whirl seconds after it starts, the whole drifting on the
 // wind as Drift says; then flung out, whirling in the wind, falling back to Ground, lying 6 to 12 seconds, each leaf its own,
 // and shrinking and sinking away in a second. The component sets every user parameter and starts the system for each
-// whirlwind, using it again once its leaves are all gone.
+// whirlwind, using it again once its leaves are all gone. A leaf lies on the ground under it where it comes down: Ground
+// until it nears it, then what the world's collision has there (DreamCityLeafFall).
 System(Name="FX/NS_DreamCityWhirledLeaves", Root="Plugin.DreamCity")
 {
     Settings = {

@@ -3,7 +3,8 @@
 // Direction and lifted as hard as Strength, whirling in the wind, falling back to Ground, lying 6 to 12 seconds, each leaf
 // its own, then shrinking and sinking away in a second, the ground's material drawing the leaves that lie there all along.
 // The component sets every user parameter and starts the system again for each place it stirs, using a system again once
-// it is done. A whirlwind's leaves are NS_DreamCityWhirledLeaves'.
+// it is done. A whirlwind's leaves are NS_DreamCityWhirledLeaves'. A leaf lies on the ground under it where it comes down:
+// Ground until it nears it, then what the world's collision has there (DreamCityLeafFall).
 System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
 {
     Settings = {

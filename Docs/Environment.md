@@ -270,6 +270,16 @@ sets the season or the weather sets it on the collection alone.
   camera moves, a system moved on letting the leaves it had in the air fall. A tree's season is its kind's and a random of
   its own from its point's identity, not the crown's random its material reads, so its leaves can fall up to half its kind's
   `Spread` of a season before or after its crown thins; the library's crowns hide it.
+- **Where a leaf lies.** A falling leaf, from a tree, stirred or whirled, lies on the ground under it where it comes down: as
+  it comes down within 30 cm of the ground it knew of -- its tree's root's, where it was stirred -- it looks down a ray of
+  the world's collision (Niagara's collision query, synchronous on the CPU, the visibility channel, simple shapes) under
+  where it goes, from 30 cm over itself but no higher than 30 cm over that ground -- a kerb's top, not a car's bonnet or a
+  bench -- to a metre under it, and the ground is what the ray meets first -- a kerb's top, a sidewalk's, a road's -- or as
+  it was if it meets nothing; again each time it drifts 25 cm from where it last looked, or as far as it goes in a tenth of
+  a second, faster, and once more as it is about to come down anywhere else, so a leaf blown off a sidewalk lies on the
+  road and one blown onto it on the sidewalk. A leaf going up, or lying, looks no more: a vehicle's leaves look two or three
+  times each, a gust's skimming the ground seven or so, a dozen at most. In the editor's world, its cells colliding with
+  nothing, each lies on the ground it knew of.
 - **Stirred.** Every tenth of a second it asks what stirs the leaves within `StirRadius` of the camera (15, 15, 20 or 30 m by
   the effects' quality). A gust sends a front across the camera's ground as the wind's gust rises over 0.45 where it
   blows at 3 m/s or more: a line across the wind going with it at its speed, from 3 m upwind of the ground the camera sees
@@ -299,7 +309,7 @@ sets the season or the weather sets it on the collection alone.
   vehicle's 80 cm along the way they are flung and a quarter metre across, so a gutter's leaves rise from the gutter; a
   person's at their feet; a gust front's across the wind -- flung the way what
   stirred them went -- a vehicle's after it and a little out to its gutter's side -- and lifted, whirling in the wind,
-  falling again, lying 6 to 12 seconds, each leaf its own, wherever it lands, then shrinking and sinking into the ground
+  falling again, lying 6 to 12 seconds, each leaf its own, on the ground where it lands, then shrinking and sinking into the ground
   in a second, the ground's own leaves drawn there all along; 6 to 24 cm, each drawn as the ground draws its fallen
   leaves, with the same code -- a flat leaf on a quad, its shape, one of its browns as often as the ground picks each,
   tinted as the ground's patches are where it is -- so one come down lies as the ground's own. A falling leaf is drawn so

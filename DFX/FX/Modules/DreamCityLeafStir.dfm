@@ -46,6 +46,9 @@ Module(Name="FX/Modules/DreamCityLeafStir", Root="Plugin.DreamCity")
         float Particles.DreamCity.Phase = rand(6.2831853);
         Vector Particles.DreamCity.Axis = normalize(float3(rand(2.0) - 1.0, rand(2.0) - 1.0, rand(2.0) - 1.0) + float3(0.0, 0.0001, 0.0));
         float Particles.DreamCity.Landed = 0.0;
+        // No ray looked down yet for the ground under it (DreamCityLeafFall).
+        float Particles.DreamCity.Looks = 0.0;
+        Vector Particles.DreamCity.LookedAt = float3(0.0, 0.0, 0.0);
         // When it was taken up, of its system's time: a whirlwind's DreamCityLeafWhirl counts from it.
         float Particles.DreamCity.Born = Since;
         float Particles.DreamCity.Size = (0.5 + rand(1.5)) * Size;

@@ -35,6 +35,9 @@ Module(Name="FX/Modules/DreamCityLeafSpawn", Root="Plugin.DreamCity")
         float Particles.DreamCity.Phase = rand(6.2831853);
         Vector Particles.DreamCity.Axis = normalize(float3(rand(2.0) - 1.0, rand(2.0) - 1.0, rand(2.0) - 1.0) + float3(0.0, 0.0001, 0.0));
         float Particles.DreamCity.Landed = 0.0;
+        // No ray looked down yet for the ground under it (DreamCityLeafFall).
+        float Particles.DreamCity.Looks = 0.0;
+        Vector Particles.DreamCity.LookedAt = float3(0.0, 0.0, 0.0);
         float Particles.DreamCity.Size = (0.5 + rand(1.5)) * Size;
         Particles.Scale = float3(1.0, 1.0, 1.0) * Particles.DreamCity.Size;
     }

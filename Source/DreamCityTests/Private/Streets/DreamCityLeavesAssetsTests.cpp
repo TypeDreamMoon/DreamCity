@@ -3,7 +3,8 @@
 // What draws the fallen leaves near the view (DreamCityLeaves.h): the plugin's three Niagara systems, made from its DFX text,
 // read every user parameter the component sets on them by its name and no other; their leaves are flat quads, and their
 // material a Niagara mesh's, masked, drawing a leaf with the ground's own code for its fallen leaves -- their shape, their
-// browns, their patches -- so a leaf come down lies as the ground's. None of the systems or their modules carries the path of
+// browns, their patches -- so a leaf come down lies as the ground's -- each looking down the world's collision for the ground
+// under a falling leaf, so it lies where it comes down. None of the systems or their modules carries the path of
 // the machine that made them, and the ground's still leaves are its material's alone. And on a city in a world the component
 // draws them: a tree's falling leaves in autumn; leaves
 // stirred up where a vehicle goes by and where a gust blows, as many as gather there, a vehicle again only after its
@@ -24,7 +25,9 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
+#include "NiagaraDataInterfaceCollisionQuery.h"
 #include "NiagaraEmitterHandle.h"
+#include "NiagaraScript.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "UObject/MetaData.h"
@@ -100,6 +103,25 @@ namespace DreamCityLeavesAssetsTests
 		}
 		return Paths;
 	}
+
+	// How many of a system's emitters look down the world's collision for the ground under a falling leaf: a collision query
+	// among their particle update script's data interfaces.
+	int32 LookingDown(const UNiagaraSystem& System)
+	{
+		int32 Count = 0;
+		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+		{
+			const FVersionedNiagaraEmitterData* Emitter = Handle.GetEmitterData();
+			const UNiagaraScript* Update = Emitter ? Emitter->UpdateScriptProps.Script.Get() : nullptr;
+			bool bLooks = false;
+			for (const FNiagaraScriptDataInterfaceInfo& Info : Update ? Update->GetCachedDefaultDataInterfaces() : TConstArrayView<FNiagaraScriptDataInterfaceInfo>())
+			{
+				bLooks |= Info.DataInterface && Info.DataInterface->IsA<UNiagaraDataInterfaceCollisionQuery>();
+			}
+			Count += bLooks ? 1 : 0;
+		}
+		return Count;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesAssetsTest, "DreamCity.Leaves.WhatDrawsThemReadsWhatTheComponentSets",
@@ -142,6 +164,10 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 		const TArray<FString> Meshes = MeshesOf(*System);
 		TestTrue(FString::Printf(TEXT("%s draws its leaves on the engine's flat plane (%s)"), *System->GetName(), *FString::Join(Meshes, TEXT(", "))),
 			Meshes.Num() == 1 && Meshes[0] == TEXT("/Engine/BasicShapes/Plane.Plane"));
+		// Its leaf looking down the world's collision as it nears its ground, so it lies on a kerb's top, a sidewalk's or a
+		// road's as it is where the leaf comes down, not where it was stirred or fell from.
+		TestEqual(FString::Printf(TEXT("%s looks down the world's collision for the ground under a falling leaf"), *System->GetName()),
+			DreamCityLeavesAssetsTests::LookingDown(*System), 1);
 	}
 	// The leaf drawn with the ground's own code for its fallen leaves: every line of it that makes a leaf's browns, its patches'
 	// tint, its shape and its colour the same in the leaves' material.

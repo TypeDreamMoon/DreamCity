@@ -1,7 +1,9 @@
 // A tree's falling leaves (Environment.md, Fallen leaves near; UDreamCityLeavesComponent): a system at the tree's root, its
 // leaves leaving the crown LeafRate a second in LeafColour, falling in the wind to Ground, lying there a while and shrinking
 // away. The component sets every user parameter each quarter of a second and moves the system on to another tree as the
-// view moves: the leaves are in the world's space and each keeps the ground it falls to, so those in the air fall on.
+// view moves: the leaves are in the world's space and each keeps the ground it falls to, so those in the air fall on. A leaf
+// lies on the ground under it where it comes down: Ground until it nears it, then what the world's collision has there
+// (DreamCityLeafFall).
 System(Name="FX/NS_DreamCityFallingLeaves", Root="Plugin.DreamCity")
 {
     Settings = {
