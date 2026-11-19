@@ -76,7 +76,10 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
   round the bend on its mitred side.
 - **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
   time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
-  comfortably. Otherwise they wait at the kerb, facing the road. A road with no traffic, they cross as they come to it.
+  comfortably, and no vehicle in the junction already is on its way out over it -- a crossing where a road leaves the
+  junction -- however slowly it comes: it is let out first, or kept waiting by a busy crowd it would keep every way
+  through the junction that crosses its own waiting too. Otherwise they wait at the kerb, facing the road. A road with no
+  traffic, they cross as they come to it.
 - **Over a road away from its crossings.** Coming onto a stretch of sidewalk, now and then someone crosses its road
   straight over instead (`JaywalkShare`; the walk graph's ways over the roads, `Traffic.md`): someone going somewhere, where
   that saves them 20 m or more of the way round by a crossing to the sidewalk across it; someone going nowhere in

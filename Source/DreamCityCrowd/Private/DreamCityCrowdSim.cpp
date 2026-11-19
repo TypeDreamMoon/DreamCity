@@ -673,6 +673,13 @@ bool FDreamCityCrowdSim::Threatens(const FDreamCityVehicleSim& Traffic, const in
 			{
 				continue;
 			}
+			// One in the junction already, on its way out over the place where that way begins, is let out first, however
+			// slowly it comes: kept waiting by someone always stepping on, it would keep every way through the junction that
+			// crosses its own waiting too.
+			if (!Along.IsLane() && Way.Onto == Track && ZoneStart <= 0.0)
+			{
+				return true;
+			}
 			// One that will stop at a red light before it gets there does not.
 			if (Along.IsLane() && Along.StopAt >= 0.0 && Vehicle.Place.Distance <= Along.StopAt + 1.0 && Way.Start + Along.StopAt <= ZoneStart
 				&& Vehicle.NextMovement != INDEX_NONE && Traffic.SignalOf(Vehicle.NextMovement) == EDreamCitySignal::Red)

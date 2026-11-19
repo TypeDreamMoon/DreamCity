@@ -367,8 +367,9 @@ private:
 	 *  sees it. A way over the road away from its crossings too, from the sidewalk they are on. */
 	FDreamCityCrossChoice CrossingAhead(int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic);
 
-	/** Whether a vehicle is over a crossing's place on Track, or coming to it too fast to stop short; or, Within more than 0,
-	 *  reaching it within that many seconds at the speed it goes. */
+	/** Whether a vehicle is over a crossing's place on Track, or coming to it too fast to stop short, or in the junction already
+	 *  on its way out over the place where that way begins; or, Within more than 0, reaching it within that many seconds at
+	 *  the speed it goes. */
 	bool Threatens(const FDreamCityVehicleSim& Traffic, int32 Track, double ZoneStart, double ZoneEnd, double Within = 0.0);
 
 	/** Whether someone just come onto a sidewalk crosses its road away from its crossings, and where: their Jaywalk. Drawn from

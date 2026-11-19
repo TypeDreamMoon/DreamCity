@@ -2,7 +2,7 @@
 
 // The city's people as numbers: they walk the walkways, round corners and over roads, keep to their side and never walk
 // into each other along a walkway, nor for long where walkways meet, nor two coming at each other round a sharp corner; over a road at lights they start only on red for it, and the traffic never drives onto a crossing anyone
-// is on; the same seed, viewers and traffic make the same people, another seed others; people come round the viewers where
+// is on; they let a vehicle in the junction out over their crossing first; the same seed, viewers and traffic make the same people, another seed others; people come round the viewers where
 // none sees them and go where none does; someone whose place is told from outside is left where they are, and walks on
 // once put back; steps begun ahead, on other threads, make the same people; people and traffic saved and loaded go on as
 // they would have, and only streets of the same walkways, lanes and kinds take a save; a policy chooses which way people go
@@ -83,13 +83,14 @@ namespace DreamCityCrowdSimTests
 		FDreamCityCrowdSim Crowd;
 		TOptional<FDreamCityVehicleSim> Traffic;
 
-		FStreets(const FDreamCityLayout& Layout, const uint64 Seed, const bool bTraffic, const FDreamCityCrowdSettings& People = Settings())
+		FStreets(const FDreamCityLayout& Layout, const uint64 Seed, const bool bTraffic, const FDreamCityCrowdSettings& People = Settings(),
+			const FDreamCityTrafficSettings& Cars = TrafficSettings())
 			: Graphs(Layout)
 			, Crowd(Graphs.Walks.ToSharedRef(), Graphs.Crossings, {}, People, Seed)
 		{
 			if (bTraffic)
 			{
-				Traffic.Emplace(Graphs.Lanes.ToSharedRef(), TArray<double>(), TArray<FDreamCityVehicleKind>(), TrafficSettings(), Seed);
+				Traffic.Emplace(Graphs.Lanes.ToSharedRef(), TArray<double>(), TArray<FDreamCityVehicleKind>(), Cars, Seed);
 				// The crossings' places kept clear, as the traffic of a city keeps them.
 				Traffic->SetKeepClear(Graphs.Crossings->KeepClear(*Graphs.Walks));
 			}
@@ -366,6 +367,138 @@ bool FDreamCityCrowdSimCrossingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("at lights, only on red for the road"), NotOnRed, 0);
 	TestEqual(TEXT("and no vehicle drives onto a crossing anyone is on"), DroveOn, 0);
 	TestTrue(FString::Printf(TEXT("vehicles wait for them: %d vehicle-steps"), Stopped), Stopped > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimLetOutTest, "DreamCity.Crowd.Sim.PeopleLetAVehicleInTheJunctionOutOverTheirCrossingFirst",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimLetOutTest::RunTest(const FString& Parameters)
+{
+	// Nobody about but who the test puts there.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityCrowdSettings People = Settings();
+	People.MaxPeople = 0;
+	FDreamCityTrafficSettings Cars = TrafficSettings();
+	Cars.MaxVehicles = 0;
+	Cars.Density = 0.0;
+	FStreets Streets(Layout, 7, /*bTraffic*/ true, People, Cars);
+	FDreamCityCrowdSim& Crowd = Streets.Crowd;
+	FDreamCityVehicleSim& Traffic = *Streets.Traffic;
+	const FDreamCityLaneGraph& Graph = Traffic.GetGraph();
+	const FDreamCityWalkGraph& Walks = Crowd.GetWalks();
+	const TArray<FDreamCityWalkEdge>& Edges = Walks.GetEdges();
+
+	// A crossing where a road leaves a junction -- over a lane, its place beginning where the lane does, a way through the
+	// junction coming out onto the lane -- with a long sidewalk coming to it at its start, and one going on from its end.
+	const FDreamCityCrossing* Exit = nullptr;
+	int32 Lane = INDEX_NONE;
+	int32 Way = INDEX_NONE;
+	double ZoneEnd = 0.0;
+	int32 From = INDEX_NONE;
+	int32 On = INDEX_NONE;
+	for (const FDreamCityCrossing& Crossing : Streets.Graphs.Crossings->GetCrossings())
+	{
+		const FDreamCityWalkEdge& Over = Edges[Crossing.Edge];
+		const double Half = Over.Width * 0.5 + 50.0;
+		for (const FDreamCityConflict& Conflict : Crossing.Conflicts)
+		{
+			if (Exit || Crossing.Node == INDEX_NONE || !Graph.GetTrack(Conflict.Track).IsLane() || Conflict.AlongTrack - Half > 0.0 || Graph.PreviousOf(Conflict.Track).IsEmpty())
+			{
+				continue;
+			}
+			int32 Coming = INDEX_NONE;
+			int32 Going = INDEX_NONE;
+			for (const int32 Edge : Walks.EdgesAt(Over.Start))
+			{
+				Coming = Edge != Crossing.Edge && Edges[Edge].Kind == EDreamCityWalkwayKind::Sidewalk && Edges[Edge].Length > 2000.0 ? Edge : Coming;
+			}
+			for (const int32 Edge : Walks.EdgesAt(Over.End))
+			{
+				Going = Edge != Crossing.Edge && Edges[Edge].Kind == EDreamCityWalkwayKind::Sidewalk && Edges[Edge].Length > 1000.0 ? Edge : Going;
+			}
+			if (Coming != INDEX_NONE && Going != INDEX_NONE && Graph.GetTrack(Graph.PreviousOf(Conflict.Track)[0]).Length > 800.0)
+			{
+				Exit = &Crossing;
+				Lane = Conflict.Track;
+				Way = Graph.PreviousOf(Conflict.Track)[0];
+				ZoneEnd = Conflict.AlongTrack + Half;
+				From = Coming;
+				On = Going;
+			}
+		}
+	}
+	if (!TestNotNull(TEXT("a crossing where a road leaves a junction"), Exit))
+	{
+		return false;
+	}
+	const FDreamCityWalkEdge& Over = Edges[Exit->Edge];
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(Over.Points[0] + FVector(0.0, 0.0, 1000.0)) };
+
+	// Once its light lets people over it for a good while: red for its road, half a minute of it left.
+	for (int32 Round = 0; Round < 30 * 120; ++Round)
+	{
+		EDreamCitySignal Signal = EDreamCitySignal::None;
+		double Left = 0.0;
+		if (!Traffic.LightOf(Exit->Node, Exit->Road, Signal, Left) || (Signal == EDreamCitySignal::Red && Left > 30.0))
+		{
+			break;
+		}
+		Streets.Step(Viewers);
+	}
+
+	// A vehicle in the junction coming out over it, 2.5 m short of the lane; someone halfway over it; and a line of people
+	// coming to it along the sidewalk a metre and a half apart, all going on over it.
+	const double Front = Graph.GetTrack(Way).Length - 250.0;
+	const FDreamCityAgentHandle Car = Traffic.Add(Way, Front, 0.0);
+	Traffic.SetWay(Car, { Way, Lane }, Front);
+	const FDreamCityWalkEdge& Onward = Edges[On];
+	const double Goal = Onward.Start == Over.End ? 600.0 : Onward.Length - 600.0;
+	FDreamCityPersonPlace Halfway;
+	Halfway.Edge = Exit->Edge;
+	Halfway.Distance = Over.Length * 0.5;
+	Halfway.bForward = true;
+	Crowd.SetGoal(Crowd.Add(Halfway), On, Goal);
+	const FDreamCityWalkEdge& Sidewalk = Edges[From];
+	const bool bToEnd = Sidewalk.End == Over.Start;
+	int32 Line = 0;
+	for (double Back = 150.0; Back + 150.0 < Sidewalk.Length && Line < 12; Back += 150.0)
+	{
+		FDreamCityPersonPlace Place;
+		Place.Edge = From;
+		Place.bForward = bToEnd;
+		Place.Distance = bToEnd ? Sidewalk.Length - Back : Back;
+		Crowd.SetGoal(Crowd.Add(Place), On, Goal);
+		++Line;
+	}
+
+	// The vehicle comes out once the one on the crossing is off it: nobody steps on while it is in the junction, and the line
+	// goes over after it.
+	double OutAt = -1.0;
+	int32 SteppedOn = 0;
+	int32 WentOver = 0;
+	for (int32 Round = 0; Round < 30 * 40; ++Round)
+	{
+		Streets.Step(Viewers);
+		const FDreamCityVehicle* Vehicle = Traffic.GetVehicles().Find(Car);
+		const bool bInJunction = Vehicle && Vehicle->Place.Track == Way;
+		if (OutAt < 0.0 && Vehicle && Vehicle->Place.Track == Lane && Vehicle->Place.Distance - Traffic.GetKinds()[Vehicle->Kind].Length > ZoneEnd)
+		{
+			OutAt = Round * Step;
+		}
+		Crowd.GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			if (Person.Previous.Edge != Person.Place.Edge && Person.Place.Edge == Exit->Edge)
+			{
+				++WentOver;
+				SteppedOn += bInJunction ? 1 : 0;
+			}
+		});
+	}
+	TestTrue(FString::Printf(TEXT("a line of people coming (%d)"), Line), Line >= 8);
+	TestTrue(FString::Printf(TEXT("the vehicle out over the crossing soon: after %.1f s"), OutAt), OutAt >= 0.0 && OutAt < 12.0);
+	TestEqual(TEXT("nobody stepping on while it is in the junction"), SteppedOn, 0);
+	TestTrue(FString::Printf(TEXT("the line going over after it (%d of %d)"), WentOver, Line), WentOver >= Line / 2);
 	return true;
 }
 
