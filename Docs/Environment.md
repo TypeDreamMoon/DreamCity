@@ -273,13 +273,19 @@ sets the season or the weather sets it on the collection alone.
 - **Stirred.** Every tenth of a second it asks what stirs the leaves within `StirRadius` of the camera (15, 15, 20 or 30 m by
   the effects' quality): a gust, as the wind's gust rises over 0.45 where it blows at 3 m/s or more, at three places round
   the camera where leaves gather and then one a second while it lasts, no place again within 2 s and 3 m; a vehicle going
-  by at 15 km/h or more, behind it where leaves gather nearest it, 1 to 4 m out on the side more gather -- the gutter's --
-  each vehicle once in half a second; a person walking within 10 m, at their feet, once a second. Each stirs up its kind's
-  leaves -- a gust's 30, a vehicle's 20, a person's 3, times how hard it stirs -- as many as gather there, as the fallen
-  leaves lie and none under snow, `StirLeavesAtOnce` a place at most (none, 12, 20 or 30), at a system of its own: flung
-  the way what stirred them went and lifted, whirling in the wind, falling again, lying two seconds and shrinking away, in
-  the browns the ground's material draws, 6 to 24 cm.
-  At most `StirPlaces` stir at once (none, 4, 8 or 16), the nearest the camera first; a system done stirring is used again.
+  by at 15 km/h or more, behind it in its gutter -- out to either side over the road, half a metre to four and a half, up
+  to where the ground steps up onto a kerb, the band where most leaves gather, its outermost; of the two sides where more
+  gather, the nearer where as many do; none where no leaves gather along the road -- each vehicle once in half a second; a
+  person walking within 10 m, at their feet, once a second. Each stirs up its kind's leaves -- a gust's 30, a vehicle's 20,
+  a person's 3, times how hard it stirs -- as many as gather there, as the fallen leaves lie and none under snow,
+  `StirLeavesAtOnce` a place at most (none, 12, 20 or 30), at a system of its own: rising from a streak along the way they
+  are flung, 80 cm along it and a third of that across, so a gutter's leaves rise from the gutter; flung the way what
+  stirred them went -- a vehicle's after it and a little out to its gutter's side -- and lifted, whirling in the wind,
+  falling again, lying 6 to 12 seconds, each leaf its own, wherever it lands, then shrinking and sinking into the ground
+  in a second, the ground's own leaves drawn there all along; in the browns the ground's material draws, 6 to 24 cm.
+  At most `StirPlaces` places have leaves in the air at once (none, 4, 8 or 16) -- a place counted for three seconds after
+  it is stirred -- the nearest the camera first, and four times as many systems hold leaves, lying or in the air; a system
+  whose leaves are all gone is used again, and none is stirred while all of them hold leaves.
   Where they gather it reads in the ground's maps: of the four cells round the cells' corner nearest the camera and the
   ring round them, read ahead, 16 maps at most held, 768 KB, let go as the camera moves away. They take the city's actor as
   unturned and unscaled.
@@ -290,7 +296,7 @@ whirlwind, a blast -- and its wind reaches the gusts through `DreamCity::Wind::A
 (`DreamCity.Leaves.Stir.GustThreshold`, `.GustMinSpeed`, `.GustPlaces`, `.GustRate`, `.PlaceCooldown`, `.PlaceDistance`,
 `.VehicleMinSpeed`, `.VehicleCooldown`, `.PersonCooldown`, `.GustLeaves`, `.VehicleLeaves`, `.PersonLeaves`; -1 as they are),
 and `DreamCity.Leaves.Report` says how many places were stirred in the last second, by what, how many of each kind were offered
-before the rules, and how many leaves are up.
+before the rules, how many places have leaves in the air and how many more leaves lying still, and how many leaves those hold.
 
 `DreamCity.Leaves.Trees` and `DreamCity.Leaves.Stir`, 0 or more, stand over every city's `MaxTrees` and `StirPlaces`: 0 for
 none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`, `NS_DreamCityStirredLeaves`),

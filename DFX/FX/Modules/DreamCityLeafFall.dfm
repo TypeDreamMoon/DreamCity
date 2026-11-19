@@ -1,13 +1,14 @@
 // How a leaf falls and lies (Environment.md, Fallen leaves near): falling no faster than FallSpeed, swaying Sway cm to and
 // fro as it flutters, tumbling about its own axis; once it is down to its ground, Rise over it, lying flat, turned as it
-// fell, LieFor seconds, shrinking away over the last FadeFor. It moves by its velocity itself -- the wind's module before it
+// fell, LieFor seconds and a random of its own up to LieMore more, shrinking away over the last FadeFor and sinking Sink into
+// the ground as it does, the ground's own leaves left where it lay. It moves by its velocity itself -- the wind's module before it
 // pushes that -- and by nothing else: no collision, no gravity module. The leaf's own attributes are DreamCityLeafSpawn's.
 Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
 {
     Settings = {
         Usage       = ParticleUpdate;
         Category    = "DreamCity|Leaves";
-        Description = "Moves a leaf down to its ground fluttering and tumbling, then lays it flat there, LieFor seconds, shrinking away.";
+        Description = "Moves a leaf down to its ground fluttering and tumbling, then lays it flat there, LieFor seconds and up to LieMore more, shrinking and sinking away.";
     }
 
     Inputs = {
@@ -16,7 +17,9 @@ Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
         float Flutter   = 2.2   [ Description="How fast it sways, radians a second." ];
         float Tumble    = 4.0   [ Description="How fast it turns about its own axis as it falls, radians a second." ];
         float LieFor    = 12.0  [ Description="How long it lies once it is down, seconds." ];
+        float LieMore   = 0.0   [ Description="Up to how much longer, each leaf a random of its own, seconds." ];
         float FadeFor   = 3.0   [ Description="Over how many of them it shrinks away, seconds." ];
+        float Sink      = 1.5   [ Description="How far into the ground it sinks as it shrinks, cm." ];
         float Rise      = 0.3   [ Description="How high over its ground it lies, cm." ];
     }
 
@@ -56,13 +59,16 @@ Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
         float4 Flat = float4(0.0, 0.0, sin(Fluttered * 0.5), cos(Fluttered * 0.5));
         bool Still = Falling && !Lands;
 
+        // Lying: shrinking and sinking into the ground over its last FadeFor.
+        float Shrink = Falling ? 1.0 : saturate((Lifetime - Age) / max(FadeFor, 0.01));
+        float3 Sunk = float3(Position.xy, Ground - Sink * (1.0 - Shrink));
+
         Particles.Velocity = Still ? Fell : float3(0.0, 0.0, 0.0);
-        Particles.Position = Still ? Moved : (Lands ? Lying : Position);
+        Particles.Position = Still ? Moved : (Lands ? Lying : Sunk);
         Particles.MeshOrientation = Still ? Tumbled : (Lands ? Flat : Orientation);
-        Particles.Lifetime = Lands ? Age + LieFor : Lifetime;
+        Particles.Lifetime = Lands ? Age + LieFor + rand(max(LieMore, 0.0)) : Lifetime;
         Particles.DreamCity.Phase = Falling ? Fluttered : Phase;
         Particles.DreamCity.Landed = Falling && !Lands ? 0.0 : 1.0;
-        float Shrink = Falling ? 1.0 : saturate((Lifetime - Age) / max(FadeFor, 0.01));
         Particles.Scale = float3(1.0, 1.0, 1.0) * (Particles.DreamCity.Size * Shrink);
     }
 }

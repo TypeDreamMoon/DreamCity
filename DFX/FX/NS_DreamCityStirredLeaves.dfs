@@ -1,6 +1,7 @@
 // Leaves stirred up from the ground at a place (Environment.md, Fallen leaves near; UDreamCityLeavesComponent): Count of them at
-// once, flung along Direction and lifted as hard as Strength, whirling in the wind, falling back to Ground, lying a moment and
-// shrinking away, the ground's material drawing the leaves that lie still. The component sets every user parameter and starts
+// once, flung along Direction and lifted as hard as Strength, whirling in the wind, falling back to Ground, lying 6 to 12
+// seconds, each leaf its own, then shrinking and sinking away in a second, the ground's material drawing the leaves that lie
+// there all along. The component sets every user parameter and starts
 // the system again for each place it stirs, using a system again once it is done.
 System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
 {
@@ -40,7 +41,7 @@ System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
         ParticleUpdate = {
             ParticleState();
             DreamCityLeafWind(Wind = User.Wind, Gust = User.Gust);
-            DreamCityLeafFall(Sway = 15.0, LieFor = 2.0, FadeFor = 0.5);
+            DreamCityLeafFall(Sway = 15.0, LieFor = 7.0, LieMore = 6.0, FadeFor = 1.0);
         }
 
         MeshRenderer Leaf

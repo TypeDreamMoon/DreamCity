@@ -201,7 +201,8 @@ namespace DreamCity::Leaves
  * gather, and what the world's stir sources say (DreamCity::Leaves::AddStirSource: a city's traffic and crowd) -- lets
  * through what the rules let (DreamCity::Leaves::StirRulesNow), and stirs each at a StirLeaves system of its own, as many
  * leaves as gather there (the ground's maps, UDreamCityData::GroundLeaves, read round the view as they are needed), at most
- * StirPlaces at once, the nearest first; a system done stirring is used again. Their counts follow the effects' quality
+ * StirPlaces with leaves in the air at once, the nearest first, and four times as many holding leaves lying still; a system
+ * whose leaves are all gone is used again. Their counts follow the effects' quality
  * unless set, and the console's DreamCity.Leaves.Trees and DreamCity.Leaves.Stir, 0 or more, stand over them.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent))
@@ -259,12 +260,14 @@ public:
 	int32 TreesFalling() const { return Falling; }
 	int32 TreesLosingLeaves() const { return Losing; }
 
-	/** The places stirred in the last second, of each kind (EDreamCityStirKind), and how many stir now; and the leaves those
-	 *  stirring now hold. */
+	/** The places stirred in the last second, of each kind (EDreamCityStirKind); how many stir now -- their leaves stirred
+	 *  within the last three seconds, in the air, counted against StirPlaces -- and how many more hold leaves lying still; and
+	 *  the leaves all of them hold. */
 	int32 StirredLately(EDreamCityStirKind Kind) const;
 	/** How many of each kind the gusts and the world's sources offered the last time it asked, before the rules. */
 	int32 StirsOffered(EDreamCityStirKind Kind) const { return Offered[static_cast<int32>(Kind)]; }
 	int32 Stirring() const;
+	int32 StirredLying() const;
 	int32 StirredLeavesHeld() const;
 
 	/** The ground's maps read now, by cell, and how many are being read; the cell the window round the view starts at. */
@@ -299,6 +302,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> StirPool;
+
+	/** When each of StirPool's systems last stirred, on StirClock. */
+	TArray<double> StirStarted;
 
 	/** The tree each of Pool's systems draws, INDEX_NONE for none. */
 	TArray<int32> PoolTree;

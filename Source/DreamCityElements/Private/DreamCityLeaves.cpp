@@ -67,12 +67,22 @@ namespace DreamCityLeavesPrivate
 	/** A tree's leaves behind the view, how far they may be and still be first. */
 	constexpr double Behind = 1000.0;
 
-	/** How far behind a vehicle's middle it stirs leaves up, and how far out to its sides it reaches for them -- to the gutter
-	 *  of a wide lane -- in steps of, cm. */
+	/** How far behind a vehicle's middle it stirs leaves up, and how far out to its sides it reaches for its gutter -- of a
+	 *  wide lane too -- in steps of, cm; and how far over or under the road it stands on ground may be and still be the road's,
+	 *  cm: a kerb steps up 15. */
 	constexpr double VehicleBehind = 150.0;
-	constexpr double VehicleReachFrom = 100.0;
-	constexpr double VehicleReachTo = 400.0;
-	constexpr double VehicleReachStep = 50.0;
+	constexpr double VehicleReachFrom = 50.0;
+	constexpr double VehicleReachTo = 450.0;
+	constexpr double VehicleReachStep = 25.0;
+	constexpr double RoadLevel = 8.0;
+
+	/** How much of a vehicle's speed its leaves are flung out to the gutter's side at, as well as after it. */
+	constexpr double VehicleFlungOut = 0.07;
+
+	/** How long after it is stirred a place's leaves are taken to be in the air, against the places stirring at once, seconds;
+	 *  and how many systems, of those places, hold leaves at most, lying or in the air. */
+	constexpr double InTheAir = 3.0;
+	constexpr int32 SystemsAPlace = 4;
 
 	/** How much of what stirs them a stirred leaf is flung at, of each kind: a gust's wind, a vehicle's speed, a person's. */
 	float FlungOf(const EDreamCityStirKind Kind)
@@ -393,12 +403,12 @@ namespace DreamCity::Leaves
 			const int32 People = Leaves->StirredLately(EDreamCityStirKind::Person);
 			const int32 Others = Leaves->StirredLately(EDreamCityStirKind::Other);
 			Lines.Add(FString::Printf(TEXT("%s: %d trees, %d within Reach losing their leaves, falling from %d of at most %d; ")
-				TEXT("stirred up in the last second at %d places (gusts %d, vehicles %d, people %d, others %d; offered now %d, %d, %d, %d), %d stirring of at most %d, holding %d leaves, %d a place at most, within %.0f m; ")
+				TEXT("stirred up in the last second at %d places (gusts %d, vehicles %d, people %d, others %d; offered now %d, %d, %d, %d), %d stirring of at most %d, %d more lying, holding %d leaves, %d a place at most, within %.0f m; ")
 				TEXT("%d of the ground's maps read, %d being read; season %.2f, fallen leaves %.2f"),
 				*It->GetName(), Leaves->Trees().Num(), Leaves->TreesLosingLeaves(), Leaves->TreesFalling(), Leaves->TreesNow(),
 				Gusts + Vehicles + People + Others, Gusts, Vehicles, People, Others, Leaves->StirsOffered(EDreamCityStirKind::Gust),
 				Leaves->StirsOffered(EDreamCityStirKind::Vehicle), Leaves->StirsOffered(EDreamCityStirKind::Person), Leaves->StirsOffered(EDreamCityStirKind::Other),
-				Leaves->Stirring(), Leaves->StirPlacesNow(), Leaves->StirredLeavesHeld(),
+				Leaves->Stirring(), Leaves->StirPlacesNow(), Leaves->StirredLying(), Leaves->StirredLeavesHeld(),
 				Leaves->StirLeavesNow(), Leaves->StirRadiusNow() / 100.0f, Leaves->GroundMaps().Num(), Leaves->GroundMapsReading(), Season, Litter));
 		}
 		return Lines.IsEmpty() ? FString(TEXT("no city's leaves in the world")) : FString::Join(Lines, TEXT("\n"));
@@ -449,7 +459,18 @@ int32 UDreamCityLeavesComponent::StirredLately(const EDreamCityStirKind Kind) co
 
 int32 UDreamCityLeavesComponent::Stirring() const
 {
-	return StirPool.FilterByPredicate([](const UNiagaraComponent* System) { return System && System->IsActive(); }).Num();
+	int32 Count = 0;
+	for (int32 Index = 0; Index < StirPool.Num(); ++Index)
+	{
+		const UNiagaraComponent* System = StirPool[Index];
+		Count += System && System->IsActive() && StirStarted.IsValidIndex(Index) && StirClock - StirStarted[Index] < DreamCityLeavesPrivate::InTheAir ? 1 : 0;
+	}
+	return Count;
+}
+
+int32 UDreamCityLeavesComponent::StirredLying() const
+{
+	return StirPool.FilterByPredicate([](const UNiagaraComponent* System) { return System && System->IsActive(); }).Num() - Stirring();
 }
 
 int32 UDreamCityLeavesComponent::StirredLeavesHeld() const
@@ -792,8 +813,7 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime)
 		++Offered[static_cast<int32>(Each.Kind)];
 	}
 
-	// Each let through by the rules, where leaves gather, as many as gather there; a vehicle's behind it, on the side more
-	// gather -- the gutter's.
+	// Each let through by the rules, where leaves gather, as many as gather there; a vehicle's behind it, in its gutter.
 	struct FCandidate
 	{
 		FDreamCityStir Stir;
@@ -818,10 +838,17 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime)
 		{
 			const FVector Along = Each.Velocity.GetSafeNormal2D();
 			const FVector Side(-Along.Y, Along.X, 0.0);
-			// Each side, the nearest ground out from it where leaves gather; of the two, where more do.
+			const double Road = CitySpace.InverseTransformPosition(Each.At).Z;
+			// Its gutters: each side, out from it over the road -- none past where the ground steps up off it, onto a kerb -- the
+			// band where most leaves gather, its outermost the nearest the kerb; of the two sides, where more gather, the nearer
+			// where as many do. None where no leaves gather along the road, its traffic sweeping the rest away.
 			FVector Out = FVector::ZeroVector;
+			double Nearest = TNumericLimits<double>::Max();
 			for (const double Way : { -1.0, 1.0 })
 			{
+				float Most = 0.0f;
+				float MostHeight = 0.0f;
+				double MostOut = 0.0;
 				for (double Sideways = DreamCityLeavesPrivate::VehicleReachFrom; Sideways <= DreamCityLeavesPrivate::VehicleReachTo; Sideways += DreamCityLeavesPrivate::VehicleReachStep)
 				{
 					const FVector At = Each.At - Along * DreamCityLeavesPrivate::VehicleBehind + Side * (Way * Sideways);
@@ -831,19 +858,29 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime)
 					{
 						continue;
 					}
-					if (Here > Gathering)
+					if (FMath::Abs(HereHeight - Road) > DreamCityLeavesPrivate::RoadLevel)
 					{
-						Gathering = Here;
-						Height = HereHeight;
-						bGround = true;
-						Candidate.Stir.At = At;
-						Out = Side * Way;
+						break;
 					}
-					break;
+					if (Here >= Most)
+					{
+						Most = Here;
+						MostHeight = HereHeight;
+						MostOut = Sideways;
+					}
+				}
+				if (Most > 0.0f && (Most > Gathering || (Most == Gathering && MostOut < Nearest)))
+				{
+					Gathering = Most;
+					Height = MostHeight;
+					Nearest = MostOut;
+					bGround = true;
+					Candidate.Stir.At = Each.At - Along * DreamCityLeavesPrivate::VehicleBehind + Side * (Way * MostOut);
+					Out = Side * Way;
 				}
 			}
-			// Out from under it, as well as after it.
-			Candidate.Flung += Out * (Each.Velocity.Size2D() * 0.1);
+			// After it most, and a little out to the gutter's side.
+			Candidate.Flung += Out * (Each.Velocity.Size2D() * DreamCityLeavesPrivate::VehicleFlungOut);
 		}
 		else
 		{
@@ -865,28 +902,29 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime)
 		Candidates.Add(Candidate);
 	}
 
-	// As many as there are places free, the nearest first; each at a system done stirring, or one made.
+	// As many as there are places free of leaves in the air, the nearest first; each at a system done -- its leaves all lain
+	// and gone -- or one made, as many as SystemsAPlace a place at most: none while all of those still hold leaves.
 	TArray<FVector> At;
 	for (const FCandidate& Candidate : Candidates)
 	{
 		At.Add(Candidate.Stir.At);
 	}
+	StirStarted.SetNum(StirPool.Num());
 	for (const int32 Index : WithinBudget(At, View, Places - Stirring()))
 	{
 		const FCandidate& Candidate = Candidates[Index];
-		UNiagaraComponent* System = nullptr;
-		for (UNiagaraComponent* Each : StirPool)
+		int32 Free = StirPool.IndexOfByPredicate([](const UNiagaraComponent* Each) { return Each && !Each->IsActive(); });
+		if (Free == INDEX_NONE)
 		{
-			if (Each && !Each->IsActive())
+			if (StirPool.Num() >= Places * DreamCityLeavesPrivate::SystemsAPlace)
 			{
-				System = Each;
 				break;
 			}
+			Free = StirPool.Add(MakeSystem(Asset));
+			StirStarted.Add(StirClock);
 		}
-		if (!System)
-		{
-			System = StirPool.Add_GetRef(MakeSystem(Asset));
-		}
+		UNiagaraComponent* System = StirPool[Free];
+		StirStarted[Free] = StirClock;
 		if (System->GetAsset() != Asset)
 		{
 			System->SetAsset(Asset);
@@ -972,6 +1010,7 @@ void UDreamCityLeavesComponent::OnUnregister()
 	Pool.Reset();
 	PoolTree.Reset();
 	StirPool.Reset();
+	StirStarted.Reset();
 	// Reads still going are waited for: they write into their buffers.
 	for (TPair<FIntPoint, TUniquePtr<FReading>>& Read : Reading)
 	{
