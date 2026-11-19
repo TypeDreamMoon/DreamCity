@@ -282,7 +282,10 @@ sets the season or the weather sets it on the collection alone.
   are flung, 80 cm along it and a third of that across, so a gutter's leaves rise from the gutter; flung the way what
   stirred them went -- a vehicle's after it and a little out to its gutter's side -- and lifted, whirling in the wind,
   falling again, lying 6 to 12 seconds, each leaf its own, wherever it lands, then shrinking and sinking into the ground
-  in a second, the ground's own leaves drawn there all along; in the browns the ground's material draws, 6 to 24 cm.
+  in a second, the ground's own leaves drawn there all along; 6 to 24 cm, each drawn as the ground draws its fallen
+  leaves, with the same code -- a flat leaf on a quad, its shape, one of its browns as often as the ground picks each,
+  tinted as the ground's patches are where it is -- so one come down lies as the ground's own. A falling leaf is drawn so
+  too, in its crown's colour.
   At most `StirPlaces` places have leaves in the air at once (none, 4, 8 or 16) -- a place counted for three seconds after
   it is stirred -- the nearest the camera first, and four times as many systems hold leaves, lying or in the air; a system
   whose leaves are all gone is used again, and none is stirred while all of them hold leaves.

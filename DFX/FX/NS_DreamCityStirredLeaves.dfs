@@ -35,7 +35,7 @@ System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
         }
 
         ParticleSpawn = {
-            DreamCityLeafStir(Direction = User.Direction, Strength = User.Strength, Ground = User.Ground);
+            DreamCityLeafStir(Direction = User.Direction, Strength = User.Strength, Ground = User.Ground, Size = 0.125);
         }
 
         ParticleUpdate = {
@@ -46,7 +46,7 @@ System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
 
         MeshRenderer Leaf
         {
-            Meshes             = ["/DreamCity/Kits/Street/SM_Leaf"];
+            Meshes             = ["/Engine/BasicShapes/Plane"];
             bOverrideMaterials = true;
             OverrideMaterials  = ["Plugin.DreamCity:Materials/M_DreamCityLeaf"];
         }

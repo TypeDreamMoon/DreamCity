@@ -23,6 +23,7 @@
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionParticleColor.h"
+#include "Materials/MaterialExpressionParticleRandom.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
 #include "Materials/MaterialExpressionSaturate.h"
@@ -281,42 +282,22 @@ namespace DreamCity::KitMeshes
 		const TCHAR* const LeafFall = TEXT(
 			"return saturate(Fall * 0.5 + 0.5) <= Keep ? Mask : 0.0;\n");
 
-		// The fallen leaves on a point, as many as the collection's Litter times Amount and Mask, as snow lies (SnowCover): on what
-		// faces up, the flatter the sooner, in patches over the world, sooner by Foot at the foot of a piece that carries how high
-		// it stands (Rise, Rel); none at all while Litter is 0. On a road -- a Gutter of cm -- only along its kerbs, as its second
-		// texture coordinates say how far one is (DreamCity::KerbUV), the nearer the sooner, gone a little beyond the gutter; a
-		// third as many anywhere where they say nothing of kerbs. Near, leaves: three grids turned from each other, cells of 16, 12
-		// and 9 cm, each cell holding a leaf once its random is under the cover -- pointed at the tip, fuller toward its stalk, a
-		// darker rib along it, turned every way, set anywhere in its cell, a little larger where they lie thick -- each of the
-		// street kit's browns (Rust, Ochre, Umber, Sere) or a fallen crown's ember or gold, a little lighter or darker; their
-		// edges as sharp as a pixel, a cell's neighbours' leaves drawn over it where they reach. Over them, patches a metre or two
-		// across, thicker and thinner (a leaf there or not), darker and cooler or lighter and warmer (every leaf there tinted):
-		// near and far alike, far off as many as the leaves there cover on the whole, in their mean colour as each is picked,
-		// so the leaves and the patches meet with no line between them. Out comes the leaves' colour and how much of the point
-		// they cover.
-		const TCHAR* const LitterCover = TEXT(
-			"float Up = saturate(Normal.z);\n"
-			"float foot = Rise > -50000.0 ? Foot * saturate(1.0 - (Rel.z + Rise) / 60.0) : 0.0;\n"
-			"float kerb = 1.0;\n"
-			"if (Gutter > 0.0)\n"
-			"{\n"
-			"    float toKerb = Kerb.x < 0.0 && Kerb.y < 0.0 ? min(-Kerb.x, -Kerb.y) - 1.0 : -1.0;\n"
-			"    kerb = toKerb < 0.0 ? 0.35 : 1.0 - smoothstep(Gutter * 0.6, Gutter * 1.2, toKerb);\n"
-			"    foot = max(foot, toKerb < 0.0 ? 0.0 : 0.3 * saturate(1.0 - toKerb / Gutter));\n"
-			"}\n"
-			"float at = 0.25 + (1.0 - Up) * 3.0 - 0.25 * Patch - foot;\n"
-			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"
+		// The fallen leaves themselves, the same code where the ground draws them (LitterCover) and where a stirred leaf's material does
+		// (CreateLeafMaster), so a leaf come down from the air lies as the ground's own. LeafBrowns: the browns, and their mean.
+		// LeafPatches: round p, a point's world position, cm, the patches a metre or two across -- dens, how thick, and tint,
+		// darker and cooler or lighter and warmer. LeafEdge: in a leaf's own frame m -- its length along x, of its half length,
+		// the tip at 1, the stalk out to -1.25 -- with len its half length and px a pixel in one unit, and its randoms g, 0 to
+		// 1: how much of the pixel the leaf covers, pointed at the tip, fuller toward its stalk. LeafColour: one of the browns,
+		// as often as each, a little lighter or darker, its rib darker, times tint.
+		const TCHAR* const LeafBrowns = TEXT(
 			"float3 rust = float3(0.1595, 0.0887, 0.0513);\n"
 			"float3 ochre = float3(0.2542, 0.1779, 0.0802);\n"
 			"float3 umber = float3(0.1119, 0.0762, 0.0452);\n"
 			"float3 sere = float3(0.2346, 0.1980, 0.1221);\n"
 			"float3 ember = float3(0.2540, 0.1170, 0.0510);\n"
 			"float3 gold = float3(0.3410, 0.2540, 0.0650);\n"
-			"float3 mean = 0.18 * rust + 0.18 * ochre + 0.16 * umber + 0.16 * sere + 0.18 * ember + 0.14 * gold;\n"
-			"if (cover <= 0.0) { return float4(mean, 0.0); }\n"
-			"float2 p = Pos.xy;\n"
-			"float fw = max(length(ddx(p)), length(ddy(p)));\n"
-			"float fine = saturate(2.0 - fw / 2.5);\n"
+			"float3 mean = 0.18 * rust + 0.18 * ochre + 0.16 * umber + 0.16 * sere + 0.18 * ember + 0.14 * gold;\n");
+		const TCHAR* const LeafPatches = TEXT(
 			"float field[3];\n"
 			"[unroll] for (int o = 0; o < 3; ++o)\n"
 			"{\n"
@@ -336,7 +317,51 @@ namespace DreamCity::KitMeshes
 			"    field[o] = lerp(lerp(corner[0], corner[1], f.x), lerp(corner[2], corner[3], f.x), f.y);\n"
 			"}\n"
 			"float dens = lerp(0.4, 1.0, smoothstep(0.25, 0.75, 0.65 * field[0] + 0.35 * field[1]));\n"
-			"float3 tint = lerp(float3(0.78, 0.8, 0.86), float3(1.15, 1.05, 0.88), smoothstep(0.2, 0.8, field[2]));\n"
+			"float3 tint = lerp(float3(0.78, 0.8, 0.86), float3(1.15, 1.05, 0.88), smoothstep(0.2, 0.8, field[2]));\n");
+		const TCHAR* const LeafEdge = TEXT(
+			"m.y /= 1.0 - 0.22 * clamp(m.x, -1.0, 1.0);\n"
+			"float w = 0.38 + 0.12 * g.z;\n"
+			"float r = (1.0 + w * w) / (2.0 * w);\n"
+			"float blade = max(length(m - float2(0.0, w - r)), length(m - float2(0.0, r - w))) - r;\n"
+			"float stalk = max(abs(m.y) - 0.035, max(-1.25 - m.x, m.x + 0.95));\n"
+			"float edge = saturate(0.5 - min(blade, stalk) * len / px);\n");
+		const TCHAR* const LeafColour = TEXT(
+			"float pick = frac(g.y * 13.7 + g.z * 7.3);\n"
+			"float3 c = pick < 0.18 ? rust : (pick < 0.36 ? ochre : (pick < 0.52 ? umber : (pick < 0.68 ? sere : (pick < 0.86 ? ember : gold))));\n"
+			"float rib = 1.0 - 0.2 * saturate(1.0 - abs(m.y) * len / max(px * 1.5, 0.02)) * step(-1.0, m.x) * step(m.x, 0.85);\n"
+			"c *= tint * (0.88 + 0.24 * frac(g.x * 29.1)) * rib;\n");
+
+		// The fallen leaves on a point, as many as the collection's Litter times Amount and Mask, as snow lies (SnowCover): on what
+		// faces up, the flatter the sooner, in patches over the world, sooner by Foot at the foot of a piece that carries how high
+		// it stands (Rise, Rel); none at all while Litter is 0. On a road -- a Gutter of cm -- only along its kerbs, as its second
+		// texture coordinates say how far one is (DreamCity::KerbUV), the nearer the sooner, gone a little beyond the gutter; a
+		// third as many anywhere where they say nothing of kerbs. Near, leaves: three grids turned from each other, cells of 16, 12
+		// and 9 cm, each cell holding a leaf once its random is under the cover -- pointed at the tip, fuller toward its stalk, a
+		// darker rib along it, turned every way, set anywhere in its cell, a little larger where they lie thick -- each of the
+		// street kit's browns (Rust, Ochre, Umber, Sere) or a fallen crown's ember or gold, a little lighter or darker; their
+		// edges as sharp as a pixel, a cell's neighbours' leaves drawn over it where they reach. Over them, patches a metre or two
+		// across, thicker and thinner (a leaf there or not), darker and cooler or lighter and warmer (every leaf there tinted):
+		// near and far alike, far off as many as the leaves there cover on the whole, in their mean colour as each is picked,
+		// so the leaves and the patches meet with no line between them. Out comes the leaves' colour and how much of the point
+		// they cover.
+		const FString LitterCover = FString(TEXT(
+			"float Up = saturate(Normal.z);\n"
+			"float foot = Rise > -50000.0 ? Foot * saturate(1.0 - (Rel.z + Rise) / 60.0) : 0.0;\n"
+			"float kerb = 1.0;\n"
+			"if (Gutter > 0.0)\n"
+			"{\n"
+			"    float toKerb = Kerb.x < 0.0 && Kerb.y < 0.0 ? min(-Kerb.x, -Kerb.y) - 1.0 : -1.0;\n"
+			"    kerb = toKerb < 0.0 ? 0.35 : 1.0 - smoothstep(Gutter * 0.6, Gutter * 1.2, toKerb);\n"
+			"    foot = max(foot, toKerb < 0.0 ? 0.0 : 0.3 * saturate(1.0 - toKerb / Gutter));\n"
+			"}\n"
+			"float at = 0.25 + (1.0 - Up) * 3.0 - 0.25 * Patch - foot;\n"
+			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"))
+			+ LeafBrowns + TEXT(
+			"if (cover <= 0.0) { return float4(mean, 0.0); }\n"
+			"float2 p = Pos.xy;\n"
+			"float fw = max(length(ddx(p)), length(ddy(p)));\n"
+			"float fine = saturate(2.0 - fw / 2.5);\n")
+			+ LeafPatches + TEXT(
 			"float3 colour = mean * tint;\n"
 			"float alpha = 0.0;\n"
 			"if (fine > 0.0)\n"
@@ -366,17 +391,10 @@ namespace DreamCity::KitMeshes
 			"            float a = g.x * 6.28318;\n"
 			"            float ca = cos(a), sa = sin(a);\n"
 			"            float len = (0.42 + 0.22 * g.y) * lerp(0.85, 1.15, cover);\n"
-			"            float w = 0.38 + 0.12 * g.z;\n"
-			"            float2 m = float2(ca * d.x + sa * d.y, ca * d.y - sa * d.x) / len;\n"
-			"            m.y /= 1.0 - 0.22 * clamp(m.x, -1.0, 1.0);\n"
-			"            float r = (1.0 + w * w) / (2.0 * w);\n"
-			"            float blade = max(length(m - float2(0.0, w - r)), length(m - float2(0.0, r - w))) - r;\n"
-			"            float stalk = max(abs(m.y) - 0.035, max(-1.25 - m.x, m.x + 0.95));\n"
-			"            float edge = saturate(0.5 - min(blade, stalk) * len / px);\n"
-			"            if (edge <= 0.0) { continue; }\n"
-			"            float pick = frac(g.y * 13.7 + g.z * 7.3);\n"
-			"            float3 c = pick < 0.18 ? rust : (pick < 0.36 ? ochre : (pick < 0.52 ? umber : (pick < 0.68 ? sere : (pick < 0.86 ? ember : gold))));\n"
-			"            c *= tint * (0.88 + 0.24 * frac(g.x * 29.1)) * (1.0 - 0.2 * saturate(1.0 - abs(m.y) * len / max(px * 1.5, 0.02)) * step(-1.0, m.x) * step(m.x, 0.85));\n"
+			"            float2 m = float2(ca * d.x + sa * d.y, ca * d.y - sa * d.x) / len;\n")
+			+ LeafEdge + TEXT(
+			"            if (edge <= 0.0) { continue; }\n")
+			+ LeafColour + TEXT(
 			"            colour = lerp(colour, c, edge);\n"
 			"            alpha += edge * (1.0 - alpha);\n"
 			"        }\n"
@@ -2737,7 +2755,7 @@ namespace DreamCity::KitMeshes
 			Dry->R = 0.0f;
 			Wetness = Dry;
 		}
-		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Type, const TCHAR* Code, const TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Type, const FString& Code, const TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
 		{
 			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
 			Expression->OutputType = Type;
@@ -2752,19 +2770,60 @@ namespace DreamCity::KitMeshes
 			}
 			return Expression;
 		};
-		// The leaf's own colour, as what draws it gives it; wet, darker and glossier, as a wet street's leaves are.
+		const auto Mask = [&Make](UMaterialExpression* Of, const bool bColour)
+		{
+			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Expression->Input.Connect(0, Of);
+			Expression->R = bColour;
+			Expression->G = bColour;
+			Expression->B = bColour;
+			Expression->A = !bColour;
+			return Expression;
+		};
+		// A leaf on its quad as the ground draws its fallen leaves (LeafEdge, LeafColour, the same code): its frame from the
+		// quad's texture coordinates -- the quad square, the leaf across it, its length along the first -- its randoms from the
+		// particle's own (Particles.MaterialRandom); the colour what draws it gives it where it says so (alpha 1, a crown's
+		// leaf), or else one of the ground's browns as the ground picks them, tinted as the ground's patches are where it is;
+		// its rib darker either way; wet, darker, as a wet street's leaves are. Out of the leaf's edge, nothing.
+		UMaterialExpressionTruncateLWC* Here = CastChecked<UMaterialExpressionTruncateLWC>(Make(UMaterialExpressionTruncateLWC::StaticClass()));
+		Here->Input.Connect(0, Make(UMaterialExpressionWorldPosition::StaticClass()));
 		UMaterialExpression* Colour = Make(UMaterialExpressionParticleColor::StaticClass());
-		UMaterialExpressionCustom* Wet = Custom(TEXT("Leaf wet"), CMOT_Float3, TEXT("return Colour.rgb * lerp(1.0, 0.55, saturate(Wetness));\n"),
-			{ { TEXT("Colour"), Colour }, { TEXT("Wetness"), Wetness } });
-		UMaterialExpressionCustom* Rough = Custom(TEXT("Leaf roughness"), CMOT_Float1, TEXT("return lerp(0.75, 0.3, saturate(Wetness));\n"),
+		UMaterialExpressionCustom* Leaf = Custom(TEXT("Leaf"), CMOT_Float4, FString(TEXT(
+			"float2 m = float2(lerp(-1.3, 1.05, UV.x), lerp(-1.175, 1.175, UV.y));\n"
+			"float len = 1.0;\n"
+			"float px = max(max(length(ddx(m)), length(ddy(m))), 1e-4);\n"
+			"uint3 v = asuint(int3(int(saturate(Random) * 16777215.0), 7, 11));\n"
+			"v = v * 1664525u + 1013904223u;\n"
+			"v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u;\n"
+			"v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;\n"
+			"float3 g = float3(v & 0xFFFFFFu) / 16777216.0;\n"
+			"float2 p = Pos.xy;\n"))
+			+ LeafBrowns + LeafPatches + LeafEdge + LeafColour + TEXT(
+			"float3 own = Colour.a > 0.5 ? Colour.rgb * rib : c;\n"
+			"return float4(own * lerp(1.0, 0.55, saturate(Wetness)), edge);\n"),
+			{ { TEXT("UV"), Make(UMaterialExpressionTextureCoordinate::StaticClass()) }, { TEXT("Random"), Make(UMaterialExpressionParticleRandom::StaticClass()) },
+				{ TEXT("Pos"), Here }, { TEXT("Colour"), Colour }, { TEXT("Wetness"), Wetness } });
+		// The particle's colour whole, its alpha too: the expression's first output is its colour alone, its sixth all four.
+		for (FCustomInput& Input : Leaf->Inputs)
+		{
+			if (Input.InputName == TEXT("Colour"))
+			{
+				Input.Input.Connect(5, Colour);
+			}
+		}
+		// Glossier wet; as rough dry as the ground's fallen leaves (LitterRoughness), as specular as the ground.
+		UMaterialExpressionCustom* Rough = Custom(TEXT("Leaf roughness"), CMOT_Float1, TEXT("return lerp(0.85, 0.3, saturate(Wetness));\n"),
 			{ { TEXT("Wetness"), Wetness } });
 		UMaterialExpressionConstant* Specular = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
-		Specular->R = 0.4f;
-		UMaterialEditingLibrary::ConnectMaterialProperty(Wet, FString(), MP_BaseColor);
+		Specular->R = 0.5f;
+		UMaterialEditingLibrary::ConnectMaterialProperty(Mask(Leaf, true), FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Mask(Leaf, false), FString(), MP_OpacityMask);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Rough, FString(), MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Specular, FString(), MP_Specular);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
+		Material->BlendMode = BLEND_Masked;
+		Material->OpacityMaskClipValue = 0.5f;
 		Material->TwoSided = true;
 		Material->SetUsageByFlag(MATUSAGE_NiagaraMeshParticles, true);
 		Material->PreEditChange(nullptr);

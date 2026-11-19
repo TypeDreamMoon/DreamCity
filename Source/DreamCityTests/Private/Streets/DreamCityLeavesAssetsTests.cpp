@@ -1,9 +1,11 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // What draws the fallen leaves near the view (DreamCityLeaves.h): the plugin's two Niagara systems, made from its DFX text,
-// read every user parameter the component sets on them by its name and no other, and their leaves' material is a Niagara
-// mesh's. None of the systems or their modules carries the path of the machine that made them, and the ground's still leaves
-// are its material's alone. And on a city in a world the component draws them: a tree's falling leaves in autumn; leaves
+// read every user parameter the component sets on them by its name and no other; their leaves are flat quads, and their
+// material a Niagara mesh's, masked, drawing a leaf with the ground's own code for its fallen leaves -- their shape, their
+// browns, their patches -- so a leaf come down lies as the ground's. None of the systems or their modules carries the path of
+// the machine that made them, and the ground's still leaves are its material's alone. And on a city in a world the component
+// draws them: a tree's falling leaves in autumn; leaves
 // stirred up where a vehicle goes by and where a gust blows, as many as gather there, a vehicle again only after its
 // cooldown; none under snow; nothing in summer.
 
@@ -12,10 +14,15 @@
 #include "DreamCityLeaves.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
+#include "Engine/StaticMesh.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialFunction.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
@@ -49,6 +56,47 @@ namespace DreamCityLeavesAssetsTests
 		Each.Sort();
 		return FString::Join(Each, TEXT(", "));
 	}
+
+	/** The lines, trimmed, of the first custom expression whose code holds Holding; none where there is none. */
+	TArray<FString> CustomLines(const TConstArrayView<TObjectPtr<UMaterialExpression>> Expressions, const TCHAR* Holding)
+	{
+		TArray<FString> Lines;
+		for (const UMaterialExpression* Expression : Expressions)
+		{
+			const UMaterialExpressionCustom* Custom = Cast<UMaterialExpressionCustom>(Expression);
+			if (Custom && Custom->Code.Contains(Holding))
+			{
+				Custom->Code.ParseIntoArrayLines(Lines);
+				for (FString& Line : Lines)
+				{
+					Line.TrimStartAndEndInline();
+				}
+				break;
+			}
+		}
+		return Lines;
+	}
+
+	/** The meshes a system's mesh renderers draw, by path. */
+	TArray<FString> MeshesOf(const UNiagaraSystem& System)
+	{
+		TArray<FString> Paths;
+		for (const FNiagaraEmitterHandle& Handle : System.GetEmitterHandles())
+		{
+			const FVersionedNiagaraEmitterData* Emitter = Handle.GetEmitterData();
+			for (const UNiagaraRendererProperties* Renderer : Emitter ? Emitter->GetRenderers() : TArray<UNiagaraRendererProperties*>())
+			{
+				if (const UNiagaraMeshRendererProperties* Meshes = Cast<UNiagaraMeshRendererProperties>(Renderer))
+				{
+					for (const FNiagaraMeshRendererMeshProperties& Mesh : Meshes->Meshes)
+					{
+						Paths.Add(Mesh.Mesh ? Mesh.Mesh->GetPathName() : FString(TEXT("none")));
+					}
+				}
+			}
+		}
+		return Paths;
+	}
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesAssetsTest, "DreamCity.Leaves.WhatDrawsThemReadsWhatTheComponentSets",
@@ -78,7 +126,50 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no leaves of their own lie still on the ground: its material draws them"), FPackageName::DoesPackageExist(TEXT("/DreamCity/FX/NS_DreamCityGroundLeaves")));
 
 	const UMaterial* Leaf = LoadObject<UMaterial>(nullptr, TEXT("/DreamCity/Materials/M_DreamCityLeaf.M_DreamCityLeaf"));
-	TestTrue(TEXT("their leaves' material, both faces, a Niagara mesh's"), Leaf && Leaf->IsTwoSided() && Leaf->GetUsageByFlag(MATUSAGE_NiagaraMeshParticles));
+	TestTrue(TEXT("their leaves' material, both faces, a Niagara mesh's, masked to the leaf"), Leaf && Leaf->IsTwoSided() && Leaf->GetUsageByFlag(MATUSAGE_NiagaraMeshParticles)
+		&& Leaf->GetBlendMode() == BLEND_Masked);
+	for (const UNiagaraSystem* System : { Falling, Stirred })
+	{
+		const TArray<FString> Meshes = MeshesOf(*System);
+		TestTrue(FString::Printf(TEXT("%s draws its leaves on the engine's flat plane (%s)"), *System->GetName(), *FString::Join(Meshes, TEXT(", "))),
+			Meshes.Num() == 1 && Meshes[0] == TEXT("/Engine/BasicShapes/Plane.Plane"));
+	}
+	// The leaf drawn with the ground's own code for its fallen leaves: every line of it that makes a leaf's browns, its patches'
+	// tint, its shape and its colour the same in the leaves' material.
+	const UMaterialFunction* Season = LoadObject<UMaterialFunction>(nullptr, TEXT("/DreamCity/Materials/MF_DreamCitySeason.MF_DreamCitySeason"));
+	const TArray<FString> Ground = Season ? CustomLines(Season->GetExpressions(), TEXT("float cover")) : TArray<FString>();
+	const TArray<FString> Drawn = Leaf ? CustomLines(Leaf->GetExpressions(), TEXT("float stalk")) : TArray<FString>();
+	int32 Shared = 0;
+	TArray<FString> Missing;
+	for (const FString& Line : Ground)
+	{
+		for (const TCHAR* Start : { TEXT("float3 rust"), TEXT("float3 ochre"), TEXT("float3 umber"), TEXT("float3 sere"), TEXT("float3 ember"), TEXT("float3 gold"),
+			TEXT("float3 tint"), TEXT("float w"), TEXT("float blade"), TEXT("float stalk"), TEXT("float edge"), TEXT("float3 c ="), TEXT("float rib"), TEXT("c *= tint") })
+		{
+			if (Line.StartsWith(Start))
+			{
+				++Shared;
+				if (!Drawn.Contains(Line))
+				{
+					Missing.Add(Line);
+				}
+			}
+		}
+	}
+	TestEqual(TEXT("the ground's leaf lines found"), Shared, 14);
+	// Whether a leaf keeps the colour it is given its colour's alpha says: read whole, the particle colour's RGBA (its sixth
+	// output; its first is its colour alone, with no alpha, and the shader would not compile).
+	bool bWhole = false;
+	for (const UMaterialExpression* Expression : Leaf ? Leaf->GetExpressions() : TConstArrayView<TObjectPtr<UMaterialExpression>>())
+	{
+		const UMaterialExpressionCustom* Custom = Cast<UMaterialExpressionCustom>(Expression);
+		for (const FCustomInput& Input : Custom && Custom->Code.Contains(TEXT("Colour.a")) ? Custom->Inputs : TArray<FCustomInput>())
+		{
+			bWhole |= Input.InputName == TEXT("Colour") && Input.Input.OutputIndex == 5;
+		}
+	}
+	TestTrue(TEXT("the leaf reads the particle's colour with its alpha"), bWhole);
+	TestTrue(FString::Printf(TEXT("each of them the leaves' material's too (missing: %s)"), *FString::Join(Missing, TEXT(" | "))), Missing.IsEmpty() && !Drawn.IsEmpty());
 
 #if WITH_METADATA
 	// Each made with the path of the source within its root alone.

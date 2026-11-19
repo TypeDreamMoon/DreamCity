@@ -34,7 +34,7 @@ System(Name="FX/NS_DreamCityFallingLeaves", Root="Plugin.DreamCity")
         }
 
         ParticleSpawn = {
-            DreamCityLeafSpawn(Crown = User.Crown, Ground = User.Ground, LeafColour = User.LeafColour);
+            DreamCityLeafSpawn(Crown = User.Crown, Ground = User.Ground, LeafColour = User.LeafColour, Size = 0.125);
         }
 
         ParticleUpdate = {
@@ -45,7 +45,7 @@ System(Name="FX/NS_DreamCityFallingLeaves", Root="Plugin.DreamCity")
 
         MeshRenderer Leaf
         {
-            Meshes             = ["/DreamCity/Kits/Street/SM_Leaf"];
+            Meshes             = ["/Engine/BasicShapes/Plane"];
             bOverrideMaterials = true;
             OverrideMaterials  = ["Plugin.DreamCity:Materials/M_DreamCityLeaf"];
         }

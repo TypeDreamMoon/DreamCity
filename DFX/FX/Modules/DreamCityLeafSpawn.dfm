@@ -1,8 +1,9 @@
 // A falling leaf as it leaves its tree (Environment.md, Fallen leaves near): anywhere in the tree's crown, an ellipsoid as
 // wide as Crown's width and a third of its height deep round six tenths of its height over the system's place, the tree's
-// root; in the tree's leaves' colour a tenth lighter or darker; at rest; turning about an axis of its own; half to twice
-// Size of the mesh's -- 6 to 24 cm, as the leaves the ground's material draws are; to fall to Ground, cm, the world's, which
-// it keeps whatever the system does after.
+// root; in the tree's leaves' colour a tenth lighter or darker (alpha 1: the leaves' material keeps it), with a random of its
+// own for the leaves' material (Particles.MaterialRandom); at rest; turning about an axis of its own; half to twice Size of the
+// mesh's -- 6 to 24 cm, as the leaves the ground's material draws are; to fall to Ground, cm, the world's, which it keeps
+// whatever the system does after.
 Module(Name="FX/Modules/DreamCityLeafSpawn", Root="Plugin.DreamCity")
 {
     Settings = {
@@ -15,7 +16,7 @@ Module(Name="FX/Modules/DreamCityLeafSpawn", Root="Plugin.DreamCity")
         Vector2 Crown      = (400.0, 760.0)          [ Description="The crown's width and height over the tree's root, cm." ];
         float   Ground     = 0.0                     [ Description="The height of the ground it falls to, cm, the world's." ];
         Color   LeafColour = (0.08, 0.11, 0.05, 1.0) [ Description="The colour the tree's leaves fall in, linear." ];
-        float   Size       = 1.0                     [ Description="A leaf's size, of the mesh's (12 cm): each is half to twice it." ];
+        float   Size       = 1.0                     [ Description="A leaf's size, of the mesh's: each is half to twice it. The leaves' material draws a leaf 0.96 of a square mesh long: 0.125 of the engine's 1 m plane for 12 cm." ];
         float   Lifetime   = 60.0                    [ Description="How long it may fall at most, seconds: once it lies it has a life of its own." ];
     }
 
@@ -27,6 +28,7 @@ Module(Name="FX/Modules/DreamCityLeafSpawn", Root="Plugin.DreamCity")
         Particles.Position = Centre + Way * Reach * float3(Crown.x * 0.5, Crown.x * 0.5, Crown.y * 0.3);
         Particles.Velocity = float3(0.0, 0.0, 0.0);
         Particles.Color = float4(LeafColour.rgb * (0.9 + rand(0.2)), 1.0);
+        float Particles.MaterialRandom = rand(1.0);
         Particles.Lifetime = Lifetime;
         Particles.MeshOrientation = float4(0.0, 0.0, 0.0, 1.0);
         float Particles.DreamCity.Ground = Ground;
