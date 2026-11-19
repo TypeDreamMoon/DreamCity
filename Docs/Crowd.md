@@ -74,6 +74,11 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
   they are past, squeezing by slowly where there is no room; let whoever came first by where their ways cross; and, near
   the end of a walkway, look round the corner as they will face on the next. Someone to one side of a bending way goes
   round the bend on its mitred side.
+- **At a crossing's kerb, whoever comes off goes first.** Coming off a crossing, someone goes by those at its kerb waiting
+  to go onto it as by people coming the other way -- squeezing by where the kerb is full -- and never waits behind them,
+  however they stand. Waiting there, someone lets anyone coming off it in their line within 3 m of the kerb off first:
+  they hold at the kerb, to their own side, rather than step on into them; nobody else steps back. Waiting behind those
+  waiting to cross, people coming off would stand on the crossing, keeping it taken for the traffic, and the corner full.
 - **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
   time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
   comfortably, and no vehicle in the junction already is on its way out over it -- a crossing where a road leaves the

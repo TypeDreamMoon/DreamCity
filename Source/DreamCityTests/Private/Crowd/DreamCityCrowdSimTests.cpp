@@ -502,6 +502,180 @@ bool FDreamCityCrowdSimLetOutTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimComingOffTest, "DreamCity.Crowd.Sim.SomeoneComingOffACrossingGoesBeforeThoseWaitingToGoOnIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimComingOffTest::RunTest(const FString& Parameters)
+{
+	// Nobody about but the two the test puts there.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityCrowdSettings People = Settings();
+	People.MaxPeople = 0;
+	FDreamCityTrafficSettings Cars = TrafficSettings();
+	Cars.MaxVehicles = 0;
+	Cars.Density = 0.0;
+
+	// A crossing at lights coming to a corner: a long sidewalk comes to its end there, and the corner round to the next road
+	// goes on from it; and a walkway going on from its start.
+	const FGraphs Found(Layout);
+	const TArray<FDreamCityWalkEdge>& Edges = Found.Walks->GetEdges();
+	int32 Over = INDEX_NONE;
+	int32 Sidewalk = INDEX_NONE;
+	int32 Corner = INDEX_NONE;
+	int32 Back = INDEX_NONE;
+	for (const FDreamCityCrossing& Crossing : Found.Crossings->GetCrossings())
+	{
+		const FDreamCityWalkEdge& Edge = Edges[Crossing.Edge];
+		if (Over != INDEX_NONE || Crossing.Node == INDEX_NONE || Edge.Kind != EDreamCityWalkwayKind::Crossing)
+		{
+			continue;
+		}
+		// The sidewalk running on into the corner there: facing along the one towards the kerb is facing along the other away.
+		const int32 Node = Edge.End;
+		const auto Towards = [&Edges, Node](const int32 At)
+		{
+			const TArray<FVector>& Points = Edges[At].Points;
+			return (Edges[At].End == Node ? Points.Last() - Points[Points.Num() - 2] : Points[0] - Points[1]).GetSafeNormal2D();
+		};
+		int32 Along = INDEX_NONE;
+		int32 Round = INDEX_NONE;
+		for (const int32 At : Found.Walks->EdgesAt(Node))
+		{
+			for (const int32 On : Found.Walks->EdgesAt(Node))
+			{
+				if (At != Crossing.Edge && Edges[At].Kind == EDreamCityWalkwayKind::Sidewalk && Edges[At].Length > 1000.0 && Edges[On].Kind == EDreamCityWalkwayKind::Corner
+					&& FVector::DotProduct(Towards(At), -Towards(On)) > 0.9)
+				{
+					Along = At;
+					Round = On;
+				}
+			}
+		}
+		int32 Behind = INDEX_NONE;
+		for (const int32 At : Found.Walks->EdgesAt(Edge.Start))
+		{
+			Behind = At != Crossing.Edge && Edges[At].Kind != EDreamCityWalkwayKind::Crossing && Edges[At].Length > 400.0 ? At : Behind;
+		}
+		if (Along != INDEX_NONE && Round != INDEX_NONE && Behind != INDEX_NONE)
+		{
+			Over = Crossing.Edge;
+			Sidewalk = Along;
+			Corner = Round;
+			Back = Behind;
+		}
+	}
+	if (!TestTrue(TEXT("a crossing at lights coming to a corner"), Over != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityWalkEdge& Crossing = Edges[Over];
+	const int32 Kerb = Crossing.End;
+	const FDreamCityCrossing& Light = *Found.Crossings->Find(Over);
+
+	// Those the test puts there: some at the corner's kerb waiting to go over -- along the sidewalk's end, side by side, and
+	// at the corner's -- put there first, each Short of the kerb and Side across; then some on the crossing coming off it at
+	// that kerb, Short of it, round the corner or along the sidewalk. Once the light shows Red for the road with half a
+	// minute of it left -- the ones waiting let over -- or Green with ten seconds of it left, keeping them waiting. Each
+	// coming off goes first: off the crossing soon; with ones waiting let over, none of those steps on in the way of one
+	// coming off near the kerb.
+	struct FPut
+	{
+		int32 Edge = INDEX_NONE;
+		double Short = 0.0;
+		double Side = 0.0;
+		bool bRound = false;
+	};
+	const auto Go = [&](const bool bLetOver, TConstArrayView<FPut> Waiting, TConstArrayView<FPut> ComingOff, double& OutLastOff, int32& OutInTheWay)
+	{
+		OutLastOff = -1.0;
+		OutInTheWay = 0;
+		FStreets Streets(Layout, 11, /*bTraffic*/ true, People, Cars);
+		const TArray<FDreamCityViewer> Viewers = { ViewerAt(Found.Walks->GetNodes()[Kerb] + FVector(0.0, 0.0, 1000.0)) };
+		for (int32 Round = 0; Round < 30 * 120; ++Round)
+		{
+			EDreamCitySignal Signal = EDreamCitySignal::None;
+			double Left = 0.0;
+			Streets.Traffic->LightOf(Light.Node, Light.Road, Signal, Left);
+			if (bLetOver ? Signal == EDreamCitySignal::Red && Left > 30.0 : Signal == EDreamCitySignal::Green && Left > 10.0)
+			{
+				break;
+			}
+			Streets.Step(Viewers);
+		}
+		const FDreamCityWalkEdge& Away = Edges[Back];
+		TArray<FDreamCityAgentHandle> Waiters;
+		for (const FPut& Put : Waiting)
+		{
+			const FDreamCityWalkEdge& From = Edges[Put.Edge];
+			FDreamCityPersonPlace Place;
+			Place.Edge = Put.Edge;
+			Place.bForward = From.End == Kerb;
+			Place.Distance = Place.bForward ? From.Length - Put.Short : Put.Short;
+			Place.Side = Put.Side;
+			Waiters.Add(Streets.Crowd.Add(Place));
+			Streets.Crowd.SetGoal(Waiters.Last(), Back, Away.Start == Crossing.Start ? 300.0 : Away.Length - 300.0);
+		}
+		TArray<FDreamCityAgentHandle> Comers;
+		for (const FPut& Put : ComingOff)
+		{
+			FDreamCityPersonPlace Place;
+			Place.Edge = Over;
+			Place.bForward = true;
+			Place.Distance = Crossing.Length - Put.Short;
+			Place.Side = Put.Side;
+			Comers.Add(Streets.Crowd.Add(Place));
+			const int32 To = Put.bRound ? Corner : Sidewalk;
+			const FDreamCityWalkEdge& On = Edges[To];
+			const double Far = FMath::Min(On.Length - 50.0, 2000.0);
+			Streets.Crowd.SetGoal(Comers.Last(), To, On.Start == Kerb ? Far : On.Length - Far);
+		}
+		TArray<double> OffAfter;
+		OffAfter.Init(-1.0, Comers.Num());
+		for (int32 Round = 0; Round < 30 * 10; ++Round)
+		{
+			Streets.Step(Viewers);
+			for (int32 Index = 0; Index < Comers.Num(); ++Index)
+			{
+				const FDreamCityPerson* Comer = Streets.Crowd.GetPeople().Find(Comers[Index]);
+				if (!Comer)
+				{
+					continue;
+				}
+				if (Comer->Place.Edge != Over)
+				{
+					OffAfter[Index] = OffAfter[Index] < 0.0 ? Round * Step : OffAfter[Index];
+					continue;
+				}
+				// A waiting one on the crossing beside one coming off it near the kerb, in its line.
+				for (const FDreamCityAgentHandle& Handle : Waiters)
+				{
+					const FDreamCityPerson* Waiter = Streets.Crowd.GetPeople().Find(Handle);
+					OutInTheWay += Waiter && Waiter->Place.Edge == Over && Crossing.Length - Comer->Place.Distance < 300.0
+						&& FMath::Abs(Comer->Place.Distance - Waiter->Place.Distance) < 150.0 && FMath::Abs(Comer->Place.Side - Waiter->Place.Side) < 50.0 ? 1 : 0;
+				}
+			}
+		}
+		for (const double After : OffAfter)
+		{
+			OutLastOff = After < 0.0 ? 99.0 : FMath::Max(OutLastOff, After);
+		}
+	};
+	double LastOff = 0.0;
+	int32 InTheWay = 0;
+	// Two: the one waiting let over holds at the kerb while the other comes off.
+	Go(true, { { Sidewalk, 20.0, 0.0 } }, { { INDEX_NONE, 260.0, 0.0, true } }, LastOff, InTheWay);
+	TestTrue(FString::Printf(TEXT("let over, the one waiting lets the one coming off by: off after %.1f s"), LastOff), LastOff >= 0.0 && LastOff < 4.0);
+	TestEqual(TEXT("and does not step on in their way"), InTheWay, 0);
+	// A kerb full of people kept waiting by the light, along the sidewalk's end and the corner's: the two coming off go by
+	// them, as by people coming the other way -- squeezing by slowly where there is no room -- rather than wait behind them:
+	// off before the light lets those waiting go.
+	const FPut Kerbful[] = { { Sidewalk, 20.0, -60.0 }, { Sidewalk, 20.0, -20.0 }, { Sidewalk, 20.0, 20.0 }, { Sidewalk, 20.0, 60.0 },
+		{ Sidewalk, 75.0, -40.0 }, { Sidewalk, 75.0, 0.0 }, { Sidewalk, 75.0, 40.0 }, { Corner, 20.0, -40.0 }, { Corner, 20.0, 0.0 }, { Corner, 20.0, 40.0 } };
+	Go(false, Kerbful, { { INDEX_NONE, 260.0, -30.0, true }, { INDEX_NONE, 330.0, 30.0, false } }, LastOff, InTheWay);
+	TestTrue(FString::Printf(TEXT("by a kerb full of people kept waiting, both off before the light lets those go: the last after %.1f s"), LastOff), LastOff >= 0.0 && LastOff < 10.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimSameTest, "DreamCity.Crowd.Sim.TheSameSeedViewersAndTrafficMakeTheSamePeople",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

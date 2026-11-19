@@ -32,6 +32,13 @@ namespace DreamCityCrowdSimPrivate
 	/** How near the end of their edge someone asks whether they may cross the road next, cm. */
 	constexpr double AskAt = 300.0;
 
+	/** How near the kerb someone coming off a crossing is, in the line of one waiting there to go on, for the one waiting to
+	 *  hold at the kerb and let them off first, cm. */
+	constexpr double LetOffReach = 300.0;
+
+	/** Slower than this at a kerb, cm/s, someone is standing there waiting. */
+	constexpr double WaitingSpeed = 10.0;
+
 	/** A crossing's place, for the traffic to keep clear of, reaches this far beyond its edges, cm: as far as the traffic keeps
 	 *  clear of it to stop. */
 	constexpr double Spill = FDreamCityCrossings::Spill;
@@ -839,6 +846,12 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 	const int32 LandOn = Landing ? (Place.bForward ? Landing->To : Landing->From) : INDEX_NONE;
 	const double LandAt = Landing ? Landing->DistanceOn(LandOn) : 0.0;
 	bool bNoRoom = false;
+	// At the kerb of a crossing they are to go over, and whether someone coming off it there is near, in their line, to be let
+	// off first. On a crossing, the walk node they come off it at.
+	const bool bAtKerb = Edges.IsValidIndex(Person.NextEdge) && Person.NextEdge != Place.Edge && Edges[Person.NextEdge].Kind == EDreamCityWalkwayKind::Crossing && Left < AskAt;
+	bool bLetOff = false;
+	const bool bOnCrossing = Edge.Kind == EDreamCityWalkwayKind::Crossing;
+	const int32 OffAt = Place.bForward ? Edge.End : Edge.Start;
 	// Slows them for someone in their way, Ahead of them and Across to their right.
 	const auto Keep = [&](const FDreamCityPerson& Other, const double Ahead, const double Across, const double Along, const double Both)
 	{
@@ -879,6 +892,11 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				const FDreamCityPerson& Other = People[OtherSlot];
 				const FSpot& Theirs = Spots[OtherSlot];
 				const FVector Delta = Theirs.Location - Spot.Location;
+				// Someone standing at the kerb they come off their crossing at, waiting to go onto it: they come off first, by them as
+				// by one coming the other way -- squeezing by where there is no room -- never waiting behind them.
+				const FDreamCityWalkEdge& TheirWay = Edges[Other.Place.Edge];
+				const bool bWaitingForOurs = bOnCrossing && Other.NextEdge == Place.Edge && Other.Place.Edge != Place.Edge
+					&& (Other.Place.bForward ? TheirWay.End : TheirWay.Start) == OffAt && ToEnd(Other.Place, TheirWay.Length) < AskAt && Other.Speed < WaitingSpeed;
 				// On the same walkway, or on the next where they are about to go onto it: along them, through the end they
 				// share. Where a walkway bends sharply, round a corner drawn in a few points, two coming at each other on it
 				// face across each other where they stand, as though their ways crossed.
@@ -907,6 +925,10 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 					There = Here + FVector::DotProduct(Delta, Spot.Right);
 					Along = FVector::DotProduct(Theirs.Facing, Spot.Facing);
 				}
+				if (bWaitingForOurs)
+				{
+					Along = -1.0;
+				}
 				if (Ahead == 0.0)
 				{
 					// Side by side to the centimetre: the one made first is ahead.
@@ -930,7 +952,7 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 					const double Beyond = FVector::DotProduct(FromTurn, Round->Facing);
 					if (Beyond > -Both && Left + Beyond <= Settings.LookAhead)
 					{
-						Keep(Other, Left + Beyond, FVector::DotProduct(FromTurn, Round->Right), FVector::DotProduct(Theirs.Facing, Round->Facing), Both);
+						Keep(Other, Left + Beyond, FVector::DotProduct(FromTurn, Round->Right), bWaitingForOurs ? -1.0 : FVector::DotProduct(Theirs.Facing, Round->Facing), Both);
 					}
 				}
 				if (Ahead > Settings.LookAhead || Ahead <= -Both)
@@ -939,6 +961,11 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				}
 				const bool bComing = Along < -0.5;
 				const bool bSame = Along > 0.5;
+				// Someone coming off their crossing at their kerb, near it and in their line: let off first.
+				if (bAtKerb && bNextWay && bComing && ToEnd(Other.Place, Edges[Other.Place.Edge].Length) < LetOffReach && FMath::Abs(There - Here) < Both + Clearance)
+				{
+					bLetOff = true;
+				}
 				// Someone coming the other way is kept clear of until past: not drifted back towards while still beside them.
 				const bool bNotPast = bComing && Ahead > -Both;
 				if (bNotPast)
@@ -1022,6 +1049,11 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 	if (bNoRoom && Person.Standing < LandingPatience)
 	{
 		Cap = FMath::Min(Cap, FMath::Sqrt(2.0 * Settings.Deceleration * FMath::Max(Left - LandingShort, 0.0)));
+	}
+	// Whoever is coming off the crossing goes first: they hold at the kerb, to their own side of them, until they are off.
+	if (bLetOff)
+	{
+		Cap = FMath::Min(Cap, FMath::Sqrt(2.0 * Settings.Deceleration * FMath::Max(Left - Radius, 0.0)));
 	}
 
 	// A road to cross at the end of the edge: ask as they come to it, and wait at its kerb until let over.
