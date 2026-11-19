@@ -206,6 +206,13 @@ A fill knows the block's roads only as the centrelines round it: not the width o
 on it. Where its streets cross the outline at whatever angle the grid's turn gives them, run along a curved road the
 outline bends away from, or stop where a short border was dropped, it and the layout put them right.
 
+A grid leaves out a stretch between two crossings that runs along one of the block's own roads within the room the two need
+side by side (`FDreamCityFillFrame::Room`) -- its middle there, running within 30 degrees of the way the road runs -- where it
+would lie on that road: a street only its middle keeps clear of by its `MinGap` no longer keeps the stretch that runs on beside
+the road, and a stretch crossing the room to the road is laid as ever
+(`DreamCity.Fills.AGridLeavesOutAStreetRunningAlongTheBlocksRoadWithinTheRoomItNeeds`). The street then ends where another
+crosses it, as one a merge leaves out does.
+
 A grid leaves out a stretch between two crossings that runs alongside an obstacle, or crosses a street beside one, nearer
 than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots --
 an obstacle in the block or one cutting into its edge, which leaves it one ring as a block with nothing in it is

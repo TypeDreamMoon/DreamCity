@@ -954,4 +954,46 @@ bool FDreamCityFillJoinEndsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridRoomTest, "DreamCity.Fills.AGridLeavesOutAStreetRunningAlongTheBlocksRoadWithinTheRoomItNeeds",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridRoomTest::RunTest(const FString& Parameters)
+{
+	// 200 m along, its north road falling 37 m from west to east -- 10 degrees off the grid's streets along -- and 15 m of room
+	// by the block's roads. The street along at 80 m runs 21 m short of the north road by its middle, and 5 m short at its east
+	// end: where it runs within the room it would lie on that road, and its stretches there are left out; to the west it is laid.
+	// The streets across at 60 m and 120 m meet the north road, crossing the room to it (the one at 180 m runs too near the east
+	// road for the grid's MinGap, as ever).
+	FDreamCityFillFrame Block = Frame({ FVector2D(0, 0), FVector2D(20000, 0), FVector2D(20000, 8300), FVector2D(0, 12000) });
+	Block.Room = 1500.0;
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(6000, 4000);
+	const FDreamCityFillResult Result = FillGrid(Block, Grid);
+	const FVector2D NorthWest(0, 12000);
+	const FVector2D NorthEast(20000, 8300);
+	const FVector2D North = (NorthWest - NorthEast).GetSafeNormal();
+	const auto ToNorth = [&NorthEast, &North](const FVector2D& Point)
+	{
+		return FMath::Abs(FVector2D::CrossProduct(North, Point - NorthEast));
+	};
+	int32 Beside = 0;
+	bool bWest = false;
+	int32 Meeting = 0;
+	for (const FDreamCityFillRoad& Road : Result.Roads)
+	{
+		for (int32 Index = 1; Index < Road.Points.Num(); ++Index)
+		{
+			const FVector2D Middle = (Road.Points[Index - 1] + Road.Points[Index]) * 0.5;
+			const FVector2D Way = (Road.Points[Index] - Road.Points[Index - 1]).GetSafeNormal();
+			Beside += ToNorth(Middle) < 1500.0 && FMath::Abs(FVector2D::DotProduct(Way, North)) > UE_DOUBLE_HALF_SQRT_3 ? 1 : 0;
+			bWest |= FMath::IsNearlyEqual(Middle.Y, 8000.0, 1.0) && Middle.X < 6000.0;
+		}
+		Meeting += ToNorth(Road.Points[0]) < 1.0 || ToNorth(Road.Points.Last()) < 1.0 ? 1 : 0;
+	}
+	TestEqual(TEXT("no stretch runs along the north road within the room"), Beside, 0);
+	TestTrue(TEXT("the street along at 80 m laid to the west, clear of it"), bWest);
+	TestEqual(TEXT("the streets across meet it"), Meeting, 2);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
