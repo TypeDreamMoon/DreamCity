@@ -124,11 +124,16 @@ namespace DreamCityEditor::Roads
 	FString NewStreetName(const FIndex& Index);
 
 	/**
-	 * Writes City's .dct as NewText, one step to undo named What, and has the city made again. Refused, with why, where the
-	 * text is what the file holds, or the file holds something else than what the mode read of it -- changed outside since --
-	 * or it cannot be written.
+	 * Writes City's .dct as NewText, one step to undo named What, and has the city made again. Refused, with why, bOutStale
+	 * set, where the file's text is not what the city was last made from -- changed outside since: the city the mode works the
+	 * edit out on is not that text's, so the edit is not written, and the city is to be made again first. Refused too where
+	 * the file holds something else than what the mode read of it, or NewText is what it holds, or it cannot be written.
 	 */
-	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy);
+	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy, bool* bOutStale = nullptr);
+
+	/** Whether City's .dct holds other text than the city was last made from, and OutWhy that in words; never for a city
+	 *  not made yet. */
+	bool IsStale(const ADreamCityActor& City, FString* OutWhy = nullptr);
 
 	/** How wide a line of the mode's is drawn for picking, in pixels: a road a few pixels wide is found near the cursor. */
 	constexpr float PickWidth = 10.0f;

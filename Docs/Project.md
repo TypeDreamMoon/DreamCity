@@ -317,8 +317,11 @@ actors; the city itself and the rest of the level are picked as ever. Delete tak
 where a fill laid it; **Draw a Lane** lays a small road point by point, Enter to end it, of the class the panel names. The
 panel lists the city's edits, each with what its last compile said of it -- applied, following another, left out, meeting
 nothing -- to go to or take out, and takes out at once those that meet nothing. Each change is one step to undo, the file
-written and the city made again; a file written elsewhere since the mode read it is read again rather than written over, and
-an undo does not write over it either. Nothing is kept in the level (`DreamCity.Editor.RoadEdits.*`).
+written and the city made again. A file written elsewhere since the city was last made from it is not written: the change
+was worked out on the city as made, not on that text's, so the mode says so, makes the city again from the file and reads it
+again, and the change is made anew on what comes out. A file written elsewhere since the mode read it is likewise read again
+rather than written over, and an undo does not write over it either. Nothing is kept in the level
+(`DreamCity.Editor.RoadEdits.*`).
 
 ### Drawing a city's roads as splines
 

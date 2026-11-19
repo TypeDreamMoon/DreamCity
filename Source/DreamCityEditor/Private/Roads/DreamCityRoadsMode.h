@@ -150,4 +150,8 @@ private:
 
 	/** Writes an edit's result, or says why there is none. */
 	bool WriteEdit(const FDreamCityDctEdit& Edit, const FText& What);
+
+	/** City's file written outside since the city was made from it, Why: said, and the city made again from it and read
+	 *  again before anything is written. */
+	void MakeAgain(ADreamCityActor& City, const FString& Why);
 };

@@ -2,9 +2,9 @@
 
 // What the Dream City Roads mode does to a city (Roads/DreamCityRoadsEditing.h): a junction dragged is written into the
 // city's .dct as its edit, one step that an undo takes back and a redo makes again -- but never over what was written into the
-// file elsewhere since; a point dragged bends the road through where it was let go of; and where two roads the text draws
-// meet, both their lines move. And how it is seen and clicked: its lines as wide on the screen whatever the view, and a click
-// that finds no handle picking nothing the city made.
+// file elsewhere since, nor where the file is not what the city was made from; a point dragged bends the road through where
+// it was let go of; and where two roads the text draws meet, both their lines move. And how it is seen and clicked: its lines
+// as wide on the screen whatever the view, and a click that finds no handle picking nothing the city made.
 
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
@@ -13,6 +13,8 @@
 #include "DreamCityDctCompiler.h"
 #include "DreamCityDctPatch.h"
 #include "DreamCityLayout.h"
+#include "DreamCityProject.h"
+#include "DreamCityReevaluation.h"
 #include "Engine/EngineTypes.h"
 #include "PrimitiveDrawInterface.h"
 #include "Roads/DreamCityRoadsMode.h"
@@ -214,6 +216,60 @@ bool FDreamCityRoadsWriteTest::RunTest(const FString& Parameters)
 	AddExpectedMessage(TEXT("was changed outside the editor"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	GEditor->UndoTransaction();
 	TestEqual(TEXT("what was written elsewhere stays"), ReadFile(File), Elsewhere);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsStaleTest, "DreamCity.Editor.RoadEdits.AFileChangedSinceTheCityWasMadeIsNotWrittenOver",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsStaleTest::RunTest(const FString& Parameters)
+{
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("writing a step needs the editor"));
+		return true;
+	}
+	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityTests/RoadsMode") / FGuid::NewGuid().ToString(EGuidFormats::Digits)) + TEXT("/");
+	const FString File = Directory + TEXT("Made.dct");
+	IFileManager::Get().MakeDirectory(*Directory, true);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	GEngine->CreateNewWorldContext(EWorldType::Editor).SetCurrentWorld(World);
+	// The city is not made again here: what is to be is let go of.
+	TFunction<void(ADreamCityActor&)> Previous = DreamCity::Reevaluation::SetHandler([](ADreamCityActor&) {});
+	ON_SCOPE_EXIT
+	{
+		DreamCity::Reevaluation::Flush();
+		DreamCity::Reevaluation::SetHandler(MoveTemp(Previous));
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity roads mode test")));
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+	};
+	TestTrue(TEXT("the town written"), FFileHelper::SaveStringToFile(FString(Town), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+
+	// A city made from the town as the file holds it.
+	ADreamCityActor* City = World->SpawnActor<ADreamCityActor>();
+	City->Source = File;
+	City->City = NewObject<UDreamCityData>(City);
+	City->City->Sources.Add(File, DreamCity::Project::Fingerprint(Town));
+	FString Why;
+	TestFalse(TEXT("the file is what the city was made from"), DreamCityEditor::Roads::IsStale(*City, &Why));
+
+	// Written outside since, and read as it is now: what the mode worked out on the city as made is not written over it.
+	const FString Changed = FString(Town) + TEXT("// a hand's\r\n");
+	const FString Mine = Changed + TEXT("// the mode's\r\n");
+	FFileHelper::SaveStringToFile(Changed, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	TestTrue(TEXT("changed since the city was made, and said of which file"), DreamCityEditor::Roads::IsStale(*City, &Why) && Why.Contains(TEXT("Made.dct")));
+	bool bStale = false;
+	TestFalse(TEXT("not written"), DreamCityEditor::Roads::Write(*City, Changed, Mine, FText::FromString(TEXT("Move a Junction")), Why, &bStale));
+	TestTrue(TEXT("the city to be made again first"), bStale);
+	TestEqual(TEXT("what the hand wrote stays"), ReadFile(File), Changed);
+
+	// Made again from it, it is written.
+	City->City->Sources.Add(File, DreamCity::Project::Fingerprint(Changed));
+	TestTrue(*FString::Printf(TEXT("written once the city is made from it (%s)"), *Why), DreamCityEditor::Roads::Write(*City, Changed, Mine, FText::FromString(TEXT("Move a Junction")), Why, &bStale));
+	TestFalse(TEXT("nothing to make again"), bStale);
+	TestEqual(TEXT("the file holds it"), ReadFile(File), Mine);
 	return true;
 }
 

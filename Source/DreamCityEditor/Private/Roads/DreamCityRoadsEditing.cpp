@@ -469,19 +469,53 @@ namespace DreamCityEditor::Roads
 		}
 	}
 
+	bool IsStale(const ADreamCityActor& City, FString* OutWhy)
+	{
+		if (!City.City)
+		{
+			return false;
+		}
+		const FString File = FPaths::ConvertRelativePathToFull(DreamCity::Project::ResolveCity(City.Source));
+		const bool bStale = DreamCity::Project::ChangedSources(City.City->Sources).ContainsByPredicate([&File](const FDreamCitySourceChange& Change)
+		{
+			return FPaths::IsSamePath(FPaths::ConvertRelativePathToFull(Change.File), File);
+		});
+		if (bStale && OutWhy)
+		{
+			*OutWhy = FString::Printf(TEXT("%s was changed since the city was made from it: the city is made again from it first, and nothing is written"),
+				*FPaths::GetCleanFilename(File));
+		}
+		return bStale;
+	}
+
 	void DrawLine(FPrimitiveDrawInterface* PDI, const FVector& Start, const FVector& End, const FLinearColor& Colour, const float Pixels)
 	{
 		PDI->DrawLine(Start, End, Colour, SDPG_Foreground, PDI->IsHitTesting() ? FMath::Max(Pixels, PickWidth) : Pixels, 0.0f, /*bScreenSpace=*/true);
 	}
 
-	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy)
+	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy, bool* bOutStale)
 	{
+		if (bOutStale)
+		{
+			*bOutStale = false;
+		}
 		const FString File = DreamCity::Project::ResolveCity(City.Source);
 		FString Now;
 		bool bMarked = false;
 		if (File.IsEmpty() || !Load(File, Now, bMarked))
 		{
 			OutWhy = FString::Printf(TEXT("%s cannot be read"), *City.Source);
+			return false;
+		}
+		// Written outside since the city was made from it: what the mode worked the edit out on -- where the roads and the
+		// junctions stand -- is the old text's city, not this one's. Asked first, whatever the mode read since, so that the
+		// city is made again.
+		if (IsStale(City, &OutWhy))
+		{
+			if (bOutStale)
+			{
+				*bOutStale = true;
+			}
 			return false;
 		}
 		if (Now != Read)

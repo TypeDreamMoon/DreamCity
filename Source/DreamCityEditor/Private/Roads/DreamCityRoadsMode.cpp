@@ -7,6 +7,8 @@
 #include "DreamCityDctPatch.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityKeptStreets.h"
+#include "DreamCityLog.h"
+#include "DreamCityReevaluation.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
 #include "EditorModeManager.h"
@@ -368,8 +370,14 @@ bool FDreamCityRoadsMode::WriteText(const FString& NewText, const FText& What)
 		return false;
 	}
 	FString Why;
-	if (!DreamCityEditor::Roads::Write(*City, Now.Text, NewText, What, Why))
+	bool bStale = false;
+	if (!DreamCityEditor::Roads::Write(*City, Now.Text, NewText, What, Why, &bStale))
 	{
+		if (bStale)
+		{
+			MakeAgain(*City, Why);
+			return false;
+		}
 		Status = Why;
 		CachedFor.Reset();
 		return false;
@@ -384,10 +392,25 @@ bool FDreamCityRoadsMode::WriteEdit(const FDreamCityDctEdit& Edit, const FText& 
 {
 	if (!Edit.Succeeded())
 	{
+		// Worked out on a text the file does not hold any more, an edit may fail for that: what the file is said first.
+		FString Why;
+		if (ADreamCityActor* City = Target(); City && DreamCityEditor::Roads::IsStale(*City, &Why))
+		{
+			MakeAgain(*City, Why);
+			return false;
+		}
 		Status = Edit.Error;
 		return false;
 	}
 	return WriteText(Edit.Text, What);
+}
+
+void FDreamCityRoadsMode::MakeAgain(ADreamCityActor& City, const FString& Why)
+{
+	Status = Why;
+	UE_LOG(LogDreamCity, Warning, TEXT("%s"), *Why);
+	DreamCity::Reevaluation::MarkDirty(City);
+	CachedFor.Reset();
 }
 
 void FDreamCityRoadsMode::Commit()
