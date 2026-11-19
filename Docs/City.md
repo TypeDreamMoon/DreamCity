@@ -687,8 +687,8 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   patch with a `Weight` and no `Where` is not the `else`: `patch Park { Weight = 6%; }` before the `else` makes about
   one patch in sixteen a park, the same ones every time.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
-  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class, Room)` (`Room = true`
-  keeps its patches' corners out of the room its roads need beside the block's, `Fills.md`, Patchwork),
+  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class, Room)` (`Room`, on
+  unless `Room = false`, keeps its patches' corners out of the room its roads need beside the block's, `Fills.md`, Patchwork),
   `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class, Orient)`, `loop(Depth, Span, MinSpan, Radius,
   Class)` (lanes in a U off the block's quietest road, `Fills.md`) or `none`. A grid's `Turn` and a
   fields fill's `Orient` turn it from the block's own axis: a fixed angle, or one asked of each block --

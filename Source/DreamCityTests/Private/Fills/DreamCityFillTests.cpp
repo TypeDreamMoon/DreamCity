@@ -442,8 +442,11 @@ bool FDreamCityPatchworkRoomTest::RunTest(const FString& Parameters)
 	FDreamCityPatchworkSettings Settings;
 	Settings.Spacing = 21000;
 	Settings.Jitter = 0.5;
-	FDreamCityPatchworkSettings Keeping = Settings;
-	Keeping.bRoom = true;
+	Settings.bRoom = false;
+	// Keeping it as a patchwork does unless told not to.
+	FDreamCityPatchworkSettings Keeping;
+	Keeping.Spacing = Settings.Spacing;
+	Keeping.Jitter = Settings.Jitter;
 	constexpr double Room = 2200.0;
 	FDreamCityFillFrame WithRoom = Frame(Square);
 	WithRoom.Room = Room;
@@ -517,12 +520,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchworkNoRoomTest, "DreamCity.Fills
 
 bool FDreamCityPatchworkNoRoomTest::RunTest(const FString& Parameters)
 {
-	// The same block and the same room, the patchwork not asked to keep it: its borders and patches to the bit as the fill
+	// The same block and the same room, the patchwork told not to keep it: its borders and patches to the bit as the fill
 	// drew them before it could -- the digest of what it drew then -- and as with no room at all.
 	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(60000, 0), FVector2D(60000, 60000), FVector2D(0, 60000) };
 	FDreamCityPatchworkSettings Settings;
 	Settings.Spacing = 21000;
 	Settings.Jitter = 0.5;
+	Settings.bRoom = false;
 	FDreamCityFillFrame WithRoom = Frame(Square);
 	WithRoom.Room = 2200.0;
 	const auto Digest = [](const FDreamCityFillResult& Result)

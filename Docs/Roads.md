@@ -192,8 +192,8 @@ out.
 
 The island said seven while its patchwork's borders met 8 m off arterial B's middle -- the border that would run on to B
 shorter than `MinRoad` and left out, the two left meeting in a bend, its face on B and B on the collectors -- and ran a
-border 12 m inside A, a strip the business grid laid streets in. Its patchwork keeps room by its roads now,
-`Room = true`, carrying such a border on to the road (`Fills.md`, Patchwork), and those went, and so did a collector lying
+border 12 m inside A, a strip the business grid laid streets in. Its patchwork keeps room by its roads now, as
+every patchwork does unless told `Room = false`, carrying such a border on to the road (`Fills.md`, Patchwork), and those went, and so did a collector lying
 on a junction's face by B's crossing with A. So did the street
 laid round the business district's tower running 4 to 5.5 m beside a street of the grid: the patches cut otherwise, the
 grid falls otherwise there, not mended -- a grid's street may still run so beside one laid round a landmark.
