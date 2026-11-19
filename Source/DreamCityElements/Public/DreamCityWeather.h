@@ -6,6 +6,8 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "DreamCityWeather.generated.h"
 
+class UWorld;
+
 // The weather a city is drawn in, and the season. The library's materials read them from the collection they read the night
 // from (DreamCity::Night::CollectionPath): how wet everything is, how much snow lies, how far the puddles have spread -- each 0
 // to 1, and 0, dry and clear, unless something sets it -- and the season its plants are drawn in, 0 to 4 from the middle of
@@ -44,6 +46,32 @@ namespace DreamCity::Weather
 	/** How many fallen leaves lie in Season, as SetSeason leaves them: none until the start of autumn (1.6), all by its end (2.6),
 	 *  fewer as winter sweeps and rots them (0.4 at its middle, 3), none again by the start of spring (3.6). */
 	DREAMCITYELEMENTS_API float LitterOf(float Season);
+}
+
+/** The wind at a place, as what is drawn in it reads it. */
+struct FDreamCityWindSample
+{
+	/** The way it blows and how fast, cm/s, in the world's axes. */
+	FVector Velocity = FVector::ZeroVector;
+
+	/** How gusty, 0 to 1. */
+	float Gust = 0.0f;
+};
+
+// The one place a city's leaves and trees read the wind from: the collection's Wind, the same everywhere, unless something
+// that knows it by place is set for the world -- another plugin's wind field, by a bridge to it. DreamCity depends on none.
+namespace DreamCity::Wind
+{
+	/** What knows the wind at a place better than the collection: true and the wind at Position, cm/s, or false to leave it
+	 *  to the collection there. */
+	using FSource = TFunction<bool(const UWorld& World, const FVector& Position, FDreamCityWindSample& OutWind)>;
+
+	/** The wind at Position in World: what the world's source says, where one is set and says, else the collection's Wind,
+	 *  m/s made cm/s, the same everywhere; none for no world. */
+	DREAMCITYELEMENTS_API FDreamCityWindSample At(const UWorld* World, const FVector& Position);
+
+	/** Sets World's source of wind, one a world; none leaves it to the collection again. */
+	DREAMCITYELEMENTS_API void SetSource(const UWorld* World, FSource Source);
 }
 
 /**

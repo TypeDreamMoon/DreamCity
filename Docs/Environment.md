@@ -157,7 +157,10 @@ middle of winter at 3, none by spring at 3.6); `SetLitter` sets the leaves alone
 `DreamCity.Season <Season> [Litter]` does the same (`DreamCity.Season.AWorldsSeasonIsSetInTheCollectionFromCodeAndTheConsole`).
 `UDreamCityWeatherLibrary::SetWind(World, Velocity, Gust)` sets the wind, and `DreamCity.Wind <X> <Y> [Gust]` the same
 (`DreamCity.Season.TheWindIsHeldInTheCollectionAndSetFromCodeAndTheConsole`): a weather plugin -- DreamDynamicWorld, Ultra Dynamic
-Weather -- copies its wind into it, as it copies its season.
+Weather -- copies its wind into it, as it copies its season. What reads the wind in the city -- its falling leaves -- reads it
+at one place, `DreamCity::Wind::At(World, Position)`, cm/s: the collection's, the same everywhere, unless a source that knows it
+by place is set for the world with `DreamCity::Wind::SetSource` -- a bridge to another plugin's wind field, gusts round
+buildings and all -- which answers where it can (`DreamCity.Season.EveryLeafReadsItsWindAtOnePlace`).
 A world has one season: the collection is the world's, every city in it alike. **Set it in steps, not every frame**: the leaves
 a masked plant keeps change its shadows, and a season that moves every frame has every tree's virtual shadow maps drawn again
 every frame -- a hundredth of a season at a time, or once a day, leaves them cached between. With Ultra Dynamic Weather, whose

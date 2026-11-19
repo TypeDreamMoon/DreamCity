@@ -49,4 +49,38 @@ bool FDreamCityWindTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWindAtTest, "DreamCity.Season.EveryLeafReadsItsWindAtOnePlace",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWindAtTest::RunTest(const FString& Parameters)
+{
+	// The collection's wind, the same everywhere, m/s made cm/s; or what a source set for the world says by place -- another
+	// plugin's wind field, by a bridge to it -- where it says, the collection's where it does not; none again once it is unset.
+	DreamCityTests::FPhysicsWorld World;
+	UWorld* Here = &World.Get();
+	UDreamCityWeatherLibrary::SetWind(Here, FVector2D(2.0, -1.0), 0.3f);
+	FDreamCityWindSample Wind = DreamCity::Wind::At(Here, FVector(500.0, 0.0, 0.0));
+	TestTrue(TEXT("the collection's, cm/s"), Wind.Velocity.Equals(FVector(200.0, -100.0, 0.0), 0.01) && FMath::IsNearlyEqual(Wind.Gust, 0.3f));
+	TestTrue(TEXT("none for no world"), DreamCity::Wind::At(nullptr, FVector::ZeroVector).Velocity.IsZero());
+
+	DreamCity::Wind::SetSource(Here, [](const UWorld&, const FVector& Position, FDreamCityWindSample& Out)
+	{
+		if (Position.X < 0.0)
+		{
+			return false;
+		}
+		Out.Velocity = FVector(0.0, 300.0, 50.0);
+		Out.Gust = 0.9f;
+		return true;
+	});
+	Wind = DreamCity::Wind::At(Here, FVector(500.0, 0.0, 0.0));
+	TestTrue(TEXT("the source's where it says"), Wind.Velocity.Equals(FVector(0.0, 300.0, 50.0), 0.01) && FMath::IsNearlyEqual(Wind.Gust, 0.9f));
+	Wind = DreamCity::Wind::At(Here, FVector(-500.0, 0.0, 0.0));
+	TestTrue(TEXT("the collection's where it does not"), Wind.Velocity.Equals(FVector(200.0, -100.0, 0.0), 0.01) && FMath::IsNearlyEqual(Wind.Gust, 0.3f));
+	DreamCity::Wind::SetSource(Here, nullptr);
+	Wind = DreamCity::Wind::At(Here, FVector(500.0, 0.0, 0.0));
+	TestTrue(TEXT("the collection's again once it is unset"), Wind.Velocity.Equals(FVector(200.0, -100.0, 0.0), 0.01));
+	return true;
+}
+
 #endif

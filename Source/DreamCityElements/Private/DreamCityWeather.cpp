@@ -8,6 +8,8 @@
 #include "HAL/IConsoleManager.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Misc/ScopeRWLock.h"
+#include "UObject/ObjectKey.h"
 
 namespace DreamCity::Weather
 {
@@ -60,6 +62,71 @@ namespace DreamCity::Weather
 			}
 		}
 		return 0.0f;
+	}
+}
+
+namespace DreamCity::Wind
+{
+	namespace
+	{
+		FRWLock SourcesLock;
+
+		/** Each world's source of wind, by the world. */
+		TMap<TObjectKey<UWorld>, FSource>& Sources()
+		{
+			static TMap<TObjectKey<UWorld>, FSource> Held;
+			return Held;
+		}
+	}
+
+	FDreamCityWindSample At(const UWorld* World, const FVector& Position)
+	{
+		FDreamCityWindSample Out;
+		if (!World)
+		{
+			return Out;
+		}
+		FSource Source;
+		{
+			FReadScopeLock Read(SourcesLock);
+			if (const FSource* Found = Sources().Find(TObjectKey<UWorld>(World)))
+			{
+				Source = *Found;
+			}
+		}
+		if (Source && Source(*World, Position, Out))
+		{
+			return Out;
+		}
+		Out = FDreamCityWindSample();
+		const FVector2D Velocity = UDreamCityWeatherLibrary::GetWind(World, Out.Gust);
+		Out.Velocity = FVector(Velocity * 100.0, 0.0);
+		return Out;
+	}
+
+	void SetSource(const UWorld* World, FSource Source)
+	{
+		if (!World)
+		{
+			return;
+		}
+		FWriteScopeLock Write(SourcesLock);
+		// Worlds gone are forgotten as another is set.
+		for (auto It = Sources().CreateIterator(); It; ++It)
+		{
+			if (!It.Key().ResolveObjectPtr())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		if (Source)
+		{
+			Sources().Add(TObjectKey<UWorld>(World), MoveTemp(Source));
+		}
+		else
+		{
+			Sources().Remove(TObjectKey<UWorld>(World));
+		}
 	}
 }
 
