@@ -273,11 +273,12 @@ sets the season or the weather sets it on the collection alone.
 - **Stirred.** Every tenth of a second it asks what stirs the leaves within `StirRadius` of the camera (15, 15, 20 or 30 m by
   the effects' quality): a gust, as the wind's gust rises over 0.45 where it blows at 3 m/s or more, at three places round
   the camera where leaves gather and then one a second while it lasts, no place again within 2 s and 3 m; a vehicle going
-  by at 15 km/h or more, behind it on the side more leaves gather -- the gutter's -- each vehicle once in half a second; a
-  person walking within 10 m, at their feet, once a second. Each stirs up its kind's leaves -- a gust's 30, a vehicle's 20,
-  a person's 3, times how hard it stirs -- as many as gather there, as the fallen leaves lie and none under snow, `StirLeavesAtOnce`
-  a place at most (none, 12, 20 or 30), at a system of its own: flung the way what stirred them went and lifted, whirling
-  in the wind, falling again, lying two seconds and shrinking away, in the browns the ground's material draws, 6 to 24 cm.
+  by at 15 km/h or more, behind it where leaves gather nearest it, 1 to 4 m out on the side more gather -- the gutter's --
+  each vehicle once in half a second; a person walking within 10 m, at their feet, once a second. Each stirs up its kind's
+  leaves -- a gust's 30, a vehicle's 20, a person's 3, times how hard it stirs -- as many as gather there, as the fallen
+  leaves lie and none under snow, `StirLeavesAtOnce` a place at most (none, 12, 20 or 30), at a system of its own: flung
+  the way what stirred them went and lifted, whirling in the wind, falling again, lying two seconds and shrinking away, in
+  the browns the ground's material draws, 6 to 24 cm.
   At most `StirPlaces` stir at once (none, 4, 8 or 16), the nearest the camera first; a system done stirring is used again.
   Where they gather it reads in the ground's maps: of the four cells round the cells' corner nearest the camera and the
   ring round them, read ahead, 16 maps at most held, 768 KB, let go as the camera moves away. They take the city's actor as

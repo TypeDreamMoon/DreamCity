@@ -67,9 +67,12 @@ namespace DreamCityLeavesPrivate
 	/** A tree's leaves behind the view, how far they may be and still be first. */
 	constexpr double Behind = 1000.0;
 
-	/** How far behind a vehicle's middle and to its side it stirs leaves up, cm. */
+	/** How far behind a vehicle's middle it stirs leaves up, and how far out to its sides it reaches for them -- to the gutter
+	 *  of a wide lane -- in steps of, cm. */
 	constexpr double VehicleBehind = 150.0;
-	constexpr double VehicleSide = 150.0;
+	constexpr double VehicleReachFrom = 100.0;
+	constexpr double VehicleReachTo = 400.0;
+	constexpr double VehicleReachStep = 50.0;
 
 	/** How much of what stirs them a stirred leaf is flung at, of each kind: a gust's wind, a vehicle's speed, a person's. */
 	float FlungOf(const EDreamCityStirKind Kind)
@@ -808,21 +811,32 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime)
 		{
 			const FVector Along = Each.Velocity.GetSafeNormal2D();
 			const FVector Side(-Along.Y, Along.X, 0.0);
+			// Each side, the nearest ground out from it where leaves gather; of the two, where more do.
+			FVector Out = FVector::ZeroVector;
 			for (const double Way : { -1.0, 1.0 })
 			{
-				const FVector At = Each.At - Along * DreamCityLeavesPrivate::VehicleBehind + Side * (Way * DreamCityLeavesPrivate::VehicleSide);
-				float Here = 0.0f;
-				float HereHeight = 0.0f;
-				if (GroundAt(MapsRead, FVector2D(CitySpace.InverseTransformPosition(At)), Here, HereHeight) && Here > Gathering)
+				for (double Sideways = DreamCityLeavesPrivate::VehicleReachFrom; Sideways <= DreamCityLeavesPrivate::VehicleReachTo; Sideways += DreamCityLeavesPrivate::VehicleReachStep)
 				{
-					Gathering = Here;
-					Height = HereHeight;
-					bGround = true;
-					Candidate.Stir.At = At;
-					// Out from under it, as well as after it.
-					Candidate.Flung += Side * (Way * Each.Velocity.Size2D() * 0.1);
+					const FVector At = Each.At - Along * DreamCityLeavesPrivate::VehicleBehind + Side * (Way * Sideways);
+					float Here = 0.0f;
+					float HereHeight = 0.0f;
+					if (!GroundAt(MapsRead, FVector2D(CitySpace.InverseTransformPosition(At)), Here, HereHeight) || Here <= 0.0f)
+					{
+						continue;
+					}
+					if (Here > Gathering)
+					{
+						Gathering = Here;
+						Height = HereHeight;
+						bGround = true;
+						Candidate.Stir.At = At;
+						Out = Side * Way;
+					}
+					break;
 				}
 			}
+			// Out from under it, as well as after it.
+			Candidate.Flung += Out * (Each.Velocity.Size2D() * 0.1);
 		}
 		else
 		{

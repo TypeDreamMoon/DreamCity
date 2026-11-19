@@ -127,7 +127,15 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 	Map.Base = 15.0f;
 	Map.Step = 0.1f;
 	Map.Heights.Init(0, DreamCity::GroundLeaves::Pixels * DreamCity::GroundLeaves::Pixels);
+	// A wide road from 64 to 70 m along y, where none gather; past it, the gutter's, all that gather; short of it, half as many.
 	Map.Litter.Init(128, DreamCity::GroundLeaves::Pixels * DreamCity::GroundLeaves::Pixels);
+	for (int32 Row = 0; Row < 70; ++Row)
+	{
+		for (int32 Column = 0; Column < DreamCity::GroundLeaves::Pixels; ++Column)
+		{
+			Map.Litter[Row * DreamCity::GroundLeaves::Pixels + Column] = Row < 64 ? 64 : 0;
+		}
+	}
 	Data->SetGroundLeaves({ Map });
 	ADreamCityActor* City = World.Get().SpawnActor<ADreamCityActor>();
 	if (!TestNotNull(TEXT("a city"), City) || !TestNotNull(TEXT("its leaves"), City->Leaves.Get()))
@@ -165,7 +173,8 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its leaves falling"), Leaves.TreesFalling(), 1);
 	TestEqual(TEXT("from a system of its own"), Systems(Leaves.FallingLeaves.Get()).Num(), 1);
 
-	// A vehicle going by stirs them up behind it, as many as gather there; the same one again only after its cooldown.
+	// A vehicle going by in the road's middle stirs them up behind it, out where the gutter's gather 3 m off rather than where
+	// fewer do 4 m off the other side, as many as gather there; the same one again only after its cooldown.
 	FDreamCityStir Car;
 	Car.At = View + FVector(500.0, 300.0, -170.0);
 	Car.Velocity = FVector(1000.0, 0.0, 0.0);
@@ -181,6 +190,11 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 		// Its leaves, times its strength, how many gather there and the fallen leaves lying: 20 x 1 x 1.004 x 0.8.
 		const int32 Count = Stirred[0]->GetOverrideParameters().GetParameterValue<int32>(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("User.Count")));
 		TestTrue(FString::Printf(TEXT("as many as gather there (%d)"), Count), Count == 16 || Count == 17);
+		const FVector At = Stirred[0]->GetComponentLocation();
+		TestTrue(FString::Printf(TEXT("behind it at the gutter (%s)"), *At.ToCompactString()),
+			FMath::IsNearlyEqual(At.X, Car.At.X - 150.0, 1.0) && FMath::IsNearlyEqual(At.Y, Car.At.Y + 300.0, 1.0));
+		const FVector3f Flung = Stirred[0]->GetOverrideParameters().GetParameterValue<FVector3f>(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("User.Direction")));
+		TestTrue(FString::Printf(TEXT("flung after it and out to the gutter (%s)"), *Flung.ToCompactString()), Flung.X > 0.0 && Flung.Y > 0.0);
 	}
 	Leaves.Stir(View, 0.1f);
 	TestEqual(TEXT("not again so soon"), Leaves.StirredLately(EDreamCityStirKind::Vehicle), 1);
