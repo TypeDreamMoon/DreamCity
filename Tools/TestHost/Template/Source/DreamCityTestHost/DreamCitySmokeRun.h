@@ -61,6 +61,10 @@ private:
 	FString Mode;
 	TWeakObjectPtr<UDreamCityRuntimeComponent> Runtime;
 
+	/** The data version the city was made at, and what it lacks of this build's for being older. */
+	int32 CityVersion = 0;
+	TArray<FString> CityLacking;
+
 	/** Per frame once warm, milliseconds; and the memory in use once a second, megabytes. */
 	TArray<float> FrameMs;
 	TArray<float> GpuMs;

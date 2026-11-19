@@ -6,6 +6,7 @@
 #include "DreamCityData.h"
 #include "DreamCityRuntimeComponent.h"
 #include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
 #include "DynamicRHI.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -96,6 +97,11 @@ void UDreamCitySmokeRun::OnWorldBeginPlay(UWorld& InWorld)
 		{
 			continue;
 		}
+		// The data version the city was made at, and what an older one lacks of this build's (UDreamCityData::LackingSince).
+		CityVersion = City->MadeVersion();
+		CityLacking = CityVersion < UDreamCityData::LatestVersion() ? City->LackingSince(CityVersion) : TArray<FString>();
+		UE_LOG(LogTemp, Display, TEXT("DreamCity smoke run: %s made at data version %d of %d%s%s"), *City->GetName(), CityVersion, UDreamCityData::LatestVersion(),
+			CityLacking.IsEmpty() ? TEXT("") : TEXT(", lacking: "), *FString::Join(CityLacking, TEXT("; ")));
 		if (City->Bounds.IsValid)
 		{
 			Centre = City->Bounds.GetCenter();
@@ -265,6 +271,14 @@ void UDreamCitySmokeRun::Finish()
 	TSharedRef<FJsonObject> Report = MakeShared<FJsonObject>();
 	Report->SetStringField(TEXT("map"), Map);
 	Report->SetStringField(TEXT("mode"), Mode);
+	Report->SetNumberField(TEXT("dataVersion"), CityVersion);
+	Report->SetNumberField(TEXT("latestDataVersion"), UDreamCityData::LatestVersion());
+	TArray<TSharedPtr<FJsonValue>> Lacking;
+	for (const FString& Each : CityLacking)
+	{
+		Lacking.Add(MakeShared<FJsonValueString>(Each));
+	}
+	Report->SetArrayField(TEXT("lacking"), Lacking);
 	Report->SetStringField(TEXT("configuration"), LexToString(FApp::GetBuildConfiguration()));
 	Report->SetStringField(TEXT("rhi"), GDynamicRHI ? FString(GDynamicRHI->GetName()) : FString());
 	Report->SetStringField(TEXT("adapter"), GRHIAdapterName);
