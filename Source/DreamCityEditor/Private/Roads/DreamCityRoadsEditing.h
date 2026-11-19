@@ -84,6 +84,15 @@ namespace DreamCityEditor::Roads
 	/** Whether a road of the network is one a fill laid, held or not. */
 	bool IsLaid(const FDreamCityNetwork& Network, int32 SubEdge);
 
+	/** Whether the city's asset holds no record of the roads its fills laid, though its network has some: made by a DreamCity
+	 *  that kept none (UDreamCityData::KeepsFills), so none of them can be bent or taken out until it is made again. */
+	bool HoldsNoFills(const FIndex& Index);
+
+	/** Where the + of a road picked go on one of its sub-edges, to bend it there: halfway along each stretch of it between two
+	 *  points 4 m apart or more; on a sub-edge with none, as a road drawn point by point close together has, halfway along
+	 *  it -- unless it is shorter than 2 m. */
+	TArray<FVector> BendAddPoints(const FDreamCitySubEdge& Edge);
+
 	/** Whether a hand can move a junction with an edit: a road a fill laid reaches it. One where only roads the text draws meet
 	 *  is moved in their lines instead (MovedLineJunction). */
 	bool IsMovable(const FDreamCityNetwork& Network, int32 Node);

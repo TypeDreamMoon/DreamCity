@@ -212,6 +212,58 @@ namespace DreamCityEditor::Roads
 		return !Parent.Source.IsValid() && Parent.Kind == EDreamCityRoadKind::Road;
 	}
 
+	bool HoldsNoFills(const FIndex& Index)
+	{
+		if (!Index.Data.IsValid() || !Index.Data->FilledStreets.IsEmpty())
+		{
+			return false;
+		}
+		const FDreamCityNetwork& Network = Index.Data->Network;
+		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+		{
+			if (IsLaid(Network, SubEdge))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	TArray<FVector> BendAddPoints(const FDreamCitySubEdge& Edge)
+	{
+		// A stretch this long has a + of its own; a sub-edge shorter than the shortest has none, a bend being refused within a
+		// metre of either end (BentRoad).
+		constexpr double Stretch = 400.0;
+		constexpr double Shortest = 200.0;
+		TArray<FVector> Out;
+		double Length = 0;
+		for (int32 Index = 1; Index < Edge.Points.Num(); ++Index)
+		{
+			const double Each = FVector2D::Distance(FVector2D(Edge.Points[Index - 1]), FVector2D(Edge.Points[Index]));
+			Length += Each;
+			if (Each >= Stretch)
+			{
+				Out.Add((Edge.Points[Index - 1] + Edge.Points[Index]) * 0.5);
+			}
+		}
+		if (!Out.IsEmpty() || Length < Shortest)
+		{
+			return Out;
+		}
+		double Left = Length * 0.5;
+		for (int32 Index = 1; Index < Edge.Points.Num(); ++Index)
+		{
+			const double Each = FVector2D::Distance(FVector2D(Edge.Points[Index - 1]), FVector2D(Edge.Points[Index]));
+			if (Left <= Each && Each > 0)
+			{
+				Out.Add(FMath::Lerp(Edge.Points[Index - 1], Edge.Points[Index], Left / Each));
+				break;
+			}
+			Left -= Each;
+		}
+		return Out;
+	}
+
 	bool IsMovable(const FDreamCityNetwork& Network, const int32 Node)
 	{
 		return Network.Nodes.IsValidIndex(Node)

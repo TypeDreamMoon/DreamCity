@@ -434,6 +434,69 @@ bool FDreamCityRoadsHandleOverTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsBendAddTest, "DreamCity.Editor.RoadEdits.ARoadPickedCanBeBentBetweenEveryTwoOfItsJunctions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsBendAddTest::RunTest(const FString& Parameters)
+{
+	using DreamCityEditor::Roads::BendAddPoints;
+	FDreamCitySubEdge Straight;
+	Straight.Points = { FVector(0.0, 0.0, 0.0), FVector(6000.0, 0.0, 0.0) };
+	TArray<FVector> Points = BendAddPoints(Straight);
+	TestTrue(TEXT("a straight one: halfway along it"), Points.Num() == 1 && Points[0].Equals(FVector(3000.0, 0.0, 0.0), 0.01));
+
+	// Drawn point by point 2 m apart, as a road on a slope or round a curve is: no stretch of it long enough for a + of its own.
+	FDreamCitySubEdge Close;
+	for (int32 Index = 0; Index <= 30; ++Index)
+	{
+		Close.Points.Add(FVector(Index * 200.0, 0.0, Index * 10.0));
+	}
+	Points = BendAddPoints(Close);
+	TestTrue(TEXT("one drawn close together: one, halfway along it"), Points.Num() == 1 && Points[0].Equals(FVector(3000.0, 0.0, 150.0), 0.01));
+
+	FDreamCitySubEdge Long;
+	Long.Points = { FVector(0.0, 0.0, 0.0), FVector(1000.0, 0.0, 0.0), FVector(1200.0, 0.0, 0.0), FVector(1200.0, 2000.0, 0.0) };
+	TestEqual(TEXT("one with long stretches: one on each of those"), BendAddPoints(Long).Num(), 2);
+
+	FDreamCitySubEdge Short;
+	Short.Points = { FVector(0.0, 0.0, 0.0), FVector(100.0, 0.0, 0.0), FVector(150.0, 0.0, 0.0) };
+	TestEqual(TEXT("one shorter than 2 m: none"), BendAddPoints(Short).Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsNoFillsTest, "DreamCity.Editor.RoadEdits.ACityThatKeptNoRecordOfItsFillsRoadsIsToBeMadeAgain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsNoFillsTest::RunTest(const FString& Parameters)
+{
+	FDreamCityLayout Layout;
+	const TStrongObjectPtr<UDreamCityData> Data(Baked(*this, Town, Layout));
+	if (!Data)
+	{
+		return false;
+	}
+	DreamCityEditor::Roads::FIndex Index;
+	DreamCityEditor::Roads::Read(Town, *Data, Index);
+	TestFalse(TEXT("made now: the roads its fills laid, kept"), DreamCityEditor::Roads::HoldsNoFills(Index));
+
+	// As a DreamCity made it that kept none: its roads as they were laid, no record of them.
+	Data->FilledStreets.Reset();
+	DreamCityEditor::Roads::Read(Town, *Data, Index);
+	TestTrue(TEXT("made by one that kept none: to be made again"), DreamCityEditor::Roads::HoldsNoFills(Index));
+
+	// A city whose fills lay nothing has nothing to keep.
+	const FString Unfilled = FString(Town).Replace(TEXT("    district All { Fill = grid(Cell = (60m, 45m), Class = Lane); }\r\n"), TEXT(""));
+	FDreamCityLayout Bare;
+	const TStrongObjectPtr<UDreamCityData> Plain(Baked(*this, Unfilled, Bare));
+	if (!Plain)
+	{
+		return false;
+	}
+	DreamCityEditor::Roads::Read(Unfilled, *Plain, Index);
+	TestFalse(TEXT("nothing laid: nothing to make again for"), DreamCityEditor::Roads::HoldsNoFills(Index));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsBendTest, "DreamCity.Editor.RoadEdits.APointDraggedBendsTheRoadThroughWhereItWasLetGo",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

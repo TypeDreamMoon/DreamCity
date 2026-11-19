@@ -332,6 +332,20 @@ bool FDreamCityRoadsMode::InputKey(FEditorViewportClient* ViewportClient, FViewp
 	return false;
 }
 
+void FDreamCityRoadsMode::Tick(FEditorViewportClient* ViewportClient, const float DeltaTime)
+{
+	FEdMode::Tick(ViewportClient, DeltaTime);
+	// Made by a DreamCity that kept no record of what its fills laid: made again, once, before any of those can be bent.
+	const DreamCityEditor::Roads::FIndex& Now = Index();
+	ADreamCityActor* City = Target();
+	if (City && Now.IsValid() && Now.Data != AskedToMake && DreamCityEditor::Roads::HoldsNoFills(Now))
+	{
+		AskedToMake = Now.Data;
+		MakeAgain(*City, FString::Printf(TEXT("%s was made by a DreamCity that kept no record of the roads its fills laid: it is made again, so they can be bent or taken out"),
+			*City->GetActorLabel()));
+	}
+}
+
 HHitProxy* FDreamCityRoadsMode::NewHitProxy(const FHandle& Handle)
 {
 	return new DreamCityRoadsModePrivate::HDreamCityRoadsProxy(Handle);
@@ -748,20 +762,15 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					PDI->SetHitProxy(nullptr);
 				}
 			}
-			// Between each two points of the road as it now runs: a bend added there.
+			// Along the road as it now runs, between every two junctions at least: a bend added there.
 			for (const FDreamCitySubEdge& Edge : Network.SubEdges)
 			{
 				if (Edge.Parent != Picked)
 				{
 					continue;
 				}
-				for (int32 Index = 1; Index < Edge.Points.Num(); ++Index)
+				for (const FVector& Mid : BendAddPoints(Edge))
 				{
-					const FVector Mid = (Edge.Points[Index - 1] + Edge.Points[Index]) * 0.5;
-					if (FVector2D::Distance(FVector2D(Edge.Points[Index - 1]), FVector2D(Edge.Points[Index])) < 400.0)
-					{
-						continue;
-					}
 					PDI->SetHitProxy(new HDreamCityRoadsProxy(Handle(EHandle::BendAdd, Mid + Up, Picked)));
 					PDI->DrawPoint(Over(Mid + Up), AddColour, 9.0f, SDPG_Foreground);
 					PDI->SetHitProxy(nullptr);

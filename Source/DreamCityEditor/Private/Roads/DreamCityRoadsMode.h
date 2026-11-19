@@ -66,6 +66,10 @@ public:
 	virtual bool MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 X, int32 Y) override;
 	virtual bool CapturedMouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 X, int32 Y) override;
 	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
+
+	/** A city made by a DreamCity that kept no record of the roads its fills laid (DreamCityEditor::Roads::HoldsNoFills) is made
+	 *  again, once, saying so: until it is, none of those can be bent or taken out. */
+	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 	virtual bool DisallowMouseDeltaTracking() const override
 	{
 		return bDragging;
@@ -128,6 +132,9 @@ private:
 	TWeakObjectPtr<ADreamCityActor> Chosen;
 	mutable DreamCityEditor::Roads::FIndex Cached;
 	mutable TWeakObjectPtr<const ADreamCityActor> CachedFor;
+
+	/** The asset last made again for keeping no record of what its fills laid: made again once, not every frame it still keeps none. */
+	TWeakObjectPtr<const UDreamCityData> AskedToMake;
 
 	/** The handle the button went down on, and where it is dragged to. */
 	FHandle Held;
