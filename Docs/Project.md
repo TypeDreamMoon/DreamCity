@@ -304,6 +304,20 @@ drawn over the level in its layers' colours, seen through what stands on it, the
 drawn as a preview whose `.dct` reads the paint follows each dab as the stroke is made; a city baked into cells is
 baked again when the stroke ends.
 
+### Moving a city's roads
+
+The **Dream City Roads** editor mode moves a city's roads by hand and writes what moved into its `.dct` (`Overrides.md`, Roads
+moved in the text): the city chosen in the mode, else the one selected, else the first in the level. While it is on, the roads
+within 500 m of the view are drawn over the streets -- a fill's grey, those a hand moved amber, those the text draws blue -- and
+their junctions are handles. Drag a junction to move it: one where only roads the text draws meet moves in both their lines, a
+point added where none stands. Click a road to pick it, then drag one of its points, or a green one between two, to bend it
+there -- a road the text draws, to move a point of its line or add one. Delete takes the point picked out, or the road picked
+where a fill laid it; **Draw a Lane** lays a small road point by point, Enter to end it, of the class the panel names. The
+panel lists the city's edits, each with what its last compile said of it -- applied, following another, left out, meeting
+nothing -- to go to or take out, and takes out at once those that meet nothing. Each change is one step to undo, the file
+written and the city made again; a file written elsewhere since the mode read it is read again rather than written over, and
+an undo does not write over it either. Nothing is kept in the level (`DreamCity.Editor.RoadEdits.*`).
+
 ### Drawing a city's roads as splines
 
 A city whose roads its `.dct` writes out point by point, `Name = line(...)`, has them drawn as Dream City splines in its map

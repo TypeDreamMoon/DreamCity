@@ -1,0 +1,275 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// What the Dream City Roads mode does to a city (Roads/DreamCityRoadsEditing.h): a junction dragged is written into the
+// city's .dct as its edit, one step that an undo takes back and a redo makes again -- but never over what was written into the
+// file elsewhere since; a point dragged bends the road through where it was let go of; and where two roads the text draws
+// meet, both their lines move.
+
+#include "DreamCityActor.h"
+#include "DreamCityCity.h"
+#include "DreamCityData.h"
+#include "DreamCityDctCompiler.h"
+#include "DreamCityDctPatch.h"
+#include "DreamCityLayout.h"
+#include "Editor.h"
+#include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Roads/DreamCityRoadsEditing.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityRoadsModeTests
+{
+	const TCHAR* const Town = TEXT(
+		"city Dragged(Seed = 4)\r\n"
+		"{\r\n"
+		"    Boundary = rect(Size = (400m, 300m), Center = (200m, 150m));\r\n"
+		"    network {\r\n"
+		"        Main  = line((-10m, 150m), (410m, 150m), Class = Avenue);\r\n"
+		"        Cross = line((200m, -10m), (200m, 310m), Class = Avenue);\r\n"
+		"        class Avenue { Width = 12m; Sidewalk = 4m; }\r\n"
+		"        class Lane   { Width = 6m; Sidewalk = 2m; }\r\n"
+		"    }\r\n"
+		"    district All { Fill = grid(Cell = (60m, 45m), Class = Lane); }\r\n"
+		"}\r\n");
+
+	/** A city's text built, and what a bake of it holds of its roads. */
+	UDreamCityData* Baked(FAutomationTestBase& Test, const FString& Text, FDreamCityLayout& OutLayout)
+	{
+		const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Text);
+		if (Compiled.HasErrors())
+		{
+			for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
+			{
+				Test.AddInfo(Diagnostic.ToString());
+			}
+			Test.AddError(TEXT("the town compiles"));
+			return nullptr;
+		}
+		OutLayout = DreamCity::BuildCity(Compiled.City);
+		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+		Data->Network = OutLayout.Network;
+		Data->FilledStreets = OutLayout.Filled;
+		return Data;
+	}
+
+	bool IsLaid(const FDreamCityNetwork& Network, const FDreamCitySubEdge& Edge)
+	{
+		const FDreamCityParentEdge& Parent = Network.ParentEdges[Edge.ParentIndex];
+		return !Parent.Source.IsValid() && Parent.Kind == EDreamCityRoadKind::Road;
+	}
+
+	/** A crossing of two of the grid's streets. */
+	int32 Crossing(const FDreamCityNetwork& Network)
+	{
+		for (int32 Index = 0; Index < Network.Nodes.Num(); ++Index)
+		{
+			const FDreamCityNode& Node = Network.Nodes[Index];
+			if (Node.Parents.Num() == 2 && Node.Links.Num() == 4
+				&& !Node.Links.ContainsByPredicate([&Network](const FDreamCityNodeLink& Link) { return !IsLaid(Network, Network.SubEdges[Link.SubEdge]); }))
+			{
+				return Index;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	double ToRoad(const FDreamCityNetwork& Network, const FDreamCityId& Road, const FVector2D& Point)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+		{
+			for (int32 Index = 0; Edge.Parent == Road && Index + 1 < Edge.Points.Num(); ++Index)
+			{
+				const FVector2D A(Edge.Points[Index]);
+				const FVector2D AB = FVector2D(Edge.Points[Index + 1]) - A;
+				const double T = AB.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+				Best = FMath::Min(Best, FVector2D::Distance(Point, A + AB * T));
+			}
+		}
+		return Best;
+	}
+
+	FString ReadFile(const FString& File)
+	{
+		FString Text;
+		FFileHelper::LoadFileToString(Text, *File);
+		return Text;
+	}
+}
+
+using namespace DreamCityRoadsModeTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsWriteTest, "DreamCity.Editor.RoadEdits.AJunctionDraggedIsWrittenAsItsEditAndUndoneAsOneStep",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsWriteTest::RunTest(const FString& Parameters)
+{
+	if (!GEditor || !GEditor->Trans)
+	{
+		AddInfo(TEXT("undoing needs the editor"));
+		return true;
+	}
+	const FString Directory = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityTests/RoadsMode") / FGuid::NewGuid().ToString(EGuidFormats::Digits)) + TEXT("/");
+	const FString File = Directory + TEXT("Dragged.dct");
+	IFileManager::Get().MakeDirectory(*Directory, true);
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	GEngine->CreateNewWorldContext(EWorldType::Editor).SetCurrentWorld(World);
+	ON_SCOPE_EXIT
+	{
+		GEditor->ResetTransaction(FText::FromString(TEXT("DreamCity roads mode test")));
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+		IFileManager::Get().DeleteDirectory(*Directory, false, true);
+	};
+	TestTrue(TEXT("the town written"), FFileHelper::SaveStringToFile(FString(Town), *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+
+	FDreamCityLayout Layout;
+	const TStrongObjectPtr<UDreamCityData> Data(Baked(*this, Town, Layout));
+	if (!Data)
+	{
+		return false;
+	}
+	DreamCityEditor::Roads::FIndex Index;
+	DreamCityEditor::Roads::Read(Town, *Data, Index);
+	const int32 Node = Crossing(Data->Network);
+	if (!TestTrue(TEXT("a crossing of the grid's streets"), Node != INDEX_NONE))
+	{
+		return false;
+	}
+	TestTrue(TEXT("one a hand can move"), DreamCityEditor::Roads::IsMovable(Data->Network, Node));
+	const FVector2D Was(Data->Network.Nodes[Node].Position);
+	const FDreamCityJunctionEdit Edit = DreamCityEditor::Roads::MovedJunction(Index, Node, Was + FVector2D(400.0, -300.0));
+	TestTrue(TEXT("its edit: where it stood, and how far it moved"), Edit.Node == Data->Network.Nodes[Node].Id && Edit.Near.Equals(Was) && Edit.By.Equals(FVector2D(400.0, -300.0)));
+	const FDreamCityDctEdit Written = DreamCity::Dct::SetEdit(Town, Edit, DreamCityEditor::Roads::NoteOf(Index, Edit));
+	if (!TestTrue(TEXT("written into the text"), Written.Succeeded()))
+	{
+		return false;
+	}
+
+	ADreamCityActor* City = World->SpawnActor<ADreamCityActor>();
+	City->Source = File;
+	FString Why;
+	TestTrue(*FString::Printf(TEXT("written into the file (%s)"), *Why), DreamCityEditor::Roads::Write(*City, Town, Written.Text, FText::FromString(TEXT("Move a Junction")), Why));
+	TestEqual(TEXT("the file holds the edit"), ReadFile(File), Written.Text);
+	TestFalse(TEXT("nothing written over a text read before it"), DreamCityEditor::Roads::Write(*City, Town, Written.Text + TEXT("\r\n"), FText::FromString(TEXT("Again")), Why));
+
+	// One step: undone, the file as it was; redone, as written.
+	GEditor->UndoTransaction();
+	TestEqual(TEXT("undone, the file as it was"), ReadFile(File), FString(Town));
+	GEditor->RedoTransaction();
+	TestEqual(TEXT("redone, as written"), ReadFile(File), Written.Text);
+
+	// Written elsewhere since: undoing does not write over it.
+	const FString Elsewhere = Written.Text + TEXT("// a hand's\r\n");
+	FFileHelper::SaveStringToFile(Elsewhere, *File, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	AddExpectedMessage(TEXT("was changed outside the editor"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
+	GEditor->UndoTransaction();
+	TestEqual(TEXT("what was written elsewhere stays"), ReadFile(File), Elsewhere);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsBendTest, "DreamCity.Editor.RoadEdits.APointDraggedBendsTheRoadThroughWhereItWasLetGo",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsBendTest::RunTest(const FString& Parameters)
+{
+	FDreamCityLayout Layout;
+	const TStrongObjectPtr<UDreamCityData> Data(Baked(*this, Town, Layout));
+	if (!Data)
+	{
+		return false;
+	}
+	DreamCityEditor::Roads::FIndex Index;
+	DreamCityEditor::Roads::Read(Town, *Data, Index);
+	// The longest stretch of a street of the grid, and a point 3 m to one side of its middle.
+	const FDreamCitySubEdge* Longest = nullptr;
+	double Most = 0;
+	for (const FDreamCitySubEdge& Edge : Data->Network.SubEdges)
+	{
+		const double Span = FVector2D::Distance(FVector2D(Edge.Points[0]), FVector2D(Edge.Points.Last()));
+		if (IsLaid(Data->Network, Edge) && Index.Laid.Contains(Edge.Parent) && Span > Most)
+		{
+			Most = Span;
+			Longest = &Edge;
+		}
+	}
+	if (!TestNotNull(TEXT("a street of the grid"), Longest))
+	{
+		return false;
+	}
+	const FVector2D Middle = (FVector2D(Longest->Points[0]) + FVector2D(Longest->Points.Last())) * 0.5;
+	const FVector2D Way = (FVector2D(Longest->Points.Last()) - FVector2D(Longest->Points[0])).GetSafeNormal();
+	const FVector2D To = Middle + FVector2D(-Way.Y, Way.X) * 300.0;
+	FDreamCityRoadEdit Edit;
+	FString Why;
+	if (!TestTrue(*FString::Printf(TEXT("a bend there (%s)"), *Why), DreamCityEditor::Roads::BentRoad(Index, Longest->Parent, INDEX_NONE, To, Edit, Why)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("one bend"), Edit.Bends.Num(), 1);
+	const FDreamCityDctEdit Written = DreamCity::Dct::SetEdit(Town, Edit, DreamCityEditor::Roads::NoteOf(Index, Edit));
+	FDreamCityLayout Bent;
+	const TStrongObjectPtr<UDreamCityData> After(Baked(*this, Written.Text, Bent));
+	if (!After)
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("the road runs through where it was let go of (%.2f cm off)"), ToRoad(Bent.Network, Longest->Parent, To)), ToRoad(Bent.Network, Longest->Parent, To) < 2.0);
+
+	// Dragged again: the bend moves, and no other is added.
+	DreamCityEditor::Roads::FIndex Again;
+	DreamCityEditor::Roads::Read(Written.Text, *After, Again);
+	const FVector2D Further = Middle + FVector2D(-Way.Y, Way.X) * 500.0;
+	FDreamCityRoadEdit Moved;
+	TestTrue(TEXT("the bend dragged again"), DreamCityEditor::Roads::BentRoad(Again, Longest->Parent, 0, Further, Moved, Why) && Moved.Bends.Num() == 1
+		&& FMath::IsNearlyEqual(Moved.Bends[0].Left, 500.0, 1.0));
+	bool bEmpty = false;
+	TestTrue(TEXT("taken out, the edit is to go"), DreamCityEditor::Roads::UnbentRoad(Again, Longest->Parent, 0, Moved, bEmpty) && bEmpty);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsLinesTest, "DreamCity.Editor.RoadEdits.WhereTwoRoadsOfTheTextMeetBothTheirLinesMove",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsLinesTest::RunTest(const FString& Parameters)
+{
+	FDreamCityLayout Layout;
+	const TStrongObjectPtr<UDreamCityData> Data(Baked(*this, Town, Layout));
+	if (!Data)
+	{
+		return false;
+	}
+	DreamCityEditor::Roads::FIndex Index;
+	DreamCityEditor::Roads::Read(Town, *Data, Index);
+	TestEqual(TEXT("the two roads the text draws"), Index.Lines.Num(), 2);
+	const FDreamCityId Main = DreamCity::ParentEdgeId(DreamCity::SourceId(DreamCity::Dct::InlineGuid(TEXT("Main"))));
+	const FDreamCityId Cross = DreamCity::ParentEdgeId(DreamCity::SourceId(DreamCity::Dct::InlineGuid(TEXT("Cross"))));
+	const int32 Node = Data->Network.Nodes.IndexOfByPredicate([&Main, &Cross](const FDreamCityNode& Each) { return Each.Parents.Contains(Main) && Each.Parents.Contains(Cross); });
+	if (!TestTrue(TEXT("where the two meet"), Node != INDEX_NONE))
+	{
+		return false;
+	}
+	TestFalse(TEXT("no edit's to move: no road a fill laid meets there"), DreamCityEditor::Roads::IsMovable(Data->Network, Node));
+	const FVector2D To(20500.0, 14800.0);
+	const FDreamCityDctEdit Moved = DreamCityEditor::Roads::MovedLineJunction(Index, Node, To);
+	if (!TestTrue(*FString::Printf(TEXT("both lines moved (%s)"), *Moved.Error), Moved.Succeeded()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("a point added to each, where they now meet"), Moved.Text.Contains(TEXT("Main  = line((-10m, 150m), (205m, 148m), (410m, 150m)"))
+		&& Moved.Text.Contains(TEXT("Cross = line((200m, -10m), (205m, 148m), (200m, 310m)")));
+	FDreamCityLayout After;
+	const TStrongObjectPtr<UDreamCityData> Built(Baked(*this, Moved.Text, After));
+	const int32 Now = After.Network.Nodes.IndexOfByPredicate([&Main, &Cross](const FDreamCityNode& Each) { return Each.Parents.Contains(Main) && Each.Parents.Contains(Cross); });
+	TestTrue(TEXT("and they meet there"), Now != INDEX_NONE && FVector2D(After.Network.Nodes[Now].Position).Equals(To, 1.0));
+	return true;
+}
+
+#endif

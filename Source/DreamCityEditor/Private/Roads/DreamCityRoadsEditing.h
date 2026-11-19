@@ -1,0 +1,131 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityCity.h"
+#include "DreamCityDctPatch.h"
+#include "DreamCityRoadEdits.h"
+#include "UObject/Object.h"
+#include "DreamCityRoadsEditing.generated.h"
+
+class ADreamCityActor;
+class UDreamCityData;
+
+// What the Dream City Roads mode does to a city, apart from how it draws and is clicked (DreamCityRoadsMode.h): reads what
+// a city's roads are -- the network its last bake made, the roads its fills laid as kept, its edits and the roads its text
+// draws -- works out the edit a drag makes, and writes the city's .dct, one step to undo. Nothing is kept in the level.
+
+/**
+ * A city's .dct as the Roads mode wrote it, for undo and redo: Text is what the file is to hold after each step, written
+ * back when a step is undone or redone -- unless the file holds something else than what was last written there, changed
+ * outside the editor since, which is not written over. One for each file, held for the session.
+ */
+UCLASS(Transient)
+class UDreamCityRoadsText : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FString File;
+
+	UPROPERTY()
+	FString Text;
+
+	/** What was last written to the file -- by a step, or by undoing or redoing one -- itself never undone. */
+	FString Written;
+
+	/** The file began with a byte order mark: it is written with one. */
+	bool bMarked = false;
+
+	/** The city made again when the file is written. */
+	TWeakObjectPtr<ADreamCityActor> City;
+
+	virtual void PostEditUndo() override;
+};
+
+namespace DreamCityEditor::Roads
+{
+	/** What the Roads mode reads of a city: the network and the roads its fills laid as its last bake made them, and what its
+	 *  text says -- its edits, and the roads it draws with line(...), by name and point. */
+	struct FIndex
+	{
+		TWeakObjectPtr<const UDreamCityData> Data;
+		int32 Revision = INDEX_NONE;
+
+		FString File;
+		FString Text;
+		FDreamCityDefinition Definition;
+
+		/** Of each road a fill laid, its record as kept (UDreamCityData::FilledStreets), by identity. */
+		TMap<FDreamCityId, int32> Laid;
+
+		/** The roads the text draws with line(...), by their parent edge's identity: each one's name and its points as written. */
+		TMap<FDreamCityId, FString> Lines;
+		TMap<FDreamCityId, TArray<FDreamCityDctLinePoint>> LinePoints;
+
+		/** Why there is nothing to read, when there is not. */
+		FString Error;
+
+		bool IsValid() const
+		{
+			return Error.IsEmpty() && Data.IsValid();
+		}
+	};
+
+	/** Reads Text, a city's .dct, and Data, what its last bake made of it, into an index. */
+	bool Read(const FString& Text, const UDreamCityData& Data, FIndex& Out);
+
+	/** Reads a city actor's .dct and asset; false, with Out.Error, where it has no asset yet or its file cannot be read. */
+	bool Read(const ADreamCityActor& City, FIndex& Out);
+
+	/** Whether a road of the network is one a fill laid, held or not. */
+	bool IsLaid(const FDreamCityNetwork& Network, int32 SubEdge);
+
+	/** Whether a hand can move a junction with an edit: a road a fill laid reaches it. One where only roads the text draws meet
+	 *  is moved in their lines instead (MovedLineJunction). */
+	bool IsMovable(const FDreamCityNetwork& Network, int32 Node);
+
+	/** The edit that moves junction Node of the network to To, in plan: the edit of it the text has, moved on as far again;
+	 *  else one from where the network has it. */
+	FDreamCityJunctionEdit MovedJunction(const FIndex& Index, int32 Node, const FVector2D& To);
+
+	/**
+	 * The edit that bends Road -- a road a fill laid -- through To: its bend Bend, where it is one of the edit's, moved there;
+	 * else a bend added. Along it as kept, where To falls on it, and Left of it as far as To lies. False, with why, where the
+	 * index has no such road as kept, or To falls within a metre of an end of it.
+	 */
+	bool BentRoad(const FIndex& Index, const FDreamCityId& Road, int32 Bend, const FVector2D& To, FDreamCityRoadEdit& Out, FString& OutWhy);
+
+	/** The edit of Road with its bend Bend taken out; bEmpty where it was the last, and the edit is to go. */
+	bool UnbentRoad(const FIndex& Index, const FDreamCityId& Road, int32 Bend, FDreamCityRoadEdit& Out, bool& bOutEmpty);
+
+	/** The edit that takes Road, a road a fill laid, out: where its middle stands and the way it runs there. */
+	bool RemovedRoad(const FIndex& Index, const FDreamCityId& Road, FDreamCityRoadEdit& Out);
+
+	/** The edit of a road the text has, or null. */
+	const FDreamCityRoadEdit* EditOf(const FIndex& Index, const FDreamCityId& Road);
+
+	/** Where each bend of an edit puts its road, in plan: as kept, Along it, Left of it. */
+	TArray<FVector2D> BendPoints(const FIndex& Index, const FDreamCityRoadEdit& Edit);
+
+	/** The text with a junction where only roads the text draws meet moved to To in each of their lines: the point of each
+	 *  that stands at it moved, else one added there. Refused, with why, where a road there is not drawn in the text. */
+	FDreamCityDctEdit MovedLineJunction(const FIndex& Index, int32 Node, const FVector2D& To);
+
+	/** What an edit is said to move, in words, for its note in the text. */
+	FString NoteOf(const FIndex& Index, const FDreamCityJunctionEdit& Edit);
+	FString NoteOf(const FIndex& Index, const FDreamCityRoadEdit& Edit);
+	FString StreetNote();
+
+	/** A name for a street added that the edits do not have yet: Lane1, Lane2, ... */
+	FString NewStreetName(const FIndex& Index);
+
+	/**
+	 * Writes City's .dct as NewText, one step to undo named What, and has the city made again. Refused, with why, where the
+	 * text is what the file holds, or the file holds something else than what the mode read of it -- changed outside since --
+	 * or it cannot be written.
+	 */
+	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy);
+}

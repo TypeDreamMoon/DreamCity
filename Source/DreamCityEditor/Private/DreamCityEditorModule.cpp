@@ -25,6 +25,7 @@
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "Paint/DreamCityPaintMode.h"
+#include "Roads/DreamCityRoadsMode.h"
 #include "Styling/AppStyle.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityEditor"
@@ -71,6 +72,8 @@ public:
 		DreamCity::AuditPanel::RegisterTab();
 		FEditorModeRegistry::Get().RegisterMode<FDreamCityPaintMode>(FDreamCityPaintMode::Id, LOCTEXT("PaintMode", "Dream City Paint"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.MeshPaintMode", "LevelEditor.MeshPaintMode.Small"), true, 6000);
+			FEditorModeRegistry::Get().RegisterMode<FDreamCityRoadsMode>(FDreamCityRoadsMode::Id, LOCTEXT("RoadsMode", "Dream City Roads"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GeometryMode", "LevelEditor.GeometryMode.Small"), true, 6001);
 		// A commandlet compiles what it is told to; only someone at the editor wants to hear a city fell behind.
 		if (!IsRunningCommandlet())
 		{
@@ -90,6 +93,7 @@ public:
 		DreamCity::KitEditor::UnregisterTab();
 		DreamCity::AuditPanel::UnregisterTab();
 		FEditorModeRegistry::Get().UnregisterMode(FDreamCityPaintMode::Id);
+		FEditorModeRegistry::Get().UnregisterMode(FDreamCityRoadsMode::Id);
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
 		ADreamCityActor::LandscapeHandler = nullptr;
