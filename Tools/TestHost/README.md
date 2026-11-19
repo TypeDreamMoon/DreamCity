@@ -150,3 +150,9 @@ The host has no derived-data-cache configuration: on this engine the cache is th
 store, shared by every project. `Config/DefaultEngine.ini` copies DevTest's renderer and shader-format
 settings verbatim because they feed the shader cache keys; change one and the first launch with a real
 RHI compiles every shader again.
+
+## Physics
+
+`Config/DefaultEngine.ini` steps the physics scene in parts, at most 1/60 s each and six to a frame, as a
+game with the traffic should (`Docs/Traffic.md`, The physics scene must keep up): stepped whole, a frame
+longer than 1/30 s leaves the vehicles near the camera behind the rest of the traffic.

@@ -185,6 +185,21 @@ steps, from where everything stood at the step; each frame only puts the actors 
 near a player do is the same at any frame rate no lower than the step rate, for the same players at each step -- up to what
 the physics scene does with the bodies (`Architecture.md`, Traffic and people are simulated by DreamCity).
 
+**The physics scene must keep up.** A game's project steps its physics scene in parts -- its Physics settings,
+`[/Script/Engine.PhysicsSettings]` in `DefaultEngine.ini`:
+
+```ini
+bSubstepping=True
+MaxSubstepDeltaTime=0.016667
+MaxSubsteps=6
+```
+
+-- or at a fixed rate (Tick Physics Async). Stepped whole, as the engine does by default, a frame's physics is at most
+`MaxPhysicsDeltaTime`, 1/30 s, however long the frame: below 30 frames a second the bodies near the players fall behind
+the rest of the traffic, which goes on by the frames' time -- at 20 frames a second they go two thirds as fast, at 10 a
+third. In parts of 1/60 s, six to a frame, the physics scene keeps up down to 10 frames a second. The test hosts are made
+so (`Tools/TestHost`).
+
 **Parked cars.** Where a road's class has `Parking` (`Roads.md`), cars stand in its spots: which spots, and what car,
 the seed says, the same every run -- a kind longer than a spot parks in none. Far off they are instances of their
 kinds' meshes, out to `SpawnRadius` of a player; near, the nearest are actors standing in their spots, kinematic,
