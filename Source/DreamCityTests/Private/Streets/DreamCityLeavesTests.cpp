@@ -127,7 +127,7 @@ bool FDreamCityLeavesPickTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesWindowTest, "DreamCity.Leaves.TheGroundsWindowIsTheFourCellsRoundTheNearestCorner",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesWindowTest, "DreamCity.Leaves.TheGroundsMapsAreReadRoundTheNearestCornerAndSayWhereLeavesGather",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLeavesWindowTest::RunTest(const FString& Parameters)
@@ -135,6 +135,7 @@ bool FDreamCityLeavesWindowTest::RunTest(const FString& Parameters)
 	using namespace DreamCity::Leaves;
 	using DreamCity::GroundLeaves::CellSize;
 	using DreamCity::GroundLeaves::Pixels;
+	using DreamCity::GroundLeaves::PixelSize;
 	TestTrue(TEXT("round the origin"), WindowOf(FVector(100.0, -100.0, 500.0)) == FIntPoint(-1, -1));
 	TestTrue(TEXT("round the corner of (1, -1)"), WindowOf(FVector(7000.0, -7000.0, 0.0)) == FIntPoint(0, -2));
 	// Wherever the view is, the ground within half a cell of it every way is in its window.
@@ -149,45 +150,25 @@ bool FDreamCityLeavesWindowTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("half a cell round the view always in it"), bWithin);
 
-	// Two of its four cells with maps, one more out of it.
-	auto MapOf = [](const FIntPoint& Cell, const float Base, const uint16 Height, const uint8 Litter)
-	{
-		FDreamCityGroundLeavesMap Map;
-		Map.Cell = Cell;
-		Map.Base = Base;
-		Map.Step = 0.1f;
-		Map.Heights.Init(0, Pixels * Pixels);
-		Map.Litter.Init(0, Pixels * Pixels);
-		Map.Heights[5 * Pixels + 3] = Height;
-		Map.Litter[5 * Pixels + 3] = Litter;
-		Map.Litter[7] = 255;
-		return Map;
-	};
-	const FDreamCityGroundLeavesMap Low = MapOf(FIntPoint(-1, -1), 100.0f, 0, 128);
-	const FDreamCityGroundLeavesMap High = MapOf(FIntPoint(0, 0), 100.0f, 20000, 64);
-	const FDreamCityGroundLeavesMap Away = MapOf(FIntPoint(3, 3), -5000.0f, 0, 255);
-	const FWindow Window = MakeWindow(FIntPoint(-1, -1), { &High, &Away, &Low });
-	if (!TestEqual(TEXT("a whole window of pixels"), Window.Heights.Num(), WindowPixels * WindowPixels) || !TestEqual(TEXT("of both"), Window.Litter.Num(), WindowPixels * WindowPixels))
-	{
-		return false;
-	}
-	TestEqual(TEXT("its heights from the lowest leaves gather at in it"), Window.Base, 100.0f);
-	// The highest 20000 steps of 1 mm up: 2000 cm, less than 65535 mm, so its range is 65535 mm, a step of 1 mm.
-	TestEqual(TEXT("a millimetre a step at the finest"), Window.Range, 6553.5f);
-	TestEqual(TEXT("the first cell's pixel where it is"), static_cast<int32>(Window.Litter[5 * WindowPixels + 3]), 128 * 257);
-	TestEqual(TEXT("at the lowest"), static_cast<int32>(Window.Heights[5 * WindowPixels + 3]), 0);
-	const int32 InHigh = (Pixels + 5) * WindowPixels + Pixels + 3;
-	TestEqual(TEXT("the last cell's where it is"), static_cast<int32>(Window.Litter[InHigh]), 64 * 257);
-	TestEqual(TEXT("as high as it is"), static_cast<int32>(Window.Heights[InHigh]), 20000);
-	TestEqual(TEXT("all leaves at 2 as 65535"), static_cast<int32>(Window.Litter[7]), 65535);
-	TestEqual(TEXT("a cell with no map gathers none"), static_cast<int32>(Window.Litter[5 * WindowPixels + Pixels + 3]), 0);
-	int32 Gathering = 0;
-	for (const uint16 Litter : Window.Litter)
-	{
-		Gathering += Litter > 0 ? 1 : 0;
-	}
-	TestEqual(TEXT("the map out of the window left out"), Gathering, 4);
-	TestFalse(TEXT("no maps, none"), MakeWindow(FIntPoint(4, 4), {}).Litter.ContainsByPredicate([](const uint16 Litter) { return Litter > 0; }));
+	// How many gather and how high the ground is at a point, of its cell's map.
+	FDreamCityGroundLeavesMap Map;
+	Map.Cell = FIntPoint(-1, 0);
+	Map.Base = 100.0f;
+	Map.Step = 0.1f;
+	Map.Heights.Init(0, Pixels * Pixels);
+	Map.Litter.Init(0, Pixels * Pixels);
+	Map.Heights[5 * Pixels + 3] = 150;
+	Map.Litter[5 * Pixels + 3] = 255;
+	TMap<FIntPoint, FDreamCityGroundLeavesMap> Maps;
+	Maps.Add(Map.Cell, Map);
+	float Gathering = -1.0f;
+	float Height = -1.0f;
+	const FVector2D Pixel = FVector2D(-CellSize + 3.5 * PixelSize, 5.5 * PixelSize);
+	TestTrue(TEXT("a point of a cell with a map"), GroundAt(Maps, Pixel, Gathering, Height));
+	TestEqual(TEXT("as many as gather on its pixel"), Gathering, 2.0f);
+	TestEqual(TEXT("as high as it is"), Height, 115.0f);
+	TestTrue(TEXT("a pixel next to it gathers none"), GroundAt(Maps, Pixel + FVector2D(PixelSize, 0.0), Gathering, Height) && Gathering == 0.0f);
+	TestFalse(TEXT("none in a cell with no map"), GroundAt(Maps, FVector2D(100.0, 100.0), Gathering, Height));
 	return true;
 }
 
@@ -226,33 +207,136 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesCountsTest, "DreamCity.Leaves.H
 bool FDreamCityLeavesCountsTest::RunTest(const FString& Parameters)
 {
 	IConsoleVariable* Trees = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Trees"));
-	IConsoleVariable* Ground = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Ground"));
-	if (!TestNotNull(TEXT("the console's trees"), Trees) || !TestNotNull(TEXT("and its ground"), Ground))
+	IConsoleVariable* Stir = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Stir"));
+	if (!TestNotNull(TEXT("the console's trees"), Trees) || !TestNotNull(TEXT("and its stirring"), Stir))
 	{
 		return false;
 	}
+	TestNull(TEXT("no leaves lie on the ground of their own: the ground's material draws them"), IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Ground")));
 	const int32 TreesWas = Trees->GetInt();
-	const int32 GroundWas = Ground->GetInt();
+	const int32 StirWas = Stir->GetInt();
 	Trees->Set(-1, ECVF_SetByCode);
-	Ground->Set(-1, ECVF_SetByCode);
+	Stir->Set(-1, ECVF_SetByCode);
 	UDreamCityLeavesComponent* Leaves = NewObject<UDreamCityLeavesComponent>();
-	TestTrue(TEXT("by default the effects' quality's"), Leaves->TreesNow() >= 4 && Leaves->TreesNow() <= 24 && Leaves->GroundRadiusNow() >= 1200.0f);
+	TestTrue(TEXT("by default the effects' quality's"), Leaves->TreesNow() >= 4 && Leaves->TreesNow() <= 24 && Leaves->StirRadiusNow() >= 1500.0f);
 	Leaves->MaxTrees = 5;
-	Leaves->GroundBudget = 300;
-	Leaves->GroundRadius = 900.0f;
+	Leaves->StirPlaces = 3;
+	Leaves->StirLeavesAtOnce = 7;
+	Leaves->StirRadius = 900.0f;
 	TestEqual(TEXT("its own trees"), Leaves->TreesNow(), 5);
-	TestEqual(TEXT("its own budget"), Leaves->GroundBudgetNow(), 300);
-	TestEqual(TEXT("its own radius"), Leaves->GroundRadiusNow(), 900.0f);
+	TestEqual(TEXT("its own places"), Leaves->StirPlacesNow(), 3);
+	TestEqual(TEXT("its own leaves a place"), Leaves->StirLeavesNow(), 7);
+	TestEqual(TEXT("its own radius"), Leaves->StirRadiusNow(), 900.0f);
 	Leaves->MaxTrees = 40;
 	TestEqual(TEXT("32 trees at most"), Leaves->TreesNow(), 32);
 	Trees->Set(0, ECVF_SetByCode);
-	Ground->Set(2500, ECVF_SetByCode);
+	Stir->Set(12, ECVF_SetByCode);
 	TestEqual(TEXT("the console's over its own: none"), Leaves->TreesNow(), 0);
-	TestEqual(TEXT("the console's budget over its own"), Leaves->GroundBudgetNow(), 2500);
+	TestEqual(TEXT("the console's places over its own"), Leaves->StirPlacesNow(), 12);
 	Trees->Set(TreesWas, ECVF_SetByCode);
-	Ground->Set(GroundWas, ECVF_SetByCode);
+	Stir->Set(StirWas, ECVF_SetByCode);
 	TestEqual(TEXT("no trees falling before it is drawn"), Leaves->TreesFalling(), 0);
-	TestEqual(TEXT("no leaves lying"), Leaves->GroundLying(), 0);
+	TestEqual(TEXT("nothing stirring"), Leaves->Stirring(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesGustTest, "DreamCity.Leaves.Stir.AGustStirsAsItRisesOverTheThresholdAndNowAndThenWhileItLasts",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLeavesGustTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Leaves;
+	const FStirRules Rules;
+	float Carry = 0.0f;
+	TestEqual(TEXT("none under the threshold"), GustPlaces(0.4f, 0.0f, 600.0f, 0.1f, Carry, Rules), 0);
+	TestEqual(TEXT("as many as it says as it rises over it"), GustPlaces(0.5f, 0.4f, 600.0f, 0.1f, Carry, Rules), Rules.GustPlacesAtOnce);
+	// While it stays over: GustRate a second, the part of a place carried over.
+	int32 Over = 0;
+	for (int32 Step = 0; Step < 24; ++Step)
+	{
+		Over += GustPlaces(0.6f, 0.6f, 600.0f, 0.125f, Carry, Rules);
+	}
+	TestEqual(TEXT("one a second while it lasts"), Over, 3);
+	TestEqual(TEXT("none where the wind is too slow"), GustPlaces(0.9f, 0.0f, 200.0f, 0.1f, Carry, Rules), 0);
+	TestEqual(TEXT("none once it falls under"), GustPlaces(0.3f, 0.9f, 600.0f, 0.1f, Carry, Rules), 0);
+	// The console's over the rules.
+	IConsoleVariable* Threshold = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Stir.GustThreshold"));
+	if (TestNotNull(TEXT("the threshold on the console"), Threshold))
+	{
+		const float Was = Threshold->GetFloat();
+		Threshold->Set(0.2f, ECVF_SetByCode);
+		TestEqual(TEXT("the console's threshold"), StirRulesNow().GustThreshold, 0.2f);
+		Threshold->Set(Was, ECVF_SetByCode);
+	}
+	TestEqual(TEXT("the speeds as people say them on the console, the rules in cm/s"), FStirRules().VehicleMinSpeed, 1500.0f / 3.6f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesLetStirTest, "DreamCity.Leaves.Stir.APlaceAVehicleAndAPersonStirAgainOnlyAfterTheirCooldowns",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLeavesLetStirTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Leaves;
+	const FStirRules Rules;
+	FDreamCityStir Gust;
+	Gust.At = FVector(1000.0, 0.0, 0.0);
+	Gust.Kind = EDreamCityStirKind::Gust;
+	TArray<FStirred> Lately = { { FVector(1100.0, 0.0, 0.0), 0, EDreamCityStirKind::Gust, 10.0 } };
+	TestFalse(TEXT("a place stirred within 2 s and 3 m"), LetStir(Gust, 11.5, Lately, Rules));
+	TestTrue(TEXT("again after 2 s"), LetStir(Gust, 12.5, Lately, Rules));
+	Gust.At = FVector(1500.0, 0.0, 0.0);
+	TestTrue(TEXT("another place"), LetStir(Gust, 11.5, Lately, Rules));
+
+	FDreamCityStir Car;
+	Car.At = FVector(1100.0, 0.0, 0.0);
+	Car.Kind = EDreamCityStirKind::Vehicle;
+	Car.Key = 7;
+	Car.Velocity = FVector(300.0, 0.0, 0.0);
+	TestFalse(TEXT("a vehicle slower than 15 km/h"), LetStir(Car, 11.5, Lately, Rules));
+	Car.Velocity = FVector(1000.0, 0.0, 0.0);
+	TestTrue(TEXT("a vehicle going by, where a gust stirred: a vehicle's is no place's"), LetStir(Car, 11.5, Lately, Rules));
+	Lately.Add({ Car.At, Car.Key, EDreamCityStirKind::Vehicle, 11.5 });
+	TestFalse(TEXT("the same vehicle within 0.5 s"), LetStir(Car, 11.8, Lately, Rules));
+	TestTrue(TEXT("after it"), LetStir(Car, 12.1, Lately, Rules));
+	FDreamCityStir Other = Car;
+	Other.Key = 8;
+	TestTrue(TEXT("another vehicle"), LetStir(Other, 11.8, Lately, Rules));
+
+	FDreamCityStir Person;
+	Person.Kind = EDreamCityStirKind::Person;
+	Person.Key = 7;
+	Lately.Add({ FVector::ZeroVector, 7, EDreamCityStirKind::Person, 11.5 });
+	TestFalse(TEXT("the same person within a second"), LetStir(Person, 12.0, Lately, Rules));
+	TestTrue(TEXT("after it"), LetStir(Person, 12.6, Lately, Rules));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesStirLeavesTest, "DreamCity.Leaves.Stir.AsManyAsGatherThereNoneUnderSnowTheFarthestLeftOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLeavesStirLeavesTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Leaves;
+	const FStirRules Rules;
+	FDreamCityStir Gust;
+	Gust.Kind = EDreamCityStirKind::Gust;
+	Gust.Strength = 1.0f;
+	TestEqual(TEXT("a gust on a sidewalk in autumn: its leaves, the place's cap at most"), StirLeaves(Gust, 1.0f, 1.0f, 0.0f, 20, Rules), 20.0f);
+	TestEqual(TEXT("half where half gather"), StirLeaves(Gust, 0.5f, 1.0f, 0.0f, 64, Rules), 15.0f);
+	TestEqual(TEXT("none where none gather"), StirLeaves(Gust, 0.0f, 1.0f, 0.0f, 64, Rules), 0.0f);
+	TestEqual(TEXT("none with no leaves lying"), StirLeaves(Gust, 1.0f, 0.0f, 0.0f, 64, Rules), 0.0f);
+	TestEqual(TEXT("none under snow"), StirLeaves(Gust, 1.0f, 1.0f, 1.0f, 64, Rules), 0.0f);
+	TestEqual(TEXT("none where no place is free"), StirLeaves(Gust, 1.0f, 1.0f, 0.0f, 0, Rules), 0.0f);
+	FDreamCityStir Person;
+	Person.Kind = EDreamCityStirKind::Person;
+	TestEqual(TEXT("a person, a few"), StirLeaves(Person, 1.0f, 1.0f, 0.0f, 64, Rules), static_cast<float>(Rules.PersonLeaves));
+
+	// Over the budget, the farthest left out.
+	const TArray<FVector> At = { FVector(900.0, 0.0, 0.0), FVector(100.0, 0.0, 0.0), FVector(2500.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) };
+	TestTrue(TEXT("the nearest two of four"), WithinBudget(At, FVector::ZeroVector, 2) == TArray<int32>({ 1, 3 }));
+	TestTrue(TEXT("all when there is room"), WithinBudget(At, FVector::ZeroVector, 9).Num() == 4);
+	TestTrue(TEXT("none when there is none"), WithinBudget(At, FVector::ZeroVector, -1).IsEmpty());
 	return true;
 }
 

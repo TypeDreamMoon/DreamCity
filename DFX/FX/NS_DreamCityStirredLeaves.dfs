@@ -1,0 +1,53 @@
+// Leaves stirred up from the ground at a place (Environment.md, Fallen leaves near; UDreamCityLeavesComponent): Count of them at
+// once, flung along Direction and lifted as hard as Strength, whirling in the wind, falling back to Ground, lying a moment and
+// shrinking away, the ground's material drawing the leaves that lie still. The component sets every user parameter and starts
+// the system again for each place it stirs, using a system again once it is done.
+System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
+{
+    Settings = {
+        WarmupTime  = 0.0;
+        ModulePaths = ["/DreamCity/FX/Modules"];
+    }
+
+    Properties = {
+        int    Count     = 12              [ Description="How many leaves are stirred up." ];
+        Vector Direction = (0.0, 0.0, 0.0) [ Description="The way they are flung and how fast, cm/s, the world's." ];
+        float  Strength  = 1.0             [ Description="How hard they are stirred, 0 to 1." ];
+        float  Ground    = 0.0             [ Description="The height of the ground they lie on, cm, the world's." ];
+        Vector Wind      = (0.0, 0.0, 0.0) [ Description="The wind there, cm/s, the world's." ];
+        float  Gust      = 0.0             [ Description="How gusty the wind is, 0 to 1." ];
+    }
+
+    Emitter Leaves
+    {
+        Settings = {
+            SimTarget          = CPU;
+            LocalSpace         = false;
+            // A place's leaves at most: the effects' quality's cap is 30.
+            AllocationMode     = Fixed;
+            PreAllocationCount = 64;
+        }
+
+        EmitterUpdate = {
+            EmitterState(LifeCycleMode = Self, LoopBehavior = Once, LoopDuration = 0.1);
+            SpawnBurst_Instantaneous(SpawnCount = User.Count);
+        }
+
+        ParticleSpawn = {
+            DreamCityLeafStir(Direction = User.Direction, Strength = User.Strength, Ground = User.Ground);
+        }
+
+        ParticleUpdate = {
+            ParticleState();
+            DreamCityLeafWind(Wind = User.Wind, Gust = User.Gust);
+            DreamCityLeafFall(Sway = 15.0, LieFor = 2.0, FadeFor = 0.5);
+        }
+
+        MeshRenderer Leaf
+        {
+            Meshes             = ["/DreamCity/Kits/Street/SM_Leaf"];
+            bOverrideMaterials = true;
+            OverrideMaterials  = ["Plugin.DreamCity:Materials/M_DreamCityLeaf"];
+        }
+    }
+}

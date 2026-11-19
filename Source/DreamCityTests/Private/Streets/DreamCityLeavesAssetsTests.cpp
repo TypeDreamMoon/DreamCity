@@ -2,9 +2,10 @@
 
 // What draws the fallen leaves near the view (DreamCityLeaves.h): the plugin's two Niagara systems, made from its DFX text,
 // read every user parameter the component sets on them by its name and no other, and their leaves' material is a Niagara
-// mesh's. None of the systems or their modules carries the path of the machine that made them. And on a city in a world the
-// component draws them: a tree's falling leaves in autumn, and the ground's with its window of the maps given to them as
-// their texture's data interface reads it; nothing in summer.
+// mesh's. None of the systems or their modules carries the path of the machine that made them, and the ground's still leaves
+// are its material's alone. And on a city in a world the component draws them: a tree's falling leaves in autumn; leaves
+// stirred up where a vehicle goes by and where a gust blows, as many as gather there, a vehicle again only after its
+// cooldown; none under snow; nothing in summer.
 
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
@@ -13,8 +14,8 @@
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Materials/Material.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "NiagaraComponent.h"
-#include "NiagaraDataInterfaceTexture.h"
 #include "NiagaraSystem.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
@@ -58,22 +59,23 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 	using namespace DreamCityLeavesAssetsTests;
 	const UDreamCityLeavesComponent* Defaults = GetDefault<UDreamCityLeavesComponent>();
 	const UNiagaraSystem* Falling = Defaults->FallingLeaves.LoadSynchronous();
-	const UNiagaraSystem* Ground = Defaults->GroundLeaves.LoadSynchronous();
+	const UNiagaraSystem* Stirred = Defaults->StirredLeaves.LoadSynchronous();
 	if (!TestNotNull(TEXT("the falling leaves' system, as the component draws them by default"), Falling)
-		|| !TestNotNull(TEXT("and the ground's"), Ground))
+		|| !TestNotNull(TEXT("and the stirred leaves'"), Stirred))
 	{
 		return false;
 	}
 	namespace Fall = DreamCity::Leaves::Falling;
-	namespace Lie = DreamCity::Leaves::Ground;
+	namespace Up = DreamCity::Leaves::Stirred;
 	const TSet<FName> SetFalling = { Fall::Rate, Fall::Colour, Fall::Crown, Fall::Wind, Fall::Gust, Fall::Ground };
-	const TSet<FName> SetGround = { Lie::Budget, Lie::Radius, Lie::Map, Lie::MapOrigin, Lie::MapSize, Lie::MapBase, Lie::MapRange, Lie::Litter, Lie::Snow };
+	const TSet<FName> SetStirred = { Up::Count, Up::Direction, Up::Strength, Up::Ground, Up::Wind, Up::Gust };
 	const TSet<FName> ReadFalling = UserParameters(*Falling);
-	const TSet<FName> ReadGround = UserParameters(*Ground);
+	const TSet<FName> ReadStirred = UserParameters(*Stirred);
 	TestTrue(FString::Printf(TEXT("the falling leaves read what is set on them (%s), all of it and no more"), *Listed(ReadFalling)),
 		ReadFalling.Num() == SetFalling.Num() && ReadFalling.Includes(SetFalling));
-	TestTrue(FString::Printf(TEXT("the ground's read what is set on them (%s), all of it and no more"), *Listed(ReadGround)),
-		ReadGround.Num() == SetGround.Num() && ReadGround.Includes(SetGround));
+	TestTrue(FString::Printf(TEXT("the stirred leaves read what is set on them (%s), all of it and no more"), *Listed(ReadStirred)),
+		ReadStirred.Num() == SetStirred.Num() && ReadStirred.Includes(SetStirred));
+	TestFalse(TEXT("no leaves of their own lie still on the ground: its material draws them"), FPackageName::DoesPackageExist(TEXT("/DreamCity/FX/NS_DreamCityGroundLeaves")));
 
 	const UMaterial* Leaf = LoadObject<UMaterial>(nullptr, TEXT("/DreamCity/Materials/M_DreamCityLeaf.M_DreamCityLeaf"));
 	TestTrue(TEXT("their leaves' material, both faces, a Niagara mesh's"), Leaf && Leaf->IsTwoSided() && Leaf->GetUsageByFlag(MATUSAGE_NiagaraMeshParticles));
@@ -82,8 +84,8 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 	// Each made with the path of the source within its root alone.
 	int32 Looked = 0;
 	TArray<FString> Carrying;
-	for (const TCHAR* Path : { TEXT("/DreamCity/FX/NS_DreamCityFallingLeaves"), TEXT("/DreamCity/FX/NS_DreamCityGroundLeaves"), TEXT("/DreamCity/FX/Modules/DreamCityLeafWind"),
-		TEXT("/DreamCity/FX/Modules/DreamCityLeafSpawn"), TEXT("/DreamCity/FX/Modules/DreamCityLeafFall"), TEXT("/DreamCity/FX/Modules/DreamCityGroundLeaf") })
+	for (const TCHAR* Path : { TEXT("/DreamCity/FX/NS_DreamCityFallingLeaves"), TEXT("/DreamCity/FX/NS_DreamCityStirredLeaves"), TEXT("/DreamCity/FX/Modules/DreamCityLeafWind"),
+		TEXT("/DreamCity/FX/Modules/DreamCityLeafSpawn"), TEXT("/DreamCity/FX/Modules/DreamCityLeafFall"), TEXT("/DreamCity/FX/Modules/DreamCityLeafStir") })
 	{
 		UPackage* Package = LoadPackage(nullptr, Path, LOAD_None);
 		if (!TestNotNull(FString::Printf(TEXT("%s"), Path), Package))
@@ -107,17 +109,17 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesDrawnTest, "DreamCity.Leaves.ACitysLeavesAreDrawnInAutumnAndNotInSummer",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesDrawnTest, "DreamCity.Leaves.ACitysLeavesFallAndAreStirredUpInAutumnAndNotInSummer",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 {
-	// A street tree 3 m from the view, and a sidewalk of the ground's map round it.
+	// A street tree 3 m from the view, in the middle of a cell whose ground gathers leaves everywhere, a sidewalk's.
 	DreamCityTests::FPhysicsWorld World;
 	UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
 	FDreamCityPoint& Tree = Data->Points.AddDefaulted_GetRef();
 	Tree.Tags = { DreamCity::PointTags::Tree, TEXT("Deciduous") };
-	Tree.Location = FVector(300.0, 0.0, 0.0);
+	Tree.Location = FVector(6700.0, 6400.0, 0.0);
 	Tree.Size = FVector2D(400.0, 760.0);
 	Tree.Id = FDreamCityId(EDreamCityIdKind::Instance, 0x0123456789ABCDEFull);
 	FDreamCityGroundLeavesMap Map;
@@ -125,14 +127,7 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 	Map.Base = 15.0f;
 	Map.Step = 0.1f;
 	Map.Heights.Init(0, DreamCity::GroundLeaves::Pixels * DreamCity::GroundLeaves::Pixels);
-	Map.Litter.Init(0, DreamCity::GroundLeaves::Pixels * DreamCity::GroundLeaves::Pixels);
-	for (int32 Y = 0; Y < 20; ++Y)
-	{
-		for (int32 X = 0; X < 20; ++X)
-		{
-			Map.Litter[Y * DreamCity::GroundLeaves::Pixels + X] = 128;
-		}
-	}
+	Map.Litter.Init(128, DreamCity::GroundLeaves::Pixels * DreamCity::GroundLeaves::Pixels);
 	Data->SetGroundLeaves({ Map });
 	ADreamCityActor* City = World.Get().SpawnActor<ADreamCityActor>();
 	if (!TestNotNull(TEXT("a city"), City) || !TestNotNull(TEXT("its leaves"), City->Leaves.Get()))
@@ -142,8 +137,10 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 	City->City = Data;
 	UDreamCityLeavesComponent& Leaves = *City->Leaves;
 	Leaves.MaxTrees = 4;
-	Leaves.GroundBudget = 100;
-	Leaves.GroundRadius = 1000.0f;
+	Leaves.StirPlaces = 8;
+	Leaves.StirLeavesAtOnce = 30;
+	Leaves.StirRadius = 2000.0f;
+	const FVector View(6400.0, 6400.0, 170.0);
 	// The systems drawing them, registered with the city; with no renderer here none runs, so whether one is meant to is the
 	// component's to say.
 	const auto Systems = [City](const UNiagaraSystem* Asset)
@@ -160,31 +157,54 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 		return Found;
 	};
 
-	// In autumn, its leaves falling from the tree and lying on the sidewalk.
+	// In autumn, its leaves falling from the tree.
 	UDreamCityWeatherLibrary::SetSeason(&World.Get(), 2.5f, false);
 	UDreamCityWeatherLibrary::SetLitter(&World.Get(), 0.8f);
-	Leaves.Refresh(FVector(0.0, 0.0, 170.0), FVector(1.0, 0.0, 0.0));
+	Leaves.Refresh(View, FVector(1.0, 0.0, 0.0));
 	TestEqual(TEXT("the tree read"), Leaves.Trees().Num(), 1);
 	TestEqual(TEXT("its leaves falling"), Leaves.TreesFalling(), 1);
 	TestEqual(TEXT("from a system of its own"), Systems(Leaves.FallingLeaves.Get()).Num(), 1);
-	TestEqual(TEXT("as many leaves lying as the budget"), Leaves.GroundLying(), 100);
-	TestTrue(TEXT("on the window round the view"), Leaves.GroundWindow() == FIntPoint(-1, -1));
-	TestEqual(TEXT("its pixels gathering leaves"), Leaves.GroundPixelsGathering(), 400);
-	const TArray<UNiagaraComponent*> Ground = Systems(Leaves.GroundLeaves.Get());
-	if (TestEqual(TEXT("one system lays them"), Ground.Num(), 1))
-	{
-		const FNiagaraVariable Variable(FNiagaraTypeDefinition(UNiagaraDataInterfaceTexture::StaticClass()), DreamCity::Leaves::Ground::Map);
-		const FNiagaraParameterStore& Store = Ground[0]->GetOverrideParameters();
-		const int32 Index = Store.IndexOf(Variable);
-		const UNiagaraDataInterfaceTexture* Texture = Index != INDEX_NONE ? Cast<UNiagaraDataInterfaceTexture>(Store.GetDataInterface(Index)) : nullptr;
-		TestTrue(TEXT("the window given to it as its texture's data interface reads it"), Texture && Texture->Texture != nullptr);
-	}
 
-	// In summer, nothing.
+	// A vehicle going by stirs them up behind it, as many as gather there; the same one again only after its cooldown.
+	FDreamCityStir Car;
+	Car.At = View + FVector(500.0, 300.0, -170.0);
+	Car.Velocity = FVector(1000.0, 0.0, 0.0);
+	Car.Kind = EDreamCityStirKind::Vehicle;
+	Car.Key = 1;
+	const FName Source(TEXT("DreamCityLeavesTest"));
+	DreamCity::Leaves::AddStirSource(&World.Get(), Source, [&Car](const UWorld&, const FVector&, double, TArray<FDreamCityStir>& Out) { Out.Add(Car); });
+	Leaves.Stir(View, 0.1f);
+	TestEqual(TEXT("a vehicle stirred them up"), Leaves.StirredLately(EDreamCityStirKind::Vehicle), 1);
+	const TArray<UNiagaraComponent*> Stirred = Systems(Leaves.StirredLeaves.Get());
+	if (TestEqual(TEXT("at a system of their own"), Stirred.Num(), 1))
+	{
+		// Its leaves, times its strength, how many gather there and the fallen leaves lying: 20 x 1 x 1.004 x 0.8.
+		const int32 Count = Stirred[0]->GetOverrideParameters().GetParameterValue<int32>(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("User.Count")));
+		TestTrue(FString::Printf(TEXT("as many as gather there (%d)"), Count), Count == 16 || Count == 17);
+	}
+	Leaves.Stir(View, 0.1f);
+	TestEqual(TEXT("not again so soon"), Leaves.StirredLately(EDreamCityStirKind::Vehicle), 1);
+	DreamCity::Leaves::RemoveStirSource(&World.Get(), Source);
+
+	// A gust: as it rises, at three places round the view.
+	UDreamCityWeatherLibrary::SetWind(&World.Get(), FVector2D(5.0, 0.0), 0.8f);
+	Leaves.Stir(View, 0.1f);
+	TestEqual(TEXT("a gust stirred them up at three places"), Leaves.StirredLately(EDreamCityStirKind::Gust), 3);
+	UDreamCityWeatherLibrary::SetWind(&World.Get(), FVector2D::ZeroVector, 0.0f);
+
+	// Under snow, none; in summer, nothing.
+	FDreamCityWeather Snowing;
+	Snowing.Snow = 1.0f;
+	UDreamCityWeatherLibrary::SetWeather(&World.Get(), Snowing);
+	Car.Key = 2;
+	DreamCity::Leaves::AddStirSource(&World.Get(), Source, [&Car](const UWorld&, const FVector&, double, TArray<FDreamCityStir>& Out) { Out.Add(Car); });
+	Leaves.Stir(View, 0.1f);
+	TestEqual(TEXT("under snow no vehicle stirs any"), Leaves.StirredLately(EDreamCityStirKind::Vehicle), 1);
+	DreamCity::Leaves::RemoveStirSource(&World.Get(), Source);
+	UDreamCityWeatherLibrary::SetWeather(&World.Get(), FDreamCityWeather());
 	UDreamCityWeatherLibrary::SetSeason(&World.Get(), 1.0f, true);
-	Leaves.Refresh(FVector(0.0, 0.0, 170.0), FVector(1.0, 0.0, 0.0));
+	Leaves.Refresh(View, FVector(1.0, 0.0, 0.0));
 	TestEqual(TEXT("no leaves falling in summer"), Leaves.TreesFalling(), 0);
-	TestEqual(TEXT("none lying"), Leaves.GroundLying(), 0);
 	return true;
 }
 

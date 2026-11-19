@@ -240,8 +240,9 @@ material's own use, as Ultra Dynamic Weather's Sample Seasons.
 
 ## Fallen leaves near
 
-Near the camera a city's fallen leaves can lie as leaves of their own, over the ground's materials, which draw them on to the
-distance. Where they lie, and how high the ground is there, the bake maps for them (`DreamCityGroundLeaves.h`): a map a cell of
+The fallen leaves lying still the ground's materials draw, near and far. Near the camera the leaves that move are leaves of their
+own: those falling from the trees, and those something stirs up from the ground. Where they gather, and how high the ground is
+there, the bake maps for them (`DreamCityGroundLeaves.h`): a map a cell of
 its 128 m grid where any gather, a metre a pixel -- each pixel how many of the leaves gather there, 0 to 2, of the topmost of the
 streets' surfaces that face up over it, sampled 16 times, and the height of the lowest of them, so a gutter's below a kerb is
 the gutter's. A sidewalk, a lawn, a median gathers all of them, a plaza fewer; a road's carriageway and its paint only within a
@@ -255,9 +256,9 @@ the few cells round the camera, whatever the city's size. A city baked before th
 again (`LackingSince`).
 
 The leaves themselves the city's actor draws, as it does its night, with its `UDreamCityLeavesComponent` (`DreamCityLeaves.h`).
-Every quarter of a second it reads the season, the fallen leaves and the weather from the collection, and the wind at each tree
-from `DreamCity::Wind::At` -- the collection's `Wind` unless another plugin gives the world's wind there (`SetSource`) -- and
-sets them on what it draws; whatever sets the season or the weather sets it on the collection alone.
+It reads the season, the fallen leaves and the weather from the collection, and the wind from `DreamCity::Wind::At` -- the
+collection's `Wind` unless another plugin gives the world's wind there (`SetSource`) -- and sets them on what it draws; whatever
+sets the season or the weather sets it on the collection alone.
 
 - **Falling.** The trees nearest the camera whose leaves are falling -- none in summer, none of an evergreen, so a summer's
   city draws none -- as many as `MaxTrees` (by the effects' quality 4, 8, 12 or 24, 32 at most) within `Reach` (40 m), those
@@ -269,18 +270,32 @@ sets them on what it draws; whatever sets the season or the weather sets it on t
   camera moves, a system moved on letting the leaves it had in the air fall. A tree's season is its kind's and a random of
   its own from its point's identity, not the crown's random its material reads, so its leaves can fall up to half its kind's
   `Spread` of a season before or after its crown thins; the library's crowns hide it.
-- **Lying.** Round the camera, within `GroundRadius` (12, 12, 20 or 30 m by the effects' quality), `GroundBudget` leaves at
-  most (none at low quality, 1500, 4000, 8000) of one system, laid at once and lying where the ground's maps say they
-  gather, as many there as the season's fallen leaves and fewer under snow. The four cells round the cells' corner nearest
-  the camera are put in a texture of its own, 256 pixels a side, 256 KB, and the ring of cells round them read ahead: 16
-  maps at most held, 768 KB, let go as the camera moves away. The ground's leaves take the city's actor as unturned and
-  unscaled.
+- **Stirred.** Every tenth of a second it asks what stirs the leaves within `StirRadius` of the camera (15, 15, 20 or 30 m by
+  the effects' quality): a gust, as the wind's gust rises over 0.45 where it blows at 3 m/s or more, at three places round
+  the camera where leaves gather and then one a second while it lasts, no place again within 2 s and 3 m; a vehicle going
+  by at 15 km/h or more, behind it on the side more leaves gather -- the gutter's -- each vehicle once in half a second; a
+  person walking within 10 m, at their feet, once a second. Each stirs up its kind's leaves -- a gust's 30, a vehicle's 20,
+  a person's 3, times how hard it stirs -- as many as gather there, as the fallen leaves lie and none under snow, `StirLeavesAtOnce`
+  a place at most (none, 12, 20 or 30), at a system of its own: flung the way what stirred them went and lifted, whirling
+  in the wind, falling again, lying two seconds and shrinking away, in the browns the ground's material draws, 6 to 24 cm.
+  At most `StirPlaces` stir at once (none, 4, 8 or 16), the nearest the camera first; a system done stirring is used again.
+  Where they gather it reads in the ground's maps: of the four cells round the cells' corner nearest the camera and the
+  ring round them, read ahead, 16 maps at most held, 768 KB, let go as the camera moves away. They take the city's actor as
+  unturned and unscaled.
 
-`DreamCity.Leaves.Trees` and `DreamCity.Leaves.Ground`, 0 or more, stand over every city's `MaxTrees` and `GroundBudget`: 0 for
-none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`, `NS_DreamCityGroundLeaves`),
+What stirs the leaves besides the wind comes from the world's stir sources (`DreamCity::Leaves::AddStirSource`): a city's
+traffic adds its vehicles' and its crowd its people's as they are registered. Another plugin's add theirs the same way -- a
+whirlwind, a blast -- and its wind reaches the gusts through `DreamCity::Wind::At`. The rules' numbers are on the console
+(`DreamCity.Leaves.Stir.GustThreshold`, `.GustMinSpeed`, `.GustPlaces`, `.GustRate`, `.PlaceCooldown`, `.PlaceDistance`,
+`.VehicleMinSpeed`, `.VehicleCooldown`, `.PersonCooldown`, `.GustLeaves`, `.VehicleLeaves`, `.PersonLeaves`; -1 as they are),
+and `DreamCity.Leaves.Report` says how many places were stirred in the last second, by what, and how many leaves are up.
+
+`DreamCity.Leaves.Trees` and `DreamCity.Leaves.Stir`, 0 or more, stand over every city's `MaxTrees` and `StirPlaces`: 0 for
+none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`, `NS_DreamCityStirredLeaves`),
 made from DreamFX's text in the plugin's `DFX` folder: DreamCity needs the Niagara plugin, not DreamFX. The wind pushes a
 falling leaf in a module of its own, `DreamCityLeafWind` (`/DreamCity/FX/Modules`: the wind in cm/s, how gusty, Drag, Strength
-and Lift), and a leaf's falling and landing are another's, so what else blows in a world can push the leaves with it alone.
+and Lift), and a leaf's falling and landing are another's (`DreamCityLeafFall`), both the falling leaves' and the stirred
+ones', so what else blows in a world can push the leaves with it alone.
 
 ## The landscape under it: Write To Landscape
 

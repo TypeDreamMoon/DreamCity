@@ -4,32 +4,58 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
-#include "DreamCityNight.h"
-#include "Engine/Texture2D.h"
 #include "DreamCityLog.h"
+#include "DreamCityNight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/ScopeRWLock.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterInstance.h"
-#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
-#include "NiagaraSystem.h"
+#include "UObject/ObjectKey.h"
 
 namespace DreamCityLeavesPrivate
 {
-	/** Over each city's own, to weigh what the leaves cost: how many trees' leaves fall at once, and how many lie on the ground
-	 *  round the view; 0 for none, -1 as each city's leaves say. */
+	/** Over each city's own, to weigh what the leaves cost: how many trees' leaves fall at once, and at how many places at once
+	 *  leaves are stirred up; 0 for none, -1 as each city's leaves say. */
 	TAutoConsoleVariable<int32> CVarTrees(TEXT("DreamCity.Leaves.Trees"), -1,
 		TEXT("How many trees' leaves fall at once near the view in every city, over its own MaxTrees, up to 32: 0 for none; -1, as each city's says."));
-	TAutoConsoleVariable<int32> CVarGround(TEXT("DreamCity.Leaves.Ground"), -1,
-		TEXT("How many fallen leaves lie on the ground round the view in every city, over its own GroundBudget: 0 for none; -1, as each city's says."));
+	TAutoConsoleVariable<int32> CVarStir(TEXT("DreamCity.Leaves.Stir"), -1,
+		TEXT("At how many places at once leaves are stirred up near the view in every city, over its own StirPlaces, up to 64: 0 for none; -1, as each city's says."));
+
+	/** The rules of stirring, to tune them looking at a city: -1, as they are (DreamCity::Leaves::FStirRules). */
+	TAutoConsoleVariable<float> CVarGustThreshold(TEXT("DreamCity.Leaves.Stir.GustThreshold"), -1.0f,
+		TEXT("How gusty the wind is, 0 to 1, before a gust stirs leaves up; -1, 0.45."));
+	TAutoConsoleVariable<float> CVarGustMinSpeed(TEXT("DreamCity.Leaves.Stir.GustMinSpeed"), -1.0f,
+		TEXT("How fast the wind blows at least, m/s, for a gust to stir leaves up; -1, 3."));
+	TAutoConsoleVariable<int32> CVarGustPlaces(TEXT("DreamCity.Leaves.Stir.GustPlaces"), -1,
+		TEXT("At how many places a gust stirs leaves up as it rises; -1, 3."));
+	TAutoConsoleVariable<float> CVarGustRate(TEXT("DreamCity.Leaves.Stir.GustRate"), -1.0f,
+		TEXT("At how many places a second a gust stirs leaves up while it lasts; -1, 1."));
+	TAutoConsoleVariable<float> CVarPlaceCooldown(TEXT("DreamCity.Leaves.Stir.PlaceCooldown"), -1.0f,
+		TEXT("How long a place a gust stirred is let be, seconds; -1, 2."));
+	TAutoConsoleVariable<float> CVarPlaceDistance(TEXT("DreamCity.Leaves.Stir.PlaceDistance"), -1.0f,
+		TEXT("How near another a place is the same place, m; -1, 3."));
+	TAutoConsoleVariable<float> CVarVehicleMinSpeed(TEXT("DreamCity.Leaves.Stir.VehicleMinSpeed"), -1.0f,
+		TEXT("How fast a vehicle goes at least, km/h, to stir leaves up; -1, 15."));
+	TAutoConsoleVariable<float> CVarVehicleCooldown(TEXT("DreamCity.Leaves.Stir.VehicleCooldown"), -1.0f,
+		TEXT("How long after a vehicle stirred leaves up it stirs again at the soonest, seconds; -1, 0.5."));
+	TAutoConsoleVariable<float> CVarPersonCooldown(TEXT("DreamCity.Leaves.Stir.PersonCooldown"), -1.0f,
+		TEXT("How long after a person stirred leaves up they stir again at the soonest, seconds; -1, 1."));
+	TAutoConsoleVariable<int32> CVarGustLeaves(TEXT("DreamCity.Leaves.Stir.GustLeaves"), -1,
+		TEXT("How many leaves a gust stirs up at a place at most, before the effects' quality's cap; -1, 30."));
+	TAutoConsoleVariable<int32> CVarVehicleLeaves(TEXT("DreamCity.Leaves.Stir.VehicleLeaves"), -1,
+		TEXT("How many leaves a vehicle stirs up at most, before the effects' quality's cap; -1, 20."));
+	TAutoConsoleVariable<int32> CVarPersonLeaves(TEXT("DreamCity.Leaves.Stir.PersonLeaves"), -1,
+		TEXT("How many leaves a person stirs up at most, before the effects' quality's cap; -1, 3."));
 
 	/** What each city's leaves draw now, into the log. */
 	FAutoConsoleCommandWithWorld CommandReport(TEXT("DreamCity.Leaves.Report"),
-		TEXT("Says, of each city in the world, how many trees it marks, from how many of those near the view leaves fall now, and how many leaves lie round the view on how many of the ground's maps."),
+		TEXT("Says, of each city in the world, how many trees it marks and from how many of those near the view leaves fall now, and how many places leaves were stirred up at in the last second, by what, and how many leaves are up now."),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
 			if (World)
@@ -40,6 +66,26 @@ namespace DreamCityLeavesPrivate
 
 	/** A tree's leaves behind the view, how far they may be and still be first. */
 	constexpr double Behind = 1000.0;
+
+	/** How far behind a vehicle's middle and to its side it stirs leaves up, cm. */
+	constexpr double VehicleBehind = 150.0;
+	constexpr double VehicleSide = 150.0;
+
+	/** How much of what stirs them a stirred leaf is flung at, of each kind: a gust's wind, a vehicle's speed, a person's. */
+	float FlungOf(const EDreamCityStirKind Kind)
+	{
+		switch (Kind)
+		{
+		case EDreamCityStirKind::Gust:
+			return 0.6f;
+		case EDreamCityStirKind::Vehicle:
+			return 0.25f;
+		case EDreamCityStirKind::Person:
+			return 0.4f;
+		default:
+			return 0.5f;
+		}
+	}
 
 	/** The effects' quality, 0 (low) to 4 (cinematic): 3 where the engine has none. */
 	int32 EffectsQuality()
@@ -53,16 +99,32 @@ namespace DreamCityLeavesPrivate
 		return Cell.X >= Min.X && Cell.Y >= Min.Y && Cell.X <= Max.X && Cell.Y <= Max.Y;
 	}
 
-	bool InWindow(const FIntPoint& Cell, const FIntPoint& Window)
+	/** Each world's sources of what stirs its leaves, by name. */
+	FRWLock SourcesLock;
+	TMap<TObjectKey<UWorld>, TMap<FName, DreamCity::Leaves::FStirSource>>& Sources()
 	{
-		return InBox(Cell, Window, Window + FIntPoint(1, 1));
+		static TMap<TObjectKey<UWorld>, TMap<FName, DreamCity::Leaves::FStirSource>> Kept;
+		return Kept;
+	}
+
+	/** The leaves a system holds now, its emitters' together. */
+	int32 LeavesOf(const UNiagaraComponent* System)
+	{
+		const FNiagaraSystemInstanceControllerConstPtr Controller = System ? System->GetSystemInstanceController() : nullptr;
+		const FNiagaraSystemInstance* Instance = Controller.IsValid() ? Controller->GetSystemInstance_Unsafe() : nullptr;
+		int32 Count = 0;
+		for (const FNiagaraEmitterInstanceRef& Emitter : Instance ? Instance->GetEmitters() : TConstArrayView<FNiagaraEmitterInstanceRef>())
+		{
+			Count += Emitter->GetNumParticles();
+		}
+		return Count;
 	}
 }
 
-// The user parameters by the names of what they are set on: in the component's own functions its members Falling and Ground
-// stand for its own.
+// The user parameters by the names of what they are set on: in the component's own functions its member Falling stands for
+// its own.
 namespace DreamCityLeavesFalling = DreamCity::Leaves::Falling;
-namespace DreamCityLeavesGround = DreamCity::Leaves::Ground;
+namespace DreamCityLeavesStirred = DreamCity::Leaves::Stirred;
 
 namespace DreamCity::Leaves
 {
@@ -124,104 +186,22 @@ namespace DreamCity::Leaves
 		return FIntPoint(X - 1, Y - 1);
 	}
 
-	FWindow MakeWindow(const FIntPoint& Cell, const TConstArrayView<const FDreamCityGroundLeavesMap*> Maps)
+	bool GroundAt(const TMap<FIntPoint, FDreamCityGroundLeavesMap>& Maps, const FVector2D& At, float& Gathering, float& Height)
 	{
 		using namespace DreamCity::GroundLeaves;
-		FWindow Window;
-		Window.Cell = Cell;
-		Window.Heights.SetNumZeroed(WindowPixels * WindowPixels);
-		Window.Litter.SetNumZeroed(WindowPixels * WindowPixels);
-		// Its maps, and the heights of all the pixels leaves gather at between them.
-		const FDreamCityGroundLeavesMap* Of[2][2] = {};
-		float Lowest = TNumericLimits<float>::Max();
-		float Highest = TNumericLimits<float>::Lowest();
-		for (const FDreamCityGroundLeavesMap* Map : Maps)
+		const FIntPoint Cell = CellOf(At);
+		const FDreamCityGroundLeavesMap* Map = Maps.Find(Cell);
+		if (!Map || Map->Heights.Num() != Pixels * Pixels || Map->Litter.Num() != Pixels * Pixels)
 		{
-			const FIntPoint At = Map ? Map->Cell - Cell : FIntPoint(-1, -1);
-			if (At.X < 0 || At.Y < 0 || At.X > 1 || At.Y > 1 || Map->Heights.Num() != Pixels * Pixels || Map->Litter.Num() != Pixels * Pixels)
-			{
-				continue;
-			}
-			Of[At.Y][At.X] = Map;
-			for (int32 Pixel = 0; Pixel < Pixels * Pixels; ++Pixel)
-			{
-				if (Map->Litter[Pixel] > 0)
-				{
-					const float Height = Map->HeightAt(Pixel);
-					Lowest = FMath::Min(Lowest, Height);
-					Highest = FMath::Max(Highest, Height);
-				}
-			}
+			return false;
 		}
-		if (Lowest > Highest)
-		{
-			Window.Range = 1.0f;
-			return Window;
-		}
-		// The window's heights a millimetre apart at the finest, as a map's are: its range 65535 of them at the least.
-		Window.Base = Lowest;
-		Window.Range = FMath::Max(Highest - Lowest, 0.1f * 65535.0f);
-		for (int32 CellY = 0; CellY < 2; ++CellY)
-		{
-			for (int32 CellX = 0; CellX < 2; ++CellX)
-			{
-				const FDreamCityGroundLeavesMap* Map = Of[CellY][CellX];
-				if (!Map)
-				{
-					continue;
-				}
-				for (int32 Y = 0; Y < Pixels; ++Y)
-				{
-					for (int32 X = 0; X < Pixels; ++X)
-					{
-						const int32 Pixel = Y * Pixels + X;
-						const uint8 Litter = Map->Litter[Pixel];
-						if (Litter == 0)
-						{
-							continue;
-						}
-						const int32 To = (CellY * Pixels + Y) * WindowPixels + CellX * Pixels + X;
-						const double Height = (Map->HeightAt(Pixel) - Window.Base) / Window.Range;
-						Window.Heights[To] = static_cast<uint16>(FMath::Clamp(FMath::RoundToInt32(Height * 65535.0), 0, 65535));
-						// 0 to 255 for 0 to 2 as 0 to 65535 for the same.
-						Window.Litter[To] = static_cast<uint16>(Litter * 257);
-					}
-				}
-			}
-		}
-		return Window;
-	}
-
-	FString Report(UWorld& World)
-	{
-		TArray<FString> Lines;
-		const float Season = UDreamCityWeatherLibrary::GetSeason(&World);
-		const float Litter = UDreamCityWeatherLibrary::GetLitter(&World);
-		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
-		{
-			const UDreamCityLeavesComponent* Leaves = It->Leaves.Get();
-			if (!Leaves)
-			{
-				continue;
-			}
-			const UDreamCityData* Data = It->City.Get();
-			const FIntPoint Window = Leaves->GroundWindow();
-			int32 Mapped = 0;
-			for (int32 Y = 0; Y < 2 && Data && Window.X != MAX_int32; ++Y)
-			{
-				for (int32 X = 0; X < 2; ++X)
-				{
-					Mapped += Data->FindGroundLeaves(Window + FIntPoint(X, Y)) ? 1 : 0;
-				}
-			}
-			Lines.Add(FString::Printf(TEXT("%s: %d trees, %d within Reach losing their leaves, falling from %d of at most %d; %d leaves lying within %.0f m ")
-				TEXT("(%d held), window (%d, %d), %d of its 4 cells mapped of %d the city has, %d of its pixels gathering, %d maps read, %d being read; ")
-				TEXT("season %.2f, fallen leaves %.2f"),
-				*It->GetName(), Leaves->Trees().Num(), Leaves->TreesLosingLeaves(), Leaves->TreesFalling(), Leaves->TreesNow(), Leaves->GroundLying(),
-				Leaves->GroundRadiusNow() / 100.0f, Leaves->GroundParticles(), Window.X, Window.Y, Mapped, Data ? Data->GroundLeaves.Num() : 0,
-				Leaves->GroundPixelsGathering(), Leaves->GroundMaps().Num(), Leaves->GroundMapsReading(), Season, Litter));
-		}
-		return Lines.IsEmpty() ? FString(TEXT("no city's leaves in the world")) : FString::Join(Lines, TEXT("\n"));
+		const FVector2D Local = At - FVector2D(Cell) * CellSize;
+		const int32 X = FMath::Clamp(FMath::FloorToInt32(Local.X / PixelSize), 0, Pixels - 1);
+		const int32 Y = FMath::Clamp(FMath::FloorToInt32(Local.Y / PixelSize), 0, Pixels - 1);
+		const int32 Pixel = Y * Pixels + X;
+		Gathering = Map->LitterAt(Pixel);
+		Height = Map->HeightAt(Pixel);
+		return true;
 	}
 
 	FDreamCityLeafTree TreeOf(const FVector& Root, const FVector2D& Crown, const FName Kind, const uint64 Identity)
@@ -238,6 +218,186 @@ namespace DreamCity::Leaves
 		Tree.Random = (static_cast<float>(Identity >> 40) + 0.5f) / 16777216.0f;
 		return Tree;
 	}
+
+	void AddStirSource(const UWorld* World, const FName Name, FStirSource Source)
+	{
+		if (!World || !Source)
+		{
+			return;
+		}
+		FWriteScopeLock Write(DreamCityLeavesPrivate::SourcesLock);
+		// Worlds gone are forgotten as another is added.
+		for (auto It = DreamCityLeavesPrivate::Sources().CreateIterator(); It; ++It)
+		{
+			if (!It.Key().ResolveObjectPtr())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		DreamCityLeavesPrivate::Sources().FindOrAdd(TObjectKey<UWorld>(World)).Add(Name, MoveTemp(Source));
+	}
+
+	void RemoveStirSource(const UWorld* World, const FName Name)
+	{
+		if (!World)
+		{
+			return;
+		}
+		FWriteScopeLock Write(DreamCityLeavesPrivate::SourcesLock);
+		if (TMap<FName, FStirSource>* Of = DreamCityLeavesPrivate::Sources().Find(TObjectKey<UWorld>(World)))
+		{
+			Of->Remove(Name);
+			if (Of->IsEmpty())
+			{
+				DreamCityLeavesPrivate::Sources().Remove(TObjectKey<UWorld>(World));
+			}
+		}
+	}
+
+	void StirsNear(const UWorld& World, const FVector& View, const double Radius, TArray<FDreamCityStir>& Out)
+	{
+		// Each source called outside the lock: one may add or remove another as it goes.
+		TArray<FStirSource> Called;
+		{
+			FReadScopeLock Read(DreamCityLeavesPrivate::SourcesLock);
+			if (const TMap<FName, FStirSource>* Of = DreamCityLeavesPrivate::Sources().Find(TObjectKey<UWorld>(&World)))
+			{
+				Of->GenerateValueArray(Called);
+			}
+		}
+		for (const FStirSource& Source : Called)
+		{
+			Source(World, View, Radius, Out);
+		}
+	}
+
+	FStirRules StirRulesNow()
+	{
+		using namespace DreamCityLeavesPrivate;
+		FStirRules Rules;
+		const auto Over = [](float& Value, const TAutoConsoleVariable<float>& Said, const float Scale)
+		{
+			const float Now = Said.GetValueOnGameThread();
+			Value = Now >= 0.0f ? Now * Scale : Value;
+		};
+		const auto OverInt = [](int32& Value, const TAutoConsoleVariable<int32>& Said)
+		{
+			const int32 Now = Said.GetValueOnGameThread();
+			Value = Now >= 0 ? Now : Value;
+		};
+		Over(Rules.GustThreshold, CVarGustThreshold, 1.0f);
+		Over(Rules.GustMinSpeed, CVarGustMinSpeed, 100.0f);
+		OverInt(Rules.GustPlacesAtOnce, CVarGustPlaces);
+		Over(Rules.GustRate, CVarGustRate, 1.0f);
+		Over(Rules.PlaceCooldown, CVarPlaceCooldown, 1.0f);
+		Over(Rules.PlaceDistance, CVarPlaceDistance, 100.0f);
+		Over(Rules.VehicleMinSpeed, CVarVehicleMinSpeed, 100.0f / 3.6f);
+		Over(Rules.VehicleCooldown, CVarVehicleCooldown, 1.0f);
+		Over(Rules.PersonCooldown, CVarPersonCooldown, 1.0f);
+		OverInt(Rules.GustLeaves, CVarGustLeaves);
+		OverInt(Rules.VehicleLeaves, CVarVehicleLeaves);
+		OverInt(Rules.PersonLeaves, CVarPersonLeaves);
+		return Rules;
+	}
+
+	int32 GustPlaces(const float Gust, const float WasGust, const float WindSpeed, const float DeltaTime, float& Carry, const FStirRules& Rules)
+	{
+		if (WindSpeed < Rules.GustMinSpeed || Gust < Rules.GustThreshold)
+		{
+			Carry = 0.0f;
+			return 0;
+		}
+		// As it rises over the threshold, at once; while it stays over, now and then.
+		if (WasGust < Rules.GustThreshold)
+		{
+			Carry = 0.0f;
+			return FMath::Max(Rules.GustPlacesAtOnce, 0);
+		}
+		Carry += FMath::Max(Rules.GustRate, 0.0f) * FMath::Max(DeltaTime, 0.0f);
+		const int32 Places = FMath::FloorToInt32(Carry);
+		Carry -= static_cast<float>(Places);
+		return Places;
+	}
+
+	bool LetStir(const FDreamCityStir& Stir, const double Now, const TConstArrayView<FStirred> Lately, const FStirRules& Rules)
+	{
+		const bool bKeyed = Stir.Kind == EDreamCityStirKind::Vehicle || Stir.Kind == EDreamCityStirKind::Person;
+		if (Stir.Kind == EDreamCityStirKind::Vehicle && Stir.Velocity.Size2D() < Rules.VehicleMinSpeed)
+		{
+			return false;
+		}
+		const double Cooldown = Stir.Kind == EDreamCityStirKind::Vehicle ? Rules.VehicleCooldown : Rules.PersonCooldown;
+		const double DistanceSquared = FMath::Square(static_cast<double>(Rules.PlaceDistance));
+		for (const FStirred& Each : Lately)
+		{
+			if (bKeyed)
+			{
+				// The same vehicle or person, again too soon.
+				if (Each.Kind == Stir.Kind && Each.Key == Stir.Key && Now - Each.When < Cooldown)
+				{
+					return false;
+				}
+			}
+			// A place stirred lately, by a gust or anything else that is no vehicle or person.
+			else if (Each.Kind != EDreamCityStirKind::Vehicle && Each.Kind != EDreamCityStirKind::Person && Now - Each.When < Rules.PlaceCooldown
+				&& FVector::DistSquaredXY(Each.At, Stir.At) < DistanceSquared)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	float StirLeaves(const FDreamCityStir& Stir, const float Gathering, const float Litter, const float Snow, const int32 PerPlace, const FStirRules& Rules)
+	{
+		if (Gathering <= 0.0f || Litter <= 0.0f || PerPlace <= 0)
+		{
+			return 0.0f;
+		}
+		const int32 Most = Stir.Kind == EDreamCityStirKind::Vehicle ? Rules.VehicleLeaves : (Stir.Kind == EDreamCityStirKind::Person ? Rules.PersonLeaves : Rules.GustLeaves);
+		const float Leaves = static_cast<float>(FMath::Max(Most, 0)) * FMath::Clamp(Stir.Strength, 0.0f, 1.0f) * FMath::Clamp(Gathering, 0.0f, 2.0f)
+			* FMath::Clamp(Litter, 0.0f, 1.0f) * (1.0f - FMath::Clamp(Snow, 0.0f, 1.0f));
+		return FMath::Min(Leaves, static_cast<float>(PerPlace));
+	}
+
+	TArray<int32> WithinBudget(const TConstArrayView<FVector> At, const FVector& View, const int32 Places)
+	{
+		TArray<int32> Order;
+		for (int32 Index = 0; Index < At.Num(); ++Index)
+		{
+			Order.Add(Index);
+		}
+		// The nearest first, the farthest left out.
+		Order.StableSort([&At, &View](const int32 A, const int32 B) { return FVector::DistSquared(At[A], View) < FVector::DistSquared(At[B], View); });
+		Order.SetNum(FMath::Clamp(Places, 0, Order.Num()));
+		return Order;
+	}
+
+	FString Report(UWorld& World)
+	{
+		TArray<FString> Lines;
+		const float Season = UDreamCityWeatherLibrary::GetSeason(&World);
+		const float Litter = UDreamCityWeatherLibrary::GetLitter(&World);
+		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
+		{
+			const UDreamCityLeavesComponent* Leaves = It->Leaves.Get();
+			if (!Leaves)
+			{
+				continue;
+			}
+			const int32 Gusts = Leaves->StirredLately(EDreamCityStirKind::Gust);
+			const int32 Vehicles = Leaves->StirredLately(EDreamCityStirKind::Vehicle);
+			const int32 People = Leaves->StirredLately(EDreamCityStirKind::Person);
+			const int32 Others = Leaves->StirredLately(EDreamCityStirKind::Other);
+			Lines.Add(FString::Printf(TEXT("%s: %d trees, %d within Reach losing their leaves, falling from %d of at most %d; ")
+				TEXT("stirred up in the last second at %d places (gusts %d, vehicles %d, people %d, others %d), %d stirring of at most %d, holding %d leaves, %d a place at most, within %.0f m; ")
+				TEXT("%d of the ground's maps read, %d being read; season %.2f, fallen leaves %.2f"),
+				*It->GetName(), Leaves->Trees().Num(), Leaves->TreesLosingLeaves(), Leaves->TreesFalling(), Leaves->TreesNow(),
+				Gusts + Vehicles + People + Others, Gusts, Vehicles, People, Others, Leaves->Stirring(), Leaves->StirPlacesNow(), Leaves->StirredLeavesHeld(),
+				Leaves->StirLeavesNow(), Leaves->StirRadiusNow() / 100.0f, Leaves->GroundMaps().Num(), Leaves->GroundMapsReading(), Season, Litter));
+		}
+		return Lines.IsEmpty() ? FString(TEXT("no city's leaves in the world")) : FString::Join(Lines, TEXT("\n"));
+	}
 }
 
 UDreamCityLeavesComponent::UDreamCityLeavesComponent()
@@ -246,7 +406,7 @@ UDreamCityLeavesComponent::UDreamCityLeavesComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	bTickInEditor = true;
 	FallingLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityFallingLeaves.NS_DreamCityFallingLeaves")));
-	GroundLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityGroundLeaves.NS_DreamCityGroundLeaves")));
+	StirredLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityStirredLeaves.NS_DreamCityStirredLeaves")));
 }
 
 int32 UDreamCityLeavesComponent::TreesNow() const
@@ -257,28 +417,42 @@ int32 UDreamCityLeavesComponent::TreesNow() const
 	return FMath::Clamp(Console >= 0 ? Console : Own, 0, 32);
 }
 
-int32 UDreamCityLeavesComponent::GroundBudgetNow() const
+int32 UDreamCityLeavesComponent::StirPlacesNow() const
 {
-	static constexpr int32 ByQuality[] = {0, 1500, 4000, 8000, 8000};
-	const int32 Console = DreamCityLeavesPrivate::CVarGround.GetValueOnGameThread();
-	const int32 Own = GroundBudget >= 0 ? GroundBudget : ByQuality[DreamCityLeavesPrivate::EffectsQuality()];
-	return FMath::Max(Console >= 0 ? Console : Own, 0);
+	static constexpr int32 ByQuality[] = {0, 4, 8, 16, 16};
+	const int32 Console = DreamCityLeavesPrivate::CVarStir.GetValueOnGameThread();
+	const int32 Own = StirPlaces >= 0 ? StirPlaces : ByQuality[DreamCityLeavesPrivate::EffectsQuality()];
+	return FMath::Clamp(Console >= 0 ? Console : Own, 0, 64);
 }
 
-float UDreamCityLeavesComponent::GroundRadiusNow() const
+int32 UDreamCityLeavesComponent::StirLeavesNow() const
 {
-	static constexpr float ByQuality[] = {1200.0f, 1200.0f, 2000.0f, 3000.0f, 3000.0f};
-	return GroundRadius >= 0.0f ? GroundRadius : ByQuality[DreamCityLeavesPrivate::EffectsQuality()];
+	static constexpr int32 ByQuality[] = {0, 12, 20, 30, 30};
+	return FMath::Clamp(StirLeavesAtOnce >= 0 ? StirLeavesAtOnce : ByQuality[DreamCityLeavesPrivate::EffectsQuality()], 0, 64);
 }
 
-int32 UDreamCityLeavesComponent::GroundParticles() const
+float UDreamCityLeavesComponent::StirRadiusNow() const
 {
-	const FNiagaraSystemInstanceControllerConstPtr Controller = Ground ? Ground->GetSystemInstanceController() : nullptr;
-	const FNiagaraSystemInstance* Instance = Controller.IsValid() ? Controller->GetSystemInstance_Unsafe() : nullptr;
+	static constexpr float ByQuality[] = {1500.0f, 1500.0f, 2000.0f, 3000.0f, 3000.0f};
+	return StirRadius >= 0.0f ? StirRadius : ByQuality[DreamCityLeavesPrivate::EffectsQuality()];
+}
+
+int32 UDreamCityLeavesComponent::StirredLately(const EDreamCityStirKind Kind) const
+{
+	return StirredLastSecond.FilterByPredicate([this, Kind](const DreamCity::Leaves::FStirred& Each) { return Each.Kind == Kind && StirClock - Each.When <= 1.0; }).Num();
+}
+
+int32 UDreamCityLeavesComponent::Stirring() const
+{
+	return StirPool.FilterByPredicate([](const UNiagaraComponent* System) { return System && System->IsActive(); }).Num();
+}
+
+int32 UDreamCityLeavesComponent::StirredLeavesHeld() const
+{
 	int32 Count = 0;
-	for (const FNiagaraEmitterInstanceRef& Emitter : Instance ? Instance->GetEmitters() : TConstArrayView<FNiagaraEmitterInstanceRef>())
+	for (const UNiagaraComponent* System : StirPool)
 	{
-		Count += Emitter->GetNumParticles();
+		Count += DreamCityLeavesPrivate::LeavesOf(System);
 	}
 	return Count;
 }
@@ -361,13 +535,10 @@ void UDreamCityLeavesComponent::Refresh(const FVector& View, const FVector& Faci
 		return;
 	}
 	bRefreshed = true;
-	// The one truth is the collection: whatever sets the season or the weather sets it there.
+	// The one truth is the collection: whatever sets the season sets it there.
 	const float Season = UDreamCityWeatherLibrary::GetSeason(this);
-	const float Litter = UDreamCityWeatherLibrary::GetLitter(this);
-	const FDreamCityWeather Weather = UDreamCityWeatherLibrary::GetWeather(this);
 	ReadTrees();
 	FallFrom(View, Facing, Season);
-	LieOnGround(View, Litter, Weather.Snow);
 }
 
 void UDreamCityLeavesComponent::FallFrom(const FVector& View, const FVector& Facing, const float Season)
@@ -467,14 +638,12 @@ void UDreamCityLeavesComponent::FallFrom(const FVector& View, const FVector& Fac
 	Falling = Picked.Num();
 }
 
-bool UDreamCityLeavesComponent::ReadAround(UDreamCityData& Data, const FIntPoint& Cell)
+void UDreamCityLeavesComponent::ReadAround(UDreamCityData& Data, const FIntPoint& Cell)
 {
 	using DreamCityLeavesPrivate::InBox;
-	using DreamCityLeavesPrivate::InWindow;
 	// The window's 2 by 2 and a ring round it: those it moves to next, read ahead.
 	const FIntPoint Min = Cell - FIntPoint(1, 1);
 	const FIntPoint Max = Cell + FIntPoint(2, 2);
-	bool bWindowRead = false;
 	for (auto It = MapsRead.CreateIterator(); It; ++It)
 	{
 		if (!InBox(It.Key(), Min, Max))
@@ -501,7 +670,6 @@ bool UDreamCityLeavesComponent::ReadAround(UDreamCityData& Data, const FIntPoint
 				Map.Base = Kept->Base;
 				Map.Step = Kept->Step;
 				MapsRead.Add(It.Key(), MoveTemp(Map));
-				bWindowRead |= InWindow(It.Key(), Cell);
 			}
 			It.RemoveCurrent();
 		}
@@ -535,7 +703,6 @@ bool UDreamCityLeavesComponent::ReadAround(UDreamCityData& Data, const FIntPoint
 				if (Data.ReadGroundLeaves(Each, Map))
 				{
 					MapsRead.Add(Each, MoveTemp(Map));
-					bWindowRead |= InWindow(Each, Cell);
 				}
 				continue;
 			}
@@ -544,27 +711,36 @@ bool UDreamCityLeavesComponent::ReadAround(UDreamCityData& Data, const FIntPoint
 			Reading.Add(Each, MoveTemp(Read));
 		}
 	}
-	return bWindowRead;
 }
 
-void UDreamCityLeavesComponent::StopGround()
-{
-	if (Ground && Ground->IsActive())
-	{
-		Ground->DeactivateImmediate();
-	}
-	Lying = 0;
-}
-
-void UDreamCityLeavesComponent::LieOnGround(const FVector& View, const float Litter, const float Snow)
+void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime)
 {
 	using namespace DreamCity::Leaves;
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	StirClock += FMath::Max(DeltaTime, 0.0f);
+	const FStirRules Rules = StirRulesNow();
+	// What stirred is kept as long as it may hold another back, and a second for the report.
+	const double Keep = FMath::Max(FMath::Max(Rules.PlaceCooldown, FMath::Max(Rules.VehicleCooldown, Rules.PersonCooldown)), 1.0f);
+	Lately.RemoveAll([this, Keep](const FStirred& Each) { return StirClock - Each.When > Keep; });
+	StirredLastSecond.RemoveAll([this](const FStirred& Each) { return StirClock - Each.When > 1.0; });
+
+	// Nothing to stir without leaves lying, places to stir them at or the ground's maps to say where they gather.
 	UDreamCityData* Data = City();
-	const int32 Budget = GroundBudgetNow();
-	UNiagaraSystem* Asset = Budget > 0 && Litter > 0.001f && Data && !Data->GroundLeaves.IsEmpty() ? Load(GroundLeaves, bGroundTried) : nullptr;
+	const int32 Places = StirPlacesNow();
+	const int32 PerPlace = StirLeavesNow();
+	const float Litter = UDreamCityWeatherLibrary::GetLitter(this);
+	const float Snow = UDreamCityWeatherLibrary::GetWeather(this).Snow;
+	const FDreamCityWindSample Wind = DreamCity::Wind::At(World, View);
+	const float GustBefore = WasGust;
+	WasGust = Wind.Gust;
+	UNiagaraSystem* Asset = Places > 0 && PerPlace > 0 && Litter > 0.001f && Data && !Data->GroundLeaves.IsEmpty() ? Load(StirredLeaves, bStirredTried) : nullptr;
 	if (!Asset)
 	{
-		StopGround();
+		GustCarry = 0.0f;
 		return;
 	}
 	if (Data != MapsOf.Get())
@@ -572,98 +748,144 @@ void UDreamCityLeavesComponent::LieOnGround(const FVector& View, const float Lit
 		// Another city's maps, or none read yet: reads of the last let go as they finish.
 		MapsOf = Data;
 		MapsRead.Reset();
-		bWindowMade = false;
 	}
 	const FTransform& CitySpace = GetOwner() ? GetOwner()->GetActorTransform() : FTransform::Identity;
-	const FIntPoint Cell = WindowOf(CitySpace.InverseTransformPosition(View));
-	if (Cell != WindowCell)
+	WindowCell = WindowOf(CitySpace.InverseTransformPosition(View));
+	ReadAround(*Data, WindowCell);
+	const double Radius = StirRadiusNow();
+
+	// A gust: places round the view where leaves gather and none was stirred lately, flung along the wind.
+	TArray<FDreamCityStir> Stirs;
+	const int32 Gusting = GustPlaces(Wind.Gust, GustBefore, static_cast<float>(Wind.Velocity.Size2D()), DeltaTime, GustCarry, Rules);
+	for (int32 Place = 0; Place < Gusting; ++Place)
 	{
-		WindowCell = Cell;
-		bWindowMade = false;
-	}
-	if (ReadAround(*Data, Cell))
-	{
-		bWindowMade = false;
-	}
-	if (!bWindowMade || !WindowTexture)
-	{
-		TArray<const FDreamCityGroundLeavesMap*> Maps;
-		for (int32 Y = 0; Y < 2; ++Y)
+		for (int32 Try = 0; Try < 8; ++Try)
 		{
-			for (int32 X = 0; X < 2; ++X)
+			const double Angle = FMath::FRand() * UE_TWO_PI;
+			const double Away = Radius * FMath::Sqrt(FMath::FRand());
+			FDreamCityStir Gust;
+			Gust.At = View + FVector(FMath::Cos(Angle) * Away, FMath::Sin(Angle) * Away, 0.0);
+			Gust.Velocity = Wind.Velocity;
+			Gust.Strength = Wind.Gust;
+			Gust.Kind = EDreamCityStirKind::Gust;
+			float Gathering = 0.0f;
+			float Height = 0.0f;
+			if (GroundAt(MapsRead, FVector2D(CitySpace.InverseTransformPosition(Gust.At)), Gathering, Height) && Gathering > 0.0f
+				&& LetStir(Gust, StirClock, Lately, Rules) && !Stirs.ContainsByPredicate([&Gust, &Rules](const FDreamCityStir& Each)
+					{ return FVector::DistSquaredXY(Each.At, Gust.At) < FMath::Square(static_cast<double>(Rules.PlaceDistance)); }))
 			{
-				if (const FDreamCityGroundLeavesMap* Map = MapsRead.Find(Cell + FIntPoint(X, Y)))
+				Stirs.Add(Gust);
+				break;
+			}
+		}
+	}
+	// What the world's sources say: its traffic, its crowd, another plugin's.
+	StirsNear(*World, View, Radius, Stirs);
+
+	// Each let through by the rules, where leaves gather, as many as gather there; a vehicle's behind it, on the side more
+	// gather -- the gutter's.
+	struct FCandidate
+	{
+		FDreamCityStir Stir;
+		FVector Flung = FVector::ZeroVector;
+		float Ground = 0.0f;
+		int32 Count = 0;
+	};
+	TArray<FCandidate> Candidates;
+	for (const FDreamCityStir& Each : Stirs)
+	{
+		if (!LetStir(Each, StirClock, Lately, Rules))
+		{
+			continue;
+		}
+		FCandidate Candidate;
+		Candidate.Stir = Each;
+		Candidate.Flung = Each.Velocity * DreamCityLeavesPrivate::FlungOf(Each.Kind);
+		float Gathering = 0.0f;
+		float Height = 0.0f;
+		bool bGround = false;
+		if (Each.Kind == EDreamCityStirKind::Vehicle)
+		{
+			const FVector Along = Each.Velocity.GetSafeNormal2D();
+			const FVector Side(-Along.Y, Along.X, 0.0);
+			for (const double Way : { -1.0, 1.0 })
+			{
+				const FVector At = Each.At - Along * DreamCityLeavesPrivate::VehicleBehind + Side * (Way * DreamCityLeavesPrivate::VehicleSide);
+				float Here = 0.0f;
+				float HereHeight = 0.0f;
+				if (GroundAt(MapsRead, FVector2D(CitySpace.InverseTransformPosition(At)), Here, HereHeight) && Here > Gathering)
 				{
-					Maps.Add(Map);
+					Gathering = Here;
+					Height = HereHeight;
+					bGround = true;
+					Candidate.Stir.At = At;
+					// Out from under it, as well as after it.
+					Candidate.Flung += Side * (Way * Each.Velocity.Size2D() * 0.1);
 				}
 			}
 		}
-		const FWindow Window = MakeWindow(Cell, Maps);
-		if (!WindowTexture)
+		else
 		{
-			WindowTexture = UTexture2D::CreateTransient(WindowPixels, WindowPixels, PF_G16R16);
-			if (!WindowTexture)
+			bGround = GroundAt(MapsRead, FVector2D(CitySpace.InverseTransformPosition(Each.At)), Gathering, Height);
+		}
+		// A vehicle or a person has tried, whether or not any leaves rise: it tries again only after its cooldown. A place is
+		// taken once it is stirred (below).
+		if (Each.Kind == EDreamCityStirKind::Vehicle || Each.Kind == EDreamCityStirKind::Person)
+		{
+			Lately.Add({ Candidate.Stir.At, Each.Key, Each.Kind, StirClock });
+		}
+		const float Leaves = bGround ? StirLeaves(Each, Gathering, Litter, Snow, PerPlace, Rules) : 0.0f;
+		Candidate.Count = FMath::FloorToInt32(Leaves) + (FMath::FRand() < FMath::Frac(Leaves) ? 1 : 0);
+		if (Candidate.Count <= 0 || FVector::DistSquaredXY(Candidate.Stir.At, View) > FMath::Square(Radius))
+		{
+			continue;
+		}
+		Candidate.Ground = Height + static_cast<float>(CitySpace.GetLocation().Z);
+		Candidates.Add(Candidate);
+	}
+
+	// As many as there are places free, the nearest first; each at a system done stirring, or one made.
+	TArray<FVector> At;
+	for (const FCandidate& Candidate : Candidates)
+	{
+		At.Add(Candidate.Stir.At);
+	}
+	for (const int32 Index : WithinBudget(At, View, Places - Stirring()))
+	{
+		const FCandidate& Candidate = Candidates[Index];
+		UNiagaraComponent* System = nullptr;
+		for (UNiagaraComponent* Each : StirPool)
+		{
+			if (Each && !Each->IsActive())
 			{
-				StopGround();
-				return;
+				System = Each;
+				break;
 			}
-			WindowTexture->Filter = TF_Nearest;
-			WindowTexture->AddressX = TA_Clamp;
-			WindowTexture->AddressY = TA_Clamp;
-			WindowTexture->SRGB = false;
-			WindowTexture->UpdateResource();
 		}
-		// Its first channel each pixel's height, its second how many leaves gather there.
-		uint32* Texels = new uint32[WindowPixels * WindowPixels];
-		for (int32 Pixel = 0; Pixel < WindowPixels * WindowPixels; ++Pixel)
+		if (!System)
 		{
-			Texels[Pixel] = static_cast<uint32>(Window.Heights[Pixel]) | (static_cast<uint32>(Window.Litter[Pixel]) << 16);
+			System = StirPool.Add_GetRef(MakeSystem(Asset));
 		}
-		FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(0, 0, 0, 0, WindowPixels, WindowPixels);
-		WindowTexture->UpdateTextureRegions(0, 1, Region, WindowPixels * sizeof(uint32), sizeof(uint32), reinterpret_cast<uint8*>(Texels),
-			[](uint8* Copied, const FUpdateTextureRegion2D* Regions)
-			{
-				delete[] reinterpret_cast<uint32*>(Copied);
-				delete Regions;
-			});
-		const FVector Corner = CitySpace.TransformPosition(FVector(FVector2D(Cell) * DreamCity::GroundLeaves::CellSize, 0.0));
-		WindowOrigin = FVector2D(Corner);
-		WindowBase = Window.Base + static_cast<float>(CitySpace.GetLocation().Z);
-		WindowRange = Window.Range;
-		WindowGathering = Window.Litter.FilterByPredicate([](const uint16 Litter) { return Litter > 0; }).Num();
-		bWindowMade = true;
+		if (System->GetAsset() != Asset)
+		{
+			System->SetAsset(Asset);
+		}
+		const FVector Ground(Candidate.Stir.At.X, Candidate.Stir.At.Y, Candidate.Ground);
+		const FDreamCityWindSample There = DreamCity::Wind::At(World, Ground);
+		System->SetWorldLocation(Ground);
+		System->SetVariableInt(DreamCityLeavesStirred::Count, Candidate.Count);
+		System->SetVariableVec3(DreamCityLeavesStirred::Direction, Candidate.Flung);
+		System->SetVariableFloat(DreamCityLeavesStirred::Strength, FMath::Clamp(Candidate.Stir.Strength, 0.0f, 1.0f));
+		System->SetVariableFloat(DreamCityLeavesStirred::Ground, Candidate.Ground);
+		System->SetVariableVec3(DreamCityLeavesStirred::Wind, There.Velocity);
+		System->SetVariableFloat(DreamCityLeavesStirred::Gust, There.Gust);
+		System->Activate(true);
+		StirredLastSecond.Add({ Candidate.Stir.At, Candidate.Stir.Key, Candidate.Stir.Kind, StirClock });
+		if (Candidate.Stir.Kind != EDreamCityStirKind::Vehicle && Candidate.Stir.Kind != EDreamCityStirKind::Person)
+		{
+			Lately.Add({ Candidate.Stir.At, Candidate.Stir.Key, Candidate.Stir.Kind, StirClock });
+		}
 	}
-	if (!Ground)
-	{
-		Ground = MakeSystem(Asset);
-	}
-	if (Ground->GetAsset() != Asset)
-	{
-		Ground->SetAsset(Asset);
-	}
-	// The leaves are all laid at once, as many as the budget: a budget changed lays them again.
-	const bool bLaidAgain = BudgetSet != Budget;
-	BudgetSet = Budget;
-	Ground->SetWorldLocation(View);
-	Ground->SetVariableInt(DreamCityLeavesGround::Budget, Budget);
-	Ground->SetVariableFloat(DreamCityLeavesGround::Radius, GroundRadiusNow());
-	// A texture's data interface takes its texture so: SetVariableTexture sets a texture object, which it does not read.
-	UNiagaraFunctionLibrary::SetTextureObject(Ground, DreamCityLeavesGround::Map.ToString(), WindowTexture);
-	Ground->SetVariableVec2(DreamCityLeavesGround::MapOrigin, WindowOrigin);
-	Ground->SetVariableFloat(DreamCityLeavesGround::MapSize, static_cast<float>(WindowPixels * DreamCity::GroundLeaves::PixelSize));
-	Ground->SetVariableFloat(DreamCityLeavesGround::MapBase, WindowBase);
-	Ground->SetVariableFloat(DreamCityLeavesGround::MapRange, WindowRange);
-	Ground->SetVariableFloat(DreamCityLeavesGround::Litter, Litter);
-	Ground->SetVariableFloat(DreamCityLeavesGround::Snow, Snow);
-	if (!Ground->IsActive())
-	{
-		Ground->Activate(true);
-	}
-	else if (bLaidAgain)
-	{
-		Ground->ReinitializeSystem();
-	}
-	Lying = Budget;
 }
 
 void UDreamCityLeavesComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -688,10 +910,11 @@ void UDreamCityLeavesComponent::TickComponent(const float DeltaTime, const ELeve
 	{
 		View = World->ViewLocationsRenderedLastFrame[0];
 	}
-	// The ground's leaves lie round the view as it moves; the rest moves on as often as Interval says.
-	if (Ground && Ground->IsActive())
+	SinceStir += DeltaTime;
+	if (SinceStir >= StirInterval)
 	{
-		Ground->SetWorldLocation(View);
+		Stir(View, SinceStir);
+		SinceStir = 0.0f;
 	}
 	SinceRefresh += DeltaTime;
 	if (SinceRefresh < Interval && bRefreshed)
@@ -706,7 +929,7 @@ void UDreamCityLeavesComponent::OnRegister()
 {
 	Super::OnRegister();
 	bFallingTried = false;
-	bGroundTried = false;
+	bStirredTried = false;
 }
 
 void UDreamCityLeavesComponent::OnUnregister()
@@ -718,13 +941,16 @@ void UDreamCityLeavesComponent::OnUnregister()
 			System->DestroyComponent();
 		}
 	}
+	for (UNiagaraComponent* System : StirPool)
+	{
+		if (System)
+		{
+			System->DestroyComponent();
+		}
+	}
 	Pool.Reset();
 	PoolTree.Reset();
-	if (Ground)
-	{
-		Ground->DestroyComponent();
-		Ground = nullptr;
-	}
+	StirPool.Reset();
 	// Reads still going are waited for: they write into their buffers.
 	for (TPair<FIntPoint, TUniquePtr<FReading>>& Read : Reading)
 	{
@@ -735,14 +961,17 @@ void UDreamCityLeavesComponent::OnUnregister()
 	MapsRead.Reset();
 	MapsOf.Reset();
 	WindowCell = FIntPoint(MAX_int32, MAX_int32);
-	bWindowMade = false;
-	BudgetSet = -1;
+	Lately.Reset();
+	StirredLastSecond.Reset();
+	WasGust = 0.0f;
+	GustCarry = 0.0f;
+	StirClock = 0.0;
 	Falling = 0;
 	Losing = 0;
-	Lying = 0;
 	TreesOf.Reset();
 	PointsRead = 0;
 	TreesRead.Reset();
 	bRefreshed = false;
+	SinceStir = 0.0f;
 	Super::OnUnregister();
 }

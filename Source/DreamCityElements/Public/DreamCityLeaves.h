@@ -13,12 +13,12 @@
 class UDreamCityData;
 class UNiagaraComponent;
 class UNiagaraSystem;
-class UTexture2D;
 
 // A city's fallen leaves as leaves of their own near the camera (Environment.md, Fallen leaves near): falling from the trees
-// nearest it in their season, and lying on its ground round it where the bake's maps say they gather, the materials drawing
-// them on to the distance. What each is drawn with is a Niagara system of the plugin's (/DreamCity/FX), made from DreamFX's
-// text; DreamCity needs Niagara alone to draw them.
+// nearest it in their season, and stirred up from its ground where something stirs them -- a gust, a vehicle going by, a
+// person walking -- whirling, carried a little way and falling again, the ground's material drawing those that lie still.
+// What each is drawn with is a Niagara system of the plugin's (/DreamCity/FX), made from DreamFX's text; DreamCity needs
+// Niagara alone to draw them.
 
 /** A tree the leaves fall from: where it stands, its crown, its kind's look and its own random. */
 struct FDreamCityLeafTree
@@ -29,6 +29,27 @@ struct FDreamCityLeafTree
 	const FDreamCitySeasonLook* Look = nullptr;
 	/** 0 to 1, from its identity: where in its kind's spread of seasons it turns. */
 	float Random = 0.5f;
+};
+
+/** What stirs fallen leaves up: a gust, a vehicle going by, a person walking, or anything else a source says. */
+enum class EDreamCityStirKind : uint8
+{
+	Gust,
+	Vehicle,
+	Person,
+	Other,
+};
+
+/** Something stirring the fallen leaves at a point: where, in the world; the way it stirs them and how fast, cm/s, the world's;
+ *  how hard, 0 to 1; what it is; and what stirs, a vehicle or a person, so that the same one stirs again only after its
+ *  kind's cooldown. */
+struct FDreamCityStir
+{
+	FVector At = FVector::ZeroVector;
+	FVector Velocity = FVector::ZeroVector;
+	float Strength = 1.0f;
+	EDreamCityStirKind Kind = EDreamCityStirKind::Other;
+	uint64 Key = 0;
 };
 
 namespace DreamCity::Leaves
@@ -47,20 +68,16 @@ namespace DreamCity::Leaves
 		inline const FName Ground(TEXT("Ground"));
 	}
 
-	/** The leaves on the ground: how many at most and how far round the view (cm); the window of the ground's maps -- the
-	 *  texture, its smallest corner (cm, the world's), its side (cm), and the heights its first channel's 0 and 1 stand for
-	 *  (cm, the world's, Base and Base plus Range) -- and how many fallen leaves lie and how much snow. */
-	namespace Ground
+	/** Leaves stirred up at a point, all at once: how many, the way they are flung and how fast (cm/s, the world's), how hard,
+	 *  the height of the ground they lie on (cm, the world's), and the wind there (cm/s) and how gusty. */
+	namespace Stirred
 	{
-		inline const FName Budget(TEXT("Budget"));
-		inline const FName Radius(TEXT("Radius"));
-		inline const FName Map(TEXT("Map"));
-		inline const FName MapOrigin(TEXT("MapOrigin"));
-		inline const FName MapSize(TEXT("MapSize"));
-		inline const FName MapBase(TEXT("MapBase"));
-		inline const FName MapRange(TEXT("MapRange"));
-		inline const FName Litter(TEXT("Litter"));
-		inline const FName Snow(TEXT("Snow"));
+		inline const FName Count(TEXT("Count"));
+		inline const FName Direction(TEXT("Direction"));
+		inline const FName Strength(TEXT("Strength"));
+		inline const FName Ground(TEXT("Ground"));
+		inline const FName Wind(TEXT("Wind"));
+		inline const FName Gust(TEXT("Gust"));
 	}
 
 	/** How fast a kind loses its leaves at its fastest, its leaves a season: its whole crown over the middle half of a season,
@@ -84,35 +101,87 @@ namespace DreamCity::Leaves
 	DREAMCITYELEMENTS_API TArray<int32> Pick(TConstArrayView<FDreamCityLeafTree> Trees, TConstArrayView<float> Rates, const FVector& View,
 		const FVector& Facing, int32 Count, double Reach, double Behind);
 
-	/** The ground's maps' window round View: the smallest of the 2 by 2 cells round the cells' corner nearest it, so the ground
-	 *  within half a cell of View every way is in it. */
+	/** The ground's maps round View the leaves read: the smallest of the 2 by 2 cells round the cells' corner nearest it, so
+	 *  the ground within half a cell of View every way is in them, a ring of cells round them read ahead. */
 	DREAMCITYELEMENTS_API FIntPoint WindowOf(const FVector& View);
 
-	/** A window's pixels a side: 2 by 2 cells. */
-	inline constexpr int32 WindowPixels = 2 * DreamCity::GroundLeaves::Pixels;
-
-	/** A window of the ground's maps as its leaves read it, row by row from its smallest corner, X fastest: each pixel's height
-	 *  between Base and Base plus Range as 0 to 65535, and how many leaves gather there, 0 to 2 as 0 to 65535. A cell with no
-	 *  map gathers none; where none gather, its height is 0. */
-	struct FWindow
-	{
-		FIntPoint Cell = FIntPoint::ZeroValue;
-		float Base = 0.0f;
-		float Range = 0.0f;
-		TArray<uint16> Heights;
-		TArray<uint16> Litter;
-	};
-
-	/** The window of the 2 by 2 cells from Cell, of Maps: those of its cells among them, in any order; the rest gather none. */
-	DREAMCITYELEMENTS_API FWindow MakeWindow(const FIntPoint& Cell, TConstArrayView<const FDreamCityGroundLeavesMap*> Maps);
+	/** How many leaves gather at a point of the ground, 0 to 2, and how high the ground is there, cm -- of the map of its cell
+	 *  among Maps, in the city's space; false, and nothing set, where there is none. */
+	DREAMCITYELEMENTS_API bool GroundAt(const TMap<FIntPoint, FDreamCityGroundLeavesMap>& Maps, const FVector2D& At, float& Gathering, float& Height);
 
 	/** A tree of a point the bake marks one (DreamCity::PointTags::Tree): its kind's look, or Deciduous's for a kind the
 	 *  library has none of, and its random from its identity. */
 	DREAMCITYELEMENTS_API FDreamCityLeafTree TreeOf(const FVector& Root, const FVector2D& Crown, FName Kind, uint64 Identity);
 
+	/** What stirs the fallen leaves near a view: called with the world, the view and how far round it, adding to Out what stirs
+	 *  there now. */
+	using FStirSource = TFunction<void(const UWorld&, const FVector& View, double Radius, TArray<FDreamCityStir>& Out)>;
+
+	/** A source of what stirs the leaves in World, by Name: a city's traffic and crowd each add theirs as they are registered
+	 *  and remove them as they go; another plugin's -- a whirlwind, a blast -- the same way. Adding one by a name already
+	 *  added puts it in that one's place. */
+	DREAMCITYELEMENTS_API void AddStirSource(const UWorld* World, FName Name, FStirSource Source);
+	DREAMCITYELEMENTS_API void RemoveStirSource(const UWorld* World, FName Name);
+
+	/** What all of World's sources say stirs within Radius of View now. */
+	DREAMCITYELEMENTS_API void StirsNear(const UWorld& World, const FVector& View, double Radius, TArray<FDreamCityStir>& Out);
+
+	/** When and how much the leaves are stirred: as the console says (DreamCity.Leaves.Stir.*), these numbers unless it does. A
+	 *  gust stirs once it rises over GustThreshold where the wind is at least GustMinSpeed (cm/s): GustPlacesAtOnce places as
+	 *  it does, and GustRate a second while it stays over; a place stirred is not stirred again within PlaceCooldown seconds
+	 *  and PlaceDistance cm. A vehicle stirs going at least VehicleMinSpeed (cm/s), each once in VehicleCooldown seconds; a
+	 *  person once in PersonCooldown. Each stirs at most so many leaves at once, its kind's, as many as gather there say. */
+	struct FStirRules
+	{
+		float GustThreshold = 0.45f;
+		float GustMinSpeed = 300.0f;
+		int32 GustPlacesAtOnce = 3;
+		float GustRate = 1.0f;
+		float PlaceCooldown = 2.0f;
+		float PlaceDistance = 300.0f;
+		float VehicleMinSpeed = 1500.0f / 3.6f;
+		float VehicleCooldown = 0.5f;
+		float PersonCooldown = 1.0f;
+		int32 GustLeaves = 30;
+		int32 VehicleLeaves = 20;
+		int32 PersonLeaves = 3;
+	};
+
+	/** The rules, the console's over these where it says. */
+	DREAMCITYELEMENTS_API FStirRules StirRulesNow();
+
+	/** How many places a gust stirs this step of DeltaTime seconds: Gust now and the step before (WasGust), 0 to 1, the wind's
+	 *  speed, cm/s. None where the wind is slower than GustMinSpeed or the gust under GustThreshold; GustPlacesAtOnce as it
+	 *  rises over it; while it stays over, GustRate a second, Carry keeping the part of a place not yet stirred. */
+	DREAMCITYELEMENTS_API int32 GustPlaces(float Gust, float WasGust, float WindSpeed, float DeltaTime, float& Carry, const FStirRules& Rules);
+
+	/** One stirred lately: where, what, of what kind and when, seconds. */
+	struct FStirred
+	{
+		FVector At = FVector::ZeroVector;
+		uint64 Key = 0;
+		EDreamCityStirKind Kind = EDreamCityStirKind::Other;
+		double When = 0.0;
+	};
+
+	/** Whether Stir is let stir the leaves at Now, after those stirred lately: a gust's, or another's but a vehicle's or a
+	 *  person's, not within PlaceCooldown and PlaceDistance of one stirred; a vehicle no slower than VehicleMinSpeed and not
+	 *  again within VehicleCooldown; a person not again within PersonCooldown. */
+	DREAMCITYELEMENTS_API bool LetStir(const FDreamCityStir& Stir, double Now, TConstArrayView<FStirred> Lately, const FStirRules& Rules);
+
+	/** How many leaves Stir raises where Gathering of them gather (0 to 2) with Litter of the season's fallen leaves lying and
+	 *  Snow over them, both 0 to 1: its kind's leaves times how hard it stirs, how many gather there -- as many as on a
+	 *  sidewalk at 1 -- and the leaves lying and not under snow, PerPlace at most; none where none gather. A part of a leaf
+	 *  is the chance of one more. */
+	DREAMCITYELEMENTS_API float StirLeaves(const FDreamCityStir& Stir, float Gathering, float Litter, float Snow, int32 PerPlace, const FStirRules& Rules);
+
+	/** Of places to stir At (in the world), those within what is free: at most Places of them, the nearest View first, the
+	 *  farthest left out; indices into At, nearest first. */
+	DREAMCITYELEMENTS_API TArray<int32> WithinBudget(TConstArrayView<FVector> At, const FVector& View, int32 Places);
+
 	/** What each city's leaves in World draw now, a line each: how many trees it marks, of those within reach how many lose their
-	 *  leaves now and from how many they fall, how many may; how many leaves lie on the ground and how far round the view, the
-	 *  window of the ground's maps, how many of its four cells have maps, how many of the maps round it are read and how many are
+	 *  leaves now and from how many they fall, how many may; how many places were stirred in the last second, by what, how many
+	 *  stir now and how many leaves they hold, how many may; how many of the ground's maps round the view are read and how many
 	 *  being read; and the season and fallen leaves they are drawn at. DreamCity.Leaves.Report logs it. */
 	DREAMCITYELEMENTS_API FString Report(UWorld& World);
 }
@@ -120,16 +189,20 @@ namespace DreamCity::Leaves
 /**
  * Draws a city's fallen leaves near the view as leaves of their own: on the city actor beside its night, as it does.
  *
- * Every Interval it reads the world's season, fallen leaves and weather from the collection, and the wind at each tree
- * (DreamCity::Wind::At), and sets them on what it draws as user parameters (DreamCity::Leaves::Falling, ::Ground). From the
- * trees nearest the view (the bake's tree points) whose leaves fall -- none in summer, none of an evergreen -- MaxTrees at most
+ * Every Interval it reads the world's season and fallen leaves from the collection, and the wind at each tree
+ * (DreamCity::Wind::At), and sets them on what it draws as user parameters (DreamCity::Leaves::Falling). From the trees
+ * nearest the view (the bake's tree points) whose leaves fall -- none in summer, none of an evergreen -- MaxTrees at most
  * within Reach, those before the view first, each has a FallingLeaves system of its own, its systems reused as the view
  * moves: their leaves in the world's space, each keeping the ground it falls to, so a system moved on to another tree lets
- * the leaves it had in the air fall still. On the ground round the view, within GroundRadius, GroundBudget leaves at most of
- * one GroundLeaves system, lying where the ground's maps say they gather (UDreamCityData::GroundLeaves): the 2 by 2 cells round
- * the view in a texture of its own, those round them read ahead, each read as it is needed and let go out of reach. The
- * ground's leaves take the city's actor as unturned and unscaled. Their counts follow the effects' quality unless set, and
- * the console's DreamCity.Leaves.Trees and .Ground, 0 or more, stand over both.
+ * the leaves it had in the air fall still.
+ *
+ * The leaves lying on the ground the ground's material draws; these draw only those stirred up. Every StirInterval it asks
+ * what stirs within StirRadius of the view -- a gust in the wind (DreamCity::Wind::At) at places of the ground where leaves
+ * gather, and what the world's stir sources say (DreamCity::Leaves::AddStirSource: a city's traffic and crowd) -- lets
+ * through what the rules let (DreamCity::Leaves::StirRulesNow), and stirs each at a StirLeaves system of its own, as many
+ * leaves as gather there (the ground's maps, UDreamCityData::GroundLeaves, read round the view as they are needed), at most
+ * StirPlaces at once, the nearest first; a system done stirring is used again. Their counts follow the effects' quality
+ * unless set, and the console's DreamCity.Leaves.Trees and DreamCity.Leaves.Stir, 0 or more, stand over them.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent))
 class DREAMCITYELEMENTS_API UDreamCityLeavesComponent : public USceneComponent
@@ -143,9 +216,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves")
 	TSoftObjectPtr<UNiagaraSystem> FallingLeaves;
 
-	/** What the leaves lying on the ground are drawn with. */
+	/** What leaves stirred up from the ground are drawn with. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves")
-	TSoftObjectPtr<UNiagaraSystem> GroundLeaves;
+	TSoftObjectPtr<UNiagaraSystem> StirredLeaves;
 
 	/** How many trees' leaves fall at once, those nearest the view; below 0 as the effects' quality says (4, 8, 12, 24). */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves", meta = (ClampMin = -1, ClampMax = 32))
@@ -159,47 +232,58 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves", meta = (ClampMin = 0))
 	float LeafRate = 3.0f;
 
-	/** How many leaves lie on the ground round the view at most; below 0 as the effects' quality says (none, 1500, 4000, 8000). */
-	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves", meta = (ClampMin = -1))
-	int32 GroundBudget = -1;
+	/** How many places leaves are stirred up at once; below 0 as the effects' quality says (none, 4, 8, 16). */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves", meta = (ClampMin = -1, ClampMax = 64))
+	int32 StirPlaces = -1;
 
-	/** How far round the view leaves lie on the ground, cm; below 0 as the effects' quality says (12, 12, 20, 30 m). */
+	/** How many leaves a place stirs up at most; below 0 as the effects' quality says (none, 12, 20, 30). */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves", meta = (ClampMin = -1, ClampMax = 64))
+	int32 StirLeavesAtOnce = -1;
+
+	/** How far round the view leaves are stirred, cm; below 0 as the effects' quality says (15, 15, 20, 30 m). */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves", meta = (ClampMin = -1, Units = "cm"))
-	float GroundRadius = -1.0f;
+	float StirRadius = -1.0f;
 
 	/** How often it reads the season and moves what it draws, seconds. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Dream City|Leaves", meta = (ClampMin = 0.05))
 	float Interval = 0.25f;
 
+	/** How often it asks what stirs the leaves, seconds. */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Dream City|Leaves", meta = (ClampMin = 0.02))
+	float StirInterval = 0.1f;
+
 	/** The trees as the city's data marks them, in the city's space: read again when the city is another or baked again. */
 	const TArray<FDreamCityLeafTree>& Trees() const { return TreesRead; }
 
-	/** How many trees' leaves fall now; how many leaves lie on the ground now at most, 0 while none are drawn; and the
-	 *  ground's window's smallest cell. */
+	/** How many trees' leaves fall now, and how many within Reach lose their leaves now, whether or not theirs fall now. */
 	int32 TreesFalling() const { return Falling; }
-	/** How many trees within Reach lose their leaves now, whether or not theirs fall now. */
 	int32 TreesLosingLeaves() const { return Losing; }
-	int32 GroundLying() const { return Lying; }
-	FIntPoint GroundWindow() const { return WindowCell; }
 
-	/** The ground's maps read now, by cell, and how many are being read. */
+	/** The places stirred in the last second, of each kind (EDreamCityStirKind), and how many stir now; and the leaves those
+	 *  stirring now hold. */
+	int32 StirredLately(EDreamCityStirKind Kind) const;
+	int32 Stirring() const;
+	int32 StirredLeavesHeld() const;
+
+	/** The ground's maps read now, by cell, and how many are being read; the cell the window round the view starts at. */
 	const TMap<FIntPoint, FDreamCityGroundLeavesMap>& GroundMaps() const { return MapsRead; }
 	int32 GroundMapsReading() const { return Reading.Num(); }
+	FIntPoint GroundWindow() const { return WindowCell; }
 
-	/** How many of the window's pixels leaves gather at, and how many leaves the ground's system holds now -- on the GPU, as
-	 *  it last read their count back. */
-	int32 GroundPixelsGathering() const { return WindowGathering; }
-	int32 GroundParticles() const;
-
-	/** What the effects' quality makes of MaxTrees, GroundBudget and GroundRadius where they are below 0, the console's over
-	 *  the first two where it says. */
+	/** What the effects' quality makes of MaxTrees, StirPlaces, StirLeavesAtOnce and StirRadius where they are below 0, the
+	 *  console's over the trees and the places where it says. */
 	int32 TreesNow() const;
-	int32 GroundBudgetNow() const;
-	float GroundRadiusNow() const;
+	int32 StirPlacesNow() const;
+	int32 StirLeavesNow() const;
+	float StirRadiusNow() const;
 
 	/** Reads the season and moves what it draws, as a tick does once Interval has passed: View in the world, and the way it
 	 *  looks (Facing; none, every way alike). */
 	void Refresh(const FVector& View, const FVector& Facing = FVector::ZeroVector);
+
+	/** Asks what stirs the leaves round View and stirs them, as a tick does once StirInterval has passed, DeltaTime seconds
+	 *  after the last time. */
+	void Stir(const FVector& View, float DeltaTime);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -212,10 +296,7 @@ private:
 	TArray<TObjectPtr<UNiagaraComponent>> Pool;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UNiagaraComponent> Ground;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTexture2D> WindowTexture;
+	TArray<TObjectPtr<UNiagaraComponent>> StirPool;
 
 	/** The tree each of Pool's systems draws, INDEX_NONE for none. */
 	TArray<int32> PoolTree;
@@ -225,10 +306,17 @@ private:
 	TArray<FDreamCityLeafTree> TreesRead;
 	int32 Falling = 0;
 	int32 Losing = 0;
-	int32 Lying = 0;
-	int32 BudgetSet = -1;
 	float SinceRefresh = 0.0f;
+	float SinceStir = 0.0f;
 	bool bRefreshed = false;
+
+	/** What stirred lately, the gust a step ago and the part of a gust's place not yet stirred, and when each place was stirred
+	 *  of what kind, for the report; the time, seconds, the component has stirred for. */
+	TArray<DreamCity::Leaves::FStirred> Lately;
+	TArray<DreamCity::Leaves::FStirred> StirredLastSecond;
+	float WasGust = 0.0f;
+	float GustCarry = 0.0f;
+	double StirClock = 0.0;
 
 	/** The ground's maps read, by cell, and those being read. */
 	TWeakObjectPtr<const UDreamCityData> MapsOf;
@@ -240,25 +328,17 @@ private:
 	};
 	TMap<FIntPoint, TUniquePtr<FReading>> Reading;
 	FIntPoint WindowCell = FIntPoint(MAX_int32, MAX_int32);
-	bool bWindowMade = false;
-	/** The window made last, in the world: its smallest corner and its heights. */
-	FVector2D WindowOrigin = FVector2D::ZeroVector;
-	float WindowBase = 0.0f;
-	float WindowRange = 0.0f;
-	int32 WindowGathering = 0;
 
 	/** Whether the systems were looked for: one missing is looked for again only when the component is registered again. */
 	bool bFallingTried = false;
-	bool bGroundTried = false;
+	bool bStirredTried = false;
 
 	UDreamCityData* City() const;
 	UNiagaraSystem* Load(const TSoftObjectPtr<UNiagaraSystem>& System, bool& bTried) const;
 	UNiagaraComponent* MakeSystem(UNiagaraSystem* Asset);
 	void ReadTrees();
 	void FallFrom(const FVector& View, const FVector& Facing, float Season);
-	void LieOnGround(const FVector& View, float Litter, float Snow);
 	/** Asks for the ground's maps of the 4 by 4 cells round the window from Cell where they are not read, and lets go those
-	 *  out of them; true where one of the window's own was read since it was last made. */
-	bool ReadAround(UDreamCityData& Data, const FIntPoint& Cell);
-	void StopGround();
+	 *  out of them. */
+	void ReadAround(UDreamCityData& Data, const FIntPoint& Cell);
 };
