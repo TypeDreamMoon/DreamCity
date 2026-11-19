@@ -101,6 +101,27 @@ namespace DreamCity::KitMeshes
 	 *  and Night. */
 	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
+	/**
+	 * A vehicle as the city paints it and lights its lamps (DreamCity::Traffic; Traffic.md, Paint and lights), at
+	 * DreamCity::Traffic::VehicleFunctionPath, for a vehicle's own materials and the vehicle masters: its look's seven floats, an
+	 * instance's custom data 0 to 6 or else its component's custom primitive data 0 to 6. Out come Paint, Metallic and
+	 * Roughness -- the palette's where the vehicle is painted from one, else BodyColour, BodyMetallic and BodyRoughness, its
+	 * livery's -- and Random, the vehicle's own; LampEmissive, how its lamp shines (DreamCity::Traffic::LampGlow: which lamp
+	 * from VertexColour's red, the mesh's unless given, how brightly from HeadlightIntensity to ExtraIntensity), and
+	 * LampBaseColor, its lens's colour unlit (LampLens, a clear one LampColour). With nothing carried, a livery with no lamp lit.
+	 */
+	UMaterialFunction* CreateVehicleFunction(UObject* Outer, FName Name);
+
+	/** A vehicle's paint, Vehicle's Paint, Metallic and Roughness under the weather (Weather: wet as it faces the sky, snow on
+	 *  what faces up) and a clear coat (ClearCoat, ClearCoatRoughness), its livery BodyColour, BodyMetallic and BodyRoughness:
+	 *  the master of a vehicle's Paint slot (DreamCity::Traffic::VehiclePaintMasterPath). */
+	UMaterial* CreateVehiclePaintMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
+
+	/** Every lamp of a vehicle, told apart by its vertex colour: its lens's colour, LampColour for a clear one, and its glow, each
+	 *  kind as bright as its parameter of the vehicle function's name says (HeadlightIntensity and on). The master of a vehicle's
+	 *  Lamps slot (DreamCity::Traffic::VehicleLampsMasterPath). */
+	UMaterial* CreateVehicleLampsMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
+
 	/** Where any material -- the library's masters, a pack's own -- finds the weather the city is drawn in. */
 	inline constexpr const TCHAR* WeatherFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWeather");
 

@@ -4,6 +4,7 @@
 
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
+#include "DreamCityVehicleLook.h"
 #include "DreamCityWalkBake.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -176,7 +177,8 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	// The functions as they are now, read before anything is made again: each made again keeps its inputs' and outputs'
 	// identities, so what calls it -- the masters, a pack's own materials -- still finds them.
 	TMap<FString, FFunctionIds> Ids;
-	for (const TCHAR* Path : { WeatherFunctionPath, SeasonFunctionPath, SeasonWeightsFunctionPath, NatureFunctionPath, WindowFunctionPath, WordsFunctionPath })
+	for (const TCHAR* Path : { WeatherFunctionPath, SeasonFunctionPath, SeasonWeightsFunctionPath, NatureFunctionPath, WindowFunctionPath, WordsFunctionPath,
+		DreamCity::Traffic::VehicleFunctionPath })
 	{
 		Ids.Add(Path, IdsOnDisk(Path));
 	}
@@ -205,6 +207,14 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Words) ? 0 : 1;
 	UMaterial* WordsMaster = CreateWordsMaster(PackageFor(WordsMasterPath), FName(FPackageName::GetShortName(WordsMasterPath)), Parameters, Weather, Words, NoWords);
 	Failed += Save(WordsMaster) ? 0 : 1;
+	// How a vehicle is painted and its lamps lit, for a vehicle's own materials; and the masters of its paint and its lamps.
+	{
+		using namespace DreamCity::Traffic;
+		UMaterialFunction* Vehicle = Kept(CreateVehicleFunction(PackageFor(VehicleFunctionPath), FName(FPackageName::GetShortName(VehicleFunctionPath))), Ids, VehicleFunctionPath);
+		Failed += Save(Vehicle) ? 0 : 1;
+		Failed += Save(CreateVehiclePaintMaster(PackageFor(VehiclePaintMasterPath), FName(FPackageName::GetShortName(VehiclePaintMasterPath)), Vehicle, Weather)) ? 0 : 1;
+		Failed += Save(CreateVehicleLampsMaster(PackageFor(VehicleLampsMasterPath), FName(FPackageName::GetShortName(VehicleLampsMasterPath)), Vehicle, Weather)) ? 0 : 1;
+	}
 	// The ground's decals: oil, grime, a patch, a puddle and a gutter's grime, oil the Stain surface's.
 	TMap<ESurface, UMaterialInterface*> Materials;
 	UMaterial* DecalMaster = CreateDecalMaster(PackageFor(DecalMasterPath), FName(FPackageName::GetShortName(DecalMasterPath)), Weather);

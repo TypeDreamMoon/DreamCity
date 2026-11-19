@@ -4,6 +4,7 @@
 
 #include "DreamCityNight.h"
 #include "DreamCityWeather.h"
+#include "DreamCityVehicleLook.h"
 #include "DreamCityWords.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
@@ -2930,5 +2931,200 @@ namespace DreamCity::KitMeshes
 		}
 		Instance->PostEditChange();
 		return Instance;
+	}
+
+	UMaterialFunction* CreateVehicleFunction(UObject* Outer, const FName Name)
+	{
+		namespace Traffic = DreamCity::Traffic;
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("A vehicle as the city paints it and lights its lamps, from the seven floats each vehicle carries: an instance's custom data 0 "
+			"to 6, else its component's custom primitive data 0 to 6 (Traffic.md, Paint and lights).");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		int32 Priority = 0;
+		const auto Input = [&Make, &Priority](const FName InputName, const EFunctionInputType Type, const FVector4f& Default, const TCHAR* Description)
+		{
+			UMaterialExpressionFunctionInput* Expression = CastChecked<UMaterialExpressionFunctionInput>(Make(UMaterialExpressionFunctionInput::StaticClass()));
+			Expression->InputName = InputName;
+			Expression->InputType = Type;
+			Expression->PreviewValue = Default;
+			Expression->bUsePreviewValueAsDefault = true;
+			Expression->Description = Description;
+			Expression->SortPriority = Priority++;
+			return Expression;
+		};
+		const auto Custom = [&Make](const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description, const TArray<TPair<FName, UMaterialExpression*>>& Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Code = Code;
+			Expression->OutputType = Output;
+			Expression->Description = Description;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Each : Inputs)
+			{
+				FCustomInput& Added = Expression->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Each.Key;
+				Added.Input.Connect(0, Each.Value);
+			}
+			return Expression;
+		};
+		// A float of the look: the instance's, of one drawn among others; else its component's own, an actor's.
+		const auto Data = [&Make](const int32 Index, const TCHAR* Parameter)
+		{
+			UMaterialExpressionScalarParameter* Primitive = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Primitive->ParameterName = Parameter;
+			Primitive->Group = TEXT("Vehicle");
+			Primitive->bUseCustomPrimitiveData = true;
+			Primitive->PrimitiveDataIndex = static_cast<uint8>(Index);
+			Primitive->DefaultValue = 0.0f;
+			UMaterialExpressionPerInstanceCustomData* Instance = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Instance->DataIndex = Index;
+			Instance->DefaultValue.Connect(0, Primitive);
+			return Instance;
+		};
+
+		UMaterialExpressionFunctionInput* BodyColour = Input(TEXT("BodyColour"), FunctionInput_Vector3, FVector4f(0.5f, 0.5f, 0.5f, 0.0f),
+			TEXT("The body's own colour, linear: a livery's, kept where the vehicle is not painted from a palette."));
+		UMaterialExpressionFunctionInput* BodyMetallic = Input(TEXT("BodyMetallic"), FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f), TEXT("The livery's metallic."));
+		UMaterialExpressionFunctionInput* BodyRoughness = Input(TEXT("BodyRoughness"), FunctionInput_Scalar, FVector4f(0.4f, 0.0f, 0.0f, 0.0f), TEXT("The livery's roughness."));
+		const FLinearColor Clear = Traffic::DefaultLampColour;
+		UMaterialExpressionFunctionInput* LampColour = Input(TEXT("LampColour"), FunctionInput_Vector3, FVector4f(Clear.R, Clear.G, Clear.B, 0.0f),
+			TEXT("A clear lens's colour unlit, linear: a headlight's, a position lamp's, a reversing lamp's; a tail lamp's is red, a turn signal's amber."));
+		TArray<TPair<FName, UMaterialExpression*>> Intensities;
+		for (const TPair<FName, float>& Each : Traffic::LampIntensityInputs())
+		{
+			Intensities.Emplace(Each.Key, Input(Each.Key, FunctionInput_Scalar, FVector4f(Each.Value, 0.0f, 0.0f, 0.0f), TEXT("How brightly this kind of lamp shines while it is on.")));
+		}
+		UMaterialExpressionFunctionInput* VertexColour = Input(TEXT("VertexColour"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("The lamp's vertex colour, its red the band that says which lamp it is: the mesh's unless given."));
+		VertexColour->Preview.Connect(0, Make(UMaterialExpressionVertexColor::StaticClass()));
+
+		UMaterialExpression* Flags = Data(Traffic::FlagsFloat, TEXT("VehicleFlags"));
+		UMaterialExpression* Painted = Custom(FString::Printf(TEXT("uint Bits = uint(max(Flags, 0.0) + 0.5);\nreturn (Bits & %uu) != 0u ? 1.0 : 0.0;\n"), Traffic::VehicleFlags::Painted),
+			CMOT_Float1, TEXT("Painted"), { { TEXT("Flags"), Flags } });
+		UMaterialExpression* Paint = Custom(TEXT("return lerp(BodyColour, float3(Red, Green, Blue), Painted);\n"), CMOT_Float3, TEXT("Paint"),
+			{ { TEXT("BodyColour"), BodyColour }, { TEXT("Red"), Data(Traffic::PaintRedFloat, TEXT("VehiclePaintRed")) },
+				{ TEXT("Green"), Data(Traffic::PaintGreenFloat, TEXT("VehiclePaintGreen")) }, { TEXT("Blue"), Data(Traffic::PaintBlueFloat, TEXT("VehiclePaintBlue")) },
+				{ TEXT("Painted"), Painted } });
+		const auto Painting = [&Custom, Painted](UMaterialExpression* Body, UMaterialExpression* Given, const TCHAR* Description)
+		{
+			return Custom(TEXT("return lerp(Body, Paint, Painted);\n"), CMOT_Float1, Description, { { TEXT("Body"), Body }, { TEXT("Paint"), Given }, { TEXT("Painted"), Painted } });
+		};
+		UMaterialExpression* Metallic = Painting(BodyMetallic, Data(Traffic::MetallicFloat, TEXT("VehicleMetallic")), TEXT("Metallic"));
+		UMaterialExpression* Roughness = Painting(BodyRoughness, Data(Traffic::RoughnessFloat, TEXT("VehicleRoughness")), TEXT("Roughness"));
+		UMaterialExpression* Random = Data(Traffic::RandomFloat, TEXT("VehicleRandom"));
+
+		// The lamps, told apart by their vertex colour's red: as DreamCity::Traffic::LampGlow and LampLens, from the same table.
+		UMaterialExpressionComponentMask* Red = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+		Red->R = true;
+		Red->G = false;
+		Red->B = false;
+		Red->A = false;
+		Red->Input.Connect(0, VertexColour);
+		TArray<TPair<FName, UMaterialExpression*>> GlowInputs = { { TEXT("Red"), Red }, { TEXT("Flags"), Flags }, { TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) } };
+		GlowInputs.Append(Intensities);
+		UMaterialExpression* Glow = Custom(Traffic::LampGlowCode(), CMOT_Float3, TEXT("Lamp glow"), GlowInputs);
+		UMaterialExpression* Lens = Custom(Traffic::LampLensCode(), CMOT_Float3, TEXT("Lamp lens"), { { TEXT("Red"), Red }, { TEXT("LampColour"), LampColour } });
+
+		Priority = 0;
+		const TPair<FName, UMaterialExpression*> Outputs[] = {
+			{ TEXT("Paint"), Paint }, { TEXT("Metallic"), Metallic }, { TEXT("Roughness"), Roughness }, { TEXT("Random"), Random },
+			{ TEXT("LampEmissive"), Glow }, { TEXT("LampBaseColor"), Lens },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Each : Outputs)
+		{
+			UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+			Output->OutputName = Each.Key;
+			Output->SortPriority = Priority++;
+			Output->A.Connect(0, Each.Value);
+		}
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
+	}
+
+	namespace
+	{
+		/** A master calling the vehicle function, drawn by a vehicle's skeletal mesh, by the instances far vehicles are drawn
+		 *  with and by Nanite. */
+		UMaterial* VehicleMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialExpressionMaterialFunctionCall*& Call)
+		{
+			UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+			Call = CastChecked<UMaterialExpressionMaterialFunctionCall>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionMaterialFunctionCall::StaticClass()));
+			Call->SetMaterialFunction(Vehicle);
+			Material->SetUsageByFlag(MATUSAGE_SkeletalMesh, true);
+			Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+			Material->SetUsageByFlag(MATUSAGE_Nanite, true);
+			return Material;
+		}
+
+		void FinishVehicleMaster(UMaterial* Material)
+		{
+			UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+			Material->PreEditChange(nullptr);
+			Material->PostEditChange();
+		}
+
+		UMaterialExpressionScalarParameter* VehicleScalar(UMaterial* Material, const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(
+				UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		}
+
+		UMaterialExpressionVectorParameter* VehicleVector(UMaterial* Material, const FName Parameter, const FLinearColor& Default)
+		{
+			UMaterialExpressionVectorParameter* Expression = CastChecked<UMaterialExpressionVectorParameter>(
+				UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionVectorParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		}
+	}
+
+	UMaterial* CreateVehiclePaintMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
+	{
+		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
+		Material->SetShadingModel(MSM_ClearCoat);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, TEXT("BodyColour"), FLinearColor(0.5f, 0.5f, 0.5f)), FString(), Call, TEXT("BodyColour"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, TEXT("BodyMetallic"), 0.0f), FString(), Call, TEXT("BodyMetallic"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, TEXT("BodyRoughness"), 0.4f), FString(), Call, TEXT("BodyRoughness"));
+		// Under the weather (CreateWeatherFunction): wet, darker and smoother as it faces the sky; snow on its roof and bonnet.
+		// The clear coat over it stays as it is.
+		UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Paint"), Weathering, TEXT("BaseColor"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Roughness"), Weathering, TEXT("Roughness"));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("Metallic"), MP_Metallic);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
+		// A coat of lacquer over the paint, smoother than it: the clear coat's amount and roughness.
+		UMaterialEditingLibrary::ConnectMaterialProperty(VehicleScalar(Material, TEXT("ClearCoat"), 1.0f), FString(), MP_CustomData0);
+		UMaterialEditingLibrary::ConnectMaterialProperty(VehicleScalar(Material, TEXT("ClearCoatRoughness"), 0.05f), FString(), MP_CustomData1);
+		FinishVehicleMaster(Material);
+		return Material;
+	}
+
+	UMaterial* CreateVehicleLampsMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
+	{
+		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, TEXT("LampColour"), DreamCity::Traffic::DefaultLampColour), FString(), Call, TEXT("LampColour"));
+		for (const TPair<FName, float>& Each : DreamCity::Traffic::LampIntensityInputs())
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, Each.Key, Each.Value), FString(), Call, Each.Key.ToString());
+		}
+		// The lenses under the weather as the paint is; their light shines through it as it is.
+		UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("LampBaseColor"), Weathering, TEXT("BaseColor"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, RoughnessName, 0.1f), FString(), Weathering, TEXT("Roughness"));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("LampEmissive"), MP_EmissiveColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
+		FinishVehicleMaster(Material);
+		return Material;
 	}
 }

@@ -52,6 +52,8 @@ public class DreamCityEditor : ModuleRules
 			"DreamCityTraffic",
 			"DreamCityCrowd",
 			"Landscape",
+			"AssetTools",
+			"Projects",
 		});
 	}
 }

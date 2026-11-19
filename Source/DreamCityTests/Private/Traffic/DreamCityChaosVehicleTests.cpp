@@ -3,7 +3,8 @@
 // A wheeled vehicle of the engine's as the traffic's, driven by the traffic's driver with no controller: City Sample's car,
 // where the project has it, goes along its way on its wheels and stays on it; moved along kinematically it does not fall;
 // put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall it is
-// wrecked, its panels bodies of their own, those it hit with loose; put away, it is whole again.
+// wrecked, its panels bodies of their own, those it hit with loose, its look -- its paint, its lights -- kept on all of them;
+// put away, it is whole again.
 
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -12,6 +13,7 @@
 #include "Curves/CurveFloat.h"
 #include "DreamCityChaosVehicle.h"
 #include "DreamCityDriving.h"
+#include "DreamCityVehicleLook.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -208,6 +210,23 @@ bool FDreamCityChaosVehiclePanelsTest::RunTest(const FString& Parameters)
 	USkeletalMeshComponent* Body = Vehicle->GetMesh();
 	const int32 Panels = Vehicle->Panels->SkeletalBodySetups.Num();
 	TestTrue(FString::Printf(TEXT("made of %d panels, it is one body of them all"), Panels), Vehicle->GetWhole() && Body->Bodies.Num() == 1 && Panels > 10);
+	// Painted as the traffic paints it: its body and its exterior carry the look.
+	DreamCity::Traffic::FDreamCityVehicleLook Look;
+	Look.Paint = FLinearColor(0.6f, 0.1f, 0.1f);
+	Look.Metallic = 0.5f;
+	Look.Roughness = 0.3f;
+	Look.Random = 0.25f;
+	Look.Flags = DreamCity::Traffic::VehicleFlags::Painted | DreamCity::Traffic::VehicleFlags::FrontPosition | DreamCity::Traffic::VehicleFlags::RearPosition;
+	DreamCity::Traffic::ApplyVehicleLook(*Vehicle, Look);
+	const auto Carried = [Vehicle, &Look]()
+	{
+		const auto Carries = [&Look](const UPrimitiveComponent* Component)
+		{
+			return Component && DreamCity::Traffic::FDreamCityVehicleLook::FromFloats(Component->GetCustomPrimitiveData().Data) == Look;
+		};
+		return Carries(Vehicle->GetMesh()) && Carries(Vehicle->Exterior);
+	};
+	TestTrue(TEXT("its body and its exterior carry its look"), Carried());
 
 	// Driven east at 10 m/s, it goes along its way whole.
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
@@ -240,11 +259,13 @@ bool FDreamCityChaosVehiclePanelsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("into a wall at %.1f m/s, it is wrecked"), Struck / 100.0), Vehicle->IsWrecked());
 	TestEqual(TEXT("its panels each a body of its own"), Body->Bodies.Num(), Panels);
 	TestTrue(FString::Printf(TEXT("those it hit with loose: %d"), Loose), Loose > 0 && Loose < Body->Constraints.Num());
+	TestTrue(TEXT("its look kept, its loose panels' with it: the same components"), Carried());
 
 	// Put away, whole again.
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Kinematic, FVector::ZeroVector);
 	TestTrue(TEXT("put away, it is whole again"), !Vehicle->IsWrecked() && Body->Bodies.Num() == 1 && Body->GetPhysicsAsset() == Vehicle->GetWhole());
+	TestTrue(TEXT("its look still on it"), Carried());
 	return true;
 }
 
