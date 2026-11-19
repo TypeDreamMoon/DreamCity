@@ -5,7 +5,8 @@
 // vehicle's mesh): its physics asset, its body in two boxes and a box a part, each part held to the body at its hinge and
 // opening as it would; a wheel class an axle, as large as its wheels, the front's steering; a Chaos vehicle Blueprint on
 // them; a far mesh of its slots, cut to as few triangles as asked but every lamp; the car driven along a way and wrecked into
-// a wall, coming apart. And a car made wrongly on purpose, told each thing wrong, nothing made of it.
+// a wall, coming apart, its front bumper and its hood loose. And a car made wrongly on purpose, told each thing wrong,
+// nothing made of it.
 
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -443,6 +444,21 @@ bool FDreamCityVehicleToolDriveTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("into a wall at %.1f m/s, it is wrecked"), Struck / 100.0), Vehicle->IsWrecked());
 	TestEqual(TEXT("a body each part and the body"), Body->Bodies.Num(), 9);
 	TestTrue(FString::Printf(TEXT("those it hit with loose: %d of %d"), Loose, Body->Constraints.Num()), Loose > 0 && Loose < Body->Constraints.Num());
+	// Those it hit, however far their hinges are from where: its front bumper, and its hood, hinged at the windscreen.
+	const auto IsLoose = [Body](const FName Part)
+	{
+		for (const FConstraintInstance* Joint : Body->Constraints)
+		{
+			if (Joint && Joint->GetChildBoneName() == Part)
+			{
+				return Joint->IsTerminated();
+			}
+		}
+		return false;
+	};
+	TestTrue(TEXT("its front bumper loose"), IsLoose(TEXT("bumper_f")));
+	TestTrue(TEXT("and its hood, hinged at the windscreen"), IsLoose(TEXT("hood")));
+	TestFalse(TEXT("its trunk, at the back, held"), IsLoose(TEXT("trunk")));
 	return true;
 }
 

@@ -43,9 +43,9 @@ public:
 	/**
 	 * A physics asset of a body for each panel, each held to the frame, as City Sample's cars have. Driven, the car is one
 	 * body of all their shapes, on its root, made from it as the car is; hit so hard its speed changes by CrashSpeed, it is
-	 * wrecked: these bodies, each held as the asset holds it, those within LooseReach of the hit come loose where it changed
-	 * by LooseSpeed -- and the traffic drives it no more. Put away, it is whole again. Unset, its mesh's physics asset is
-	 * what it is, and nothing wrecks it.
+	 * wrecked: these bodies, each held as the asset holds it, those whose shapes come within LooseReach of the hit -- where
+	 * they are hinged does not matter -- come loose where it changed by LooseSpeed; and the traffic drives it no more. Put
+	 * away, it is whole again. Unset, its mesh's physics asset is what it is, and nothing wrecks it.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Panels")
 	TObjectPtr<UPhysicsAsset> Panels;

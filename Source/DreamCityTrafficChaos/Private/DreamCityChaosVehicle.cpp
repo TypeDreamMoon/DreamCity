@@ -214,14 +214,23 @@ void ADreamCityChaosVehicle::Wreck(const FVector& Where, const float Speed)
 	{
 		return;
 	}
-	// The panels near the hit come loose, each from what held it.
+	// The panels near the hit come loose, each from what held it: near as the nearest of its body is, wherever its bone --
+	// its hinge -- is. A hood hinged at the windscreen is hit at its front. A body of no shape that can be measured so
+	// (none convex) is as near as its bone.
 	const FName Root = Body->GetBoneName(0);
 	TArray<FName> Loose;
 	for (const FConstraintInstance* Joint : Body->Constraints)
 	{
 		const FName Child = Joint ? Joint->GetChildBoneName() : NAME_None;
 		const FBodyInstance* Panel = Child.IsNone() || Child == Root ? nullptr : Body->GetBodyInstance(Child);
-		if (Panel && FVector::Dist(Panel->GetUnrealWorldTransform().GetLocation(), Where) < LooseReach)
+		if (!Panel)
+		{
+			continue;
+		}
+		FVector Nearest;
+		const float OnBody = Panel->GetDistanceToBody(Where, Nearest);
+		const double Distance = OnBody >= 0.0f ? OnBody : FVector::Dist(Panel->GetUnrealWorldTransform().GetLocation(), Where);
+		if (Distance < LooseReach)
 		{
 			Loose.Add(Joint->JointName);
 		}
