@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityNight.h"
+#include "DreamCityWeather.h"
 #include "KitMeshes/DreamCityKitPieceBuilder.h"
 
 class UMaterial;
@@ -16,36 +17,12 @@ class UTexture2D;
 
 namespace DreamCity::KitMeshes
 {
-	/**
-	 * How a plant follows the season (DreamCity::Weather::Season; CreateSeasonFunction): in the middle of each season its
-	 * colour times a tint, linear, and as many of its leaves as Leaves says, 0 to 1 -- a masked material's, its opacity; the
-	 * library's crowns are opaque and keep theirs -- each turning into the next over the season's rest. Shift moves the whole
-	 * kind earlier (below 0) or later, in seasons; Spread each piece by a random of its own, and ClumpSpread each clump of
-	 * ClumpSize cm, so a street's trees turn one by one and a crown in patches. Spread and ClumpSpread together under half a
-	 * season keep the middle of each season as it is said, every tree alike. The defaults change nothing.
-	 */
-	struct FSeasonLook
-	{
-		FLinearColor SpringTint = FLinearColor::White;
-		FLinearColor SummerTint = FLinearColor::White;
-		FLinearColor AutumnTint = FLinearColor::White;
-		FLinearColor WinterTint = FLinearColor::White;
-		float SpringLeaves = 1.0f;
-		float SummerLeaves = 1.0f;
-		float AutumnLeaves = 1.0f;
-		float WinterLeaves = 1.0f;
-		float Shift = 0.0f;
-		float Spread = 0.0f;
-		float ClumpSpread = 0.0f;
-		float ClumpSize = 40.0f;
-		/** How much of the season it takes, 1 for all of it. */
-		float Seasoned = 1.0f;
-	};
+	/** How a plant follows the season (FDreamCitySeasonLook, DreamCityWeather.h; CreateSeasonFunction): the library's masters'
+	 *  instances take its tints, leaves and spreads as parameters of the same names. */
+	using FSeasonLook = FDreamCitySeasonLook;
 
-	/** The library's kinds of plant as they follow the season, by name: Deciduous (a street tree's crown, rust and ochre in
-	 *  autumn, bare in winter), Gold (the same going yellow), Evergreen (a hedge, darker and greyer in winter), Grass (a lawn,
-	 *  straw in autumn and winter, in patches a few metres across). Tints for the library's own colours, a mid green; a pack's
-	 *  leaves of another green take them as a start. */
+	/** The library's kinds of plant as they follow the season, by name (DreamCity::Season::Looks): one table for the
+	 *  materials made here and for what draws the season at run time, the leaves' particles. */
 	TArray<TPair<FName, FSeasonLook>> SeasonLooks();
 
 	/** How a surface looks: the master material's parameters. */

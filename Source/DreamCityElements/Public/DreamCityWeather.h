@@ -43,6 +43,66 @@ namespace DreamCity::Weather
 }
 
 /**
+ * How a kind of plant follows the season (the season's function, MF_DreamCitySeason; Environment.md): in the middle of each
+ * season its colour times a tint, linear, and as many of its leaves as Leaves says, 0 to 1 -- a masked material's, its
+ * opacity -- each turning into the next over the season's rest. Shift moves the whole kind earlier (below 0) or later, in
+ * seasons; Spread each piece by a random of its own, and ClumpSpread each clump of ClumpSize cm, so a street's trees turn one
+ * by one and a crown in patches; Spread and ClumpSpread together under half a season keep the middle of each season as it is
+ * said, every tree alike. LeafColour is its leaves' own colour before any tint -- the library's, linear -- the colour its
+ * leaves fall in. The defaults change nothing.
+ */
+struct FDreamCitySeasonLook
+{
+	FLinearColor SpringTint = FLinearColor::White;
+	FLinearColor SummerTint = FLinearColor::White;
+	FLinearColor AutumnTint = FLinearColor::White;
+	FLinearColor WinterTint = FLinearColor::White;
+	float SpringLeaves = 1.0f;
+	float SummerLeaves = 1.0f;
+	float AutumnLeaves = 1.0f;
+	float WinterLeaves = 1.0f;
+	float Shift = 0.0f;
+	float Spread = 0.0f;
+	float ClumpSpread = 0.0f;
+	float ClumpSize = 40.0f;
+	/** How much of the season it takes, 1 for all of it. */
+	float Seasoned = 1.0f;
+	FLinearColor LeafColour = FLinearColor::White;
+};
+
+// The library's kinds of plant, and the season's sums as the season's function works them out, for what draws the season off
+// the materials -- the leaves' particles -- to draw it alike.
+namespace DreamCity::Season
+{
+	/** The library's kinds, by name: Deciduous (a street tree's crown, rust and ochre in autumn, bare in winter), Gold (the
+	 *  same going a dull gold, a little before the rest), Evergreen (a hedge, darker and greyer in winter, every leaf kept),
+	 *  Grass (a lawn, straw in autumn and winter, in patches a few metres across). Tints for the library's own colours, a mid
+	 *  green; a pack's leaves of another green take them as a start. */
+	DREAMCITYELEMENTS_API TConstArrayView<TPair<FName, FDreamCitySeasonLook>> Looks();
+
+	/** The library's kind of that name, as names are compared -- "deciduous" is Deciduous -- or none. */
+	DREAMCITYELEMENTS_API const FDreamCitySeasonLook* Find(FName Name);
+
+	/** The season a piece of a kind is at, 0 to 4: the world's, the kind's Shift, the piece's Random (0 to 1; 0 for none,
+	 *  counted as the middle) times Spread, and its clump's noise (-1 to 1) times half ClumpSpread -- as the function does. */
+	DREAMCITYELEMENTS_API float At(float Season, const FDreamCitySeasonLook& Look, float Random = 0.5f, float Clump = 0.0f);
+
+	/** The four seasons' weights at a season S, 0 to 4, spring first, together 1: each 1 over the middle half of its season --
+	 *  within a quarter of a season of its whole number, exactly -- and turning smoothly into the next over the rest. */
+	DREAMCITYELEMENTS_API FVector4f Weights(float S);
+
+	/** A kind's tint at a season S, its seasons' tints weighed together. */
+	DREAMCITYELEMENTS_API FLinearColor TintAt(const FDreamCitySeasonLook& Look, float S);
+
+	/** How many of its leaves a kind keeps at a season S, 0 to 1. */
+	DREAMCITYELEMENTS_API float LeavesAt(const FDreamCitySeasonLook& Look, float S);
+
+	/** How fast a kind loses its leaves at a season S, its leaves per season, 0 where it keeps as many or gains: what its
+	 *  falling leaves fall at. */
+	DREAMCITYELEMENTS_API float FallingAt(const FDreamCitySeasonLook& Look, float S);
+}
+
+/**
  * How a carriageway says how far each of its points is from its kerbs, for fallen leaves to gather along them alone: its second
  * texture coordinates, cm, (-1 - the distance from its left edge, -1 - the distance from its right), as the bake writes them
  * across each road -- linear across it, so exact between its edges -- and far from both on a junction's face. Both below 0:

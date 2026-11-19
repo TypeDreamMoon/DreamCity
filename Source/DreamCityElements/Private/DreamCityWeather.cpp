@@ -56,7 +56,133 @@ namespace DreamCity::Weather
 		}
 		return 0.0f;
 	}
+}
 
+namespace DreamCity::Season
+{
+	namespace
+	{
+		FDreamCitySeasonLook Deciduous()
+		{
+			// A street tree's crown: fresher in spring; rust going to ochre in autumn, the colour MI_LeavesAutumn is drawn in; a
+			// dead brown as it falls, and bare in winter -- a masked crown's leaves gone, the library's opaque one keeping them --
+			// the trees of a street turning days apart, a crown in patches. Its leaves the library's crown's green (MI_Leaves).
+			FDreamCitySeasonLook Out;
+			Out.SpringTint = FLinearColor(1.40f, 1.44f, 1.07f);
+			Out.AutumnTint = FLinearColor(3.33f, 1.0f, 1.13f);
+			Out.WinterTint = FLinearColor(2.13f, 1.0f, 1.69f);
+			Out.AutumnLeaves = 0.85f;
+			Out.WinterLeaves = 0.0f;
+			Out.Spread = 0.3f;
+			Out.ClumpSpread = 0.15f;
+			Out.ClumpSize = 60.0f;
+			Out.LeafColour = FLinearColor::FromSRGBColor(FColor(78, 96, 60));
+			return Out;
+		}
+
+		FDreamCitySeasonLook Gold()
+		{
+			// The same going a dull gold in autumn, as a ginkgo or a birch does, and a little before the rest.
+			FDreamCitySeasonLook Out = Deciduous();
+			Out.AutumnTint = FLinearColor(4.48f, 2.17f, 1.43f);
+			Out.Shift = -0.1f;
+			return Out;
+		}
+
+		FDreamCitySeasonLook Evergreen()
+		{
+			// A hedge: a little fresher in spring, a little darker and greyer in winter, every leaf kept; the hedge's green.
+			FDreamCitySeasonLook Out;
+			Out.SpringTint = FLinearColor(1.10f, 1.15f, 1.0f);
+			Out.AutumnTint = FLinearColor(1.06f, 1.0f, 0.95f);
+			Out.WinterTint = FLinearColor(0.90f, 0.88f, 0.92f);
+			Out.Spread = 0.1f;
+			Out.ClumpSpread = 0.1f;
+			Out.LeafColour = FLinearColor::FromSRGBColor(FColor(70, 84, 56));
+			return Out;
+		}
+
+		FDreamCitySeasonLook Grass()
+		{
+			// A lawn: fresher in spring, straw in autumn and a dull straw in winter, in patches a few metres across; a park's green.
+			FDreamCitySeasonLook Out;
+			Out.SpringTint = FLinearColor(1.15f, 1.20f, 1.0f);
+			Out.AutumnTint = FLinearColor(2.0f, 1.10f, 1.10f);
+			Out.WinterTint = FLinearColor(1.80f, 1.0f, 1.50f);
+			Out.ClumpSpread = 0.4f;
+			Out.ClumpSize = 400.0f;
+			Out.LeafColour = FLinearColor::FromSRGBColor(FColor(84, 112, 68));
+			return Out;
+		}
+
+		float SmoothStep(const float From, const float To, const float X)
+		{
+			const float T = FMath::Clamp((X - From) / (To - From), 0.0f, 1.0f);
+			return T * T * (3.0f - 2.0f * T);
+		}
+
+		/** One of the seasons, 0 to 3, as a weight each: the season's function's one-hot. */
+		FVector4f OneOf(const float Season)
+		{
+			return FVector4f(Season < 0.5f ? 1.0f : 0.0f, FMath::Abs(Season - 1.0f) < 0.5f ? 1.0f : 0.0f, FMath::Abs(Season - 2.0f) < 0.5f ? 1.0f : 0.0f,
+				Season > 2.5f ? 1.0f : 0.0f);
+		}
+	}
+
+	TConstArrayView<TPair<FName, FDreamCitySeasonLook>> Looks()
+	{
+		static const TArray<TPair<FName, FDreamCitySeasonLook>> All = {
+			{ TEXT("Deciduous"), Deciduous() }, { TEXT("Gold"), Gold() }, { TEXT("Evergreen"), Evergreen() }, { TEXT("Grass"), Grass() },
+		};
+		return All;
+	}
+
+	const FDreamCitySeasonLook* Find(const FName Name)
+	{
+		const TPair<FName, FDreamCitySeasonLook>* Found = Looks().FindByPredicate([Name](const TPair<FName, FDreamCitySeasonLook>& Each) { return Each.Key == Name; });
+		return Found ? &Found->Value : nullptr;
+	}
+
+	// As the season's function works them out (DreamCityKitMaterials.cpp, SeasonAt and SeasonWeights), line for line.
+	float At(const float Season, const FDreamCitySeasonLook& Look, const float Random, const float Clump)
+	{
+		const float R = Random > 0.0f ? Random : 0.5f;
+		const float S = Season + Look.Shift + Look.Spread * (R - 0.5f) + Look.ClumpSpread * 0.5f * Clump;
+		return S - 4.0f * FMath::FloorToFloat(S * 0.25f);
+	}
+
+	FVector4f Weights(const float S)
+	{
+		const float K = FMath::FloorToFloat(S);
+		const float T = SmoothStep(0.25f, 0.75f, S - K);
+		const float A = FMath::Fmod(K, 4.0f);
+		const float B = FMath::Fmod(K + 1.0f, 4.0f);
+		return OneOf(A) * (1.0f - T) + OneOf(B) * T;
+	}
+
+	FLinearColor TintAt(const FDreamCitySeasonLook& Look, const float S)
+	{
+		const FVector4f W = Weights(S);
+		return Look.SpringTint * W.X + Look.SummerTint * W.Y + Look.AutumnTint * W.Z + Look.WinterTint * W.W;
+	}
+
+	float LeavesAt(const FDreamCitySeasonLook& Look, const float S)
+	{
+		const FVector4f W = Weights(S);
+		return W.X * Look.SpringLeaves + W.Y * Look.SummerLeaves + W.Z * Look.AutumnLeaves + W.W * Look.WinterLeaves;
+	}
+
+	float FallingAt(const FDreamCitySeasonLook& Look, const float S)
+	{
+		// Over the last twentieth of a season, round past the start of spring as the season is.
+		constexpr float Step = 0.05f;
+		const float Before = S - Step - 4.0f * FMath::FloorToFloat((S - Step) * 0.25f);
+		return FMath::Max(0.0f, (LeavesAt(Look, Before) - LeavesAt(Look, S)) / Step);
+	}
+}
+
+namespace DreamCity::Weather
+{
 	namespace
 	{
 		UMaterialParameterCollection* Collection()

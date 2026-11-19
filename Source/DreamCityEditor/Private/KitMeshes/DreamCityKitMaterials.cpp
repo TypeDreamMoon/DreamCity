@@ -385,61 +385,34 @@ namespace DreamCity::KitMeshes
 			"float distant = 1.0 - (1.0 - saturate(thick)) * (1.0 - saturate(thick * 0.85)) * (1.0 - saturate(thick * 0.7));\n"
 			"return float4(lerp(mean * tint, colour, fine), lerp(distant, alpha, fine));\n");
 
-		// The library's kinds of plant (SeasonLooks), for its own mid greens.
-		FSeasonLook DeciduousSeason()
+		// The library's kinds of plant, one table with what draws the season at run time (DreamCity::Season::Looks).
+		FSeasonLook SeasonLookOf(const TCHAR* Name)
 		{
-			// A street tree's crown: fresher in spring; rust going to ochre in autumn, the colour MI_LeavesAutumn is drawn in; a
-			// dead brown as it falls, and bare in winter -- a masked crown's leaves gone, the library's opaque one keeping them --
-			// the trees of a street turning days apart, a crown in patches.
-			FSeasonLook Out;
-			Out.SpringTint = FLinearColor(1.40f, 1.44f, 1.07f);
-			Out.AutumnTint = FLinearColor(3.33f, 1.0f, 1.13f);
-			Out.WinterTint = FLinearColor(2.13f, 1.0f, 1.69f);
-			Out.AutumnLeaves = 0.85f;
-			Out.WinterLeaves = 0.0f;
-			Out.Spread = 0.3f;
-			Out.ClumpSpread = 0.15f;
-			Out.ClumpSize = 60.0f;
-			return Out;
+			const FSeasonLook* Look = DreamCity::Season::Find(Name);
+			check(Look);
+			return *Look;
 		}
 
-		FSeasonLook GoldSeason()
+		FSeasonLook DeciduousSeason()
 		{
-			// The same going a dull gold in autumn, as a ginkgo or a birch does, and a little before the rest.
-			FSeasonLook Out = DeciduousSeason();
-			Out.AutumnTint = FLinearColor(4.48f, 2.17f, 1.43f);
-			Out.Shift = -0.1f;
-			return Out;
+			return SeasonLookOf(TEXT("Deciduous"));
 		}
 
 		FSeasonLook EvergreenSeason()
 		{
-			// A hedge: a little fresher in spring, a little darker and greyer in winter, every leaf kept.
-			FSeasonLook Out;
-			Out.SpringTint = FLinearColor(1.10f, 1.15f, 1.0f);
-			Out.AutumnTint = FLinearColor(1.06f, 1.0f, 0.95f);
-			Out.WinterTint = FLinearColor(0.90f, 0.88f, 0.92f);
-			Out.Spread = 0.1f;
-			Out.ClumpSpread = 0.1f;
-			return Out;
+			return SeasonLookOf(TEXT("Evergreen"));
 		}
 
 		FSeasonLook GrassSeason()
 		{
-			// A lawn: fresher in spring, straw in autumn and a dull straw in winter, in patches a few metres across.
-			FSeasonLook Out;
-			Out.SpringTint = FLinearColor(1.15f, 1.20f, 1.0f);
-			Out.AutumnTint = FLinearColor(2.0f, 1.10f, 1.10f);
-			Out.WinterTint = FLinearColor(1.80f, 1.0f, 1.50f);
-			Out.ClumpSpread = 0.4f;
-			Out.ClumpSize = 400.0f;
-			return Out;
+			return SeasonLookOf(TEXT("Grass"));
 		}
 	}
 
 	TArray<TPair<FName, FSeasonLook>> SeasonLooks()
 	{
-		return { { TEXT("Deciduous"), DeciduousSeason() }, { TEXT("Gold"), GoldSeason() }, { TEXT("Evergreen"), EvergreenSeason() }, { TEXT("Grass"), GrassSeason() } };
+		const TConstArrayView<TPair<FName, FSeasonLook>> Looks = DreamCity::Season::Looks();
+		return TArray<TPair<FName, FSeasonLook>>(Looks.GetData(), Looks.Num());
 	}
 
 	FString SurfaceMaterialPath(const ESurface Surface)

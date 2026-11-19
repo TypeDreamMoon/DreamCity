@@ -206,7 +206,7 @@ every one of its vertices.
 | `OpacityMask` | a masked plant's opacity, its fallen leaves gone, for the material's output |
 | `Leaves`, `Litter` | how many of its leaves a plant keeps at the point and how much of it fallen leaves cover, each 0 to 1, for a material that does its own with them |
 
-The library's kinds of plant, as they follow the season from its own mid greens (`DreamCity::KitMeshes::SeasonLooks`), a start
+The library's kinds of plant, as they follow the season from its own mid greens (`DreamCity::Season::Looks`, `DreamCityWeather.h`, one table for its materials and for what draws the season at run time), a start
 for a pack's leaves of another green: `Deciduous`, a street tree's -- fresher in spring (1.40, 1.44, 1.07), rust going to ochre
 in autumn (3.33, 1.0, 1.13), a dead brown as it falls (2.13, 1.0, 1.69), 0.85 of its leaves in the middle of autumn and none
 in winter, its trees 0.3 of a season apart and its clumps of 60 cm 0.15; `Gold`, the same going a dull gold in autumn (4.48,
