@@ -321,6 +321,35 @@ fronts and how many casting shadows, how many of the street lights and of the sh
 -- the street lights' by `MaxLights`, the shops' by the city's `ShopLights` too -- and by what
 (`DreamCity.Night.Light.TheConsoleSaysHowManyShineHowFarAndHowManyCastShadows`).
 
+A lamp keeps the light it has for as long as it is among those lit: as the view moves only the lamps coming in and going out
+of the lit take or let go of a light, the light let go of the next to come in, and no light moves from one lamp to another
+while both are lit (`DreamCity.Night.Light.EachLampKeepsItsLightWhileItIsLit`). MegaLights, which carry what each light lit
+from frame to frame, would take a light moving between lamps for one going out and another coming on, a smear.
+
+**With MegaLights** (`bMegaLights`, on by default). Where the renderer can light with them, the component turns the world's
+MegaLights on itself, whatever the project says -- a post-process of its own, unbound and below every other -- and lights
+up to `MegaLightsMaxLights` (1024, up to 4096) instead of
+`MaxLights`, every street lamp's light casting a traced shadow and a shop's none
+(`DreamCity.Night.Light.WithMegaLightsEveryStreetLightCastsAShadow`). MegaLights cost the GPU much the same however many
+lights there are, and a shadow on top almost nothing: in the plugin's Night city and the A+D blocks, every lamp lit cost
+0.33 to 0.47 ms with them and their shadows some 0.04 ms more, where every lamp casting a traced shadow without them cost
+several milliseconds. What the lights cost the game thread still grows with them. Whether the renderer can is asked as it
+asks itself for a view (`DreamCity::Night::CanUseMegaLights`; `MegaLights::IsEnabled`, `MegaLights.cpp`): MegaLights allowed
+(`r.MegaLights.Allowed`) and its shaders made for the platform, and rays to trace -- hardware ray tracing with MegaLights
+tracing by it, or the project's distance fields with `r.MegaLights.SoftwareRayTracing.Allow`; where it cannot, the lamps
+are lit as they are without, and the report says MegaLights are unavailable. The console's `DreamCity.NightLight.MegaLights`,
+0 or 1, stands over every city's `bMegaLights`, and `.MegaLightsSupported`, 0 or 1, over what the renderer says of itself;
+the report says whether each city's lamps are lit with them.
+
+**The level's own volumes have their say.** A level's post-process volume that turns MegaLights off where the view is has
+its way, and DreamCity follows it: where it would light every lamp with them, the city lights them as without --
+`MaxLights`, `ShadowedLights` -- and takes away its own post-process, so a level that turns MegaLights off pays nothing for
+lamps lit and shadowed as if they were on. It is asked as the renderer heeds the volumes for a view there, each time the
+lights are moved (`DoPostProcessVolume`, `World.cpp`): in the order they are blended, lowest priority first, every enabled
+one that sets MegaLights -- unbound, by its blend weight; bound, where the view is within it or its blend radius -- says
+over the one before, and the last has its way. The report names the volume, `MegaLights off by the level's <actor>.<volume>`
+(`DreamCity.Night.Light.TheLevelsOwnVolumeTurningMegaLightsOffHasItsWay`).
+
 How brightly the city gives light at night is its own: in its `.dct`, `Night = night(Shops = 1, Windows = 1, Lamps = 1,
 ShopLights = 8)` -- what it does not say as here -- kept by the bake (`UDreamCityData::NightLight`, `FDreamCityNightLight`,
 `DreamCityNightLight.h`). The component gives the materials each factor, as the collection's `ShopGlow`, `WindowGlow` and

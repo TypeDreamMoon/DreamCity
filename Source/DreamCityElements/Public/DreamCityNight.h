@@ -13,8 +13,21 @@
 class ADirectionalLight;
 class UDreamCityData;
 class UMaterialParameterCollection;
+class UPostProcessComponent;
 class USpotLightComponent;
 class UPrimitiveComponent;
+
+/** Whether a city's night lights its street lamps with MegaLights: asked not to; asked to and the renderer can; asked to and it
+ *  cannot here, lit as it is without; asked to and it can, but the level's own post-process turns MegaLights off where the
+ *  view is, lit as without too. */
+UENUM()
+enum class EDreamCityMegaLights : uint8
+{
+	Off,
+	On,
+	Unsupported,
+	Overruled,
+};
 
 // A city by night. The library's materials read the time of day from one collection of parameters: Hour, the hour of the
 // day, and Night, how dark that hour is: 0 by day, 1 at night, between at dusk and dawn. There is one time: the hour, from
@@ -130,6 +143,17 @@ namespace DreamCity::Night
 	 *  -- and the MaxLights, Reach and ShadowedLights it stands them by, the console's where it says
 	 *  (DreamCity.NightLight.*). DreamCity.NightLight.Report logs it. */
 	DREAMCITYELEMENTS_API FString Report(UWorld& World);
+
+	/**
+	 * Whether the renderer can light with MegaLights here, as it asks itself for a view (MegaLights::IsEnabled,
+	 * Renderer/Private/MegaLights/MegaLights.cpp:531-549), but for what only a view knows -- its post-process settings and
+	 * show flags, and whether ray tracing is allowed in it: MegaLights allowed (r.MegaLights.Allowed) and its shaders made for
+	 * this platform (ShouldCompileMegaLightsShaders); and rays to trace -- hardware ray tracing on, MegaLights tracing with it
+	 * (r.MegaLights.HardwareRayTracing) and the RHI tracing by shaders or, r.MegaLights.HardwareRayTracing.Inline on, inline;
+	 * or the project's distance fields, with r.MegaLights.SoftwareRayTracing.Allow on
+	 * (MegaLightsRayTracing.cpp:361-382). The console's DreamCity.NightLight.MegaLightsSupported, 0 or 1, says over it.
+	 */
+	DREAMCITYELEMENTS_API bool CanUseMegaLights();
 }
 
 /**
@@ -230,6 +254,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 64))
 	int32 ShadowedLights = 0;
 
+	/**
+	 * Light the street lamps with MegaLights where the renderer can (DreamCity::Night::CanUseMegaLights): the world's MegaLights
+	 * turned on, whatever the project says, by a post-process of the city's own, unbound and below every other, and then as
+	 * many lights as MegaLightsMaxLights, every street lamp's casting a traced shadow, at a cost much the same however many
+	 * there are; the shops' cast none. The level's own post-process volumes have their say: where the one the renderer heeds
+	 * last at the view turns MegaLights off, the city follows it. Where the renderer cannot, or the level turns them off, the
+	 * lamps are lit as they are without: MaxLights, ShadowedLights. The console's DreamCity.NightLight.MegaLights, 0 or 1, says
+	 * over it in every city.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night")
+	bool bMegaLights = true;
+
+	/** How many lights near the view shed light at once with MegaLights, over MaxLights: what they cost the game thread grows
+	 *  with them, what they cost the GPU much less. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 4096))
+	int32 MegaLightsMaxLights = 1024;
+
 	/** How far from the view a street light or a shop's front's sheds light, cm, across the ground: a view high over the city
 	 *  as near its lamps as one on its streets. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
@@ -274,6 +315,16 @@ public:
 	const TArray<FVector>& StreetLights() const { return Lights; }
 	const TArray<FVector>& ShopLights() const { return ShopFronts; }
 
+	/** Whether the lights were last moved lit with MegaLights, asked not to, asked to where the renderer could not, or turned
+	 *  off by the level; and the level's volume that turned them off, by its actor's name and its own. */
+	EDreamCityMegaLights MegaLightsLit() const { return MegaLit; }
+	const FString& MegaLightsOverruledBy() const { return OverruledBy; }
+
+	/** The light standing at a street light or a shop's front, by its index among StreetLights or ShopLights; null where none
+	 *  does. A lamp keeps its light for as long as it is among those lit: a light never moves from one lamp to another. */
+	const USpotLightComponent* LightAtStreetLight(int32 Index) const;
+	const USpotLightComponent* LightAtShopLight(int32 Index) const;
+
 	/** The lights standing now, and how many of them are over the shops' fronts. */
 	int32 LightsShown() const { return Shown; }
 	int32 ShopLightsShown() const { return ShopsShown; }
@@ -297,6 +348,21 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USpotLightComponent>> Pool;
+
+	/** Which light of Pool stands at each lamp lit -- a street light by its index, a shop's front by StreetLights' count and
+	 *  its index -- and the lights of Pool standing at none. */
+	TMap<int32, int32> StandingAt;
+	TArray<int32> Free;
+
+	/** The post-process turning the world's MegaLights on while the city lights with them. */
+	UPROPERTY(Transient)
+	TObjectPtr<UPostProcessComponent> MegaLightsVolume;
+
+	EDreamCityMegaLights MegaLit = EDreamCityMegaLights::Off;
+	FString OverruledBy;
+
+	/** Takes every light off its lamp. */
+	void LetGo();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialParameterCollection> Collection;

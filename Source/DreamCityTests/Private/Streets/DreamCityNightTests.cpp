@@ -8,6 +8,7 @@
 
 #include "DreamCityActor.h"
 #include "Components/PointLightComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "DreamCityData.h"
@@ -322,6 +323,8 @@ bool FDreamCityNightShadowsTest::RunTest(const FString& Parameters)
 	Night.Hour = 22.0f;
 	Night.MaxLights = 4;
 	Night.ShadowedLights = 2;
+	// As without MegaLights, with which every street light would cast one.
+	Night.bMegaLights = false;
 	Night.Refresh(FVector(-500.0, 0.0, 200.0));
 	TArray<UPointLightComponent*> Lights;
 	City->GetComponents(Lights);
@@ -373,6 +376,8 @@ namespace DreamCityNightTests
 		Night.bSetMaterials = false;
 		Night.Hour = 22.0f;
 		Night.MaxLights = MaxLights;
+		// Lit as without MegaLights, whatever the machine: a test that wants them says so.
+		Night.bMegaLights = false;
 		return City;
 	}
 
@@ -492,7 +497,8 @@ bool FDreamCityNightLightsConsoleTest::RunTest(const FString& Parameters)
 	IConsoleVariable* const MaxLights = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.MaxLights"));
 	IConsoleVariable* const Reach = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.Reach"));
 	IConsoleVariable* const Shadowed = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.Shadowed"));
-	if (!TestTrue(TEXT("the console's MaxLights, Reach and Shadowed"), MaxLights && Reach && Shadowed))
+	IConsoleVariable* const MegaLights = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.MegaLights"));
+	if (!TestTrue(TEXT("the console's MaxLights, Reach, Shadowed and MegaLights"), MaxLights && Reach && Shadowed && MegaLights))
 	{
 		return false;
 	}
@@ -501,7 +507,10 @@ bool FDreamCityNightLightsConsoleTest::RunTest(const FString& Parameters)
 		MaxLights->Set(-1, ECVF_SetByCode);
 		Reach->Set(-1.0f, ECVF_SetByCode);
 		Shadowed->Set(-1, ECVF_SetByCode);
+		MegaLights->Set(-1, ECVF_SetByCode);
 	};
+	// Without MegaLights, whatever the machine.
+	MegaLights->Set(0, ECVF_SetByCode);
 	DreamCityTests::FPhysicsWorld World;
 	ADreamCityActor* City = StreetOfLights(*this, World, 4);
 	if (!City)
@@ -526,7 +535,7 @@ bool FDreamCityNightLightsConsoleTest::RunTest(const FString& Parameters)
 	AddInfo(Said);
 	TestTrue(TEXT("the report says what stands, and by what"), Said.Contains(
 		TEXT("6 street lights, 0 shops' fronts; 3 lights standing, 0 of them over the shops' fronts, 2 casting shadows; ")
-		TEXT("left dark within Reach, 0 street lights and 0 shops' fronts; MaxLights 6, Reach 26 m across the ground, ShadowedLights 2")));
+		TEXT("left dark within Reach, 0 street lights and 0 shops' fronts; MegaLights off, MaxLights 6, Reach 26 m across the ground, ShadowedLights 2")));
 
 	MaxLights->Set(-1, ECVF_SetByCode);
 	Reach->Set(-1.0f, ECVF_SetByCode);
@@ -570,7 +579,224 @@ bool FDreamCityNightReachAcrossTest::RunTest(const FString& Parameters)
 	AddInfo(Said);
 	TestTrue(TEXT("the report says how many within reach are left dark"), Said.Contains(
 		TEXT("6 street lights, 0 shops' fronts; 4 lights standing, 0 of them over the shops' fronts, 0 casting shadows; ")
-		TEXT("left dark within Reach, 2 street lights and 0 shops' fronts; MaxLights 4, Reach 26 m across the ground, ShadowedLights 0")));
+		TEXT("left dark within Reach, 2 street lights and 0 shops' fronts; MegaLights off, MaxLights 4, Reach 26 m across the ground, ShadowedLights 0")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLightsKeptTest, "DreamCity.Night.Light.EachLampKeepsItsLightWhileItIsLit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightLightsKeptTest::RunTest(const FString& Parameters)
+{
+	// The street of six lamps, three lights: from 5 m before the first, the first three lit; the view 16 m along, the second,
+	// third and fourth -- the second and the third by the very lights they had, where they had them, the first's let go of and
+	// taken by the fourth. None ever moves from one lamp to another while both are lit.
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = StreetOfLights(*this, World, 3);
+	if (!City)
+	{
+		return false;
+	}
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.Refresh(FVector(-500.0, 0.0, 200.0));
+	const USpotLightComponent* First = Night.LightAtStreetLight(0);
+	const USpotLightComponent* Second = Night.LightAtStreetLight(1);
+	const USpotLightComponent* Third = Night.LightAtStreetLight(2);
+	if (!TestTrue(TEXT("the first three lamps lit, each by a light of its own"), First && Second && Third && First != Second && Second != Third && First != Third))
+	{
+		return false;
+	}
+	Night.Refresh(FVector(1600.0, 0.0, 200.0));
+	TestTrue(TEXT("the second and third kept their lights"), Night.LightAtStreetLight(1) == Second && Night.LightAtStreetLight(2) == Third);
+	TestTrue(TEXT("standing where they stood"), FMath::IsNearlyEqual(Second->GetComponentLocation().X, 1000.0, 1.0) && FMath::IsNearlyEqual(Third->GetComponentLocation().X, 2000.0, 1.0));
+	TestNull(TEXT("the first's let go of"), Night.LightAtStreetLight(0));
+	TestTrue(TEXT("and taken by the fourth"), Night.LightAtStreetLight(3) == First && FMath::IsNearlyEqual(First->GetComponentLocation().X, 3000.0, 1.0));
+	TestTrue(TEXT("three lit, no more"), ShiningAt(*City) == TArray<double>({ 1000.0, 2000.0, 3000.0 }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightMegaLightsTest, "DreamCity.Night.Light.WithMegaLightsEveryStreetLightCastsAShadow",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightMegaLightsTest::RunTest(const FString& Parameters)
+{
+	// The street of six lamps and a shop's front, two lights asked without MegaLights, none shadowed. With them, where the
+	// renderer can: every lamp lit, as many as MegaLightsMaxLights, every street lamp's light casting a shadow and the shop's
+	// none, the world's MegaLights turned on by an unbound post-process below every other. Where it cannot, or the city or the
+	// console asks for none: as without them.
+	IConsoleVariable* const Supported = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.MegaLightsSupported"));
+	IConsoleVariable* const MegaLights = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.MegaLights"));
+	if (!TestTrue(TEXT("the console's MegaLights and MegaLightsSupported"), Supported && MegaLights))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Supported->Set(-1, ECVF_SetByCode);
+		MegaLights->Set(-1, ECVF_SetByCode);
+	};
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = StreetOfLights(*this, World, 2);
+	if (!City)
+	{
+		return false;
+	}
+	FDreamCityPoint& Shop = const_cast<UDreamCityData*>(City->City.Get())->Points.AddDefaulted_GetRef();
+	Shop.Tags = { DreamCity::PointTags::Light };
+	Shop.Location = FVector(500.0, 600.0, 360.0);
+	Shop.Lot = FDreamCityId(EDreamCityIdKind::Lot, 100);
+	const_cast<UDreamCityData*>(City->City.Get())->NightLight.ShopLights = 1;
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.bMegaLights = true;
+	Night.MegaLightsMaxLights = 10;
+	const FVector View(-500.0, 0.0, 200.0);
+	const auto Volume = [City]() -> const UPostProcessComponent*
+	{
+		TArray<UPostProcessComponent*> Volumes;
+		City->GetComponents(Volumes);
+		return Volumes.IsEmpty() ? nullptr : Volumes[0];
+	};
+	const auto StreetShadows = [&Night]()
+	{
+		int32 Count = 0;
+		for (int32 Lamp = 0; Lamp < Night.StreetLights().Num(); ++Lamp)
+		{
+			const USpotLightComponent* Light = Night.LightAtStreetLight(Lamp);
+			Count += Light && Light->CastShadows ? 1 : 0;
+		}
+		return Count;
+	};
+
+	Supported->Set(1, ECVF_SetByCode);
+	Night.Refresh(View);
+	TestTrue(TEXT("lit with MegaLights"), Night.MegaLightsLit() == EDreamCityMegaLights::On);
+	TestEqual(TEXT("every lamp and the shop's front lit"), Night.LightsShown(), 7);
+	TestEqual(TEXT("every street lamp casting a shadow"), StreetShadows(), 6);
+	TestTrue(TEXT("the shop's none"), Night.LightAtShopLight(0) && !Night.LightAtShopLight(0)->CastShadows);
+	const UPostProcessComponent* Turned = Volume();
+	TestTrue(TEXT("the world's MegaLights turned on, unbound, below every other"), Turned && Turned->bUnbound && Turned->Settings.bOverride_bMegaLights
+		&& Turned->Settings.bMegaLights && Turned->Priority < -1.0e30f);
+
+	Night.bMegaLights = false;
+	Night.Refresh(View);
+	TestTrue(TEXT("asked for none: off"), Night.MegaLightsLit() == EDreamCityMegaLights::Off);
+	TestEqual(TEXT("two lit"), Night.LightsShown(), 2);
+	TestEqual(TEXT("none shadowed"), Night.ShadowedLightsShown(), 0);
+	TestNull(TEXT("and the world's MegaLights left to the project"), Volume());
+
+	Night.bMegaLights = true;
+	Supported->Set(0, ECVF_SetByCode);
+	Night.Refresh(View);
+	TestTrue(TEXT("asked for where the renderer cannot: lit without"), Night.MegaLightsLit() == EDreamCityMegaLights::Unsupported && Night.LightsShown() == 2
+		&& Night.ShadowedLightsShown() == 0 && !Volume());
+
+	Supported->Set(1, ECVF_SetByCode);
+	MegaLights->Set(0, ECVF_SetByCode);
+	Night.Refresh(View);
+	TestTrue(TEXT("the console's none over the city's"), Night.MegaLightsLit() == EDreamCityMegaLights::Off && Night.LightsShown() == 2);
+	const FString Said = DreamCity::Night::Report(World.Get());
+	AddInfo(Said);
+	TestTrue(TEXT("the report says so"), Said.Contains(TEXT("MegaLights off, MaxLights 2")));
+	return true;
+}
+
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLevelVolumeTest, "DreamCity.Night.Light.TheLevelsOwnVolumeTurningMegaLightsOffHasItsWay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightLevelVolumeTest::RunTest(const FString& Parameters)
+{
+	// The street of six lamps, two lights asked without MegaLights, none shadowed, and MegaLights asked for where the renderer
+	// can. A volume of the level's own that turns MegaLights off where the view is has its way: the street lit as without them,
+	// no post-process of the city's, the report naming it. One the renderer heeds after it that turns them on, or it turning
+	// nothing, weighing nothing or switched off, and they are on again.
+	IConsoleVariable* const Supported = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.MegaLightsSupported"));
+	if (!TestNotNull(TEXT("the console's MegaLightsSupported"), Supported))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		Supported->Set(-1, ECVF_SetByCode);
+	};
+	Supported->Set(1, ECVF_SetByCode);
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = StreetOfLights(*this, World, 2);
+	if (!City)
+	{
+		return false;
+	}
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.bMegaLights = true;
+	Night.MegaLightsMaxLights = 10;
+	const FVector View(-500.0, 0.0, 200.0);
+	const auto Ours = [City]() -> const UPostProcessComponent*
+	{
+		TArray<UPostProcessComponent*> Volumes;
+		City->GetComponents(Volumes);
+		return Volumes.IsEmpty() ? nullptr : Volumes[0];
+	};
+	// The level's volumes, each unbound and its priority as given, on an actor of the level's.
+	AActor* Level = World.Get().SpawnActor<AActor>();
+	const auto VolumeSaying = [Level](const bool bOn, const float Priority, const TCHAR* Name)
+	{
+		UPostProcessComponent* Volume = NewObject<UPostProcessComponent>(Level, Name);
+		Volume->bUnbound = true;
+		Volume->Priority = Priority;
+		Volume->Settings.bOverride_bMegaLights = true;
+		Volume->Settings.bMegaLights = bOn;
+		Volume->RegisterComponent();
+		return Volume;
+	};
+	// A volume's settings changed, taken in as the world takes a volume in: in order of its priority.
+	const auto Again = [](UPostProcessComponent* Volume)
+	{
+		Volume->UnregisterComponent();
+		Volume->RegisterComponent();
+	};
+	const auto IsOn = [&Night]()
+	{
+		return Night.MegaLightsLit() == EDreamCityMegaLights::On && Night.LightsShown() == 6;
+	};
+
+	Night.Refresh(View);
+	TestTrue(TEXT("with no volume of the level's: lit with MegaLights"), IsOn() && Ours());
+
+	UPostProcessComponent* Off = VolumeSaying(false, 0.0f, TEXT("TurnsOff"));
+	Night.Refresh(View);
+	TestTrue(TEXT("the level's volume turning them off: lit as without, two lights, none shadowed"), Night.MegaLightsLit() == EDreamCityMegaLights::Overruled
+		&& Night.LightsShown() == 2 && Night.ShadowedLightsShown() == 0);
+	TestNull(TEXT("and no post-process of the city's"), Ours());
+	const FString Said = DreamCity::Night::Report(World.Get());
+	AddInfo(Said);
+	TestTrue(TEXT("the report naming the volume"), Said.Contains(FString::Printf(TEXT("MegaLights off by the level's %s.TurnsOff, MaxLights 2"), *Level->GetActorNameOrLabel())));
+
+	UPostProcessComponent* On = VolumeSaying(true, 1.0f, TEXT("TurnsOn"));
+	Night.Refresh(View);
+	TestTrue(TEXT("one heeded after it turning them on: on again"), IsOn() && Ours());
+
+	On->Priority = -1.0f;
+	Again(On);
+	Night.Refresh(View);
+	TestTrue(TEXT("that one heeded before it instead: off"), Night.MegaLightsLit() == EDreamCityMegaLights::Overruled);
+
+	Off->Settings.bOverride_bMegaLights = false;
+	Night.Refresh(View);
+	TestTrue(TEXT("it no longer saying: on"), IsOn());
+
+	Off->Settings.bOverride_bMegaLights = true;
+	Off->BlendWeight = 0.0f;
+	Night.Refresh(View);
+	TestTrue(TEXT("it weighing nothing: on"), IsOn());
+
+	Off->BlendWeight = 1.0f;
+	Off->bEnabled = false;
+	Night.Refresh(View);
+	TestTrue(TEXT("it switched off: on"), IsOn());
+
+	Off->bEnabled = true;
+	Night.Refresh(View);
+	TestTrue(TEXT("and switched on again: off"), Night.MegaLightsLit() == EDreamCityMegaLights::Overruled && Night.LightsShown() == 2);
 	return true;
 }
 
