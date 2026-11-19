@@ -393,10 +393,12 @@ namespace DreamCity::Leaves
 			const int32 People = Leaves->StirredLately(EDreamCityStirKind::Person);
 			const int32 Others = Leaves->StirredLately(EDreamCityStirKind::Other);
 			Lines.Add(FString::Printf(TEXT("%s: %d trees, %d within Reach losing their leaves, falling from %d of at most %d; ")
-				TEXT("stirred up in the last second at %d places (gusts %d, vehicles %d, people %d, others %d), %d stirring of at most %d, holding %d leaves, %d a place at most, within %.0f m; ")
+				TEXT("stirred up in the last second at %d places (gusts %d, vehicles %d, people %d, others %d; offered now %d, %d, %d, %d), %d stirring of at most %d, holding %d leaves, %d a place at most, within %.0f m; ")
 				TEXT("%d of the ground's maps read, %d being read; season %.2f, fallen leaves %.2f"),
 				*It->GetName(), Leaves->Trees().Num(), Leaves->TreesLosingLeaves(), Leaves->TreesFalling(), Leaves->TreesNow(),
-				Gusts + Vehicles + People + Others, Gusts, Vehicles, People, Others, Leaves->Stirring(), Leaves->StirPlacesNow(), Leaves->StirredLeavesHeld(),
+				Gusts + Vehicles + People + Others, Gusts, Vehicles, People, Others, Leaves->StirsOffered(EDreamCityStirKind::Gust),
+				Leaves->StirsOffered(EDreamCityStirKind::Vehicle), Leaves->StirsOffered(EDreamCityStirKind::Person), Leaves->StirsOffered(EDreamCityStirKind::Other),
+				Leaves->Stirring(), Leaves->StirPlacesNow(), Leaves->StirredLeavesHeld(),
 				Leaves->StirLeavesNow(), Leaves->StirRadiusNow() / 100.0f, Leaves->GroundMaps().Num(), Leaves->GroundMapsReading(), Season, Litter));
 		}
 		return Lines.IsEmpty() ? FString(TEXT("no city's leaves in the world")) : FString::Join(Lines, TEXT("\n"));
@@ -784,6 +786,11 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime)
 	}
 	// What the world's sources say: its traffic, its crowd, another plugin's.
 	StirsNear(*World, View, Radius, Stirs);
+	FMemory::Memzero(Offered);
+	for (const FDreamCityStir& Each : Stirs)
+	{
+		++Offered[static_cast<int32>(Each.Kind)];
+	}
 
 	// Each let through by the rules, where leaves gather, as many as gather there; a vehicle's behind it, on the side more
 	// gather -- the gutter's.
@@ -977,6 +984,7 @@ void UDreamCityLeavesComponent::OnUnregister()
 	WindowCell = FIntPoint(MAX_int32, MAX_int32);
 	Lately.Reset();
 	StirredLastSecond.Reset();
+	FMemory::Memzero(Offered);
 	WasGust = 0.0f;
 	GustCarry = 0.0f;
 	StirClock = 0.0;

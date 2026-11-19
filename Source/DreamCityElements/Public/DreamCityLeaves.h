@@ -262,6 +262,8 @@ public:
 	/** The places stirred in the last second, of each kind (EDreamCityStirKind), and how many stir now; and the leaves those
 	 *  stirring now hold. */
 	int32 StirredLately(EDreamCityStirKind Kind) const;
+	/** How many of each kind the gusts and the world's sources offered the last time it asked, before the rules. */
+	int32 StirsOffered(EDreamCityStirKind Kind) const { return Offered[static_cast<int32>(Kind)]; }
 	int32 Stirring() const;
 	int32 StirredLeavesHeld() const;
 
@@ -314,6 +316,7 @@ private:
 	 *  of what kind, for the report; the time, seconds, the component has stirred for. */
 	TArray<DreamCity::Leaves::FStirred> Lately;
 	TArray<DreamCity::Leaves::FStirred> StirredLastSecond;
+	int32 Offered[4] = {};
 	float WasGust = 0.0f;
 	float GustCarry = 0.0f;
 	double StirClock = 0.0;

@@ -289,7 +289,8 @@ traffic adds its vehicles' and its crowd its people's as they are registered. An
 whirlwind, a blast -- and its wind reaches the gusts through `DreamCity::Wind::At`. The rules' numbers are on the console
 (`DreamCity.Leaves.Stir.GustThreshold`, `.GustMinSpeed`, `.GustPlaces`, `.GustRate`, `.PlaceCooldown`, `.PlaceDistance`,
 `.VehicleMinSpeed`, `.VehicleCooldown`, `.PersonCooldown`, `.GustLeaves`, `.VehicleLeaves`, `.PersonLeaves`; -1 as they are),
-and `DreamCity.Leaves.Report` says how many places were stirred in the last second, by what, and how many leaves are up.
+and `DreamCity.Leaves.Report` says how many places were stirred in the last second, by what, how many of each kind were offered
+before the rules, and how many leaves are up.
 
 `DreamCity.Leaves.Trees` and `DreamCity.Leaves.Stir`, 0 or more, stand over every city's `MaxTrees` and `StirPlaces`: 0 for
 none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`, `NS_DreamCityStirredLeaves`),
