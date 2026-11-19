@@ -63,7 +63,13 @@ void FDreamCityAgentsDebuggerCategory::CollectData(APlayerController* OwnerPC, A
 	for (const FDreamCityRuleEntry& Entry : Brain->Mind.Rules)
 	{
 		const UScriptStruct* Struct = Entry.Rule.GetScriptStruct();
-		Rules += (Rules.IsEmpty() ? TEXT("") : TEXT(", ")) + (Struct ? Struct->GetDisplayNameText().ToString() : TEXT("?"));
+		// Its display name where the editor keeps one; a game has only its name.
+#if WITH_EDITOR
+		const FString Name = Struct ? Struct->GetDisplayNameText().ToString() : TEXT("?");
+#else
+		const FString Name = Struct ? Struct->GetName() : TEXT("?");
+#endif
+		Rules += (Rules.IsEmpty() ? TEXT("") : TEXT(", ")) + Name;
 	}
 	AddTextLine(FString::Printf(TEXT("{white}Rules: {yellow}%s"), Rules.IsEmpty() ? TEXT("none") : *Rules));
 	if (Brain->Mind.Asked.IsValid())
