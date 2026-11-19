@@ -214,6 +214,9 @@ brake and steering with no controller; a player possesses it as any vehicle pawn
 following the first's pose, for cars, like City Sample's, that drive a bare skeleton and dress it; `RoadOffset` is where
 the actor stands from the car's middle on the road, for a mesh whose origin is elsewhere; `WheelBase` is between its axles.
 
+- Its wheels are drawn as Chaos has them -- turned as they have turned, the front ones steered, each moved on its
+  suspension -- by `UDreamCityChaosWheels`, its mesh's animation unless its Blueprint gives it an animation Blueprint of its
+  own (one with the engine's Wheel Controller node does the same).
 - A car made of panels -- City Sample's, its doors, hood, bumpers and trunk each a body held to its frame -- is given that
   physics asset as its `Panels`. It is driven as one body of all the panels' shapes on its root bone, made from them where
   each was made (a convex shape as its bounds' box); hit so hard its speed changes by `CrashSpeed` (6 m/s), it is wrecked

@@ -4,6 +4,7 @@
 
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DreamCityChaosWheels.h"
 #include "Engine/SkeletalMesh.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -98,6 +99,9 @@ ADreamCityChaosVehicle::ADreamCityChaosVehicle(const FObjectInitializer& ObjectI
 {
 	PrimaryActorTick.bCanEverTick = true;
 	AutoPossessAI = EAutoPossessAI::Disabled;
+	// Its wheels drawn as Chaos has them, unless its Blueprint draws them its own way.
+	GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	GetMesh()->AnimClass = UDreamCityChaosWheels::StaticClass();
 	Exterior = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Exterior"));
 	Exterior->SetupAttachment(GetMesh());
 	Exterior->SetCollisionEnabled(ECollisionEnabled::NoCollision);

@@ -15,8 +15,9 @@ class USkeletalMeshComponent;
  * A wheeled vehicle of the engine's, Chaos, as the traffic's: a kind's Actor. Make a Blueprint of it for each car -- its
  * skeletal mesh and physics asset, its wheels' bones and classes, its engine -- as for any Chaos vehicle. The traffic
  * drives it as a player would, by throttle, brake and steering, with no controller needed; a player possesses it as any
- * vehicle pawn. A car made of panels -- City Sample's, its doors, hood and bumpers each a body held to its frame -- is
- * driven as one body of them all, and comes apart only when it is wrecked (Panels).
+ * vehicle pawn. Its wheels are drawn as Chaos has them (UDreamCityChaosWheels) unless its Blueprint gives its mesh an
+ * animation Blueprint of its own. A car made of panels -- City Sample's, its doors, hood and bumpers each a body held to
+ * its frame -- is driven as one body of them all, and comes apart only when it is wrecked (Panels).
  */
 UCLASS(Blueprintable, ClassGroup = "Dream City")
 class DREAMCITYTRAFFICCHAOS_API ADreamCityChaosVehicle : public AWheeledVehiclePawn, public IDreamCityTrafficVehicle

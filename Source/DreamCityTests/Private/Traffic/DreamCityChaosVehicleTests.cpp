@@ -1,11 +1,12 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A wheeled vehicle of the engine's as the traffic's, driven by the traffic's driver with no controller: City Sample's car,
-// where the project has it, goes along its way on its wheels and stays on it; moved along kinematically it does not fall;
-// put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall it is
+// where the project has it, goes along its way on its wheels and stays on it, its wheels drawn turning and steering as
+// they do; moved along kinematically it does not fall; put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall it is
 // wrecked, its panels bodies of their own, those it hit with loose, its look -- its paint, its lights -- kept on all of them;
 // put away, it is whole again.
 
+#include "AnimationRuntime.h"
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -192,6 +193,69 @@ bool FDreamCityChaosVehicleDriveTest::RunTest(const FString& Parameters)
 
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
 	TestTrue(TEXT("put away, it is hidden and collides with nothing"), Vehicle->IsHidden() && !Vehicle->GetActorEnableCollision());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehicleWheelsTest, "DreamCity.Traffic.Chaos.ItsWheelsAreDrawnAsTheyTurnAndSteer",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityChaosVehicleWheelsTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	ADreamCityChaosVehicle* Vehicle = CitySampleCar(World.Get(), FTransform(FVector(-10000.0, 0.0, 60.0)));
+	if (!Vehicle)
+	{
+		AddInfo(TEXT("City Sample's cars are not in this project: nothing to drive"));
+		return true;
+	}
+	UChaosWheeledVehicleMovementComponent* Movement = Vehicle->GetWheeledMovement();
+	USkeletalMeshComponent* Body = Vehicle->GetMesh();
+	// Its front left wheel's bone, and how it lies as the mesh was made, in the component's frame.
+	const FName Wheel = Movement->WheelSetups[0].BoneName;
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const FQuat Made = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, Skeleton.FindBoneIndex(Wheel)).GetRotation();
+	// As Chaos has the wheel -- turned, steered -- the bone over how it was made.
+	const auto Had = [&]
+	{
+		const UChaosVehicleWheel* Chaos = Movement->Wheels[0];
+		return FQuat(FRotator(Chaos->GetRotationAngle(), Chaos->GetSteerAngle(), 0.0f)) * Made;
+	};
+	const auto Apart = [](const FQuat& A, const FQuat& B)
+	{
+		return FMath::RadiansToDegrees(A.AngularDistance(B));
+	};
+
+	// Driven ahead and to the left by the traffic's throttle and steering.
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	FDreamCityDriveInputs Turning;
+	Turning.Throttle = 0.6f;
+	Turning.Steering = -0.6f;
+	for (int32 Tick = 0; Tick < 120; ++Tick)
+	{
+		Vehicle->SetDriveInputs(Turning);
+		World.Tick(Frame);
+	}
+	// Each frame for a sixth of a second its bone drawn as the wheel was, this frame or the one before: whichever of the
+	// two, the mesh or the wheels, comes first in a frame.
+	double Worst = 0.0;
+	double Farthest = 0.0;
+	FQuat Before = Had();
+	const FQuat First = Body->GetBoneQuaternion(Wheel, EBoneSpaces::ComponentSpace);
+	for (int32 Tick = 0; Tick < 10; ++Tick)
+	{
+		Vehicle->SetDriveInputs(Turning);
+		World.Tick(Frame);
+		const FQuat Drawn = Body->GetBoneQuaternion(Wheel, EBoneSpaces::ComponentSpace);
+		const FQuat Now = Had();
+		Worst = FMath::Max(Worst, FMath::Min(Apart(Drawn, Now), Apart(Drawn, Before)));
+		Farthest = FMath::Max(Farthest, Apart(Drawn, First));
+		Before = Now;
+	}
+	const UChaosVehicleWheel* Front = Movement->Wheels[0];
+	TestTrue(FString::Printf(TEXT("going at %.1f m/s, its front wheel steered %.1f degrees"), Vehicle->GetVelocity().Size() / 100.0, Front->GetSteerAngle()),
+		Vehicle->GetVelocity().Size() > 200.0 && FMath::Abs(Front->GetSteerAngle()) > 10.0f);
+	TestTrue(FString::Printf(TEXT("its wheel's bone drawn as the wheel is, turned and steered: %.2f degrees off at worst"), Worst), Worst < 1.5);
+	TestTrue(FString::Printf(TEXT("and turning as it goes: %.0f degrees in a sixth of a second"), Farthest), Farthest > 10.0);
 	return true;
 }
 
