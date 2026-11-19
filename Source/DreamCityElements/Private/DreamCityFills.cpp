@@ -912,9 +912,33 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 	// or crossing a street beside one, nearer than half the spacing: the street along an obstacle is the street nearest it,
 	// the ground under a raised road is open, and the land between them takes lots. And so does running along one of the
 	// block's own roads within the room the two need side by side (Frame.Room): a stretch whose middle lies there, within
-	// 30 degrees of the way the road runs, would lie on it -- the street along it is that road. One crossing the room to the
-	// road is laid as ever.
+	// 30 degrees of the way the road runs, would lie on it -- the street along it is that road. So would one whose middle is
+	// clear that runs a metre or more beside the road nearest it, nearer than that road's reach and the fill's own, within
+	// 30 degrees of it: in to the road at a slant, or into a corner of the block along it. One crossing the room to the road
+	// is laid as ever.
 	const FBorderRoom Room = BorderRoomOf(Frame, Region, true);
+	// Whether a point of a road of the fill running Way lies so beside the block's road nearest it (Frame.Streets): the
+	// boundary, water, walls and ways on foot are no roads.
+	const auto BesideRoad = [&Frame](const FVector2D& Point, const FVector2D& Way)
+	{
+		const FDreamCityFillStreet* Nearest = nullptr;
+		FVector2D RoadWay = FVector2D::ZeroVector;
+		double Distance = TNumericLimits<double>::Max();
+		for (const FDreamCityFillStreet& Street : Frame.Streets)
+		{
+			for (int32 Index = 1; Index < Street.Line.Num(); ++Index)
+			{
+				const double To = FVector2D::Distance(Point, NearestOnSegment(Street.Line[Index - 1], Street.Line[Index], Point));
+				if (To < Distance)
+				{
+					Distance = To;
+					Nearest = &Street;
+					RoadWay = (Street.Line[Index] - Street.Line[Index - 1]).GetSafeNormal();
+				}
+			}
+		}
+		return Nearest && Nearest->Reach >= 0 && Distance < Nearest->Reach + Frame.Reach && FBorderRoom::Glances(Point - Way, Point, RoadWay);
+	};
 	const auto StopsOf = [](const FPiece& Piece)
 	{
 		TArray<double> Stops = { 0.0 };
@@ -947,7 +971,18 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 				return FBorderRoom::Glances(Point - Way, Point, RoadWay);
 			};
 			const double Middle = (Stops[Stretch] + Stops[Stretch + 1]) * 0.5;
-			const bool bAlongside = Near(Middle) || (Stretch > 0 && Near(Stops[Stretch])) || (Stretch + 2 < Stops.Num() && Near(Stops[Stretch + 1])) || AlongRoad(Middle);
+			bool bBeside = AlongRoad(Middle);
+			// Its middle clear: how much of it lies beside a road so, each half metre of it as it lies there.
+			const FVector2D From = FMath::Lerp(Piece.Start, Piece.End, Stops[Stretch]);
+			const FVector2D To = FMath::Lerp(Piece.Start, Piece.End, Stops[Stretch + 1]);
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(From, To) / 50.0));
+			int32 Beside = 0;
+			for (int32 Step = 0; Room.bOn && !bBeside && Step < Steps; ++Step)
+			{
+				Beside += BesideRoad(FMath::Lerp(From, To, (Step + 0.5) / Steps), Way) ? 1 : 0;
+			}
+			bBeside = bBeside || Beside * FVector2D::Distance(From, To) / Steps >= 100.0;
+			const bool bAlongside = Near(Middle) || (Stretch > 0 && Near(Stops[Stretch])) || (Stretch + 2 < Stops.Num() && Near(Stops[Stretch + 1])) || bBeside;
 
 			Piece.Kept.Add(Random.Fraction() >= Settings.Merge && !bAlongside);
 		}

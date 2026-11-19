@@ -210,8 +210,17 @@ A grid leaves out a stretch between two crossings that runs along one of the blo
 side by side (`FDreamCityFillFrame::Room`) -- its middle there, running within 30 degrees of the way the road runs -- where it
 would lie on that road: a street only its middle keeps clear of by its `MinGap` no longer keeps the stretch that runs on beside
 the road, and a stretch crossing the room to the road is laid as ever
-(`DreamCity.Fills.AGridLeavesOutAStreetRunningAlongTheBlocksRoadWithinTheRoomItNeeds`). The street then ends where another
-crosses it, as one a merge leaves out does.
+(`DreamCity.Fills.AGridLeavesOutAStreetRunningAlongTheBlocksRoadWithinTheRoomItNeeds`). Its middle need not be there: a
+grid turned a few degrees off the block's roads -- its turn, or the block's axis, a little off the road -- runs the street
+through its anchor out of a corner of the block along a road, and others in to a road at that slant, each lying beside the
+road for the room over the sine of the slant, on the road and on the junction at its corner, though clear of it in the
+middle. A stretch a metre or more of which, as it lies each half metre, runs beside the road nearest it -- nearer than that
+road's reach and the fill's own (`FDreamCityFillStreet::Reach`, `FDreamCityFillFrame::Reach`), within 30 degrees of it -- is
+left out as well; the boundary, water, walls and ways on foot are no roads to it
+(`DreamCity.Fills.AGridLeavesOutAStreetRunningIntoTheRoomAlongTheBlocksRoadThoughItsMiddleIsClear`). Laid, such a street
+met the next road a metre from the corner's junction, and the layout parted the two by taking out the piece of the block's
+road between them, and with it what of that road was then a dead end. The street then ends where another crosses it, as one a merge leaves
+out does.
 
 A grid leaves out a stretch between two crossings that runs alongside an obstacle, or crosses a street beside one, nearer
 than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots --

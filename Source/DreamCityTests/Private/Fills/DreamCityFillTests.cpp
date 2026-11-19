@@ -996,4 +996,51 @@ bool FDreamCityGridRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridSlantIntoRoomTest, "DreamCity.Fills.AGridLeavesOutAStreetRunningIntoTheRoomAlongTheBlocksRoadThoughItsMiddleIsClear",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridSlantIntoRoomTest::RunTest(const FString& Parameters)
+{
+	// 200 m by 100 m, its roads reaching 8 m from their middles and the fill's 1.5 m -- 9.5 m of room -- and a grid turned 10
+	// degrees off them, its streets 35 m apart. The street through the anchor leaves the south-west corner along the south
+	// road, and the one 70 m across runs in to the north road at that slant: each lies within the room beside the road for
+	// 54 m, though its middle is 17 m and 14 m off, clear of the room and of the grid's MinGap -- on the road, or on a junction
+	// of the block's own. Both are left out. The one 35 m across meets the west and east roads nearly square and is laid whole.
+	FDreamCityFillFrame Block = Frame({ FVector2D(0, 0), FVector2D(20000, 0), FVector2D(20000, 10000), FVector2D(0, 10000) });
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		FDreamCityFillStreet& Street = Block.Streets.AddDefaulted_GetRef();
+		Street.Line = { Block.Polygon[Side], Block.Polygon[(Side + 1) % 4] };
+		Street.Reach = 800.0;
+	}
+	Block.Reach = 150.0;
+	Block.Room = 950.0;
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(40000, 3500);
+	Grid.Turn = FMath::DegreesToRadians(10.0);
+	const FDreamCityFillResult Result = FillGrid(Block, Grid);
+	int32 Beside = 0;
+	bool bAcross = false;
+	for (const FDreamCityFillRoad& Road : Result.Roads)
+	{
+		for (int32 Index = 1; Index < Road.Points.Num(); ++Index)
+		{
+			const FVector2D& A = Road.Points[Index - 1];
+			const FVector2D& B = Road.Points[Index];
+			const bool bGlancing = FMath::Abs((B - A).GetSafeNormal().X) > UE_DOUBLE_HALF_SQRT_3;
+			for (double At = 0.0; bGlancing && At <= 1.0; At += 0.01)
+			{
+				const double Y = FMath::Lerp(A.Y, B.Y, At);
+				Beside += Y < 950.0 || Y > 10000.0 - 950.0 ? 1 : 0;
+			}
+		}
+		bAcross |= Road.Points.Num() >= 2 && FVector2D::Distance(Road.Points[0], FVector2D(0, 3554)) < 100.0
+			&& FVector2D::Distance(Road.Points.Last(), FVector2D(20000, 7080)) < 100.0;
+	}
+	TestEqual(TEXT("nothing runs along the south or north road within the room"), Beside, 0);
+	TestTrue(TEXT("the street 35 m across laid from the west road to the east"), bAcross);
+	TestEqual(TEXT("and it alone"), Result.Roads.Num(), 1);
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS
