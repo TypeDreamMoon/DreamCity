@@ -287,8 +287,11 @@ namespace DreamCity::KitMeshes
 		// and 9 cm, each cell holding a leaf once its random is under the cover -- pointed at the tip, fuller toward its stalk, a
 		// darker rib along it, turned every way, set anywhere in its cell, a little larger where they lie thick -- each of the
 		// street kit's browns (Rust, Ochre, Umber, Sere) or a fallen crown's ember or gold, a little lighter or darker; their
-		// edges as sharp as a pixel, a cell's neighbours' leaves drawn over it where they reach. Far off, as much of their mean
-		// as they cover there. Out comes the leaves' colour and how much of the point they cover.
+		// edges as sharp as a pixel, a cell's neighbours' leaves drawn over it where they reach. Over them, patches a metre or two
+		// across, thicker and thinner (a leaf there or not), darker and cooler or lighter and warmer (every leaf there tinted):
+		// near and far alike, far off as many as the leaves there cover on the whole, in their mean colour as each is picked,
+		// so the leaves and the patches meet with no line between them. Out comes the leaves' colour and how much of the point
+		// they cover.
 		const TCHAR* const LitterCover = TEXT(
 			"float Up = saturate(Normal.z);\n"
 			"float foot = Rise > -50000.0 ? Foot * saturate(1.0 - (Rel.z + Rise) / 60.0) : 0.0;\n"
@@ -307,12 +310,32 @@ namespace DreamCity::KitMeshes
 			"float3 sere = float3(0.2346, 0.1980, 0.1221);\n"
 			"float3 ember = float3(0.2540, 0.1170, 0.0510);\n"
 			"float3 gold = float3(0.3410, 0.2540, 0.0650);\n"
-			"float3 mean = (rust + ochre + umber + sere + ember + gold) / 6.0;\n"
+			"float3 mean = 0.18 * rust + 0.18 * ochre + 0.16 * umber + 0.16 * sere + 0.18 * ember + 0.14 * gold;\n"
 			"if (cover <= 0.0) { return float4(mean, 0.0); }\n"
 			"float2 p = Pos.xy;\n"
 			"float fw = max(length(ddx(p)), length(ddy(p)));\n"
 			"float fine = saturate(2.0 - fw / 2.5);\n"
-			"float3 colour = mean;\n"
+			"float field[3];\n"
+			"[unroll] for (int o = 0; o < 3; ++o)\n"
+			"{\n"
+			"    float2 x = p / (o == 0 ? 170.0 : (o == 1 ? 65.0 : 260.0)) + float2(17.3, 5.9) * o;\n"
+			"    float2 i = floor(x);\n"
+			"    float2 f = x - i;\n"
+			"    f = f * f * (3.0 - 2.0 * f);\n"
+			"    float corner[4];\n"
+			"    [unroll] for (int c4 = 0; c4 < 4; ++c4)\n"
+			"    {\n"
+			"        uint3 v = asuint(int3(int2(i + float2(c4 & 1, c4 >> 1)) + 1048576, 31 + o));\n"
+			"        v = v * 1664525u + 1013904223u;\n"
+			"        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u;\n"
+			"        v.x += v.y * v.z;\n"
+			"        corner[c4] = float(v.x & 0xFFFFFFu) / 16777216.0;\n"
+			"    }\n"
+			"    field[o] = lerp(lerp(corner[0], corner[1], f.x), lerp(corner[2], corner[3], f.x), f.y);\n"
+			"}\n"
+			"float dens = lerp(0.4, 1.0, smoothstep(0.25, 0.75, 0.65 * field[0] + 0.35 * field[1]));\n"
+			"float3 tint = lerp(float3(0.78, 0.8, 0.86), float3(1.15, 1.05, 0.88), smoothstep(0.2, 0.8, field[2]));\n"
+			"float3 colour = mean * tint;\n"
 			"float alpha = 0.0;\n"
 			"if (fine > 0.0)\n"
 			"{\n"
@@ -336,7 +359,7 @@ namespace DreamCity::KitMeshes
 			"            uint3 u = v * 747796405u + 2891336453u;\n"
 			"            u.x += u.y * u.z; u.y += u.z * u.x; u.z += u.x * u.y; u ^= u >> 16u;\n"
 			"            float3 g = float3(u & 0xFFFFFFu) / 16777216.0;\n"
-			"            if (h.x >= cover * k) { continue; }\n"
+			"            if (h.x >= cover * k * dens) { continue; }\n"
 			"            float2 d = q - (cell + 0.5 + (h.yz - 0.5) * 0.6);\n"
 			"            float a = g.x * 6.28318;\n"
 			"            float ca = cos(a), sa = sin(a);\n"
@@ -351,13 +374,16 @@ namespace DreamCity::KitMeshes
 			"            if (edge <= 0.0) { continue; }\n"
 			"            float pick = frac(g.y * 13.7 + g.z * 7.3);\n"
 			"            float3 c = pick < 0.18 ? rust : (pick < 0.36 ? ochre : (pick < 0.52 ? umber : (pick < 0.68 ? sere : (pick < 0.86 ? ember : gold))));\n"
-			"            c *= (0.88 + 0.24 * frac(g.x * 29.1)) * (1.0 - 0.2 * saturate(1.0 - abs(m.y) * len / max(px * 1.5, 0.02)) * step(-1.0, m.x) * step(m.x, 0.85));\n"
+			"            c *= tint * (0.88 + 0.24 * frac(g.x * 29.1)) * (1.0 - 0.2 * saturate(1.0 - abs(m.y) * len / max(px * 1.5, 0.02)) * step(-1.0, m.x) * step(m.x, 0.85));\n"
 			"            colour = lerp(colour, c, edge);\n"
 			"            alpha += edge * (1.0 - alpha);\n"
 			"        }\n"
 			"    }\n"
 			"}\n"
-			"return float4(lerp(mean, colour, fine), lerp(cover * 0.7, alpha, fine));\n");
+			"float area = 0.33 * pow(lerp(0.85, 1.15, cover), 2.0);\n"
+			"float thick = cover * dens * area;\n"
+			"float distant = 1.0 - (1.0 - saturate(thick)) * (1.0 - saturate(thick * 0.85)) * (1.0 - saturate(thick * 0.7));\n"
+			"return float4(lerp(mean * tint, colour, fine), lerp(distant, alpha, fine));\n");
 
 		// The library's kinds of plant (SeasonLooks), for its own mid greens.
 		FSeasonLook DeciduousSeason()

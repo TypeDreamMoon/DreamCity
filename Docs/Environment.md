@@ -161,7 +161,7 @@ already.
 | `SeasonShift` | 0 | how much earlier (below 0) or later the kind turns, in seasons |
 | `SeasonSpread`, `ClumpSpread`, `ClumpSize` | 0, 0, 40 | how far apart its pieces turn, each by a random of its own, and its clumps of `ClumpSize` cm, in seasons: the two together under half a season |
 | `LitterAmount`, `LitterMask`, `LitterFoot` | 1, 1, 0.35 | how many of the fallen leaves gather on it, where -- more under trees, none indoors -- and how much sooner at a piece's foot |
-| `LitterTint`, `LitterRoughness` | white, 0.85 | the fallen leaves: leaves 6 to 24 cm long, pointed, turned every way, lying over each other, each of the street kit's browns, `Rust`, `Ochre`, `Umber` and `Sere`, or a fallen crown's ember or gold, times the tint; far off, as much of their mean as they cover |
+| `LitterTint`, `LitterRoughness` | white, 0.85 | the fallen leaves: leaves 6 to 24 cm long, pointed, turned every way, lying over each other, each of the street kit's browns, `Rust`, `Ochre`, `Umber` and `Sere`, or a fallen crown's ember or gold, times the tint; in patches a metre or two across, thicker and thinner, darker and lighter, near and far alike, so far off they lie as the leaves there would, with no line between |
 | `Gutter` | 0 | a road's: the fallen leaves only within this many centimetres of a kerb, the nearer the sooner, where the mesh's second texture coordinates say how far one is (below); a third of `LitterAmount` anywhere where they say nothing of kerbs; 0 for anywhere |
 
 **How far a kerb is.** A baked carriageway's second texture coordinates say how far each of its points is from the kerbs
