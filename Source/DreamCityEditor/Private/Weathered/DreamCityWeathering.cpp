@@ -253,6 +253,7 @@ namespace DreamCity::Weathering
 			Rough.Expression = Constant;
 		}
 		FExpressionInput Bump = (Data->Normal.Expression && Copy->bTangentSpaceNormal) ? Data->Normal : FExpressionInput();
+		const FExpressionInput Occlusion = Data->AmbientOcclusion;
 		// A plant's or a ground's: the season first, so the weather lies over it -- its colour, its roughness and its normal
 		// through MF_DreamCitySeason. A plant's opacity too, its tints, leaves and spreads parameters of the library's names;
 		// a ground's fallen leaves, as much of them as its LitterAmount, in its LitterTint, only along a kerb on a road where
@@ -281,6 +282,12 @@ namespace DreamCity::Weathering
 			{
 				FeedFlag(Copy, Seasoning, TEXT("Foliage"), false);
 				FeedFlag(Copy, Seasoning, TEXT("Ground"), true);
+				// A ground's ambient occlusion -- its seams' -- none where fallen leaves lie over them.
+				if (Occlusion.Expression)
+				{
+					Feed(Seasoning, TEXT("AmbientOcclusion"), Occlusion);
+					Take(Data->AmbientOcclusion, Seasoning, TEXT("AmbientOcclusion"));
+				}
 			}
 			for (const FSeasonInput& Input : bPlant ? TConstArrayView<FSeasonInput>(SeasonInputs) : TConstArrayView<FSeasonInput>(GroundInputs))
 			{

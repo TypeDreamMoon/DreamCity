@@ -1288,7 +1288,7 @@ namespace DreamCity::KitMeshes
 		UMaterialExpressionFunctionInput* Opacity = Input(TEXT("OpacityMask"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("A masked plant's opacity, its leaves' shapes."));
 		UMaterialExpressionFunctionInput* Roughness = Input(TEXT("Roughness"), FunctionInput_Scalar, FVector4f(0.5f, 0.0f, 0.0f, 0.0f), TEXT("The roughness before the season."));
 		UMaterialExpressionFunctionInput* Normal = Input(TEXT("Normal"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 1.0f, 0.0f),
-			TEXT("The normal in tangent space, a normal map's: a little flattened under fallen leaves."));
+			TEXT("The normal in tangent space, a normal map's: the fallen leaves' own, flat, where they lie."));
 		UMaterialExpressionFunctionInput* Facing = Input(TEXT("SurfaceNormal"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 1.0f, 0.0f),
 			TEXT("Which way the surface faces, in the world: fallen leaves lie on what faces up. The vertex normal unless given."));
 		Facing->Preview.Connect(0, Make(UMaterialExpressionVertexNormalWS::StaticClass()));
@@ -1319,6 +1319,8 @@ namespace DreamCity::KitMeshes
 		UMaterialExpressionFunctionInput* LitterRoughness = Input(TEXT("LitterRoughness"), FunctionInput_Scalar, FVector4f(0.85f, 0.0f, 0.0f, 0.0f), TEXT("The fallen leaves' roughness."));
 		UMaterialExpressionFunctionInput* Gutter = Input(GutterName, FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
 			TEXT("A road's: the fallen leaves only within this many cm of a kerb, where its second texture coordinates say how far one is (DreamCity::KerbUV), a third of LitterAmount where they do not; 0 for anywhere."));
+		UMaterialExpressionFunctionInput* Occlusion = Input(TEXT("AmbientOcclusion"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("The ambient occlusion before the season, a ground's: none where fallen leaves lie over its seams."));
 		// What says how far a kerb is: a carriageway's second texture coordinates, as the bake writes them (DreamCity::KerbUV),
 		// read only where Gutter is above 0 -- what they mean is each surface's own: an ad's or a sign's face has its atlas
 		// cell there, read by its own material.
@@ -1364,8 +1366,8 @@ namespace DreamCity::KitMeshes
 		UMaterialExpression* MaskOut = Switch(Foliage, PlantMask, Opacity);
 		UMaterialExpression* LeavesOut = Switch(Foliage, Keep, Constant(1.0f));
 
-		// The fallen leaves (LitterCover) over that: their colour as far as they cover the point, rougher, the normal a little
-		// flattened.
+		// The fallen leaves (LitterCover) over that: as far as they cover the point, theirs -- their colour, their roughness, their
+		// normal, flat, and no ambient occlusion -- so the seams of what they lie on show nowhere through them.
 		UMaterialExpressionNoise* Patch = CastChecked<UMaterialExpressionNoise>(Make(UMaterialExpressionNoise::StaticClass()));
 		Patch->Scale = 0.008f;
 		Patch->Levels = 2;
@@ -1381,11 +1383,13 @@ namespace DreamCity::KitMeshes
 		Flat->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
 		UMaterialExpression* GroundColour = Lerp(ColourOut, Product(Channels(Fallen, true), LitterTint), Cover);
 		UMaterialExpression* GroundRoughness = Lerp(Roughness, LitterRoughness, Cover);
-		UMaterialExpression* GroundNormal = Lerp(Normal, Flat, Product(Cover, Constant(0.6f)));
+		UMaterialExpression* GroundNormal = Lerp(Normal, Flat, Cover);
+		UMaterialExpression* GroundOcclusion = Lerp(Occlusion, Constant(1.0f), Cover);
 		ColourOut = Switch(Ground, GroundColour, ColourOut);
 		UMaterialExpression* RoughnessOut = Switch(Ground, GroundRoughness, Roughness);
 		UMaterialExpression* NormalOut = Switch(Ground, GroundNormal, Normal);
 		UMaterialExpression* LitterOut = Switch(Ground, Cover, Constant(0.0f));
+		UMaterialExpression* OcclusionOut = Switch(Ground, GroundOcclusion, Occlusion);
 
 		struct FOut
 		{
@@ -1396,10 +1400,11 @@ namespace DreamCity::KitMeshes
 		const FOut Outputs[] = {
 			{ TEXT("BaseColor"), ColourOut, TEXT("The colour in the season.") },
 			{ TEXT("Roughness"), RoughnessOut, TEXT("The roughness in the season, rougher under fallen leaves.") },
-			{ TEXT("Normal"), NormalOut, TEXT("The normal in tangent space, a little flattened under fallen leaves.") },
+			{ TEXT("Normal"), NormalOut, TEXT("The normal in tangent space, the fallen leaves' own, flat, where they lie.") },
 			{ TEXT("OpacityMask"), MaskOut, TEXT("A masked plant's opacity, its fallen leaves gone.") },
 			{ TEXT("Leaves"), LeavesOut, TEXT("How many of its leaves a plant keeps at the point, 0 to 1.") },
 			{ TEXT("Litter"), LitterOut, TEXT("How much of the point fallen leaves cover, 0 to 1.") },
+			{ TEXT("AmbientOcclusion"), OcclusionOut, TEXT("The ambient occlusion, none where fallen leaves lie.") },
 		};
 		int32 OutputPriority = 0;
 		for (const FOut& Each : Outputs)

@@ -130,8 +130,9 @@ namespace DreamCity::KitMeshes
 	 * ClumpSpread; its OpacityMask kept only where as many of its leaves as the season leaves are, clump by clump. With Ground
 	 * -- false unless given -- the fallen leaves on what faces up, as many as Litter times LitterAmount and LitterMask: the
 	 * flatter the sooner, in patches over the world, sooner by LitterFoot at the foot of a piece whose Rise and Rel say where it
-	 * stands; leaves of the street kit's browns, a few centimetres each near, their mean far off; rougher, the normal a little
-	 * flattened. Out come BaseColor, Roughness, Normal and OpacityMask, and Leaves and Litter, how much of each is at the point.
+	 * stands; leaves of the street kit's browns, a few centimetres each near, their mean far off; where they lie, theirs -- their
+	 * roughness, their normal, flat, and no AmbientOcclusion -- so no seam shows through them. Out come BaseColor, Roughness,
+	 * Normal, OpacityMask and AmbientOcclusion, and Leaves and Litter, how much of each is at the point.
 	 * Each step a lerp by how much of it there is, and the seasons held over the middle half of each: in the middle of summer
 	 * with no litter, as the collection is unless set, what is given is given back, to the bit.
 	 */

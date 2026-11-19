@@ -182,6 +182,7 @@ already.
 | It takes | When not given | |
 | --- | --- | --- |
 | `BaseColor`, `OpacityMask`, `Roughness`, `Normal` | grey, 1, 0.5, (0, 0, 1) | what the material has before the season: a masked plant's opacity, its leaves' shapes |
+| `AmbientOcclusion` | 1 | a ground's ambient occlusion, its seams': where fallen leaves lie, their roughness, their normal -- flat -- and no occlusion take the place of the ground's, so no seam shows through them |
 | `SurfaceNormal` | the vertex normal | which way the surface faces, in the world: fallen leaves lie on what faces up |
 | `Rise`, `Rel` | none | how high a piece's origin stands over its ground and the point from that origin, cm, for leaves to gather sooner at its foot: the library's masters give a kit piece's (its custom data 4) |
 | `Foliage` | true | a static bool: whether it is a plant, its colour and leaves following the season |

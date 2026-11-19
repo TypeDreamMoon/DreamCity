@@ -257,10 +257,13 @@ bool FDreamCitySeasonFunctionTest::RunTest(const FString& Parameters)
 		const UMaterialExpressionFunctionInput* const* Input = Shape.Inputs.Find(Name);
 		TestTrue(FString::Printf(TEXT("%s 1 unless given"), Name), Input && (*Input)->PreviewValue.X == 1.0f);
 	}
-	for (const TCHAR* Name : { TEXT("BaseColor"), TEXT("Roughness"), TEXT("Normal"), TEXT("OpacityMask"), TEXT("Leaves"), TEXT("Litter") })
+	for (const TCHAR* Name : { TEXT("BaseColor"), TEXT("Roughness"), TEXT("Normal"), TEXT("OpacityMask"), TEXT("Leaves"), TEXT("Litter"), TEXT("AmbientOcclusion") })
 	{
 		TestTrue(FString::Printf(TEXT("it gives %s"), Name), Shape.Outputs.Contains(Name));
 	}
+	// A ground's ambient occlusion through it, none where fallen leaves lie over its seams; none given, none taken.
+	const UMaterialExpressionFunctionInput* const* Occlusion = Shape.Inputs.Find(TEXT("AmbientOcclusion"));
+	TestTrue(TEXT("it takes AmbientOcclusion, 1 unless given"), Occlusion && (*Occlusion)->PreviewValue.X == 1.0f);
 	TestTrue(TEXT("in the material library"), Season->bExposeToLibrary);
 	TestTrue(TEXT("it reads how far a kerb is from the second texture coordinates (DreamCity::KerbUV)"), Season->GetExpressions().ContainsByPredicate([](const UMaterialExpression* Expression)
 	{
