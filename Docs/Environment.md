@@ -144,8 +144,8 @@ The library's surfaces (`M_Surface`, `M_RoofTiles`) take it so, a plant's colour
 and the fallen leaves as `Littered` says, both off unless it says, their tints, leaves and spreads as parameters of the same
 names (`DreamCity.Season.TheLibrarysMastersTakeTheSeasonBeforeTheWeather`): the street tree's crown, `MI_Leaves`, follows it,
 a hedge, `MI_Hedge`, keeps its leaves, a lawn, `MI_Park` and less `MI_Ground`, goes to straw, and fallen leaves gather on the
-ground, the sidewalk's pavers, a plaza's flags and a junction's coloured paving -- a third as many on the carriageway, its traffic
-sweeping most away. `MI_LeavesAutumn`, a crown dressed for autumn when the city is baked for it, follows none, being autumn
+ground, the sidewalk's pavers and a plaza's flags -- on the carriageway, `MI_Carriageway`, only along its kerbs, within 60 cm of
+one, its traffic sweeping the rest away, and none on a junction's face, coloured paving or not. `MI_LeavesAutumn`, a crown dressed for autumn when the city is baked for it, follows none, being autumn
 already.
 
 | It takes | When not given | |
@@ -161,7 +161,20 @@ already.
 | `SeasonShift` | 0 | how much earlier (below 0) or later the kind turns, in seasons |
 | `SeasonSpread`, `ClumpSpread`, `ClumpSize` | 0, 0, 40 | how far apart its pieces turn, each by a random of its own, and its clumps of `ClumpSize` cm, in seasons: the two together under half a season |
 | `LitterAmount`, `LitterMask`, `LitterFoot` | 1, 1, 0.35 | how many of the fallen leaves gather on it, where -- more under trees, none indoors -- and how much sooner at a piece's foot |
-| `LitterTint`, `LitterRoughness` | white, 0.85 | the fallen leaves: the street kit's browns, `Rust`, `Ochre`, `Umber` and `Sere`, times the tint, a few centimetres each near and their mean far off |
+| `LitterTint`, `LitterRoughness` | white, 0.85 | the fallen leaves: leaves 6 to 24 cm long, pointed, turned every way, lying over each other, each of the street kit's browns, `Rust`, `Ochre`, `Umber` and `Sere`, or a fallen crown's ember or gold, times the tint; far off, as much of their mean as they cover |
+| `Gutter` | 0 | a road's: the fallen leaves only within this many centimetres of a kerb, the nearer the sooner, where the mesh's second texture coordinates say how far one is (below); a third of `LitterAmount` anywhere where they say nothing of kerbs; 0 for anywhere |
+
+**How far a kerb is.** A baked carriageway's second texture coordinates say how far each of its points is from the kerbs
+either side, in centimetres, as `(-1 - the distance from its left edge, -1 - the distance from its right)` (`DreamCity::KerbUV`,
+`DreamCityWeather.h`): across a road 0 from its own edge and the road's width from the other, so exact anywhere between them,
+and a junction's face far from both (`DreamCity.Streets.Kerb.ACarriagewaySaysHowFarItsKerbsAre`). Both are below 0, so a
+mesh's own second coordinates -- a pack's, a lightmap's -- which are 0 or above, say nothing of kerbs, and a material with a
+`Gutter` gathers a third of its leaves anywhere on it; so does a city baked before its carriageways said so, until it is baked
+again. A pack's road material copied to take the season (`DreamCityWeathered -Carriageway`, on a host) reads them the same.
+What second texture coordinates mean is each surface's own, as its material reads them: a baked cell's mesh has them for every
+section once one has them, 0 where a section has none, and an ad's or a sign's face has the cell of its picture or its word in
+an atlas there (`Kits.md`); only a material with a `Gutter` reads them as kerbs. A cell that had none before gains a set for
+every one of its vertices.
 
 | It gives | |
 | --- | --- |

@@ -85,8 +85,10 @@ namespace DreamCity::KitMeshes
 		bool bSeasonal = false;
 		FSeasonLook Season;
 		/** How many of the fallen leaves on the ground (DreamCity::Weather::Litter) gather on it, 0 for none (the master's static
-		 *  switch Littered and its LitterAmount): the ground's, a sidewalk's; fewer on a carriageway. */
+		 *  switch Littered and its LitterAmount): the ground's, a sidewalk's, a carriageway's. */
 		float Litter = 0.0f;
+		/** A road's: its fallen leaves only within this many cm of a kerb (the master's Gutter, DreamCity::KerbUV); 0 for anywhere. */
+		float Gutter = 0.0f;
 	};
 
 	/** The master every library material instance is made from. */

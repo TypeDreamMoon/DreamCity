@@ -19,6 +19,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionStaticBool.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
+#include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialParameterCollection.h"
@@ -233,7 +234,7 @@ bool FDreamCitySeasonFunctionTest::RunTest(const FString& Parameters)
 	for (const TCHAR* Name : { TEXT("BaseColor"), TEXT("OpacityMask"), TEXT("Roughness"), TEXT("Normal"), TEXT("SurfaceNormal"), TEXT("Rise"), TEXT("Rel"), TEXT("Foliage"), TEXT("Ground"),
 		TEXT("Seasoned"), TEXT("SpringTint"), TEXT("SummerTint"), TEXT("AutumnTint"), TEXT("WinterTint"), TEXT("SpringLeaves"), TEXT("SummerLeaves"), TEXT("AutumnLeaves"),
 		TEXT("WinterLeaves"), TEXT("SeasonShift"), TEXT("SeasonSpread"), TEXT("ClumpSpread"), TEXT("ClumpSize"), TEXT("LitterAmount"), TEXT("LitterMask"), TEXT("LitterFoot"),
-		TEXT("LitterTint"), TEXT("LitterRoughness") })
+		TEXT("LitterTint"), TEXT("LitterRoughness"), TEXT("Gutter") })
 	{
 		const UMaterialExpressionFunctionInput* const* Input = Shape.Inputs.Find(Name);
 		TestTrue(FString::Printf(TEXT("it takes %s, with what it is when not given"), Name), Input && (*Input)->bUsePreviewValueAsDefault);
@@ -261,6 +262,11 @@ bool FDreamCitySeasonFunctionTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("it gives %s"), Name), Shape.Outputs.Contains(Name));
 	}
 	TestTrue(TEXT("in the material library"), Season->bExposeToLibrary);
+	TestTrue(TEXT("it reads how far a kerb is from the second texture coordinates (DreamCity::KerbUV)"), Season->GetExpressions().ContainsByPredicate([](const UMaterialExpression* Expression)
+	{
+		const UMaterialExpressionTextureCoordinate* Coordinates = Cast<UMaterialExpressionTextureCoordinate>(Expression);
+		return Coordinates && Coordinates->CoordinateIndex == 1;
+	}));
 
 	// Its weights: the collection's Season by its identity, the four seasons and the season itself.
 	const FShape Weighed = ShapeOf(*Weights, Held);
@@ -358,9 +364,13 @@ bool FDreamCitySeasonMastersTest::RunTest(const FString& Parameters)
 	const UMaterialInterface* Park = Load<UMaterialInterface>(TEXT("/DreamCity/Materials/Streets/MI_Park"));
 	TestTrue(TEXT("a lawn follows it, and gathers fallen leaves"), SwitchOf(Park, TEXT("Seasonal")) == TOptional<bool>(true) && SwitchOf(Park, TEXT("Littered")) == TOptional<bool>(true));
 	TestTrue(TEXT("a sidewalk's pavers gather them"), SwitchOf(Load<UMaterialInterface>(TEXT("/DreamCity/Materials/Streets/MI_Sidewalk")), TEXT("Littered")) == TOptional<bool>(true));
-	const UMaterialInterface* Carriageway = Load<UMaterialInterface>(TEXT("/DreamCity/Materials/Streets/MI_Carriageway"));
-	TestTrue(TEXT("a carriageway fewer, its traffic sweeping most away"), SwitchOf(Carriageway, TEXT("Littered")) == TOptional<bool>(true)
-		&& ScalarOf(Carriageway, TEXT("LitterAmount")) > 0.0f && ScalarOf(Carriageway, TEXT("LitterAmount")) < 1.0f);
+	for (const TCHAR* Road : { TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), TEXT("/DreamCity/Materials/Streets/MI_ColourPaving") })
+	{
+		const UMaterialInterface* Carriageway = Load<UMaterialInterface>(Road);
+		TestTrue(FString::Printf(TEXT("%s gathers them along its kerbs alone, its traffic sweeping the rest away"), Road), SwitchOf(Carriageway, TEXT("Littered")) == TOptional<bool>(true)
+			&& ScalarOf(Carriageway, TEXT("LitterAmount")) == 1.0f && ScalarOf(Carriageway, TEXT("Gutter")) == 60.0f);
+	}
+	TestTrue(TEXT("a sidewalk anywhere on it"), ScalarOf(Load<UMaterialInterface>(TEXT("/DreamCity/Materials/Streets/MI_Sidewalk")), TEXT("Gutter")) == 0.0f);
 	const UMaterialInterface* Wall = Load<UMaterialInterface>(TEXT("/DreamCity/Kits/Materials/MI_Wall"));
 	TestTrue(TEXT("a wall neither"), SwitchOf(Wall, TEXT("Seasonal")) == TOptional<bool>(false) && SwitchOf(Wall, TEXT("Littered")) == TOptional<bool>(false));
 	return true;

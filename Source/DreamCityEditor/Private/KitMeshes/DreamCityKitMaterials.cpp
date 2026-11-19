@@ -250,6 +250,7 @@ namespace DreamCity::KitMeshes
 		const FName ClumpSizeName(TEXT("ClumpSize"));
 		const FName LitterAmountName(TEXT("LitterAmount"));
 		const FName LitterFootName(TEXT("LitterFoot"));
+		const FName GutterName(TEXT("Gutter"));
 		const FName LitterTintName(TEXT("LitterTint"));
 
 		// The season at a point, 0 to 4: the collection's, the kind's Shift, a piece's random times Spread -- an instanced
@@ -280,31 +281,83 @@ namespace DreamCity::KitMeshes
 
 		// The fallen leaves on a point, as many as the collection's Litter times Amount and Mask, as snow lies (SnowCover): on what
 		// faces up, the flatter the sooner, in patches over the world, sooner by Foot at the foot of a piece that carries how high
-		// it stands (Rise, Rel); none at all while Litter is 0. Near, leaves a few centimetres across -- two grids of them, each
-		// leaf there once its cell's random is under the cover, of one of the street kit's browns (Rust, Ochre, Umber, Sere) --
-		// far off, as much of their mean as the cover. Out comes the leaves' colour and how much of the point they cover.
+		// it stands (Rise, Rel); none at all while Litter is 0. On a road -- a Gutter of cm -- only along its kerbs, as its second
+		// texture coordinates say how far one is (DreamCity::KerbUV), the nearer the sooner, gone a little beyond the gutter; a
+		// third as many anywhere where they say nothing of kerbs. Near, leaves: three grids turned from each other, cells of 16, 12
+		// and 9 cm, each cell holding a leaf once its random is under the cover -- pointed at the tip, fuller toward its stalk, a
+		// darker rib along it, turned every way, set anywhere in its cell, a little larger where they lie thick -- each of the
+		// street kit's browns (Rust, Ochre, Umber, Sere) or a fallen crown's ember or gold, a little lighter or darker; their
+		// edges as sharp as a pixel, a cell's neighbours' leaves drawn over it where they reach. Far off, as much of their mean
+		// as they cover there. Out comes the leaves' colour and how much of the point they cover.
 		const TCHAR* const LitterCover = TEXT(
 			"float Up = saturate(Normal.z);\n"
 			"float foot = Rise > -50000.0 ? Foot * saturate(1.0 - (Rel.z + Rise) / 60.0) : 0.0;\n"
+			"float kerb = 1.0;\n"
+			"if (Gutter > 0.0)\n"
+			"{\n"
+			"    float toKerb = Kerb.x < 0.0 && Kerb.y < 0.0 ? min(-Kerb.x, -Kerb.y) - 1.0 : -1.0;\n"
+			"    kerb = toKerb < 0.0 ? 0.35 : 1.0 - smoothstep(Gutter * 0.6, Gutter * 1.2, toKerb);\n"
+			"    foot = max(foot, toKerb < 0.0 ? 0.0 : 0.3 * saturate(1.0 - toKerb / Gutter));\n"
+			"}\n"
 			"float at = 0.25 + (1.0 - Up) * 3.0 - 0.25 * Patch - foot;\n"
-			"float cover = saturate((saturate(Litter) * Amount * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"
-			"float2 p = Pos.xy;\n"
-			"float2 c1 = floor(p / 9.0);\n"
-			"float2 c2 = floor((p + float2(4.5, 2.5)) / 13.0);\n"
-			"float h1 = frac(sin(dot(c1, float2(12.9898, 78.233))) * 43758.5453);\n"
-			"float h2 = frac(sin(dot(c2, float2(39.3467, 11.1357))) * 43758.5453);\n"
-			"float near1 = h1 < cover ? 1.0 : 0.0;\n"
-			"float near2 = h2 < cover * 0.8 ? 1.0 : 0.0;\n"
-			"float shown = max(near1, near2);\n"
-			"float pick = near1 > 0.0 ? frac(h1 * 7.31) : frac(h2 * 5.17);\n"
+			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"
 			"float3 rust = float3(0.1595, 0.0887, 0.0513);\n"
 			"float3 ochre = float3(0.2542, 0.1779, 0.0802);\n"
 			"float3 umber = float3(0.1119, 0.0762, 0.0452);\n"
 			"float3 sere = float3(0.2346, 0.1980, 0.1221);\n"
-			"float3 leaf = pick < 0.25 ? rust : (pick < 0.5 ? ochre : (pick < 0.75 ? umber : sere));\n"
-			"float3 mean = (rust + ochre + umber + sere) * 0.25;\n"
-			"float fine = saturate(2.0 - max(fwidth(p.x), fwidth(p.y)) / 3.0);\n"
-			"return float4(lerp(mean, leaf, fine), lerp(cover, shown, fine));\n");
+			"float3 ember = float3(0.2540, 0.1170, 0.0510);\n"
+			"float3 gold = float3(0.3410, 0.2540, 0.0650);\n"
+			"float3 mean = (rust + ochre + umber + sere + ember + gold) / 6.0;\n"
+			"if (cover <= 0.0) { return float4(mean, 0.0); }\n"
+			"float2 p = Pos.xy;\n"
+			"float fw = max(length(ddx(p)), length(ddy(p)));\n"
+			"float fine = saturate(2.0 - fw / 2.5);\n"
+			"float3 colour = mean;\n"
+			"float alpha = 0.0;\n"
+			"if (fine > 0.0)\n"
+			"{\n"
+			"    [unroll] for (int layer = 0; layer < 3; ++layer)\n"
+			"    {\n"
+			"        float size = layer == 0 ? 16.0 : (layer == 1 ? 12.0 : 9.0);\n"
+			"        float k = layer == 0 ? 1.0 : (layer == 1 ? 0.85 : 0.7);\n"
+			"        float turn = 2.39996 * layer;\n"
+			"        float ct = cos(turn), st = sin(turn);\n"
+			"        float2 q = float2(ct * p.x - st * p.y, st * p.x + ct * p.y) / size + float2(0.37, 0.61) * layer;\n"
+			"        float px = max(fw / size, 1e-4);\n"
+			"        float2 base = floor(q - 0.5);\n"
+			"        [unroll] for (int n = 0; n < 4; ++n)\n"
+			"        {\n"
+			"            float2 cell = base + float2(n & 1, n >> 1);\n"
+			"            uint3 v = asuint(int3(int2(cell) + 1048576, layer * 2 + 7));\n"
+			"            v = v * 1664525u + 1013904223u;\n"
+			"            v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u;\n"
+			"            v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;\n"
+			"            float3 h = float3(v & 0xFFFFFFu) / 16777216.0;\n"
+			"            uint3 u = v * 747796405u + 2891336453u;\n"
+			"            u.x += u.y * u.z; u.y += u.z * u.x; u.z += u.x * u.y; u ^= u >> 16u;\n"
+			"            float3 g = float3(u & 0xFFFFFFu) / 16777216.0;\n"
+			"            if (h.x >= cover * k) { continue; }\n"
+			"            float2 d = q - (cell + 0.5 + (h.yz - 0.5) * 0.6);\n"
+			"            float a = g.x * 6.28318;\n"
+			"            float ca = cos(a), sa = sin(a);\n"
+			"            float len = (0.42 + 0.22 * g.y) * lerp(0.85, 1.15, cover);\n"
+			"            float w = 0.38 + 0.12 * g.z;\n"
+			"            float2 m = float2(ca * d.x + sa * d.y, ca * d.y - sa * d.x) / len;\n"
+			"            m.y /= 1.0 - 0.22 * clamp(m.x, -1.0, 1.0);\n"
+			"            float r = (1.0 + w * w) / (2.0 * w);\n"
+			"            float blade = max(length(m - float2(0.0, w - r)), length(m - float2(0.0, r - w))) - r;\n"
+			"            float stalk = max(abs(m.y) - 0.035, max(-1.25 - m.x, m.x + 0.95));\n"
+			"            float edge = saturate(0.5 - min(blade, stalk) * len / px);\n"
+			"            if (edge <= 0.0) { continue; }\n"
+			"            float pick = frac(g.y * 13.7 + g.z * 7.3);\n"
+			"            float3 c = pick < 0.18 ? rust : (pick < 0.36 ? ochre : (pick < 0.52 ? umber : (pick < 0.68 ? sere : (pick < 0.86 ? ember : gold))));\n"
+			"            c *= (0.88 + 0.24 * frac(g.x * 29.1)) * (1.0 - 0.2 * saturate(1.0 - abs(m.y) * len / max(px * 1.5, 0.02)) * step(-1.0, m.x) * step(m.x, 0.85));\n"
+			"            colour = lerp(colour, c, edge);\n"
+			"            alpha += edge * (1.0 - alpha);\n"
+			"        }\n"
+			"    }\n"
+			"}\n"
+			"return float4(lerp(mean, colour, fine), lerp(cover * 0.7, alpha, fine));\n");
 
 		// The library's kinds of plant (SeasonLooks), for its own mid greens.
 		FSeasonLook DeciduousSeason()
@@ -572,7 +625,7 @@ namespace DreamCity::KitMeshes
 			return Lit;
 		};
 		// A lawn, turning straw in autumn and winter (GrassSeason) as much as Seasoned says, and fallen leaves gathering on it, as
-		// on paving -- on a carriageway, whose traffic sweeps most away, a third as many.
+		// on paving.
 		const auto Lawn = [](FSurfaceLook Base, const float Seasoned)
 		{
 			Base.bSeasonal = true;
@@ -581,9 +634,12 @@ namespace DreamCity::KitMeshes
 			Base.Litter = 1.0f;
 			return Base;
 		};
-		const auto Littered = [](FSurfaceLook Base, const float Litter)
+		// A road's: the fallen leaves along its kerbs alone, in the gutter its traffic leaves them, as the leaves' particles lie
+		// within 60 cm of one; none on a junction's face.
+		const auto Kerbed = [](FSurfaceLook Base)
 		{
-			Base.Litter = Litter;
+			Base.Litter = 1.0f;
+			Base.Gutter = 60.0f;
 			return Base;
 		};
 		return {
@@ -591,7 +647,7 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_SignalYellow"), Signal(FColor(255, 166, 24)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_SignalGreen"), Signal(FColor(40, 214, 150)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Lawn(Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f), 0.6f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Littered(Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f), 0.35f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Kerbed(Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Water"), Water },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Wall"), Look(FColor(150, 140, 124), 0.9f, 0.0f, 0.0f, 0.15f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Lawn(Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f), 1.0f) },
@@ -608,7 +664,7 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
 			// A junction paved in colour, a dull oxblood over the asphalt.
-			{ TEXT("/DreamCity/Materials/Streets/MI_ColourPaving"), Littered(Look(FColor(112, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f), 1.0f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_ColourPaving"), Kerbed(Look(FColor(112, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f)) },
 			// Tactile paving, the yellow of its tiles, rough and a little worn.
 			{ TEXT("/DreamCity/Materials/Streets/MI_Tactile"), Look(FColor(204, 168, 46), 0.8f, 0.0f, 0.0f, 0.05f, 0.1f) },
 			// A hump's dark blocks, black rubber gone grey with tyres; its yellow ones, the yellow paint's amber in rubber.
@@ -1256,6 +1312,13 @@ namespace DreamCity::KitMeshes
 		UMaterialExpressionFunctionInput* LitterFoot = Input(LitterFootName, FunctionInput_Scalar, FVector4f(0.35f, 0.0f, 0.0f, 0.0f), TEXT("How much sooner they gather at a piece's foot."));
 		UMaterialExpressionFunctionInput* LitterTint = Input(LitterTintName, FunctionInput_Vector3, White, TEXT("The fallen leaves' colour times this, linear."));
 		UMaterialExpressionFunctionInput* LitterRoughness = Input(TEXT("LitterRoughness"), FunctionInput_Scalar, FVector4f(0.85f, 0.0f, 0.0f, 0.0f), TEXT("The fallen leaves' roughness."));
+		UMaterialExpressionFunctionInput* Gutter = Input(GutterName, FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("A road's: the fallen leaves only within this many cm of a kerb, where its second texture coordinates say how far one is (DreamCity::KerbUV), a third of LitterAmount where they do not; 0 for anywhere."));
+		// What says how far a kerb is: a carriageway's second texture coordinates, as the bake writes them (DreamCity::KerbUV),
+		// read only where Gutter is above 0 -- what they mean is each surface's own: an ad's or a sign's face has its atlas
+		// cell there, read by its own material.
+		UMaterialExpressionTextureCoordinate* KerbCoordinates = CastChecked<UMaterialExpressionTextureCoordinate>(Make(UMaterialExpressionTextureCoordinate::StaticClass()));
+		KerbCoordinates->CoordinateIndex = 1;
 
 		// A plant at its own season (SeasonAt, SeasonProfile): the collection's, its Shift, its piece's random and its clump's
 		// noise; its tint and the leaves it keeps; its colour times its tint and its leaves falling clump by clump (LeafFall),
@@ -1306,7 +1369,8 @@ namespace DreamCity::KitMeshes
 		Patch->OutputMax = 1.0f;
 		UMaterialExpression* Fallen = Custom(LitterCover, CMOT_Float4, TEXT("Litter"), {
 			{ TEXT("Litter"), Collected(DreamCity::Weather::Litter) }, { TEXT("Amount"), LitterAmount }, { TEXT("Mask"), LitterMask }, { TEXT("Normal"), Facing },
-			{ TEXT("Rise"), Rise }, { TEXT("Rel"), Rel }, { TEXT("Foot"), LitterFoot }, { TEXT("Patch"), Patch }, { TEXT("Pos"), Here } });
+			{ TEXT("Rise"), Rise }, { TEXT("Rel"), Rel }, { TEXT("Foot"), LitterFoot }, { TEXT("Patch"), Patch }, { TEXT("Pos"), Here },
+			{ TEXT("Gutter"), Gutter }, { TEXT("Kerb"), KerbCoordinates } });
 		UMaterialExpression* Cover = Channels(Fallen, false);
 		UMaterialExpressionConstant3Vector* Flat = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
 		Flat->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
@@ -1834,6 +1898,7 @@ namespace DreamCity::KitMeshes
 				{ ClumpSpreadName, Scalar(ClumpSpreadName, 0.0f) },
 				{ ClumpSizeName, Scalar(ClumpSizeName, 40.0f) },
 				{ LitterAmountName, Scalar(LitterAmountName, 1.0f) },
+				{ GutterName, Scalar(GutterName, 0.0f) },
 				{ LitterFootName, Scalar(LitterFootName, 0.35f) },
 				{ LitterTintName, Vector(LitterTintName) },
 			};
@@ -2794,6 +2859,10 @@ namespace DreamCity::KitMeshes
 		{
 			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(LitteredName), true);
 			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(LitterAmountName), Look.Litter);
+			if (Look.Gutter > 0.0f)
+			{
+				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GutterName), Look.Gutter);
+			}
 		}
 		Instance->PostEditChange();
 		return Instance;
