@@ -235,6 +235,27 @@ bool FDreamCityLeavesCountsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the console's places over its own"), Leaves->StirPlacesNow(), 12);
 	Trees->Set(TreesWas, ECVF_SetByCode);
 	Stir->Set(StirWas, ECVF_SetByCode);
+	// A whirlwind's leaves: its own budget, as the effects' quality says, or the console, 128 at most.
+	IConsoleVariable* WhirlLeaves = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Stir.WhirlLeaves"));
+	IConsoleVariable* Quality = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.EffectsQuality"));
+	if (TestNotNull(TEXT("the console's whirlwind leaves"), WhirlLeaves) && TestNotNull(TEXT("and the effects' quality"), Quality))
+	{
+		const int32 WhirlWas = WhirlLeaves->GetInt();
+		const int32 QualityWas = Quality->GetInt();
+		WhirlLeaves->Set(-1, ECVF_SetByCode);
+		const int32 ByQuality[] = {0, 40, 80, 120, 120};
+		for (int32 Level = 0; Level <= 4; ++Level)
+		{
+			Quality->Set(Level, ECVF_SetByCode);
+			TestEqual(FString::Printf(TEXT("a whirlwind's leaves at the effects' quality %d"), Level), Leaves->WhirlLeavesNow(), ByQuality[Level]);
+		}
+		WhirlLeaves->Set(64, ECVF_SetByCode);
+		TestEqual(TEXT("the console's over the quality's"), Leaves->WhirlLeavesNow(), 64);
+		WhirlLeaves->Set(500, ECVF_SetByCode);
+		TestEqual(TEXT("128 at most, what its system holds"), Leaves->WhirlLeavesNow(), 128);
+		WhirlLeaves->Set(WhirlWas, ECVF_SetByCode);
+		Quality->Set(QualityWas, ECVF_SetByCode);
+	}
 	TestEqual(TEXT("no trees falling before it is drawn"), Leaves->TreesFalling(), 0);
 	TestEqual(TEXT("nothing stirring"), Leaves->Stirring(), 0);
 	return true;

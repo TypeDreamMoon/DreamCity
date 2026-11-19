@@ -22,6 +22,8 @@ Module(Name="FX/Modules/DreamCityLeafStir", Root="Plugin.DreamCity")
         float  Lift      = 350.0           [ Description="How fast they rise when stirred hardest, cm/s." ];
         float  Size      = 1.0             [ Description="A leaf's size, of the mesh's: each is half to twice it. The leaves' material draws a leaf 0.96 of a square mesh long: 0.125 of the engine's 1 m plane for 12 cm." ];
         float  Lifetime  = 30.0            [ Description="How long it may be up at most, seconds: once it lies it has a life of its own." ];
+        Vector Drift     = (0.0, 0.0, 0.0) [ Description="How the place drifts after the system starts, cm/s, the world's: a whirlwind's on the wind." ];
+        float  Since     = 0.0             [ Description="How long ago the system started, seconds: its emitter's age." ];
     }
 
     Body = {
@@ -29,7 +31,7 @@ Module(Name="FX/Modules/DreamCityLeafStir", Root="Plugin.DreamCity")
         float Angle = rand(6.2831853);
         float Away = sqrt(rand(1.0));
         float2 Off = Way * (cos(Angle) * Away * Spread) + float2(-Way.y, Way.x) * (sin(Angle) * Away * Across);
-        float3 Here = Engine.Owner.Position;
+        float3 Here = Engine.Owner.Position + Drift * Since;
         Particles.Position = float3(Here.x + Off.x, Here.y + Off.y, Ground + 1.0);
         float Hard = saturate(Strength);
         Particles.Velocity = Direction * (0.3 + rand(0.7)) + float3(rand(2.0) - 1.0, rand(2.0) - 1.0, 0.0) * 40.0 + float3(0.0, 0.0, Lift * (0.4 + 0.6 * Hard) * (0.5 + rand(0.5)));
@@ -44,6 +46,8 @@ Module(Name="FX/Modules/DreamCityLeafStir", Root="Plugin.DreamCity")
         float Particles.DreamCity.Phase = rand(6.2831853);
         Vector Particles.DreamCity.Axis = normalize(float3(rand(2.0) - 1.0, rand(2.0) - 1.0, rand(2.0) - 1.0) + float3(0.0, 0.0001, 0.0));
         float Particles.DreamCity.Landed = 0.0;
+        // When it was taken up, of its system's time: a whirlwind's DreamCityLeafWhirl counts from it.
+        float Particles.DreamCity.Born = Since;
         float Particles.DreamCity.Size = (0.5 + rand(1.5)) * Size;
         Particles.Scale = float3(1.0, 1.0, 1.0) * Particles.DreamCity.Size;
     }

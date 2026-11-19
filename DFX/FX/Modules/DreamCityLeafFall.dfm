@@ -2,7 +2,9 @@
 // fro as it flutters, tumbling about its own axis; once it is down to its ground, Rise over it, lying flat, turned as it
 // fell, LieFor seconds and a random of its own up to LieMore more, shrinking away over the last FadeFor and sinking Sink into
 // the ground as it does, the ground's own leaves left where it lay. It moves by its velocity itself -- the wind's module before it
-// pushes that -- and by nothing else: no collision, no gravity module. The leaf's own attributes are DreamCityLeafSpawn's.
+// pushes that -- and by nothing else: no collision, no gravity module. The leaf's own attributes are DreamCityLeafSpawn's. While
+// something else holds it up (its Landed -1, as a whirlwind's DreamCityLeafWhirl says each step) it moves by its velocity alone:
+// no falling, no swaying, no landing.
 Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
 {
     Settings = {
@@ -20,7 +22,6 @@ Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
         float LieMore   = 0.0   [ Description="Up to how much longer, each leaf a random of its own, seconds." ];
         float FadeFor   = 3.0   [ Description="Over how many of them it shrinks away, seconds." ];
         float Sink      = 1.5   [ Description="How far into the ground it sinks as it shrinks, cm." ];
-        float HoldFor   = 0.0   [ Description="How long from its start something else holds it up -- a whirlwind's DreamCityLeafWhirl -- moving it by its velocity alone, seconds." ];
         float Rise      = 0.3   [ Description="How high over its ground it lies, cm." ];
     }
 
@@ -47,8 +48,8 @@ Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
         bool Falling = Landed < 0.5;
 
         // Falling: no faster than FallSpeed, swaying as it flutters, tumbling about its axis.
-        // Held up by something else (HoldFor): moved by its velocity alone, no falling, no swaying, no landing.
-        bool Held = Age < HoldFor;
+        // Held up by something else (its Landed -1): moved by its velocity alone, no falling, no swaying, no landing.
+        bool Held = Landed < -0.5;
         float3 Fell = Velocity;
         Fell.z += (-FallSpeed - Fell.z) * saturate(2.0 * Dt);
         Fell = Held ? Velocity : Fell;
@@ -72,7 +73,7 @@ Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
         Particles.MeshOrientation = Still ? Tumbled : (Lands ? Flat : Orientation);
         Particles.Lifetime = Lands ? Age + LieFor + rand(max(LieMore, 0.0)) : Lifetime;
         Particles.DreamCity.Phase = Falling ? Fluttered : Phase;
-        Particles.DreamCity.Landed = Falling && !Lands ? 0.0 : 1.0;
+        Particles.DreamCity.Landed = Held ? Landed : (Falling && !Lands ? 0.0 : 1.0);
         Particles.Scale = float3(1.0, 1.0, 1.0) * (Particles.DreamCity.Size * Shrink);
     }
 }

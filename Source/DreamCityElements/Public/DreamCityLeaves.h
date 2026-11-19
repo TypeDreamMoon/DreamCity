@@ -82,8 +82,7 @@ namespace DreamCity::Leaves
 
 	/** Leaves stirred up at a point, all at once: how many, the way they are flung and how fast (cm/s, the world's), how hard,
 	 *  the height of the ground they lie on (cm, the world's), and the wind there (cm/s) and how gusty; how long after the
-	 *  system starts they rise (seconds); the patch they rise from, cm along the way they are flung and across it; and for a
-	 *  whirlwind how long it holds them, seconds -- 0 for none -- and how high it lifts them, cm. */
+	 *  system starts they rise (seconds); and the patch they rise from, cm along the way they are flung and across it. */
 	namespace Stirred
 	{
 		inline const FName Count(TEXT("Count"));
@@ -95,8 +94,28 @@ namespace DreamCity::Leaves
 		inline const FName Delay(TEXT("Delay"));
 		inline const FName Along(TEXT("PatchAlong"));
 		inline const FName Across(TEXT("PatchAcross"));
-		inline const FName Whirl(TEXT("Whirl"));
+	}
+
+	/** A whirlwind's leaves, taken up from the ground round it a few at a time as it gathers them: how many a second, the height
+	 *  of the ground (cm, the world's), the wind there (cm/s) and how gusty, how long it holds them (seconds), how high it lifts
+	 *  them (cm), and how it drifts on the wind (cm/s, the world's). */
+	namespace Whirled
+	{
+		inline const FName Rate(TEXT("Rate"));
+		inline const FName Ground(TEXT("Ground"));
+		inline const FName Wind(TEXT("Wind"));
+		inline const FName Gust(TEXT("Gust"));
+		inline const FName Hold(TEXT("Whirl"));
 		inline const FName Lift(TEXT("WhirlHeight"));
+		inline const FName Drift(TEXT("Drift"));
+
+		/** How long it gathers its leaves from the ground, seconds; how fast it drifts on the wind, of the wind's speed, and at
+		 *  least and most, cm/s; how far short of what stands in its way it stops drifting, its top's width, cm. */
+		inline constexpr float Gathers = 2.5f;
+		inline constexpr float DriftOfWind = 0.25f;
+		inline constexpr float DriftLeast = 100.0f;
+		inline constexpr float DriftMost = 200.0f;
+		inline constexpr float Clearance = 150.0f;
 	}
 
 	/** How fast a kind loses its leaves at its fastest, its leaves a season: its whole crown over the middle half of a season,
@@ -162,8 +181,9 @@ namespace DreamCity::Leaves
 	 * within PlaceCooldown seconds and PlaceDistance cm, but by the front that stirred it. A vehicle stirs going at least
 	 * VehicleMinSpeed (cm/s), each once in VehicleCooldown seconds; a person once in PersonCooldown. Each stirs at most so many
 	 * leaves at once, its kind's, as many as gather there say. A whirlwind rises, while bWhirl, where the wind is at least
-	 * WhirlMinSpeed, WhirlPerMinute a minute on the whole, holding WhirlLeaves for WhirlFor seconds, a second either way, up to
-	 * WhirlHeight cm, a metre either way. FrontStep and FrontSpacing below 0 are as the effects' quality says.
+	 * WhirlMinSpeed, WhirlPerMinute a minute on the whole, gathering leaves of its own (the component's WhirlLeavesNow, none
+	 * of the places') and holding them WhirlFor seconds, a second either way, up to WhirlHeight cm, a metre either way.
+	 * FrontStep and FrontSpacing are as the effects' quality says, unless the console says.
 	 */
 	struct FStirRules
 	{
@@ -187,7 +207,6 @@ namespace DreamCity::Leaves
 		bool bWhirl = true;
 		float WhirlMinSpeed = 500.0f;
 		float WhirlPerMinute = 0.5f;
-		int32 WhirlLeaves = 40;
 		float WhirlFor = 4.0f;
 		float WhirlHeight = 300.0f;
 	};
@@ -324,6 +343,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves")
 	TSoftObjectPtr<UNiagaraSystem> StirredLeaves;
 
+	/** What a whirlwind's leaves are drawn with. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves")
+	TSoftObjectPtr<UNiagaraSystem> WhirledLeaves;
+
 	/** How many trees' leaves fall at once, those nearest the view; below 0 as the effects' quality says (4, 8, 12, 24). */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Leaves", meta = (ClampMin = -1, ClampMax = 32))
 	int32 MaxTrees = -1;
@@ -376,9 +399,11 @@ public:
 	/** The places stirred in the last second, of every kind, where and when. */
 	const TArray<DreamCity::Leaves::FStirred>& StirredInTheLastSecond() const { return StirredLastSecond; }
 
-	/** The gust's front going now, if one is (bOn); how many whirlwinds rose in the last minute. */
+	/** The gust's front going now, if one is (bOn); how many whirlwinds rose in the last minute, and how many of their systems
+	 *  hold leaves now. */
 	const DreamCity::Leaves::FGustFront& GustFront() const { return Front; }
 	int32 WhirlsLately() const;
+	int32 Whirling() const;
 
 	/** The ground's maps read now, by cell, and how many are being read; the cell the window round the view starts at. */
 	const TMap<FIntPoint, FDreamCityGroundLeavesMap>& GroundMaps() const { return MapsRead; }
@@ -386,11 +411,13 @@ public:
 	FIntPoint GroundWindow() const { return WindowCell; }
 
 	/** What the effects' quality makes of MaxTrees, StirPlaces, StirLeavesAtOnce and StirRadius where they are below 0, the
-	 *  console's over the trees and the places where it says. */
+	 *  console's over the trees and the places where it says; and how many leaves a whirlwind gathers, as the console says or
+	 *  else the effects' quality (none, 40, 80, 120), the places' budget none of its. */
 	int32 TreesNow() const;
 	int32 StirPlacesNow() const;
 	int32 StirLeavesNow() const;
 	float StirRadiusNow() const;
+	int32 WhirlLeavesNow() const;
 
 	/** Reads the season and moves what it draws, as a tick does once Interval has passed: View in the world, and the way it
 	 *  looks (Facing; none, every way alike). */
@@ -413,10 +440,12 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> StirPool;
 
-	/** Until when, on StirClock, each of StirPool's systems has leaves in the air, and how many places of the budget it takes
-	 *  meanwhile: a whirlwind's two. */
+	/** Until when, on StirClock, each of StirPool's systems has leaves in the air. */
 	TArray<double> StirAirUntil;
-	TArray<int32> StirWeight;
+
+	/** The whirlwinds' systems, two at most: one may rise while the last one's leaves still lie. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UNiagaraComponent>> WhirlPool;
 
 	/** The tree each of Pool's systems draws, INDEX_NONE for none. */
 	TArray<int32> PoolTree;
@@ -461,6 +490,7 @@ private:
 	/** Whether the systems were looked for: one missing is looked for again only when the component is registered again. */
 	bool bFallingTried = false;
 	bool bStirredTried = false;
+	bool bWhirledTried = false;
 
 	UDreamCityData* City() const;
 	UNiagaraSystem* Load(const TSoftObjectPtr<UNiagaraSystem>& System, bool& bTried) const;

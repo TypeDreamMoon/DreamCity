@@ -1,6 +1,6 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// What draws the fallen leaves near the view (DreamCityLeaves.h): the plugin's two Niagara systems, made from its DFX text,
+// What draws the fallen leaves near the view (DreamCityLeaves.h): the plugin's three Niagara systems, made from its DFX text,
 // read every user parameter the component sets on them by its name and no other; their leaves are flat quads, and their
 // material a Niagara mesh's, masked, drawing a leaf with the ground's own code for its fallen leaves -- their shape, their
 // browns, their patches -- so a leaf come down lies as the ground's. None of the systems or their modules carries the path of
@@ -9,12 +9,14 @@
 // stirred up where a vehicle goes by and where a gust blows, as many as gather there, a vehicle again only after its
 // cooldown; none under snow; nothing in summer.
 
+#include "Components/StaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityLeaves.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
@@ -109,27 +111,33 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 	const UDreamCityLeavesComponent* Defaults = GetDefault<UDreamCityLeavesComponent>();
 	const UNiagaraSystem* Falling = Defaults->FallingLeaves.LoadSynchronous();
 	const UNiagaraSystem* Stirred = Defaults->StirredLeaves.LoadSynchronous();
+	const UNiagaraSystem* Whirled = Defaults->WhirledLeaves.LoadSynchronous();
 	if (!TestNotNull(TEXT("the falling leaves' system, as the component draws them by default"), Falling)
-		|| !TestNotNull(TEXT("and the stirred leaves'"), Stirred))
+		|| !TestNotNull(TEXT("and the stirred leaves'"), Stirred) || !TestNotNull(TEXT("and a whirlwind's"), Whirled))
 	{
 		return false;
 	}
 	namespace Fall = DreamCity::Leaves::Falling;
 	namespace Up = DreamCity::Leaves::Stirred;
+	namespace Round = DreamCity::Leaves::Whirled;
 	const TSet<FName> SetFalling = { Fall::Rate, Fall::Colour, Fall::Crown, Fall::Wind, Fall::Gust, Fall::Ground };
-	const TSet<FName> SetStirred = { Up::Count, Up::Direction, Up::Strength, Up::Ground, Up::Wind, Up::Gust, Up::Delay, Up::Along, Up::Across, Up::Whirl, Up::Lift };
+	const TSet<FName> SetStirred = { Up::Count, Up::Direction, Up::Strength, Up::Ground, Up::Wind, Up::Gust, Up::Delay, Up::Along, Up::Across };
+	const TSet<FName> SetWhirled = { Round::Rate, Round::Ground, Round::Wind, Round::Gust, Round::Hold, Round::Lift, Round::Drift };
 	const TSet<FName> ReadFalling = UserParameters(*Falling);
 	const TSet<FName> ReadStirred = UserParameters(*Stirred);
+	const TSet<FName> ReadWhirled = UserParameters(*Whirled);
 	TestTrue(FString::Printf(TEXT("the falling leaves read what is set on them (%s), all of it and no more"), *Listed(ReadFalling)),
 		ReadFalling.Num() == SetFalling.Num() && ReadFalling.Includes(SetFalling));
 	TestTrue(FString::Printf(TEXT("the stirred leaves read what is set on them (%s), all of it and no more"), *Listed(ReadStirred)),
 		ReadStirred.Num() == SetStirred.Num() && ReadStirred.Includes(SetStirred));
+	TestTrue(FString::Printf(TEXT("a whirlwind's leaves read what is set on them (%s), all of it and no more"), *Listed(ReadWhirled)),
+		ReadWhirled.Num() == SetWhirled.Num() && ReadWhirled.Includes(SetWhirled));
 	TestFalse(TEXT("no leaves of their own lie still on the ground: its material draws them"), FPackageName::DoesPackageExist(TEXT("/DreamCity/FX/NS_DreamCityGroundLeaves")));
 
 	const UMaterial* Leaf = LoadObject<UMaterial>(nullptr, TEXT("/DreamCity/Materials/M_DreamCityLeaf.M_DreamCityLeaf"));
 	TestTrue(TEXT("their leaves' material, both faces, a Niagara mesh's, masked to the leaf"), Leaf && Leaf->IsTwoSided() && Leaf->GetUsageByFlag(MATUSAGE_NiagaraMeshParticles)
 		&& Leaf->GetBlendMode() == BLEND_Masked);
-	for (const UNiagaraSystem* System : { Falling, Stirred })
+	for (const UNiagaraSystem* System : { Falling, Stirred, Whirled })
 	{
 		const TArray<FString> Meshes = MeshesOf(*System);
 		TestTrue(FString::Printf(TEXT("%s draws its leaves on the engine's flat plane (%s)"), *System->GetName(), *FString::Join(Meshes, TEXT(", "))),
@@ -178,7 +186,7 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 	TArray<FString> Carrying;
 	for (const TCHAR* Path : { TEXT("/DreamCity/FX/NS_DreamCityFallingLeaves"), TEXT("/DreamCity/FX/NS_DreamCityStirredLeaves"), TEXT("/DreamCity/FX/Modules/DreamCityLeafWind"),
 		TEXT("/DreamCity/FX/Modules/DreamCityLeafSpawn"), TEXT("/DreamCity/FX/Modules/DreamCityLeafFall"), TEXT("/DreamCity/FX/Modules/DreamCityLeafStir"),
-		TEXT("/DreamCity/FX/Modules/DreamCityLeafWhirl") })
+		TEXT("/DreamCity/FX/Modules/DreamCityLeafWhirl"), TEXT("/DreamCity/FX/NS_DreamCityWhirledLeaves") })
 	{
 		UPackage* Package = LoadPackage(nullptr, Path, LOAD_None);
 		if (!TestNotNull(FString::Printf(TEXT("%s"), Path), Package))
@@ -196,7 +204,7 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 			return true;
 		});
 	}
-	TestEqual(TEXT("seven looked at"), Looked, 7);
+	TestEqual(TEXT("eight looked at"), Looked, 8);
 	TestTrue(FString::Printf(TEXT("none with the path of the machine that made it (%s)"), *FString::Join(Carrying, TEXT(", "))), Carrying.IsEmpty());
 #endif
 	return true;
@@ -348,7 +356,8 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 	}
 
 	// A whirlwind, where the wind blows hard, made all but sure from the console: one, at an open place of the view's ground --
-	// the test's world has nothing in it, every way clear -- holding its leaves 3 to 5 s and lifting them 2 to 4 m; none once the
+	// the test's world has nothing in it but its floor, every way clear -- holding its leaves 3.5 to 5 s, a second at least after
+	// it has gathered them, and lifting them 2 to 4 m; none once the
 	// console turns them off.
 	IConsoleVariable* PerMinute = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Stir.WhirlPerMinute"));
 	if (TestNotNull(TEXT("how many whirlwinds a minute, on the console"), PerMinute) && TestNotNull(TEXT("and whether any"), Whirls))
@@ -359,19 +368,56 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 		UDreamCityWeatherLibrary::SetWind(&World.Get(), FVector2D(6.0, 0.0), 0.0f);
 		Leaves.Stir(View, 0.1f, Ahead, 90.0f);
 		TestEqual(TEXT("a whirlwind rose"), Leaves.StirredLately(EDreamCityStirKind::Whirl), 1);
-		const TArray<UNiagaraComponent*> Whirled = Systems(Leaves.StirredLeaves.Get());
-		if (Whirled.Num() > 0 && Leaves.StirredLately(EDreamCityStirKind::Whirl) == 1)
+		// At a system of its own, none of the places': its own leaves, as many as the effects' quality says as the fallen leaves
+		// lie, gathered over its first 2.5 s; drifting on the wind a quarter of its speed, 1 to 2 m/s.
+		const TArray<UNiagaraComponent*> Whirled = Systems(Leaves.WhirledLeaves.Get());
+		TestEqual(TEXT("at a system of its own"), Whirled.Num(), 1);
+		if (Whirled.Num() == 1 && Leaves.StirredLately(EDreamCityStirKind::Whirl) == 1)
 		{
 			const FNiagaraUserRedirectionParameterStore& Set = Whirled[0]->GetOverrideParameters();
 			const float For = Set.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Whirl")));
 			const float High = Set.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.WhirlHeight")));
-			TestTrue(FString::Printf(TEXT("holding them %.1f s, lifting them %.0f cm"), For, High), For >= 3.0f && For <= 5.0f && High >= 200.0f && High <= 400.0f);
+			const float Rate = Set.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Rate")));
+			const FVector3f Drift = Set.GetParameterValue<FVector3f>(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("User.Drift")));
+			TestTrue(FString::Printf(TEXT("holding them %.1f s, lifting them %.0f cm"), For, High), For >= 3.5f && For <= 5.0f && High >= 200.0f && High <= 400.0f);
+			const float Gathered = Rate * DreamCity::Leaves::Whirled::Gathers;
+			TestTrue(FString::Printf(TEXT("gathering its own leaves, the quality's times the fallen leaves lying (%.1f of %d)"), Gathered, Leaves.WhirlLeavesNow()),
+				FMath::IsNearlyEqual(Gathered, Leaves.WhirlLeavesNow() * 0.8f, 0.5f));
+			TestTrue(FString::Printf(TEXT("drifting on the wind (%s)"), *Drift.ToCompactString()), FMath::IsNearlyEqual(Drift.X, 150.0f, 1.0f) && FMath::Abs(Drift.Y) < 1.0f);
 			TestTrue(TEXT("in the view's ground"), DreamCity::Leaves::InView(FVector2D(Whirled[0]->GetComponentLocation()), Seen, Rules, true));
+			TestEqual(TEXT("none of the places' budget taken"), Leaves.Stirring(), 0);
 		}
 		Whirls->Set(0, ECVF_SetByCode);
 		Leaves.Stir(View, 10.0f, Ahead, 90.0f);
 		Leaves.Stir(View, 0.1f, Ahead, 90.0f);
 		TestEqual(TEXT("none once the console turns them off"), Leaves.StirredLately(EDreamCityStirKind::Whirl), 0);
+
+		// One a source raises with a wall in the wind's way 5 m on: drifting, in the time it holds its leaves, no farther than
+		// the width of its top short of the wall, 1.5 m.
+		AStaticMeshActor* Wall = World.Get().SpawnActor<AStaticMeshActor>(View + FVector(1300.0, 0.0, 30.0), FRotator::ZeroRotator);
+		Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Wall->SetActorScale3D(FVector(0.2, 4.0, 4.0));
+		FDreamCityStir Spin;
+		Spin.At = View + FVector(800.0, 0.0, -170.0);
+		Spin.Kind = EDreamCityStirKind::Whirl;
+		Spin.Key = 3;
+		DreamCity::Leaves::AddStirSource(&World.Get(), Source, [&Spin](const UWorld&, const FVector&, double, TArray<FDreamCityStir>& Out) { Out.Add(Spin); });
+		Leaves.Stir(View, 0.1f, Ahead, 90.0f);
+		DreamCity::Leaves::RemoveStirSource(&World.Get(), Source);
+		const TArray<UNiagaraComponent*> Short = Systems(Leaves.WhirledLeaves.Get()).FilterByPredicate([&Spin](const UNiagaraComponent* Each)
+		{
+			return FVector::DistXY(Each->GetComponentLocation(), Spin.At) < 1.0;
+		});
+		if (TestEqual(TEXT("a source's whirlwind rose, the wall in its way"), Short.Num(), 1))
+		{
+			const FNiagaraUserRedirectionParameterStore& Set = Short[0]->GetOverrideParameters();
+			const float For = Set.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Whirl")));
+			const FVector3f Drift = Set.GetParameterValue<FVector3f>(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("User.Drift")));
+			// The wall's face 4.9 m on: 3.4 m of drift in all.
+			TestTrue(FString::Printf(TEXT("drifting short of the wall (%s over %.1f s)"), *Drift.ToCompactString(), For),
+				FMath::IsNearlyEqual(Drift.X * For, 340.0f, 2.0f) && FMath::Abs(Drift.Y) < 1.0f);
+		}
+		Wall->Destroy();
 		PerMinute->Set(PerMinuteWas, ECVF_SetByCode);
 		Whirls->Set(WhirlsWere, ECVF_SetByCode);
 	}

@@ -1,9 +1,9 @@
 // Leaves stirred up from the ground at a place (Environment.md, Fallen leaves near; UDreamCityLeavesComponent): Count of them at
 // once, Delay seconds after the system starts, from a patch PatchAlong cm along Direction and PatchAcross across it, flung along
-// Direction and lifted as hard as Strength -- or, for a whirlwind, turned round the place and lifted WhirlHeight for Whirl
-// seconds and flung out -- whirling in the wind, falling back to Ground, lying 6 to 12 seconds, each leaf its own, then
-// shrinking and sinking away in a second, the ground's material drawing the leaves that lie there all along. The component
-// sets every user parameter and starts the system again for each place it stirs, using a system again once it is done.
+// Direction and lifted as hard as Strength, whirling in the wind, falling back to Ground, lying 6 to 12 seconds, each leaf
+// its own, then shrinking and sinking away in a second, the ground's material drawing the leaves that lie there all along.
+// The component sets every user parameter and starts the system again for each place it stirs, using a system again once
+// it is done. A whirlwind's leaves are NS_DreamCityWhirledLeaves'.
 System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
 {
     Settings = {
@@ -21,8 +21,6 @@ System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
         float  Delay       = 0.0             [ Description="How long after the system starts they rise, seconds." ];
         float  PatchAlong  = 80.0            [ Description="How far from the place they rise along the way they are flung, cm." ];
         float  PatchAcross = 24.0            [ Description="How far from it they rise across that way, cm." ];
-        float  Whirl       = 0.0             [ Description="How long a whirlwind holds them, seconds: 0, none." ];
-        float  WhirlHeight = 300.0           [ Description="How high a whirlwind lifts them at most, cm." ];
     }
 
     Emitter Leaves
@@ -30,7 +28,7 @@ System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
         Settings = {
             SimTarget          = CPU;
             LocalSpace         = false;
-            // A place's leaves at most: the effects' quality's cap is 30, a whirlwind's 40.
+            // A place's leaves at most: the effects' quality's cap is 30.
             AllocationMode     = Fixed;
             PreAllocationCount = 64;
         }
@@ -48,8 +46,7 @@ System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
         ParticleUpdate = {
             ParticleState();
             DreamCityLeafWind(Wind = User.Wind, Gust = User.Gust);
-            DreamCityLeafWhirl(Whirl = User.Whirl, Height = User.WhirlHeight);
-            DreamCityLeafFall(Sway = 15.0, LieFor = 7.0, LieMore = 6.0, FadeFor = 1.0, HoldFor = User.Whirl);
+            DreamCityLeafFall(Sway = 15.0, LieFor = 7.0, LieMore = 6.0, FadeFor = 1.0);
         }
 
         MeshRenderer Leaf

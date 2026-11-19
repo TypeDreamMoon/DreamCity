@@ -53,7 +53,7 @@ namespace DreamCityLeavesPrivate
 	TAutoConsoleVariable<float> CVarWhirlPerMinute(TEXT("DreamCity.Leaves.Stir.WhirlPerMinute"), -1.0f,
 		TEXT("How many whirlwinds rise a minute on the whole while the wind blows hard enough; -1, 0.5."));
 	TAutoConsoleVariable<int32> CVarWhirlLeaves(TEXT("DreamCity.Leaves.Stir.WhirlLeaves"), -1,
-		TEXT("How many leaves a whirlwind turns up at most, at the highest effects' quality; -1, 40."));
+		TEXT("How many leaves a whirlwind gathers up, its own and none of the places'; -1, as the effects' quality says (none, 40, 80 or 120)."));
 	TAutoConsoleVariable<float> CVarWhirlFor(TEXT("DreamCity.Leaves.Stir.WhirlFor"), -1.0f,
 		TEXT("How long a whirlwind holds its leaves, seconds, a second either way; -1, 4."));
 	TAutoConsoleVariable<float> CVarWhirlHeight(TEXT("DreamCity.Leaves.Stir.WhirlHeight"), -1.0f,
@@ -101,12 +101,13 @@ namespace DreamCityLeavesPrivate
 	/** How much of a vehicle's speed its leaves are flung out to the gutter's side at, as well as after it. */
 	constexpr double VehicleFlungOut = 0.07;
 
-	/** How long after it is stirred a place's leaves are taken to be in the air, against the places stirring at once, seconds
-	 *  -- a whirlwind's as long as it holds them and two more -- and how many systems, of those places, hold leaves at most,
-	 *  lying or in the air; how many places of the budget a whirlwind takes. */
+	/** How long after it is stirred a place's leaves are taken to be in the air, against the places stirring at once, seconds;
+	 *  and how many systems, of those places, hold leaves at most, lying or in the air. */
 	constexpr double InTheAir = 3.0;
 	constexpr int32 SystemsAPlace = 4;
-	constexpr int32 WhirlWeight = 2;
+
+	/** How many whirlwinds' systems at most: one may rise while the last one's leaves still lie. */
+	constexpr int32 Whirlwinds = 2;
 
 	/** A whirlwind's place: how many tries for one in the view, how high and how far its rays go to see it is open, cm, and
 	 *  how many ways. */
@@ -127,15 +128,13 @@ namespace DreamCityLeavesPrivate
 			return 0.25f;
 		case EDreamCityStirKind::Person:
 			return 0.4f;
-		case EDreamCityStirKind::Whirl:
-			return 0.2f;
 		default:
 			return 0.5f;
 		}
 	}
 
 	/** The patch of ground a place's leaves rise from, cm along the way they are flung and across it, of each kind: a gust
-	 *  front's a strip across the wind, a vehicle's its gutter, a person's at their feet, a whirlwind's round it. */
+	 *  front's a strip across the wind, a vehicle's its gutter, a person's at their feet. */
 	FVector2D PatchOf(const EDreamCityStirKind Kind)
 	{
 		switch (Kind)
@@ -146,8 +145,6 @@ namespace DreamCityLeavesPrivate
 			return FVector2D(80.0, 24.0);
 		case EDreamCityStirKind::Person:
 			return FVector2D(40.0, 40.0);
-		case EDreamCityStirKind::Whirl:
-			return FVector2D(100.0, 100.0);
 		default:
 			return FVector2D(80.0, 80.0);
 		}
@@ -438,7 +435,6 @@ namespace DreamCity::Leaves
 		Rules.bWhirl = Whirl < 0 ? Rules.bWhirl : Whirl > 0;
 		Over(Rules.WhirlMinSpeed, CVarWhirlMinSpeed, 100.0f);
 		Over(Rules.WhirlPerMinute, CVarWhirlPerMinute, 1.0f);
-		OverInt(Rules.WhirlLeaves, CVarWhirlLeaves);
 		Over(Rules.WhirlFor, CVarWhirlFor, 1.0f);
 		Over(Rules.WhirlHeight, CVarWhirlHeight, 100.0f);
 		Over(Rules.PlaceCooldown, CVarPlaceCooldown, 1.0f);
@@ -672,12 +668,13 @@ namespace DreamCity::Leaves
 				Front.Travelled / 100.0, Front.Ends / 100.0) : FString(TEXT("no gust's front going"));
 			Lines.Add(FString::Printf(TEXT("%s: %d trees, %d within Reach losing their leaves, falling from %d of at most %d; ")
 				TEXT("stirred up in the last second at %d places (gusts %d, vehicles %d, people %d, others %d, whirlwinds %d; offered now %d, %d, %d, %d, %d), %d stirring of at most %d, %d more lying, holding %d leaves, %d a place at most, within %.0f m; ")
-				TEXT("%s, %d whirlwinds in the last minute; %d of the ground's maps read, %d being read; season %.2f, fallen leaves %.2f"),
+				TEXT("%s, %d whirlwinds in the last minute, %d holding leaves, %d leaves a whirlwind; %d of the ground's maps read, %d being read; season %.2f, fallen leaves %.2f"),
 				*It->GetName(), Leaves->Trees().Num(), Leaves->TreesLosingLeaves(), Leaves->TreesFalling(), Leaves->TreesNow(),
 				Gusts + Vehicles + People + Others + Whirls, Gusts, Vehicles, People, Others, Whirls, Leaves->StirsOffered(EDreamCityStirKind::Gust),
 				Leaves->StirsOffered(EDreamCityStirKind::Vehicle), Leaves->StirsOffered(EDreamCityStirKind::Person), Leaves->StirsOffered(EDreamCityStirKind::Other),
 				Leaves->StirsOffered(EDreamCityStirKind::Whirl), Leaves->Stirring(), Leaves->StirPlacesNow(), Leaves->StirredLying(), Leaves->StirredLeavesHeld(),
-				Leaves->StirLeavesNow(), Leaves->StirRadiusNow() / 100.0f, *Going, Leaves->WhirlsLately(), Leaves->GroundMaps().Num(), Leaves->GroundMapsReading(), Season, Litter));
+				Leaves->StirLeavesNow(), Leaves->StirRadiusNow() / 100.0f, *Going, Leaves->WhirlsLately(), Leaves->Whirling(), Leaves->WhirlLeavesNow(), Leaves->GroundMaps().Num(),
+				Leaves->GroundMapsReading(), Season, Litter));
 		}
 		return Lines.IsEmpty() ? FString(TEXT("no city's leaves in the world")) : FString::Join(Lines, TEXT("\n"));
 	}
@@ -690,6 +687,7 @@ UDreamCityLeavesComponent::UDreamCityLeavesComponent()
 	bTickInEditor = true;
 	FallingLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityFallingLeaves.NS_DreamCityFallingLeaves")));
 	StirredLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityStirredLeaves.NS_DreamCityStirredLeaves")));
+	WhirledLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityWhirledLeaves.NS_DreamCityWhirledLeaves")));
 }
 
 int32 UDreamCityLeavesComponent::TreesNow() const
@@ -725,17 +723,27 @@ int32 UDreamCityLeavesComponent::StirredLately(const EDreamCityStirKind Kind) co
 	return StirredLastSecond.FilterByPredicate([this, Kind](const DreamCity::Leaves::FStirred& Each) { return Each.Kind == Kind && StirClock - Each.When <= 1.0; }).Num();
 }
 
+int32 UDreamCityLeavesComponent::WhirlLeavesNow() const
+{
+	static constexpr int32 ByQuality[] = {0, 40, 80, 120, 120};
+	const int32 Console = DreamCityLeavesPrivate::CVarWhirlLeaves.GetValueOnGameThread();
+	return FMath::Clamp(Console >= 0 ? Console : ByQuality[DreamCityLeavesPrivate::EffectsQuality()], 0, 128);
+}
+
 int32 UDreamCityLeavesComponent::Stirring() const
 {
-	// Each system with leaves in the air, as many places as it takes: a whirlwind's two.
 	int32 Count = 0;
 	for (int32 Index = 0; Index < StirPool.Num(); ++Index)
 	{
 		const UNiagaraComponent* System = StirPool[Index];
-		const bool bInTheAir = System && System->IsActive() && StirAirUntil.IsValidIndex(Index) && StirClock < StirAirUntil[Index];
-		Count += bInTheAir ? (StirWeight.IsValidIndex(Index) ? StirWeight[Index] : 1) : 0;
+		Count += System && System->IsActive() && StirAirUntil.IsValidIndex(Index) && StirClock < StirAirUntil[Index] ? 1 : 0;
 	}
 	return Count;
+}
+
+int32 UDreamCityLeavesComponent::Whirling() const
+{
+	return WhirlPool.FilterByPredicate([](const UNiagaraComponent* System) { return System && System->IsActive(); }).Num();
 }
 
 int32 UDreamCityLeavesComponent::StirredLying() const
@@ -1192,9 +1200,66 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime,
 		++Offered[static_cast<int32>(Each.Kind)];
 	}
 
+	// A whirlwind, the leaves' own or a source's, at a whirlwind's system of its own -- two at most -- none of the places'
+	// budget: WhirlLeavesNow gathered up from the ground over its first seconds, as the fallen leaves lie and none under snow,
+	// held WhirlFor and lifted WhirlHeight, each a little either way, the whole drifting on the wind short of what stands in
+	// its way.
+	UNiagaraSystem* Whirled = Load(WhirledLeaves, bWhirledTried);
+	for (const FDreamCityStir& Each : Stirs)
+	{
+		if (Each.Kind != EDreamCityStirKind::Whirl || !Whirled || FVector::DistSquaredXY(Each.At, View) > FMath::Square(Radius))
+		{
+			continue;
+		}
+		int32 Free = WhirlPool.IndexOfByPredicate([](const UNiagaraComponent* System) { return System && !System->IsActive(); });
+		if (Free == INDEX_NONE && WhirlPool.Num() < DreamCityLeavesPrivate::Whirlwinds)
+		{
+			Free = WhirlPool.Add(MakeSystem(Whirled));
+		}
+		const float Leaves = static_cast<float>(WhirlLeavesNow()) * FMath::Clamp(Litter, 0.0f, 1.0f) * (1.0f - FMath::Clamp(Snow, 0.0f, 1.0f));
+		if (Free == INDEX_NONE || Leaves < 1.0f)
+		{
+			continue;
+		}
+		float Gathering = 0.0f;
+		float Height = static_cast<float>(CitySpace.InverseTransformPosition(Each.At).Z);
+		GroundAt(MapsRead, FVector2D(CitySpace.InverseTransformPosition(Each.At)), Gathering, Height);
+		const float Ground = Height + static_cast<float>(CitySpace.GetLocation().Z);
+		const FVector At(Each.At.X, Each.At.Y, Ground);
+		const FDreamCityWindSample There = DreamCity::Wind::At(World, At);
+		const FVector Blowing = There.Velocity.GetSafeNormal2D();
+		// Holding them a second at least after it has gathered the last; drifting no farther in that time than the width of
+		// its top short of what stands in its way, a metre up.
+		const float Hold = FMath::Max(Rules.WhirlFor + StirRandom.FRandRange(-1.0f, 1.0f), DreamCity::Leaves::Whirled::Gathers + 1.0f);
+		float Drifts = FMath::Clamp(static_cast<float>(There.Velocity.Size2D()) * DreamCity::Leaves::Whirled::DriftOfWind, DreamCity::Leaves::Whirled::DriftLeast,
+			DreamCity::Leaves::Whirled::DriftMost);
+		FHitResult Hit;
+		const FVector Raised = At + FVector(0.0, 0.0, 100.0);
+		if (!Blowing.IsNearlyZero() && World->LineTraceSingleByChannel(Hit, Raised, Raised + Blowing * (Drifts * Hold + DreamCity::Leaves::Whirled::Clearance), ECC_Visibility,
+			FCollisionQueryParams(SCENE_QUERY_STAT(DreamCityWhirlDrift), false)))
+		{
+			Drifts = FMath::Max(static_cast<float>(Hit.Distance) - DreamCity::Leaves::Whirled::Clearance, 0.0f) / Hold;
+		}
+		UNiagaraComponent* System = WhirlPool[Free];
+		if (System->GetAsset() != Whirled)
+		{
+			System->SetAsset(Whirled);
+		}
+		System->SetWorldLocation(At);
+		System->SetVariableFloat(DreamCity::Leaves::Whirled::Rate, Leaves / DreamCity::Leaves::Whirled::Gathers);
+		System->SetVariableFloat(DreamCity::Leaves::Whirled::Ground, Ground);
+		System->SetVariableVec3(DreamCity::Leaves::Whirled::Wind, There.Velocity);
+		System->SetVariableFloat(DreamCity::Leaves::Whirled::Gust, There.Gust);
+		System->SetVariableFloat(DreamCity::Leaves::Whirled::Hold, Hold);
+		System->SetVariableFloat(DreamCity::Leaves::Whirled::Lift, FMath::Max(Rules.WhirlHeight + StirRandom.FRandRange(-100.0f, 100.0f), 50.0f));
+		System->SetVariableVec3(DreamCity::Leaves::Whirled::Drift, Blowing * Drifts);
+		System->Activate(true);
+		StirredLastSecond.Add({ At, Each.Key, Each.Kind, StirClock });
+	}
+	Stirs.RemoveAll([](const FDreamCityStir& Each) { return Each.Kind == EDreamCityStirKind::Whirl; });
+
 	// Each let through by the rules, where leaves gather, as many as gather there; a vehicle's behind it, in its gutter. Each
-	// rises from its kind's patch, a gust front's up to FrontDelay after the front reaches it; a whirlwind holds its leaves
-	// WhirlFor and lifts them WhirlHeight, each a little either way, and takes two places of the budget the while.
+	// rises from its kind's patch, a gust front's up to FrontDelay after the front reaches it.
 	struct FCandidate
 	{
 		FDreamCityStir Stir;
@@ -1203,10 +1268,6 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime,
 		int32 Count = 0;
 		float Delay = 0.0f;
 		FVector2D Patch = FVector2D::ZeroVector;
-		float Whirl = 0.0f;
-		float Lift = 0.0f;
-		int32 Weight = 1;
-		double InTheAir = DreamCityLeavesPrivate::InTheAir;
 	};
 	TArray<FCandidate> Candidates;
 	for (const FDreamCityStir& Each : Stirs)
@@ -1279,11 +1340,7 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime,
 		{
 			Lately.Add({ Candidate.Stir.At, Each.Key, Each.Kind, StirClock });
 		}
-		// A whirlwind turns up its own leaves, as many again as a place's for every 30 the effects' quality lets a place stir.
-		const bool bWhirl = Each.Kind == EDreamCityStirKind::Whirl;
-		const float Leaves = !bGround ? 0.0f : (bWhirl
-			? FMath::Min(static_cast<float>(FMath::Max(Rules.WhirlLeaves, 0)) * PerPlace / 30.0f * FMath::Clamp(Litter, 0.0f, 1.0f) * (1.0f - FMath::Clamp(Snow, 0.0f, 1.0f)), 64.0f)
-			: StirLeaves(Each, Gathering, Litter, Snow, PerPlace, Rules));
+		const float Leaves = bGround ? StirLeaves(Each, Gathering, Litter, Snow, PerPlace, Rules) : 0.0f;
 		Candidate.Count = FMath::FloorToInt32(Leaves) + (FMath::FRand() < FMath::Frac(Leaves) ? 1 : 0);
 		if (Candidate.Count <= 0 || FVector::DistSquaredXY(Candidate.Stir.At, View) > FMath::Square(Radius))
 		{
@@ -1292,13 +1349,6 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime,
 		Candidate.Ground = Height + static_cast<float>(CitySpace.GetLocation().Z);
 		Candidate.Patch = DreamCityLeavesPrivate::PatchOf(Each.Kind);
 		Candidate.Delay = Each.Kind == EDreamCityStirKind::Gust && Each.Key != 0 ? StirRandom.FRandRange(0.0f, FMath::Max(Rules.FrontDelay, 0.0f)) : 0.0f;
-		if (bWhirl)
-		{
-			Candidate.Whirl = FMath::Max(Rules.WhirlFor + StirRandom.FRandRange(-1.0f, 1.0f), 0.5f);
-			Candidate.Lift = FMath::Max(Rules.WhirlHeight + StirRandom.FRandRange(-100.0f, 100.0f), 50.0f);
-			Candidate.Weight = DreamCityLeavesPrivate::WhirlWeight;
-			Candidate.InTheAir = Candidate.Whirl + 2.0;
-		}
 		Candidates.Add(Candidate);
 	}
 
@@ -1311,19 +1361,9 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime,
 		At.Add(Candidate.Stir.At);
 	}
 	StirAirUntil.SetNum(StirPool.Num());
-	StirWeight.SetNum(StirPool.Num());
-	int32 Room = Places - Stirring();
-	for (const int32 Index : RankStirs(At, Seen, Rules))
+	for (const int32 Index : WithinBudget(At, Seen, Rules, Places - Stirring()))
 	{
 		const FCandidate& Candidate = Candidates[Index];
-		if (Room <= 0)
-		{
-			break;
-		}
-		if (Candidate.Weight > Room)
-		{
-			continue;
-		}
 		int32 Free = StirPool.IndexOfByPredicate([](const UNiagaraComponent* Each) { return Each && !Each->IsActive(); });
 		if (Free == INDEX_NONE)
 		{
@@ -1333,12 +1373,9 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime,
 			}
 			Free = StirPool.Add(MakeSystem(Asset));
 			StirAirUntil.Add(0.0);
-			StirWeight.Add(1);
 		}
 		UNiagaraComponent* System = StirPool[Free];
-		StirAirUntil[Free] = StirClock + Candidate.Delay + Candidate.InTheAir;
-		StirWeight[Free] = Candidate.Weight;
-		Room -= Candidate.Weight;
+		StirAirUntil[Free] = StirClock + Candidate.Delay + DreamCityLeavesPrivate::InTheAir;
 		if (System->GetAsset() != Asset)
 		{
 			System->SetAsset(Asset);
@@ -1355,8 +1392,6 @@ void UDreamCityLeavesComponent::Stir(const FVector& View, const float DeltaTime,
 		System->SetVariableFloat(DreamCityLeavesStirred::Delay, Candidate.Delay);
 		System->SetVariableFloat(DreamCityLeavesStirred::Along, static_cast<float>(Candidate.Patch.X));
 		System->SetVariableFloat(DreamCityLeavesStirred::Across, static_cast<float>(Candidate.Patch.Y));
-		System->SetVariableFloat(DreamCityLeavesStirred::Whirl, Candidate.Whirl);
-		System->SetVariableFloat(DreamCityLeavesStirred::Lift, Candidate.Lift);
 		System->Activate(true);
 		StirredLastSecond.Add({ Candidate.Stir.At, Candidate.Stir.Key, Candidate.Stir.Kind, StirClock });
 		if (Candidate.Stir.Kind != EDreamCityStirKind::Vehicle && Candidate.Stir.Kind != EDreamCityStirKind::Person)
@@ -1410,6 +1445,7 @@ void UDreamCityLeavesComponent::OnRegister()
 	Super::OnRegister();
 	bFallingTried = false;
 	bStirredTried = false;
+	bWhirledTried = false;
 	StirRandom.Initialize(static_cast<int32>(GetUniqueID() * 2654435761u ^ static_cast<uint32>(FPlatformTime::Cycles())));
 }
 
@@ -1429,11 +1465,18 @@ void UDreamCityLeavesComponent::OnUnregister()
 			System->DestroyComponent();
 		}
 	}
+	for (UNiagaraComponent* System : WhirlPool)
+	{
+		if (System)
+		{
+			System->DestroyComponent();
+		}
+	}
 	Pool.Reset();
 	PoolTree.Reset();
 	StirPool.Reset();
 	StirAirUntil.Reset();
-	StirWeight.Reset();
+	WhirlPool.Reset();
 	// Reads still going are waited for: they write into their buffers.
 	for (TPair<FIntPoint, TUniquePtr<FReading>>& Read : Reading)
 	{

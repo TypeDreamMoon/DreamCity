@@ -281,8 +281,14 @@ sets the season or the weather sets it on the collection alone.
   is not stirred again within 2 s and 3 m, but by its own front. Now and then a whirlwind, where the wind blows 5 m/s or
   more, half a one a minute on the whole and one at a time: at an open place of the camera's ground where leaves gather --
   of eight tries the first where, a metre up, at least six of eight rays 6 m long round it meet nothing: a square, a
-  crossing, outside a building's corner -- turning 40 leaves (fewer at lower effects' quality) round an upright axis,
-  out from half a metre to a metre and a half, lifting each to 2 to 4 m, for 3 to 5 s, then flinging them out to fall;
+  crossing, outside a building's corner -- with leaves of its own, none of the places' budget (120, 80 or 40 by the
+  effects' quality, none at the lowest; as the fallen leaves lie and none under snow), taken up from the ground round its
+  axis one after another over its first 2.5 s, from up to 80 cm off it, drawn in as they turn; turning them round that axis
+  at 4 m/s, a funnel tight at first -- 15 cm off it at the ground, 37 at the top -- and drawn out as it goes to 60 cm at
+  the ground and 1.5 m at the top; lifting each to a height of its own, the column growing from half its height to all of
+  it, 2 to 4 m; the whole drifting with the wind at a quarter of its speed, 1 to 2 m/s, stopping 1.5 m short of what stands
+  in its way a metre up; for 3.5 to 5 s, a second at least after it has gathered the last, then flinging them out to
+  fall; two at a system of its own at most;
   in a game's world alone, the editor's cells colliding with nothing and every place seeming open there. A vehicle going
   by at 15 km/h or more stirs behind it in its gutter -- out to either side over the road, half a metre to four and a half, up
   to where the ground steps up onto a kerb, the band where most leaves gather, its outermost; of the two sides where more
@@ -299,7 +305,7 @@ sets the season or the weather sets it on the collection alone.
   tinted as the ground's patches are where it is -- so one come down lies as the ground's own. A falling leaf is drawn so
   too, in its crown's colour.
   At most `StirPlaces` places have leaves in the air at once (none, 4, 8 or 16) -- a place counted for three seconds after
-  it is stirred, a whirlwind as two for as long as it holds its leaves and two seconds more -- those the camera sees first,
+  it is stirred, a whirlwind none of them -- those the camera sees first,
   then the rest, each the nearest first; four times as many systems hold leaves, lying or in the air; a system whose leaves
   are all gone is used again, and none is stirred while all of them hold leaves.
   Where they gather it reads in the ground's maps: of the four cells round the cells' corner nearest the camera and the
@@ -317,15 +323,16 @@ its fronts, row by row from where it first said one was, and send none of their 
 `.WhirlFor`, `.WhirlHeight`, `.PlaceCooldown`, `.PlaceDistance`, `.VehicleMinSpeed`, `.VehicleCooldown`, `.PersonCooldown`,
 `.GustLeaves`, `.VehicleLeaves`, `.PersonLeaves`; -1 as they are), and `DreamCity.Leaves.Report` says how many places were
 stirred in the last second, by what, how many of each kind were offered before the rules, how many places have leaves in the
-air and how many more leaves lying still, how many leaves those hold, where the gust's front going is, and how many
-whirlwinds rose in the last minute.
+air and how many more leaves lying still, how many leaves those hold, where the gust's front going is, how many
+whirlwinds rose in the last minute, how many hold leaves now and how many leaves a whirlwind gathers.
 
 `DreamCity.Leaves.Trees` and `DreamCity.Leaves.Stir`, 0 or more, stand over every city's `MaxTrees` and `StirPlaces`: 0 for
-none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`, `NS_DreamCityStirredLeaves`),
-made from DreamFX's text in the plugin's `DFX` folder: DreamCity needs the Niagara plugin, not DreamFX. The wind pushes a
-falling leaf in a module of its own, `DreamCityLeafWind` (`/DreamCity/FX/Modules`: the wind in cm/s, how gusty, Drag, Strength
-and Lift), and a leaf's falling and landing are another's (`DreamCityLeafFall`), both the falling leaves' and the stirred
-ones', so what else blows in a world can push the leaves with it alone.
+none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`,
+`NS_DreamCityStirredLeaves`, `NS_DreamCityWhirledLeaves`), made from DreamFX's text in the plugin's `DFX` folder: DreamCity
+needs the Niagara plugin, not DreamFX. The wind pushes a falling leaf in a module of its own, `DreamCityLeafWind`
+(`/DreamCity/FX/Modules`: the wind in cm/s, how gusty, Drag, Strength and Lift), and a leaf's falling and landing are
+another's (`DreamCityLeafFall`), the falling leaves', the stirred ones' and the whirled ones', so what else blows in a world
+can push the leaves with it alone; a whirlwind's turning is a third's (`DreamCityLeafWhirl`).
 
 ## The landscape under it: Write To Landscape
 
