@@ -497,6 +497,47 @@ bool FDreamCityRoadsNoFillsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsUnlitTest, "DreamCity.Editor.RoadEdits.AFillsRoadsAreSeenOverTheStreetLitOrUnlit",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsUnlitTest::RunTest(const FString& Parameters)
+{
+	// A street is pale in the light and dark unlit, its asphalt's own colour: the lines are the other way round.
+	const float Lit = FDreamCityRoadsMode::FillRoadColour(true).GetLuminance();
+	const float Unlit = FDreamCityRoadsMode::FillRoadColour(false).GetLuminance();
+	TestTrue(*FString::Printf(TEXT("lit: dark (%.3f)"), Lit), Lit < 0.1f);
+	TestTrue(*FString::Printf(TEXT("unlit: pale (%.3f)"), Unlit), Unlit > 0.4f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsLaneClassTest, "DreamCity.Editor.RoadEdits.ALaneDrawnIsLocalUnlessAnotherClassIsChosen",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsLaneClassTest::RunTest(const FString& Parameters)
+{
+	using DreamCityEditor::Roads::LaneClassOf;
+	const auto Of = [](const TArray<TPair<const TCHAR*, double>>& Classes)
+	{
+		FDreamCityDefinition Definition;
+		for (const TPair<const TCHAR*, double>& Each : Classes)
+		{
+			FDreamCityRoadClass& Class = Definition.Classes.AddDefaulted_GetRef();
+			Class.Name = Each.Key;
+			Class.Width = Each.Value;
+		}
+		return Definition;
+	};
+	// The island's classes, the widest first, and an alley narrower than its Local.
+	const FDreamCityDefinition Island = Of({ { TEXT("Arterial"), 1800.0 }, { TEXT("Collector"), 1400.0 }, { TEXT("Local"), 1000.0 }, { TEXT("Alley"), 600.0 } });
+	TestEqual(TEXT("none chosen: Local"), LaneClassOf(Island, NAME_None), FName(TEXT("Local")));
+	TestEqual(TEXT("one chosen: that"), LaneClassOf(Island, TEXT("Collector")), FName(TEXT("Collector")));
+	TestEqual(TEXT("one chosen the city has not: Local"), LaneClassOf(Island, TEXT("Gone")), FName(TEXT("Local")));
+	const FDreamCityDefinition OldTown = Of({ { TEXT("Ring"), 2000.0 }, { TEXT("Arterial"), 1800.0 }, { TEXT("Lane"), 500.0 }, { TEXT("Path"), 500.0 } });
+	TestEqual(TEXT("no Local: the narrowest, the first of those"), LaneClassOf(OldTown, NAME_None), FName(TEXT("Lane")));
+	TestEqual(TEXT("no classes: none"), LaneClassOf(FDreamCityDefinition(), NAME_None), FName());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsBendTest, "DreamCity.Editor.RoadEdits.APointDraggedBendsTheRoadThroughWhereItWasLetGo",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

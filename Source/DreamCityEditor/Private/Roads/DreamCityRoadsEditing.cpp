@@ -521,6 +521,23 @@ namespace DreamCityEditor::Roads
 		}
 	}
 
+	FName LaneClassOf(const FDreamCityDefinition& Definition, const FName Chosen)
+	{
+		static const FName Local(TEXT("Local"));
+		const FDreamCityRoadClass* Narrowest = nullptr;
+		bool bLocal = false;
+		for (const FDreamCityRoadClass& Class : Definition.Classes)
+		{
+			if (!Chosen.IsNone() && Class.Name == Chosen)
+			{
+				return Class.Name;
+			}
+			bLocal |= Class.Name == Local;
+			Narrowest = !Narrowest || Class.Width < Narrowest->Width ? &Class : Narrowest;
+		}
+		return bLocal ? Local : Narrowest ? Narrowest->Name : FName();
+	}
+
 	bool IsStale(const ADreamCityActor& City, FString* OutWhy)
 	{
 		if (!City.City)

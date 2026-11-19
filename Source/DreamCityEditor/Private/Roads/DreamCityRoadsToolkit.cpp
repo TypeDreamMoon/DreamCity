@@ -172,13 +172,13 @@ namespace DreamCityRoadsToolkitPrivate
 		void Rebuild(const DreamCityEditor::Roads::FIndex& Index)
 		{
 			// The classes a lane can be of.
-			const FString Chosen = Mode->LaneClass.ToString();
+			const FName Chosen = DreamCityEditor::Roads::LaneClassOf(Index.Definition, Mode->LaneClass);
 			ClassNames.Reset();
 			TSharedPtr<FString> Selected;
 			for (const FDreamCityRoadClass& Class : Index.Definition.Classes)
 			{
 				ClassNames.Add(MakeShared<FString>(Class.Name.ToString()));
-				if (Class.Name.ToString() == Chosen || !Selected.IsValid())
+				if (Class.Name == Chosen)
 				{
 					Selected = ClassNames.Last();
 				}

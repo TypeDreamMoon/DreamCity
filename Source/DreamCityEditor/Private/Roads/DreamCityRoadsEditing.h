@@ -132,6 +132,10 @@ namespace DreamCityEditor::Roads
 	/** A name for a street added that the edits do not have yet: Lane1, Lane2, ... */
 	FString NewStreetName(const FIndex& Index);
 
+	/** The class a lane drawn is of: Chosen where the city has a class of that name; else its Local; else its narrowest, the
+	 *  first of those declared; none where it has no classes. */
+	FName LaneClassOf(const FDreamCityDefinition& Definition, FName Chosen);
+
 	/**
 	 * Writes City's .dct as NewText, one step to undo named What, and has the city made again. Refused, with why, bOutStale
 	 * set, where the file's text is not what the city was last made from -- changed outside since: the city the mode works the

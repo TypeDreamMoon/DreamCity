@@ -40,10 +40,11 @@ namespace DreamCityRoadsModePrivate
 	/** How much nearer the viewer than the roads' lines a handle is drawn, cm: over them, drawn for picking too. */
 	constexpr double HandleRise = 100.0;
 
-	/** Muted, as the traffic's lines are: the roads a fill laid -- dark, to stand out on a pale street in the light -- those a
-	 *  hand moved, those the text draws, what is picked, and an edit that meets nothing. Lines are as wide on the screen
-	 *  whatever the view, in pixels (DreamCityEditor::Roads::DrawLine). */
+	/** Muted, as the traffic's lines are: the roads a fill laid -- dark, to stand out on a pale street in the light, pale where
+	 *  the view is unlit and the street dark -- those a hand moved, those the text draws, what is picked, and an edit that meets
+	 *  nothing. Lines are as wide on the screen whatever the view, in pixels (DreamCityEditor::Roads::DrawLine). */
 	const FLinearColor LaidColour(FColor(52, 56, 64));
+	const FLinearColor UnlitLaidColour(FColor(176, 182, 190));
 	const FLinearColor HeldColour(FColor(214, 150, 72));
 	const FLinearColor LineColour(FColor(110, 150, 196));
 	const FLinearColor PickedColour(FColor(240, 232, 210));
@@ -346,6 +347,11 @@ void FDreamCityRoadsMode::Tick(FEditorViewportClient* ViewportClient, const floa
 	}
 }
 
+FLinearColor FDreamCityRoadsMode::FillRoadColour(const bool bLit)
+{
+	return bLit ? DreamCityRoadsModePrivate::LaidColour : DreamCityRoadsModePrivate::UnlitLaidColour;
+}
+
 HHitProxy* FDreamCityRoadsMode::NewHitProxy(const FHandle& Handle)
 {
 	return new DreamCityRoadsModePrivate::HDreamCityRoadsProxy(Handle);
@@ -565,7 +571,7 @@ void FDreamCityRoadsMode::FinishLane()
 		{
 			Points.Add(FVector2D(Point));
 		}
-		const FName Class = !LaneClass.IsNone() ? LaneClass : Now.Definition.Classes.IsEmpty() ? FName() : Now.Definition.Classes.Last().Name;
+		const FName Class = LaneClassOf(Now.Definition, LaneClass);
 		WriteEdit(DreamCity::Dct::SetStreet(Now.Text, NewStreetName(Now), Points, Class, false, StreetNote()), LOCTEXT("AddLane", "Add a Lane"));
 	}
 	CancelLane();
@@ -671,6 +677,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 	};
 
 	// The roads, each a line over its street: a fill's, one a hand moved, one the text draws; the one picked paler.
+	const FLinearColor Laid = FillRoadColour(!View->Family || (View->Family->EngineShowFlags.Lighting && !View->Family->EngineShowFlags.Wireframe));
 	for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
 	{
 		const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
@@ -685,7 +692,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 		{
 			continue;
 		}
-		const FLinearColor Colour = Edge.Parent == Picked ? PickedColour : bLine ? LineColour : Parent.bHeld ? HeldColour : LaidColour;
+		const FLinearColor Colour = Edge.Parent == Picked ? PickedColour : bLine ? LineColour : Parent.bHeld ? HeldColour : Laid;
 		PDI->SetHitProxy(new HDreamCityRoadsProxy(Handle(EHandle::Road, Edge.Points[0], Edge.Parent)));
 		for (int32 Index = 1; Index < Edge.Points.Num(); ++Index)
 		{

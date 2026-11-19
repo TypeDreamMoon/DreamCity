@@ -96,6 +96,10 @@ public:
 
 	/** The handle a click found, or null where it found none of the mode's. */
 	static const FHandle* HandleOf(const HHitProxy* Hit);
+
+	/** What the roads a fill laid are drawn in: dark where the view is lit, over a pale street; pale where it is unlit -- in
+	 *  the Unlit view mode, or wireframe -- over a dark one. */
+	static FLinearColor FillRoadColour(bool bLit);
 	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 
 	/** The city it moves the roads of: the one chosen, else the one selected, else the first in the level. */

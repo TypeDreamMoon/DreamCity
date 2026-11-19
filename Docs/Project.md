@@ -308,8 +308,9 @@ baked again when the stroke ends.
 
 The **Dream City Roads** editor mode moves a city's roads by hand and writes what moved into its `.dct` (`Overrides.md`, Roads
 moved in the text): the city chosen in the mode, else the one selected, else the first in the level. While it is on, the roads
-within 500 m of the view are drawn over the streets -- a fill's dark slate, those a hand moved amber, those the text draws
-blue, the road picked twice as wide -- as many pixels wide however near or far the view, and their junctions are handles,
+within 500 m of the view are drawn over the streets -- a fill's dark slate, pale grey where the view is unlit, those a hand
+moved amber, those the text draws blue, the road picked twice as wide -- as many pixels wide however near or far the view,
+and their junctions are handles,
 drawn over the roads' lines: a click on a junction, or a point or a + of the road picked, or a few pixels from one, takes it
 rather than the road through it.
 Drag a junction to move it: one where only roads the text draws meet moves in both their lines, a point added where none
@@ -318,7 +319,8 @@ draws, to move a point of its line or add one; a road a fill laid has a green on
 more, or halfway between two junctions where it has none. A city made by a DreamCity that kept no record of the roads its fills
 laid is made again when the mode first reads it, saying so: until then none of them can be bent or taken out. A click that finds no handle picks nothing the city made, its cells' and lots'
 actors; the city itself and the rest of the level are picked as ever. Delete takes the point picked out, or the road picked
-where a fill laid it; **Draw a Lane** lays a small road point by point, Enter to end it, of the class the panel names. The
+where a fill laid it; **Draw a Lane** lays a small road point by point, Enter to end it, of the class the panel names -- the
+city's Local unless another is chosen, else its narrowest. The
 panel lists the city's edits, each with what its last compile said of it -- applied, following another, left out, meeting
 nothing -- to go to or take out, and takes out at once those that meet nothing. Each change is one step to undo, the file
 written and the city made again. A file written elsewhere since the city was last made from it is not written: the change
