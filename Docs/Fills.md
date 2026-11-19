@@ -158,8 +158,11 @@ mouth on the street.
 - The runs are tried quietest first -- the road along each reaching least out from its middle, half its width and its
   sidewalk (`FDreamCityFillFrame::Streets`) -- then longest, then by k. A run along the city's boundary, water, a wall or
   a way for people on foot alone has no lane leave it.
-- Along a run a lane keeps the room a road of the fill needs beside the block's from each end, and a run longer than
-  `Span` takes several, `Depth` apart; one shorter than `MinSpan` takes none. Each lane's stretch along the road is
+- Along a run a lane keeps the room a road of the fill needs beside the block's from each end and 2 m more -- or, where
+  more, what the junction at that corner asks of the road and what one where a lane meets it would, as the streets shape
+  junctions (`DreamCity::JunctionNeed`; `FDreamCityFillStreet::StartKeep`, `EndKeep`), so a leg is never merged into the
+  corner and its lane dragged across it (`DreamCity.Fills.Loop.ALanesLegsKeepFromACornerWhatItsJunctionAndTheirsAsk`) --
+  and a run longer than `Span` takes several, `Depth` apart; one shorter than `MinSpan` takes none. Each lane's stretch along the road is
   `Depth` in from its middle, its legs turning into it on `Radius`; its legs end on the road, where they cross it.
 - A lane is laid where all of it lies in the block, clear of its holes and obstacles, as far from its edge as a road of
   the fill needs wherever it is deeper in than that -- and no nearer any other edge than its own road where it is not,

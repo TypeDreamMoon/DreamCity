@@ -1607,6 +1607,16 @@ namespace DreamCityPipelinePrivate
 		}
 	}
 
+	/** Whether the road SubEdge is of runs on through Node: another of its stretches, not gone, leaves the node too. */
+	bool RunsThrough(const FDreamCityNetwork& Network, const int32 Node, const int32 SubEdge, const TArray<bool>& Gone)
+	{
+		const FDreamCityId& Parent = Network.SubEdges[SubEdge].Parent;
+		return Network.Nodes[Node].Links.ContainsByPredicate([&Network, &Gone, SubEdge, &Parent](const FDreamCityNodeLink& Link)
+		{
+			return Link.SubEdge != SubEdge && !Gone[Link.SubEdge] && Network.SubEdges[Link.SubEdge].Parent == Parent;
+		});
+	}
+
 	/**
 	 * Conform's first half. At every node, of two neighbouring roads that leave less than MinAngle apart -- each measured
 	 * towards where it runs Reach along, not to its first bend -- the one a fill laid goes (the lower class, then the
@@ -1675,7 +1685,14 @@ namespace DreamCityPipelinePrivate
 					Excused.Emplace(FMath::Min(Around[First].SubEdge, Around[Second].SubEdge), FMath::Max(Around[First].SubEdge, Around[Second].SubEdge));
 					continue;
 				}
-				const bool bBendFirst = bFirstLaid && bSecondLaid ? GoesFirst(Network, Streets, Around[First].SubEdge, Around[Second].SubEdge) : bFirstLaid;
+				// Of two a fill laid of one class, one running on through the node -- the road the other meets there -- stays: the
+				// other ends at it, and is bent or left out, not a piece of the road it meets. Of two classes, the lower goes first.
+				const bool bOneClass = Streets.ClassOf(Network.SubEdges[Around[First].SubEdge].Class).Rank == Streets.ClassOf(Network.SubEdges[Around[Second].SubEdge].Class).Rank;
+				const bool bFirstThrough = RunsThrough(Network, Node, Around[First].SubEdge, Gone);
+				const bool bSecondThrough = RunsThrough(Network, Node, Around[Second].SubEdge, Gone);
+				const bool bBendFirst = bFirstLaid && bSecondLaid
+					? (bOneClass && bFirstThrough != bSecondThrough ? bSecondThrough : GoesFirst(Network, Streets, Around[First].SubEdge, Around[Second].SubEdge))
+					: bFirstLaid;
 				const int32 Bender = bBendFirst ? First : Second;
 				const int32 Other = bBendFirst ? Second : First;
 				const FAround Road = Around[Bender];

@@ -2151,6 +2151,30 @@ namespace DreamCityFillsPrivate
 	/** How far apart a lane's checks along it lie, cm. */
 	constexpr double LoopStep = 100.0;
 
+	/** How far from the corner At a lane keeps along the run leaving it along Way: what the frame says of the end there of the
+	 *  road that runs along the run, where it says it and that is more than Otherwise; else Otherwise. */
+	double KeepAt(const FDreamCityFillFrame& Frame, const FVector2D& At, const FVector2D& Way, const double Otherwise)
+	{
+		for (const FDreamCityFillStreet& Street : Frame.Streets)
+		{
+			if (Street.Line.Num() < 2)
+			{
+				continue;
+			}
+			for (const bool bStart : { true, false })
+			{
+				const FVector2D& End = bStart ? Street.Line[0] : Street.Line.Last();
+				const FVector2D& Next = bStart ? Street.Line[1] : Street.Line.Last(1);
+				const double Keep = bStart ? Street.StartKeep : Street.EndKeep;
+				if (Keep >= 0 && FVector2D::Distance(End, At) < 1.0 && FVector2D::DotProduct((Next - End).GetSafeNormal(), Way) > 0.9)
+				{
+					return FMath::Max(Keep, Otherwise);
+				}
+			}
+		}
+		return Otherwise;
+	}
+
 	TArray<FLoopRun> LoopRunsOf(const FDreamCityFillFrame& Frame)
 	{
 		TArray<FLoopRun> Runs;
@@ -2315,7 +2339,9 @@ FDreamCityFillResult FillLoop(const FDreamCityFillFrame& Frame, const FDreamCity
 	const double Gap = Settings.Depth;
 	for (const FLoopRun& Run : Runs)
 	{
-		const double Usable = Run.Length - 2.0 * Ends;
+		const double FromStart = KeepAt(Frame, Run.Start, Run.Direction, Ends);
+		const double FromEnd = KeepAt(Frame, Run.Start + Run.Direction * Run.Length, -Run.Direction, Ends);
+		const double Usable = Run.Length - FromStart - FromEnd;
 		if (Run.Reach < 0.0 || Usable < Settings.MinSpan)
 		{
 			continue;
@@ -2329,7 +2355,7 @@ FDreamCityFillResult FillLoop(const FDreamCityFillFrame& Frame, const FDreamCity
 		const FVector2D In(-Run.Direction.Y, Run.Direction.X);
 		for (int32 Lane = 0; Lane < Count; ++Lane)
 		{
-			const FVector2D Base0 = Run.Start + Run.Direction * (Ends + Lane * (Each + Gap));
+			const FVector2D Base0 = Run.Start + Run.Direction * (FromStart + Lane * (Each + Gap));
 			const FVector2D Base1 = Base0 + Run.Direction * Each;
 			// As deep as the block allows, down to half the depth asked, and never so shallow it runs beside its road.
 			for (double Depth = Settings.Depth; Depth >= Settings.Depth * 0.5 - 1.0 && Depth >= Room - 1.0; Depth -= Settings.Depth * 0.125)

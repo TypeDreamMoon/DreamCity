@@ -2598,8 +2598,28 @@ namespace DreamCity
 				Result = FillFields(Frame, Rules.Fields);
 				break;
 			case EDreamCityFillKind::Loop:
+			{
+				// How far from the junction at each end of each road round the block a lane keeps: what that junction asks of the
+				// road, and what one where a lane meets it square would, as the streets shape junctions -- so the two are never
+				// merged, and the lane dragged into the corner.
+				for (int32 Side = 0; Side < Block.Sides.Num() && Side < Frame.Streets.Num(); ++Side)
+				{
+					FDreamCityFillStreet& Street = Frame.Streets[Side];
+					const int32 SubEdge = Block.Sides[Side].SubEdge;
+					const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+					if (Street.Reach < 0 || Street.Line.Num() < 2 || Edge.StartNode == Edge.EndNode)
+					{
+						continue;
+					}
+					const FVector2D Along = (Street.Line.Last() - Street.Line[0]).GetSafeNormal();
+					const double Lane = DreamCity::JunctionNeed(Streets, { Edge.Class, Edge.Width, FMath::Max(Edge.Sidewalk, 0.0) }, Along,
+						{ Dressed.Class, Dressed.Width, FMath::Max(Dressed.Sidewalk, 0.0) }, FVector2D(-Along.Y, Along.X));
+					Street.StartKeep = DreamCity::JunctionAsks(Network, Streets, Edge.StartNode).FindRef(SubEdge) + Lane;
+					Street.EndKeep = DreamCity::JunctionAsks(Network, Streets, Edge.EndNode).FindRef(SubEdge) + Lane;
+				}
 				Result = FillLoop(Frame, Rules.Loop);
 				break;
+			}
 			case EDreamCityFillKind::None:
 				break;
 			}

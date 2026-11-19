@@ -1656,6 +1656,61 @@ namespace DreamCity
 		LinkNodes(Network);
 		return Merged;
 	}
+	TMap<int32, double> JunctionAsks(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const int32 Node)
+	{
+		using namespace DreamCityStreetsPrivate;
+
+		FDreamCityJunctionInput Input;
+		Input.Center = FVector2D(Network.Nodes[Node].Position);
+		TArray<int32> LegLinks;
+		LegsOf(Network, Settings, Node, Input.Legs, LegLinks);
+		for (FDreamCityJunctionLeg& Leg : Input.Legs)
+		{
+			Leg.Available = TNumericLimits<double>::Max();
+		}
+		const FDreamCityJunction Free = ShapeJunction(Input);
+		TMap<int32, double> Out;
+		for (int32 Leg = 0; Leg < Input.Legs.Num(); ++Leg)
+		{
+			Out.Add(Network.Nodes[Node].Links[LegLinks[Leg]].SubEdge, Free.Cuts[Leg].Needed + Input.Legs[Leg].CrossingDepth);
+		}
+		return Out;
+	}
+
+	double JunctionNeed(const FDreamCityStreetSettings& Settings, const FDreamCityJunctionRoad& Through, const FVector2D& Along, const FDreamCityJunctionRoad& Joining,
+		const FVector2D& Way)
+	{
+		// The legs a T of the three would have, as LegsOf takes them from a network: Through both ways, Joining one.
+		const FDreamCityStreetClass& ThroughClass = Settings.ClassOf(Through.Class);
+		const FDreamCityStreetClass& JoiningClass = Settings.ClassOf(Joining.Class);
+		const bool bControlled = ThroughClass.bControlled || JoiningClass.bControlled;
+		FDreamCityJunctionInput Input;
+		const auto Leg = [&Input, bControlled](const uint64 Id, const FDreamCityJunctionRoad& Road, const FDreamCityStreetClass& Class, const FVector2D& Direction)
+		{
+			FDreamCityJunctionLeg& Out = Input.Legs.AddDefaulted_GetRef();
+			Out.SubEdge = FDreamCityId(EDreamCityIdKind::Edge, Id);
+			Out.Direction = Direction.GetSafeNormal();
+			Out.LeftHalfWidth = Out.RightHalfWidth = Road.Width * 0.5;
+			Out.LeftSidewalk = Out.RightSidewalk = Road.Sidewalk;
+			Out.CornerRadius = Class.CornerRadius;
+			Out.bControlled = Class.bControlled;
+			Out.CrossingDepth = !bControlled && !Class.bFoot ? Class.CrossingDepth : 0.0;
+		};
+		Leg(1, Through, ThroughClass, Along);
+		Leg(2, Through, ThroughClass, -Along);
+		Leg(3, Joining, JoiningClass, Way);
+		const FDreamCityJunction Shaped = ShapeJunction(Input);
+		double Need = 0;
+		for (const FDreamCityJunctionCut& Cut : Shaped.Cuts)
+		{
+			if (Cut.SubEdge.Value == 1 || Cut.SubEdge.Value == 2)
+			{
+				Need = FMath::Max(Need, Cut.Needed + Input.Legs[Cut.SubEdge.Value - 1].CrossingDepth);
+			}
+		}
+		return Need;
+	}
+
 	TArray<int32> JunctionsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, const double Slack)
 	{
 		using namespace DreamCityStreetsPrivate;
@@ -1669,20 +1724,7 @@ namespace DreamCity
 		{
 			if (!Asks.Contains(Node))
 			{
-				FDreamCityJunctionInput Input;
-				Input.Center = FVector2D(Network.Nodes[Node].Position);
-				TArray<int32> LegLinks;
-				LegsOf(Network, Settings, Node, Input.Legs, LegLinks);
-				for (FDreamCityJunctionLeg& Leg : Input.Legs)
-				{
-					Leg.Available = TNumericLimits<double>::Max();
-				}
-				const FDreamCityJunction Free = ShapeJunction(Input);
-				TMap<int32, double>& Out = Asks.Add(Node);
-				for (int32 Leg = 0; Leg < Input.Legs.Num(); ++Leg)
-				{
-					Out.Add(Network.Nodes[Node].Links[LegLinks[Leg]].SubEdge, Free.Cuts[Leg].Needed + Input.Legs[Leg].CrossingDepth);
-				}
+				Asks.Add(Node, JunctionAsks(Network, Settings, Node));
 			}
 			return Asks[Node].FindRef(SubEdge);
 		};

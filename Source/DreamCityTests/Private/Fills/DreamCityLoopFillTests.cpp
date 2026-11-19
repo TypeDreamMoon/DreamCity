@@ -2,12 +2,14 @@
 
 // Lanes in a U: each leaves the block's quietest road, runs along it a depth in and comes back to it; a long road takes
 // several, a deep block one off its far road too, and none crowds another; a shallow block takes a shallower lane; its
-// identities survive a corner moving; and a city fills its blocks with them.
+// identities survive a corner moving; a city fills its blocks with them; and their legs keep from a corner what the junction
+// there and theirs ask of the road, so neither is merged into the other.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
+#include "DreamCityStreets.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -173,6 +175,70 @@ city Loops(Seed = 4)
 	{
 		return Each.Code == TEXT("DCT2006") && Each.Message.Contains(TEXT("MinSpan"));
 	}));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLoopCornerTest, "DreamCity.Fills.Loop.ALanesLegsKeepFromACornerWhatItsJunctionAndTheirsAsk",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLoopCornerTest::RunTest(const FString& Parameters)
+{
+	// Two avenues crossing, a block of lanes in a U in each quarter: the crossing asks more of each avenue than a lane's room
+	// and 2 m, and a leg laid that near it would be merged into it, its lane dragged across the corner.
+	const TCHAR* Source = TEXT(R"DCT(
+city Corners(Seed = 4)
+{
+    Boundary = rect(Size = (400m, 300m), Center = (200m, 150m));
+    network {
+        Main  = line((-10m, 150m), (410m, 150m), Class = Avenue);
+        Cross = line((200m, -10m), (200m, 310m), Class = Avenue);
+        class Avenue { Width = 12m; Sidewalk = 4m; }
+        class Lane   { Width = 5m; Sidewalk = 1.5m; }
+    }
+    district All { Fill = loop(Depth = 30m, Span = 120m, MinSpan = 40m, Radius = 6m, Class = Lane); }
+}
+)DCT");
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Source);
+	if (!TestFalse(TEXT("the town compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout Laid = DreamCity::BuildCity(Compiled.City);
+	FDreamCityStreetSettings Streets;
+	for (const FDreamCityRoadClass& Class : Compiled.City.Classes)
+	{
+		Streets.Classes.Add(Class.Name, Class.Street);
+	}
+	const FVector2D Middle(20000.0, 15000.0);
+	const int32 Crossing = Laid.Network.Nodes.IndexOfByPredicate([&Middle](const FDreamCityNode& Node) { return FVector2D::Distance(FVector2D(Node.Position), Middle) < 1.0; });
+	if (!TestTrue(TEXT("the avenues cross"), Crossing != INDEX_NONE))
+	{
+		return false;
+	}
+	double Ask = 0;
+	for (const TPair<int32, double>& Each : DreamCity::JunctionAsks(Laid.Network, Streets, Crossing))
+	{
+		Ask = FMath::Max(Ask, Each.Value);
+	}
+	const double Lane = DreamCity::JunctionNeed(Streets, { TEXT("Avenue"), 1200.0, 400.0 }, FVector2D(1.0, 0.0), { TEXT("Lane"), 500.0, 150.0 }, FVector2D(0.0, 1.0));
+	const double Keep = Ask + Lane;
+	TestTrue(*FString::Printf(TEXT("the crossing and a lane ask %.1f m of an avenue, more than a lane's room and 2 m"), Keep / 100.0), Keep > (600.0 + 400.0) + (250.0 + 150.0) + 200.0);
+
+	// Every leg on an avenue that far from the crossing, or farther; none merged into it.
+	double Nearest = TNumericLimits<double>::Max();
+	for (const FDreamCityKeptStreet& Street : Laid.Filled)
+	{
+		for (const FVector2D& End : { Street.Points[0], Street.Points.Last() })
+		{
+			if (FMath::Abs(End.Y - Middle.Y) < 50.0 || FMath::Abs(End.X - Middle.X) < 50.0)
+			{
+				Nearest = FMath::Min(Nearest, FVector2D::Distance(End, Middle));
+			}
+		}
+	}
+	TestTrue(*FString::Printf(TEXT("the nearest leg %.1f m from the crossing"), Nearest / 100.0), Nearest >= Keep - 1.0);
+	TestEqual(TEXT("the crossing, the avenues' alone"), Laid.Network.Nodes[Crossing].Links.Num(), 4);
+	TestFalse(TEXT("no road lies on another (DCT5209)"), Laid.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT5209"); }));
 	return true;
 }
 

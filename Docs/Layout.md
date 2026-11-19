@@ -135,10 +135,17 @@ design says little, these are the readings chosen, each the one that changes lea
   (`Roads.md`), so a bend that curved back before that would leave the angle where it was; a road too short to spare the
   bend goes instead, as does one the bend would put across another. Where a grid is laid in a sector between two rings and two
   radials, the streets that meet a radial at 30 degrees and those that run along an arc near their ends are what it takes away.
+  Of two a fill laid that leave a node too close, one that runs on through the node -- the road the other meets there, a
+  patch's border its streets end on -- stays, however short its stretch to the next junction: the other, which ends there,
+  is bent or left out, and the border is never cut where a street meets it
+  (`DreamCity.Layout.Pipeline.ConformBendsTheRoadEndingAtAJunctionNotThePieceOfTheRoadItMeets`).
 - `JunctionRoom` leaves merging the first remedy: a pair the planner would merge is not parted. What is parted is what merging
   refuses -- too many roads, two roads leaving together, too far apart -- and the planner's view is only the first of two:
   once the junctions are merged, aimed and shaped, the streets that still overlap name the roads to go in the same way, and
-  the merging and shaping are done again, three rounds at most.
+  the merging and shaping are done again, three rounds at most. What a junction asks of a road, `DreamCity::JunctionAsks`
+  of one made and `DreamCity::JunctionNeed` of one not yet made -- a road of a class meeting another at an angle -- is the
+  measure both use: two junctions a metre farther apart than both ask are left as they are, a metre nearer are parted
+  (`DreamCity.Layout.Pipeline.TwoJunctionsArePartedWhereNearerThanTheirNeedsAndNoFarther`).
 
 ## Blocks
 

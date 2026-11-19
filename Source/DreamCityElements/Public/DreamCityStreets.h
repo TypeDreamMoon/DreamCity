@@ -255,6 +255,27 @@ namespace DreamCity
 	 */
 	DREAMCITYELEMENTS_API TArray<int32> JunctionsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, double Slack);
 
+	/** What the junction at Node asks of each of its roads, with the crossing, by sub-edge: as ShapeStreets asks, before any
+	 *  road is aimed -- what JunctionsToPart and the merging of junctions measure. */
+	DREAMCITYELEMENTS_API TMap<int32, double> JunctionAsks(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, int32 Node);
+
+	/** A road of a class as it runs through or into a junction: its class, its width and its sidewalk, cm. */
+	struct FDreamCityJunctionRoad
+	{
+		FName Class;
+		double Width = 0;
+		double Sidewalk = 0;
+	};
+
+	/**
+	 * How much of Through a junction where Joining meets it takes from it, cm -- the cut its shape makes on Through, and the
+	 * crossing beyond it -- the more of the two ways along Through: what two junctions on one road ask of the road between
+	 * them, as JunctionsToPart and the merging of junctions measure it (JunctionAsks), of a junction not yet made. Joining
+	 * leaves the junction along Way, Through along Along and against it; the junction is shaped as the streets would shape it.
+	 */
+	DREAMCITYELEMENTS_API double JunctionNeed(const FDreamCityStreetSettings& Settings, const FDreamCityJunctionRoad& Through, const FVector2D& Along,
+		const FDreamCityJunctionRoad& Joining, const FVector2D& Way);
+
 	/**
 	 * The same for the overlaps ShapeStreets found (FDreamCityStreets::Overlaps): where a road's junctions ask more of it than it
 	 * has, by more than Slack, once they are merged and every road is aimed, the road a fill laid that JunctionsToPart would name
