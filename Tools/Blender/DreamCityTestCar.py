@@ -9,9 +9,12 @@
 # lamp bands came out of it, its bones and where they stand, its size, and a picture of it. The plugin's test of an import
 # (DreamCity.Editor.Vehicles) reads the FBX this writes, kept in the plugin's Tests/Vehicles.
 #
-#   blender.exe -b --factory-startup --python DreamCityTestCar.py -- <out folder>
+#   blender.exe -b --factory-startup --python DreamCityTestCar.py -- <out folder> [name=value ...]
 #
-# Writes <out>/SK_Veh_TestCar.fbx, <out>/SK_Veh_TestCar.png and <out>/SK_Veh_TestCar.json.
+# Writes <out>/SK_Veh_TestCar.fbx, <out>/SK_Veh_TestCar.png and <out>/SK_Veh_TestCar.json. A car made wrongly on purpose, for
+# the plugin's test of what the vehicle tool says of one (DreamCity.Editor.Vehicles): name=SK_Veh_BadCar to call it so,
+# misname=<bone>:<name> to name a bone otherwise, share=<bone> to weight one of that bone's vertices half to it and half to the
+# body.
 
 import json
 import math
@@ -67,12 +70,26 @@ EXPORT = dict(object_types={'ARMATURE', 'MESH'}, add_leaf_bones=False, bake_anim
 # The scene's unit of length: CENTIMETERS, a unit a centimetre, the car a hundred times as many units; or METERS, a unit a metre.
 UNITS = 'CENTIMETERS'
 
+# A bone named otherwise, by its name; a bone one of whose vertices is weighted half to it and half to the body.
+MISNAME = {}
+SHARE = None
+
 # Any of those given after the folder as name=value, to try another way of exporting: True and False, numbers, or words;
-# units=CENTIMETERS for the scene's units.
+# units=CENTIMETERS for the scene's units; name, misname and share for a car made wrongly.
 for _setting in (sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []):
     _name, _value = _setting.split("=", 1)
     if _name == "units":
         UNITS = _value
+        continue
+    if _name == "name":
+        NAME = _value
+        continue
+    if _name == "misname":
+        _bone, _called = _value.split(":", 1)
+        MISNAME[_bone] = _called
+        continue
+    if _name == "share":
+        SHARE = _value
         continue
     EXPORT[_name] = True if _value == "True" else False if _value == "False" else float(_value) if _value.replace(".", "", 1).isdigit() else _value
 
@@ -208,9 +225,14 @@ def build():
     car = bpy.data.objects.new(NAME, mesh)
     bpy.context.scene.collection.objects.link(car)
     for name in [b[0] for b in BONES]:
-        car.vertex_groups.new(name=name)
+        car.vertex_groups.new(name=MISNAME.get(name, name))
     for index, g in enumerate(groups):
         car.vertex_groups[g].add([index], 1.0, 'REPLACE')
+    if SHARE:
+        # One of its vertices half on it and half on the body, as the standard says none may be.
+        shared = groups.index(bone_names.index(SHARE))
+        car.vertex_groups[bone_names.index(SHARE)].add([shared], 0.5, 'REPLACE')
+        car.vertex_groups[bone_names.index("body")].add([shared], 0.5, 'REPLACE')
 
     # The skeleton: the armature object named Armature, its root bone root.
     armature = bpy.data.armatures.new("Armature")
@@ -220,7 +242,7 @@ def build():
     bpy.ops.object.mode_set(mode='EDIT')
     edit = {}
     for name, parent, head in BONES:
-        bone = armature.edit_bones.new(name)
+        bone = armature.edit_bones.new(MISNAME.get(name, name))
         bone.head = Vector(head)
         bone.tail = Vector(head) + Vector((0.0, 0.2, 0.0))
         bone.roll = 0.0

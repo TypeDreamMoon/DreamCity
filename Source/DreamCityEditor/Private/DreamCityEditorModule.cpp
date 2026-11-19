@@ -27,6 +27,7 @@
 #include "Paint/DreamCityPaintMode.h"
 #include "Roads/DreamCityRoadsMode.h"
 #include "Styling/AppStyle.h"
+#include "Vehicles/DreamCityVehicleImport.h"
 #include "Weathered/DreamCityWeathering.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityEditor"
@@ -67,6 +68,7 @@ public:
 		DreamCityEditor::RegisterPanel();
 		DreamCityEditor::RegisterIdentityTools();
 		DreamCityEditor::RegisterWeatheredMenu();
+		DreamCityEditor::RegisterVehicleMenu();
 		DreamCityEditor::RegisterZoneDetails();
 		DreamCityEditor::RegisterPlotDetails();
 		DreamCityEditor::RegisterBehaviourChecks();
@@ -90,6 +92,7 @@ public:
 	{
 		DreamCityEditor::UnregisterStationHandles();
 		DreamCityEditor::UnregisterWeatheredMenu();
+		DreamCityEditor::UnregisterVehicleMenu();
 		DreamCityEditor::UnregisterPlotClaims();
 		DreamCityEditor::UnregisterLevelWatch();
 		DreamCityEditor::UnregisterStaleSourceWatch();

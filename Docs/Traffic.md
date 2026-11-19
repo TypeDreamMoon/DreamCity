@@ -342,8 +342,55 @@ its glass would glow as a lit window by night, speckled with grime.
 (`blender -b --factory-startup --python DreamCityTestCar.py -- <folder>`), and reads it back; the car it made is
 `Tests/Vehicles/SK_Veh_TestCar.fbx`, which `DreamCity.Editor.Vehicles.*` imports to find every lamp's band as it was
 written, its bones where they were put -- no `Armature` among them, none scaled or turned, in real centimetres, front +X and
-left -Y -- and its slots. A vehicle's physics asset, its Chaos vehicle and the static mesh it is drawn with far off are not
-made from it yet.
+left -Y -- and its slots. `Tests/Vehicles/SK_Veh_BadCar.fbx` is one made wrongly on purpose (`name=SK_Veh_BadCar
+misname=wheel_fl:Wheel_FL share=bumper_f`), its front left wheel's bone misnamed and one of its front bumper's vertices
+half on the body, for what the vehicle tool says of a car not made so (below).
+
+## From a vehicle's mesh
+
+What the traffic needs of a vehicle made so, the `DreamCityVehicle` commandlet makes from its skeletal mesh, and so does
+**Make DreamCity Vehicle** on a skeletal mesh's menu in the content browser (`DreamCity::Vehicles`,
+`DreamCityVehicleImport.h`):
+
+```text
+UnrealEditor-Cmd <project> -run=DreamCityVehicle (-Fbx=<file> -Folder=/Game/<folder> | -Mesh=/Game/<folder>/SK_Veh_<Name>)
+    [-Check] [-Mass=<kg>] [-FarTriangles=4000] [-Drive=Rear|Front|All] [-Nanite] [-Role=Car|Bus|Tram]
+```
+
+`-Fbx` imports the file into `-Folder` as the project imports an FBX, but for the physics asset an import makes: the tool
+makes its own. It reads the mesh and checks it is made as Making a vehicle says -- what it cannot work without is an error,
+and it makes nothing; the rest are warnings (Codes, below) -- gives its `Paint` and `Lamps` slots the traffic's masters,
+unless they have them or instances of them, and makes beside it:
+
+| | |
+| --- | --- |
+| `PA_Veh_<Name>` | the mesh's physics asset, and the vehicle's `Panels` where it has parts. A body for `body` of two boxes -- from its wheels' middles up to its windows' foot, the lowest of its `Glass` on `body`, and from there up; one where it has no glass -- and a box a part, over its vertices; no body for a wheel, which the vehicle's movement turns. Each part is held to the body at its hinge, where its bone is, moving with it: a door turning outward about Z as far as 70°, the hood and the trunk lid upward about Y as far as 60° and 80°, a bumper not at all. None of its bodies collides with another. The body has 85% of its mass, the parts the rest by their boxes' volumes |
+| `CVW_Veh_<Name>_Front`, `_Rear` | a wheel class an axle (`_Axle<n>` past two), its radius and width measured from its wheels' vertices of the `Wheels` slot: the front axle's steering as far as 35°, the others' braked by hand, those `-Drive` says driven |
+| `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
+| `SM_Veh_<Name>` | the mesh as it was made, its slots by name and in their order, its texture coordinates and colours as they are, cut to `-FarTriangles` -- but its lamps, every triangle of which is kept, so that none is lost far off; an edge between two slots, an open edge and a seam each collapsed only along itself. With `-Nanite`, every triangle kept and drawn by Nanite, its fallback `-FarTriangles` |
+
+Its mass, unless given, is its size's: a vehicle longer than 9 m a bus's, 12000 kg, any other a car's, 1500 kg; so is its
+role, unless `-Role`. Last, it says its kind as a traffic's `Vehicles` takes it, a line to paste into the array: its `Mesh`
+the far mesh, its `Actor` the Blueprint, its `Role` where it is not a car's -- no `Look`: drawn in the traffic's masters,
+the far mesh reads the look, and `Auto` gives it. It changes no level and no traffic. Run again,
+it makes the same assets over. `-Check` checks alone, and writes nothing.
+
+`DreamCity.Editor.Vehicles.*` makes the test car so: its physics asset as the test car's script shapes it, each part held at
+its hinge; its wheels as large as the script makes them and its Blueprint on them; its far mesh whole and cut to fewer
+triangles than it has, its slots and every lamp kept; the Blueprint driven along a way by the traffic's driver and wrecked
+into a wall, coming apart; and the car made wrongly, told what is wrong, nothing made of it.
+
+### Codes
+
+| Code | | Code | |
+| --- | --- | --- | --- |
+| DCV1001 | a bone it needs missing: `root` first, `body`, wheels of two axles at least, a left and a right on each | DCV1050 | its wheels not at Z 0, or its origin not between its axles and its wheels (warning) |
+| DCV1002 | a bone turned or scaled | DCV1051 | a material slot the standard does not name (warning) |
+| DCV1003 | its front not along +X, or its left not along -Y, by its wheels | DCV1052 | a lamp's red off its band's middle, or its green or blue not 0 (warning) |
+| DCV1004 | a vertex on more than one bone, or not wholly on one | DCV1053 | not of a car's or a bus's size (warning) |
+| DCV1005 | the file not one skeletal mesh | DCV1054 | a part sharing a place with the body (warning) |
+| DCV1006 | a wheel with no vertices to measure it by | DCV1055 | a bone the standard does not name (warning) |
+| | | DCV1056 | the far mesh more triangles than asked: its lamps alone more, or no further cut (warning) |
 
 ## The lamps
 
@@ -369,4 +416,3 @@ game's own traffic lights mark their lenses the same way and name their own lamp
 - Riders are not drawn aboard a bus or tram.
 - A vehicle's brake lights, turn signals and reversing lamps are not lit: the traffic keeps no braking, turning or
   reversing to light them by.
-- A vehicle's physics asset, Chaos vehicle and far static mesh are not made from its skeletal mesh (Paint and lights).
