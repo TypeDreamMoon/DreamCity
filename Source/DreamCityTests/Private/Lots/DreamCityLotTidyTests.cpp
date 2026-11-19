@@ -104,6 +104,38 @@ bool FDreamCityLotTidyStepTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotTidyWideEnoughTest, "DreamCity.Lots.Tidy.ALotGivesUpABulgeWhenWhatIsLeftIsWideEnough",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLotTidyWideEnoughTest::RunTest(const FString& Parameters)
+{
+	// A lot 5 m wide and 20 m deep with a bulge 0.8 m out on to the open ground beside it, 1.5 m long, 8 m up: its walls are
+	// notches, and only the lot can give the land up -- open ground takes it, never gives. 5 m is less than 4.5 m and the
+	// bulge's 0.8 m, yet the lot without the bulge is the plain strip it is, 5 m wide: it gives the bulge up.
+	const auto Make = []()
+	{
+		TArray<FLot> Lots;
+		Lots.Add(MakeLot(TEXT("Strip"), { FVector2D(0, 0), FVector2D(500, 0), FVector2D(500, 800), FVector2D(580, 800), FVector2D(580, 950), FVector2D(500, 950),
+			FVector2D(500, 2000), FVector2D(0, 2000) }));
+		return Lots;
+	};
+	FRules Rules = OnlyNotch(200.0);
+	Rules.MinWidth = 450.0;
+	TArray<FLot> Lots = Make();
+	TestTrue(TEXT("the lot has notches as cut"), HasNotch(Standing(Lots)[0], 200.0));
+	TestTrue(TEXT("the bulge is folded"), DreamCityLotTidy::Regularise(Lots, Rules, NoStreet));
+	TestEqual(TEXT("the strip is a plain rectangle"), Lots[0].Ring.Num(), 4);
+	TestEqual(TEXT("as wide as it was"), DreamCity::FootprintWidth(Lots[0].Ring), 500.0, 1.0);
+	TestEqual(TEXT("its land the strip's"), RingArea(Lots[0].Ring), 500.0 * 2000.0, 1.0);
+
+	// Asked to keep 5.2 m, the strip is too thin to give anything up, and keeps its bulge.
+	TArray<FLot> Narrow = Make();
+	Rules.MinWidth = 520.0;
+	TestFalse(TEXT("a lot under MinWidth gives no land"), DreamCityLotTidy::Regularise(Narrow, Rules, NoStreet));
+	TestEqual(TEXT("and keeps every corner"), Narrow[0].Ring.Num(), 8);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotTidyHookTest, "DreamCity.Lots.Tidy.AHookWhereTwoLotsMeetTheStreetIsFoldedForBoth",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

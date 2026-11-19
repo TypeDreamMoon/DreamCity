@@ -242,11 +242,13 @@ bool FDreamCityLotQualityCeilingTest::RunTest(const FString& Parameters)
 	// 1.96 m inside it. Since the island's grids keep their streets out of the room by its roads it has one fewer, eight. And
 	// since the steps the cuts across sharp tips leave are folded as well, the island has one fewer again and the medieval
 	// town six fewer: each the lot whose tip was cut, what is left past the cut of the edge it shares with the lot beside it,
-	// 0.05 to 1.42 m, turning at once.
+	// 0.05 to 1.42 m, turning at once. And since a lot less wide than MinWidth and a fold's depth is measured as the fold would
+	// leave it, the island has one fewer again and the medieval town sixteen fewer: each a step or a bulge that a lot gives
+	// up and stays wide enough.
 	const FBar Bars[] = {
 		{ TEXT("the test town"), 0, 3, 1, 0.454 },
-		{ TEXT("@dreamcity/cities/Island"), 0, 7, 0, 0.600 },
-		{ TEXT("@dreamcity/cities/Medieval"), 1, 36, 0, 0.864 } };
+		{ TEXT("@dreamcity/cities/Island"), 0, 6, 0, 0.600 },
+		{ TEXT("@dreamcity/cities/Medieval"), 1, 20, 0, 0.864 } };
 	for (const FBar& Bar : Bars)
 	{
 		const FDreamCityLayout Layout = FCString::Strcmp(Bar.City, TEXT("the test town")) == 0

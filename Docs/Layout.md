@@ -309,7 +309,9 @@ What the boundaries between lots do is then straightened where it is too small t
 corners that a straight edge between its ends stays within `Notch` of -- a step, a jag, a hook where a cut meets a
 street -- or that bays or bulges no wider than `Notch` (and no more than six notches square) is replaced by that edge,
 the same for both lots, so they still meet along it. One gains the land the other gives up, and a lot just wide enough
-does not give up land that would make it thin; a run that is straight to a centimetre is left alone. A boundary ends
+does not give up land that would make it thin: one less wide than `MinWidth` and the run's depth is measured as the fold
+would leave it, so a bulge at its wide end, or beside its narrowest, is folded where what is left is wide enough
+(`DreamCity.Lots.Tidy.ALotGivesUpABulgeWhenWhatIsLeftIsWideEnough`); a run that is straight to a centimetre is left alone. A boundary ends
 at every corner where a third lot, a street or open ground meets it, and those corners never move; nor does an edge
 along a street, a shore or a boundary, nor one along open public ground or land kept clear, nor a flag lot or any
 boundary it has. An edge of a lot against open ground only gives land up, never takes it. Last, a

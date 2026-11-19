@@ -514,10 +514,28 @@ namespace DreamCityLotTidy
 						{
 							continue;
 						}
-						// A lot just wide enough does not give up land that would make it thin.
+						// A lot just wide enough does not give up land that would make it thin: where it is less than the fold's
+						// depth over MinWidth wide, as the fold leaves it. The step is as often at its wide end, or beside its
+						// narrowest, as across it.
 						if (Rules.MinWidth > 0 && WidthOf(Giving) < Rules.MinWidth + Deviation)
 						{
-							continue;
+							TArray<FVector2D> Left;
+							for (const int32 Corner : Mesh.Regions[Giving].Ring)
+							{
+								bool bFolded = false;
+								for (int32 Step = From + 1; Step < To && !bFolded; ++Step)
+								{
+									bFolded = Chain.Corners[Step] == Corner;
+								}
+								if (!bFolded)
+								{
+									Left.Add(Mesh.Points[Corner]);
+								}
+							}
+							if (DreamCity::FootprintWidth(Left) < Rules.MinWidth)
+							{
+								continue;
+							}
 						}
 						FRun& Run = Runs.AddDefaulted_GetRef();
 						Run.Chain = Index;

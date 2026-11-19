@@ -594,19 +594,18 @@
 			"positionAnchored": false,
 			"seed": "29f456e21e39b9ea",
 			"baseZ": "0.000",
-			"polygon": "3200.000 2351.472; 3200.000 1862.886; 4199.997 1865.172; 4200.000 2351.472; 4012.697 2351.472",
+			"polygon": "3200.000 2351.472; 3200.000 1862.886; 4199.997 1865.172; 4012.697 2351.472",
 			"edges": [
 				"front DC:edge:51f8e7fc45b21282",
 				"side DC:lot:36fbdc8f04a13dc1",
 				"back DC:lot:d5393c15ca24723a",
-				"side",
 				"side DC:lot:51a0a2a950244cca"
 			],
 			"values":
 			{
-				"area": "487442.192",
+				"area": "441899.513",
 				"corner": "0.000",
-				"depth": "1000.000",
+				"depth": "999.997",
 				"frontage": "488.586"
 			}
 		},
@@ -914,7 +913,7 @@
 			"edges": [
 				"front DC:edge:85c30a505a54e48a",
 				"side DC:lot:1059800bd070d1f5",
-				"back",
+				"back DC:lot:d5393c15ca24723a",
 				"back DC:lot:8ecc294a48f7ec29",
 				"side DC:lot:309a264ba26cfd06"
 			],
@@ -1370,18 +1369,18 @@
 			"positionAnchored": false,
 			"seed": "7114f9398d821433",
 			"baseZ": "0.000",
-			"polygon": "4199.999 1100.000; 5200.000 1100.000; 5200.000 2417.318; 4438.958 2417.318; 4200.000 2351.472; 4199.997 1865.172",
+			"polygon": "4199.999 1100.000; 5200.000 1100.000; 5200.000 2417.318; 4438.958 2417.318; 4012.697 2351.472; 4199.997 1865.172",
 			"edges": [
 				"front DC:edge:58ca3082b83a7c00",
 				"front DC:edge:71f8b911936e95a3",
 				"back DC:lot:8ecc294a48f7ec29",
-				"back",
+				"back DC:lot:51a0a2a950244cca",
 				"side DC:lot:1059800bd070d1f5",
 				"side DC:lot:36fbdc8f04a13dc1"
 			],
 			"values":
 			{
-				"area": "1309453.354",
+				"area": "1361162.648",
 				"corner": "1.000",
 				"depth": "1317.318",
 				"frontage": "1000.001"
