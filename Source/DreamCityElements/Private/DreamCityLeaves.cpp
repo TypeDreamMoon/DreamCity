@@ -13,6 +13,7 @@
 #include "HAL/IConsoleManager.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterInstance.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
 #include "NiagaraSystem.h"
@@ -642,7 +643,8 @@ void UDreamCityLeavesComponent::LieOnGround(const FVector& View, const float Lit
 	Ground->SetWorldLocation(View);
 	Ground->SetVariableInt(DreamCityLeavesGround::Budget, Budget);
 	Ground->SetVariableFloat(DreamCityLeavesGround::Radius, GroundRadiusNow());
-	Ground->SetVariableTexture(DreamCityLeavesGround::Map, WindowTexture);
+	// A texture's data interface takes its texture so: SetVariableTexture sets a texture object, which it does not read.
+	UNiagaraFunctionLibrary::SetTextureObject(Ground, DreamCityLeavesGround::Map.ToString(), WindowTexture);
 	Ground->SetVariableVec2(DreamCityLeavesGround::MapOrigin, WindowOrigin);
 	Ground->SetVariableFloat(DreamCityLeavesGround::MapSize, static_cast<float>(WindowPixels * DreamCity::GroundLeaves::PixelSize));
 	Ground->SetVariableFloat(DreamCityLeavesGround::MapBase, WindowBase);
