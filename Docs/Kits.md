@@ -715,7 +715,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It,
   `M_RoofTiles`, the decal master and the paint's draw the weather `MPC_DreamCity` holds -- wet, snow, puddles spreading --
   as much as an instance's `Weathered` says, water's none, taking it from the one function that works it out,
-  `MF_DreamCityWeather`, which a pack's own material may call too (`Environment.md`, The weather it is drawn in). It is marked for instanced and Nanite meshes,
+  `MF_DreamCityWeather`, which a pack's own material may call too (`Environment.md`, The weather it is drawn in); and it and
+  `M_RoofTiles` the season before the weather, from `MF_DreamCitySeason` -- a plant's colour where an instance's static switch
+  `Seasonal` says, the fallen leaves where `Littered` says, off unless it says: the street tree's `Leaves`, `Hedge`, the
+  streets' lawns, ground and paving (`Environment.md`, The season it is drawn in). It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is

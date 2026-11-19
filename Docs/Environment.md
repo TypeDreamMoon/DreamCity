@@ -103,6 +103,94 @@ Texture (rough)  -- MF_DreamCityWeather.Roughness   MF_DreamCityWeather.Roughnes
 Texture (normal) -- MF_DreamCityWeather.Normal      MF_DreamCityWeather.Normal    -- Normal
 ```
 
+## The season it is drawn in
+
+A city's plants follow the season its world is in, and fallen leaves gather on its ground, read by the library's materials from
+the same collection as the weather, `/DreamCity/Materials/MPC_DreamCity`: two scalars, the middle of summer and none unless
+something sets them (`DreamCity::Weather::Season`, `Litter`, `DreamCityWeather.h`). It is all in the materials, before they
+are lit and before the weather, which lies over it: nothing a bake keeps changes with it, and a city dressed for a season when
+it is baked (`City.md`, Seasons) is dressed so whatever its world's season.
+
+| | |
+| --- | --- |
+| `Season` | the season, 0 to 4 and round again: 0 the middle of spring, 1 of summer, 2 of autumn, 3 of winter -- as Ultra Dynamic Weather counts them -- each held over the middle half of its season, a quarter either side of its whole number, and turning into the next over the rest; 1 unless set |
+| `Litter` | how many fallen leaves lie on the ground, 0 to 1: on what faces up, the flattest first, in patches some metres across, sooner at the foot of a wall, a kerb or what stands on the ground; 0 unless set |
+
+A plant takes the season as its material says: in the middle of each season its colour times a tint of that season's, and as
+many of its leaves as it keeps then, each turning into the next; a masked plant's leaves -- a pack's tree, its leaves cut out
+of cards -- fall clump by clump as fewer are kept, bare in winter, while the library's crowns, opaque, change colour alone. Each
+piece of a kind turns at a season of its own -- the world's, the kind's own shift earlier or later, its piece's random times a
+spread, its clump's noise times another -- so a street's trees turn one by one and a crown in patches; with the two spreads
+together under half a season every tree is the same in the middle of a season. With the season at the middle of summer and no
+litter -- the collection as it is unless set -- every step is a lerp by nothing: the city is drawn as it was, to the pixel
+(`DreamCity.Season.TheCollectionHoldsTheSeasonSummerAndNoLitterUnlessSet`).
+
+**Driving it.** DreamCity sets none of it of its own. A game sets the collection's two scalars, by these names, in its world;
+`UDreamCityWeatherLibrary::SetSeason(World, Season, bLitter)` sets the season, made 0 to 4, and with `bLitter` -- unless said
+-- the leaves as the season leaves them (`LitterOfSeason`: none until autumn starts at 1.6, all by its end at 2.6, 0.4 by the
+middle of winter at 3, none by spring at 3.6); `SetLitter` sets the leaves alone, for a game that sweeps them; and the console's
+`DreamCity.Season <Season> [Litter]` does the same (`DreamCity.Season.AWorldsSeasonIsSetInTheCollectionFromCodeAndTheConsole`).
+A world has one season: the collection is the world's, every city in it alike. **Set it in steps, not every frame**: the leaves
+a masked plant keeps change its shadows, and a season that moves every frame has every tree's virtual shadow maps drawn again
+every frame -- a hundredth of a season at a time, or once a day, leaves them cached between. With Ultra Dynamic Weather, whose
+season counts the same, copy its season into `Season` -- and its material state into `Wetness` and `Snow`, as the weather
+says -- when it changes; DreamCity depends on no weather plugin.
+
+**The season on materials of your own: `MF_DreamCitySeason`.** The season is worked out in one place,
+`/DreamCity/Materials/MF_DreamCitySeason`, which reads the collection's two by their identities
+(`DreamCity.Season.TheSeasonsFunctionReadsItByItsIdentitiesForAnyMaterial`). Put it before the weather's function, between what
+a material has and `MF_DreamCityWeather`, so the weather lies over the season: rain darkens the fallen leaves, snow covers them.
+The library's surfaces (`M_Surface`, `M_RoofTiles`) take it so, a plant's colour as an instance's static switch `Seasonal` says
+and the fallen leaves as `Littered` says, both off unless it says, their tints, leaves and spreads as parameters of the same
+names (`DreamCity.Season.TheLibrarysMastersTakeTheSeasonBeforeTheWeather`): the street tree's crown, `MI_Leaves`, follows it,
+a hedge, `MI_Hedge`, keeps its leaves, a lawn, `MI_Park` and less `MI_Ground`, goes to straw, and fallen leaves gather on the
+ground, the sidewalk's pavers, a plaza's flags and a junction's coloured paving -- a third as many on the carriageway, its traffic
+sweeping most away. `MI_LeavesAutumn`, a crown dressed for autumn when the city is baked for it, follows none, being autumn
+already.
+
+| It takes | When not given | |
+| --- | --- | --- |
+| `BaseColor`, `OpacityMask`, `Roughness`, `Normal` | grey, 1, 0.5, (0, 0, 1) | what the material has before the season: a masked plant's opacity, its leaves' shapes |
+| `SurfaceNormal` | the vertex normal | which way the surface faces, in the world: fallen leaves lie on what faces up |
+| `Rise`, `Rel` | none | how high a piece's origin stands over its ground and the point from that origin, cm, for leaves to gather sooner at its foot: the library's masters give a kit piece's (its custom data 4) |
+| `Foliage` | true | a static bool: whether it is a plant, its colour and leaves following the season |
+| `Ground` | false | a static bool: whether fallen leaves gather on it |
+| `Seasoned` | 1 | how much of the season the plant takes, 0 to 1 |
+| `SpringTint`, `SummerTint`, `AutumnTint`, `WinterTint` | white | its colour times each in the middle of its season, linear |
+| `SpringLeaves`, `SummerLeaves`, `AutumnLeaves`, `WinterLeaves` | 1 | how many of its leaves it keeps in the middle of each, 0 to 1 |
+| `SeasonShift` | 0 | how much earlier (below 0) or later the kind turns, in seasons |
+| `SeasonSpread`, `ClumpSpread`, `ClumpSize` | 0, 0, 40 | how far apart its pieces turn, each by a random of its own, and its clumps of `ClumpSize` cm, in seasons: the two together under half a season |
+| `LitterAmount`, `LitterMask`, `LitterFoot` | 1, 1, 0.35 | how many of the fallen leaves gather on it, where -- more under trees, none indoors -- and how much sooner at a piece's foot |
+| `LitterTint`, `LitterRoughness` | white, 0.85 | the fallen leaves: the street kit's browns, `Rust`, `Ochre`, `Umber` and `Sere`, times the tint, a few centimetres each near and their mean far off |
+
+| It gives | |
+| --- | --- |
+| `BaseColor`, `Roughness`, `Normal` | the three in the season, for the weather's function or the material's outputs |
+| `OpacityMask` | a masked plant's opacity, its fallen leaves gone, for the material's output |
+| `Leaves`, `Litter` | how many of its leaves a plant keeps at the point and how much of it fallen leaves cover, each 0 to 1, for a material that does its own with them |
+
+The library's kinds of plant, as they follow the season from its own mid greens (`DreamCity::KitMeshes::SeasonLooks`), a start
+for a pack's leaves of another green: `Deciduous`, a street tree's -- fresher in spring (1.40, 1.44, 1.07), rust going to ochre
+in autumn (3.33, 1.0, 1.13), a dead brown as it falls (2.13, 1.0, 1.69), 0.85 of its leaves in the middle of autumn and none
+in winter, its trees 0.3 of a season apart and its clumps of 60 cm 0.15; `Gold`, the same going a dull gold in autumn (4.48,
+2.17, 1.43) and 0.1 of a season before the rest; `Evergreen`, a hedge's, every leaf kept, a little darker and greyer in winter
+(0.90, 0.88, 0.92); and `Grass`, a lawn's, straw in autumn (2.0, 1.10, 1.10) and winter (1.80, 1.0, 1.50), in patches of 4 m.
+
+A pack's own leaves -- a masked material -- take it so; a ground of a pack's own takes it with `Ground` true and `Foliage`
+false, before the weather's function as above:
+
+```text
+Texture (colour)  -- MF_DreamCitySeason.BaseColor     MF_DreamCitySeason.BaseColor   -- MF_DreamCityWeather.BaseColor
+Texture (opacity) -- MF_DreamCitySeason.OpacityMask   MF_DreamCitySeason.OpacityMask -- Opacity Mask
+                     MF_DreamCitySeason.AutumnTint ... (the kind's tints and leaves, as parameters of its instances)
+```
+
+`/DreamCity/Materials/MF_DreamCityNature` is the two in one node for a material that would take both from one: every input of
+each, once, the season's colour, roughness and normal going on to the weather; out come the weather's three, the season's
+opacity, and how much of each -- leaves, litter, wet, snow, a film of water -- lies at the point. And
+`/DreamCity/Materials/MF_DreamCitySeasonWeights` gives the four seasons' weights, together 1, and the season itself, for a
+material's own use, as Ultra Dynamic Weather's Sample Seasons.
+
 ## The landscape under it: Write To Landscape
 
 A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves

@@ -1464,6 +1464,15 @@ the same piece in the same place whatever the season; a city that names none is 
 The weather is not the season's: how wet the city is, how much snow lies on it, how far its puddles have spread, its world
 says at run time, and its materials draw (`Environment.md`, The weather it is drawn in).
 
+A season can be drawn at run time too, with no bake: the colour of its plants, their leaves falling, and the fallen leaves on the
+ground follow the season its world's collection says, in its materials (`Environment.md`, The season it is drawn in). The two
+share the work: what a season places -- snow heaped along a kerb, more leaves strewn in autumn, what a grammar reads
+`season.<Season>` for -- and a mesh a slot draws for it are baked, the same whatever the world's season; what only colours what is
+there is the materials'. A city drawn in its world's season names none, or names the season whose pieces it wants placed, and a
+kit's slot draws another mesh for a season only where a plant cannot follow it in its material -- a crown whose leaves are one
+material with its boughs. A crown dressed for autumn in its kit (`MI_LeavesAutumn`) follows no season of its world's, being
+autumn already.
+
 ### Dressing open ground
 
 `PlazaGrammar = Gardens;` and `ParkGrammar = Grove;` name grammars the open ground is dressed with: each plaza and square

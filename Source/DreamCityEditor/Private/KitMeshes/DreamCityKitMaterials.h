@@ -16,6 +16,38 @@ class UTexture2D;
 
 namespace DreamCity::KitMeshes
 {
+	/**
+	 * How a plant follows the season (DreamCity::Weather::Season; CreateSeasonFunction): in the middle of each season its
+	 * colour times a tint, linear, and as many of its leaves as Leaves says, 0 to 1 -- a masked material's, its opacity; the
+	 * library's crowns are opaque and keep theirs -- each turning into the next over the season's rest. Shift moves the whole
+	 * kind earlier (below 0) or later, in seasons; Spread each piece by a random of its own, and ClumpSpread each clump of
+	 * ClumpSize cm, so a street's trees turn one by one and a crown in patches. Spread and ClumpSpread together under half a
+	 * season keep the middle of each season as it is said, every tree alike. The defaults change nothing.
+	 */
+	struct FSeasonLook
+	{
+		FLinearColor SpringTint = FLinearColor::White;
+		FLinearColor SummerTint = FLinearColor::White;
+		FLinearColor AutumnTint = FLinearColor::White;
+		FLinearColor WinterTint = FLinearColor::White;
+		float SpringLeaves = 1.0f;
+		float SummerLeaves = 1.0f;
+		float AutumnLeaves = 1.0f;
+		float WinterLeaves = 1.0f;
+		float Shift = 0.0f;
+		float Spread = 0.0f;
+		float ClumpSpread = 0.0f;
+		float ClumpSize = 40.0f;
+		/** How much of the season it takes, 1 for all of it. */
+		float Seasoned = 1.0f;
+	};
+
+	/** The library's kinds of plant as they follow the season, by name: Deciduous (a street tree's crown, rust and ochre in
+	 *  autumn, bare in winter), Gold (the same going yellow), Evergreen (a hedge, darker and greyer in winter), Grass (a lawn,
+	 *  straw in autumn and winter, in patches a few metres across). Tints for the library's own colours, a mid green; a pack's
+	 *  leaves of another green take them as a start. */
+	TArray<TPair<FName, FSeasonLook>> SeasonLooks();
+
 	/** How a surface looks: the master material's parameters. */
 	struct FSurfaceLook
 	{
@@ -49,6 +81,12 @@ namespace DreamCity::KitMeshes
 		/** How much its light at night takes its corners' colour, as its colour by day does: 1 for a brand's letters, painted
 		 *  and lit in its colour (DreamCity::Brands); 0, none. */
 		float NightTint = 0.0f;
+		/** Whether its colour follows the season, as Season says: a plant's (the master's static switch Seasonal). */
+		bool bSeasonal = false;
+		FSeasonLook Season;
+		/** How many of the fallen leaves on the ground (DreamCity::Weather::Litter) gather on it, 0 for none (the master's static
+		 *  switch Littered and its LitterAmount): the ground's, a sidewalk's; fewer on a carriageway. */
+		float Litter = 0.0f;
 	};
 
 	/** The master every library material instance is made from. */
@@ -80,6 +118,36 @@ namespace DreamCity::KitMeshes
 	 * and Puddles, for a puddle's decal. With all three 0 every step is a lerp by nothing: what is given is given back.
 	 */
 	UMaterialFunction* CreateWeatherFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** Where any material finds the season the city is drawn in; its four seasons' weights, for a material's own use; and the
+	 *  season and the weather in one, for a material that takes both. */
+	inline constexpr const TCHAR* SeasonFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCitySeason");
+	inline constexpr const TCHAR* SeasonWeightsFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCitySeasonWeights");
+	inline constexpr const TCHAR* NatureFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityNature");
+
+	/**
+	 * The season the city is drawn in (DreamCity::Weather::Season, Litter), the one place it is worked out, on a surface before
+	 * it is lit and before the weather (CreateWeatherFunction), so the weather lies over it. With Foliage -- a static bool, true
+	 * unless given -- a plant's BaseColor follows the season as its tints and leaves say (FSeasonLook, as inputs of the same
+	 * names), at a point's own season: the collection's, Shift, a piece's random times Spread and a clump's noise times
+	 * ClumpSpread; its OpacityMask kept only where as many of its leaves as the season leaves are, clump by clump. With Ground
+	 * -- false unless given -- the fallen leaves on what faces up, as many as Litter times LitterAmount and LitterMask: the
+	 * flatter the sooner, in patches over the world, sooner by LitterFoot at the foot of a piece whose Rise and Rel say where it
+	 * stands; leaves of the street kit's browns, a few centimetres each near, their mean far off; rougher, the normal a little
+	 * flattened. Out come BaseColor, Roughness, Normal and OpacityMask, and Leaves and Litter, how much of each is at the point.
+	 * Each step a lerp by how much of it there is, and the seasons held over the middle half of each: in the middle of summer
+	 * with no litter, as the collection is unless set, what is given is given back, to the bit.
+	 */
+	UMaterialFunction* CreateSeasonFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** The four seasons' weights at the collection's Season plus Shift, 0 to 1 each, together 1 -- each 1 over the middle half of
+	 *  its season -- and the season itself, made 0 to 4: for a material's own season, as Ultra Dynamic Weather's Sample Seasons. */
+	UMaterialFunction* CreateSeasonWeightsFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** Season and then Weather in one function, for a material that would take both from one node: every input of each, once,
+	 *  the season's colour, roughness and normal going on to the weather; out come the weather's colour, roughness and normal,
+	 *  the season's OpacityMask, and how much of each -- leaves, litter, wet, snow, a film of water -- is at the point. */
+	UMaterialFunction* CreateNatureFunction(UObject* Outer, FName Name, UMaterialFunction* Season, UMaterialFunction* Weather);
 
 	/** Where a city's words are read from its atlas (DreamCity::Words; City.md, The atlas of words): the function every material
 	 *  that draws them reads them with, the master of a sign's letters, and the atlas a material reads with none of its own. */
@@ -243,15 +311,17 @@ namespace DreamCity::KitMeshes
 	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
 	 * Night says, none by default; and a piece's grime, as its custom data 3 and 4 say -- darker and rougher at its foot
 	 * up to GrimeHeight over its ground, dust on what faces up, blotched over the world -- none for a piece without, which
-	 * is drawn as it was, to the pixel; and the weather (Weather, CreateWeatherFunction) -- wet, darker and smoother, glossy
-	 * where it faces up; snow on what faces up, the flatter the sooner -- as its WetDarken, SnowColour and the rest say,
-	 * none while it is 0, drawn as it was to the pixel.
+	 * is drawn as it was, to the pixel; the season (Season, CreateSeasonFunction) before the weather -- a plant's colour as its
+	 * static switch Seasonal and its tints say, the fallen leaves as Littered and its LitterAmount say, both off unless an
+	 * instance says, so a surface of neither is drawn as it was, to the pixel; and the weather (Weather, CreateWeatherFunction)
+	 * -- wet, darker and smoother, glossy where it faces up; snow on what faces up, the flatter the sooner -- as its WetDarken,
+	 * SnowColour and the rest say, none while it is 0, drawn as it was to the pixel.
 	 */
-	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather);
+	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season = nullptr);
 
 	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
 	 *  shaded by them. */
-	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather);
+	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season = nullptr);
 
 	/**
 	 * A decal master for what lies on the ground -- oil, grime, a patch, a puddle -- drawn on a flat piece a metre across

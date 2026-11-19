@@ -157,7 +157,12 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	// The weather, worked out in one place for the masters and for a pack's own materials alike.
 	UMaterialFunction* Weather = CreateWeatherFunction(PackageFor(WeatherFunctionPath), FName(FPackageName::GetShortName(WeatherFunctionPath)), Parameters);
 	Failed += Save(Weather) ? 0 : 1;
-	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters, Weather);
+	// The season, worked out in one place too, before the weather; its weights for a material's own use; and the two in one.
+	UMaterialFunction* Season = CreateSeasonFunction(PackageFor(SeasonFunctionPath), FName(FPackageName::GetShortName(SeasonFunctionPath)), Parameters);
+	Failed += Save(Season) ? 0 : 1;
+	Failed += Save(CreateSeasonWeightsFunction(PackageFor(SeasonWeightsFunctionPath), FName(FPackageName::GetShortName(SeasonWeightsFunctionPath)), Parameters)) ? 0 : 1;
+	Failed += Save(CreateNatureFunction(PackageFor(NatureFunctionPath), FName(FPackageName::GetShortName(NatureFunctionPath)), Season, Weather)) ? 0 : 1;
+	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters, Weather, Season);
 	Failed += Save(Master) ? 0 : 1;
 	// How the masters light a window, for a pack's own window material.
 	Failed += Save(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters)) ? 0 : 1;
@@ -261,7 +266,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	// The tiled roofs a game draws flat (the kits' Flat materials).
-	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)), Parameters, Weather);
+	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)), Parameters, Weather, Season);
 	Failed += Save(RoofMaster) ? 0 : 1;
 	for (const TPair<FString, FRoofLook>& Roof : RoofLooks())
 	{

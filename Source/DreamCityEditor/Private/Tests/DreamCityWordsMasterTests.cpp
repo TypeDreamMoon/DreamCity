@@ -10,6 +10,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionParameter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
@@ -101,7 +102,8 @@ bool FDreamCityWordsMasterTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the atlas of no words a few texels, kept as a city's is"), None->Source.GetSizeX() <= 8 && None->CompressionSettings == (DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale));
 
 	// The letters' master: masked by the function at its first three texture coordinates, clipped at 0.5; else the master,
-	// by the same code -- every parameter of the master's its own.
+	// by the same code -- every parameter of the master's its own, but those it gives the season, which a sign's letters
+	// do not follow.
 	TSet<int32> Channels;
 	TestTrue(TEXT("the letters' master reads its words at its first three coordinates"), Calls(*Letters, Words, Channels) && Channels.Contains(0) && Channels.Contains(1) && Channels.Contains(2));
 	TestTrue(TEXT("masked, clipped at the glyphs' edge"), Letters->BlendMode == BLEND_Masked && Letters->OpacityMaskClipValue == 0.5f);
@@ -111,9 +113,23 @@ bool FDreamCityWordsMasterTest::RunTest(const FString& Parameters)
 	TArray<FGuid> Ids;
 	Surface->GetAllScalarParameterInfo(Theirs, Ids);
 	Letters->GetAllScalarParameterInfo(Its, Ids);
-	TestTrue(TEXT("every parameter of the master's its own"), !Theirs.IsEmpty() && !Theirs.ContainsByPredicate([&Its](const FMaterialParameterInfo& Each)
+	TSet<FName> Seasons;
+	const UMaterialFunction* Season = LoadObject<UMaterialFunction>(nullptr, TEXT("/DreamCity/Materials/MF_DreamCitySeason.MF_DreamCitySeason"));
+	for (const UMaterialExpression* Expression : Surface->GetExpressions())
 	{
-		return !Its.ContainsByPredicate([&Each](const FMaterialParameterInfo& Other) { return Other.Name == Each.Name; });
+		const UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Expression);
+		for (const FFunctionExpressionInput& Input : (Call && Season && Call->MaterialFunction == Season) ? Call->FunctionInputs : TArray<FFunctionExpressionInput>())
+		{
+			if (const UMaterialExpressionParameter* Parameter = Cast<UMaterialExpressionParameter>(Input.Input.Expression))
+			{
+				Seasons.Add(Parameter->ParameterName);
+			}
+		}
+	}
+	TestTrue(TEXT("the master gives the season parameters of its own"), !Seasons.IsEmpty());
+	TestTrue(TEXT("every parameter of the master's its own"), !Theirs.IsEmpty() && !Theirs.ContainsByPredicate([&Its, &Seasons](const FMaterialParameterInfo& Each)
+	{
+		return !Seasons.Contains(Each.Name) && !Its.ContainsByPredicate([&Each](const FMaterialParameterInfo& Other) { return Other.Name == Each.Name; });
 	}));
 	TestTrue(TEXT("the master no atlas, nor masked"), !AtlasOf(*Surface) && Surface->BlendMode == BLEND_Opaque);
 
