@@ -84,9 +84,18 @@ namespace DreamCityLotTidy
 	 */
 	DREAMCITYELEMENTS_API bool TrimSpikes(FDreamCityLotMesh& Mesh, TConstArrayView<FLot> Lots, const FRules& Rules);
 
+	/**
+	 * All of it, in order, as a block's lots are tidied: slivers joined, steps and notches folded, sharp tips cut off -- and,
+	 * where a tip was cut, what the cuts leave folded as well. A cut across a tip meets the edges either side a reach along
+	 * them, and what is left of an edge another lot shares can be a short wall that turns at once where the boundary runs on:
+	 * a step folded as any other. Returns whether any lot changed.
+	 */
+	DREAMCITYELEMENTS_API bool Tidy(FDreamCityLotMesh& Mesh, TConstArrayView<FLot> Lots, const FRules& Rules, FAlongStreet AlongStreet);
+
 	/** The same on lots given as rings: tidied on the mesh of their rings, then read back into them, bGone where no land is
 	 *  left a lot. */
 	DREAMCITYELEMENTS_API bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules);
 	DREAMCITYELEMENTS_API bool Regularise(TArray<FLot>& Lots, const FRules& Rules, FAlongStreet AlongStreet);
 	DREAMCITYELEMENTS_API bool TrimSpikes(TArray<FLot>& Lots, const FRules& Rules);
+	DREAMCITYELEMENTS_API bool Tidy(TArray<FLot>& Lots, const FRules& Rules, FAlongStreet AlongStreet);
 }

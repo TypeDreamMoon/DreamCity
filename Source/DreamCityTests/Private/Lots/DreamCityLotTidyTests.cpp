@@ -249,4 +249,36 @@ bool FDreamCityLotTidySpikeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotTidyTrimStepTest, "DreamCity.Lots.Tidy.TheStepACutAcrossATipLeavesIsFoldedAway",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLotTidyTrimStepTest::RunTest(const FString& Parameters)
+{
+	FRules Rules;
+	Rules.MinWidth = 400.0;
+	Rules.Notch = 200.0;
+	Rules.MinCorner = 30.0;
+
+	// A lot with a 20 degree tip at the origin: along the x axis on one side, and on the other 6.2 m up a boundary it shares
+	// with the lot beside it, which turns there and runs straight up. Nothing in either is under the notch size; the boundary's
+	// bend at the turn is 3.5 m off the line from the tip to the top -- no step to fold. The cut across the tip, 2 m wide, meets
+	// the shared boundary 5.76 m up: what is left of it is a wall 0.44 m long that turns at once, a notch the cut made, and is
+	// folded away for both lots.
+	const FVector2D Turn = FVector2D(FMath::Cos(FMath::DegreesToRadians(20.0)), FMath::Sin(FMath::DegreesToRadians(20.0))) * 620.0;
+	const FVector2D Top(Turn.X, 800.0);
+	TArray<FLot> Lots;
+	Lots.Add(MakeLot(TEXT("Tip"), { FVector2D(0, 0), FVector2D(1200, 0), FVector2D(1200, 800), Top, Turn }));
+	Lots.Add(MakeLot(TEXT("Beside"), { FVector2D(0, 0), Turn, Top, FVector2D(0, 800) }));
+	TestFalse(TEXT("neither lot has a notch as cut"), HasNotch(Standing(Lots)[0], 200.0) || HasNotch(Standing(Lots)[1], 200.0));
+
+	TestTrue(TEXT("the lots are tidied"), DreamCityLotTidy::Tidy(Lots, Rules, NoStreet));
+	const TArray<FDreamCityLot> Tidied = Standing(Lots);
+	TestEqual(TEXT("both stand"), Tidied.Num(), 2);
+	TestTrue(FString::Printf(TEXT("the tip is cut off (%.1f degrees)"), DreamCity::SharpestCorner(Lots[0].Ring)), DreamCity::SharpestCorner(Lots[0].Ring) >= 30.0);
+	TestFalse(TEXT("the wall the cut left is folded away"), Tidied.Num() == 2 && (HasNotch(Tidied[0], 200.0) || HasNotch(Tidied[1], 200.0)));
+	TestFalse(TEXT("for both: the boundary no longer turns where it did"), HasCorner(Lots[0], Turn) || HasCorner(Lots[1], Turn));
+	TestTrue(TEXT("they still meet from the cut up to the top"), HasCorner(Lots[0], Top) && HasCorner(Lots[1], Top));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

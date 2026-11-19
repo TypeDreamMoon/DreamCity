@@ -313,7 +313,10 @@ does not give up land that would make it thin; a run that is straight to a centi
 at every corner where a third lot, a street or open ground meets it, and those corners never move; nor does an edge
 along a street, a shore or a boundary, nor one along open public ground or land kept clear, nor a flag lot or any
 boundary it has. An edge of a lot against open ground only gives land up, never takes it. Last, a
-corner sharper than `MinCorner` has its tip cut off across, about 2 m wide, and the land goes to open ground. The tidying
+corner sharper than `MinCorner` has its tip cut off across, about 2 m wide, and the land goes to open ground; where a tip
+was cut, the boundaries are straightened once more, for the cut meets the edges either side a reach along them, and what
+it leaves of one another lot shares can be a wall too short to mean anything that turns at once where the boundary runs on
+(`DreamCityLotTidy::Tidy`; `DreamCity.Lots.Tidy.TheStepACutAcrossATipLeavesIsFoldedAway`). The tidying
 never moves two lots apart or over each other, and a block of plain rectangular lots has nothing for it to do.
 
 Identities are not touched. A lot a sliver joins keeps its identity, and so does a lot whose boundaries are

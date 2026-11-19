@@ -628,6 +628,19 @@ namespace DreamCityLotTidy
 		return bChanged;
 	}
 
+	bool Tidy(FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const FRules& Rules, const FAlongStreet AlongStreet)
+	{
+		bool bChanged = JoinSlivers(Mesh, Lots, Rules);
+		bChanged |= Regularise(Mesh, Lots, Rules, AlongStreet);
+		if (TrimSpikes(Mesh, Lots, Rules))
+		{
+			// The steps the cuts across the tips leave.
+			Regularise(Mesh, Lots, Rules, AlongStreet);
+			bChanged = true;
+		}
+		return bChanged;
+	}
+
 	bool JoinSlivers(TArray<FLot>& Lots, const FRules& Rules)
 	{
 		FDreamCityLotMesh Mesh = MeshOf(Lots);
@@ -648,6 +661,14 @@ namespace DreamCityLotTidy
 	{
 		FDreamCityLotMesh Mesh = MeshOf(Lots);
 		const bool bChanged = TrimSpikes(Mesh, Lots, Rules);
+		ReadBack(Mesh, Lots);
+		return bChanged;
+	}
+
+	bool Tidy(TArray<FLot>& Lots, const FRules& Rules, const FAlongStreet AlongStreet)
+	{
+		FDreamCityLotMesh Mesh = MeshOf(Lots);
+		const bool bChanged = Tidy(Mesh, Lots, Rules, AlongStreet);
 		ReadBack(Mesh, Lots);
 		return bChanged;
 	}
