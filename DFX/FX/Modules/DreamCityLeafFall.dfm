@@ -20,6 +20,7 @@ Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
         float LieMore   = 0.0   [ Description="Up to how much longer, each leaf a random of its own, seconds." ];
         float FadeFor   = 3.0   [ Description="Over how many of them it shrinks away, seconds." ];
         float Sink      = 1.5   [ Description="How far into the ground it sinks as it shrinks, cm." ];
+        float HoldFor   = 0.0   [ Description="How long from its start something else holds it up -- a whirlwind's DreamCityLeafWhirl -- moving it by its velocity alone, seconds." ];
         float Rise      = 0.3   [ Description="How high over its ground it lies, cm." ];
     }
 
@@ -46,15 +47,18 @@ Module(Name="FX/Modules/DreamCityLeafFall", Root="Plugin.DreamCity")
         bool Falling = Landed < 0.5;
 
         // Falling: no faster than FallSpeed, swaying as it flutters, tumbling about its axis.
+        // Held up by something else (HoldFor): moved by its velocity alone, no falling, no swaying, no landing.
+        bool Held = Age < HoldFor;
         float3 Fell = Velocity;
         Fell.z += (-FallSpeed - Fell.z) * saturate(2.0 * Dt);
+        Fell = Held ? Velocity : Fell;
         float Fluttered = Phase + Flutter * Dt;
-        float3 Swaying = float3(cos(Fluttered), sin(Fluttered * 0.73), 0.0) * Sway * Flutter;
+        float3 Swaying = float3(cos(Fluttered), sin(Fluttered * 0.73), 0.0) * (Held ? 0.0 : Sway * Flutter);
         float3 Moved = Position + (Fell + Swaying) * Dt;
         float Angle = Fluttered * Tumble / max(Flutter, 0.01);
         float4 Tumbled = float4(Axis * sin(Angle * 0.5), cos(Angle * 0.5));
         // Down to its ground: flat, turned as it fell, its life from now on its lying.
-        bool Lands = Falling && Moved.z <= Ground;
+        bool Lands = Falling && !Held && Moved.z <= Ground;
         float3 Lying = float3(Moved.xy, Ground);
         float4 Flat = float4(0.0, 0.0, sin(Fluttered * 0.5), cos(Fluttered * 0.5));
         bool Still = Falling && !Lands;

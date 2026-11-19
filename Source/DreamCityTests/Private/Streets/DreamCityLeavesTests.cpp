@@ -240,25 +240,96 @@ bool FDreamCityLeavesCountsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesGustTest, "DreamCity.Leaves.Stir.AGustStirsAsItRisesOverTheThresholdAndNowAndThenWhileItLasts",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesGustTest, "DreamCity.Leaves.Stir.AGustsFrontSweepsTheViewsGroundWithTheWindUntilTheGustFalls",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityLeavesGustTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamCity::Leaves;
 	const FStirRules Rules;
-	float Carry = 0.0f;
-	TestEqual(TEXT("none under the threshold"), GustPlaces(0.4f, 0.0f, 600.0f, 0.1f, Carry, Rules), 0);
-	TestEqual(TEXT("as many as it says as it rises over it"), GustPlaces(0.5f, 0.4f, 600.0f, 0.1f, Carry, Rules), Rules.GustPlacesAtOnce);
-	// While it stays over: GustRate a second, the part of a place carried over.
-	int32 Over = 0;
-	for (int32 Step = 0; Step < 24; ++Step)
+	// A view at the origin looking along x, 45 degrees either side.
+	FStirView View;
+	View.Facing = FVector2D(1.0, 0.0);
+	View.HalfAngle = 45.0f;
+	TestTrue(TEXT("10 m ahead is in its ground"), InView(FVector2D(1000.0, 0.0), View, Rules, true));
+	TestFalse(TEXT("3 m ahead is too near for it"), InView(FVector2D(300.0, 0.0), View, Rules, true));
+	TestTrue(TEXT("but in its sight"), InView(FVector2D(300.0, 0.0), View, Rules, false));
+	TestFalse(TEXT("30 m ahead is too far for it"), InView(FVector2D(3000.0, 0.0), View, Rules, true));
+	TestFalse(TEXT("behind it, none"), InView(FVector2D(-1000.0, 0.0), View, Rules, true));
+	TestFalse(TEXT("60 degrees aside, none"), InView(FVector2D(500.0, 866.0), View, Rules, false));
+
+	// The wind blowing at the view, 6 m/s: the front starts 3 m upwind of the far edge of its ground and ends at its near edge,
+	// 5 m ahead at 45 degrees.
+	FGustFront Front = StartFront(View, FVector2D(-600.0, 0.0), Rules);
+	TestTrue(TEXT("a front going"), Front.bOn);
+	TestTrue(FString::Printf(TEXT("from upwind of the view's ground (%.0f)"), Front.Travelled), FMath::IsNearlyEqual(Front.Travelled, -2800.0, 1.0));
+	TestTrue(FString::Printf(TEXT("to its near edge (%.0f)"), Front.Ends), FMath::IsNearlyEqual(Front.Ends, -500.0 * FMath::Cos(UE_PI / 4.0), 1.0));
+	// The wind blowing the way it looks: it starts beside the view, nothing wasted behind it.
+	const FGustFront Away = StartFront(View, FVector2D(600.0, 0.0), Rules);
+	TestTrue(FString::Printf(TEXT("from beside the view looking downwind (%.0f)"), Away.Travelled), FMath::IsNearlyEqual(Away.Travelled, 500.0 * FMath::Cos(UE_PI / 4.0) - 300.0, 1.0));
+
+	// It goes with the wind, a row of places every FrontStep, each in the view's ground; and stops as the gust falls.
+	FRandomStream Random(7);
+	int32 Rows = 0;
+	int32 Places = 0;
+	int32 Outside = 0;
+	double Last = Front.Travelled;
+	while (Front.bOn)
 	{
-		Over += GustPlaces(0.6f, 0.6f, 600.0f, 0.125f, Carry, Rules);
+		const double From = AdvanceFront(Front, 0.8f, 600.0f, 0.1f, Rules);
+		TestTrue(TEXT("on at the wind's speed"), FMath::IsNearlyEqual(Front.Travelled - From, 60.0, 0.01) || !Front.bOn);
+		const TArray<FVector2D> Placed = FrontPlaces(Front, From, Front.Travelled, View, Rules, Random);
+		Rows += Placed.IsEmpty() ? 0 : 1;
+		Places += Placed.Num();
+		for (const FVector2D& Each : Placed)
+		{
+			Outside += InView(Each, View, Rules, true) ? 0 : 1;
+		}
+		Last = Front.Travelled;
 	}
-	TestEqual(TEXT("one a second while it lasts"), Over, 3);
-	TestEqual(TEXT("none where the wind is too slow"), GustPlaces(0.9f, 0.0f, 200.0f, 0.1f, Carry, Rules), 0);
-	TestEqual(TEXT("none once it falls under"), GustPlaces(0.3f, 0.9f, 600.0f, 0.1f, Carry, Rules), 0);
+	TestTrue(FString::Printf(TEXT("rows across its ground (%d), %d places"), Rows, Places), Rows >= 7 && Places >= 20);
+	TestEqual(TEXT("none outside the view"), Outside, 0);
+	TestTrue(TEXT("done at its end"), FMath::IsNearlyEqual(Last, Front.Ends, 0.01));
+	FGustFront Falls = StartFront(View, FVector2D(-600.0, 0.0), Rules);
+	const double Before = Falls.Travelled;
+	AdvanceFront(Falls, 0.3f, 600.0f, 0.1f, Rules);
+	TestTrue(TEXT("stopped for good as the gust falls under the threshold"), !Falls.bOn && Falls.Travelled == Before);
+	FGustFront Slow = StartFront(View, FVector2D(-600.0, 0.0), Rules);
+	AdvanceFront(Slow, 0.9f, 200.0f, 0.1f, Rules);
+	TestFalse(TEXT("and as the wind slows under its least"), Slow.bOn);
+	// Outside the view too, as many of them as FrontOutside says.
+	FStirRules Wide = Rules;
+	Wide.FrontOutside = 1.0f;
+	const FGustFront Round = StartFront(View, FVector2D(-600.0, 0.0), Wide);
+	int32 Behind = 0;
+	for (const FVector2D& Each : FrontPlaces(Round, Round.Travelled, Round.Ends, View, Wide, Random))
+	{
+		Behind += Each.X < 0.0 ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("with FrontOutside 1, behind the view too (%d)"), Behind), Behind > 0);
+	// Paced as the budget's places come free again: 16 places in the air 3 s, a second's sweep stirs 5 or 6 of what it
+	// crosses, the nearest first; the part of a place due carried on, what finds no place let go.
+	const TArray<FVector2D> Crossed = { FVector2D(2000.0, 0.0), FVector2D(800.0, 100.0), FVector2D(1500.0, -200.0), FVector2D(600.0, 0.0) };
+	float Carry = 0.0f;
+	int32 Paced = 0;
+	TArray<int32> First;
+	for (int32 Step = 0; Step < 10; ++Step)
+	{
+		const TArray<int32> Kept = PaceFront(Crossed, View, 16, 3.0, 0.1f, Carry);
+		Paced += Kept.Num();
+		First = First.IsEmpty() ? Kept : First;
+	}
+	TestTrue(FString::Printf(TEXT("5 or 6 places a second (%d)"), Paced), Paced == 5 || Paced == 6);
+	TestTrue(TEXT("the nearest first"), !First.IsEmpty() && First[0] == 3);
+	// Steps crossing no row hand their share on to the next: half a second's, 2 places, then a row of four takes them.
+	Carry = 0.0f;
+	for (int32 Step = 0; Step < 4; ++Step)
+	{
+		PaceFront({}, View, 16, 3.0, 0.1f, Carry);
+	}
+	TestEqual(TEXT("a row after empty steps takes their share"), PaceFront(Crossed, View, 16, 3.0, 0.1f, Carry).Num(), 2);
+	Carry = 0.0f;
+	TestTrue(TEXT("none with no budget"), PaceFront(Crossed, View, 0, 3.0, 1.0f, Carry).IsEmpty());
 	// The console's over the rules.
 	IConsoleVariable* Threshold = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Stir.GustThreshold"));
 	if (TestNotNull(TEXT("the threshold on the console"), Threshold))
@@ -269,6 +340,34 @@ bool FDreamCityLeavesGustTest::RunTest(const FString& Parameters)
 		Threshold->Set(Was, ECVF_SetByCode);
 	}
 	TestEqual(TEXT("the speeds as people say them on the console, the rules in cm/s"), FStirRules().VehicleMinSpeed, 1500.0f / 3.6f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeavesWhirlTest, "DreamCity.Leaves.Stir.AWhirlwindRisesNowAndThenWhereTheWindBlowsHardAtAnOpenPlace",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLeavesWhirlTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Leaves;
+	FStirRules Rules;
+	// Half a minute a minute, a step of a tenth of a second: a chance of 1 in 1200 or so.
+	const double Chance = 1.0 - FMath::Exp(-0.5 / 60.0 * 0.1);
+	TestTrue(TEXT("under its chance, one"), WhirlDue(600.0f, 0.1f, static_cast<float>(Chance * 0.9), Rules));
+	TestFalse(TEXT("over it, none"), WhirlDue(600.0f, 0.1f, static_cast<float>(Chance * 1.1), Rules));
+	TestFalse(TEXT("none where the wind is under 5 m/s"), WhirlDue(400.0f, 0.1f, 0.0f, Rules));
+	// About as many as it says over a long while.
+	FRandomStream Random(11);
+	int32 Rose = 0;
+	for (int32 Step = 0; Step < 600 * 100; ++Step)
+	{
+		Rose += WhirlDue(600.0f, 0.1f, Random.FRand(), Rules) ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("about 50 in 100 minutes (%d)"), Rose), Rose >= 30 && Rose <= 72);
+	Rules.bWhirl = false;
+	TestFalse(TEXT("none once the console turns them off"), WhirlDue(600.0f, 0.1f, 0.0f, Rules));
+	TestTrue(TEXT("open: six of eight ways clear"), IsOpen({ true, true, false, true, true, false, true, true }));
+	TestFalse(TEXT("shut: five of eight"), IsOpen({ true, false, false, true, true, false, true, true }));
+	TestFalse(TEXT("no rays, no place"), IsOpen({}));
 	return true;
 }
 
@@ -287,6 +386,13 @@ bool FDreamCityLeavesLetStirTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("again after 2 s"), LetStir(Gust, 12.5, Lately, Rules));
 	Gust.At = FVector(1500.0, 0.0, 0.0);
 	TestTrue(TEXT("another place"), LetStir(Gust, 11.5, Lately, Rules));
+	// A front's places 2.5 m apart hold back none of the same front's, but another's.
+	Lately.Add({ FVector(1250.0, 0.0, 0.0), 5, EDreamCityStirKind::Gust, 11.4 });
+	Gust.Key = 5;
+	TestTrue(TEXT("a front's place beside another of its own"), LetStir(Gust, 11.5, Lately, Rules));
+	Gust.Key = 6;
+	TestFalse(TEXT("but not beside another front's"), LetStir(Gust, 11.5, Lately, Rules));
+	Gust.Key = 0;
 
 	FDreamCityStir Car;
 	Car.At = FVector(1100.0, 0.0, 0.0);
@@ -332,11 +438,18 @@ bool FDreamCityLeavesStirLeavesTest::RunTest(const FString& Parameters)
 	Person.Kind = EDreamCityStirKind::Person;
 	TestEqual(TEXT("a person, a few"), StirLeaves(Person, 1.0f, 1.0f, 0.0f, 64, Rules), static_cast<float>(Rules.PersonLeaves));
 
-	// Over the budget, the farthest left out.
+	// Over the budget, the farthest left out; looking no way, every place in sight.
+	const FStirView Round;
 	const TArray<FVector> At = { FVector(900.0, 0.0, 0.0), FVector(100.0, 0.0, 0.0), FVector(2500.0, 0.0, 0.0), FVector(400.0, 0.0, 0.0) };
-	TestTrue(TEXT("the nearest two of four"), WithinBudget(At, FVector::ZeroVector, 2) == TArray<int32>({ 1, 3 }));
-	TestTrue(TEXT("all when there is room"), WithinBudget(At, FVector::ZeroVector, 9).Num() == 4);
-	TestTrue(TEXT("none when there is none"), WithinBudget(At, FVector::ZeroVector, -1).IsEmpty());
+	TestTrue(TEXT("the nearest two of four"), WithinBudget(At, Round, Rules, 2) == TArray<int32>({ 1, 3 }));
+	TestTrue(TEXT("all when there is room"), WithinBudget(At, Round, Rules, 9).Num() == 4);
+	TestTrue(TEXT("none when there is none"), WithinBudget(At, Round, Rules, -1).IsEmpty());
+	// Looking along -x, those in sight first: the far one ahead before the near ones behind.
+	FStirView Ahead;
+	Ahead.Facing = FVector2D(-1.0, 0.0);
+	const TArray<FVector> Both = { FVector(300.0, 0.0, 0.0), FVector(-2000.0, 100.0, 0.0), FVector(200.0, 0.0, 0.0), FVector(-600.0, 0.0, 0.0) };
+	TestTrue(TEXT("in sight first, the nearest first, then the rest"), RankStirs(Both, Ahead, Rules) == TArray<int32>({ 3, 1, 2, 0 }));
+	TestTrue(TEXT("over the budget, those out of sight left out"), WithinBudget(Both, Ahead, Rules, 2) == TArray<int32>({ 3, 1 }));
 	return true;
 }
 

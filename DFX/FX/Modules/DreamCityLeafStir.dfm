@@ -1,5 +1,5 @@
-// A leaf stirred up from the ground (Environment.md, Fallen leaves near): from anywhere in a streak round the system's place
-// along the way it is flung -- Spread along it, Across of that across it, so a gutter's leaves rise from the gutter alone --
+// A leaf stirred up from the ground (Environment.md, Fallen leaves near): from anywhere in a patch round the system's place,
+// Spread along the way it is flung and Across across it -- a gutter's strip along it, a gust front's strip across the wind --
 // lying on Ground, flung as Direction says -- the way what stirred it went, cm/s, the world's -- and lifted, the harder the
 // more; with no colour of its own (alpha 0) and a random of its own (Particles.MaterialRandom), so the leaves' material draws
 // it as the ground's material draws its fallen leaves, in one of their browns as often as it draws each; half to twice Size of
@@ -18,7 +18,7 @@ Module(Name="FX/Modules/DreamCityLeafStir", Root="Plugin.DreamCity")
         float  Strength  = 1.0             [ Description="How hard they are stirred, 0 to 1: how high they rise." ];
         float  Ground    = 0.0             [ Description="The height of the ground they lie on, cm, the world's." ];
         float  Spread    = 80.0            [ Description="How far from the system's place they lie along the way they are flung, cm." ];
-        float  Across    = 0.3             [ Description="How far across that way, a share of Spread: 1 for a disc." ];
+        float  Across    = 24.0            [ Description="How far from it they lie across that way, cm." ];
         float  Lift      = 350.0           [ Description="How fast they rise when stirred hardest, cm/s." ];
         float  Size      = 1.0             [ Description="A leaf's size, of the mesh's: each is half to twice it. The leaves' material draws a leaf 0.96 of a square mesh long: 0.125 of the engine's 1 m plane for 12 cm." ];
         float  Lifetime  = 30.0            [ Description="How long it may be up at most, seconds: once it lies it has a life of its own." ];
@@ -28,7 +28,7 @@ Module(Name="FX/Modules/DreamCityLeafStir", Root="Plugin.DreamCity")
         float2 Way = length(Direction.xy) > 1.0 ? normalize(Direction.xy) : float2(1.0, 0.0);
         float Angle = rand(6.2831853);
         float Away = sqrt(rand(1.0));
-        float2 Off = Way * (cos(Angle) * Away * Spread) + float2(-Way.y, Way.x) * (sin(Angle) * Away * Spread * Across);
+        float2 Off = Way * (cos(Angle) * Away * Spread) + float2(-Way.y, Way.x) * (sin(Angle) * Away * Across);
         float3 Here = Engine.Owner.Position;
         Particles.Position = float3(Here.x + Off.x, Here.y + Off.y, Ground + 1.0);
         float Hard = saturate(Strength);

@@ -271,15 +271,27 @@ sets the season or the weather sets it on the collection alone.
   its own from its point's identity, not the crown's random its material reads, so its leaves can fall up to half its kind's
   `Spread` of a season before or after its crown thins; the library's crowns hide it.
 - **Stirred.** Every tenth of a second it asks what stirs the leaves within `StirRadius` of the camera (15, 15, 20 or 30 m by
-  the effects' quality): a gust, as the wind's gust rises over 0.45 where it blows at 3 m/s or more, at three places round
-  the camera where leaves gather and then one a second while it lasts, no place again within 2 s and 3 m; a vehicle going
-  by at 15 km/h or more, behind it in its gutter -- out to either side over the road, half a metre to four and a half, up
+  the effects' quality). A gust sends a front across the camera's ground as the wind's gust rises over 0.45 where it
+  blows at 3 m/s or more: a line across the wind going with it at its speed, from 3 m upwind of the ground the camera sees
+  -- 5 to 25 m before it, within its field of view and 10 degrees more -- through to that ground's far side, so one looking
+  downwind sees it start beside them; it stops as the gust falls under 0.45, and the next rise sends another. Every 2.5 m
+  it goes (3 at high effects' quality, 4 lower) it stirs a row of places 2.5 m apart (as many), each moved up to a third
+  of that either way, those in the camera's ground and none outside it, each rising up to 0.3 s after the front reaches
+  it, its leaves from a strip 1.5 m along the front and half a metre with the wind, the rows' together a sheet; a place
+  is not stirred again within 2 s and 3 m, but by its own front. Now and then a whirlwind, where the wind blows 5 m/s or
+  more, half a one a minute on the whole and one at a time: at an open place of the camera's ground where leaves gather --
+  of eight tries the first where, a metre up, at least six of eight rays 6 m long round it meet nothing: a square, a
+  crossing, outside a building's corner -- turning 40 leaves (fewer at lower effects' quality) round an upright axis,
+  out from half a metre to a metre and a half, lifting each to 2 to 4 m, for 3 to 5 s, then flinging them out to fall;
+  in a game's world alone, the editor's cells colliding with nothing and every place seeming open there. A vehicle going
+  by at 15 km/h or more stirs behind it in its gutter -- out to either side over the road, half a metre to four and a half, up
   to where the ground steps up onto a kerb, the band where most leaves gather, its outermost; of the two sides where more
   gather, the nearer where as many do; none where no leaves gather along the road -- each vehicle once in half a second; a
   person walking within 10 m, at their feet, once a second. Each stirs up its kind's leaves -- a gust's 30, a vehicle's 20,
   a person's 3, times how hard it stirs -- as many as gather there, as the fallen leaves lie and none under snow,
-  `StirLeavesAtOnce` a place at most (none, 12, 20 or 30), at a system of its own: rising from a streak along the way they
-  are flung, 80 cm along it and a third of that across, so a gutter's leaves rise from the gutter; flung the way what
+  `StirLeavesAtOnce` a place at most (none, 12, 20 or 30), at a system of its own: rising from its kind's patch -- a
+  vehicle's 80 cm along the way they are flung and a quarter metre across, so a gutter's leaves rise from the gutter; a
+  person's at their feet; a gust front's across the wind -- flung the way what
   stirred them went -- a vehicle's after it and a little out to its gutter's side -- and lifted, whirling in the wind,
   falling again, lying 6 to 12 seconds, each leaf its own, wherever it lands, then shrinking and sinking into the ground
   in a second, the ground's own leaves drawn there all along; 6 to 24 cm, each drawn as the ground draws its fallen
@@ -287,19 +299,26 @@ sets the season or the weather sets it on the collection alone.
   tinted as the ground's patches are where it is -- so one come down lies as the ground's own. A falling leaf is drawn so
   too, in its crown's colour.
   At most `StirPlaces` places have leaves in the air at once (none, 4, 8 or 16) -- a place counted for three seconds after
-  it is stirred -- the nearest the camera first, and four times as many systems hold leaves, lying or in the air; a system
-  whose leaves are all gone is used again, and none is stirred while all of them hold leaves.
+  it is stirred, a whirlwind as two for as long as it holds its leaves and two seconds more -- those the camera sees first,
+  then the rest, each the nearest first; four times as many systems hold leaves, lying or in the air; a system whose leaves
+  are all gone is used again, and none is stirred while all of them hold leaves.
   Where they gather it reads in the ground's maps: of the four cells round the cells' corner nearest the camera and the
   ring round them, read ahead, 16 maps at most held, 768 KB, let go as the camera moves away. They take the city's actor as
   unturned and unscaled.
 
 What stirs the leaves besides the wind comes from the world's stir sources (`DreamCity::Leaves::AddStirSource`): a city's
 traffic adds its vehicles' and its crowd its people's as they are registered. Another plugin's add theirs the same way -- a
-whirlwind, a blast -- and its wind reaches the gusts through `DreamCity::Wind::At`. The rules' numbers are on the console
-(`DreamCity.Leaves.Stir.GustThreshold`, `.GustMinSpeed`, `.GustPlaces`, `.GustRate`, `.PlaceCooldown`, `.PlaceDistance`,
-`.VehicleMinSpeed`, `.VehicleCooldown`, `.PersonCooldown`, `.GustLeaves`, `.VehicleLeaves`, `.PersonLeaves`; -1 as they are),
-and `DreamCity.Leaves.Report` says how many places were stirred in the last second, by what, how many of each kind were offered
-before the rules, how many places have leaves in the air and how many more leaves lying still, and how many leaves those hold.
+blast, its own whirlwinds as `EDreamCityStirKind::Whirl` -- and its wind reaches the gusts through `DreamCity::Wind::At`. A
+plugin that moves gusts' fronts over the city itself says where one is through `DreamCity::Leaves::SetFrontSource` -- a point
+on its line, the way it goes, how fast and whether it goes now (`FDreamCityGustFront`) -- and while it does the leaves sweep
+its fronts, row by row from where it first said one was, and send none of their own. The rules' numbers are on the console
+(`DreamCity.Leaves.Stir.GustThreshold`, `.GustMinSpeed`, `.FrontStep`, `.FrontSpacing`, `.FrontNear`, `.FrontFar`,
+`.FrontOutside`, `.FrontDelay`, `.Whirl` -- 0 for no whirlwinds -- `.WhirlMinSpeed`, `.WhirlPerMinute`, `.WhirlLeaves`,
+`.WhirlFor`, `.WhirlHeight`, `.PlaceCooldown`, `.PlaceDistance`, `.VehicleMinSpeed`, `.VehicleCooldown`, `.PersonCooldown`,
+`.GustLeaves`, `.VehicleLeaves`, `.PersonLeaves`; -1 as they are), and `DreamCity.Leaves.Report` says how many places were
+stirred in the last second, by what, how many of each kind were offered before the rules, how many places have leaves in the
+air and how many more leaves lying still, how many leaves those hold, where the gust's front going is, and how many
+whirlwinds rose in the last minute.
 
 `DreamCity.Leaves.Trees` and `DreamCity.Leaves.Stir`, 0 or more, stand over every city's `MaxTrees` and `StirPlaces`: 0 for
 none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`, `NS_DreamCityStirredLeaves`),

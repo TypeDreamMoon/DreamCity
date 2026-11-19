@@ -1,8 +1,9 @@
 // Leaves stirred up from the ground at a place (Environment.md, Fallen leaves near; UDreamCityLeavesComponent): Count of them at
-// once, flung along Direction and lifted as hard as Strength, whirling in the wind, falling back to Ground, lying 6 to 12
-// seconds, each leaf its own, then shrinking and sinking away in a second, the ground's material drawing the leaves that lie
-// there all along. The component sets every user parameter and starts
-// the system again for each place it stirs, using a system again once it is done.
+// once, Delay seconds after the system starts, from a patch PatchAlong cm along Direction and PatchAcross across it, flung along
+// Direction and lifted as hard as Strength -- or, for a whirlwind, turned round the place and lifted WhirlHeight for Whirl
+// seconds and flung out -- whirling in the wind, falling back to Ground, lying 6 to 12 seconds, each leaf its own, then
+// shrinking and sinking away in a second, the ground's material drawing the leaves that lie there all along. The component
+// sets every user parameter and starts the system again for each place it stirs, using a system again once it is done.
 System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
 {
     Settings = {
@@ -11,12 +12,17 @@ System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
     }
 
     Properties = {
-        int    Count     = 12              [ Description="How many leaves are stirred up." ];
-        Vector Direction = (0.0, 0.0, 0.0) [ Description="The way they are flung and how fast, cm/s, the world's." ];
-        float  Strength  = 1.0             [ Description="How hard they are stirred, 0 to 1." ];
-        float  Ground    = 0.0             [ Description="The height of the ground they lie on, cm, the world's." ];
-        Vector Wind      = (0.0, 0.0, 0.0) [ Description="The wind there, cm/s, the world's." ];
-        float  Gust      = 0.0             [ Description="How gusty the wind is, 0 to 1." ];
+        int    Count       = 12              [ Description="How many leaves are stirred up." ];
+        Vector Direction   = (0.0, 0.0, 0.0) [ Description="The way they are flung and how fast, cm/s, the world's." ];
+        float  Strength    = 1.0             [ Description="How hard they are stirred, 0 to 1." ];
+        float  Ground      = 0.0             [ Description="The height of the ground they lie on, cm, the world's." ];
+        Vector Wind        = (0.0, 0.0, 0.0) [ Description="The wind there, cm/s, the world's." ];
+        float  Gust        = 0.0             [ Description="How gusty the wind is, 0 to 1." ];
+        float  Delay       = 0.0             [ Description="How long after the system starts they rise, seconds." ];
+        float  PatchAlong  = 80.0            [ Description="How far from the place they rise along the way they are flung, cm." ];
+        float  PatchAcross = 24.0            [ Description="How far from it they rise across that way, cm." ];
+        float  Whirl       = 0.0             [ Description="How long a whirlwind holds them, seconds: 0, none." ];
+        float  WhirlHeight = 300.0           [ Description="How high a whirlwind lifts them at most, cm." ];
     }
 
     Emitter Leaves
@@ -24,24 +30,26 @@ System(Name="FX/NS_DreamCityStirredLeaves", Root="Plugin.DreamCity")
         Settings = {
             SimTarget          = CPU;
             LocalSpace         = false;
-            // A place's leaves at most: the effects' quality's cap is 30.
+            // A place's leaves at most: the effects' quality's cap is 30, a whirlwind's 40.
             AllocationMode     = Fixed;
             PreAllocationCount = 64;
         }
 
         EmitterUpdate = {
-            EmitterState(LifeCycleMode = Self, LoopBehavior = Once, LoopDuration = 0.1);
-            SpawnBurst_Instantaneous(SpawnCount = User.Count);
+            // Long enough for the latest Delay a place may rise after.
+            EmitterState(LifeCycleMode = Self, LoopBehavior = Once, LoopDuration = 0.5);
+            SpawnBurst_Instantaneous(SpawnCount = User.Count, SpawnTime = User.Delay);
         }
 
         ParticleSpawn = {
-            DreamCityLeafStir(Direction = User.Direction, Strength = User.Strength, Ground = User.Ground, Size = 0.125);
+            DreamCityLeafStir(Direction = User.Direction, Strength = User.Strength, Ground = User.Ground, Spread = User.PatchAlong, Across = User.PatchAcross, Size = 0.125);
         }
 
         ParticleUpdate = {
             ParticleState();
             DreamCityLeafWind(Wind = User.Wind, Gust = User.Gust);
-            DreamCityLeafFall(Sway = 15.0, LieFor = 7.0, LieMore = 6.0, FadeFor = 1.0);
+            DreamCityLeafWhirl(Whirl = User.Whirl, Height = User.WhirlHeight);
+            DreamCityLeafFall(Sway = 15.0, LieFor = 7.0, LieMore = 6.0, FadeFor = 1.0, HoldFor = User.Whirl);
         }
 
         MeshRenderer Leaf

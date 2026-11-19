@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Engine/StaticMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialFunction.h"
@@ -116,7 +117,7 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 	namespace Fall = DreamCity::Leaves::Falling;
 	namespace Up = DreamCity::Leaves::Stirred;
 	const TSet<FName> SetFalling = { Fall::Rate, Fall::Colour, Fall::Crown, Fall::Wind, Fall::Gust, Fall::Ground };
-	const TSet<FName> SetStirred = { Up::Count, Up::Direction, Up::Strength, Up::Ground, Up::Wind, Up::Gust };
+	const TSet<FName> SetStirred = { Up::Count, Up::Direction, Up::Strength, Up::Ground, Up::Wind, Up::Gust, Up::Delay, Up::Along, Up::Across, Up::Whirl, Up::Lift };
 	const TSet<FName> ReadFalling = UserParameters(*Falling);
 	const TSet<FName> ReadStirred = UserParameters(*Stirred);
 	TestTrue(FString::Printf(TEXT("the falling leaves read what is set on them (%s), all of it and no more"), *Listed(ReadFalling)),
@@ -176,7 +177,8 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 	int32 Looked = 0;
 	TArray<FString> Carrying;
 	for (const TCHAR* Path : { TEXT("/DreamCity/FX/NS_DreamCityFallingLeaves"), TEXT("/DreamCity/FX/NS_DreamCityStirredLeaves"), TEXT("/DreamCity/FX/Modules/DreamCityLeafWind"),
-		TEXT("/DreamCity/FX/Modules/DreamCityLeafSpawn"), TEXT("/DreamCity/FX/Modules/DreamCityLeafFall"), TEXT("/DreamCity/FX/Modules/DreamCityLeafStir") })
+		TEXT("/DreamCity/FX/Modules/DreamCityLeafSpawn"), TEXT("/DreamCity/FX/Modules/DreamCityLeafFall"), TEXT("/DreamCity/FX/Modules/DreamCityLeafStir"),
+		TEXT("/DreamCity/FX/Modules/DreamCityLeafWhirl") })
 	{
 		UPackage* Package = LoadPackage(nullptr, Path, LOAD_None);
 		if (!TestNotNull(FString::Printf(TEXT("%s"), Path), Package))
@@ -194,7 +196,7 @@ bool FDreamCityLeavesAssetsTest::RunTest(const FString& Parameters)
 			return true;
 		});
 	}
-	TestEqual(TEXT("six looked at"), Looked, 6);
+	TestEqual(TEXT("seven looked at"), Looked, 7);
 	TestTrue(FString::Printf(TEXT("none with the path of the machine that made it (%s)"), *FString::Join(Carrying, TEXT(", "))), Carrying.IsEmpty());
 #endif
 	return true;
@@ -298,22 +300,95 @@ bool FDreamCityLeavesDrawnTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("not again so soon"), Leaves.StirredLately(EDreamCityStirKind::Vehicle), 1);
 	DreamCity::Leaves::RemoveStirSource(&World.Get(), Source);
 
-	// A gust: as it rises, at three places round the view.
-	UDreamCityWeatherLibrary::SetWind(&World.Get(), FVector2D(5.0, 0.0), 0.8f);
-	Leaves.Stir(View, 0.1f);
-	TestEqual(TEXT("a gust stirred them up at three places"), Leaves.StirredLately(EDreamCityStirKind::Gust), 3);
+	// A gust blowing at the view as it looks along x: its front sweeps the view's ground, stirring places where leaves gather,
+	// every one of them in the view's ground, until it is done. No whirlwind the while, one rising now and then as it may.
+	IConsoleVariable* Whirls = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Stir.Whirl"));
+	const int32 WhirlsWere = Whirls ? Whirls->GetInt() : -1;
+	if (Whirls)
+	{
+		Whirls->Set(0, ECVF_SetByCode);
+	}
+	UDreamCityWeatherLibrary::SetWind(&World.Get(), FVector2D(-6.0, 0.0), 0.8f);
+	const FVector Ahead(1.0, 0.0, 0.0);
+	DreamCity::Leaves::FStirView Seen;
+	Seen.At = FVector2D(View);
+	Seen.Facing = FVector2D(1.0, 0.0);
+	Seen.HalfAngle = 90.0f * 0.5f + 10.0f;
+	const DreamCity::Leaves::FStirRules Rules = DreamCity::Leaves::StirRulesNow();
+	TSet<FVector> Swept2;
+	int32 Unseen = 0;
+	bool bWent = false;
+	for (int32 Step = 0; Step < 80; ++Step)
+	{
+		Leaves.Stir(View, 0.1f, Ahead, 90.0f);
+		bWent |= Leaves.GustFront().bOn;
+		for (const DreamCity::Leaves::FStirred& Each : Leaves.StirredInTheLastSecond())
+		{
+			if (Each.Kind == EDreamCityStirKind::Gust && Leaves.GustFront().Key == Each.Key && !Swept2.Contains(Each.At))
+			{
+				Swept2.Add(Each.At);
+				Unseen += DreamCity::Leaves::InView(FVector2D(Each.At), Seen, Rules, true) ? 0 : 1;
+			}
+		}
+	}
+	const int32 Swept = Swept2.Num();
+	TestTrue(TEXT("a front went"), bWent);
+	TestFalse(TEXT("and is done"), Leaves.GustFront().bOn);
+	// As the budget keeps up: 8 places in the air 3 s each, some 4 s of sweep -- about 10.
+	TestTrue(FString::Printf(TEXT("it stirred places as it went, as the budget keeps up (%d)"), Swept), Swept >= 6 && Swept <= 14);
+	TestEqual(TEXT("each of them in the view's ground"), Unseen, 0);
+	if (Swept > 0)
+	{
+		const TArray<UNiagaraComponent*> Gusted = Systems(Leaves.StirredLeaves.Get());
+		const FNiagaraUserRedirectionParameterStore& Set = Gusted[0]->GetOverrideParameters();
+		const float Delay = Set.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Delay")));
+		const float Across = Set.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.PatchAcross")));
+		TestTrue(FString::Printf(TEXT("a place rising up to 0.3 s after the front reaches it (%.2f), from a strip across the wind (%.0f cm)"), Delay, Across),
+			Delay >= 0.0f && Delay <= 0.3f && Across == 150.0f);
+	}
+
+	// A whirlwind, where the wind blows hard, made all but sure from the console: one, at an open place of the view's ground --
+	// the test's world has nothing in it, every way clear -- holding its leaves 3 to 5 s and lifting them 2 to 4 m; none once the
+	// console turns them off.
+	IConsoleVariable* PerMinute = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Leaves.Stir.WhirlPerMinute"));
+	if (TestNotNull(TEXT("how many whirlwinds a minute, on the console"), PerMinute) && TestNotNull(TEXT("and whether any"), Whirls))
+	{
+		const float PerMinuteWas = PerMinute->GetFloat();
+		Whirls->Set(1, ECVF_SetByCode);
+		PerMinute->Set(1.0e7f, ECVF_SetByCode);
+		UDreamCityWeatherLibrary::SetWind(&World.Get(), FVector2D(6.0, 0.0), 0.0f);
+		Leaves.Stir(View, 0.1f, Ahead, 90.0f);
+		TestEqual(TEXT("a whirlwind rose"), Leaves.StirredLately(EDreamCityStirKind::Whirl), 1);
+		const TArray<UNiagaraComponent*> Whirled = Systems(Leaves.StirredLeaves.Get());
+		if (Whirled.Num() > 0 && Leaves.StirredLately(EDreamCityStirKind::Whirl) == 1)
+		{
+			const FNiagaraUserRedirectionParameterStore& Set = Whirled[0]->GetOverrideParameters();
+			const float For = Set.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Whirl")));
+			const float High = Set.GetParameterValue<float>(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.WhirlHeight")));
+			TestTrue(FString::Printf(TEXT("holding them %.1f s, lifting them %.0f cm"), For, High), For >= 3.0f && For <= 5.0f && High >= 200.0f && High <= 400.0f);
+			TestTrue(TEXT("in the view's ground"), DreamCity::Leaves::InView(FVector2D(Whirled[0]->GetComponentLocation()), Seen, Rules, true));
+		}
+		Whirls->Set(0, ECVF_SetByCode);
+		Leaves.Stir(View, 10.0f, Ahead, 90.0f);
+		Leaves.Stir(View, 0.1f, Ahead, 90.0f);
+		TestEqual(TEXT("none once the console turns them off"), Leaves.StirredLately(EDreamCityStirKind::Whirl), 0);
+		PerMinute->Set(PerMinuteWas, ECVF_SetByCode);
+		Whirls->Set(WhirlsWere, ECVF_SetByCode);
+	}
 	UDreamCityWeatherLibrary::SetWind(&World.Get(), FVector2D::ZeroVector, 0.0f);
 
-	// Under snow, none; in summer, nothing.
+	// Under snow, none -- the same vehicle stirring them once it is gone; in summer, nothing.
 	FDreamCityWeather Snowing;
 	Snowing.Snow = 1.0f;
 	UDreamCityWeatherLibrary::SetWeather(&World.Get(), Snowing);
 	Car.Key = 2;
 	DreamCity::Leaves::AddStirSource(&World.Get(), Source, [&Car](const UWorld&, const FVector&, double, TArray<FDreamCityStir>& Out) { Out.Add(Car); });
 	Leaves.Stir(View, 0.1f);
-	TestEqual(TEXT("under snow no vehicle stirs any"), Leaves.StirredLately(EDreamCityStirKind::Vehicle), 1);
-	DreamCity::Leaves::RemoveStirSource(&World.Get(), Source);
+	TestEqual(TEXT("under snow no vehicle stirs any"), Leaves.StirredLately(EDreamCityStirKind::Vehicle), 0);
 	UDreamCityWeatherLibrary::SetWeather(&World.Get(), FDreamCityWeather());
+	Leaves.Stir(View, 1.0f);
+	TestEqual(TEXT("and the snow gone, it does"), Leaves.StirredLately(EDreamCityStirKind::Vehicle), 1);
+	DreamCity::Leaves::RemoveStirSource(&World.Get(), Source);
 	UDreamCityWeatherLibrary::SetSeason(&World.Get(), 1.0f, true);
 	Leaves.Refresh(View, FVector(1.0, 0.0, 0.0));
 	TestEqual(TEXT("no leaves falling in summer"), Leaves.TreesFalling(), 0);

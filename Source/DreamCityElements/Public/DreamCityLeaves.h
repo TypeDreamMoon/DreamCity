@@ -31,13 +31,25 @@ struct FDreamCityLeafTree
 	float Random = 0.5f;
 };
 
-/** What stirs fallen leaves up: a gust, a vehicle going by, a person walking, or anything else a source says. */
+/** What stirs fallen leaves up: a gust, a vehicle going by, a person walking, anything else a source says, or a whirlwind --
+ *  the leaves turned about it, risen and let go. */
 enum class EDreamCityStirKind : uint8
 {
 	Gust,
 	Vehicle,
 	Person,
 	Other,
+	Whirl,
+};
+
+/** A gust's front another plugin moves over a city (DreamCity::Leaves::SetFrontSource): a point its line across the wind goes
+ *  through, in the world; the way it goes, across the ground, unit; how fast, cm/s; and whether it goes on now. */
+struct FDreamCityGustFront
+{
+	FVector2D At = FVector2D::ZeroVector;
+	FVector2D Way = FVector2D(1.0, 0.0);
+	double Speed = 0.0;
+	bool bGoing = false;
 };
 
 /** Something stirring the fallen leaves at a point: where, in the world; the way it stirs them and how fast, cm/s, the world's;
@@ -69,7 +81,9 @@ namespace DreamCity::Leaves
 	}
 
 	/** Leaves stirred up at a point, all at once: how many, the way they are flung and how fast (cm/s, the world's), how hard,
-	 *  the height of the ground they lie on (cm, the world's), and the wind there (cm/s) and how gusty. */
+	 *  the height of the ground they lie on (cm, the world's), and the wind there (cm/s) and how gusty; how long after the
+	 *  system starts they rise (seconds); the patch they rise from, cm along the way they are flung and across it; and for a
+	 *  whirlwind how long it holds them, seconds -- 0 for none -- and how high it lifts them, cm. */
 	namespace Stirred
 	{
 		inline const FName Count(TEXT("Count"));
@@ -78,6 +92,11 @@ namespace DreamCity::Leaves
 		inline const FName Ground(TEXT("Ground"));
 		inline const FName Wind(TEXT("Wind"));
 		inline const FName Gust(TEXT("Gust"));
+		inline const FName Delay(TEXT("Delay"));
+		inline const FName Along(TEXT("PatchAlong"));
+		inline const FName Across(TEXT("PatchAcross"));
+		inline const FName Whirl(TEXT("Whirl"));
+		inline const FName Lift(TEXT("WhirlHeight"));
 	}
 
 	/** How fast a kind loses its leaves at its fastest, its leaves a season: its whole crown over the middle half of a season,
@@ -126,17 +145,37 @@ namespace DreamCity::Leaves
 	/** What all of World's sources say stirs within Radius of View now. */
 	DREAMCITYELEMENTS_API void StirsNear(const UWorld& World, const FVector& View, double Radius, TArray<FDreamCityStir>& Out);
 
-	/** When and how much the leaves are stirred: as the console says (DreamCity.Leaves.Stir.*), these numbers unless it does. A
-	 *  gust stirs once it rises over GustThreshold where the wind is at least GustMinSpeed (cm/s): GustPlacesAtOnce places as
-	 *  it does, and GustRate a second while it stays over; a place stirred is not stirred again within PlaceCooldown seconds
-	 *  and PlaceDistance cm. A vehicle stirs going at least VehicleMinSpeed (cm/s), each once in VehicleCooldown seconds; a
-	 *  person once in PersonCooldown. Each stirs at most so many leaves at once, its kind's, as many as gather there say. */
+	/** What says where a gust's front is in World, as another plugin moves it (DreamDynamicWorld's): true and Out set while it
+	 *  has one. While a world has one its fronts are the leaves' own and none rise of the wind's gust; none, an empty one. */
+	using FFrontSource = TFunction<bool(const UWorld&, FDreamCityGustFront& Out)>;
+	DREAMCITYELEMENTS_API void SetFrontSource(const UWorld* World, FFrontSource Source);
+	DREAMCITYELEMENTS_API bool FrontFromSource(const UWorld& World, FDreamCityGustFront& Out);
+
+	/**
+	 * When and how much the leaves are stirred: as the console says (DreamCity.Leaves.Stir.*), these numbers unless it does.
+	 *
+	 * A gust sends a front across the view as it rises over GustThreshold where the wind is at least GustMinSpeed (cm/s): a
+	 * line across the wind going with it at its speed, from FrontStart cm upwind of the view's ground -- FrontNear to FrontFar
+	 * cm before it, within its field of view -- through to its far side, stopping as the gust falls under the threshold. Each
+	 * FrontStep cm it goes it stirs a row of places, FrontSpacing cm apart, those in the view, FrontOutside of those outside it
+	 * within FrontFar; each rising up to FrontDelay seconds after the front reaches it. A place stirred is not stirred again
+	 * within PlaceCooldown seconds and PlaceDistance cm, but by the front that stirred it. A vehicle stirs going at least
+	 * VehicleMinSpeed (cm/s), each once in VehicleCooldown seconds; a person once in PersonCooldown. Each stirs at most so many
+	 * leaves at once, its kind's, as many as gather there say. A whirlwind rises, while bWhirl, where the wind is at least
+	 * WhirlMinSpeed, WhirlPerMinute a minute on the whole, holding WhirlLeaves for WhirlFor seconds, a second either way, up to
+	 * WhirlHeight cm, a metre either way. FrontStep and FrontSpacing below 0 are as the effects' quality says.
+	 */
 	struct FStirRules
 	{
 		float GustThreshold = 0.45f;
 		float GustMinSpeed = 300.0f;
-		int32 GustPlacesAtOnce = 3;
-		float GustRate = 1.0f;
+		float FrontStep = 250.0f;
+		float FrontSpacing = 250.0f;
+		float FrontNear = 500.0f;
+		float FrontFar = 2500.0f;
+		float FrontStart = 300.0f;
+		float FrontOutside = 0.0f;
+		float FrontDelay = 0.3f;
 		float PlaceCooldown = 2.0f;
 		float PlaceDistance = 300.0f;
 		float VehicleMinSpeed = 1500.0f / 3.6f;
@@ -145,15 +184,73 @@ namespace DreamCity::Leaves
 		int32 GustLeaves = 30;
 		int32 VehicleLeaves = 20;
 		int32 PersonLeaves = 3;
+		bool bWhirl = true;
+		float WhirlMinSpeed = 500.0f;
+		float WhirlPerMinute = 0.5f;
+		int32 WhirlLeaves = 40;
+		float WhirlFor = 4.0f;
+		float WhirlHeight = 300.0f;
 	};
 
 	/** The rules, the console's over these where it says. */
 	DREAMCITYELEMENTS_API FStirRules StirRulesNow();
 
-	/** How many places a gust stirs this step of DeltaTime seconds: Gust now and the step before (WasGust), 0 to 1, the wind's
-	 *  speed, cm/s. None where the wind is slower than GustMinSpeed or the gust under GustThreshold; GustPlacesAtOnce as it
-	 *  rises over it; while it stays over, GustRate a second, Carry keeping the part of a place not yet stirred. */
-	DREAMCITYELEMENTS_API int32 GustPlaces(float Gust, float WasGust, float WindSpeed, float DeltaTime, float& Carry, const FStirRules& Rules);
+	/** The view the leaves are stirred for: where, the way it looks across the ground (none: every way alike) and half its
+	 *  field of view, degrees. */
+	struct FStirView
+	{
+		FVector2D At = FVector2D::ZeroVector;
+		FVector2D Facing = FVector2D::ZeroVector;
+		float HalfAngle = 45.0f;
+	};
+
+	/** Whether Point is in View: within its half field of view of the way it looks (every way where it looks none) and, with
+	 *  bBand, between FrontNear and FrontFar before it -- its ground a gust's front stirs; without, nearer than FrontFar. */
+	DREAMCITYELEMENTS_API bool InView(const FVector2D& Point, const FStirView& View, const FStirRules& Rules, bool bBand);
+
+	/** A gust's front: a line across the wind through Origin and Way times Travelled -- Way the way the wind blows, unit --
+	 *  going at Speed (cm/s) until Travelled reaches Ends, while bOn; its own number (Key) so its places hold back none of its
+	 *  own. */
+	struct FGustFront
+	{
+		FVector2D Origin = FVector2D::ZeroVector;
+		FVector2D Way = FVector2D(1.0, 0.0);
+		double Travelled = 0.0;
+		double Ends = 0.0;
+		double Speed = 0.0;
+		uint64 Key = 0;
+		bool bOn = false;
+	};
+
+	/** A front as a gust rises with the wind blowing Wind (cm/s) over View: from FrontStart cm upwind of the most upwind of
+	 *  the view's ground to its most downwind -- the whole round of FrontFar where FrontOutside is over 0 -- so one looking
+	 *  downwind sees it start beside it. */
+	DREAMCITYELEMENTS_API FGustFront StartFront(const FStirView& View, const FVector2D& Wind, const FStirRules& Rules);
+
+	/** Moves Front on DeltaTime seconds as the gust is now (0 to 1) and the wind's speed (cm/s): on at its speed while the gust
+	 *  is over GustThreshold and the wind at least GustMinSpeed, stopping for good as either falls under or it reaches its
+	 *  end. Where it was before, along its way, cm. */
+	DREAMCITYELEMENTS_API double AdvanceFront(FGustFront& Front, float Gust, float WindSpeed, float DeltaTime, const FStirRules& Rules);
+
+	/** The places Front stirs going from From to To along its way: on each row it crosses -- every FrontStep from its Origin --
+	 *  a place every FrontSpacing across, each moved up to a third of that either way (Random), those in View's ground and,
+	 *  of those outside it within FrontFar, FrontOutside of them; in the world, across the ground. */
+	DREAMCITYELEMENTS_API TArray<FVector2D> FrontPlaces(const FGustFront& Front, double From, double To, const FStirView& View, const FStirRules& Rules,
+		FRandomStream& Random);
+
+	/** Of the places a front crossed this step of DeltaTime seconds, those it stirs: as many a second as the budget's places at
+	 *  once (Budget) come free again, each in the air InTheAir seconds, so every row of its way gets its share and not the
+	 *  first rows all of it; the nearest View first. Carry keeps what is due and not yet taken -- a part of a place, or the
+	 *  share of steps that crossed no row -- up to a second's share. Indices into Places. */
+	DREAMCITYELEMENTS_API TArray<int32> PaceFront(TConstArrayView<FVector2D> Places, const FStirView& View, int32 Budget, double InTheAir, float DeltaTime, float& Carry);
+
+	/** Whether a whirlwind rises in a step of DeltaTime seconds with the wind at WindSpeed (cm/s): while bWhirl, the wind at
+	 *  least WhirlMinSpeed, as likely each step as makes WhirlPerMinute a minute; Random, 0 to 1, under that chance. */
+	DREAMCITYELEMENTS_API bool WhirlDue(float WindSpeed, float DeltaTime, float Random, const FStirRules& Rules);
+
+	/** Whether a place is open enough for a whirlwind: of the rays sent round it, level, at least three in four went clear
+	 *  (Clear) -- a square's, a crossing's, outside a building's corner. */
+	DREAMCITYELEMENTS_API bool IsOpen(TConstArrayView<bool> Clear);
 
 	/** One stirred lately: where, what, of what kind and when, seconds. */
 	struct FStirred
@@ -165,8 +262,8 @@ namespace DreamCity::Leaves
 	};
 
 	/** Whether Stir is let stir the leaves at Now, after those stirred lately: a gust's, or another's but a vehicle's or a
-	 *  person's, not within PlaceCooldown and PlaceDistance of one stirred; a vehicle no slower than VehicleMinSpeed and not
-	 *  again within VehicleCooldown; a person not again within PersonCooldown. */
+	 *  person's, not within PlaceCooldown and PlaceDistance of one stirred -- but of its own front's (the same Key, not 0); a
+	 *  vehicle no slower than VehicleMinSpeed and not again within VehicleCooldown; a person not again within PersonCooldown. */
 	DREAMCITYELEMENTS_API bool LetStir(const FDreamCityStir& Stir, double Now, TConstArrayView<FStirred> Lately, const FStirRules& Rules);
 
 	/** How many leaves Stir raises where Gathering of them gather (0 to 2) with Litter of the season's fallen leaves lying and
@@ -175,9 +272,13 @@ namespace DreamCity::Leaves
 	 *  is the chance of one more. */
 	DREAMCITYELEMENTS_API float StirLeaves(const FDreamCityStir& Stir, float Gathering, float Litter, float Snow, int32 PerPlace, const FStirRules& Rules);
 
-	/** Of places to stir At (in the world), those within what is free: at most Places of them, the nearest View first, the
-	 *  farthest left out; indices into At, nearest first. */
-	DREAMCITYELEMENTS_API TArray<int32> WithinBudget(TConstArrayView<FVector> At, const FVector& View, int32 Places);
+	/** Places to stir At (in the world) in the order the budget takes them: those in View's sight first (InView, without its
+	 *  band), then those outside it, each the nearest first; indices into At. */
+	DREAMCITYELEMENTS_API TArray<int32> RankStirs(TConstArrayView<FVector> At, const FStirView& View, const FStirRules& Rules);
+
+	/** Of places to stir At (in the world), those within what is free: at most Places of them, as RankStirs takes them, the last
+	 *  -- outside the view, the farthest -- left out; indices into At. */
+	DREAMCITYELEMENTS_API TArray<int32> WithinBudget(TConstArrayView<FVector> At, const FStirView& View, const FStirRules& Rules, int32 Places);
 
 	/** What each city's leaves in World draw now, a line each: how many trees it marks, of those within reach how many lose their
 	 *  leaves now and from how many they fall, how many may; how many places were stirred in the last second, by what, how many
@@ -197,8 +298,10 @@ namespace DreamCity::Leaves
  * the leaves it had in the air fall still.
  *
  * The leaves lying on the ground the ground's material draws; these draw only those stirred up. Every StirInterval it asks
- * what stirs within StirRadius of the view -- a gust in the wind (DreamCity::Wind::At) at places of the ground where leaves
- * gather, and what the world's stir sources say (DreamCity::Leaves::AddStirSource: a city's traffic and crowd) -- lets
+ * what stirs within StirRadius of the view -- a gust's front sweeping the ground the view sees as the wind's gust rises
+ * (DreamCity::Wind::At; DreamCity::Leaves::StartFront, or another plugin's front, DreamCity::Leaves::SetFrontSource), now and
+ * then a whirlwind at an open place of it where the wind blows hard, in a game's world, and what the world's stir sources say
+ * (DreamCity::Leaves::AddStirSource: a city's traffic and crowd) -- lets
  * through what the rules let (DreamCity::Leaves::StirRulesNow), and stirs each at a StirLeaves system of its own, as many
  * leaves as gather there (the ground's maps, UDreamCityData::GroundLeaves, read round the view as they are needed), at most
  * StirPlaces with leaves in the air at once, the nearest first, and four times as many holding leaves lying still; a system
@@ -270,6 +373,13 @@ public:
 	int32 StirredLying() const;
 	int32 StirredLeavesHeld() const;
 
+	/** The places stirred in the last second, of every kind, where and when. */
+	const TArray<DreamCity::Leaves::FStirred>& StirredInTheLastSecond() const { return StirredLastSecond; }
+
+	/** The gust's front going now, if one is (bOn); how many whirlwinds rose in the last minute. */
+	const DreamCity::Leaves::FGustFront& GustFront() const { return Front; }
+	int32 WhirlsLately() const;
+
 	/** The ground's maps read now, by cell, and how many are being read; the cell the window round the view starts at. */
 	const TMap<FIntPoint, FDreamCityGroundLeavesMap>& GroundMaps() const { return MapsRead; }
 	int32 GroundMapsReading() const { return Reading.Num(); }
@@ -288,7 +398,7 @@ public:
 
 	/** Asks what stirs the leaves round View and stirs them, as a tick does once StirInterval has passed, DeltaTime seconds
 	 *  after the last time. */
-	void Stir(const FVector& View, float DeltaTime);
+	void Stir(const FVector& View, float DeltaTime, const FVector& Facing = FVector::ZeroVector, float FieldOfView = 90.0f);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -303,8 +413,10 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> StirPool;
 
-	/** When each of StirPool's systems last stirred, on StirClock. */
-	TArray<double> StirStarted;
+	/** Until when, on StirClock, each of StirPool's systems has leaves in the air, and how many places of the budget it takes
+	 *  meanwhile: a whirlwind's two. */
+	TArray<double> StirAirUntil;
+	TArray<int32> StirWeight;
 
 	/** The tree each of Pool's systems draws, INDEX_NONE for none. */
 	TArray<int32> PoolTree;
@@ -322,10 +434,18 @@ private:
 	 *  of what kind, for the report; the time, seconds, the component has stirred for. */
 	TArray<DreamCity::Leaves::FStirred> Lately;
 	TArray<DreamCity::Leaves::FStirred> StirredLastSecond;
-	int32 Offered[4] = {};
+	int32 Offered[5] = {};
 	float WasGust = 0.0f;
-	float GustCarry = 0.0f;
 	double StirClock = 0.0;
+
+	/** The gust's front going now, the next front's number, where another plugin's front was last time it said (along its
+	 *  way, from its first point), when the whirlwinds of the last minute rose, and the randoms the fronts and whirlwinds draw. */
+	DreamCity::Leaves::FGustFront Front;
+	float FrontCarry = 0.0f;
+	uint64 FrontsMade = 0;
+	bool bSourceFront = false;
+	TArray<double> WhirlTimes;
+	FRandomStream StirRandom;
 
 	/** The ground's maps read, by cell, and those being read. */
 	TWeakObjectPtr<const UDreamCityData> MapsOf;
