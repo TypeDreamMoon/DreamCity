@@ -273,7 +273,9 @@ sets them on what it draws; whatever sets the season or the weather sets it on t
 
 `DreamCity.Leaves.Trees` and `DreamCity.Leaves.Ground`, 0 or more, stand over every city's `MaxTrees` and `GroundBudget`: 0 for
 none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`, `NS_DreamCityGroundLeaves`),
-made from DreamFX's text in the plugin's `DFX` folder: DreamCity needs the Niagara plugin, not DreamFX.
+made from DreamFX's text in the plugin's `DFX` folder: DreamCity needs the Niagara plugin, not DreamFX. The wind pushes a
+falling leaf in a module of its own, `DreamCityLeafWind` (`/DreamCity/FX/Modules`: the wind in cm/s, how gusty, Drag, Strength
+and Lift), and a leaf's falling and landing are another's, so what else blows in a world can push the leaves with it alone.
 
 ## The landscape under it: Write To Landscape
 
