@@ -4,7 +4,8 @@
 // seven floats, float for float; a paint picked from a palette by its weights, from the vehicle's identity, or none for a
 // livery; each lamp lit by its own lights, told apart by its band. Carried by each vehicle of every kind wherever it is drawn -- an instance,
 // another instance after it, an actor -- the same for the same vehicle; by a parked car its spot's, however often it is
-// streamed in, no light on; the headlights on once night falls, all of them at once.
+// streamed in, no light on; the headlights on once night falls, all of them at once. And not a float of it on a kind that
+// carries none.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
@@ -48,7 +49,9 @@ namespace DreamCityVehicleLookTests
 		return Palette;
 	}
 
-	UDreamCityTrafficComponent* TrafficIn(UWorld& World, UDreamCityData& City, UStaticMesh* Mesh)
+	/** A traffic of a car painted from its palette and a taxi in its livery -- and, asked, a third kind carrying no look, given
+	 *  a paint and a palette of its own all the same. */
+	UDreamCityTrafficComponent* TrafficIn(UWorld& World, UDreamCityData& City, UStaticMesh* Mesh, const bool bWithoutLook = false)
 	{
 		AActor* Holder = World.SpawnActor<AActor>();
 		UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
@@ -71,6 +74,15 @@ namespace DreamCityVehicleLookTests
 			Type.Mesh = Mesh;
 			Type.Weight = 1.0f;
 			Type.Paint = Rule;
+		}
+		if (bWithoutLook)
+		{
+			FDreamCityVehicleType& Type = Traffic->Vehicles.AddDefaulted_GetRef();
+			Type.Mesh = Mesh;
+			Type.Weight = 1.0f;
+			Type.Look = EDreamCityVehicleLookRule::None;
+			Type.Paint = EDreamCityVehiclePaintRule::Palette;
+			Type.Paints = TwoPaints();
 		}
 		FDreamCityViewer Viewer;
 		Viewer.Location = Standing;
@@ -443,6 +455,105 @@ bool FDreamCityVehicleLookCarriedTest::RunTest(const FString& Parameters)
 		bStillDark &= LightsOf(Each.Value) == 0u;
 	}
 	TestTrue(TEXT("the parked cars still dark"), bStillDark);
+	return !HasAnyErrors();
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleWithoutLookTest, "DreamCity.Traffic.Look.AKindThatCarriesNoLookHasNotAFloatOfIt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleWithoutLookTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentAvenue(*this));
+	const int32 Spots = City->Traffic.Parking.Num();
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City, Cube, true);
+	constexpr int32 Without = 2;
+	const FDreamCityVehicleLook None;
+
+	// What draws the kind without a look carries none of it -- its instances no custom data, its actors' components none
+	// written -- and it is given none; the other two kinds in the same traffic carry theirs.
+	struct FCount
+	{
+		int32 Instances = 0;
+		int32 Actors = 0;
+		int32 Parked = 0;
+		int32 Wrong = 0;
+	};
+	const auto Count = [&]()
+	{
+		FCount Out;
+		const TArray<TObjectPtr<UInstancedStaticMeshComponent>>& Meshes = Traffic->GetMeshes();
+		if (!Meshes.IsValidIndex(Without))
+		{
+			++Out.Wrong;
+			return Out;
+		}
+		const UInstancedStaticMeshComponent* Mesh = Meshes[Without];
+		Out.Wrong += Mesh->NumCustomDataFloats == 0 && Mesh->PerInstanceSMCustomData.IsEmpty() ? 0 : 1;
+		const FDreamCityVehicleSim* Sim = Traffic->GetSim();
+		for (int32 Slot = 0; Sim && Slot < Sim->GetVehicles().Slots(); ++Slot)
+		{
+			if (!Sim->GetVehicles().IsAlive(Slot) || Sim->GetVehicles()[Slot].Kind != Without)
+			{
+				continue;
+			}
+			int32 Kind = INDEX_NONE;
+			int32 Instance = INDEX_NONE;
+			if (Traffic->GetDrawnInstance(Slot, Kind, Instance))
+			{
+				++Out.Instances;
+			}
+			else if (const AActor* Actor = Traffic->GetVehicleActor(Slot))
+			{
+				++Out.Actors;
+				Actor->ForEachComponent<UPrimitiveComponent>(true, [&Out](const UPrimitiveComponent* Component)
+				{
+					Out.Wrong += Component->GetCustomPrimitiveData().Data.IsEmpty() ? 0 : 1;
+				});
+			}
+			Out.Wrong += Traffic->GetVehicleLook(Slot) == None ? 0 : 1;
+		}
+		for (int32 Spot = 0; Spot < Spots; ++Spot)
+		{
+			int32 Kind = INDEX_NONE;
+			int32 Instance = INDEX_NONE;
+			if (Traffic->GetParkedInstance(Spot, Kind, Instance) && Kind == Without)
+			{
+				++Out.Parked;
+				Out.Wrong += Traffic->GetParkedLook(Spot) == None ? 0 : 1;
+			}
+		}
+		return Out;
+	};
+	const auto Others = [&]()
+	{
+		int32 Carried = 0;
+		const FSeen Seen = Look(*Traffic, Spots);
+		for (const TPair<uint32, int32>& Each : Seen.KindOf)
+		{
+			Carried += Each.Value != Without && (Seen.ByNumber[Each.Key].Flags & VehicleFlags::FrontPosition) != 0u ? 1 : 0;
+		}
+		return Carried;
+	};
+
+	Tick(World, *Traffic, 90);
+	const FCount Day = Count();
+	TestTrue(FString::Printf(TEXT("vehicles of the kind without a look drawn as instances (%d), as actors (%d), parked (%d)"), Day.Instances, Day.Actors, Day.Parked),
+		Day.Instances > 0 && Day.Actors > 0 && Day.Parked > 0);
+	TestEqual(TEXT("not a float of a look on what draws them, and none given them"), Day.Wrong, 0);
+	TestTrue(TEXT("the other kinds carry theirs"), Others() > 0);
+
+	// Night falls, and every look is sent again with the headlights: still not a float on them.
+	UDreamCityShownSubsystem* Switch = World.Get().GetSubsystem<UDreamCityShownSubsystem>();
+	if (!TestNotNull(TEXT("the world's night switch"), Switch))
+	{
+		return false;
+	}
+	Switch->SetNight(1.0);
+	Tick(World, *Traffic, 2);
+	const FCount Night = Count();
+	TestEqual(TEXT("at night not a float on them either"), Night.Wrong, 0);
 	return !HasAnyErrors();
 }
 

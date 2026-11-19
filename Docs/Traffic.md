@@ -18,7 +18,7 @@ round the players at once, and keep it as they move.
 | | |
 | --- | --- |
 | `Vehicles` | the kinds of vehicle, each a static mesh, its front along +X, a weight for how often it comes, the actor it is near the players (below), and its `Role`: a car, or a bus or a tram that runs the city's lines (below). A kind's size is its mesh's, its wheels on the bottom of its bounds. With none, boxes the size of a car |
-| `Paints` | the palette vehicles are painted from, unless a kind has its own; a kind's `Paint` says whether it is painted from one or keeps its livery (Paint and lights) |
+| `Paints` | the palette vehicles are painted from, unless a kind has its own; a kind's `Paint` says whether it is painted from one or keeps its livery, and its `Look` whether it carries a look at all (Paint and lights) |
 | `StopDwell`, `LineCapacity`, `BoardTime` | how long a bus or tram stands at each of its stops; how many ride one at most; how long it stands on for someone getting on after it would have gone (20 s, 40, 2 s) |
 | `MaxVehicles`, `Density` | at most this many at once, as many as `Density` asks of the lanes round the players: vehicles to a kilometre of lane (250, 12) |
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new vehicles come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees a vehicle out to `ViewDistance` (300 m, 60 m, 360 m, 400 m) |
@@ -233,6 +233,11 @@ however the frames fall against the steps; it faces from its back to its front, 
 Every vehicle of the traffic carries its look (`DreamCityVehicleLook.h`): seven floats, an instance's custom data 0 to 6,
 and custom primitive data 0 to 6 of every primitive component of an actor -- its body, its panels, its exterior alike, so
 a panel knocked loose keeps its paint.
+
+But a kind whose `Look` is `None` carries not a float of it: its materials keep a way of their own with what they read of
+their instances -- a vehicle made for another city, whose material takes its custom data 0 for a random or a lamp. Its
+instances have no custom data, its actors' components none written, `GetVehicleLook` and `GetParkedLook` give it none, and
+its `Paint` and `Paints` are nothing to it; it drives and parks as any other. `DreamCity`, the default, carries the look.
 
 | Float | What it is |
 | --- | --- |

@@ -317,6 +317,7 @@ void UDreamCityTrafficComponent::Discard()
 	KindClasses.Reset();
 	KindPalettes.Reset();
 	KindLiveries.Reset();
+	KindLooks.Reset();
 	Looks.Reset();
 	SentLooks.Reset();
 	PaintKept.Reset();
@@ -478,6 +479,7 @@ bool UDreamCityTrafficComponent::Prepare()
 
 	// Each vehicle carries its look (DreamCityVehicleLook.h), an instance as its custom data: painted from its kind's palette
 	// -- its own, else the traffic's -- or in its livery, a bus's and a tram's unless it says, the box's from the traffic's.
+	// But a vehicle of a kind that carries none, whose materials read their instances their own way.
 	for (int32 Kind = 0; Kind < KindMeshes.Num(); ++Kind)
 	{
 		const FDreamCityVehicleType* Type = KindTypes.IsValidIndex(Kind) && Vehicles.IsValidIndex(KindTypes[Kind]) ? &Vehicles[KindTypes[Kind]] : nullptr;
@@ -485,6 +487,7 @@ bool UDreamCityTrafficComponent::Prepare()
 		const bool bLine = Type && Type->Role != EDreamCityVehicleRole::Car;
 		KindLiveries.Add(Rule == EDreamCityVehiclePaintRule::Livery || (Rule == EDreamCityVehiclePaintRule::Auto && bLine));
 		KindPalettes.Add(Type && !Type->Paints.IsEmpty() ? Type->Paints : Paints);
+		KindLooks.Add(!Type || Type->Look == EDreamCityVehicleLookRule::DreamCity);
 	}
 	for (int32 Kind = 0; Kind < KindMeshes.Num(); ++Kind)
 	{
@@ -498,7 +501,7 @@ bool UDreamCityTrafficComponent::Prepare()
 		Mesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		Mesh->SetCanEverAffectNavigation(false);
 		Mesh->SetStaticMesh(KindMeshes[Kind]);
-		Mesh->SetNumCustomDataFloats(DreamCity::Traffic::VehicleLookFloats);
+		Mesh->SetNumCustomDataFloats(CarriesLook(Kind) ? DreamCity::Traffic::VehicleLookFloats : 0);
 		Mesh->RegisterComponent();
 		Meshes.Add(Mesh);
 	}
@@ -910,7 +913,7 @@ void UDreamCityTrafficComponent::PrepareParked(const UDreamCityData& Data)
 			Parked[Spot].Kind = Random.Weighted(Weights);
 		}
 		// Its car's paint is its spot's, whatever draws it and however often it is streamed in; no light on.
-		if (KindPalettes.IsValidIndex(Parked[Spot].Kind))
+		if (KindPalettes.IsValidIndex(Parked[Spot].Kind) && CarriesLook(Parked[Spot].Kind))
 		{
 			const int32 Kind = Parked[Spot].Kind;
 			SpotLooks[Spot] = DreamCity::Traffic::PaintFor(DreamCity::SeedFor(SpotSeed, TEXT("paint")), KindPalettes[Kind], KindLiveries[Kind]);
@@ -1019,7 +1022,7 @@ void UDreamCityTrafficComponent::TendParked(const TConstArrayView<FDreamCityView
 		Actor->SetActorTransform(Vehicle->GetTrafficOffset() * SpotFrames[Spot.Value], false, nullptr, ETeleportType::TeleportPhysics);
 		Car.Actor = Actor;
 		ParkedActors.Add(Actor, Spot.Value);
-		DreamCity::Traffic::ApplyVehicleLook(*Actor, SpotLooks[Spot.Value]);
+		ApplyLook(*Actor, Car.Kind, SpotLooks[Spot.Value]);
 	}
 
 	// Something moving that touches a parked car makes it a body.
@@ -1574,7 +1577,7 @@ void UDreamCityTrafficComponent::UpdateTiers(const TConstArrayView<FDreamCityVie
 			Body.Kind = Vehicle.Kind;
 			Body.Mode = EDreamCityVehicleMode::Stored;
 			Actor->SetActorTransform(AsTraffic->GetTrafficOffset() * Place, false, nullptr, ETeleportType::TeleportPhysics);
-			DreamCity::Traffic::ApplyVehicleLook(*Actor, LookOf(Vehicle.Number, Vehicle.Kind));
+			ApplyLook(*Actor, Vehicle.Kind, LookOf(Vehicle.Number, Vehicle.Kind));
 		}
 		if (Body.Mode != Wanted)
 		{
@@ -1708,8 +1711,11 @@ void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewe
 		Rejoined.ForcedUntil = Sim->GetTime() + RejoinTime;
 		Rejoined.Speed = SpeedController(ThrottleResponse, ThrottleBuildUp);
 		// The traffic's vehicle it is now keeps the paint the car had, its lights those of the traffic's.
-		PaintKept.Add(Rejoined.Number, DreamCity::Traffic::VehicleLookOn(*Actor));
-		DreamCity::Traffic::ApplyVehicleLook(*Actor, LookOf(Rejoined.Number, Body.Kind));
+		if (CarriesLook(Body.Kind))
+		{
+			PaintKept.Add(Rejoined.Number, DreamCity::Traffic::VehicleLookOn(*Actor));
+		}
+		ApplyLook(*Actor, Body.Kind, LookOf(Rejoined.Number, Body.Kind));
 		Loose.RemoveAt(Index);
 	}
 }
@@ -1877,6 +1883,10 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 	// again once night falls or lifts, their headlights on or off with it.
 	const auto SetLook = [this](const int32 Kind, const int32 Instance, const DreamCity::Traffic::FDreamCityVehicleLook& Look)
 	{
+		if (!CarriesLook(Kind))
+		{
+			return;
+		}
 		if (Looks[Kind].Num() <= Instance)
 		{
 			Looks[Kind].SetNum(Instance + 1);
@@ -1996,7 +2006,7 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 		{
 			if (AActor* Actor = Body.Actor.Get())
 			{
-				DreamCity::Traffic::ApplyVehicleLook(*Actor, LookOf(Body.Number, Body.Kind));
+				ApplyLook(*Actor, Body.Kind, LookOf(Body.Number, Body.Kind));
 			}
 		}
 	}
@@ -2016,10 +2026,27 @@ bool UDreamCityTrafficComponent::TendHeadlights()
 	return true;
 }
 
+bool UDreamCityTrafficComponent::CarriesLook(const int32 Kind) const
+{
+	return KindLooks.IsValidIndex(Kind) && KindLooks[Kind];
+}
+
+void UDreamCityTrafficComponent::ApplyLook(AActor& Actor, const int32 Kind, const DreamCity::Traffic::FDreamCityVehicleLook& Look) const
+{
+	if (CarriesLook(Kind))
+	{
+		DreamCity::Traffic::ApplyVehicleLook(Actor, Look);
+	}
+}
+
 DreamCity::Traffic::FDreamCityVehicleLook UDreamCityTrafficComponent::LookOf(const uint32 Number, const int32 Kind) const
 {
 	using namespace DreamCity::Traffic;
 	FDreamCityVehicleLook Look;
+	if (!CarriesLook(Kind))
+	{
+		return Look;
+	}
 	if (const FDreamCityVehicleLook* Kept = PaintKept.Find(Number))
 	{
 		Look = *Kept;

@@ -54,6 +54,19 @@ enum class EDreamCityVehiclePaintRule : uint8
 	Livery,
 };
 
+/** Whether a kind of vehicle carries the traffic's look (DreamCityVehicleLook.h): its paint and lights, the floats its
+ *  materials read. */
+UENUM(BlueprintType)
+enum class EDreamCityVehicleLookRule : uint8
+{
+	/** Its instances and actors carry the look, for MF_DreamCityVehicle to read. */
+	DreamCity,
+
+	/** Not a float of it: its materials keep their own ways, reading what they read of their instances for something else. Its
+	 *  instances have no custom data, its actors' components none written. */
+	None,
+};
+
 /** A kind of vehicle the traffic is made of. */
 USTRUCT(BlueprintType)
 struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
@@ -82,6 +95,11 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	 *  Behaviour. Unset, the traffic's. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Schema = "/Script/DreamCityTraffic.DreamCityVehicleSchema"))
 	FStateTreeReference Behaviour;
+
+	/** Whether it carries the traffic's look at all (Traffic.md, Paint and lights): None for a vehicle whose materials have a
+	 *  way of their own with what they read of their instances, and then Paint and Paints are nothing to it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	EDreamCityVehicleLookRule Look = EDreamCityVehicleLookRule::DreamCity;
 
 	/** How it is painted: from a palette or in its livery (Traffic.md, Paint and lights). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
@@ -460,10 +478,11 @@ public:
 	bool IsParked(int32 Spot) const;
 
 	/** The look a vehicle is drawn with (DreamCityVehicleLook.h): its paint from its identity -- a palette's, or its livery --
-	 *  its position lights on and its headlights with the night; none where none lives. */
+	 *  its position lights on and its headlights with the night; none where none lives, or of a kind that carries none. */
 	DreamCity::Traffic::FDreamCityVehicleLook GetVehicleLook(int32 Slot) const;
 
-	/** The look the car parked in a spot is drawn with: its paint from its spot, no light on; none where none stands. */
+	/** The look the car parked in a spot is drawn with: its paint from its spot, no light on; none where none stands, or of a
+	 *  kind that carries none. */
 	DreamCity::Traffic::FDreamCityVehicleLook GetParkedLook(int32 Spot) const;
 
 	/** The kind and the instance of it a vehicle, or the car parked in a spot, is drawn as; false where it is an actor, or not
@@ -844,9 +863,11 @@ private:
 	TArray<FVector> KindSizes;
 	TArray<TSubclassOf<AActor>> KindClasses;
 
-	/** Each kind's palette, its own or the traffic's, and whether it keeps its livery instead. */
+	/** Each kind's palette, its own or the traffic's, and whether it keeps its livery instead; and whether it carries the look at
+	 *  all (EDreamCityVehicleLookRule). */
 	TArray<TArray<FDreamCityVehiclePaint>> KindPalettes;
 	TArray<bool> KindLiveries;
+	TArray<bool> KindLooks;
 
 	/** The look each kind's instances should carry, by instance, and what they were last sent with: only what changed is sent. */
 	TArray<TArray<DreamCity::Traffic::FDreamCityVehicleLook>> Looks;
@@ -868,8 +889,12 @@ private:
 	/** Turns the headlights on or off with the night; true when it did. */
 	bool TendHeadlights();
 
-	/** The look of the traffic's vehicle Number, of Kind. */
+	/** The look of the traffic's vehicle Number, of Kind: none where its kind carries none. */
 	DreamCity::Traffic::FDreamCityVehicleLook LookOf(uint32 Number, int32 Kind) const;
+
+	/** Whether vehicles of Kind carry the look (EDreamCityVehicleLookRule); and an actor of Kind given Look, where they do. */
+	bool CarriesLook(int32 Kind) const;
+	void ApplyLook(AActor& Actor, int32 Kind, const DreamCity::Traffic::FDreamCityVehicleLook& Look) const;
 
 	/** Each slot's actor: the vehicle it is for, by number, and what it is. */
 	struct FNear
