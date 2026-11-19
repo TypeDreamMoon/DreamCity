@@ -296,9 +296,14 @@ place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its 
 light over a shop's front the same way, and the bake keeps it on its lot: the library's towers over each shop front onto a
 street, its machiya under the eaves over each way in, its medieval houses over each shop; a light open ground marks -- a
 square's column -- the bake keeps on no lot, a street light. While it is dark the component
-stands a light of its own at each of the `MaxLights` lights nearest the view (48, up to 256), within `Reach` (150 m),
+stands a light of its own at each of the `MaxLights` lights nearest the view (256, up to 1024), within `Reach` (500 m),
 moved every `Interval` (a quarter of a second) as the view moves (`DreamCity::Night::Nearest`): as many of the shops' as
-the city says (`ShopLights`, below), nearest first, and the street lights' the rest. Those before the view come first,
+the city says (`ShopLights`, below), nearest first, and the street lights' the rest. How near is measured across the
+ground, so a view high over the city is as near its lamps as one on its streets
+(`DreamCity.Night.Light.AViewHighOverTheStreetReachesItsLampsAsOneOnItDoes`); by default every lamp of a town of a few
+hundred, some 300 m across, has a light from anywhere over it, and a city of thousands its nearest 256
+(`DreamCity.Night.Light.ByDefaultATownOfAFewHundredLampsIsLitWholeFromOverIt`). Lit so, towns of 90 and 150 lamps cost the
+GPU at most about half a millisecond more than 48 lights within 150 m did, without MegaLights. Those before the view come first,
 with those no more than 10 m behind it, whose pools still reach before it; those farther behind only while there are
 lights to spare. In a game the view is the first player's camera, looking the way it looks; in the editor, where the last
 view was drawn from, every way alike (`DreamCity.Night.Light.TheLightsBeforeTheViewAreLitFirst`). They are spot lights,
@@ -312,7 +317,8 @@ are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareT
 the console's `DreamCity.NightLight.MaxLights` (up to 4096), `.Reach` (cm) and `.Shadowed`, 0 or more, stand over every
 city's `MaxLights`, `Reach` and `ShadowedLights`, and -1 gives each its own again; `DreamCity.NightLight.Report` logs, of
 each city, how many street lights and shops' fronts it marks, how many lights stand now, how many of them over the shops'
-fronts and how many casting shadows, and by what
+fronts and how many casting shadows, how many of the street lights and of the shops' fronts within reach it leaves dark
+-- the street lights' by `MaxLights`, the shops' by the city's `ShopLights` too -- and by what
 (`DreamCity.Night.Light.TheConsoleSaysHowManyShineHowFarAndHowManyCastShadows`).
 
 How brightly the city gives light at night is its own: in its `.dct`, `Night = night(Shops = 1, Windows = 1, Lamps = 1,

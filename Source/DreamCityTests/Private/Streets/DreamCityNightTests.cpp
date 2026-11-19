@@ -1,8 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A city by night: how dark it is from how high the sun stands; the street lights nearest the view, those before it first,
-// those that shed light, each straight down in its cone, how much light such a cone sends out, and how many, how far and how
-// many shadowed as the console says over the city's own;
+// how far across the ground however high the view, those that shed light, each straight down in its cone, how much light
+// such a cone sends out, and how many, how far and how many shadowed as the console says over the city's own;
 // the library's lamps each marked where its light falls from, and those marks kept by the bake; and the library's
 // materials reading the time of day from one collection, its lamps, windows and neon lit at night.
 
@@ -525,7 +525,8 @@ bool FDreamCityNightLightsConsoleTest::RunTest(const FString& Parameters)
 	const FString Said = DreamCity::Night::Report(World.Get());
 	AddInfo(Said);
 	TestTrue(TEXT("the report says what stands, and by what"), Said.Contains(
-		TEXT("6 street lights, 0 shops' fronts; 3 lights standing, 0 of them over the shops' fronts, 2 casting shadows; MaxLights 6, Reach 26 m, ShadowedLights 2")));
+		TEXT("6 street lights, 0 shops' fronts; 3 lights standing, 0 of them over the shops' fronts, 2 casting shadows; ")
+		TEXT("left dark within Reach, 0 street lights and 0 shops' fronts; MaxLights 6, Reach 26 m across the ground, ShadowedLights 2")));
 
 	MaxLights->Set(-1, ECVF_SetByCode);
 	Reach->Set(-1.0f, ECVF_SetByCode);
@@ -533,6 +534,43 @@ bool FDreamCityNightLightsConsoleTest::RunTest(const FString& Parameters)
 	Night.Refresh(View);
 	TestEqual(TEXT("at -1, the night's own again: four"), Night.LightsShown(), 4);
 	TestEqual(TEXT("none casting shadows"), Night.ShadowedLightsShown(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightReachAcrossTest, "DreamCity.Night.Light.AViewHighOverTheStreetReachesItsLampsAsOneOnItDoes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightReachAcrossTest::RunTest(const FString& Parameters)
+{
+	using DreamCity::Night::Nearest;
+	// Lamps 8 m up along a street, the view 140 m over its first: those within 30 m of it across the ground, however high it
+	// is -- 132 m off as the crow flies, none would be; and how many are within it, those left out by the count with them.
+	const TArray<FVector> Lamps = { FVector(0, 0, 800), FVector(1000, 0, 800), FVector(2000, 0, 800), FVector(5000, 0, 800) };
+	const FVector High(0.0, 0.0, 14000.0);
+	int32 Within = 0;
+	TestTrue(TEXT("from 140 m up, those within 30 m across the ground"), Nearest(Lamps, High, 10, 3000.0, FVector::ZeroVector, 0.0, &Within) == TArray<int32>({ 0, 1, 2 }));
+	TestEqual(TEXT("three within it"), Within, 3);
+	TestTrue(TEXT("of them as many as asked, the nearest"), Nearest(Lamps, High, 2, 3000.0, FVector::ZeroVector, 0.0, &Within) == TArray<int32>({ 0, 1 }));
+	TestEqual(TEXT("still three within it"), Within, 3);
+
+	// The night's: the street of six lamps, four lights asked, 26 m. From 140 m over the middle of it every lamp is within
+	// reach, the four nearest stand and the two at its ends are left dark: the report says so.
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = StreetOfLights(*this, World, 4);
+	if (!City)
+	{
+		return false;
+	}
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.Reach = 2600.0f;
+	Night.Refresh(FVector(2500.0, 0.0, 14000.0));
+	TestTrue(TEXT("from 140 m up, the four nearest across the ground"), ShiningAt(*City) == TArray<double>({ 1000.0, 2000.0, 3000.0, 4000.0 }));
+	TestEqual(TEXT("every lamp within reach"), Night.StreetLightsWithin(), 6);
+	const FString Said = DreamCity::Night::Report(World.Get());
+	AddInfo(Said);
+	TestTrue(TEXT("the report says how many within reach are left dark"), Said.Contains(
+		TEXT("6 street lights, 0 shops' fronts; 4 lights standing, 0 of them over the shops' fronts, 0 casting shadows; ")
+		TEXT("left dark within Reach, 2 street lights and 0 shops' fronts; MaxLights 4, Reach 26 m across the ground, ShadowedLights 0")));
 	return true;
 }
 

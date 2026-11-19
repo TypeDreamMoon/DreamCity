@@ -37,13 +37,13 @@ namespace DreamCityNightPrivate
 	TAutoConsoleVariable<int32> CVarMaxLights(TEXT("DreamCity.NightLight.MaxLights"), -1,
 		TEXT("How many lights near the view shed light at once in every city, over its own MaxLights, up to 4096; -1, as each city's says."));
 	TAutoConsoleVariable<float> CVarReach(TEXT("DreamCity.NightLight.Reach"), -1.0f,
-		TEXT("How far from the view a street light sheds light in every city, cm, over its own Reach; -1, as each city's says."));
+		TEXT("How far from the view across the ground a street light sheds light in every city, cm, over its own Reach; -1, as each city's says."));
 	TAutoConsoleVariable<int32> CVarShadowed(TEXT("DreamCity.NightLight.Shadowed"), -1,
 		TEXT("How many of the street lights nearest the view cast shadows in every city, over its own ShadowedLights; -1, as each city's says."));
 
 	/** What each city's night stands now, into the log. */
 	FAutoConsoleCommandWithWorld CommandReport(TEXT("DreamCity.NightLight.Report"),
-		TEXT("Says, of each city in the world, how many street lights and shops' fronts it marks, and how many lights stand now: how many over the shops' fronts, how many casting shadows."),
+		TEXT("Says, of each city in the world, how many street lights and shops' fronts it marks, and how many lights stand now: how many over the shops' fronts, how many casting shadows, and how many within reach it leaves dark."),
 		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
 		{
 			if (World)
@@ -300,7 +300,8 @@ namespace DreamCity::Night
 		return 2.0 * UE_DOUBLE_PI * ((1.0 - Inner) + (Inner - Outer) / 3.0) * Candelas;
 	}
 
-	TArray<int32> Nearest(const TConstArrayView<FVector> Points, const FVector& From, const int32 Count, const double Reach, const FVector& Facing, const double Behind)
+	TArray<int32> Nearest(const TConstArrayView<FVector> Points, const FVector& From, const int32 Count, const double Reach, const FVector& Facing, const double Behind,
+		int32* Within)
 	{
 		struct FNear
 		{
@@ -313,11 +314,16 @@ namespace DreamCity::Night
 		const FVector Along = Facing.GetSafeNormal();
 		for (int32 Index = 0; Index < Points.Num(); ++Index)
 		{
-			const double Distance = FVector::DistSquared(Points[Index], From);
+			// Across the ground: a view high over a street as near its lamps as one on it.
+			const double Distance = FVector::DistSquaredXY(Points[Index], From);
 			if (Distance <= ReachSquared)
 			{
 				Near.Add({ !Along.IsZero() && FVector::DotProduct(Points[Index] - From, Along) < -Behind, Distance, Index });
 			}
+		}
+		if (Within)
+		{
+			*Within = Near.Num();
 		}
 		Near.Sort([](const FNear& A, const FNear& B)
 		{
@@ -341,8 +347,12 @@ namespace DreamCity::Night
 			{
 				continue;
 			}
-			Lines.Add(FString::Printf(TEXT("%s: %d street lights, %d shops' fronts; %d lights standing, %d of them over the shops' fronts, %d casting shadows; MaxLights %d, Reach %.0f m, ShadowedLights %d"),
+			// Of those within reach, those no light stands at: left dark by MaxLights, and the shops' by the city's ShopLights.
+			const int32 StreetsStanding = Night->LightsShown() - Night->ShopLightsShown();
+			Lines.Add(FString::Printf(TEXT("%s: %d street lights, %d shops' fronts; %d lights standing, %d of them over the shops' fronts, %d casting shadows; ")
+				TEXT("left dark within Reach, %d street lights and %d shops' fronts; MaxLights %d, Reach %.0f m across the ground, ShadowedLights %d"),
 				*It->GetName(), Night->StreetLights().Num(), Night->ShopLights().Num(), Night->LightsShown(), Night->ShopLightsShown(), Night->ShadowedLightsShown(),
+				Night->StreetLightsWithin() - StreetsStanding, Night->ShopLightsWithin() - Night->ShopLightsShown(),
 				DreamCityNightPrivate::MaxLightsOf(*Night), DreamCityNightPrivate::ReachOf(*Night) / 100.0, DreamCityNightPrivate::ShadowedOf(*Night)));
 		}
 		return Lines.IsEmpty() ? FString(TEXT("no city's night in the world")) : FString::Join(Lines, TEXT("\n"));
@@ -487,13 +497,16 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	const int32 MaxNow = DreamCityNightPrivate::MaxLightsOf(*this);
 	const double ReachNow = DreamCityNightPrivate::ReachOf(*this);
 	const int32 ShadowedNow = DreamCityNightPrivate::ShadowedOf(*this);
-	if (Night > 0.01f && MaxNow > 0)
+	// And how many of each are within reach, to say how many are left dark.
+	int32 StreetsNear = 0;
+	int32 ShopsNear = 0;
+	if (Night > 0.01f)
 	{
 		constexpr double Behind = 1000.0;
 		const FVector From = CitySpace.InverseTransformPosition(View);
 		const FVector Along = CitySpace.InverseTransformVectorNoScale(Facing);
-		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxNow), ReachNow, Along, Behind);
-		Near = DreamCity::Night::Nearest(Lights, From, MaxNow - NearShops.Num(), ReachNow, Along, Behind);
+		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxNow), ReachNow, Along, Behind, &ShopsNear);
+		Near = DreamCity::Night::Nearest(Lights, From, MaxNow - NearShops.Num(), ReachNow, Along, Behind, &StreetsNear);
 	}
 	const int32 Standing = Near.Num() + NearShops.Num();
 	while (Pool.Num() < Standing)
@@ -545,6 +558,8 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	Shown = Standing;
 	ShopsShown = NearShops.Num();
 	ShadowsShown = Shadows;
+	StreetsWithin = StreetsNear;
+	ShopsWithin = ShopsNear;
 }
 
 void UDreamCityNightComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -590,6 +605,9 @@ void UDreamCityNightComponent::OnUnregister()
 	Pool.Reset();
 	Shown = 0;
 	ShopsShown = 0;
+	ShadowsShown = 0;
+	StreetsWithin = 0;
+	ShopsWithin = 0;
 	Super::OnUnregister();
 }
 

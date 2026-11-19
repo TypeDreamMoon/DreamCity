@@ -117,15 +117,18 @@ namespace DreamCity::Night
 	 *  - cos outer) / 3) times its candelas. */
 	DREAMCITYELEMENTS_API double SpotFlux(double Candelas, double InnerDegrees, double OuterDegrees);
 
-	/** The indices of the Count points nearest From, no farther than Reach, nearest first. Looking along Facing, where it is
-	 *  given: those before From, or no farther behind it than Behind, first, nearest first; then the rest, nearest first. */
+	/** The indices of the Count points nearest From, no farther than Reach, nearest first: how far across the ground, X and Y,
+	 *  so that From high over the points is as near them as From among them. Looking along Facing, where it is given: those
+	 *  before From, or no farther behind it than Behind, first, nearest first; then the rest, nearest first. Within, where
+	 *  given, is set to how many are within Reach, those left out by Count with them. */
 	DREAMCITYELEMENTS_API TArray<int32> Nearest(TConstArrayView<FVector> Points, const FVector& From, int32 Count, double Reach,
-		const FVector& Facing = FVector::ZeroVector, double Behind = 0.0);
+		const FVector& Facing = FVector::ZeroVector, double Behind = 0.0, int32* Within = nullptr);
 
 	/** What each city's night in World stands now, a line each: how many street lights and shops' fronts it marks, how many
-	 *  lights stand, of them how many over the shops' fronts and how many casting shadows, and the MaxLights, Reach and
-	 *  ShadowedLights it stands them by -- the console's where it says (DreamCity.NightLight.*). DreamCity.NightLight.Report
-	 *  logs it. */
+	 *  lights stand, of them how many over the shops' fronts and how many casting shadows, how many of the street lights and
+	 *  of the shops' fronts within reach no light stands at -- left dark by MaxLights, and the shops' by the city's ShopLights
+	 *  -- and the MaxLights, Reach and ShadowedLights it stands them by, the console's where it says
+	 *  (DreamCity.NightLight.*). DreamCity.NightLight.Report logs it. */
 	DREAMCITYELEMENTS_API FString Report(UWorld& World);
 }
 
@@ -215,19 +218,22 @@ public:
 
 	/** How many lights near the view shed light at once -- the street lamps', and of them as many over the shops' fronts as
 	 *  the city says (FDreamCityNightLight::ShopLights) -- 0 for none, the lamps still lit. Those before the view first, and
-	 *  those so little behind it their light still falls before it: the rest only while there are lights to spare. The
-	 *  console's DreamCity.NightLight.MaxLights, .Shadowed and .Reach, 0 or more, stand over this, ShadowedLights and Reach in
-	 *  every city, to weigh what its lights cost; DreamCity.NightLight.Report says what each stands. */
-	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 256))
-	int32 MaxLights = 48;
+	 *  those so little behind it their light still falls before it: the rest only while there are lights to spare. 256 with
+	 *  Reach's 500 m light every lamp of a town of a few hundred, some 300 m across, from anywhere over it; a city of
+	 *  thousands its nearest 256. The console's DreamCity.NightLight.MaxLights, .Shadowed and .Reach, 0 or more, stand over
+	 *  this, ShadowedLights and Reach in every city, to weigh what its lights cost; DreamCity.NightLight.Report says what
+	 *  each stands, and how many within reach it leaves dark. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 1024))
+	int32 MaxLights = 256;
 
 	/** How many of the street lights, the nearest the view, cast shadows; 0 for none. Each that does costs a shadow of its own. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 64))
 	int32 ShadowedLights = 0;
 
-	/** How far from the view a street light sheds light, cm. */
+	/** How far from the view a street light or a shop's front's sheds light, cm, across the ground: a view high over the city
+	 *  as near its lamps as one on its streets. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
-	float Reach = 15000.0f;
+	float Reach = 50000.0f;
 
 	/** Each light shines straight down from its lamp in a cone, as a street lamp's head does: full within InnerConeAngle of
 	 *  straight down, fading to none at OuterConeAngle, so the ground under each lamp has a pool of light of its own. */
@@ -273,6 +279,11 @@ public:
 	int32 ShopLightsShown() const { return ShopsShown; }
 	int32 ShadowedLightsShown() const { return ShadowsShown; }
 
+	/** How many of the street lights and of the shops' fronts were within Reach when the lights were last moved, those no light
+	 *  stood at with them; none by day. */
+	int32 StreetLightsWithin() const { return StreetsWithin; }
+	int32 ShopLightsWithin() const { return ShopsWithin; }
+
 	/** Reads Night and moves the lights, as a tick does when Interval has passed; View in the world, and the way it looks
 	 *  (Facing, in the world; none, every way alike). Sets out or packs away what the city shows by day or by night alone
 	 *  (UDreamCityShownSubsystem), as dark as it is: the collection's Night where something else sets it. */
@@ -297,6 +308,8 @@ private:
 	int32 Shown = 0;
 	int32 ShopsShown = 0;
 	int32 ShadowsShown = 0;
+	int32 StreetsWithin = 0;
+	int32 ShopsWithin = 0;
 
 	/** How brightly the collection was last set to light the shops, the windows and the lamps; none before. */
 	TOptional<FDreamCityNightLight> GlowSet;
