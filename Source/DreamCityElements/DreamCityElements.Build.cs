@@ -44,6 +44,8 @@ public class DreamCityElements : ModuleRules
 			// Whether the renderer can light the night with MegaLights, asked as it asks itself (DreamCity::Night::CanUseMegaLights).
 			"RenderCore",
 			"RHI",
+			// The fallen leaves near the view are Niagara systems (DreamCityLeaves.h).
+			"Niagara",
 		});
 
 		// Glyph outlines for the lettering the bake writes (DreamCityLettering.h); FreeType links the PNG and zlib it reads with.

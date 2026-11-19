@@ -251,6 +251,30 @@ Each map is three bytes a pixel, 48 KB a cell, kept with the city's asset apart 
 the few cells round the camera, whatever the city's size. A city baked before them has none, and says so until it is baked
 again (`LackingSince`).
 
+The leaves themselves the city's actor draws, as it does its night, with its `UDreamCityLeavesComponent` (`DreamCityLeaves.h`).
+Every quarter of a second it reads the season, the fallen leaves and the weather from the collection, and the wind at each tree
+from `DreamCity::Wind::At` -- the collection's `Wind` unless another plugin gives the world's wind there (`SetSource`) -- and
+sets them on what it draws; whatever sets the season or the weather sets it on the collection alone.
+
+- **Falling.** The trees nearest the camera whose leaves are falling -- none in summer, none of an evergreen, so a summer's
+  city draws none -- as many as `MaxTrees` (by the effects' quality 4, 8, 12 or 24, 32 at most) within `Reach` (40 m), those
+  before the camera or no more than 10 m behind it first: each has a system of its own, its leaves falling from its crown as
+  fast as its kind loses them at the tree's own season, `LeafRate` (3 a second) at the fastest, half again for every 5 m/s of
+  wind, and in its crown's colour then (`FDreamCitySeasonLook::LeafColour` times its tint). Its systems are reused as the
+  camera moves, a system moved on letting the leaves it had in the air fall. A tree's season is its kind's and a random of
+  its own from its point's identity, not the crown's random its material reads, so its leaves can fall up to half its kind's
+  `Spread` of a season before or after its crown thins; the library's crowns hide it.
+- **Lying.** Round the camera, within `GroundRadius` (12, 12, 20 or 30 m by the effects' quality), `GroundBudget` leaves at
+  most (none at low quality, 1500, 4000, 8000) of one system, laid at once and lying where the ground's maps say they
+  gather, as many there as the season's fallen leaves and fewer under snow. The four cells round the cells' corner nearest
+  the camera are put in a texture of its own, 256 pixels a side, 256 KB, and the ring of cells round them read ahead: 16
+  maps at most held, 768 KB, let go as the camera moves away. The ground's leaves take the city's actor as unturned and
+  unscaled.
+
+`DreamCity.Leaves.Trees` and `DreamCity.Leaves.Ground`, 0 or more, stand over every city's `MaxTrees` and `GroundBudget`: 0 for
+none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`, `NS_DreamCityGroundLeaves`),
+made from DreamFX's text in the plugin's `DFX` folder: DreamCity needs the Niagara plugin, not DreamFX.
+
 ## The landscape under it: Write To Landscape
 
 A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves

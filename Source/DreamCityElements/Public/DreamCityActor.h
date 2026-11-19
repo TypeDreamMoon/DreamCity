@@ -10,6 +10,7 @@
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
+class UDreamCityLeavesComponent;
 class UDreamCityNightComponent;
 class UDreamCityOverrides;
 class UDreamCityTrafficDrawingComponent;
@@ -100,6 +101,11 @@ public:
 	/** Lights the city at night: its materials' Night, and lights at the street lights near the view (DreamCityNight.h). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<UDreamCityNightComponent> Night;
+
+	/** Draws the city's fallen leaves near the view as leaves of their own: falling from its trees in their season, and lying on
+	 *  its ground (DreamCityLeaves.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityLeavesComponent> Leaves;
 
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")

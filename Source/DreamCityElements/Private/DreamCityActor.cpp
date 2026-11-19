@@ -7,6 +7,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityLeaves.h"
 #include "DreamCityNight.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityReevaluation.h"
@@ -23,6 +24,8 @@ ADreamCityActor::ADreamCityActor()
 	PrimaryActorTick.bCanEverTick = false;
 	Night = CreateDefaultSubobject<UDreamCityNightComponent>(TEXT("Night"));
 	Night->SetupAttachment(RootComponent);
+	Leaves = CreateDefaultSubobject<UDreamCityLeavesComponent>(TEXT("Leaves"));
+	Leaves->SetupAttachment(RootComponent);
 #if WITH_EDITORONLY_DATA
 	// The city as a whole, not a place in it: always loaded in a partitioned world.
 	bIsSpatiallyLoaded = false;

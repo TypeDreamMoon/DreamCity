@@ -104,6 +104,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "Niagara",
+			"Enabled": true
+		},
+		{
 			"Name": "DreamStateTree",
 			"Enabled": true,
 			"Optional": true
