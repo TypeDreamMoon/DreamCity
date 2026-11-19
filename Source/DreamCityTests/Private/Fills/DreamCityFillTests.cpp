@@ -564,6 +564,102 @@ bool FDreamCityPatchworkNoRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOrganicRoomTest, "DreamCity.Fills.OrganicLanesKeepTheRoomTheyNeedBesideTheBlocksRoads",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOrganicRoomTest::RunTest(const FString& Parameters)
+{
+	// An old town's cells, jittered hard, in a block whose roads need 12 m beside them: no lane ends at a corner of its cells
+	// within that room -- a lane to one is carried on to the road, at 30 degrees or more to it, or left out -- and none lies
+	// wholly within it; a lane that comes to no such corner is laid as drawn, to the bit.
+	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(30000, 0), FVector2D(30000, 30000), FVector2D(0, 30000) };
+	FDreamCityOrganicSettings Settings;
+	Settings.Spacing = 4000;
+	Settings.Jitter = 0.9;
+	Settings.Drop = 0.15;
+	Settings.Class = TEXT("Lane");
+	constexpr double Room = 1200.0;
+	FDreamCityFillFrame WithRoom = Frame(Square);
+	WithRoom.Room = Room;
+	const FDreamCityFillResult Drawn = FillOrganic(Frame(Square), Settings);
+	const FDreamCityFillResult Laid = FillOrganic(WithRoom, Settings);
+	const auto ToRoad = [](const FVector2D& Point)
+	{
+		return FMath::Min(FMath::Min(Point.X, 30000.0 - Point.X), FMath::Min(Point.Y, 30000.0 - Point.Y));
+	};
+	const auto OnRoad = [&ToRoad](const FVector2D& Point) { return ToRoad(Point) <= 1.0; };
+	const auto InRoom = [&ToRoad, &OnRoad](const FVector2D& Point) { return !OnRoad(Point) && ToRoad(Point) < Room; };
+
+	int32 ByTheRoad = 0;
+	for (const FDreamCityFillRoad& Road : Drawn.Roads)
+	{
+		ByTheRoad += InRoom(Road.Points[0]) || InRoom(Road.Points.Last()) ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("drawn, %d lanes end at a corner within 12 m of the road"), ByTheRoad), ByTheRoad > 0);
+	int32 EndsInRoom = 0;
+	int32 WhollyInRoom = 0;
+	for (const FDreamCityFillRoad& Road : Laid.Roads)
+	{
+		EndsInRoom += InRoom(Road.Points[0]) || InRoom(Road.Points.Last()) ? 1 : 0;
+		WhollyInRoom += ToRoad((Road.Points[0] + Road.Points.Last()) * 0.5) < Room && ToRoad(Road.Points[0]) < Room && ToRoad(Road.Points.Last()) < Room ? 1 : 0;
+	}
+	TestEqual(TEXT("laid, no lane ends within 12 m of the road but on it"), EndsInRoom, 0);
+	TestEqual(TEXT("and none lies wholly within it"), WhollyInRoom, 0);
+	int32 AsDrawn = 0;
+	int32 Chords = 0;
+	bool bAsDrawn = true;
+	bool bChordsGone = true;
+	bool bOnTheRoad = true;
+	bool bSquareEnough = true;
+	bool bOffTheCorners = true;
+	for (const FDreamCityFillRoad& Road : Drawn.Roads)
+	{
+		const FDreamCityFillRoad* Same = Laid.Roads.FindByPredicate([&Road](const FDreamCityFillRoad& Other) { return Other.ParentEdge == Road.ParentEdge; });
+		const bool bChord = OnRoad(Road.Points[0]) && OnRoad(Road.Points.Last()) && ToRoad((Road.Points[0] + Road.Points.Last()) * 0.5) < Room;
+		if (bChord)
+		{
+			++Chords;
+			bChordsGone &= !Same;
+		}
+		else if (!InRoom(Road.Points[0]) && !InRoom(Road.Points.Last()))
+		{
+			++AsDrawn;
+			bAsDrawn &= Same && Same->Points == Road.Points;
+		}
+		else if (Same)
+		{
+			bOnTheRoad &= (InRoom(Road.Points[0]) ? OnRoad(Same->Points[0]) : Same->Points[0] == Road.Points[0])
+				&& (InRoom(Road.Points.Last()) ? OnRoad(Same->Points.Last()) : Same->Points.Last() == Road.Points.Last());
+			// Brought to the road, it meets it at 30 degrees or more: on a road along y, an edge where x is 0 or 300 m, the
+			// lane's x-part is how square it meets it, the sine of the angle; on one along x, its y-part.
+			const FVector2D Way = (Same->Points.Last() - Same->Points[0]).GetSafeNormal();
+			for (int32 End = 0; End < 2; ++End)
+			{
+				const FVector2D& Now = End == 0 ? Same->Points[0] : Same->Points.Last();
+				if (!InRoom(End == 0 ? Road.Points[0] : Road.Points.Last()) || !OnRoad(Now))
+				{
+					continue;
+				}
+				const bool bAlongY = FMath::Min(Now.X, 30000.0 - Now.X) <= 1.0;
+				const bool bAlongX = FMath::Min(Now.Y, 30000.0 - Now.Y) <= 1.0;
+				const double Sine = FMath::Max(bAlongY ? FMath::Abs(Way.X) : 0.0, bAlongX ? FMath::Abs(Way.Y) : 0.0);
+				bSquareEnough &= Sine >= 0.5 - 1e-6;
+				// Nor within the room of a corner of the block, where its roads meet.
+				for (const FVector2D& Corner : Square)
+				{
+					bOffTheCorners &= FVector2D::Distance(Now, Corner) >= Room - 1.0;
+				}
+			}
+		}
+	}
+	TestTrue(TEXT("a lane to no corner by the road is laid as drawn, to the bit"), AsDrawn > 0 && bAsDrawn);
+	TestTrue(TEXT("one to such a corner, where it is laid, ends on the road there"), bOnTheRoad);
+	TestTrue(TEXT("and meets it no more nearly along it than 30 degrees"), bSquareEnough);
+	TestTrue(TEXT("nor within 12 m of a corner of the block"), bOffTheCorners);
+	TestTrue(FString::Printf(TEXT("and a chord across a corner of the block, from road to road within the room, is left out (%d)"), Chords), bChordsGone);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOrganicTest, "DreamCity.Fills.OrganicStreetsMeetThreeAtATimeAndDropSome",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

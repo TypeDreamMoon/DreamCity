@@ -84,6 +84,17 @@ blocks. Short lanes are kept: junction merging turns their two ends into one cro
 the parameters and the block stay as they are: another spacing or jitter draws other lanes, and what hands changed on the
 lots follows the lots that stand where theirs stood (`Overrides.md`).
 
+Its lanes keep the room a lane needs beside the block's roads (`Frame.Room`), whoever laid them -- drawn by hand, a
+patchwork's border -- as a patchwork's borders do (Patchwork, above), and more strictly, the cells jittered so hard and the
+draw dropping lanes. No lane runs to a corner of three cells within that room: a lane to one is carried on to the road the
+way it runs, meeting it as far from the block's corner as the room where that lies nearer -- a few metres beside it, two
+junctions would lie on each other. A lane that would meet the road within 30 degrees of it would run beside it, and is left
+out; so is one wholly within the room, and a chord from road to road across a corner of the block that runs no metre
+outside it. A lane
+that comes to no such corner, nor runs so near the road, is laid as drawn, to the bit
+(`DreamCity.Fills.OrganicLanesKeepTheRoomTheyNeedBesideTheBlocksRoads`,
+`DreamCity.City.AnOldTownsLanesKeepTheRoomTheyNeedBesideItsAvenues`). The rule has no parameter.
+
 ## Fields -- `FillFields`
 
 Farmland: irregular fields with a track between every two. The block is cut, and its pieces cut again, until every

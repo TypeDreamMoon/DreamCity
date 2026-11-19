@@ -237,11 +237,13 @@ bool FDreamCityLotQualityCeilingTest::RunTest(const FString& Parameters)
 	// The medieval town has three more notched than the 34 it had while JunctionSpacing left its fills' short side streets out:
 	// drawn in to their corners now, seven of its blocks are cut anew, and their new notches are each a lot's own short
 	// side of 0.1 to 1.8 m inside it, 17 to 140 m from the nearest junction drawn in and none at a corner of one. With the
-	// side streets left out as before it has 34 again.
+	// side streets left out as before it has 34 again. And five more since its old town's lanes keep the room they need by
+	// its roads: 63 of the old town's blocks are cut anew, and their new notches are each a lot's own short side of 0.05 to
+	// 1.96 m inside it.
 	const FBar Bars[] = {
 		{ TEXT("the test town"), 0, 3, 1, 0.454 },
 		{ TEXT("@dreamcity/cities/Island"), 0, 9, 0, 0.600 },
-		{ TEXT("@dreamcity/cities/Medieval"), 1, 37, 0, 0.864 } };
+		{ TEXT("@dreamcity/cities/Medieval"), 1, 42, 0, 0.864 } };
 	for (const FBar& Bar : Bars)
 	{
 		const FDreamCityLayout Layout = FCString::Strcmp(Bar.City, TEXT("the test town")) == 0

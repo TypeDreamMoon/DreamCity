@@ -510,6 +510,204 @@ namespace DreamCityFillsPrivate
 		return Region;
 	}
 
+	/**
+	 * The room a road of a fill that draws the borders of cells needs beside the block's own (Frame.Room), kept clear of the
+	 * cells' corners: no border runs to a corner of three cells within it -- there the border that would run on to the road
+	 * is short, and left out, or meets it in a bend, and two roads lie on each other. A border ending at such a corner is
+	 * carried on, the way it runs, to the block's road; one wholly within that room is left out. Any other border is laid as
+	 * it is drawn, to the bit: one that crosses the room to the road keeps where it meets it.
+	 */
+	struct FBorderRoom
+	{
+		bool bOn = false;
+		const FDreamCityFillFrame* Frame = nullptr;
+		const FFillRegion* Region = nullptr;
+
+		/** The block's roads, round it and round its holes. */
+		TArray<TArray<FVector2D>> Roads;
+
+		/** The block drawn in by the room, as rings. */
+		TArray<TArray<FVector2D>> Inner;
+
+		/** A border brought on to the road, either way, that would meet it more nearly along it than 30 degrees would run beside
+		 *  it within the room, and is left out. */
+		bool bLeaveGlancing = false;
+
+		/** A border brought on to the road within the room of a corner of the block -- a junction there already -- meets it that
+		 *  far from the corner along the road instead: a few metres beside it the two junctions would lie on each other, and
+		 *  at it the border would join a junction of the block's own roads, two arterials' crossing as like as not. */
+		bool bOffCorners = false;
+
+		/** A border as it is laid that runs no metre outside the room -- a chord across a corner of the block, from road to
+		 *  road -- is left out, wherever its ends are. */
+		bool bLeaveChords = false;
+
+		/** Whether a border from A to B runs a metre or more outside the room. */
+		bool OutOfRoom(const FVector2D& A, const FVector2D& B) const
+		{
+			const double Length = FVector2D::Distance(A, B);
+			double Out = 0.0;
+			for (const TPair<double, double>& Span : InsideSpans(Inner, A, B - A))
+			{
+				Out += FMath::Max(FMath::Min(Span.Value, 1.0) - FMath::Max(Span.Key, 0.0), 0.0) * Length;
+			}
+			return Out >= 100.0;
+		}
+
+		/** Where a border brought on to the road at a point meets it: as far from the block's nearest corner as the room, along
+		 *  the road, where that corner lies nearer; else there. */
+		FVector2D Meeting(const FVector2D& Point) const
+		{
+			if (!bOffCorners)
+			{
+				return Point;
+			}
+			const FVector2D* Corner = nullptr;
+			double Nearest = Frame->Room;
+			for (const TArray<FVector2D>& Road : Roads)
+			{
+				for (const FVector2D& Each : Road)
+				{
+					const double Distance = FVector2D::Distance(Each, Point);
+					if (Distance < Nearest)
+					{
+						Nearest = Distance;
+						Corner = &Each;
+					}
+				}
+			}
+			if (!Corner || Nearest <= 1.0)
+			{
+				return Point;
+			}
+			FVector2D Unused;
+			return NearestRoad(*Corner + (Point - *Corner).GetSafeNormal() * Frame->Room, Unused);
+		}
+
+		/** The point of the block's roads nearest a point, and the way the road runs there. */
+		FVector2D NearestRoad(const FVector2D& Point, FVector2D& OutWay) const
+		{
+			FVector2D Best = Point;
+			OutWay = FVector2D::ZeroVector;
+			double Nearest = TNumericLimits<double>::Max();
+			for (const TArray<FVector2D>& Road : Roads)
+			{
+				for (int32 Index = 0; Index < Road.Num(); ++Index)
+				{
+					const FVector2D& A = Road[Index];
+					const FVector2D& B = Road[(Index + 1) % Road.Num()];
+					const FVector2D On = NearestOnSegment(A, B, Point);
+					const double Distance = FVector2D::DistSquared(On, Point);
+					if (Distance < Nearest)
+					{
+						Nearest = Distance;
+						Best = On;
+						OutWay = (B - A).GetSafeNormal();
+					}
+				}
+			}
+			return Best;
+		}
+
+		/** A border brought on to the road, from Far to On, meets it more nearly along it than 30 degrees: it would run beside
+		 *  it within the room. */
+		static bool Glances(const FVector2D& Far, const FVector2D& On, const FVector2D& RoadWay)
+		{
+			return FMath::Abs(FVector2D::DotProduct((On - Far).GetSafeNormal(), RoadWay)) > UE_DOUBLE_HALF_SQRT_3;
+		}
+
+		/** A corner within the room, not on the region's outline -- which a border crossing the room to a road ends on. */
+		bool InRoom(const FVector2D& Point) const
+		{
+			return DistanceToOutline(Region->Rings, Point) > 1.0 && DistanceToOutline(Roads, Point) < Frame->Room;
+		}
+
+		/** From a corner, on the way a border runs, to where the block ends. */
+		FVector2D CarriedOn(const FVector2D& From, const FVector2D& Way) const
+		{
+			for (const TPair<double, double>& Span : InsideSpans(Region->Rings, From, Way))
+			{
+				if (Span.Key <= 1.0 && Span.Value > 1.0)
+				{
+					return From + Way * Span.Value;
+				}
+			}
+			return From;
+		}
+
+		/**
+		 * The border drawn from Drawn0 to Drawn1 as it is laid; false where it is left out. An end at a corner within the room
+		 * is carried on the way the border runs to the road; told to (bLeaveGlancing), one that would meet the road more nearly
+		 * along it than 30 degrees would run beside it within the room, and is left out.
+		 */
+		bool Lay(const FVector2D& Drawn0, const FVector2D& Drawn1, FVector2D& OutStart, FVector2D& OutEnd) const
+		{
+			OutStart = Drawn0;
+			OutEnd = Drawn1;
+			const bool bStartInRoom = bOn && InRoom(Drawn0);
+			const bool bEndInRoom = bOn && InRoom(Drawn1);
+			if (!bStartInRoom && !bEndInRoom)
+			{
+				const bool bChord = bOn && bLeaveChords && DistanceToOutline(Region->Rings, Drawn0) <= 1.0 && DistanceToOutline(Region->Rings, Drawn1) <= 1.0;
+				return !bChord || OutOfRoom(Drawn0, Drawn1);
+			}
+			const bool bOutOfRoom = InsideSpans(Inner, Drawn0, Drawn1 - Drawn0).ContainsByPredicate([](const TPair<double, double>& Span)
+			{
+				return FMath::Min(Span.Value, 1.0) > FMath::Max(Span.Key, 0.0);
+			});
+			if (!bOutOfRoom)
+			{
+				return false;
+			}
+			const FVector2D Way = (Drawn1 - Drawn0).GetSafeNormal();
+			OutStart = bStartInRoom ? Meeting(CarriedOn(Drawn0, -Way)) : Drawn0;
+			OutEnd = bEndInRoom ? Meeting(CarriedOn(Drawn1, Way)) : Drawn1;
+			if (!bLeaveGlancing && !bLeaveChords)
+			{
+				return true;
+			}
+			// The way the road runs where each end now meets it.
+			FVector2D StartRoad;
+			FVector2D EndRoad;
+			NearestRoad(OutStart, StartRoad);
+			NearestRoad(OutEnd, EndRoad);
+			const bool bGlances = bLeaveGlancing && ((bStartInRoom && Glances(OutEnd, OutStart, StartRoad)) || (bEndInRoom && Glances(OutStart, OutEnd, EndRoad)));
+			return !bGlances && !(bLeaveChords && !OutOfRoom(OutStart, OutEnd));
+		}
+	};
+
+	/** The room a fill drawing borders keeps by the block's roads, where it keeps it and the frame has any. */
+	FBorderRoom BorderRoomOf(const FDreamCityFillFrame& Frame, const FFillRegion& Region, const bool bKeep)
+	{
+		FBorderRoom Room;
+		Room.bOn = bKeep && Frame.Room > 0;
+		Room.Frame = &Frame;
+		Room.Region = &Region;
+		Room.Roads = { Frame.Polygon };
+		Room.Roads.Append(Frame.Holes);
+		if (!Room.bOn)
+		{
+			return Room;
+		}
+		TArray<DreamCityGeometry::FPolygon> Holes;
+		for (const TArray<FVector2D>& Hole : Frame.Holes)
+		{
+			if (Hole.Num() >= 3)
+			{
+				Holes.Add(DreamCityGeometry::RingPolygon(Hole));
+			}
+		}
+		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Offset(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Frame.Polygon) }, Holes), -Frame.Room))
+		{
+			Room.Inner.Add(Piece.GetOuter().GetVertices());
+			for (const UE::Geometry::FPolygon2d& Hole : Piece.GetHoles())
+			{
+				Room.Inner.Add(Hole.GetVertices());
+			}
+		}
+		return Room;
+	}
+
 	/** A convex polygon, counter-clockwise, whose every edge remembers which site's bisector made it. */
 	struct FLabelledConvex
 	{
@@ -995,80 +1193,22 @@ FDreamCityFillResult FillPatchwork(const FDreamCityFillFrame& Frame, const FDrea
 		}
 	}
 
-	// A road along each border two patches share, where it runs inside the block. Where the patchwork keeps room (Room),
-	// none runs to a corner of three patches within the room a road of the fill needs beside the block's own (Frame.Room):
-	// there the border that would run on to the road is short, and left out, or meets it in a bend. A border ending at such
-	// a corner is carried on, the way it runs, to the block's road; one wholly within that room is left out. Any other
-	// border is laid as it is drawn: one that crosses the room to the road keeps where it meets it.
-	const bool bRoom = Settings.bRoom && Frame.Room > 0;
+	// A road along each border two patches share, where it runs inside the block, keeping room by the block's roads where
+	// the patchwork does (Room, FBorderRoom).
 	const FFillRegion Region = RegionOf(Frame);
-	TArray<TArray<FVector2D>> Roads = { Frame.Polygon };
-	Roads.Append(Frame.Holes);
-	TArray<TArray<FVector2D>> Inner;
-	if (bRoom)
-	{
-		TArray<DreamCityGeometry::FPolygon> Holes;
-		for (const TArray<FVector2D>& Hole : Frame.Holes)
-		{
-			if (Hole.Num() >= 3)
-			{
-				Holes.Add(DreamCityGeometry::RingPolygon(Hole));
-			}
-		}
-		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Offset(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Frame.Polygon) }, Holes), -Frame.Room))
-		{
-			Inner.Add(Piece.GetOuter().GetVertices());
-			for (const UE::Geometry::FPolygon2d& Hole : Piece.GetHoles())
-			{
-				Inner.Add(Hole.GetVertices());
-			}
-		}
-	}
-	// A corner within the room, not on the block's outline -- which a border crossing the room to a road ends on.
-	const auto InRoom = [&Frame, &Region, &Roads](const FVector2D& Point)
-	{
-		return DistanceToOutline(Region.Rings, Point) > 1.0 && DistanceToOutline(Roads, Point) < Frame.Room;
-	};
-	// From a corner, on the way a border runs, to where the block ends.
-	const auto CarriedOn = [&Region](const FVector2D& From, const FVector2D& Way)
-	{
-		for (const TPair<double, double>& Span : InsideSpans(Region.Rings, From, Way))
-		{
-			if (Span.Key <= 1.0 && Span.Value > 1.0)
-			{
-				return From + Way * Span.Value;
-			}
-		}
-		return From;
-	};
+	const FBorderRoom Room = BorderRoomOf(Frame, Region, Settings.bRoom);
 	// Keeping no room, every border is laid as drawn and one shorter than MinRoad left out as it is found; keeping room,
 	// MinRoad counts a border as carried on.
 	const double MinRoad = Settings.MinRoad * Settings.Spacing;
-	ForEachBorder(Region, Lattice, bRoom ? 0.0 : MinRoad, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Drawn0, const FVector2D& Drawn1)
+	ForEachBorder(Region, Lattice, Room.bOn ? 0.0 : MinRoad, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Drawn0, const FVector2D& Drawn1)
 	{
 		if (PatchOf[A] == INDEX_NONE || PatchOf[B] == INDEX_NONE)
 		{
 			return;
 		}
-		FVector2D Start = Drawn0;
-		FVector2D End = Drawn1;
-		const bool bStartInRoom = bRoom && InRoom(Drawn0);
-		const bool bEndInRoom = bRoom && InRoom(Drawn1);
-		if (bStartInRoom || bEndInRoom)
-		{
-			const bool bOutOfRoom = InsideSpans(Inner, Drawn0, Drawn1 - Drawn0).ContainsByPredicate([](const TPair<double, double>& Span)
-			{
-				return FMath::Min(Span.Value, 1.0) > FMath::Max(Span.Key, 0.0);
-			});
-			if (!bOutOfRoom)
-			{
-				return;
-			}
-			const FVector2D Way = (Drawn1 - Drawn0).GetSafeNormal();
-			Start = bStartInRoom ? CarriedOn(Drawn0, -Way) : Drawn0;
-			End = bEndInRoom ? CarriedOn(Drawn1, Way) : Drawn1;
-		}
-		if (bRoom && FVector2D::Distance(Start, End) < MinRoad)
+		FVector2D Start;
+		FVector2D End;
+		if (!Room.Lay(Drawn0, Drawn1, Start, End) || (Room.bOn && FVector2D::Distance(Start, End) < MinRoad))
 		{
 			return;
 		}
@@ -1100,8 +1240,18 @@ FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamC
 		return DreamCity::SeedFor(Frame.Seed, FString::Printf(TEXT("organic/%d/%d"), I, J));
 	});
 
-	// A street along every border between two cells, unless the draw for that border drops it.
-	ForEachBorder(RegionOf(Frame), Lattice, Settings.MinRoad * Settings.Spacing, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Start, const FVector2D& End)
+	// A street along every border between two cells, unless the draw for that border drops it; and none to a corner of three
+	// cells within the room a lane needs beside the block's roads (FBorderRoom), and none wholly within that room. A lane to
+	// such a corner is carried on the way it runs to the road, meeting it as far from the block's corner as the room where
+	// that lies nearer; one that would meet it within 30 degrees of it is left out -- it would run beside it -- and so is a
+	// chord from road to road across a corner of the block, running no metre outside the room.
+	const FFillRegion Region = RegionOf(Frame);
+	FBorderRoom Room = BorderRoomOf(Frame, Region, true);
+	Room.bLeaveGlancing = true;
+	Room.bOffCorners = true;
+	Room.bLeaveChords = true;
+	const double MinRoad = Settings.MinRoad * Settings.Spacing;
+	ForEachBorder(Region, Lattice, Room.bOn ? 0.0 : MinRoad, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Drawn0, const FVector2D& Drawn1)
 	{
 		const FIntPoint& First = Lattice.Indices[A];
 		const FIntPoint& Second = Lattice.Indices[B];
@@ -1110,6 +1260,12 @@ FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamC
 		const FDreamCityId Id = Builder.Build();
 		FDreamCityRandom Random(DreamCity::SeedFor(Frame.Seed, Id));
 		if (Random.Fraction() < Settings.Drop)
+		{
+			return;
+		}
+		FVector2D Start;
+		FVector2D End;
+		if (!Room.Lay(Drawn0, Drawn1, Start, End) || (Room.bOn && FVector2D::Distance(Start, End) < MinRoad))
 		{
 			return;
 		}

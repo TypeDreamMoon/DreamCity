@@ -3,9 +3,9 @@ street pieces 2937 4907854ae96d9ddd
 points 3376 1b43d9284f44df8e
 surfaces 19 49993 5b52b377a5dafab4
 == Medieval
-street pieces 3109 535c4085d012b6e3
-points 3750 d4f7a44480fb372d
-surfaces 17 201171 05083fb0979c5627
+street pieces 2986 77de45a7e7f8a33c
+points 3697 b84413821528482f
+surfaces 17 198441 99a4454724736fce
 == Terraced
 street pieces 40 0449f4812dd364f6
 points 63 780b2a6f438d51d5

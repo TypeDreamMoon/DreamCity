@@ -1,10 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// Where two roads that do not meet lie on each other (DCT5209), a city's build says where each came from: two towns made to
-// lay a fill's road on another's -- an old town's organic lanes on an avenue drawn by hand, and a patchwork's border on the
-// street a patch's grid laid by it. And a fill's roads keep off the street laid round a landmark's ground: a grid's street
-// that ran beside it, the ground cutting into the town's edge, and a patchwork's border that ran beside it, are laid so no
-// more.
+// Where two roads that do not meet lie on each other (DCT5209), a city's build says where each came from: a patchwork's
+// border on the street a patch's grid laid by it, and two avenues drawn by hand side by side. And what fills lay keeps off
+// the roads it runs beside: an old town's organic lanes off the avenues drawn by hand round it, and a fill's roads off the
+// street laid round a landmark's ground -- a grid's street that ran beside it, the ground cutting into the town's edge, and
+// a patchwork's border that ran beside it, are laid so no more.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
@@ -16,9 +16,9 @@ namespace DreamCityOverlapOriginTests
 {
 	/**
 	 * An old town of lanes an organic fill lays between roads drawn by hand -- a curved ring, two avenues and a wavy street
-	 * by the river -- which ends some of them in the West avenue's carriageway, and some on the faces of junctions they do
-	 * not end at: the fill lays a lane along every border of its cells and drops some, and a lane's end left so near the
-	 * avenue is no junction.
+	 * by the river -- which ended some of them in the West avenue's carriageway, and some on the faces of junctions they did
+	 * not end at: the fill lays a lane along every border of its cells and drops some, and a corner of its cells within the
+	 * room a lane needs beside an avenue left the lanes there ending a few metres off it.
 	 */
 	const TCHAR* const OldTown = TEXT(R"DCT(city OldTown(Seed = 2)
 {
@@ -98,6 +98,18 @@ namespace DreamCityOverlapOriginTests
 }
 )DCT");
 
+	/** Two avenues drawn by hand 6 m apart, their carriageways 14 m wide: nothing a fill lays is there to leave out. */
+	const TCHAR* const HandTown = TEXT(R"DCT(city HandTown(Seed = 5)
+{
+    Boundary = rect(Size = (300m, 200m), Center = (0m, 0m));
+    network {
+        North = line((-150m, 3m), (150m, 3m), Class = Avenue);
+        South = line((-150m, -3m), (150m, -3m), Class = Avenue);
+        class Avenue { Width = 14m; Sidewalk = 4m; Priority = 3; Corner = 7m; Crossing = 3m; }
+    }
+}
+)DCT");
+
 	/** A quarter laid out as a patchwork of small patches, and a tower in it: some seeds lay a border beside the street round
 	 *  the tower's ground, nearer than two of the patchwork's roads need. */
 	const TCHAR* const RingTown = TEXT(R"DCT(city RingTown(Seed = {Seed})
@@ -147,10 +159,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOverlapOriginTest, "DreamCity.City.AR
 bool FDreamCityOverlapOriginTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamCityOverlapOriginTests;
-	// Each road a DCT5209 names is said where it came from: in the old town the West avenue, drawn on its sixth line, and a
-	// lane its organic fill ended in it, and a junction's roads; in the patch town a border of the district's patchwork and a
-	// street its homes patch's grid laid.
-	const TArray<FString> Old = OverlapsOf(*this, TEXT("the old town"), OldTown);
+	// Each road a DCT5209 names is said where it came from: in the patch town a border of the district's patchwork and a
+	// street its homes patch's grid laid, and a junction's roads; in the hand town the two avenues, each by its name and the
+	// line it is drawn on.
+	const TArray<FString> Hand = OverlapsOf(*this, TEXT("the hand town"), HandTown);
 	const TArray<FString> Patch = OverlapsOf(*this, TEXT("the patch town"), PatchTown);
 	const auto Any = [](const TArray<FString>& Messages, const TArray<const TCHAR*>& Parts)
 	{
@@ -159,15 +171,14 @@ bool FDreamCityOverlapOriginTest::RunTest(const FString& Parameters)
 			return !Parts.ContainsByPredicate([&Message](const TCHAR* Part) { return !Message.Contains(Part); });
 		});
 	};
-	TestTrue(TEXT("the West avenue, drawn on line 6, and the old town's lane"), Any(Old, { TEXT("a road of class Arterial drawn as West (line 6)"),
-		TEXT("a road of class Lane laid by district OldTown's organic fill") }));
-	TestTrue(TEXT("a junction's roads, the old town's lanes among them"), Any(Old, { TEXT(" The junction's roads: "),
-		TEXT("a road of class Lane laid by district OldTown's organic fill") }));
 	TestTrue(TEXT("the patchwork's border, and the homes patch's grid street"), Any(Patch, { TEXT("a road of class Collector laid by district Quarter's patchwork fill"),
 		TEXT("a road of class Local laid by patch Homes of Quarter's grid fill") }));
-	TArray<FString> Every = Old;
+	TestTrue(TEXT("a junction's roads, the patch town's among them"), Any(Patch, { TEXT(" The junction's roads: "), TEXT("laid by district Quarter's patchwork fill") }));
+	TestTrue(TEXT("the two avenues, each drawn on its line"), Any(Hand, { TEXT("a road of class Avenue drawn as North (line 5)"),
+		TEXT("a road of class Avenue drawn as South (line 6)") }));
+	TArray<FString> Every = Hand;
 	Every.Append(Patch);
-	TestTrue(TEXT("each town says some"), !Old.IsEmpty() && !Patch.IsEmpty());
+	TestTrue(TEXT("each town says some"), !Hand.IsEmpty() && !Patch.IsEmpty());
 	for (const FString& Message : Every)
 	{
 		TestTrue(FString::Printf(TEXT("where both came from: %s"), *Message), (Message.Contains(TEXT(" The one is ")) && Message.Contains(TEXT("; the other is ")))
@@ -195,6 +206,22 @@ bool FDreamCityKeepOffTheRingTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestEqual(TEXT("no road of the ring town lies on the street round the tower's ground"), Beside, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOldTownRoomTest, "DreamCity.City.AnOldTownsLanesKeepTheRoomTheyNeedBesideItsAvenues",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOldTownRoomTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityOverlapOriginTests;
+	// The old town's lanes keep the room a lane needs beside the avenues, the ring and the riverside street round them: none
+	// ends in the West avenue's carriageway, nor lies on a junction's face there, as nine did. Four are left, all by the East
+	// avenue: two lanes a corner of their cells was left 7 m off it, carried on, cross at the corner, and what they cross round
+	// is taken away, leaving them ending there -- held at no more, to come down.
+	const TArray<FString> Said = OverlapsOf(*this, TEXT("the old town"), OldTown);
+	TestTrue(FString::Printf(TEXT("the old town says no more than four (%d)"), Said.Num()), Said.Num() <= 4);
+	TestFalse(TEXT("none by the West avenue"), Said.ContainsByPredicate([](const FString& Message) { return Message.Contains(TEXT("drawn as West")); }));
 	return true;
 }
 

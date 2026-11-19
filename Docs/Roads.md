@@ -202,7 +202,9 @@ whose ground cuts into the block's edge, and a patchwork's border or an organic 
 The medieval town said four, all of one kind: its lanes met three at a time a hand's breadth beside the West road and the
 East, the third a stub of a metre or two on to the road, and `JunctionSpacing` left the stub out as a side street
 crowding the next junction -- the lanes it joined left ending in the road's carriageway. `JunctionSpacing` draws such a
-stub in now, its far corner brought on to the road (`Layout.md`), and the town says none.
+stub in now, its far corner brought on to the road (`Layout.md`), and the town says none. Its organic lanes keep the room
+they need beside its roads now as well (`Fills.md`, Organic), no corner of their cells left a few metres off a road; it says
+none still, its blocks by its roads cut anew.
 
 ## A road's surface -- `BuildRoadSurface`
 
