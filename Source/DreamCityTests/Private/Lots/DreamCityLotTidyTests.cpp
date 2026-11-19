@@ -133,6 +133,17 @@ bool FDreamCityLotTidyWideEnoughTest::RunTest(const FString& Parameters)
 	Rules.MinWidth = 520.0;
 	TestFalse(TEXT("a lot under MinWidth gives no land"), DreamCityLotTidy::Regularise(Narrow, Rules, NoStreet));
 	TestEqual(TEXT("and keeps every corner"), Narrow[0].Ring.Num(), 8);
+
+	// A lot 10 m by 4.9 m, the lot beside it hooked over its top 1.9 m: cut from corner to corner, the lot's square corner
+	// would go 1.77 m deep and leave it 4.9 m wide -- but it is no notch of the lot's, only of the hook's, and a square corner
+	// the lot keeps.
+	TArray<FLot> Corner;
+	Corner.Add(MakeLot(TEXT("Square"), { FVector2D(0, 0), FVector2D(1000, 0), FVector2D(1000, 490), FVector2D(810, 490), FVector2D(0, 490) }));
+	Corner.Add(MakeLot(TEXT("Hooked"), { FVector2D(1000, 0), FVector2D(2000, 0), FVector2D(2000, 560), FVector2D(810, 560), FVector2D(810, 490), FVector2D(1000, 490) }));
+	Rules.MinWidth = 400.0;
+	DreamCityLotTidy::Regularise(Corner, Rules, NoStreet);
+	TestTrue(TEXT("the lot keeps its square corner"), HasCorner(Corner[0], FVector2D(1000, 490)) && HasCorner(Corner[0], FVector2D(1000, 0)));
+	TestEqual(TEXT("and its land"), RingArea(Corner[0].Ring), 1000.0 * 490.0, 1.0);
 	return true;
 }
 

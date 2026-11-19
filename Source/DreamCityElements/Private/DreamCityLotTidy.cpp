@@ -26,6 +26,10 @@ namespace DreamCityLotTidy
 		 *  squared. */
 		constexpr double BayAreaInNotches = 6.0;
 
+		/** A corner of a lot that turns less than this, degrees, is hardly a corner: a short wall between two that turn more,
+		 *  into the lot at one, is a notch's. */
+		constexpr double NotchTurn = 5.0;
+
 		/** Whether two segments cross each other, at a point that is an end of neither. */
 		bool Crosses(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D)
 		{
@@ -514,25 +518,54 @@ namespace DreamCityLotTidy
 						{
 							continue;
 						}
-						// A lot just wide enough does not give up land that would make it thin: where it is less than the fold's
-						// depth over MinWidth wide, as the fold leaves it. The step is as often at its wide end, or beside its
-						// narrowest, as across it.
+						// A lot just wide enough does not give up land that would make it thin. One less wide than MinWidth and the
+						// fold's depth gives land up only to fold away a notch of its own -- a wall shorter than the notch size that
+						// turns at both ends, into the lot at one -- and only where it is still MinWidth wide as the fold leaves it:
+						// the notch is as often at its wide end, or beside its narrowest, as across it. A square corner it keeps.
 						if (Rules.MinWidth > 0 && WidthOf(Giving) < Rules.MinWidth + Deviation)
 						{
+							const auto IsFolded = [&Chain, From, To](const int32 Corner)
+							{
+								for (int32 Step = From + 1; Step < To; ++Step)
+								{
+									if (Chain.Corners[Step] == Corner)
+									{
+										return true;
+									}
+								}
+								return false;
+							};
+							// Whether the fold takes away a notch of the lot's.
+							const auto FoldsNotchOf = [&Mesh, &Rules, &IsFolded](const int32 Region)
+							{
+								const TArray<int32>& Ids = Mesh.Regions[Region].Ring;
+								TArray<FVector2D> Ring;
+								for (const int32 Corner : Ids)
+								{
+									Ring.Add(Mesh.Points[Corner]);
+								}
+								for (int32 At = 0; At < Ids.Num(); ++At)
+								{
+									const int32 Next = (At + 1) % Ids.Num();
+									const double TurnAt = 180.0 - CornerAngle(Ring, At);
+									const double TurnNext = 180.0 - CornerAngle(Ring, Next);
+									if ((IsFolded(Ids[At]) || IsFolded(Ids[Next])) && FVector2D::Distance(Ring[At], Ring[Next]) < Rules.Notch
+										&& FMath::Abs(TurnAt) >= NotchTurn && FMath::Abs(TurnNext) >= NotchTurn && (TurnAt < 0 || TurnNext < 0))
+									{
+										return true;
+									}
+								}
+								return false;
+							};
 							TArray<FVector2D> Left;
 							for (const int32 Corner : Mesh.Regions[Giving].Ring)
 							{
-								bool bFolded = false;
-								for (int32 Step = From + 1; Step < To && !bFolded; ++Step)
-								{
-									bFolded = Chain.Corners[Step] == Corner;
-								}
-								if (!bFolded)
+								if (!IsFolded(Corner))
 								{
 									Left.Add(Mesh.Points[Corner]);
 								}
 							}
-							if (DreamCity::FootprintWidth(Left) < Rules.MinWidth)
+							if (!FoldsNotchOf(Giving) || DreamCity::FootprintWidth(Left) < Rules.MinWidth)
 							{
 								continue;
 							}
