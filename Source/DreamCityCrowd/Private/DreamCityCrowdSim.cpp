@@ -32,8 +32,9 @@ namespace DreamCityCrowdSimPrivate
 	/** How near the end of their edge someone asks whether they may cross the road next, cm. */
 	constexpr double AskAt = 300.0;
 
-	/** A crossing's place, for the traffic to keep clear of, reaches this far beyond its edges, cm. */
-	constexpr double Spill = 50.0;
+	/** A crossing's place, for the traffic to keep clear of, reaches this far beyond its edges, cm: as far as the traffic keeps
+	 *  clear of it to stop. */
+	constexpr double Spill = FDreamCityCrossings::Spill;
 
 	/** How long a driver takes to start braking, s. */
 	constexpr double Reaction = 0.5;

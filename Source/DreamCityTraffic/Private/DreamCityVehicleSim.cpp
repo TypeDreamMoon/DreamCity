@@ -3,6 +3,7 @@
 #include "DreamCityVehicleSim.h"
 
 #include "Async/ParallelFor.h"
+#include "DreamCityCrossings.h"
 #include "DreamCityLaneGraph.h"
 
 namespace DreamCityVehicleSimPrivate
@@ -46,6 +47,12 @@ namespace DreamCityVehicleSimPrivate
 
 	/** How far ahead in time the speed a body is told to go is, s. */
 	constexpr double CommandAhead = 1.0;
+
+	/** A place to keep clear: what is ahead past it slower than this stands, for one waiting short of it, cm/s; one waits this
+	 *  far short of it, cm; and the place that begins where a track does begins no further along it than this, cm. */
+	constexpr double KeepClearSpeed = 200.0;
+	constexpr double KeepClearShort = 100.0;
+	constexpr double KeepClearAtStart = 100.0;
 
 	/** How much more often traffic goes on straight than it turns, and how rarely it turns back. */
 	double Tendency(const EDreamCityTurn Turn)
@@ -882,7 +889,13 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 				const TConstArrayView<int32> Onto = Graph->NextOf(Vehicle.NextMovement);
 				if (!Onto.IsEmpty() && !Graph->GetTrack(Onto[0]).bLeaves)
 				{
+					// Behind whoever is on the way out, room past the place to keep clear where it begins -- its crossing -- for it not
+					// to stand on it. An empty way out it drives on along, however short.
 					double Room = FreeAtStart(Onto[0]);
+					if (const TPair<int32, int32>* OnIt = Ranges.Find(Onto[0]); OnIt && OnIt->Value > 0)
+					{
+						Room -= ClearAtStart(Onto[0]);
+					}
 					for (const int32 Into : Graph->PreviousOf(Onto[0]))
 					{
 						if (const TPair<int32, int32>* Inside = Ranges.Find(Into))
@@ -905,6 +918,37 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 	else if (bFront)
 	{
 		Joining(Vehicle.Place.Track, ToEnd);
+	}
+
+	// Where what it must stop for stands too near past a place to keep clear -- a crossing -- for it to get over the place: it
+	// waits short of it, rather than stand on it. Moving on, what is ahead takes it over.
+	if (Best.Gap < TNumericLimits<double>::Max() && Best.Speed < DreamCityVehicleSimPrivate::KeepClearSpeed && !KeepClear.IsEmpty())
+	{
+		TArray<int32, TInlineAllocator<4>> Way;
+		WayOf(Vehicle, Way);
+		double Short = TNumericLimits<double>::Max();
+		double Offset = -Here;
+		for (int32 Index = 0; Index < Way.Num() && Offset < Best.Gap; ++Index)
+		{
+			if (const TArray<TPair<double, double>>* On = KeepClear.Find(Way[Index]))
+			{
+				for (const TPair<double, double>& Span : *On)
+				{
+					const double From = Offset + Span.Key;
+					const double To = Offset + Span.Value;
+					// Ahead of its front, and it would stand on it: its front past where the place begins, its back short of its end.
+					if (From > 0.0 && Best.Gap > From && Best.Gap - Length < To)
+					{
+						Short = FMath::Min(Short, From);
+					}
+				}
+			}
+			Offset += Graph->GetTrack(Way[Index]).Length;
+		}
+		if (Short < TNumericLimits<double>::Max())
+		{
+			Consider(FMath::Max(Short - DreamCityVehicleSimPrivate::KeepClearShort, 0.0), 0.0);
+		}
 	}
 	return Best;
 }
@@ -1446,6 +1490,35 @@ void FDreamCityVehicleSim::SetObstacles(TArray<FDreamCityObstacle> InObstacles)
 	{
 		On.Value.Sort([](const FDreamCityObstacle& A, const FDreamCityObstacle& B) { return A.Distance > B.Distance; });
 	}
+}
+
+void FDreamCityVehicleSim::SetKeepClear(const TConstArrayView<FDreamCityTrackSpan> Spans)
+{
+	KeepClear.Reset();
+	for (const FDreamCityTrackSpan& Span : Spans)
+	{
+		if (Graph->GetTracks().IsValidIndex(Span.Track) && Span.To > Span.From)
+		{
+			KeepClear.FindOrAdd(Span.Track).Emplace(Span.From, Span.To);
+		}
+	}
+	for (TPair<int32, TArray<TPair<double, double>>>& On : KeepClear)
+	{
+		On.Value.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
+	}
+}
+
+double FDreamCityVehicleSim::ClearAtStart(const int32 Track) const
+{
+	double Reach = 0.0;
+	if (const TArray<TPair<double, double>>* On = KeepClear.Find(Track))
+	{
+		for (const TPair<double, double>& Span : *On)
+		{
+			Reach = Span.Key <= DreamCityVehicleSimPrivate::KeepClearAtStart ? FMath::Max(Reach, Span.Value) : Reach;
+		}
+	}
+	return Reach;
 }
 
 void FDreamCityVehicleSim::WayOf(const FDreamCityVehicle& Vehicle, TArray<int32, TInlineAllocator<4>>& OutTracks) const

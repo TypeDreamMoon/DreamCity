@@ -10,6 +10,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
+#include "DreamCityCrossings.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNight.h"
 #include "DreamCityRandom.h"
@@ -515,6 +516,11 @@ bool UDreamCityTrafficComponent::Prepare()
 	PaintSeed = DreamCity::SeedFor(TrafficSeed, TEXT("paint"));
 	Sim = MakeUnique<FDreamCityVehicleSim>(Graphs.Lanes.ToSharedRef(), MoveTemp(Limits), MoveTemp(Kinds), MakeSettings(*Data), TrafficSeed, MoveTemp(Controlled),
 		MoveTemp(LaneRules), Data->JunctionControls);
+	// The crossings' places, kept clear for their people, whether a crowd walks them or not.
+	if (Graphs.Crossings && Graphs.Walks)
+	{
+		Sim->SetKeepClear(Graphs.Crossings->KeepClear(*Graphs.Walks));
+	}
 	// The lines' buses and trams, there before any car is.
 	PlaceLines(*Data, LineKinds);
 

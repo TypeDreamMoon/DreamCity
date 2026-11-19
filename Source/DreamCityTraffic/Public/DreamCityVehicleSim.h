@@ -11,6 +11,7 @@
 #include "DreamCityTrafficPolicy.h"
 
 class FDreamCityLaneGraph;
+struct FDreamCityTrackSpan;
 
 // The city's traffic as numbers: each vehicle a place on a track and a speed, moved a fixed step at a time. Nothing here
 // draws, collides or loads anything, so it runs the same in a test as in a game, the same every time for the same seed and
@@ -308,6 +309,13 @@ public:
 	/** What is in the lanes besides the traffic's vehicles, until told again. */
 	void SetObstacles(TArray<FDreamCityObstacle> InObstacles);
 
+	/**
+	 * The places no vehicle stops on, until told again: the crossings' (FDreamCityCrossings::KeepClear), for their people. One
+	 * whose way ahead stands too near past such a place for it to get over it waits short of it rather than stand on it; and
+	 * goes into a junction only with room for it past the one where its way out begins.
+	 */
+	void SetKeepClear(TConstArrayView<FDreamCityTrackSpan> Spans);
+
 	const TDreamCityAgentPool<FDreamCityVehicle>& GetVehicles() const
 	{
 		return Vehicles;
@@ -458,6 +466,9 @@ private:
 	/** The obstacles on a track, front first. */
 	TConstArrayView<FDreamCityObstacle> ObstaclesOn(int32 Track) const;
 
+	/** How far along a track the place to keep clear where it begins reaches, cm: 0 where none begins there. */
+	double ClearAtStart(int32 Track) const;
+
 	/** The tracks a vehicle's way goes along from its place: its track, the movement it takes, the lane that joins. */
 	void WayOf(const FDreamCityVehicle& Vehicle, TArray<int32, TInlineAllocator<4>>& OutTracks) const;
 
@@ -515,6 +526,9 @@ private:
 
 	/** The obstacles, by track, front first. */
 	TMap<int32, TArray<FDreamCityObstacle>> Obstacles;
+
+	/** The places to keep clear, by track, nearest its start first: from and to, cm along it. */
+	TMap<int32, TArray<TPair<double, double>>> KeepClear;
 
 	/** Where vehicles moving over still are, half in the lane they left, by track, front first: made with the step's order. */
 	TMap<int32, TArray<FDreamCityObstacle>> Ghosts;

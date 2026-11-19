@@ -90,6 +90,8 @@ namespace DreamCityCrowdSimTests
 			if (bTraffic)
 			{
 				Traffic.Emplace(Graphs.Lanes.ToSharedRef(), TArray<double>(), TArray<FDreamCityVehicleKind>(), TrafficSettings(), Seed);
+				// The crossings' places kept clear, as the traffic of a city keeps them.
+				Traffic->SetKeepClear(Graphs.Crossings->KeepClear(*Graphs.Walks));
 			}
 		}
 

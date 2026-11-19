@@ -121,3 +121,21 @@ const FDreamCityCrossing* FDreamCityCrossings::Find(const int32 Edge) const
 {
 	return OfEdge.IsValidIndex(Edge) && OfEdge[Edge] != INDEX_NONE ? &Crossings[OfEdge[Edge]] : nullptr;
 }
+
+TArray<FDreamCityTrackSpan> FDreamCityCrossings::KeepClear(const FDreamCityWalkGraph& Walks) const
+{
+	TArray<FDreamCityTrackSpan> Out;
+	for (const FDreamCityCrossing& Crossing : Crossings)
+	{
+		if (Crossing.Node == INDEX_NONE || !Walks.GetEdges().IsValidIndex(Crossing.Edge))
+		{
+			continue;
+		}
+		const double Half = Walks.GetEdges()[Crossing.Edge].Width * 0.5 + Spill;
+		for (const FDreamCityConflict& Conflict : Crossing.Conflicts)
+		{
+			Out.Add({ Conflict.Track, Conflict.AlongTrack - Half, Conflict.AlongTrack + Half });
+		}
+	}
+	return Out;
+}

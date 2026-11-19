@@ -7,6 +7,7 @@
 // driving off the edge of the city is gone; and a policy chooses which way vehicles turn, the traffic's own back once it is
 // taken away.
 
+#include "DreamCityCrossings.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityVehicleSim.h"
 #include "Fixtures/DreamCityAgentFixture.h"
@@ -415,6 +416,124 @@ bool FDreamCityVehicleSimObstacleTest::RunTest(const FString& Parameters)
 	}
 	const FDreamCityVehicle* Going = Sim.GetVehicles().Find(Vehicle);
 	TestTrue(TEXT("once it is gone, the vehicle goes on"), Going && (Going->Place.Track != Lane || Going->Place.Distance > Halfway));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimKeepClearTest, "DreamCity.Traffic.Sim.AVehicleWaitsShortOfACrossingRatherThanStandOnIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleSimKeepClearTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityVehicleSim Sim(GraphOf(Layout), {}, {}, Settings(), 5);
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	int32 Lane = 0;
+	for (int32 Track = 1; Track < Graph.NumLanes(); ++Track)
+	{
+		Lane = Graph.GetTrack(Track).Length > Graph.GetTrack(Lane).Length ? Track : Lane;
+	}
+	// A crossing over the longest lane 50 m along it, and a vehicle standing just past it: too near past it for one coming up
+	// behind to stand behind it and clear the crossing.
+	const TArray<FDreamCityTrackSpan> Crossing = { { Lane, 5000.0, 5400.0 } };
+	Sim.SetKeepClear(Crossing);
+	const FDreamCityAgentHandle Stood = Sim.Add(Lane, 6000.0, 0.0);
+	Sim.SetExternal(Stood, true);
+	const FDreamCityAgentHandle Behind = Sim.Add(Lane, 800.0, 0.0);
+	const double Length = Sim.GetKinds()[0].Length;
+	bool bOnIt = false;
+	for (int32 Round = 0; Round < 30 * 30; ++Round)
+	{
+		Sim.Step(Step, {});
+		const FDreamCityVehicle* Vehicle = Sim.GetVehicles().Find(Behind);
+		bOnIt |= Vehicle && Vehicle->Speed < 10.0 && Vehicle->Place.Distance > 5000.0 && Vehicle->Place.Distance - Length < 5400.0;
+	}
+	const FDreamCityVehicle* Waiting = Sim.GetVehicles().Find(Behind);
+	if (!TestNotNull(TEXT("the vehicle behind"), Waiting))
+	{
+		return true;
+	}
+	TestTrue(FString::Printf(TEXT("it waits short of the crossing: its front %.0f cm short of it"), 5000.0 - Waiting->Place.Distance),
+		Waiting->Place.Track == Lane && Waiting->Place.Distance <= 5000.0 && Waiting->Place.Distance > 5000.0 - 1000.0 && Waiting->Speed < 10.0);
+	TestFalse(TEXT("and never stood on it"), bOnIt);
+
+	// The one in front gone on: it goes over the crossing, to stand behind it past it.
+	Sim.Advance(Stood, 3000.0, 0.0);
+	for (int32 Round = 0; Round < 30 * 20; ++Round)
+	{
+		Sim.Step(Step, {});
+	}
+	const FDreamCityVehicle* Over = Sim.GetVehicles().Find(Behind);
+	TestTrue(TEXT("with room past it, it goes over"), Over && Over->Place.Track == Lane && Over->Place.Distance - Length > 5400.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimKeepClearOutTest, "DreamCity.Traffic.Sim.AVehicleGoesIntoAJunctionOnlyWithRoomPastTheCrossingOnItsWayOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleSimKeepClearOutTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityVehicleSim Sim(GraphOf(Layout), {}, {}, Settings(), 6);
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	// A lane to a junction with lights, a way through it, and the long lane it leads out onto.
+	int32 Lane = INDEX_NONE;
+	int32 Movement = INDEX_NONE;
+	int32 Out = INDEX_NONE;
+	for (int32 Track = 0; Track < Graph.NumLanes() && Lane == INDEX_NONE; ++Track)
+	{
+		const FDreamCityTrack& In = Graph.GetTrack(Track);
+		if (In.bLeaves || In.StopAt < 0.0 || In.Length < 3000.0)
+		{
+			continue;
+		}
+		for (const int32 Through : Graph.NextOf(Track))
+		{
+			const TConstArrayView<int32> Onto = Graph.NextOf(Through);
+			if (!Onto.IsEmpty() && !Graph.GetTrack(Onto[0]).bLeaves && Graph.GetTrack(Onto[0]).Length > 4000.0 && Graph.GetTrack(Onto[0]).Node != In.Node)
+			{
+				Lane = Track;
+				Movement = Through;
+				Out = Onto[0];
+				break;
+			}
+		}
+	}
+	if (!TestTrue(TEXT("a lane, a way through a junction with lights, and the lane out"), Lane != INDEX_NONE))
+	{
+		return true;
+	}
+	// The crossing where the way out begins, and a vehicle standing on the way out with room behind it for one more, but not
+	// past the crossing.
+	const TArray<FDreamCityTrackSpan> Crossing = { { Out, -50.0, 350.0 } };
+	Sim.SetKeepClear(Crossing);
+	const double Length = Sim.GetKinds()[0].Length;
+	const FDreamCityAgentHandle Stood = Sim.Add(Out, 800.0 + Length, 0.0);
+	Sim.SetExternal(Stood, true);
+	const double Line = Graph.GetTrack(Lane).StopAt;
+	const FDreamCityAgentHandle Coming = Sim.Add(Lane, Line - 300.0, 0.0);
+	TestTrue(TEXT("sent through the junction onto the way out"), Sim.SetWay(Coming, { Lane, Movement, Out }, 6000.0));
+	bool bGreen = false;
+	bool bInto = false;
+	for (int32 Round = 0; Round < 30 * 120; ++Round)
+	{
+		Sim.Step(Step, {});
+		const FDreamCityVehicle* Vehicle = Sim.GetVehicles().Find(Coming);
+		bGreen |= Vehicle && Vehicle->Place.Track == Lane && Sim.SignalOf(Movement) == EDreamCitySignal::Green;
+		bInto |= Vehicle && Vehicle->Place.Track != Lane;
+	}
+	TestTrue(TEXT("its light went green while it waited"), bGreen);
+	TestFalse(TEXT("but it never went into the junction: past the crossing on the way out there was no room for it"), bInto);
+
+	// The one on the way out gone on: on its next green, it goes.
+	Sim.Advance(Stood, 3000.0, 0.0);
+	bool bWent = false;
+	for (int32 Round = 0; Round < 30 * 120 && !bWent; ++Round)
+	{
+		Sim.Step(Step, {});
+		const FDreamCityVehicle* Vehicle = Sim.GetVehicles().Find(Coming);
+		bWent = Vehicle && Vehicle->Place.Track != Lane;
+	}
+	TestTrue(TEXT("with room past the crossing, it goes"), bWent);
 	return true;
 }
 
