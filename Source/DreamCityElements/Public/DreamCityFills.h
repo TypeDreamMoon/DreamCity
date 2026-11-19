@@ -89,6 +89,11 @@ struct FDreamCityFillFrame
 	 *  with it, so the street along an obstacle there runs on to the block's road instead. */
 	double Room = 0;
 
+	/** How far a road of the fill reaches out from its middle -- its half width and sidewalk -- cm. A street laid along an
+	 *  obstacle is of the fill's class, so the fill's other roads keep twice this off its middle where they run beside it
+	 *  (DreamCity::MeetObstacles). None, and they are left as the fill laid them. */
+	double Reach = 0;
+
 	/** The block's anchor node and the direction of its axis. */
 	FVector2D Anchor = FVector2D::ZeroVector;
 	FVector2D Axis = FVector2D(1, 0);

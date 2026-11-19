@@ -231,14 +231,16 @@ bool FDreamCityLotQualityCeilingTest::RunTest(const FString& Parameters)
 	};
 	// The island has one more notched than the 7 it had while its patchwork's borders met by its arterials in bends: carried
 	// on to the road now, they cut its patches otherwise, and of the lots in them 7 are notched anew and 6 no longer, each new
-	// notch a lot's own side or back of 0.08 to 1.96 m inside it.
+	// notch a lot's own side or back of 0.08 to 1.96 m inside it. And one more than that since its business grid keeps off
+	// the street round the tower, whose ground cuts into its block's edge: the blocks round the tower, and two of the
+	// harbour's beside them, are cut anew, and their new notches are each a lot's own short side of 0.03 to 1.5 m inside it.
 	// The medieval town has three more notched than the 34 it had while JunctionSpacing left its fills' short side streets out:
 	// drawn in to their corners now, seven of its blocks are cut anew, and their new notches are each a lot's own short
 	// side of 0.1 to 1.8 m inside it, 17 to 140 m from the nearest junction drawn in and none at a corner of one. With the
 	// side streets left out as before it has 34 again.
 	const FBar Bars[] = {
 		{ TEXT("the test town"), 0, 3, 1, 0.454 },
-		{ TEXT("@dreamcity/cities/Island"), 0, 8, 0, 0.600 },
+		{ TEXT("@dreamcity/cities/Island"), 0, 9, 0, 0.600 },
 		{ TEXT("@dreamcity/cities/Medieval"), 1, 37, 0, 0.864 } };
 	for (const FBar& Bar : Bars)
 	{

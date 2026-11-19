@@ -192,11 +192,12 @@ out.
 
 The island said seven while its patchwork's borders met 8 m off arterial B's middle -- the border that would run on to B
 shorter than `MinRoad` and left out, the two left meeting in a bend, its face on B and B on the collectors -- and ran a
-border 12 m inside A, a strip the business grid laid streets in. Its patchwork keeps room by its roads now, as
-every patchwork does unless told `Room = false`, carrying such a border on to the road (`Fills.md`, Patchwork), and those went, and so did a collector lying
-on a junction's face by B's crossing with A. So did the street
-laid round the business district's tower running 4 to 5.5 m beside a street of the grid: the patches cut otherwise, the
-grid falls otherwise there, not mended -- a grid's street may still run so beside one laid round a landmark.
+border 12 m inside A, a strip the business grid laid streets in. Its patchwork keeps room by its roads now, as every
+patchwork does unless told `Room = false`, carrying such a border on to the road (`Fills.md`, Patchwork), and those went,
+and so did a collector lying on a junction's face by B's crossing with A. So did the street laid round the business
+district's tower running 4 to 5.5 m beside a street of the grid, then only because the patches cut otherwise. A fill's
+roads keep off the street laid round a landmark's ground now (`Fills.md`, `MeetObstacles`): a grid's street beside one
+whose ground cuts into the block's edge, and a patchwork's border or an organic lane passing one, are laid so no more.
 
 The medieval town said four, all of one kind: its lanes met three at a time a hand's breadth beside the West road and the
 East, the third a stub of a metre or two on to the road, and `JunctionSpacing` left the stub out as a side street

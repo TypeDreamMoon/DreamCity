@@ -42,6 +42,15 @@ namespace DreamCityFillObstacleTests
 		return Out;
 	}
 
+	FDreamCityFillRoad Road(const uint64 Id, const TArray<FVector2D>& Points)
+	{
+		FDreamCityFillRoad Out;
+		Out.ParentEdge = FDreamCityId(EDreamCityIdKind::Edge, Id);
+		Out.Class = TEXT("Local");
+		Out.Points = Points;
+		return Out;
+	}
+
 	double ToSegment(const FVector2D& Point, const FVector2D& A, const FVector2D& B)
 	{
 		const FVector2D Along = B - A;
@@ -439,6 +448,121 @@ bool FDreamCityFillFootWayTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("the grid lays streets"), Laid > 10);
 	TestEqual(TEXT("none of them meets the steps"), OnTheSteps, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillEdgeGroundTest, "DreamCity.Fills.Obstacles.AGridKeepsOffAGroundCuttingIntoItsBlocksEdgeAsOffOneInIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillEdgeGroundTest::RunTest(const FString& Parameters)
+{
+	// A ground 10 m east of a street of a grid 60 m square, once 10 m in from the block's east edge and once cutting into it:
+	// either way the grid lays none of that street beside it, nearer than half its spacing -- the street along the ground is
+	// the street nearest it -- though a ground cutting into the edge leaves the block one ring, as if it held nothing.
+	FDreamCityGridSettings Settings;
+	Settings.Cell = FVector2D(6000, 6000);
+	Settings.Class = TEXT("Local");
+	const auto BesideIt = [&Settings](const TArray<FVector2D>& Ground)
+	{
+		FDreamCityFillFrame Frame = Block();
+		Frame.Obstacles.Add(Obstacle(Ground, true));
+		int32 Count = 0;
+		for (const FDreamCityFillRoad& Road : FillGrid(Frame, Settings).Roads)
+		{
+			for (int32 Index = 0; Index + 1 < Road.Points.Num(); ++Index)
+			{
+				const FVector2D& A = Road.Points[Index];
+				const FVector2D& B = Road.Points[Index + 1];
+				const bool bAlong = FMath::Abs(A.X - B.X) < 1.0 && A.X > Ground[0].X - 3000.0 && A.X < Ground[0].X;
+				Count += bAlong && FMath::Max(A.Y, B.Y) > Ground[0].Y && FMath::Min(A.Y, B.Y) < Ground[2].Y ? 1 : 0;
+			}
+		}
+		return Count;
+	};
+	TestEqual(TEXT("a ground in the block: none of the street beside it"), BesideIt(Box(FVector2D(25000, 8000), FVector2D(29000, 14000))), 0);
+	TestEqual(TEXT("a ground cutting into the block's edge: none either"), BesideIt(Box(FVector2D(25000, 8000), FVector2D(32000, 14000))), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillBesideTest, "DreamCity.Fills.Obstacles.ARoadRunningBesideTheStreetRoundAGroundIsTakenOutThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillBesideTest::RunTest(const FString& Parameters)
+{
+	// A ground 60 m square in the block with a frontage, which a road crosses to; a second the fill's roads do not reach.
+	// The fill's roads reach 6 m from their middles, so they keep 12 m off the street to be laid round the first.
+	const TArray<FVector2D> Ground = Box(FVector2D(10000, 8000), FVector2D(16000, 14000));
+	const TArray<FVector2D> Unreached = Box(FVector2D(2000, 18000), FVector2D(6000, 22000));
+	FDreamCityFillFrame Frame = Block();
+	Frame.Obstacles.Add(Obstacle(Ground, true));
+	Frame.Obstacles.Add(Obstacle(Unreached, true));
+	Frame.Reach = 600.0;
+	const FDreamCityFillRoad Across = Road(1, { FVector2D(13000, 0), FVector2D(13000, 8000) });
+	const FDreamCityFillRoad Beside = Road(2, { FVector2D(9500, 0), FVector2D(9500, 24000) });
+	const FDreamCityFillRoad Wholly = Road(3, { FVector2D(16500, 10000), FVector2D(16500, 12000) });
+	const FDreamCityFillRoad Away = Road(4, { FVector2D(25000, 0), FVector2D(25000, 24000) });
+	const FDreamCityFillRoad ByTheOther = Road(5, { FVector2D(6500, 15000), FVector2D(6500, 24000) });
+	const TArray<FDreamCityFillRoad> Given = { Across, Beside, Wholly, Away, ByTheOther };
+	const auto Find = [](const FDreamCityFillResult& Result, const FDreamCityFillRoad& Of)
+	{
+		return Result.Roads.FindByPredicate([&Of](const FDreamCityFillRoad& Each) { return Each.ParentEdge == Of.ParentEdge; });
+	};
+	FDreamCityFillResult Result;
+	Result.Roads = Given;
+	DreamCity::MeetObstacles(Frame, Result);
+
+	// One that crosses to it, one far from it and one beside a ground no road reaches: as they were, to the bit.
+	for (const FDreamCityFillRoad* Kept : { &Across, &Away, &ByTheOther })
+	{
+		const FDreamCityFillRoad* Same = Find(Result, *Kept);
+		TestTrue(FString::Printf(TEXT("road %s as it was"), *Kept->ParentEdge.ToString()), Same && Same->Points == Kept->Points);
+	}
+	// One wholly beside it goes.
+	TestNull(TEXT("the road wholly beside it is gone"), Find(Result, Wholly));
+	// One running beside it 5 m off: taken out there, the part before it carried on to its nearest corner, and the part after
+	// it from the other, as a road of its own.
+	const FDreamCityFillRoad* Before = Find(Result, Beside);
+	const FDreamCityFillRoad* After = Result.Roads.FindByPredicate([&Beside](const FDreamCityFillRoad& Each)
+	{
+		return !Each.Along.IsValid() && Each.ParentEdge != Beside.ParentEdge && Each.Points.Num() >= 2 && Each.Points.Last().Equals(Beside.Points.Last());
+	});
+	TestTrue(TEXT("the part before keeps its identity, and runs from where it ran to the ground's corner"), Before && Before->Points[0] == Beside.Points[0]
+		&& Before->Points.Last().Equals(FVector2D(10000, 8000), 1.0));
+	TestTrue(TEXT("the part after is a road of its own, from the other corner to where it ran"), After && After->Points[0].Equals(FVector2D(10000, 14000), 1.0));
+	// None of what is left runs that near the street round it but on a stretch that runs to it.
+	bool bClear = true;
+	for (const FDreamCityFillRoad& Each : Result.Roads)
+	{
+		for (int32 Index = 0; !Each.Along.IsValid() && Index + 1 < Each.Points.Num(); ++Index)
+		{
+			const FVector2D& A = Each.Points[Index];
+			const FVector2D& B = Each.Points[Index + 1];
+			if (ToRing(Ground, A) < 1.0 || ToRing(Ground, B) < 1.0)
+			{
+				continue;
+			}
+			for (int32 Step = 0; Step <= 100; ++Step)
+			{
+				bClear &= ToRing(Ground, FMath::Lerp(A, B, Step / 100.0)) >= 1199.0;
+			}
+		}
+	}
+	TestTrue(TEXT("nothing else runs within 12 m of the street round it"), bClear);
+	TestTrue(TEXT("a street is laid round it"), Result.Roads.ContainsByPredicate([&Frame](const FDreamCityFillRoad& Each) { return Each.Along == Frame.Obstacles[0].Id; }));
+
+	// A fill that does not say how far its roads reach keeps them as it laid them.
+	FDreamCityFillFrame Unsaid = Frame;
+	Unsaid.Reach = 0.0;
+	FDreamCityFillResult AsLaid;
+	AsLaid.Roads = Given;
+	DreamCity::MeetObstacles(Unsaid, AsLaid);
+	bool bAsGiven = true;
+	for (const FDreamCityFillRoad& Each : Given)
+	{
+		const FDreamCityFillRoad* Same = Find(AsLaid, Each);
+		bAsGiven &= Same && Same->Points == Each.Points;
+	}
+	TestTrue(TEXT("told nothing of their reach, every road as given"), bAsGiven);
 	return true;
 }
 

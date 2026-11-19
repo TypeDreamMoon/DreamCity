@@ -2481,6 +2481,7 @@ namespace DreamCity
 				Widest = FMath::Max(Widest, Edge.Width * 0.5 + FMath::Max(Edge.Sidewalk, 0.0));
 			}
 			Frame.Room = Widest + Margin;
+			Frame.Reach = Margin;
 			const FBox2D Bounds(Frame.Polygon);
 			const auto KeepClearOf = [&Frame, &Bounds, Margin](TArray<FKeepClear>& Grounds, const bool bFrontage)
 			{

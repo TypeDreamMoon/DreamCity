@@ -193,7 +193,9 @@ on it. Where its streets cross the outline at whatever angle the grid's turn giv
 outline bends away from, or stop where a short border was dropped, it and the layout put them right.
 
 A grid leaves out a stretch between two crossings that runs alongside an obstacle, or crosses a street beside one, nearer
-than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots. A
+than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots --
+an obstacle in the block or one cutting into its edge, which leaves it one ring as a block with nothing in it is
+(`DreamCity.Fills.Obstacles.AGridKeepsOffAGroundCuttingIntoItsBlocksEdgeAsOffOneInIt`). A
 raised road high enough to pass under (5.7 m and more over the ground) is no obstacle: the grid's streets cross under it,
 but one that would run along it -- within 45 degrees of it, square to a stretch of its middle -- nearer than half its
 spacing past the ground its class keeps open under it (its deck, sidewalks and `Clearance` either side, and the street's
@@ -218,7 +220,15 @@ fill did; a street along an obstacle, which `MeetObstacles` lays after, is neith
 obstacle's edge with a frontage -- a landmark's ground -- that the fill's roads reach gets a street along all of it, from
 the block's road to the block's road, or all the way round: of the class of the first road reaching it by identity,
 `H(Edge, district, "frontage", face, obstacle, first road)`. The block it closes round the landmark is its ground, open for
-the lots across the street to face. A road reaching an obstacle with none -- a ramp's strip, a way on foot -- is taken back
+the lots across the street to face. Beside such a stretch the fill's other roads keep off that street as two of its roads
+keep apart -- twice their own half width and sidewalk (`FDreamCityFillFrame::Reach`) -- unless they cross to it: a run of
+a road that near it, not ending the road on it or on one of the block's roads, is taken out, the whole road where all of it
+lies so, and an end that leaves there is carried on to the stretch the way the road runs, or straight to the stretch's
+nearest point where that way misses it -- a patchwork's border passing a ground's corner ends at the corner. A part after
+the first that a taken run leaves is a road of its own, `H(Edge, district, "beside", road, k)`. A road that comes nowhere so
+near is left as the fill laid it, to the bit, and so is one that crosses that room to the stretch; a stretch no road
+reaches has no street, and nothing is kept off it (`DreamCity.Fills.Obstacles.ARoadRunningBesideTheStreetRoundAGroundIsTakenOutThere`,
+`DreamCity.City.AFillsRoadsKeepOffTheStreetRoundALandmarksGround`). A road reaching an obstacle with none -- a ramp's strip, a way on foot -- is taken back
 to the nearest road that crosses it or ends on it, or left out where none does; and a road that ended on one taken back or
 left out is in turn.
 
