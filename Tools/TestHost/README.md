@@ -111,6 +111,36 @@ fails the cook as it writes the store's oplog; for such a shell, add `bUseZenSto
 `[/Script/UnrealEd.ProjectPackagingSettings]` in the host's `Config/DefaultGame.ini` for the cook, and take it out
 again after. The template leaves it out.
 
+Where the packaging can go wrong:
+
+- **A shell with a proxy.** With `HTTP_PROXY` set, the stage step's requests to the local Zen server at `[::1]:8558`
+  go through the proxy -- `NO_PROXY` listing `::1` does not except the bracketed address -- and staging fails after
+  three tries, "ZenServer is not running", though the cook went well and `zen status` says it is. Clear `HTTP_PROXY`
+  and `HTTPS_PROXY` for the one process, and stage again with `-skipcook` in place of `-cook`.
+- **Another build running.** UnrealBuildTool runs one at a time per engine; the build step of BuildCookRun does not
+  wait for another to finish, and fails ("ConflictingInstance"). Build the game target first, waiting its turn, and
+  package without `-build`:
+  `& <engine>\Engine\Build\BatchFiles\Build.bat DreamCityTestHost Win64 Development -Project=<host>\DreamCityTestHost.uproject -WaitMutex`.
+- **A working host's own module.** A host made from the template has only the smoke run in its module. A working host
+  that adds commandlets or tools to it keeps them out of the game: whatever uses the editor or DreamCity's compiler
+  (`DreamCityCompiler` is UncookedOnly) inside `#if WITH_EDITOR`, and those modules among the dependencies only
+  `if (Target.bBuildEditor)`; otherwise the game target fails as UnrealBuildTool reads its rules ("Unable to instantiate
+  UnrealEd module for non-editor targets").
+- **Assets named only at run time.** The cook takes what the maps refer to. An asset a test names only on the command
+  line -- a vehicle given to the shot tour -- is cooked by folder: `-cookdir=<host>\Content\<folder>`, as many as needed
+  joined by `+`.
+- **Off drive C.** UAT writes its logs under `%APPDATA%` unless `uebp_LogFolder` names another folder; a packaged game
+  keeps its `Saved` -- logs, screenshots, the smoke run's reports -- under `%LOCALAPPDATA%` unless run with
+  `-userdir=<folder>`.
+
+**A Development package.** Development keeps the game's log and console, for looking into a city in a packaged game:
+`-clientconfig=Development` in place of `Shipping`, `-abslog=<file>` to the run. The run is the same; checks the smoke
+run does not make go on the command line -- `-ExecCmds="DreamCity.Season 2.4 0.8,DreamCity.Wind 6 0 0.8"` for autumn
+and a gusty wind, say. A working host's shot tour (`Source/DreamCityTestHost/DreamCityShotTour.cpp`, not in the
+template) runs in a packaged game too: `-DreamCityShotMap=<map>` opens the map it tours, `-DreamCityShotAgents` puts
+traffic and people on it, and `-DreamCityShotPackages=<package>+<package>` writes down whether each package is in the
+game and what of it loads -- what the game was cooked with.
+
 **The run.**
 
 ```powershell

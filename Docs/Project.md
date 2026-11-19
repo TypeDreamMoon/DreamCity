@@ -442,3 +442,8 @@ including an incomplete automation run or a nonzero editor exit, or if a golden 
 under `Tests` that nobody reviewed. The grammar goldens (`Tests/Grammar`) include `Operators.dcg`, which uses every
 operator, rule tail, terminal, mesh fit and fit-string element the language has; the test that expands it fails when
 one is added that it does not use.
+
+## Packaging
+
+A city in a packaged game -- the cities to compile for it, the package, a smoke run and what can go wrong on the way
+-- is in `Tools/TestHost/README.md`, A packaged game.
