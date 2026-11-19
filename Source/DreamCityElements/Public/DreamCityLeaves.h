@@ -66,6 +66,14 @@ struct FDreamCityStir
 
 namespace DreamCity::Leaves
 {
+	/** What the leaves are drawn with -- falling, stirred up, whirled -- and what each leaf is drawn in. A city with trees, or
+	 *  maps of where its ground's fallen leaves lie, keeps them among its runtime assets, so that a game is cooked with them
+	 *  (UDreamCityData::RebuildRuntimeAssets): the component's own references to them are no level's to save. */
+	inline constexpr const TCHAR* FallingLeavesSystem = TEXT("/DreamCity/FX/NS_DreamCityFallingLeaves.NS_DreamCityFallingLeaves");
+	inline constexpr const TCHAR* StirredLeavesSystem = TEXT("/DreamCity/FX/NS_DreamCityStirredLeaves.NS_DreamCityStirredLeaves");
+	inline constexpr const TCHAR* WhirledLeavesSystem = TEXT("/DreamCity/FX/NS_DreamCityWhirledLeaves.NS_DreamCityWhirledLeaves");
+	inline constexpr const TCHAR* LeafMaterial = TEXT("/DreamCity/Materials/M_DreamCityLeaf.M_DreamCityLeaf");
+
 	/** The user parameters what the leaves are drawn with reads, as the component sets them (without "User."). A tree's
 	 *  falling leaves: how many a second, their colour (linear), its crown's width and height (cm), the wind at it (cm/s, the
 	 *  world's) and how gusty, and the height of the ground under it (cm, the world's). How wet they are their material reads

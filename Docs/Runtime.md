@@ -51,8 +51,10 @@ was a schema (data version 28 and older) whose fingerprint does not match reads 
 
 The asset also keeps the meshes and materials drawing may load as soft references in `RuntimeAssets`, outside the
 bulk data. Cooking follows those references even when the level has no baked cell actors: kit alternatives, palettes,
-overrides, street pieces, polygon materials and the fallback box and material are included. A bake refreshes the list;
-loading or saving an older city rebuilds it from the data it already holds.
+overrides, street pieces, polygon materials and the fallback box and material are included; and, for a city with trees
+or maps of where its ground's fallen leaves lie, what its leaves are drawn with -- the falling, stirred and whirled leaves'
+Niagara systems and the leaf's material -- which the city actor's leaves component names only in code, where no level
+saves it. A bake refreshes the list; loading or saving an older city rebuilds it from the data it already holds.
 
 `DreamCity::GrowBuilding(Lot, Expansion)` (`DreamCityBuildings.h`) expands one lot with the grammar it names and that
 grammar's kit and places its pieces with `DreamCity::PlacePiece`: the mesh given by hand, else the slot's, else the

@@ -24,6 +24,7 @@
 #include "DreamCityHatching.h"
 #include "DreamCityParks.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLeaves.h"
 #include "DreamCityLog.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityStationStairs.h"
@@ -2233,6 +2234,14 @@ void UDreamCityData::RebuildRuntimeAssets()
 	if (!WordAtlas.IsNull())
 	{
 		Assets.Add(WordAtlas.ToSoftObjectPath());
+	}
+	// What its leaves are drawn with, falling from its trees and lying on its ground; none for a city with neither.
+	if (!GroundLeaves.IsEmpty() || Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Tree); }))
+	{
+		for (const TCHAR* Path : { DreamCity::Leaves::FallingLeavesSystem, DreamCity::Leaves::StirredLeavesSystem, DreamCity::Leaves::WhirledLeavesSystem, DreamCity::Leaves::LeafMaterial })
+		{
+			Add(Path);
+		}
 	}
 	RuntimeAssets = Assets.Array();
 	RuntimeAssets.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });

@@ -3,6 +3,8 @@
 // Runtime resources must be visible to a package-reference archive even without baked actors or loaded meshes.
 
 #include "DreamCityData.h"
+#include "DreamCityGroundLeaves.h"
+#include "DreamCityLeaves.h"
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/ArchiveUObject.h"
@@ -170,6 +172,46 @@ bool FDreamCityRuntimeAssetUpgradeTest::RunTest(const FString& Parameters)
 	const TSet<FSoftObjectPath> Saved = ResourcesOf(*Read);
 	TestTrue(TEXT("saving collects new runtime choices"), Has(Saved, TEXT("/Game/RuntimeRefs/SM_NewOverride")));
 	TestFalse(TEXT("saving removes stale dependencies"), Has(Saved, TEXT("/Game/RuntimeRefs/SM_Stale")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeAssetLeavesTest, "DreamCity.Runtime.Assets.ACityWithTreesOrFallenLeavesIsCookedWithWhatDrawsTheLeaves",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRuntimeAssetLeavesTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityRuntimeAssetsTests;
+	const TCHAR* Leaves[] = { DreamCity::Leaves::FallingLeavesSystem, DreamCity::Leaves::StirredLeavesSystem, DreamCity::Leaves::WhirledLeavesSystem, DreamCity::Leaves::LeafMaterial };
+	// How many of what draws the leaves the cooker sees in a city.
+	const auto Seen = [&](UDreamCityData& Data)
+	{
+		Data.RebuildRuntimeAssets();
+		const TSet<FSoftObjectPath> Resources = ResourcesOf(Data);
+		int32 Count = 0;
+		for (const TCHAR* Path : Leaves)
+		{
+			Count += Has(Resources, Path) ? 1 : 0;
+		}
+		return Count;
+	};
+
+	// With neither trees nor fallen leaves, none: no Niagara cooked for a city with no leaves.
+	const TStrongObjectPtr<UDreamCityData> Bare(NewObject<UDreamCityData>());
+	Bare->Points.AddDefaulted_GetRef().Tags = { DreamCity::PointTags::Ad };
+	TestEqual(TEXT("a city with neither trees nor fallen leaves cooks none of what draws leaves"), Seen(*Bare.Get()), 0);
+
+	// A tree's point, as the bake marks one: all of it.
+	const TStrongObjectPtr<UDreamCityData> Treed(NewObject<UDreamCityData>());
+	Treed->Points.AddDefaulted_GetRef().Tags = { DreamCity::PointTags::Tree, TEXT("Deciduous") };
+	TestEqual(TEXT("a city with trees cooks what falls their leaves, stirs and whirls them, and draws each"), Seen(*Treed.Get()), 4);
+
+	// A map of where its ground's fallen leaves lie: all of it.
+	const TStrongObjectPtr<UDreamCityData> Littered(NewObject<UDreamCityData>());
+	FDreamCityGroundLeavesMap Map;
+	Map.Heights.Init(0, DreamCity::GroundLeaves::Pixels * DreamCity::GroundLeaves::Pixels);
+	Map.Litter.Init(128, DreamCity::GroundLeaves::Pixels * DreamCity::GroundLeaves::Pixels);
+	Littered->SetGroundLeaves({ Map });
+	TestEqual(TEXT("a city with fallen leaves on its ground cooks all of it too"), Seen(*Littered.Get()), 4);
 	return true;
 }
 

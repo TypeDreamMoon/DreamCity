@@ -685,9 +685,9 @@ UDreamCityLeavesComponent::UDreamCityLeavesComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	bTickInEditor = true;
-	FallingLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityFallingLeaves.NS_DreamCityFallingLeaves")));
-	StirredLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityStirredLeaves.NS_DreamCityStirredLeaves")));
-	WhirledLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(TEXT("/DreamCity/FX/NS_DreamCityWhirledLeaves.NS_DreamCityWhirledLeaves")));
+	FallingLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(DreamCity::Leaves::FallingLeavesSystem));
+	StirredLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(DreamCity::Leaves::StirredLeavesSystem));
+	WhirledLeaves = TSoftObjectPtr<UNiagaraSystem>(FSoftObjectPath(DreamCity::Leaves::WhirledLeavesSystem));
 }
 
 int32 UDreamCityLeavesComponent::TreesNow() const
