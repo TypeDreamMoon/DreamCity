@@ -11,6 +11,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDirections.h"
 #include "DreamCityFingerprint.h"
+#include "DreamCityGroundLeaves.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLettering.h"
 #include "DreamCityLines.h"
@@ -1198,8 +1199,10 @@ namespace DreamCity::Project
 			UE_LOG(LogDreamCity, Display, TEXT("Dropped %d pieces no one can see: %d shut in buildings, %d sunk under the ground (%.2f s)"), Dropped, Shut, Hidden.Num() - Shut,
 				Audit.Seconds);
 		}
-		// Where its trees stand, of the pieces it keeps.
+		// Where its trees stand, of the pieces it keeps; and where its ground's fallen leaves lie, a map a cell.
 		AddTrees(City, Out);
+		Out.SetGroundLeaves(DreamCity::GroundLeaves::Make(Out.Surfaces, Out.Lots));
+		UE_LOG(LogDreamCity, Display, TEXT("Mapped the ground's fallen leaves in %d cells"), Out.GroundLeaves.Num());
 		Out.RebuildRuntimeAssets();
 
 		Lap(TEXT("rails and what grows again"));

@@ -2272,6 +2272,84 @@ void UDreamCityData::PostEditUndo()
 }
 #endif
 
+void UDreamCityData::SetGroundLeaves(const TConstArrayView<FDreamCityGroundLeavesMap> Maps)
+{
+	GroundLeaves.Empty(Maps.Num());
+	GroundLeavesAt.Reset();
+	for (const FDreamCityGroundLeavesMap& Map : Maps)
+	{
+		FDreamCityGroundLeavesCell* Kept = new FDreamCityGroundLeavesCell();
+		Kept->Cell = Map.Cell;
+		Kept->Base = Map.Base;
+		Kept->Step = Map.Step;
+		const TArray<uint8> Bytes = Map.Encode();
+		// Kept apart from the city's own, so the city loads without them and each is read when asked for.
+		Kept->Bytes.SetBulkDataFlags(BULKDATA_Force_NOT_InlinePayload);
+		Kept->Bytes.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(Kept->Bytes.Realloc(Bytes.Num()), Bytes.GetData(), Bytes.Num());
+		Kept->Bytes.Unlock();
+		GroundLeavesAt.Add(Map.Cell, GroundLeaves.Add(Kept));
+	}
+}
+
+const FDreamCityGroundLeavesCell* UDreamCityData::FindGroundLeaves(const FIntPoint& Cell) const
+{
+	const int32* At = GroundLeavesAt.Find(Cell);
+	return At ? &GroundLeaves[*At] : nullptr;
+}
+
+bool UDreamCityData::ReadGroundLeaves(const FIntPoint& Cell, FDreamCityGroundLeavesMap& Out)
+{
+	const int32* At = GroundLeavesAt.Find(Cell);
+	if (!At)
+	{
+		return false;
+	}
+	FDreamCityGroundLeavesCell& Kept = GroundLeaves[*At];
+	void* Copy = nullptr;
+	Kept.Bytes.GetCopy(&Copy, false);
+	const bool bRead = Copy && Out.Decode(TConstArrayView<uint8>(static_cast<const uint8*>(Copy), static_cast<int32>(Kept.Bytes.GetBulkDataSize())));
+	FMemory::Free(Copy);
+	Out.Cell = Kept.Cell;
+	Out.Base = Kept.Base;
+	Out.Step = Kept.Step;
+	return bRead;
+}
+
+void UDreamCityData::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	// The ground's leaves' maps, after what its properties keep: a record each, its pixels apart.
+	Ar.UsingCustomVersion(DreamCityDataVersion::Guid);
+	if (Ar.IsLoading() && Ar.CustomVer(DreamCityDataVersion::Guid) < DreamCityDataVersion::Trees)
+	{
+		GroundLeaves.Empty();
+		GroundLeavesAt.Reset();
+		return;
+	}
+	int32 Count = GroundLeaves.Num();
+	Ar << Count;
+	if (Ar.IsLoading())
+	{
+		GroundLeaves.Empty(Count);
+		GroundLeavesAt.Reset();
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			GroundLeaves.Add(new FDreamCityGroundLeavesCell());
+		}
+	}
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		FDreamCityGroundLeavesCell& Kept = GroundLeaves[Index];
+		Ar << Kept.Cell << Kept.Base << Kept.Step;
+		Kept.Bytes.Serialize(Ar, this, Index);
+		if (Ar.IsLoading())
+		{
+			GroundLeavesAt.Add(Kept.Cell, Index);
+		}
+	}
+}
+
 void UDreamCityData::PostLoad()
 {
 	Super::PostLoad();

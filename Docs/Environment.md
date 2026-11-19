@@ -235,6 +235,22 @@ opacity, and how much of each -- leaves, litter, wet, snow, a film of water -- l
 `/DreamCity/Materials/MF_DreamCitySeasonWeights` gives the four seasons' weights, together 1, and the season itself, for a
 material's own use, as Ultra Dynamic Weather's Sample Seasons.
 
+## Fallen leaves near
+
+Near the camera a city's fallen leaves can lie as leaves of their own, over the ground's materials, which draw them on to the
+distance. Where they lie, and how high the ground is there, the bake maps for them (`DreamCityGroundLeaves.h`): a map a cell of
+its 128 m grid where any gather, a metre a pixel -- each pixel how many of the leaves gather there, 0 to 2, of the topmost of the
+streets' surfaces that face up over it, sampled 16 times, and the height of the lowest of them, so a gutter's below a kerb is
+the gutter's. A sidewalk, a lawn, a median gathers all of them, a plaza fewer; a road's carriageway and its paint only within a
+metre of a kerb, its traffic sweeping the rest away; a crossing, a track, water none; and half again as many lie within a metre
+of a lot's edge, at a wall's foot or a yard's. No building, roof, wall or deck is mapped, so none lie on a roof, and under a
+raised road only the road's top is (`DreamCity.Streets.Leaves.TheGroundsLeavesAreMappedWhereTheyGather`).
+
+Each map is three bytes a pixel, 48 KB a cell, kept with the city's asset apart from the rest of it
+(`UDreamCityData::GroundLeaves`): the city loads without them, and each is read when it is asked for -- a city's leaves read
+the few cells round the camera, whatever the city's size. A city baked before them has none, and says so until it is baked
+again (`LackingSince`).
+
 ## The landscape under it: Write To Landscape
 
 A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves

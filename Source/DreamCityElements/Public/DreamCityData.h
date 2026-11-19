@@ -10,6 +10,7 @@
 #include "DreamCityDoors.h"
 #include "DreamCityEnvironment.h"
 #include "DreamCityGrammarIR.h"
+#include "DreamCityGroundLeaves.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
 #include "DreamCityNightLight.h"
@@ -19,6 +20,7 @@
 #include "DreamCityTransit.h"
 #include "DreamCityWords.h"
 #include "DreamCityYards.h"
+#include "Serialization/BulkData.h"
 #include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
 
@@ -678,6 +680,18 @@ struct DREAMCITYELEMENTS_API FDreamCityPoint
 	}
 };
 
+/** One cell's map of where the ground's fallen leaves lie and how high it is there (DreamCityGroundLeaves.h), kept with the city
+ *  apart from the rest of it: its pixels read only when asked for. */
+struct FDreamCityGroundLeavesCell
+{
+	FIntPoint Cell = FIntPoint::ZeroValue;
+	float Base = 0.0f;
+	float Step = 1.0f;
+
+	/** FDreamCityGroundLeavesMap::Encode's bytes, kept out of the city's own. */
+	FByteBulkData Bytes;
+};
+
 UCLASS(BlueprintType)
 class DREAMCITYELEMENTS_API UDreamCityData : public UObject
 {
@@ -861,6 +875,22 @@ public:
 	UPROPERTY()
 	FDreamCityEnvironment Environment;
 
+	/** Where its ground's fallen leaves lie near the camera and how high the ground is there, a map a cell where any gather, by
+	 *  cell (DreamCityGroundLeaves.h): what its leaves' particles lie on, each read only when asked for. None for a city baked
+	 *  before them. */
+	TIndirectArray<FDreamCityGroundLeavesCell> GroundLeaves;
+
+	/** Keeps Maps as the city's ground's, each apart from the rest of it. */
+	void SetGroundLeaves(TConstArrayView<FDreamCityGroundLeavesMap> Maps);
+
+	/** A cell's map's record, its pixels not read; none where the city has none for it. */
+	const FDreamCityGroundLeavesCell* FindGroundLeaves(const FIntPoint& Cell) const;
+
+	/** A cell's map, read now; false where the city has none for it. */
+	bool ReadGroundLeaves(const FIntPoint& Cell, FDreamCityGroundLeavesMap& Out);
+
+	virtual void Serialize(FArchive& Ar) override;
+
 	/** The city's environment at a place: how built it is, how far from what is built and from the city's edge, the ground
 	 *  the city draws there. Nothing built, and far, where the city was baked with none. */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Dream City|Environment")
@@ -957,6 +987,9 @@ public:
 #endif
 
 private:
+	/** Where each cell's map is in GroundLeaves. */
+	TMap<FIntPoint, int32> GroundLeavesAt;
+
 	mutable TSharedPtr<const FDreamCityExpansion> ExpansionSnapshot;
 	mutable int32 ExpansionSnapshotRevision = INDEX_NONE;
 
