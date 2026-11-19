@@ -125,11 +125,19 @@ asset does not keep, so there is nothing for a graph to grow them from but what 
 
 **City Surfaces** (`UDreamCitySurfacesSettings`) gives the streets and the ground -- every surface of the asset but the
 buildings', which Expand Building gives: carriageways, sidewalks, the ground, markings, decks and tunnels, what the street
-profiles made of triangles -- as one dynamic mesh, a section per surface in the material the bake drew it in: the
-triangles whose middles lie in the bounds the graph runs in, as City Street Pieces counts its pieces, or every one with
-`bInBounds` off (`DreamCity::SurfacesInBounds`). Its materials are loaded when it prepares. So a graph can draw a whole city
-from its asset -- City Surfaces, City Lots and Expand Building, City Street Pieces -- with a Static Mesh Spawner and Spawn
-Dynamic Mesh.
+profiles made of triangles -- a section per surface in the material the bake drew it in: the triangles whose middles lie
+in the bounds the graph runs in, as City Street Pieces counts its pieces, or every one with `bInBounds` off
+(`DreamCity::SurfacesInBounds`). On `Surfaces`, what is solid, as one dynamic mesh for Spawn Dynamic Mesh; on `Decals`, the
+surfaces whose material is a decal -- the streets' paint -- as another, for **Spawn Decals** (`UDreamCitySpawnDecalsSettings`)
+to draw as the bake and the preview draw them ([Roads.md](Roads.md#paint----dreamcityroadpaint)): a dynamic mesh component
+on the target actor, the one the graph runs for unless told, that nothing collides with, that casts no shadow and that
+neither ray tracing nor distance fields know; the PCG component keeps it, and takes it away when it generates again. Spawn
+Dynamic Mesh would draw the paint casting shadows and met by traced rays, and has nothing to say otherwise: with hardware
+ray-traced shadows, the paint would draw darker in the sun than the road beside it. A graph drawing `Surfaces` alone draws
+no paint; paint on a `Decals` pin that leads nowhere is said on the node and in the log
+(`DreamCity.Runtime.Expand.PaintOnADecalsPinThatLeadsNowhereIsSaid`). Its materials are loaded, and asked whether they are
+decals, when it prepares. So a graph can draw a whole city from its asset -- City Surfaces, City Lots and Expand Building,
+City Street Pieces -- with a Static Mesh Spawner, Spawn Dynamic Mesh and Spawn Decals.
 
 The plugin's content holds the three wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
 feeding City Lots, Expand Building and City Street Pieces, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to

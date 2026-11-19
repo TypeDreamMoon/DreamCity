@@ -369,7 +369,8 @@ height of what it is painted on, and laid on it once the bake has made it all, t
   material is a decal takes no part in ray tracing, distance fields or shadows
   (`DreamCity.Editor.Cells.DecalsTakeNoPartInTracedRaysDistanceFieldsOrShadows`); the preview and a city grown at run time
   draw a square's decals on a mesh of their own that nothing collides with, that casts no shadow and that neither ray
-  tracing nor distance fields know (`DreamCity.Editor.Preview.DecalsAreDrawnApartAsTheBakeDrawsThem`). The paint's
+  tracing nor distance fields know (`DreamCity.Editor.Preview.DecalsAreDrawnApartAsTheBakeDrawsThem`), and a PCG graph's
+  City Surfaces gives them apart for Spawn Decals to draw so ([Runtime.md](Runtime.md)). The paint's
   material casting no traced shadow is not enough, nor is `r.RayTracing.ExcludeDecals`: a shadow ray still stops at a decal
   section of a mesh that has solid ones, for a reason not known. It needs a project's DBuffer decals, which are on unless
   `r.DBuffer` turns them off. An instance's `Opacity` says how much of the paint there is, and `Wear` how much of that is

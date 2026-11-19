@@ -240,20 +240,35 @@ namespace DreamCityDrawing
 		Component.CollisionType = CTF_UseComplexAsSimple;
 	}
 
+	TArray<bool> DecalsAmong(const TConstArrayView<UMaterialInterface*> Materials)
+	{
+		TArray<bool> Decals;
+		for (const UMaterialInterface* Material : Materials)
+		{
+			Decals.Add(Material && Material->IsDeferredDecal());
+		}
+		return Decals;
+	}
+
 	FDrawnSurfaces SplitDecals(UE::Geometry::FDynamicMesh3&& Mesh, const TConstArrayView<UMaterialInterface*> Materials)
+	{
+		return SplitDecals(MoveTemp(Mesh), Materials, DecalsAmong(Materials));
+	}
+
+	FDrawnSurfaces SplitDecals(UE::Geometry::FDynamicMesh3&& Mesh, const TConstArrayView<UMaterialInterface*> Materials, const TConstArrayView<bool> Decals)
 	{
 		using namespace UE::Geometry;
 		FDrawnSurfaces Out;
 		// Each section's slot in the half it goes to.
 		TArray<int32> Slots;
 		TArray<bool> Apart;
-		for (UMaterialInterface* Material : Materials)
+		for (int32 Section = 0; Section < Materials.Num(); ++Section)
 		{
-			const bool bDecal = Material && Material->IsDeferredDecal();
+			const bool bDecal = Decals.IsValidIndex(Section) && Decals[Section];
 			TArray<UMaterialInterface*>& Into = bDecal ? Out.DecalMaterials : Out.SolidMaterials;
 			Slots.Add(Into.Num());
 			Apart.Add(bDecal);
-			Into.Add(Material);
+			Into.Add(Materials[Section]);
 		}
 		FDynamicMeshMaterialAttribute* Sections = Mesh.HasAttributes() ? Mesh.Attributes()->GetMaterialID() : nullptr;
 		if (Out.DecalMaterials.IsEmpty() || !Sections)

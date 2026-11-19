@@ -9,14 +9,18 @@
 #include "DreamCityCitySurfaces.generated.h"
 
 // City Surfaces: a city's streets and ground out of its asset -- every surface the bake drew but its buildings', which a
-// graph grows again with Expand Building -- as a dynamic mesh, for a Spawn Dynamic Mesh node to draw, so a graph can draw a
-// whole city: these, the lots' pieces and polygons, and the street pieces.
+// graph grows again with Expand Building -- as a dynamic mesh for a Spawn Dynamic Mesh node to draw, and its decals -- the
+// streets' paint -- as another for Spawn Decals (DreamCitySpawnDecals.h), so a graph can draw a whole city: these, the lots'
+// pieces and polygons, and the street pieces.
 
 /**
  * The surfaces of a city's asset but its buildings' -- carriageways, sidewalks, ground, markings, viaducts, tunnels, what
  * the street profiles made of triangles -- whose triangles' middles lie in the bounds the graph runs in, a partition's cell
- * when the component is partitioned, or every one without bounds or when told so: one dynamic mesh, a section per surface,
- * each in the material the bake drew it in. Runtime code, so a packaged game can run it.
+ * when the component is partitioned, or every one without bounds or when told so, a section per surface, each in the
+ * material the bake drew it in: on Surfaces, one dynamic mesh of what is solid; on Decals, one of the surfaces whose
+ * material is a decal -- the streets' paint -- for Spawn Decals to draw as the bake and the preview draw them, out of
+ * shadows and traced rays. Paint on Decals that leads nowhere is said, as nothing draws it. Runtime code, so a packaged
+ * game can run it.
  */
 UCLASS(BlueprintType, ClassGroup = (Procedural))
 class DREAMCITYELEMENTS_API UDreamCitySurfacesSettings : public UPCGSettings
@@ -60,6 +64,7 @@ public:
 	bool bSynchronousLoad = false;
 
 	static const FName SurfacesPin;
+	static const FName DecalsPin;
 };
 
 namespace DreamCity

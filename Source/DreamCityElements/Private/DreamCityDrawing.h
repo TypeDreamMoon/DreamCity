@@ -45,6 +45,12 @@ namespace DreamCityDrawing
 	 *  decal are taken out into Decals with all they carry. No triangle is drawn differently from how the whole drew it. */
 	FDrawnSurfaces SplitDecals(UE::Geometry::FDynamicMesh3&& Mesh, TConstArrayView<UMaterialInterface*> Materials);
 
+	/** The same, told which sections are decals: for a caller off the game thread, which asked the materials on it. */
+	FDrawnSurfaces SplitDecals(UE::Geometry::FDynamicMesh3&& Mesh, TConstArrayView<UMaterialInterface*> Materials, TConstArrayView<bool> Decals);
+
+	/** Whether each material is a decal's, as SplitDecals asks it; on the game thread. */
+	TArray<bool> DecalsAmong(TConstArrayView<UMaterialInterface*> Materials);
+
 	/** Makes a component of decals drawn as a decal is: colour on what lies under it, not a surface of its own. Nothing
 	 *  collides with it, it casts no shadow, and neither traced rays nor distance fields know it is there: the paint lies a
 	 *  centimetre over the carriageway (DreamCity::RoadPaint::Lift), and the sun's traced rays, meeting it on their way up
