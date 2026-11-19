@@ -16,7 +16,15 @@
 
 namespace DreamCityTreePointsTests
 {
-	/** A tree on each sidewalk, the street kit's -- its slot tagged "tree" -- and a bollard beside it, its slot not. */
+	/** The library's street tree -- its slot tagged "tree" -- and bollard, its slot tagged otherwise, as its street kit has them. */
+	const TCHAR* const Kit = TEXT(R"DCK(kit "@dreamcity/kits/Street"
+{
+    Tree    { Mesh = "/DreamCity/Kits/Street/SM_Tree"; Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; Tags = "tree"; }
+    Bollard { Mesh = "/DreamCity/Kits/Street/SM_Bollard"; Size = (24cm, 24cm, 100cm); Pivot = (12cm, 12cm, 0); Up = Y; Tags = "bollard"; }
+}
+)DCK");
+
+	/** A tree on each sidewalk and a bollard beside it. */
 	const TCHAR* const Profiles = TEXT(R"DCG(profile Treed(Kit = "@dreamcity/kits/Street")
 {
     Section -> split(X) "[Walk][Road][Walk]"
@@ -44,6 +52,7 @@ bool FDreamCityTreePointsTest::RunTest(const FString& Parameters)
 	FString& Text = Files.Texts[TEXT("Cities/Small.dct")];
 	Text = Text.Replace(TEXT("Profile = Walks;"), TEXT("Profile = Treed;"));
 	Files.Texts[TEXT("Lib/grammars/Streets.dcg")] = DreamCityTreePointsTests::Profiles;
+	Files.Texts[TEXT("Lib/kits/Street.dck")] = DreamCityTreePointsTests::Kit;
 	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
 	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 	{
