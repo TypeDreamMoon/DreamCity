@@ -4,7 +4,8 @@
 // city's .dct as its edit, one step that an undo takes back and a redo makes again -- but never over what was written into the
 // file elsewhere since, nor where the file is not what the city was made from; a point dragged bends the road through where
 // it was let go of; and where two roads the text draws meet, both their lines move. And how it is seen and clicked: its lines
-// as wide on the screen whatever the view, and a click that finds no handle picking nothing the city made.
+// as wide on the screen whatever the view, its handles over them and taken before the road through them, and a click that
+// finds no handle picking nothing the city made.
 
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
@@ -15,9 +16,13 @@
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
 #include "DreamCityReevaluation.h"
+#include "DummyViewport.h"
 #include "Engine/EngineTypes.h"
+#include "HitProxies.h"
 #include "PrimitiveDrawInterface.h"
 #include "Roads/DreamCityRoadsMode.h"
+#include "UnrealClient.h"
+#include "ViewportClient.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -146,6 +151,52 @@ namespace DreamCityRoadsModeTests
 		virtual void DrawPoint(const FVector& Position, const FLinearColor& Color, float PointSize, uint8 DepthPriorityGroup) override {}
 		virtual int32 DrawMesh(const FMeshBatch& Mesh) override { return 0; }
 	};
+
+	/** A viewport's client, seen from above in an orthographic view or not. */
+	class FPickingClient final : public FViewportClient
+	{
+	public:
+		bool bOrtho = false;
+
+		virtual bool IsOrtho() const override
+		{
+			return bOrtho;
+		}
+	};
+
+	/** A viewport whose hit proxies are painted in by hand, pixel by pixel, as the viewport would draw them: what a click is
+	 *  found in, as the engine finds it (FViewport::GetHitProxy). */
+	class FPaintedViewport final : public FDummyViewport
+	{
+	public:
+		explicit FPaintedViewport(const TSharedRef<FPickingClient>& Client)
+		{
+			SetViewportClient(Client);
+			SizeX = 64;
+			SizeY = 64;
+			CachedHitProxyData.Init(FHitProxyId().GetColor(), SizeX * SizeY);
+			bHitProxiesCached = true;
+		}
+
+		/** Proxy drawn over the pixels from Min to Max, both included. */
+		void Paint(const HHitProxy& Proxy, const FIntPoint& Min, const FIntPoint& Max)
+		{
+			for (int32 Y = FMath::Max(Min.Y, 0); Y <= FMath::Min(Max.Y, static_cast<int32>(SizeY) - 1); ++Y)
+			{
+				for (int32 X = FMath::Max(Min.X, 0); X <= FMath::Min(Max.X, static_cast<int32>(SizeX) - 1); ++X)
+				{
+					CachedHitProxyData[Y * SizeX + X] = Proxy.Id.GetColor();
+				}
+			}
+		}
+	};
+
+	/** What a click at the middle of the viewport takes, and of which kind. */
+	FDreamCityRoadsMode::EHandle Clicked(FPaintedViewport& Viewport)
+	{
+		const FDreamCityRoadsMode::FHandle* Handle = FDreamCityRoadsMode::HandleOf(Viewport.GetHitProxy(32, 32));
+		return Handle ? Handle->Kind : FDreamCityRoadsMode::EHandle::None;
+	}
 }
 
 using namespace DreamCityRoadsModeTests;
@@ -322,6 +373,64 @@ bool FDreamCityRoadsSelectionTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("not a lot's"), Mode->IsSelectionAllowed(Lot, true));
 	TestTrue(TEXT("a cell picked before let go of"), Mode->IsSelectionAllowed(Cell, false));
 	TestTrue(TEXT("the city itself"), Mode->IsSelectionAllowed(City, true));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsPickJunctionTest, "DreamCity.Editor.RoadEdits.AClickOnAJunctionTakesTheJunctionNotTheRoadThroughIt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsPickJunctionTest::RunTest(const FString& Parameters)
+{
+	using EHandle = FDreamCityRoadsMode::EHandle;
+	FDreamCityRoadsMode::FHandle Road;
+	Road.Kind = EHandle::Road;
+	FDreamCityRoadsMode::FHandle Junction;
+	Junction.Kind = EHandle::Junction;
+	Junction.Node = 0;
+	const TRefCountPtr<HHitProxy> RoadProxy(FDreamCityRoadsMode::NewHitProxy(Road));
+	const TRefCountPtr<HHitProxy> JunctionProxy(FDreamCityRoadsMode::NewHitProxy(Junction));
+	for (const bool bOrtho : { false, true })
+	{
+		const TSharedRef<FPickingClient> Client = MakeShared<FPickingClient>();
+		Client->bOrtho = bOrtho;
+		const FString View = bOrtho ? TEXT("seen from the top") : TEXT("in perspective");
+		{
+			// The junction, 12 pixels across, under a road's line drawn for picking, 10 across, through the pixel clicked.
+			FPaintedViewport Viewport(Client);
+			Viewport.Paint(*JunctionProxy, FIntPoint(26, 26), FIntPoint(37, 37));
+			Viewport.Paint(*RoadProxy, FIntPoint(0, 27), FIntPoint(63, 36));
+			TestTrue(*(View + TEXT(": the junction, under the road's line through it")), Clicked(Viewport) == EHandle::Junction);
+		}
+		{
+			// A click on the road, a few pixels short of the junction.
+			FPaintedViewport Viewport(Client);
+			Viewport.Paint(*RoadProxy, FIntPoint(0, 27), FIntPoint(63, 36));
+			Viewport.Paint(*JunctionProxy, FIntPoint(35, 26), FIntPoint(46, 37));
+			TestTrue(*(View + TEXT(": the junction, a few pixels off")), Clicked(Viewport) == EHandle::Junction);
+		}
+		{
+			FPaintedViewport Viewport(Client);
+			Viewport.Paint(*RoadProxy, FIntPoint(0, 27), FIntPoint(63, 36));
+			TestTrue(*(View + TEXT(": the road, where no junction is near")), Clicked(Viewport) == EHandle::Road);
+		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsHandleOverTest, "DreamCity.Editor.RoadEdits.AHandleIsDrawnOverTheRoadsWhereItStandsOnTheScreen",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsHandleOverTest::RunTest(const FString& Parameters)
+{
+	using DreamCityEditor::Roads::TowardViewer;
+	const FVector At(3000.0, 2000.0, 150.0);
+	const FVector Eye(-1000.0, 500.0, 20000.0);
+	const FVector Looking = FVector(0.3, 0.2, -1.0).GetSafeNormal();
+	const FVector Drawn = TowardViewer(At, true, Eye, Looking, 100.0);
+	TestTrue(TEXT("in perspective: as much nearer the eye"), FMath::IsNearlyEqual(FVector::Distance(Eye, At) - FVector::Distance(Eye, Drawn), 100.0, 0.01));
+	TestTrue(TEXT("in perspective: where it stood on the screen"), FVector::CrossProduct((At - Eye).GetSafeNormal(), (Drawn - Eye).GetSafeNormal()).Size() < 1e-6);
+	TestTrue(TEXT("seen from the top: back against the way the view looks"), TowardViewer(At, false, Eye, Looking, 100.0).Equals(At - Looking * 100.0, 0.01));
+	TestTrue(TEXT("never past halfway to the eye"), TowardViewer(At, true, At + FVector(0.0, 0.0, 50.0), Looking, 100.0).Equals(At + FVector(0.0, 0.0, 25.0), 0.01));
 	return true;
 }
 

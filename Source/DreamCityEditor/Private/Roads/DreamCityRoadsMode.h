@@ -8,6 +8,7 @@
 #include "Roads/DreamCityRoadsEditing.h"
 
 class ADreamCityActor;
+class HHitProxy;
 
 /**
  * Moves a city's roads by hand, writing what moved into its .dct (Docs/Overrides.md, Roads moved in the text): the city's
@@ -84,6 +85,13 @@ public:
 	/** A click that finds no handle picks nothing the city made -- a cell's buildings and streets, a lot's -- which a drag
 	 *  of the gizmo would then carry off: what a click finds under a road is those. */
 	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
+
+	/** What a handle is drawn with for picking: a road's ranks under every point's -- a junction's, a bend's, a point's, a + --
+	 *  so a click that finds one of those near the cursor takes it, whatever road runs over it. */
+	static HHitProxy* NewHitProxy(const FHandle& Handle);
+
+	/** The handle a click found, or null where it found none of the mode's. */
+	static const FHandle* HandleOf(const HHitProxy* Hit);
 	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 
 	/** The city it moves the roads of: the one chosen, else the one selected, else the first in the level. */

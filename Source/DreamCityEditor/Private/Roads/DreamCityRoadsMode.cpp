@@ -37,6 +37,9 @@ namespace DreamCityRoadsModePrivate
 	/** A drag shorter than this, in pixels, is a click. */
 	constexpr int32 LeastDrag = 3;
 
+	/** How much nearer the viewer than the roads' lines a handle is drawn, cm: over them, drawn for picking too. */
+	constexpr double HandleRise = 100.0;
+
 	/** Muted, as the traffic's lines are: the roads a fill laid -- dark, to stand out on a pale street in the light -- those a
 	 *  hand moved, those the text draws, what is picked, and an edit that meets nothing. Lines are as wide on the screen
 	 *  whatever the view, in pixels (DreamCityEditor::Roads::DrawLine). */
@@ -48,12 +51,20 @@ namespace DreamCityRoadsModePrivate
 	const FLinearColor AddColour(FColor(132, 168, 120));
 	const FLinearColor UnmetColour(FColor(204, 84, 72));
 
+	/** A road's handle ranks under every point's, in a perspective view and an orthographic one alike: of what lies within the
+	 *  viewport's reach of the cursor, a click takes the handle that ranks highest (FViewport::GetHitProxy). A road still
+	 *  ranks over the level's actors. */
+	EHitProxyPriority PriorityOf(const FDreamCityRoadsMode::EHandle Kind)
+	{
+		return Kind == FDreamCityRoadsMode::EHandle::Road ? HPP_Foreground : HPP_UI;
+	}
+
 	struct HDreamCityRoadsProxy : public HHitProxy
 	{
 		DECLARE_HIT_PROXY();
 
 		explicit HDreamCityRoadsProxy(const FDreamCityRoadsMode::FHandle& InHandle)
-			: HHitProxy(HPP_UI)
+			: HHitProxy(PriorityOf(InHandle.Kind))
 			, Handle(InHandle)
 		{
 		}
@@ -281,10 +292,9 @@ bool FDreamCityRoadsMode::InputKey(FEditorViewportClient* ViewportClient, FViewp
 	{
 		const int32 X = Viewport->GetMouseX();
 		const int32 Y = Viewport->GetMouseY();
-		HHitProxy* Hit = Viewport->GetHitProxy(X, Y);
-		if (Hit && Hit->IsA(HDreamCityRoadsProxy::StaticGetType()))
+		if (const FHandle* Found = HandleOf(Viewport->GetHitProxy(X, Y)))
 		{
-			const FHandle& Clicked = static_cast<HDreamCityRoadsProxy*>(Hit)->Handle;
+			const FHandle& Clicked = *Found;
 			if (Clicked.Kind == EHandle::Road)
 			{
 				Picked = Clicked.Road;
@@ -320,6 +330,17 @@ bool FDreamCityRoadsMode::InputKey(FEditorViewportClient* ViewportClient, FViewp
 		return true;
 	}
 	return false;
+}
+
+HHitProxy* FDreamCityRoadsMode::NewHitProxy(const FHandle& Handle)
+{
+	return new DreamCityRoadsModePrivate::HDreamCityRoadsProxy(Handle);
+}
+
+const FDreamCityRoadsMode::FHandle* FDreamCityRoadsMode::HandleOf(const HHitProxy* Hit)
+{
+	using DreamCityRoadsModePrivate::HDreamCityRoadsProxy;
+	return Hit && Hit->IsA(HDreamCityRoadsProxy::StaticGetType()) ? &static_cast<const HDreamCityRoadsProxy*>(Hit)->Handle : nullptr;
 }
 
 bool FDreamCityRoadsMode::IsSelectionAllowed(AActor* InActor, const bool bInSelection) const
@@ -628,6 +649,12 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 	const FDreamCityNetwork& Network = Now.Data->Network;
 	const FVector2D Eye(View->ViewMatrices.GetViewOrigin());
 	const FVector Up(0.0, 0.0, Lift);
+	// Each handle nearer the viewer than the roads' lines, which would else be drawn over it where they meet it: the points of a
+	// drawing go down before its thick lines.
+	const auto Over = [View](const FVector& At)
+	{
+		return TowardViewer(At, View->IsPerspectiveProjection(), View->ViewMatrices.GetViewOrigin(), View->GetViewDirection(), HandleRise);
+	};
 
 	// The roads, each a line over its street: a fill's, one a hand moved, one the text draws; the one picked paler.
 	for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
@@ -670,7 +697,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 		const bool bHeld = bDragging && Held.Kind == EHandle::Junction && Held.Node == Node;
 		const FVector At = bHeld ? FVector(DragTo, Each.Position.Z) : Each.Position;
 		PDI->SetHitProxy(new HDreamCityRoadsProxy(Handle(EHandle::Junction, Each.Position + Up, FDreamCityId(), Node)));
-		PDI->DrawPoint(At + Up, bHeld || PickedPoint.Node == Node ? PickedColour : bLines ? LineColour : HandleColour, bLines ? 14.0f : 12.0f, SDPG_Foreground);
+		PDI->DrawPoint(Over(At + Up), bHeld || PickedPoint.Node == Node ? PickedColour : bLines ? LineColour : HandleColour, bLines ? 14.0f : 12.0f, SDPG_Foreground);
 		PDI->SetHitProxy(nullptr);
 		if (bHeld)
 		{
@@ -693,7 +720,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 				{
 					const bool bHeld = bDragging && Held.Kind == EHandle::LinePoint && Held.Point == Point;
 					PDI->SetHitProxy(new HDreamCityRoadsProxy(Handle(EHandle::LinePoint, At + Up, Picked, INDEX_NONE, Point)));
-					PDI->DrawPoint((bHeld ? FVector(DragTo, At.Z) : At) + Up, bHeld ? PickedColour : LineColour, 14.0f, SDPG_Foreground);
+					PDI->DrawPoint(Over((bHeld ? FVector(DragTo, At.Z) : At) + Up), bHeld ? PickedColour : LineColour, 14.0f, SDPG_Foreground);
 					PDI->SetHitProxy(nullptr);
 				}
 				if (Point + 1 < Points->Num())
@@ -701,7 +728,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					const FVector2D Between = (Plan + FVector2D((*Points)[Point + 1].Point)) * 0.5;
 					const FVector Mid(Between, HeightOn(Network, Picked, Between, Otherwise));
 					PDI->SetHitProxy(new HDreamCityRoadsProxy(Handle(EHandle::LineAdd, Mid + Up, Picked, INDEX_NONE, Point + 1)));
-					PDI->DrawPoint(Mid + Up, AddColour, 9.0f, SDPG_Foreground);
+					PDI->DrawPoint(Over(Mid + Up), AddColour, 9.0f, SDPG_Foreground);
 					PDI->SetHitProxy(nullptr);
 				}
 			}
@@ -716,7 +743,8 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 					const FVector At(Bends[Bend], HeightOn(Network, Picked, Bends[Bend], 0.0));
 					const bool bHeld = bDragging && Held.Kind == EHandle::Bend && Held.Point == Bend;
 					PDI->SetHitProxy(new HDreamCityRoadsProxy(Handle(EHandle::Bend, At + Up, Picked, INDEX_NONE, Bend)));
-					PDI->DrawPoint((bHeld ? FVector(DragTo, At.Z) : At) + Up, bHeld || (PickedPoint.Kind == EHandle::Bend && PickedPoint.Point == Bend) ? PickedColour : HeldColour, 13.0f, SDPG_Foreground);
+					PDI->DrawPoint(Over((bHeld ? FVector(DragTo, At.Z) : At) + Up), bHeld || (PickedPoint.Kind == EHandle::Bend && PickedPoint.Point == Bend) ? PickedColour : HeldColour, 13.0f,
+						SDPG_Foreground);
 					PDI->SetHitProxy(nullptr);
 				}
 			}
@@ -735,7 +763,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 						continue;
 					}
 					PDI->SetHitProxy(new HDreamCityRoadsProxy(Handle(EHandle::BendAdd, Mid + Up, Picked)));
-					PDI->DrawPoint(Mid + Up, AddColour, 9.0f, SDPG_Foreground);
+					PDI->DrawPoint(Over(Mid + Up), AddColour, 9.0f, SDPG_Foreground);
 					PDI->SetHitProxy(nullptr);
 				}
 			}

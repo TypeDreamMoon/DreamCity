@@ -141,4 +141,9 @@ namespace DreamCityEditor::Roads
 	/** A line of the mode's drawing, Pixels wide on the screen whatever the view, over what it is drawn on; PickWidth wide
 	 *  when it is drawn for picking. */
 	void DrawLine(FPrimitiveDrawInterface* PDI, const FVector& Start, const FVector& End, const FLinearColor& Colour, float Pixels);
+
+	/** Where a handle at At is drawn: By nearer the viewer along the line it is seen on -- towards Eye in a perspective view,
+	 *  back against Looking in an orthographic one -- so that it covers the roads' lines through it, drawn for picking too,
+	 *  where it stands on the screen as it was. Never past halfway to the eye. */
+	FVector TowardViewer(const FVector& At, bool bPerspective, const FVector& Eye, const FVector& Looking, double By);
 }

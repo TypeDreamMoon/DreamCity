@@ -493,6 +493,17 @@ namespace DreamCityEditor::Roads
 		PDI->DrawLine(Start, End, Colour, SDPG_Foreground, PDI->IsHitTesting() ? FMath::Max(Pixels, PickWidth) : Pixels, 0.0f, /*bScreenSpace=*/true);
 	}
 
+	FVector TowardViewer(const FVector& At, const bool bPerspective, const FVector& Eye, const FVector& Looking, const double By)
+	{
+		const FVector Way = bPerspective ? Eye - At : -Looking;
+		const double Far = Way.Size();
+		if (Far <= UE_KINDA_SMALL_NUMBER)
+		{
+			return At;
+		}
+		return At + Way / Far * (bPerspective ? FMath::Min(By, Far * 0.5) : By);
+	}
+
 	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy, bool* bOutStale)
 	{
 		if (bOutStale)
