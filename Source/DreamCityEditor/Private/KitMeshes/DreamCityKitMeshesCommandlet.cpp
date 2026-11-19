@@ -10,6 +10,7 @@
 #include "KitMeshes/DreamCityKitMaterials.h"
 #include "KitMeshes/DreamCityKitPieces.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/PackageName.h"
@@ -44,6 +45,28 @@ namespace DreamCityKitMeshesCommandletPrivate
 		}
 		Package->MarkAsFullyLoaded();
 		return Package;
+	}
+
+	/** The identities of the inputs and outputs of the function saved at Path, none where there is none: the one thing read of
+	 *  what is on disk, so a material that calls the function still finds them once it is made again (KeepIds). */
+	FFunctionIds IdsOnDisk(const FString& Path)
+	{
+		if (!FPackageName::DoesPackageExist(Path))
+		{
+			return FFunctionIds();
+		}
+		const UMaterialFunction* Old = LoadObject<UMaterialFunction>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path)));
+		return Old ? IdsOf(*Old) : FFunctionIds();
+	}
+
+	/** A function made again, given the identities its inputs and outputs had. */
+	UMaterialFunction* Kept(UMaterialFunction* Function, const TMap<FString, FFunctionIds>& Ids, const TCHAR* Path)
+	{
+		if (Function && Ids.Contains(Path))
+		{
+			KeepIds(*Function, Ids[Path]);
+		}
+		return Function;
 	}
 
 	bool Save(UObject* Asset)
@@ -150,27 +173,35 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	int32 Failed = 0;
+	// The functions as they are now, read before anything is made again: each made again keeps its inputs' and outputs'
+	// identities, so what calls it -- the masters, a pack's own materials -- still finds them.
+	TMap<FString, FFunctionIds> Ids;
+	for (const TCHAR* Path : { WeatherFunctionPath, SeasonFunctionPath, SeasonWeightsFunctionPath, NatureFunctionPath, WindowFunctionPath, WordsFunctionPath })
+	{
+		Ids.Add(Path, IdsOnDisk(Path));
+	}
 	// The time of day and the weather every material reads, then the masters reading them.
 	const FString ParametersPath = FPackageName::ObjectPathToPackageName(FString(DreamCity::Night::CollectionPath));
 	UMaterialParameterCollection* Parameters = CreateParameters(PackageFor(ParametersPath), FName(FPackageName::GetShortName(ParametersPath)));
 	Failed += Save(Parameters) ? 0 : 1;
 	// The weather, worked out in one place for the masters and for a pack's own materials alike.
-	UMaterialFunction* Weather = CreateWeatherFunction(PackageFor(WeatherFunctionPath), FName(FPackageName::GetShortName(WeatherFunctionPath)), Parameters);
+	UMaterialFunction* Weather = Kept(CreateWeatherFunction(PackageFor(WeatherFunctionPath), FName(FPackageName::GetShortName(WeatherFunctionPath)), Parameters), Ids, WeatherFunctionPath);
 	Failed += Save(Weather) ? 0 : 1;
 	// The season, worked out in one place too, before the weather; its weights for a material's own use; and the two in one.
-	UMaterialFunction* Season = CreateSeasonFunction(PackageFor(SeasonFunctionPath), FName(FPackageName::GetShortName(SeasonFunctionPath)), Parameters);
+	UMaterialFunction* Season = Kept(CreateSeasonFunction(PackageFor(SeasonFunctionPath), FName(FPackageName::GetShortName(SeasonFunctionPath)), Parameters), Ids, SeasonFunctionPath);
 	Failed += Save(Season) ? 0 : 1;
-	Failed += Save(CreateSeasonWeightsFunction(PackageFor(SeasonWeightsFunctionPath), FName(FPackageName::GetShortName(SeasonWeightsFunctionPath)), Parameters)) ? 0 : 1;
-	Failed += Save(CreateNatureFunction(PackageFor(NatureFunctionPath), FName(FPackageName::GetShortName(NatureFunctionPath)), Season, Weather)) ? 0 : 1;
+	Failed += Save(Kept(CreateSeasonWeightsFunction(PackageFor(SeasonWeightsFunctionPath), FName(FPackageName::GetShortName(SeasonWeightsFunctionPath)), Parameters), Ids,
+		SeasonWeightsFunctionPath)) ? 0 : 1;
+	Failed += Save(Kept(CreateNatureFunction(PackageFor(NatureFunctionPath), FName(FPackageName::GetShortName(NatureFunctionPath)), Season, Weather), Ids, NatureFunctionPath)) ? 0 : 1;
 	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters, Weather, Season);
 	Failed += Save(Master) ? 0 : 1;
 	// How the masters light a window, for a pack's own window material.
-	Failed += Save(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters)) ? 0 : 1;
+	Failed += Save(Kept(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters), Ids, WindowFunctionPath)) ? 0 : 1;
 	// How a city's words are read from its atlas, with none of its own an atlas of nothing; and the master of a sign's
 	// letters, the master's own code reading them.
 	UTexture2D* NoWords = CreateNoWords(PackageFor(NoWordsPath), FName(FPackageName::GetShortName(NoWordsPath)));
 	Failed += Save(NoWords) ? 0 : 1;
-	UMaterialFunction* Words = CreateWordsFunction(PackageFor(WordsFunctionPath), FName(FPackageName::GetShortName(WordsFunctionPath)), NoWords);
+	UMaterialFunction* Words = Kept(CreateWordsFunction(PackageFor(WordsFunctionPath), FName(FPackageName::GetShortName(WordsFunctionPath)), NoWords), Ids, WordsFunctionPath);
 	Failed += Save(Words) ? 0 : 1;
 	UMaterial* WordsMaster = CreateWordsMaster(PackageFor(WordsMasterPath), FName(FPackageName::GetShortName(WordsMasterPath)), Parameters, Weather, Words, NoWords);
 	Failed += Save(WordsMaster) ? 0 : 1;

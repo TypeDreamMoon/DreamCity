@@ -95,6 +95,24 @@ namespace DreamCity::KitMeshes
 	/** The parameters every library material reads the time of day from (DreamCity::Night::CollectionPath). */
 	UMaterialParameterCollection* CreateParameters(UObject* Outer, FName Name);
 
+	/** The identities of a material function's inputs and outputs, by their names. */
+	struct FFunctionIds
+	{
+		TMap<FName, FGuid> Inputs;
+		TMap<FName, FGuid> Outputs;
+	};
+
+	/** A function's inputs' and outputs' identities. */
+	FFunctionIds IdsOf(const UMaterialFunction& Function);
+
+	/**
+	 * Gives a function made again the identities its inputs and outputs had, by name: a material calling a function finds its
+	 * inputs and outputs by their identities, not their names, so one made anew -- each input and output a new identity --
+	 * would leave every material that called it before, a pack's own or a copy of one, with nothing on those inputs. Call it
+	 * before anything calls the function. Inputs and outputs it did not have keep their new ones.
+	 */
+	void KeepIds(UMaterialFunction& Function, const FFunctionIds& Ids);
+
 	/** Where a pack's own material for a window -- a room seen through its glass -- finds how the library lights it at night. */
 	inline constexpr const TCHAR* WindowFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWindow");
 

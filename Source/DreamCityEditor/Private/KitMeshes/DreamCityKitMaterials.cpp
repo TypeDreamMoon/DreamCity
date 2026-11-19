@@ -805,6 +805,44 @@ namespace DreamCity::KitMeshes
 		};
 	}
 
+	FFunctionIds IdsOf(const UMaterialFunction& Function)
+	{
+		FFunctionIds Ids;
+		for (const UMaterialExpression* Expression : Function.GetExpressions())
+		{
+			if (const UMaterialExpressionFunctionInput* Input = Cast<UMaterialExpressionFunctionInput>(Expression))
+			{
+				Ids.Inputs.Add(Input->InputName, Input->Id);
+			}
+			else if (const UMaterialExpressionFunctionOutput* Output = Cast<UMaterialExpressionFunctionOutput>(Expression))
+			{
+				Ids.Outputs.Add(Output->OutputName, Output->Id);
+			}
+		}
+		return Ids;
+	}
+
+	void KeepIds(UMaterialFunction& Function, const FFunctionIds& Ids)
+	{
+		for (UMaterialExpression* Expression : Function.GetExpressions())
+		{
+			if (UMaterialExpressionFunctionInput* Input = Cast<UMaterialExpressionFunctionInput>(Expression))
+			{
+				if (const FGuid* Id = Ids.Inputs.Find(Input->InputName))
+				{
+					Input->Id = *Id;
+				}
+			}
+			else if (UMaterialExpressionFunctionOutput* Output = Cast<UMaterialExpressionFunctionOutput>(Expression))
+			{
+				if (const FGuid* Id = Ids.Outputs.Find(Output->OutputName))
+				{
+					Output->Id = *Id;
+				}
+			}
+		}
+	}
+
 	UMaterialParameterCollection* CreateParameters(UObject* Outer, const FName Name)
 	{
 		UMaterialParameterCollection* Parameters = NewObject<UMaterialParameterCollection>(Outer, Name, RF_Public | RF_Standalone);

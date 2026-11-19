@@ -603,6 +603,10 @@ pwsh -NoProfile -File Tools\dcc.ps1 kitmeshes
 ```
 
 which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what it writes under `Content` is committed.
+Its material functions -- the weather's, the season's, a window's, the words' -- are made again with the identities their
+inputs and outputs had, as a material calling one finds them by: a pack's own material that calls one, or a copy made of one,
+stays connected however often the library's are made again
+(`DreamCity.Editor.KitMeshes.AFunctionMadeAgainKeepsWhatCalledItConnected`).
 
 - A piece is written in its slot's axes -- X along the face, Y up, Z out, from the box's minimum corner -- and stored
   turned back into the mesh's own axes through the slot's `Forward` and `Up`, its origin at the slot's pivot. It fills
