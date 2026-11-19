@@ -118,9 +118,11 @@ in a game. Each step:
   way, or stopping first -- and the first vehicle of a lane holds at its stop line, or where none is drawn the lane's end:
   coming by a stop sign until it has stood there `StopTime` (1 s); for whoever is on a way through the junction that
   crosses its own, or ends on the lane its own ends on; for whoever comes up to such a way with the way over its own --
-  a road on its way, not turning across one on its way that does not -- and would be there before it or within
-  `YieldTime` (3 s) after; and, of those with no more way than its own, for one that has stood waiting longer, or is there
-  sooner, or was made first. A vehicle from a stop sign that has still to stop comes after.
+  a road on its way over one giving way or stopping, however either turns; of two on their way, the one not turning across
+  the other's -- and would be there before it or within `YieldTime` (3 s) after; and, of those with no more way than its
+  own, for one that came to wait at its line first -- however it has crept on since -- or is there sooner, or was made
+  first. A vehicle from a stop sign that has still to stop comes after. Who waits for whom is so an order -- the road,
+  then the turn, then who came first -- and nobody waits round in a circle.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
   whoever is first onto the lane its movement joins -- the speed it likes, a share either side of its road's limit, and

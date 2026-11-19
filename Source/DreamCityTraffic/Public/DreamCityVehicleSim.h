@@ -213,6 +213,10 @@ struct FDreamCityVehicle
 
 	/** It has stood at the stop line of a road that stops before the junction ahead: it may go on when the way is clear. */
 	bool bStoppedAtLine = false;
+
+	/** When it came to wait at the line of a junction no lights run, the sim's time; below 0, it has not. Kept, however it
+	 *  creeps on, until it leaves the lane: of those with no more way than each other, whoever came first goes first. */
+	double WaitingSince = -1.0;
 };
 
 /** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
@@ -418,7 +422,7 @@ private:
 	/** Whether the vehicle in Slot, first of its lane and ToLine short of its stop line, waits there where no lights stand: for
 	 *  a stop sign, until it has stood at the line; for whoever is on a way through the junction that crosses its own; for
 	 *  whoever comes up to such a way with the way over its own, as YieldTime asks; and for one with no more way than its own
-	 *  that came first. */
+	 *  that came to wait first -- an order none can wait round in a circle in. */
 	bool WaitsForWay(int32 Slot, double ToLine) const;
 
 	/** What a vehicle would have ahead on Track at Here, other than Skip: whatever is in front on the track, and what is in
@@ -435,7 +439,8 @@ private:
 	/** How far along Track the point of it nearest Point is. */
 	double Along(int32 Track, const FVector& Point) const;
 
-	/** Notes a vehicle that has stood at the stop line of a road that stops before the junction ahead long enough to go on. */
+	/** Notes when a vehicle came to wait at the line of a junction no lights run; and one that has stood at the stop line of a
+	 *  road that stops before the junction ahead long enough to go on. */
 	void NoteStop(FDreamCityVehicle& Vehicle) const;
 
 	/** The intelligent driver model's acceleration. */
