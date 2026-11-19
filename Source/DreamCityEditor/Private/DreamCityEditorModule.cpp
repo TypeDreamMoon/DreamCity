@@ -27,6 +27,7 @@
 #include "Paint/DreamCityPaintMode.h"
 #include "Roads/DreamCityRoadsMode.h"
 #include "Styling/AppStyle.h"
+#include "Weathered/DreamCityWeathering.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityEditor"
 
@@ -65,6 +66,7 @@ public:
 		DreamCityEditor::RegisterHandEditsTab();
 		DreamCityEditor::RegisterPanel();
 		DreamCityEditor::RegisterIdentityTools();
+		DreamCityEditor::RegisterWeatheredMenu();
 		DreamCityEditor::RegisterZoneDetails();
 		DreamCityEditor::RegisterPlotDetails();
 		DreamCityEditor::RegisterBehaviourChecks();
@@ -87,6 +89,7 @@ public:
 	virtual void ShutdownModule() override
 	{
 		DreamCityEditor::UnregisterStationHandles();
+		DreamCityEditor::UnregisterWeatheredMenu();
 		DreamCityEditor::UnregisterPlotClaims();
 		DreamCityEditor::UnregisterLevelWatch();
 		DreamCityEditor::UnregisterStaleSourceWatch();

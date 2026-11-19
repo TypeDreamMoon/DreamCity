@@ -103,6 +103,30 @@ Texture (rough)  -- MF_DreamCityWeather.Roughness   MF_DreamCityWeather.Roughnes
 Texture (normal) -- MF_DreamCityWeather.Normal      MF_DreamCityWeather.Normal    -- Normal
 ```
 
+### Any mesh in the weather
+
+A pack's meshes -- a model of your own, made in Blender, bought, made by a script -- are hooked up to the season and the
+weather in one go: in the content browser, right-click a folder, or static or skeletal meshes, and choose **Dream City > Hook
+Up Season and Weather**; or run `-run=DreamCityWeathered -PropsFolder=/Game/<folder>` (or `-Props=<mesh>,<mesh>`) on the
+project (`DreamCity::Weathering`, `UDreamCityWeatheredCommandlet`). Each slot's material is copied into
+`/Game/DreamCity/Weathered` (`-Out`), the original left as it is -- each root material's copy with the weather's function, and
+before it the season's for leaves, between what it had for colour, roughness and its normal map and its outputs; each
+instance's copy the child of its parent's copy, its parameters as they were -- and the mesh's slots given the copies:
+
+- **Leaves** -- a slot whose name ends with `Leaves`, whatever its case (a kit's `<Kit>_Leaves`), one named in `-LeafSlots`,
+  or one whose root is shaded as two-sided foliage -- follow the season as the library's street tree does (`MI_Leaves`, or
+  `-Look`): their colour turning, fewer of them through autumn and none in winter; then the weather.
+- **Every other slot** is an upright piece: as wet as it faces the sky, a wall half, the underside none; snow on what faces up;
+  no fallen leaves. The root's copy has a parameter `Weathered`, 1 unless set: give its instance 0 for a slot no rain reaches,
+  a car's inside, the underside of an awning.
+
+Only the project's own meshes are touched, under `/Game`, never the engine's or a plugin's; a slot whose material takes the
+weather already -- the library's masters, or a copy made before -- is left as it is, so hooking a mesh up again changes
+nothing. `-Copies` leaves the meshes as they are and says each one's slots for a kit's `Materials = (...)`, for a pack bought
+whole; `-DryRun` says how each slot would be hooked up and writes nothing. The commandlet still makes a pack's grounds
+(`-Ground`, `-Carriageway`), a kit's meshes (`-Meshes`), plants (`-Foliage`) and an autumn crown (`-Leaves`, `-Autumn`) take
+the season and the weather as before (`DreamCity.Editor.Weathered.*`). A material drawn by material attributes is not copied.
+
 ## The season it is drawn in
 
 A city's plants follow the season its world is in, and fallen leaves gather on its ground, read by the library's materials from
@@ -170,7 +194,7 @@ either side, in centimetres, as `(-1 - the distance from its left edge, -1 - the
 and a junction's face far from both (`DreamCity.Streets.Kerb.ACarriagewaySaysHowFarItsKerbsAre`). Both are below 0, so a
 mesh's own second coordinates -- a pack's, a lightmap's -- which are 0 or above, say nothing of kerbs, and a material with a
 `Gutter` gathers a third of its leaves anywhere on it; so does a city baked before its carriageways said so, until it is baked
-again. A pack's road material copied to take the season (`DreamCityWeathered -Carriageway`, on a host) reads them the same.
+again. A pack's road material copied to take the season (`DreamCityWeathered -Carriageway`, [Any mesh in the weather](#any-mesh-in-the-weather)) reads them the same.
 What second texture coordinates mean is each surface's own, as its material reads them: a baked cell's mesh has them for every
 section once one has them, 0 where a section has none, and an ad's or a sign's face has the cell of its picture or its word in
 an atlas there (`Kits.md`); only a material with a `Gutter` reads them as kerbs. A cell that had none before gains a set for
