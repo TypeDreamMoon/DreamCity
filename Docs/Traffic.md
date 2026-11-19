@@ -199,7 +199,8 @@ pawns are stopped behind in a lane too.
 
 **Vehicles of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityTrafficVehicle`
 (`DreamCityTrafficVehicle.h`): it is told what it is -- put away, moved along, a body -- and, as a body, its throttle,
-brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase.
+brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase;
+and it is told when a player takes it and gives it back (`SetTaken`), to be driven as the player drives it meanwhile.
 `ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
 spins. A player drives it by `SetInputs`. As a body it is driven each step of the physics scene, on whichever thread that
@@ -217,6 +218,9 @@ the actor stands from the car's middle on the road, for a mesh whose origin is e
 - Its wheels are drawn as Chaos has them -- turned as they have turned, the front ones steered, each moved on its
   suspension -- by `UDreamCityChaosWheels`, its mesh's animation unless its Blueprint gives it an animation Blueprint of its
   own (one with the engine's Wheel Controller node does the same).
+- Driven by the traffic, its brake is only a brake: a Chaos vehicle's brake held at a standstill backs it, as its
+  `bReverseAsBrake` has it, and the traffic stops a car, and holds one it lets go of, by braking. Taken by a player
+  (`TakeVehicle`) it is as its Blueprint has it again, and given back the traffic's.
 - A car made of panels -- City Sample's, its doors, hood, bumpers and trunk each a body held to its frame -- is given that
   physics asset as its `Panels`. It is driven as one body of all the panels' shapes on its root bone, made from them where
   each was made (a convex shape as its bounds' box); hit so hard its speed changes by `CrashSpeed` (6 m/s), it is wrecked

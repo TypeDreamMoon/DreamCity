@@ -3,15 +3,17 @@
 // The traffic near the players, in a world whose physics scene steps: within reach vehicles are actors, nearer still bodies,
 // each within its budget, drawn no more as instances; actors stand where the traffic says and bodies drive their way; a body
 // knocked off its way is let go of, the traffic stopping behind it, and takes up its lane again once it stands in it; and a
-// vehicle a player takes leaves the traffic for good until given back.
+// vehicle a player takes leaves the traffic for good until given back, told so each time.
 
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityTestTakenCar.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityVehicle.h"
 #include "DreamCityVehicleSim.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Fixtures/DreamCityAgentFixture.h"
@@ -200,6 +202,40 @@ bool FDreamCityTrafficNearLostTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and stays where the player left it, a body"), IsValid(Car) && Car->GetMode() == EDreamCityVehicleMode::Physics && !Car->IsHidden());
 	Traffic->ReleaseVehicle(Car);
 	TestTrue(TEXT("given back, it is the traffic's to find again"), Traffic->FindVehicleNear(Car->GetActorLocation(), 10.0) == Car);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficNearTakenTest, "DreamCity.Traffic.Near.AVehicleTakenOrGivenBackIsToldSo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficNearTakenTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City);
+	// Cars that mind what they are told.
+	FDreamCityVehicleType Minding;
+	Minding.Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	Minding.Actor = ADreamCityTestTakenCar::StaticClass();
+	Traffic->Vehicles = { Minding };
+	Traffic->Restart();
+	int32 Slot = INDEX_NONE;
+	for (int32 Second = 0; Second < 20 && Slot == INDEX_NONE; ++Second)
+	{
+		Tick(World, *Traffic, 60);
+		Slot = SlotOf(*Traffic, EDreamCityVehicleMode::Physics);
+	}
+	ADreamCityTestTakenCar* Car = Slot == INDEX_NONE ? nullptr : Cast<ADreamCityTestTakenCar>(Traffic->GetVehicleActor(Slot));
+	if (!TestNotNull(TEXT("a car near the viewer is a body, of its kind's class"), Car))
+	{
+		return true;
+	}
+	TestEqual(TEXT("driven by the traffic, it is told nothing"), Car->Told, 0);
+	TestTrue(TEXT("a player takes it"), Traffic->TakeVehicle(Car));
+	TestTrue(FString::Printf(TEXT("and it is told so: %s, told %d times"), Car->bTaken ? TEXT("taken") : TEXT("not taken"), Car->Told), Car->bTaken && Car->Told == 1);
+	Tick(World, *Traffic, 30);
+	Traffic->ReleaseVehicle(Car);
+	TestTrue(FString::Printf(TEXT("given back, it is told so: %s, told %d times"), Car->bTaken ? TEXT("taken") : TEXT("not taken"), Car->Told), !Car->bTaken && Car->Told == 2);
 	return true;
 }
 

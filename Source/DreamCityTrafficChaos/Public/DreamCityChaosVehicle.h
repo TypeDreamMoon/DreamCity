@@ -94,6 +94,10 @@ public:
 		return bWrecked;
 	}
 
+	/** Driven by the traffic, its brake is a brake, never reverse as the brake held at a standstill otherwise is: the
+	 *  traffic stops cars by braking and never backs them. Taken by a player, as its Blueprint has it. */
+	virtual void SetTaken(bool bTaken) override;
+
 private:
 	/** Hit hard enough, wrecked as the next frame begins: nothing is made or let go of in the physics scene while it tells
 	 *  of its hits. */
@@ -107,6 +111,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPhysicsAsset> Whole;
+
+	/** Whether the brake held at a standstill reverses it, as its Blueprint has it: a player's, while taken. */
+	bool bOwnReverseAsBrake = true;
 
 	bool bWrecked = false;
 	bool bWreckWaiting = false;

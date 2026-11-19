@@ -1827,9 +1827,18 @@ bool UDreamCityTrafficComponent::TakeVehicle(AActor* Vehicle)
 	{
 		return false;
 	}
+	// The player's from now on, to drive as its own settings say.
+	const auto Hand = [Vehicle]
+	{
+		if (IDreamCityTrafficVehicle* Taken = AsVehicle(Vehicle))
+		{
+			Taken->SetTaken(true);
+		}
+	};
 	if (const int32* Spot = ParkedActors.Find(Vehicle))
 	{
 		Unpark(*Spot, true);
+		Hand();
 		Tell(DreamCity::Tags::VehicleTaken, Vehicle, nullptr, 0.0);
 		return true;
 	}
@@ -1838,6 +1847,7 @@ bool UDreamCityTrafficComponent::TakeVehicle(AActor* Vehicle)
 		if (Body.Actor.Get() == Vehicle)
 		{
 			Body.bTaken = true;
+			Hand();
 			Tell(DreamCity::Tags::VehicleTaken, Vehicle, nullptr, 0.0);
 			return true;
 		}
@@ -1859,6 +1869,7 @@ bool UDreamCityTrafficComponent::TakeVehicle(AActor* Vehicle)
 		Taken.Actor = Vehicle;
 		Taken.Kind = State.Kind;
 		Taken.bTaken = true;
+		Hand();
 		Tell(DreamCity::Tags::VehicleTaken, Vehicle, nullptr, State.Speed);
 		Sim->Remove(Sim->GetVehicles().HandleOf(Slot));
 		Body = FNear();
@@ -1875,6 +1886,11 @@ void UDreamCityTrafficComponent::ReleaseVehicle(AActor* Vehicle)
 		{
 			Body.bTaken = false;
 			Body.Settled = 0.0;
+			// The traffic's again, to drive as it needs.
+			if (IDreamCityTrafficVehicle* Given = DreamCityTrafficComponentPrivate::AsVehicle(Vehicle))
+			{
+				Given->SetTaken(false);
+			}
 		}
 	}
 }

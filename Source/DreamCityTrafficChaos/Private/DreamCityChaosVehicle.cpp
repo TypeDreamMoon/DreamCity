@@ -121,6 +121,12 @@ UChaosWheeledVehicleMovementComponent* ADreamCityChaosVehicle::GetWheeledMovemen
 void ADreamCityChaosVehicle::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
+	// The traffic's to drive until a player takes it: its brake a brake.
+	if (UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement())
+	{
+		bOwnReverseAsBrake = Movement->bReverseAsBrake;
+		Movement->bReverseAsBrake = false;
+	}
 	if (Exterior && Exterior->GetSkeletalMeshAsset())
 	{
 		Exterior->SetLeaderPoseComponent(GetMesh());
@@ -269,6 +275,14 @@ void ADreamCityChaosVehicle::SetDriveInputs(const FDreamCityDriveInputs& Inputs)
 	Movement->SetBrakeInput(FMath::Clamp(Inputs.Brake, 0.0f, 1.0f));
 	Movement->SetSteeringInput(FMath::Clamp(Inputs.Steering, -1.0f, 1.0f));
 	Movement->SetHandbrakeInput(Inputs.bHandbrake);
+}
+
+void ADreamCityChaosVehicle::SetTaken(const bool bTaken)
+{
+	if (UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement())
+	{
+		Movement->bReverseAsBrake = bTaken && bOwnReverseAsBrake;
+	}
 }
 
 void ADreamCityChaosVehicle::SetTrafficMode(const EDreamCityVehicleMode InMode, const FVector& Velocity)

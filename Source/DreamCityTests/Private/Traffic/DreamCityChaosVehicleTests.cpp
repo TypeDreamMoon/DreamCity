@@ -2,9 +2,10 @@
 
 // A wheeled vehicle of the engine's as the traffic's, driven by the traffic's driver with no controller: City Sample's car,
 // where the project has it, goes along its way on its wheels and stays on it, its wheels drawn turning and steering as
-// they do; moved along kinematically it does not fall; put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall it is
-// wrecked, its panels bodies of their own, those it hit with loose, its look -- its paint, its lights -- kept on all of them;
-// put away, it is whole again.
+// they do; held, it stands, and backs on its brake only once a player has taken it; moved along kinematically it does not
+// fall; put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall
+// it is wrecked, its panels bodies of their own, those it hit with loose, its look -- its paint, its lights -- kept on all
+// of them; put away, it is whole again.
 
 #include "AnimationRuntime.h"
 #include "ChaosVehicleWheel.h"
@@ -193,6 +194,59 @@ bool FDreamCityChaosVehicleDriveTest::RunTest(const FString& Parameters)
 
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
 	TestTrue(TEXT("put away, it is hidden and collides with nothing"), Vehicle->IsHidden() && !Vehicle->GetActorEnableCollision());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehicleHoldTest, "DreamCity.Traffic.Chaos.HeldByTheTrafficItStandsTakenItBacksAsItsOwnSettingsSay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityChaosVehicleHoldTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	ADreamCityChaosVehicle* Vehicle = CitySampleCar(World.Get(), FTransform(FVector(-10000.0, 0.0, 60.0)));
+	if (!Vehicle)
+	{
+		AddInfo(TEXT("City Sample's cars are not in this project: nothing to drive"));
+		return true;
+	}
+	UChaosWheeledVehicleMovementComponent* Movement = Vehicle->GetWheeledMovement();
+	// Held as the traffic holds a car, the brake on, for Ticks frames: how far it went back from the furthest it got.
+	const auto Hold = [&](const int32 Ticks, double& Back)
+	{
+		FDreamCityDriveInputs Brake;
+		Brake.Brake = 1.0f;
+		double Furthest = Vehicle->GetActorLocation().X;
+		Back = 0.0;
+		for (int32 Tick = 0; Tick < Ticks; ++Tick)
+		{
+			Vehicle->SetDriveInputs(Brake);
+			World.Tick(Frame);
+			Furthest = FMath::Max(Furthest, Vehicle->GetActorLocation().X);
+			Back = FMath::Max(Back, Furthest - Vehicle->GetActorLocation().X);
+		}
+	};
+
+	// Driven east at 8 m/s, then held: it stops and stands, four seconds.
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	DriveEast(World, *Vehicle, 800.0, 60 * 4, [] { return false; });
+	TestTrue(FString::Printf(TEXT("driven, it goes: %.1f m/s"), Movement->GetForwardSpeed() / 100.0), Movement->GetForwardSpeed() > 500.0f);
+	// Rocking back on its springs as it stops, no more.
+	double Back = 0.0;
+	Hold(60 * 4, Back);
+	TestTrue(FString::Printf(TEXT("held by the traffic, it stops and stands: %.0f cm back at most, going %.0f cm/s"), Back, Movement->GetForwardSpeed()),
+		Back < 10.0 && FMath::Abs(Movement->GetForwardSpeed()) < 5.0f);
+
+	// Taken by a player: the brake held at a standstill backs it, as the Chaos vehicle it is has it.
+	const bool bOwn = GetDefault<UChaosWheeledVehicleMovementComponent>()->bReverseAsBrake;
+	Vehicle->SetTaken(true);
+	TestEqual(TEXT("taken, its brake is as its own settings say"), bool(Movement->bReverseAsBrake), bOwn);
+	if (bOwn)
+	{
+		Hold(60 * 2, Back);
+		TestTrue(FString::Printf(TEXT("and held at a standstill it backs, as a player's would: %.0f cm"), Back), Back > 50.0);
+	}
+	Vehicle->SetTaken(false);
+	TestFalse(TEXT("given back, its brake is a brake again"), bool(Movement->bReverseAsBrake));
 	return true;
 }
 
