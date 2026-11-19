@@ -73,9 +73,13 @@ namespace DreamCity::Leaves
 			return 0.0f;
 		}
 		const float S = DreamCity::Season::At(Season, *Tree.Look, Tree.Random);
+		// All through the autumn, as many as it still has; an evergreen, which loses none of its crown by winter, none.
+		const float Sheds = FMath::Clamp(Tree.Look->AutumnLeaves - Tree.Look->WinterLeaves, 0.0f, 1.0f);
+		const float Autumn = DreamCity::Season::LeavesAt(*Tree.Look, S) * DreamCity::Season::Weights(S).Z * Sheds;
+		// And more as it thins fastest.
 		const float Falling = FMath::Clamp(DreamCity::Season::FallingAt(*Tree.Look, S) / FastestFalling, 0.0f, 1.0f);
 		const float Wind = 1.0f + FMath::Max(WindSpeed, 0.0f) / 500.0f;
-		return LeafRate * Falling * Wind * FMath::Max(Tree.Look->Seasoned, 0.0f);
+		return LeafRate * 0.5f * (Autumn + Falling) * Wind * FMath::Max(Tree.Look->Seasoned, 0.0f);
 	}
 
 	FLinearColor LeafColour(const FDreamCityLeafTree& Tree, const float Season)

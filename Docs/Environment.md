@@ -258,9 +258,11 @@ sets them on what it draws; whatever sets the season or the weather sets it on t
 
 - **Falling.** The trees nearest the camera whose leaves are falling -- none in summer, none of an evergreen, so a summer's
   city draws none -- as many as `MaxTrees` (by the effects' quality 4, 8, 12 or 24, 32 at most) within `Reach` (40 m), those
-  before the camera or no more than 10 m behind it first: each has a system of its own, its leaves falling from its crown as
-  fast as its kind loses them at the tree's own season, `LeafRate` (3 a second) at the fastest, half again for every 5 m/s of
-  wind, and in its crown's colour then (`FDreamCitySeasonLook::LeafColour` times its tint). Its systems are reused as the
+  before the camera or no more than 10 m behind it first: each has a system of its own, its leaves falling from its crown all
+  through its autumn at the tree's own season -- half of `LeafRate` (3 a second) times as many leaves as it still has and how
+  much of autumn it is, and half times how fast it thins then, so most as it thins fastest; none in summer or once bare, none
+  of an evergreen -- half again for every 5 m/s of wind, 6 to 24 cm each as the ground's material draws its leaves, and in
+  its crown's colour then (`FDreamCitySeasonLook::LeafColour` times its tint). Its systems are reused as the
   camera moves, a system moved on letting the leaves it had in the air fall. A tree's season is its kind's and a random of
   its own from its point's identity, not the crown's random its material reads, so its leaves can fall up to half its kind's
   `Spread` of a season before or after its crown thins; the library's crowns hide it.

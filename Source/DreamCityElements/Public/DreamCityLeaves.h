@@ -67,9 +67,12 @@ namespace DreamCity::Leaves
 	 *  as the season's weights turn (DreamCity::Season::Weights), at the steepest of their smooth step. */
 	inline constexpr float FastestFalling = 3.0f;
 
-	/** How many of a tree's leaves fall a second at the world's Season: LeafRate where its kind loses them fastest in still
-	 *  air, as fast as it loses them at its own season (DreamCity::Season::At and FallingAt) for the rest, times how much of
-	 *  the season it takes (Seasoned); half again for every 5 m/s of WindSpeed, cm/s; none where it keeps them. */
+	/** How many of a tree's leaves fall a second at the world's Season, all through its autumn: at its own season
+	 *  (DreamCity::Season::At), half of LeafRate times as many leaves as it still has, how much of autumn it is (its weight,
+	 *  DreamCity::Season::Weights) and how much of its crown it loses from autumn to winter -- none for an evergreen -- and
+	 *  half times how fast it loses them now, of the fastest (FallingAt), so more as it thins fastest; LeafRate at most, in
+	 *  still air. Times how much of the season it takes (Seasoned); half again for every 5 m/s of WindSpeed, cm/s; none in
+	 *  summer, nor in winter once bare. */
 	DREAMCITYELEMENTS_API float FallRate(const FDreamCityLeafTree& Tree, float Season, float WindSpeed, float LeafRate);
 
 	/** The colour its leaves fall in: its kind's leaves' own, times its tint at its own season, as the season's function

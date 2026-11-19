@@ -38,7 +38,15 @@ bool FDreamCityLeavesFallRateTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("none in the middle of summer"), FallRate(Tree, 1.0f, 0.0f, Rate), 0.0f);
 	TestEqual(TEXT("none in the middle of winter, the crown bare"), FallRate(Tree, 3.0f, 0.0f, Rate), 0.0f);
 
-	// At its fastest as many as its crown loses between autumn and winter of LeafRate, never more; an evergreen's never.
+	// All through the autumn: in its middle, where its crown neither thins nor fills, half of LeafRate times the leaves it still
+	// has and how much of its crown it loses by winter; more where it thins fastest; never more than LeafRate; an evergreen's
+	// never.
+	const float MidAutumn = 2.0f - Tree.Look->Shift;
+	const float Steady = Rate * 0.5f * Tree.Look->AutumnLeaves * (Tree.Look->AutumnLeaves - Tree.Look->WinterLeaves) * Tree.Look->Seasoned;
+	TestTrue(FString::Printf(TEXT("in the middle of autumn %.3f a second, of %.3f"), FallRate(Tree, MidAutumn, 0.0f, Rate), Steady),
+		Steady > 0.0f && FMath::IsNearlyEqual(FallRate(Tree, MidAutumn, 0.0f, Rate), Steady, 1e-4f));
+	TestTrue(TEXT("more as it thins fastest"), FallRate(Tree, MidAutumn + 0.5f, 0.0f, Rate) > FallRate(Tree, MidAutumn, 0.0f, Rate));
+	TestTrue(TEXT("from the start of autumn"), FallRate(Tree, MidAutumn - 0.6f, 0.0f, Rate) > 0.0f && FallRate(Tree, MidAutumn - 0.8f, 0.0f, Rate) == 0.0f);
 	float Fastest = 0.0f;
 	float HedgeFastest = 0.0f;
 	for (int32 Step = 0; Step < 400; ++Step)
@@ -47,8 +55,6 @@ bool FDreamCityLeavesFallRateTest::RunTest(const FString& Parameters)
 		Fastest = FMath::Max(Fastest, FallRate(Tree, Season, 0.0f, Rate));
 		HedgeFastest = FMath::Max(HedgeFastest, FallRate(Hedge, Season, 0.0f, Rate));
 	}
-	const float Expected = Rate * (Tree.Look->AutumnLeaves - Tree.Look->WinterLeaves) * Tree.Look->Seasoned;
-	TestTrue(FString::Printf(TEXT("at its fastest %.3f a second, of %.3f"), Fastest, Expected), FMath::IsNearlyEqual(Fastest, Expected, Expected * 0.02f));
 	TestTrue(TEXT("never more than LeafRate"), Fastest <= Rate * Tree.Look->Seasoned + 1e-4f);
 	TestEqual(TEXT("an evergreen keeps its leaves"), HedgeFastest, 0.0f);
 
