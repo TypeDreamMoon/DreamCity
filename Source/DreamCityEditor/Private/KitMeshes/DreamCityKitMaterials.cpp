@@ -21,6 +21,7 @@
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
+#include "Materials/MaterialExpressionParticleColor.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
 #include "Materials/MaterialExpressionSaturate.h"
@@ -2706,6 +2707,60 @@ namespace DreamCity::KitMeshes
 
 		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
 		Material->SetUsageByFlag(MATUSAGE_Nanite, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateLeafMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		UMaterialExpression* Wetness = nullptr;
+		if (Parameters)
+		{
+			UMaterialExpressionCollectionParameter* Collected = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Collected->Collection = Parameters;
+			Collected->ParameterName = DreamCity::Weather::Wetness;
+			Collected->ParameterId = Parameters->GetParameterId(DreamCity::Weather::Wetness);
+			Wetness = Collected;
+		}
+		else
+		{
+			UMaterialExpressionConstant* Dry = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			Dry->R = 0.0f;
+			Wetness = Dry;
+		}
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Type, const TCHAR* Code, const TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->OutputType = Type;
+			Expression->Description = Description;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		// The leaf's own colour, as what draws it gives it; wet, darker and glossier, as a wet street's leaves are.
+		UMaterialExpression* Colour = Make(UMaterialExpressionParticleColor::StaticClass());
+		UMaterialExpressionCustom* Wet = Custom(TEXT("Leaf wet"), CMOT_Float3, TEXT("return Colour.rgb * lerp(1.0, 0.55, saturate(Wetness));\n"),
+			{ { TEXT("Colour"), Colour }, { TEXT("Wetness"), Wetness } });
+		UMaterialExpressionCustom* Rough = Custom(TEXT("Leaf roughness"), CMOT_Float1, TEXT("return lerp(0.75, 0.3, saturate(Wetness));\n"),
+			{ { TEXT("Wetness"), Wetness } });
+		UMaterialExpressionConstant* Specular = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+		Specular->R = 0.4f;
+		UMaterialEditingLibrary::ConnectMaterialProperty(Wet, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Rough, FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Specular, FString(), MP_Specular);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_NiagaraMeshParticles, true);
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;

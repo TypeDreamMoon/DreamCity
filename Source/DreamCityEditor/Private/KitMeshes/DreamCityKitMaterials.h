@@ -369,6 +369,12 @@ namespace DreamCity::KitMeshes
 	 */
 	UMaterial* CreateCrowdWalkMaster(UObject* Outer, FName Name);
 
+	/** The master the fallen leaves near the view are drawn with (DreamCityLeaves.h), a Niagara mesh's: both its faces, in the
+	 *  colour each leaf is given, darker and glossier as Parameters' Wetness says. It casts no shadow -- what draws it says so --
+	 *  so leaves moving every frame keep the shadows' pages as they are. */
+	constexpr const TCHAR* LeafMasterPath = TEXT("/DreamCity/Materials/M_DreamCityLeaf");
+	UMaterial* CreateLeafMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
 	UMaterialInstanceConstant* CreateInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FSurfaceLook& Look);
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FRoofLook& Look);
 }

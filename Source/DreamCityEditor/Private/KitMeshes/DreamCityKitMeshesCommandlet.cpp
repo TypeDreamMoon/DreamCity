@@ -248,6 +248,8 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	// the front (DreamCity::Adverts).
 	UMaterial* AdMaster = CreateAdMaster(PackageFor(AdMasterPath), FName(FPackageName::GetShortName(AdMasterPath)), Parameters, Words, NoWords);
 	Failed += Save(AdMaster) ? 0 : 1;
+	// The fallen leaves near the view (DreamCityLeaves.h): what their Niagara systems draw each leaf with.
+	Failed += Save(CreateLeafMaster(PackageFor(LeafMasterPath), FName(FPackageName::GetShortName(LeafMasterPath)), Parameters)) ? 0 : 1;
 	for (const TPair<FString, FAdLook>& Each : AdLooks())
 	{
 		Failed += Save(CreateAdInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), AdMaster, Each.Value)) ? 0 : 1;
