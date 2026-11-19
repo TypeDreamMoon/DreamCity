@@ -31,6 +31,26 @@ namespace DreamCityDrawing
 	 *  is, its collision cooked off the game thread. Before it is registered. */
 	void Collide(UDynamicMeshComponent& Component);
 
+	/** A mesh of surfaces as it is drawn: what is solid, and apart from it the decals -- the sections whose material is one,
+	 *  the streets' paint -- each with its materials, a slot per section in order. */
+	struct FDrawnSurfaces
+	{
+		UE::Geometry::FDynamicMesh3 Solid;
+		TArray<UMaterialInterface*> SolidMaterials;
+		UE::Geometry::FDynamicMesh3 Decals;
+		TArray<UMaterialInterface*> DecalMaterials;
+	};
+
+	/** Splits a mesh MeshOf made, drawn with Materials a slot per section: the triangles of a section whose material is a
+	 *  decal are taken out into Decals with all they carry. No triangle is drawn differently from how the whole drew it. */
+	FDrawnSurfaces SplitDecals(UE::Geometry::FDynamicMesh3&& Mesh, TConstArrayView<UMaterialInterface*> Materials);
+
+	/** Makes a component of decals drawn as a decal is: colour on what lies under it, not a surface of its own. Nothing
+	 *  collides with it, it casts no shadow, and neither traced rays nor distance fields know it is there: the paint lies a
+	 *  centimetre over the carriageway (DreamCity::RoadPaint::Lift), and the sun's traced rays, meeting it on their way up
+	 *  from the carriageway under it, would shade the carriageway, and the paint with it. Before it is registered. */
+	void DrawAsDecals(UDynamicMeshComponent& Component);
+
 	/** The material a surface of a kind asks for (empty for boxes), or, where that does not load, the engine's basic
 	 *  shape material in a muted colour of its kind, made for Outer. */
 	UMaterialInterface* MaterialFor(UObject* Outer, uint8 Kind, const FString& Material);

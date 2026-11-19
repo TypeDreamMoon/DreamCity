@@ -4,6 +4,7 @@
 
 #include "Components/DynamicMeshComponent.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "DynamicMeshEditor.h"
 #include "Engine/CollisionProfile.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/MeshTangents.h"
@@ -237,6 +238,71 @@ namespace DreamCityDrawing
 		Component.bEnableComplexCollision = true;
 		Component.bDisableMeshUVHitResults = true;
 		Component.CollisionType = CTF_UseComplexAsSimple;
+	}
+
+	FDrawnSurfaces SplitDecals(UE::Geometry::FDynamicMesh3&& Mesh, const TConstArrayView<UMaterialInterface*> Materials)
+	{
+		using namespace UE::Geometry;
+		FDrawnSurfaces Out;
+		// Each section's slot in the half it goes to.
+		TArray<int32> Slots;
+		TArray<bool> Apart;
+		for (UMaterialInterface* Material : Materials)
+		{
+			const bool bDecal = Material && Material->IsDeferredDecal();
+			TArray<UMaterialInterface*>& Into = bDecal ? Out.DecalMaterials : Out.SolidMaterials;
+			Slots.Add(Into.Num());
+			Apart.Add(bDecal);
+			Into.Add(Material);
+		}
+		FDynamicMeshMaterialAttribute* Sections = Mesh.HasAttributes() ? Mesh.Attributes()->GetMaterialID() : nullptr;
+		if (Out.DecalMaterials.IsEmpty() || !Sections)
+		{
+			Out.Solid = MoveTemp(Mesh);
+			Out.SolidMaterials.Reset();
+			Out.SolidMaterials.Append(Materials.GetData(), Materials.Num());
+			Out.DecalMaterials.Reset();
+			return Out;
+		}
+		TArray<int32> Taken;
+		for (const int32 Triangle : Mesh.TriangleIndicesItr())
+		{
+			const int32 Section = Sections->GetValue(Triangle);
+			if (Apart.IsValidIndex(Section) && Apart[Section])
+			{
+				Taken.Add(Triangle);
+			}
+		}
+		Out.Decals.EnableMatchingAttributes(Mesh);
+		if (!Taken.IsEmpty())
+		{
+			FMeshIndexMappings Mappings;
+			FDynamicMeshEditResult Result;
+			FDynamicMeshEditor(&Out.Decals).AppendTriangles(&Mesh, Taken, Mappings, Result, false);
+			FDynamicMeshEditor(&Mesh).RemoveTriangles(Taken, true);
+		}
+		// Each half's slots, numbered as its materials are.
+		const auto Renumber = [&Slots](FDynamicMesh3& Half)
+		{
+			FDynamicMeshMaterialAttribute* Ids = Half.Attributes()->GetMaterialID();
+			for (const int32 Triangle : Half.TriangleIndicesItr())
+			{
+				const int32 Section = Ids->GetValue(Triangle);
+				Ids->SetValue(Triangle, Slots.IsValidIndex(Section) ? Slots[Section] : 0);
+			}
+		};
+		Renumber(Mesh);
+		Renumber(Out.Decals);
+		Out.Solid = MoveTemp(Mesh);
+		return Out;
+	}
+
+	void DrawAsDecals(UDynamicMeshComponent& Component)
+	{
+		Component.SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+		Component.SetCastShadow(false);
+		Component.SetEnableRaytracing(false);
+		Component.bAffectDistanceFieldLighting = false;
 	}
 
 	UMaterialInterface* MaterialFor(UObject* Outer, const uint8 Kind, const FString& Material)

@@ -18,6 +18,7 @@
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/PlatformTime.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Serialization/MemoryWriter.h"
@@ -152,15 +153,34 @@ bool FDreamCityRuntimeCellsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each once, where the bake put it, with its mesh and lot, in its lot's cell"), Wrong, 0);
 	TestTrue(FString::Printf(TEXT("the pieces whose meshes load are drawn (%d)"), Drawn), Drawn > 0 && Drawn <= Pieces);
 	TestEqual(TEXT("the streets, the ground and the buildings' polygons, triangle for triangle"), DrawnTriangles, Triangles(Data.Surfaces));
+	// What is solid is walked on; the decals -- the streets' paint -- are drawn apart, as the bake draws them.
 	bool bWalkedOn = true;
+	bool bDecalsApart = true;
+	int32 DecalMeshes = 0;
 	for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Growing.Runtime->GetCells())
 	{
 		for (const UDynamicMeshComponent* Surface : Cell.Value.Surfaces)
 		{
+			bool bDecals = false;
+			bool bSolid = false;
+			for (int32 Slot = 0; Surface && Slot < Surface->GetNumMaterials(); ++Slot)
+			{
+				const UMaterialInterface* Material = Surface->GetMaterial(Slot);
+				(Material && Material->IsDeferredDecal() ? bDecals : bSolid) = true;
+			}
+			if (bDecals)
+			{
+				++DecalMeshes;
+				bDecalsApart &= !bSolid && Surface->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Surface->CastShadow && !Surface->GetEnableRaytracing()
+					&& !Surface->bAffectDistanceFieldLighting;
+				continue;
+			}
 			bWalkedOn &= Surface && Surface->GetCollisionEnabled() == ECollisionEnabled::QueryAndPhysics && Surface->CollisionType == CTF_UseComplexAsSimple;
 		}
 	}
-	TestTrue(TEXT("and walked on: they block, as the mesh they are"), bWalkedOn);
+	TestTrue(TEXT("and walked on: what is solid blocks, as the mesh it is"), bWalkedOn);
+	TestTrue(FString::Printf(TEXT("the streets' paint drawn apart (%d meshes of it)"), DecalMeshes), DecalMeshes > 0);
+	TestTrue(TEXT("on meshes of decals alone, which nothing collides with, cast no shadow and traced rays and distance fields do not know"), bDecalsApart);
 
 	// Out of range, everything goes; back in range, each lot is queued once however often it is asked for.
 	Growing.Runtime->SetSources({ FVector(1.0e7, 1.0e7, 0.0) });

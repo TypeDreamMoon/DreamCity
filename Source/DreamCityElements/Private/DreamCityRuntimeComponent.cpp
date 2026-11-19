@@ -419,18 +419,35 @@ UMaterialInterface* UDreamCityRuntimeComponent::MaterialFor(const uint8 Kind, co
 
 namespace DreamCityRuntimePrivate
 {
-	/** A mesh of surfaces under Parent, walked on and built against: collision is the mesh itself, cooked off the game
-	 *  thread. */
-	UDynamicMeshComponent* NewSurfaces(USceneComponent& Parent, UE::Geometry::FDynamicMesh3&& Mesh, const TArray<UMaterialInterface*>& Materials)
+	/** A mesh of surfaces under Parent, into Into: what is solid walked on and built against, its collision the mesh itself,
+	 *  cooked off the game thread; its decals -- the streets' paint -- apart, drawn as decals are. */
+	void AddSurfaces(TArray<TObjectPtr<UDynamicMeshComponent>>& Into, USceneComponent& Parent, UE::Geometry::FDynamicMesh3&& Mesh, const TArray<UMaterialInterface*>& Materials)
 	{
-		UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(Parent.GetOwner(), NAME_None, RF_Transient);
-		DreamCityDrawing::Collide(*Component);
-		AttachInWorldSpace(*Component, Parent);
-		DreamCityDrawing::SetMesh(*Component, MoveTemp(Mesh));
-		Component->ConfigureMaterialSet(Materials);
-		Component->SetTwoSided(true);
-		Component->RegisterComponent();
-		return Component;
+		DreamCityDrawing::FDrawnSurfaces Drawn = DreamCityDrawing::SplitDecals(MoveTemp(Mesh), Materials);
+		const auto Add = [&Into, &Parent](UE::Geometry::FDynamicMesh3&& Half, const TArray<UMaterialInterface*>& Slots, const bool bDecals)
+		{
+			if (Half.TriangleCount() == 0)
+			{
+				return;
+			}
+			UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(Parent.GetOwner(), NAME_None, RF_Transient);
+			if (bDecals)
+			{
+				DreamCityDrawing::DrawAsDecals(*Component);
+			}
+			else
+			{
+				DreamCityDrawing::Collide(*Component);
+			}
+			AttachInWorldSpace(*Component, Parent);
+			DreamCityDrawing::SetMesh(*Component, MoveTemp(Half));
+			Component->ConfigureMaterialSet(Slots);
+			Component->SetTwoSided(true);
+			Component->RegisterComponent();
+			Into.Add(Component);
+		};
+		Add(MoveTemp(Drawn.Solid), Drawn.SolidMaterials, false);
+		Add(MoveTemp(Drawn.Decals), Drawn.DecalMaterials, true);
 	}
 }
 
@@ -675,7 +692,7 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		{
 			Sections.Add(MaterialFor(Section.Key, Section.Value));
 		}
-		Cell.Surfaces.Add(NewSurfaces(*this, UE::Geometry::FDynamicMesh3(Found->Mesh), Sections));
+		AddSurfaces(Cell.Surfaces, *this, UE::Geometry::FDynamicMesh3(Found->Mesh), Sections);
 		Cell.Triangles += Found->Triangles;
 	}
 
@@ -816,7 +833,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Sections.Add(MaterialFor(static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface)));
 				Cell.Triangles += Surface.Indices.Num() / 3;
 			}
-			Cell.Surfaces.Add(NewSurfaces(*this, DreamCityDrawing::MeshOf(Batch.Value->Surfaces), Sections));
+			AddSurfaces(Cell.Surfaces, *this, DreamCityDrawing::MeshOf(Batch.Value->Surfaces), Sections);
 		}
 		Lap(Phases.Surfaces);
 	}

@@ -35,8 +35,9 @@ struct FDreamCityPreviewPieces
 	bool bLit = false;
 };
 
-/** One square of a city's preview: its surfaces as one mesh, with a fingerprint of what they were drawn from, and its
- *  pieces by mesh and materials, the lots' apart from the streets'. */
+/** One square of a city's preview: its surfaces as one mesh and its decals -- the streets' paint -- as another, drawn as
+ *  decals are, with a fingerprint of what they were drawn from; and its pieces by mesh and materials, the lots' apart from
+ *  the streets'. */
 USTRUCT()
 struct FDreamCityPreviewCell
 {
@@ -44,6 +45,9 @@ struct FDreamCityPreviewCell
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDynamicMeshComponent> Surfaces;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDynamicMeshComponent> Decals;
 
 	UPROPERTY(Transient)
 	TMap<FString, FDreamCityPreviewPieces> Pieces;
@@ -66,7 +70,8 @@ struct FDreamCityPreviewDraw
 /**
  * A compiled city in a level: the .dct it comes from, its asset, and -- until it is baked into cells -- a preview of
  * it, in squares of PreviewCellSize: in each, the ground, streets and the grammars' polygons as one dynamic mesh, a
- * material per kind, and the kit pieces -- the lots' and what the street profiles placed along the roads -- as an
+ * material per kind, the decals among them -- the streets' paint -- as another, drawn as decals are and as the bake
+ * draws them, and the kit pieces -- the lots' and what the street profiles placed along the roads -- as an
  * instanced mesh per mesh, boxes where a slot has none. The preview is made from the asset when the actor is
  * registered, and whenever the asset is baked again only the squares whose contents changed are drawn again; none of
  * it is saved with the level. Baked into cells (ADreamCityCellActor), the city is in the level for good and the preview

@@ -463,16 +463,24 @@ namespace DreamCityCellBakePrivate
 		// wall. Words written as triangles -- a sign's, an ad's, a street's lettering -- half a centimetre before their wall, in
 		// a cell's coarse distance field, shade it too. They take no part in what distance fields or traced rays light; they
 		// are drawn, and shadowed, as they are.
+		// A decal -- the streets' paint -- is colour on what lies under it, not a surface of its own, and lies a centimetre
+		// over the carriageway (DreamCity::RoadPaint::Lift): the sun's traced rays, meeting it on their way up from the
+		// carriageway under it, shade the carriageway, and the paint with it. It takes no part in traced rays, distance fields
+		// or shadows. Its material casting no traced shadow is not enough, nor is r.RayTracing.ExcludeDecals: a shadow ray
+		// still stops at a decal section of a mesh that has solid ones, for a reason not known here. Out of the mesh's ray
+		// tracing geometry, nothing meets it.
 		for (int32 Section = 0; Section < Materials.Num(); ++Section)
 		{
 			const UMaterialInterface* Drawn = Materials[Section].MaterialInterface;
 			const bool bWords = Surfaces.IsValidIndex(Section) && (Surfaces[Section].bLetters || Surfaces[Section].Kind == EDreamCitySurfaceKind::Lettering);
-			if ((Drawn && Drawn->GetBlendMode() == BLEND_Masked) || bWords)
+			const bool bDecal = Drawn && Drawn->IsDeferredDecal();
+			if ((Drawn && Drawn->GetBlendMode() == BLEND_Masked) || bWords || bDecal)
 			{
 				FMeshSectionInfo Info = Mesh->GetSectionInfoMap().Get(0, Section);
 				Info.MaterialIndex = Section;
 				Info.bAffectDistanceFieldLighting = false;
 				Info.bVisibleInRayTracing = false;
+				Info.bCastShadow = !bDecal;
 				Mesh->GetSectionInfoMap().Set(0, Section, Info);
 			}
 		}
@@ -530,8 +538,9 @@ namespace DreamCityCellBakePrivate
 	}
 
 	/** How WriteSurfaces lays a cell's surfaces into its mesh: a change to that changes it, and every cell is written again.
-	 *  2: masked surfaces and words take no part in distance fields or traced rays. */
-	constexpr uint64 SurfacesFormat = 2;
+	 *  2: masked surfaces and words take no part in distance fields or traced rays. 3: nor do decals, which cast no shadow
+	 *  either. */
+	constexpr uint64 SurfacesFormat = 3;
 
 	/** A fingerprint of what the mesh WriteSurfaces makes of these surfaces about Origin draws -- in whatever order its triangles
 	 *  come, so a cell whose triangles only moved in order is not written again -- its distance field as fine as asked: Full
