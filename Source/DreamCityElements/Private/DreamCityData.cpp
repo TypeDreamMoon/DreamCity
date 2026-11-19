@@ -1796,7 +1796,16 @@ void UDreamCityData::GetEnvironmentArea(FVector2D& Min, FVector2D& Size) const
 int32 UDreamCityData::MadeVersion() const
 {
 	// Baked since it was read, or never read: what it holds is this build's.
-	return GetLinker() && Revision == ReadRevision ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : DreamCityDataVersion::Latest;
+	return ReadRevision != INDEX_NONE && Revision == ReadRevision && MadeAt > 0 ? MadeAt : DreamCityDataVersion::Latest;
+}
+
+void UDreamCityData::NoteRead(const int32 SavedAt)
+{
+	ReadRevision = Revision;
+	if (MadeAt <= 0)
+	{
+		MadeAt = SavedAt;
+	}
 }
 
 bool UDreamCityData::KeepsFills() const
@@ -2364,7 +2373,8 @@ void UDreamCityData::PostLoad()
 {
 	Super::PostLoad();
 	ExpansionSnapshot.Reset();
-	ReadRevision = Revision;
+	// A package read with no linker of its own -- as a packaged game reads them -- says what made it in MadeAt.
+	NoteRead(GetLinker() ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : DreamCityDataVersion::Latest);
 	// Older assets predate RuntimeAssets. Loading them for cooking must expose their resources too.
 	RebuildRuntimeAssets();
 }

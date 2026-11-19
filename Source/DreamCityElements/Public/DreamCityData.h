@@ -870,6 +870,12 @@ public:
 	UPROPERTY()
 	int32 Revision = 0;
 
+	/** The data version it was made at: written as it is baked; for an asset saved before it was kept, the version that saved
+	 *  it, as it is read (NoteRead). Kept as it is saved again -- by the cook too, which saves every package at its own
+	 *  version -- so a packaged game knows what an older city lacks (MadeVersion). 0, never read nor baked. */
+	UPROPERTY()
+	int32 MadeAt = 0;
+
 	/** What the city is to what grows and lies round it: where it has built, how far from that and from its edge a place is,
 	 *  and the ground it draws (DreamCityEnvironment.h). */
 	UPROPERTY()
@@ -958,11 +964,15 @@ public:
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionToGrow() const;
 
-	/** The data version what it holds was made at: the one it was saved at while it is as it was read, this build's once
-	 *  it is baked again or when it was never read from a package; and the one this build writes. An asset made at an
-	 *  older one lacks what later versions added, and a bake brings it up to date. */
+	/** The data version what it holds was made at: MadeAt while it is as it was read, this build's once it is baked again or
+	 *  when it was never read from a package; and the one this build writes. An asset made at an older one lacks what later
+	 *  versions added, and a bake brings it up to date. */
 	int32 MadeVersion() const;
 	static int32 LatestVersion();
+
+	/** Read from a package saved at data version SavedAt (PostLoad): as it is now, it was read; made at SavedAt where it
+	 *  does not say what it was made at. */
+	void NoteRead(int32 SavedAt);
 
 	/** Whether it was made by a DreamCity that keeps what its fills laid (FilledStreets): one saved before has none to
 	 *  keep, whatever its fills laid, until it is baked again. */

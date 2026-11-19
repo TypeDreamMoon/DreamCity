@@ -2,8 +2,9 @@
 
 // A city's asset says why it should be baked again: a source changed or gone since the bake, grammars baked in a form
 // this build no longer reads, or what an older DreamCity did not bake that a bake now would give it -- not merely being
-// older. Grammars written beside their schema read back by it when the structs have changed since; written before
-// there was one, they are marked unreadable, not merely left empty.
+// older. An older city keeps what made it when saved again, as a cook saves it. Grammars written beside their schema
+// read back by it when the structs have changed since; written before there was one, they are marked unreadable, not
+// merely left empty.
 
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
@@ -16,6 +17,8 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -73,6 +76,39 @@ bool FDreamCityStatusReasonsTest::RunTest(const FString& Parameters)
 
 	// Made in memory -- or baked since it was read -- it is this build's, and keeps what its fills laid.
 	TestTrue(TEXT("an asset made in memory is made at the latest version"), Plain->MadeVersion() == UDreamCityData::LatestVersion() && Plain->KeepsFills());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStatusMadeAtTest, "DreamCity.Editor.Status.AnOlderCityKeepsWhatMadeItWhenSavedAgain",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStatusMadeAtTest::RunTest(const FString& Parameters)
+{
+	const int32 Latest = UDreamCityData::LatestVersion();
+	// Read from a package an older DreamCity saved, at 43, saying nothing of what made it: made at 43.
+	const TStrongObjectPtr<UDreamCityData> Older(NewObject<UDreamCityData>());
+	Older->StreetPieces.AddDefaulted();
+	Older->NoteRead(43);
+	TestEqual(TEXT("read from a package saved at 43, it was made at 43"), Older->MadeVersion(), 43);
+
+	// Saved again at this build's version -- as the cook saves every package -- and read back from that: still 43.
+	TArray<uint8> Bytes;
+	FMemoryWriter Writer(Bytes, /*bIsPersistent*/ true);
+	FObjectAndNameAsStringProxyArchive Save(Writer, false);
+	Older->Serialize(Save);
+	const TStrongObjectPtr<UDreamCityData> Again(NewObject<UDreamCityData>());
+	FMemoryReader Reader(Bytes, /*bIsPersistent*/ true);
+	FObjectAndNameAsStringProxyArchive Load(Reader, false);
+	Load.SetCustomVersions(Save.GetCustomVersions());
+	Again->Serialize(Load);
+	Again->NoteRead(Latest);
+	TestEqual(TEXT("saved again at the latest version and read back, it was still made at 43"), Again->MadeVersion(), 43);
+	TestTrue(TEXT("and lacks what came after it: with pieces along its streets, where its trees stand"),
+		Again->LackingSince(Again->MadeVersion()).Contains(TEXT("where its trees stand, for their leaves to fall from")));
+
+	// Baked again, it holds this build's.
+	++Again->Revision;
+	TestEqual(TEXT("baked again, it is made at the latest version"), Again->MadeVersion(), Latest);
 	return true;
 }
 

@@ -1247,5 +1247,6 @@ namespace DreamCity::Project
 		Lap(TEXT("environment"));
 		UE_LOG(LogDreamCity, Display, TEXT("Baked in %.2f s: %s%s"), FPlatformTime::Seconds() - BakeStarted, *Laps, *PlaceNote);
 		++Out.Revision;
+		Out.MadeAt = UDreamCityData::LatestVersion();
 	}
 }

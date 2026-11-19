@@ -157,8 +157,8 @@ p99, max), how many frames took longer than 33, 50 and 100 ms, memory in use and
 data version the city was made at against this build's and what it lacks for being older (`dataVersion`,
 `latestDataVersion`, `lacking`; the log says the same), and for a grown city how many lots the runtime placed and its
 dearest update, phase by phase. Two cities whose maps have the same name write the same report; run them apart and
-keep each. In a cooked game a city reads as made at the latest version, whatever version made it: the cook saves every
-package again at its own. The frames a screenshot is
+keep each. A cooked game reads the version a city was made at as the editor does: the cook saves every package again at
+its own version, and the city keeps what made it as it is saved (`UDreamCityData::MadeAt`). The frames a screenshot is
 read back in are the run's own doing and are left out, and counted. Every other frame over 50 ms is written down
 (`hitches`) with what came between it and the frame before: garbage collections and their time, levels added to and
 removed from the world -- a partitioned world's cells streaming -- the runtime component's own time, how many objects
