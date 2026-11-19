@@ -81,6 +81,9 @@ public:
 	{
 		return true;
 	}
+	/** A click that finds no handle picks nothing the city made -- a cell's buildings and streets, a lot's -- which a drag
+	 *  of the gizmo would then carry off: what a click finds under a road is those. */
+	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
 	virtual void Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI) override;
 
 	/** The city it moves the roads of: the one chosen, else the one selected, else the first in the level. */

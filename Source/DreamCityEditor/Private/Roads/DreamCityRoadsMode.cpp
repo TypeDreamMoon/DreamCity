@@ -5,6 +5,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityDctPatch.h"
+#include "DreamCityCellActor.h"
 #include "DreamCityKeptStreets.h"
 #include "DreamCityWorldCompile.h"
 #include "Editor.h"
@@ -34,9 +35,10 @@ namespace DreamCityRoadsModePrivate
 	/** A drag shorter than this, in pixels, is a click. */
 	constexpr int32 LeastDrag = 3;
 
-	/** Muted, as the traffic's lines are: the roads a fill laid, those a hand moved, those the text draws, what is picked, and
-	 *  an edit that meets nothing. */
-	const FLinearColor LaidColour(FColor(150, 150, 140));
+	/** Muted, as the traffic's lines are: the roads a fill laid -- dark, to stand out on a pale street in the light -- those a
+	 *  hand moved, those the text draws, what is picked, and an edit that meets nothing. Lines are as wide on the screen
+	 *  whatever the view, in pixels (DreamCityEditor::Roads::DrawLine). */
+	const FLinearColor LaidColour(FColor(52, 56, 64));
 	const FLinearColor HeldColour(FColor(214, 150, 72));
 	const FLinearColor LineColour(FColor(110, 150, 196));
 	const FLinearColor PickedColour(FColor(240, 232, 210));
@@ -108,8 +110,8 @@ namespace DreamCityRoadsModePrivate
 	void DrawCross(FPrimitiveDrawInterface* PDI, const FVector& At, const FLinearColor& Colour)
 	{
 		constexpr double Size = 250.0;
-		PDI->DrawLine(At + FVector(-Size, -Size, 0.0), At + FVector(Size, Size, 0.0), Colour, SDPG_Foreground, 3.0f);
-		PDI->DrawLine(At + FVector(-Size, Size, 0.0), At + FVector(Size, -Size, 0.0), Colour, SDPG_Foreground, 3.0f);
+		DreamCityEditor::Roads::DrawLine(PDI, At + FVector(-Size, -Size, 0.0), At + FVector(Size, Size, 0.0), Colour, 3.0f);
+		DreamCityEditor::Roads::DrawLine(PDI, At + FVector(-Size, Size, 0.0), At + FVector(Size, -Size, 0.0), Colour, 3.0f);
 	}
 }
 
@@ -316,6 +318,11 @@ bool FDreamCityRoadsMode::InputKey(FEditorViewportClient* ViewportClient, FViewp
 		return true;
 	}
 	return false;
+}
+
+bool FDreamCityRoadsMode::IsSelectionAllowed(AActor* InActor, const bool bInSelection) const
+{
+	return !bInSelection || !(Cast<ADreamCityCellActor>(InActor) || Cast<ADreamCityLotActor>(InActor));
 }
 
 bool FDreamCityRoadsMode::MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, const int32 X, const int32 Y)
@@ -618,7 +625,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 		PDI->SetHitProxy(new HDreamCityRoadsProxy(Handle(EHandle::Road, Edge.Points[0], Edge.Parent)));
 		for (int32 Index = 1; Index < Edge.Points.Num(); ++Index)
 		{
-			PDI->DrawLine(Edge.Points[Index - 1] + Up, Edge.Points[Index] + Up, Colour, SDPG_Foreground, Edge.Parent == Picked ? 4.0f : 2.0f);
+			DreamCityEditor::Roads::DrawLine(PDI, Edge.Points[Index - 1] + Up, Edge.Points[Index] + Up, Colour, Edge.Parent == Picked ? 6.0f : 3.0f);
 		}
 		PDI->SetHitProxy(nullptr);
 	}
@@ -644,7 +651,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 		PDI->SetHitProxy(nullptr);
 		if (bHeld)
 		{
-			PDI->DrawLine(Each.Position + Up, At + Up, PickedColour, SDPG_Foreground, 1.0f);
+			DreamCityEditor::Roads::DrawLine(PDI, Each.Position + Up, At + Up, PickedColour, 2.0f);
 		}
 	}
 
@@ -716,7 +723,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 	if (bDragging && Held.Kind != EHandle::Junction && Held.Kind != EHandle::LinePoint && Held.Kind != EHandle::Bend)
 	{
 		const FVector To(DragTo, Held.At.Z);
-		PDI->DrawLine(Held.At, To, PickedColour, SDPG_Foreground, 1.0f);
+		DreamCityEditor::Roads::DrawLine(PDI, Held.At, To, PickedColour, 2.0f);
 		PDI->DrawPoint(To, PickedColour, 13.0f, SDPG_Foreground);
 	}
 
@@ -746,7 +753,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 	{
 		for (int32 Index = 1; Index < Lane.Num(); ++Index)
 		{
-			PDI->DrawLine(Lane[Index - 1] + Up, Lane[Index] + Up, AddColour, SDPG_Foreground, 3.0f);
+			DreamCityEditor::Roads::DrawLine(PDI, Lane[Index - 1] + Up, Lane[Index] + Up, AddColour, 3.0f);
 		}
 		for (const FVector& Point : Lane)
 		{
@@ -754,7 +761,7 @@ void FDreamCityRoadsMode::Render(const FSceneView* View, FViewport* Viewport, FP
 		}
 		if (bCursor && !Lane.IsEmpty())
 		{
-			PDI->DrawLine(Lane.Last() + Up, Cursor + Up, AddColour * 0.7f, SDPG_Foreground, 1.0f);
+			DreamCityEditor::Roads::DrawLine(PDI, Lane.Last() + Up, Cursor + Up, AddColour * 0.7f, 2.0f);
 		}
 	}
 }

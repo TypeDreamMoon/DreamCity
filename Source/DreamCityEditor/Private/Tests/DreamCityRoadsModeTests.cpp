@@ -3,14 +3,19 @@
 // What the Dream City Roads mode does to a city (Roads/DreamCityRoadsEditing.h): a junction dragged is written into the
 // city's .dct as its edit, one step that an undo takes back and a redo makes again -- but never over what was written into the
 // file elsewhere since; a point dragged bends the road through where it was let go of; and where two roads the text draws
-// meet, both their lines move.
+// meet, both their lines move. And how it is seen and clicked: its lines as wide on the screen whatever the view, and a click
+// that finds no handle picking nothing the city made.
 
 #include "DreamCityActor.h"
+#include "DreamCityCellActor.h"
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityDctPatch.h"
 #include "DreamCityLayout.h"
+#include "Engine/EngineTypes.h"
+#include "PrimitiveDrawInterface.h"
+#include "Roads/DreamCityRoadsMode.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -102,6 +107,43 @@ namespace DreamCityRoadsModeTests
 		FFileHelper::LoadFileToString(Text, *File);
 		return Text;
 	}
+
+	/** What a line was drawn as. */
+	struct FDrawnLine
+	{
+		uint8 Group = 0;
+		float Thickness = 0.0f;
+		float DepthBias = 0.0f;
+		bool bScreenSpace = false;
+	};
+
+	/** A drawing that keeps the lines drawn on it and draws nothing. */
+	class FRecordingDraw final : public FPrimitiveDrawInterface
+	{
+	public:
+		bool bHitTesting = false;
+		TArray<FDrawnLine> Lines;
+
+		FRecordingDraw()
+			: FPrimitiveDrawInterface(nullptr)
+		{
+		}
+
+		virtual bool IsHitTesting() override { return bHitTesting; }
+		virtual void SetHitProxy(HHitProxy* HitProxy) override {}
+		virtual void RegisterDynamicResource(FDynamicPrimitiveResource* DynamicResource) override {}
+		virtual void AddReserveLines(uint8 DepthPriorityGroup, int32 NumLines, bool bDepthBiased, bool bThickLines) override {}
+		virtual void DrawSprite(const FVector& Position, float SizeX, float SizeY, const FTexture* Sprite, const FLinearColor& Color, uint8 DepthPriorityGroup, float U, float UL,
+			float V, float VL, uint8 BlendMode, float OpacityMaskRefVal) override {}
+		virtual void DrawLine(const FVector& Start, const FVector& End, const FLinearColor& Color, uint8 DepthPriorityGroup, float Thickness, float DepthBias, bool bScreenSpace) override
+		{
+			Lines.Add({ DepthPriorityGroup, Thickness, DepthBias, bScreenSpace });
+		}
+		virtual void DrawTranslucentLine(const FVector& Start, const FVector& End, const FLinearColor& Color, uint8 DepthPriorityGroup, float Thickness, float DepthBias,
+			bool bScreenSpace) override {}
+		virtual void DrawPoint(const FVector& Position, const FLinearColor& Color, float PointSize, uint8 DepthPriorityGroup) override {}
+		virtual int32 DrawMesh(const FMeshBatch& Mesh) override { return 0; }
+	};
 }
 
 using namespace DreamCityRoadsModeTests;
@@ -172,6 +214,58 @@ bool FDreamCityRoadsWriteTest::RunTest(const FString& Parameters)
 	AddExpectedMessage(TEXT("was changed outside the editor"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1, false);
 	GEditor->UndoTransaction();
 	TestEqual(TEXT("what was written elsewhere stays"), ReadFile(File), Elsewhere);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsLineWidthTest, "DreamCity.Editor.RoadEdits.TheModesLinesAreAsWideOnTheScreenWhateverTheView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsLineWidthTest::RunTest(const FString& Parameters)
+{
+	// A road a hundred metres long, drawn three pixels wide: seen, then drawn again for picking.
+	FRecordingDraw Draw;
+	DreamCityEditor::Roads::DrawLine(&Draw, FVector::ZeroVector, FVector(10000.0, 0.0, 0.0), FLinearColor::White, 3.0f);
+	Draw.bHitTesting = true;
+	DreamCityEditor::Roads::DrawLine(&Draw, FVector::ZeroVector, FVector(10000.0, 0.0, 0.0), FLinearColor::White, 3.0f);
+	if (!TestEqual(TEXT("two lines drawn"), Draw.Lines.Num(), 2))
+	{
+		return false;
+	}
+	const FDrawnLine& Seen = Draw.Lines[0];
+	TestTrue(TEXT("seen: wide in pixels, not in centimetres"), Seen.bScreenSpace);
+	TestEqual(TEXT("seen: as wide as asked"), Seen.Thickness, 3.0f);
+	TestEqual(TEXT("over what it is drawn on"), Seen.Group, static_cast<uint8>(SDPG_Foreground));
+	TestEqual(TEXT("not pushed into it"), Seen.DepthBias, 0.0f);
+	const FDrawnLine& Picking = Draw.Lines[1];
+	TestTrue(TEXT("picked: wide in pixels too"), Picking.bScreenSpace);
+	TestTrue(*FString::Printf(TEXT("picked: found near the cursor (%.1f px)"), Picking.Thickness), Picking.Thickness >= DreamCityEditor::Roads::PickWidth);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsSelectionTest, "DreamCity.Editor.RoadEdits.AClickInTheModePicksNothingTheCityMade",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsSelectionTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = UWorld::CreateWorld(EWorldType::Editor, false);
+	GEngine->CreateNewWorldContext(EWorldType::Editor).SetCurrentWorld(World);
+	ON_SCOPE_EXIT
+	{
+		World->DestroyWorld(false);
+		GEngine->DestroyWorldContext(World);
+	};
+	ADreamCityActor* City = World->SpawnActor<ADreamCityActor>();
+	ADreamCityCellActor* Cell = World->SpawnActor<ADreamCityCellActor>();
+	ADreamCityLotActor* Lot = World->SpawnActor<ADreamCityLotActor>();
+	if (!TestTrue(TEXT("a city, a cell of it and a lot"), City && Cell && Lot))
+	{
+		return false;
+	}
+	const TSharedRef<FDreamCityRoadsMode> Mode = MakeShared<FDreamCityRoadsMode>();
+	TestFalse(TEXT("not a cell's buildings and streets"), Mode->IsSelectionAllowed(Cell, true));
+	TestFalse(TEXT("not a lot's"), Mode->IsSelectionAllowed(Lot, true));
+	TestTrue(TEXT("a cell picked before let go of"), Mode->IsSelectionAllowed(Cell, false));
+	TestTrue(TEXT("the city itself"), Mode->IsSelectionAllowed(City, true));
 	return true;
 }
 

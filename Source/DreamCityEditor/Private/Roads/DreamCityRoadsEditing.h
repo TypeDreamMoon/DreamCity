@@ -10,6 +10,7 @@
 #include "DreamCityRoadsEditing.generated.h"
 
 class ADreamCityActor;
+class FPrimitiveDrawInterface;
 class UDreamCityData;
 
 // What the Dream City Roads mode does to a city, apart from how it draws and is clicked (DreamCityRoadsMode.h): reads what
@@ -128,4 +129,11 @@ namespace DreamCityEditor::Roads
 	 * or it cannot be written.
 	 */
 	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy);
+
+	/** How wide a line of the mode's is drawn for picking, in pixels: a road a few pixels wide is found near the cursor. */
+	constexpr float PickWidth = 10.0f;
+
+	/** A line of the mode's drawing, Pixels wide on the screen whatever the view, over what it is drawn on; PickWidth wide
+	 *  when it is drawn for picking. */
+	void DrawLine(FPrimitiveDrawInterface* PDI, const FVector& Start, const FVector& End, const FLinearColor& Colour, float Pixels);
 }

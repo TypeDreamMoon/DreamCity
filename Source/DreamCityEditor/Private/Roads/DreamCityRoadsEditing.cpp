@@ -10,8 +10,10 @@
 #include "DreamCityReevaluation.h"
 #include "DreamCityRoadNetwork.h"
 #include "Editor.h"
+#include "Engine/EngineTypes.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "PrimitiveDrawInterface.h"
 #include "ScopedTransaction.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -465,6 +467,11 @@ namespace DreamCityEditor::Roads
 				return Name;
 			}
 		}
+	}
+
+	void DrawLine(FPrimitiveDrawInterface* PDI, const FVector& Start, const FVector& End, const FLinearColor& Colour, const float Pixels)
+	{
+		PDI->DrawLine(Start, End, Colour, SDPG_Foreground, PDI->IsHitTesting() ? FMath::Max(Pixels, PickWidth) : Pixels, 0.0f, /*bScreenSpace=*/true);
 	}
 
 	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy)
