@@ -225,6 +225,14 @@ that follows nothing is said
 identities, so the city they make does not turn on how the text lists them, and a city with none is the city it was to the bit
 (`DreamCity.Layout.RoadEdits.EditsInAnyOrderGiveOneCityAndNoneTheCityAsItWas`).
 
+A tool writes them as a hand would (`DreamCityDctPatch.h`): each edit on a line of its own in the city's `edits`, the block
+made at the city's end with the first and gone with the last, a `//` note after each saying in words what it moves, which
+the tool writes again with it -- every other comment is the hand's, and stays; and a road the text draws with `line(...)`
+moved, a point added or taken out, where its points are written, a point not written as numbers alone left to the hand. Only
+the span changed is written: comments, blank lines and line endings stay as they were
+(`DreamCity.City.DctPatch.APointOfARoadDrawnInTheTextIsMovedWhereItIsWritten`,
+`DreamCity.City.DctPatch.TheEditsAreWrittenEditByEditAndReadBackAsWritten`).
+
 ## Reshaping a lot
 
 A lot can be grown on an outline a hand draws instead of the one the city cut. **Reshape Lot by Hand**, in the context menu of a
