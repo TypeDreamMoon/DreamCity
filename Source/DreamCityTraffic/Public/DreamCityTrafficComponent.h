@@ -814,6 +814,9 @@ private:
 
 	FDelegateHandle Hearing;
 
+	/** The name its vehicles stir the fallen leaves by (DreamCity::Leaves::AddStirSource). */
+	FName StirName;
+
 	/** How each kind's mesh is put on a vehicle's place: moved and scaled to stand its bounds on the road, centred. */
 	TArray<FTransform> MeshPlacements;
 

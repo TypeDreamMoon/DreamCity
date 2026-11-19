@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityTrafficComponent.h"
+#include "DreamCityLeaves.h"
 
 #include "DreamCityAgentsStats.h"
 #include "DreamCityAgentsSubsystem.h"
@@ -2077,10 +2078,46 @@ void UDreamCityTrafficComponent::OnRegister()
 		Agents->AddAgents(this);
 		Hearing = Agents->OnAgentEvent.AddUObject(this, &UDreamCityTrafficComponent::HearEvent);
 	}
+	// Its vehicles going by stir the fallen leaves near the view: each where its middle is, the way it goes and how fast, the
+	// harder the faster, as hard as can be at 50 km/h.
+	if (const UWorld* World = GetWorld())
+	{
+		StirName = FName(*FString::Printf(TEXT("Traffic_%u"), GetUniqueID()));
+		const TWeakObjectPtr<UDreamCityTrafficComponent> Weak(this);
+		DreamCity::Leaves::AddStirSource(World, StirName, [Weak](const UWorld&, const FVector& View, const double Radius, TArray<FDreamCityStir>& Out)
+		{
+			const UDreamCityTrafficComponent* Traffic = Weak.Get();
+			const FDreamCityVehicleSim* Sim = Traffic ? Traffic->GetSim() : nullptr;
+			if (!Sim)
+			{
+				return;
+			}
+			const uint64 Of = static_cast<uint64>(Traffic->GetUniqueID()) << 32;
+			Sim->GetVehicles().ForEach([Sim, &View, Radius, &Out, Of](const int32 Slot, const FDreamCityVehicle& Vehicle)
+			{
+				if (Vehicle.Speed <= 0.0)
+				{
+					return;
+				}
+				const FTransform Place = Sim->TransformOf(Slot, 1.0);
+				if (FVector::DistSquaredXY(Place.GetLocation(), View) > Radius * Radius)
+				{
+					return;
+				}
+				FDreamCityStir& Stir = Out.AddDefaulted_GetRef();
+				Stir.At = Place.GetLocation();
+				Stir.Velocity = Place.GetUnitAxis(EAxis::X) * Vehicle.Speed;
+				Stir.Strength = static_cast<float>(FMath::Clamp(Vehicle.Speed / (5000.0 / 3.6), 0.0, 1.0));
+				Stir.Kind = EDreamCityStirKind::Vehicle;
+				Stir.Key = Of | static_cast<uint32>(Slot);
+			});
+		});
+	}
 }
 
 void UDreamCityTrafficComponent::OnUnregister()
 {
+	DreamCity::Leaves::RemoveStirSource(GetWorld(), StirName);
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->RemoveAgents(this);
