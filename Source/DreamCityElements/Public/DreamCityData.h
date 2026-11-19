@@ -583,6 +583,11 @@ namespace DreamCity::PointTags
 	inline const FName Wire(TEXT("wire"));
 	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
 	inline const FName Light(TEXT("light"));
+
+	/** A tree, at its root: where its leaves fall from in their season (UDreamCityLeavesComponent), the point's other tag its
+	 *  kind (DreamCity::Season::Looks) and its Size its crown's width and height, cm. The bake marks every piece of a mesh a
+	 *  slot tagged "tree" draws. */
+	inline const FName Tree(TEXT("tree"));
 	/** A traffic signal's head, which a street or corner profile marks where its lamps stand (DreamCitySignalLamps.h). */
 	inline const FName Signal(TEXT("signal"));
 	/** A screen's face, point("screen", Size = (w, h)): where a game may draw a live picture over the screen the kit draws,

@@ -21,7 +21,9 @@
 #include "DreamCityRoadPaint.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
+#include "DreamCityWeather.h"
 #include "Algo/Reverse.h"
+#include "Engine/StaticMesh.h"
 #include "Hash/CityHash.h"
 #include "Misc/ScopeExit.h"
 
@@ -185,6 +187,91 @@ namespace DreamCityBakePrivate
 	{
 		const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
 		return Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
+	}
+
+	/**
+	 * Where the city's trees stand, for their leaves to fall from (DreamCity::PointTags::Tree): a point at the root of every
+	 * piece of a mesh a slot tagged "tree" draws -- its own mesh, a season's, a pack member's -- tagged with its kind, the
+	 * slot's tag that names one of the library's (DreamCity::Season::Looks), else Deciduous; its Size its crown's width and
+	 * height over its root, cm, from its mesh's bounds as it is placed, or a street tree's where the mesh cannot be read.
+	 */
+	void AddTrees(const FDreamCityCompiledCity& City, UDreamCityData& Out)
+	{
+		TMap<FString, FName> KindOf;
+		for (const TPair<FString, FDreamCityKit>& Kit : City.Kits)
+		{
+			for (const FDreamCityKitSlot& Slot : Kit.Value.Slots)
+			{
+				if (!Slot.Tags.Contains(DreamCity::PointTags::Tree.ToString()))
+				{
+					continue;
+				}
+				const FName Kind = DreamCity::Season::KindOf(Slot.Tags);
+				const auto Draws = [&KindOf, Kind](const FString& Mesh)
+				{
+					if (!Mesh.IsEmpty())
+					{
+						KindOf.FindOrAdd(Mesh, Kind);
+					}
+				};
+				Draws(Slot.Mesh);
+				for (const FDreamCityKitSeason& Season : Slot.Seasons)
+				{
+					Draws(Season.Mesh);
+				}
+				for (const FDreamCityKitPackMember& Member : Slot.Members)
+				{
+					Draws(Member.Mesh);
+				}
+			}
+		}
+		if (KindOf.IsEmpty())
+		{
+			return;
+		}
+		TMap<FString, FBox> BoundsOf;
+		const auto Visit = [&Out, &KindOf, &BoundsOf](const TConstArrayView<FDreamCityInstanceGroup> Groups)
+		{
+			for (const FDreamCityInstanceGroup& Group : Groups)
+			{
+				const FName* Kind = KindOf.Find(Group.Mesh);
+				if (!Kind)
+				{
+					continue;
+				}
+				const FBox* Bounds = BoundsOf.Find(Group.Mesh);
+				if (!Bounds)
+				{
+					const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Group.Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
+					Bounds = &BoundsOf.Add(Group.Mesh, Mesh ? Mesh->GetBoundingBox() : FBox(ForceInit));
+				}
+				for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+				{
+					const FTransform& Placed = Group.Transforms[Index];
+					FDreamCityPoint& Point = Out.Points.AddDefaulted_GetRef();
+					Point.Id = Group.Instances.IsValidIndex(Index) ? Group.Instances[Index] : FDreamCityId();
+					Point.Tags = { DreamCity::PointTags::Tree, *Kind };
+					Point.Location = Placed.GetLocation();
+					Point.Forward = Placed.GetUnitAxis(EAxis::X);
+					Point.Lot = Group.Lots.IsValidIndex(Index) ? Group.Lots[Index] : FDreamCityId();
+					if (Bounds->IsValid)
+					{
+						const FBox Crown = Bounds->TransformBy(Placed);
+						Point.Size = FVector2D(FMath::Max(Crown.GetSize().X, Crown.GetSize().Y), FMath::Max(Crown.Max.Z - Point.Location.Z, 0.0));
+					}
+					else
+					{
+						Point.Size = FVector2D(400.0, 760.0);
+					}
+				}
+			}
+		};
+		Visit(Out.Instances);
+		Visit(Out.StreetPieces);
+		for (const FDreamCityDetachedLot& Detached : Out.Detached)
+		{
+			Visit(Detached.Instances);
+		}
 	}
 
 	/** One lot's polygons, then the words on its signs, written with Words, then the pictures on its ads' faces, of Adverts,
@@ -1111,6 +1198,8 @@ namespace DreamCity::Project
 			UE_LOG(LogDreamCity, Display, TEXT("Dropped %d pieces no one can see: %d shut in buildings, %d sunk under the ground (%.2f s)"), Dropped, Shut, Hidden.Num() - Shut,
 				Audit.Seconds);
 		}
+		// Where its trees stand, of the pieces it keeps.
+		AddTrees(City, Out);
 		Out.RebuildRuntimeAssets();
 
 		Lap(TEXT("rails and what grows again"));

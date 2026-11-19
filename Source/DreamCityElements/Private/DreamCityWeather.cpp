@@ -148,6 +148,19 @@ namespace DreamCity::Season
 		return Found ? &Found->Value : nullptr;
 	}
 
+	FName KindOf(const TConstArrayView<FString> Tags)
+	{
+		for (const FString& Tag : Tags)
+		{
+			const FName Name(Tag);
+			if (const TPair<FName, FDreamCitySeasonLook>* Look = Looks().FindByPredicate([Name](const TPair<FName, FDreamCitySeasonLook>& Each) { return Each.Key == Name; }))
+			{
+				return Look->Key;
+			}
+		}
+		return TEXT("Deciduous");
+	}
+
 	// As the season's function works them out (DreamCityKitMaterials.cpp, SeasonAt and SeasonWeights), line for line.
 	float At(const float Season, const FDreamCitySeasonLook& Look, const float Random, const float Clump)
 	{

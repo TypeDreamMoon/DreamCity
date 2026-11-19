@@ -39,7 +39,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
 | `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
 | `Decal` | `true` says the piece is a decal on the ground -- a flat piece in a decal material, oil or a puddle: nothing collides with it and it casts no shadow, and it is tagged `decal` too (below) |
-| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling) |
+| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling); `tree` says it is a tree, its leaves falling from it in their season: the bake marks where every piece of the slot's meshes stands -- a point tagged `tree` at its root, its crown's width and height its `Size` -- of the kind another of its tags names, `Deciduous`, `Gold`, `Evergreen` or `Grass` (`Environment.md`, The season it is drawn in), `Deciduous` if none does (`DreamCity.Streets.Trees.TheBakeMarksWhereEachTreeStands`) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
 or facing the other way is measured as it will stand. Without a mesh, or with nothing to read meshes from, `auto` is

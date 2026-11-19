@@ -1707,8 +1707,11 @@ namespace DreamCityDataVersion
 		Shaped = 43,
 		/** Its carriageways' second texture coordinates: how far each point is from the kerbs either side (DreamCity::KerbUV). */
 		Gutters = 44,
+		/** Where its trees stand, their kinds and their crowns, for their leaves to fall from (DreamCity::PointTags::Tree); and
+		 *  the ground's leaves' maps. */
+		Trees = 45,
 
-		Latest = Gutters,
+		Latest = Trees,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1848,11 +1851,14 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		}
 		bReadsFields |= !DreamCity::Grammar::FieldsRead(Grammar).IsEmpty();
 	}
+	// A kit that draws trees: their leaves fall from them.
+	bool bTrees = false;
 	for (const FDreamCityKit& Kit : Expansion.Kits)
 	{
 		for (const FDreamCityKitSlot& Slot : Kit.Slots)
 		{
 			bShown |= Slot.Members.ContainsByPredicate([](const FDreamCityKitPackMember& Member) { return Member.Shown != EDreamCityShown::Always; });
+			bTrees |= Slot.Tags.Contains(DreamCity::PointTags::Tree.ToString());
 		}
 	}
 	struct FAdded
@@ -1893,6 +1899,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Words, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words drawn once each in an atlas") },
 		{ Version::Shaped, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words as the engine shapes them, kerned") },
 		{ Version::Gutters, !Network.SubEdges.IsEmpty(), TEXT("how far its carriageways are from their kerbs, for fallen leaves to gather along them") },
+		{ Version::Trees, bTrees, TEXT("where its trees stand, for their leaves to fall from") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

@@ -87,6 +87,9 @@ namespace DreamCity::Season
 	/** The library's kind of that name, as names are compared -- "deciduous" is Deciduous -- or none. */
 	DREAMCITYELEMENTS_API const FDreamCitySeasonLook* Find(FName Name);
 
+	/** The kind a slot's tags say a tree is: the first that names one of the library's, by its own name, else Deciduous. */
+	DREAMCITYELEMENTS_API FName KindOf(TConstArrayView<FString> Tags);
+
 	/** The season a piece of a kind is at, 0 to 4: the world's, the kind's Shift, the piece's Random (0 to 1; 0 for none,
 	 *  counted as the middle) times Spread, and its clump's noise (-1 to 1) times half ClumpSpread -- as the function does. */
 	DREAMCITYELEMENTS_API float At(float Season, const FDreamCitySeasonLook& Look, float Random = 0.5f, float Clump = 0.0f);
