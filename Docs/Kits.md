@@ -709,7 +709,10 @@ stays connected however often the library's are made again
   sign -- arranged as the packs `Moving`, `Accident`, `Memorial` and `Works` (Packs above), each tagged `story`.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
-  instance where an instanced mesh without it draws them inside out. Each has a box to collide with.
+  instance where an instanced mesh without it draws them inside out. What a body meets of each is boxes, storey by storey:
+  for each 2 m of it up from its foot a box round what it has there, two storeys alike across one box -- so a wall is one
+  box from its foot to its top, and a signal or a lamp a box round its post below the box round its arm, a tree one round
+  its trunk below one round its crown. Below 2 m, where a car is, none is wider than the piece stands.
 - The decal master, `/DreamCity/Materials/M_Decal`, is a deferred decal as the paint's is: it colours what lies under a flat
   piece and changes its roughness, writes no normal and casts no shadow; its shape across the piece is round, square
   (`Square`) or a strip fading only across X (`Streak`), solid inside and fading over `Softness` to its edge, made ragged
