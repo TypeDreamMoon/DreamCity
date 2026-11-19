@@ -212,7 +212,7 @@ city's names, measured at the block's or patch's centroid, or the lot's:
 | `near(Name, d)` | 1 within d of it: `dist(Name) < d` |
 | `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
 | `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
-| `highest` | how high the ground is there, from 0 at the city's lowest street to 1 at its highest: the height of the nearest point of a street on the ground; 0 everywhere on level ground |
+| `highest` | how high the ground is there, from 0 at the city's lowest street to 1 at its highest: the height of the nearest point of a street on the ground -- where the city gives its ground as an expression (`Ground = Height(...)`), the ground's height there, which the streets are laid on; 0 everywhere on level ground, and in the ground's own expression |
 | `center` | how near the city's centre it is, from 0 at the boundary's farthest corner to 1 at its centroid (without a boundary, the middle of its streets) |
 | `paint(Layer)` | how much of the city's paint layer lies there, from 0 to 1 (below) |
 | `follow(Name)` | in a fill's `Turn` or `Orient` only: the turn, degrees, that brings the fill's axis along the nearest road of that class, or the named line or area, at the block's centre -- the smaller of the two, as a street runs both ways |

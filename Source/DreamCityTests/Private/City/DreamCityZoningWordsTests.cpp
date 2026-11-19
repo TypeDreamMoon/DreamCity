@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // What zoning asks of a place beyond where it is: a grid turned to follow a road, fields laid along one, the highest
-// and the most central block reserved, and a value drawn either side of another (a +/- b).
+// and the most central block reserved, and a value drawn either side of another (a +/- b); and how high the ground is
+// where the city gives it as an expression, its streets drawn flat.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
@@ -47,6 +48,40 @@ namespace DreamCityZoningWordsTests
         Lots    = whole;
         Height  = 20m %PM% 5m;
         Reserve = { Castle: 1(Where = highest), Market: 1(Where = center) };
+    }
+}
+)DCT");
+
+	/** The same slope, rising 10 m in 100 m to the north, given as the city's ground: its streets drawn flat, laid on it
+	 *  only once the layout is done. Of its two districts, Hill takes the blocks where the ground is high, and the castle
+	 *  stands on its highest; Flat the rest. */
+	const TCHAR* const SlopeTown = TEXT(R"DCT(city Slope(Seed = 5)
+{
+    Boundary = rect(Size = (420m, 420m));
+    Ground = Height(dist(South) * 0.1);
+
+    network {
+        South  = line((-230m, -150m), (230m, -150m), Class = Street);
+        Middle = line((-230m, -50m),  (230m, -50m),  Class = Street);
+        Upper  = line((-230m, 50m),   (230m, 50m),   Class = Street);
+        North  = line((-230m, 150m),  (230m, 150m),  Class = Street);
+        Left   = line((-100m, -230m), (-100m, 230m), Class = Street);
+        Right  = line((100m, -230m),  (100m, 230m),  Class = Street);
+        class Street { Width = 8m; Sidewalk = 2m; }
+    }
+
+    district Hill {
+        Where   = highest > 0.45;
+        Fill    = none;
+        Lots    = whole;
+        Grammar = HillHouse;
+        Reserve = { Castle: 1(Where = highest) };
+    }
+
+    district Flat {
+        Fill    = none;
+        Lots    = whole;
+        Grammar = FlatHouse;
     }
 }
 )DCT");
@@ -233,6 +268,50 @@ bool FDreamCityHighestCenterTest::RunTest(const FString& Parameters)
 		Highest = FMath::Max(Highest, Height);
 	}
 	TestTrue(FString::Printf(TEXT("heights drawn between 15 m and 25 m, not all one (%.0f to %.0f cm)"), Lowest, Highest), Lowest >= 1500.0 && Highest <= 2500.0 && Highest - Lowest > 100.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHighestGroundTest, "DreamCity.City.Zoning.HighestStandsOnTheGroundTheCityGives",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityHighestGroundTest::RunTest(const FString& Parameters)
+{
+	// The streets drawn flat on a slope the city gives as its ground, 30 m high at the north street and none at the south:
+	// highest asks the ground they are laid on. Each block is Hill where the street nearest it stands high enough -- every
+	// block north of the north street, none south of the middle one, the rows between as their nearer street says -- and
+	// the castle stands north of the upper street; nothing is left unchosen.
+	FDreamCityLayout City;
+	if (!Build(*this, SlopeTown, City))
+	{
+		return false;
+	}
+	const auto CentreOf = [](const FDreamCityLot& Lot)
+	{
+		FVector2D Sum = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Lot.Polygon)
+		{
+			Sum += Point;
+		}
+		return Sum / FMath::Max(1, Lot.Polygon.Num());
+	};
+	int32 Hill = 0;
+	int32 FlatOnTop = 0;
+	int32 HillBelow = 0;
+	const FDreamCityLot* Castle = nullptr;
+	for (const FDreamCityLot& Lot : City.Lots)
+	{
+		const double Y = CentreOf(Lot).Y;
+		Hill += Lot.Grammar == TEXT("HillHouse") ? 1 : 0;
+		FlatOnTop += Lot.Grammar == TEXT("FlatHouse") && Y > 15000.0 ? 1 : 0;
+		HillBelow += (Lot.Grammar == TEXT("HillHouse") || Lot.Grammar == TEXT("Castle")) && Y < -5000.0 ? 1 : 0;
+		Castle = Lot.Grammar == TEXT("Castle") ? &Lot : Castle;
+	}
+	TestTrue(FString::Printf(TEXT("the high blocks are Hill's (%d lots)"), Hill), Hill > 0);
+	TestEqual(TEXT("every block north of the north street"), FlatOnTop, 0);
+	TestEqual(TEXT("and none south of the middle street"), HillBelow, 0);
+	TestTrue(FString::Printf(TEXT("the castle north of the upper street (%s)"), Castle ? *CentreOf(*Castle).ToString() : TEXT("none")), Castle && CentreOf(*Castle).Y > 5000.0);
+	const bool bUnchosen = City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT2020"); });
+	TestFalse(TEXT("no district left unchosen"), bUnchosen);
 	return true;
 }
 

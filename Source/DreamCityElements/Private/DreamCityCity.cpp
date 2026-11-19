@@ -120,8 +120,12 @@ namespace DreamCityCityPrivate
 		const TMap<FName, TArray<TArray<FVector2D>>>* Lines = nullptr;
 		const FDreamCityPaint* Paint = nullptr;
 
-		/** The streets on the ground as points at most HeightStep apart, by HeightCell square, with their heights: what
-		 *  highest asks. */
+		/** The city's ground where it gives it as an expression, else null: what the streets on it stand on once they are
+		 *  laid, which the streets as drawn do not yet. */
+		const FDreamCityGroundField* Ground = nullptr;
+
+		/** The streets on the ground as points at most HeightStep apart, by HeightCell square, with their heights -- the
+		 *  ground's under them where the city gives it as an expression, else their own: what highest asks. */
 		static constexpr double HeightCell = 5000.0;
 		static constexpr double HeightStep = 2000.0;
 		TMap<FIntPoint, TArray<FVector>> Heights;
@@ -159,7 +163,11 @@ namespace DreamCityCityPrivate
 					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(FVector2D(Point), FVector2D(Next)) / HeightStep));
 					for (int32 Step = 0; Step < (Index + 1 < SubEdge.Points.Num() ? Steps : 1); ++Step)
 					{
-						const FVector Sample = FMath::Lerp(Point, Next, static_cast<double>(Step) / Steps);
+						FVector Sample = FMath::Lerp(Point, Next, static_cast<double>(Step) / Steps);
+						if (Ground && Ground->IsSet())
+						{
+							Sample.Z = Ground->At(FVector2D(Sample));
+						}
 						Heights.FindOrAdd(FIntPoint(FMath::FloorToInt32(Sample.X / HeightCell), FMath::FloorToInt32(Sample.Y / HeightCell))).Add(Sample);
 						LowestZ = FMath::Min(LowestZ, Sample.Z);
 						HighestZ = FMath::Max(HighestZ, Sample.Z);
@@ -2244,6 +2252,9 @@ namespace DreamCity
 		Measures.Areas = &Definition.Areas;
 		Measures.Lines = &Definition.Lines;
 		Measures.Paint = &Definition.Paint;
+		// The streets stand on the city's ground where it is an expression: laid on it only once the layout is done, they
+		// are measured on it now.
+		Measures.Ground = &GroundField;
 		FDreamCityNetworkSettings NetworkSettings;
 		NetworkSettings.FuseTolerance = Definition.FuseTolerance;
 
