@@ -40,6 +40,8 @@ public class DreamCityTests : ModuleRules
 			"DreamCityCore",
 			"DreamCityGrammar",
 			"DreamCityElements",
+			// The fallen leaves' systems (DreamCityLeavesAssetsTests.cpp).
+			"Niagara",
 			"DreamCityAgents",
 			"DreamCityTraffic",
 			"DreamCityTrafficChaos",
