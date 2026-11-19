@@ -300,7 +300,12 @@ lamps are darker (`DreamCity.Night.Light.EachLightShinesStraightDownInItsCone`).
 candelas) times `Night`, `Radius` far (26 m), the `ShadowedLights` nearest of them casting shadows (none unless asked:
 each costs a shadow of its own); a shop's warmer, `ShopIntensity` (1500 candelas), `ShopRadius` far (10 m), casting none.
 What a cone sends out is `DreamCity::Night::SpotFlux` (`Environment.md`, How much light, and whose). The rest of the lamps
-are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareTheBudget`).
+are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareTheBudget`). To weigh what the lights cost,
+the console's `DreamCity.NightLight.MaxLights` (up to 4096), `.Reach` (cm) and `.Shadowed`, 0 or more, stand over every
+city's `MaxLights`, `Reach` and `ShadowedLights`, and -1 gives each its own again; `DreamCity.NightLight.Report` logs, of
+each city, how many street lights and shops' fronts it marks, how many lights stand now, how many of them over the shops'
+fronts and how many casting shadows, and by what
+(`DreamCity.Night.Light.TheConsoleSaysHowManyShineHowFarAndHowManyCastShadows`).
 
 How brightly the city gives light at night is its own: in its `.dct`, `Night = night(Shops = 1, Windows = 1, Lamps = 1,
 ShopLights = 8)` -- what it does not say as here -- kept by the bake (`UDreamCityData::NightLight`, `FDreamCityNightLight`,

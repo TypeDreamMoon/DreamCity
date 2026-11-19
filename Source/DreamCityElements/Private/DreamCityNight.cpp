@@ -7,6 +7,7 @@
 #include "Components/SpotLightComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityLog.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -30,6 +31,44 @@ namespace DreamCityNightPrivate
 		TEXT("A factor of each city's windows' light at night over its own: 0 for none."));
 	TAutoConsoleVariable<float> CVarLamps(TEXT("DreamCity.NightLight.Lamps"), 1.0f,
 		TEXT("A factor of each city's street lamps' light at night -- their lenses, columns and lights -- over its own: 0 for none."));
+
+	/** Over each city's own, to weigh what its lights cost: how many near the view shed light, how far from it, and how many
+	 *  of the street lights cast shadows; -1, as each city's night says. */
+	TAutoConsoleVariable<int32> CVarMaxLights(TEXT("DreamCity.NightLight.MaxLights"), -1,
+		TEXT("How many lights near the view shed light at once in every city, over its own MaxLights, up to 4096; -1, as each city's says."));
+	TAutoConsoleVariable<float> CVarReach(TEXT("DreamCity.NightLight.Reach"), -1.0f,
+		TEXT("How far from the view a street light sheds light in every city, cm, over its own Reach; -1, as each city's says."));
+	TAutoConsoleVariable<int32> CVarShadowed(TEXT("DreamCity.NightLight.Shadowed"), -1,
+		TEXT("How many of the street lights nearest the view cast shadows in every city, over its own ShadowedLights; -1, as each city's says."));
+
+	/** What each city's night stands now, into the log. */
+	FAutoConsoleCommandWithWorld CommandReport(TEXT("DreamCity.NightLight.Report"),
+		TEXT("Says, of each city in the world, how many street lights and shops' fronts it marks, and how many lights stand now: how many over the shops' fronts, how many casting shadows."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (World)
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("%s"), *DreamCity::Night::Report(*World));
+			}
+		}));
+
+	int32 MaxLightsOf(const UDreamCityNightComponent& Night)
+	{
+		const int32 Said = CVarMaxLights.GetValueOnGameThread();
+		return Said >= 0 ? FMath::Min(Said, 4096) : Night.MaxLights;
+	}
+
+	double ReachOf(const UDreamCityNightComponent& Night)
+	{
+		const float Said = CVarReach.GetValueOnGameThread();
+		return Said >= 0.0f ? Said : Night.Reach;
+	}
+
+	int32 ShadowedOf(const UDreamCityNightComponent& Night)
+	{
+		const int32 Said = CVarShadowed.GetValueOnGameThread();
+		return Said >= 0 ? Said : Night.ShadowedLights;
+	}
 
 	/** The share of a use's windows lit at each hour, 0 to 24, an hour apart: what the materials' code is written from too. */
 	constexpr float HomeShare[25] = { 0.30f, 0.18f, 0.11f, 0.08f, 0.07f, 0.09f, 0.20f, 0.35f, 0.20f, 0.10f, 0.08f, 0.08f, 0.10f, 0.08f, 0.08f, 0.10f,
@@ -291,6 +330,23 @@ namespace DreamCity::Night
 		}
 		return Out;
 	}
+
+	FString Report(UWorld& World)
+	{
+		TArray<FString> Lines;
+		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
+		{
+			const UDreamCityNightComponent* Night = It->Night.Get();
+			if (!Night)
+			{
+				continue;
+			}
+			Lines.Add(FString::Printf(TEXT("%s: %d street lights, %d shops' fronts; %d lights standing, %d of them over the shops' fronts, %d casting shadows; MaxLights %d, Reach %.0f m, ShadowedLights %d"),
+				*It->GetName(), Night->StreetLights().Num(), Night->ShopLights().Num(), Night->LightsShown(), Night->ShopLightsShown(), Night->ShadowedLightsShown(),
+				DreamCityNightPrivate::MaxLightsOf(*Night), DreamCityNightPrivate::ReachOf(*Night) / 100.0, DreamCityNightPrivate::ShadowedOf(*Night)));
+		}
+		return Lines.IsEmpty() ? FString(TEXT("no city's night in the world")) : FString::Join(Lines, TEXT("\n"));
+	}
 }
 
 UDreamCityNightComponent::UDreamCityNightComponent()
@@ -427,13 +483,17 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	const FTransform& CitySpace = GetOwner() ? GetOwner()->GetActorTransform() : FTransform::Identity;
 	TArray<int32> NearShops;
 	TArray<int32> Near;
-	if (Night > 0.01f && MaxLights > 0)
+	// As many, as far and as many shadowed as the console says over this night's own.
+	const int32 MaxNow = DreamCityNightPrivate::MaxLightsOf(*this);
+	const double ReachNow = DreamCityNightPrivate::ReachOf(*this);
+	const int32 ShadowedNow = DreamCityNightPrivate::ShadowedOf(*this);
+	if (Night > 0.01f && MaxNow > 0)
 	{
 		constexpr double Behind = 1000.0;
 		const FVector From = CitySpace.InverseTransformPosition(View);
 		const FVector Along = CitySpace.InverseTransformVectorNoScale(Facing);
-		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxLights), Reach, Along, Behind);
-		Near = DreamCity::Night::Nearest(Lights, From, MaxLights - NearShops.Num(), Reach, Along, Behind);
+		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxNow), ReachNow, Along, Behind);
+		Near = DreamCity::Night::Nearest(Lights, From, MaxNow - NearShops.Num(), ReachNow, Along, Behind);
 	}
 	const int32 Standing = Near.Num() + NearShops.Num();
 	while (Pool.Num() < Standing)
@@ -446,6 +506,7 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 		Light->RegisterComponent();
 		Pool.Add(Light);
 	}
+	int32 Shadows = 0;
 	for (int32 Index = 0; Index < Pool.Num(); ++Index)
 	{
 		USpotLightComponent* Light = Pool[Index];
@@ -473,15 +534,17 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 			Light->SetAttenuationRadius(ShopRadius);
 		}
 		// The nearest street lights cast shadows, as many as asked: Nearest gives them nearest first.
-		const bool bShadow = bStreet && Index < ShadowedLights;
+		const bool bShadow = bStreet && Index < ShadowedNow;
 		if ((bStreet || bShop) && Light->CastShadows != bShadow)
 		{
 			Light->SetCastShadows(bShadow);
 		}
+		Shadows += bShadow ? 1 : 0;
 		Light->SetVisibility(bStreet || bShop);
 	}
 	Shown = Standing;
 	ShopsShown = NearShops.Num();
+	ShadowsShown = Shadows;
 }
 
 void UDreamCityNightComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)

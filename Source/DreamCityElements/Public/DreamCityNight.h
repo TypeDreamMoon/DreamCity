@@ -121,6 +121,12 @@ namespace DreamCity::Night
 	 *  given: those before From, or no farther behind it than Behind, first, nearest first; then the rest, nearest first. */
 	DREAMCITYELEMENTS_API TArray<int32> Nearest(TConstArrayView<FVector> Points, const FVector& From, int32 Count, double Reach,
 		const FVector& Facing = FVector::ZeroVector, double Behind = 0.0);
+
+	/** What each city's night in World stands now, a line each: how many street lights and shops' fronts it marks, how many
+	 *  lights stand, of them how many over the shops' fronts and how many casting shadows, and the MaxLights, Reach and
+	 *  ShadowedLights it stands them by -- the console's where it says (DreamCity.NightLight.*). DreamCity.NightLight.Report
+	 *  logs it. */
+	DREAMCITYELEMENTS_API FString Report(UWorld& World);
 }
 
 /**
@@ -209,7 +215,9 @@ public:
 
 	/** How many lights near the view shed light at once -- the street lamps', and of them as many over the shops' fronts as
 	 *  the city says (FDreamCityNightLight::ShopLights) -- 0 for none, the lamps still lit. Those before the view first, and
-	 *  those so little behind it their light still falls before it: the rest only while there are lights to spare. */
+	 *  those so little behind it their light still falls before it: the rest only while there are lights to spare. The
+	 *  console's DreamCity.NightLight.MaxLights, .Shadowed and .Reach, 0 or more, stand over this, ShadowedLights and Reach in
+	 *  every city, to weigh what its lights cost; DreamCity.NightLight.Report says what each stands. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 256))
 	int32 MaxLights = 48;
 
@@ -263,6 +271,7 @@ public:
 	/** The lights standing now, and how many of them are over the shops' fronts. */
 	int32 LightsShown() const { return Shown; }
 	int32 ShopLightsShown() const { return ShopsShown; }
+	int32 ShadowedLightsShown() const { return ShadowsShown; }
 
 	/** Reads Night and moves the lights, as a tick does when Interval has passed; View in the world, and the way it looks
 	 *  (Facing, in the world; none, every way alike). Sets out or packs away what the city shows by day or by night alone
@@ -287,6 +296,7 @@ private:
 	TArray<FVector> ShopFronts;
 	int32 Shown = 0;
 	int32 ShopsShown = 0;
+	int32 ShadowsShown = 0;
 
 	/** How brightly the collection was last set to light the shops, the windows and the lamps; none before. */
 	TOptional<FDreamCityNightLight> GlowSet;

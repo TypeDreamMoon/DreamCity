@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A city by night: how dark it is from how high the sun stands; the street lights nearest the view, those before it first,
-// those that shed light, each straight down in its cone, and how much light such a cone sends out;
+// those that shed light, each straight down in its cone, how much light such a cone sends out, and how many, how far and how
+// many shadowed as the console says over the city's own;
 // the library's lamps each marked where its light falls from, and those marks kept by the bake; and the library's
 // materials reading the time of day from one collection, its lamps, windows and neon lit at night.
 
@@ -17,10 +18,12 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -475,6 +478,61 @@ bool FDreamCityNightFacingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("looking back down the street, the lights before the view"), ShiningAt(*City) == TArray<double>({ 0.0, 1000.0, 2000.0, 3000.0 }));
 	City->Night->Refresh(FVector(2500.0, 0.0, 200.0));
 	TestTrue(TEXT("looking every way alike, the nearest"), ShiningAt(*City) == TArray<double>({ 1000.0, 2000.0, 3000.0, 4000.0 }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLightsConsoleTest, "DreamCity.Night.Light.TheConsoleSaysHowManyShineHowFarAndHowManyCastShadows",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightLightsConsoleTest::RunTest(const FString& Parameters)
+{
+	// The street of six lamps, four lights asked, the view 5 m before the first: the console's MaxLights, Reach and Shadowed
+	// stand over the night's own while 0 or more -- every lamp lit, then those within 26 m, the two nearest casting shadows --
+	// and at -1 the night's own again; the report says what stands, and by what.
+	IConsoleVariable* const MaxLights = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.MaxLights"));
+	IConsoleVariable* const Reach = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.Reach"));
+	IConsoleVariable* const Shadowed = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.NightLight.Shadowed"));
+	if (!TestTrue(TEXT("the console's MaxLights, Reach and Shadowed"), MaxLights && Reach && Shadowed))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		MaxLights->Set(-1, ECVF_SetByCode);
+		Reach->Set(-1.0f, ECVF_SetByCode);
+		Shadowed->Set(-1, ECVF_SetByCode);
+	};
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = StreetOfLights(*this, World, 4);
+	if (!City)
+	{
+		return false;
+	}
+	UDreamCityNightComponent& Night = *City->Night;
+	const FVector View(-500.0, 0.0, 200.0);
+	Night.Refresh(View);
+	TestEqual(TEXT("the night's own: four"), Night.LightsShown(), 4);
+
+	MaxLights->Set(6, ECVF_SetByCode);
+	Night.Refresh(View);
+	TestTrue(TEXT("the console's six: every lamp"), ShiningAt(*City) == TArray<double>({ 0.0, 1000.0, 2000.0, 3000.0, 4000.0, 5000.0 }));
+	Reach->Set(2600.0f, ECVF_SetByCode);
+	Night.Refresh(View);
+	TestTrue(TEXT("within the console's 26 m: the three nearest"), ShiningAt(*City) == TArray<double>({ 0.0, 1000.0, 2000.0 }));
+	Shadowed->Set(2, ECVF_SetByCode);
+	Night.Refresh(View);
+	TestEqual(TEXT("the console's two casting shadows"), Night.ShadowedLightsShown(), 2);
+	const FString Said = DreamCity::Night::Report(World.Get());
+	AddInfo(Said);
+	TestTrue(TEXT("the report says what stands, and by what"), Said.Contains(
+		TEXT("6 street lights, 0 shops' fronts; 3 lights standing, 0 of them over the shops' fronts, 2 casting shadows; MaxLights 6, Reach 26 m, ShadowedLights 2")));
+
+	MaxLights->Set(-1, ECVF_SetByCode);
+	Reach->Set(-1.0f, ECVF_SetByCode);
+	Shadowed->Set(-1, ECVF_SetByCode);
+	Night.Refresh(View);
+	TestEqual(TEXT("at -1, the night's own again: four"), Night.LightsShown(), 4);
+	TestEqual(TEXT("none casting shadows"), Night.ShadowedLightsShown(), 0);
 	return true;
 }
 
