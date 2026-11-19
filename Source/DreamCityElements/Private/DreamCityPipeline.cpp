@@ -36,10 +36,11 @@ namespace DreamCityPipelinePrivate
 		return Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road;
 	}
 
-	/** Laid by a fill: a road with no source of its own. */
+	/** Laid by a fill: a road with no source of its own, that no hand holds (DreamCityRoadEdits.h). */
 	bool IsLaid(const FDreamCityNetwork& Network, const int32 SubEdge)
 	{
-		return IsRoad(Network, SubEdge) && !Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex].Source.IsValid();
+		const FDreamCityParentEdge* Parent = IsRoad(Network, SubEdge) ? &Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex] : nullptr;
+		return Parent && !Parent->Source.IsValid() && !Parent->bHeld;
 	}
 
 	/** Only roads fills laid reach the node, so it may move. */

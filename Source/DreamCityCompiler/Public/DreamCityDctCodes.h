@@ -84,6 +84,9 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const ClaimedLotGone = TEXT("DCT6003");
 	inline const TCHAR* const MovedStationGone = TEXT("DCT6004");
 	inline const TCHAR* const OverrideFollows = TEXT("DCT6005");
+	/** A road or a junction a city's edits name twice: the first edit of it is kept (warning). What applying the edits says --
+	 *  DCT5210 to DCT5212 -- the build says (DreamCityRoadEdits.h). */
+	inline const TCHAR* const EditTwice = TEXT("DCT5213");
 
 	// Settling the dressing.
 	inline const TCHAR* const Settled = TEXT("DCT9001");

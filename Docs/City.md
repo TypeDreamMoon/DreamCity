@@ -635,6 +635,30 @@ gives (its **Road** `Class`) or else `Class`, and as wide as that class, on the 
 level its spline gives are not read (`DCT8007`, a warning). A folder with nothing in it is no error: the streets are still
 to be drawn there.
 
+`edits { ... }` in the city says what a hand moved of the roads the city lays, as how they differ from what it lays
+(`FDreamCityDefinition::RoadEdits`; [Overrides.md](Overrides.md#roads-moved-in-the-text)), each naming what it moves by its
+identity as its string form writes it:
+
+```
+edits {
+    Near = 8m;  Turn = 20deg;
+    junction("DC:node:a01b9c3e7d22f415", Near = (12m, 34m), By = (4m, -1.5m));
+    road "DC:edge:5c1e0a7f93b2d4e1"(Near = (12m, 70m), Heading = 90deg) { bend(28m, 3.5m); bend(51.5m, -2m); }
+    remove("DC:edge:77d03e5b1a9c0f42", Near = (60m, 120m), Heading = 0deg, Fill = Infill);
+    street BackLane = line((40m, 20m), (61m, 26m), Class = Lane);
+}
+```
+
+`junction` moves a junction `By` in plan; `road` bends a road a fill laid through points, each `bend(Along, Left)` that far
+along it from its first point, as its fill laid it, and that far to its left, moving it only between the roads it meets either
+side; `remove` takes one out; `street` adds a small
+road, laid as one `streets()` reads is (`Infill = true` for the Infill's), as `H(Edge, H(Source, guid), "street")` with the
+guid `DreamCity::Dct::InlineGuid("edits/" + its name)`. `Near` is where the junction stood, or the road's middle, and
+`Heading` the way the road ran there, when the edit was written; `Fill` which fill laid the road -- `Block`, the block's own,
+unless it says `Patch` or `Infill`. The block's `Near` and `Turn` say how near where its own stood, and how nearly the way its
+own ran, what an edit follows when the city no longer makes its own must stand (8 m and 20 degrees unless said). Two edits of
+one road or junction are said, the first kept (`DCT5213`), and an edits block is one a city has once.
+
 A road read from a spline can say what it is over what its statement and its class give it, on the spline itself
 (the actor's **Road** values, `FDreamCityRoadOverrides`), each only where its box is ticked: another `Class` the city
 declares -- for everything a class gives, its corners, crossings, rank and profile, and what it passes as at a river
@@ -1561,6 +1585,10 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |
 | | | DCT6005 | an override whose lot or piece is gone follows one like it where it stood (info; `Overrides.md`) |
+| | | DCT5210 | an edit whose road or junction the city no longer makes, and that follows none, kept (warning; build; `Overrides.md`) |
+| | | DCT5211 | an edit whose road or junction is gone follows the one that stands where it stood (info; build; `Overrides.md`) |
+| | | DCT5212 | an edit left out: it would make a road cross another, leave its block, cross itself, or run less than a metre to its next junction, or it moves a junction only roads drawn by hand meet at (warning; build; `Overrides.md`) |
+| | | DCT5213 | a road or a junction the edits name twice: the first edit of it is kept (warning) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |
 | | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |

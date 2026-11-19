@@ -143,6 +143,11 @@ struct DREAMCITYELEMENTS_API FDreamCityRoad
 	UPROPERTY()
 	FString ParentRecipe;
 
+	/** A road a fill laid that a hand bent (DreamCityRoadEdits.h): the pipeline holds it as it holds a road drawn by hand,
+	 *  though it keeps its fill's identity. */
+	UPROPERTY()
+	bool bHeld = false;
+
 	UPROPERTY()
 	TArray<FVector> Points;
 

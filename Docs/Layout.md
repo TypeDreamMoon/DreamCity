@@ -66,7 +66,10 @@ width and sidewalk on every sub-edge, for junction shaping.
 `BuildCity` runs it on the network its patchwork's blocks are found in as well, so patches fill the blocks it leaves.
 
 A fill's roads come to it already clear of what its block holds, ending on roads ([Fills.md](Fills.md)): nothing is cut
-after them.
+after them. The junctions a hand moved (`edits { ... }`, `Overrides.md`, Roads moved in the text) are moved before the pipeline
+runs, once the roads are fused (`FDreamCityLayoutInput::Edits`), and a road a hand bent comes bent; both are held
+(`FDreamCityParentEdge::bHeld`), and every operator below takes a road held as it takes one drawn by hand, though it keeps
+its fill's identity.
 
 A city runs two steps it need not name: `Conform` before the steps it wrote and `JunctionRoom` after them
 (`DreamCity::WithDefaultSteps`). A city that names either runs it where it wrote it, with its values;

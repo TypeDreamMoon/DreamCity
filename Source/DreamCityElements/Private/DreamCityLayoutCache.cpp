@@ -14,6 +14,7 @@ namespace DreamCityLayoutCachePrivate
 	static_assert(sizeof(FDreamCityStreetClass) == 136, "write the new field of FDreamCityStreetClass in PutStreetClass");
 	static_assert(sizeof(FDreamCityStreetSettings) == 232, "write the new field of FDreamCityStreetSettings in PutStreets");
 	static_assert(sizeof(FDreamCityNetworkSettings) == 24, "write the new field of FDreamCityNetworkSettings in PutNetworkSettings");
+	static_assert(sizeof(FDreamCityJunctionEdit) == 56, "write the new field of FDreamCityJunctionEdit in PutEdits");
 	static_assert(sizeof(FVector) == 3 * sizeof(double), "points are written as they lie in memory");
 
 	/** The bytes of what a stage reads, field by field: an identity's bytes after its kind are padding, and a name is
@@ -90,6 +91,7 @@ namespace DreamCityLayoutCachePrivate
 			Key.Put(Road.Source);
 			Key.Put(Road.ParentEdge);
 			Key.Put(Road.ParentRecipe);
+			Key.Put(Road.bHeld);
 			Key.Put(Road.Points);
 			Key.Put(Road.bClosed);
 			Key.Put(Road.Class);
@@ -134,6 +136,25 @@ namespace DreamCityLayoutCachePrivate
 			Key.Put(Step.Slack);
 			Key.Put(Step.bHand);
 		}
+	}
+
+	/** The junctions a hand moved, which the layout moves once the roads are fused; what a hand did to the roads themselves is
+	 *  in the roads. Where each edit stands in the text is written too: what the layout says of it is said there. */
+	void PutEdits(FKey& Key, const FDreamCityRoadEdits& Edits)
+	{
+		Key.Put(Edits.Junctions.Num());
+		for (const FDreamCityJunctionEdit& Edit : Edits.Junctions)
+		{
+			Key.Put(Edit.Node);
+			Key.Put(Edit.Near.X);
+			Key.Put(Edit.Near.Y);
+			Key.Put(Edit.By.X);
+			Key.Put(Edit.By.Y);
+			Key.Put(Edit.Position.Line);
+			Key.Put(Edit.Position.Column);
+		}
+		Key.Put(Edits.FollowNear);
+		Key.Put(Edits.FollowTurn);
 	}
 
 	void PutStreetClass(FKey& Key, const FDreamCityStreetClass& Class)
@@ -266,6 +287,7 @@ TArray<uint8> FDreamCityLayoutCache::LayoutKey(const FDreamCityLayoutInput& Inpu
 	Network.bRecordRecipes = Input.bRecordRecipes;
 	PutNetworkSettings(Key, Network);
 	PutPipeline(Key, Input.Pipeline);
+	PutEdits(Key, Input.Edits);
 	PutStreets(Key, Input.Streets);
 	Key.Put(Input.bShapeStreets);
 	Key.Put(Input.bMergeJunctions);

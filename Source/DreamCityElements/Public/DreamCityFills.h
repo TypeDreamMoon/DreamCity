@@ -125,6 +125,9 @@ struct FDreamCityFillRoad
 
 	/** Drawn by hand, a spline the city reads as a small road (DreamCityKeptStreets.h): the level's, so never kept. */
 	bool bDrawn = false;
+
+	/** Bent by a hand (DreamCityRoadEdits.h): the pipeline holds it as it holds a road drawn by hand. */
+	bool bHeld = false;
 };
 
 /** A grid: two families of straight streets crossing at right angles. */

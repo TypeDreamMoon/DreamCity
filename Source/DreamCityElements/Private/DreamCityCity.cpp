@@ -2122,6 +2122,7 @@ namespace DreamCity
 			FDreamCityRoad Road;
 			Road.ParentEdge = Fill.ParentEdge;
 			Road.ParentRecipe = Fill.Recipe;
+			Road.bHeld = Fill.bHeld;
 			Road.Class = Fill.Class;
 			Road.bClosed = Fill.bClosed;
 			Road.Width = 800;
@@ -2435,7 +2436,10 @@ namespace DreamCity
 		TArray<FDreamCityKeptStreet> FilledStreets;
 		TArray<FDreamCityKeptArea> FilledAreas;
 		TArray<FDreamCityDiagnostic> KeptSaid;
-		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins, &FilledStreets, &FilledAreas, &KeptSaid](const int32 District,
+		// Which of the roads a hand moved the fills met, and what applying them said (DreamCityRoadEdits.h).
+		FDreamCityRoadEditsReport EditsSaid;
+		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins, &FilledStreets, &FilledAreas, &KeptSaid,
+			&EditsSaid](const int32 District,
 			const FDreamCityFillRules& Rules, const int32 Pass, FDreamCityFillFrame Frame, const FDreamCityNetwork& Network, const FDreamCityBlock& Block,
 			TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
@@ -2608,6 +2612,9 @@ namespace DreamCity
 					return A.Along.IsValid() != B.Along.IsValid() ? !A.Along.IsValid() : A.ParentEdge < B.ParentEdge;
 				});
 			}
+			// What a hand took out of the roads the fill laid, as the city's edits say: before the ends are joined, so the others
+			// are joined as if it had not been laid.
+			DreamCity::RoadEdits::TakeOutRoads(Definition.RoadEdits, Pass, Frame, Result.Roads, EditsSaid);
 			JoinFillEnds(Frame, Result);
 			MeetObstacles(Frame, Result);
 			if (Rules.Kind != EDreamCityFillKind::None)
@@ -2629,6 +2636,8 @@ namespace DreamCity
 					}
 				}
 			}
+			// And bent, as the edits say, once kept as the fill laid them: what a hand bends again is measured along those.
+			DreamCity::RoadEdits::BendRoads(Definition.RoadEdits, Pass, Frame, Result.Roads, EditsSaid);
 			for (const FDreamCityFillRoad& Road : Result.Roads)
 			{
 				Out.Add(Laid(Road));
@@ -2656,6 +2665,9 @@ namespace DreamCity
 			}
 		};
 		TArray<FDreamCityRoad> Filled = Roads;
+		// The junctions a hand moved that no network has moved yet: each network a later fill's blocks are found in moves those
+		// it holds, and writes the roads that moved with them back into Filled (DreamCityRoadEdits.h).
+		FDreamCityRoadEdits JunctionsLeft = Definition.RoadEdits;
 		TArray<FPatchOf> Patches;
 		for (int32 Index = 0; Index < PrimaryBlocks.Blocks.Num(); ++Index)
 		{
@@ -2776,7 +2788,9 @@ namespace DreamCity
 		if (!Patches.IsEmpty())
 		{
 			FDreamCityNetworkResult Middle = LayoutCache ? LayoutCache->RoadNetwork(Filled, NetworkSettings, Runner) : BuildRoadNetwork(Filled, NetworkSettings, Runner);
-			// Refined as the layout will be, so the patches fill the blocks the pipeline leaves.
+			// Its junctions moved where a hand moved them, the roads with them, and refined as the layout will be, so the patches
+			// fill the blocks the layout leaves.
+			DreamCity::RoadEdits::MoveJunctionsAndRoads(Middle.Network, JunctionsLeft, Filled, EditsSaid.Diagnostics);
 			RefineNetwork(Middle.Network, Definition.Pipeline, Streets);
 			const FDreamCityBlocksResult MiddleBlocks = FindBlocks(Middle.Network);
 			TArray<FDreamCityRoad> Streets2;
@@ -2797,6 +2811,7 @@ namespace DreamCity
 		if (Definition.Districts.ContainsByPredicate([](const FDreamCityDistrictRules& Rules) { return Rules.Infill.Kind != EDreamCityFillKind::None; }))
 		{
 			FDreamCityNetworkResult Closed = LayoutCache ? LayoutCache->RoadNetwork(Filled, NetworkSettings, Runner) : BuildRoadNetwork(Filled, NetworkSettings, Runner);
+			DreamCity::RoadEdits::MoveJunctionsAndRoads(Closed.Network, JunctionsLeft, Filled, EditsSaid.Diagnostics);
 			RefineNetwork(Closed.Network, Definition.Pipeline, Streets);
 			const FDreamCityBlocksResult ClosedBlocks = FindBlocks(Closed.Network);
 			TArray<FDreamCityRoad> Lanes;
@@ -2823,6 +2838,8 @@ namespace DreamCity
 			UE_LOG(LogDreamCity, Display, TEXT("Laid the districts' infills: %d roads in %d of %d blocks"), Lanes.Num(), Infilled, ClosedBlocks.Blocks.Num());
 			Filled.Append(Lanes);
 		}
+		// Every fill laid: what a hand moved of a road none of them laid is said.
+		DreamCity::RoadEdits::SayUnmet(Definition.RoadEdits, EditsSaid);
 
 		// The layout, every block cut by its district's rules; reserved blocks whole.
 		FDreamCityLayoutInput Input;
@@ -2833,6 +2850,8 @@ namespace DreamCity
 		// The steps that run unless the city names them join its own: they are about the roads the layout keeps, and the blocks a
 		// patchwork is filled in are found before they run, so that a change to one road does not number every street of a patch anew.
 		Input.Pipeline = WithDefaultSteps(Definition.Pipeline);
+		// The junctions no network a fill's blocks were found in has moved, moved once the layout's roads are fused.
+		Input.Edits = MoveTemp(JunctionsLeft);
 		Input.FuseTolerance = Definition.FuseTolerance;
 		Input.bRecordRecipes = Definition.bRecordRecipes;
 		Input.Decks = Decks;
@@ -3926,6 +3945,7 @@ namespace DreamCity
 		Layout.Filled = MoveTemp(FilledStreets);
 		Layout.FilledAreas = MoveTemp(FilledAreas);
 		Layout.Diagnostics.Append(MoveTemp(KeptSaid));
+		Layout.Diagnostics.Append(MoveTemp(EditsSaid.Diagnostics));
 		SayWhereTheyCameFrom(Layout, Definition, *OutOrigins);
 		return Layout;
 	}
