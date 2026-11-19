@@ -44,7 +44,10 @@ struct FDreamCityReservation
 /**
  * What each candidate is reserved for, in the candidates' order; NAME_None for an ordinary block. Reservations
  * are served in their order, counts and shares alike, and a block goes to the first that takes it. A share takes
- * blocks in the order drawn for it and stops at the first that would carry it further past its share of the
- * district's area than it is short of it. Scores[k] belongs to the k-th reservation with a count.
+ * blocks in the order drawn for it, each that lands it nearer its share of the district's area than leaving it would,
+ * and passes over one that would carry it further past its share than it is short of it, for one after it that fits.
+ * A share of more than nothing that would take none -- every block it may take carrying it further past than it is
+ * short -- takes the one that carries it least far past: the smallest, the first drawn of those. A share of nothing takes
+ * none. Scores[k] belongs to the k-th reservation with a count.
  */
 DREAMCITYELEMENTS_API TArray<FName> ReserveBlocks(TConstArrayView<FDreamCityReserveCandidate> Candidates, TConstArrayView<FDreamCityReservation> Reservations, uint64 Seed);

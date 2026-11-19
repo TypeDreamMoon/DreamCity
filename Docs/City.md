@@ -732,7 +732,10 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   of its district's): every yard and way out of its lots, and the courtyards and spare land of its blocks ([Yards](#yards)).
 - **Reserve** is a set of shares, `Plaza: 10%`, drawn by lot, and counts, `Market: 1(Where = score)`, the best
   blocks by the score; either may limit the blocks' area, `Temple(Area = 2000m2 .. 11000m2): 12%`. A share is written
-  as a percentage and a count as a whole number.
+  as a percentage and a count as a whole number. A share takes the blocks in the order drawn for it that bring it nearer
+  its part of the district's land, passing over one too big for that -- one that would carry it further past than it is
+  short -- for a smaller one after it; and a share of more than nothing in a district with a block it may take has one,
+  the smallest, though each carries it past (`DreamCity.Reserve.AShareOfSomethingHasABlockThoughTheFirstDrawnCarriesItPast`).
 
 What an expression may read depends on where it stands:
 

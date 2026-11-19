@@ -66,16 +66,36 @@ TArray<FName> ReserveBlocks(const TConstArrayView<FDreamCityReserveCandidate> Ca
 		});
 		const double Target = FMath::Max(Reservation.Share, 0.0) * DistrictArea;
 		double Taken = 0;
+		int32 Took = 0;
 		for (const TPair<uint64, int32>& Entry : Queue)
 		{
 			const double Area = FMath::Max(Candidates[Entry.Value].Area, 0.0);
-			// Take the block if that lands nearer the share than stopping short of it.
+			// Take the block if that lands nearer the share than leaving it; pass over one that would carry it further past
+			// than it is short, for one after it that fits.
 			if (Taken + Area - Target >= Target - Taken)
 			{
-				break;
+				continue;
 			}
 			Reserved[Entry.Value] = Reservation.Name;
 			Taken += Area;
+			++Took;
+		}
+		// A share of something in a district with a block it may take has one: of those each carry it past, the one that carries
+		// it least far -- the smallest, the first drawn of those.
+		if (Took == 0 && Target > 0)
+		{
+			const TPair<uint64, int32>* Least = nullptr;
+			for (const TPair<uint64, int32>& Entry : Queue)
+			{
+				if (!Least || Candidates[Entry.Value].Area < Candidates[Least->Value].Area)
+				{
+					Least = &Entry;
+				}
+			}
+			if (Least)
+			{
+				Reserved[Least->Value] = Reservation.Name;
+			}
 		}
 	}
 	return Reserved;
