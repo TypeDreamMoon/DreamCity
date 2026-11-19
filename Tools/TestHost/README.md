@@ -21,7 +21,8 @@ DreamCityTestHost/                        (I:\UnrealProject_Moon\DEV_58\DreamCit
   Config/DefaultEngine.ini                from Template/
   Config/DefaultGame.ini                  from Template/
   Source/DreamCityTestHost*.Target.cs     from Template/
-  Source/DreamCityTestHost/               from Template/ -- the primary game module: a packaged game's smoke run
+  Source/DreamCityTestHost/               from Template/ -- the primary game module: the smoke run, the shot tour,
+                                          the host's commandlets and its play-in-editor test
   Plugins/DreamCity/                      this repository
   Plugins/PCGExtendedToolkit/             a clone of the fork, at the commit pcgex.json pins
   .dreamcity-testhost.json                what the host was made from
@@ -47,6 +48,12 @@ it is usable but differs (a file kept, PCGEx not at the pinned commit), 1 that a
   another commit, the script says so and leaves it. Move the pin only together with a green test run.
 - **Template files** that differ from the template are listed and kept; `-Force` replaces them and keeps
   each old file as `<name>.bak-<timestamp>`.
+- **The host's module** is the template's, whole: its `Source/DreamCityTestHost/` -- the smoke run, the shot tour, the
+  commandlets, the play-in-editor test, its rules -- is not in any host's own version control, and copies left to grow
+  apart in each host drift (a game target that no longer built went unnoticed). A tool is added or changed in
+  `Template/Source/DreamCityTestHost/` and committed with the plugin, and every host brought up to it with `-Force`;
+  a host's own change to its copy shows as a file that differs. Raise `$TemplateVersion` in the script with any change
+  under `Template/`.
 
 ## Building and testing
 
@@ -121,11 +128,10 @@ Where the packaging can go wrong:
   wait for another to finish, and fails ("ConflictingInstance"). Build the game target first, waiting its turn, and
   package without `-build`:
   `& <engine>\Engine\Build\BatchFiles\Build.bat DreamCityTestHost Win64 Development -Project=<host>\DreamCityTestHost.uproject -WaitMutex`.
-- **A working host's own module.** A host made from the template has only the smoke run in its module. A working host
-  that adds commandlets or tools to it keeps them out of the game: whatever uses the editor or DreamCity's compiler
-  (`DreamCityCompiler` is UncookedOnly) inside `#if WITH_EDITOR`, and those modules among the dependencies only
+- **The host's own tools.** A tool in the host's module that uses the editor or DreamCity's compiler
+  (`DreamCityCompiler` is UncookedOnly) keeps it inside `#if WITH_EDITOR`, and those modules among the dependencies only
   `if (Target.bBuildEditor)`; otherwise the game target fails as UnrealBuildTool reads its rules ("Unable to instantiate
-  UnrealEd module for non-editor targets").
+  UnrealEd module for non-editor targets"), or as it compiles.
 - **Assets named only at run time.** The cook takes what the maps refer to. An asset a test names only on the command
   line -- a vehicle given to the shot tour -- is cooked by folder: `-cookdir=<host>\Content\<folder>`, as many as needed
   joined by `+`.
@@ -136,8 +142,8 @@ Where the packaging can go wrong:
 **A Development package.** Development keeps the game's log and console, for looking into a city in a packaged game:
 `-clientconfig=Development` in place of `Shipping`, `-abslog=<file>` to the run. The run is the same; checks the smoke
 run does not make go on the command line -- `-ExecCmds="DreamCity.Season 2.4 0.8,DreamCity.Wind 6 0 0.8"` for autumn
-and a gusty wind, say. A working host's shot tour (`Source/DreamCityTestHost/DreamCityShotTour.cpp`, not in the
-template) runs in a packaged game too: `-DreamCityShotMap=<map>` opens the map it tours, `-DreamCityShotAgents` puts
+and a gusty wind, say. The host's shot tour (`Source/DreamCityTestHost/DreamCityShotTour.h`) runs in a packaged game
+too: `-DreamCityShotMap=<map>` opens the map it tours, `-DreamCityShotAgents` puts
 traffic and people on it, and `-DreamCityShotPackages=<package>+<package>` writes down whether each package is in the
 game and what of it loads -- what the game was cooked with.
 

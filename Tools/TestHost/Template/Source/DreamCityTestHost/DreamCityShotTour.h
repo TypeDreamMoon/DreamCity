@@ -1,0 +1,135 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "DreamCityShotTour.generated.h"
+
+class ACameraActor;
+class UDreamCityTrafficComponent;
+class UStaticMeshComponent;
+
+/**
+ * A tour of a map for pictures of it. With -DreamCityShots=<file> on the command line, the game's first player stops
+ * playing -- its pawn goes, and what it had on the screen -- and its view is put, in turn, at each place the file lists,
+ * one a line:
+ *
+ *     name X Y Z Pitch Yaw [FieldOfView]
+ *
+ * in centimetres and degrees, # starting a comment. At each it waits until the world's cells round it have streamed in
+ * and then Settle seconds more (-DreamCityShotSettle=, 4 by default), for meshes, shaders and exposure to settle, and
+ * saves what it sees to Saved/DreamCityShots/<name>.png; after the last the game quits. Without the switch it is never made.
+ *
+ * -DreamCityShotSun=<degrees> stands the level's sun that high above the horizon -- below it for a night -- before the
+ * first picture, the sky's light caught again at each place; -DreamCityShotExposure=<EV100> fixes the camera's exposure
+ * there, where the eye's adapting to the dark would light a night as day.
+ *
+ * -DreamCityShotMove=<frames>,<cm/s>[,<frames a second>] moves the camera, once it has settled at each place, straight ahead
+ * along the ground at that speed for that many frames, the game stepped a fixed time each frame (30 a second unless said)
+ * from the start, saving every frame to <name>_m<frame>.png in place of the one picture: for what a renderer carries from
+ * frame to frame -- a smear, noise -- as the view moves.
+ *
+ * -DreamCityShotSpawn=<mesh>@<X>,<Y>,<Z>,<Yaw>;... stands a static or skeletal mesh at each place before the first picture:
+ * for a mesh of a pack to be seen in a city's light and weather without a map of its own.
+ *
+ * -DreamCityShotVehicles=<mesh>,... with -DreamCityShotAgents: the cars of the traffic the tour gives a city, in place of the
+ * host's own (the bus stays).
+ */
+UCLASS()
+class UDreamCityShotTour final : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+private:
+	struct FShot
+	{
+		FString Name;
+		FVector Location = FVector::ZeroVector;
+		FRotator Rotation = FRotator::ZeroRotator;
+		float FieldOfView = 90.0f;
+	};
+
+	TArray<FShot> Shots;
+	int32 Current = INDEX_NONE;
+
+	/** Seconds at the current place, and since its cells all streamed in; frames since a picture was asked for. */
+	double Waited = 0.0;
+	double Streamed = 0.0;
+	int32 Asked = INDEX_NONE;
+
+	double Settle = 4.0;
+	bool bSetUp = false;
+
+	/** Where the tour stands the sun, degrees above the horizon, and the camera's exposure, EV100, if it does. */
+	TOptional<double> Sun;
+	TOptional<double> Exposure;
+	bool bDone = false;
+
+	/** Whether the tour gives a city actor with none of its own traffic and trains, and the trains' headway, s, if it says. */
+	bool bAgents = false;
+	double Headway = 0.0;
+
+	/** How likely the shot crowd's people are to cross away from the crossings; below 0, as the component has it. */
+	double Jaywalk = -1.0;
+
+	/** A shot named near_*: the camera moved, as it settles, to behind whoever of the crowd is nearest where it stands. */
+	bool bAimed = false;
+
+	/** A navigation mesh built round the camera, the city marked on it; and a way over it found from Path's first point to
+	 *  its second at each shot, told point by point with the area each is in. */
+	bool bNavMesh = false;
+	TArray<FVector> Path;
+
+	/** -DreamCityShotMove: how many frames the camera moves at each place, how fast, cm/s, and the frames it is in now. */
+	int32 MoveFrames = 0;
+	double MoveSpeed = 0.0;
+	int32 Moved = INDEX_NONE;
+
+	UPROPERTY()
+	TObjectPtr<ACameraActor> Camera;
+
+	/** The car a car_* shot is aimed at: its traffic, its slot there and its number; and how long, s, the camera is still
+	 *  to keep beside it before the frames begin, as a car made a body near the camera settles on its wheels. */
+	TWeakObjectPtr<UDreamCityTrafficComponent> AimedTraffic;
+	int32 AimedSlot = INDEX_NONE;
+	uint32 AimedNumber = 0;
+	double AimWait = 0.0;
+
+	/** Its actor as last seen: a wreck the traffic has let go of is still told of. */
+	TWeakObjectPtr<AActor> AimedActor;
+
+	/** Where the aimed car was at the last picture, to tell how fast it went between. */
+	TOptional<FVector> AimedWasAt;
+
+	/** Bars put on the aimed car's wheel bones, so its pictures show whether they turn and steer. */
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> WheelMarks;
+
+	/** Where the aimed car is now, and its actor if it has one; false when it is gone. */
+	bool AimedCarNow(FTransform& Them, AActor*& Actor) const;
+
+	/** The camera by the aimed car as the shot's name says, never behind a wall. */
+	void PlaceByCar(UWorld& World, const FTransform& Them, const AActor* Actor);
+
+	/** Bars on each wheel bone of the aimed car, once it is a wheeled body. */
+	void MarkWheels(AActor* Actor);
+
+	/** A block in the aimed car's way, the car pushed at it, the camera on them. */
+	void Crash(UWorld& World, const FTransform& Them, AActor* Actor);
+
+	/** A hit on the pushed car: how much it changed its speed, and how far its panels' bones are from it. */
+	UFUNCTION()
+	void OnCrashHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit);
+
+	/** Takes the first player off the game and onto the tour's camera; false until there is a player. */
+	bool SetUp(UWorld& World);
+
+	/** Puts the camera at the shot. */
+	void Place(const FShot& Shot);
+};
