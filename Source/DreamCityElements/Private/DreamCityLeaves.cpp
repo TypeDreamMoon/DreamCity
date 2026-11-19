@@ -6,10 +6,15 @@
 #include "DreamCityData.h"
 #include "DreamCityNight.h"
 #include "Engine/Texture2D.h"
+#include "DreamCityLog.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "NiagaraComponent.h"
+#include "NiagaraEmitterInstance.h"
+#include "NiagaraSystemInstance.h"
+#include "NiagaraSystemInstanceController.h"
 #include "NiagaraSystem.h"
 
 namespace DreamCityLeavesPrivate
@@ -20,6 +25,17 @@ namespace DreamCityLeavesPrivate
 		TEXT("How many trees' leaves fall at once near the view in every city, over its own MaxTrees, up to 32: 0 for none; -1, as each city's says."));
 	TAutoConsoleVariable<int32> CVarGround(TEXT("DreamCity.Leaves.Ground"), -1,
 		TEXT("How many fallen leaves lie on the ground round the view in every city, over its own GroundBudget: 0 for none; -1, as each city's says."));
+
+	/** What each city's leaves draw now, into the log. */
+	FAutoConsoleCommandWithWorld CommandReport(TEXT("DreamCity.Leaves.Report"),
+		TEXT("Says, of each city in the world, how many trees it marks, from how many of those near the view leaves fall now, and how many leaves lie round the view on how many of the ground's maps."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (World)
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("%s"), *DreamCity::Leaves::Report(*World));
+			}
+		}));
 
 	/** A tree's leaves behind the view, how far they may be and still be first. */
 	constexpr double Behind = 1000.0;
@@ -171,6 +187,38 @@ namespace DreamCity::Leaves
 		return Window;
 	}
 
+	FString Report(UWorld& World)
+	{
+		TArray<FString> Lines;
+		const float Season = UDreamCityWeatherLibrary::GetSeason(&World);
+		const float Litter = UDreamCityWeatherLibrary::GetLitter(&World);
+		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
+		{
+			const UDreamCityLeavesComponent* Leaves = It->Leaves.Get();
+			if (!Leaves)
+			{
+				continue;
+			}
+			const UDreamCityData* Data = It->City.Get();
+			const FIntPoint Window = Leaves->GroundWindow();
+			int32 Mapped = 0;
+			for (int32 Y = 0; Y < 2 && Data && Window.X != MAX_int32; ++Y)
+			{
+				for (int32 X = 0; X < 2; ++X)
+				{
+					Mapped += Data->FindGroundLeaves(Window + FIntPoint(X, Y)) ? 1 : 0;
+				}
+			}
+			Lines.Add(FString::Printf(TEXT("%s: %d trees, %d within Reach losing their leaves, falling from %d of at most %d; %d leaves lying within %.0f m ")
+				TEXT("(%d held), window (%d, %d), %d of its 4 cells mapped of %d the city has, %d of its pixels gathering, %d maps read, %d being read; ")
+				TEXT("season %.2f, fallen leaves %.2f"),
+				*It->GetName(), Leaves->Trees().Num(), Leaves->TreesLosingLeaves(), Leaves->TreesFalling(), Leaves->TreesNow(), Leaves->GroundLying(),
+				Leaves->GroundRadiusNow() / 100.0f, Leaves->GroundParticles(), Window.X, Window.Y, Mapped, Data ? Data->GroundLeaves.Num() : 0,
+				Leaves->GroundPixelsGathering(), Leaves->GroundMaps().Num(), Leaves->GroundMapsReading(), Season, Litter));
+		}
+		return Lines.IsEmpty() ? FString(TEXT("no city's leaves in the world")) : FString::Join(Lines, TEXT("\n"));
+	}
+
 	FDreamCityLeafTree TreeOf(const FVector& Root, const FVector2D& Crown, const FName Kind, const uint64 Identity)
 	{
 		FDreamCityLeafTree Tree;
@@ -216,6 +264,18 @@ float UDreamCityLeavesComponent::GroundRadiusNow() const
 {
 	static constexpr float ByQuality[] = {1200.0f, 1200.0f, 2000.0f, 3000.0f, 3000.0f};
 	return GroundRadius >= 0.0f ? GroundRadius : ByQuality[DreamCityLeavesPrivate::EffectsQuality()];
+}
+
+int32 UDreamCityLeavesComponent::GroundParticles() const
+{
+	const FNiagaraSystemInstanceControllerConstPtr Controller = Ground ? Ground->GetSystemInstanceController() : nullptr;
+	const FNiagaraSystemInstance* Instance = Controller.IsValid() ? Controller->GetSystemInstance_Unsafe() : nullptr;
+	int32 Count = 0;
+	for (const FNiagaraEmitterInstanceRef& Emitter : Instance ? Instance->GetEmitters() : TConstArrayView<FNiagaraEmitterInstanceRef>())
+	{
+		Count += Emitter->GetNumParticles();
+	}
+	return Count;
 }
 
 UDreamCityData* UDreamCityLeavesComponent::City() const
@@ -332,6 +392,7 @@ void UDreamCityLeavesComponent::FallFrom(const FVector& View, const FVector& Fac
 		}
 		Picked = Pick(TreesRead, Rates, From, Along, Count, Reach, DreamCityLeavesPrivate::Behind);
 	}
+	Losing = Rates.FilterByPredicate([](const float Rate) { return Rate > 0.0f; }).Num();
 
 	// Each system stays on its tree while the tree is still picked; the rest move on to the trees picked anew, a system made
 	// where there are too few. A system moved on lets the leaves it had in the air fall still: they are in the world's space.
@@ -564,6 +625,7 @@ void UDreamCityLeavesComponent::LieOnGround(const FVector& View, const float Lit
 		WindowOrigin = FVector2D(Corner);
 		WindowBase = Window.Base + static_cast<float>(CitySpace.GetLocation().Z);
 		WindowRange = Window.Range;
+		WindowGathering = Window.Litter.FilterByPredicate([](const uint16 Litter) { return Litter > 0; }).Num();
 		bWindowMade = true;
 	}
 	if (!Ground)
@@ -670,6 +732,7 @@ void UDreamCityLeavesComponent::OnUnregister()
 	bWindowMade = false;
 	BudgetSet = -1;
 	Falling = 0;
+	Losing = 0;
 	Lying = 0;
 	TreesOf.Reset();
 	PointsRead = 0;

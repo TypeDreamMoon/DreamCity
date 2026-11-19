@@ -106,6 +106,12 @@ namespace DreamCity::Leaves
 	/** A tree of a point the bake marks one (DreamCity::PointTags::Tree): its kind's look, or Deciduous's for a kind the
 	 *  library has none of, and its random from its identity. */
 	DREAMCITYELEMENTS_API FDreamCityLeafTree TreeOf(const FVector& Root, const FVector2D& Crown, FName Kind, uint64 Identity);
+
+	/** What each city's leaves in World draw now, a line each: how many trees it marks, of those within reach how many lose their
+	 *  leaves now and from how many they fall, how many may; how many leaves lie on the ground and how far round the view, the
+	 *  window of the ground's maps, how many of its four cells have maps, how many of the maps round it are read and how many are
+	 *  being read; and the season and fallen leaves they are drawn at. DreamCity.Leaves.Report logs it. */
+	DREAMCITYELEMENTS_API FString Report(UWorld& World);
 }
 
 /**
@@ -168,11 +174,19 @@ public:
 	/** How many trees' leaves fall now; how many leaves lie on the ground now at most, 0 while none are drawn; and the
 	 *  ground's window's smallest cell. */
 	int32 TreesFalling() const { return Falling; }
+	/** How many trees within Reach lose their leaves now, whether or not theirs fall now. */
+	int32 TreesLosingLeaves() const { return Losing; }
 	int32 GroundLying() const { return Lying; }
 	FIntPoint GroundWindow() const { return WindowCell; }
 
-	/** The ground's maps read now, by cell. */
+	/** The ground's maps read now, by cell, and how many are being read. */
 	const TMap<FIntPoint, FDreamCityGroundLeavesMap>& GroundMaps() const { return MapsRead; }
+	int32 GroundMapsReading() const { return Reading.Num(); }
+
+	/** How many of the window's pixels leaves gather at, and how many leaves the ground's system holds now -- on the GPU, as
+	 *  it last read their count back. */
+	int32 GroundPixelsGathering() const { return WindowGathering; }
+	int32 GroundParticles() const;
 
 	/** What the effects' quality makes of MaxTrees, GroundBudget and GroundRadius where they are below 0, the console's over
 	 *  the first two where it says. */
@@ -207,6 +221,7 @@ private:
 	int32 PointsRead = 0;
 	TArray<FDreamCityLeafTree> TreesRead;
 	int32 Falling = 0;
+	int32 Losing = 0;
 	int32 Lying = 0;
 	int32 BudgetSet = -1;
 	float SinceRefresh = 0.0f;
@@ -227,6 +242,7 @@ private:
 	FVector2D WindowOrigin = FVector2D::ZeroVector;
 	float WindowBase = 0.0f;
 	float WindowRange = 0.0f;
+	int32 WindowGathering = 0;
 
 	/** Whether the systems were looked for: one missing is looked for again only when the component is registered again. */
 	bool bFallingTried = false;
