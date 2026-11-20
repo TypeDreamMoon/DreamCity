@@ -183,6 +183,7 @@ recipe does; the sidecar's `parent` is the thing an identity belongs to, recorde
 | Yard | `lot(lot, "yard", cell, k)`, `lot(lot, "yard", "whole")` | laid once the buildings have grown (`City.md`, Yards): the cell round its building, k along it |
 | Way out's ground | `lot(point, "way")` | the point its building's grammar marked; k appended for a second piece |
 | Block's open land | `lot(face, "open land", k)` | k by centroid quantised to 1 m: position-anchored |
+| Street | `street(anchor)` | the parent edge the street is known by: its road drawn by hand, else the smallest of its fill's parent edges ([Named streets](#named-streets)) |
 
 Identities shared by two things are an error, `DCT5103`, with both recipes: a road copied with its source GUID is
 the usual cause. Lot seeds are `SeedFor(SeedRoot(city, seed), lot)`; nothing else in the layout reads the seed.
@@ -224,6 +225,28 @@ lines, landmarks, decks and rails are drawn with is rounded to a ten-thousandth 
 its line buffered once, out to its bank, so its rounded end is the same however its points fall -- the water's outline
 offset again by the bank turned each step of the round into a corner of its own, which moved the shore's straight side,
 and the junctions of the roads crossing it, by centimetres.
+
+### Named streets
+
+A name belongs to a street, not to a road: `FDreamCityLayout::NamedStreets`, made from the network once everything else is
+laid out and read by nothing in the layout (`DreamCity::NamedStreets::Chain`, `DreamCityNamedStreets.h`).
+
+- A road drawn by hand is a street of its own, however many districts it crosses, and so is a closed road a fill laid.
+- The roads the fills laid run on into one another where they meet end to end at a junction: the two of one class, each the
+  straightest way on for the other, turning no more than 30 degrees; of two ways on as straight, the one of the smaller parent
+  edge. A grid's line across its blocks is one street, across the road between them too; a fill's road going on from the end
+  of one drawn by hand is a street of its own.
+- A street starts at whichever of its ends is nearer the city's origin, a closed one at its anchor's start, and lists its
+  parent edges in order from there, with the way it runs along each.
+
+A street's identity is its anchor's: `street(the parent edge)` of its road drawn by hand, else of the smallest of its parent
+edges. Moving a road or reshaping it, adding a dead end or another street, keeps every street
+(`DreamCity.NamedStreets.MovingADrawnRoadOrAddingADeadEndKeepsEveryStreetsIdentity`); a road cutting a block in two lays its
+fill again, and the streets laid there may be new. Nudged by its last bits or a tenth of a millimetre, a layout keeps every
+street and its parent edges (`DreamCity.Layout.Perturbation.*`, `DreamCity.City.Perturbation.*`). Chaining changes nothing of
+what it reads: the lots, roads, nodes and blocks of the library's cities and the test town are what they were
+(`DreamCity.NamedStreets.ChainingChangesNoIdentityOfTheLayout`, which a change meaning to move them updates in the same
+commit, saying why).
 
 ## Lots
 
