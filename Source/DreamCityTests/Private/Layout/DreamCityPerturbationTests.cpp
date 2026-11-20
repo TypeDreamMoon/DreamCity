@@ -7,7 +7,9 @@
 // millimetre, a real move, few of its lots come or go, held to what it does today (Layout.md, A nudged input).
 
 #include "DreamCityCity.h"
+#include "DreamCityDcgCompiler.h"
 #include "DreamCityLayout.h"
+#include "DreamCityNamedStreets.h"
 #include "DreamCityProject.h"
 #include "DreamCityRoadNetwork.h"
 #include "Fixtures/DreamCityLayoutFixture.h"
@@ -174,8 +176,8 @@ namespace DreamCityPerturbationTests
 		return Report;
 	}
 
-	/** Whether two layouts name the same streets, each of the same parent edges in the same order (Layout.md, Named streets);
-	 *  where not, the first that differs. */
+	/** Whether two layouts name the same streets, each of the same parent edges in the same order (Layout.md, Named streets),
+	 *  by the same name (City.md, Streets and names); where not, the first that differs. */
 	bool SameStreets(const FDreamCityLayout& A, const FDreamCityLayout& B, FString& OutWhy)
 	{
 		if (A.NamedStreets.Num() != B.NamedStreets.Num())
@@ -195,6 +197,11 @@ namespace DreamCityPerturbationTests
 			if (!bSame)
 			{
 				OutWhy = FString::Printf(TEXT("street %s, then %s"), *Was.Id.ToString(), *Now.Id.ToString());
+				return false;
+			}
+			if (Was.Name != Now.Name)
+			{
+				OutWhy = FString::Printf(TEXT("street %s named %s, then %s"), *Was.Id.ToString(), *Was.Name, *Now.Name);
 				return false;
 			}
 		}
@@ -286,6 +293,25 @@ namespace DreamCityPerturbationTests
 		}
 		return City;
 	}
+
+	/** The island, its streets named from a table of its own -- which the library's island names none of -- so that its names
+	 *  are nudged with it. */
+	FDreamCityCompiledCity Named(FDreamCityCompiledCity City)
+	{
+		const FDreamCityDcgResult Table = DreamCity::Dcg::Compile(TEXT(R"DCG(names Isle
+{
+    Stems = { "Alder", "Aspen", "Beech", "Birch", "Cedar", "Elm", "Fir", "Hawthorn", "Hazel", "Holly", "Juniper", "Larch",
+              "Linden", "Maple", "Oak", "Pine", "Poplar", "Rowan", "Spruce", "Willow", "Yew" };
+    Formats { Arterial = "{stem} Avenue"; Collector = "{stem} Street"; Local = "{parent} Lane {n}"; }
+}
+)DCG"), TEXT("Isle.dcg"));
+		if (Table.Grammars.Num() == 1 && Table.Diagnostics.IsEmpty())
+		{
+			City.Grammars.Add(Table.Grammars[0].Name, Table.Grammars[0]);
+			City.Definition.Names = Table.Grammars[0].Name;
+		}
+		return City;
+	}
 }
 
 using namespace DreamCityPerturbationTests;
@@ -339,13 +365,17 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPerturbedCityTest, "DreamCity.City.Pe
 
 bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 {
-	const FDreamCityCompiledCity City = Island(*this);
+	const FDreamCityCompiledCity City = Named(Island(*this));
 	if (City.HasErrors())
 	{
 		return false;
 	}
 	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
 	AddInfo(CountsOf(Built.Layout));
+	TestTrue(TEXT("the island's streets are named"), Built.Layout.NamedStreets.ContainsByPredicate([](const FDreamCityNamedStreet& Each)
+	{
+		return Each.NameSource == EDreamCityStreetNameSource::Auto && Each.Name.Contains(TEXT(" Lane "));
+	}));
 	int32 Total = 0;
 	for (int32 Way = 0; Way <= Ways; ++Way)
 	{
