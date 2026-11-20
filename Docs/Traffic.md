@@ -423,8 +423,10 @@ masters, unless they have them or instances of them, its other slots keeping the
 | `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles, halfway along that; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
 | `SM_Veh_<Name>` | the mesh as it was made, its slots by name and in their order -- its `Glass` the far glass, `M_DreamCityVehicleGlassFar` -- its texture coordinates and colours as they are, cut to `-FarTriangles` -- but its lamps, every triangle of which is kept, so that none is lost far off; an edge between two slots, an open edge and a seam each collapsed only along itself. With `-Nanite`, every triangle kept and drawn by Nanite, its fallback `-FarTriangles` |
 
-Its mass, unless given, is its size's: a vehicle longer than 9 m a bus's, 12000 kg, any other a car's, 1500 kg; so is its
-role, unless `-Role`. Last, it says its kind as a traffic's `Vehicles` takes it, a line to paste into the array: its `Mesh`
+Its mass, unless given, is its kind's, with `-Class` -- a truck's and a bus's 12000 kg, any other's 1500 kg -- or else its
+size's: a vehicle longer than 9 m a bus's, any other a car's; so is its role, unless `-Role`: a `Bus` runs the city's bus
+lines, every other kind is a car, and a lorry longer than 9 m said to be a `Truck` is no bus. Last, it says its kind as a
+traffic's `Vehicles` takes it, a line to paste into the array: its `Mesh`
 the far mesh, its `Actor` the Blueprint, its `Role` where it is not a car's -- no `Look`: drawn in the traffic's masters,
 the far mesh reads the look, and `Auto` gives it. It changes no level and no traffic. Run again,
 it makes the same assets over. `-Check` checks alone, and writes nothing.

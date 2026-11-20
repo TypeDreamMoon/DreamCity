@@ -812,6 +812,37 @@ bool FDreamCityVehicleToolStandingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolKindTest, "DreamCity.Editor.Vehicles.ALorrySaidToBeATruckIsHeavyButNoBus",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleToolKindTest::RunTest(const FString& Parameters)
+{
+	const FShape Lorry = ShapeOf(910.0, 245.0, 320.0, 48.0, 560.0);
+	const FShape Van = ShapeOf(570.0, 200.0, 265.0, 38.0, 370.0);
+	const auto Kind = [](const FShape& Shape, const TOptional<EVehicleClass> Class, const TOptional<EDreamCityVehicleRole> Role = {}, const float Mass = 0.0f)
+	{
+		FOptions Options;
+		Options.Class = Class;
+		Options.Role = Role;
+		Options.Mass = Mass;
+		return KindOfSize(Shape, Options);
+	};
+	// Of no kind said, its size says: longer than 9 m, a bus, heavy; a van a car.
+	const FKindOfSize Long = Kind(Lorry, {});
+	TestTrue(FString::Printf(TEXT("9.1 m long, no kind said: a bus of 12000 kg, %s"), *Long.Size), Long.Role == EDreamCityVehicleRole::Bus && Long.Mass == 12000.0f);
+	TestTrue(TEXT("a 5.7 m van, no kind said: a car of 1500 kg"), Kind(Van, {}).Role == EDreamCityVehicleRole::Car && Kind(Van, {}).Mass == 1500.0f);
+	// Said to be a Truck, the lorry is as heavy, but a car of the traffic: no bus to run the city's lines.
+	const FKindOfSize Truck = Kind(Lorry, EVehicleClass::Truck);
+	TestTrue(FString::Printf(TEXT("a Truck a car of the traffic, 12000 kg: %s, %.0f kg%s"), *Truck.Size, Truck.Mass, *Truck.MassOf),
+		Truck.Role == EDreamCityVehicleRole::Car && Truck.Mass == 12000.0f && Truck.Size.Contains(TEXT("a truck")) && Truck.MassOf == TEXT(", a truck's"));
+	// Said to be a Bus, a bus whatever its length; a Van, a car.
+	TestTrue(TEXT("a 5.7 m Bus a bus"), Kind(Van, EVehicleClass::Bus).Role == EDreamCityVehicleRole::Bus && Kind(Van, EVehicleClass::Bus).Mass == 12000.0f);
+	TestTrue(TEXT("a Van a car of 1500 kg"), Kind(Van, EVehicleClass::Van).Role == EDreamCityVehicleRole::Car && Kind(Van, EVehicleClass::Van).Mass == 1500.0f);
+	// Its role and mass given are as given, whatever its kind.
+	const FKindOfSize Given = Kind(Lorry, EVehicleClass::Truck, EDreamCityVehicleRole::Bus, 9000.0f);
+	TestTrue(TEXT("its role and mass given kept"), Given.Role == EDreamCityVehicleRole::Bus && Given.Mass == 9000.0f && Given.MassOf.IsEmpty());
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolBadCarTest, "DreamCity.Editor.Vehicles.ABadCarIsToldWhatIsWrongAndNothingIsMade",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -43,7 +43,7 @@ namespace DreamCity::Vehicles
 
 	struct FOptions
 	{
-		/** Its mass, kg; 0 for its size's: a car's 1500, a bus's 12000. */
+		/** Its mass, kg; 0 for its kind's or, unsaid, its size's: a car's 1500, a truck's or a bus's 12000. */
 		float Mass = 0.0f;
 
 		/** How many triangles the static mesh it is drawn with far off has at most, its lamps never fewer. */
@@ -54,10 +54,12 @@ namespace DreamCity::Vehicles
 		/** The far mesh drawn by Nanite, every triangle kept, its fallback FarTriangles; else FarTriangles itself. */
 		bool bNanite = false;
 
-		/** Its role among the traffic's kinds; unset, its size's: a bus's longer than BusLength, else a car's. */
+		/** Its role among the traffic's kinds; unset, its kind's -- a bus's for a Bus, else a car's -- or, its kind unsaid, its
+		 *  size's: a bus's longer than BusLength, else a car's. */
 		TOptional<EDreamCityVehicleRole> Role;
 
-		/** Its kind, if said: its size checked against its kind's too, out of it only told (CheckSize). */
+		/** Its kind, if said: its size checked against its kind's too, out of it only told (CheckSize); its mass and its role
+		 *  its kind's unless said (KindOfSize). */
 		TOptional<EVehicleClass> Class;
 
 		/** Whether what is made, and the mesh given its physics asset and its masters, are saved. */
@@ -173,6 +175,18 @@ namespace DreamCity::Vehicles
 
 	/** The kind a name says, Compact, Car, Van, Truck or Bus, its case as it may be; false for none of them. */
 	bool ClassOf(const FString& Name, EVehicleClass& Out);
+
+	/** What a vehicle's kind, if said, or else its size makes it, as Options have it: its mass, its role in the traffic, and
+	 *  the tool's words for them -- its size's and whose its mass is, none where its mass was given. A truck is no bus, however
+	 *  long: only a vehicle said to be a Bus, or of a bus's length and of no kind said, runs a city's lines. */
+	struct FKindOfSize
+	{
+		float Mass = 1500.0f;
+		EDreamCityVehicleRole Role = EDreamCityVehicleRole::Car;
+		FString Size;
+		FString MassOf;
+	};
+	FKindOfSize KindOfSize(const FShape& Shape, const FOptions& Options);
 
 	/** An FBX imported into Folder as the project imports one, but for a physics asset of its own: its skeletal mesh, or none. */
 	USkeletalMesh* Import(const FString& Fbx, const FString& Folder, TArray<UObject*>& Imported, TArray<FDreamCityDiagnostic>& Diagnostics);

@@ -331,6 +331,21 @@ namespace DreamCity::Vehicles
 		return false;
 	}
 
+	FKindOfSize KindOfSize(const FShape& Shape, const FOptions& Options)
+	{
+		FKindOfSize Out;
+		const bool bBusSized = Shape.IsBusSized();
+		const TOptional<EVehicleClass>& Class = Options.Class;
+		const bool bHeavy = Class.IsSet() ? (*Class == EVehicleClass::Truck || *Class == EVehicleClass::Bus) : bBusSized;
+		const bool bBus = Class.IsSet() ? *Class == EVehicleClass::Bus : bBusSized;
+		Out.Mass = Options.Mass > 0.0f ? Options.Mass : (bHeavy ? 12000.0f : 1500.0f);
+		Out.Role = Options.Role.Get(bBus ? EDreamCityVehicleRole::Bus : EDreamCityVehicleRole::Car);
+		const FString Kind = Class.IsSet() ? FString(ClassSizes[static_cast<int32>(*Class)].Name).ToLower() : FString();
+		Out.Size = Class.IsSet() ? FString::Printf(TEXT("a %s, as said"), *Kind) : bBusSized ? TEXT("longer than 9 m, a bus's size") : TEXT("a car's size");
+		Out.MassOf = Options.Mass > 0.0f ? FString() : Class.IsSet() ? FString::Printf(TEXT(", a %s's"), *Kind) : bBusSized ? TEXT(", a bus's") : TEXT(", a car's");
+		return Out;
+	}
+
 	void CheckStanding(const FShape& Shape, const double Lowest, TArray<FDreamCityDiagnostic>& Diagnostics, const UObject* About)
 	{
 		double Track = 0.0;
@@ -839,12 +854,12 @@ namespace DreamCity::Vehicles
 		{
 			return false;
 		}
-		const bool bBus = Shape.IsBusSized();
-		const float Mass = Options.Mass > 0.0f ? Options.Mass : (bBus ? 12000.0f : 1500.0f);
-		const EDreamCityVehicleRole Role = Options.Role.Get(bBus ? EDreamCityVehicleRole::Bus : EDreamCityVehicleRole::Car);
+		const FKindOfSize Kind = KindOfSize(Shape, Options);
+		const float Mass = Kind.Mass;
+		const EDreamCityVehicleRole Role = Kind.Role;
 		const FVector Size = Shape.Bounds.GetSize();
 		Out.Lines.Add(FString::Printf(TEXT("%s: %.0f long, %.0f wide and %.0f high -- %s; %d triangles, %d of them its lamps'"), *Mesh.GetName(), Size.X, Size.Y, Size.Z,
-			bBus ? TEXT("longer than 9 m, a bus's size") : TEXT("a car's size"), Shape.Triangles, Shape.LampTriangles));
+			*Kind.Size, Shape.Triangles, Shape.LampTriangles));
 		FString Axles;
 		for (int32 Axle = 0; Axle < Shape.Axles.Num(); ++Axle)
 		{
@@ -858,7 +873,7 @@ namespace DreamCity::Vehicles
 			}
 		}
 		Out.Lines.Add(FString::Printf(TEXT("%s; between its axles %.1f"), *Axles, Shape.WheelBase()));
-		Out.Lines.Add(FString::Printf(TEXT("%.0f kg%s, %s wheels driven"), Mass, Options.Mass > 0.0f ? TEXT("") : (bBus ? TEXT(", a bus's") : TEXT(", a car's")),
+		Out.Lines.Add(FString::Printf(TEXT("%.0f kg%s, %s wheels driven"), Mass, *Kind.MassOf,
 			Options.Drive == EDrive::Front ? TEXT("its front") : Options.Drive == EDrive::Rear ? TEXT("its rear") : TEXT("all its")));
 		TArray<FString> Parts;
 		for (const FPart& Part : Shape.Parts)
