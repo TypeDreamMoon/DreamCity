@@ -193,7 +193,9 @@ namespace DreamCity::Vehicles
 			Wheel->MaxSteerAngle = Axle == 0 ? 35.0f : 0.0f;
 			Wheel->bAffectedByHandbrake = Axle != 0;
 			Wheel->bAffectedByEngine = Drive == EDrive::All || (Drive == EDrive::Front) == (Axle == 0);
-			Blueprint->MarkPackageDirty();
+			// Told it was changed: its class then copies what was set into each wheel made of it, as loaded again it would --
+			// else a wheel made in the same session is the engine's as it comes.
+			FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 			Wheels.Add(Blueprint);
 		}
 		return Wheels;

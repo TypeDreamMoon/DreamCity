@@ -380,6 +380,11 @@ bool FDreamCityVehicleToolBlueprintTest::RunTest(const FString& Parameters)
 		&& FMath::IsNearlyEqual(Front->WheelWidth, 22.0f, 0.5f) && FMath::IsNearlyEqual(Rear->WheelWidth, 22.0f, 0.5f));
 	TestTrue(TEXT("the front steering, 35 degrees, not driven"), Front->bAffectedBySteering && Front->MaxSteerAngle == 35.0f && !Front->bAffectedByEngine && !Front->bAffectedByHandbrake);
 	TestTrue(TEXT("the rear driven and braked by hand, not steering"), !Rear->bAffectedBySteering && Rear->bAffectedByEngine && Rear->bAffectedByHandbrake);
+	// A wheel made of its class now, in the session that made it -- as a vehicle makes its wheels as it begins -- is as its
+	// class was set, not as the engine's wheel comes.
+	const UChaosVehicleWheel* Made = NewObject<UChaosVehicleWheel>(GetTransientPackage(), Front->GetClass());
+	TestTrue(FString::Printf(TEXT("a wheel made of it as it was set: %.1f in radius, steering %.0f degrees"), Made->WheelRadius, Made->MaxSteerAngle),
+		Made->WheelRadius == Front->WheelRadius && Made->MaxSteerAngle == 35.0f);
 
 	// The Blueprint: the traffic's Chaos vehicle on its mesh, its panels, its wheels by their bones; between its axles 2.8 m.
 	const UBlueprint* Blueprint = Car.Made.Vehicle;
