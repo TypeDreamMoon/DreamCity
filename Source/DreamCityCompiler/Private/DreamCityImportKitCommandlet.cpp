@@ -9,6 +9,7 @@
 #include "DreamCityLog.h"
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
 #include "HAL/FileManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
@@ -32,6 +33,82 @@ namespace DreamCityImportKitCommandletPrivate
 			return Mesh != nullptr;
 		}
 	};
+
+	/**
+	 * How high over its foot, up the slot's Y as Turn turns the mesh into its axes, what faces up at the middle of a mesh stands --
+	 * a seat, a ledge's top -- cm: the highest of its triangles facing up within 45 degrees under the line straight through the
+	 * middle of its bounds, or, where that line meets none, under one of four lines a fifth of the way out from it; 0 for none.
+	 */
+	double MeasureRest(const UStaticMesh& Mesh, const FQuat& Turn)
+	{
+		const FStaticMeshRenderData* Render = Mesh.GetRenderData();
+		if (!Render || Render->LODResources.IsEmpty())
+		{
+			return 0.0;
+		}
+		const FStaticMeshLODResources& Lod = Render->LODResources[0];
+		const FPositionVertexBuffer& Positions = Lod.VertexBuffers.PositionVertexBuffer;
+		const FIndexArrayView Indices = Lod.IndexBuffer.GetArrayView();
+		const FVector Up = Turn.Inverse().RotateVector(FVector::YAxisVector);
+		const FVector Abs = Up.GetAbs();
+		const int32 Axis = Abs.X >= Abs.Y && Abs.X >= Abs.Z ? 0 : (Abs.Y >= Abs.Z ? 1 : 2);
+		const double Sign = Up[Axis] >= 0.0 ? 1.0 : -1.0;
+		const int32 A = (Axis + 1) % 3;
+		const int32 B = (Axis + 2) % 3;
+		const FBox Box = Mesh.GetBoundingBox();
+		const FVector Middle = Box.GetCenter();
+		const FVector Extent = Box.GetExtent();
+		// The highest of the triangles facing up under a line through (U, V) across the up axis.
+		const auto Highest = [&](const double U, const double V)
+		{
+			double Best = -TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index + 2 < Indices.Num(); Index += 3)
+			{
+				const FVector P0(Positions.VertexPosition(Indices[Index]));
+				const FVector P1(Positions.VertexPosition(Indices[Index + 1]));
+				const FVector P2(Positions.VertexPosition(Indices[Index + 2]));
+				const FVector Normal = FVector::CrossProduct(P1 - P0, P2 - P0).GetSafeNormal();
+				if (FMath::Abs(Normal[Axis]) < 0.7071)
+				{
+					continue;
+				}
+				// Where the line meets the triangle across the up axis, if it does.
+				const double D = (P1[A] - P0[A]) * (P2[B] - P0[B]) - (P2[A] - P0[A]) * (P1[B] - P0[B]);
+				if (FMath::Abs(D) < 1e-9)
+				{
+					continue;
+				}
+				const double L1 = ((U - P0[A]) * (P2[B] - P0[B]) - (P2[A] - P0[A]) * (V - P0[B])) / D;
+				const double L2 = ((P1[A] - P0[A]) * (V - P0[B]) - (U - P0[A]) * (P1[B] - P0[B])) / D;
+				if (L1 < 0.0 || L2 < 0.0 || L1 + L2 > 1.0)
+				{
+					continue;
+				}
+				// Facing up the slot's Y, as the mesh stands.
+				if (Normal[Axis] * Sign <= 0.0)
+				{
+					continue;
+				}
+				const double Height = (P0[Axis] + L1 * (P1[Axis] - P0[Axis]) + L2 * (P2[Axis] - P0[Axis])) * Sign;
+				Best = FMath::Max(Best, Height);
+			}
+			return Best;
+		};
+		double Best = Highest(Middle[A], Middle[B]);
+		if (Best == -TNumericLimits<double>::Max())
+		{
+			for (const FVector2D& Out : { FVector2D(0.4, 0.0), FVector2D(-0.4, 0.0), FVector2D(0.0, 0.4), FVector2D(0.0, -0.4) })
+			{
+				Best = FMath::Max(Best, Highest(Middle[A] + Out.X * Extent[A], Middle[B] + Out.Y * Extent[B]));
+			}
+		}
+		if (Best == -TNumericLimits<double>::Max())
+		{
+			return 0.0;
+		}
+		const double Foot = Sign > 0.0 ? Box.Min[Axis] : -Box.Max[Axis];
+		return FMath::Max(Best - Foot, 0.0);
+	}
 }
 
 UDreamCityImportKitCommandlet::UDreamCityImportKitCommandlet()
@@ -173,21 +250,29 @@ int32 UDreamCityImportKitCommandlet::Main(const FString& Params)
 		UE_LOG(LogDreamCity, Display, TEXT("Guessing with the rules of %s"), *RulesFile);
 	}
 
-	// The pieces' widths, as their meshes measure them, for the modulus they share.
+	// The pieces' widths, as their meshes measure them, for the modulus they share; and their boxes, and what faces up at their
+	// middles, for the points the rules guess.
 	TArray<double> Widths;
+	TArray<FDreamCityKitImportShape> Shapes;
 	{
 		const FDreamCityDckResult Measured = DreamCity::Dck::Compile(DreamCity::Dck::WriteImportedKit(Kit, Meshes, Folder, LINE_TERMINATOR), &Bounds);
 		if (const FDreamCityKit* Plain = Measured.Find(Kit))
 		{
-			for (const FDreamCityKitSlot& Slot : Plain->Slots)
+			for (int32 Index = 0; Index < Plain->Slots.Num(); ++Index)
 			{
+				const FDreamCityKitSlot& Slot = Plain->Slots[Index];
 				Widths.Add(Slot.Size.X);
+				FDreamCityKitImportShape& Shape = Shapes.AddDefaulted_GetRef();
+				Shape.Size = Slot.Size;
+				const UStaticMesh* Mesh = Rules.Points.IsEmpty() || !Meshes.IsValidIndex(Index) ? nullptr
+					: LoadObject<UStaticMesh>(nullptr, *(Meshes[Index] + TEXT(".") + FPackageName::GetShortName(Meshes[Index])), nullptr, LOAD_NoWarn | LOAD_Quiet);
+				Shape.Rest = Mesh ? MeasureRest(*Mesh, Slot.MeshRotation) : 0.0;
 			}
 		}
 	}
 
 	// Written, then compiled with the meshes' bounds before it goes to disk.
-	const FString Text = DreamCity::Dck::WriteImportedKit(Kit, Meshes, Folder, Rules, Widths, LINE_TERMINATOR);
+	const FString Text = DreamCity::Dck::WriteImportedKit(Kit, Meshes, Folder, Rules, Widths, LINE_TERMINATOR, Shapes);
 	const FDreamCityDckResult Compiled = DreamCity::Dck::Compile(Text, &Bounds);
 	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
 	{

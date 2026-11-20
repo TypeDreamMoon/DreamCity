@@ -31,6 +31,18 @@ struct DREAMCITYCOMPILER_API FDreamCityKitImportRules
 	/** Two meshes whose names differ only in a last part Left and Right -- "_L" and "_R" -- are mirror images: both slots
 	 *  Mirrorable, each tagged with the other's name, as "pair:DoorR". */
 	TArray<TPair<FString, FString>> Pairs;
+
+	/** In order: a slot whose mesh's name matches is used as the first rule it matches says -- its Name a point's kind, Seat,
+	 *  Lean, Lie, Use, Stand -- a point of that kind guessed where its mesh says (FDreamCityKitImportShape). */
+	TArray<FRule> Points;
+};
+
+/** What a mesh measures of itself, for a point guessed on it: its slot's box, cm, in the slot's axes, and how high over its
+ *  foot what faces up at the middle of it stands -- a seat, a ledge's top -- cm; 0 where nothing faces up there. */
+struct FDreamCityKitImportShape
+{
+	FVector Size = FVector::ZeroVector;
+	double Rest = 0.0;
 };
 
 /** One kit a preset writes: its package and its text. */
@@ -75,7 +87,16 @@ namespace DreamCity::Dck
 	 * Widths, each slot's width as its mesh measures it, the modulus they share is said at the top (GuessModulus).
 	 */
 	DREAMCITYCOMPILER_API FString WriteImportedKit(FStringView Kit, TConstArrayView<FString> Meshes, FStringView From, const FDreamCityKitImportRules& Rules,
-		TConstArrayView<double> Widths = TConstArrayView<double>(), FStringView LineBreak = TEXT("\r\n"));
+		TConstArrayView<double> Widths = TConstArrayView<double>(), FStringView LineBreak = TEXT("\r\n"),
+		TConstArrayView<FDreamCityKitImportShape> Shapes = TConstArrayView<FDreamCityKitImportShape>());
+
+	/**
+	 * The point a slot of a kind guessed by an import rule is used at, where its mesh measures it (Shape): a seat at the middle of
+	 * what faces up there -- else just over half its height -- facing out of its face, laid every 60 cm along it where it is 110 cm
+	 * long or more; a lean along its top, every 70 cm where it is 140 cm long or more; a lie along it, as long as it is; a use or a
+	 * stand of any other kind 40 cm out in front of it, facing it. Written as a .dck writes it, on one line; empty with no box.
+	 */
+	DREAMCITYCOMPILER_API FString GuessPoint(FStringView Kind, const FDreamCityKitImportShape& Shape);
 
 	/**
 	 * City Sample's building meshes, SM_BLDG_<City>_L<Level>_<Variant>_<Part>_<Index>_N<LOD>, as a kit per city and

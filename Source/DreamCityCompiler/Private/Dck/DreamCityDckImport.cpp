@@ -243,9 +243,9 @@ namespace DreamCity::Dck
 			if (Trimmed.StartsWith(TEXT("[")) && Trimmed.EndsWith(TEXT("]")))
 			{
 				Section = Trimmed.Mid(1, Trimmed.Len() - 2).TrimStartAndEnd();
-				if (Section != TEXT("Categories") && Section != TEXT("Tileable") && Section != TEXT("Tags") && Section != TEXT("Pairs"))
+				if (Section != TEXT("Categories") && Section != TEXT("Tileable") && Section != TEXT("Tags") && Section != TEXT("Pairs") && Section != TEXT("Points"))
 				{
-					OutProblems.Add(FString::Printf(TEXT("line %d: [%s] is no section of the import rules: [Categories], [Tileable], [Tags] or [Pairs]"), Line + 1, *Section));
+					OutProblems.Add(FString::Printf(TEXT("line %d: [%s] is no section of the import rules: [Categories], [Tileable], [Tags], [Pairs] or [Points]"), Line + 1, *Section));
 				}
 				continue;
 			}
@@ -287,12 +287,49 @@ namespace DreamCity::Dck
 			{
 				Rules.Tags.Add({ Name, Value });
 			}
+			else if (Section == TEXT("Points"))
+			{
+				Rules.Points.Add({ Name, Value });
+			}
 			else
 			{
 				OutProblems.Add(FString::Printf(TEXT("line %d: %s is in no section"), Line + 1, *Name));
 			}
 		}
 		return Rules;
+	}
+
+	FString GuessPoint(const FStringView Kind, const FDreamCityKitImportShape& Shape)
+	{
+		const FVector& Size = Shape.Size;
+		if (Size.X <= 0.0 || Size.Y <= 0.0 || Kind.IsEmpty())
+		{
+			return FString();
+		}
+		// A length as a .dck writes one, to a millimetre.
+		const auto Cm = [](const double Value)
+		{
+			const double Rounded = FMath::RoundToDouble(Value * 10.0) / 10.0;
+			return Rounded == 0.0 ? FString(TEXT("0")) : FString::Printf(TEXT("%gcm"), Rounded);
+		};
+		const FString Name(Kind);
+		const double Rest = Shape.Rest > 0.0 ? Shape.Rest : 0.55 * Size.Y;
+		if (Name.Equals(TEXT("Seat"), ESearchCase::IgnoreCase))
+		{
+			return FString::Printf(TEXT("point Seat { At = (%s, %s, %s); Facing = Z;%s }"), *Cm(0.5 * Size.X), *Cm(Rest), *Cm(0.5 * Size.Z),
+				Size.X >= 110.0 ? TEXT(" Every = 60cm; Along = X;") : TEXT(""));
+		}
+		if (Name.Equals(TEXT("Lean"), ESearchCase::IgnoreCase))
+		{
+			return FString::Printf(TEXT("point Lean { At = (%s, %s, %s); Facing = Z;%s }"), *Cm(0.5 * Size.X), *Cm(Shape.Rest > 0.0 ? Shape.Rest : Size.Y), *Cm(Size.Z),
+				Size.X >= 140.0 ? TEXT(" Every = 70cm; Along = X;") : TEXT(""));
+		}
+		if (Name.Equals(TEXT("Lie"), ESearchCase::IgnoreCase))
+		{
+			return FString::Printf(TEXT("point Lie { At = (%s, %s, %s); Facing = X; Length = %s; }"), *Cm(0.5 * Size.X), *Cm(Rest), *Cm(0.5 * Size.Z),
+				*Cm(FMath::Min(Size.X, 190.0)));
+		}
+		return FString::Printf(TEXT("point %s { At = (%s, 0, %s); Facing = -Z; }"), *Name, *Cm(0.5 * Size.X), *Cm(Size.Z + 40.0));
 	}
 
 	double GuessModulus(const TConstArrayView<double> Widths)
@@ -329,7 +366,7 @@ namespace DreamCity::Dck
 	}
 
 	FString WriteImportedKit(const FStringView Kit, const TConstArrayView<FString> Meshes, const FStringView From, const FDreamCityKitImportRules& Rules,
-		const TConstArrayView<double> Widths, const FStringView LineBreak)
+		const TConstArrayView<double> Widths, const FStringView LineBreak, const TConstArrayView<FDreamCityKitImportShape> Shapes)
 	{
 		const FString Break(LineBreak);
 		const TArray<FString> Names = GuessSlotNames(Meshes);
@@ -376,6 +413,20 @@ namespace DreamCity::Dck
 				{
 					Tags[Index].Add(Tag.Name);
 					Guessed[Index].Add(FString::Printf(TEXT("%s by %s"), *Tag.Name, *Tag.Pattern));
+				}
+			}
+			// Where it is used, by the first rule its name matches, where its mesh measures it.
+			for (const FDreamCityKitImportRules::FRule& Use : Rules.Points)
+			{
+				if (Matches(Use.Pattern, RuleNames[Index]))
+				{
+					const FString Point = Shapes.IsValidIndex(Index) ? GuessPoint(Use.Name, Shapes[Index]) : FString();
+					if (!Point.IsEmpty())
+					{
+						Fields[Index] += TEXT(" ") + Point;
+						Guessed[Index].Add(FString::Printf(TEXT("point %s by %s"), *Use.Name, *Use.Pattern));
+					}
+					break;
 				}
 			}
 		}
