@@ -513,6 +513,7 @@ namespace DreamCity
 						Sign.UVs.Add(100.0 * FVector2D(DreamCity::Words::LocalAt(*Cell, Scale, FVector2D::ZeroVector, Flat)));
 					}
 					Sign.Cell = FVector4f(Cell->Origin.X, Cell->Origin.Y, Cell->Size.X, Cell->Size.Y);
+					Sign.Bolden = DreamCity::Words::BoldenOf(*Cell);
 					bStood = true;
 				}
 			}
@@ -583,7 +584,7 @@ namespace DreamCity
 		{
 			if (Sign.Cell.IsSet())
 			{
-				Sign.Material = DreamCity::Words::MaterialFor(Materials, Sign.Material);
+				Sign.Material = DreamCity::Words::MaterialFor(Materials, Sign.Material, Sign.Bolden);
 			}
 		}
 		for (FDreamCityAdvert& Advert : Adverts)

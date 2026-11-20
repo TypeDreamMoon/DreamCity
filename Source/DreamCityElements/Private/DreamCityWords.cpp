@@ -362,9 +362,47 @@ namespace DreamCity::Words
 		return Out;
 	}
 
-	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material)
+	TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, const TConstArrayView<FDreamCityWordMaterial> Wanted)
 	{
-		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; });
+		TArray<FDreamCityWordMaterial> Out;
+		if (City.IsEmpty())
+		{
+			return Out;
+		}
+		TArray<FDreamCityWordMaterial> Sorted;
+		for (const FDreamCityWordMaterial& Each : Wanted)
+		{
+			if (!Each.Material.IsEmpty() && !Sorted.ContainsByPredicate([&Each](const FDreamCityWordMaterial& Other) { return Other.Material == Each.Material && Other.Bolden == Each.Bolden; }))
+			{
+				Sorted.Add(Each);
+			}
+		}
+		Sorted.Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
+		TSet<FString> Taken;
+		for (const FDreamCityWordMaterial& Each : Sorted)
+		{
+			FString Base = City + TEXT("_Words_") + FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(Each.Material));
+			if (Each.Bolden >= 0.0f)
+			{
+				Base += FString::Printf(TEXT("_B%d"), FMath::RoundToInt32(Each.Bolden * 1000.0f));
+			}
+			FString Child = Base;
+			for (int32 Next = 2; Taken.Contains(Child); ++Next)
+			{
+				Child = FString::Printf(TEXT("%s_%d"), *Base, Next);
+			}
+			Taken.Add(Child);
+			FDreamCityWordMaterial& Made = Out.AddDefaulted_GetRef();
+			Made.Material = Each.Material;
+			Made.Words = Child;
+			Made.Bolden = Each.Bolden;
+		}
+		return Out;
+	}
+
+	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, const float Bold)
+	{
+		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material, Bold](const FDreamCityWordMaterial& Each) { return Each.Material == Material && Each.Bolden == Bold; });
 		return Found ? Found->Words : Material;
 	}
 
@@ -381,6 +419,35 @@ namespace DreamCity::Words
 			Material = Instance ? Instance->Parent.Get() : nullptr;
 		}
 		return false;
+	}
+
+	float BoldenOf(const FDreamCityWordCell& Cell)
+	{
+		if (!Lettering::IsFileFace(Cell.Font))
+		{
+			return -1.0f;
+		}
+		// Mostly of the scripts whose characters are an em of close strokes each.
+		int32 Dense = 0;
+		int32 All = 0;
+		for (const TCHAR Char : Cell.Text)
+		{
+			if (FChar::IsWhitespace(Char))
+			{
+				continue;
+			}
+			++All;
+			const uint32 Code = static_cast<uint32>(Char);
+			Dense += (Code >= 0x2E80 && Code <= 0x9FFF) || (Code >= 0xAC00 && Code <= 0xD7AF) || (Code >= 0xF900 && Code <= 0xFAFF) || (Code >= 0xFF00 && Code <= 0xFFEF) ? 1 : 0;
+		}
+		if (All == 0 || Dense * 2 <= All)
+		{
+			return -1.0f;
+		}
+		const FVector2D Box = CellBox(Cell);
+		const double Em = Lettering::SignEm(Cell.bUpright, Lettering::CharactersOf(Cell.Text.TrimStartAndEnd()), Cell.Advance, Box.X, Box.Y);
+		const double Share = FMath::Clamp(FMath::RoundToDouble(FMath::Clamp((Em - FinestEm) / (BoldEm - FinestEm), 0.0, 1.0) * 4.0) / 4.0, LeastBoldShare, 1.0);
+		return Share >= 1.0 ? -1.0f : static_cast<float>(Bolden * Share);
 	}
 
 	FVector2D CellBox(const bool bUpright, const FString& Text, const double Advance)

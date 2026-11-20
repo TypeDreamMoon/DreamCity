@@ -1415,7 +1415,7 @@ them; and one whose `WordAtlas` is none or does not load grows its words as tria
 the plugin's in place of one of the engine's faces, `"@game/Fonts/SourceHanSansSC-Medium.otf"` -- under the project --
 or `"@dreamcity/..."` -- under the plugin (`DreamCity::Lettering::IsFileFace`). What a city keeps of it is the path as it is
 written, never where it lies on a machine (`FontFileOf`): a word's cell, a shaped line and the atlas's fingerprint name it so
-(`DreamCity.Signs.Brands.AFaceMayBeAFileOfTheProjects`). Its words are written as an engine face's are, but for three things:
+(`DreamCity.Signs.Brands.AFaceMayBeAFileOfTheProjects`). Its words are written as an engine face's are, but for four things:
 - It stands alone: a character it has no glyph for is not written in Droid Sans Fallback, and the bake says each word with
   one, and the characters, an error (`DCT2106`; `DreamCity.Signs.Brands.AFileFaceLackingACharacterIsAnError`).
 - Its words are written from their cells alone: as big on a face as the em a sign writes them at there is to the em they are
@@ -1430,6 +1430,11 @@ written, never where it lies on a machine (`FontFileOf`): a word's cell, a shape
 - A word along a line takes a cell as wide as it runs -- an em 64 texels and its margins, in steps of 128, from 512 to 1024 --
   so thirteen Chinese characters are drawn 66 texels an em, not 36; a word of Latin, half an em a letter, keeps 512
   (`DreamCity.Words.ALongLineOfAFileFaceTakesAWiderCell`).
+- A word mostly of Chinese, Japanese or Korean characters -- strokes close together, which an edge moved out from far closes
+  up -- whose em in its cell is under 72 texels is drawn less bold, `WordsBolden` times the share its em is of 72 counted from
+  24, in quarters, a quarter at least (`DreamCity::Words::BoldenOf`): its quads drawn in the city's own child of their material
+  that says so, `<asset>_Words_<material>_B<boldness in thousandths>` (`FDreamCityWordMaterial::Bolden`;
+  `DreamCity.Words.ADenseWordIsDrawnLessBold`).
 A city of no file face writes as it did, to the bit. Data version 47.
 How much a city advertises, and where, is the library's grammars' and profiles' to say, by a field of the city's
 ([Fields](#fields)): `field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);`, a class's or

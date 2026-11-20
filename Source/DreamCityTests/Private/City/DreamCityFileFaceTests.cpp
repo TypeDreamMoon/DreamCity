@@ -4,6 +4,7 @@
 // path, kept as written; what such a face lacks an error, never the default face's; its words laid in cells as wide as they
 // run, the atlas grown to hold them all; and placed from their cells alone, baked and grown, with no glyph of the font read.
 // A district's signs in their own face and ink.
+// Dense words drawn less bold.
 
 #include "DreamCityBrands.h"
 #include "DreamCityBuildings.h"
@@ -412,6 +413,35 @@ bool FDreamCityFileFaceWideTest::RunTest(const FString& Parameters)
 		const double Expected = DreamCity::Lettering::SignEm(false, 13, Wide->Advance, Face.X, Face.Y) / DreamCity::Lettering::SignEm(false, 13, Wide->Advance, MostWide, Short);
 		TestTrue(TEXT("its scale on a face, from its cell"), FMath::IsNearlyEqual(ScaleOnFace(*Wide, Face), Expected, 1e-9));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFileFaceBoldTest, "DreamCity.Words.ADenseWordIsDrawnLessBold",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFileFaceBoldTest::RunTest(const FString& Parameters)
+{
+	// A file face's Chinese word under BoldEm texels an em, Bolden times its share of that, in quarters; any other, as its material.
+	const FString HanFile = HanFace();
+	const FAtlas Atlas = MakeAtlas({ FWord{ Han(20), HanFile, false }, FWord{ Han(4), HanFile, false }, FWord{ Han(12, 40), HanFile, true },
+		FWord{ TEXT("A long line of Latin letters here"), LatinFace(), false }, FWord{ Han(20, 60), DreamCity::Lettering::DefaultFont(), false } });
+	const auto BoldOf = [&Atlas](const FString& Text)
+	{
+		const FDreamCityWordCell* Cell = Atlas.Cells.FindByPredicate([&Text](const FDreamCityWordCell& Each) { return Each.Text == Text; });
+		return Cell ? BoldenOf(*Cell) : -2.0f;
+	};
+	TestEqual(TEXT("twenty Chinese characters along a line, an em of 43 texels: half as bold"), BoldOf(Han(20)), Bolden * 0.5f);
+	TestEqual(TEXT("four, an em of 86: as bold as its material"), BoldOf(Han(4)), -1.0f);
+	TestEqual(TEXT("twelve upright, an em of 54: half as bold"), BoldOf(Han(12, 40)), Bolden * 0.5f);
+	TestEqual(TEXT("Latin, however fine: as its material"), BoldOf(TEXT("A long line of Latin letters here")), -1.0f);
+	TestEqual(TEXT("an engine face's: as it was"), BoldOf(Han(20, 60)), -1.0f);
+	// A city's own children: one less bold, named so, found by its boldness.
+	const TArray<FDreamCityWordMaterial> Made = MaterialsOf(TEXT("/Game/DreamCity/Town"), TArray<FDreamCityWordMaterial>{
+		FDreamCityWordMaterial{ PrintMaterial, FString(), -1.0f }, FDreamCityWordMaterial{ PrintMaterial, FString(), 0.25f } });
+	TestTrue(TEXT("a child of each boldness, the less bold named for it"), Made.Num() == 2 && Made[0].Words == TEXT("/Game/DreamCity/Town_Words_MI_SignPrint")
+		&& Made[1].Words == TEXT("/Game/DreamCity/Town_Words_MI_SignPrint_B250") && Made[1].Bolden == 0.25f);
+	TestTrue(TEXT("found by its boldness"), MaterialFor(Made, PrintMaterial, 0.25f) == Made[1].Words && MaterialFor(Made, PrintMaterial) == Made[0].Words
+		&& MaterialFor(Made, PrintMaterial, 0.125f) == FString(PrintMaterial));
 	return true;
 }
 

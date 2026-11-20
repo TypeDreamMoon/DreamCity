@@ -68,6 +68,11 @@ struct DREAMCITYELEMENTS_API FDreamCityWordMaterial
 
 	UPROPERTY()
 	FString Words;
+
+	/** How bold the child draws its words where it draws them less bold than Material does -- a file face's dense words,
+	 *  set as its BoldenParameter (DreamCity::Words::BoldenOf) -- or -1, as Material does. */
+	UPROPERTY()
+	float Bolden = -1.0f;
 };
 
 /** A glyph of a line of text as the engine shapes it (DreamCity::Lettering::ShapeWithEngine): its index in the face the line
@@ -132,8 +137,24 @@ namespace DreamCity::Words
 	 *  "_2", "_3" after a name an earlier one took -- sorted by material. None for a city of no package. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, TConstArrayView<FString> Materials);
 
-	/** What a city draws Material's words in, by its Materials: its own child of it, or Material where it has none. */
-	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material);
+	/** The same of Wanted, each a material and how bold it draws its words (FDreamCityWordMaterial::Bolden): a child for each,
+	 *  "<City>_Words_<its name>", "_B<Bolden in thousandths>" after it where it draws them less bold. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, TConstArrayView<FDreamCityWordMaterial> Wanted);
+
+	/** What a city draws Material's words in, by its Materials -- as bold as Bold where they are drawn less bold than
+	 *  Material draws them, -1 as it does: its own child of it, or Material where it has none. */
+	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, float Bold = -1.0f);
+
+	/** How a word drawn from its atlas in a material that reads its words less boldly from far is drawn: a file face's
+	 *  (DreamCity::Lettering::IsFileFace) word mostly of Chinese, Japanese or Korean characters -- strokes close together,
+	 *  which the edge Bolden moves out closes up -- whose em in its cell is under BoldEm texels, Bolden times the share its
+	 *  em is of that, from LeastBoldShare, in quarters; -1, as Bolden, for every other. */
+	DREAMCITYELEMENTS_API float BoldenOf(const FDreamCityWordCell& Cell);
+
+	/** The em in texels a dense word is drawn as bold as Bolden at, and the share of Bolden the finest is drawn at. */
+	inline constexpr double BoldEm = 72.0;
+	inline constexpr double FinestEm = 24.0;
+	inline constexpr double LeastBoldShare = 0.25;
 
 	/** A cell's sides, texels -- a word along a line Long wide and Short high, an upright one Short wide and Long high, or
 	 *  higher, LineTexels a character, in steps of Short, up to MostLong -- cells laid on a grid Short square; how far either

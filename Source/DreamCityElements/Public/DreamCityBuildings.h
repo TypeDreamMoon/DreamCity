@@ -75,6 +75,9 @@ struct FDreamCityLetters
 	/** A quad of the atlas: the word's cell, its top-left corner and its size as fractions of the atlas, the second and third
 	 *  texture coordinates of every corner. */
 	TOptional<FVector4f> Cell;
+	/** How bold a quad's word is drawn where it is drawn less bold than its material draws words
+	 *  (DreamCity::Words::BoldenOf): -1 as its material does. */
+	float Bolden = -1.0f;
 };
 
 /** The picture an ad's face shows (DreamCity::Adverts): of the city's adverts tables (FDreamCityExpansion::Adverts) the table,

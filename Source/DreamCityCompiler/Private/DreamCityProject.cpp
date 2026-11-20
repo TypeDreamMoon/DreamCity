@@ -2614,7 +2614,7 @@ namespace DreamCity::Project
 			: DreamCity::Adverts::TablesOf(City.Definition.Adverts, City.Definition.Brands, [&City](const FName Name) { return City.Grammars.Find(Name); });
 	}
 
-	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)
+	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FDreamCityWordMaterial>* OutMaterials)
 	{
 		using DreamCity::Words::FWord;
 		// Its words as triangles, as a city baked before there were atlases: for setting the two side by side. And, as one baked
@@ -2726,20 +2726,31 @@ namespace DreamCity::Project
 		// layout of surface, its faces with words and without alike.
 		if (OutMaterials)
 		{
-			TSet<FString> Materials;
+			// Each material, and each less bold a file face's dense words are drawn in it (DreamCity::Words::BoldenOf).
+			TSet<TPair<FString, float>> Materials;
 			for (int32 Index = 0; Index < Each.Num() && !Laid.Cells.IsEmpty(); ++Index)
 			{
 				for (const TPair<FWord, FString>& Sign : Signs[Index])
 				{
-					if (ReadsWords(Sign.Value) && DreamCity::Words::Find(Laid.Cells, Sign.Key))
+					const FDreamCityWordCell* Cell = ReadsWords(Sign.Value) ? DreamCity::Words::Find(Laid.Cells, Sign.Key) : nullptr;
+					if (Cell)
 					{
-						Materials.Add(Sign.Value);
+						Materials.Add({ Sign.Value, DreamCity::Words::BoldenOf(*Cell) });
 					}
 				}
-				Materials.Append(Pictures[Index]);
+				for (const FString& Picture : Pictures[Index])
+				{
+					Materials.Add({ Picture, -1.0f });
+				}
 			}
-			*OutMaterials = Materials.Array();
-			OutMaterials->Sort();
+			OutMaterials->Reset();
+			for (const TPair<FString, float>& Material : Materials)
+			{
+				FDreamCityWordMaterial& Made = OutMaterials->AddDefaulted_GetRef();
+				Made.Material = Material.Key;
+				Made.Bolden = Material.Value;
+			}
+			OutMaterials->Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
 		}
 		return Laid;
 	}
