@@ -68,6 +68,14 @@ namespace DreamCity::Adverts
 	 * picture's material drawing it from the atlas. A word along a line is written by its line among Shaped where it has one,
 	 * as the engine shaped it (DreamCity::Lettering::ShapeWithEngine). A word in a file face (DreamCity::Lettering::IsFileFace)
 	 * is written from its cell alone, its font not read, or not at all where Cells has it not.
+	 *
+	 * An ad of texts (FDreamCityAd::Texts) writes them in place of its brand's word: each in its box over the picture, as
+	 * much of it as the face shows, its lines -- or its brand's word -- at one size, the largest its box holds, a line Leading
+	 * ems from the next, along a line from the top or upright from the right, standing Align along the way they run, each a
+	 * quad of its cell WordsLift in front of the picture in DreamCity::Words::PrintMaterial, or PrintLitMaterial where the face
+	 * is lit from behind, in the text's ink or the ad's; its rule a solid quad along the side it says, RuleGap ems off its
+	 * lines, RuleWeight thick, as long as RuleLength of the picture or its longest line, standing as they do. A line in a
+	 * file face the atlas has not is not written; one of an engine face, along a line, is written as triangles.
 	 */
 	DREAMCITYELEMENTS_API bool Draw(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, TConstArrayView<FDreamCityAdverts> Tables, TConstArrayView<FDreamCityBrand> Brands,
 		FDreamCityAdvert& Out, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(),
@@ -78,10 +86,15 @@ namespace DreamCity::Adverts
 	DREAMCITYELEMENTS_API bool WordOf(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, TConstArrayView<FDreamCityAdverts> Tables, TConstArrayView<FDreamCityBrand> Brands,
 		DreamCity::Words::FWord& Out);
 
-	/** The words written over the pictures of the ads' faces among Points as Choose chooses them for Shop's brand, added to Out:
-	 *  what its city's atlas of words is drawn of; and, to OutMaterials, what every picture among them is drawn in. */
+	/** The words written over the pictures of the ads' faces among Points as Choose chooses them for Shop's brand -- their
+	 *  brands' and their texts' lines -- added to Out: what its city's atlas of words is drawn of; to OutMaterials, what every
+	 *  picture among them is drawn in; and to OutTexts, each line of a text with what it is printed in. */
 	DREAMCITYELEMENTS_API void WordsOf(TConstArrayView<FDreamCityGrammarPoint> Points, const FDreamCityBrand* Shop, TConstArrayView<FDreamCityAdverts> Tables,
-		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<FString>* OutMaterials = nullptr);
+		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<FString>* OutMaterials = nullptr,
+		TArray<TPair<DreamCity::Words::FWord, FString>>* OutTexts = nullptr);
+
+	/** What an ad's texts are known by to a localization: its Id where it says one, else its brand. */
+	DREAMCITYELEMENTS_API FName KeyOf(const FDreamCityAd& Ad);
 
 	/** The pictures on a lot's ads' faces among Points: chosen, its shops' brand (DreamCity::Brands) the one Shop shows, and
 	 *  drawn, in their order, their words of Cells read from its city's atlas of words, their words along a line by their lines

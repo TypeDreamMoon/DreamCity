@@ -120,6 +120,9 @@ struct FDreamCityAdvert
 	TArray<FVector2f> WordUVs;
 	FVector4f WordCell = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	FColor Ink = FColor::White;
+	/** Its ad's texts (FDreamCityAd::Texts), printed over it: a quad of its atlas's cell for each line, and a solid one for
+	 *  each rule -- a cell of no size -- in its ink. */
+	TArray<FDreamCityLetters> Texts;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its

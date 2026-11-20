@@ -1,0 +1,274 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// An ad's texts (Grammar.md, Adverts tables; City.md, Adverts): read and their mistakes said; laid in their boxes at one size,
+// standing as they say, along a line or upright, with a rule; printed from the atlas.
+
+#include "DreamCityAdverts.h"
+#include "DreamCityBrands.h"
+#include "DreamCityBuildings.h"
+#include "DreamCityDcgCompiler.h"
+#include "DreamCityGrammarCodes.h"
+#include "DreamCityLettering.h"
+#include "DreamCityWords.h"
+#include "Grammar/DreamCityGrammarTestUtils.h"
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityAdTextTests
+{
+	/** A copy of the engine's Roboto as a file face of the project's own. */
+	FString LatinFace()
+	{
+		const FString Face = TEXT("@game/Saved/DreamCityTests/Fonts/Latin.ttf");
+		const FString To = DreamCity::Lettering::FontFileOf(Face);
+		if (!FPaths::FileExists(To))
+		{
+			IFileManager::Get().MakeDirectory(*FPaths::GetPath(To), /*Tree=*/true);
+			IFileManager::Get().Copy(*To, *FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts/Roboto-Regular.ttf")));
+		}
+		return Face;
+	}
+
+	int32 Count(const TArray<FDreamCityDiagnostic>& Diagnostics, const TCHAR* Code)
+	{
+		return Diagnostics.FilterByPredicate([Code](const FDreamCityDiagnostic& Each) { return Each.Code == Code; }).Num();
+	}
+
+	/** A table of Grid (8, 4) holding Ads. */
+	FString With(const TCHAR* Ads)
+	{
+		return FString::Printf(TEXT("adverts T { Brands = Town; Atlas = \"/Game/T\"; Grid = (8, 4); %s }"), Ads);
+	}
+
+	/** An ad's face Size big at the origin facing +X, of the identity given. */
+	FDreamCityGrammarPoint Face(const FVector2D& Size, const uint64 Identity, const EDreamCityAdLit Lit = EDreamCityAdLit::None)
+	{
+		FDreamCityGrammarPoint Point;
+		Point.Tags = { DreamCity::Grammar::AdTag };
+		Point.Transform = FTransform(FQuat::Identity, FVector::ZeroVector);
+		Point.Size = Size;
+		Point.Instance = FDreamCityId(EDreamCityIdKind::Instance, Identity);
+		Point.Lit = Lit;
+		return Point;
+	}
+
+	/** One brand whose face is the file Face. */
+	TArray<FDreamCityBrand> BrandsIn(const FString& Font)
+	{
+		FDreamCityBrand Lumen;
+		Lumen.Name = TEXT("Lumen");
+		Lumen.Word = TEXT("Lumen");
+		Lumen.Category = TEXT("Cafe");
+		Lumen.FontPath = Font;
+		return { Lumen };
+	}
+
+	/** A face's flat box of a drawn quad: where its corners stand across (Y, the face looking along +X: right is -Y) and up. */
+	FBox2D FlatOf(const FDreamCityLetters& Letters)
+	{
+		FBox2D Out(ForceInit);
+		for (const FVector& Corner : Letters.Corners)
+		{
+			Out += FVector2D(-Corner.Y, Corner.Z);
+		}
+		return Out;
+	}
+}
+
+using namespace DreamCityAdTextTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdTextTableTest, "DreamCity.Adverts.ATextTableIsReadAndItsMistakesSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAdTextTableTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::GrammarCodes;
+	const FString Source = With(TEXT("ad Lumen { Cells = (0); Shape = (2, 3); Ink = \"#5D5369\"; ")
+		TEXT("text Head { Box = (0.1, 0.07, 0.8, 0.19); Say = \"One line\\nAnother\"; Align = Left; Rule = Below; RuleInk = \"#C19EC9\"; RuleLength = 0.27; Leading = 1.5; } ")
+		TEXT("text Name { Box = (0.25, 0.93, 0.5, 0.05); Say = Brand; Font = Bold; Ink = \"#453D51\"; } ")
+		TEXT("text Up { Box = (0.8, 0.3, 0.1, 0.6); Say = (\"Down\", \"Again\"); Upright = true; Align = End; Rule = After; RuleWeight = 0.1; RuleGap = 0.2; } } ")
+		TEXT("ad Lumen { Id = LumenBoard; Cells = (8); Span = (4, 1); Shape = (2, 1); text Head { Box = (0.05, 0.2, 0.4, 0.5); Say = \"Wide\"; } }"));
+	const FDreamCityDcgResult Read = DreamCity::Dcg::Compile(Source, TEXT("T.dcg"));
+	TestEqual(TEXT("read without a word said"), Read.Diagnostics.Num(), 0);
+	const FDreamCityAdverts Adverts = Read.Grammars.IsEmpty() ? FDreamCityAdverts() : Read.Grammars[0].Adverts;
+	if (!TestTrue(TEXT("two ads, of three texts and one"), Adverts.Ads.Num() == 2 && Adverts.Ads[0].Texts.Num() == 3 && Adverts.Ads[1].Texts.Num() == 1))
+	{
+		return false;
+	}
+	const FDreamCityAdText& Head = Adverts.Ads[0].Texts[0];
+	TestTrue(TEXT("its box and its lines apart at each \\n"), Head.Name == TEXT("Head") && Head.Box.Equals(FVector4f(0.1f, 0.07f, 0.8f, 0.19f), 1e-6f)
+		&& Head.Lines == TArray<FString>({ TEXT("One line"), TEXT("Another") }) && !Head.bBrand);
+	TestTrue(TEXT("left its start; its rule below, its ink and length; its leading"), Head.Align == EDreamCityTextAlign::Start && Head.Rule == EDreamCityTextRule::Below
+		&& Head.bRuleInk && Head.RuleInk == FColor(0xC1, 0x9E, 0xC9) && Head.RuleLength == 0.27f && Head.Leading == 1.5f && !Head.bInk);
+	const FDreamCityAdText& Name = Adverts.Ads[0].Texts[1];
+	TestTrue(TEXT("its brand's word, an engine face's file, its own ink"), Name.bBrand && Name.Lines.IsEmpty() && Name.Font == DreamCity::Brands::FontFile(EDreamCityBrandFont::Bold)
+		&& Name.bInk && Name.Ink == FColor(0x45, 0x3D, 0x51));
+	const FDreamCityAdText& Up = Adverts.Ads[0].Texts[2];
+	TestTrue(TEXT("upright lines as strings, to their end, a rule after them"), Up.bUpright && Up.Lines.Num() == 2 && Up.Align == EDreamCityTextAlign::End
+		&& Up.Rule == EDreamCityTextRule::After && Up.RuleWeight == 0.1f && Up.RuleGap == 0.2f);
+	TestTrue(TEXT("an ad's id; one with none its brand's key"), Adverts.Ads[1].Id == TEXT("LumenBoard") && DreamCity::Adverts::KeyOf(Adverts.Ads[1]) == TEXT("LumenBoard")
+		&& DreamCity::Adverts::KeyOf(Adverts.Ads[0]) == TEXT("Lumen"));
+
+	// Its mistakes.
+	const auto Said = [](const FString& Text) { return DreamCity::Dcg::Compile(Text, TEXT("Bad.dcg")).Diagnostics; };
+	TestEqual(TEXT("a box outside the picture"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0.5, 0, 0.6, 0.2); Say = \"A\"; } }"))), WrongArgument), 1);
+	TestEqual(TEXT("an empty line"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0, 0, 1, 0.2); Say = (\"A\", \" \"); } }"))), WrongArgument), 1);
+	TestEqual(TEXT("its words and texts both"), Count(Said(With(TEXT("ad A { Cells = (0); Words = (0, 0, 1, 0.2); text H { Box = (0, 0, 1, 0.2); Say = \"A\"; } }"))), WrongArgument), 1);
+	TestEqual(TEXT("upright, standing left"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0, 0, 0.2, 1); Say = \"A\"; Upright = true; Align = Left; } }"))), WrongArgument), 1);
+	TestEqual(TEXT("along a line, a rule before it"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0, 0, 1, 0.2); Say = \"A\"; Rule = Before; } }"))), WrongArgument), 1);
+	TestEqual(TEXT("a face that is not"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0, 0, 1, 0.2); Say = \"A\"; Font = \"@game/Nowhere/None.otf\"; } }"))), WrongArgument), 1);
+	TestEqual(TEXT("a property a text has not"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0, 0, 1, 0.2); Say = \"A\"; Glow = 2; } }"))), UnknownArgument), 1);
+	TestEqual(TEXT("two texts of one name"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0, 0, 1, 0.2); Say = \"A\"; } text H { Box = (0, 0, 1, 0.2); Say = \"B\"; } }"))), DuplicateArgument), 1);
+	TestEqual(TEXT("a text of no box and nothing said"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Align = Centre; } }"))), MissingArgument), 2);
+	TestEqual(TEXT("two ads of a brand with texts and no id"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0, 0, 1, 0.2); Say = \"A\"; } } ad A { Cells = (1); text H { Box = (0, 0, 1, 0.2); Say = \"B\"; } }"))), AdTextKeyShared), 1);
+	TestEqual(TEXT("given an id, none"), Count(Said(With(TEXT("ad A { Cells = (0); text H { Box = (0, 0, 1, 0.2); Say = \"A\"; } } ad A { Id = APoster; Cells = (1); text H { Box = (0, 0, 1, 0.2); Say = \"B\"; } }"))), AdTextKeyShared), 0);
+	TestEqual(TEXT("two of a brand, one with texts: none"), Count(Said(With(TEXT("ad A { Cells = (0); } ad A { Cells = (1); text H { Box = (0, 0, 1, 0.2); Say = \"B\"; } }"))), AdTextKeyShared), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdTextLaidTest, "DreamCity.Adverts.AnAdsTextsAreLaidInTheirBoxes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAdTextLaidTest::RunTest(const FString& Parameters)
+{
+	// A 2:3 poster on a face 120 by 180: two lines left in a box, a word upright to its end, the brand's word in the middle.
+	const FString Latin = LatinFace();
+	FDreamCityAdverts Table;
+	Table.Brands = TEXT("Town");
+	Table.Atlas = TEXT("/Game/T");
+	Table.Grid = FIntPoint(8, 4);
+	FDreamCityAd& Ad = Table.Ads.AddDefaulted_GetRef();
+	Ad.Brand = TEXT("Lumen");
+	Ad.Cells = { 0 };
+	Ad.Shape = FVector2f(2.0f, 3.0f);
+	Ad.Ink = FColor(0x5D, 0x53, 0x69);
+	FDreamCityAdText& Two = Ad.Texts.AddDefaulted_GetRef();
+	Two.Name = TEXT("Head");
+	Two.Box = FVector4f(0.1f, 0.05f, 0.8f, 0.2f);
+	Two.Lines = { TEXT("Happiness"), TEXT("is shared") };
+	Two.Align = EDreamCityTextAlign::Start;
+	FDreamCityAdText& Down = Ad.Texts.AddDefaulted_GetRef();
+	Down.Name = TEXT("Up");
+	Down.Box = FVector4f(0.8f, 0.3f, 0.12f, 0.6f);
+	Down.Lines = { TEXT("Down") };
+	Down.bUpright = true;
+	Down.Align = EDreamCityTextAlign::End;
+	FDreamCityAdText& Name = Ad.Texts.AddDefaulted_GetRef();
+	Name.Name = TEXT("Name");
+	Name.Box = FVector4f(0.25f, 0.9f, 0.5f, 0.06f);
+	Name.bBrand = true;
+	Name.bInk = true;
+	Name.Ink = FColor(0x45, 0x3D, 0x51);
+	const TArray<FDreamCityBrand> Brands = BrandsIn(Latin);
+	const TArray<FDreamCityAdverts> Tables = { Table };
+	const TArray<FDreamCityGrammarPoint> Points = { Face(FVector2D(120.0, 180.0), 0xAD00000000000001ull) };
+	const TArray<FDreamCityAdPick> Picks = DreamCity::Adverts::Choose(Points, nullptr, Tables, Brands);
+	TArray<DreamCity::Words::FWord> Words;
+	TArray<FString> Pictures;
+	TArray<TPair<DreamCity::Words::FWord, FString>> Texts;
+	DreamCity::Adverts::WordsOf(Points, nullptr, Tables, Brands, Words, &Pictures, &Texts);
+	TestTrue(TEXT("its lines and its brand's word the words its atlas is drawn of, each printed"), Words.Num() == 4 && Texts.Num() == 4
+		&& Texts[0].Value == DreamCity::Words::PrintMaterial);
+	const DreamCity::Words::FAtlas Atlas = DreamCity::Words::MakeAtlas(Words);
+	FDreamCityAdvert Drawn;
+	if (!TestTrue(TEXT("drawn"), Picks.Num() == 1 && DreamCity::Adverts::Draw(Points[0], Picks[0], Tables, Brands, Drawn, nullptr, Atlas.Cells)))
+	{
+		return false;
+	}
+	TestTrue(TEXT("no word of its brand's in the picture's material"), Drawn.Words.Corners.IsEmpty() && Drawn.WordCell.Z == 0.0f);
+	if (!TestEqual(TEXT("a quad for each of its four lines"), Drawn.Texts.Num(), 4))
+	{
+		return false;
+	}
+	for (const FDreamCityLetters& Text : Drawn.Texts)
+	{
+		const FBox2D Flat = FlatOf(Text);
+		TestTrue(TEXT("each printed, a quad of its cell, within the face, in front of the picture"), Text.Material == DreamCity::Words::PrintMaterial && Text.Cell.IsSet()
+			&& Text.Corners.Num() == 6 && Flat.Min.X >= -60.01 && Flat.Max.X <= 60.01 && Flat.Min.Y >= -90.01 && Flat.Max.Y <= 90.01
+			&& FMath::IsNearlyEqual(Text.Corners[0].X, DreamCity::Adverts::WordsLift, 1e-6));
+	}
+	// The two lines at one size: as big against their cells; the first above the second; both from the box's left.
+	const auto ScaleOf = [&Atlas](const FDreamCityLetters& Text)
+	{
+		const FDreamCityWordCell* Cell = Atlas.Cells.FindByPredicate([&Text](const FDreamCityWordCell& Each) { return FVector4f(Each.Origin.X, Each.Origin.Y, Each.Size.X, Each.Size.Y) == Text.Cell.GetValue(); });
+		if (!Cell)
+		{
+			return 0.0;
+		}
+		const FVector2D Box = DreamCity::Words::CellBox(*Cell);
+		const FVector2D Run = FVector2D(FlatOf(Text).GetSize()) / Box;
+		return FMath::Max(Run.X, Run.Y);
+	};
+	const FBox2D First = FlatOf(Drawn.Texts[0]);
+	const FBox2D Second = FlatOf(Drawn.Texts[1]);
+	TestTrue(FString::Printf(TEXT("the two lines at one size (%g, %g)"), ScaleOf(Drawn.Texts[0]), ScaleOf(Drawn.Texts[1])), FMath::IsNearlyEqual(ScaleOf(Drawn.Texts[0]), ScaleOf(Drawn.Texts[1]), 1e-6));
+	TestTrue(TEXT("the first above the second"), First.GetCenter().Y > Second.GetCenter().Y);
+	// Their quads' middles and their runs: the box's left is 0.1 of the picture, -48 cm from the middle; a line's run starts
+	// there, its quad's middle half its run on.
+	const double Left = -60.0 + 0.1 * 120.0;
+	TestTrue(FString::Printf(TEXT("each line from the box's left (%g, %g; the box at %g)"), First.Min.X, Second.Min.X, Left), First.Min.X < Left + 1.0 && Second.Min.X < Left + 1.0
+		&& FMath::Abs(First.GetCenter().X - Second.GetCenter().X) > 1.0);
+	// Upright, its column within its box and to its end: its quad's foot near the box's foot.
+	const FBox2D Column = FlatOf(Drawn.Texts[2]);
+	const double Foot = 90.0 - (0.3 + 0.6) * 180.0;
+	TestTrue(FString::Printf(TEXT("the upright word to its box's end (%g, the box's foot %g), at its right"), Column.Min.Y, Foot), Column.Min.Y < Foot + 4.0 && Column.GetCenter().X > 0.8 * 120.0 - 60.0);
+	TestTrue(TEXT("the brand's word in its own ink, in the middle"), Drawn.Texts[3].Colour.IsSet() && Drawn.Texts[3].Colour->R == 0x45 && FMath::Abs(FlatOf(Drawn.Texts[3]).GetCenter().X) < 0.5);
+	// On a lightbox, printed lit; on a face narrower than the picture, the box cut to what it shows and the words smaller.
+	const TArray<FDreamCityGrammarPoint> Lit = { Face(FVector2D(120.0, 180.0), 0xAD00000000000001ull, EDreamCityAdLit::Back) };
+	FDreamCityAdvert Lightbox;
+	DreamCity::Adverts::Draw(Lit[0], Picks[0], Tables, Brands, Lightbox, nullptr, Atlas.Cells);
+	TestTrue(TEXT("on a lightbox, printed lit"), Lightbox.Texts.Num() == 4 && Lightbox.Texts[0].Material == DreamCity::Words::PrintLitMaterial);
+	const TArray<FDreamCityGrammarPoint> Narrow = { Face(FVector2D(82.0, 198.0), 0xAD00000000000001ull) };
+	FDreamCityAdvert End;
+	DreamCity::Adverts::Draw(Narrow[0], Picks[0], Tables, Brands, End, nullptr, Atlas.Cells);
+	TestTrue(TEXT("narrower, its words smaller, within the face"), End.Texts.Num() >= 3 && FlatOf(End.Texts[0]).GetSize().X < First.GetSize().X && FlatOf(End.Texts[0]).Min.X >= -41.01);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdTextRuleTest, "DreamCity.Adverts.AnAdsRuleStandsBelowItsWords",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityAdTextRuleTest::RunTest(const FString& Parameters)
+{
+	// A line in the middle of its box, a rule below it as long as 0.27 of the picture, in its own ink; a cell of no size.
+	const FString Latin = LatinFace();
+	FDreamCityAdverts Table;
+	Table.Brands = TEXT("Town");
+	Table.Atlas = TEXT("/Game/T");
+	Table.Grid = FIntPoint(8, 4);
+	FDreamCityAd& Ad = Table.Ads.AddDefaulted_GetRef();
+	Ad.Brand = TEXT("Lumen");
+	Ad.Cells = { 0 };
+	Ad.Shape = FVector2f(2.0f, 3.0f);
+	FDreamCityAdText& Head = Ad.Texts.AddDefaulted_GetRef();
+	Head.Name = TEXT("Head");
+	Head.Box = FVector4f(0.1f, 0.1f, 0.8f, 0.1f);
+	Head.Lines = { TEXT("Happiness") };
+	Head.Rule = EDreamCityTextRule::Below;
+	Head.bRuleInk = true;
+	Head.RuleInk = FColor(0xC1, 0x9E, 0xC9);
+	Head.RuleLength = 0.27f;
+	const TArray<FDreamCityBrand> Brands = BrandsIn(Latin);
+	const TArray<FDreamCityAdverts> Tables = { Table };
+	const TArray<FDreamCityGrammarPoint> Points = { Face(FVector2D(120.0, 180.0), 0xAD00000000000002ull) };
+	const TArray<FDreamCityAdPick> Picks = DreamCity::Adverts::Choose(Points, nullptr, Tables, Brands);
+	const DreamCity::Words::FAtlas Atlas = DreamCity::Words::MakeAtlas({ DreamCity::Words::FWord{ TEXT("Happiness"), Latin, false } });
+	FDreamCityAdvert Drawn;
+	if (!TestTrue(TEXT("drawn, a line and its rule"), DreamCity::Adverts::Draw(Points[0], Picks[0], Tables, Brands, Drawn, nullptr, Atlas.Cells) && Drawn.Texts.Num() == 2))
+	{
+		return false;
+	}
+	const FDreamCityLetters& Rule = Drawn.Texts[1];
+	const FBox2D Line = FlatOf(Drawn.Texts[0]);
+	const FBox2D Bar = FlatOf(Rule);
+	TestTrue(TEXT("solid, in its own ink"), Rule.Cell.IsSet() && Rule.Cell.GetValue() == FVector4f(0.0f, 0.0f, 0.0f, 0.0f) && Rule.Colour.IsSet() && Rule.Colour->R == 0xC1);
+	TestTrue(FString::Printf(TEXT("as long as 0.27 of the picture (%g)"), Bar.GetSize().X), FMath::IsNearlyEqual(Bar.GetSize().X, 0.27 * 120.0, 0.01));
+	TestTrue(TEXT("thin, below its line, in the middle as its line stands"), Bar.GetSize().Y < 2.0 && Bar.Max.Y < Line.GetCenter().Y && FMath::Abs(Bar.GetCenter().X) < 0.01);
+	return true;
+}
+
+#endif

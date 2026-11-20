@@ -159,6 +159,8 @@ void FDreamCityBuildingTarget::AddAdverts(const TConstArrayView<FDreamCityAdvert
 		{
 			Words.Add(Advert.Words);
 		}
+		// And its texts, printed over it.
+		Words.Append(Advert.Texts);
 	}
 	AddLetters(Words);
 }
@@ -592,6 +594,14 @@ namespace DreamCity
 			if (Advert.bWordsLaid)
 			{
 				Advert.Material = DreamCity::Words::MaterialFor(Materials, Advert.Material);
+			}
+			// Its texts' lines, each of a cell; a rule, of a cell of no size, solid in the printed material as it is.
+			for (FDreamCityLetters& Text : Advert.Texts)
+			{
+				if (Text.Cell.IsSet() && Text.Cell.GetValue().Z > 0.0f)
+				{
+					Text.Material = DreamCity::Words::MaterialFor(Materials, Text.Material, Text.Bolden);
+				}
 			}
 		}
 	}

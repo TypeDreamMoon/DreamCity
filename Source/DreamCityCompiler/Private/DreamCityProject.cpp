@@ -2637,9 +2637,11 @@ namespace DreamCity::Project
 		TArray<TArray<FWord>> Each;
 		TArray<TArray<TPair<FWord, FString>>> Signs;
 		TArray<TArray<FString>> Pictures;
+		TArray<TArray<TPair<FWord, FString>>> Texts;
 		Each.SetNum(Lots + Built.Streets.Num());
 		Signs.SetNum(Each.Num());
 		Pictures.SetNum(Each.Num());
+		Texts.SetNum(Each.Num());
 		ParallelFor(Each.Num(), [&](const int32 Index)
 		{
 			if (Index < Lots)
@@ -2647,13 +2649,13 @@ namespace DreamCity::Project
 				const FDreamCityLot& Lot = Built.Layout.Lots[Index];
 				const TConstArrayView<FDreamCityGrammarPoint> Points = Built.Buildings[Index].Points;
 				TArray<FWord> SignsWords;
-				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index], &Pictures[Index]);
 				// A sign of no brand in the face its district or city gives.
 				const FString Font = DreamCity::SignFontFor(SignWords, Lot);
 				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, SignsWords, &Signs[Index], DreamCity::FDreamCitySignStyle{ Font, {} });
+				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
 				return;
 			}
-			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index]);
+			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
 		});
 		// A sign's word only where its material reads words from an atlas (DreamCity::Words::AtlasParameter): one that does
 		// not, a project's own, would draw its quad whole. A material not found is taken to.
@@ -2741,6 +2743,13 @@ namespace DreamCity::Project
 				for (const FString& Picture : Pictures[Index])
 				{
 					Materials.Add({ Picture, -1.0f });
+				}
+				for (const TPair<FWord, FString>& Text : Texts[Index])
+				{
+					if (const FDreamCityWordCell* Cell = DreamCity::Words::Find(Laid.Cells, Text.Key))
+					{
+						Materials.Add({ Text.Value, DreamCity::Words::BoldenOf(*Cell) });
+					}
 				}
 			}
 			OutMaterials->Reset();

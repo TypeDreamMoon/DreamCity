@@ -398,6 +398,31 @@ past the grid, words outside the picture (`DCG2006`); a table with no name, bran
 pictures of its `Town` brands, every one made up, in one 2048 texel sample atlas beside the materials they are drawn in,
 `/DreamCity/Ads`: twelve brands' posters, two versions each, and two chains' billboards; its island shows them.
 
+An ad may write texts over its picture in place of its brand's word in `Words`: each `text Name { ... }` a block of words
+standing in its `Box`, x, y, width and height as fractions of the picture from its top left; saying `Say` -- a string, its
+lines apart at each `\n`; strings, a line each; or `Brand`, its brand's word -- in its `Font`, as a brand's is written, else its
+brand's; in its `Ink`, else its ad's; standing `Align` along the way its lines run -- `Left`, `Centre` or `Right`, or `Start`
+and `End` either way -- `Centre` unless it says; `Upright = true`, a line a column, the columns from the right; a line
+`Leading` ems from the next, 1.3 unless it says; and a thin rule along one side of it where it says `Rule` -- `Below` or
+`Above` a text along a line, `Before` (right of) or `After` its upright columns -- in `RuleInk`, else its ink, `RuleLength` of
+the picture long, else as long as its longest line, `RuleWeight` ems thick and `RuleGap` ems off its lines, 0.04 and 0.45 unless
+it says (City.md, Adverts). An ad's `Id` is what a localization knows its texts by, its brand unless it says (City.md,
+Localization):
+
+```text
+    ad Civic
+    {
+        Cells = (0, 1); Shape = (2, 3); Ink = "#5D5369";
+        text Head { Box = (0.10, 0.07, 0.80, 0.19); Say = "幸福不必发生。\n幸福可以分配。"; Rule = Below; RuleInk = "#C19EC9"; RuleLength = 0.27; }
+        text Name { Box = (0.25, 0.93, 0.50, 0.05); Say = Brand; Font = "@game/Fonts/SourceHanSansSC-Medium.otf"; Ink = "#453D51"; }
+    }
+```
+
+A property a text has not (`DCG2004`); a box outside the picture, a line with nothing in it, a face there is not, an upright
+text standing `Left` or `Right`, a rule on a side its lines do not run by, or an ad of both `Words` and texts (`DCG2006`); a
+text of no box or nothing said (`DCG2005`); two texts of an ad of one name (`DCG2007`); and two ads of a table with texts whose
+keys are one -- of one brand, neither given an `Id` (`DCG5072`) -- are errors (`DreamCity.Adverts.ATextTableIsReadAndItsMistakesSaid`).
+
 **Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
 (City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles and tables share one set of names, and are
 imported alike -- presets (City.md, Presets) have names of their own. Its statements are written as a `.dct`'s are:
@@ -1152,6 +1177,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5062 | a pack laid with a Fit that would stretch, tile or deform it: none of it is laid |
 | | | DCG5063 / 5064 | `occupy` by doors outside a street profile / on a scope that is not level: nothing is held |
 | | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
+| | | DCG5072 | two ads of an adverts table with texts known to a localization by one key: of one brand, neither given an `Id` (error) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing

@@ -1308,6 +1308,18 @@ versions the one (`FDreamCityPoint::AdTable`, `Ad`, `AdVersion`), and its `Size`
 whose brand, `DreamCity::Adverts::BrandOf`, so that a live page over a face that is a screen too shows the same --
 (`DreamCity.Adverts.AGrownBuildingShowsTheAdsTheBakeShowed`). Data version 41.
 
+An ad of texts (Grammar.md, Adverts tables) writes them in place of its brand's word: each in its box over the picture, as much
+of it as the face shows, its lines -- or its brand's word -- at one size, the largest at which every line runs within the box
+and all of them, a line `Leading` ems from the next, stand within its depth: a headline of two lines at one size. Along a line
+the lines run from the top, upright the columns from the right, each standing as `Align` says along the way it runs. Each
+line is a quad of its cell of the city's atlas of words, a centimetre in front of the face, in `MI_SignPrint` -- on a face lit
+from behind, `MI_SignPrintLit` -- painted in the text's ink or its ad's: as big as its em is to the em it is drawn at in its
+cell. Its rule is a solid quad, a cell of no size, along the side it says, `RuleGap` ems off its lines, `RuleWeight` ems thick,
+as long as `RuleLength` of the picture or its longest line, standing as the lines do, in `RuleInk` or the text's. A line of an
+engine face the atlas has not is written as triangles; a file face's is not written. Printed words take no part in distance
+fields or traced rays, and baked into a cell cast no shadow on the picture they lie half a centimetre over (`DreamCity::Words::CastsNoShadow`;
+`DreamCity.Adverts.AnAdsTextsAreLaidInTheirBoxes`, `DreamCity.Adverts.AnAdsRuleStandsBelowItsWords`).
+
 An `Adverts` that names a table no import holds, or a grammar, a profile, a settle table or a brands table, is said at it
 (`DCT2101`, a warning), and none of its pictures is shown; a table named as a district's, a landmark's or a wall's grammar is
 an error (`DCT2101`). A table of another brands table than the city's `Brands`, or a city with none, and an ad of a brand its
@@ -1411,7 +1423,7 @@ them; and one whose `WordAtlas` is none or does not load grows its words as tria
 -- at run time, in a level's PCG and into far cells alike (`UDreamCityData::GetExpansionToGrow`;
 `DreamCity.Words.ACityWhoseAtlasIsGoneGrowsItsWordsAsTriangles`). Data version 42.
 
-**Words in a font file.** A brand's `Font` or a district's `SignFont` may name a font file of the project's or
+**Words in a font file.** A brand's `Font`, a district's `SignFont` or an ad's text's may name a font file of the project's or
 the plugin's in place of one of the engine's faces, `"@game/Fonts/SourceHanSansSC-Medium.otf"` -- under the project --
 or `"@dreamcity/..."` -- under the plugin (`DreamCity::Lettering::IsFileFace`). What a city keeps of it is the path as it is
 written, never where it lies on a machine (`FontFileOf`): a word's cell, a shaped line and the atlas's fingerprint name it so
