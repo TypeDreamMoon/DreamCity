@@ -208,7 +208,8 @@ engine's Chaos vehicle code, driving each vehicle on the physics thread while th
 objects as it goes: made again meanwhile, they are gone under it, and the game crashes in the vehicle code now and then,
 as the two happen to meet. Call them from a tick in `TG_PrePhysics` or `TG_PostPhysics`, from a timer, or from a hit's
 event, which is told once the step is done -- not from a component's tick left where a component ticks unless told,
-`TG_DuringPhysics`, beside the step.
+`TG_DuringPhysics`, beside the step. With Tick Physics Async none of this holds: the step runs on beside the frame, past
+`TG_EndPhysics`, so no tick group is outside it, and a Chaos vehicle tells of being made again only in the groups below.
 
 **Parked cars.** Where a road's class has `Parking` (`Roads.md`), cars stand in its spots: which spots, and what car,
 the seed says, the same every run -- a kind longer than a spot parks in none. Far off they are instances of their
@@ -256,6 +257,10 @@ the actor stands from the car's middle on the road, for a mesh whose origin is e
 - Set up by hand in C++ rather than in a Blueprint -- wheels or engine given after the actor is spawned -- the vehicle was
   set up as its mesh registered, before them; a vehicle set up with no engine turns its engine off for good. Call
   `EnableMechanicalSim(true)` and `RecreatePhysicsState()` on its movement once it is as it should be.
+- Told what to be, wrecked, mended or destroyed while the physics step may be running -- its world ticking its
+  `TG_StartPhysics` or `TG_DuringPhysics` group, or its `TG_EndPhysics` one before the step is done -- it does as it is
+  asked and logs an error saying so: what may crash in the engine's vehicle code now and then is told at once (Outside
+  the physics step, above).
 
 The tier of a vehicle, and so whether it is an actor, depends on the players. What is far off -- the lanes, the lights,
 the vehicles as numbers -- is the same every run for the same seed and players; what is near them is decided on the same

@@ -18,6 +18,10 @@ class USkeletalMeshComponent;
  * vehicle pawn. Its wheels are drawn as Chaos has them (UDreamCityChaosWheels) unless its Blueprint gives its mesh an
  * animation Blueprint of its own. A car made of panels -- City Sample's, its doors, hood and bumpers each a body held to
  * its frame -- is driven as one body of them all, and comes apart only when it is wrecked (Panels).
+ *
+ * Told what to be, wrecked, mended or destroyed, its physics may be made again, which is not to be done while the physics
+ * step runs: the engine's Chaos vehicle code drives it on the physics thread meanwhile, reading what is made again as it
+ * goes. Asked to while the step may be running, it does as asked and logs an error saying so (Traffic.md).
  */
 UCLASS(Blueprintable, ClassGroup = "Dream City")
 class DREAMCITYTRAFFICCHAOS_API ADreamCityChaosVehicle : public AWheeledVehiclePawn, public IDreamCityTrafficVehicle
@@ -83,6 +87,7 @@ public:
 
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 
 	virtual void SetTrafficMode(EDreamCityVehicleMode InMode, const FVector& Velocity) override;
 	virtual void SetDriveInputs(const FDreamCityDriveInputs& Inputs) override;
@@ -106,6 +111,12 @@ private:
 
 	/** Its mesh made of Whole, or of Panels, going on as it went. */
 	void Become(UPhysicsAsset* Asset, bool bSimulate);
+
+	/** Whole again, as Mend: for SetTrafficMode, which has said already if it is asked to while the step may be running. */
+	void MendNow();
+
+	/** Logs an error if its world's physics step may be running: What, done now, may make its physics again. */
+	void SayIfInStep(const TCHAR* What) const;
 
 	EDreamCityVehicleMode Mode = EDreamCityVehicleMode::Kinematic;
 

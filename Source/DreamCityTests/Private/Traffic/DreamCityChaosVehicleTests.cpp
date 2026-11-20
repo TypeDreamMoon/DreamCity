@@ -5,7 +5,8 @@
 // they do; held, it stands, and backs on its brake only once a player has taken it; moved along kinematically it does not
 // fall; put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall
 // it is wrecked, its panels bodies of their own, those it hit with loose, its look -- its paint, its lights -- kept on all
-// of them; put away, it is whole again.
+// of them; put away, it is whole again. Asked to make its physics again while the physics step may be running -- told what
+// to be, wrecked, mended, destroyed -- it says so, and before or after the step it says nothing.
 
 #include "AnimationRuntime.h"
 #include "ChaosVehicleWheel.h"
@@ -384,6 +385,51 @@ bool FDreamCityChaosVehiclePanelsTest::RunTest(const FString& Parameters)
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Kinematic, FVector::ZeroVector);
 	TestTrue(TEXT("put away, it is whole again"), !Vehicle->IsWrecked() && Body->Bodies.Num() == 1 && Body->GetPhysicsAsset() == Vehicle->GetWhole());
 	TestTrue(TEXT("its look still on it"), Carried());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehicleStepTest, "DreamCity.Traffic.Chaos.AskedToBeMadeAgainWhileThePhysicsStepMayRunItSaysSo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityChaosVehicleStepTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	ADreamCityChaosVehicle* Vehicle = CitySampleCar(World.Get(), FTransform(FVector(-10000.0, 0.0, 60.0)), /*bPanels*/ true);
+	if (!Vehicle)
+	{
+		AddInfo(TEXT("City Sample's cars are not in this project: nothing to drive"));
+		return true;
+	}
+	// The world as if ticking a group, its physics scene not stepping -- nothing ticks it here, so nothing runs beside what
+	// is asked: told to be a body, wrecked, mended.
+	UWorld& Played = World.Get();
+	const auto Ask = [&](const bool bInTick, const ETickingGroup Group, TFunctionRef<void()> What)
+	{
+		Played.bInTick = bInTick;
+		Played.TickGroup = Group;
+		What();
+		Played.bInTick = false;
+		Played.TickGroup = TG_PrePhysics;
+	};
+	const auto MadeAgain = [Vehicle]
+	{
+		Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+		Vehicle->Wreck(Vehicle->GetActorLocation(), 0.0f);
+		Vehicle->Mend();
+	};
+	// Each time it is asked as the world ticks a group beside the step, and only then: the error found other than these
+	// seven times fails the test.
+	AddExpectedError(TEXT("while the physics step may be running"), EAutomationExpectedErrorFlags::Contains, 7);
+	// Outside the world's tick; in it before the step, and after -- once the step is done, in EndPhysics, hits are told.
+	Ask(false, TG_PrePhysics, MadeAgain);
+	Ask(true, TG_PrePhysics, MadeAgain);
+	Ask(true, TG_EndPhysics, MadeAgain);
+	Ask(true, TG_PostPhysics, MadeAgain);
+	// Beside the step: three times each.
+	Ask(true, TG_StartPhysics, MadeAgain);
+	Ask(true, TG_DuringPhysics, MadeAgain);
+	// And destroyed.
+	Ask(true, TG_DuringPhysics, [Vehicle] { Vehicle->Destroy(); });
 	return true;
 }
 

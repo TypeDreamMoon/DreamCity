@@ -5,13 +5,34 @@
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DreamCityChaosWheels.h"
+#include "DreamCityLog.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
 namespace DreamCityChaosVehiclePrivate
 {
+	/**
+	 * Whether World's physics step may be running now: as it ticks its StartPhysics or DuringPhysics group, or its EndPhysics
+	 * one before the step is done. Once it is, hits are told -- still in EndPhysics -- and a vehicle may be made again in them.
+	 */
+	bool StepMayBeRunning(const UWorld* World)
+	{
+		if (!World || !World->bInTick)
+		{
+			return false;
+		}
+		if (World->TickGroup == TG_StartPhysics || World->TickGroup == TG_DuringPhysics)
+		{
+			return true;
+		}
+		const FPhysScene* Scene = World->GetPhysicsScene();
+		return World->TickGroup == TG_EndPhysics && Scene && Scene->AreAnyTasksPending();
+	}
+
 	/**
 	 * One body on Mesh's root of every shape of Panels' bodies, each where its bone is as the mesh was made: the car whole.
 	 * A convex shape is its bounds' box -- no hull is made at run time.
@@ -154,6 +175,25 @@ void ADreamCityChaosVehicle::Tick(const float DeltaSeconds)
 	}
 }
 
+void ADreamCityChaosVehicle::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (Reason == EEndPlayReason::Destroyed)
+	{
+		SayIfInStep(TEXT("destroyed"));
+	}
+	Super::EndPlay(Reason);
+}
+
+void ADreamCityChaosVehicle::SayIfInStep(const TCHAR* What) const
+{
+	const UWorld* World = GetWorld();
+	if (DreamCityChaosVehiclePrivate::StepMayBeRunning(World))
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("%s %s while the physics step may be running (%s): the engine's Chaos vehicle code drives it on the physics thread meanwhile, reading what this makes again, and may crash. Change a vehicle from a tick before or after the step (Traffic.md, Outside the physics step)."),
+			*GetName(), What, *UEnum::GetValueAsString(World->TickGroup.GetValue()));
+	}
+}
+
 void ADreamCityChaosVehicle::OnBodyHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, const FVector NormalImpulse, const FHitResult& Hit)
 {
 	USkeletalMeshComponent* Body = GetMesh();
@@ -196,6 +236,7 @@ void ADreamCityChaosVehicle::Become(UPhysicsAsset* Asset, const bool bSimulate)
 
 void ADreamCityChaosVehicle::Wreck(const FVector& Where, const float Speed)
 {
+	SayIfInStep(TEXT("wrecked"));
 	bWreckWaiting = false;
 	WreckSpeed = 0.0f;
 	USkeletalMeshComponent* Body = GetMesh();
@@ -242,6 +283,12 @@ void ADreamCityChaosVehicle::Wreck(const FVector& Where, const float Speed)
 }
 
 void ADreamCityChaosVehicle::Mend()
+{
+	SayIfInStep(TEXT("mended"));
+	MendNow();
+}
+
+void ADreamCityChaosVehicle::MendNow()
 {
 	bWreckWaiting = false;
 	WreckSpeed = 0.0f;
@@ -296,11 +343,13 @@ void ADreamCityChaosVehicle::SetTaken(const bool bTaken)
 
 void ADreamCityChaosVehicle::SetTrafficMode(const EDreamCityVehicleMode InMode, const FVector& Velocity)
 {
+	// A body made again, or one wrecked mended: either makes its physics again.
+	SayIfInStep(TEXT("told what to be"));
 	Mode = InMode;
 	// Moved along or put away, it is whole again.
 	if (Mode != EDreamCityVehicleMode::Physics)
 	{
-		Mend();
+		MendNow();
 	}
 	USkeletalMeshComponent* Body = GetMesh();
 	UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement();
