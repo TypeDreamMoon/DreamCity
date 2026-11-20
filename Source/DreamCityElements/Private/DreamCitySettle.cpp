@@ -1181,7 +1181,10 @@ namespace DreamCitySettlePrivate
 				Member.Index = Index;
 				const FDreamCityGrammarSettle* const* Settle = Said.Find(Point.Instance);
 				Member.Said = Settle ? *Settle : nullptr;
-				Member.Tags = Point.Tags;
+				// A sign's or an ad's face is settled as what it is marked on -- a board, a post, a column: of no class of its
+				// own, so of no stage of its own unless its rule gives one.
+				const bool bFace = Point.Tags.Contains(DreamCity::Grammar::SignTag) || Point.Tags.Contains(DreamCity::Grammar::AdTag);
+				Member.Tags = bFace ? TArray<FName>() : Point.Tags;
 				if (bStraight && Street.PointAlong.Num() == Output.Points.Num() && Street.PointAcross.Num() == Output.Points.Num())
 				{
 					Member.Along = Street.PointAlong[Index];

@@ -12,6 +12,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLettering.h"
 #include "DreamCityProject.h"
+#include "DreamCitySettle.h"
 #include "DreamCityStreetProfiles.h"
 #include "DreamCityWords.h"
 #include "Fixtures/DreamCityProjectFixture.h"
@@ -32,18 +33,26 @@ namespace DreamCityDressingSignsTests
     Roof  -> poly(Material = "/Game/M_Roof")
 }
 
-// Each shop's board beside its door, its faces leaning back 12 degrees; a post by the kerb every 12 m or so.
-profile Signed(Kit = "@dreamcity/kits/Box")
+// Each shop's board beside its door, its faces leaning back 12 degrees; a row of notices on posts by the frontage every 5 m or
+// so, free to slide 2 m along it -- one laid where a door's way is kept clear is settled off it as a post is, its face with it;
+// a sign by the kerb every 12 m or so.
+profile Signed(Kit = "@dreamcity/kits/Signs")
 {
     Section -> split(X) "[RightWalk][Road][LeftWalk]"
     Road(Size = road.width, Scalable) -> nil
-    RightWalk(Size = road.sidewalk) -> split(X) "[Front][RightPath][Kerb]"
-    LeftWalk(Size = road.sidewalk)  -> split(X) "[Kerb][LeftPath][Front]"
+    RightWalk(Size = road.sidewalk) -> split(X) "[Front][Notices][RightPath][Kerb]"
+    LeftWalk(Size = road.sidewalk)  -> split(X) "[Kerb][LeftPath][Notices][Front]"
     RightPath(Size = 1m, Scalable) -> walk(Min = 1.5m)
     LeftPath(Size = 1m, Scalable)  -> walk(Min = 1.5m)
-    Front(Size = 1.2m) -> occupy(Of = Shop, Reach = 3m) Board
-    Board when scope.index == 1 && scope.size.y >= 1.2m -> point("sign", Size = (50cm, 70cm), Offset = (0, 0, 60cm), Facing = (0, 0.978148, 0.207912))
-    Board -> nil
+    Front(Size = 1.2m) -> occupy(Of = Shop, Reach = 3m) SetOut
+    SetOut when scope.index == 1 && scope.size.y >= 1.2m -> Board
+    SetOut -> nil
+    Board -> point("sign", Size = (50cm, 70cm), Offset = (0, 0, 60cm), Facing = (0, 0.978148, 0.207912))
+    Notices(Size = 60cm) -> split(Y) "[NoticeGap, Notice]*[NoticeGap]"
+    NoticeGap(Size = 4m, Scalable) -> nil
+    Notice(Size = 1m) -> NoticePost NoticeFace
+    NoticePost -> mesh(Kit.Post, Fit = Center, Slide = 2m)
+    NoticeFace -> point("sign", Size = (30cm, 40cm), Offset = (0, 0, 1.5m), Facing = (0, 1, 0))
     Kerb(Size = 1m) -> split(Y) "[KerbGap, Guide]*[KerbGap]"
     KerbGap(Size = 12m, Scalable) -> nil
     Guide(Size = 1m) -> point("sign", Size = (60cm, 1m), Offset = (0, 0, 2.5m), Facing = (0, 1, 0))
@@ -60,13 +69,22 @@ brands Signs
     brand Lumen { Category = Cafe; Colour = "#A88452"; Font = Bold; Chain = true; }
 }
 
+// A sign is an anchor here, as the library's EastAsia has it: placed first, standing in a zone all the same.
 settle Quiet
 {
     Default = 0.5m;
+    class "sign"   { Clear = 0; Stage = Anchor; }
+    class "notice" { Stage = Filler; }
     zone Door      { Margin = 0.3m; }
     zone Territory { }
 }
 )DCG");
+
+	const TCHAR* const SignsKit = TEXT(R"DCK(kit "@dreamcity/kits/Signs"
+{
+    Post { Size = (20cm, 20cm, 1.8m); Tags = "notice"; }
+}
+)DCK");
 
 	const TCHAR* const City = TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
 import "@dreamcity/grammars/Signed.dcg";
@@ -138,6 +156,7 @@ bool FDreamCityDressingSignsTest::RunTest(const FString& Parameters)
 {
 	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
 	Files.Texts.Add(TEXT("Lib/grammars/Signed.dcg"), Signed);
+	Files.Texts.Add(TEXT("Lib/kits/Signs.dck"), SignsKit);
 	Files.Texts.Add(TEXT("Cities/Signed.dct"), City);
 	const FDreamCityCompiledCity Compiled = DreamCity::Project::CompileCity(TEXT("Cities/Signed.dct"), DreamCityTests::SmallSources(Files));
 	for (const FDreamCityDiagnostic& Diagnostic : Compiled.Diagnostics)
@@ -156,8 +175,15 @@ bool FDreamCityDressingSignsTest::RunTest(const FString& Parameters)
 	const TArray<FDreamCitySignWords> SignWords = DreamCity::Project::SignWordsOf(Compiled, Layout);
 	const TArray<FDreamCityBrand> Brands = DreamCity::Project::BrandsOf(Compiled);
 
+	// A notice laid where a door's way is kept clear is settled off it as its post is: its face makes it no anchor, which would
+	// stand in the zone all the same.
+	TestTrue(FString::Printf(TEXT("the notices in doors' ways are moved or left out (%d moved, %d left out of a zone)"), Built.Settled.Moved,
+		Built.Settled.LeftFor(EDreamCitySettleReason::Zone)), Built.Settled.Moved + Built.Settled.LeftFor(EDreamCitySettleReason::Zone) > 0);
+	TestEqual(TEXT("and none stands in a zone as an anchor does"), Built.Settled.InZone.Num(), 0);
+
 	// Each sign of the dressing, by where it stands: on a shop's ground, by the kerb, in a yard.
 	int32 Held = 0;
+	int32 Boards = 0;
 	int32 HeldAsTheShop = 0;
 	int32 Free = 0;
 	int32 FreeInTheDistrict = 0;
@@ -192,6 +218,7 @@ bool FDreamCityDressingSignsTest::RunTest(const FString& Parameters)
 			if (Door.IsValid())
 			{
 				++Held;
+				Boards += Point.Rule == TEXT("Board") ? 1 : 0;
 				HeldAsTheShop += Lot.Id == Door && bOwnWord ? 1 : 0;
 				HeldWords.Add(Text);
 			}
@@ -264,7 +291,7 @@ bool FDreamCityDressingSignsTest::RunTest(const FString& Parameters)
 			if (!Point.bLeans)
 			{
 				++Upright;
-				StandingLevel += Way.Z == 0.0 && !DoorLotOf(Layout, Street, Point).IsValid() ? 1 : 0;
+				StandingLevel += Way.Z == 0.0 ? 1 : 0;
 				continue;
 			}
 			++Leaning;
@@ -281,8 +308,8 @@ bool FDreamCityDressingSignsTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
-	TestTrue(FString::Printf(TEXT("each board's faces lean (%d of %d)"), Leaning, Held), Leaning == Held);
-	TestTrue(FString::Printf(TEXT("each post's, which look level, stand level (%d of %d)"), StandingLevel, Upright), Upright == Free && StandingLevel == Upright);
+	TestTrue(FString::Printf(TEXT("each board's faces lean (%d of %d), and no other's"), Leaning, Boards), Boards > 2 && Leaning == Boards);
+	TestTrue(FString::Printf(TEXT("every other's, which look level, stand level (%d of %d)"), StandingLevel, Upright), Upright > 2 && StandingLevel == Upright);
 	TestEqual(FString::Printf(TEXT("and their words lie on them (at worst %.3f cm off; %s)"), Worst, *First), Lying, Leaning);
 	return true;
 }
