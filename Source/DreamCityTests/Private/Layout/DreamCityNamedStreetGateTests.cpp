@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Naming the streets changes nothing of the layout: the library's cities and the test town keep every lot, road, node and
-// block identity, hashed in order, as they were measured before named streets were made. A change that means to move lots or
+// block identity, hashed in order, and every lot's outline to the millimetre -- a lot keeps its identity however it is cut, so
+// identities alone do not say it was cut otherwise -- as they were measured before named streets were made. A change that means to move lots or
 // roads updates these in the same commit and says why; none updates them to make this pass.
 
 #include "DreamCityLayout.h"
@@ -20,6 +21,7 @@ namespace DreamCityNamedStreetGateTests
 		uint64 Roads = 0;
 		uint64 Nodes = 0;
 		uint64 Blocks = 0;
+		uint64 Outlines = 0;
 	};
 
 	template <typename T, typename F>
@@ -34,12 +36,30 @@ namespace DreamCityNamedStreetGateTests
 		return Builder.Finalize().Hash;
 	}
 
+	/** Every lot's corners, in order, to the millimetre. */
+	uint64 OutlinesOf(const TArray<FDreamCityLot>& Lots)
+	{
+		FXxHash64Builder Builder;
+		for (const FDreamCityLot& Lot : Lots)
+		{
+			for (const FVector2D& Corner : Lot.Polygon)
+			{
+				const int64 Millimetres[2] = { FMath::RoundToInt64(Corner.X * 10.0), FMath::RoundToInt64(Corner.Y * 10.0) };
+				Builder.Update(Millimetres, sizeof(Millimetres));
+			}
+			const int32 Corners = Lot.Polygon.Num();
+			Builder.Update(&Corners, sizeof(Corners));
+		}
+		return Builder.Finalize().Hash;
+	}
+
 	FHashes HashesOf(const FDreamCityLayout& Layout)
 	{
 		return { HashOf(Layout.Lots, [](const FDreamCityLot& Lot) { return Lot.Id; }),
 			HashOf(Layout.Network.ParentEdges, [](const FDreamCityParentEdge& Edge) { return Edge.Id; }),
 			HashOf(Layout.Network.Nodes, [](const FDreamCityNode& Node) { return Node.Id; }),
-			HashOf(Layout.Blocks, [](const FDreamCityBlock& Block) { return Block.Id; }) };
+			HashOf(Layout.Blocks, [](const FDreamCityBlock& Block) { return Block.Id; }),
+			OutlinesOf(Layout.Lots) };
 	}
 
 	struct FCase
@@ -49,16 +69,16 @@ namespace DreamCityNamedStreetGateTests
 		FHashes Was;
 	};
 
-	// Measured before streets were named (lots, roads, nodes, blocks). Island: 315 lots, 48 roads, 90 nodes, 43 blocks; Medieval
+	// Measured before streets were named (lots, roads, nodes, blocks, outlines). Island: 315 lots, 48 roads, 90 nodes, 43 blocks; Medieval
 	// 1526, 403, 548, 198; Night 124, 13, 25, 15; Wards 142, 15, 31, 24; the test town 170, 13, 63, 33, merged 159 lots.
 	const FCase Cases[] = {
-		{ TEXT("@dreamcity/cities/Island"), { 0xb5f8e6c5dc60b93dull, 0x9b6090a78de14b38ull, 0x38ccfdcc9d40843full, 0x59b89ecbd97eecd7ull } },
-		{ TEXT("@dreamcity/cities/Medieval"), { 0x94ab8be5cb2b15eeull, 0x3ff74aa353912943ull, 0xc04f9eb77a678d2full, 0x96a1414292cc2e89ull } },
-		{ TEXT("@dreamcity/cities/Night"), { 0xbe7e62d20f27f477ull, 0x52435be093e5f495ull, 0xd61b59c96958151aull, 0x670e2d5f23d8f6feull } },
-		{ TEXT("@dreamcity/cities/Wards"), { 0x1e575193a32d0380ull, 0x10d0396a1461ef99ull, 0x67d89c94cbd69883ull, 0x1cf0baccacc45365ull } },
-		{ TEXT("MixedInput"), { 0x7cd65efbd82b804aull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull } },
+		{ TEXT("@dreamcity/cities/Island"), { 0xb5f8e6c5dc60b93dull, 0x9b6090a78de14b38ull, 0x38ccfdcc9d40843full, 0x59b89ecbd97eecd7ull, 0xc85b557aca743b2cull } },
+		{ TEXT("@dreamcity/cities/Medieval"), { 0x94ab8be5cb2b15eeull, 0x3ff74aa353912943ull, 0xc04f9eb77a678d2full, 0x96a1414292cc2e89ull, 0x0bf425a7c6ebc758ull } },
+		{ TEXT("@dreamcity/cities/Night"), { 0xbe7e62d20f27f477ull, 0x52435be093e5f495ull, 0xd61b59c96958151aull, 0x670e2d5f23d8f6feull, 0x47ccf06d1d449d3dull } },
+		{ TEXT("@dreamcity/cities/Wards"), { 0x1e575193a32d0380ull, 0x10d0396a1461ef99ull, 0x67d89c94cbd69883ull, 0x1cf0baccacc45365ull, 0x10d4ac9ae0471dd2ull } },
+		{ TEXT("MixedInput"), { 0x7cd65efbd82b804aull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull, 0xc1a774157246b901ull } },
 		// The test town again, its inner land merged into the lots round it (Inner = Merge), as most of a city's districts do.
-		{ TEXT("MixedInput, Inner = Merge"), { 0xba42b7792bb58de1ull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull } },
+		{ TEXT("MixedInput, Inner = Merge"), { 0xba42b7792bb58de1ull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull, 0x1f06920153592d19ull } },
 	};
 }
 
@@ -92,12 +112,13 @@ bool FDreamCityNamedStreetGateTest::RunTest(const FString& Parameters)
 			Layout = DreamCity::Project::BuildCity(City).Layout;
 		}
 		const FHashes Now = HashesOf(Layout);
-		AddInfo(FString::Printf(TEXT("%s: { 0x%016llx, 0x%016llx, 0x%016llx, 0x%016llx } (%d lots, %d roads, %d nodes, %d blocks)"), Case.Name, Now.Lots, Now.Roads,
-			Now.Nodes, Now.Blocks, Layout.Lots.Num(), Layout.Network.ParentEdges.Num(), Layout.Network.Nodes.Num(), Layout.Blocks.Num()));
+		AddInfo(FString::Printf(TEXT("%s: { 0x%016llx, 0x%016llx, 0x%016llx, 0x%016llx, 0x%016llx } (%d lots, %d roads, %d nodes, %d blocks)"), Case.Name, Now.Lots,
+			Now.Roads, Now.Nodes, Now.Blocks, Now.Outlines, Layout.Lots.Num(), Layout.Network.ParentEdges.Num(), Layout.Network.Nodes.Num(), Layout.Blocks.Num()));
 		TestEqual(FString::Printf(TEXT("%s keeps every lot"), Case.Name), Now.Lots, Case.Was.Lots);
 		TestEqual(FString::Printf(TEXT("%s keeps every road"), Case.Name), Now.Roads, Case.Was.Roads);
 		TestEqual(FString::Printf(TEXT("%s keeps every node"), Case.Name), Now.Nodes, Case.Was.Nodes);
 		TestEqual(FString::Printf(TEXT("%s keeps every block"), Case.Name), Now.Blocks, Case.Was.Blocks);
+		TestEqual(FString::Printf(TEXT("%s cuts every lot as it was"), Case.Name), Now.Outlines, Case.Was.Outlines);
 	}
 	return true;
 }
