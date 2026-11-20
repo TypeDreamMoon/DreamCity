@@ -39,4 +39,8 @@ namespace DreamCity::Brands
 
 	/** The font file a face writes with: the engine's Roboto TTFs, Droid Sans Mono and Droid Sans Fallback. */
 	DREAMCITYELEMENTS_API FString FontFile(EDreamCityBrandFont Font);
+
+	/** The face a brand's signs are written in: the file its table names, as written (DreamCity::Lettering::IsFileFace), or
+	 *  its engine face's (FontFile). */
+	DREAMCITYELEMENTS_API FString FaceOf(const FDreamCityBrand& Brand);
 }

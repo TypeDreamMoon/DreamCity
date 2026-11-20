@@ -9,10 +9,12 @@
 
 #include "Algo/Find.h"
 #include "Dct/DreamCityDctSyntax.h"
+#include "DreamCityBrands.h"
 #include "DreamCityData.h"
 #include "DreamCityDecks.h"
 #include "DreamCityInterchanges.h"
 #include "DreamCityKit.h"
+#include "DreamCityLettering.h"
 #include "DreamCityMegastructures.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoundabouts.h"
@@ -279,6 +281,56 @@ namespace DreamCity::Dct
 					return;
 				}
 				Out = MoveTemp(Words);
+			}
+
+			/** SignFont = "@game/Fonts/A.otf", or Bold: the face signs of no brand are written in -- a font file of the project's
+			 *  or the plugin's, or one of the engine's faces by name, as a brand's Font. */
+			void ReadSignFont(const FDctStatement& Statement, FString& Out)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				const TCHAR* const Usage = TEXT("SignFont is the face signs of no brand are written in: a font file of the project's or the plugin's, as in SignFont = \"@game/Fonts/A.otf\", or one of the engine's, Sans, Bold, Condensed, Light, Black, Italic, Mono or CJK");
+				if (Value && Value->Kind == EAstExpr::String)
+				{
+					FString Why;
+					if (DreamCity::Lettering::CheckFileFace(Value->Text, Why))
+					{
+						Out = Value->Text;
+					}
+					else
+					{
+						Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s: %s"), Usage, *Why));
+					}
+					return;
+				}
+				const FString Word = WordOf(Statement);
+				const TCHAR* const Faces[] = { TEXT("Sans"), TEXT("Bold"), TEXT("Condensed"), TEXT("Light"), TEXT("Black"), TEXT("Italic"), TEXT("Mono"), TEXT("CJK") };
+				for (int32 Index = 0; Index < UE_ARRAY_COUNT(Faces); ++Index)
+				{
+					if (Word == Faces[Index])
+					{
+						Out = DreamCity::Brands::FontFile(static_cast<EDreamCityBrandFont>(Index));
+						return;
+					}
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+			}
+
+			/** SignInk = "#3F3A36": the colour signs of no brand are given for a material that paints them in it. */
+			void ReadSignInk(const FDctStatement& Statement, TOptional<FColor>& Out)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				const FString Hex = Value && Value->Kind == EAstExpr::String ? Value->Text : FString();
+				bool bHex = Hex.Len() == 7 && Hex[0] == TEXT('#');
+				for (int32 Index = 1; bHex && Index < Hex.Len(); ++Index)
+				{
+					bHex = FChar::IsHexDigit(Hex[Index]);
+				}
+				if (bHex)
+				{
+					Out = FColor::FromHex(Hex);
+					return;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("SignInk is the colour signs of no brand are given, as \"#RRGGBB\", as in SignInk = \"#3F3A36\""));
 			}
 
 			/** The value's call, as in Fill = grid(...); null if it is something else. */
@@ -600,7 +652,7 @@ namespace DreamCity::Dct
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
 							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Channelize"), TEXT("Tactile"), TEXT("Humps"),
-							TEXT("Directions"), TEXT("NoParking"), TEXT("KeepClear"), TEXT("CornerPosts"), TEXT("SignWords"), TEXT("Title") };
+							TEXT("Directions"), TEXT("NoParking"), TEXT("KeepClear"), TEXT("CornerPosts"), TEXT("SignWords"), TEXT("SignFont"), TEXT("SignInk"), TEXT("Title") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
 							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
@@ -757,6 +809,7 @@ namespace DreamCity::Dct
 				TSet<FString> Given;
 				bool bNetwork = false;
 				bool bSurfaces = false;
+				bool bEdits = false;
 				TArray<int32> Megastructures;
 				for (const int32 Child : Block.Children)
 				{
@@ -971,6 +1024,14 @@ namespace DreamCity::Dct
 						{
 							ReadSignWords(Statement, City->SignWords);
 						}
+						else if (Statement.Name == TEXT("SignFont"))
+						{
+							ReadSignFont(Statement, City->SignFont);
+						}
+						else if (Statement.Name == TEXT("SignInk"))
+						{
+							ReadSignInk(Statement, City->SignInk);
+						}
 						else if (Statement.Name == TEXT("DistanceFields"))
 						{
 							// How finely its cells' meshes build their distance fields: a bake of a large city spends most of its time on them.
@@ -986,7 +1047,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Preset, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 
@@ -1048,9 +1109,19 @@ namespace DreamCity::Dct
 							// Once the network and the areas are read: a rule rules them.
 							PlayRules.Add(Child);
 						}
+						else if (Statement.Keyword == TEXT("edits") && Statement.Name.IsEmpty() && Statement.Call == INDEX_NONE)
+						{
+							if (bEdits)
+							{
+								Error(Codes::DuplicateName, Statement.Pos, TEXT("a city has one edits block"));
+								break;
+							}
+							bEdits = true;
+							CompileEdits(Statement);
+						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges, its surfaces and its rules of play, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges, its surfaces, its rules of play and its edits, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -2810,6 +2881,358 @@ namespace DreamCity::Dct
 					City->DrawnAt.Add(Spline.Guid, PositionOf(Statement.Pos));
 					City->DrawnNames.Add(Spline.Guid, Source);
 				}
+			}
+
+			/**
+			 * edits { ... }: what a hand moved of the roads the city lays (FDreamCityDefinition::RoadEdits, DreamCityRoadEdits.h). Near =
+			 * 8m; and Turn = 20deg; say how near where its road or junction stood, and how nearly the way its road ran, the one an
+			 * edit follows must stand; then each edit, naming what it moves by its identity as its string form writes it:
+			 *
+			 *     junction("DC:node:...", Near = (x, y), By = (dx, dy));             a junction moved
+			 *     road "DC:edge:..."(Near = (x, y), Heading = a, Fill = Block) {     a road a fill laid, bent through points,
+			 *         bend(Along, Left);                                             each Along it from its first point, Left of it
+			 *     }
+			 *     remove("DC:edge:...", Near = (x, y), Heading = a, Fill = Block);   a road a fill laid, taken out
+			 *     street Name = line(points..., Class = Lane, Infill = false);       a small road added, laid as one drawn by hand
+			 *
+			 * Near is where the junction stood, or the road's middle, and Heading the way the road ran there; Fill which fill laid the
+			 * road: Block, the block's own, unless it says Patch, a patch's of a patchwork, or Infill. Of two edits of one road or one
+			 * junction the first is kept, the other said (DCT5213).
+			 */
+			void CompileEdits(const FDctStatement& Block)
+			{
+				FDreamCityRoadEdits& Edits = City->RoadEdits;
+				TSet<FString> Given;
+				TSet<FDreamCityId> Junctions;
+				TSet<FDreamCityId> Roads;
+				TSet<FString> Streets;
+				const TCHAR* const JunctionUsage = TEXT("junction(...) names the junction it moves by its identity, as in junction(\"DC:node:0123456789abcdef\", Near = (12m, 34m), By = (4m, 0m))");
+				const TCHAR* const RoadUsage = TEXT("an edit names the road it bends or takes out by its identity, as in road \"DC:edge:0123456789abcdef\"(Near = (12m, 70m), Heading = 90deg) { bend(28m, 3.5m); }");
+				const auto Identity = [this](const FString& Text, const EDreamCityIdKind Kind, const FSourcePos& Pos, const TCHAR* Usage, FDreamCityId& OutId)
+				{
+					if (!FDreamCityId::Parse(Text, OutId) || OutId.Kind != Kind)
+					{
+						Error(Codes::WrongArgument, Pos, Usage);
+						return false;
+					}
+					return true;
+				};
+				const auto Twice = [this](const FSourcePos& Pos, const FDreamCityId& Id)
+				{
+					Warning(Codes::EditTwice, Pos, FString::Printf(TEXT("%s is edited twice: the first edit of it is kept, and this one left out"), *Id.ToString()));
+				};
+				// Where the road an edit names stood, the way it ran, and which fill laid it.
+				const auto ReadRoad = [this](const FAstArg* NearArg, const FAstArg* HeadingArg, const FAstArg* FillArg, const FSourcePos& Pos, const FString& Of, FDreamCityRoadEdit& Edit)
+				{
+					if (!NearArg || !HeadingArg)
+					{
+						Error(Codes::MissingArgument, Pos, FString::Printf(TEXT("%s says where its road's middle stood and the way it ran there, as in Near = (12m, 70m), Heading = 90deg"), *Of));
+						return false;
+					}
+					double Heading = 0;
+					if (!ReadPair(NearArg, EDim::Length, TEXT("Near"), Edit.Near) || !ReadFixedArg(HeadingArg, EDim::Angle, TEXT("Heading"), Heading))
+					{
+						return false;
+					}
+					Edit.Heading = FMath::DegreesToRadians(Heading);
+					if (FillArg)
+					{
+						const int32 Laid = ReadWord(FillArg, { TEXT("Block"), TEXT("Patch"), TEXT("Infill") }, TEXT("Fill, which fill laid the road,"));
+						if (Laid == INDEX_NONE)
+						{
+							return false;
+						}
+						Edit.Pass = Laid;
+					}
+					return true;
+				};
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					switch (Statement.Kind)
+					{
+					case EDctStatement::Property:
+					{
+						if (!Once(Given, Statement))
+						{
+							break;
+						}
+						double Value = 0;
+						if (Statement.Name == TEXT("Near"))
+						{
+							if (ReadFixed(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Near"), Value))
+							{
+								if (Value > 0.0)
+								{
+									Edits.FollowNear = Value;
+								}
+								else
+								{
+									Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Near is how near where an edit's road or junction stood the one it follows must stand, more than 0m"));
+								}
+							}
+						}
+						else if (Statement.Name == TEXT("Turn"))
+						{
+							if (ReadFixed(ExprOf(Statement, TEXT("an angle")), EDim::Angle, TEXT("Turn"), Value))
+							{
+								if (Value >= 0.0 && Value <= 90.0)
+								{
+									Edits.FollowTurn = FMath::DegreesToRadians(Value);
+								}
+								else
+								{
+									Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Turn is how nearly the road an edit follows must run the way its own ran, between 0deg and 90deg"));
+								}
+							}
+						}
+						else
+						{
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("edits have no property %s; they take Near and Turn"), *Statement.Name));
+						}
+						break;
+					}
+					case EDctStatement::Call:
+					{
+						const FAstCall& Call = Tree.Calls[Statement.Call];
+						TArray<const FAstArg*> Bound;
+						FString Text;
+						if (Statement.Name == TEXT("junction"))
+						{
+							FDreamCityJunctionEdit Edit;
+							if (!Bind(Call, { TEXT("Node"), TEXT("Near"), TEXT("By") }, Bound))
+							{
+								break;
+							}
+							if (!Bound[0] || !Bound[1] || !Bound[2])
+							{
+								Error(Codes::MissingArgument, Call.Pos, JunctionUsage);
+								break;
+							}
+							if (!ReadString(Bound[0], TEXT("the junction"), Text) || !Identity(Text, EDreamCityIdKind::Node, Bound[0]->Pos, JunctionUsage, Edit.Node)
+								|| !ReadPair(Bound[1], EDim::Length, TEXT("Near"), Edit.Near) || !ReadPair(Bound[2], EDim::Length, TEXT("By"), Edit.By))
+							{
+								break;
+							}
+							if (Junctions.Contains(Edit.Node))
+							{
+								Twice(Statement.Pos, Edit.Node);
+								break;
+							}
+							Junctions.Add(Edit.Node);
+							Edit.Position = PositionOf(Statement.Pos);
+							Edits.Junctions.Add(Edit);
+						}
+						else if (Statement.Name == TEXT("remove"))
+						{
+							FDreamCityRoadEdit Edit;
+							Edit.bRemove = true;
+							if (!Bind(Call, { TEXT("Road"), TEXT("Near"), TEXT("Heading"), TEXT("Fill") }, Bound))
+							{
+								break;
+							}
+							if (!Bound[0])
+							{
+								Error(Codes::MissingArgument, Call.Pos, RoadUsage);
+								break;
+							}
+							if (!ReadString(Bound[0], TEXT("the road"), Text) || !Identity(Text, EDreamCityIdKind::Edge, Bound[0]->Pos, RoadUsage, Edit.Road)
+								|| !ReadRoad(Bound[1], Bound[2], Bound[3], Call.Pos, TEXT("remove(...)"), Edit))
+							{
+								break;
+							}
+							if (Roads.Contains(Edit.Road))
+							{
+								Twice(Statement.Pos, Edit.Road);
+								break;
+							}
+							Roads.Add(Edit.Road);
+							Edit.Position = PositionOf(Statement.Pos);
+							Edits.Roads.Add(MoveTemp(Edit));
+						}
+						else
+						{
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("%s(...) is no edit: edits hold junction(...), remove(...), road \"...\"(...) { bend(...); } and street Name = line(...)"), *Statement.Name));
+						}
+						break;
+					}
+					case EDctStatement::Block:
+					{
+						if (Statement.Keyword != TEXT("road") || !Statement.bQuotedName)
+						{
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("edits hold junction(...), remove(...), road \"...\"(...) { bend(...); } and street Name = line(...), not %s"), *Describe(Statement)));
+							break;
+						}
+						FDreamCityRoadEdit Edit;
+						if (!Identity(Statement.Name, EDreamCityIdKind::Edge, Statement.NamePos, RoadUsage, Edit.Road))
+						{
+							break;
+						}
+						const FAstCall* Call = Statement.Call != INDEX_NONE ? &Tree.Calls[Statement.Call] : nullptr;
+						TArray<const FAstArg*> Bound;
+						if (!Call)
+						{
+							Error(Codes::MissingArgument, Statement.NamePos, RoadUsage);
+							break;
+						}
+						if (!Bind(*Call, { TEXT("Near"), TEXT("Heading"), TEXT("Fill") }, Bound)
+							|| !ReadRoad(Bound[0], Bound[1], Bound[2], Call->Pos, FString::Printf(TEXT("road %s"), *Statement.Name), Edit))
+						{
+							break;
+						}
+						bool bRead = true;
+						for (const int32 Inner : Statement.Children)
+						{
+							const FDctStatement& Bend = StatementAt(Inner);
+							if (Bend.Kind != EDctStatement::Call || Bend.Name != TEXT("bend"))
+							{
+								Error(Codes::UnknownArgument, Bend.Pos, TEXT("a road's edit holds its bends, as in bend(28m, 3.5m): 28 m along it from its first point, 3.5 m to its left"));
+								bRead = false;
+								continue;
+							}
+							TArray<const FAstArg*> Args;
+							FDreamCityRoadBend Point;
+							if (!Bind(Tree.Calls[Bend.Call], { TEXT("Along"), TEXT("Left") }, Args))
+							{
+								bRead = false;
+								continue;
+							}
+							if (!Args[0] || !Args[1])
+							{
+								Error(Codes::MissingArgument, Bend.Pos, TEXT("bend(Along, Left) says how far along the road from its first point, and how far to its left, as in bend(28m, 3.5m)"));
+								bRead = false;
+								continue;
+							}
+							if (!ReadFixedArg(Args[0], EDim::Length, TEXT("Along"), Point.Along) || !ReadFixedArg(Args[1], EDim::Length, TEXT("Left"), Point.Left))
+							{
+								bRead = false;
+								continue;
+							}
+							if (Point.Along < 0.0)
+							{
+								Error(Codes::WrongArgument, Args[0]->Pos, TEXT("Along is how far along the road from its first point, 0m or more"));
+								bRead = false;
+								continue;
+							}
+							if (Edit.Bends.ContainsByPredicate([&Point](const FDreamCityRoadBend& Each) { return FMath::Abs(Each.Along - Point.Along) < 1.0; }))
+							{
+								Error(Codes::DuplicateArgument, Bend.Pos, FString::Printf(TEXT("road %s is bent twice %.2fm along it"), *Statement.Name, Point.Along / 100.0));
+								bRead = false;
+								continue;
+							}
+							Edit.Bends.Add(Point);
+						}
+						if (!bRead)
+						{
+							break;
+						}
+						if (Edit.Bends.IsEmpty())
+						{
+							Warning(Codes::MissingArgument, Statement.Pos, FString::Printf(TEXT("road %s's edit bends it nowhere, and is left out"), *Statement.Name));
+							break;
+						}
+						if (Roads.Contains(Edit.Road))
+						{
+							Twice(Statement.Pos, Edit.Road);
+							break;
+						}
+						Roads.Add(Edit.Road);
+						Edit.Bends.StableSort([](const FDreamCityRoadBend& A, const FDreamCityRoadBend& B) { return A.Along < B.Along; });
+						Edit.Position = PositionOf(Statement.Pos);
+						Edits.Roads.Add(MoveTemp(Edit));
+						break;
+					}
+					case EDctStatement::Declaration:
+					{
+						if (Statement.Keyword != TEXT("street"))
+						{
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("edits add small roads, as in street Lane1 = line((40m, 20m), (60m, 25m), Class = Lane), not %s"), *Describe(Statement)));
+							break;
+						}
+						if (Streets.Contains(Statement.Name))
+						{
+							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("street %s is added twice"), *Statement.Name));
+							break;
+						}
+						Streets.Add(Statement.Name);
+						CompileEditStreet(Statement);
+						break;
+					}
+					}
+				}
+				// By identity: what applying them reads in that order.
+				Edits.Junctions.StableSort([](const FDreamCityJunctionEdit& A, const FDreamCityJunctionEdit& B) { return A.Node < B.Node; });
+				Edits.Roads.StableSort([](const FDreamCityRoadEdit& A, const FDreamCityRoadEdit& B) { return A.Road < B.Road; });
+			}
+
+			/**
+			 * street Name = line(points..., Class = Lane, Infill = false) in a city's edits: a small road added by hand, laid as one
+			 * drawn by hand is (FDreamCityDefinition::DrawnStreets) -- with the fill of the blocks it lies in, or with their Infill, its
+			 * ends meeting the roads they come near -- as H(Edge, H(Source, its own identity), "street"), its own identity from its
+			 * name as the edits name it.
+			 */
+			void CompileEditStreet(const FDctStatement& Statement)
+			{
+				const FAstCall* Call = CallOf(Statement);
+				if (!Call || Call->Name != TEXT("line"))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("street %s is line(points..., Class = Lane): a small road added by hand"), *Statement.Name));
+					return;
+				}
+				TArray<FVector2D> Points;
+				const FAstArg* ClassArg = nullptr;
+				const FAstArg* InfillArg = nullptr;
+				for (const FAstArg& Arg : Call->Args)
+				{
+					if (Arg.Name.IsEmpty())
+					{
+						FVector Point;
+						if (!ReadPoint(ArgExpr(Arg, TEXT("a point")), TEXT("a point"), Point))
+						{
+							return;
+						}
+						Points.Add(FVector2D(Point));
+						continue;
+					}
+					const FAstArg** Slot = Arg.Name == TEXT("Class") ? &ClassArg : Arg.Name == TEXT("Infill") ? &InfillArg : nullptr;
+					if (!Slot)
+					{
+						Error(Codes::UnknownArgument, Arg.Pos, FString::Printf(TEXT("a street's line() takes points, a Class and Infill, not %s"), *Arg.Name));
+						return;
+					}
+					if (*Slot)
+					{
+						Error(Codes::DuplicateArgument, Arg.Pos, FString::Printf(TEXT("street %s's %s is given twice"), *Statement.Name, *Arg.Name));
+						return;
+					}
+					*Slot = &Arg;
+				}
+				if (Points.Num() < 2)
+				{
+					Error(Codes::BadShape, Call->Pos, FString::Printf(TEXT("street %s needs at least 2 points"), *Statement.Name));
+					return;
+				}
+				if (!ClassArg)
+				{
+					Error(Codes::MissingArgument, Call->Pos, FString::Printf(TEXT("street %s needs a Class"), *Statement.Name));
+					return;
+				}
+				FName Class;
+				bool bInfill = false;
+				if (!ReadClass(ClassArg, Class) || (InfillArg && !ReadBool(InfillArg, TEXT("Infill"), bInfill)))
+				{
+					return;
+				}
+				const FGuid Guid = InlineGuid(FString(TEXT("edits/")) + Statement.Name);
+				FDreamCityKeptStreet& Street = City->DrawnStreets.AddDefaulted_GetRef();
+				Street.Id = DreamCity::Kept::DrawnId(Guid);
+				Street.Class = Class;
+				Street.Points = MoveTemp(Points);
+				Street.Pass = bInfill ? 2 : 0;
+				Street.bDrawn = true;
+				Street.bMeetsNear = true;
+				City->DrawnAt.Add(Guid, PositionOf(Statement.Pos));
+				City->DrawnNames.Add(Guid, Statement.Name);
 			}
 
 			/**
@@ -4773,6 +5196,14 @@ namespace DreamCity::Dct
 					{
 						ReadSignWords(Statement, Rules.SignWords);
 					}
+					else if (Name == TEXT("SignFont"))
+					{
+						ReadSignFont(Statement, Rules.SignFont);
+					}
+					else if (Name == TEXT("SignInk"))
+					{
+						ReadSignInk(Statement, Rules.SignInk);
+					}
 					else if (Name == TEXT("Shops"))
 					{
 						CompileWeighted(Statement, Rules.Shops, TEXT("Shops"), TEXT("category"), TEXT("Shops is what the shops sell, as in Cafe, or a weighted set, as in { Cafe: 3, Florist: 1 }"));
@@ -4816,7 +5247,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, Shops, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, SignFont, SignInk, Shops, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}

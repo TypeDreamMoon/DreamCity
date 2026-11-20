@@ -653,7 +653,19 @@ namespace DreamCity::Text
 
 	bool FExprCompiler::Bind(const FAstCall& Call, const std::initializer_list<const TCHAR*> Params, TArray<const FAstArg*>& OutBound)
 	{
-		const TArray<const TCHAR*> Names(Params);
+		return Bind(Call, TConstArrayView<const TCHAR*>(Params.begin(), static_cast<int32>(Params.size())), OutBound);
+	}
+
+	int32 FExprCompiler::SlotOf(const TConstArrayView<const TCHAR*> Params, const TCHAR* Name)
+	{
+		const int32 Slot = Params.IndexOfByPredicate([Name](const TCHAR* Each) { return FCString::Strcmp(Each, Name) == 0; });
+		check(Slot != INDEX_NONE);
+		return Slot;
+	}
+
+	bool FExprCompiler::Bind(const FAstCall& Call, const TConstArrayView<const TCHAR*> Params, TArray<const FAstArg*>& OutBound)
+	{
+		const TArray<const TCHAR*> Names(Params.GetData(), Params.Num());
 		OutBound.Init(nullptr, Names.Num());
 		int32 Next = 0;
 		bool bOk = true;

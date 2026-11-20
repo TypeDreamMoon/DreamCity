@@ -81,4 +81,10 @@ public:
 	{
 		return false;
 	}
+
+	/** Taken by a player, or given back (UDreamCityTrafficComponent::TakeVehicle, ReleaseVehicle): while taken, the player
+	 *  drives it as its own settings say, not as the traffic needs it driven. */
+	virtual void SetTaken(const bool bTaken)
+	{
+	}
 };

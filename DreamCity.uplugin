@@ -100,7 +100,15 @@
 			"Enabled": true
 		},
 		{
+			"Name": "Interchange",
+			"Enabled": true
+		},
+		{
 			"Name": "StateTree",
+			"Enabled": true
+		},
+		{
+			"Name": "Niagara",
 			"Enabled": true
 		},
 		{

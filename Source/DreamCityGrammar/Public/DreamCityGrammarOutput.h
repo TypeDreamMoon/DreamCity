@@ -123,6 +123,10 @@ namespace DreamCity::Grammar
 	/** The point a rule marks an advertisement's face with: a picture of the city's adverts tables is shown there, as big as its
 	 *  Size, its brand's words written over it (DreamCity::Adverts), and it is no place to go to. */
 	inline const FName AdTag(TEXT("ad"));
+
+	/** The point a rule marks a light with: at night a light of its own stands there, as the point says it shines
+	 *  (FDreamCityLampLight; UDreamCityNightComponent). */
+	inline const FName LightTag(TEXT("light"));
 }
 
 /**
@@ -138,9 +142,15 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	UPROPERTY()
 	TArray<FName> Tags;
 
-	/** World space: where it stands, X the way it faces, level, and Z up. */
+	/** World space: where it stands, X the way it faces, level, and Z up -- but where bLeans. */
 	UPROPERTY()
 	FTransform Transform;
+
+	/** A sign's or an ad's face whose Facing leans up or down out of its scope's level (Grammar.md, Points): its Transform keeps
+	 *  the lean, X the way the face looks and Z up it -- the world's up as it lies on the face -- and what is written or shown
+	 *  there lies on the face as it leans (DreamCity::Lettering::Stand). False for every other point, which stands level. */
+	UPROPERTY()
+	bool bLeans = false;
 
 	UPROPERTY()
 	FDreamCityId Scope;
@@ -177,6 +187,14 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 
 	UPROPERTY()
 	EDreamCityAdLit Lit = EDreamCityAdLit::None;
+
+	/** A light's (point("light")): how it shines at night. */
+	UPROPERTY()
+	FDreamCityLampLight Light;
+
+	/** The only shape of picture it shows, width to height, where its rule said one; zero for any near its own. */
+	UPROPERTY()
+	FVector2f AdShape = FVector2f::ZeroVector;
 };
 
 /**

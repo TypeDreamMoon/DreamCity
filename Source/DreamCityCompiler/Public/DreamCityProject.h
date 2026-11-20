@@ -138,8 +138,9 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	DreamCity::Words::FAtlas Words;
 
 	/** The materials words of Words are drawn in -- a sign's whose word has a cell, and, where it has any, every ad's picture --
-	 *  sorted: those the city draws in children of its own that read its atlas. */
-	TArray<FString> WordMaterials;
+	 *  each with how bold a word of a file face is drawn in it where it is drawn less bold (DreamCity::Words::BoldenOf), sorted:
+	 *  those the city draws in children of its own that read its atlas. Their children's names are not given yet. */
+	TArray<FDreamCityWordMaterial> WordMaterials;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
@@ -281,11 +282,11 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API TArray<FDreamCityBrand> BrandsOf(const FDreamCityCompiledCity& City);
 	DREAMCITYCOMPILER_API TArray<FDreamCityAdverts> AdvertsOf(const FDreamCityCompiledCity& City, TConstArrayView<FDreamCityBrand> Brands);
 
-	/** The words a built city's signs and ads write -- its lots' signs and ads, its streets' and its open ground's ads -- laid out
+	/** The words a built city's signs and ads write -- its lots' signs and ads, its streets' and its open ground's too -- laid out
 	 *  in its atlas of words (DreamCity::Words::Lay), not yet drawn, those along a line shaped as the engine writes them, on the
 	 *  game thread (DreamCity::Lettering::ShapeWithEngine; FAtlas::Shaped), whether the atlas holds them or not; and, in
 	 *  OutMaterials, what they are drawn in (FDreamCityBuiltCity::WordMaterials). */
-	DREAMCITYCOMPILER_API DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials = nullptr);
+	DREAMCITYCOMPILER_API DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FDreamCityWordMaterial>* OutMaterials = nullptr);
 
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as

@@ -8,7 +8,8 @@ planarize with the roads around them.
 ## Identities count from the block's anchor
 
 The anchor is the block's corner node with the smallest identity; the axis is the direction of the smallest
-boundary parent edge leaving it. Fills number what they make from there -- grid lines, lattice points -- so a
+boundary parent edge leaving it -- toward its next junction where a hand bent that road or moved a junction of it
+(`FDreamCityParentEdge::bHeld`, `Overrides.md`), not along the first stretch the hand gave it. Fills number what they make from there -- grid lines, lattice points -- so a
 block keeps its fill's identities while its boundary keeps its parent edges, however its corners move. Random
 values (jitter, merges, drops) are drawn after identities are assigned, from streams seeded by them.
 
@@ -33,7 +34,9 @@ Two families of straight streets at right angles, `Cell` apart, turned `Turn` fr
 that is not fixed of each block before the fill runs, `follow()` among it (`City.md`), so the fill itself always gets
 an angle. Where the city gives no `Turn`, the grid runs square to the block's main road: of the directions the
 stretches of the block's roads run in, the one most of its frontage runs along or square to -- each stretch by its length
-and its width, street line to street line, a way on foot by nothing -- when the axis runs more than 15 degrees off it;
+and its width, street line to street line, a way on foot by nothing, a road a hand bent or moved a junction of by its
+chord from junction to junction, so the bend does not turn the grid off the roads it met square -- when the axis runs
+more than 15 degrees off it;
 nearer, the axis decides, as it always has. A block on an avenue with a slanting road at its back gets streets that meet
 the avenue square, not ones that run off the slant and cut it into triangles.
 
@@ -59,20 +62,20 @@ up to `Jitter` of half the spacing, cut to the block.
 - A patch is `H(District, district, "patch", face, i, j)` from its lattice position, with a seed of its own.
 - A road runs along every border two patches share: `H(Edge, district, "patchwork", face, smaller patch,
   larger patch, piece)`. Borders shorter than `MinRoad` spacings are left out.
-- `Room = true` keeps the room a road of the fill needs beside the block's own -- its widest road's half width and
-  sidewalk and the fill's class's (`Frame.Room`) -- clear of the patches' corners; it is off unless said, and off every
-  border is laid as drawn, to the bit as it always was
-  (`DreamCity.Fills.APatchworkThatKeepsNoRoomIsDrawnAsItWas`). Turn it on where a corner of three patches falls within
-  that room of a road the patchwork lies along: there the border that would run on to the road is shorter than
-  `MinRoad`, and left out, or meets it in a bend, the other two's face lying on the road -- roads lying on each other
-  (`DCT5209`, Roads.md) -- or a border runs along the road inside that room, and a patch's grid lays streets in the
-  strip between. With it on, a border ending at such a corner is carried on, the way it runs, to the block's road, each
-  meeting it apart -- two that meet it near each other are a junction for junction merging to make one -- and one wholly
-  within that room is left out; `MinRoad` counts a border as carried on. Any other border is laid as it is drawn, to
-  the bit: one that crosses the room keeps where it meets the road. So a block none of whose patches' corners lies
-  within that room of its roads is filled as it was either way
-  (`DreamCity.Fills.APatchworkCarriesABorderOnToTheRoadPastACornerTooNearIt`). The library's island keeps room; a city
-  whose patchwork has no corner by its roads, or that wants its layout as it was, need not.
+- `Room` keeps the room a road of the fill needs beside the block's own -- its widest road's half width and
+  sidewalk and the fill's class's (`Frame.Room`) -- clear of the patches' corners. It is on unless a city says
+  `Room = false` (`DreamCity.City.Dct.APatchworkKeepsRoomByItsRoadsUnlessItSaysNot`); off, every border is laid as drawn,
+  to the bit as it was before a patchwork could keep room (`DreamCity.Fills.APatchworkThatKeepsNoRoomIsDrawnAsItWas`).
+  Without it, where a corner of three patches falls within that room of a road the patchwork lies along, the border that
+  would run on to the road is shorter than `MinRoad`, and left out, or meets it in a bend, the other two's face lying on
+  the road -- roads lying on each other (`DCT5209`, Roads.md) -- or a border runs along the road inside that room, and a
+  patch's grid lays streets in the strip between. With it, a border ending at such a corner is carried on, the way it
+  runs, to the block's road, each meeting it apart -- two that meet it near each other are a junction for junction
+  merging to make one -- and one wholly within that room is left out; `MinRoad` counts a border as carried on. Any other
+  border is laid as it is drawn, to the bit: one that crosses the room keeps where it meets the road. So a block none of
+  whose patches' corners lies within that room of its roads is filled as it was either way
+  (`DreamCity.Fills.APatchworkCarriesABorderOnToTheRoadPastACornerTooNearIt`), and a city that wants its layout as it
+  was before says `Room = false`.
 - Which patch a later block belongs to is the patch whose site is nearest it.
 
 ## Organic -- `FillOrganic`
@@ -83,6 +86,17 @@ lattice positions, earlier row first. `Drop` is the chance a border carries no l
 blocks. Short lanes are kept: junction merging turns their two ends into one crossing. Identities are promised only while
 the parameters and the block stay as they are: another spacing or jitter draws other lanes, and what hands changed on the
 lots follows the lots that stand where theirs stood (`Overrides.md`).
+
+Its lanes keep the room a lane needs beside the block's roads (`Frame.Room`), whoever laid them -- drawn by hand, a
+patchwork's border -- as a patchwork's borders do (Patchwork, above), and more strictly, the cells jittered so hard and the
+draw dropping lanes. No lane runs to a corner of three cells within that room: a lane to one is carried on to the road the
+way it runs, meeting it as far from the block's corner as the room where that lies nearer -- a few metres beside it, two
+junctions would lie on each other. A lane that would meet the road within 30 degrees of it would run beside it, and is left
+out; so is one wholly within the room, and a chord from road to road across a corner of the block that runs no metre
+outside it. A lane
+that comes to no such corner, nor runs so near the road, is laid as drawn, to the bit
+(`DreamCity.Fills.OrganicLanesKeepTheRoomTheyNeedBesideTheBlocksRoads`,
+`DreamCity.City.AnOldTownsLanesKeepTheRoomTheyNeedBesideItsAvenues`). The rule has no parameter.
 
 ## Fields -- `FillFields`
 
@@ -147,9 +161,19 @@ mouth on the street.
 - The runs are tried quietest first -- the road along each reaching least out from its middle, half its width and its
   sidewalk (`FDreamCityFillFrame::Streets`) -- then longest, then by k. A run along the city's boundary, water, a wall or
   a way for people on foot alone has no lane leave it.
-- Along a run a lane keeps the room a road of the fill needs beside the block's from each end, and a run longer than
-  `Span` takes several, `Depth` apart; one shorter than `MinSpan` takes none. Each lane's stretch along the road is
-  `Depth` in from its middle, its legs turning into it on `Radius`; its legs end on the road, where they cross it.
+- Along a run a lane keeps the room a road of the fill needs beside the block's from each end and 2 m more -- or, where
+  more, what the junction at that corner asks of the road and what one where a lane meets it would, as the streets shape
+  junctions (`DreamCity::JunctionNeed`; `FDreamCityFillStreet::StartKeep`, `EndKeep`), so a leg is never merged into the
+  corner and its lane dragged across it (`DreamCity.Fills.Loop.ALanesLegsKeepFromACornerWhatItsJunctionAndTheirsAsk`),
+  and a straight between the two besides: past each one's crossing the gap its stop line stands back from it, where the
+  paint begins (`FDreamCityRoadSurfaceInput::MarkingGap`, 1 m), so the road between them is never all junction and the
+  two never overlap on it (DCT5201; `DreamCity.Fills.Loop.ALanesLegsLeaveAStraightToEachJunctionOnTheirRoad`). A junction
+  on the road between a run's corners -- a T whose third road leaves on the road's far side, as where a grid's line is
+  merged away -- is kept from the same way, each way along the road: a leg that would stand nearer it is drawn back to the
+  edge of what it keeps, toward the lane's other leg, and a lane left shorter than `MinSpan` is not laid; else the leg is
+  merged into it and the road there dragged askew
+  (`DreamCity.Fills.Loop.ALanesLegsKeepOffAJunctionAlongTheirRoadAsOffACorner`). A run longer than `Span` takes several,
+  `Depth` apart; one shorter than `MinSpan` takes none. Each lane's stretch along the road is `Depth` in from its middle, its legs turning into it on `Radius`; its legs end on the road, where they cross it.
 - A lane is laid where all of it lies in the block, clear of its holes and obstacles, as far from its edge as a road of
   the fill needs wherever it is deeper in than that -- and no nearer any other edge than its own road where it is not,
   so a leg by a sharp corner does not run along the road beside -- and clear of every lane laid before it. Else it is
@@ -192,8 +216,26 @@ A fill knows the block's roads only as the centrelines round it: not the width o
 on it. Where its streets cross the outline at whatever angle the grid's turn gives them, run along a curved road the
 outline bends away from, or stop where a short border was dropped, it and the layout put them right.
 
+A grid leaves out a stretch between two crossings that runs along one of the block's own roads within the room the two need
+side by side (`FDreamCityFillFrame::Room`) -- its middle there, running within 30 degrees of the way the road runs -- where it
+would lie on that road: a street only its middle keeps clear of by its `MinGap` no longer keeps the stretch that runs on beside
+the road, and a stretch crossing the room to the road is laid as ever
+(`DreamCity.Fills.AGridLeavesOutAStreetRunningAlongTheBlocksRoadWithinTheRoomItNeeds`). Its middle need not be there: a
+grid turned a few degrees off the block's roads -- its turn, or the block's axis, a little off the road -- runs the street
+through its anchor out of a corner of the block along a road, and others in to a road at that slant, each lying beside the
+road for the room over the sine of the slant, on the road and on the junction at its corner, though clear of it in the
+middle. A stretch a metre or more of which, as it lies each half metre, runs beside the road nearest it -- nearer than that
+road's reach and the fill's own (`FDreamCityFillStreet::Reach`, `FDreamCityFillFrame::Reach`), within 30 degrees of it -- is
+left out as well; the boundary, water, walls and ways on foot are no roads to it
+(`DreamCity.Fills.AGridLeavesOutAStreetRunningIntoTheRoomAlongTheBlocksRoadThoughItsMiddleIsClear`). Laid, such a street
+met the next road a metre from the corner's junction, and the layout parted the two by taking out the piece of the block's
+road between them, and with it what of that road was then a dead end. The street then ends where another crosses it, as one a merge leaves
+out does.
+
 A grid leaves out a stretch between two crossings that runs alongside an obstacle, or crosses a street beside one, nearer
-than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots. A
+than half its spacing: the street along the obstacle is the street nearest it, and the land between them takes lots --
+an obstacle in the block or one cutting into its edge, which leaves it one ring as a block with nothing in it is
+(`DreamCity.Fills.Obstacles.AGridKeepsOffAGroundCuttingIntoItsBlocksEdgeAsOffOneInIt`). A
 raised road high enough to pass under (5.7 m and more over the ground) is no obstacle: the grid's streets cross under it,
 but one that would run along it -- within 45 degrees of it, square to a stretch of its middle -- nearer than half its
 spacing past the ground its class keeps open under it (its deck, sidewalks and `Clearance` either side, and the street's
@@ -218,7 +260,15 @@ fill did; a street along an obstacle, which `MeetObstacles` lays after, is neith
 obstacle's edge with a frontage -- a landmark's ground -- that the fill's roads reach gets a street along all of it, from
 the block's road to the block's road, or all the way round: of the class of the first road reaching it by identity,
 `H(Edge, district, "frontage", face, obstacle, first road)`. The block it closes round the landmark is its ground, open for
-the lots across the street to face. A road reaching an obstacle with none -- a ramp's strip, a way on foot -- is taken back
+the lots across the street to face. Beside such a stretch the fill's other roads keep off that street as two of its roads
+keep apart -- twice their own half width and sidewalk (`FDreamCityFillFrame::Reach`) -- unless they cross to it: a run of
+a road that near it, not ending the road on it or on one of the block's roads, is taken out, the whole road where all of it
+lies so, and an end that leaves there is carried on to the stretch the way the road runs, or straight to the stretch's
+nearest point where that way misses it -- a patchwork's border passing a ground's corner ends at the corner. A part after
+the first that a taken run leaves is a road of its own, `H(Edge, district, "beside", road, k)`. A road that comes nowhere so
+near is left as the fill laid it, to the bit, and so is one that crosses that room to the stretch; a stretch no road
+reaches has no street, and nothing is kept off it (`DreamCity.Fills.Obstacles.ARoadRunningBesideTheStreetRoundAGroundIsTakenOutThere`,
+`DreamCity.City.AFillsRoadsKeepOffTheStreetRoundALandmarksGround`). A road reaching an obstacle with none -- a ramp's strip, a way on foot -- is taken back
 to the nearest road that crosses it or ends on it, or left out where none does; and a road that ended on one taken back or
 left out is in turn.
 

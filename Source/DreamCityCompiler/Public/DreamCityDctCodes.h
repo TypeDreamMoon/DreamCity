@@ -60,6 +60,10 @@ namespace DreamCity::DctCodes
 	/** A preset of the city's own, imported from anywhere but the library, named as one of the library's (@dreamcity): the
 	 *  city's own is the one Preset takes, the library's hidden (info). */
 	inline const TCHAR* const PresetHidden = TEXT("DCT2105");
+	/** Words of the city's signs and ads in a file face (DreamCity::Lettering::IsFileFace) that cannot be written: a character
+	 *  the face has no glyph for, no room in the atlas, or an upright word too long for a cell. A file face's words are laid
+	 *  from their cells alone and never as triangles, so each is an error, named. */
+	inline const TCHAR* const WordsUnwritten = TEXT("DCT2106");
 	/** What a rule of play did: the lots it kept open, the cover it found and laid, the pieces it lowered away (info). */
 	inline const TCHAR* const RulePlayed = TEXT("DCT9002");
 
@@ -84,6 +88,9 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const ClaimedLotGone = TEXT("DCT6003");
 	inline const TCHAR* const MovedStationGone = TEXT("DCT6004");
 	inline const TCHAR* const OverrideFollows = TEXT("DCT6005");
+	/** A road or a junction a city's edits name twice: the first edit of it is kept (warning). What applying the edits says --
+	 *  DCT5210 to DCT5212 -- the build says (DreamCityRoadEdits.h). */
+	inline const TCHAR* const EditTwice = TEXT("DCT5213");
 
 	// Settling the dressing.
 	inline const TCHAR* const Settled = TEXT("DCT9001");

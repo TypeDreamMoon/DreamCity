@@ -74,9 +74,22 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
   they are past, squeezing by slowly where there is no room; let whoever came first by where their ways cross; and, near
   the end of a walkway, look round the corner as they will face on the next. Someone to one side of a bending way goes
   round the bend on its mitred side.
+- **Where walkways meet, whoever is nearer goes first.** Near a walk node -- the one they come to, or the one they have just
+  come from -- someone going their way on another walkway that meets there is waited behind only if they are nearer the
+  node along their own walkway, or further past it; as near, the one made first goes first. Ahead as each faces, two coming
+  to a corner from two sides, or one just round it and one coming to it, can each see the other in front of them, and
+  each would wait for the other for good; measured along their walkways, both see the same.
+- **At a crossing's kerb, whoever comes off goes first.** Coming off a crossing, someone goes by those at its kerb waiting
+  to go onto it as by people coming the other way -- squeezing by where the kerb is full -- and never waits behind them,
+  however they stand. Waiting there, someone lets anyone coming off it in their line within 3 m of the kerb off first:
+  they hold at the kerb, to their own side, rather than step on into them; nobody else steps back. Waiting behind those
+  waiting to cross, people coming off would stand on the crossing, keeping it taken for the traffic, and the corner full.
 - **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
   time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
-  comfortably. Otherwise they wait at the kerb, facing the road. A road with no traffic, they cross as they come to it.
+  comfortably, and no vehicle in the junction already is on its way out over it -- a crossing where a road leaves the
+  junction -- however slowly it comes: it is let out first, or kept waiting by a busy crowd it would keep every way
+  through the junction that crosses its own waiting too. Otherwise they wait at the kerb, facing the road. A road with no
+  traffic, they cross as they come to it.
 - **Over a road away from its crossings.** Coming onto a stretch of sidewalk, now and then someone crosses its road
   straight over instead (`JaywalkShare`; the walk graph's ways over the roads, `Traffic.md`): someone going somewhere, where
   that saves them 20 m or more of the way round by a crossing to the sidewalk across it; someone going nowhere in

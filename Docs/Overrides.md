@@ -14,11 +14,12 @@ holds:
 | `FDreamCityLotOverride` | lot | `Grammar`: grow it with another grammar; `Values`: lot.* values over zoning's (`height`); `bDetached`: let it go; `bClaimed`: claim it for a building made by hand; `Outline`: grow it on an outline a hand drew ([Reshaping a lot](#reshaping-a-lot)) |
 | `FDreamCityInstanceOverride` | piece | `Offset`: moved in its own frame; `Mesh`: another mesh; `bHidden`; and `Lot`, the lot it stood on, to say why it went if it goes |
 | `FDreamCityStationOverride` | station | `Share`: where along its line it stands, moved by hand in the viewport ([Transit.md](Transit.md#moving-a-station-by-hand)) |
-| `FDreamCityKeptStreet`, `FDreamCityKeptArea` | small road, block | the small roads the fills laid, kept as they were, and the blocks they were kept with: [Small roads kept](#small-roads-kept) |
+| `FDreamCityKeptStreet`, `FDreamCityKeptArea` | small road, block | the small roads the fills laid, kept as they were by a DreamCity that kept them, and the blocks they were kept with -- read still, made no more: [Small roads kept](#small-roads-kept) |
 
-What hands hold of the layout: a station's place along its line; the small roads a hand kept, and where a hand moved their
-points; and a lot's outline, reshaped. The roads drawn by hand are the level's splines, and a block is where its roads put it:
-moving a road, drawn or kept, is moving the block.
+What hands hold of the layout: a station's place along its line; the small roads an older DreamCity kept; and a lot's outline,
+reshaped. The roads drawn by hand are the level's splines and the text's lines, and a block is where its roads put it: moving a
+road, drawn or kept, is moving the block. What a hand moved of the roads the city lays its `.dct` keeps itself, as edits
+([Roads moved in the text](#roads-moved-in-the-text)).
 
 `DreamCity::Project::BuildCity` grows each overridden lot with its grammar and values; `Bake` hides, swaps or moves
 each overridden piece, the offset applied first, in the piece's own frame, so a piece nudged out of a wall stays nudged
@@ -114,15 +115,18 @@ instead, and the commandlet fails unless told `-DiscardHandEdits`.
 ## Small roads kept
 
 A city's fills lay its small roads anew from each block's outline: move a main road and the grid of a block beside it may
-turn, its lanes laid elsewhere, the buildings on them with them. **Keep Small Roads** on the city actor keeps them as they
-were last baked (`UDreamCityData::FilledStreets`, `FilledAreas`) in its overrides (`KeptStreets`, `KeptAreas`): each small
-road, by identity, its centreline, which fill laid it -- a block's own, or a patch's of a patchwork -- and whether each of
-its ends met its block's outline; and each block filled, as it lay, with its patches. A city baked by a DreamCity from
-before small roads were kept has none of them to keep until it is compiled again, and says so
-(`UDreamCityData::KeepsFills`); one none of whose districts fills its blocks says it has nothing to keep, and no overrides
-are made for it.
+turn, its lanes laid elsewhere, the buildings on them with them. An older DreamCity could keep them as they were last baked
+(`UDreamCityData::FilledStreets`, `FilledAreas`) in the city's overrides (`KeptStreets`, `KeptAreas`) -- **Keep Small Roads**
+on the city actor did, and **Draw Small Roads As Splines** ([Small roads drawn by hand](#small-roads-drawn-by-hand)) kept
+their blocks so -- each small road by identity, its centreline, which fill laid it -- a block's own, or a patch's of a
+patchwork -- and whether each of its ends met its block's outline; and each block filled, as it lay, with its patches. That
+froze those blocks: what the fills would lay there now is not laid, however the roads round them change. Both are retired,
+as is moving a kept road's points in the viewport: a city's roads are moved in its text now, as edits on what it lays
+([Roads moved in the text](#roads-moved-in-the-text)). What an older DreamCity kept is read still, as it was, so the city it
+makes is the city it made; and the city is told so, once, with how many roads and blocks are kept and how to let them go
+(`DCT5214`, a warning; `DreamCity.Layout.KeptStreets.ACityThatKeepsSmallRoadsIsToldOnceTheyAreFrozenAndHowToLetThemGo`).
 
-From then on a block that lies at least half within the kept blocks of its fill is not filled again
+A block that lies at least half within the kept blocks of its fill is not filled again
 (`DreamCity::Kept::IsKept`): it takes the kept roads that lie in it, met to it as it now lies (`DreamCity::Kept::Adapt`).
 Each is cut where it crosses the block's outline or a hole of it more than a centimetre from a point of its own -- a point
 that near the outline lies on it, and is the road's, to the last bit -- a road cut in several keeping its identity for its
@@ -135,23 +139,19 @@ that runs alongside one of them -- a third of it within half a fill's room of it
 
 An end a hand locks (`bStartLocked`, `bEndLocked` on a kept road, in the overrides' Details) stays where it is: where the
 outline moved off it, it is left there and said (`DCT5802`), and nothing joins it to a road nearby. An end nothing meets
-within reach is said too (`DCT5803`). **Replan Small Roads** lets the kept roads go where whatever else is selected in the
-level stands, the box of it in plan, or everywhere with nothing else selected (`DreamCity::Kept::Replan`): every kept block
-the box touches and every kept road wholly in it go, so those blocks are filled again -- round a kept road crossing the box's
-edge, which stays, so the blocks beyond it are left alone -- and the city is compiled again. Let go everywhere, a city fills
-its blocks as if nothing had been kept (`DreamCity.Layout.KeptStreets.KeptBlocksMeetTheirRoadsAsTheyMove`). Where nothing
-moved, a city kept everywhere is the city it was to the last bit, every road and lot
-(`DreamCity.Layout.KeptStreets.KeptOrDrawnWhereNothingMovedTheCityIsTheSameToTheBit`).
+within reach is said too (`DCT5803`). Where nothing moved, a city kept everywhere is the city it was to the last bit, every
+road and lot (`DreamCity.Layout.KeptStreets.KeptOrDrawnWhereNothingMovedTheCityIsTheSameToTheBit`).
+
+**Letting them go** is the way out of them: **Let Kept Small Roads Go** on the city actor lets the kept roads go where
+whatever else is selected in the level stands, the box of it in plan, or everywhere with nothing else selected
+(`DreamCity::Kept::Replan`), in one undoable step: every kept block the box touches and every kept road wholly in it go, so
+those blocks are filled again -- round a kept road crossing the box's edge, which stays, so the blocks beyond it are left
+alone -- and the city is compiled again. Let go everywhere, a city fills its blocks as if nothing had been kept
+(`DreamCity.Layout.KeptStreets.KeptBlocksMeetTheirRoadsAsTheyMove`), and what a hand moves of its roads from then on is an
+edit in its text.
 
 Kept roads are the fills' and nothing else's: a road drawn by hand is the level's, and the grid alleys of a kept block are not
 kept.
-
-**Moving their points.** With a city actor selected, each point of its kept small roads within 500 m of the view is a handle in the
-viewport, 1.5 m over the street there, picked with a click and dragged with the move tool in plan
-(`DreamCityStationHandles.h`). Let go, the point moves in the overrides -- and every point of every kept road that stood where it
-stood, so a junction of them moves whole, its roads with it -- in one undoable step, and the city is made again
-(`DreamCityEditor::MoveKeptPoint`). An end moved stays met to its block where it still lies on the edge of a kept block; one
-moved off it is locked where the hand put it, as `bStartLocked` would.
 
 ## Small roads drawn by hand
 
@@ -165,22 +165,66 @@ unless they lie on another small road drawn or kept; one drawn across several bl
 first point lies in, its pieces in the others `H(Edge, its identity, "drawn", block, k)`. Roads drawn by hand are the
 level's, never a fill's to keep (`DreamCity.Layout.DrawnStreets.TheFillLaysItsRoadsRoundAStreetDrawnByHand`).
 
-**Draw Small Roads As Splines** on the city actor draws the small roads its fills laid, as last baked, as splines in the
-folder `<city>/Streets`, in the blocks the box of whatever else is selected touches -- or everywhere with nothing else
-selected and no more than 500 roads (`DreamCityEditor::DrawSmallRoadsIn`). Each is of its road's class, its points straight
-ones where its fill laid them, and holds in its own identity the road's, the fill that laid it and which of its ends met its
-block's edge (`DreamCity::Kept::DrawnGuid`); a copy of one is a new road, as any copy is. Their blocks are kept in the
-overrides, so their fills lay nothing again, and any of their roads kept there before goes from there; a street along a
-landmark's ground follows the ground and is kept, not drawn. A .dct with no `streets()` reading the folder is given one in
-its network. From then on the splines are shaped, added to and deleted by hand as any spline is, and the city is compiled
-again as for any change to the level (`DreamCity.Editor.SmallRoads.DrawnAsSplinesTheyLeaveTheTownAsItWas`,
-`DreamCity.Layout.DrawnStreets.SmallRoadsDrawnFromTheFillsLeaveTheCityAsItWas`). Without the editor:
+A spline an older DreamCity drew from a small road its fills laid -- **Draw Small Roads As Splines** on the city actor, or
+`-run=DreamCityDrawRoads -Streets`, both retired, drew them into the folder `<city>/Streets` -- holds in its own identity
+the road's, the fill that laid it and which of its ends met its block's edge (`DreamCity::Kept::DrawnGuid`): it is read as
+that road (`DreamCity::Kept::DrawnFrom`), so the blocks and lots that hang off it stay where they were
+(`DreamCity.Layout.DrawnStreets.SmallRoadsDrawnFromTheFillsLeaveTheCityAsItWas`); a copy of one is a new road, as any copy
+is. The blocks it was drawn in were kept with it, in the overrides ([Small roads kept](#small-roads-kept)), and are let go
+as any kept block is. `-Streets` now draws nothing and says so.
 
-    UnrealEditor-Cmd <project> -run=DreamCityDrawRoads -City=<file> -Streets [-Box=x0,y0,x1,y1] [-Write [-Anyway]]
+## Roads moved in the text
 
-draws them the same way, from the city as it builds now rather than as it was last baked, in the box in metres, builds the
-city from the splines and writes only where its lots are the lots it had -- saying, else, which are cut otherwise, and
-writing all the same with `-Anyway`.
+Kept roads freeze their blocks: what the fills would lay there now is not laid. A city's `edits { ... }` (`City.md`) keep
+what a hand moved instead as how it differs from what the city lays, by identity, and the city lays everything as ever and
+applies each edit where what it moves is made (`DreamCityRoadEdits.h`, `FDreamCityDefinition::RoadEdits`), so a change upstream
+-- another cell, another road round the block -- lays the city anew and the edits on it again:
+
+- **A road a fill laid, taken out**, as the fill lays it in its block, before its ends are joined, so the fill's others are
+  joined as if it had not been laid (`DreamCity::RoadEdits::TakeOutRoads`); **or bent**, once they are joined and the fill's
+  roads kept as it laid them (`FDreamCityLayout::Filled`; `BendRoads`): each bend a point `Along` the road as kept from its
+  first point, `Left` of it -- a point of the road's own moved where one stands there, else a point added
+  (`DreamCity::RoadEdits::Bend`) -- that moves the road only between the roads it meets either side of it, which stay where
+  they meet it. Every block a patch or an Infill fills after it is found along the road as bent.
+- **A junction moved**, once the roads are fused and before the pipeline runs, or, one the layout merges from junctions near
+  each other, once it is merged (`DreamCity::RoadEdits::MoveJunctions`): each point of a road at it between it and its next
+  junction moved by as much of the move as it lies near it, along the road as fused. Where a road drawn by hand runs through
+  it, it slides along that road, as near as that road comes to where `By` puts it; where roads drawn by hand meet or end there,
+  it moves only as they are drawn. In a network a patch's or an Infill's blocks are found in, the roads that moved with it are
+  written back as they then run (`MoveJunctionsAndRoads`), so the patch or the Infill lays its roads against them, and every
+  network after is fused from them.
+- **A small road added**, `street`, laid as one `streets()` reads is ([Small roads drawn by hand](#small-roads-drawn-by-hand)).
+
+An edit moves geometry and never an identity: the road keeps its fill's identity, the junction its own, and the blocks and lots
+that hang off them theirs, so overrides on them stay on them; only the blocks the edit reaches are cut again
+(`DreamCity.Layout.RoadEdits.AJunctionMovedStandsWhereItWasPutAndEveryIdentityStays`,
+`DreamCity.Layout.RoadEdits.ABentRoadRunsThroughItsPointsAndIsHeld`). A road an edit bends, and every road at a junction one moves,
+is held (`FDreamCityParentEdge::bHeld`): the pipeline leaves it as it leaves a road drawn by hand -- never out, moved only where
+told `Hand` -- and treats the roads round it as it treats those round one
+(`DreamCity.Layout.RoadEdits.AnEditedRoadIsHeldByThePipeline`). For its block and its junctions it runs from junction to
+junction, not along the stretches the hand gave it: a grid beside a road bent runs as it ran, and the junctions at it are
+merged as they were, so the roads that met there meet there still and an edit of that junction still finds it
+(`DreamCity.Layout.RoadEdits.ARoadBentLeavesTheRoadsAtItsJunctionAsTheyMetAndOneMovedThereTakesThemAll`). An edit that would make a road cross another, leave its block or a
+hole of it, cross itself, or run less than a metre to its next junction is left out and said (`DCT5212`).
+
+An edit whose road or junction the city no longer makes -- an organic, fields or tensor fill laid with other parameters numbers
+its roads anew -- follows the one that stands where its own stood, and says so (`DCT5211`): a road of its fill whose line passes
+within the edits' `Near` (8 m) of where its own's middle stood, running within `Turn` (20 degrees) of the way it ran, the nearest
+that no edit names; a junction that a road a fill laid reaches within `Near` of where its own stood. A road's edit is followed
+in the block where its road stood, a junction's in the network the city is laid out from once its junctions are merged. One
+that follows nothing is said
+(`DCT5210`) and kept: changing the parameters back applies it again
+(`DreamCity.Layout.RoadEdits.AnEditWhoseRoadIsGoneFollowsTheRoadWhereItStoodOrIsSaid`). Edits are applied in the order of their
+identities, so the city they make does not turn on how the text lists them, and a city with none is the city it was to the bit
+(`DreamCity.Layout.RoadEdits.EditsInAnyOrderGiveOneCityAndNoneTheCityAsItWas`).
+
+A tool writes them as a hand would (`DreamCityDctPatch.h`): each edit on a line of its own in the city's `edits`, the block
+made at the city's end with the first and gone with the last, a `//` note after each saying in words what it moves, which
+the tool writes again with it -- every other comment is the hand's, and stays; and a road the text draws with `line(...)`
+moved, a point added or taken out, where its points are written, a point not written as numbers alone left to the hand. Only
+the span changed is written: comments, blank lines and line endings stay as they were
+(`DreamCity.City.DctPatch.APointOfARoadDrawnInTheTextIsMovedWhereItIsWritten`,
+`DreamCity.City.DctPatch.TheEditsAreWrittenEditByEditAndReadBackAsWritten`).
 
 ## Reshaping a lot
 

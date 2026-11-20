@@ -1,10 +1,14 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A wheeled vehicle of the engine's as the traffic's, driven by the traffic's driver with no controller: City Sample's car,
-// where the project has it, goes along its way on its wheels and stays on it; moved along kinematically it does not fall;
-// put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall it is
-// wrecked, its panels bodies of their own, those it hit with loose; put away, it is whole again.
+// where the project has it, goes along its way on its wheels and stays on it, its wheels drawn turning and steering as
+// they do; held, it stands, and backs on its brake only once a player has taken it; moved along kinematically it does not
+// fall; put away it is hidden and collides with nothing. Made of its own panels, it is driven whole, one body; into a wall
+// it is wrecked, its panels bodies of their own, those it hit with loose, its look -- its paint, its lights -- kept on all
+// of them; put away, it is whole again. Asked to make its physics again while the physics step may be running -- told what
+// to be, wrecked, mended, destroyed -- it says so, and before or after the step it says nothing.
 
+#include "AnimationRuntime.h"
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -12,6 +16,7 @@
 #include "Curves/CurveFloat.h"
 #include "DreamCityChaosVehicle.h"
 #include "DreamCityDriving.h"
+#include "DreamCityVehicleLook.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -193,6 +198,122 @@ bool FDreamCityChaosVehicleDriveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehicleHoldTest, "DreamCity.Traffic.Chaos.HeldByTheTrafficItStandsTakenItBacksAsItsOwnSettingsSay",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityChaosVehicleHoldTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	ADreamCityChaosVehicle* Vehicle = CitySampleCar(World.Get(), FTransform(FVector(-10000.0, 0.0, 60.0)));
+	if (!Vehicle)
+	{
+		AddInfo(TEXT("City Sample's cars are not in this project: nothing to drive"));
+		return true;
+	}
+	UChaosWheeledVehicleMovementComponent* Movement = Vehicle->GetWheeledMovement();
+	// Held as the traffic holds a car, the brake on, for Ticks frames: how far it went back from the furthest it got.
+	const auto Hold = [&](const int32 Ticks, double& Back)
+	{
+		FDreamCityDriveInputs Brake;
+		Brake.Brake = 1.0f;
+		double Furthest = Vehicle->GetActorLocation().X;
+		Back = 0.0;
+		for (int32 Tick = 0; Tick < Ticks; ++Tick)
+		{
+			Vehicle->SetDriveInputs(Brake);
+			World.Tick(Frame);
+			Furthest = FMath::Max(Furthest, Vehicle->GetActorLocation().X);
+			Back = FMath::Max(Back, Furthest - Vehicle->GetActorLocation().X);
+		}
+	};
+
+	// Driven east at 8 m/s, then held: it stops and stands, four seconds.
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	DriveEast(World, *Vehicle, 800.0, 60 * 4, [] { return false; });
+	TestTrue(FString::Printf(TEXT("driven, it goes: %.1f m/s"), Movement->GetForwardSpeed() / 100.0), Movement->GetForwardSpeed() > 500.0f);
+	// Rocking back on its springs as it stops, no more.
+	double Back = 0.0;
+	Hold(60 * 4, Back);
+	TestTrue(FString::Printf(TEXT("held by the traffic, it stops and stands: %.0f cm back at most, going %.0f cm/s"), Back, Movement->GetForwardSpeed()),
+		Back < 10.0 && FMath::Abs(Movement->GetForwardSpeed()) < 5.0f);
+
+	// Taken by a player: the brake held at a standstill backs it, as the Chaos vehicle it is has it.
+	const bool bOwn = GetDefault<UChaosWheeledVehicleMovementComponent>()->bReverseAsBrake;
+	Vehicle->SetTaken(true);
+	TestEqual(TEXT("taken, its brake is as its own settings say"), bool(Movement->bReverseAsBrake), bOwn);
+	if (bOwn)
+	{
+		Hold(60 * 2, Back);
+		TestTrue(FString::Printf(TEXT("and held at a standstill it backs, as a player's would: %.0f cm"), Back), Back > 50.0);
+	}
+	Vehicle->SetTaken(false);
+	TestFalse(TEXT("given back, its brake is a brake again"), bool(Movement->bReverseAsBrake));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehicleWheelsTest, "DreamCity.Traffic.Chaos.ItsWheelsAreDrawnAsTheyTurnAndSteer",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityChaosVehicleWheelsTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	ADreamCityChaosVehicle* Vehicle = CitySampleCar(World.Get(), FTransform(FVector(-10000.0, 0.0, 60.0)));
+	if (!Vehicle)
+	{
+		AddInfo(TEXT("City Sample's cars are not in this project: nothing to drive"));
+		return true;
+	}
+	UChaosWheeledVehicleMovementComponent* Movement = Vehicle->GetWheeledMovement();
+	USkeletalMeshComponent* Body = Vehicle->GetMesh();
+	// Its front left wheel's bone, and how it lies as the mesh was made, in the component's frame.
+	const FName Wheel = Movement->WheelSetups[0].BoneName;
+	const FReferenceSkeleton& Skeleton = Body->GetSkeletalMeshAsset()->GetRefSkeleton();
+	const FQuat Made = FAnimationRuntime::GetComponentSpaceTransformRefPose(Skeleton, Skeleton.FindBoneIndex(Wheel)).GetRotation();
+	// As Chaos has the wheel -- turned, steered -- the bone over how it was made.
+	const auto Had = [&]
+	{
+		const UChaosVehicleWheel* Chaos = Movement->Wheels[0];
+		return FQuat(FRotator(Chaos->GetRotationAngle(), Chaos->GetSteerAngle(), 0.0f)) * Made;
+	};
+	const auto Apart = [](const FQuat& A, const FQuat& B)
+	{
+		return FMath::RadiansToDegrees(A.AngularDistance(B));
+	};
+
+	// Driven ahead and to the left by the traffic's throttle and steering.
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	FDreamCityDriveInputs Turning;
+	Turning.Throttle = 0.6f;
+	Turning.Steering = -0.6f;
+	for (int32 Tick = 0; Tick < 120; ++Tick)
+	{
+		Vehicle->SetDriveInputs(Turning);
+		World.Tick(Frame);
+	}
+	// Each frame for a sixth of a second its bone drawn as the wheel was, this frame or the one before: whichever of the
+	// two, the mesh or the wheels, comes first in a frame.
+	double Worst = 0.0;
+	double Farthest = 0.0;
+	FQuat Before = Had();
+	const FQuat First = Body->GetBoneQuaternion(Wheel, EBoneSpaces::ComponentSpace);
+	for (int32 Tick = 0; Tick < 10; ++Tick)
+	{
+		Vehicle->SetDriveInputs(Turning);
+		World.Tick(Frame);
+		const FQuat Drawn = Body->GetBoneQuaternion(Wheel, EBoneSpaces::ComponentSpace);
+		const FQuat Now = Had();
+		Worst = FMath::Max(Worst, FMath::Min(Apart(Drawn, Now), Apart(Drawn, Before)));
+		Farthest = FMath::Max(Farthest, Apart(Drawn, First));
+		Before = Now;
+	}
+	const UChaosVehicleWheel* Front = Movement->Wheels[0];
+	TestTrue(FString::Printf(TEXT("going at %.1f m/s, its front wheel steered %.1f degrees"), Vehicle->GetVelocity().Size() / 100.0, Front->GetSteerAngle()),
+		Vehicle->GetVelocity().Size() > 200.0 && FMath::Abs(Front->GetSteerAngle()) > 10.0f);
+	TestTrue(FString::Printf(TEXT("its wheel's bone drawn as the wheel is, turned and steered: %.2f degrees off at worst"), Worst), Worst < 1.5);
+	TestTrue(FString::Printf(TEXT("and turning as it goes: %.0f degrees in a sixth of a second"), Farthest), Farthest > 10.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehiclePanelsTest, "DreamCity.Traffic.Chaos.ACarOfPanelsIsDrivenWholeAndComesApartWhenWrecked",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -208,6 +329,23 @@ bool FDreamCityChaosVehiclePanelsTest::RunTest(const FString& Parameters)
 	USkeletalMeshComponent* Body = Vehicle->GetMesh();
 	const int32 Panels = Vehicle->Panels->SkeletalBodySetups.Num();
 	TestTrue(FString::Printf(TEXT("made of %d panels, it is one body of them all"), Panels), Vehicle->GetWhole() && Body->Bodies.Num() == 1 && Panels > 10);
+	// Painted as the traffic paints it: its body and its exterior carry the look.
+	DreamCity::Traffic::FDreamCityVehicleLook Look;
+	Look.Paint = FLinearColor(0.6f, 0.1f, 0.1f);
+	Look.Metallic = 0.5f;
+	Look.Roughness = 0.3f;
+	Look.Random = 0.25f;
+	Look.Flags = DreamCity::Traffic::VehicleFlags::Painted | DreamCity::Traffic::VehicleFlags::FrontPosition | DreamCity::Traffic::VehicleFlags::RearPosition;
+	DreamCity::Traffic::ApplyVehicleLook(*Vehicle, Look);
+	const auto Carried = [Vehicle, &Look]()
+	{
+		const auto Carries = [&Look](const UPrimitiveComponent* Component)
+		{
+			return Component && DreamCity::Traffic::FDreamCityVehicleLook::FromFloats(Component->GetCustomPrimitiveData().Data) == Look;
+		};
+		return Carries(Vehicle->GetMesh()) && Carries(Vehicle->Exterior);
+	};
+	TestTrue(TEXT("its body and its exterior carry its look"), Carried());
 
 	// Driven east at 10 m/s, it goes along its way whole.
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
@@ -240,11 +378,58 @@ bool FDreamCityChaosVehiclePanelsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("into a wall at %.1f m/s, it is wrecked"), Struck / 100.0), Vehicle->IsWrecked());
 	TestEqual(TEXT("its panels each a body of its own"), Body->Bodies.Num(), Panels);
 	TestTrue(FString::Printf(TEXT("those it hit with loose: %d"), Loose), Loose > 0 && Loose < Body->Constraints.Num());
+	TestTrue(TEXT("its look kept, its loose panels' with it: the same components"), Carried());
 
 	// Put away, whole again.
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
 	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Kinematic, FVector::ZeroVector);
 	TestTrue(TEXT("put away, it is whole again"), !Vehicle->IsWrecked() && Body->Bodies.Num() == 1 && Body->GetPhysicsAsset() == Vehicle->GetWhole());
+	TestTrue(TEXT("its look still on it"), Carried());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehicleStepTest, "DreamCity.Traffic.Chaos.AskedToBeMadeAgainWhileThePhysicsStepMayRunItSaysSo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityChaosVehicleStepTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	ADreamCityChaosVehicle* Vehicle = CitySampleCar(World.Get(), FTransform(FVector(-10000.0, 0.0, 60.0)), /*bPanels*/ true);
+	if (!Vehicle)
+	{
+		AddInfo(TEXT("City Sample's cars are not in this project: nothing to drive"));
+		return true;
+	}
+	// The world as if ticking a group, its physics scene not stepping -- nothing ticks it here, so nothing runs beside what
+	// is asked: told to be a body, wrecked, mended.
+	UWorld& Played = World.Get();
+	const auto Ask = [&](const bool bInTick, const ETickingGroup Group, TFunctionRef<void()> What)
+	{
+		Played.bInTick = bInTick;
+		Played.TickGroup = Group;
+		What();
+		Played.bInTick = false;
+		Played.TickGroup = TG_PrePhysics;
+	};
+	const auto MadeAgain = [Vehicle]
+	{
+		Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+		Vehicle->Wreck(Vehicle->GetActorLocation(), 0.0f);
+		Vehicle->Mend();
+	};
+	// Each time it is asked as the world ticks a group beside the step, and only then: the error found other than these
+	// seven times fails the test.
+	AddExpectedError(TEXT("while the physics step may be running"), EAutomationExpectedErrorFlags::Contains, 7);
+	// Outside the world's tick; in it before the step, and after -- once the step is done, in EndPhysics, hits are told.
+	Ask(false, TG_PrePhysics, MadeAgain);
+	Ask(true, TG_PrePhysics, MadeAgain);
+	Ask(true, TG_EndPhysics, MadeAgain);
+	Ask(true, TG_PostPhysics, MadeAgain);
+	// Beside the step: three times each.
+	Ask(true, TG_StartPhysics, MadeAgain);
+	Ask(true, TG_DuringPhysics, MadeAgain);
+	// And destroyed.
+	Ask(true, TG_DuringPhysics, [Vehicle] { Vehicle->Destroy(); });
 	return true;
 }
 

@@ -10,6 +10,7 @@
 #include "DreamCityDoors.h"
 #include "DreamCityEnvironment.h"
 #include "DreamCityGrammarIR.h"
+#include "DreamCityGroundLeaves.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
 #include "DreamCityNightLight.h"
@@ -19,6 +20,7 @@
 #include "DreamCityTransit.h"
 #include "DreamCityWords.h"
 #include "DreamCityYards.h"
+#include "Serialization/BulkData.h"
 #include "UObject/SoftObjectPath.h"
 #include "DreamCityData.generated.h"
 
@@ -378,12 +380,30 @@ struct DREAMCITYELEMENTS_API FDreamCitySignWords
 
 	UPROPERTY()
 	TArray<FString> Words;
+
+	/** The face its signs of no brand are written in, as written (SignFont); empty for the default face, or the city's. */
+	UPROPERTY()
+	FString Font;
+
+	/** Whether it gives those signs' words a colour (SignInk), and the colour, sRGB. */
+	UPROPERTY()
+	bool bInk = false;
+
+	UPROPERTY()
+	FColor Ink = FColor::White;
 };
 
 namespace DreamCity
 {
 	/** The words the signs of a lot are written with: its district's where SignWords gives some, else the city's. */
 	DREAMCITYELEMENTS_API TConstArrayView<FString> SignWordsFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
+
+	/** The face the signs of a lot that are of no brand are written in: its district's where SignFont gives one, else the
+	 *  city's, else the default face (DreamCity::Lettering::DefaultFont). */
+	DREAMCITYELEMENTS_API FString SignFontFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
+
+	/** The colour those signs' words are given: its district's where SignInk gives one, else the city's, else none. */
+	DREAMCITYELEMENTS_API TOptional<FColor> SignInkFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
 }
 
 /**
@@ -583,6 +603,11 @@ namespace DreamCity::PointTags
 	inline const FName Wire(TEXT("wire"));
 	/** A street light's lamp: where light falls from at night (UDreamCityNightComponent). */
 	inline const FName Light(TEXT("light"));
+
+	/** A tree, at its root: where its leaves fall from in their season (UDreamCityLeavesComponent), the point's other tag its
+	 *  kind (DreamCity::Season::Looks) and its Size its crown's width and height, cm. The bake marks every piece of a mesh a
+	 *  slot tagged "tree" draws. */
+	inline const FName Tree(TEXT("tree"));
 	/** A traffic signal's head, which a street or corner profile marks where its lamps stand (DreamCitySignalLamps.h). */
 	inline const FName Signal(TEXT("signal"));
 	/** A screen's face, point("screen", Size = (w, h)): where a game may draw a live picture over the screen the kit draws,
@@ -667,10 +692,26 @@ struct DREAMCITYELEMENTS_API FDreamCityPoint
 	UPROPERTY()
 	bool bMade = false;
 
+	/** A light's (PointTags::Light): how it shines at night, as its point(...) said -- unsaid, as the night's street lights. */
+	UPROPERTY()
+	FDreamCityLampLight Light;
+
 	bool HasTag(const FName Tag) const
 	{
 		return Tags.Contains(Tag);
 	}
+};
+
+/** One cell's map of where the ground's fallen leaves lie and how high it is there (DreamCityGroundLeaves.h), kept with the city
+ *  apart from the rest of it: its pixels read only when asked for. */
+struct FDreamCityGroundLeavesCell
+{
+	FIntPoint Cell = FIntPoint::ZeroValue;
+	float Base = 0.0f;
+	float Step = 1.0f;
+
+	/** FDreamCityGroundLeavesMap::Encode's bytes, kept out of the city's own. */
+	FByteBulkData Bytes;
 };
 
 UCLASS(BlueprintType)
@@ -851,10 +892,32 @@ public:
 	UPROPERTY()
 	int32 Revision = 0;
 
+	/** The data version it was made at: written as it is baked; for an asset saved before it was kept, the version that saved
+	 *  it, as it is read (NoteRead). Kept as it is saved again -- by the cook too, which saves every package at its own
+	 *  version -- so a packaged game knows what an older city lacks (MadeVersion). 0, never read nor baked. */
+	UPROPERTY()
+	int32 MadeAt = 0;
+
 	/** What the city is to what grows and lies round it: where it has built, how far from that and from its edge a place is,
 	 *  and the ground it draws (DreamCityEnvironment.h). */
 	UPROPERTY()
 	FDreamCityEnvironment Environment;
+
+	/** Where its ground's fallen leaves lie near the camera and how high the ground is there, a map a cell where any gather, by
+	 *  cell (DreamCityGroundLeaves.h): what its leaves' particles lie on, each read only when asked for. None for a city baked
+	 *  before them. */
+	TIndirectArray<FDreamCityGroundLeavesCell> GroundLeaves;
+
+	/** Keeps Maps as the city's ground's, each apart from the rest of it. */
+	void SetGroundLeaves(TConstArrayView<FDreamCityGroundLeavesMap> Maps);
+
+	/** A cell's map's record, its pixels not read; none where the city has none for it. */
+	const FDreamCityGroundLeavesCell* FindGroundLeaves(const FIntPoint& Cell) const;
+
+	/** A cell's map, read now; false where the city has none for it. */
+	bool ReadGroundLeaves(const FIntPoint& Cell, FDreamCityGroundLeavesMap& Out);
+
+	virtual void Serialize(FArchive& Ar) override;
 
 	/** The city's environment at a place: how built it is, how far from what is built and from the city's edge, the ground
 	 *  the city draws there. Nothing built, and far, where the city was baked with none. */
@@ -923,11 +986,15 @@ public:
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionToGrow() const;
 
-	/** The data version what it holds was made at: the one it was saved at while it is as it was read, this build's once
-	 *  it is baked again or when it was never read from a package; and the one this build writes. An asset made at an
-	 *  older one lacks what later versions added, and a bake brings it up to date. */
+	/** The data version what it holds was made at: MadeAt while it is as it was read, this build's once it is baked again or
+	 *  when it was never read from a package; and the one this build writes. An asset made at an older one lacks what later
+	 *  versions added, and a bake brings it up to date. */
 	int32 MadeVersion() const;
 	static int32 LatestVersion();
+
+	/** Read from a package saved at data version SavedAt (PostLoad): as it is now, it was read; made at SavedAt where it
+	 *  does not say what it was made at. */
+	void NoteRead(int32 SavedAt);
 
 	/** Whether it was made by a DreamCity that keeps what its fills laid (FilledStreets): one saved before has none to
 	 *  keep, whatever its fills laid, until it is baked again. */
@@ -952,6 +1019,9 @@ public:
 #endif
 
 private:
+	/** Where each cell's map is in GroundLeaves. */
+	TMap<FIntPoint, int32> GroundLeavesAt;
+
 	mutable TSharedPtr<const FDreamCityExpansion> ExpansionSnapshot;
 	mutable int32 ExpansionSnapshotRevision = INDEX_NONE;
 

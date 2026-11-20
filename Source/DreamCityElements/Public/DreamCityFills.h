@@ -59,6 +59,12 @@ struct FDreamCityFillStreet
 	/** How far it reaches out from its middle -- its half width and its sidewalk -- cm: the narrower, the quieter. Negative
 	 *  for an edge no lane leaves by: the city's boundary, water, a wall, a way for people on foot alone. */
 	double Reach = 0;
+
+	/** How far along it from its first point and from its last a road of the fill meeting it keeps from the junction there,
+	 *  cm: what that junction asks of it and what one where the fill's road meets it would (DreamCity::JunctionNeed), so the
+	 *  two are not merged into one, and the straight the road keeps between them. Negative where the caller does not say. */
+	double StartKeep = -1;
+	double EndKeep = -1;
 };
 
 /** Where a fill counts from. */
@@ -88,6 +94,11 @@ struct FDreamCityFillFrame
 	 *  narrower than this between the block's roads and what the fill keeps clear of holds no road, and is kept clear
 	 *  with it, so the street along an obstacle there runs on to the block's road instead. */
 	double Room = 0;
+
+	/** How far a road of the fill reaches out from its middle -- its half width and sidewalk -- cm. A street laid along an
+	 *  obstacle is of the fill's class, so the fill's other roads keep twice this off its middle where they run beside it
+	 *  (DreamCity::MeetObstacles). None, and they are left as the fill laid them. */
+	double Reach = 0;
 
 	/** The block's anchor node and the direction of its axis. */
 	FVector2D Anchor = FVector2D::ZeroVector;
@@ -125,6 +136,9 @@ struct FDreamCityFillRoad
 
 	/** Drawn by hand, a spline the city reads as a small road (DreamCityKeptStreets.h): the level's, so never kept. */
 	bool bDrawn = false;
+
+	/** Bent by a hand (DreamCityRoadEdits.h): the pipeline holds it as it holds a road drawn by hand. */
+	bool bHeld = false;
 };
 
 /** A grid: two families of straight streets crossing at right angles. */
@@ -189,8 +203,9 @@ struct FDreamCityPatchworkSettings
 
 	/** Keep the room a road of the fill needs beside the block's own (FDreamCityFillFrame::Room) clear of the patches'
 	 *  corners: a border ending at a corner of three patches within it is carried on to the block's road, and one wholly
-	 *  within it left out (Docs/Fills.md, Patchwork). Off, every border is laid as drawn, as it always was. */
-	bool bRoom = false;
+	 *  within it left out (Docs/Fills.md, Patchwork). On unless a city says Room = false; off, every border is laid as
+	 *  drawn, as it was before the patchwork could keep room. */
+	bool bRoom = true;
 
 	/** Class of the border roads. */
 	FName Class;
@@ -367,7 +382,12 @@ DREAMCITYELEMENTS_API FDreamCityFillResult FillFields(const FDreamCityFillFrame&
  * Lanes in a U. The block's outline is taken as straight runs, k counted from the corner at or after the one nearest its
  * anchor -- a corner turns more than 15 degrees, and a run bending more than 1.5 m off its chord is parted there too --
  * and the runs are tried quietest first (the road along each reaching least out from its middle, FDreamCityFillFrame::
- * Streets), then longest, then by k. Along a run, the lanes keep the room a road of the fill needs from its ends; each is
+ * Streets), then longest, then by k. Along a run, the lanes keep the room a road of the fill needs from its ends and 2 m
+ * more -- or, where the road there says what the junction at that end and one of a lane would ask of it and a straight
+ * between them (FDreamCityFillStreet::StartKeep, EndKeep), that, if it is more: so neither is merged into the other, and the
+ * lane dragged to the corner, nor the two overlap on the road between them. Its legs keep the same, each way, from a
+ * junction where the road ends between the run's corners: one that would stand nearer is drawn back to the edge of what is
+ * kept, toward the other leg, and a lane left shorter than MinSpan is not laid. Each is
  * H(Edge, district, "loop", face, k, i), i counted along the run. A lane is laid where all of it lies in the block, clear
  * of its holes and obstacles, as far from its edge as a road of the fill needs wherever it is deeper in than that and no
  * nearer any other edge than its own road where it is not, and clear of every lane laid before it; else shallower, and
@@ -383,7 +403,8 @@ namespace DreamCity
 	/**
 	 * The frame a fill counts from in a block: the block's outer outline and its other rings, its anchor -- the node on
 	 * its boundary with the smallest identity -- and its axis, the direction a boundary road leaves the anchor in, the
-	 * road with the smallest parent edge identity among those that do; and its roads, as wide as each reaches. The seed is
+	 * road with the smallest parent edge identity among those that do -- toward its next junction where a hand bent it or
+	 * moved a junction of it (FDreamCityParentEdge::bHeld); and its roads, as wide as each reaches. The seed is
 	 * H(seed, district seed, block). It keeps clear of nothing: what the block holds is the caller's to add
 	 * (FDreamCityFillFrame::Obstacles).
 	 */

@@ -71,4 +71,6 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const InTheWalk = TEXT("DCG5070");
 	/** What is left clear across a walk() is narrower than its Min. */
 	inline const TCHAR* const WalkTooNarrow = TEXT("DCG5071");
+	/** Two ads of an adverts table whose texts are known to a localization by one key: of one brand, neither given an Id. */
+	inline const TCHAR* const AdTextKeyShared = TEXT("DCG5072");
 }

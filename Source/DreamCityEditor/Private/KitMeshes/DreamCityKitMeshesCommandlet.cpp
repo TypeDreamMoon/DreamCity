@@ -2,14 +2,17 @@
 
 #include "KitMeshes/DreamCityKitMeshesCommandlet.h"
 
+#include "DreamCityKitSolids.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
+#include "DreamCityVehicleLook.h"
 #include "DreamCityWalkBake.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "KitMeshes/DreamCityKitMaterials.h"
 #include "KitMeshes/DreamCityKitPieces.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialFunction.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/PackageName.h"
@@ -46,6 +49,28 @@ namespace DreamCityKitMeshesCommandletPrivate
 		return Package;
 	}
 
+	/** The identities of the inputs and outputs of the function saved at Path, none where there is none: the one thing read of
+	 *  what is on disk, so a material that calls the function still finds them once it is made again (KeepIds). */
+	FFunctionIds IdsOnDisk(const FString& Path)
+	{
+		if (!FPackageName::DoesPackageExist(Path))
+		{
+			return FFunctionIds();
+		}
+		const UMaterialFunction* Old = LoadObject<UMaterialFunction>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path)));
+		return Old ? IdsOf(*Old) : FFunctionIds();
+	}
+
+	/** A function made again, given the identities its inputs and outputs had. */
+	UMaterialFunction* Kept(UMaterialFunction* Function, const TMap<FString, FFunctionIds>& Ids, const TCHAR* Path)
+	{
+		if (Function && Ids.Contains(Path))
+		{
+			KeepIds(*Function, Ids[Path]);
+		}
+		return Function;
+	}
+
 	bool Save(UObject* Asset)
 	{
 		UPackage* Package = Asset->GetOutermost();
@@ -61,8 +86,8 @@ namespace DreamCityKitMeshesCommandletPrivate
 
 	/**
 	 * A piece made into a static mesh: Nanite, which turns the faces of a mirrored instance back out where an instanced
-	 * mesh without it would draw them inside out, and a box to collide with -- but a decal, which Nanite cannot draw and
-	 * nothing collides with.
+	 * mesh without it would draw them inside out, and boxes to collide with, storey by storey (SolidsOf) -- but a decal,
+	 * which Nanite cannot draw and nothing collides with.
 	 */
 	UStaticMesh* CreateMesh(const FKitPiece& Piece, const TMap<ESurface, UMaterialInterface*>& Materials, int32& OutTriangles)
 	{
@@ -70,13 +95,7 @@ namespace DreamCityKitMeshesCommandletPrivate
 		Piece.Build(Builder);
 		OutTriangles = Builder.NumTriangles();
 		FMeshDescription Description = Builder.MakeMeshDescription();
-
-		FBox Bounds(ForceInit);
-		const TVertexAttributesConstRef<FVector3f> Positions = FStaticMeshConstAttributes(Description).GetVertexPositions();
-		for (const FVertexID Vertex : Description.Vertices().GetElementIDs())
-		{
-			Bounds += FVector(Positions[Vertex]);
-		}
+		const TArray<FBox> Solids = SolidsOf(Description);
 
 		const FString Path = Piece.MeshPath();
 		UStaticMesh* Mesh = NewObject<UStaticMesh>(PackageFor(Path), FName(FPackageName::GetShortName(Path)), RF_Public | RF_Standalone);
@@ -118,12 +137,7 @@ namespace DreamCityKitMeshesCommandletPrivate
 		}
 
 		Mesh->CreateBodySetup();
-		UBodySetup* Body = Mesh->GetBodySetup();
-		Body->CollisionTraceFlag = CTF_UseSimpleAsComplex;
-		const FVector Extent = Bounds.GetSize();
-		FKBoxElem Box(static_cast<float>(Extent.X), static_cast<float>(Extent.Y), static_cast<float>(Extent.Z));
-		Box.Center = Bounds.GetCenter();
-		Body->AggGeom.BoxElems.Add(Box);
+		AddSolids(*Mesh->GetBodySetup(), Solids);
 
 		Mesh->PostEditChange();
 		return Mesh;
@@ -150,25 +164,50 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	int32 Failed = 0;
+	// The functions as they are now, read before anything is made again: each made again keeps its inputs' and outputs'
+	// identities, so what calls it -- the masters, a pack's own materials -- still finds them.
+	TMap<FString, FFunctionIds> Ids;
+	for (const TCHAR* Path : { WeatherFunctionPath, SeasonFunctionPath, SeasonWeightsFunctionPath, NatureFunctionPath, WindowFunctionPath, WordsFunctionPath,
+		DreamCity::Traffic::VehicleFunctionPath })
+	{
+		Ids.Add(Path, IdsOnDisk(Path));
+	}
 	// The time of day and the weather every material reads, then the masters reading them.
 	const FString ParametersPath = FPackageName::ObjectPathToPackageName(FString(DreamCity::Night::CollectionPath));
 	UMaterialParameterCollection* Parameters = CreateParameters(PackageFor(ParametersPath), FName(FPackageName::GetShortName(ParametersPath)));
 	Failed += Save(Parameters) ? 0 : 1;
 	// The weather, worked out in one place for the masters and for a pack's own materials alike.
-	UMaterialFunction* Weather = CreateWeatherFunction(PackageFor(WeatherFunctionPath), FName(FPackageName::GetShortName(WeatherFunctionPath)), Parameters);
+	UMaterialFunction* Weather = Kept(CreateWeatherFunction(PackageFor(WeatherFunctionPath), FName(FPackageName::GetShortName(WeatherFunctionPath)), Parameters), Ids, WeatherFunctionPath);
 	Failed += Save(Weather) ? 0 : 1;
-	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters, Weather);
+	// The season, worked out in one place too, before the weather; its weights for a material's own use; and the two in one.
+	UMaterialFunction* Season = Kept(CreateSeasonFunction(PackageFor(SeasonFunctionPath), FName(FPackageName::GetShortName(SeasonFunctionPath)), Parameters), Ids, SeasonFunctionPath);
+	Failed += Save(Season) ? 0 : 1;
+	Failed += Save(Kept(CreateSeasonWeightsFunction(PackageFor(SeasonWeightsFunctionPath), FName(FPackageName::GetShortName(SeasonWeightsFunctionPath)), Parameters), Ids,
+		SeasonWeightsFunctionPath)) ? 0 : 1;
+	Failed += Save(Kept(CreateNatureFunction(PackageFor(NatureFunctionPath), FName(FPackageName::GetShortName(NatureFunctionPath)), Season, Weather), Ids, NatureFunctionPath)) ? 0 : 1;
+	UMaterial* Master = CreateMaster(PackageFor(MasterPath), FName(FPackageName::GetShortName(MasterPath)), Parameters, Weather, Season);
 	Failed += Save(Master) ? 0 : 1;
 	// How the masters light a window, for a pack's own window material.
-	Failed += Save(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters)) ? 0 : 1;
+	Failed += Save(Kept(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters), Ids, WindowFunctionPath)) ? 0 : 1;
 	// How a city's words are read from its atlas, with none of its own an atlas of nothing; and the master of a sign's
 	// letters, the master's own code reading them.
 	UTexture2D* NoWords = CreateNoWords(PackageFor(NoWordsPath), FName(FPackageName::GetShortName(NoWordsPath)));
 	Failed += Save(NoWords) ? 0 : 1;
-	UMaterialFunction* Words = CreateWordsFunction(PackageFor(WordsFunctionPath), FName(FPackageName::GetShortName(WordsFunctionPath)), NoWords);
+	UMaterialFunction* Words = Kept(CreateWordsFunction(PackageFor(WordsFunctionPath), FName(FPackageName::GetShortName(WordsFunctionPath)), NoWords), Ids, WordsFunctionPath);
 	Failed += Save(Words) ? 0 : 1;
 	UMaterial* WordsMaster = CreateWordsMaster(PackageFor(WordsMasterPath), FName(FPackageName::GetShortName(WordsMasterPath)), Parameters, Weather, Words, NoWords);
 	Failed += Save(WordsMaster) ? 0 : 1;
+	// How a vehicle is painted and its lamps lit, for a vehicle's own materials; and the masters of its paint, its lamps and its
+	// glass, near and far.
+	{
+		using namespace DreamCity::Traffic;
+		UMaterialFunction* Vehicle = Kept(CreateVehicleFunction(PackageFor(VehicleFunctionPath), FName(FPackageName::GetShortName(VehicleFunctionPath))), Ids, VehicleFunctionPath);
+		Failed += Save(Vehicle) ? 0 : 1;
+		Failed += Save(CreateVehiclePaintMaster(PackageFor(VehiclePaintMasterPath), FName(FPackageName::GetShortName(VehiclePaintMasterPath)), Vehicle, Weather)) ? 0 : 1;
+		Failed += Save(CreateVehicleLampsMaster(PackageFor(VehicleLampsMasterPath), FName(FPackageName::GetShortName(VehicleLampsMasterPath)), Vehicle, Weather)) ? 0 : 1;
+		Failed += Save(CreateVehicleGlassMaster(PackageFor(VehicleGlassMasterPath), FName(FPackageName::GetShortName(VehicleGlassMasterPath)), Vehicle, Weather)) ? 0 : 1;
+		Failed += Save(CreateVehicleGlassFarMaster(PackageFor(VehicleGlassFarMasterPath), FName(FPackageName::GetShortName(VehicleGlassFarMasterPath)), Vehicle, Weather)) ? 0 : 1;
+	}
 	// The ground's decals: oil, grime, a patch, a puddle and a gutter's grime, oil the Stain surface's.
 	TMap<ESurface, UMaterialInterface*> Materials;
 	UMaterial* DecalMaster = CreateDecalMaster(PackageFor(DecalMasterPath), FName(FPackageName::GetShortName(DecalMasterPath)), Weather);
@@ -212,6 +251,8 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	// the front (DreamCity::Adverts).
 	UMaterial* AdMaster = CreateAdMaster(PackageFor(AdMasterPath), FName(FPackageName::GetShortName(AdMasterPath)), Parameters, Words, NoWords);
 	Failed += Save(AdMaster) ? 0 : 1;
+	// The fallen leaves near the view (DreamCityLeaves.h): what their Niagara systems draw each leaf with.
+	Failed += Save(CreateLeafMaster(PackageFor(LeafMasterPath), FName(FPackageName::GetShortName(LeafMasterPath)), Parameters)) ? 0 : 1;
 	for (const TPair<FString, FAdLook>& Each : AdLooks())
 	{
 		Failed += Save(CreateAdInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), AdMaster, Each.Value)) ? 0 : 1;
@@ -261,7 +302,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	// The tiled roofs a game draws flat (the kits' Flat materials).
-	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)), Parameters, Weather);
+	UMaterial* RoofMaster = CreateRoofMaster(PackageFor(RoofMasterPath), FName(FPackageName::GetShortName(RoofMasterPath)), Parameters, Weather, Season);
 	Failed += Save(RoofMaster) ? 0 : 1;
 	for (const TPair<FString, FRoofLook>& Roof : RoofLooks())
 	{

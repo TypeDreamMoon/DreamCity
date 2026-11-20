@@ -90,6 +90,37 @@ namespace DreamCityJunctionMergePrivate
 			return From.Center + From.Legs[LegIndex].Direction.GetSafeNormal() * FreeLegReach;
 		}
 
+		/** Whether two roads of a set of sites taken as one junction run each in one straight stretch to one other junction: the
+		 *  merge ends both at the two junctions, so one lies on the other. */
+		bool TwoStraightToOne(const TArray<int32>& Members) const
+		{
+			TArray<int32> Reached;
+			for (const int32 Site : Members)
+			{
+				const FDreamCityJunctionSite& From = Sites[Site];
+				for (int32 LegIndex = 0; LegIndex < From.Legs.Num(); ++LegIndex)
+				{
+					const int32 Link = From.LegLinks.IsValidIndex(LegIndex) ? From.LegLinks[LegIndex] : INDEX_NONE;
+					if (!Links.IsValidIndex(Link) || !From.LegStraight.IsValidIndex(LegIndex) || !From.LegStraight[LegIndex])
+					{
+						continue;
+					}
+					const int32 Other = Links[Link].SiteA == Site ? Links[Link].SiteB : Links[Link].SiteA;
+					if (!Sites.IsValidIndex(Other) || Members.Contains(Other))
+					{
+						continue;
+					}
+					const int32 OtherGroup = GroupOf[Other];
+					if (Reached.Contains(OtherGroup))
+					{
+						return true;
+					}
+					Reached.Add(OtherGroup);
+				}
+			}
+			return false;
+		}
+
 		/** The legs of a set of sites taken as one junction at Center: every leg except those joining two members. */
 		TArray<FGroupLeg> LegsOf(const TArray<int32>& Members, const FVector2D& Center) const
 		{
@@ -222,6 +253,13 @@ namespace DreamCityJunctionMergePrivate
 					Candidate.Refusal = EDreamCityJunctionMergeRefusal::RoadsTooClose;
 					return;
 				}
+			}
+			// Two roads each one straight stretch to one other junction, however they leave as they stand now: merged, they leave it
+			// together, one on the other.
+			if (TwoStraightToOne(Members))
+			{
+				Candidate.Refusal = EDreamCityJunctionMergeRefusal::RoadsTooClose;
+				return;
 			}
 			Candidate.bAllowed = true;
 		}

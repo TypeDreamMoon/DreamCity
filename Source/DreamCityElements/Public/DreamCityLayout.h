@@ -15,6 +15,7 @@
 #include "DreamCityLots.h"
 #include "DreamCityPipeline.h"
 #include "DreamCitySkybridges.h"
+#include "DreamCityRoadEdits.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityStreets.h"
 #include "DreamCityTraffic.h"
@@ -58,6 +59,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayoutInput
 
 	/** Refinements run on the network once it is fused, before its junctions are merged and its blocks found. */
 	FDreamCityPipeline Pipeline;
+
+	/** What a hand moved (DreamCityRoadEdits.h): its junctions are moved once the network is fused, before the pipeline runs;
+	 *  the roads a hand bent come bent, and held, in Roads. */
+	FDreamCityRoadEdits Edits;
 
 	/** Road ends closer than this fuse, and a road end this close to another road joins it, cm. */
 	UPROPERTY()

@@ -103,6 +103,247 @@ Texture (rough)  -- MF_DreamCityWeather.Roughness   MF_DreamCityWeather.Roughnes
 Texture (normal) -- MF_DreamCityWeather.Normal      MF_DreamCityWeather.Normal    -- Normal
 ```
 
+### Any mesh in the weather
+
+A pack's meshes -- a model of your own, made in Blender, bought, made by a script -- are hooked up to the season and the
+weather in one go: in the content browser, right-click a folder, or static or skeletal meshes, and choose **Dream City > Hook
+Up Season and Weather**; or run `-run=DreamCityWeathered -PropsFolder=/Game/<folder>` (or `-Props=<mesh>,<mesh>`) on the
+project (`DreamCity::Weathering`, `UDreamCityWeatheredCommandlet`). Each slot's material is copied into
+`/Game/DreamCity/Weathered` (`-Out`), the original left as it is -- each root material's copy with the weather's function, and
+before it the season's for leaves, between what it had for colour, roughness and its normal map and its outputs; each
+instance's copy the child of its parent's copy, its parameters as they were -- and the mesh's slots given the copies:
+
+- **Leaves** -- a slot whose name ends with `Leaves`, whatever its case (a kit's `<Kit>_Leaves`), one named in `-LeafSlots`,
+  or one whose root is shaded as two-sided foliage -- follow the season as the library's street tree does (`MI_Leaves`, or
+  `-Look`): their colour turning, fewer of them through autumn and none in winter; then the weather.
+- **Every other slot** is an upright piece: as wet as it faces the sky, a wall half, the underside none; snow on what faces up;
+  no fallen leaves. The root's copy has a parameter `Weathered`, 1 unless set: give its instance 0 for a slot no rain reaches,
+  a car's inside, the underside of an awning.
+
+Only the project's own meshes are touched, under `/Game`, never the engine's or a plugin's; a slot whose material takes the
+weather already -- the library's masters, or a copy made before -- is left as it is, so hooking a mesh up again changes
+nothing. `-Copies` leaves the meshes as they are and says each one's slots for a kit's `Materials = (...)`, for a pack bought
+whole; `-DryRun` says how each slot would be hooked up and writes nothing. The commandlet still makes a pack's grounds
+(`-Ground`, `-Carriageway`), a kit's meshes (`-Meshes`), plants (`-Foliage`) and an autumn crown (`-Leaves`, `-Autumn`) take
+the season and the weather as before (`DreamCity.Editor.Weathered.*`). A material drawn by material attributes is not copied.
+
+## The season it is drawn in
+
+A city's plants follow the season its world is in, and fallen leaves gather on its ground, read by the library's materials from
+the same collection as the weather, `/DreamCity/Materials/MPC_DreamCity`: two scalars, the middle of summer and none unless
+something sets them (`DreamCity::Weather::Season`, `Litter`, `DreamCityWeather.h`). It is all in the materials, before they
+are lit and before the weather, which lies over it: nothing a bake keeps changes with it, and a city dressed for a season when
+it is baked (`City.md`, Seasons) is dressed so whatever its world's season.
+
+| | |
+| --- | --- |
+| `Season` | the season, 0 to 4 and round again: 0 the middle of spring, 1 of summer, 2 of autumn, 3 of winter -- as Ultra Dynamic Weather counts them -- each held over the middle half of its season, a quarter either side of its whole number, and turning into the next over the rest; 1 unless set |
+| `Litter` | how many fallen leaves lie on the ground, 0 to 1: on what faces up, the flattest first, in patches some metres across, sooner at the foot of a wall, a kerb or what stands on the ground; 0 unless set |
+| `Wind` | a vector: the way the wind blows and how fast, m/s, in the world's X and Y, and how gusty, 0 to 1, in Z; what the fallen leaves' particles fall in; none unless set |
+
+A plant takes the season as its material says: in the middle of each season its colour times a tint of that season's, and as
+many of its leaves as it keeps then, each turning into the next; a masked plant's leaves -- a pack's tree, its leaves cut out
+of cards -- fall clump by clump as fewer are kept, bare in winter, while the library's crowns, opaque, change colour alone. Each
+piece of a kind turns at a season of its own -- the world's, the kind's own shift earlier or later, its piece's random times a
+spread, its clump's noise times another -- so a street's trees turn one by one and a crown in patches; with the two spreads
+together under half a season every tree is the same in the middle of a season. With the season at the middle of summer and no
+litter -- the collection as it is unless set -- every step is a lerp by nothing: the city is drawn as it was, to the pixel
+(`DreamCity.Season.TheCollectionHoldsTheSeasonSummerAndNoLitterUnlessSet`).
+
+**Driving it.** DreamCity sets none of it of its own. A game sets the collection's two scalars, by these names, in its world;
+`UDreamCityWeatherLibrary::SetSeason(World, Season, bLitter)` sets the season, made 0 to 4, and with `bLitter` -- unless said
+-- the leaves as the season leaves them (`LitterOfSeason`: none until autumn starts at 1.6, all by its end at 2.6, 0.4 by the
+middle of winter at 3, none by spring at 3.6); `SetLitter` sets the leaves alone, for a game that sweeps them; and the console's
+`DreamCity.Season <Season> [Litter]` does the same (`DreamCity.Season.AWorldsSeasonIsSetInTheCollectionFromCodeAndTheConsole`).
+`UDreamCityWeatherLibrary::SetWind(World, Velocity, Gust)` sets the wind, and `DreamCity.Wind <X> <Y> [Gust]` the same
+(`DreamCity.Season.TheWindIsHeldInTheCollectionAndSetFromCodeAndTheConsole`): a weather plugin -- DreamDynamicWorld, Ultra Dynamic
+Weather -- copies its wind into it, as it copies its season. What reads the wind in the city -- its falling leaves -- reads it
+at one place, `DreamCity::Wind::At(World, Position)`, cm/s: the collection's, the same everywhere, unless a source that knows it
+by place is set for the world with `DreamCity::Wind::SetSource` -- a bridge to another plugin's wind field, gusts round
+buildings and all -- which answers where it can (`DreamCity.Season.EveryLeafReadsItsWindAtOnePlace`).
+A world has one season: the collection is the world's, every city in it alike. **Set it in steps, not every frame**: the leaves
+a masked plant keeps change its shadows, and a season that moves every frame has every tree's virtual shadow maps drawn again
+every frame -- a hundredth of a season at a time, or once a day, leaves them cached between. With Ultra Dynamic Weather, whose
+season counts the same, copy its season into `Season` -- and its material state into `Wetness` and `Snow`, as the weather
+says -- when it changes; DreamCity depends on no weather plugin.
+
+**The season on materials of your own: `MF_DreamCitySeason`.** The season is worked out in one place,
+`/DreamCity/Materials/MF_DreamCitySeason`, which reads the collection's two by their identities
+(`DreamCity.Season.TheSeasonsFunctionReadsItByItsIdentitiesForAnyMaterial`). Put it before the weather's function, between what
+a material has and `MF_DreamCityWeather`, so the weather lies over the season: rain darkens the fallen leaves, snow covers them.
+The library's surfaces (`M_Surface`, `M_RoofTiles`) take it so, a plant's colour as an instance's static switch `Seasonal` says
+and the fallen leaves as `Littered` says, both off unless it says, their tints, leaves and spreads as parameters of the same
+names (`DreamCity.Season.TheLibrarysMastersTakeTheSeasonBeforeTheWeather`): the street tree's crown, `MI_Leaves`, follows it,
+a hedge, `MI_Hedge`, keeps its leaves, a lawn, `MI_Park` and less `MI_Ground`, goes to straw, and fallen leaves gather on the
+ground, the sidewalk's pavers and a plaza's flags -- on the carriageway, `MI_Carriageway`, only along its kerbs, within 60 cm of
+one, its traffic sweeping the rest away, and none on a junction's face, coloured paving or not. `MI_LeavesAutumn`, a crown dressed for autumn when the city is baked for it, follows none, being autumn
+already.
+
+| It takes | When not given | |
+| --- | --- | --- |
+| `BaseColor`, `OpacityMask`, `Roughness`, `Normal` | grey, 1, 0.5, (0, 0, 1) | what the material has before the season: a masked plant's opacity, its leaves' shapes |
+| `AmbientOcclusion` | 1 | a ground's ambient occlusion, its seams': where fallen leaves lie, their roughness, their normal -- flat -- and no occlusion take the place of the ground's, so no seam shows through them |
+| `SurfaceNormal` | the vertex normal | which way the surface faces, in the world: fallen leaves lie on what faces up |
+| `Rise`, `Rel` | none | how high a piece's origin stands over its ground and the point from that origin, cm, for leaves to gather sooner at its foot: the library's masters give a kit piece's (its custom data 4) |
+| `Foliage` | true | a static bool: whether it is a plant, its colour and leaves following the season |
+| `Ground` | false | a static bool: whether fallen leaves gather on it |
+| `Seasoned` | 1 | how much of the season the plant takes, 0 to 1 |
+| `SpringTint`, `SummerTint`, `AutumnTint`, `WinterTint` | white | its colour times each in the middle of its season, linear |
+| `SpringLeaves`, `SummerLeaves`, `AutumnLeaves`, `WinterLeaves` | 1 | how many of its leaves it keeps in the middle of each, 0 to 1 |
+| `SeasonShift` | 0 | how much earlier (below 0) or later the kind turns, in seasons |
+| `SeasonSpread`, `ClumpSpread`, `ClumpSize` | 0, 0, 40 | how far apart its pieces turn, each by a random of its own, and its clumps of `ClumpSize` cm, in seasons: the two together under half a season |
+| `LitterAmount`, `LitterMask`, `LitterFoot` | 1, 1, 0.35 | how many of the fallen leaves gather on it, where -- more under trees, none indoors -- and how much sooner at a piece's foot |
+| `LitterTint`, `LitterRoughness` | white, 0.85 | the fallen leaves: leaves 6 to 24 cm long, pointed, turned every way, lying over each other, each of the street kit's browns, `Rust`, `Ochre`, `Umber` and `Sere`, or a fallen crown's ember or gold, times the tint; in patches a metre or two across, thicker and thinner, darker and lighter, near and far alike, so far off they lie as the leaves there would, with no line between |
+| `Gutter` | 0 | a road's: the fallen leaves only within this many centimetres of a kerb, the nearer the sooner, where the mesh's second texture coordinates say how far one is (below); a third of `LitterAmount` anywhere where they say nothing of kerbs; 0 for anywhere |
+
+**How far a kerb is.** A baked carriageway's second texture coordinates say how far each of its points is from the kerbs
+either side, in centimetres, as `(-1 - the distance from its left edge, -1 - the distance from its right)` (`DreamCity::KerbUV`,
+`DreamCityWeather.h`): across a road 0 from its own edge and the road's width from the other, so exact anywhere between them,
+and a junction's face far from both (`DreamCity.Streets.Kerb.ACarriagewaySaysHowFarItsKerbsAre`). Both are below 0, so a
+mesh's own second coordinates -- a pack's, a lightmap's -- which are 0 or above, say nothing of kerbs, and a material with a
+`Gutter` gathers a third of its leaves anywhere on it; so does a city baked before its carriageways said so, until it is baked
+again. A pack's road material copied to take the season (`DreamCityWeathered -Carriageway`, [Any mesh in the weather](#any-mesh-in-the-weather)) reads them the same.
+What second texture coordinates mean is each surface's own, as its material reads them: a baked cell's mesh has them for every
+section once one has them, 0 where a section has none, and an ad's or a sign's face has the cell of its picture or its word in
+an atlas there (`Kits.md`); only a material with a `Gutter` reads them as kerbs. A cell that had none before gains a set for
+every one of its vertices.
+
+| It gives | |
+| --- | --- |
+| `BaseColor`, `Roughness`, `Normal` | the three in the season, for the weather's function or the material's outputs |
+| `OpacityMask` | a masked plant's opacity, its fallen leaves gone, for the material's output |
+| `Leaves`, `Litter` | how many of its leaves a plant keeps at the point and how much of it fallen leaves cover, each 0 to 1, for a material that does its own with them |
+| `AmbientOcclusion` | the ambient occlusion in the season, none where fallen leaves lie, for the material's output: what it is given wherever none lie |
+
+The library's kinds of plant, as they follow the season from its own mid greens (`DreamCity::Season::Looks`, `DreamCityWeather.h`, one table for its materials and for what draws the season at run time), a start
+for a pack's leaves of another green: `Deciduous`, a street tree's -- fresher in spring (1.40, 1.44, 1.07), rust going to ochre
+in autumn (3.33, 1.0, 1.13), a dead brown as it falls (2.13, 1.0, 1.69), 0.85 of its leaves in the middle of autumn and none
+in winter, its trees 0.3 of a season apart and its clumps of 60 cm 0.15; `Gold`, the same going a dull gold in autumn (4.48,
+2.17, 1.43) and 0.1 of a season before the rest; `Evergreen`, a hedge's, every leaf kept, a little darker and greyer in winter
+(0.90, 0.88, 0.92); and `Grass`, a lawn's, straw in autumn (2.0, 1.10, 1.10) and winter (1.80, 1.0, 1.50), in patches of 4 m.
+
+A pack's own leaves -- a masked material -- take it so; a ground of a pack's own takes it with `Ground` true and `Foliage`
+false, before the weather's function as above:
+
+```text
+Texture (colour)  -- MF_DreamCitySeason.BaseColor     MF_DreamCitySeason.BaseColor   -- MF_DreamCityWeather.BaseColor
+Texture (opacity) -- MF_DreamCitySeason.OpacityMask   MF_DreamCitySeason.OpacityMask -- Opacity Mask
+                     MF_DreamCitySeason.AutumnTint ... (the kind's tints and leaves, as parameters of its instances)
+```
+
+`/DreamCity/Materials/MF_DreamCityNature` is the two in one node for a material that would take both from one: every input of
+each, once, the season's colour, roughness and normal going on to the weather; out come the weather's three, the season's
+opacity, how much of each -- leaves, litter, wet, snow, a film of water -- lies at the point, and the season's ambient
+occlusion. And
+`/DreamCity/Materials/MF_DreamCitySeasonWeights` gives the four seasons' weights, together 1, and the season itself, for a
+material's own use, as Ultra Dynamic Weather's Sample Seasons.
+
+## Fallen leaves near
+
+The fallen leaves lying still the ground's materials draw, near and far. Near the camera the leaves that move are leaves of their
+own: those falling from the trees, and those something stirs up from the ground. Where they gather, and how high the ground is
+there, the bake maps for them (`DreamCityGroundLeaves.h`): a map a cell of
+its 128 m grid where any gather, a metre a pixel -- each pixel how many of the leaves gather there, 0 to 2, of the topmost of the
+streets' surfaces that face up over it, sampled 16 times, and the height of the lowest of them, so a gutter's below a kerb is
+the gutter's. A sidewalk, a lawn, a median gathers all of them, a plaza fewer; a road's carriageway and its paint only within a
+metre of a kerb, its traffic sweeping the rest away; a crossing, a track, water none; and half again as many lie within a metre
+of a lot's edge, at a wall's foot or a yard's. No building, roof, wall or deck is mapped, so none lie on a roof, and under a
+raised road only the road's top is (`DreamCity.Streets.Leaves.TheGroundsLeavesAreMappedWhereTheyGather`).
+
+Each map is three bytes a pixel, 48 KB a cell, kept with the city's asset apart from the rest of it
+(`UDreamCityData::GroundLeaves`): the city loads without them, and each is read when it is asked for -- a city's leaves read
+the few cells round the camera, whatever the city's size. A city baked before them has none, and says so until it is baked
+again (`LackingSince`).
+
+The leaves themselves the city's actor draws, as it does its night, with its `UDreamCityLeavesComponent` (`DreamCityLeaves.h`).
+It reads the season, the fallen leaves and the weather from the collection, and the wind from `DreamCity::Wind::At` -- the
+collection's `Wind` unless another plugin gives the world's wind there (`SetSource`) -- and sets them on what it draws; whatever
+sets the season or the weather sets it on the collection alone.
+
+- **Falling.** The trees nearest the camera whose leaves are falling -- none in summer, none of an evergreen, so a summer's
+  city draws none -- as many as `MaxTrees` (by the effects' quality 4, 8, 12 or 24, 32 at most) within `Reach` (40 m), those
+  before the camera or no more than 10 m behind it first: each has a system of its own, its leaves falling from its crown all
+  through its autumn at the tree's own season -- half of `LeafRate` (3 a second) times as many leaves as it still has and how
+  much of autumn it is, and half times how fast it thins then, so most as it thins fastest; none in summer or once bare, none
+  of an evergreen -- half again for every 5 m/s of wind, 6 to 24 cm each as the ground's material draws its leaves, and in
+  its crown's colour then (`FDreamCitySeasonLook::LeafColour` times its tint). Its systems are reused as the
+  camera moves, a system moved on letting the leaves it had in the air fall. A tree's season is its kind's and a random of
+  its own from its point's identity, not the crown's random its material reads, so its leaves can fall up to half its kind's
+  `Spread` of a season before or after its crown thins; the library's crowns hide it.
+- **Where a leaf lies.** A falling leaf, from a tree, stirred or whirled, lies on the ground under it where it comes down: as
+  it comes down within 30 cm of the ground it knew of -- its tree's root's, where it was stirred -- it looks down a ray of
+  the world's collision (Niagara's collision query, synchronous on the CPU, the visibility channel, simple shapes) under
+  where it goes, from 30 cm over itself but no higher than 30 cm over that ground -- a kerb's top, not a car's bonnet or a
+  bench -- to a metre under it, and the ground is what the ray meets first -- a kerb's top, a sidewalk's, a road's -- or as
+  it was if it meets nothing; again each time it drifts 25 cm from where it last looked, or as far as it goes in a tenth of
+  a second, faster, and once more as it is about to come down anywhere else, so a leaf blown off a sidewalk lies on the
+  road and one blown onto it on the sidewalk. A leaf going up, or lying, looks no more: a vehicle's leaves look two or three
+  times each, a gust's skimming the ground seven or so, a dozen at most. In the editor's world, its cells colliding with
+  nothing, each lies on the ground it knew of.
+- **Stirred.** Every tenth of a second it asks what stirs the leaves within `StirRadius` of the camera (15, 15, 20 or 30 m by
+  the effects' quality). A gust sends a front across the camera's ground as the wind's gust rises over 0.45 where it
+  blows at 3 m/s or more: a line across the wind going with it at its speed, from 3 m upwind of the ground the camera sees
+  -- 5 to 25 m before it, within its field of view and 10 degrees more -- through to that ground's far side, so one looking
+  downwind sees it start beside them; it stops as the gust falls under 0.45, and the next rise sends another. Every 2.5 m
+  it goes (3 at high effects' quality, 4 lower) it stirs a row of places 2.5 m apart (as many), each moved up to a third
+  of that either way, those in the camera's ground and none outside it, each rising up to 0.3 s after the front reaches
+  it, its leaves from a strip 1.5 m along the front and half a metre with the wind, the rows' together a sheet; a place
+  is not stirred again within 2 s and 3 m, but by its own front. Now and then a whirlwind, where the wind blows 5 m/s or
+  more, half a one a minute on the whole and one at a time: at an open place of the camera's ground where leaves gather --
+  of eight tries the first where, a metre up, at least six of eight rays 6 m long round it meet nothing: a square, a
+  crossing, outside a building's corner -- with leaves of its own, none of the places' budget (120, 80 or 40 by the
+  effects' quality, none at the lowest; as the fallen leaves lie and none under snow), taken up from the ground round its
+  axis one after another over its first 2.5 s, from up to 80 cm off it, drawn in as they turn; turning them round that axis
+  at 4 m/s, a funnel tight at first -- 15 cm off it at the ground, 37 at the top -- and drawn out as it goes to 60 cm at
+  the ground and 1.5 m at the top; lifting each to a height of its own, the column growing from half its height to all of
+  it, 2 to 4 m; the whole drifting with the wind at a quarter of its speed, 1 to 2 m/s, stopping 1.5 m short of what stands
+  in its way a metre up; for 3.5 to 5 s, a second at least after it has gathered the last, then flinging them out to
+  fall; two at a system of its own at most;
+  in a game's world alone, the editor's cells colliding with nothing and every place seeming open there. A vehicle going
+  by at 15 km/h or more stirs behind it in its gutter -- out to either side over the road, half a metre to four and a half, up
+  to where the ground steps up onto a kerb, the band where most leaves gather, its outermost; of the two sides where more
+  gather, the nearer where as many do; none where no leaves gather along the road -- each vehicle once in half a second; a
+  person walking within 10 m, at their feet, once a second. Each stirs up its kind's leaves -- a gust's 30, a vehicle's 20,
+  a person's 3, times how hard it stirs -- as many as gather there, as the fallen leaves lie and none under snow,
+  `StirLeavesAtOnce` a place at most (none, 12, 20 or 30), at a system of its own: rising from its kind's patch -- a
+  vehicle's 80 cm along the way they are flung and a quarter metre across, so a gutter's leaves rise from the gutter; a
+  person's at their feet; a gust front's across the wind -- flung the way what
+  stirred them went -- a vehicle's after it and a little out to its gutter's side -- and lifted, whirling in the wind,
+  falling again, lying 6 to 12 seconds, each leaf its own, on the ground where it lands, then shrinking and sinking into the ground
+  in a second, the ground's own leaves drawn there all along; 6 to 24 cm, each drawn as the ground draws its fallen
+  leaves, with the same code -- a flat leaf on a quad, its shape, one of its browns as often as the ground picks each,
+  tinted as the ground's patches are where it is -- so one come down lies as the ground's own. A falling leaf is drawn so
+  too, in its crown's colour.
+  At most `StirPlaces` places have leaves in the air at once (none, 4, 8 or 16) -- a place counted for three seconds after
+  it is stirred, a whirlwind none of them -- those the camera sees first,
+  then the rest, each the nearest first; four times as many systems hold leaves, lying or in the air; a system whose leaves
+  are all gone is used again, and none is stirred while all of them hold leaves.
+  Where they gather it reads in the ground's maps: of the four cells round the cells' corner nearest the camera and the
+  ring round them, read ahead, 16 maps at most held, 768 KB, let go as the camera moves away. They take the city's actor as
+  unturned and unscaled.
+
+What stirs the leaves besides the wind comes from the world's stir sources (`DreamCity::Leaves::AddStirSource`): a city's
+traffic adds its vehicles' and its crowd its people's as they are registered. Another plugin's add theirs the same way -- a
+blast, its own whirlwinds as `EDreamCityStirKind::Whirl` -- and its wind reaches the gusts through `DreamCity::Wind::At`. A
+plugin that moves gusts' fronts over the city itself says where one is through `DreamCity::Leaves::SetFrontSource` -- a point
+on its line, the way it goes, how fast and whether it goes now (`FDreamCityGustFront`) -- and while it does the leaves sweep
+its fronts, row by row from where it first said one was, and send none of their own. The rules' numbers are on the console
+(`DreamCity.Leaves.Stir.GustThreshold`, `.GustMinSpeed`, `.FrontStep`, `.FrontSpacing`, `.FrontNear`, `.FrontFar`,
+`.FrontOutside`, `.FrontDelay`, `.Whirl` -- 0 for no whirlwinds -- `.WhirlMinSpeed`, `.WhirlPerMinute`, `.WhirlLeaves`,
+`.WhirlFor`, `.WhirlHeight`, `.PlaceCooldown`, `.PlaceDistance`, `.VehicleMinSpeed`, `.VehicleCooldown`, `.PersonCooldown`,
+`.GustLeaves`, `.VehicleLeaves`, `.PersonLeaves`; -1 as they are), and `DreamCity.Leaves.Report` says how many places were
+stirred in the last second, by what, how many of each kind were offered before the rules, how many places have leaves in the
+air and how many more leaves lying still, how many leaves those hold, where the gust's front going is, how many
+whirlwinds rose in the last minute, how many hold leaves now and how many leaves a whirlwind gathers.
+
+`DreamCity.Leaves.Trees` and `DreamCity.Leaves.Stir`, 0 or more, stand over every city's `MaxTrees` and `StirPlaces`: 0 for
+none. What draws them are the plugin's Niagara systems (`/DreamCity/FX/NS_DreamCityFallingLeaves`,
+`NS_DreamCityStirredLeaves`, `NS_DreamCityWhirledLeaves`), made from DreamFX's text in the plugin's `DFX` folder: DreamCity
+needs the Niagara plugin, not DreamFX. The wind pushes a falling leaf in a module of its own, `DreamCityLeafWind`
+(`/DreamCity/FX/Modules`: the wind in cm/s, how gusty, Drag, Strength and Lift), and a leaf's falling and landing are
+another's (`DreamCityLeafFall`), the falling leaves', the stirred ones' and the whirled ones', so what else blows in a world
+can push the leaves with it alone; a whirlwind's turning is a third's (`DreamCityLeafWhirl`).
+
 ## The landscape under it: Write To Landscape
 
 A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves

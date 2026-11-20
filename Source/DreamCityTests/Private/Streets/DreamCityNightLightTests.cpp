@@ -443,4 +443,52 @@ bool FDreamCityNightLightShareTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLightWholeTownTest, "DreamCity.Night.Light.ByDefaultATownOfAFewHundredLampsIsLitWholeFromOverIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightLightWholeTownTest::RunTest(const FString& Parameters)
+{
+	// The night town, 320 m by 220 m, its lights as the night stands them by default: looking down its main street from
+	// its west end, and from 140 m up 260 m off its south side, every street light is within reach and has a light, and the
+	// shops' fronts as many as the town says -- none left dark by the budget.
+	const TStrongObjectPtr<UDreamCityData> Town(Baked(*this, TEXT("@dreamcity/cities/Night")));
+	if (!Town)
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = World.Get().SpawnActor<ADreamCityActor>();
+	if (!TestNotNull(TEXT("a city"), City) || !TestNotNull(TEXT("its night"), City->Night.Get()))
+	{
+		return false;
+	}
+	City->City = Town.Get();
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.bFollowSun = false;
+	Night.bFollowClock = false;
+	Night.bSetMaterials = false;
+	Night.Hour = 22.0f;
+	struct FView
+	{
+		const TCHAR* Name;
+		FVector At;
+		FRotator Looking;
+	};
+	const FView Views[] = {
+		{ TEXT("down its main street"), FVector(-12000.0, 0.0, 450.0), FRotator(-4.0, 0.0, 0.0) },
+		{ TEXT("from over it"), FVector(0.0, -26000.0, 14000.0), FRotator(-28.0, 90.0, 0.0) },
+	};
+	for (const FView& View : Views)
+	{
+		Night.Refresh(View.At, View.Looking.Vector());
+		AddInfo(FString::Printf(TEXT("%s: %s"), View.Name, *DreamCity::Night::Report(World.Get())));
+		TestTrue(FString::Printf(TEXT("%s: the town has its street lights"), View.Name), Night.StreetLights().Num() > 50);
+		TestEqual(FString::Printf(TEXT("%s: every street light within reach"), View.Name), Night.StreetLightsWithin(), Night.StreetLights().Num());
+		TestEqual(FString::Printf(TEXT("%s: every one with a light"), View.Name), Night.LightsShown() - Night.ShopLightsShown(), Night.StreetLights().Num());
+		TestEqual(FString::Printf(TEXT("%s: the shops' fronts as many as the town says"), View.Name), Night.ShopLightsShown(),
+			FMath::Min(Night.ShopLightsWithin(), Town->NightLight.ShopLights));
+	}
+	return true;
+}
+
 #endif

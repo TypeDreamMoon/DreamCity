@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityCrowdComponent.h"
+#include "DreamCityLeaves.h"
 #include "DreamCityAgentsStats.h"
 #include "DreamCityCast.h"
 
@@ -1224,10 +1225,46 @@ void UDreamCityCrowdComponent::OnRegister()
 		Agents->AddAgents(this);
 		Hearing = Agents->OnAgentEvent.AddUObject(this, &UDreamCityCrowdComponent::HearEvent);
 	}
+	// Its people walking stir a few of the fallen leaves at their feet, those within 10 m of the view.
+	if (const UWorld* World = GetWorld())
+	{
+		StirName = FName(*FString::Printf(TEXT("Crowd_%u"), GetUniqueID()));
+		const TWeakObjectPtr<UDreamCityCrowdComponent> Weak(this);
+		DreamCity::Leaves::AddStirSource(World, StirName, [Weak](const UWorld&, const FVector& View, const double Radius, TArray<FDreamCityStir>& Out)
+		{
+			const UDreamCityCrowdComponent* Crowd = Weak.Get();
+			const FDreamCityCrowdSim* Sim = Crowd ? Crowd->GetSim() : nullptr;
+			if (!Sim)
+			{
+				return;
+			}
+			const double Near = FMath::Min(Radius, 1000.0);
+			const uint64 Of = static_cast<uint64>(Crowd->GetUniqueID()) << 32;
+			Sim->GetPeople().ForEach([Sim, &View, Near, &Out, Of](const int32 Slot, const FDreamCityPerson& Person)
+			{
+				if (Person.Speed <= 10.0)
+				{
+					return;
+				}
+				const FTransform Place = Sim->TransformOf(Slot, 1.0);
+				if (FVector::DistSquaredXY(Place.GetLocation(), View) > Near * Near)
+				{
+					return;
+				}
+				FDreamCityStir& Stir = Out.AddDefaulted_GetRef();
+				Stir.At = Place.GetLocation();
+				Stir.Velocity = Place.GetUnitAxis(EAxis::X) * Person.Speed;
+				Stir.Strength = 1.0f;
+				Stir.Kind = EDreamCityStirKind::Person;
+				Stir.Key = Of | static_cast<uint32>(Slot);
+			});
+		});
+	}
 }
 
 void UDreamCityCrowdComponent::OnUnregister()
 {
+	DreamCity::Leaves::RemoveStirSource(GetWorld(), StirName);
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->RemoveAgents(this);

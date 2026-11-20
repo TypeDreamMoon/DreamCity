@@ -212,7 +212,7 @@ city's names, measured at the block's or patch's centroid, or the lot's:
 | `near(Name, d)` | 1 within d of it: `dist(Name) < d` |
 | `inside(Name)`, `outside(Name)` | 1 inside the named area, or a named line that closes on itself; and the opposite |
 | `east(Name)`, `west(Name)` | 1 on that side of the named line or area (below) |
-| `highest` | how high the ground is there, from 0 at the city's lowest street to 1 at its highest: the height of the nearest point of a street on the ground; 0 everywhere on level ground |
+| `highest` | how high the ground is there, from 0 at the city's lowest street to 1 at its highest: the height of the nearest point of a street on the ground -- where the city gives its ground as an expression (`Ground = Height(...)`), the ground's height there, which the streets are laid on; 0 everywhere on level ground, and in the ground's own expression |
 | `center` | how near the city's centre it is, from 0 at the boundary's farthest corner to 1 at its centroid (without a boundary, the middle of its streets) |
 | `paint(Layer)` | how much of the city's paint layer lies there, from 0 to 1 (below) |
 | `follow(Name)` | in a fill's `Turn` or `Orient` only: the turn, degrees, that brings the fill's axis along the nearest road of that class, or the named line or area, at the block's centre -- the smaller of the two, as a street runs both ways |
@@ -292,7 +292,7 @@ class declared after it. Values are written as in grammars (`Grammar.md`): units
 
 | Where | What it takes |
 | --- | --- |
-| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)), `Settle = Name` (the settle table its dressing is settled by: [below](#settling)), `Night = night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8)` (how brightly its shops, windows and street lamps give light at night, and how many of the lights near the view are the shops': [Runtime.md](Runtime.md#by-night)), `Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6)` (how busy its sidewalks are one to the next: [Agents.md](Agents.md#where-and-when)), `Brands = Name` (the brands table its shops are of: [below](#shops-and-brands)), `Preset = Name` (the preset it takes what it does not say itself from: [below](#presets)), `Season = Spring | Summer | Autumn | Winter` (the season it is dressed for: [below](#seasons)), `DropHidden = true` (the bake leaves out what no one can see: [Project.md](Project.md#auditing-a-city)); `area Name = shape`; one `network`; `district`s; one `surfaces`; `rule`s of play ([below](#rules-of-play)) |
+| `city Name(Seed = n, Paint = "Folder/Label")` | `field Name = amount(...)` or `kinds(...)` ([below](#fields)); `Boundary = shape`, `Ground = Flat \| Project(Actor = "Folder/Label") \| Height(expression)`, `Drive = Right \| Left`, `Outskirts = length` ([below](#outskirts)), `Kerb = length` ([below](#kerb)), `StopWord = "..."` ([below](#junctions)), `BusWord = "..."` ([below](#bus-lanes)), `SignWords = ("...", ...)` (the words the signs its buildings and its dressing mark are written with: [Grammar.md](Grammar.md#signs)), `DistanceFields = Full \| Half \| Off` (how finely the meshes a bake makes of its cells build their distance fields: [Project.md](Project.md)), `PierLights = true` (a panel of light on each face of every pier holding a raised road or rail line up: [Roads.md](Roads.md#a-raised-roads-structure----placepiers-bakeviaducts)), `ParkTerraces = length` (on ground of its own, each park on a slope cut into level terraces that far apart in height, walls, steps and ramps between them: [below](#terraced-parks)), `PlazaGrammar = Name` and `ParkGrammar = Name` (the grammars each plaza and square, and each park or terrace of one, is dressed with as a lot of its own: [below](#dressing-open-ground)), `Settle = Name` (the settle table its dressing is settled by: [below](#settling)), `Night = night(Shops = 1, Windows = 1, Lamps = 1, ShopLights = 8)` (how brightly its shops, windows and street lamps give light at night, and how many of the lights near the view are the shops': [Runtime.md](Runtime.md#by-night)), `Crowd = crowd(Main = 2, ShopDoors = 0.08, HomeDoors = 0.02, Station = 1.5, Crossing = 0.3, Night = 0.6)` (how busy its sidewalks are one to the next: [Agents.md](Agents.md#where-and-when)), `Brands = Name` (the brands table its shops are of: [below](#shops-and-brands)), `Preset = Name` (the preset it takes what it does not say itself from: [below](#presets)), `Season = Spring | Summer | Autumn | Winter` (the season it is dressed for: [below](#seasons)), `DropHidden = true` (the bake leaves out what no one can see: [Project.md](Project.md#auditing-a-city)); `area Name = shape`; one `network`; `district`s; one `surfaces`; `rule`s of play ([below](#rules-of-play)) |
 | `surfaces` | a material per kind of street surface -- `Ground`, `Carriageway`, `Sidewalk`, `Crossing`, `Median`, `Marking`, `Water`, `Wall`, `Plaza`, `Park`, `Viaduct`, `Trackbed`, `Rail`, `Tunnel`, `Retaining`, `Lamp`, `Cable`, `Kerb`, `Glazing`, `Lettering`, `BusLane`, `MarkingYellow`, `BikeLane`, `ColourPaving`, `Tactile`, `Hump`, `LightPanel`, `HumpYellow` -- as `"path"` or `material("path", Tile = 4m)`; the plugin's own for the paint are decals ([Roads.md](Roads.md#paint----dreamcityroadpaint)) |
 | `network` | roads, `Name = shape(..., Class = C, Level = n, Title = "...")` -- `Title` what its name plates say ([Grammar.md](Grammar.md#name-plates)), none unless it says; water, `Name = water(shape, Width, Bank, Bridges)`; walls, `Name = wall(shape, Width, Height, Gates, Grammar, Towers)`; `interchange Name { ... }` ([below](#interchanges)); `underground Name { ... }` ([below](#underground-streets)); `walkway Name { ... }` ([below](#walkways)); `junction Name { ... }` ([below](#junctions)); `roundabout Name { ... }` ([below](#roundabouts)); `class Name { ... }`; one `pipeline { ... }`, its operators run in order, `Conform` and `JunctionRoom` too unless it names them ([Layout.md](Layout.md#the-pipeline)); one `transit { ... }` |
 | `class` | `Width`, `Sidewalk`, `Lanes` (a count, split with the odd one forward, or `(forward, backward)`), `Median`, `Corner`, `Crossing`, `Parking` (a strip of the carriageway by each kerb cars park in, each lane beside it keeping 2 m), `Piers`, `Clearance` (how far past its sidewalks lots keep from a raised road of the class: 3 m), `Through` (`true`, a raised road of the class passes through the buildings along it: [below](#ways-through-buildings)), `Priority`, `Access` (`Controlled`, a freeway: below), `Speed` (its traffic's limit, km/h, over its `Priority`'s), `Control` (`Signals`, `Stop`, `Yield`, `None` or `Auto`: how its traffic comes into a junction, [below](#junctions)), `BusLane` (`true`, the lane by the kerb each way for buses alone: [below](#bus-lanes)), `Guides` (`true`, dashed guide lines through its junctions for the lanes turning across the oncoming: [Roads.md](Roads.md)), `Midblock` (a length: a crossing over its roads every so far between their junctions, 10 m at the least: [Roads.md](Roads.md)), `CentreLine` (`White`, `Yellow`, `DoubleYellow` or `Dashed`: how its centre line is painted, [Roads.md](Roads.md)), `LaneLine` (`Solid` or `Dashed`, broken but for the last 30 m before a stop line: the lines between its lanes, [Roads.md](Roads.md)), `EdgeLine` and `BikeLane` (lengths: a white line that far in from each kerb, a shoulder outside it, and a painted lane for bicycles inside that, [Roads.md](Roads.md)), `Diamonds` (`true`, a diamond in each lane before a crossing it comes to: [Roads.md](Roads.md)), `JunctionPaving` (`true`, the junctions its roads come into paved in colour: [Roads.md](Roads.md)), `Channelize` (`true`, what no traffic crosses of the junctions its roads come into hatched in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `Tactile` (a length: tactile paving on its sidewalks, a guiding strip that far in from the kerb and tiles warning of each crossing: [Roads.md](Roads.md)), `Humps` (`true`, a hump across its carriageway before each stop line: [Roads.md](Roads.md)), `NoParking` (`Solid` or `Dashed`: a yellow line along each kerb of its roads nobody parks by, [Roads.md](Roads.md)), `KeepClear` (`Grid` or `Cross`: a box in the middle of the junctions its roads come into nobody stops in, painted in yellow: [Roads.md](Roads.md#hatched-zones----dreamcityhatching)), `CornerPosts` (`true`, a row of short posts along the kerb round the corners of those junctions, where their corner profile stands them: [Grammar.md](Grammar.md#corner-profiles)), `Directions` (`true`, a sign before each junction its roads come into showing which way leads where: [Grammar.md](Grammar.md#direction-signs)), `Foot` (`true`, a way for people on foot alone: below), `Profile`, `Corners` (the corner profile its junctions' corners are dressed with: below), `Gores` (the gore profile the gores where its roads part are dressed with: below), and a value for each of the city's fields |
@@ -458,7 +458,11 @@ piers do, the ground being the height of the ground road nearest it. A landmark 
 and takes the deck's height over it as its `lot.clearance`. A road a fill lays passes under a raised road, or over a sunken
 one, only where the two are 5.7 m apart in height at least -- 4.5 m of headroom under a deck: where a ramp comes down to the
 street it lands on, or a road runs into its cutting, the fill keeps 3 m clear of it; and since nobody goes there, a street
-reaching it is taken back to where it meets the rest. So too a way for people on foot alone round a block: no street a
+reaching it is taken back to where it meets the rest. So too of the landing a raised or sunken road runs on along the
+ground where it meets no other road there -- only the boundary, and where raised or sunken roads come down: a freeway
+coming down at the city's edge, or between two ramps -- which leads nowhere on the ground and is a dead end in the block
+the fills lay in; a road on the ground that streets do meet, one a ramp comes down to on its way somewhere, is no landing
+(`DreamCity.City.AFillsRoadsKeepOffAFreewaysLandingInTheirBlock`). So too a way for people on foot alone round a block: no street a
 fill lays ends on one, nor crosses its steps. A way on foot alone that runs near the ground off it -- a stair up to a
 walkway or a megastructure's roof, or down to an underground street -- is not kept clear of: where a street a fill lays
 comes within 3 m of it there, the way is left out, as one the `.dct` draws keeps off a street drawn there. Roads drawn by
@@ -635,6 +639,30 @@ gives (its **Road** `Class`) or else `Class`, and as wide as that class, on the 
 level its spline gives are not read (`DCT8007`, a warning). A folder with nothing in it is no error: the streets are still
 to be drawn there.
 
+`edits { ... }` in the city says what a hand moved of the roads the city lays, as how they differ from what it lays
+(`FDreamCityDefinition::RoadEdits`; [Overrides.md](Overrides.md#roads-moved-in-the-text)), each naming what it moves by its
+identity as its string form writes it:
+
+```
+edits {
+    Near = 8m;  Turn = 20deg;
+    junction("DC:node:a01b9c3e7d22f415", Near = (12m, 34m), By = (4m, -1.5m));
+    road "DC:edge:5c1e0a7f93b2d4e1"(Near = (12m, 70m), Heading = 90deg) { bend(28m, 3.5m); bend(51.5m, -2m); }
+    remove("DC:edge:77d03e5b1a9c0f42", Near = (60m, 120m), Heading = 0deg, Fill = Infill);
+    street BackLane = line((40m, 20m), (61m, 26m), Class = Lane);
+}
+```
+
+`junction` moves a junction `By` in plan; `road` bends a road a fill laid through points, each `bend(Along, Left)` that far
+along it from its first point, as its fill laid it, and that far to its left, moving it only between the roads it meets either
+side; `remove` takes one out; `street` adds a small
+road, laid as one `streets()` reads is (`Infill = true` for the Infill's), as `H(Edge, H(Source, guid), "street")` with the
+guid `DreamCity::Dct::InlineGuid("edits/" + its name)`. `Near` is where the junction stood, or the road's middle, and
+`Heading` the way the road ran there, when the edit was written; `Fill` which fill laid the road -- `Block`, the block's own,
+unless it says `Patch` or `Infill`. The block's `Near` and `Turn` say how near where its own stood, and how nearly the way its
+own ran, what an edit follows when the city no longer makes its own must stand (8 m and 20 degrees unless said). Two edits of
+one road or junction are said, the first kept (`DCT5213`), and an edits block is one a city has once.
+
 A road read from a spline can say what it is over what its statement and its class give it, on the spline itself
 (the actor's **Road** values, `FDreamCityRoadOverrides`), each only where its box is ticked: another `Class` the city
 declares -- for everything a class gives, its corners, crossings, rank and profile, and what it passes as at a river
@@ -663,8 +691,8 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   patch with a `Weight` and no `Where` is not the `else`: `patch Park { Weight = 6%; }` before the `else` makes about
   one patch in sixteen a park, the same ones every time.
 - **Fill** is `grid(Cell = (along, across), Turn, Jitter, Merge, MinGap, Alley, Class)`,
-  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class, Room)` (`Room = true`
-  keeps its patches' corners out of the room its roads need beside the block's, `Fills.md`, Patchwork),
+  `organic(Spacing, Jitter, Drop, MinRoad, Class)`, `patchwork(Size, Jitter, MinRoad, Class, Room)` (`Room`, on
+  unless `Room = false`, keeps its patches' corners out of the room its roads need beside the block's, `Fills.md`, Patchwork),
   `tensor(Field, Spacing, Class)`, `fields(Size = a .. b, Hedge, Class, Orient)`, `loop(Depth, Span, MinSpan, Radius,
   Class)` (lanes in a U off the block's quietest road, `Fills.md`) or `none`. A grid's `Turn` and a
   fields fill's `Orient` turn it from the block's own axis: a fixed angle, or one asked of each block --
@@ -708,7 +736,10 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   of its district's): every yard and way out of its lots, and the courtyards and spare land of its blocks ([Yards](#yards)).
 - **Reserve** is a set of shares, `Plaza: 10%`, drawn by lot, and counts, `Market: 1(Where = score)`, the best
   blocks by the score; either may limit the blocks' area, `Temple(Area = 2000m2 .. 11000m2): 12%`. A share is written
-  as a percentage and a count as a whole number.
+  as a percentage and a count as a whole number. A share takes the blocks in the order drawn for it that bring it nearer
+  its part of the district's land, passing over one too big for that -- one that would carry it further past than it is
+  short -- for a smaller one after it; and a share of more than nothing in a district with a block it may take has one,
+  the smallest, though each carries it past (`DreamCity.Reserve.AShareOfSomethingHasABlockThoughTheFirstDrawnCarriesItPast`).
 
 What an expression may read depends on where it stands:
 
@@ -1223,6 +1254,16 @@ say its brand's word, in its brand's face and colour (Grammar.md, Signs). The li
 of each front onto a street, over its middle, its machiya a signboard over each way in and its medieval houses one over each shop, each along the
 band, none higher than 9 m; the island's business district has shops of the library's town brands (`Brands.dcg`).
 
+A sign of no brand is written in the face its district gives, `SignFont`, else the city's, else Droid Sans Fallback: one of
+the engine's faces by name, as a brand's `Font`, or a font file of the project's or the plugin's, `SignFont =
+"@game/Fonts/SourceHanSerifSC-SemiBold.otf";` ([The atlas of words](#the-atlas-of-words), Words in a font file); and given
+the colour its district or city gives, `SignInk = "#3F3A36";`, for a material that paints its letters in their corners' colour
+-- the printed words, `MI_SignPrint` (Kits.md) -- as a brand's are given its colour. A district that gives words of its own
+and no face takes the city's face, and one that gives a face and no words the city's words. The asset keeps them with the
+words (`FDreamCitySignWords::Font`, `Ink`; `DreamCity::SignFontFor`, `SignInkFor`), so a lot grown again writes them so; a
+city that says neither writes as it did (`DreamCity.Signs.ADistrictWritesItsSignsInItsOwnFaceAndInk`). A face that is not,
+or an ink not `"#RRGGBB"`, is an error (`DCT2006`, at it).
+
 A `Brands` that names no table the imports hold, or a grammar, a profile or a settle table, is said at it (`DCT2096`, a
 warning), and the city's shops are of no brand; a table named as a district's, a landmark's or a wall's grammar is an error
 (`DCT2096`). What a district's `Shops` names that no brand of the table sells is said at it (`DCT2097`, a warning), and a
@@ -1266,6 +1307,23 @@ open ground's are the bake's; each face keeps the picture it shows, of the city'
 versions the one (`FDreamCityPoint::AdTable`, `Ad`, `AdVersion`), and its `Size`, for a game to know what is shown where --
 whose brand, `DreamCity::Adverts::BrandOf`, so that a live page over a face that is a screen too shows the same --
 (`DreamCity.Adverts.AGrownBuildingShowsTheAdsTheBakeShowed`). Data version 41.
+
+A face that says the one shape it shows, `point("ad", Shape = (3, 1))`, takes pictures of that shape alone -- within a
+hundredth, `DreamCity::Adverts::ShapeExact` -- and none cut to it: a 3:1 roof board shows no 2:1 picture and a 2:1 board, told
+so, no 3:1 one, which the tolerances above would take, its middle two thirds shown
+(`DreamCity.Adverts.AFaceOfAShapeTakesOnlyPicturesOfIt`).
+
+An ad of texts (Grammar.md, Adverts tables) writes them in place of its brand's word: each in its box over the picture, as much
+of it as the face shows, its lines -- or its brand's word -- at one size, the largest at which every line runs within the box
+and all of them, a line `Leading` ems from the next, stand within its depth: a headline of two lines at one size. Along a line
+the lines run from the top, upright the columns from the right, each standing as `Align` says along the way it runs. Each
+line is a quad of its cell of the city's atlas of words, a centimetre in front of the face, in `MI_SignPrint` -- on a face lit
+from behind, `MI_SignPrintLit` -- painted in the text's ink or its ad's: as big as its em is to the em it is drawn at in its
+cell. Its rule is a solid quad, a cell of no size, along the side it says, `RuleGap` ems off its lines, `RuleWeight` ems thick,
+as long as `RuleLength` of the picture or its longest line, standing as the lines do, in `RuleInk` or the text's. A line of an
+engine face the atlas has not is written as triangles; a file face's is not written. Printed words take no part in distance
+fields or traced rays, and baked into a cell cast no shadow on the picture they lie half a centimetre over (`DreamCity::Words::CastsNoShadow`;
+`DreamCity.Adverts.AnAdsTextsAreLaidInTheirBoxes`, `DreamCity.Adverts.AnAdsRuleStandsBelowItsWords`).
 
 An `Adverts` that names a table no import holds, or a grammar, a profile, a settle table or a brands table, is said at it
 (`DCT2101`, a warning), and none of its pictures is shown; a table named as a district's, a landmark's or a wall's grammar is
@@ -1370,6 +1428,44 @@ them; and one whose `WordAtlas` is none or does not load grows its words as tria
 -- at run time, in a level's PCG and into far cells alike (`UDreamCityData::GetExpansionToGrow`;
 `DreamCity.Words.ACityWhoseAtlasIsGoneGrowsItsWordsAsTriangles`). Data version 42.
 
+**Words in a font file.** A brand's `Font`, a district's `SignFont` or an ad's text's may name a font file of the project's or
+the plugin's in place of one of the engine's faces, `"@game/Fonts/SourceHanSansSC-Medium.otf"` -- under the project --
+or `"@dreamcity/..."` -- under the plugin (`DreamCity::Lettering::IsFileFace`). What a city keeps of it is the path as it is
+written, never where it lies on a machine (`FontFileOf`): a word's cell, a shaped line and the atlas's fingerprint name it so
+(`DreamCity.Signs.Brands.AFaceMayBeAFileOfTheProjects`). Its words are written as an engine face's are, but for four things:
+- It stands alone: a character it has no glyph for is not written in Droid Sans Fallback, and the bake says each word with
+  one, and the characters, an error (`DCT2106`; `DreamCity.Signs.Brands.AFileFaceLackingACharacterIsAnError`).
+- Its words are written from their cells alone: as big on a face as the em a sign writes them at there is to the em they are
+  drawn at in their cells (`DreamCity::Lettering::SignEm`, `DreamCity::Words::ScaleOnFace`), the cell keeping how far a word
+  along a line runs (`FDreamCityWordCell::Advance`). No glyph of the font is read once the city is baked: not to place a sign,
+  not to grow a lot at run time, not for words the atlas has not -- which are not written, never as triangles -- so a game needs
+  no font file, and a project ships none (`DreamCity.Words.AFileFacesWordIsPlacedFromItsCellAlone`,
+  `DreamCity.Words.AGrownLotWritesFileFacesWithNoFontToRead`). A word of it the atlas has no room for, or an upright one of
+  more than sixteen characters, is an error (`DCT2106`), and the atlas grows to 2048 by 4096 before that is said
+  (`DreamCity.Words.AFileFacesWordsGrowTheAtlasTo4096`): a city of some eighty words of Chinese, its brands', its ads' texts
+  and its old town's signs, takes about two thirds of that, 5.6 MB as BC4 with its mips.
+- A word along a line takes a cell as wide as it runs -- an em 64 texels and its margins, in steps of 128, from 512 to 1024 --
+  so thirteen Chinese characters are drawn 66 texels an em, not 36; a word of Latin, half an em a letter, keeps 512
+  (`DreamCity.Words.ALongLineOfAFileFaceTakesAWiderCell`).
+- A word mostly of Chinese, Japanese or Korean characters -- strokes close together, which an edge moved out from far closes
+  up -- whose em in its cell is under 72 texels is drawn less bold, `WordsBolden` times the share its em is of 72 counted from
+  24, in quarters, a quarter at least (`DreamCity::Words::BoldenOf`): its quads drawn in the city's own child of their material
+  that says so, `<asset>_Words_<material>_B<boldness in thousandths>` (`FDreamCityWordMaterial::Bolden`;
+  `DreamCity.Words.ADenseWordIsDrawnLessBold`).
+A city of no file face writes as it did, to the bit. Data version 47.
+
+#### Localization
+
+A city's words a localization translates are listed for one to take up, in the list DreamLoc reads (its design, Extraction
+lists; `DreamCity::Loc`, `DreamCityLoc.h`): each brand's `Word`, its key `brand.<table>.<brand>`, and each of an ad's texts
+that writes lines of its own, `<table>.<the ad's Id, else its brand>.<text>`, its lines one string apart at each `\n`, with its
+brand, its picture's shape, its box and whether it is upright (`DreamCity.Loc.ACitysBrandsAndAdTextsAreWrittenForDreamLoc`). A
+.dcg's list is `Intermediate/DLoc/extract/DreamCity/<its path>.json` of the project, its namespace `DCity/<its base name>` --
+of the plugin's own `Library`, the plugin's, and saying `"root": "Plugin.DreamCity"` -- written when a city that imports it is
+baked into a package of its own, and only where it says something else; `-run=DreamCityLocExtract` writes the lists of every
+.dcg of the project's `DCity` and the plugin's `Library` at once. The keys stand: a text has a name, and two ads of a brand with
+texts and no `Id` are an error (`DCG5072`). The words a city is baked with are its sources' own: only taken up.
+
 How much a city advertises, and where, is the library's grammars' and profiles' to say, by a field of the city's
 ([Fields](#fields)): `field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);`, a class's or
 a district's own value over its default -- `district Old { ...; Advertising = Strict; }` -- and a hand's paint over those. A lot
@@ -1464,6 +1560,15 @@ the same piece in the same place whatever the season; a city that names none is 
 The weather is not the season's: how wet the city is, how much snow lies on it, how far its puddles have spread, its world
 says at run time, and its materials draw (`Environment.md`, The weather it is drawn in).
 
+A season can be drawn at run time too, with no bake: the colour of its plants, their leaves falling, and the fallen leaves on the
+ground follow the season its world's collection says, in its materials (`Environment.md`, The season it is drawn in). The two
+share the work: what a season places -- snow heaped along a kerb, more leaves strewn in autumn, what a grammar reads
+`season.<Season>` for -- and a mesh a slot draws for it are baked, the same whatever the world's season; what only colours what is
+there is the materials'. A city drawn in its world's season names none, or names the season whose pieces it wants placed, and a
+kit's slot draws another mesh for a season only where a plant cannot follow it in its material -- a crown whose leaves are one
+material with its boughs. A crown dressed for autumn in its kit (`MI_LeavesAutumn`) follows no season of its world's, being
+autumn already.
+
 ### Dressing open ground
 
 `PlazaGrammar = Gardens;` and `ParkGrammar = Grove;` name grammars the open ground is dressed with: each plaza and square
@@ -1542,6 +1647,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2103 | faces marked `point("ad")` that show no picture, said once with how many (warning; project build) |
 | | | DCT2104 | words of the city's signs and ads its atlas of words has no room for, written as triangles, said once naming them (warning; project build) |
 | | | DCT2105 | a preset of the city's own, imported from anywhere but the library, hides the library's of its name: `Preset` takes the city's own (info; project compile) |
+| | | DCT2106 | words of the city's signs and ads in a font file that cannot be written: a character the face lacks, no room in the atlas, an upright word too long for a cell; said once naming each (error; project build) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
@@ -1552,6 +1658,11 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |
 | | | DCT6005 | an override whose lot or piece is gone follows one like it where it stood (info; `Overrides.md`) |
+| | | DCT5210 | an edit whose road or junction the city no longer makes, and that follows none, kept (warning; build; `Overrides.md`) |
+| | | DCT5211 | an edit whose road or junction is gone follows the one that stands where it stood (info; build; `Overrides.md`) |
+| | | DCT5212 | an edit left out: it would make a road cross another, leave its block, cross itself, or run less than a metre to its next junction, or it moves a junction only roads drawn by hand meet at (warning; build; `Overrides.md`) |
+| | | DCT5213 | a road or a junction the edits name twice: the first edit of it is kept (warning) |
+| | | DCT5214 | the city's overrides keep small roads as an older DreamCity kept them, their blocks frozen: let them go, and move the roads with edits (warning; build; `Overrides.md`) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |
 | | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |

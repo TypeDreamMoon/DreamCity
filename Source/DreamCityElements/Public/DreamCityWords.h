@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "DreamCityWords.generated.h"
 
+class UMaterialInterface;
+
 // A city's words drawn once each into one atlas of signed distances: every word its signs and its ads write -- a brand's,
 // in the brand's face, and the city's or a district's SignWords -- along a line or upright as DreamCity::Lettering::ShapeSign
 // would write it there, in a cell of its own. A face shows its word as a quad of the cell's box, scaled as ShapeSign
@@ -46,6 +48,12 @@ struct DREAMCITYELEMENTS_API FDreamCityWordCell
 	 *  city's light as its triangles' area did (DreamCity::Words::InkArea). */
 	UPROPERTY()
 	float Ink = 0.0f;
+
+	/** How far a word along a line in a file face (DreamCity::Lettering::IsFileFace) moves the pen, ems: what its cell is as
+	 *  wide as, and what a face writes it as big as from its cell alone (DreamCity::Words::ScaleOnFace). 0 for every other
+	 *  word. */
+	UPROPERTY()
+	float Advance = 0.0f;
 };
 
 /** A material a city's words are drawn in, and the city's own child of it, "<city>_Words_<its name>" beside the city's asset,
@@ -60,6 +68,11 @@ struct DREAMCITYELEMENTS_API FDreamCityWordMaterial
 
 	UPROPERTY()
 	FString Words;
+
+	/** How bold the child draws its words where it draws them less bold than Material does -- a file face's dense words,
+	 *  set as its BoldenParameter (DreamCity::Words::BoldenOf) -- or -1, as Material does. */
+	UPROPERTY()
+	float Bolden = -1.0f;
 };
 
 /** A glyph of a line of text as the engine shapes it (DreamCity::Lettering::ShapeWithEngine): its index in the face the line
@@ -110,12 +123,41 @@ namespace DreamCity::Words
 	/** What a city's own child of a material its words are drawn in reads its atlas as. */
 	inline const TCHAR* const AtlasParameter = TEXT("WordsAtlas");
 
+	/** Words printed -- on a sign whose rule says, over an ad's picture as its texts (Grammar.md, Adverts tables) -- read from
+	 *  their atlas, painted in the ink their corners carry and unlit; and on a lightbox, lit with its picture (Kits.md). A cell's
+	 *  section in either casts no shadow, as it takes no part in distance fields or traced rays (CastsNoShadow). */
+	inline const TCHAR* const PrintMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignPrint");
+	inline const TCHAR* const PrintLitMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignPrintLit");
+
+	/** Chalk on a board: printed so, but a chalk's off-white whatever ink its corners carry (Kits.md). */
+	inline const TCHAR* const ChalkMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignChalk");
+
+	/** Whether words drawn in Material cast no shadow: it is one of the printed materials, or a child of one -- a city's own
+	 *  (MaterialsOf). Printed words lie half a centimetre over what they are printed on. */
+	DREAMCITYELEMENTS_API bool CastsNoShadow(const UMaterialInterface* Material);
+
 	/** The city's own children of Materials, each "<City>_Words_<its name>" beside the city's asset at the package City --
 	 *  "_2", "_3" after a name an earlier one took -- sorted by material. None for a city of no package. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, TConstArrayView<FString> Materials);
 
-	/** What a city draws Material's words in, by its Materials: its own child of it, or Material where it has none. */
-	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material);
+	/** The same of Wanted, each a material and how bold it draws its words (FDreamCityWordMaterial::Bolden): a child for each,
+	 *  "<City>_Words_<its name>", "_B<Bolden in thousandths>" after it where it draws them less bold. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, TConstArrayView<FDreamCityWordMaterial> Wanted);
+
+	/** What a city draws Material's words in, by its Materials -- as bold as Bold where they are drawn less bold than
+	 *  Material draws them, -1 as it does: its own child of it, or Material where it has none. */
+	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, float Bold = -1.0f);
+
+	/** How a word drawn from its atlas in a material that reads its words less boldly from far is drawn: a file face's
+	 *  (DreamCity::Lettering::IsFileFace) word mostly of Chinese, Japanese or Korean characters -- strokes close together,
+	 *  which the edge Bolden moves out closes up -- whose em in its cell is under BoldEm texels, Bolden times the share its
+	 *  em is of that, from LeastBoldShare, in quarters; -1, as Bolden, for every other. */
+	DREAMCITYELEMENTS_API float BoldenOf(const FDreamCityWordCell& Cell);
+
+	/** The em in texels a dense word is drawn as bold as Bolden at, and the share of Bolden the finest is drawn at. */
+	inline constexpr double BoldEm = 72.0;
+	inline constexpr double FinestEm = 24.0;
+	inline constexpr double LeastBoldShare = 0.25;
 
 	/** A cell's sides, texels -- a word along a line Long wide and Short high, an upright one Short wide and Long high, or
 	 *  higher, LineTexels a character, in steps of Short, up to MostLong -- cells laid on a grid Short square; how far either
@@ -128,10 +170,16 @@ namespace DreamCity::Words
 	inline constexpr int32 Spread = 8;
 	inline constexpr int32 Fine = 4;
 
-	/** An atlas's width, texels; the height it starts at, and the most it grows to when that holds too few. */
+	/** An atlas's width, texels; the height it starts at, and the most it grows to when that holds too few -- a city's that
+	 *  writes words in a file face, MostFileHeight, every one of them laid in it. */
 	inline constexpr int32 Width = 2048;
 	inline constexpr int32 FirstHeight = 1024;
 	inline constexpr int32 MostHeight = 2048;
+	inline constexpr int32 MostFileHeight = 4096;
+
+	/** The widest a cell of a word along a line in a file face grows, texels: LineTexels an em of its advance, its margins
+	 *  added, in steps of Short, from Long. */
+	inline constexpr int32 MostWide = 1024;
 
 	/** What draws an atlas: a city's whose fingerprint was taken by another is drawn again. 2: from the glyphs' outlines; 3: an
 	 *  upright word's characters in their forms for upright text; 4: a word along a line as the engine shapes it. */
@@ -182,9 +230,18 @@ namespace DreamCity::Words
 	/** The cell of Word among Cells, or none. */
 	DREAMCITYELEMENTS_API const FDreamCityWordCell* Find(TConstArrayView<FDreamCityWordCell> Cells, const FWord& Word);
 
-	/** The box Text is drawn in, in ShapeSign's units, its middle at the origin: Long by Short along a line; upright, Short
-	 *  wide and LineTexels a character high in steps of Short, Long at least and MostLong at most -- a cell, texel for unit. */
-	DREAMCITYELEMENTS_API FVector2D CellBox(bool bUpright, const FString& Text);
+	/** The box Text is drawn in, in ShapeSign's units, its middle at the origin: Long by Short along a line -- a file face's,
+	 *  Advance ems along, LineTexels an em and its margins added, in steps of Short, Long to MostWide; upright, Short wide and
+	 *  LineTexels a character high in steps of Short, Long at least and MostLong at most -- a cell, texel for unit. */
+	DREAMCITYELEMENTS_API FVector2D CellBox(bool bUpright, const FString& Text, double Advance = 0.0);
+
+	/** A cell's own box (CellBox), as its word was laid. */
+	DREAMCITYELEMENTS_API FVector2D CellBox(const FDreamCityWordCell& Cell);
+
+	/** How much bigger than in its box a word of a file face is written on a face Face wide and high, from its cell alone --
+	 *  its em on the face over its em in the box, as a sign writes it (DreamCity::Lettering::SignEm) -- with no glyph of its
+	 *  font read: what a city that writes in a font file places its words by, baked and grown alike. */
+	DREAMCITYELEMENTS_API double ScaleOnFace(const FDreamCityWordCell& Cell, const FVector2D& Face);
 
 	/** Whether a cell holds Word: along a line any; upright, one of no more characters than MostLong holds LineTexels each,
 	 *  sixteen. A longer one is written as triangles, and said (Lay leaves it Left). */

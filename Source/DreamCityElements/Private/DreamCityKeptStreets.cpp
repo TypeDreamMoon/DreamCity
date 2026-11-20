@@ -473,6 +473,17 @@ namespace DreamCity::Kept
 		return FDreamCityIdBuilder(EDreamCityIdKind::Edge).Id(FDreamCityIdBuilder(EDreamCityIdKind::Source).Guid(Guid).Build()).Text(TEXT("street")).Build();
 	}
 
+	FDreamCityDiagnostic Frozen(const int32 Streets, const int32 Areas)
+	{
+		FDreamCityDiagnostic Diagnostic;
+		Diagnostic.Code = TEXT("DCT5214");
+		Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+		Diagnostic.Message = FString::Printf(TEXT("the city's overrides keep %d small road%s in %d block%s as an older DreamCity kept them: those blocks are frozen, not filled again ")
+			TEXT("whatever moves round them, and the tools that kept them are retired -- let them go with Let Kept Small Roads Go on the city actor, and move its roads ")
+			TEXT("with edits { } from then on"), Streets, Streets == 1 ? TEXT("") : TEXT("s"), Areas, Areas == 1 ? TEXT("") : TEXT("s"));
+		return Diagnostic;
+	}
+
 	int32 Replan(TArray<FDreamCityKeptStreet>& Streets, TArray<FDreamCityKeptArea>& Areas, const FBox2D& Box)
 	{
 		const int32 Before = Streets.Num() + Areas.Num();

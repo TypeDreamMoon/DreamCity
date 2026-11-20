@@ -11,6 +11,7 @@
 #include "DreamCityTrafficPolicy.h"
 
 class FDreamCityLaneGraph;
+struct FDreamCityTrackSpan;
 
 // The city's traffic as numbers: each vehicle a place on a track and a speed, moved a fixed step at a time. Nothing here
 // draws, collides or loads anything, so it runs the same in a test as in a game, the same every time for the same seed and
@@ -212,6 +213,10 @@ struct FDreamCityVehicle
 
 	/** It has stood at the stop line of a road that stops before the junction ahead: it may go on when the way is clear. */
 	bool bStoppedAtLine = false;
+
+	/** When it came to wait at the line of a junction no lights run, the sim's time; below 0, it has not. Kept, however it
+	 *  creeps on, until it leaves the lane: of those with no more way than each other, whoever came first goes first. */
+	double WaitingSince = -1.0;
 };
 
 /** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
@@ -307,6 +312,13 @@ public:
 
 	/** What is in the lanes besides the traffic's vehicles, until told again. */
 	void SetObstacles(TArray<FDreamCityObstacle> InObstacles);
+
+	/**
+	 * The places no vehicle stops on, until told again: the crossings' (FDreamCityCrossings::KeepClear), for their people. One
+	 * whose way ahead stands too near past such a place for it to get over it waits short of it rather than stand on it; and
+	 * goes into a junction only with room for it past the one where its way out begins.
+	 */
+	void SetKeepClear(TConstArrayView<FDreamCityTrackSpan> Spans);
 
 	const TDreamCityAgentPool<FDreamCityVehicle>& GetVehicles() const
 	{
@@ -410,7 +422,7 @@ private:
 	/** Whether the vehicle in Slot, first of its lane and ToLine short of its stop line, waits there where no lights stand: for
 	 *  a stop sign, until it has stood at the line; for whoever is on a way through the junction that crosses its own; for
 	 *  whoever comes up to such a way with the way over its own, as YieldTime asks; and for one with no more way than its own
-	 *  that came first. */
+	 *  that came to wait first -- an order none can wait round in a circle in. */
 	bool WaitsForWay(int32 Slot, double ToLine) const;
 
 	/** What a vehicle would have ahead on Track at Here, other than Skip: whatever is in front on the track, and what is in
@@ -427,7 +439,8 @@ private:
 	/** How far along Track the point of it nearest Point is. */
 	double Along(int32 Track, const FVector& Point) const;
 
-	/** Notes a vehicle that has stood at the stop line of a road that stops before the junction ahead long enough to go on. */
+	/** Notes when a vehicle came to wait at the line of a junction no lights run; and one that has stood at the stop line of a
+	 *  road that stops before the junction ahead long enough to go on. */
 	void NoteStop(FDreamCityVehicle& Vehicle) const;
 
 	/** The intelligent driver model's acceleration. */
@@ -457,6 +470,9 @@ private:
 
 	/** The obstacles on a track, front first. */
 	TConstArrayView<FDreamCityObstacle> ObstaclesOn(int32 Track) const;
+
+	/** How far along a track the place to keep clear where it begins reaches, cm: 0 where none begins there. */
+	double ClearAtStart(int32 Track) const;
 
 	/** The tracks a vehicle's way goes along from its place: its track, the movement it takes, the lane that joins. */
 	void WayOf(const FDreamCityVehicle& Vehicle, TArray<int32, TInlineAllocator<4>>& OutTracks) const;
@@ -515,6 +531,9 @@ private:
 
 	/** The obstacles, by track, front first. */
 	TMap<int32, TArray<FDreamCityObstacle>> Obstacles;
+
+	/** The places to keep clear, by track, nearest its start first: from and to, cm along it. */
+	TMap<int32, TArray<TPair<double, double>>> KeepClear;
 
 	/** Where vehicles moving over still are, half in the lane they left, by track, front first: made with the step's order. */
 	TMap<int32, TArray<FDreamCityObstacle>> Ghosts;

@@ -16,12 +16,13 @@ builds on, and nothing else.
 ## Layout
 
 ```
-DreamCityTestHost/                        (I:\UnrealProject_Moon\DEV_58\DreamCityTestHost)
+DreamCityTestHost/                        (<host>, anywhere outside this repository)
   DreamCityTestHost.uproject              from Template/
   Config/DefaultEngine.ini                from Template/
   Config/DefaultGame.ini                  from Template/
   Source/DreamCityTestHost*.Target.cs     from Template/
-  Source/DreamCityTestHost/               from Template/ -- the primary game module: a packaged game's smoke run
+  Source/DreamCityTestHost/               from Template/ -- the primary game module: the smoke run, the shot tour,
+                                          the host's commandlets and its play-in-editor test
   Plugins/DreamCity/                      this repository
   Plugins/PCGExtendedToolkit/             a clone of the fork, at the commit pcgex.json pins
   .dreamcity-testhost.json                what the host was made from
@@ -29,6 +30,16 @@ DreamCityTestHost/                        (I:\UnrealProject_Moon\DEV_58\DreamCit
 
 The template lives in `Tools/TestHost/Template/`, outside the plugin's `Source/`, so UnrealBuildTool never
 mistakes its `.Build.cs` or `.Target.cs` files for the plugin's own.
+
+## Importing a modelled kit
+
+`-run=DreamCityImportMeshes -Source=<folder of .fbx> -Dest=/Game/DreamCity/Kits/<Kit> [-Only=Name,...]
+[-NoCollision=Name,... | @file] [-Fresh]` imports a kit modelled elsewhere, one static mesh a file, and gives each what a
+body meets of it: the collision its file brings, where it has `UCX_` nodes; none for a mesh `-NoCollision` names -- a
+name a line in a file, `#` a comment, by convention `DCity/kits/<Kit>.nocollision.txt` -- which its package's metadata
+says (`DreamCity.Collision = None`); else boxes storey by storey, as the library's kits have
+(`DreamCity::KitMeshes::CollideAsSolids`). The test `DreamCityHost.ImportedKitPiecesCollideNoWiderThanTheyStand` holds
+every imported piece to it, and below 2 m to no box wider than the piece stands.
 
 ## Creating or checking it
 
@@ -47,6 +58,12 @@ it is usable but differs (a file kept, PCGEx not at the pinned commit), 1 that a
   another commit, the script says so and leaves it. Move the pin only together with a green test run.
 - **Template files** that differ from the template are listed and kept; `-Force` replaces them and keeps
   each old file as `<name>.bak-<timestamp>`.
+- **The host's module** is the template's, whole: its `Source/DreamCityTestHost/` -- the smoke run, the shot tour, the
+  commandlets, the play-in-editor test, its rules -- is not in any host's own version control, and copies left to grow
+  apart in each host drift (a game target that no longer built went unnoticed). A tool is added or changed in
+  `Template/Source/DreamCityTestHost/` and committed with the plugin, and every host brought up to it with `-Force`;
+  a host's own change to its copy shows as a file that differs. Raise `$TemplateVersion` in the script with any change
+  under `Template/`.
 
 ## Building and testing
 
@@ -102,7 +119,7 @@ pwsh -NoProfile -File Tools\dcc.ps1 compile -City '@dreamcity/cities/Island' -As
 
 ```powershell
 & <engine>\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<host>\DreamCityTestHost.uproject -noP4 `
-    -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive -archivedirectory=G:\DreamCitySmoke\Package `
+    -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive -archivedirectory=<package> `
     -map=/Game/DreamCitySmoke/Island_Map+/Game/DreamCitySmoke/IslandGrown_Map -nocompileeditor -unattended -utf8output
 ```
 
@@ -111,11 +128,40 @@ fails the cook as it writes the store's oplog; for such a shell, add `bUseZenSto
 `[/Script/UnrealEd.ProjectPackagingSettings]` in the host's `Config/DefaultGame.ini` for the cook, and take it out
 again after. The template leaves it out.
 
+Where the packaging can go wrong:
+
+- **A shell with a proxy.** With `HTTP_PROXY` set, the stage step's requests to the local Zen server at `[::1]:8558`
+  go through the proxy -- `NO_PROXY` listing `::1` does not except the bracketed address -- and staging fails after
+  three tries, "ZenServer is not running", though the cook went well and `zen status` says it is. Clear `HTTP_PROXY`
+  and `HTTPS_PROXY` for the one process, and stage again with `-skipcook` in place of `-cook`.
+- **Another build running.** UnrealBuildTool runs one at a time per engine; the build step of BuildCookRun does not
+  wait for another to finish, and fails ("ConflictingInstance"). Build the game target first, waiting its turn, and
+  package without `-build`:
+  `& <engine>\Engine\Build\BatchFiles\Build.bat DreamCityTestHost Win64 Development -Project=<host>\DreamCityTestHost.uproject -WaitMutex`.
+- **The host's own tools.** A tool in the host's module that uses the editor or DreamCity's compiler
+  (`DreamCityCompiler` is UncookedOnly) keeps it inside `#if WITH_EDITOR`, and those modules among the dependencies only
+  `if (Target.bBuildEditor)`; otherwise the game target fails as UnrealBuildTool reads its rules ("Unable to instantiate
+  UnrealEd module for non-editor targets"), or as it compiles.
+- **Assets named only at run time.** The cook takes what the maps refer to. An asset a test names only on the command
+  line -- a vehicle given to the shot tour -- is cooked by folder: `-cookdir=<host>\Content\<folder>`, as many as needed
+  joined by `+`.
+- **Off drive C.** UAT writes its logs under `%APPDATA%` unless `uebp_LogFolder` names another folder; a packaged game
+  keeps its `Saved` -- logs, screenshots, the smoke run's reports -- under `%LOCALAPPDATA%` unless run with
+  `-userdir=<folder>`.
+
+**A Development package.** Development keeps the game's log and console, for looking into a city in a packaged game:
+`-clientconfig=Development` in place of `Shipping`, `-abslog=<file>` to the run. The run is the same; checks the smoke
+run does not make go on the command line -- `-ExecCmds="DreamCity.Season 2.4 0.8,DreamCity.Wind 6 0 0.8"` for autumn
+and a gusty wind, say. The host's shot tour (`Source/DreamCityTestHost/DreamCityShotTour.h`) runs in a packaged game
+too: `-DreamCityShotMap=<map>` opens the map it tours, `-DreamCityShotAgents` puts
+traffic and people on it, and `-DreamCityShotPackages=<package>+<package>` writes down whether each package is in the
+game and what of it loads -- what the game was cooked with.
+
 **The run.**
 
 ```powershell
-G:\DreamCitySmoke\Package\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/Island_Map -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
-G:\DreamCitySmoke\Package\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/IslandGrown_Map -DreamCityGrow -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
+<package>\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/Island_Map -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
+<package>\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/IslandGrown_Map -DreamCityGrow -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
 ```
 
 A packaged game opens its default map whatever map its command line names, so `-DreamCitySmokeMap` opens the city's
@@ -123,8 +169,12 @@ map from there. The view then flies circles over the city, in towards its middle
 of warm-up (`-DreamCitySmokeWarmup`) and then the seconds given; `-DreamCityGrow` puts a runtime component on the
 city's actor. The game quits by itself and leaves `<map>_<mode>.json` and three screenshots in
 `%LOCALAPPDATA%\DreamCityTestHost\Saved\DreamCitySmoke\`: frame, GPU, game- and render-thread times (mean, p50, p95,
-p99, max), how many frames took longer than 33, 50 and 100 ms, memory in use and its trend over the second half, and
-for a grown city how many lots the runtime placed and its dearest update, phase by phase. The frames a screenshot is
+p99, max), how many frames took longer than 33, 50 and 100 ms, memory in use and its trend over the second half, the
+data version the city was made at against this build's and what it lacks for being older (`dataVersion`,
+`latestDataVersion`, `lacking`; the log says the same), and for a grown city how many lots the runtime placed and its
+dearest update, phase by phase. Two cities whose maps have the same name write the same report; run them apart and
+keep each. A cooked game reads the version a city was made at as the editor does: the cook saves every package again at
+its own version, and the city keeps what made it as it is saved (`UDreamCityData::MadeAt`). The frames a screenshot is
 read back in are the run's own doing and are left out, and counted. Every other frame over 50 ms is written down
 (`hitches`) with what came between it and the frame before: garbage collections and their time, levels added to and
 removed from the world -- a partitioned world's cells streaming -- the runtime component's own time, how many objects
@@ -150,3 +200,9 @@ The host has no derived-data-cache configuration: on this engine the cache is th
 store, shared by every project. `Config/DefaultEngine.ini` copies DevTest's renderer and shader-format
 settings verbatim because they feed the shader cache keys; change one and the first launch with a real
 RHI compiles every shader again.
+
+## Physics
+
+`Config/DefaultEngine.ini` steps the physics scene in parts, at most 1/60 s each and six to a frame, as a
+game with the traffic should (`Docs/Traffic.md`, The physics scene must keep up): stepped whole, a frame
+longer than 1/30 s leaves the vehicles near the camera behind the rest of the traffic.

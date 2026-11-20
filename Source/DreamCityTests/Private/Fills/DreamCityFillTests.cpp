@@ -3,7 +3,8 @@
 // Fills: a grid's streets where its spacing puts them and nowhere along the block's own roads, identities that
 // survive dragging the block and jittering the streets, merges and turns, a street the outline cuts in two; a
 // patchwork that tiles its block, borders that run between the nearest two sites, identities that survive a
-// corner moving; organic lanes meeting three at a time; and drawings of them all, an island town and an old one.
+// corner moving; organic lanes meeting three at a time; a frame's axis toward the next junction of a road a hand bent; and
+// drawings of them all, an island town and an old one.
 
 #include "DreamCityBlocks.h"
 #include "DreamCityFills.h"
@@ -442,8 +443,11 @@ bool FDreamCityPatchworkRoomTest::RunTest(const FString& Parameters)
 	FDreamCityPatchworkSettings Settings;
 	Settings.Spacing = 21000;
 	Settings.Jitter = 0.5;
-	FDreamCityPatchworkSettings Keeping = Settings;
-	Keeping.bRoom = true;
+	Settings.bRoom = false;
+	// Keeping it as a patchwork does unless told not to.
+	FDreamCityPatchworkSettings Keeping;
+	Keeping.Spacing = Settings.Spacing;
+	Keeping.Jitter = Settings.Jitter;
 	constexpr double Room = 2200.0;
 	FDreamCityFillFrame WithRoom = Frame(Square);
 	WithRoom.Room = Room;
@@ -517,12 +521,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchworkNoRoomTest, "DreamCity.Fills
 
 bool FDreamCityPatchworkNoRoomTest::RunTest(const FString& Parameters)
 {
-	// The same block and the same room, the patchwork not asked to keep it: its borders and patches to the bit as the fill
+	// The same block and the same room, the patchwork told not to keep it: its borders and patches to the bit as the fill
 	// drew them before it could -- the digest of what it drew then -- and as with no room at all.
 	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(60000, 0), FVector2D(60000, 60000), FVector2D(0, 60000) };
 	FDreamCityPatchworkSettings Settings;
 	Settings.Spacing = 21000;
 	Settings.Jitter = 0.5;
+	Settings.bRoom = false;
 	FDreamCityFillFrame WithRoom = Frame(Square);
 	WithRoom.Room = 2200.0;
 	const auto Digest = [](const FDreamCityFillResult& Result)
@@ -557,6 +562,102 @@ bool FDreamCityPatchworkNoRoomTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d borders, %d patches, digest %016llx"), Kept.Roads.Num(), Kept.Patches.Num(), Drawn));
 	TestEqual(TEXT("drawn as before"), FString::Printf(TEXT("%016llx"), Drawn), FString(TEXT("4937fcd9236a0d49")));
 	TestEqual(TEXT("and as with no room"), FString::Printf(TEXT("%016llx"), Drawn), FString::Printf(TEXT("%016llx"), Digest(FillPatchwork(Frame(Square), Settings))));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOrganicRoomTest, "DreamCity.Fills.OrganicLanesKeepTheRoomTheyNeedBesideTheBlocksRoads",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityOrganicRoomTest::RunTest(const FString& Parameters)
+{
+	// An old town's cells, jittered hard, in a block whose roads need 12 m beside them: no lane ends at a corner of its cells
+	// within that room -- a lane to one is carried on to the road, at 30 degrees or more to it, or left out -- and none lies
+	// wholly within it; a lane that comes to no such corner is laid as drawn, to the bit.
+	const TArray<FVector2D> Square = { FVector2D(0, 0), FVector2D(30000, 0), FVector2D(30000, 30000), FVector2D(0, 30000) };
+	FDreamCityOrganicSettings Settings;
+	Settings.Spacing = 4000;
+	Settings.Jitter = 0.9;
+	Settings.Drop = 0.15;
+	Settings.Class = TEXT("Lane");
+	constexpr double Room = 1200.0;
+	FDreamCityFillFrame WithRoom = Frame(Square);
+	WithRoom.Room = Room;
+	const FDreamCityFillResult Drawn = FillOrganic(Frame(Square), Settings);
+	const FDreamCityFillResult Laid = FillOrganic(WithRoom, Settings);
+	const auto ToRoad = [](const FVector2D& Point)
+	{
+		return FMath::Min(FMath::Min(Point.X, 30000.0 - Point.X), FMath::Min(Point.Y, 30000.0 - Point.Y));
+	};
+	const auto OnRoad = [&ToRoad](const FVector2D& Point) { return ToRoad(Point) <= 1.0; };
+	const auto InRoom = [&ToRoad, &OnRoad](const FVector2D& Point) { return !OnRoad(Point) && ToRoad(Point) < Room; };
+
+	int32 ByTheRoad = 0;
+	for (const FDreamCityFillRoad& Road : Drawn.Roads)
+	{
+		ByTheRoad += InRoom(Road.Points[0]) || InRoom(Road.Points.Last()) ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("drawn, %d lanes end at a corner within 12 m of the road"), ByTheRoad), ByTheRoad > 0);
+	int32 EndsInRoom = 0;
+	int32 WhollyInRoom = 0;
+	for (const FDreamCityFillRoad& Road : Laid.Roads)
+	{
+		EndsInRoom += InRoom(Road.Points[0]) || InRoom(Road.Points.Last()) ? 1 : 0;
+		WhollyInRoom += ToRoad((Road.Points[0] + Road.Points.Last()) * 0.5) < Room && ToRoad(Road.Points[0]) < Room && ToRoad(Road.Points.Last()) < Room ? 1 : 0;
+	}
+	TestEqual(TEXT("laid, no lane ends within 12 m of the road but on it"), EndsInRoom, 0);
+	TestEqual(TEXT("and none lies wholly within it"), WhollyInRoom, 0);
+	int32 AsDrawn = 0;
+	int32 Chords = 0;
+	bool bAsDrawn = true;
+	bool bChordsGone = true;
+	bool bOnTheRoad = true;
+	bool bSquareEnough = true;
+	bool bOffTheCorners = true;
+	for (const FDreamCityFillRoad& Road : Drawn.Roads)
+	{
+		const FDreamCityFillRoad* Same = Laid.Roads.FindByPredicate([&Road](const FDreamCityFillRoad& Other) { return Other.ParentEdge == Road.ParentEdge; });
+		const bool bChord = OnRoad(Road.Points[0]) && OnRoad(Road.Points.Last()) && ToRoad((Road.Points[0] + Road.Points.Last()) * 0.5) < Room;
+		if (bChord)
+		{
+			++Chords;
+			bChordsGone &= !Same;
+		}
+		else if (!InRoom(Road.Points[0]) && !InRoom(Road.Points.Last()))
+		{
+			++AsDrawn;
+			bAsDrawn &= Same && Same->Points == Road.Points;
+		}
+		else if (Same)
+		{
+			bOnTheRoad &= (InRoom(Road.Points[0]) ? OnRoad(Same->Points[0]) : Same->Points[0] == Road.Points[0])
+				&& (InRoom(Road.Points.Last()) ? OnRoad(Same->Points.Last()) : Same->Points.Last() == Road.Points.Last());
+			// Brought to the road, it meets it at 30 degrees or more: on a road along y, an edge where x is 0 or 300 m, the
+			// lane's x-part is how square it meets it, the sine of the angle; on one along x, its y-part.
+			const FVector2D Way = (Same->Points.Last() - Same->Points[0]).GetSafeNormal();
+			for (int32 End = 0; End < 2; ++End)
+			{
+				const FVector2D& Now = End == 0 ? Same->Points[0] : Same->Points.Last();
+				if (!InRoom(End == 0 ? Road.Points[0] : Road.Points.Last()) || !OnRoad(Now))
+				{
+					continue;
+				}
+				const bool bAlongY = FMath::Min(Now.X, 30000.0 - Now.X) <= 1.0;
+				const bool bAlongX = FMath::Min(Now.Y, 30000.0 - Now.Y) <= 1.0;
+				const double Sine = FMath::Max(bAlongY ? FMath::Abs(Way.X) : 0.0, bAlongX ? FMath::Abs(Way.Y) : 0.0);
+				bSquareEnough &= Sine >= 0.5 - 1e-6;
+				// Nor within the room of a corner of the block, where its roads meet.
+				for (const FVector2D& Corner : Square)
+				{
+					bOffTheCorners &= FVector2D::Distance(Now, Corner) >= Room - 1.0;
+				}
+			}
+		}
+	}
+	TestTrue(TEXT("a lane to no corner by the road is laid as drawn, to the bit"), AsDrawn > 0 && bAsDrawn);
+	TestTrue(TEXT("one to such a corner, where it is laid, ends on the road there"), bOnTheRoad);
+	TestTrue(TEXT("and meets it no more nearly along it than 30 degrees"), bSquareEnough);
+	TestTrue(TEXT("nor within 12 m of a corner of the block"), bOffTheCorners);
+	TestTrue(FString::Printf(TEXT("and a chord across a corner of the block, from road to road within the room, is left out (%d)"), Chords), bChordsGone);
 	return true;
 }
 
@@ -851,6 +952,148 @@ bool FDreamCityFillJoinEndsTest::RunTest(const FString& Parameters)
 		bUntouched &= Streets.Roads[Index].Points == Laid.Roads[Index].Points;
 	}
 	TestTrue(TEXT("a grid is left as it is"), bUntouched && !Laid.Roads.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridRoomTest, "DreamCity.Fills.AGridLeavesOutAStreetRunningAlongTheBlocksRoadWithinTheRoomItNeeds",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridRoomTest::RunTest(const FString& Parameters)
+{
+	// 200 m along, its north road falling 37 m from west to east -- 10 degrees off the grid's streets along -- and 15 m of room
+	// by the block's roads. The street along at 80 m runs 21 m short of the north road by its middle, and 5 m short at its east
+	// end: where it runs within the room it would lie on that road, and its stretches there are left out; to the west it is laid.
+	// The streets across at 60 m and 120 m meet the north road, crossing the room to it (the one at 180 m runs too near the east
+	// road for the grid's MinGap, as ever).
+	FDreamCityFillFrame Block = Frame({ FVector2D(0, 0), FVector2D(20000, 0), FVector2D(20000, 8300), FVector2D(0, 12000) });
+	Block.Room = 1500.0;
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(6000, 4000);
+	const FDreamCityFillResult Result = FillGrid(Block, Grid);
+	const FVector2D NorthWest(0, 12000);
+	const FVector2D NorthEast(20000, 8300);
+	const FVector2D North = (NorthWest - NorthEast).GetSafeNormal();
+	const auto ToNorth = [&NorthEast, &North](const FVector2D& Point)
+	{
+		return FMath::Abs(FVector2D::CrossProduct(North, Point - NorthEast));
+	};
+	int32 Beside = 0;
+	bool bWest = false;
+	int32 Meeting = 0;
+	for (const FDreamCityFillRoad& Road : Result.Roads)
+	{
+		for (int32 Index = 1; Index < Road.Points.Num(); ++Index)
+		{
+			const FVector2D Middle = (Road.Points[Index - 1] + Road.Points[Index]) * 0.5;
+			const FVector2D Way = (Road.Points[Index] - Road.Points[Index - 1]).GetSafeNormal();
+			Beside += ToNorth(Middle) < 1500.0 && FMath::Abs(FVector2D::DotProduct(Way, North)) > UE_DOUBLE_HALF_SQRT_3 ? 1 : 0;
+			bWest |= FMath::IsNearlyEqual(Middle.Y, 8000.0, 1.0) && Middle.X < 6000.0;
+		}
+		Meeting += ToNorth(Road.Points[0]) < 1.0 || ToNorth(Road.Points.Last()) < 1.0 ? 1 : 0;
+	}
+	TestEqual(TEXT("no stretch runs along the north road within the room"), Beside, 0);
+	TestTrue(TEXT("the street along at 80 m laid to the west, clear of it"), bWest);
+	TestEqual(TEXT("the streets across meet it"), Meeting, 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridSlantIntoRoomTest, "DreamCity.Fills.AGridLeavesOutAStreetRunningIntoTheRoomAlongTheBlocksRoadThoughItsMiddleIsClear",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityGridSlantIntoRoomTest::RunTest(const FString& Parameters)
+{
+	// 200 m by 100 m, its roads reaching 8 m from their middles and the fill's 1.5 m -- 9.5 m of room -- and a grid turned 10
+	// degrees off them, its streets 35 m apart. The street through the anchor leaves the south-west corner along the south
+	// road, and the one 70 m across runs in to the north road at that slant: each lies within the room beside the road for
+	// 54 m, though its middle is 17 m and 14 m off, clear of the room and of the grid's MinGap -- on the road, or on a junction
+	// of the block's own. Both are left out. The one 35 m across meets the west and east roads nearly square and is laid whole.
+	FDreamCityFillFrame Block = Frame({ FVector2D(0, 0), FVector2D(20000, 0), FVector2D(20000, 10000), FVector2D(0, 10000) });
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		FDreamCityFillStreet& Street = Block.Streets.AddDefaulted_GetRef();
+		Street.Line = { Block.Polygon[Side], Block.Polygon[(Side + 1) % 4] };
+		Street.Reach = 800.0;
+	}
+	Block.Reach = 150.0;
+	Block.Room = 950.0;
+	FDreamCityGridSettings Grid;
+	Grid.Cell = FVector2D(40000, 3500);
+	Grid.Turn = FMath::DegreesToRadians(10.0);
+	const FDreamCityFillResult Result = FillGrid(Block, Grid);
+	int32 Beside = 0;
+	bool bAcross = false;
+	for (const FDreamCityFillRoad& Road : Result.Roads)
+	{
+		for (int32 Index = 1; Index < Road.Points.Num(); ++Index)
+		{
+			const FVector2D& A = Road.Points[Index - 1];
+			const FVector2D& B = Road.Points[Index];
+			const bool bGlancing = FMath::Abs((B - A).GetSafeNormal().X) > UE_DOUBLE_HALF_SQRT_3;
+			for (double At = 0.0; bGlancing && At <= 1.0; At += 0.01)
+			{
+				const double Y = FMath::Lerp(A.Y, B.Y, At);
+				Beside += Y < 950.0 || Y > 10000.0 - 950.0 ? 1 : 0;
+			}
+		}
+		bAcross |= Road.Points.Num() >= 2 && FVector2D::Distance(Road.Points[0], FVector2D(0, 3554)) < 100.0
+			&& FVector2D::Distance(Road.Points.Last(), FVector2D(20000, 7080)) < 100.0;
+	}
+	TestEqual(TEXT("nothing runs along the south or north road within the room"), Beside, 0);
+	TestTrue(TEXT("the street 35 m across laid from the west road to the east"), bAcross);
+	TestEqual(TEXT("and it alone"), Result.Roads.Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillHeldAxisTest, "DreamCity.Fills.AFramesAxisRunsAlongARoadAHandBentTowardItsNextJunction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFillHeldAxisTest::RunTest(const FString& Parameters)
+{
+	// A block 100 by 80 m of four roads a fill laid, each bent 8 m in at its middle by a hand: whichever corner is the
+	// anchor, the road its axis runs along is one bent, and the axis runs toward that road's other junction, as the road
+	// ran before the hand -- not along the first stretch of the bend, 9 degrees off it.
+	const FVector2D Corners[4] = { FVector2D(0, 0), FVector2D(10000, 0), FVector2D(10000, 8000), FVector2D(0, 8000) };
+	TArray<FDreamCityRoad> Roads;
+	for (int32 Side = 0; Side < 4; ++Side)
+	{
+		const FVector2D From = Corners[Side];
+		const FVector2D To = Corners[(Side + 1) % 4];
+		const FVector2D Way = (To - From).GetSafeNormal();
+		const FVector2D Bent = (From + To) * 0.5 + FVector2D(-Way.Y, Way.X) * 800.0;
+		FDreamCityRoad& Road = Roads.AddDefaulted_GetRef();
+		Road.ParentEdge = FDreamCityId(EDreamCityIdKind::Edge, 0xB0 + Side);
+		Road.bHeld = true;
+		Road.Points = { FVector(From, 0.0), FVector(Bent, 0.0), FVector(To, 0.0) };
+		Road.Class = TEXT("Local");
+		Road.Width = 800.0;
+		Road.Sidewalk = 200.0;
+	}
+	const FDreamCityNetwork Network = DreamCity::BuildRoadNetwork(Roads, FDreamCityNetworkSettings()).Network;
+	const FDreamCityBlocksResult Blocks = DreamCity::FindBlocks(Network);
+	if (!TestEqual(TEXT("one block"), Blocks.Blocks.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityFillFrame Frame = DreamCity::FillFrameOf(Network, Blocks.Blocks[0], FDreamCityId(EDreamCityIdKind::District, 0xD157), 1);
+	// The road at the anchor with the smallest parent edge, and its other junction.
+	const FDreamCitySubEdge* Axis = nullptr;
+	for (const FDreamCitySubEdge& Edge : Network.SubEdges)
+	{
+		const bool bAt = FVector2D(Edge.Points[0]).Equals(Frame.Anchor, 1.0) || FVector2D(Edge.Points.Last()).Equals(Frame.Anchor, 1.0);
+		if (bAt && (!Axis || Edge.Parent < Axis->Parent))
+		{
+			Axis = &Edge;
+		}
+	}
+	if (!TestNotNull(TEXT("a road at the anchor"), Axis))
+	{
+		return false;
+	}
+	TestTrue(TEXT("held"), Network.ParentEdges[Axis->ParentIndex].bHeld);
+	const FVector2D Next = FVector2D(Axis->Points[0]).Equals(Frame.Anchor, 1.0) ? FVector2D(Axis->Points.Last()) : FVector2D(Axis->Points[0]);
+	const FVector2D Chord = (Next - Frame.Anchor).GetSafeNormal();
+	TestTrue(*FString::Printf(TEXT("the axis (%.4f, %.4f) toward its next junction (%.4f, %.4f)"), Frame.Axis.X, Frame.Axis.Y, Chord.X, Chord.Y),
+		FVector2D::DotProduct(Frame.Axis, Chord) > FMath::Cos(FMath::DegreesToRadians(0.5)));
 	return true;
 }
 

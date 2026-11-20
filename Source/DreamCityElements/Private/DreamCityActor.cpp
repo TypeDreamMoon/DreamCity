@@ -7,6 +7,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityLeaves.h"
 #include "DreamCityNight.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityReevaluation.h"
@@ -23,6 +24,8 @@ ADreamCityActor::ADreamCityActor()
 	PrimaryActorTick.bCanEverTick = false;
 	Night = CreateDefaultSubobject<UDreamCityNightComponent>(TEXT("Night"));
 	Night->SetupAttachment(RootComponent);
+	Leaves = CreateDefaultSubobject<UDreamCityLeavesComponent>(TEXT("Leaves"));
+	Leaves->SetupAttachment(RootComponent);
 #if WITH_EDITORONLY_DATA
 	// The city as a whole, not a place in it: always loaded in a partitioned world.
 	bIsSpatiallyLoaded = false;
@@ -84,31 +87,13 @@ void ADreamCityActor::FindSeams()
 }
 
 TFunction<void(ADreamCityActor&)> ADreamCityActor::FarCellsHandler;
-TFunction<void(ADreamCityActor&)> ADreamCityActor::KeepRoadsHandler;
-TFunction<void(ADreamCityActor&)> ADreamCityActor::ReplanRoadsHandler;
-TFunction<void(ADreamCityActor&)> ADreamCityActor::DrawRoadsHandler;
+TFunction<void(ADreamCityActor&)> ADreamCityActor::LetGoRoadsHandler;
 
-void ADreamCityActor::KeepSmallRoads()
+void ADreamCityActor::LetKeptSmallRoadsGo()
 {
-	if (KeepRoadsHandler)
+	if (LetGoRoadsHandler)
 	{
-		KeepRoadsHandler(*this);
-	}
-}
-
-void ADreamCityActor::ReplanSmallRoads()
-{
-	if (ReplanRoadsHandler)
-	{
-		ReplanRoadsHandler(*this);
-	}
-}
-
-void ADreamCityActor::DrawSmallRoadsAsSplines()
-{
-	if (DrawRoadsHandler)
-	{
-		DrawRoadsHandler(*this);
+		LetGoRoadsHandler(*this);
 	}
 }
 
@@ -273,13 +258,21 @@ namespace DreamCityActorPrivate
 		Pieces.Drawn.Reset();
 	}
 
+	void DestroySurfaces(FDreamCityPreviewCell& Cell)
+	{
+		for (TObjectPtr<UDynamicMeshComponent>* Drawn : { &Cell.Surfaces, &Cell.Decals })
+		{
+			if (*Drawn)
+			{
+				(*Drawn)->DestroyComponent();
+				*Drawn = nullptr;
+			}
+		}
+	}
+
 	void DestroyDrawing(FDreamCityPreviewCell& Cell)
 	{
-		if (Cell.Surfaces)
-		{
-			Cell.Surfaces->DestroyComponent();
-			Cell.Surfaces = nullptr;
-		}
+		DestroySurfaces(Cell);
 		for (TPair<FString, FDreamCityPreviewPieces>& Pieces : Cell.Pieces)
 		{
 			DestroyPieces(Pieces.Value);
@@ -404,9 +397,12 @@ TArray<UActorComponent*> ADreamCityActor::GetDrawingComponents() const
 	TArray<UActorComponent*> Drawing;
 	for (const TPair<FIntPoint, FDreamCityPreviewCell>& Cell : PreviewCells)
 	{
-		if (Cell.Value.Surfaces)
+		for (UDynamicMeshComponent* Mesh : { Cell.Value.Surfaces.Get(), Cell.Value.Decals.Get() })
 		{
-			Drawing.Add(Cell.Value.Surfaces);
+			if (Mesh)
+			{
+				Drawing.Add(Mesh);
+			}
 		}
 		for (const TPair<FString, FDreamCityPreviewPieces>& Pieces : Cell.Value.Pieces)
 		{
@@ -482,36 +478,52 @@ UMaterialInterface* ADreamCityActor::PreviewMaterial(const uint8 Kind, const FSt
 
 void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, const uint64 Fingerprint, FDreamCityPreviewCell& Out)
 {
-	if (Fingerprint == Out.SurfacesFingerprint && (Out.Surfaces || Cell.Surfaces.IsEmpty()))
+	using namespace DreamCityActorPrivate;
+	if (Fingerprint == Out.SurfacesFingerprint && (Out.Surfaces || Out.Decals || Cell.Surfaces.IsEmpty()))
 	{
 		return;
 	}
-	if (Out.Surfaces)
-	{
-		Out.Surfaces->DestroyComponent();
-		Out.Surfaces = nullptr;
-	}
+	DestroySurfaces(Out);
 	Out.SurfacesFingerprint = Fingerprint;
 	++LastDraw.Surfaces;
 	if (Cell.Surfaces.IsEmpty())
 	{
 		return;
 	}
-	// One mesh, a material slot per kind and material.
+	// One mesh, a material slot per kind and material; its decals drawn apart, as decals are.
 	TArray<UMaterialInterface*> Materials;
 	for (const FDreamCitySurfaceMesh& Surface : Cell.Surfaces)
 	{
 		Materials.Add(PreviewMaterial(static_cast<uint8>(Surface.Kind), DreamCity::SurfaceMaterialPath(Surface)));
 	}
-	UDynamicMeshComponent* Surfaces = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
-	// The ground actors are dropped on and snapped to, as in a game.
-	DreamCityDrawing::Collide(*Surfaces);
-	Surfaces->SetupAttachment(RootComponent);
-	DreamCityDrawing::SetMesh(*Surfaces, DreamCityDrawing::MeshOf(Cell.Surfaces));
-	Surfaces->ConfigureMaterialSet(Materials);
-	Surfaces->SetTwoSided(true);
-	Surfaces->RegisterComponent();
-	Out.Surfaces = Surfaces;
+	DreamCityDrawing::FDrawnSurfaces Split = DreamCityDrawing::SplitDecals(DreamCityDrawing::MeshOf(Cell.Surfaces), Materials);
+	const auto Draw = [this](UE::Geometry::FDynamicMesh3&& Mesh, const TArray<UMaterialInterface*>& Slots, const bool bDecals)
+	{
+		UDynamicMeshComponent* Component = NewObject<UDynamicMeshComponent>(this, NAME_None, RF_Transient);
+		if (bDecals)
+		{
+			DreamCityDrawing::DrawAsDecals(*Component);
+		}
+		else
+		{
+			// The ground actors are dropped on and snapped to, as in a game.
+			DreamCityDrawing::Collide(*Component);
+		}
+		Component->SetupAttachment(RootComponent);
+		DreamCityDrawing::SetMesh(*Component, MoveTemp(Mesh));
+		Component->ConfigureMaterialSet(Slots);
+		Component->SetTwoSided(true);
+		Component->RegisterComponent();
+		return Component;
+	};
+	if (Split.Solid.TriangleCount() > 0)
+	{
+		Out.Surfaces = Draw(MoveTemp(Split.Solid), Split.SolidMaterials, false);
+	}
+	if (Split.Decals.TriangleCount() > 0)
+	{
+		Out.Decals = Draw(MoveTemp(Split.Decals), Split.DecalMaterials, true);
+	}
 }
 
 void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out)

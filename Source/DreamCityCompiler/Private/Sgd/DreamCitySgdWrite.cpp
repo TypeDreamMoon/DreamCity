@@ -1356,16 +1356,16 @@ namespace DreamCity::Sgd
 
 			TArray<FString> Successors;
 			TArray<FRuleLine> Parts;
-			for (int32 Part = 0; Part < Slot.Rules.Num(); ++Part)
+			for (int32 RuleIndex = 0; RuleIndex < Slot.Rules.Num(); ++RuleIndex)
 			{
-				if (!Definition.Rules.IsValidIndex(Slot.Rules[Part]))
+				if (!Definition.Rules.IsValidIndex(Slot.Rules[RuleIndex]))
 				{
 					Fail(FString::Printf(TEXT("%s's slot %s names a rule that is not there"), *Source, *Slot.Symbol));
 					continue;
 				}
-				const FDreamCitySgdRule& Rule = Definition.Rules[Slot.Rules[Part]];
+				const FDreamCitySgdRule& Rule = Definition.Rules[Slot.Rules[RuleIndex]];
 				const FString RuleName = AssetName(Rule.Path);
-				const FString Prefix = Slot.Rules.Num() > 1 ? FString::Printf(TEXT("%s_R%d"), *Slot.Symbol, Part + 1) : Slot.Symbol;
+				const FString Prefix = Slot.Rules.Num() > 1 ? FString::Printf(TEXT("%s_R%d"), *Slot.Symbol, RuleIndex + 1) : Slot.Symbol;
 				const auto Rename = [&Prefix](const FString& Symbol) { return Prefix + TEXT("_") + Symbol; };
 
 				const FString& String = Rule.bOverrideGrammar ? Rule.Grammar : Definition.RuleGrammar;
@@ -1590,7 +1590,7 @@ namespace DreamCity::Sgd
 				// A level's first corner is where City Sample places the footprint's corner there: one face begins at each, so one
 				// piece each, and the last corner stays a gap. A slot's second rule grows over the same face and leaves it be.
 				// Where the face begins at an inside corner, the rule's inside corner piece instead, where it has one.
-				if ((!CornerTail.IsEmpty() || !InsideTail.IsEmpty()) && Part == 0)
+				if ((!CornerTail.IsEmpty() || !InsideTail.IsEmpty()) && RuleIndex == 0)
 				{
 					FRuleLine* FirstCorner = Block.Terminals.FindByPredicate([&Rename](const FRuleLine& Line)
 					{

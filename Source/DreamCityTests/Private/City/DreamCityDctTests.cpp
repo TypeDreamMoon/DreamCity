@@ -561,6 +561,39 @@ bool FDreamCityDctJunctionRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctPatchworkRoomTest, "DreamCity.City.Dct.APatchworkKeepsRoomByItsRoadsUnlessItSaysNot",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDctPatchworkRoomTest::RunTest(const FString& Parameters)
+{
+	// A patchwork keeps the room its roads need beside the block's own (Fills.md, Patchwork) whether it says so or not, and
+	// draws its borders as it always did only told Room = false.
+	const auto Room = [this](const TCHAR* Arguments, bool& bOutRoom)
+	{
+		const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(FString::Printf(TEXT(R"DCT(city Quarters(Seed = 1)
+{
+    Boundary = rect(Size = (400m, 400m));
+    network { class Collector { Width = 12m; Sidewalk = 3m; } }
+    district Quarter { Fill = patchwork(Size = 150m, Class = Collector%s); }
+}
+)DCT"), Arguments));
+		LogDiagnostics(*this, Compiled);
+		if (Compiled.HasErrors() || Compiled.City.Districts.IsEmpty())
+		{
+			return false;
+		}
+		bOutRoom = Compiled.City.Districts[0].Fill.Patchwork.bRoom;
+		return true;
+	};
+	bool bUnsaid = false;
+	bool bTold = false;
+	bool bNot = true;
+	TestTrue(TEXT("said nothing of, it keeps room"), Room(TEXT(""), bUnsaid) && bUnsaid);
+	TestTrue(TEXT("told to, it keeps room"), Room(TEXT(", Room = true"), bTold) && bTold);
+	TestTrue(TEXT("told Room = false, it does not"), Room(TEXT(", Room = false"), bNot) && !bNot);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctConformTest, "DreamCity.City.Dct.ConformBecomesWhatItSays",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

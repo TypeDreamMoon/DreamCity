@@ -36,7 +36,8 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 	UPROPERTY()
 	TArray<FDreamCityCellPieces> StreetPieces;
 
-	/** Its streets and ground once drawn, then a mesh for each update's worth of its lots' polygons. */
+	/** Its streets and ground once drawn, then a mesh for each update's worth of its lots' polygons; the decals of each --
+	 *  the streets' paint -- a mesh of their own, drawn as decals are. */
 	UPROPERTY()
 	TArray<TObjectPtr<UDynamicMeshComponent>> Surfaces;
 

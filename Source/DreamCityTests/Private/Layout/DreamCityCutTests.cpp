@@ -18,7 +18,9 @@ namespace DreamCityCutTests
 	using namespace DreamCityTests;
 
 	// A street along X, a raised road rising from the ground north of it, a path on foot through the blocks south of it and a
-	// street ending at the path, a hall with open ground round it, and a grid laid over all of it.
+	// street ending at the path, a hall with open ground round it, and a grid laid over all of it. The street ends at the path
+	// near the town's edge, 25 m from where the nearest of the grid's streets meets it: nearer one, the two junctions are merged
+	// and the street goes on into the grid's street beyond the path.
 	const TCHAR* const CutCity = TEXT(R"DCT(city Cuts(Seed = 31)
 {
     Boundary = rect(Size = (400m, 300m));
@@ -27,7 +29,7 @@ namespace DreamCityCutTests
         Main = line((-210m, 0m), (210m, 0m), Class = Street);
         Up   = line((-160m, 90m, 0m), (160m, 90m, 12m), Class = Deck, Level = 1);
         Path = line((57m, -160m), (57m, -20m), Class = Walk);
-        Spur = line((150m, -95m), (57m, -95m), Class = Street);
+        Spur = line((150m, -135m), (57m, -135m), Class = Street);
         class Street { Width = 10m; Sidewalk = 2m; Lanes = (1, 1); }
         class Local  { Width = 8m; Sidewalk = 2m; Lanes = (1, 1); }
         class Deck   { Width = 10m; Sidewalk = 0m; Lanes = (1, 1); Piers = 0m; }
@@ -108,7 +110,7 @@ bool FDreamCityCutTest::RunTest(const FString& Parameters)
 	FString Links;
 	for (const FDreamCityNode& Node : Network.Nodes)
 	{
-		if (FVector2D::Distance(FVector2D(Node.Position), FVector2D(5700.0, -9500.0)) < 1000.0)
+		if (FVector2D::Distance(FVector2D(Node.Position), FVector2D(5700.0, -13500.0)) < 1000.0)
 		{
 			for (const FDreamCityNodeLink& Link : Node.Links)
 			{
@@ -119,7 +121,7 @@ bool FDreamCityCutTest::RunTest(const FString& Parameters)
 	const bool bTurnsBack = Layout.Traffic.Movements.ContainsByPredicate([&Network](const FDreamCityMovement& Movement)
 	{
 		return Movement.Turn == EDreamCityTurn::UTurn && Network.Nodes.IsValidIndex(Movement.Node)
-			&& FVector2D::Distance(FVector2D(Network.Nodes[Movement.Node].Position), FVector2D(5700.0, -9500.0)) < 1000.0;
+			&& FVector2D::Distance(FVector2D(Network.Nodes[Movement.Node].Position), FVector2D(5700.0, -13500.0)) < 1000.0;
 	});
 	TestTrue(FString::Printf(TEXT("the spur turns back at the path (roads there: %s)"), *Links), bTurnsBack);
 	return true;

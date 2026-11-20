@@ -25,7 +25,10 @@
 #include "MessageLogModule.h"
 #include "Modules/ModuleManager.h"
 #include "Paint/DreamCityPaintMode.h"
+#include "Roads/DreamCityRoadsMode.h"
 #include "Styling/AppStyle.h"
+#include "Vehicles/DreamCityVehicleImport.h"
+#include "Weathered/DreamCityWeathering.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityEditor"
 
@@ -44,9 +47,7 @@ public:
 		ADreamCityActor::LandscapeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::WriteActorToLandscape(Actor); };
 		ADreamCityActor::SeamsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::ReportSeams(Actor); };
 		ADreamCityActor::FarCellsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BuildFarCells(Actor); };
-		ADreamCityActor::KeepRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::KeepSmallRoads(Actor); };
-		ADreamCityActor::ReplanRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::ReplanSmallRoads(Actor); };
-		ADreamCityActor::DrawRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::DrawSmallRoads(Actor); };
+		ADreamCityActor::LetGoRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::LetKeptSmallRoadsGo(Actor); };
 		// A city whose preview is off is baked into cells: those are what it is made again into. Following a change, it
 		// is made quietly: no progress shown, nothing to the message log, every frame of a drag.
 		DreamCity::Reevaluation::SetHandler([](ADreamCityActor& Actor)
@@ -64,6 +65,8 @@ public:
 		DreamCityEditor::RegisterHandEditsTab();
 		DreamCityEditor::RegisterPanel();
 		DreamCityEditor::RegisterIdentityTools();
+		DreamCityEditor::RegisterWeatheredMenu();
+		DreamCityEditor::RegisterVehicleMenu();
 		DreamCityEditor::RegisterZoneDetails();
 		DreamCityEditor::RegisterPlotDetails();
 		DreamCityEditor::RegisterBehaviourChecks();
@@ -71,6 +74,8 @@ public:
 		DreamCity::AuditPanel::RegisterTab();
 		FEditorModeRegistry::Get().RegisterMode<FDreamCityPaintMode>(FDreamCityPaintMode::Id, LOCTEXT("PaintMode", "Dream City Paint"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.MeshPaintMode", "LevelEditor.MeshPaintMode.Small"), true, 6000);
+			FEditorModeRegistry::Get().RegisterMode<FDreamCityRoadsMode>(FDreamCityRoadsMode::Id, LOCTEXT("RoadsMode", "Dream City Roads"),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GeometryMode", "LevelEditor.GeometryMode.Small"), true, 6001);
 		// A commandlet compiles what it is told to; only someone at the editor wants to hear a city fell behind.
 		if (!IsRunningCommandlet())
 		{
@@ -84,20 +89,21 @@ public:
 	virtual void ShutdownModule() override
 	{
 		DreamCityEditor::UnregisterStationHandles();
+		DreamCityEditor::UnregisterWeatheredMenu();
+		DreamCityEditor::UnregisterVehicleMenu();
 		DreamCityEditor::UnregisterPlotClaims();
 		DreamCityEditor::UnregisterLevelWatch();
 		DreamCityEditor::UnregisterStaleSourceWatch();
 		DreamCity::KitEditor::UnregisterTab();
 		DreamCity::AuditPanel::UnregisterTab();
 		FEditorModeRegistry::Get().UnregisterMode(FDreamCityPaintMode::Id);
+		FEditorModeRegistry::Get().UnregisterMode(FDreamCityRoadsMode::Id);
 		ADreamCityActor::CompileHandler = nullptr;
 		ADreamCityActor::BakeHandler = nullptr;
 		ADreamCityActor::LandscapeHandler = nullptr;
 		ADreamCityActor::SeamsHandler = nullptr;
 		ADreamCityActor::FarCellsHandler = nullptr;
-		ADreamCityActor::KeepRoadsHandler = nullptr;
-		ADreamCityActor::ReplanRoadsHandler = nullptr;
-		ADreamCityActor::DrawRoadsHandler = nullptr;
+		ADreamCityActor::LetGoRoadsHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);
 		DreamCityEditor::UnregisterPreviewGuard();
 		DreamCityEditor::ShutdownCellBake();

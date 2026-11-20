@@ -33,6 +33,102 @@ namespace DreamCityFillsPrivate
 		return Length2 > 0 ? A + Along * FMath::Clamp(FVector2D::DotProduct(Point - A, Along) / Length2, 0.0, 1.0) : A;
 	}
 
+	/** The point of a polyline nearest a point. */
+	FVector2D NearestOnLine(const TArray<FVector2D>& Points, const bool bClosed, const FVector2D& Point)
+	{
+		FVector2D Best = Points.IsEmpty() ? Point : Points[0];
+		double Nearest = TNumericLimits<double>::Max();
+		const int32 Edges = bClosed ? Points.Num() : Points.Num() - 1;
+		for (int32 Index = 0; Index < Edges; ++Index)
+		{
+			const FVector2D On = NearestOnSegment(Points[Index], Points[(Index + 1) % Points.Num()], Point);
+			const double Distance = FVector2D::DistSquared(On, Point);
+			if (Distance < Nearest)
+			{
+				Nearest = Distance;
+				Best = On;
+			}
+		}
+		return Best;
+	}
+
+	/**
+	 * Where along the segment A..B, as 0..1, it runs nearer than Within to the segment C..D: one span or none, the distance
+	 * between them changing convexly along it. Its nearest point is found by narrowing in on it, and each end of the span by
+	 * halving towards where the distance is Within.
+	 */
+	bool NearSpan(const FVector2D& A, const FVector2D& B, const FVector2D& C, const FVector2D& D, const double Within, double& OutFrom, double& OutTo)
+	{
+		const auto DistanceAt = [&A, &B, &C, &D](const double T)
+		{
+			const FVector2D Point = FMath::Lerp(A, B, T);
+			return FVector2D::Distance(Point, NearestOnSegment(C, D, Point));
+		};
+		double Low = 0.0;
+		double High = 1.0;
+		for (int32 Step = 0; Step < 80; ++Step)
+		{
+			const double First = Low + (High - Low) / 3.0;
+			const double Second = High - (High - Low) / 3.0;
+			if (DistanceAt(First) < DistanceAt(Second))
+			{
+				High = Second;
+			}
+			else
+			{
+				Low = First;
+			}
+		}
+		const double Nearest = 0.5 * (Low + High);
+		if (DistanceAt(Nearest) >= Within)
+		{
+			return false;
+		}
+		const auto EdgeOf = [&DistanceAt, Within](double Inside, double Outside)
+		{
+			for (int32 Step = 0; Step < 60; ++Step)
+			{
+				const double Middle = 0.5 * (Inside + Outside);
+				if (DistanceAt(Middle) < Within)
+				{
+					Inside = Middle;
+				}
+				else
+				{
+					Outside = Middle;
+				}
+			}
+			return Inside;
+		};
+		OutFrom = DistanceAt(0.0) < Within ? 0.0 : EdgeOf(Nearest, 0.0);
+		OutTo = DistanceAt(1.0) < Within ? 1.0 : EdgeOf(Nearest, 1.0);
+		return true;
+	}
+
+	/** How far along Way from From it first meets the polyline, within Reach; a negative number where it does not. */
+	double RayToLine(const FVector2D& From, const FVector2D& Way, const double Reach, const TArray<FVector2D>& Points, const bool bClosed)
+	{
+		double Best = -1.0;
+		const int32 Edges = bClosed ? Points.Num() : Points.Num() - 1;
+		for (int32 Index = 0; Index < Edges; ++Index)
+		{
+			const FVector2D& C = Points[Index];
+			const FVector2D Edge = Points[(Index + 1) % Points.Num()] - C;
+			const double Denominator = Cross(Way, Edge);
+			if (FMath::Abs(Denominator) < UE_DOUBLE_SMALL_NUMBER)
+			{
+				continue;
+			}
+			const double T = Cross(C - From, Edge) / Denominator;
+			const double S = Cross(C - From, Way) / Denominator;
+			if (T >= 0.0 && T <= Reach && S >= 0.0 && S <= 1.0 && (Best < 0.0 || T < Best))
+			{
+				Best = T;
+			}
+		}
+		return Best;
+	}
+
 	double DistanceToOutline(const TArray<FVector2D>& Polygon, const FVector2D& Point)
 	{
 		double Best = TNumericLimits<double>::Max();
@@ -146,10 +242,14 @@ namespace DreamCityFillsPrivate
 		/** The raised roads the fill's roads pass under (FDreamCityFillFrame::Overheads). */
 		TArray<FDreamCityFillOverhead> Overheads;
 
+		/** Whether the block has no hole and no obstacle reaches into it. One that cuts into its edge leaves a single ring,
+		 *  which is not the block's outline. */
+		bool bPlain = true;
+
 		/** Nothing but the block's outline: what a fill lays is what it laid before it knew of holes and obstacles. */
 		bool IsPlain() const
 		{
-			return Rings.Num() == 1;
+			return bPlain;
 		}
 
 		/** How far a point is from the nearest edge along a road: a street of the fill too near one would only run along it,
@@ -273,6 +373,7 @@ namespace DreamCityFillsPrivate
 				Within.Add(Index);
 			}
 		}
+		Region.bPlain = Region.Rings.Num() == 1 && Within.IsEmpty();
 		if (Within.IsEmpty())
 		{
 			for (const TArray<FVector2D>& Ring : Region.Rings)
@@ -407,6 +508,204 @@ namespace DreamCityFillsPrivate
 			}
 		}
 		return Region;
+	}
+
+	/**
+	 * The room a road of a fill that draws the borders of cells needs beside the block's own (Frame.Room), kept clear of the
+	 * cells' corners: no border runs to a corner of three cells within it -- there the border that would run on to the road
+	 * is short, and left out, or meets it in a bend, and two roads lie on each other. A border ending at such a corner is
+	 * carried on, the way it runs, to the block's road; one wholly within that room is left out. Any other border is laid as
+	 * it is drawn, to the bit: one that crosses the room to the road keeps where it meets it.
+	 */
+	struct FBorderRoom
+	{
+		bool bOn = false;
+		const FDreamCityFillFrame* Frame = nullptr;
+		const FFillRegion* Region = nullptr;
+
+		/** The block's roads, round it and round its holes. */
+		TArray<TArray<FVector2D>> Roads;
+
+		/** The block drawn in by the room, as rings. */
+		TArray<TArray<FVector2D>> Inner;
+
+		/** A border brought on to the road, either way, that would meet it more nearly along it than 30 degrees would run beside
+		 *  it within the room, and is left out. */
+		bool bLeaveGlancing = false;
+
+		/** A border brought on to the road within the room of a corner of the block -- a junction there already -- meets it that
+		 *  far from the corner along the road instead: a few metres beside it the two junctions would lie on each other, and
+		 *  at it the border would join a junction of the block's own roads, two arterials' crossing as like as not. */
+		bool bOffCorners = false;
+
+		/** A border as it is laid that runs no metre outside the room -- a chord across a corner of the block, from road to
+		 *  road -- is left out, wherever its ends are. */
+		bool bLeaveChords = false;
+
+		/** Whether a border from A to B runs a metre or more outside the room. */
+		bool OutOfRoom(const FVector2D& A, const FVector2D& B) const
+		{
+			const double Length = FVector2D::Distance(A, B);
+			double Out = 0.0;
+			for (const TPair<double, double>& Span : InsideSpans(Inner, A, B - A))
+			{
+				Out += FMath::Max(FMath::Min(Span.Value, 1.0) - FMath::Max(Span.Key, 0.0), 0.0) * Length;
+			}
+			return Out >= 100.0;
+		}
+
+		/** Where a border brought on to the road at a point meets it: as far from the block's nearest corner as the room, along
+		 *  the road, where that corner lies nearer; else there. */
+		FVector2D Meeting(const FVector2D& Point) const
+		{
+			if (!bOffCorners)
+			{
+				return Point;
+			}
+			const FVector2D* Corner = nullptr;
+			double Nearest = Frame->Room;
+			for (const TArray<FVector2D>& Road : Roads)
+			{
+				for (const FVector2D& Each : Road)
+				{
+					const double Distance = FVector2D::Distance(Each, Point);
+					if (Distance < Nearest)
+					{
+						Nearest = Distance;
+						Corner = &Each;
+					}
+				}
+			}
+			if (!Corner || Nearest <= 1.0)
+			{
+				return Point;
+			}
+			FVector2D Unused;
+			return NearestRoad(*Corner + (Point - *Corner).GetSafeNormal() * Frame->Room, Unused);
+		}
+
+		/** The point of the block's roads nearest a point, and the way the road runs there. */
+		FVector2D NearestRoad(const FVector2D& Point, FVector2D& OutWay) const
+		{
+			FVector2D Best = Point;
+			OutWay = FVector2D::ZeroVector;
+			double Nearest = TNumericLimits<double>::Max();
+			for (const TArray<FVector2D>& Road : Roads)
+			{
+				for (int32 Index = 0; Index < Road.Num(); ++Index)
+				{
+					const FVector2D& A = Road[Index];
+					const FVector2D& B = Road[(Index + 1) % Road.Num()];
+					const FVector2D On = NearestOnSegment(A, B, Point);
+					const double Distance = FVector2D::DistSquared(On, Point);
+					if (Distance < Nearest)
+					{
+						Nearest = Distance;
+						Best = On;
+						OutWay = (B - A).GetSafeNormal();
+					}
+				}
+			}
+			return Best;
+		}
+
+		/** A border brought on to the road, from Far to On, meets it more nearly along it than 30 degrees: it would run beside
+		 *  it within the room. */
+		static bool Glances(const FVector2D& Far, const FVector2D& On, const FVector2D& RoadWay)
+		{
+			return FMath::Abs(FVector2D::DotProduct((On - Far).GetSafeNormal(), RoadWay)) > UE_DOUBLE_HALF_SQRT_3;
+		}
+
+		/** A corner within the room, not on the region's outline -- which a border crossing the room to a road ends on. */
+		bool InRoom(const FVector2D& Point) const
+		{
+			return DistanceToOutline(Region->Rings, Point) > 1.0 && DistanceToOutline(Roads, Point) < Frame->Room;
+		}
+
+		/** From a corner, on the way a border runs, to where the block ends. */
+		FVector2D CarriedOn(const FVector2D& From, const FVector2D& Way) const
+		{
+			for (const TPair<double, double>& Span : InsideSpans(Region->Rings, From, Way))
+			{
+				if (Span.Key <= 1.0 && Span.Value > 1.0)
+				{
+					return From + Way * Span.Value;
+				}
+			}
+			return From;
+		}
+
+		/**
+		 * The border drawn from Drawn0 to Drawn1 as it is laid; false where it is left out. An end at a corner within the room
+		 * is carried on the way the border runs to the road; told to (bLeaveGlancing), one that would meet the road more nearly
+		 * along it than 30 degrees would run beside it within the room, and is left out.
+		 */
+		bool Lay(const FVector2D& Drawn0, const FVector2D& Drawn1, FVector2D& OutStart, FVector2D& OutEnd) const
+		{
+			OutStart = Drawn0;
+			OutEnd = Drawn1;
+			const bool bStartInRoom = bOn && InRoom(Drawn0);
+			const bool bEndInRoom = bOn && InRoom(Drawn1);
+			if (!bStartInRoom && !bEndInRoom)
+			{
+				const bool bChord = bOn && bLeaveChords && DistanceToOutline(Region->Rings, Drawn0) <= 1.0 && DistanceToOutline(Region->Rings, Drawn1) <= 1.0;
+				return !bChord || OutOfRoom(Drawn0, Drawn1);
+			}
+			const bool bOutOfRoom = InsideSpans(Inner, Drawn0, Drawn1 - Drawn0).ContainsByPredicate([](const TPair<double, double>& Span)
+			{
+				return FMath::Min(Span.Value, 1.0) > FMath::Max(Span.Key, 0.0);
+			});
+			if (!bOutOfRoom)
+			{
+				return false;
+			}
+			const FVector2D Way = (Drawn1 - Drawn0).GetSafeNormal();
+			OutStart = bStartInRoom ? Meeting(CarriedOn(Drawn0, -Way)) : Drawn0;
+			OutEnd = bEndInRoom ? Meeting(CarriedOn(Drawn1, Way)) : Drawn1;
+			if (!bLeaveGlancing && !bLeaveChords)
+			{
+				return true;
+			}
+			// The way the road runs where each end now meets it.
+			FVector2D StartRoad;
+			FVector2D EndRoad;
+			NearestRoad(OutStart, StartRoad);
+			NearestRoad(OutEnd, EndRoad);
+			const bool bGlances = bLeaveGlancing && ((bStartInRoom && Glances(OutEnd, OutStart, StartRoad)) || (bEndInRoom && Glances(OutStart, OutEnd, EndRoad)));
+			return !bGlances && !(bLeaveChords && !OutOfRoom(OutStart, OutEnd));
+		}
+	};
+
+	/** The room a fill drawing borders keeps by the block's roads, where it keeps it and the frame has any. */
+	FBorderRoom BorderRoomOf(const FDreamCityFillFrame& Frame, const FFillRegion& Region, const bool bKeep)
+	{
+		FBorderRoom Room;
+		Room.bOn = bKeep && Frame.Room > 0;
+		Room.Frame = &Frame;
+		Room.Region = &Region;
+		Room.Roads = { Frame.Polygon };
+		Room.Roads.Append(Frame.Holes);
+		if (!Room.bOn)
+		{
+			return Room;
+		}
+		TArray<DreamCityGeometry::FPolygon> Holes;
+		for (const TArray<FVector2D>& Hole : Frame.Holes)
+		{
+			if (Hole.Num() >= 3)
+			{
+				Holes.Add(DreamCityGeometry::RingPolygon(Hole));
+			}
+		}
+		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Offset(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Frame.Polygon) }, Holes), -Frame.Room))
+		{
+			Room.Inner.Add(Piece.GetOuter().GetVertices());
+			for (const UE::Geometry::FPolygon2d& Hole : Piece.GetHoles())
+			{
+				Room.Inner.Add(Hole.GetVertices());
+			}
+		}
+		return Room;
 	}
 
 	/** A convex polygon, counter-clockwise, whose every edge remembers which site's bisector made it. */
@@ -611,7 +910,35 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 
 	// Stretches between crossings; a merge leaves some out, and so does running alongside an obstacle or under a raised road,
 	// or crossing a street beside one, nearer than half the spacing: the street along an obstacle is the street nearest it,
-	// the ground under a raised road is open, and the land between them takes lots.
+	// the ground under a raised road is open, and the land between them takes lots. And so does running along one of the
+	// block's own roads within the room the two need side by side (Frame.Room): a stretch whose middle lies there, within
+	// 30 degrees of the way the road runs, would lie on it -- the street along it is that road. So would one whose middle is
+	// clear that runs a metre or more beside the road nearest it, nearer than that road's reach and the fill's own, within
+	// 30 degrees of it: in to the road at a slant, or into a corner of the block along it. One crossing the room to the road
+	// is laid as ever.
+	const FBorderRoom Room = BorderRoomOf(Frame, Region, true);
+	// Whether a point of a road of the fill running Way lies so beside the block's road nearest it (Frame.Streets): the
+	// boundary, water, walls and ways on foot are no roads.
+	const auto BesideRoad = [&Frame](const FVector2D& Point, const FVector2D& Way)
+	{
+		const FDreamCityFillStreet* Nearest = nullptr;
+		FVector2D RoadWay = FVector2D::ZeroVector;
+		double Distance = TNumericLimits<double>::Max();
+		for (const FDreamCityFillStreet& Street : Frame.Streets)
+		{
+			for (int32 Index = 1; Index < Street.Line.Num(); ++Index)
+			{
+				const double To = FVector2D::Distance(Point, NearestOnSegment(Street.Line[Index - 1], Street.Line[Index], Point));
+				if (To < Distance)
+				{
+					Distance = To;
+					Nearest = &Street;
+					RoadWay = (Street.Line[Index] - Street.Line[Index - 1]).GetSafeNormal();
+				}
+			}
+		}
+		return Nearest && Nearest->Reach >= 0 && Distance < Nearest->Reach + Frame.Reach && FBorderRoom::Glances(Point - Way, Point, RoadWay);
+	};
 	const auto StopsOf = [](const FPiece& Piece)
 	{
 		TArray<double> Stops = { 0.0 };
@@ -623,6 +950,7 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 	{
 		const TArray<double> Stops = StopsOf(Piece);
 		const double Spacing = Piece.Axis == 0 ? Settings.Cell.Y : Settings.Cell.X;
+		const FVector2D Way = (Piece.End - Piece.Start).GetSafeNormal();
 		for (int32 Stretch = 0; Stretch + 1 < Stops.Num(); ++Stretch)
 		{
 			FDreamCityRandom Random(DreamCity::SeedFor(DreamCity::SeedFor(Frame.Seed, Piece.LineId), FString::Printf(TEXT("%d/%d"), Piece.Piece, Stretch)));
@@ -631,8 +959,30 @@ FDreamCityFillResult FillGrid(const FDreamCityFillFrame& Frame, const FDreamCity
 				const FVector2D Point = FMath::Lerp(Piece.Start, Piece.End, At);
 				return (!Region.IsPlain() && Region.Beside(Point, Piece.End - Piece.Start) < 0.5 * Spacing) || Region.Under(Point, Piece.End - Piece.Start) < 0.5 * Spacing;
 			};
-			const bool bAlongside = Near((Stops[Stretch] + Stops[Stretch + 1]) * 0.5)
-				|| (Stretch > 0 && Near(Stops[Stretch])) || (Stretch + 2 < Stops.Num() && Near(Stops[Stretch + 1]));
+			const auto AlongRoad = [&Room, &Piece, &Way](const double At)
+			{
+				const FVector2D Point = FMath::Lerp(Piece.Start, Piece.End, At);
+				if (!Room.bOn || InsideRings(Room.Inner, Point))
+				{
+					return false;
+				}
+				FVector2D RoadWay;
+				Room.NearestRoad(Point, RoadWay);
+				return FBorderRoom::Glances(Point - Way, Point, RoadWay);
+			};
+			const double Middle = (Stops[Stretch] + Stops[Stretch + 1]) * 0.5;
+			bool bBeside = AlongRoad(Middle);
+			// Its middle clear: how much of it lies beside a road so, each half metre of it as it lies there.
+			const FVector2D From = FMath::Lerp(Piece.Start, Piece.End, Stops[Stretch]);
+			const FVector2D To = FMath::Lerp(Piece.Start, Piece.End, Stops[Stretch + 1]);
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(From, To) / 50.0));
+			int32 Beside = 0;
+			for (int32 Step = 0; Room.bOn && !bBeside && Step < Steps; ++Step)
+			{
+				Beside += BesideRoad(FMath::Lerp(From, To, (Step + 0.5) / Steps), Way) ? 1 : 0;
+			}
+			bBeside = bBeside || Beside * FVector2D::Distance(From, To) / Steps >= 100.0;
+			const bool bAlongside = Near(Middle) || (Stretch > 0 && Near(Stops[Stretch])) || (Stretch + 2 < Stops.Num() && Near(Stops[Stretch + 1])) || bBeside;
 
 			Piece.Kept.Add(Random.Fraction() >= Settings.Merge && !bAlongside);
 		}
@@ -894,80 +1244,22 @@ FDreamCityFillResult FillPatchwork(const FDreamCityFillFrame& Frame, const FDrea
 		}
 	}
 
-	// A road along each border two patches share, where it runs inside the block. Where the patchwork keeps room (Room),
-	// none runs to a corner of three patches within the room a road of the fill needs beside the block's own (Frame.Room):
-	// there the border that would run on to the road is short, and left out, or meets it in a bend. A border ending at such
-	// a corner is carried on, the way it runs, to the block's road; one wholly within that room is left out. Any other
-	// border is laid as it is drawn: one that crosses the room to the road keeps where it meets it.
-	const bool bRoom = Settings.bRoom && Frame.Room > 0;
+	// A road along each border two patches share, where it runs inside the block, keeping room by the block's roads where
+	// the patchwork does (Room, FBorderRoom).
 	const FFillRegion Region = RegionOf(Frame);
-	TArray<TArray<FVector2D>> Roads = { Frame.Polygon };
-	Roads.Append(Frame.Holes);
-	TArray<TArray<FVector2D>> Inner;
-	if (bRoom)
-	{
-		TArray<DreamCityGeometry::FPolygon> Holes;
-		for (const TArray<FVector2D>& Hole : Frame.Holes)
-		{
-			if (Hole.Num() >= 3)
-			{
-				Holes.Add(DreamCityGeometry::RingPolygon(Hole));
-			}
-		}
-		for (const DreamCityGeometry::FPolygon& Piece : DreamCityGeometry::Offset(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Frame.Polygon) }, Holes), -Frame.Room))
-		{
-			Inner.Add(Piece.GetOuter().GetVertices());
-			for (const UE::Geometry::FPolygon2d& Hole : Piece.GetHoles())
-			{
-				Inner.Add(Hole.GetVertices());
-			}
-		}
-	}
-	// A corner within the room, not on the block's outline -- which a border crossing the room to a road ends on.
-	const auto InRoom = [&Frame, &Region, &Roads](const FVector2D& Point)
-	{
-		return DistanceToOutline(Region.Rings, Point) > 1.0 && DistanceToOutline(Roads, Point) < Frame.Room;
-	};
-	// From a corner, on the way a border runs, to where the block ends.
-	const auto CarriedOn = [&Region](const FVector2D& From, const FVector2D& Way)
-	{
-		for (const TPair<double, double>& Span : InsideSpans(Region.Rings, From, Way))
-		{
-			if (Span.Key <= 1.0 && Span.Value > 1.0)
-			{
-				return From + Way * Span.Value;
-			}
-		}
-		return From;
-	};
+	const FBorderRoom Room = BorderRoomOf(Frame, Region, Settings.bRoom);
 	// Keeping no room, every border is laid as drawn and one shorter than MinRoad left out as it is found; keeping room,
 	// MinRoad counts a border as carried on.
 	const double MinRoad = Settings.MinRoad * Settings.Spacing;
-	ForEachBorder(Region, Lattice, bRoom ? 0.0 : MinRoad, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Drawn0, const FVector2D& Drawn1)
+	ForEachBorder(Region, Lattice, Room.bOn ? 0.0 : MinRoad, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Drawn0, const FVector2D& Drawn1)
 	{
 		if (PatchOf[A] == INDEX_NONE || PatchOf[B] == INDEX_NONE)
 		{
 			return;
 		}
-		FVector2D Start = Drawn0;
-		FVector2D End = Drawn1;
-		const bool bStartInRoom = bRoom && InRoom(Drawn0);
-		const bool bEndInRoom = bRoom && InRoom(Drawn1);
-		if (bStartInRoom || bEndInRoom)
-		{
-			const bool bOutOfRoom = InsideSpans(Inner, Drawn0, Drawn1 - Drawn0).ContainsByPredicate([](const TPair<double, double>& Span)
-			{
-				return FMath::Min(Span.Value, 1.0) > FMath::Max(Span.Key, 0.0);
-			});
-			if (!bOutOfRoom)
-			{
-				return;
-			}
-			const FVector2D Way = (Drawn1 - Drawn0).GetSafeNormal();
-			Start = bStartInRoom ? CarriedOn(Drawn0, -Way) : Drawn0;
-			End = bEndInRoom ? CarriedOn(Drawn1, Way) : Drawn1;
-		}
-		if (bRoom && FVector2D::Distance(Start, End) < MinRoad)
+		FVector2D Start;
+		FVector2D End;
+		if (!Room.Lay(Drawn0, Drawn1, Start, End) || (Room.bOn && FVector2D::Distance(Start, End) < MinRoad))
 		{
 			return;
 		}
@@ -999,8 +1291,18 @@ FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamC
 		return DreamCity::SeedFor(Frame.Seed, FString::Printf(TEXT("organic/%d/%d"), I, J));
 	});
 
-	// A street along every border between two cells, unless the draw for that border drops it.
-	ForEachBorder(RegionOf(Frame), Lattice, Settings.MinRoad * Settings.Spacing, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Start, const FVector2D& End)
+	// A street along every border between two cells, unless the draw for that border drops it; and none to a corner of three
+	// cells within the room a lane needs beside the block's roads (FBorderRoom), and none wholly within that room. A lane to
+	// such a corner is carried on the way it runs to the road, meeting it as far from the block's corner as the room where
+	// that lies nearer; one that would meet it within 30 degrees of it is left out -- it would run beside it -- and so is a
+	// chord from road to road across a corner of the block, running no metre outside the room.
+	const FFillRegion Region = RegionOf(Frame);
+	FBorderRoom Room = BorderRoomOf(Frame, Region, true);
+	Room.bLeaveGlancing = true;
+	Room.bOffCorners = true;
+	Room.bLeaveChords = true;
+	const double MinRoad = Settings.MinRoad * Settings.Spacing;
+	ForEachBorder(Region, Lattice, Room.bOn ? 0.0 : MinRoad, [&](const int32 A, const int32 B, const int32 Piece, const FVector2D& Drawn0, const FVector2D& Drawn1)
 	{
 		const FIntPoint& First = Lattice.Indices[A];
 		const FIntPoint& Second = Lattice.Indices[B];
@@ -1009,6 +1311,12 @@ FDreamCityFillResult FillOrganic(const FDreamCityFillFrame& Frame, const FDreamC
 		const FDreamCityId Id = Builder.Build();
 		FDreamCityRandom Random(DreamCity::SeedFor(Frame.Seed, Id));
 		if (Random.Fraction() < Settings.Drop)
+		{
+			return;
+		}
+		FVector2D Start;
+		FVector2D End;
+		if (!Room.Lay(Drawn0, Drawn1, Start, End) || (Room.bOn && FVector2D::Distance(Start, End) < MinRoad))
 		{
 			return;
 		}
@@ -1894,6 +2202,63 @@ namespace DreamCityFillsPrivate
 	/** How far apart a lane's checks along it lie, cm. */
 	constexpr double LoopStep = 100.0;
 
+	/** How far from the corner At a lane keeps along the run leaving it along Way: what the frame says of the end there of the
+	 *  road that runs along the run, where it says it and that is more than Otherwise; else Otherwise. */
+	double KeepAt(const FDreamCityFillFrame& Frame, const FVector2D& At, const FVector2D& Way, const double Otherwise)
+	{
+		for (const FDreamCityFillStreet& Street : Frame.Streets)
+		{
+			if (Street.Line.Num() < 2)
+			{
+				continue;
+			}
+			for (const bool bStart : { true, false })
+			{
+				const FVector2D& End = bStart ? Street.Line[0] : Street.Line.Last();
+				const FVector2D& Next = bStart ? Street.Line[1] : Street.Line.Last(1);
+				const double Keep = bStart ? Street.StartKeep : Street.EndKeep;
+				if (Keep >= 0 && FVector2D::Distance(End, At) < 1.0 && FVector2D::DotProduct((Next - End).GetSafeNormal(), Way) > 0.9)
+				{
+					return FMath::Max(Keep, Otherwise);
+				}
+			}
+		}
+		return Otherwise;
+	}
+
+	/** Where along Run no leg of a lane stands, cm from its start, ascending by where each begins: about each junction on the
+	 *  road along it between its corners -- a T whose third road leaves on the road's far side, as where a grid's line is
+	 *  merged away -- what the frame says the road keeps from it each way (KeepAt), as at a corner. Where it says nothing,
+	 *  nothing. */
+	TArray<TPair<double, double>> KeptAlong(const FDreamCityFillFrame& Frame, const FLoopRun& Run)
+	{
+		TArray<TPair<double, double>> Kept;
+		const FVector2D In(-Run.Direction.Y, Run.Direction.X);
+		for (const FDreamCityFillStreet& Street : Frame.Streets)
+		{
+			if (Street.Line.Num() < 2)
+			{
+				continue;
+			}
+			for (const FVector2D& End : { Street.Line[0], Street.Line.Last() })
+			{
+				const double Along = FVector2D::DotProduct(End - Run.Start, Run.Direction);
+				if (Along <= 1.0 || Along >= Run.Length - 1.0 || FMath::Abs(FVector2D::DotProduct(End - Run.Start, In)) > LoopBend + 1.0)
+				{
+					continue;
+				}
+				const double Behind = KeepAt(Frame, End, -Run.Direction, 0.0);
+				const double Ahead = KeepAt(Frame, End, Run.Direction, 0.0);
+				if (Behind > 0.0 || Ahead > 0.0)
+				{
+					Kept.AddUnique({ Along - Behind, Along + Ahead });
+				}
+			}
+		}
+		Kept.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key != B.Key ? A.Key < B.Key : A.Value < B.Value; });
+		return Kept;
+	}
+
 	TArray<FLoopRun> LoopRunsOf(const FDreamCityFillFrame& Frame)
 	{
 		TArray<FLoopRun> Runs;
@@ -2058,7 +2423,9 @@ FDreamCityFillResult FillLoop(const FDreamCityFillFrame& Frame, const FDreamCity
 	const double Gap = Settings.Depth;
 	for (const FLoopRun& Run : Runs)
 	{
-		const double Usable = Run.Length - 2.0 * Ends;
+		const double FromStart = KeepAt(Frame, Run.Start, Run.Direction, Ends);
+		const double FromEnd = KeepAt(Frame, Run.Start + Run.Direction * Run.Length, -Run.Direction, Ends);
+		const double Usable = Run.Length - FromStart - FromEnd;
 		if (Run.Reach < 0.0 || Usable < Settings.MinSpan)
 		{
 			continue;
@@ -2070,14 +2437,34 @@ FDreamCityFillResult FillLoop(const FDreamCityFillFrame& Frame, const FDreamCity
 		}
 		const double Each = (Usable - (Count - 1) * Gap) / Count;
 		const FVector2D In(-Run.Direction.Y, Run.Direction.X);
+		const TArray<TPair<double, double>> Kept = KeptAlong(Frame, Run);
 		for (int32 Lane = 0; Lane < Count; ++Lane)
 		{
-			const FVector2D Base0 = Run.Start + Run.Direction * (Ends + Lane * (Each + Gap));
-			const FVector2D Base1 = Base0 + Run.Direction * Each;
+			// Nor does a leg stand nearer a junction along the road than the road keeps from it: one that would is drawn back to
+			// the edge of what is kept, toward the other leg, and a lane left shorter than MinSpan is not laid.
+			const double Laid0 = FromStart + Lane * (Each + Gap);
+			double Leg0 = Laid0;
+			double Leg1 = Laid0 + Each;
+			for (const TPair<double, double>& Around : Kept)
+			{
+				Leg0 = Leg0 > Around.Key && Leg0 < Around.Value ? Around.Value : Leg0;
+			}
+			for (int32 Index = Kept.Num() - 1; Index >= 0; --Index)
+			{
+				Leg1 = Leg1 > Kept[Index].Key && Leg1 < Kept[Index].Value ? Kept[Index].Key : Leg1;
+			}
+			const bool bDrawn = Leg0 != Laid0 || Leg1 != Laid0 + Each;
+			const double Width = bDrawn ? Leg1 - Leg0 : Each;
+			if (bDrawn && Width < Settings.MinSpan)
+			{
+				continue;
+			}
+			const FVector2D Base0 = Run.Start + Run.Direction * Leg0;
+			const FVector2D Base1 = Base0 + Run.Direction * Width;
 			// As deep as the block allows, down to half the depth asked, and never so shallow it runs beside its road.
 			for (double Depth = Settings.Depth; Depth >= Settings.Depth * 0.5 - 1.0 && Depth >= Room - 1.0; Depth -= Settings.Depth * 0.125)
 			{
-				const double Radius = FMath::Min3(Settings.Radius, Depth * 0.5, Each * 0.5);
+				const double Radius = FMath::Min3(Settings.Radius, Depth * 0.5, Width * 0.5);
 				TArray<FVector2D> Points = LoopLane(Base0, Base1, Run.Direction, In, Depth, Radius);
 				const TArray<FVector2D> Checks = Samples(Points, LoopStep);
 				const TArray<FVector2D> Held = {
@@ -2198,7 +2585,8 @@ namespace DreamCity
 		}
 		Frame.Anchor = FVector2D(Network.Nodes[Anchor].Position);
 
-		// The axis: along the boundary road with the smallest parent edge leaving the anchor.
+		// The axis: along the boundary road with the smallest parent edge leaving the anchor -- toward its next junction where a
+		// hand bent it or moved one of its junctions, not along the first stretch the hand gave it.
 		const FDreamCitySubEdge* Best = nullptr;
 		for (const FDreamCityBlockSide& Side : Block.Sides)
 		{
@@ -2212,7 +2600,12 @@ namespace DreamCity
 		{
 			const bool bFromStart = Best->StartNode == Anchor;
 			const FVector2D From(bFromStart ? Best->Points[0] : Best->Points.Last());
-			const FVector2D To(bFromStart ? Best->Points[1] : Best->Points.Last(1));
+			FVector2D To(bFromStart ? Best->Points[1] : Best->Points.Last(1));
+			// Held (FDreamCityParentEdge::bHeld): its chord.
+			if (Network.ParentEdges.IsValidIndex(Best->ParentIndex) && Network.ParentEdges[Best->ParentIndex].bHeld)
+			{
+				To = FVector2D(bFromStart ? Best->Points.Last() : Best->Points[0]);
+			}
 			Frame.Axis = (To - From).GetSafeNormal();
 		}
 		return Frame;
@@ -2518,6 +2911,200 @@ void DreamCity::MeetObstacles(const FDreamCityFillFrame& Frame, FDreamCityFillRe
 		}
 		return int32(INDEX_NONE);
 	};
+
+	// Beside a stretch of a frontage the fill's roads reach, a street along it is to run, of the fill's class: the fill's other
+	// roads keep off its middle as two of its roads keep apart (twice Frame.Reach), unless they cross to it. A run of a road
+	// that near such a stretch, and not ending the road on it or on one of the block's roads, is taken out -- the whole road
+	// where all of it lies so -- and an end that leaves there is carried on to the stretch the way the road runs, or straight to
+	// its nearest point where that way misses it. A road that comes nowhere so near is left as the fill laid it, to the bit,
+	// and so is one that runs across that room to the stretch; a part after the first that a taken run leaves is numbered after
+	// it. A stretch no road reaches has no street along it, and nothing is kept off it.
+	if (Frame.Reach > 0)
+	{
+		const double Within = 2.0 * Frame.Reach;
+		TArray<int32> Frontages;
+		for (int32 Stretch = 0; Stretch < Stretches.Num(); ++Stretch)
+		{
+			const FStretch& Each = Stretches[Stretch];
+			if (!Frame.Obstacles[Each.Obstacle].bFrontage || Each.Points.Num() < 2)
+			{
+				continue;
+			}
+			const bool bReached = Result.Roads.ContainsByPredicate([&Each, &Near, &OnBlockRoad](const FDreamCityFillRoad& Road)
+			{
+				return !Road.bClosed && Road.Points.Num() >= 2 && ((!OnBlockRoad(Road.Points[0]) && Near(Each.Points, Each.bClosed, Road.Points[0]))
+					|| (!OnBlockRoad(Road.Points.Last()) && Near(Each.Points, Each.bClosed, Road.Points.Last())));
+			});
+			if (bReached)
+			{
+				Frontages.Add(Stretch);
+			}
+		}
+		const auto OnFrontage = [&Stretches, &Frontages, &Near](const FVector2D& Point)
+		{
+			return Frontages.ContainsByPredicate([&Stretches, &Near, &Point](const int32 Stretch) { return Near(Stretches[Stretch].Points, Stretches[Stretch].bClosed, Point); });
+		};
+		// The frontage nearest a point, and where it is carried on to that from there, going Way.
+		const auto OnTo = [&Stretches, &Frontages, Within](const FVector2D& Point, const FVector2D& Way)
+		{
+			int32 Nearest = Frontages[0];
+			double Best = TNumericLimits<double>::Max();
+			for (const int32 Stretch : Frontages)
+			{
+				const double Distance = FVector2D::Distance(Point, NearestOnLine(Stretches[Stretch].Points, Stretches[Stretch].bClosed, Point));
+				if (Distance < Best)
+				{
+					Best = Distance;
+					Nearest = Stretch;
+				}
+			}
+			const FStretch& Line = Stretches[Nearest];
+			const double Along = RayToLine(Point, Way, 2.0 * Within, Line.Points, Line.bClosed);
+			return Along >= 0.0 ? Point + Way * Along : NearestOnLine(Line.Points, Line.bClosed, Point);
+		};
+		TArray<FDreamCityFillRoad> Laid;
+		for (FDreamCityFillRoad& Road : Result.Roads)
+		{
+			if (Frontages.IsEmpty() || Road.bClosed || Road.Along.IsValid() || Road.bDrawn || Road.bHeld || Road.Points.Num() < 2)
+			{
+				Laid.Add(MoveTemp(Road));
+				continue;
+			}
+			const TArray<FVector2D>& Points = Road.Points;
+			TArray<double> At = { 0.0 };
+			for (int32 Index = 1; Index < Points.Num(); ++Index)
+			{
+				At.Add(At.Last() + FVector2D::Distance(Points[Index - 1], Points[Index]));
+			}
+			const double Length = At.Last();
+			// Where it runs that near a frontage, as lengths along it, joined where they meet.
+			TArray<TPair<double, double>> Spans;
+			for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+			{
+				for (const int32 Stretch : Frontages)
+				{
+					const TArray<FVector2D>& Line = Stretches[Stretch].Points;
+					const int32 Edges = Stretches[Stretch].bClosed ? Line.Num() : Line.Num() - 1;
+					for (int32 Edge = 0; Edge < Edges; ++Edge)
+					{
+						double From = 0.0;
+						double To = 0.0;
+						if (NearSpan(Points[Index], Points[Index + 1], Line[Edge], Line[(Edge + 1) % Line.Num()], Within, From, To))
+						{
+							const double Span = At[Index + 1] - At[Index];
+							Spans.Emplace(At[Index] + From * Span, At[Index] + To * Span);
+						}
+					}
+				}
+			}
+			Spans.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
+			TArray<TPair<double, double>> Runs;
+			for (const TPair<double, double>& Span : Spans)
+			{
+				if (!Runs.IsEmpty() && Span.Key <= Runs.Last().Value + Touch)
+				{
+					Runs.Last().Value = FMath::Max(Runs.Last().Value, Span.Value);
+				}
+				else
+				{
+					Runs.Add(Span);
+				}
+			}
+			// A run that ends the road on the frontage or a block road -- or at an end a hand holds -- stays; any other goes.
+			const bool bStartStays = Road.bStartHeld || OnFrontage(Points[0]) || OnBlockRoad(Points[0]);
+			const bool bEndStays = Road.bEndHeld || OnFrontage(Points.Last()) || OnBlockRoad(Points.Last());
+			TArray<TPair<double, double>> Taken;
+			for (const TPair<double, double>& Run : Runs)
+			{
+				const bool bAtStart = Run.Key <= Touch;
+				const bool bAtEnd = Run.Value >= Length - Touch;
+				const bool bStays = bAtStart && bAtEnd ? bStartStays && bEndStays : bAtStart ? bStartStays : bAtEnd && bEndStays;
+				if (!bStays)
+				{
+					Taken.Add(Run);
+				}
+			}
+			if (Taken.IsEmpty())
+			{
+				Laid.Add(MoveTemp(Road));
+				continue;
+			}
+			// The point a length along it -- either end as it is -- and the way it runs there.
+			const auto PointAt = [&Points, &At, Length](const double Along, FVector2D& OutWay)
+			{
+				int32 Index = 0;
+				while (Index + 2 < Points.Num() && At[Index + 1] < Along)
+				{
+					++Index;
+				}
+				const double Span = At[Index + 1] - At[Index];
+				OutWay = (Points[Index + 1] - Points[Index]).GetSafeNormal();
+				if (Along <= Touch || Along >= Length - Touch)
+				{
+					return Along <= Touch ? Points[0] : Points.Last();
+				}
+				return Span > 0.0 ? FMath::Lerp(Points[Index], Points[Index + 1], FMath::Clamp((Along - At[Index]) / Span, 0.0, 1.0)) : Points[Index];
+			};
+			int32 Part = 0;
+			const auto LayPart = [&](const double Begin, const bool bBeginTaken, const double Finish, const bool bFinishTaken)
+			{
+				// A piece left between two runs taken, shorter than the room it keeps, goes with them.
+				if (Finish - Begin <= Touch || (bBeginTaken && bFinishTaken && Finish - Begin < Within))
+				{
+					return;
+				}
+				FVector2D BeginWay;
+				FVector2D FinishWay;
+				TArray<FVector2D> Piece = { PointAt(Begin, BeginWay) };
+				for (int32 Index = 0; Index < Points.Num(); ++Index)
+				{
+					if (At[Index] > Begin + Touch && At[Index] < Finish - Touch)
+					{
+						Piece.Add(Points[Index]);
+					}
+				}
+				Piece.Add(PointAt(Finish, FinishWay));
+				if (bBeginTaken)
+				{
+					const FVector2D To = OnTo(Piece[0], -BeginWay);
+					if (FVector2D::Distance(To, Piece[0]) > Touch)
+					{
+						Piece.Insert(To, 0);
+					}
+				}
+				if (bFinishTaken)
+				{
+					const FVector2D To = OnTo(Piece.Last(), FinishWay);
+					if (FVector2D::Distance(To, Piece.Last()) > Touch)
+					{
+						Piece.Add(To);
+					}
+				}
+				FDreamCityFillRoad& Out = Laid.Add_GetRef(Road);
+				Out.Points = MoveTemp(Piece);
+				Out.bStartHeld = Road.bStartHeld && !bBeginTaken && Begin <= Touch;
+				Out.bEndHeld = Road.bEndHeld && !bFinishTaken && Finish >= Length - Touch;
+				if (Part > 0)
+				{
+					FDreamCityIdBuilder Builder(EDreamCityIdKind::Edge, Frame.District, Frame.bRecordRecipes);
+					Builder.Text(TEXT("beside")).Id(Road.ParentEdge).Int(Part);
+					Out.ParentEdge = Builder.Build();
+					Out.Recipe = Builder.Recipe();
+				}
+				++Part;
+			};
+			double From = 0.0;
+			bool bFromTaken = false;
+			for (const TPair<double, double>& Run : Taken)
+			{
+				LayPart(From, bFromTaken, Run.Key, true);
+				From = Run.Value;
+				bFromTaken = true;
+			}
+			LayPart(From, bFromTaken, Length, false);
+		}
+		Result.Roads = MoveTemp(Laid);
+	}
 
 	// What reaches each stretch; and the ends at an obstacle with no frontage, to be taken back.
 	TArray<FDreamCityFillRoad>& Roads = Result.Roads;

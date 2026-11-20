@@ -250,10 +250,33 @@ namespace DreamCity
 	 * pair of junctions that need more of the road between them than it has, by more than Slack, and may not be merged,
 	 * one road at either end -- the road between them if a fill laid it, else the lowest class there, the one that meets
 	 * the road between them at the sharpest angle, the shorter, the larger identity. Where one road serves a pair, its
-	 * neighbours' pairs are left to the next round. Roads drawn by hand are never named. Indices into the network's
-	 * sub-edges, ascending.
+	 * neighbours' pairs are left to the next round. So too two roads ending on the town's edge, where no junction is shaped
+	 * nor merged, nearer than they take of it: each its half width and sidewalk over the sine of the angle it meets it at,
+	 * where it leans toward the other, else its half width and sidewalk. Roads drawn by hand are never named. Indices into
+	 * the network's sub-edges, ascending.
 	 */
 	DREAMCITYELEMENTS_API TArray<int32> JunctionsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, double Slack);
+
+	/** What the junction at Node asks of each of its roads, with the crossing, by sub-edge: as ShapeStreets asks, before any
+	 *  road is aimed -- what JunctionsToPart and the merging of junctions measure. */
+	DREAMCITYELEMENTS_API TMap<int32, double> JunctionAsks(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, int32 Node);
+
+	/** A road of a class as it runs through or into a junction: its class, its width and its sidewalk, cm. */
+	struct FDreamCityJunctionRoad
+	{
+		FName Class;
+		double Width = 0;
+		double Sidewalk = 0;
+	};
+
+	/**
+	 * How much of Through a junction where Joining meets it takes from it, cm -- the cut its shape makes on Through, and the
+	 * crossing beyond it -- the more of the two ways along Through: what two junctions on one road ask of the road between
+	 * them, as JunctionsToPart and the merging of junctions measure it (JunctionAsks), of a junction not yet made. Joining
+	 * leaves the junction along Way, Through along Along and against it; the junction is shaped as the streets would shape it.
+	 */
+	DREAMCITYELEMENTS_API double JunctionNeed(const FDreamCityStreetSettings& Settings, const FDreamCityJunctionRoad& Through, const FVector2D& Along,
+		const FDreamCityJunctionRoad& Joining, const FVector2D& Way);
 
 	/**
 	 * The same for the overlaps ShapeStreets found (FDreamCityStreets::Overlaps): where a road's junctions ask more of it than it

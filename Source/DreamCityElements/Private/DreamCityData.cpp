@@ -24,6 +24,8 @@
 #include "DreamCityHatching.h"
 #include "DreamCityParks.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLeaves.h"
+#include "DreamCityLettering.h"
 #include "DreamCityLog.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityStationStairs.h"
@@ -32,6 +34,7 @@
 #include "DreamCityThrough.h"
 #include "DreamCityViaducts.h"
 #include "DreamCityWalkways.h"
+#include "DreamCityWeather.h"
 #include "Hash/xxhash.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -601,6 +604,44 @@ namespace DreamCityDataPrivate
 			AddTriangle(Mesh, L0, R0, R1, FVector::UpVector);
 			AddTriangle(Mesh, L0, R1, L1, FVector::UpVector);
 		}
+	}
+
+	/** A carriageway's second texture coordinates for every vertex it has (DreamCity::KerbUV): those it has none for -- a
+	 *  junction's face, a gore's -- far from any kerb. */
+	void PadKerbUVs(FDreamCitySurfaceMesh& Mesh)
+	{
+		if (Mesh.Positions.IsEmpty())
+		{
+			return;
+		}
+		Mesh.ExtraUVChannels = 1;
+		while (Mesh.ExtraUVs.Num() < Mesh.Positions.Num())
+		{
+			Mesh.ExtraUVs.Add(DreamCity::KerbUV::None());
+		}
+	}
+
+	/** A road's carriageway, as AddStrip lays it, each vertex saying how far it is from either edge -- 0 from its own, the
+	 *  strip's width from the other (DreamCity::KerbUV). */
+	void AddCarriageway(FDreamCitySurfaceMesh& Mesh, const FDreamCityRoadStrip& Strip, const float Lift)
+	{
+		PadKerbUVs(Mesh);
+		const int32 First = Mesh.Positions.Num();
+		AddStrip(Mesh, Strip, Lift);
+		if (Mesh.Positions.Num() == First)
+		{
+			return;
+		}
+		Mesh.ExtraUVChannels = 1;
+		const int32 Count = FMath::Min(Strip.Left.Num(), Strip.Right.Num());
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const double Width = Strip.LeftUV.IsValidIndex(Index) && Strip.RightUV.IsValidIndex(Index) ? Strip.RightUV[Index].Y - Strip.LeftUV[Index].Y
+				: FVector2D::Distance(FVector2D(Strip.Left[Index]), FVector2D(Strip.Right[Index]));
+			Mesh.ExtraUVs.Add(DreamCity::KerbUV::Of(0.0, Width));
+			Mesh.ExtraUVs.Add(DreamCity::KerbUV::Of(Width, 0.0));
+		}
+		check(Mesh.ExtraUVs.Num() == Mesh.Positions.Num());
 	}
 
 	/** A strip's quads, as AddStrip lays them, but for each whose middle lies within one of Rings. */
@@ -1666,8 +1707,21 @@ namespace DreamCityDataVersion
 		Words = 42,
 		/** Its signs' and its ads' words along a line as the engine shaped them: kerned, a ligature's characters one glyph. */
 		Shaped = 43,
+		/** Its carriageways' second texture coordinates: how far each point is from the kerbs either side (DreamCity::KerbUV). */
+		Gutters = 44,
+		/** Where its trees stand, their kinds and their crowns, for their leaves to fall from (DreamCity::PointTags::Tree); and
+		 *  the ground's leaves' maps. */
+		Trees = 45,
+		/** How each of its lights shines, as its point("light") said: down in its cone or all round, how far, how bright and from
+		 *  how big a source (FDreamCityPoint::Light). Nothing is lacking before it: a light that said nothing shines as the night's
+		 *  street lights, as every light did. */
+		LampLights = 46,
+		/** Words in a font file of the project's or the plugin's, laid from their cells alone: each cell's advance, an ad's
+		 *  texts, the face and ink of a district's signs, a brand's face's file, the boldness of the city's materials of words.
+		 *  Nothing is lacking before it: a city made before it named no font file, SignFont, SignInk or text, and writes as it did. */
+		FileLettering = 47,
 
-		Latest = Shaped,
+		Latest = FileLettering,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1751,7 +1805,16 @@ void UDreamCityData::GetEnvironmentArea(FVector2D& Min, FVector2D& Size) const
 int32 UDreamCityData::MadeVersion() const
 {
 	// Baked since it was read, or never read: what it holds is this build's.
-	return GetLinker() && Revision == ReadRevision ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : DreamCityDataVersion::Latest;
+	return ReadRevision != INDEX_NONE && Revision == ReadRevision && MadeAt > 0 ? MadeAt : DreamCityDataVersion::Latest;
+}
+
+void UDreamCityData::NoteRead(const int32 SavedAt)
+{
+	ReadRevision = Revision;
+	if (MadeAt <= 0)
+	{
+		MadeAt = SavedAt;
+	}
 }
 
 bool UDreamCityData::KeepsFills() const
@@ -1807,11 +1870,14 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		}
 		bReadsFields |= !DreamCity::Grammar::FieldsRead(Grammar).IsEmpty();
 	}
+	// A kit that draws trees: their leaves fall from them.
+	bool bTrees = false;
 	for (const FDreamCityKit& Kit : Expansion.Kits)
 	{
 		for (const FDreamCityKitSlot& Slot : Kit.Slots)
 		{
 			bShown |= Slot.Members.ContainsByPredicate([](const FDreamCityKitPackMember& Member) { return Member.Shown != EDreamCityShown::Always; });
+			bTrees |= Slot.Tags.Contains(DreamCity::PointTags::Tree.ToString());
 		}
 	}
 	struct FAdded
@@ -1851,6 +1917,9 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Signs write words wherever there are words or brands to write.
 		{ Version::Words, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words drawn once each in an atlas") },
 		{ Version::Shaped, !Expansion.Brands.IsEmpty() || !Expansion.SignWords.IsEmpty(), TEXT("its signs' and ads' words as the engine shapes them, kerned") },
+		{ Version::Gutters, !Network.SubEdges.IsEmpty(), TEXT("how far its carriageways are from their kerbs, for fallen leaves to gather along them") },
+		// The kits only its street profiles name are not kept with it: any city they dressed may have trees among their pieces.
+		{ Version::Trees, bTrees || !StreetPieces.IsEmpty(), TEXT("where its trees stand, for their leaves to fall from") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2060,6 +2129,20 @@ TConstArrayView<FString> DreamCity::SignWordsFor(const TConstArrayView<FDreamCit
 	return Own && !Own->Words.IsEmpty() ? TConstArrayView<FString>(Own->Words) : City ? TConstArrayView<FString>(City->Words) : TConstArrayView<FString>();
 }
 
+FString DreamCity::SignFontFor(const TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot)
+{
+	const FDreamCitySignWords* Own = Lot.District.IsValid() ? SignWords.FindByPredicate([&Lot](const FDreamCitySignWords& Each) { return Each.District == Lot.District; }) : nullptr;
+	const FDreamCitySignWords* City = SignWords.FindByPredicate([](const FDreamCitySignWords& Each) { return !Each.District.IsValid(); });
+	return Own && !Own->Font.IsEmpty() ? Own->Font : City && !City->Font.IsEmpty() ? City->Font : DreamCity::Lettering::DefaultFont();
+}
+
+TOptional<FColor> DreamCity::SignInkFor(const TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot)
+{
+	const FDreamCitySignWords* Own = Lot.District.IsValid() ? SignWords.FindByPredicate([&Lot](const FDreamCitySignWords& Each) { return Each.District == Lot.District; }) : nullptr;
+	const FDreamCitySignWords* City = SignWords.FindByPredicate([](const FDreamCitySignWords& Each) { return !Each.District.IsValid(); });
+	return Own && Own->bInk ? TOptional<FColor>(Own->Ink) : City && City->bInk ? TOptional<FColor>(City->Ink) : TOptional<FColor>();
+}
+
 TConstArrayView<FString> FDreamCityExpansion::WordsFor(const FDreamCityLot& Lot) const
 {
 	return DreamCity::SignWordsFor(SignWords, Lot);
@@ -2184,6 +2267,14 @@ void UDreamCityData::RebuildRuntimeAssets()
 	{
 		Assets.Add(WordAtlas.ToSoftObjectPath());
 	}
+	// What its leaves are drawn with, falling from its trees and lying on its ground; none for a city with neither.
+	if (!GroundLeaves.IsEmpty() || Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Tree); }))
+	{
+		for (const TCHAR* Path : { DreamCity::Leaves::FallingLeavesSystem, DreamCity::Leaves::StirredLeavesSystem, DreamCity::Leaves::WhirledLeavesSystem, DreamCity::Leaves::LeafMaterial })
+		{
+			Add(Path);
+		}
+	}
 	RuntimeAssets = Assets.Array();
 	RuntimeAssets.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });
 }
@@ -2223,11 +2314,90 @@ void UDreamCityData::PostEditUndo()
 }
 #endif
 
+void UDreamCityData::SetGroundLeaves(const TConstArrayView<FDreamCityGroundLeavesMap> Maps)
+{
+	GroundLeaves.Empty(Maps.Num());
+	GroundLeavesAt.Reset();
+	for (const FDreamCityGroundLeavesMap& Map : Maps)
+	{
+		FDreamCityGroundLeavesCell* Kept = new FDreamCityGroundLeavesCell();
+		Kept->Cell = Map.Cell;
+		Kept->Base = Map.Base;
+		Kept->Step = Map.Step;
+		const TArray<uint8> Bytes = Map.Encode();
+		// Kept apart from the city's own, so the city loads without them and each is read when asked for.
+		Kept->Bytes.SetBulkDataFlags(BULKDATA_Force_NOT_InlinePayload);
+		Kept->Bytes.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(Kept->Bytes.Realloc(Bytes.Num()), Bytes.GetData(), Bytes.Num());
+		Kept->Bytes.Unlock();
+		GroundLeavesAt.Add(Map.Cell, GroundLeaves.Add(Kept));
+	}
+}
+
+const FDreamCityGroundLeavesCell* UDreamCityData::FindGroundLeaves(const FIntPoint& Cell) const
+{
+	const int32* At = GroundLeavesAt.Find(Cell);
+	return At ? &GroundLeaves[*At] : nullptr;
+}
+
+bool UDreamCityData::ReadGroundLeaves(const FIntPoint& Cell, FDreamCityGroundLeavesMap& Out)
+{
+	const int32* At = GroundLeavesAt.Find(Cell);
+	if (!At)
+	{
+		return false;
+	}
+	FDreamCityGroundLeavesCell& Kept = GroundLeaves[*At];
+	void* Copy = nullptr;
+	Kept.Bytes.GetCopy(&Copy, false);
+	const bool bRead = Copy && Out.Decode(TConstArrayView<uint8>(static_cast<const uint8*>(Copy), static_cast<int32>(Kept.Bytes.GetBulkDataSize())));
+	FMemory::Free(Copy);
+	Out.Cell = Kept.Cell;
+	Out.Base = Kept.Base;
+	Out.Step = Kept.Step;
+	return bRead;
+}
+
+void UDreamCityData::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	// The ground's leaves' maps, after what its properties keep: a record each, its pixels apart.
+	Ar.UsingCustomVersion(DreamCityDataVersion::Guid);
+	if (Ar.IsLoading() && Ar.CustomVer(DreamCityDataVersion::Guid) < DreamCityDataVersion::Trees)
+	{
+		GroundLeaves.Empty();
+		GroundLeavesAt.Reset();
+		return;
+	}
+	int32 Count = GroundLeaves.Num();
+	Ar << Count;
+	if (Ar.IsLoading())
+	{
+		GroundLeaves.Empty(Count);
+		GroundLeavesAt.Reset();
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			GroundLeaves.Add(new FDreamCityGroundLeavesCell());
+		}
+	}
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		FDreamCityGroundLeavesCell& Kept = GroundLeaves[Index];
+		Ar << Kept.Cell << Kept.Base << Kept.Step;
+		Kept.Bytes.Serialize(Ar, this, Index);
+		if (Ar.IsLoading())
+		{
+			GroundLeavesAt.Add(Kept.Cell, Index);
+		}
+	}
+}
+
 void UDreamCityData::PostLoad()
 {
 	Super::PostLoad();
 	ExpansionSnapshot.Reset();
-	ReadRevision = Revision;
+	// A package read with no linker of its own -- as a packaged game reads them -- says what made it in MadeAt.
+	NoteRead(GetLinker() ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : DreamCityDataVersion::Latest);
 	// Older assets predate RuntimeAssets. Loading them for cooking must expose their resources too.
 	RebuildRuntimeAssets();
 }
@@ -3529,7 +3699,7 @@ namespace DreamCity
 			}
 			else
 			{
-				AddStrip(Carriageway, Road.Carriageway, 0.0f);
+				AddCarriageway(Carriageway, Road.Carriageway, 0.0f);
 			}
 			const double LeftKerb = Streets.KerbOf(Index, false);
 			const double RightKerb = Streets.KerbOf(Index, true);
@@ -3855,6 +4025,13 @@ namespace DreamCity
 		BakeRails(Layout, LandZ, { Viaduct, OutSurfaces[TrackbedAt], OutSurfaces[RailAt], Sidewalk, OutSurfaces[TunnelAt], OutSurfaces[LampAt] });
 		BakeTunnels(Layout, LandZ, OutSurfaces[TunnelAt], &OutSurfaces[LampAt]);
 		DreamCity::BakeThrough(Layout.Lots, OutSurfaces[TunnelAt], OutSurfaces[LampAt]);
+		// How far the carriageways are from their kerbs, at every vertex they have: a junction's face, a gore's, a junction paved
+		// in colour, far from any, no fallen leaves gathering on it.
+		PadKerbUVs(Carriageway);
+		if (PavedAt != INDEX_NONE)
+		{
+			PadKerbUVs(OutSurfaces[PavedAt]);
+		}
 		OutSurfaces.RemoveAll([](const FDreamCitySurfaceMesh& Surface) { return Surface.Indices.IsEmpty(); });
 		Lap(TEXT("raised and sunken"));
 		UE_LOG(LogDreamCity, Display, TEXT("Drew the streets: %s"), *Laps);

@@ -329,6 +329,7 @@ bool FDreamCityLayoutCacheKeyTest::RunTest(const FString& Parameters)
 	Differs(TEXT("road layer"), [](FDreamCityLayoutInput& In) { In.Roads[0].Layer = 1; });
 	Differs(TEXT("road kind"), [](FDreamCityLayoutInput& In) { In.Roads[0].Kind = EDreamCityRoadKind::Boundary; });
 	Differs(TEXT("road roundabout"), [](FDreamCityLayoutInput& In) { In.Roads[0].bRoundabout = true; });
+	Differs(TEXT("road held"), [](FDreamCityLayoutInput& In) { In.Roads[0].bHeld = true; });
 	Differs(TEXT("road count"), [](FDreamCityLayoutInput& In)
 	{
 		const FDreamCityRoad Twin = In.Roads[0];
@@ -338,6 +339,24 @@ bool FDreamCityLayoutCacheKeyTest::RunTest(const FString& Parameters)
 	Differs(TEXT("recipe recording"), [](FDreamCityLayoutInput& In) { In.bRecordRecipes = true; });
 	Differs(TEXT("street shaping"), [](FDreamCityLayoutInput& In) { In.bShapeStreets = false; });
 	Differs(TEXT("junction merging"), [](FDreamCityLayoutInput& In) { In.bMergeJunctions = false; });
+	// The junctions a hand moved (DreamCityRoadEdits.h), moved once the roads are fused: each of what an edit says, from an input
+	// that moves one.
+	Differs(TEXT("junction moved"), [](FDreamCityLayoutInput& In) { In.Edits.Junctions.AddDefaulted(); });
+	FDreamCityLayoutInput Edited = Input;
+	Edited.Edits.Junctions.AddDefaulted();
+	const TArray<uint8> WithJunction = FDreamCityLayoutCache::LayoutKey(Edited);
+	const auto DiffersEdited = [this, &Edited, &WithJunction](const TCHAR* What, const TFunctionRef<void(FDreamCityLayoutInput&)> Change)
+	{
+		FDreamCityLayoutInput Changed = Edited;
+		Change(Changed);
+		TestTrue(*FString::Printf(TEXT("a changed %s changes the key"), What), FDreamCityLayoutCache::LayoutKey(Changed) != WithJunction);
+	};
+	DiffersEdited(TEXT("moved junction's node"), [](FDreamCityLayoutInput& In) { In.Edits.Junctions[0].Node = FDreamCityId(EDreamCityIdKind::Node, 3); });
+	DiffersEdited(TEXT("moved junction's place"), [](FDreamCityLayoutInput& In) { In.Edits.Junctions[0].Near.X += 1.0; });
+	DiffersEdited(TEXT("moved junction's move"), [](FDreamCityLayoutInput& In) { In.Edits.Junctions[0].By.Y += 1.0; });
+	DiffersEdited(TEXT("moved junction's line"), [](FDreamCityLayoutInput& In) { In.Edits.Junctions[0].Position.Line += 1; });
+	DiffersEdited(TEXT("how near an edit follows"), [](FDreamCityLayoutInput& In) { In.Edits.FollowNear += 1.0; });
+	DiffersEdited(TEXT("how nearly an edit follows"), [](FDreamCityLayoutInput& In) { In.Edits.FollowTurn += 0.01; });
 	Differs(TEXT("traffic side"), [](FDreamCityLayoutInput& In) { In.Streets.bKeepRight = false; });
 	Differs(TEXT("class forward lanes"), [](FDreamCityLayoutInput& In) { In.Streets.Classes.FindChecked(TEXT("Road")).ForwardLanes += 1; });
 	Differs(TEXT("class backward lanes"), [](FDreamCityLayoutInput& In) { In.Streets.Classes.FindChecked(TEXT("Road")).BackwardLanes += 1; });

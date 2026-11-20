@@ -12,6 +12,7 @@
 #include "Fonts/FontTypes.h"
 #include "Fonts/SlateFontInfo.h"
 #include "HAL/CriticalSection.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/Optional.h"
@@ -446,10 +447,16 @@ namespace DreamCityLetteringPrivate
 			return FBox2D(FVector2D(static_cast<double>(Box.xMin), static_cast<double>(Box.yMin)), FVector2D(static_cast<double>(Box.xMax), static_cast<double>(Box.yMax)));
 		}
 
+		/** How finely Holds compares a form's shape with its base's -- each filled on a grid of this many points a side of its
+		 *  own box -- and the share of the points either fills that both must. */
+		static constexpr int32 ShapeGrid = 32;
+		static constexpr double ShapeAlike = 0.7;
+
 		/**
 		 * Whether the glyph Form its table gives for Base in upright text is a form of it: of Base's box, moved or turned a quarter,
-		 * each side within a fifth of itself or a twentieth of the em. A table that names other glyphs -- DroidSansFallback's
-		 * gives a ring for the long vowel mark and two bars for a comma -- is not believed, glyph by glyph.
+		 * each side within a fifth of itself or a twentieth of the em, and of its shape (ShapeHolds). A table that names other
+		 * glyphs -- DroidSansFallback's gives a ring for the long vowel mark, two bars for a comma, a comma for a full stop, which
+		 * is as big as one, and for a closing bracket the opening one's form -- is not believed, glyph by glyph.
 		 */
 		bool Holds(const FT_UInt Base, const FT_UInt Form)
 		{
@@ -457,18 +464,86 @@ namespace DreamCityLetteringPrivate
 			{
 				return *Known;
 			}
-			const TOptional<FBox2D> Was = BoxOf(Base);
-			const TOptional<FBox2D> Is = BoxOf(Form);
-			bool bHolds = false;
-			if (Was.IsSet() && Is.IsSet())
-			{
-				const FVector2D A = Was->GetSize();
-				const FVector2D B = Is->GetSize();
-				const auto Near = [this](const double X, const double Y) { return FMath::Abs(X - Y) <= FMath::Max(0.2 * FMath::Max(X, Y), 0.05 * Em()); };
-				bHolds = (Near(A.X, B.X) && Near(A.Y, B.Y)) || (Near(A.X, B.Y) && Near(A.Y, B.X));
-			}
+			const bool bHolds = BoxHolds(Base, Form) && ShapeHolds(Base, Form);
 			Checked.Add(Base, bHolds);
 			return bHolds;
+		}
+
+		/** Whether Form is of Base's box, moved or turned a quarter (Holds). */
+		bool BoxHolds(const FT_UInt Base, const FT_UInt Form) const
+		{
+			const TOptional<FBox2D> Was = BoxOf(Base);
+			const TOptional<FBox2D> Is = BoxOf(Form);
+			if (!Was.IsSet() || !Is.IsSet())
+			{
+				return false;
+			}
+			const FVector2D A = Was->GetSize();
+			const FVector2D B = Is->GetSize();
+			const auto Near = [this](const double X, const double Y) { return FMath::Abs(X - Y) <= FMath::Max(0.2 * FMath::Max(X, Y), 0.05 * Em()); };
+			return (Near(A.X, B.X) && Near(A.Y, B.Y)) || (Near(A.X, B.Y) && Near(A.Y, B.X));
+		}
+
+		/**
+		 * Whether Form is of Base's shape (Holds): each filled on a grid of ShapeGrid points a side of its own box, at least
+		 * ShapeAlike of the points either fills filled by both -- Form as it stands, moved, or turned a quarter clockwise back, as
+		 * a form for upright text is turned. A face draws many of its forms afresh, a point more or less, a stroke's end shaped
+		 * for running down; another glyph is of another shape, a closing bracket's form the opening one's turned the other way.
+		 */
+		bool ShapeHolds(const FT_UInt Base, const FT_UInt Form)
+		{
+			const TOptional<FBox2D> WasBox = BoxOf(Base);
+			const TOptional<FBox2D> IsBox = BoxOf(Form);
+			const FGlyph* Was = GlyphAt(Base, EDetail::Outline);
+			const FGlyph* Is = GlyphAt(Form, EDetail::Outline);
+			if (!WasBox.IsSet() || !IsBox.IsSet() || !Was || !Is)
+			{
+				return false;
+			}
+			// Point (I, J) of a grid, I across and J up, at Index I * ShapeGrid + J.
+			const auto FilledOf = [](const FGlyph& Glyph, const FBox2D& Box)
+			{
+				TBitArray<> Out(false, ShapeGrid * ShapeGrid);
+				const FVector2D Size = Box.GetSize();
+				for (int32 I = 0; I < ShapeGrid; ++I)
+				{
+					for (int32 J = 0; J < ShapeGrid; ++J)
+					{
+						const FVector2D At = Box.Min + FVector2D((I + 0.5) / ShapeGrid * Size.X, (J + 0.5) / ShapeGrid * Size.Y);
+						Out[I * ShapeGrid + J] = DreamCity::Lettering::Fills(Glyph.Rings, At);
+					}
+				}
+				return Out;
+			};
+			const TBitArray<> A = FilledOf(*Was, *WasBox);
+			const TBitArray<> B = FilledOf(*Is, *IsBox);
+			// Turned a quarter clockwise, Base's point (u, v) of its box stands at (v, 1 - u) of the turned one's.
+			const auto Alike = [&A, &B](const bool bTurned)
+			{
+				int32 Both = 0;
+				int32 Either = 0;
+				for (int32 I = 0; I < ShapeGrid; ++I)
+				{
+					for (int32 J = 0; J < ShapeGrid; ++J)
+					{
+						const bool bWas = bTurned ? A[(ShapeGrid - 1 - J) * ShapeGrid + I] : A[I * ShapeGrid + J];
+						const bool bIs = B[I * ShapeGrid + J];
+						Both += bWas && bIs ? 1 : 0;
+						Either += bWas || bIs ? 1 : 0;
+					}
+				}
+				return Either == 0 ? 1.0 : static_cast<double>(Both) / Either;
+			};
+			return Alike(false) >= ShapeAlike || Alike(true) >= ShapeAlike;
+		}
+
+		/** Whether the face's table names a form for upright text of Code's box but not of its shape: one a table believed by its
+		 *  box alone would have written. */
+		bool RefusesByShape(const uint32 Code)
+		{
+			const FT_UInt Index = FT_Get_Char_Index(Face, Code);
+			const uint32* Form = Index == 0 ? nullptr : Vertical.Find(Index);
+			return Form && BoxHolds(Index, *Form) && !ShapeHolds(Index, *Form);
 		}
 
 		/** The glyph for Code, drawn the first time it is asked for at Detail, null where the font has none. Upright, the face's
@@ -617,9 +692,11 @@ namespace DreamCityLetteringPrivate
 		return Kept;
 	}
 
-	/** The font of File, read the first time it is asked for; null where it cannot be read. With FontsLock held. */
-	FFont* FontOf(const FString& File)
+	/** The font of a face, read from its file (DreamCity::Lettering::FontFileOf) the first time it is asked for; null where
+	 *  it cannot be read. With FontsLock held. */
+	FFont* FontOf(const FString& Face)
 	{
+		const FString File = DreamCity::Lettering::FontFileOf(Face);
 		TUniquePtr<FFont>& Font = Fonts().FindOrAdd(FPaths::ConvertRelativePathToFull(File));
 		if (!Font)
 		{
@@ -790,6 +867,8 @@ namespace DreamCityLetteringPrivate
 		}
 		const double Across = Width * (1.0 - 2.0 * DreamCity::Lettering::SignMargin);
 		const double Up = Height * (1.0 - 2.0 * DreamCity::Lettering::SignMargin);
+		// What the font lacks in the default face, but for a file face's, which stands alone.
+		const bool bFallBack = !DreamCity::Lettering::IsFileFace(FontFile);
 		// Across a face half again as high as it is wide, a character a line, down from the top.
 		if (DreamCity::Lettering::SignUpright(Text, Width, Height))
 		{
@@ -797,7 +876,7 @@ namespace DreamCityLetteringPrivate
 			for (int32 Index = 0; Index < Characters.Num(); ++Index)
 			{
 				const double Middle = (0.5 * (Characters.Num() - 1) - Index) * Em;
-				if (!Layout(Characters[Index], FontFile, Em, Across, Detail, OutMissing, FVector2D(0.0, Middle), Emit, /*bUpright=*/true, /*bFallBack=*/true))
+				if (!Layout(Characters[Index], FontFile, Em, Across, Detail, OutMissing, FVector2D(0.0, Middle), Emit, /*bUpright=*/true, bFallBack))
 				{
 					return false;
 				}
@@ -806,7 +885,7 @@ namespace DreamCityLetteringPrivate
 		}
 		const FString Line = Text.TrimStartAndEnd();
 		const bool bShaped = Shaped && Shaped->Text.Equals(Line, ESearchCase::CaseSensitive) && Shaped->Font.Equals(FontFile, ESearchCase::CaseSensitive);
-		return Layout(Line, FontFile, Up * DreamCity::Lettering::SignLine, Across, Detail, OutMissing, {}, Emit, /*bUpright=*/false, /*bFallBack=*/true, bShaped ? Shaped : nullptr);
+		return Layout(Line, FontFile, Up * DreamCity::Lettering::SignLine, Across, Detail, OutMissing, {}, Emit, /*bUpright=*/false, bFallBack, bShaped ? Shaped : nullptr);
 	}
 
 	/** The engine's way of writing a line of text: Slate's font cache, which shapes with HarfBuzz, never asked to draw -- an atlas
@@ -889,7 +968,8 @@ namespace DreamCityLetteringPrivate
 			{
 				return false;
 			}
-			FFont* Other = FontOf(DefaultFace());
+			// A file face stands alone: what it lacks is a space, as its signs leave it.
+			FFont* Other = DreamCity::Lettering::IsFileFace(FontFile) ? nullptr : FontOf(DefaultFace());
 			Other = Other == Font ? nullptr : Other;
 			Em = Font->Em();
 			OtherEm = Other ? Other->Em() : Em;
@@ -924,7 +1004,7 @@ namespace DreamCityLetteringPrivate
 				Pen += Em * 0.5;
 				continue;
 			}
-			const FString File = Run.Face == 0 ? FontFile : DefaultFace();
+			const FString File = DreamCity::Lettering::FontFileOf(Run.Face == 0 ? FontFile : DefaultFace());
 			TSharedPtr<const FCompositeFont>& Composite = Composites.FindOrAdd(FPaths::ConvertRelativePathToFull(File));
 			if (!Composite)
 			{
@@ -967,6 +1047,89 @@ namespace DreamCity::Lettering
 	FString DefaultFont()
 	{
 		return DefaultFace();
+	}
+
+	bool IsFileFace(const FString& Face)
+	{
+		return Face.StartsWith(TEXT("@game/"), ESearchCase::CaseSensitive) || Face.StartsWith(TEXT("@dreamcity/"), ESearchCase::CaseSensitive);
+	}
+
+	FString FontFileOf(const FString& Face)
+	{
+		if (Face.StartsWith(TEXT("@game/"), ESearchCase::CaseSensitive))
+		{
+			return FPaths::Combine(FPaths::ProjectDir(), Face.RightChop(6));
+		}
+		if (Face.StartsWith(TEXT("@dreamcity/"), ESearchCase::CaseSensitive))
+		{
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+			return Plugin ? FPaths::Combine(Plugin->GetBaseDir(), Face.RightChop(11)) : Face;
+		}
+		return Face;
+	}
+
+	bool CanRead(const FString& Face)
+	{
+		FScopeLock Lock(&FontsLock);
+		return FontOf(Face) != nullptr;
+	}
+
+	bool CheckFileFace(const FString& Face, FString& OutWhy)
+	{
+		if (!IsFileFace(Face))
+		{
+			OutWhy = FString::Printf(TEXT("\"%s\" starts neither with @game/, the project, nor with @dreamcity/, the plugin"), *Face);
+			return false;
+		}
+		const FString Extension = FPaths::GetExtension(Face).ToLower();
+		if (Extension != TEXT("ttf") && Extension != TEXT("otf") && Extension != TEXT("ttc"))
+		{
+			OutWhy = FString::Printf(TEXT("\"%s\" is no .ttf, .otf or .ttc"), *Face);
+			return false;
+		}
+		if (!FPaths::FileExists(FontFileOf(Face)))
+		{
+			OutWhy = FString::Printf(TEXT("there is no file \"%s\""), *Face);
+			return false;
+		}
+		if (!CanRead(Face))
+		{
+			OutWhy = FString::Printf(TEXT("\"%s\" holds no font that can be read"), *Face);
+			return false;
+		}
+		return true;
+	}
+
+	FString UprightFormsRefused(const FString& Text, const FString& Face)
+	{
+		FString Out;
+		FScopeLock Lock(&FontsLock);
+		FFont* Font = FontOf(Face);
+		for (const uint32 Code : Font ? CodesOf(Text) : TArray<uint32>())
+		{
+			const TCHAR Char = static_cast<TCHAR>(Code);
+			if (Font->RefusesByShape(Code) && !Out.Contains(FString(1, &Char), ESearchCase::CaseSensitive))
+			{
+				Out.AppendChar(Char);
+			}
+		}
+		return Out;
+	}
+
+	FString MissingOf(const FString& Text, const FString& Face)
+	{
+		FString Out;
+		FScopeLock Lock(&FontsLock);
+		const FFont* Font = FontOf(Face);
+		for (const uint32 Code : CodesOf(Text))
+		{
+			const TCHAR Char = static_cast<TCHAR>(Code);
+			if (!FChar::IsWhitespace(Char) && (!Font || !Font->Has(Code)) && !Out.Contains(FString(1, &Char), ESearchCase::CaseSensitive))
+			{
+				Miss(Code, &Out);
+			}
+		}
+		return Out;
 	}
 
 	TArray<FDreamCityShapedLine> ShapeWithEngine(const TConstArrayView<TPair<FString, FString>> Lines)
@@ -1085,10 +1248,44 @@ namespace DreamCity::Lettering
 		return CodesOf(Text).Num();
 	}
 
+	double SignEm(const bool bUpright, const int32 Characters, const double Advance, const double Width, const double Height)
+	{
+		const double Across = Width * (1.0 - 2.0 * SignMargin);
+		const double Up = Height * (1.0 - 2.0 * SignMargin);
+		if (bUpright)
+		{
+			return Characters > 0 ? FMath::Min(Across, Up / Characters) : 0.0;
+		}
+		const double Em = Up * SignLine;
+		return Advance > 0.0 ? FMath::Min(Em, Across / Advance) : Em;
+	}
+
+	double AdvanceOf(const FString& Text, const FString& Face, const FDreamCityShapedLine* Shaped)
+	{
+		const FString Line = Text.TrimStartAndEnd();
+		FScopeLock Lock(&FontsLock);
+		FFont* Font = FontOf(Face);
+		if (!Font)
+		{
+			return 0.0;
+		}
+		if (Shaped && Shaped->Text.Equals(Line, ESearchCase::CaseSensitive) && Shaped->Font.Equals(Face, ESearchCase::CaseSensitive))
+		{
+			return Shaped->Advance / Font->Em();
+		}
+		double Pen = 0.0;
+		for (const uint32 Code : CodesOf(Line))
+		{
+			const FGlyph* Glyph = Font->Glyph(Code, EDetail::Coarse, /*bUpright=*/false);
+			Pen += Glyph ? Glyph->Advance : Font->Em() * 0.5;
+		}
+		return Pen / Font->Em();
+	}
+
 	FString FaceFor(const FString& Text, const FString& FontFile)
 	{
 		const FString Default = DefaultFont();
-		if (FontFile == Default)
+		if (FontFile == Default || IsFileFace(FontFile))
 		{
 			return FontFile;
 		}
@@ -1198,7 +1395,8 @@ namespace DreamCity::Lettering
 		return true;
 	}
 
-	bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, const double Lift, TArray<FVector>& OutWorld, TArray<FVector2D>& OutUVs)
+	bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, const double Lift, TArray<FVector>& OutWorld, TArray<FVector2D>& OutUVs,
+		const bool bLeans)
 	{
 		const FVector Facing = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal();
 		if (Facing.IsZero())
@@ -1208,7 +1406,11 @@ namespace DreamCity::Lettering
 		// Read from in front: the reader's right is Facing x Up. A triangle counter-clockwise in (Right, Up) faces away from
 		// the reader, so each is laid the other way round.
 		const FVector Right = FVector::CrossProduct(Facing, FVector::UpVector);
-		const FVector Origin = Location + Facing * Lift;
+		// A face that leans lies square to the way it looks, its up the world's as it lies on it: the reader's right as level,
+		// and its up Right x Way, the world's up less what of it runs along the way.
+		const FVector Way = bLeans ? Forward.GetSafeNormal() : Facing;
+		const FVector Up = bLeans ? FVector::CrossProduct(Right, Way) : FVector::UpVector;
+		const FVector Origin = Location + Way * Lift;
 		OutWorld.Reserve(OutWorld.Num() + Corners.Num());
 		OutUVs.Reserve(OutUVs.Num() + Corners.Num());
 		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
@@ -1216,7 +1418,7 @@ namespace DreamCity::Lettering
 			for (const int32 Corner : { 0, 2, 1 })
 			{
 				const FVector2D& Flat = Corners[Index + Corner];
-				OutWorld.Add(Origin + Right * Flat.X + FVector::UpVector * Flat.Y);
+				OutWorld.Add(Origin + Right * Flat.X + Up * Flat.Y);
 				OutUVs.Add(Flat);
 			}
 		}
@@ -1239,13 +1441,13 @@ namespace DreamCity::Lettering
 	}
 
 	bool StandSign(const FString& Text, const FVector& Location, const FVector& Forward, const double Width, const double Height, const FString& FontFile,
-		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing, const FDreamCityShapedLine* Shaped)
+		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing, const FDreamCityShapedLine* Shaped, const bool bLeans)
 	{
 		TArray<FVector2D> Corners;
 		if (FVector(Forward.X, Forward.Y, 0.0).IsNearlyZero() || !ShapeSign(Text, FontFile, Width, Height, Corners, OutMissing, Shaped))
 		{
 			return false;
 		}
-		return Stand(Corners, Location, Forward, SignWordsLift, OutCorners, OutUVs);
+		return Stand(Corners, Location, Forward, SignWordsLift, OutCorners, OutUVs, bLeans);
 	}
 }

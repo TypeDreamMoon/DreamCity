@@ -6,6 +6,7 @@
 #include "DreamCityLettering.h"
 #include "HAL/FileManager.h"
 #include "Hash/CityHash.h"
+#include "Materials/MaterialInstance.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -154,19 +155,23 @@ namespace DreamCityWordsPrivate
 		return Word.bUpright ? nullptr : FindShaped(Shaped, Word.Text, Word.Font);
 	}
 
-	/** A word's glyphs as ShapeSign writes it in its cell's box -- by its line among Shaped where it has one -- its triangles;
-	 *  false where its face cannot be read. */
-	bool Glyphs(const FWord& Word, TArray<FVector2D>& OutCorners, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	/** A word's glyphs as ShapeSign writes it in its cell's box, Box -- by its line among Shaped where it has one -- its
+	 *  triangles; false where its face cannot be read. */
+	bool Glyphs(const FWord& Word, const FVector2D& Box, TArray<FVector2D>& OutCorners, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
-		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
 		return DreamCity::Lettering::ShapeSign(Word.Text, Word.Font, Box.X, Box.Y, OutCorners, nullptr, LineOf(Word, Shaped));
 	}
 
 	/** The same glyphs as their outlines, their curves drawn finely (ShapeSignOutline): what its cell's texels are drawn from. */
-	bool Outline(const FWord& Word, TArray<TArray<FVector2D>>& OutRings, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	bool Outline(const FWord& Word, const FVector2D& Box, TArray<TArray<FVector2D>>& OutRings, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
-		const FVector2D Box = CellBox(Word.bUpright, Word.Text);
 		return DreamCity::Lettering::ShapeSignOutline(Word.Text, Word.Font, Box.X, Box.Y, OutRings, nullptr, LineOf(Word, Shaped));
+	}
+
+	/** How far a word along a line in a file face moves the pen, ems, what its cell is as wide as; 0 for every other word. */
+	double AdvanceOfWord(const FWord& Word, const TConstArrayView<FDreamCityShapedLine> Shaped)
+	{
+		return !Word.bUpright && DreamCity::Lettering::IsFileFace(Word.Font) ? DreamCity::Lettering::AdvanceOf(Word.Text, Word.Font, LineOf(Word, Shaped)) : 0.0;
 	}
 
 	/** The share of a box W by H, in ShapeSign's units, its middle at the origin, an outline fills, a sample a unit. */
@@ -225,10 +230,10 @@ namespace DreamCityWordsPrivate
 		return Texels;
 	}
 
-	/** Where each word goes on a grid Width by Height of Short squares, in order, each at the first place its cell fits:
-	 *  along a line four squares wide on every fourth column, upright as many high as its box; INDEX_NONE where none is
-	 *  left. */
-	TArray<FIntPoint> Place(TConstArrayView<FWord> Words, const int32 Height)
+	/** Where each word goes on a grid Width by Height of Short squares, in order, each at the first place its cell -- its box
+	 *  among Boxes -- fits: along a line four squares wide on every fourth column, a wider one on any, upright as many high as
+	 *  its box; INDEX_NONE where none is left. */
+	TArray<FIntPoint> Place(TConstArrayView<FWord> Words, TConstArrayView<FVector2D> Boxes, const int32 Height)
 	{
 		const int32 Columns = Width / Short;
 		const int32 Rows = Height / Short;
@@ -236,13 +241,15 @@ namespace DreamCityWordsPrivate
 		TArray<bool> Taken;
 		Taken.SetNumZeroed(Columns * Rows);
 		TArray<FIntPoint> Out;
-		for (const FWord& Word : Words)
+		for (int32 Index = 0; Index < Words.Num(); ++Index)
 		{
-			const FIntPoint Cell = Word.bUpright ? FIntPoint(1, FMath::RoundToInt32(CellBox(true, Word.Text).Y) / Short) : FIntPoint(Span, 1);
+			const FWord& Word = Words[Index];
+			const FIntPoint Cell(FMath::RoundToInt32(Boxes[Index].X) / Short, FMath::RoundToInt32(Boxes[Index].Y) / Short);
+			const int32 Step = Word.bUpright || Cell.X != Span ? 1 : Span;
 			FIntPoint Found(INDEX_NONE, INDEX_NONE);
 			for (int32 Row = 0; Row + Cell.Y <= Rows && Found.X == INDEX_NONE; ++Row)
 			{
-				for (int32 Column = 0; Column + Cell.X <= Columns && Found.X == INDEX_NONE; Column += Word.bUpright ? 1 : Span)
+				for (int32 Column = 0; Column + Cell.X <= Columns && Found.X == INDEX_NONE; Column += Step)
 				{
 					bool bFree = true;
 					for (int32 Y = Row; Y < Row + Cell.Y && bFree; ++Y)
@@ -287,7 +294,7 @@ namespace DreamCityWordsPrivate
 	{
 		static FCriticalSection Lock;
 		static TMap<FString, TPair<FDateTime, uint64>> Known;
-		const FString Full = FPaths::ConvertRelativePathToFull(Font);
+		const FString Full = FPaths::ConvertRelativePathToFull(DreamCity::Lettering::FontFileOf(Font));
 		const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*Full);
 		FScopeLock Locked(&Lock);
 		if (const TPair<FDateTime, uint64>* Found = Known.Find(Full); Found && Found->Key == Stamp)
@@ -355,21 +362,122 @@ namespace DreamCity::Words
 		return Out;
 	}
 
-	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material)
+	TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, const TConstArrayView<FDreamCityWordMaterial> Wanted)
 	{
-		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; });
+		TArray<FDreamCityWordMaterial> Out;
+		if (City.IsEmpty())
+		{
+			return Out;
+		}
+		TArray<FDreamCityWordMaterial> Sorted;
+		for (const FDreamCityWordMaterial& Each : Wanted)
+		{
+			if (!Each.Material.IsEmpty() && !Sorted.ContainsByPredicate([&Each](const FDreamCityWordMaterial& Other) { return Other.Material == Each.Material && Other.Bolden == Each.Bolden; }))
+			{
+				Sorted.Add(Each);
+			}
+		}
+		Sorted.Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
+		TSet<FString> Taken;
+		for (const FDreamCityWordMaterial& Each : Sorted)
+		{
+			FString Base = City + TEXT("_Words_") + FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(Each.Material));
+			if (Each.Bolden >= 0.0f)
+			{
+				Base += FString::Printf(TEXT("_B%d"), FMath::RoundToInt32(Each.Bolden * 1000.0f));
+			}
+			FString Child = Base;
+			for (int32 Next = 2; Taken.Contains(Child); ++Next)
+			{
+				Child = FString::Printf(TEXT("%s_%d"), *Base, Next);
+			}
+			Taken.Add(Child);
+			FDreamCityWordMaterial& Made = Out.AddDefaulted_GetRef();
+			Made.Material = Each.Material;
+			Made.Words = Child;
+			Made.Bolden = Each.Bolden;
+		}
+		return Out;
+	}
+
+	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, const float Bold)
+	{
+		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material, Bold](const FDreamCityWordMaterial& Each) { return Each.Material == Material && Each.Bolden == Bold; });
 		return Found ? Found->Words : Material;
 	}
 
-	FVector2D CellBox(const bool bUpright, const FString& Text)
+	bool CastsNoShadow(const UMaterialInterface* Material)
+	{
+		for (int32 Depth = 0; Material && Depth < 16; ++Depth)
+		{
+			const FString Package = Material->GetOutermost()->GetName();
+			if (Package == PrintMaterial || Package == PrintLitMaterial || Package == ChalkMaterial)
+			{
+				return true;
+			}
+			const UMaterialInstance* Instance = Cast<UMaterialInstance>(Material);
+			Material = Instance ? Instance->Parent.Get() : nullptr;
+		}
+		return false;
+	}
+
+	float BoldenOf(const FDreamCityWordCell& Cell)
+	{
+		if (!Lettering::IsFileFace(Cell.Font))
+		{
+			return -1.0f;
+		}
+		// Mostly of the scripts whose characters are an em of close strokes each.
+		int32 Dense = 0;
+		int32 All = 0;
+		for (const TCHAR Char : Cell.Text)
+		{
+			if (FChar::IsWhitespace(Char))
+			{
+				continue;
+			}
+			++All;
+			const uint32 Code = static_cast<uint32>(Char);
+			Dense += (Code >= 0x2E80 && Code <= 0x9FFF) || (Code >= 0xAC00 && Code <= 0xD7AF) || (Code >= 0xF900 && Code <= 0xFAFF) || (Code >= 0xFF00 && Code <= 0xFFEF) ? 1 : 0;
+		}
+		if (All == 0 || Dense * 2 <= All)
+		{
+			return -1.0f;
+		}
+		const FVector2D Box = CellBox(Cell);
+		const double Em = Lettering::SignEm(Cell.bUpright, Lettering::CharactersOf(Cell.Text.TrimStartAndEnd()), Cell.Advance, Box.X, Box.Y);
+		const double Share = FMath::Clamp(FMath::RoundToDouble(FMath::Clamp((Em - FinestEm) / (BoldEm - FinestEm), 0.0, 1.0) * 4.0) / 4.0, LeastBoldShare, 1.0);
+		return Share >= 1.0 ? -1.0f : static_cast<float>(Bolden * Share);
+	}
+
+	FVector2D CellBox(const bool bUpright, const FString& Text, const double Advance)
 	{
 		if (!bUpright)
 		{
-			return FVector2D(Long, Short);
+			if (Advance <= 0.0)
+			{
+				return FVector2D(Long, Short);
+			}
+			// A file face's word an em LineTexels wide: as wide as that and its margins, in steps of Short.
+			const int32 Needed = FMath::CeilToInt32(Advance * LineTexels / (1.0 - 2.0 * Lettering::SignMargin));
+			return FVector2D(FMath::Clamp(FMath::DivideAndRoundUp(Needed, Short) * Short, Long, MostWide), Short);
 		}
 		const int32 Characters = Lettering::CharactersOf(Text.TrimStartAndEnd());
 		const int32 High = FMath::Clamp(FMath::DivideAndRoundUp(Characters * LineTexels, Short) * Short, Long, MostLong);
 		return FVector2D(Short, High);
+	}
+
+	FVector2D CellBox(const FDreamCityWordCell& Cell)
+	{
+		return CellBox(Cell.bUpright, Cell.Text, Cell.Advance);
+	}
+
+	double ScaleOnFace(const FDreamCityWordCell& Cell, const FVector2D& Face)
+	{
+		const FVector2D Box = CellBox(Cell);
+		const int32 Characters = Lettering::CharactersOf(Cell.Text.TrimStartAndEnd());
+		const double InBox = Lettering::SignEm(Cell.bUpright, Characters, Cell.Advance, Box.X, Box.Y);
+		return InBox > 0.0 ? Lettering::SignEm(Cell.bUpright, Characters, Cell.Advance, Face.X, Face.Y) / InBox : 0.0;
 	}
 
 	bool FitsACell(const FWord& Word)
@@ -398,16 +506,22 @@ namespace DreamCity::Words
 		// Each word once, along a line first, each sorted; those whose face cannot be read left out.
 		TArray<FWord> Order;
 		TMap<FWord, TPair<FVector2f, float>> Extents;
+		TMap<FWord, double> Advances;
+		bool bFileFaces = false;
 		for (const FWord& Word : Words)
 		{
 			if (Extents.Contains(Word))
 			{
 				continue;
 			}
-			// Its extent the triangles', which a face measures its own by (ScaleOf); its ink its outline's, as its texels draw it.
+			// A file face's word along a line as wide as its advance; its extent the triangles', which a face measures its own
+			// by (ScaleOf); its ink its outline's, as its texels draw it.
+			// As its cell keeps it, so its box is the same laid and read back.
+			const double Advance = static_cast<float>(AdvanceOfWord(Word, Shaped));
+			const FVector2D Box = CellBox(Word.bUpright, Word.Text, Advance);
 			TArray<FVector2D> Corners;
 			TArray<TArray<FVector2D>> Rings;
-			if (!Glyphs(Word, Corners, Shaped) || !Outline(Word, Rings, Shaped))
+			if (!Glyphs(Word, Box, Corners, Shaped) || !Outline(Word, Box, Rings, Shaped))
 			{
 				continue;
 			}
@@ -416,9 +530,10 @@ namespace DreamCity::Words
 			{
 				Bounds += Corner;
 			}
-			const FVector2D Box = CellBox(Word.bUpright, Word.Text);
 			Extents.Add(Word, { Bounds.bIsValid ? FVector2f(Bounds.GetSize()) : FVector2f::ZeroVector,
 				InkOf(Rings, FMath::RoundToInt32(Box.X), FMath::RoundToInt32(Box.Y)) });
+			Advances.Add(Word, Advance);
+			bFileFaces |= Lettering::IsFileFace(Word.Font);
 			Order.Add(Word);
 		}
 		Order.Sort([](const FWord& A, const FWord& B)
@@ -444,11 +559,22 @@ namespace DreamCity::Words
 				Order.RemoveAt(Index);
 			}
 		}
-		TArray<FIntPoint> Places = Place(Order, FirstHeight);
-		if (Places.ContainsByPredicate([](const FIntPoint& At) { return At.X == INDEX_NONE; }))
+		TArray<FVector2D> Boxes;
+		for (const FWord& Word : Order)
 		{
-			Out.Height = MostHeight;
-			Places = Place(Order, MostHeight);
+			Boxes.Add(CellBox(Word.bUpright, Word.Text, Advances.FindChecked(Word)));
+		}
+		// As high as holds them all: the first height, then the most, then -- a city that writes in a file face, whose words
+		// are never written as triangles -- higher yet.
+		TArray<FIntPoint> Places = Place(Order, Boxes, FirstHeight);
+		for (const int32 Higher : { MostHeight, MostFileHeight })
+		{
+			if (!Places.ContainsByPredicate([](const FIntPoint& At) { return At.X == INDEX_NONE; }) || (Higher == MostFileHeight && !bFileFaces))
+			{
+				break;
+			}
+			Out.Height = Higher;
+			Places = Place(Order, Boxes, Higher);
 		}
 		for (int32 Index = 0; Index < Order.Num(); ++Index)
 		{
@@ -458,13 +584,14 @@ namespace DreamCity::Words
 				Out.Left.Add(Word);
 				continue;
 			}
-			const FVector2D Box = CellBox(Word.bUpright, Word.Text);
+			const FVector2D Box = Boxes[Index];
 			FDreamCityWordCell& Cell = Out.Cells.AddDefaulted_GetRef();
 			Cell.Text = Word.Text;
 			Cell.Font = Word.Font;
 			Cell.bUpright = Word.bUpright;
 			Cell.Extent = Extents.FindChecked(Word).Key;
 			Cell.Ink = Extents.FindChecked(Word).Value;
+			Cell.Advance = static_cast<float>(Advances.FindChecked(Word));
 			const FIntPoint Corner = Places[Index] * Short;
 			Cell.Origin = FVector2f(static_cast<float>(Corner.X) / Out.Width, static_cast<float>(Corner.Y) / Out.Height);
 			Cell.Size = FVector2f(static_cast<float>(Box.X) / Out.Width, static_cast<float>(Box.Y) / Out.Height);
@@ -482,7 +609,7 @@ namespace DreamCity::Words
 		for (int32 Index = 0; Index < Atlas.Cells.Num(); ++Index)
 		{
 			const FDreamCityWordCell& Cell = Atlas.Cells[Index];
-			Outline(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, Shapes[Index], Atlas.Shaped);
+			Outline(FWord{ Cell.Text, Cell.Font, Cell.bUpright }, CellBox(Cell), Shapes[Index], Atlas.Shaped);
 		}
 		ParallelFor(Atlas.Cells.Num(), [&Atlas, &Shapes](const int32 Index)
 		{
@@ -522,7 +649,7 @@ namespace DreamCity::Words
 
 	FVector2f LocalAt(const FDreamCityWordCell& Cell, const double Scale, const FVector2D& Middle, const FVector2D& At)
 	{
-		const FVector2D Box = CellBox(Cell.bUpright, Cell.Text);
+		const FVector2D Box = CellBox(Cell);
 		const FVector2D In = Scale > 0.0 ? (At - Middle) / Scale : FVector2D(-Box.X, Box.Y);
 		return FVector2f(static_cast<float>((In.X + Box.X * 0.5) / Box.X), static_cast<float>((Box.Y * 0.5 - In.Y) / Box.Y));
 	}
@@ -538,8 +665,13 @@ namespace DreamCity::Words
 		}
 		for (const FDreamCityWordCell& Cell : Cells)
 		{
-			const FString Line = FString::Printf(TEXT("%s|%s|%d|%g,%g|%g,%g|%g,%g"), *Cell.Text, *Cell.Font, Cell.bUpright ? 1 : 0, Cell.Extent.X, Cell.Extent.Y,
+			// A file face's advance too, which its cell is as wide as: none for every other word, its line as it was.
+			FString Line = FString::Printf(TEXT("%s|%s|%d|%g,%g|%g,%g|%g,%g"), *Cell.Text, *Cell.Font, Cell.bUpright ? 1 : 0, Cell.Extent.X, Cell.Extent.Y,
 				Cell.Origin.X, Cell.Origin.Y, Cell.Size.X, Cell.Size.Y);
+			if (Cell.Advance > 0.0f)
+			{
+				Line += FString::Printf(TEXT("|%g"), Cell.Advance);
+			}
 			const FTCHARToUTF8 Utf8(*Line);
 			Hash = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), Hash);
 			Faces.Add(Cell.Font);

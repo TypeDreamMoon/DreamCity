@@ -1,0 +1,60 @@
+// A whirlwind's leaves (Environment.md, Fallen leaves near; UDreamCityLeavesComponent): taken up from the ground round it Rate a
+// second over its first 2.5 seconds, each from where its axis has drifted to by then, turned round that axis -- tight at
+// first, drawn out as it goes -- and lifted up to WhirlHeight until Whirl seconds after it starts, the whole drifting on the
+// wind as Drift says; then flung out, whirling in the wind, falling back to Ground, lying 6 to 12 seconds, each leaf its own,
+// and shrinking and sinking away in a second. The component sets every user parameter and starts the system for each
+// whirlwind, using it again once its leaves are all gone. A leaf lies on the ground under it where it comes down: Ground
+// until it nears it, then what the world's collision has there (DreamCityLeafFall).
+System(Name="FX/NS_DreamCityWhirledLeaves", Root="Plugin.DreamCity")
+{
+    Settings = {
+        WarmupTime  = 0.0;
+        ModulePaths = ["/DreamCity/FX/Modules"];
+    }
+
+    Properties = {
+        float  Rate        = 48.0            [ Description="How many leaves a second it takes up from the ground while it gathers them." ];
+        float  Ground      = 0.0             [ Description="The height of the ground its leaves lie on, cm, the world's." ];
+        Vector Wind        = (0.0, 0.0, 0.0) [ Description="The wind there, cm/s, the world's." ];
+        float  Gust        = 0.0             [ Description="How gusty the wind is, 0 to 1." ];
+        float  Whirl       = 4.0             [ Description="Until how long after it starts it holds its leaves, seconds." ];
+        float  WhirlHeight = 300.0           [ Description="How high it lifts them at most, cm." ];
+        Vector Drift       = (0.0, 0.0, 0.0) [ Description="How it drifts on the wind, cm/s, the world's." ];
+    }
+
+    Emitter Leaves
+    {
+        Settings = {
+            SimTarget          = CPU;
+            LocalSpace         = false;
+            // A whirlwind's leaves at most: the effects' quality's cap is 120.
+            AllocationMode     = Fixed;
+            PreAllocationCount = 128;
+        }
+
+        EmitterUpdate = {
+            // Gathering its leaves for 2.5 seconds (DreamCity::Leaves::Whirled::Gathers).
+            EmitterState(LifeCycleMode = Self, LoopBehavior = Once, LoopDuration = 2.5);
+            SpawnRate(SpawnRate = User.Rate);
+        }
+
+        ParticleSpawn = {
+            // From the ground round its axis, out to 80 cm, drawn in as they turn.
+            DreamCityLeafStir(Strength = 0.2, Ground = User.Ground, Spread = 80.0, Across = 80.0, Size = 0.125, Drift = User.Drift, Since = Emitter.Age);
+        }
+
+        ParticleUpdate = {
+            ParticleState();
+            DreamCityLeafWind(Wind = User.Wind, Gust = User.Gust);
+            DreamCityLeafWhirl(Whirl = User.Whirl, Height = User.WhirlHeight, Drift = User.Drift);
+            DreamCityLeafFall(Sway = 15.0, LieFor = 7.0, LieMore = 6.0, FadeFor = 1.0);
+        }
+
+        MeshRenderer Leaf
+        {
+            Meshes             = ["/Engine/BasicShapes/Plane"];
+            bOverrideMaterials = true;
+            OverrideMaterials  = ["Plugin.DreamCity:Materials/M_DreamCityLeaf"];
+        }
+    }
+}

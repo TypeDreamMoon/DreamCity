@@ -314,4 +314,76 @@ bool FDreamCityMergeSameRoadsTwiceTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMergeStraightOntoEachOtherTest, "DreamCity.Junctions.Merging.NoMergeLaysTwoStraightRoadsOnEachOther",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMergeStraightOntoEachOtherTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+
+	// Two pairs of near junctions 30 m apart, the first of each the more important, and two straight roads between the pairs,
+	// crosswise: from the first of the south pair to the second of the north, and from the second of the south to the first of
+	// the north. The south pair, nearer, is merged first, where its first stands. Merged too, where its first stands, the north
+	// pair would end both roads at the same two junctions -- the north's first, standing still, leaving toward where the south's
+	// second stood, 20 degrees off its road as it would run.
+	const TArray<FDreamCityJunctionLink> Links = { Link(0, 1, 1100), Link(2, 3, 1400), Link(2, 1, 3000), Link(3, 0, 3015) };
+	TArray<FDreamCityJunctionSite> Sites = {
+		FSiteBuilder(1, FVector2D(0, 0), 30).Road(0, 1000, 0).Road(95.7, 1000, 3).Road(180, 1000).Road(270, 1000).Site,
+		FSiteBuilder(2, FVector2D(1100, 0), 20).Road(180, 1000, 0).Road(90, 1000, 2).Road(0, 1000).Site,
+		FSiteBuilder(3, FVector2D(1100, 3000), 30).Road(180, 1000, 1).Road(270, 1000, 2).Road(90, 1000).Road(0, 1000).Site,
+		FSiteBuilder(4, FVector2D(-300, 3000), 20).Road(0, 1000, 1).Road(275.7, 1000, 3).Road(180, 1000).Site,
+	};
+	// The roads between the pairs, each one straight stretch.
+	for (FDreamCityJunctionSite& Site : Sites)
+	{
+		for (const int32 LinkIndex : Site.LegLinks)
+		{
+			Site.LegStraight.Add(LinkIndex == 2 || LinkIndex == 3);
+		}
+	}
+	const FDreamCityJunctionMergePlan Plan = PlanJunctionMerges(Sites, Links, FDreamCityJunctionMergeSettings());
+	TestEqual(TEXT("straight: the south pair merged, the north pair not"), NodeGroups(Plan, Sites), TArray<TArray<uint64>>({ { 1, 2 }, { 3 }, { 4 } }));
+	const FDreamCityJunctionConflict* North = Plan.Conflicts.FindByPredicate([](const FDreamCityJunctionConflict& Conflict) { return Conflict.Link == 1; });
+	TestTrue(TEXT("its overlap said: two of its roads would leave together"), North && North->Refusal == EDreamCityJunctionMergeRefusal::RoadsTooClose);
+
+	// Roads that bend on the way keep apart however their ends are merged: both pairs are.
+	for (FDreamCityJunctionSite& Site : Sites)
+	{
+		Site.LegStraight.Init(false, Site.LegLinks.Num());
+	}
+	const FDreamCityJunctionMergePlan Bent = PlanJunctionMerges(Sites, Links, FDreamCityJunctionMergeSettings());
+	TestEqual(TEXT("bending: both pairs merged"), NodeGroups(Bent, Sites), TArray<TArray<uint64>>({ { 1, 2 }, { 3, 4 } }));
+
+	// As a layout lays it from roads, the network telling which run straight: a street along the south and one along the north,
+	// the two straight roads between them, and a road south from the first south junction and north from the first north one to
+	// make them the more important. No pipeline runs, so nothing parts what is not merged: the north pair is left standing, said,
+	// and no two roads end at the same two junctions.
+	FDreamCityLayoutInput Input;
+	Input.City = TEXT("Straight");
+	Input.Seed = 7;
+	Input.bRecordRecipes = true;
+	Input.Lots = TownLotRules();
+	Input.Roads = {
+		MakeRoad(TEXT("South"), { FVector2D(-40, 0), FVector2D(40, 0) }),
+		MakeRoad(TEXT("North"), { FVector2D(-40, 30), FVector2D(40, 30) }),
+		MakeRoad(TEXT("East"), { FVector2D(11, 0), FVector2D(11, 30) }),
+		MakeRoad(TEXT("West"), { FVector2D(0, 0), FVector2D(-3, 30) }),
+		MakeRoad(TEXT("Down"), { FVector2D(0, 0), FVector2D(0, -30) }),
+		MakeRoad(TEXT("Up"), { FVector2D(11, 30), FVector2D(11, 60) }),
+	};
+	const FDreamCityLayout Layout = RunLayout(*this, Input);
+	TSet<TPair<int32, int32>> Ends;
+	int32 Twice = 0;
+	for (const FDreamCitySubEdge& Edge : Layout.Network.SubEdges)
+	{
+		const TPair<int32, int32> Pair(FMath::Min(Edge.StartNode, Edge.EndNode), FMath::Max(Edge.StartNode, Edge.EndNode));
+		Twice += Ends.Contains(Pair) ? 1 : 0;
+		Ends.Add(Pair);
+	}
+	TestEqual(TEXT("no two roads end at the same two junctions"), Twice, 0);
+	TestTrue(TEXT("the pair not merged is said: two of its roads would leave together (DCT5207)"),
+		Layout.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5207") && Diagnostic.Message.Contains(TEXT("leave almost together")); }));
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

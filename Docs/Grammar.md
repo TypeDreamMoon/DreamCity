@@ -115,7 +115,7 @@ local Z:
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank, Takes)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
-| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source, Shape)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
@@ -287,20 +287,46 @@ scope's own ground, is told so (`DCG2040`). A door that leads out of no lot read
 **Points.** `point("door")`, or `point(("seat", "shade"))`, marks a place on the ground of each box of its scope -- at the
 foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
-scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
+scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level -- but a sign's or
+an ad's face that `Facing` leans up or down out of its scope's level, along a level scope's Z or an upright one's Y, keeps the
+lean, its X the way it looks and its Z the world's up as it lies on the face (`FDreamCityGrammarPoint::bLeans`), bent onto a
+road leaning still, and what is written or shown there lies on the face: a board on the pavement leaning back, a sign high
+up looking down at the street; one that looks all but straight up or down stands level as before, and so does a face that
+looks level however its scope is bent or settled
+(`DreamCity.Grammar.Signs.ASignsOrAnAdsFaceThatLeansKeepsItsLeanAndItsWordsLieOnIt`). In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` -- and
 with a door, `shop` or `home`, what it opens into whatever its lot is for (`City.md`, Ways out) -- the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
-(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, a building's `sign`, its `light` over a shop's front, a corner's `directions`, and anything's `screen`, a screen's face as big as its `Size`, kept with it for a game to draw a live picture over (`Runtime.md`, What the asset keeps)
+(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, a `sign`, a building's or its dressing's, a building's `light` over a shop's front, a corner's `directions`, and anything's `screen`, a screen's face as big as its `Size`, kept with it for a game to draw a live picture over (`Runtime.md`, What the asset keeps)
 (Corner profiles, Overhead wires, Name plates, Signs, Direction signs, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
 
+**Lights.** `point("light")` marks where a light stands at night (`Runtime.md`, By night): a street profile's lamp's, under
+its lens, or a square's column's -- on no lot, a street light -- or a building's over a shop's front, on its lot. Saying
+nothing more, it shines as the night's street lights or shops' lights do: a spot straight down in the night's cone, as far and
+as bright as the night says. It may say how it shines instead (`FDreamCityLampLight`): `Shine = Down`, a spot straight down,
+as unsaid, or `Round`, a light all round -- a column of light's, which lights the ground round it and the walls and the trees
+too, up to its reach, where a spot down lights the ground alone; `Cone = (inner, outer)`, a spot's half angles, full within
+the inner and none past the outer, the outer 80deg at most -- the engine's -- and the inner within it, Down's alone;
+`Reach`, how far its light reaches; `Bright`, how bright it is of the night's street light's or shop's light's `Intensity`,
+times the city's `Lamps` or `Shops` as every light is; and `Source`, how far round its source is, so a light low over the
+ground is not too bright at its foot. What it does not say is the night's: `Shine = Round, Reach = 14m` is as bright as a street
+light from no source. A light near a mesh stands beside it, not in it: the lights cast shadows, and one within what stands
+round it -- a column's within its cap -- lights a ring round a dark middle, if anything; the library's `MarketSquare` stands
+each column's light 40 cm off its axis, at 3.3 m, shining all round out to 16 m, 0.7 as bright as a street light, from a
+source 25 cm round (`DreamCity.Library.Life.ASquaresColumnsShineAllRoundFromBesideThem`). Any of them on a point no light,
+`Cone` on one shining `Round`, a cone of one angle, and a plain value out of what a light can be -- an outer angle over
+80deg or none, an inner over the outer, a `Reach` of nothing, a `Bright` or a `Source` under nothing -- are errors
+(`DCG2006`); a value drawn or read out of it is made what it can be as the light is marked, and said
+(`DreamCity.Night.Light.APointSaysHowItsLightShines`).
+
 **Settling.** What the street profiles and the grammars of open ground lay is the city's dressing, gathered in one list
 (City.md, Dressing open ground), and a terminal says how what it lays is to be settled among the rest of it: `Tags = "tree"`
 or `Tags = ("bin", "recycling")`, what a mesh's piece is besides what its kit slot's `Tags` say -- a point is what its own
-tags say; `Footprint = (x, y)`, the ground it takes along its scope's X and Y, centred on where it stands -- one length for a
+tags say, but a sign's or an ad's face, which is of no class and so of no stage of its own: it is settled as what it is marked
+on, a post or a board or a column, and a sign on a post that slides makes it no anchor; `Footprint = (x, y)`, the ground it takes along its scope's X and Y, centred on where it stands -- one length for a
 square, `0` for none; a piece that gives none takes its slot's box, a point none; `Stage = Anchor | Fixture | Filler |
 Clutter | Decal`, when it is placed -- posts, lamps, signals, stops and hydrants first, then fixtures, then trees, benches and
 bins, then clutter, and last what lies on the ground; `Slide = 2m`, how far along its row it may move to make room -- the
@@ -328,7 +354,9 @@ alike. Each `brand Name { ... }` says what it sells, `Category`, a word a distri
 say, `Word`, in any script -- its name unless it says; its colour, `Colour = "#RRGGBB"`, sRGB, the letters painted in it by
 day and lit in it at night, best muted, their light bright enough of itself; the face its signs are written in, `Font` --
 `Sans`, `Bold`, `Condensed`, `Light`, `Black` and `Italic` the engine's Roboto, `Mono` its Droid Sans Mono and `CJK` its
-Droid Sans Fallback, which writes Chinese and Japanese and what another face has no glyph for; and whether
+Droid Sans Fallback, which writes Chinese and Japanese and what another face has no glyph for -- or a font file of the
+project's or the plugin's, written as a path, `Font = "@game/Fonts/SourceHanSansSC-Medium.otf"` (City.md, Words in a font
+file); and whether
 it is a chain, `Chain = true`, with the limit of the city's settle table it counts against, `Limit = CafeChain` -- one that
 is no chain stands once along a road. The library's are `Brands.dcg`'s `Town`, every name made up:
 
@@ -341,7 +369,8 @@ brands Town
 ```
 
 A property a brand has not (`DCG2004`), anything in the table but a brand (`DCG2004`), a colour not `"#RRGGBB"`, a face
-there is not or a `Chain` neither true nor false (`DCG2006`), a brand that sells nothing or a table with no name (`DCG2005`)
+there is not -- a path starting with neither `@game/` nor `@dreamcity/`, of no .ttf, .otf or .ttc, to no file, or to one that
+holds no font -- or a `Chain` neither true nor false (`DCG2006`), a brand that sells nothing or a table with no name (`DCG2005`)
 and a brand given twice (`DCG2007`) are errors (`DreamCity.Signs.Brands.ATableIsReadAndItsMistakesSaid`).
 
 **Adverts tables.** An `adverts` block beside them is a table of the pictures a city shows on the faces its grammars and
@@ -375,6 +404,31 @@ past the grid, words outside the picture (`DCG2006`); a table with no name, bran
 (`DreamCity.Adverts.ATableIsReadAndItsMistakesSaid`). The library's, `@dreamcity/grammars/Adverts.dcg`'s `TownAds`, is the
 pictures of its `Town` brands, every one made up, in one 2048 texel sample atlas beside the materials they are drawn in,
 `/DreamCity/Ads`: twelve brands' posters, two versions each, and two chains' billboards; its island shows them.
+
+An ad may write texts over its picture in place of its brand's word in `Words`: each `text Name { ... }` a block of words
+standing in its `Box`, x, y, width and height as fractions of the picture from its top left; saying `Say` -- a string, its
+lines apart at each `\n`; strings, a line each; or `Brand`, its brand's word -- in its `Font`, as a brand's is written, else its
+brand's; in its `Ink`, else its ad's; standing `Align` along the way its lines run -- `Left`, `Centre` or `Right`, or `Start`
+and `End` either way -- `Centre` unless it says; `Upright = true`, a line a column, the columns from the right; a line
+`Leading` ems from the next, 1.3 unless it says; and a thin rule along one side of it where it says `Rule` -- `Below` or
+`Above` a text along a line, `Before` (right of) or `After` its upright columns -- in `RuleInk`, else its ink, `RuleLength` of
+the picture long, else as long as its longest line, `RuleWeight` ems thick and `RuleGap` ems off its lines, 0.04 and 0.45 unless
+it says (City.md, Adverts). An ad's `Id` is what a localization knows its texts by, its brand unless it says (City.md,
+Localization):
+
+```text
+    ad Civic
+    {
+        Cells = (0, 1); Shape = (2, 3); Ink = "#5D5369";
+        text Head { Box = (0.10, 0.07, 0.80, 0.19); Say = "幸福不必发生。\n幸福可以分配。"; Rule = Below; RuleInk = "#C19EC9"; RuleLength = 0.27; }
+        text Name { Box = (0.25, 0.93, 0.50, 0.05); Say = Brand; Font = "@game/Fonts/SourceHanSansSC-Medium.otf"; Ink = "#453D51"; }
+    }
+```
+
+A property a text has not (`DCG2004`); a box outside the picture, a line with nothing in it, a face there is not, an upright
+text standing `Left` or `Right`, a rule on a side its lines do not run by, or an ad of both `Words` and texts (`DCG2006`); a
+text of no box or nothing said (`DCG2005`); two texts of an ad of one name (`DCG2007`); and two ads of a table with texts whose
+keys are one -- of one brand, neither given an `Id` (`DCG5072`) -- are errors (`DreamCity.Adverts.ATextTableIsReadAndItsMistakesSaid`).
 
 **Settle tables.** A `settle` block beside the grammars and profiles of a file is a table the city's dressing is settled by
 (City.md, Settling), which a city names with `Settle = NYC;`; grammars, profiles and tables share one set of names, and are
@@ -1028,8 +1082,25 @@ palettes, drawn once for the building as a mesh's is; the plugin's white neon, `
 of a brand (`City.md`, Shops and brands) writes its brand's `Word` on every one of its signs instead, in its brand's face --
 what the face has no glyph for in Droid Sans Fallback, at its em, the whole word where it has none of it -- and colour, in
 `MI_NeonBrand` unless the sign says its own
-`Material` (`DreamCity.Signs.Brands.ABrandsSignIsWrittenInItsColourAndFont`). A sign is no place to go to: the bake keeps no
-point there.
+`Material` (`DreamCity.Signs.Brands.ABrandsSignIsWrittenInItsColourAndFont`). A sign of no brand is written in the face its
+district or city gives, `SignFont`, and given the colour it gives, `SignInk`, for a material that paints its letters so --
+`Material = "Print"` where a kit names `MI_SignPrint` so (City.md, Shops and brands); a board's chalked words in
+`MI_SignChalk`, light whatever they are inked (Kits.md). A sign is no place to go to: the bake
+keeps no point there.
+
+The city's dressing marks signs the same way -- a street's, a corner's or a stop's profile, and the grammar a yard, a square
+or a park is dressed with (City.md, Yards, Dressing open ground) -- and each is written as a sign of a lot
+(`DreamCity::DressingSignLot`, `DreamCity::LetterDressingSigns`): one a profile marks on the ground a shop's door holds
+(Occupying, above), as a sign of the door's lot, its brand's word in its face and colour or its words as its building's
+own signs say them -- a board set out beside a cafe's door says the cafe's name; one open ground's grammar marks, as a sign
+of the lot the ground is dressed as -- a yard's, its lot's; a square's, of no district, in the words of the district of the
+lot nearest; and any other -- a post by the kerb -- as a sign of no lot, of no brand, in the words, face and colour of the
+district of the lot nearest where it stands, within 20 m as a field reckons it (City.md, Fields), else the city's, which of
+them drawn from the street's or the ground's own seed, `H(seed, "sign/<Word>")`, so the faces of one post that give one
+`Word` say one word. The bake writes them into the dressing's surfaces with the rest of it, its atlas of words laying them as
+it lays a building's, and keeps no point there either
+(`DreamCity.Signs.Dressing.AStreetsAndAYardsSignsAreWrittenAsTheirLotsOrTheirDistrictsAndAreNoPlace`); a city grown at run
+time draws them as baked, as it does its streets.
 
 The words are part of the building wherever it is made -- the bake, the Expand Building node, a city grown at run time
 (`FDreamCityBuilding::Letters`) -- since the asset keeps the words and the brands (`FDreamCityExpansion::SignWords`, `Brands`), and are drawn into the
@@ -1087,14 +1158,16 @@ A grammar or a profile marks the face of an advertisement with `point("ad", Size
 on a wall or a column, a billboard -- its middle at the point, facing its way, `w` wide and `h` high; one that says no `Size`
 is an error. What it shows, `Ad`: `Any` picture of the city's adverts tables (City.md, Adverts), unless it says; `Shop`,
 one of its lot's brand (`lot.brand`); or a brand's own, by its name, `Ad = Brindlo`. How it is lit, `Lit`: `None`, a printed
-picture, unless it says; `Back`, a lightbox's, lit from behind; or `Front`, a billboard's, lit by its lamps. A point that is no
-ad saying either, or either saying anything else, is an error (`DCG2006`). An ad's face is no place to go to; a point may be a
-screen's face as well, `point(("ad", "screen"), ...)`, for a game to draw a live picture over (Runtime.md)
-(`DreamCity.Adverts.AnAdsFaceSaysWhatItShowsAndIsNoPlace`).
+picture, unless it says; `Back`, a lightbox's, lit from behind; or `Front`, a billboard's, lit by its lamps. The one shape of
+picture it shows, `Shape = (3, 1)`, width to height, where it says one: pictures of that shape alone, uncut (City.md, Adverts).
+A point that is no ad saying any of them, or one saying anything else -- a shape of nothing -- is an error (`DCG2006`). An ad's
+face is no place to go to; a point may be a screen's face as well, `point(("ad", "screen"), ...)`, for a game to draw a live
+picture over (Runtime.md) (`DreamCity.Adverts.AnAdsFaceSaysWhatItShowsAndIsNoPlace`, `DreamCity.Adverts.AFaceOfAShapeTakesOnlyPicturesOfIt`).
 
 ```text
     Poster -> point("ad", Size = (101.6cm, 152.4cm), Offset = (0, 1.4m, 2cm), Ad = Shop)
     Board  -> point("ad", Size = (6.1m, 3.05m), Offset = (0, 3m, 30cm), Lit = Front)
+    Wide   -> point("ad", Size = (9.15m, 3.05m), Offset = (0, 3m, 30cm), Shape = (3, 1), Lit = Front)
 ```
 
 ## Diagnostics
@@ -1128,6 +1201,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5062 | a pack laid with a Fit that would stretch, tile or deform it: none of it is laid |
 | | | DCG5063 / 5064 | `occupy` by doors outside a street profile / on a scope that is not level: nothing is held |
 | | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
+| | | DCG5072 | two ads of an adverts table with texts known to a localization by one key: of one brand, neither given an `Id` (error) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing

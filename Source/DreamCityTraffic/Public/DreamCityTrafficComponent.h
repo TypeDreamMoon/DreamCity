@@ -11,6 +11,7 @@
 #include "DreamCityPlaces.h"
 #include "DreamCityRiders.h"
 #include "DreamCityTrafficVehicle.h"
+#include "DreamCityVehicleLook.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
 #include "DreamCitySignalLamps.h"
@@ -37,6 +38,36 @@ enum class EDreamCityVehicleRole : uint8
 
 	/** Runs the city's tram lines; made for them alone. */
 	Tram,
+};
+
+/** How a kind of vehicle is painted (DreamCityVehicleLook.h): from a palette, or in its own livery. */
+UENUM(BlueprintType)
+enum class EDreamCityVehiclePaintRule : uint8
+{
+	/** A car from a palette, a bus or a tram in its livery. */
+	Auto,
+
+	/** From a palette: its own Paints, else the traffic's. */
+	Palette,
+
+	/** In its own livery, as its materials have it: a taxi's, a bus company's. */
+	Livery,
+};
+
+/** Whether a kind of vehicle carries the traffic's look (DreamCityVehicleLook.h): its paint and lights, the floats its
+ *  materials read. */
+UENUM(BlueprintType)
+enum class EDreamCityVehicleLookRule : uint8
+{
+	/** As its mesh's materials are: the look where any of them reads it, drawing with MF_DreamCityVehicle; else none. */
+	Auto,
+
+	/** Its instances and actors carry the look, for MF_DreamCityVehicle to read. */
+	DreamCity,
+
+	/** Not a float of it: its materials keep their own ways, reading what they read of their instances for something else. Its
+	 *  instances have no custom data, its actors' components none written. */
+	None,
 };
 
 /** A kind of vehicle the traffic is made of. */
@@ -67,6 +98,20 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	 *  Behaviour. Unset, the traffic's. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Schema = "/Script/DreamCityTraffic.DreamCityVehicleSchema"))
 	FStateTreeReference Behaviour;
+
+	/** Whether it carries the traffic's look at all (Traffic.md, Paint and lights): as its mesh's materials are, unless told --
+	 *  None for a vehicle whose materials have a way of their own with what they read of their instances, and then Paint and
+	 *  Paints are nothing to it. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	EDreamCityVehicleLookRule Look = EDreamCityVehicleLookRule::Auto;
+
+	/** How it is painted: from a palette or in its livery (Traffic.md, Paint and lights). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	EDreamCityVehiclePaintRule Paint = EDreamCityVehiclePaintRule::Auto;
+
+	/** Its own palette, over the traffic's: a van in white and silver alone, say. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	TArray<FDreamCityVehiclePaint> Paints;
 };
 
 /** What a traffic keeps over a save: the car parked in each of the city's spots, by kind, INDEX_NONE for none; and whether it
@@ -116,6 +161,10 @@ struct FDreamCityLineVehicle
  * turned round, on its side -- drives no more; once it stands still it takes up its lane again where it can, and is put
  * away where no player sees it. A vehicle of a type with a behaviour runs it (DreamCityBehaviour.h, DreamCityVehicleBehaviour.h):
  * which way it turns, how it drives, when it stops or leaves are its behaviour's to say.
+ *
+ * It ticks before the physics step, so what it does to its vehicles is done before the step starts. So is to be what a game
+ * does with them -- TakeVehicle, Restart, a vehicle's own SetTrafficMode: each may make a Chaos vehicle's physics again,
+ * which the engine's vehicle code, driving it on the physics thread while the step runs, reads as it goes (Traffic.md).
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Traffic"))
 class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityAgentsSaved
@@ -134,6 +183,11 @@ public:
 	/** The vehicles it is made of; with none, boxes the size of a car. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
 	TArray<FDreamCityVehicleType> Vehicles;
+
+	/** The palette its vehicles are painted from, where a kind gives none of its own: quiet colours, as many of each as a
+	 *  street has (DreamCity::Traffic::DefaultPalette). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	TArray<FDreamCityVehiclePaint> Paints = DreamCity::Traffic::DefaultPalette();
 
 	/** How long a bus or tram stands at each of its stops, s. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lines", meta = (Units = "s", ClampMin = "0"))
@@ -430,6 +484,19 @@ public:
 	 *  stands there at all, drawn or an actor. */
 	AActor* GetParkedActor(int32 Spot) const;
 	bool IsParked(int32 Spot) const;
+
+	/** The look a vehicle is drawn with (DreamCityVehicleLook.h): its paint from its identity -- a palette's, or its livery --
+	 *  its position lights on and its headlights with the night; none where none lives, or of a kind that carries none. */
+	DreamCity::Traffic::FDreamCityVehicleLook GetVehicleLook(int32 Slot) const;
+
+	/** The look the car parked in a spot is drawn with: its paint from its spot, no light on; none where none stands, or of a
+	 *  kind that carries none. */
+	DreamCity::Traffic::FDreamCityVehicleLook GetParkedLook(int32 Spot) const;
+
+	/** The kind and the instance of it a vehicle, or the car parked in a spot, is drawn as; false where it is an actor, or not
+	 *  drawn. */
+	bool GetDrawnInstance(int32 Slot, int32& OutKind, int32& OutInstance) const;
+	bool GetParkedInstance(int32 Spot, int32& OutKind, int32& OutInstance) const;
 
 	/** Throws the traffic away; it is made again, filled round the players at once, on the next tick. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -774,6 +841,9 @@ private:
 
 	FDelegateHandle Hearing;
 
+	/** The name its vehicles stir the fallen leaves by (DreamCity::Leaves::AddStirSource). */
+	FName StirName;
+
 	/** How each kind's mesh is put on a vehicle's place: moved and scaled to stand its bounds on the road, centred. */
 	TArray<FTransform> MeshPlacements;
 
@@ -800,6 +870,39 @@ private:
 	TArray<TObjectPtr<UStaticMesh>> KindMeshes;
 	TArray<FVector> KindSizes;
 	TArray<TSubclassOf<AActor>> KindClasses;
+
+	/** Each kind's palette, its own or the traffic's, and whether it keeps its livery instead; and whether it carries the look at
+	 *  all (EDreamCityVehicleLookRule). */
+	TArray<TArray<FDreamCityVehiclePaint>> KindPalettes;
+	TArray<bool> KindLiveries;
+	TArray<bool> KindLooks;
+
+	/** The look each kind's instances should carry, by instance, and what they were last sent with: only what changed is sent. */
+	TArray<TArray<DreamCity::Traffic::FDreamCityVehicleLook>> Looks;
+	TArray<TArray<DreamCity::Traffic::FDreamCityVehicleLook>> SentLooks;
+
+	/** What a vehicle's paint is drawn from, with its Number; and the paint a car that took up a lane again as another vehicle
+	 *  kept, by the Number it took. */
+	uint64 PaintSeed = 0;
+	TMap<uint32, DreamCity::Traffic::FDreamCityVehicleLook> PaintKept;
+
+	/** Each parking spot's car's look, from the spot. */
+	TArray<DreamCity::Traffic::FDreamCityVehicleLook> SpotLooks;
+
+	/** Whether the traffic's headlights are on, as the city's night last had it (UDreamCityShownSubsystem::IsNight); and that
+	 *  they changed, for the actors to be given them. */
+	bool bHeadlights = false;
+	bool bHeadlightsChanged = false;
+
+	/** Turns the headlights on or off with the night; true when it did. */
+	bool TendHeadlights();
+
+	/** The look of the traffic's vehicle Number, of Kind: none where its kind carries none. */
+	DreamCity::Traffic::FDreamCityVehicleLook LookOf(uint32 Number, int32 Kind) const;
+
+	/** Whether vehicles of Kind carry the look (EDreamCityVehicleLookRule); and an actor of Kind given Look, where they do. */
+	bool CarriesLook(int32 Kind) const;
+	void ApplyLook(AActor& Actor, int32 Kind, const DreamCity::Traffic::FDreamCityVehicleLook& Look) const;
 
 	/** Each slot's actor: the vehicle it is for, by number, and what it is. */
 	struct FNear

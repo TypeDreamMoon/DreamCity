@@ -9,6 +9,7 @@
 class AActor;
 class UPCGBasePointData;
 class UPCGComponent;
+class UPCGNode;
 class UPCGSettings;
 class UWorld;
 
@@ -57,8 +58,20 @@ public:
 	FDreamCityPCGRunner(const FDreamCityPCGRunner&) = delete;
 	FDreamCityPCGRunner& operator=(const FDreamCityPCGRunner&) = delete;
 
-	/** Runs one element on the given inputs. An incomplete run (bCompleted false) timed out. */
-	FDreamCityPCGRun Run(UPCGSettings* Settings, const FPCGDataCollection& Inputs, double TimeoutSeconds = 120.0);
+	/** Runs one element on the given inputs; given the node of a graph it is, as that node, which can see what its pins lead
+	 *  to. An incomplete run (bCompleted false) timed out. */
+	FDreamCityPCGRun Run(UPCGSettings* Settings, const FPCGDataCollection& Inputs, double TimeoutSeconds = 120.0, const UPCGNode* Node = nullptr);
+
+	/** The actor elements run for, and its PCG component: what a spawner draws on and what keeps what it draws. */
+	AActor* GetActor() const
+	{
+		return Actor.Get();
+	}
+
+	UPCGComponent* GetComponent() const
+	{
+		return Component.Get();
+	}
 
 	/** Whether the execution source lives in a world the runner created. */
 	bool UsesTransientWorld() const

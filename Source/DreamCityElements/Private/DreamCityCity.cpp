@@ -16,6 +16,7 @@
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityRoadSurface.h"
 #include "DreamCityStationHalls.h"
 #include "DreamCityRoundabouts.h"
 #include "DreamCityStationStairs.h"
@@ -120,8 +121,12 @@ namespace DreamCityCityPrivate
 		const TMap<FName, TArray<TArray<FVector2D>>>* Lines = nullptr;
 		const FDreamCityPaint* Paint = nullptr;
 
-		/** The streets on the ground as points at most HeightStep apart, by HeightCell square, with their heights: what
-		 *  highest asks. */
+		/** The city's ground where it gives it as an expression, else null: what the streets on it stand on once they are
+		 *  laid, which the streets as drawn do not yet. */
+		const FDreamCityGroundField* Ground = nullptr;
+
+		/** The streets on the ground as points at most HeightStep apart, by HeightCell square, with their heights -- the
+		 *  ground's under them where the city gives it as an expression, else their own: what highest asks. */
 		static constexpr double HeightCell = 5000.0;
 		static constexpr double HeightStep = 2000.0;
 		TMap<FIntPoint, TArray<FVector>> Heights;
@@ -159,7 +164,11 @@ namespace DreamCityCityPrivate
 					const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(FVector2D(Point), FVector2D(Next)) / HeightStep));
 					for (int32 Step = 0; Step < (Index + 1 < SubEdge.Points.Num() ? Steps : 1); ++Step)
 					{
-						const FVector Sample = FMath::Lerp(Point, Next, static_cast<double>(Step) / Steps);
+						FVector Sample = FMath::Lerp(Point, Next, static_cast<double>(Step) / Steps);
+						if (Ground && Ground->IsSet())
+						{
+							Sample.Z = Ground->At(FVector2D(Sample));
+						}
 						Heights.FindOrAdd(FIntPoint(FMath::FloorToInt32(Sample.X / HeightCell), FMath::FloorToInt32(Sample.Y / HeightCell))).Add(Sample);
 						LowestZ = FMath::Min(LowestZ, Sample.Z);
 						HighestZ = FMath::Max(HighestZ, Sample.Z);
@@ -611,8 +620,9 @@ namespace DreamCityCityPrivate
 	/**
 	 * How far to turn a grid from its block's axis for it to run square to the block's main road: of the directions the
 	 * stretches of the block's roads run in, the one most of its frontage runs along or square to -- each stretch by its
-	 * length and its width street line to street line, a way on foot by nothing -- and 0 where the axis runs within
-	 * SquareSlack of that already. A grid's streets then meet the road the block is on square, not slantwise.
+	 * length and its width street line to street line, a way on foot by nothing, a road a hand bent or moved a junction of
+	 * by its chord from junction to junction -- and 0 where the axis runs within SquareSlack of that already. A grid's
+	 * streets then meet the road the block is on square, not slantwise.
 	 */
 	double SquareTurn(const FDreamCityBlock& Block, const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const FVector2D& Axis)
 	{
@@ -622,6 +632,18 @@ namespace DreamCityCityPrivate
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
 			const FDreamCityStreetClass* Class = Streets.Classes.Find(Edge.Class);
 			const double Wide = Class && Class->bFoot ? 0.0 : Edge.Width + 2.0 * FMath::Max(Edge.Sidewalk, 0.0);
+			// A road a hand bent, or whose junction a hand moved, runs for the block from its junction to its next: the stretches
+			// the hand gave it are no way the block faces, and counted one by one turned the grid in it off the roads it had
+			// met square.
+			if (Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].bHeld && Edge.Points.Num() >= 2 && Wide > 0)
+			{
+				const FVector2D Chord(Edge.Points.Last() - Edge.Points[0]);
+				if (!Chord.IsNearlyZero())
+				{
+					Stretches.Emplace(FMath::Atan2(Chord.Y, Chord.X), Chord.Size() * Wide);
+				}
+				continue;
+			}
 			for (int32 Index = 0; Index + 1 < Edge.Points.Num() && Wide > 0; ++Index)
 			{
 				const FVector2D Way(Edge.Points[Index + 1] - Edge.Points[Index]);
@@ -2122,6 +2144,7 @@ namespace DreamCity
 			FDreamCityRoad Road;
 			Road.ParentEdge = Fill.ParentEdge;
 			Road.ParentRecipe = Fill.Recipe;
+			Road.bHeld = Fill.bHeld;
 			Road.Class = Fill.Class;
 			Road.bClosed = Fill.bClosed;
 			Road.Width = 800;
@@ -2243,6 +2266,9 @@ namespace DreamCity
 		Measures.Areas = &Definition.Areas;
 		Measures.Lines = &Definition.Lines;
 		Measures.Paint = &Definition.Paint;
+		// The streets stand on the city's ground where it is an expression: laid on it only once the layout is done, they
+		// are measured on it now.
+		Measures.Ground = &GroundField;
 		FDreamCityNetworkSettings NetworkSettings;
 		NetworkSettings.FuseTolerance = Definition.FuseTolerance;
 
@@ -2378,6 +2404,115 @@ namespace DreamCity
 			}
 			FlushHigh();
 		}
+		// And a raised or sunken road's landing: a road on the ground one comes down to that meets no other road on the ground --
+		// only the boundary, and where raised or sunken roads come down -- and so leads nowhere on the ground: a dead end in the
+		// block the fills lay in, as the foot of the ramp is, which no street of theirs meets or runs beside. A road on the
+		// ground that streets do meet, one the ramp comes down to on its way somewhere, is no landing.
+		{
+			const auto GroundOf = [&GroundField, &LotBaseZ](const FVector2D& Point)
+			{
+				if (GroundField.IsSet())
+				{
+					return GroundField.At(Point);
+				}
+				FDreamCityLot Spot;
+				Spot.Polygon = { Point };
+				return LotBaseZ ? LotBaseZ(Spot) : 0.0;
+			};
+			// Where the raised and sunken roads come down to the ground.
+			TArray<FVector2D> Feet;
+			for (const FDreamCityRoad& Road : Definition.Roads)
+			{
+				if (Road.Layer == 0 || Road.Kind != EDreamCityRoadKind::Road || Road.Points.Num() < 2)
+				{
+					continue;
+				}
+				for (const FVector& End : { Road.Points[0], Road.Points.Last() })
+				{
+					if (FMath::Abs(End.Z - GroundOf(FVector2D(End))) < UnderpassHeight)
+					{
+						Feet.Add(FVector2D(End));
+					}
+				}
+			}
+			// Whether two roads on the ground touch: a corner of one on the other, or the two crossing.
+			const auto Touch = [](const FDreamCityRoad& A, const FDreamCityRoad& B)
+			{
+				constexpr double Near = 1.0;
+				const auto OnLine = [](const FVector2D& Point, const FDreamCityRoad& Road)
+				{
+					for (int32 Index = 1; Index < Road.Points.Num(); ++Index)
+					{
+						double T = 0;
+						if (DreamCityGeometry::DistanceToSegment(Point, FVector2D(Road.Points[Index - 1]), FVector2D(Road.Points[Index]), T) <= Near)
+						{
+							return true;
+						}
+					}
+					return false;
+				};
+				for (const FVector& Point : A.Points)
+				{
+					if (OnLine(FVector2D(Point), B))
+					{
+						return true;
+					}
+				}
+				for (const FVector& Point : B.Points)
+				{
+					if (OnLine(FVector2D(Point), A))
+					{
+						return true;
+					}
+				}
+				for (int32 I = 1; I < A.Points.Num(); ++I)
+				{
+					for (int32 J = 1; J < B.Points.Num(); ++J)
+					{
+						const FVector2D P(A.Points[I - 1]);
+						const FVector2D Q(A.Points[I]);
+						const FVector2D R(B.Points[J - 1]);
+						const FVector2D S(B.Points[J]);
+						if (FVector2D::CrossProduct(Q - P, R - P) * FVector2D::CrossProduct(Q - P, S - P) < 0
+							&& FVector2D::CrossProduct(S - R, P - R) * FVector2D::CrossProduct(S - R, Q - R) < 0)
+						{
+							return true;
+						}
+					}
+				}
+				return false;
+			};
+			for (const FDreamCityRoad& Road : Definition.Roads)
+			{
+				const FDreamCityStreetClass* WayClass = Streets.Classes.Find(Road.Class);
+				if (Road.Layer != 0 || Road.Kind != EDreamCityRoadKind::Road || Road.Points.Num() < 2 || (WayClass && WayClass->bFoot))
+				{
+					continue;
+				}
+				const FVector2D First(Road.Points[0]);
+				const FVector2D Last(Road.Points.Last());
+				if (!Feet.ContainsByPredicate([&First, &Last](const FVector2D& Foot) { return FVector2D::Distance(Foot, First) <= 1.0 || FVector2D::Distance(Foot, Last) <= 1.0; })
+					|| Definition.Roads.ContainsByPredicate([&Road, &Touch](const FDreamCityRoad& Other)
+						{
+							return &Other != &Road && Other.Layer == 0 && Other.Kind == EDreamCityRoadKind::Road && Touch(Road, Other);
+						}))
+				{
+					continue;
+				}
+				TArray<FVector2D> Line;
+				for (const FVector& Point : Road.Points)
+				{
+					Line.Add(FVector2D(Point));
+				}
+				for (const FPolygon& Piece : DreamCityGeometry::Buffer(Line, /*bClosed=*/false, Road.Width * 0.5 + FMath::Max(Road.Sidewalk, 0.0)))
+				{
+					FKeepClear& Clear = Underpasses.AddDefaulted_GetRef();
+					Clear.Footprint = Piece;
+					Clear.Bounds = DreamCityGeometry::PolygonBounds(Piece);
+					Clear.Setback = UnderpassMargin;
+				}
+			}
+		}
 		// And of a rail line open to the sky, out to its walls: a fill's streets cross one on the ground at level crossings, but
 		// none runs along it; none crosses its cutting, too shallow for a bridge over its trains.
 		for (const FDreamCityRail& Line : Transit.Transit.Lines)
@@ -2435,7 +2570,10 @@ namespace DreamCity
 		TArray<FDreamCityKeptStreet> FilledStreets;
 		TArray<FDreamCityKeptArea> FilledAreas;
 		TArray<FDreamCityDiagnostic> KeptSaid;
-		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins, &FilledStreets, &FilledAreas, &KeptSaid](const int32 District,
+		// Which of the roads a hand moved the fills met, and what applying them said (DreamCityRoadEdits.h).
+		FDreamCityRoadEditsReport EditsSaid;
+		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins, &FilledStreets, &FilledAreas, &KeptSaid,
+			&EditsSaid](const int32 District,
 			const FDreamCityFillRules& Rules, const int32 Pass, FDreamCityFillFrame Frame, const FDreamCityNetwork& Network, const FDreamCityBlock& Block,
 			TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
@@ -2466,6 +2604,7 @@ namespace DreamCity
 				Widest = FMath::Max(Widest, Edge.Width * 0.5 + FMath::Max(Edge.Sidewalk, 0.0));
 			}
 			Frame.Room = Widest + Margin;
+			Frame.Reach = Margin;
 			const FBox2D Bounds(Frame.Polygon);
 			const auto KeepClearOf = [&Frame, &Bounds, Margin](TArray<FKeepClear>& Grounds, const bool bFrontage)
 			{
@@ -2582,8 +2721,32 @@ namespace DreamCity
 				Result = FillFields(Frame, Rules.Fields);
 				break;
 			case EDreamCityFillKind::Loop:
+			{
+				// How far from the junction at each end of each road round the block a lane keeps: what that junction asks of the
+				// road, and what one where a lane meets it square would, as the streets shape junctions -- so the two are never
+				// merged, and the lane dragged into the corner -- and a straight between them besides: past each one's crossing
+				// the gap its stop line stands back from it, where the paint begins (FDreamCityRoadSurfaceInput::MarkingGap). Kept at
+				// the two asks alone, the road between the two junctions was all junction, and a hair more of either than the
+				// streets asked of it at the end overlapped them.
+				const double Straight = 2.0 * FDreamCityRoadSurfaceInput().MarkingGap;
+				for (int32 Side = 0; Side < Block.Sides.Num() && Side < Frame.Streets.Num(); ++Side)
+				{
+					FDreamCityFillStreet& Street = Frame.Streets[Side];
+					const int32 SubEdge = Block.Sides[Side].SubEdge;
+					const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+					if (Street.Reach < 0 || Street.Line.Num() < 2 || Edge.StartNode == Edge.EndNode)
+					{
+						continue;
+					}
+					const FVector2D Along = (Street.Line.Last() - Street.Line[0]).GetSafeNormal();
+					const double Lane = DreamCity::JunctionNeed(Streets, { Edge.Class, Edge.Width, FMath::Max(Edge.Sidewalk, 0.0) }, Along,
+						{ Dressed.Class, Dressed.Width, FMath::Max(Dressed.Sidewalk, 0.0) }, FVector2D(-Along.Y, Along.X));
+					Street.StartKeep = DreamCity::JunctionAsks(Network, Streets, Edge.StartNode).FindRef(SubEdge) + Lane + Straight;
+					Street.EndKeep = DreamCity::JunctionAsks(Network, Streets, Edge.EndNode).FindRef(SubEdge) + Lane + Straight;
+				}
 				Result = FillLoop(Frame, Rules.Loop);
 				break;
+			}
 			case EDreamCityFillKind::None:
 				break;
 			}
@@ -2608,6 +2771,9 @@ namespace DreamCity
 					return A.Along.IsValid() != B.Along.IsValid() ? !A.Along.IsValid() : A.ParentEdge < B.ParentEdge;
 				});
 			}
+			// What a hand took out of the roads the fill laid, as the city's edits say: before the ends are joined, so the others
+			// are joined as if it had not been laid.
+			DreamCity::RoadEdits::TakeOutRoads(Definition.RoadEdits, Pass, Frame, Result.Roads, EditsSaid);
 			JoinFillEnds(Frame, Result);
 			MeetObstacles(Frame, Result);
 			if (Rules.Kind != EDreamCityFillKind::None)
@@ -2629,6 +2795,8 @@ namespace DreamCity
 					}
 				}
 			}
+			// And bent, as the edits say, once kept as the fill laid them: what a hand bends again is measured along those.
+			DreamCity::RoadEdits::BendRoads(Definition.RoadEdits, Pass, Frame, Result.Roads, EditsSaid);
 			for (const FDreamCityFillRoad& Road : Result.Roads)
 			{
 				Out.Add(Laid(Road));
@@ -2656,6 +2824,9 @@ namespace DreamCity
 			}
 		};
 		TArray<FDreamCityRoad> Filled = Roads;
+		// The junctions a hand moved that no network has moved yet: each network a later fill's blocks are found in moves those
+		// it holds, and writes the roads that moved with them back into Filled (DreamCityRoadEdits.h).
+		FDreamCityRoadEdits JunctionsLeft = Definition.RoadEdits;
 		TArray<FPatchOf> Patches;
 		for (int32 Index = 0; Index < PrimaryBlocks.Blocks.Num(); ++Index)
 		{
@@ -2776,7 +2947,9 @@ namespace DreamCity
 		if (!Patches.IsEmpty())
 		{
 			FDreamCityNetworkResult Middle = LayoutCache ? LayoutCache->RoadNetwork(Filled, NetworkSettings, Runner) : BuildRoadNetwork(Filled, NetworkSettings, Runner);
-			// Refined as the layout will be, so the patches fill the blocks the pipeline leaves.
+			// Its junctions moved where a hand moved them, the roads with them, and refined as the layout will be, so the patches
+			// fill the blocks the layout leaves.
+			DreamCity::RoadEdits::MoveJunctionsAndRoads(Middle.Network, JunctionsLeft, Filled, EditsSaid.Diagnostics);
 			RefineNetwork(Middle.Network, Definition.Pipeline, Streets);
 			const FDreamCityBlocksResult MiddleBlocks = FindBlocks(Middle.Network);
 			TArray<FDreamCityRoad> Streets2;
@@ -2797,6 +2970,7 @@ namespace DreamCity
 		if (Definition.Districts.ContainsByPredicate([](const FDreamCityDistrictRules& Rules) { return Rules.Infill.Kind != EDreamCityFillKind::None; }))
 		{
 			FDreamCityNetworkResult Closed = LayoutCache ? LayoutCache->RoadNetwork(Filled, NetworkSettings, Runner) : BuildRoadNetwork(Filled, NetworkSettings, Runner);
+			DreamCity::RoadEdits::MoveJunctionsAndRoads(Closed.Network, JunctionsLeft, Filled, EditsSaid.Diagnostics);
 			RefineNetwork(Closed.Network, Definition.Pipeline, Streets);
 			const FDreamCityBlocksResult ClosedBlocks = FindBlocks(Closed.Network);
 			TArray<FDreamCityRoad> Lanes;
@@ -2823,6 +2997,8 @@ namespace DreamCity
 			UE_LOG(LogDreamCity, Display, TEXT("Laid the districts' infills: %d roads in %d of %d blocks"), Lanes.Num(), Infilled, ClosedBlocks.Blocks.Num());
 			Filled.Append(Lanes);
 		}
+		// Every fill laid: what a hand moved of a road none of them laid is said.
+		DreamCity::RoadEdits::SayUnmet(Definition.RoadEdits, EditsSaid);
 
 		// The layout, every block cut by its district's rules; reserved blocks whole.
 		FDreamCityLayoutInput Input;
@@ -2833,6 +3009,8 @@ namespace DreamCity
 		// The steps that run unless the city names them join its own: they are about the roads the layout keeps, and the blocks a
 		// patchwork is filled in are found before they run, so that a change to one road does not number every street of a patch anew.
 		Input.Pipeline = WithDefaultSteps(Definition.Pipeline);
+		// The junctions no network a fill's blocks were found in has moved, moved once the layout's roads are fused.
+		Input.Edits = MoveTemp(JunctionsLeft);
 		Input.FuseTolerance = Definition.FuseTolerance;
 		Input.bRecordRecipes = Definition.bRecordRecipes;
 		Input.Decks = Decks;
@@ -3925,7 +4103,13 @@ namespace DreamCity
 		}
 		Layout.Filled = MoveTemp(FilledStreets);
 		Layout.FilledAreas = MoveTemp(FilledAreas);
+		// Small roads an older DreamCity kept: their blocks frozen, and nothing left to move them with but letting them go.
+		if (!Definition.KeptStreets.IsEmpty() || !Definition.KeptAreas.IsEmpty())
+		{
+			Layout.Diagnostics.Add(DreamCity::Kept::Frozen(Definition.KeptStreets.Num(), Definition.KeptAreas.Num()));
+		}
 		Layout.Diagnostics.Append(MoveTemp(KeptSaid));
+		Layout.Diagnostics.Append(MoveTemp(EditsSaid.Diagnostics));
 		SayWhereTheyCameFrom(Layout, Definition, *OutOrigins);
 		return Layout;
 	}

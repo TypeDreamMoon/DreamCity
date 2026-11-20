@@ -13,7 +13,9 @@
 #include "DreamCityFit.h"
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityGrammarVM.h"
+#include "DreamCityBrands.h"
 #include "DreamCityKit.h"
+#include "DreamCityLettering.h"
 
 namespace DreamCity::Dcg
 {
@@ -1506,11 +1508,12 @@ namespace DreamCity::Dcg
 					return true;
 				};
 
-				// What a mesh or a point says for settling the city's dressing, from its arguments Footprint, Stage, Slide and
-				// Limit, in that order from First, Rank and Takes.
-				const auto ReadSettle = [this, &Allowed, &Bound, &Terminal, &ReadTags](const int32 First, const int32 RankAt, const int32 TakesAt)
+				// What a mesh or a point says for settling the city's dressing, from its arguments Footprint, Stage, Slide, Limit,
+				// Rank and Takes, each found by its name among the call's Params.
+				const auto ReadSettle = [this, &Allowed, &Bound, &Terminal, &ReadTags](const TConstArrayView<const TCHAR*> Params)
 				{
-					if (const FAstArg* Footprint = Bound[First])
+					const auto Arg = [&Bound, Params](const TCHAR* Name) { return Bound[SlotOf(Params, Name)]; };
+					if (const FAstArg* Footprint = Arg(TEXT("Footprint")))
 					{
 						const TCHAR* const Usage = TEXT("Footprint is the ground it takes along the scope's X and Y, as in Footprint = (1.5m, 1.5m), one length for a square, or 0 for none");
 						const FAstExpr* Value = !Footprint->bBraced && File.Exprs.IsValidIndex(Footprint->Expr) ? &ExprAt(Footprint->Expr) : nullptr;
@@ -1538,17 +1541,17 @@ namespace DreamCity::Dcg
 							Error(Codes::WrongArgument, Footprint->Pos, Usage);
 						}
 					}
-					if (Bound[First + 1])
+					if (const FAstArg* StageArg = Arg(TEXT("Stage")))
 					{
 						// In the order EDreamCitySettleStage has them.
-						const int32 Stage = ReadWord(Bound[First + 1], { TEXT("Anchor"), TEXT("Fixture"), TEXT("Filler"), TEXT("Clutter"), TEXT("Decal") }, TEXT("a Stage"));
+						const int32 Stage = ReadWord(StageArg, { TEXT("Anchor"), TEXT("Fixture"), TEXT("Filler"), TEXT("Clutter"), TEXT("Decal") }, TEXT("a Stage"));
 						Terminal.Stage = Stage == INDEX_NONE ? EDreamCitySettleStage::Unset : static_cast<EDreamCitySettleStage>(Stage);
 					}
-					if (Bound[First + 2])
+					if (const FAstArg* Slide = Arg(TEXT("Slide")))
 					{
-						Terminal.Slide = ReadValue(Bound[First + 2], Allowed, EDim::Length, TEXT("Slide"));
+						Terminal.Slide = ReadValue(Slide, Allowed, EDim::Length, TEXT("Slide"));
 					}
-					if (const FAstArg* Limit = Bound[First + 3])
+					if (const FAstArg* Limit = Arg(TEXT("Limit")))
 					{
 						// One name, or several in parentheses.
 						const FAstExpr* Value = !Limit->bBraced && File.Exprs.IsValidIndex(Limit->Expr) ? &ExprAt(Limit->Expr) : nullptr;
@@ -1577,13 +1580,13 @@ namespace DreamCity::Dcg
 							Error(Codes::WrongArgument, Limit->Pos, TEXT("Limit names a limit of the city's settle table, or several, as in Limit = Kiosk or Limit = (Story, Moving)"));
 						}
 					}
-					if (const FAstArg* Takes = Bound[TakesAt])
+					if (const FAstArg* Takes = Arg(TEXT("Takes")))
 					{
 						ReadTags(*Takes, TEXT("Takes names the classes whose one piece, standing on its ground where it was laid, it takes the place of where it finds no room within its Slide, as in Takes = \"lamp\" or Takes = (\"lamp\", \"tree\")"),
 							Terminal.Takes);
 					}
 					// A number of any measure: a plain one, a length, an area, an angle.
-					if (const FAstArg* Rank = Bound[RankAt])
+					if (const FAstArg* Rank = Arg(TEXT("Rank")))
 					{
 						EDim Dim = EDim::Error;
 						Terminal.Rank = Rank->bBraced ? INDEX_NONE : CompileExpr(Rank->Expr, Allowed, Dim);
@@ -1598,42 +1601,47 @@ namespace DreamCity::Dcg
 				if (Call.Name == TEXT("point"))
 				{
 					Terminal.Kind = EDreamCityTerminalKind::Point;
-					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
-						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes") }, Bound))
+					// Its parameters, in the order they may be written unnamed; each read by its name (Arg), never by where it stands
+					// in the list, which moves when one is added.
+					static const TCHAR* const PointArgs[] = { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
+						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes"),
+						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source"), TEXT("Shape") };
+					if (!Bind(Call, PointArgs, Bound))
 					{
 						return;
 					}
+					const auto Arg = [&Bound](const TCHAR* Name) { return Bound[SlotOf(PointArgs, Name)]; };
 					const TCHAR* const TagsUsage = TEXT("point says what it is in words, as in point(\"door\") or point((\"seat\", \"shade\"))");
-					if (!Bound[0] || Bound[0]->bBraced || !File.Exprs.IsValidIndex(Bound[0]->Expr))
+					if (!Arg(TEXT("Tags")) || Arg(TEXT("Tags"))->bBraced || !File.Exprs.IsValidIndex(Arg(TEXT("Tags"))->Expr))
 					{
 						Error(Codes::MissingArgument, Call.Pos, TagsUsage);
 						return;
 					}
-					if (!ReadTags(*Bound[0], TagsUsage, Terminal.Tags))
+					if (!ReadTags(*Arg(TEXT("Tags")), TagsUsage, Terminal.Tags))
 					{
 						return;
 					}
-					ReadSettle(7, 11, 14);
-					if (Bound[1])
+					ReadSettle(PointArgs);
+					if (Arg(TEXT("Place")))
 					{
-						Terminal.Place = ReadValue(Bound[1], Allowed, EDim::Scalar, TEXT("Place"));
+						Terminal.Place = ReadValue(Arg(TEXT("Place")), Allowed, EDim::Scalar, TEXT("Place"));
 					}
-					if (Bound[2])
+					if (Arg(TEXT("Offset")))
 					{
-						ReadAxes(*Bound[2], EDim::Length, TEXT("an Offset"), TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"), Terminal.Offset);
+						ReadAxes(*Arg(TEXT("Offset")), EDim::Length, TEXT("an Offset"), TEXT("Offset is three lengths along the scope's axes, as in Offset = (0, 0, 10cm)"), Terminal.Offset);
 					}
-					if (Bound[3])
+					if (Arg(TEXT("Facing")))
 					{
-						ReadAxes(*Bound[3], EDim::Scalar, TEXT("a Facing"), TEXT("Facing is the way the point faces along the scope's axes, as in Facing = (1, 0, 0)"), Terminal.Facing);
+						ReadAxes(*Arg(TEXT("Facing")), EDim::Scalar, TEXT("a Facing"), TEXT("Facing is the way the point faces along the scope's axes, as in Facing = (1, 0, 0)"), Terminal.Facing);
 					}
 					// What a sign is written with: how wide and high its words run, which of the city's words, in what.
 					const TCHAR* const SizeUsage = TEXT("Size is how wide and how high the words written there run, their middle at the point, as in Size = (60cm, 2.4m)");
-					if (Bound[4])
+					if (Arg(TEXT("Size")))
 					{
-						const FAstExpr* Pair = !Bound[4]->bBraced && File.Exprs.IsValidIndex(Bound[4]->Expr) ? &ExprAt(Bound[4]->Expr) : nullptr;
+						const FAstExpr* Pair = !Arg(TEXT("Size"))->bBraced && File.Exprs.IsValidIndex(Arg(TEXT("Size"))->Expr) ? &ExprAt(Arg(TEXT("Size"))->Expr) : nullptr;
 						if (!Pair || Pair->Kind != EAstExpr::Tuple || Pair->Children.Num() != 2)
 						{
-							Error(Codes::WrongArgument, Bound[4]->Pos, SizeUsage);
+							Error(Codes::WrongArgument, Arg(TEXT("Size"))->Pos, SizeUsage);
 						}
 						else
 						{
@@ -1653,7 +1661,7 @@ namespace DreamCity::Dcg
 					}
 					// What an ad's face shows: any picture of the city's, its lot's brand's, or one brand's; and how it is lit.
 					const bool bAd = Terminal.Tags.Contains(DreamCity::Grammar::AdTag);
-					if (const FAstArg* Ad = Bound[12])
+					if (const FAstArg* Ad = Arg(TEXT("Ad")))
 					{
 						const FAstExpr* Value = !Ad->bBraced && File.Exprs.IsValidIndex(Ad->Expr) ? &ExprAt(Ad->Expr) : nullptr;
 						if (!bAd)
@@ -1678,37 +1686,140 @@ namespace DreamCity::Dcg
 							Terminal.AdBrand = FName(Value->Text);
 						}
 					}
-					if (Bound[13])
+					if (Arg(TEXT("Lit")))
 					{
 						if (!bAd)
 						{
-							Error(Codes::WrongArgument, Bound[13]->Pos, TEXT("Lit says how an ad's face is lit; only a point(\"ad\") is one"));
+							Error(Codes::WrongArgument, Arg(TEXT("Lit"))->Pos, TEXT("Lit says how an ad's face is lit; only a point(\"ad\") is one"));
 						}
 						else
 						{
 							// In the order EDreamCityAdLit has them.
-							const int32 Lit = ReadWord(Bound[13], { TEXT("None"), TEXT("Back"), TEXT("Front") }, TEXT("how an ad's face is lit"));
+							const int32 Lit = ReadWord(Arg(TEXT("Lit")), { TEXT("None"), TEXT("Back"), TEXT("Front") }, TEXT("how an ad's face is lit"));
 							Terminal.Lit = Lit == INDEX_NONE ? EDreamCityAdLit::None : static_cast<EDreamCityAdLit>(Lit);
 						}
 					}
-					if (Bound[5])
+					// The only shape of picture it shows, where it says one: width to height, as an ad's Shape.
+					if (const FAstArg* Shape = Arg(TEXT("Shape")))
 					{
-						Terminal.Word = ReadValue(Bound[5], Allowed, EDim::Scalar, TEXT("Word"));
+						const FAstExpr* Pair = !Shape->bBraced && File.Exprs.IsValidIndex(Shape->Expr) ? &ExprAt(Shape->Expr) : nullptr;
+						bool bShape = Pair && Pair->Kind == EAstExpr::Tuple && Pair->Children.Num() == 2;
+						for (int32 Index = 0; bShape && Index < 2; ++Index)
+						{
+							const FAstExpr& Item = ExprAt(Pair->Children[Index]);
+							bShape = Item.Kind == EAstExpr::Number && Item.Unit == EUnit::None && Item.Number > 0.0;
+						}
+						if (!bAd)
+						{
+							Error(Codes::WrongArgument, Shape->Pos, TEXT("Shape says the only shape of picture an ad's face shows; only a point(\"ad\") shows one"));
+						}
+						else if (!bShape)
+						{
+							Error(Codes::WrongArgument, Shape->Pos, TEXT("Shape is the width to the height of the only pictures an ad's face shows, as in Shape = (3, 1)"));
+						}
+						else
+						{
+							Terminal.AdShape = FVector2f(static_cast<float>(ExprAt(Pair->Children[0]).Number), static_cast<float>(ExprAt(Pair->Children[1]).Number));
+						}
 					}
-					if (Bound[6])
+					if (Arg(TEXT("Word")))
+					{
+						Terminal.Word = ReadValue(Arg(TEXT("Word")), Allowed, EDim::Scalar, TEXT("Word"));
+					}
+					if (Arg(TEXT("Material")))
 					{
 						FString Material;
-						if (ReadString(Bound[6], TEXT("Material"), Material))
+						if (ReadString(Arg(TEXT("Material")), TEXT("Material"), Material))
 						{
 							Terminal.Material = FName(Material);
+						}
+					}
+					// How a light shines: down in its cone or all round, how far, how bright, from how big a source; what it does not
+					// say, the night's. A value that is plain is checked here; one drawn or read, as it grows.
+					const bool bLight = Terminal.Tags.Contains(DreamCity::Grammar::LightTag);
+					for (const TCHAR* const Name : { TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source") })
+					{
+						const FAstArg* Said = Arg(Name);
+						if (!Said)
+						{
+							continue;
+						}
+						if (!bLight)
+						{
+							Error(Codes::WrongArgument, Said->Pos, TEXT("Shine, Cone, Reach, Bright and Source say how a light shines; only a point(\"light\") is one"));
+							return;
+						}
+						Terminal.bShines = true;
+					}
+					// Plain or not: the value, where it folds to one.
+					const auto Plain = [this](const int32 Node, double& Value) { return Node != INDEX_NONE && FoldConstant(Node, Value); };
+					if (const FAstArg* ShineArg = Arg(TEXT("Shine")))
+					{
+						// In the order EDreamCityShine has them.
+						const int32 Shine = ReadWord(ShineArg, { TEXT("Down"), TEXT("Round") }, TEXT("how a light shines"));
+						Terminal.Shine = Shine == INDEX_NONE ? EDreamCityShine::Down : static_cast<EDreamCityShine>(Shine);
+					}
+					const TCHAR* const ConeUsage = TEXT("Cone is the half angles of a light's cone down, inner and outer, the outer 80deg at most and the inner within it, as in Cone = (60deg, 80deg)");
+					if (const FAstArg* Cone = Arg(TEXT("Cone")))
+					{
+						const FAstExpr* Pair = !Cone->bBraced && File.Exprs.IsValidIndex(Cone->Expr) ? &ExprAt(Cone->Expr) : nullptr;
+						if (Terminal.Shine == EDreamCityShine::Round)
+						{
+							Error(Codes::WrongArgument, Cone->Pos, TEXT("Cone is a light's cone down: one that shines Round shines all round, in no cone"));
+						}
+						else if (!Pair || Pair->Kind != EAstExpr::Tuple || Pair->Children.Num() != 2)
+						{
+							Error(Codes::WrongArgument, Cone->Pos, ConeUsage);
+						}
+						else
+						{
+							for (const int32 Child : Pair->Children)
+							{
+								Terminal.Cone.Add(CompileAs(Child, Allowed, EDim::Angle, TEXT("a Cone")));
+							}
+							double Inner = 0.0;
+							double Outer = 0.0;
+							if (Plain(Terminal.Cone[0], Inner) && Plain(Terminal.Cone[1], Outer) && !(Inner >= 0.0 && Inner <= Outer && Outer > 0.0 && Outer <= 80.0))
+							{
+								Error(Codes::WrongArgument, Cone->Pos, ConeUsage);
+							}
+						}
+					}
+					// How far, how bright and how big a source: a reach over nothing, neither of the others under it.
+					const struct
+					{
+						EDim Dim;
+						const TCHAR* Name;
+						bool bAboveZero;
+						const TCHAR* Usage;
+						int32 FDreamCityGrammarTerminal::*Field;
+					} Amounts[] = {
+						{ EDim::Length, TEXT("Reach"), true, TEXT("Reach is how far a light reaches, a length over nothing, as in Reach = 14m"), &FDreamCityGrammarTerminal::Reach },
+						{ EDim::Scalar, TEXT("Bright"), false, TEXT("Bright is how bright a light is of the night's street light, 0 or more, as in Bright = 0.4"), &FDreamCityGrammarTerminal::Bright },
+						{ EDim::Length, TEXT("Source"), false, TEXT("Source is how far round a light's source is, a length of 0 or more, as in Source = 25cm"), &FDreamCityGrammarTerminal::Source },
+					};
+					for (const auto& Amount : Amounts)
+					{
+						const FAstArg* Said = Arg(Amount.Name);
+						if (!Said)
+						{
+							continue;
+						}
+						const int32 Node = ReadValue(Said, Allowed, Amount.Dim, Amount.Name);
+						Terminal.*Amount.Field = Node;
+						double Value = 0.0;
+						if (Plain(Node, Value) && (Amount.bAboveZero ? !(Value > 0.0) : !(Value >= 0.0)))
+						{
+							Error(Codes::WrongArgument, Said->Pos, Amount.Usage);
 						}
 					}
 					return;
 				}
 
 				Terminal.Kind = EDreamCityTerminalKind::Mesh;
-				if (!Bind(Call, { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset"),
-					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank"), TEXT("Shown"), TEXT("Takes") }, Bound))
+				static const TCHAR* const MeshArgs[] = { TEXT("Ref"), TEXT("Fit"), TEXT("Mirror"), TEXT("Material"), TEXT("Tint"), TEXT("Place"), TEXT("Offset"),
+					TEXT("Tags"), TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Scale"), TEXT("Grime"), TEXT("Rank"), TEXT("Shown"), TEXT("Takes") };
+				if (!Bind(Call, MeshArgs, Bound))
 				{
 					return;
 				}
@@ -1771,7 +1882,7 @@ namespace DreamCity::Dcg
 				{
 					ReadTags(*Bound[7], TEXT("a mesh's Tags are words, as in Tags = \"tree\" or Tags = (\"bin\", \"recycling\")"), Terminal.Tags);
 				}
-				ReadSettle(8, 14, 16);
+				ReadSettle(MeshArgs);
 				Terminal.Scale = ReadValue(Bound[12], Allowed, EDim::Scalar, TEXT("Scale"));
 				Terminal.Grime = ReadValue(Bound[13], Allowed, EDim::Scalar, TEXT("Grime"));
 				if (Bound[15])
@@ -2494,11 +2605,27 @@ namespace DreamCity::Dcg
 					}
 					else if (Each.Name == TEXT("Font"))
 					{
-						const TCHAR* const Fonts[] = { TEXT("Sans"), TEXT("Bold"), TEXT("Condensed"), TEXT("Light"), TEXT("Black"), TEXT("Italic"), TEXT("Mono"), TEXT("CJK") };
-						const int32 Font = Word(Each, Fonts, TEXT("the face its signs are written in"));
-						if (Font != INDEX_NONE)
+						// One of the engine's faces by name, or a font file of the project's or the plugin's, written as a path.
+						if (Expr && Expr->Kind == EAstExpr::String)
 						{
-							Out.Font = static_cast<EDreamCityBrandFont>(Font);
+							FString Why;
+							if (DreamCity::Lettering::CheckFileFace(Expr->Text, Why))
+							{
+								Out.FontPath = Expr->Text;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Each.ValuePos, FString::Printf(TEXT("Font is one of the engine's faces or a font file of the project's or the plugin's, as in Font = \"@game/Fonts/A.otf\": %s"), *Why));
+							}
+						}
+						else
+						{
+							const TCHAR* const Fonts[] = { TEXT("Sans"), TEXT("Bold"), TEXT("Condensed"), TEXT("Light"), TEXT("Black"), TEXT("Italic"), TEXT("Mono"), TEXT("CJK") };
+							const int32 Font = Word(Each, Fonts, TEXT("the face its signs are written in"));
+							if (Font != INDEX_NONE)
+							{
+								Out.Font = static_cast<EDreamCityBrandFont>(Font);
+							}
 						}
 					}
 					else if (Each.Name == TEXT("Chain"))
@@ -2627,6 +2754,26 @@ namespace DreamCity::Dcg
 					{
 						Error(Codes::MissingArgument, Block.Pos, TEXT("an adverts table names the atlas its pictures are cells of, as in Atlas = \"/Game/Ads/T_Ads\""));
 					}
+					// Each ad with texts known to a localization by a key of its own: its Id, else its brand.
+					TMap<FName, int32> Keys;
+					for (int32 Index = 0; Index < Out.Ads.Num(); ++Index)
+					{
+						const FDreamCityAd& Each = Out.Ads[Index];
+						if (Each.Texts.IsEmpty())
+						{
+							continue;
+						}
+						const FName Key = Each.Id.IsNone() ? Each.Brand : Each.Id;
+						if (const int32* Other = Keys.Find(Key))
+						{
+							Error(Codes::AdTextKeyShared, Placed[Index], FString::Printf(TEXT("ad %s's texts are known to a localization by %s, as the texts of an ad before it of %s are: give one of them an Id, as in Id = %sPoster"),
+								*Each.Brand.ToString(), *Key.ToString(), *Out.Ads[*Other].Brand.ToString(), *Each.Brand.ToString()));
+						}
+						else
+						{
+							Keys.Add(Key, Index);
+						}
+					}
 					if (!bGrid)
 					{
 						Error(Codes::MissingArgument, Block.Pos, TEXT("an adverts table says how many cells across and down its atlas holds, as in Grid = (8, 4)"));
@@ -2728,11 +2875,25 @@ namespace DreamCity::Dcg
 				Out.Brand = FName(Block.Name);
 				Placed.Add(Block.Pos);
 				TSet<FString> Seen;
+				TSet<FString> Named;
 				bool bCells = false;
+				bool bWords = false;
 				const FString Where = FString::Printf(TEXT("ad %s"), *Block.Name);
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Each = File.Statements[Child];
+					// Its texts, each named once.
+					if (Each.Kind == EStatement::Block && Each.Keyword == TEXT("text") && !Each.Name.IsEmpty())
+					{
+						if (Named.Contains(Each.Name))
+						{
+							Error(Codes::DuplicateArgument, Each.Pos, FString::Printf(TEXT("%s has two texts called %s"), *Where, *Each.Name));
+							continue;
+						}
+						Named.Add(Each.Name);
+						Text(Each, Where, Out.Texts.AddDefaulted_GetRef());
+						continue;
+					}
 					if (!Once(Each, Seen))
 					{
 						continue;
@@ -2741,7 +2902,12 @@ namespace DreamCity::Dcg
 					TArray<double> Values;
 					if (Each.Kind != EStatement::Property)
 					{
-						Unknown(Each, *Where, TEXT("Cells, Span, Shape, Words and Ink"));
+						Unknown(Each, *Where, TEXT("Id, Cells, Span, Shape, Words, Ink and blocks text Name { ... }"));
+					}
+					else if (Each.Name == TEXT("Id"))
+					{
+						const FString Id = Name(Each, TEXT("what the ad's texts are known by to a localization"));
+						Out.Id = Id.IsEmpty() ? NAME_None : FName(Id);
 					}
 					else if (Each.Name == TEXT("Cells"))
 					{
@@ -2782,6 +2948,7 @@ namespace DreamCity::Dcg
 					}
 					else if (Each.Name == TEXT("Words"))
 					{
+						bWords = true;
 						if (Numbers(Each, 4, 0.0, 1.0, Values) && Values[0] + Values[2] <= 1.0 && Values[1] + Values[3] <= 1.0 && Values[2] > 0.0 && Values[3] > 0.0)
 						{
 							Out.Words = FVector4f(static_cast<float>(Values[0]), static_cast<float>(Values[1]), static_cast<float>(Values[2]), static_cast<float>(Values[3]));
@@ -2810,12 +2977,220 @@ namespace DreamCity::Dcg
 					}
 					else
 					{
-						Unknown(Each, *Where, TEXT("Cells, Span, Shape, Words and Ink"));
+						Unknown(Each, *Where, TEXT("Id, Cells, Span, Shape, Words, Ink and blocks text Name { ... }"));
 					}
 				}
 				if (!bCells)
 				{
 					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("ad %s is drawn in cells of the atlas: give it Cells = (0, 1)"), *Block.Name));
+				}
+				if (bWords && !Out.Texts.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Block.Pos, FString::Printf(TEXT("%s writes its brand's word in Words or its texts, not both: say Say = Brand in a text instead"), *Where));
+				}
+			}
+
+			/** A colour as "#RRGGBB", into Out; false, saying so, where it is not one. */
+			bool Hex(const FStatement& Each, const TCHAR* Usage, FColor& Out)
+			{
+				const FAstExpr* Expr = Each.Kind == EStatement::Property && !Each.bSet && Each.Value != INDEX_NONE ? &ExprAt(Each.Value) : nullptr;
+				const FString Value = Expr && Expr->Kind == EAstExpr::String ? Expr->Text : FString();
+				bool bHex = Value.Len() == 7 && Value[0] == TEXT('#');
+				for (int32 Index = 1; bHex && Index < Value.Len(); ++Index)
+				{
+					bHex = FChar::IsHexDigit(Value[Index]);
+				}
+				if (!bHex)
+				{
+					Error(Codes::WrongArgument, Each.ValuePos, Usage);
+					return false;
+				}
+				Out = FColor::FromHex(Value);
+				return true;
+			}
+
+			/** A face as a brand's Font is written: one of the engine's by name, or a font file, into Out as its file. */
+			void Face(const FStatement& Each, FString& Out)
+			{
+				const FAstExpr* Expr = Each.Kind == EStatement::Property && !Each.bSet && Each.Value != INDEX_NONE ? &ExprAt(Each.Value) : nullptr;
+				if (Expr && Expr->Kind == EAstExpr::String)
+				{
+					FString Why;
+					if (DreamCity::Lettering::CheckFileFace(Expr->Text, Why))
+					{
+						Out = Expr->Text;
+					}
+					else
+					{
+						Error(Codes::WrongArgument, Each.ValuePos, FString::Printf(TEXT("Font is one of the engine's faces or a font file of the project's or the plugin's, as in Font = \"@game/Fonts/A.otf\": %s"), *Why));
+					}
+					return;
+				}
+				const TCHAR* const Fonts[] = { TEXT("Sans"), TEXT("Bold"), TEXT("Condensed"), TEXT("Light"), TEXT("Black"), TEXT("Italic"), TEXT("Mono"), TEXT("CJK") };
+				const int32 Font = Word(Each, Fonts, TEXT("the face the text is written in"));
+				if (Font != INDEX_NONE)
+				{
+					Out = DreamCity::Brands::FontFile(static_cast<EDreamCityBrandFont>(Font));
+				}
+			}
+
+			/**
+			 * text Head { Box = (0.1, 0.07, 0.8, 0.19); Say = "Line\nLine" or ("Line", "Line") or Brand; Font; Ink; Align;
+			 * Upright; Leading; Rule; RuleInk; RuleLength; RuleWeight; RuleGap; } (Grammar.md, Adverts tables).
+			 */
+			void Text(const FStatement& Block, const FString& Of, FDreamCityAdText& Out)
+			{
+				Out.Name = FName(Block.Name);
+				TSet<FString> Seen;
+				bool bBox = false;
+				bool bSay = false;
+				const FString Where = FString::Printf(TEXT("%s's text %s"), *Of, *Block.Name);
+				const TCHAR* const Known = TEXT("Box, Say, Font, Ink, Align, Upright, Leading, Rule, RuleInk, RuleLength, RuleWeight and RuleGap");
+				FString Align;
+				FString Rule;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					const FAstExpr* Expr = Each.Kind == EStatement::Property && !Each.bSet && Each.Value != INDEX_NONE ? &ExprAt(Each.Value) : nullptr;
+					TArray<double> Values;
+					if (Each.Kind != EStatement::Property)
+					{
+						Unknown(Each, *Where, Known);
+					}
+					else if (Each.Name == TEXT("Box"))
+					{
+						if (Numbers(Each, 4, 0.0, 1.0, Values) && Values[0] + Values[2] <= 1.0 + UE_KINDA_SMALL_NUMBER && Values[1] + Values[3] <= 1.0 + UE_KINDA_SMALL_NUMBER
+							&& Values[2] > 0.0 && Values[3] > 0.0)
+						{
+							Out.Box = FVector4f(static_cast<float>(Values[0]), static_cast<float>(Values[1]), static_cast<float>(Values[2]), static_cast<float>(Values[3]));
+							bBox = true;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Box is where the text stands over the picture, x, y, width and height as fractions of it, within it, as in Box = (0.1, 0.07, 0.8, 0.19)"));
+						}
+					}
+					else if (Each.Name == TEXT("Say"))
+					{
+						// A string, its lines apart at each \n; strings, a line each; or Brand, its brand's word.
+						TArray<FString> Lines;
+						if (Expr && Expr->Kind == EAstExpr::String)
+						{
+							Expr->Text.ParseIntoArray(Lines, TEXT("\n"), /*InCullEmpty=*/false);
+						}
+						else if (Expr && Expr->Kind == EAstExpr::Tuple)
+						{
+							for (const int32 Item : Expr->Children)
+							{
+								const FAstExpr& Line = ExprAt(Item);
+								Lines.Add(Line.Kind == EAstExpr::String ? Line.Text : FString());
+							}
+						}
+						else if (Expr && Expr->Kind == EAstExpr::Name && Expr->Text == TEXT("Brand"))
+						{
+							Out.bBrand = true;
+							bSay = true;
+							continue;
+						}
+						const bool bLines = !Lines.IsEmpty() && !Lines.ContainsByPredicate([](const FString& Line) { return Line.TrimStartAndEnd().IsEmpty(); });
+						if (bLines)
+						{
+							Out.Lines = MoveTemp(Lines);
+							bSay = true;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Say is what the text writes: a string, its lines apart at each \\n, as in Say = \"Line\\nLine\"; strings, a line each; or Brand, its brand's word -- no line empty"));
+						}
+					}
+					else if (Each.Name == TEXT("Font"))
+					{
+						Face(Each, Out.Font);
+					}
+					else if (Each.Name == TEXT("Ink"))
+					{
+						Out.bInk = Hex(Each, TEXT("Ink is what the text is written in, as \"#RRGGBB\", as in Ink = \"#5D5369\""), Out.Ink);
+					}
+					else if (Each.Name == TEXT("RuleInk"))
+					{
+						Out.bRuleInk = Hex(Each, TEXT("RuleInk is what the rule is drawn in, as \"#RRGGBB\", as in RuleInk = \"#C19EC9\""), Out.RuleInk);
+					}
+					else if (Each.Name == TEXT("Align"))
+					{
+						const TCHAR* const Ways[] = { TEXT("Left"), TEXT("Centre"), TEXT("Right"), TEXT("Start"), TEXT("End") };
+						const int32 Way = Word(Each, Ways, TEXT("where the text's lines stand in its box"));
+						Align = Way == INDEX_NONE ? FString() : FString(Ways[Way]);
+					}
+					else if (Each.Name == TEXT("Rule"))
+					{
+						const TCHAR* const Sides[] = { TEXT("None"), TEXT("Below"), TEXT("Above"), TEXT("Before"), TEXT("After") };
+						const int32 Side = Word(Each, Sides, TEXT("which side of the text a rule is drawn along"));
+						if (Side != INDEX_NONE)
+						{
+							Out.Rule = static_cast<EDreamCityTextRule>(Side);
+							Rule = Sides[Side];
+						}
+					}
+					else if (Each.Name == TEXT("Upright"))
+					{
+						if (Expr && Expr->Kind == EAstExpr::Bool)
+						{
+							Out.bUpright = Expr->bBool;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, TEXT("Upright is true, a line a column down from the top, the columns from the right, or false"));
+						}
+					}
+					else if (Each.Name == TEXT("Leading") || Each.Name == TEXT("RuleLength") || Each.Name == TEXT("RuleWeight") || Each.Name == TEXT("RuleGap"))
+					{
+						const bool bLength = Each.Name == TEXT("RuleLength");
+						const double Least = Each.Name == TEXT("Leading") ? 0.5 : 0.0;
+						const double Most = bLength ? 1.0 : 10.0;
+						if (Expr && Expr->Kind == EAstExpr::Number && Expr->Unit == EUnit::None && Expr->Number >= Least && Expr->Number <= Most)
+						{
+							float& Value = Each.Name == TEXT("Leading") ? Out.Leading : bLength ? Out.RuleLength : Each.Name == TEXT("RuleWeight") ? Out.RuleWeight : Out.RuleGap;
+							Value = static_cast<float>(Expr->Number);
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Each.ValuePos, FString::Printf(TEXT("%s is a plain number from %g to %g: %s"), *Each.Name, Least, Most,
+								Each.Name == TEXT("Leading") ? TEXT("how far one line stands from the next, in its em") : bLength ? TEXT("how long the rule is, as a fraction of the picture along it")
+								: Each.Name == TEXT("RuleWeight") ? TEXT("how thick the rule is, in the text's em") : TEXT("how far from the text the rule is drawn, in its em")));
+						}
+					}
+					else
+					{
+						Unknown(Each, *Where, Known);
+					}
+				}
+				// Left and Right along a line, Start and End either way; a rule along the side its lines run by.
+				if (!Align.IsEmpty())
+				{
+					if ((Out.bUpright && (Align == TEXT("Left") || Align == TEXT("Right"))))
+					{
+						Error(Codes::WrongArgument, Block.Pos, FString::Printf(TEXT("%s is upright: its lines stand Start, Centre or End down its columns, not Left or Right"), *Where));
+					}
+					Out.Align = Align == TEXT("Left") || Align == TEXT("Start") ? EDreamCityTextAlign::Start : Align == TEXT("Centre") ? EDreamCityTextAlign::Centre : EDreamCityTextAlign::End;
+				}
+				const bool bAlongRule = Out.Rule == EDreamCityTextRule::Below || Out.Rule == EDreamCityTextRule::Above;
+				const bool bUprightRule = Out.Rule == EDreamCityTextRule::Before || Out.Rule == EDreamCityTextRule::After;
+				if ((Out.bUpright && bAlongRule) || (!Out.bUpright && bUprightRule))
+				{
+					Error(Codes::WrongArgument, Block.Pos, FString::Printf(TEXT("%s draws its rule %s, but its lines run %s: Below or Above along a line, Before or After by upright columns"), *Where, *Rule,
+						Out.bUpright ? TEXT("upright") : TEXT("along a line")));
+				}
+				if (!bBox)
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("%s stands somewhere over the picture: give it Box = (0.1, 0.07, 0.8, 0.19)"), *Where));
+				}
+				if (!bSay)
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("%s writes something: give it Say = \"...\" or Say = Brand"), *Where));
 				}
 			}
 		};

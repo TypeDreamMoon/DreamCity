@@ -80,7 +80,7 @@ namespace DreamCityStreetProfilesPrivate
 	}
 
 	/** What a profile placed in a piece's straightened frame, bent onto it; each point kept level, facing the way it was
-	 *  turned. */
+	 *  turned -- but a face that leans (FDreamCityGrammarPoint::bLeans), turned with the road and leaning still. */
 	void BendOnto(const FDreamCityStreetPiece& Piece, FDreamCityGrammarOutput& Output)
 	{
 		// What the rules said for settling: its ways turned with the road where the piece or the point it is of stands.
@@ -129,6 +129,12 @@ namespace DreamCityStreetProfilesPrivate
 		for (FDreamCityGrammarPoint& Point : Output.Points)
 		{
 			const FTransform Bent = Piece.Bend(Point.Transform);
+			// A face that leans keeps its lean: the road turns it level, its up the world's as it lies on the face still.
+			if (Point.bLeans)
+			{
+				Point.Transform = FTransform(Bent.GetRotation(), Bent.GetLocation());
+				continue;
+			}
 			FVector Level = Bent.GetUnitAxis(EAxis::X) * FVector(1.0, 1.0, 0.0);
 			Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level.GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector), FVector::UpVector).ToQuat(), Bent.GetLocation());
 		}

@@ -709,6 +709,9 @@ private:
 	bool bFlushing = false;
 
 	FDelegateHandle Hearing;
+
+	/** The name its people stir the fallen leaves by (DreamCity::Leaves::AddStirSource). */
+	FName StirName;
 	TSharedPtr<const FDreamCityLaneGraph> Lanes;
 
 	/** How each kind's mesh is put on a person's feet, and how much room they take. */

@@ -15,8 +15,13 @@ class USkeletalMeshComponent;
  * A wheeled vehicle of the engine's, Chaos, as the traffic's: a kind's Actor. Make a Blueprint of it for each car -- its
  * skeletal mesh and physics asset, its wheels' bones and classes, its engine -- as for any Chaos vehicle. The traffic
  * drives it as a player would, by throttle, brake and steering, with no controller needed; a player possesses it as any
- * vehicle pawn. A car made of panels -- City Sample's, its doors, hood and bumpers each a body held to its frame -- is
- * driven as one body of them all, and comes apart only when it is wrecked (Panels).
+ * vehicle pawn. Its wheels are drawn as Chaos has them (UDreamCityChaosWheels) unless its Blueprint gives its mesh an
+ * animation Blueprint of its own. A car made of panels -- City Sample's, its doors, hood and bumpers each a body held to
+ * its frame -- is driven as one body of them all, and comes apart only when it is wrecked (Panels).
+ *
+ * Told what to be, wrecked, mended or destroyed, its physics may be made again, which is not to be done while the physics
+ * step runs: the engine's Chaos vehicle code drives it on the physics thread meanwhile, reading what is made again as it
+ * goes. Asked to while the step may be running, it does as asked and logs an error saying so (Traffic.md).
  */
 UCLASS(Blueprintable, ClassGroup = "Dream City")
 class DREAMCITYTRAFFICCHAOS_API ADreamCityChaosVehicle : public AWheeledVehiclePawn, public IDreamCityTrafficVehicle
@@ -42,9 +47,9 @@ public:
 	/**
 	 * A physics asset of a body for each panel, each held to the frame, as City Sample's cars have. Driven, the car is one
 	 * body of all their shapes, on its root, made from it as the car is; hit so hard its speed changes by CrashSpeed, it is
-	 * wrecked: these bodies, each held as the asset holds it, those within LooseReach of the hit come loose where it changed
-	 * by LooseSpeed -- and the traffic drives it no more. Put away, it is whole again. Unset, its mesh's physics asset is
-	 * what it is, and nothing wrecks it.
+	 * wrecked: these bodies, each held as the asset holds it, those whose shapes come within LooseReach of the hit -- where
+	 * they are hinged does not matter -- come loose where it changed by LooseSpeed; and the traffic drives it no more. Put
+	 * away, it is whole again. Unset, its mesh's physics asset is what it is, and nothing wrecks it.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Panels")
 	TObjectPtr<UPhysicsAsset> Panels;
@@ -82,6 +87,7 @@ public:
 
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 
 	virtual void SetTrafficMode(EDreamCityVehicleMode InMode, const FVector& Velocity) override;
 	virtual void SetDriveInputs(const FDreamCityDriveInputs& Inputs) override;
@@ -93,6 +99,10 @@ public:
 		return bWrecked;
 	}
 
+	/** Driven by the traffic, its brake is a brake, never reverse as the brake held at a standstill otherwise is: the
+	 *  traffic stops cars by braking and never backs them. Taken by a player, as its Blueprint has it. */
+	virtual void SetTaken(bool bTaken) override;
+
 private:
 	/** Hit hard enough, wrecked as the next frame begins: nothing is made or let go of in the physics scene while it tells
 	 *  of its hits. */
@@ -102,10 +112,19 @@ private:
 	/** Its mesh made of Whole, or of Panels, going on as it went. */
 	void Become(UPhysicsAsset* Asset, bool bSimulate);
 
+	/** Whole again, as Mend: for SetTrafficMode, which has said already if it is asked to while the step may be running. */
+	void MendNow();
+
+	/** Logs an error if its world's physics step may be running: What, done now, may make its physics again. */
+	void SayIfInStep(const TCHAR* What) const;
+
 	EDreamCityVehicleMode Mode = EDreamCityVehicleMode::Kinematic;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPhysicsAsset> Whole;
+
+	/** Whether the brake held at a standstill reverses it, as its Blueprint has it: a player's, while taken. */
+	bool bOwnReverseAsBrake = true;
 
 	bool bWrecked = false;
 	bool bWreckWaiting = false;

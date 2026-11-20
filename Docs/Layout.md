@@ -66,7 +66,13 @@ width and sidewalk on every sub-edge, for junction shaping.
 `BuildCity` runs it on the network its patchwork's blocks are found in as well, so patches fill the blocks it leaves.
 
 A fill's roads come to it already clear of what its block holds, ending on roads ([Fills.md](Fills.md)): nothing is cut
-after them.
+after them. The junctions a hand moved (`edits { ... }`, `Overrides.md`, Roads moved in the text) are moved before the pipeline
+runs, once the roads are fused (`FDreamCityLayoutInput::Edits`), and a road a hand bent comes bent; both are held
+(`FDreamCityParentEdge::bHeld`), and every operator below takes a road held as it takes one drawn by hand, though it keeps
+its fill's identity. Where the junctions are measured to be merged or parted, a road held leaves each of its junctions toward
+its next, as it runs for its block (`Fills.md`): a bend changes no other road's junction with it, and the roads that met there
+meet there still
+(`DreamCity.Layout.RoadEdits.ARoadBentLeavesTheRoadsAtItsJunctionAsTheyMetAndOneMovedThereTakesThemAll`).
 
 A city runs two steps it need not name: `Conform` before the steps it wrote and `JunctionRoom` after them
 (`DreamCity::WithDefaultSteps`). A city that names either runs it where it wrote it, with its values;
@@ -84,7 +90,8 @@ edge left with no sub-edge, and their records leave the layout's identities. A n
 and its `Parents` become those of the sub-edges still reaching it. A parent edge keeps the polyline it was laid with --
 a sub-edge's `StartParam` and `EndParam` still say where along it the sub-edge lies -- while the sub-edge's points are
 where the road now runs. Where an operator chooses which of two laid roads goes, the lower class goes first, then the
-shorter, then the larger identity.
+narrower carriageway -- so a way on foot gives way to a street of its rank, however long it runs -- then the shorter, then
+the larger identity (`DreamCity.Layout.Pipeline.OfTwoRoadsOfOneRankTheNarrowerGivesWayBeforeTheShorter`).
 
 | Operator | |
 | --- | --- |
@@ -95,9 +102,9 @@ shorter, then the larger identity.
 | `Straighten(MaxTurn = 10deg, Damping = 0.5)` | a node only laid roads reach, where one road or two run through turning less than `MaxTurn`, moves towards where they would be straight: onto the line between its neighbours along the one road, or where the lines of the two cross. `Damping` holds back that share of the move; no node moves more than a quarter of its shortest road |
 | `Smooth(Iterations = 1, Strength = 0.5)` | each run of laid road between nodes where anything else meets is smoothed: every pass moves each point but the run's ends towards the middle of its neighbours by `Strength`, the nodes it passes through with it |
 | `JunctionSpacing(Min, Hand = false)` | junctions -- three roads or more -- nearer each other along a road than `Min` are parted: of the side streets at either end, every road there but the one between them and the one carrying it straight on, one a fill laid goes, until no two are that near -- but one shorter than `Min` to a corner where only the fill's own roads meet is drawn in, the corner brought on to the road, or, where that would make a junction of more than `MaxDegree` roads, left out with the corner drawn back out of the road's room (below). Told `Hand`, where none is a fill's, one junction slides along the road carrying it straight on until they are `Min` apart: the lesser -- of the lower class of roads crossing it, then of the larger identity -- else the other, where the road on beyond keeps `Min` to a junction at its far end, or a metre to a bend or a dead end; every other road there moves with it for the first 20 m and curves back onto where it ran by 40 m (45% of it at most), so it meets the junction as it did. A slide that would make a road cross another is not made |
-| `Realign(MinAngle = 30deg, Reach = 30m, Hand = false)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart, one a fill laid is bent over its first `Reach` (45% of it at most) to leave at `MinAngle` from the other, or halfway to its neighbour on the far side if that is nearer: straight along its new way for a third of `Reach`, then curving back onto where it ran. Its nodes stay; each end of a road is bent once. Told `Hand`, of two roads drawn by hand the lower class, then the shorter, is bent so too, and `Fuse`'s `MinAngle` before it leaves two drawn too close to it rather than say so |
-| `Conform(MinAngle = 40deg, MaxTurn = 10deg, Reach = 30m, Clearance = 8m, Stub = 8m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart -- each measured towards where it runs `Reach` along, where a street runs once its junction has had its room -- one a fill laid is bent to run straight for `Reach` at `MinAngle` from the other and then curve back onto where it ran, a bend of `Reach` over 0.6 in all that takes 45% of the road at most, when that takes a turn of `MaxTurn` at most, the far side has the room and the bend crosses nothing; otherwise it is left out, and with it every dead end a fill laid that leaves, however long. A road a fill laid that runs nearly parallel -- within `MinAngle` less `MaxTurn` -- to a road drawn by hand for 20 m or more, nearer than their two surfaces and `Clearance` more, goes as well, and so does a dead end a fill laid that runs so along another road a fill laid for 20 m or more, their surfaces meeting -- where two fills' streets come together and neither crosses nor joins the other; `Clearance = 0m` leaves such roads. A dead end a fill laid shorter than `Stub`, a stub left past a crossing, goes too; `Stub = 0m` leaves them. Two roads drawn by hand are left as they are drawn |
-| `JunctionRoom(Slack = 10cm, Hand = false)` | junctions that need more of the road between them than it has, by more than `Slack`, and may not be merged (`Roads.md`) are parted: the road between them goes if a fill laid it, else the road a fill laid at one of them that asks most of it -- the lowest class, the one meeting the road between them at the sharpest angle, the shorter, the larger identity -- with every dead end a fill laid that leaves; again until no pair is left. Roads drawn by hand are never named. Told `Hand`, a pair that leaving out no road parts -- once the junctions are merged, aimed and shaped -- is parted by sliding one of them along the road through it, as `JunctionSpacing` slides, as far as they overlap and `Slack`, where the road on beyond keeps what its own junctions ask of it; a junction once a round, the streets shaped again after |
+| `Realign(MinAngle = 30deg, Reach = 30m, Hand = false)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart, one a fill laid is bent over its first `Reach` (45% of it at most) to leave at `MinAngle` from the other, or halfway to its neighbour on the far side if that is nearer: straight along its new way for a third of `Reach`, then curving back onto where it ran. Its nodes stay; each end of a road is bent once. Told `Hand`, of two roads drawn by hand the lower class, then the narrower, then the shorter, is bent so too, and `Fuse`'s `MinAngle` before it leaves two drawn too close to it rather than say so |
+| `Conform(MinAngle = 40deg, MaxTurn = 10deg, Reach = 30m, Clearance = 8m, Stub = 8m)` | at every node, of two neighbouring roads leaving less than `MinAngle` apart -- each measured towards where it runs `Reach` along, where a street runs once its junction has had its room -- one a fill laid is bent to run straight for `Reach` at `MinAngle` from the other and then curve back onto where it ran, a bend of `Reach` over 0.6 in all that takes 45% of the road at most, when that takes a turn of `MaxTurn` at most, the far side has the room and the bend crosses nothing; otherwise it is left out, and with it every dead end a fill laid that leaves, however long. A road a fill laid that runs nearly parallel -- within `MinAngle` less `MaxTurn` -- to a road drawn by hand for 20 m or more, nearer than their two surfaces and `Clearance` more, goes as well -- though not where it comes near only that road's end, at a node the two meet at, as they leave it: how two roads leave a node is the first half's to settle, and two leaving it nearly opposite run alongside nothing (`DreamCity.Layout.Pipeline.ConformKeepsARoadLeavingTheEndOfAHandDrawnRoadNearlyOppositeIt`) -- and so does a dead end a fill laid that runs so along another road a fill laid for 20 m or more, their surfaces meeting -- where two fills' streets come together and neither crosses nor joins the other; `Clearance = 0m` leaves such roads. A dead end a fill laid shorter than `Stub`, a stub left past a crossing, goes too; `Stub = 0m` leaves them. Two roads drawn by hand are left as they are drawn |
+| `JunctionRoom(Slack = 10cm, Hand = false)` | junctions that need more of the road between them than it has, by more than `Slack`, and may not be merged (`Roads.md`) are parted: the road between them goes if a fill laid it, else the road a fill laid at one of them that asks most of it -- the lowest class, the one meeting the road between them at the sharpest angle, the shorter, the larger identity -- with every dead end a fill laid that leaves; again until no pair is left. So too two roads ending on the town's edge, where no junction is shaped nor merged, nearer than they take of it: each its half width and sidewalk over the sine of the angle it meets the edge at, where it leans toward the other, else its half width and sidewalk (`DreamCity.Layout.Pipeline.TwoRoadsEndingOnTheTownsEdgeArePartedWhereNearerThanTheyTakeOfIt`). Roads drawn by hand are never named. Told `Hand`, a pair that leaving out no road parts -- once the junctions are merged, aimed and shaped -- is parted by sliding one of them along the road through it, as `JunctionSpacing` slides, as far as they overlap and `Slack`, where the road on beyond keeps what its own junctions ask of it; a junction once a round, the streets shaped again after |
 
 
 `Straighten`, `Smooth` and `Realign` never make a road cross another: a node, a run or a bend whose move would is left
@@ -132,10 +139,17 @@ design says little, these are the readings chosen, each the one that changes lea
   (`Roads.md`), so a bend that curved back before that would leave the angle where it was; a road too short to spare the
   bend goes instead, as does one the bend would put across another. Where a grid is laid in a sector between two rings and two
   radials, the streets that meet a radial at 30 degrees and those that run along an arc near their ends are what it takes away.
+  Of two a fill laid that leave a node too close, one that runs on through the node -- the road the other meets there, a
+  patch's border its streets end on -- stays, however short its stretch to the next junction: the other, which ends there,
+  is bent or left out, and the border is never cut where a street meets it
+  (`DreamCity.Layout.Pipeline.ConformBendsTheRoadEndingAtAJunctionNotThePieceOfTheRoadItMeets`).
 - `JunctionRoom` leaves merging the first remedy: a pair the planner would merge is not parted. What is parted is what merging
   refuses -- too many roads, two roads leaving together, too far apart -- and the planner's view is only the first of two:
   once the junctions are merged, aimed and shaped, the streets that still overlap name the roads to go in the same way, and
-  the merging and shaping are done again, three rounds at most.
+  the merging and shaping are done again, three rounds at most. What a junction asks of a road, `DreamCity::JunctionAsks`
+  of one made and `DreamCity::JunctionNeed` of one not yet made -- a road of a class meeting another at an angle -- is the
+  measure both use: two junctions a metre farther apart than both ask are left as they are, a metre nearer are parted
+  (`DreamCity.Layout.Pipeline.TwoJunctionsArePartedWhereNearerThanTheirNeedsAndNoFarther`).
 
 ## Blocks
 
@@ -299,11 +313,24 @@ What the boundaries between lots do is then straightened where it is too small t
 corners that a straight edge between its ends stays within `Notch` of -- a step, a jag, a hook where a cut meets a
 street -- or that bays or bulges no wider than `Notch` (and no more than six notches square) is replaced by that edge,
 the same for both lots, so they still meet along it. One gains the land the other gives up, and a lot just wide enough
-does not give up land that would make it thin; a run that is straight to a centimetre is left alone. A boundary ends
+does not give up land that would make it thin: one less wide than `MinWidth` and the run's depth gives land up only to fold
+away a notch of its own -- a wall shorter than `Notch` that turns at both ends by 5 degrees or more, into the lot at one --
+and only where what the fold leaves it is still `MinWidth` wide, so a bulge at its wide end, or beside its narrowest, is
+folded; a square corner, a notch only of the lot beside it, it keeps
+(`DreamCity.Lots.Tidy.ALotGivesUpABulgeWhenWhatIsLeftIsWideEnough`). A run that is straight to a centimetre is left alone. A boundary ends
 at every corner where a third lot, a street or open ground meets it, and those corners never move; nor does an edge
 along a street, a shore or a boundary, nor one along open public ground or land kept clear, nor a flag lot or any
 boundary it has. An edge of a lot against open ground only gives land up, never takes it. Last, a
-corner sharper than `MinCorner` has its tip cut off across, about 2 m wide, and the land goes to open ground. The tidying
+corner sharper than `MinCorner` has its tip cut off across, about 2 m wide, and the land goes to open ground -- save a
+spike too short for that, cut off whole to the corners beside its tip, that runs in between other lots, a lot across every
+edge of it and a street reached at its point alone: that is the land between them, and it joins the lot sharing the most of
+it, half a metre at least, where that lot keeps a shape a building fits -- no less of its convex hull than a scrap's lot
+keeps, no corner sharper than `MinCorner`, no notch it did not have -- so two neighbours share the wall between them rather
+than each build one beside a sliver no one holds
+(`DreamCity.Lots.Tidy.ATipCutOffBetweenTwoLotsGoesToTheOneSharingTheMostOfIt`); where a tip was cut, the boundaries are
+straightened once more, for the cut meets the edges either side a reach along them, and what
+it leaves of one another lot shares can be a wall too short to mean anything that turns at once where the boundary runs on
+(`DreamCityLotTidy::Tidy`; `DreamCity.Lots.Tidy.TheStepACutAcrossATipLeavesIsFoldedAway`). The tidying
 never moves two lots apart or over each other, and a block of plain rectangular lots has nothing for it to do.
 
 Identities are not touched. A lot a sliver joins keeps its identity, and so does a lot whose boundaries are

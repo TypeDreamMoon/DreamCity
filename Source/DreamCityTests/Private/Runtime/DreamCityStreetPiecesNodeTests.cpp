@@ -2,8 +2,10 @@
 
 // The City Street Pieces node gives what the street profiles placed along a city's roads as the points Expand Building
 // gives a lot's pieces as: every piece, where the bake put it, with its mesh, materials, identity and road; and those in a
-// cell of the world, the same pieces the bake and a city grown at run time put in that cell.
+// cell of the world, the same pieces the bake and a city grown at run time put in that cell. City Surfaces gives the
+// streets and the ground, what is solid apart from the paint.
 
+#include "Algo/AllOf.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGDynamicMeshData.h"
 #include "DreamCityCitySurfaces.h"
@@ -12,6 +14,7 @@
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityPCGElementRunner.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "Materials/MaterialInterface.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Misc/AutomationTest.h"
@@ -191,24 +194,37 @@ bool FDreamCitySurfacesNodeTest::RunTest(const FString& Parameters)
 		Sections += Surface.Kind != EDreamCitySurfaceKind::Building ? 1 : 0;
 	}
 
-	// Every surface but the buildings', as one dynamic mesh.
+	// Every surface but the buildings': what is solid as one dynamic mesh, the paint -- decals -- as another.
 	const TStrongObjectPtr<UDreamCitySurfacesSettings> Settings(NewObject<UDreamCitySurfacesSettings>());
 	Settings->City = Data.Get();
 	Settings->bInBounds = false;
 	Settings->bSynchronousLoad = true;
 	const FPCGElementRun Run = RunPCGElement(Settings.Get(), FPCGDataCollection());
-	const TArray<FPCGTaggedData> Outputs = Run.Output.GetInputsByPin(UDreamCitySurfacesSettings::SurfacesPin);
-	if (!TestTrue(TEXT("the node ran"), Run.bCompleted) || !TestEqual(TEXT("one dynamic mesh"), Outputs.Num(), 1))
+	const TArray<FPCGTaggedData> Solid = Run.Output.GetInputsByPin(UDreamCitySurfacesSettings::SurfacesPin);
+	const TArray<FPCGTaggedData> Decals = Run.Output.GetInputsByPin(UDreamCitySurfacesSettings::DecalsPin);
+	if (!TestTrue(TEXT("the node ran"), Run.bCompleted) || !TestEqual(TEXT("one dynamic mesh of what is solid"), Solid.Num(), 1)
+		|| !TestEqual(TEXT("and one of the paint"), Decals.Num(), 1))
 	{
 		return false;
 	}
-	const UPCGDynamicMeshData* Mesh = Cast<UPCGDynamicMeshData>(Outputs[0].Data);
-	if (!TestNotNull(TEXT("a dynamic mesh"), Mesh))
+	const UPCGDynamicMeshData* Mesh = Cast<UPCGDynamicMeshData>(Solid[0].Data);
+	const UPCGDynamicMeshData* Paint = Cast<UPCGDynamicMeshData>(Decals[0].Data);
+	if (!TestNotNull(TEXT("a dynamic mesh"), Mesh) || !TestNotNull(TEXT("and another"), Paint))
 	{
 		return false;
 	}
-	TestEqual(TEXT("every triangle of the streets and ground"), Mesh->GetDynamicMesh()->GetMeshRef().TriangleCount(), Streets);
-	TestEqual(TEXT("a material for each surface"), Mesh->GetMaterials().Num(), Sections);
+	const auto AreDecals = [](const UPCGDynamicMeshData& Each, const bool bDecals)
+	{
+		return !Each.GetMaterials().IsEmpty() && Algo::AllOf(Each.GetMaterials(), [bDecals](const TObjectPtr<UMaterialInterface>& Material)
+		{
+			return (Material && Material->IsDeferredDecal()) == bDecals;
+		});
+	};
+	TestTrue(TEXT("no decal among what is solid"), AreDecals(*Mesh, false));
+	TestTrue(TEXT("nothing but decals among the paint"), AreDecals(*Paint, true));
+	TestEqual(TEXT("every triangle of the streets and ground, between them"),
+		Mesh->GetDynamicMesh()->GetMeshRef().TriangleCount() + Paint->GetDynamicMesh()->GetMeshRef().TriangleCount(), Streets);
+	TestEqual(TEXT("a material for each surface, between them"), Mesh->GetMaterials().Num() + Paint->GetMaterials().Num(), Sections);
 
 	// In a box: the triangles whose middles lie in it, and no other.
 	const FBox Box(FVector(0.0, 0.0, -1e5), FVector(6000.0, 7500.0, 1e5));

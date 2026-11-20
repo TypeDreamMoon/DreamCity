@@ -10,12 +10,14 @@
 #include "PCGElement.h"
 #include "PCGGraphExecutionStateInterface.h"
 #include "PCGModule.h"
+#include "PCGNode.h"
 #include "PCGPin.h"
 #include "UDynamicMesh.h"
 
 #define LOCTEXT_NAMESPACE "DreamCityCitySurfaces"
 
 const FName UDreamCitySurfacesSettings::SurfacesPin = TEXT("Surfaces");
+const FName UDreamCitySurfacesSettings::DecalsPin = TEXT("Decals");
 
 namespace DreamCityCitySurfacesPrivate
 {
@@ -23,11 +25,17 @@ namespace DreamCityCitySurfacesPrivate
 	{
 		bool bHasCity = false;
 
+		/** Whether the node's Decals pin leads anywhere: true where there is no node to ask, as when it runs alone. */
+		bool bDecalsWired = true;
+
 		/** The surfaces taken, owned by the context: no pointers into the mutable asset. */
 		TArray<FDreamCitySurfaceMesh> Surfaces;
 
 		/** Each surface's material, loaded on the game thread; none where it names none, or one not there. */
 		TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+		/** Whether each surface's material is a decal's, asked on the game thread. */
+		TArray<bool> Decals;
 
 		virtual void AddExtraStructReferencedObjects(FReferenceCollector& Collector) override
 		{
@@ -60,12 +68,16 @@ namespace DreamCityCitySurfacesPrivate
 					Bounds = Context->ExecutionSource->GetExecutionState().GetBounds();
 				}
 				Context->Surfaces = DreamCity::SurfacesInBounds(City->Surfaces, Bounds, [](const EDreamCitySurfaceKind Kind) { return Kind == EDreamCitySurfaceKind::Building; });
+				TArray<UMaterialInterface*> Loaded;
 				for (const FDreamCitySurfaceMesh& Surface : Context->Surfaces)
 				{
 					const FString Path = DreamCity::SurfaceMaterialPath(Surface);
-					Context->Materials.Add(Path.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet));
+					Loaded.Add(Path.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet));
 				}
+				Context->Decals = DreamCityDrawing::DecalsAmong(Loaded);
+				Context->Materials.Append(Loaded);
 			}
+			Context->bDecalsWired = !Context->Node || Context->Node->IsOutputPinConnected(UDreamCitySurfacesSettings::DecalsPin);
 			return true;
 		}
 
@@ -82,16 +94,32 @@ namespace DreamCityCitySurfacesPrivate
 			{
 				return true;
 			}
-			UPCGDynamicMeshData* Mesh = FPCGContext::NewObject_AnyThread<UPCGDynamicMeshData>(Context);
 			TArray<UMaterialInterface*> Materials;
 			for (const TObjectPtr<UMaterialInterface>& Material : Context->Materials)
 			{
 				Materials.Add(Material.Get());
 			}
-			Mesh->Initialize(DreamCityDrawing::MeshOf(Context->Surfaces), Materials);
-			FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
-			Output.Data = Mesh;
-			Output.Pin = UDreamCitySurfacesSettings::SurfacesPin;
+			// What is solid on one pin, the decals -- the streets' paint -- on the other, to be drawn as decals are.
+			DreamCityDrawing::FDrawnSurfaces Drawn = DreamCityDrawing::SplitDecals(DreamCityDrawing::MeshOf(Context->Surfaces), Materials, Context->Decals);
+			const auto Emit = [Context](UE::Geometry::FDynamicMesh3&& Half, const TArray<UMaterialInterface*>& Slots, const FName Pin)
+			{
+				if (Half.TriangleCount() == 0)
+				{
+					return;
+				}
+				UPCGDynamicMeshData* Mesh = FPCGContext::NewObject_AnyThread<UPCGDynamicMeshData>(Context);
+				Mesh->Initialize(MoveTemp(Half), Slots);
+				FPCGTaggedData& Output = Context->OutputData.TaggedData.Emplace_GetRef();
+				Output.Data = Mesh;
+				Output.Pin = Pin;
+			};
+			const bool bDecals = Drawn.Decals.TriangleCount() > 0;
+			Emit(MoveTemp(Drawn.Solid), Drawn.SolidMaterials, UDreamCitySurfacesSettings::SurfacesPin);
+			Emit(MoveTemp(Drawn.Decals), Drawn.DecalMaterials, UDreamCitySurfacesSettings::DecalsPin);
+			if (bDecals && !Context->bDecalsWired)
+			{
+				PCGE_LOG(Warning, GraphAndLog, LOCTEXT("DecalsNotWired", "The city's paint is on the Decals pin, which leads nowhere: nothing draws it. Wire it to Spawn Decals."));
+			}
 			return true;
 		}
 
@@ -180,7 +208,7 @@ FText UDreamCitySurfacesSettings::GetDefaultNodeTitle() const
 
 FText UDreamCitySurfacesSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("NodeTooltip", "A Dream City's streets and ground out of its asset -- every surface the bake drew but the buildings' -- those in the bounds the graph runs in, as a dynamic mesh for Spawn Dynamic Mesh to draw.");
+	return LOCTEXT("NodeTooltip", "A Dream City's streets and ground out of its asset -- every surface the bake drew but the buildings' -- those in the bounds the graph runs in: what is solid on Surfaces, as a dynamic mesh for Spawn Dynamic Mesh to draw; the streets' paint on Decals, for Spawn Decals.");
 }
 #endif
 
@@ -193,6 +221,7 @@ TArray<FPCGPinProperties> UDreamCitySurfacesSettings::OutputPinProperties() cons
 {
 	TArray<FPCGPinProperties> Pins;
 	Pins.Emplace(SurfacesPin, EPCGDataType::DynamicMesh);
+	Pins.Emplace(DecalsPin, EPCGDataType::DynamicMesh);
 	return Pins;
 }
 

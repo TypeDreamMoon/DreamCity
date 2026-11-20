@@ -304,6 +304,37 @@ drawn over the level in its layers' colours, seen through what stands on it, the
 drawn as a preview whose `.dct` reads the paint follows each dab as the stroke is made; a city baked into cells is
 baked again when the stroke ends.
 
+### Moving a city's roads
+
+The **Dream City Roads** editor mode moves a city's roads by hand and writes what moved into its `.dct` (`Overrides.md`, Roads
+moved in the text): the city chosen in the mode, else the one selected, else the first in the level. While it is on, the roads
+within 500 m of the view are drawn over the streets -- a fill's dark slate, pale grey where the view is unlit, those a hand
+moved amber, those the text draws blue, the road picked twice as wide -- as many pixels wide however near or far the view,
+and their junctions are handles,
+drawn over the roads' lines: a click on a junction, or a point or a + of the road picked, or a few pixels from one, takes it
+rather than the road through it. What a click finds is drawn again in each viewport whenever the handles change -- a road
+picked, a handle let go of, the text written, the city made again -- not only when its view moves, so a + just come or a
+junction put back is found where it now is
+(`DreamCity.Editor.RoadEdits.WhatAClickFindsIsDrawnAgainWheneverTheHandlesChangeNotOnlyWhenTheViewMoves`).
+Drag a junction to move it: one where only roads the text draws meet moves in both their lines, a point added where none
+stands. Click a road to pick it, then drag one of its points, or a green one between two, to bend it there -- a road the text
+draws, to move a point of its line or add one; a road a fill laid has a green one halfway along each stretch of it 4 m long or
+more, or halfway between two junctions where it has none. A drag is more than 3 pixels either way from where the button went
+down, measured where it is let go too, so a short or quick one that brought the editor no move of the mouse still moves it, to
+where it was let go; nearer is a click, and the panel says so and that nothing was written
+(`DreamCity.Editor.RoadEdits.APressLetGoMoreThanThreePixelsAwayIsADragAndOneNearerSaysItWroteNothing`). A city made by a DreamCity that kept no record of the roads its fills
+laid is made again when the mode first reads it, saying so: until then none of them can be bent or taken out. A click that finds no handle picks nothing the city made, its cells' and lots'
+actors; the city itself and the rest of the level are picked as ever. Delete takes the point picked out, or the road picked
+where a fill laid it; **Draw a Lane** lays a small road point by point, Enter to end it, of the class the panel names -- the
+city's Local unless another is chosen, else its narrowest. The
+panel lists the city's edits, each with what its last compile said of it -- applied, following another, left out, meeting
+nothing -- to go to or take out, and takes out at once those that meet nothing. Each change is one step to undo, the file
+written and the city made again. A file written elsewhere since the city was last made from it is not written: the change
+was worked out on the city as made, not on that text's, so the mode says so, makes the city again from the file and reads it
+again, and the change is made anew on what comes out. A file written elsewhere since the mode read it is likewise read again
+rather than written over, and an undo does not write over it either. Nothing is kept in the level
+(`DreamCity.Editor.RoadEdits.*`).
+
 ### Drawing a city's roads as splines
 
 A city whose roads its `.dct` writes out point by point, `Name = line(...)`, has them drawn as Dream City splines in its map
@@ -417,3 +448,8 @@ including an incomplete automation run or a nonzero editor exit, or if a golden 
 under `Tests` that nobody reviewed. The grammar goldens (`Tests/Grammar`) include `Operators.dcg`, which uses every
 operator, rule tail, terminal, mesh fit and fit-string element the language has; the test that expands it fails when
 one is added that it does not use.
+
+## Packaging
+
+A city in a packaged game -- the cities to compile for it, the package, a smoke run and what can go wrong on the way
+-- is in `Tools/TestHost/README.md`, A packaged game.

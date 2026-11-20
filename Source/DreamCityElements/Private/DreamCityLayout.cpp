@@ -34,10 +34,12 @@ namespace DreamCityLayoutPrivate
 	}
 
 	/**
-	 * Merges the junctions too near each other to be shaped apart, and runs the angle steps again where that merged any; finds
-	 * the blocks; and shapes the streets. Returns how many identities the layout had before the blocks' were added.
+	 * Merges the junctions too near each other to be shaped apart, and runs the angle steps again where that merged any; moves
+	 * the junctions a hand moved that were not moved before the pipeline ran -- those merged among them -- EditsDone keeping
+	 * which were, and what that says kept in EditsSaid; finds the blocks; and shapes the streets. Returns how many identities
+	 * the layout had before the blocks' were added.
 	 */
-	int32 MergeAndShape(const FDreamCityLayoutInput& Input, FDreamCityLayout& Layout)
+	int32 MergeAndShape(const FDreamCityLayoutInput& Input, FDreamCityLayout& Layout, TSet<FDreamCityId>& EditsDone, TArray<FDreamCityDiagnostic>& EditsSaid)
 	{
 		if (Input.bShapeStreets && Input.bMergeJunctions)
 		{
@@ -81,6 +83,9 @@ namespace DreamCityLayoutPrivate
 			}
 		}
 
+		// The junctions a hand moved that the network held only once merged; and what was moved of none it holds, said.
+		DreamCity::RoadEdits::MoveJunctions(Layout.Network, Input.Edits, EditsDone, /*bLast=*/true, &EditsSaid);
+
 		const int32 IdentitiesBeforeBlocks = Layout.Identities.Num();
 		FDreamCityBlocksResult Blocks = DreamCity::FindBlocks(Layout.Network, Input.bRecordRecipes);
 		Layout.Blocks = MoveTemp(Blocks.Blocks);
@@ -114,6 +119,12 @@ namespace DreamCityLayoutPrivate
 			return false;
 		}
 
+		// The junctions a hand moved, before the pipeline refines what the fills laid round them; the roads at each are held. What
+		// moving them says is said once all is done: a round laid out again says again what it said.
+		TSet<FDreamCityId> EditsDone;
+		TArray<FDreamCityDiagnostic> EditsSaid;
+		DreamCity::RoadEdits::MoveJunctions(Layout.Network, Input.Edits, EditsDone, /*bLast=*/false, &EditsSaid);
+
 		// The pipeline's refinements; what they leave out is no longer part of the city.
 		if (!Input.Pipeline.Steps.IsEmpty())
 		{
@@ -136,7 +147,7 @@ namespace DreamCityLayoutPrivate
 		for (int32 Round = 1;; ++Round)
 		{
 			const int32 DiagnosticsBefore = Layout.Diagnostics.Num();
-			const int32 IdentitiesBeforeBlocks = DreamCityLayoutPrivate::MergeAndShape(Input, Layout);
+			const int32 IdentitiesBeforeBlocks = DreamCityLayoutPrivate::MergeAndShape(Input, Layout, EditsDone, EditsSaid);
 			const bool bRoom = Room && Input.bShapeStreets && Round < MaxRounds;
 			const TArray<int32> Overlapping = bRoom ? DreamCity::OverlapsToPart(Layout.Network, Input.Streets, Layout.Streets, Room->Slack) : TArray<int32>();
 			if (Overlapping.IsEmpty())
@@ -163,6 +174,7 @@ namespace DreamCityLayoutPrivate
 		{
 			DreamCity::SayRoadsLyingOnEachOther(Layout.Network, Layout.Streets, Layout.Diagnostics);
 		}
+		Layout.Diagnostics.Append(MoveTemp(EditsSaid));
 		return true;
 	}
 }

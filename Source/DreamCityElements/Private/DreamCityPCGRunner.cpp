@@ -125,7 +125,7 @@ void FDreamCityPCGRunner::CreateExecutionSource(const EWorldSource InSource)
 	Component.Reset(Created);
 }
 
-FDreamCityPCGRun FDreamCityPCGRunner::Run(UPCGSettings* Settings, const FPCGDataCollection& Inputs, const double TimeoutSeconds)
+FDreamCityPCGRun FDreamCityPCGRunner::Run(UPCGSettings* Settings, const FPCGDataCollection& Inputs, const double TimeoutSeconds, const UPCGNode* Node)
 {
 	check(IsInGameThread());
 	check(Settings);
@@ -135,7 +135,7 @@ FDreamCityPCGRun FDreamCityPCGRunner::Run(UPCGSettings* Settings, const FPCGData
 	AddInput(InputData, TEXT("Settings"), Settings);
 
 	const FPCGElementPtr Element = Settings->GetElement();
-	FPCGContext* Context = Element->Initialize(FPCGInitializeElementParams(&InputData, Component.Get(), nullptr));
+	FPCGContext* Context = Element->Initialize(FPCGInitializeElementParams(&InputData, Component.Get(), Node));
 	check(Context);
 	// Contexts that own a handle (every PCGEx context does) must go through Release, not delete.
 	ON_SCOPE_EXIT

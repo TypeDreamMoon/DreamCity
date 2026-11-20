@@ -51,8 +51,10 @@ was a schema (data version 28 and older) whose fingerprint does not match reads 
 
 The asset also keeps the meshes and materials drawing may load as soft references in `RuntimeAssets`, outside the
 bulk data. Cooking follows those references even when the level has no baked cell actors: kit alternatives, palettes,
-overrides, street pieces, polygon materials and the fallback box and material are included. A bake refreshes the list;
-loading or saving an older city rebuilds it from the data it already holds.
+overrides, street pieces, polygon materials and the fallback box and material are included; and, for a city with trees
+or maps of where its ground's fallen leaves lie, what its leaves are drawn with -- the falling, stirred and whirled leaves'
+Niagara systems and the leaf's material -- which the city actor's leaves component names only in code, where no level
+saves it. A bake refreshes the list; loading or saving an older city rebuilds it from the data it already holds.
 
 `DreamCity::GrowBuilding(Lot, Expansion)` (`DreamCityBuildings.h`) expands one lot with the grammar it names and that
 grammar's kit and places its pieces with `DreamCity::PlacePiece`: the mesh given by hand, else the slot's, else the
@@ -125,11 +127,19 @@ asset does not keep, so there is nothing for a graph to grow them from but what 
 
 **City Surfaces** (`UDreamCitySurfacesSettings`) gives the streets and the ground -- every surface of the asset but the
 buildings', which Expand Building gives: carriageways, sidewalks, the ground, markings, decks and tunnels, what the street
-profiles made of triangles -- as one dynamic mesh, a section per surface in the material the bake drew it in: the
-triangles whose middles lie in the bounds the graph runs in, as City Street Pieces counts its pieces, or every one with
-`bInBounds` off (`DreamCity::SurfacesInBounds`). Its materials are loaded when it prepares. So a graph can draw a whole city
-from its asset -- City Surfaces, City Lots and Expand Building, City Street Pieces -- with a Static Mesh Spawner and Spawn
-Dynamic Mesh.
+profiles made of triangles -- a section per surface in the material the bake drew it in: the triangles whose middles lie
+in the bounds the graph runs in, as City Street Pieces counts its pieces, or every one with `bInBounds` off
+(`DreamCity::SurfacesInBounds`). On `Surfaces`, what is solid, as one dynamic mesh for Spawn Dynamic Mesh; on `Decals`, the
+surfaces whose material is a decal -- the streets' paint -- as another, for **Spawn Decals** (`UDreamCitySpawnDecalsSettings`)
+to draw as the bake and the preview draw them ([Roads.md](Roads.md#paint----dreamcityroadpaint)): a dynamic mesh component
+on the target actor, the one the graph runs for unless told, that nothing collides with, that casts no shadow and that
+neither ray tracing nor distance fields know; the PCG component keeps it, and takes it away when it generates again. Spawn
+Dynamic Mesh would draw the paint casting shadows and met by traced rays, and has nothing to say otherwise: with hardware
+ray-traced shadows, the paint would draw darker in the sun than the road beside it. A graph drawing `Surfaces` alone draws
+no paint; paint on a `Decals` pin that leads nowhere is said on the node and in the log
+(`DreamCity.Runtime.Expand.PaintOnADecalsPinThatLeadsNowhereIsSaid`). Its materials are loaded, and asked whether they are
+decals, when it prepares. So a graph can draw a whole city from its asset -- City Surfaces, City Lots and Expand Building,
+City Street Pieces -- with a Static Mesh Spawner, Spawn Dynamic Mesh and Spawn Decals.
 
 The plugin's content holds the three wired together, `/DreamCity/PCG/PCG_DreamCityBuildings`: a graph parameter `City`
 feeding City Lots, Expand Building and City Street Pieces, and a Static Mesh Spawner taking `DC/Mesh`, `DC/Material0` to
@@ -288,9 +298,14 @@ place; the library's `Boulevard` and `Street` mark each lamp's, 8.3 m up at its 
 light over a shop's front the same way, and the bake keeps it on its lot: the library's towers over each shop front onto a
 street, its machiya under the eaves over each way in, its medieval houses over each shop; a light open ground marks -- a
 square's column -- the bake keeps on no lot, a street light. While it is dark the component
-stands a light of its own at each of the `MaxLights` lights nearest the view (48, up to 256), within `Reach` (150 m),
+stands a light of its own at each of the `MaxLights` lights nearest the view (256, up to 1024), within `Reach` (500 m),
 moved every `Interval` (a quarter of a second) as the view moves (`DreamCity::Night::Nearest`): as many of the shops' as
-the city says (`ShopLights`, below), nearest first, and the street lights' the rest. Those before the view come first,
+the city says (`ShopLights`, below), nearest first, and the street lights' the rest. How near is measured across the
+ground, so a view high over the city is as near its lamps as one on its streets
+(`DreamCity.Night.Light.AViewHighOverTheStreetReachesItsLampsAsOneOnItDoes`); by default every lamp of a town of a few
+hundred, some 300 m across, has a light from anywhere over it, and a city of thousands its nearest 256
+(`DreamCity.Night.Light.ByDefaultATownOfAFewHundredLampsIsLitWholeFromOverIt`). Lit so, towns of 90 and 150 lamps cost the
+GPU at most about half a millisecond more than 48 lights within 150 m did, without MegaLights. Those before the view come first,
 with those no more than 10 m behind it, whose pools still reach before it; those farther behind only while there are
 lights to spare. In a game the view is the first player's camera, looking the way it looks; in the editor, where the last
 view was drawn from, every way alike (`DreamCity.Night.Light.TheLightsBeforeTheViewAreLitFirst`). They are spot lights,
@@ -300,7 +315,58 @@ lamps are darker (`DreamCity.Night.Light.EachLightShinesStraightDownInItsCone`).
 candelas) times `Night`, `Radius` far (26 m), the `ShadowedLights` nearest of them casting shadows (none unless asked:
 each costs a shadow of its own); a shop's warmer, `ShopIntensity` (1500 candelas), `ShopRadius` far (10 m), casting none.
 What a cone sends out is `DreamCity::Night::SpotFlux` (`Environment.md`, How much light, and whose). The rest of the lamps
-are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareTheBudget`).
+are lit by their lenses alone (`DreamCity.Night.Light.TheNearestShopLightsShareTheBudget`). To weigh what the lights cost,
+the console's `DreamCity.NightLight.MaxLights` (up to 4096), `.Reach` (cm) and `.Shadowed`, 0 or more, stand over every
+city's `MaxLights`, `Reach` and `ShadowedLights`, and -1 gives each its own again; `DreamCity.NightLight.Report` logs, of
+each city, how many street lights and shops' fronts it marks, how many lights stand now, how many of them over the shops'
+fronts and how many casting shadows, how many of the street lights and of the shops' fronts within reach it leaves dark
+-- the street lights' by `MaxLights`, the shops' by the city's `ShopLights` too -- and by what
+(`DreamCity.Night.Light.TheConsoleSaysHowManyShineHowFarAndHowManyCastShadows`).
+
+**A light that says how it shines.** A `point("light")` may say how its light shines (`Grammar.md`, Lights): down in a cone
+of its own, `Cone`, or all round, `Shine = Round`; as far as `Reach`; `Bright` as bright as the night's street light -- or
+shop's light -- times the city's `Lamps` or `Shops`; from a source `Source` round. The bake keeps it with the light
+(`FDreamCityPoint::Light`), and the component stands such a light at it: a spot in its own cone, as far and as bright as it
+said, or, shining Round, a point light, no spot, lighting all round it -- the ground, the walls and the trees -- out to its
+reach; what it did not say as the night says. A light that said nothing shines as above, to the bit, as every light did
+before lights could say how they shine; a city baked before then has none that said anything
+(`DreamCity.Night.Light.EachLampShinesAsItsPointSaid`). Both kinds share the budget: the `MaxLights` nearest the view, the
+shops' as many as `ShopLights`, whichever way each shines, the nearest street lights casting shadows as many as
+`ShadowedLights` -- with MegaLights every one. A lamp keeps its light while it is lit, and a light let go of goes to a lamp
+of its kind: the component keeps its spots and its lights all round apart, a light never turning from one into the other
+(`LampLightAtStreetLight`, `LampLightAtShopLight` the light at a lamp of either kind; `LightAtStreetLight` and
+`LightAtShopLight` a spot's alone). With MegaLights a light all round costs about what a spot does, its shadow traced as a
+spot's is; without them, a light all round casting a shadow costs more than a spot -- six faces to a spot's one -- which is
+why only the nearest cast shadows.
+
+A lamp keeps the light it has for as long as it is among those lit: as the view moves only the lamps coming in and going out
+of the lit take or let go of a light, the light let go of the next to come in, and no light moves from one lamp to another
+while both are lit (`DreamCity.Night.Light.EachLampKeepsItsLightWhileItIsLit`). MegaLights, which carry what each light lit
+from frame to frame, would take a light moving between lamps for one going out and another coming on, a smear.
+
+**With MegaLights** (`bMegaLights`, on by default). Where the renderer can light with them, the component turns the world's
+MegaLights on itself, whatever the project says -- a post-process of its own, unbound and below every other -- and lights
+up to `MegaLightsMaxLights` (1024, up to 4096) instead of
+`MaxLights`, every street lamp's light casting a traced shadow and a shop's none
+(`DreamCity.Night.Light.WithMegaLightsEveryStreetLightCastsAShadow`). MegaLights cost the GPU much the same however many
+lights there are, and a shadow on top almost nothing: in the plugin's Night city and the A+D blocks, every lamp lit cost
+0.33 to 0.47 ms with them and their shadows some 0.04 ms more, where every lamp casting a traced shadow without them cost
+several milliseconds. What the lights cost the game thread still grows with them. Whether the renderer can is asked as it
+asks itself for a view (`DreamCity::Night::CanUseMegaLights`; `MegaLights::IsEnabled`, `MegaLights.cpp`): MegaLights allowed
+(`r.MegaLights.Allowed`) and its shaders made for the platform, and rays to trace -- hardware ray tracing with MegaLights
+tracing by it, or the project's distance fields with `r.MegaLights.SoftwareRayTracing.Allow`; where it cannot, the lamps
+are lit as they are without, and the report says MegaLights are unavailable. The console's `DreamCity.NightLight.MegaLights`,
+0 or 1, stands over every city's `bMegaLights`, and `.MegaLightsSupported`, 0 or 1, over what the renderer says of itself;
+the report says whether each city's lamps are lit with them.
+
+**The level's own volumes have their say.** A level's post-process volume that turns MegaLights off where the view is has
+its way, and DreamCity follows it: where it would light every lamp with them, the city lights them as without --
+`MaxLights`, `ShadowedLights` -- and takes away its own post-process, so a level that turns MegaLights off pays nothing for
+lamps lit and shadowed as if they were on. It is asked as the renderer heeds the volumes for a view there, each time the
+lights are moved (`DoPostProcessVolume`, `World.cpp`): in the order they are blended, lowest priority first, every enabled
+one that sets MegaLights -- unbound, by its blend weight; bound, where the view is within it or its blend radius -- says
+over the one before, and the last has its way. The report names the volume, `MegaLights off by the level's <actor>.<volume>`
+(`DreamCity.Night.Light.TheLevelsOwnVolumeTurningMegaLightsOffHasItsWay`).
 
 How brightly the city gives light at night is its own: in its `.dct`, `Night = night(Shops = 1, Windows = 1, Lamps = 1,
 ShopLights = 8)` -- what it does not say as here -- kept by the bake (`UDreamCityData::NightLight`, `FDreamCityNightLight`,

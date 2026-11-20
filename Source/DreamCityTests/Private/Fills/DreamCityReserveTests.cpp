@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Reserving blocks: the one castle goes to the best block and a tie to the smaller identity; shares come out at
-// their share of the district; taking a block away moves only the cut-off; area limits hold; the seed decides.
+// their share of the district; taking a block away moves only the cut-off; area limits hold; the seed decides; a block
+// too big for a share is passed over, and a share of something has a block, the smallest, where each is too big.
 
 #include "DreamCityReserve.h"
 #include <limits>
@@ -112,6 +113,52 @@ bool FDreamCityReserveShareTest::RunTest(const FString& Parameters)
 		bSmall &= Limited[Index] != FName(TEXT("Temple"));
 	}
 	TestTrue(TEXT("no temple on a big block"), bSmall);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityReserveOvershootTest, "DreamCity.Reserve.AShareOfSomethingHasABlockThoughTheFirstDrawnCarriesItPast",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityReserveOvershootTest::RunTest(const FString& Parameters)
+{
+	// One block: 8% of the district is less than half of it, so the block carries the share further past than it was short --
+	// yet a share of something has it; a share of nothing, not.
+	const TArray<FDreamCityReserveCandidate> One = EqualBlocks(1);
+	TestEqual(TEXT("one block and 8%: a plaza"), ReserveBlocks(One, { Share(TEXT("Plaza"), 0.08) }, 1337)[0], FName(TEXT("Plaza")));
+	TestEqual(TEXT("one block and nothing: none"), ReserveBlocks(One, { Share(TEXT("Plaza"), 0.0) }, 1337)[0], FName());
+
+	// Three blocks of five hectares and three of one: 8% of eighteen is a small one and no more. Whichever is drawn first, a big
+	// one is passed over, not stopped at: one small block, every seed.
+	TArray<FDreamCityReserveCandidate> Mixed = EqualBlocks(6);
+	for (int32 Index = 0; Index < 3; ++Index)
+	{
+		Mixed[Index].Area = 5e8;
+	}
+	// 13% is two small ones and no more: a big one drawn before the second is passed over, not stopped at.
+	for (const TPair<double, int32>& Asked : { TPair<double, int32>(0.08, 1), TPair<double, int32>(0.13, 2) })
+	{
+		int32 Wrong = 0;
+		for (uint64 Seed = 1; Seed <= 20; ++Seed)
+		{
+			const TArray<FName> Reserved = ReserveBlocks(Mixed, { Share(TEXT("Plaza"), Asked.Key) }, Seed);
+			int32 Big = 0;
+			int32 Small = 0;
+			for (int32 Index = 0; Index < Mixed.Num(); ++Index)
+			{
+				(Index < 3 ? Big : Small) += Reserved[Index] == FName(TEXT("Plaza")) ? 1 : 0;
+			}
+			Wrong += Big == 0 && Small == Asked.Value ? 0 : 1;
+		}
+		TestEqual(*FString::Printf(TEXT("%.0f%%: a big one passed over, %d small, every seed"), Asked.Key * 100.0, Asked.Value), Wrong, 0);
+	}
+
+	// Every block carrying it past: the one carrying it least far, the smallest.
+	TArray<FDreamCityReserveCandidate> Large = EqualBlocks(3);
+	Large[0].Area = 5e8;
+	Large[1].Area = 3e8;
+	Large[2].Area = 4e8;
+	const TArray<FName> Least = ReserveBlocks(Large, { Share(TEXT("Plaza"), 0.08) }, 1337);
+	TestTrue(TEXT("each too big: the smallest"), Least[1] == FName(TEXT("Plaza")) && Least[0].IsNone() && Least[2].IsNone());
 	return true;
 }
 

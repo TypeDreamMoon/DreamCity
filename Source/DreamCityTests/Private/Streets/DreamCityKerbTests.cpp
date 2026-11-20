@@ -10,6 +10,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
 #include "DreamCityStreetProfiles.h"
+#include "DreamCityWeather.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 #include "UObject/StrongObjectPtr.h"
@@ -223,6 +224,85 @@ bool FDreamCityKerbTooHighTest::RunTest(const FString& Parameters)
 	FDreamCityBuiltCity Built;
 	TestTrue(TEXT("a 40 cm kerb is refused"), Make(*this, TEXT("40cm"), City, Built, true));
 	TestTrue(TEXT("saying how high one may be"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Message.Contains(TEXT("from 0 to 30cm")); }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKerbGuttersTest, "DreamCity.Streets.Kerb.ACarriagewaySaysHowFarItsKerbsAre",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKerbGuttersTest::RunTest(const FString& Parameters)
+{
+	// A carriageway's second texture coordinates say how far each point is from the kerbs either side (DreamCity::KerbUV), for
+	// fallen leaves to gather along them alone: across a road, 0 from its own edge and the road's width from the other, so
+	// exact between them; a junction's face far from both.
+	FDreamCityCompiledCity City;
+	FDreamCityBuiltCity Built;
+	if (!Make(*this, TEXT(""), City, Built))
+	{
+		return false;
+	}
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	const FDreamCitySurfaceMesh* Carriageway = SurfaceOf(*Data, EDreamCitySurfaceKind::Carriageway);
+	if (!TestNotNull(TEXT("carriageways"), Carriageway))
+	{
+		return false;
+	}
+	if (!TestTrue(FString::Printf(TEXT("a pair for every vertex (%d channels, %d pairs, %d vertices)"), Carriageway->ExtraUVChannels, Carriageway->ExtraUVs.Num(), Carriageway->Positions.Num()),
+		Carriageway->ExtraUVChannels == 1 && Carriageway->ExtraUVs.Num() == Carriageway->Positions.Num()))
+	{
+		return false;
+	}
+	int32 Edges = 0;
+	int32 Far = 0;
+	bool bAllSay = true;
+	bool bWidths = true;
+	for (const FVector2f& Pair : Carriageway->ExtraUVs)
+	{
+		const float Distance = DreamCity::KerbUV::DistanceOf(Pair);
+		bAllSay &= Distance >= 0.0f;
+		Edges += Distance < 0.01f ? 1 : 0;
+		Far += Distance >= DreamCity::KerbUV::Far * 0.5f ? 1 : 0;
+		if (Distance < DreamCity::KerbUV::Far * 0.5f)
+		{
+			// Across a road the two together are its width.
+			const float Width = -Pair.X - 1.0f - Pair.Y - 1.0f;
+			bWidths &= Width > 200.0f && Width < 3000.0f;
+		}
+	}
+	TestTrue(TEXT("every vertex says how far its kerbs are"), bAllSay);
+	TestTrue(FString::Printf(TEXT("the roads' edges at 0 (%d)"), Edges), Edges > 8);
+	TestTrue(FString::Printf(TEXT("the junctions' faces far from any (%d)"), Far), Far > 0);
+	TestTrue(TEXT("across each road, the two together its width"), bWidths);
+
+	// A road's first point on its left edge: 0 from it, the road's width from its right.
+	const FDreamCityRoadStrip* Strip = nullptr;
+	for (const FDreamCityRoadSurface& Road : Built.Layout.Streets.Roads)
+	{
+		Strip = !Road.bFoot && Road.Carriageway.Left.Num() >= 2 && Road.Carriageway.LeftUV.Num() >= 2 ? &Road.Carriageway : Strip;
+	}
+	if (TestNotNull(TEXT("a road"), Strip))
+	{
+		const FVector3f Corner(Strip->Left[0]);
+		int32 Nearest = INDEX_NONE;
+		float Best = TNumericLimits<float>::Max();
+		for (int32 Vertex = 0; Vertex < Carriageway->Positions.Num(); ++Vertex)
+		{
+			const float Gap = FVector3f::DistSquared2D(Carriageway->Positions[Vertex], Corner);
+			if (Gap < Best && DreamCity::KerbUV::DistanceOf(Carriageway->ExtraUVs[Vertex]) < DreamCity::KerbUV::Far * 0.5f)
+			{
+				Best = Gap;
+				Nearest = Vertex;
+			}
+		}
+		const float Width = static_cast<float>(Strip->RightUV[0].Y - Strip->LeftUV[0].Y);
+		TestTrue(FString::Printf(TEXT("its left edge 0 from it and %.0f from its right"), Width), Nearest != INDEX_NONE && Best < 1.0f
+			&& FMath::IsNearlyEqual(-Carriageway->ExtraUVs[Nearest].X - 1.0f, 0.0f, 0.01f) && FMath::IsNearlyEqual(-Carriageway->ExtraUVs[Nearest].Y - 1.0f, Width, 0.5f));
+	}
+
+	// What says nothing of kerbs: a mesh's own second coordinates, 0 or above, or a cell's surface with none.
+	TestTrue(TEXT("a pair at or above 0 says nothing"), DreamCity::KerbUV::DistanceOf(FVector2f(0.0f, 0.0f)) < 0.0f && DreamCity::KerbUV::DistanceOf(FVector2f(0.3f, 0.7f)) < 0.0f);
+	TestEqual(TEXT("and one written says how far"), DreamCity::KerbUV::DistanceOf(DreamCity::KerbUV::Of(45.0, 600.0)), 45.0f, 0.001f);
 	return true;
 }
 

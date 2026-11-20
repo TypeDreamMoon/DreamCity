@@ -3,18 +3,24 @@
 #include "DreamCityNight.h"
 
 #include "Components/DirectionalLightComponent.h"
+#include "Components/PostProcessComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityLog.h"
 #include "Engine/DirectionalLight.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "GameFramework/PlayerController.h"
+#include "Interfaces/Interface_PostProcessVolume.h"
 #include "Kismet/KismetMaterialLibrary.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
+#include "RenderUtils.h"
+#include "RHIGlobals.h"
+#include "SceneManagement.h"
 
 namespace DreamCityNightPrivate
 {
@@ -30,6 +36,114 @@ namespace DreamCityNightPrivate
 		TEXT("A factor of each city's windows' light at night over its own: 0 for none."));
 	TAutoConsoleVariable<float> CVarLamps(TEXT("DreamCity.NightLight.Lamps"), 1.0f,
 		TEXT("A factor of each city's street lamps' light at night -- their lenses, columns and lights -- over its own: 0 for none."));
+
+	/** Over each city's own, to weigh what its lights cost: how many near the view shed light, how far from it, and how many
+	 *  of the street lights cast shadows; -1, as each city's night says. */
+	TAutoConsoleVariable<int32> CVarMaxLights(TEXT("DreamCity.NightLight.MaxLights"), -1,
+		TEXT("How many lights near the view shed light at once in every city, over its own MaxLights, up to 4096; -1, as each city's says."));
+	TAutoConsoleVariable<float> CVarReach(TEXT("DreamCity.NightLight.Reach"), -1.0f,
+		TEXT("How far from the view across the ground a street light sheds light in every city, cm, over its own Reach; -1, as each city's says."));
+	TAutoConsoleVariable<int32> CVarShadowed(TEXT("DreamCity.NightLight.Shadowed"), -1,
+		TEXT("How many of the street lights nearest the view cast shadows in every city, over its own ShadowedLights; -1, as each city's says."));
+
+	/** Over each city's own: whether its street lamps are lit with MegaLights; and whether the renderer can, over what it says. */
+	TAutoConsoleVariable<int32> CVarMegaLights(TEXT("DreamCity.NightLight.MegaLights"), -1,
+		TEXT("Whether every city lights its street lamps with MegaLights where the renderer can, over its own bMegaLights: 0 no, 1 yes; -1, as each city's says."));
+	TAutoConsoleVariable<int32> CVarMegaLightsSupported(TEXT("DreamCity.NightLight.MegaLightsSupported"), -1,
+		TEXT("Whether the renderer can light with MegaLights, over what it says of itself: 0 no, 1 yes; -1, as it says."));
+
+	/** What each city's night stands now, into the log. */
+	FAutoConsoleCommandWithWorld CommandReport(TEXT("DreamCity.NightLight.Report"),
+		TEXT("Says, of each city in the world, how many street lights and shops' fronts it marks, and how many lights stand now: how many over the shops' fronts, how many casting shadows, and how many within reach it leaves dark."),
+		FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+		{
+			if (World)
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("%s"), *DreamCity::Night::Report(*World));
+			}
+		}));
+
+	int32 MaxLightsOf(const UDreamCityNightComponent& Night, const bool bMegaLit)
+	{
+		const int32 Said = CVarMaxLights.GetValueOnGameThread();
+		return Said >= 0 ? FMath::Min(Said, 4096) : bMegaLit ? Night.MegaLightsMaxLights : Night.MaxLights;
+	}
+
+	bool MegaLightsAskedOf(const UDreamCityNightComponent& Night)
+	{
+		const int32 Said = CVarMegaLights.GetValueOnGameThread();
+		return Said >= 0 ? Said != 0 : Night.bMegaLights;
+	}
+
+	/**
+	 * Whether the level's own post-process volumes turn MegaLights off at View, as the renderer heeds them for a view there
+	 * (DoPostProcessVolume, Engine/Private/World.cpp:10697-10752; SET_PP(bMegaLights), Engine/Private/SceneView.cpp:1717):
+	 * in the order it blends them, lowest priority first, each enabled one that says -- an unbound one by its blend weight, a
+	 * bound one by that weighed down by how far View is from it within its blend radius, none beyond -- says over the one
+	 * before, and the last to say has its way; Ours left out. OutBy names that one, by its actor's name and its own.
+	 */
+	bool LevelTurnsOffMegaLights(UWorld& World, const FVector& View, const UPostProcessComponent* Ours, FString& OutBy)
+	{
+		const IInterface_PostProcessVolume* Own = Ours;
+		const IInterface_PostProcessVolume* Last = nullptr;
+		bool bOn = true;
+		for (IInterface_PostProcessVolume& Volume : World.GetPostProcessVolumeIterator())
+		{
+			const FPostProcessVolumeProperties Properties = Volume.GetProperties();
+			if (&Volume == Own || !Properties.bIsEnabled || !Properties.Settings || !Properties.Settings->bOverride_bMegaLights)
+			{
+				continue;
+			}
+			float Weight = FMath::Clamp(Properties.BlendWeight, 0.0f, 1.0f);
+			if (!Properties.bIsUnbound)
+			{
+				float Distance = 0.0f;
+				Volume.EncompassesPoint(View, 0.0f, &Distance);
+				if (Distance < 0.0f || Distance > Properties.BlendRadius)
+				{
+					Weight = 0.0f;
+				}
+				else if (Properties.BlendRadius >= 1.0f)
+				{
+					Weight *= 1.0f - Distance / Properties.BlendRadius;
+				}
+			}
+			if (Weight > 0.0f)
+			{
+				Last = &Volume;
+				bOn = Properties.Settings->bMegaLights;
+			}
+		}
+		if (!Last || bOn)
+		{
+			return false;
+		}
+		const UObject* Object = Cast<const UObject>(Last);
+		const UActorComponent* Component = Cast<UActorComponent>(Object);
+		const AActor* Actor = Component ? Component->GetOwner() : Cast<AActor>(Object);
+		OutBy = Actor && Component ? FString::Printf(TEXT("%s.%s"), *Actor->GetActorNameOrLabel(), *Component->GetName())
+			: Actor ? Actor->GetActorNameOrLabel() : GetNameSafe(Object);
+		return true;
+	}
+
+	/** A console variable's whole value, or Otherwise where there is none of the name. */
+	int32 ValueOf(const TCHAR* Name, const int32 Otherwise)
+	{
+		const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name);
+		return Variable ? Variable->GetInt() : Otherwise;
+	}
+
+	double ReachOf(const UDreamCityNightComponent& Night)
+	{
+		const float Said = CVarReach.GetValueOnGameThread();
+		return Said >= 0.0f ? Said : Night.Reach;
+	}
+
+	int32 ShadowedOf(const UDreamCityNightComponent& Night)
+	{
+		const int32 Said = CVarShadowed.GetValueOnGameThread();
+		return Said >= 0 ? Said : Night.ShadowedLights;
+	}
 
 	/** The share of a use's windows lit at each hour, 0 to 24, an hour apart: what the materials' code is written from too. */
 	constexpr float HomeShare[25] = { 0.30f, 0.18f, 0.11f, 0.08f, 0.07f, 0.09f, 0.20f, 0.35f, 0.20f, 0.10f, 0.08f, 0.08f, 0.10f, 0.08f, 0.08f, 0.10f,
@@ -261,7 +375,8 @@ namespace DreamCity::Night
 		return 2.0 * UE_DOUBLE_PI * ((1.0 - Inner) + (Inner - Outer) / 3.0) * Candelas;
 	}
 
-	TArray<int32> Nearest(const TConstArrayView<FVector> Points, const FVector& From, const int32 Count, const double Reach, const FVector& Facing, const double Behind)
+	TArray<int32> Nearest(const TConstArrayView<FVector> Points, const FVector& From, const int32 Count, const double Reach, const FVector& Facing, const double Behind,
+		int32* Within)
 	{
 		struct FNear
 		{
@@ -274,11 +389,16 @@ namespace DreamCity::Night
 		const FVector Along = Facing.GetSafeNormal();
 		for (int32 Index = 0; Index < Points.Num(); ++Index)
 		{
-			const double Distance = FVector::DistSquared(Points[Index], From);
+			// Across the ground: a view high over a street as near its lamps as one on it.
+			const double Distance = FVector::DistSquaredXY(Points[Index], From);
 			if (Distance <= ReachSquared)
 			{
 				Near.Add({ !Along.IsZero() && FVector::DotProduct(Points[Index] - From, Along) < -Behind, Distance, Index });
 			}
+		}
+		if (Within)
+		{
+			*Within = Near.Num();
 		}
 		Near.Sort([](const FNear& A, const FNear& B)
 		{
@@ -290,6 +410,55 @@ namespace DreamCity::Night
 			Out.Add(Near[Index].Index);
 		}
 		return Out;
+	}
+
+	FString Report(UWorld& World)
+	{
+		TArray<FString> Lines;
+		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
+		{
+			const UDreamCityNightComponent* Night = It->Night.Get();
+			if (!Night)
+			{
+				continue;
+			}
+			// Of those within reach, those no light stands at: left dark by MaxLights, and the shops' by the city's ShopLights.
+			const int32 StreetsStanding = Night->LightsShown() - Night->ShopLightsShown();
+			const bool bMegaLit = Night->MegaLightsLit() == EDreamCityMegaLights::On;
+			const EDreamCityMegaLights Lit = Night->MegaLightsLit();
+			const FString MegaLights = bMegaLit ? FString(TEXT("on")) : Lit == EDreamCityMegaLights::Unsupported ? FString(TEXT("unavailable"))
+				: Lit == EDreamCityMegaLights::Overruled ? FString::Printf(TEXT("off by the level's %s"), *Night->MegaLightsOverruledBy()) : FString(TEXT("off"));
+			Lines.Add(FString::Printf(TEXT("%s: %d street lights, %d shops' fronts; %d lights standing, %d of them over the shops' fronts, %d casting shadows; ")
+				TEXT("left dark within Reach, %d street lights and %d shops' fronts; MegaLights %s, MaxLights %d, Reach %.0f m across the ground, ShadowedLights %s"),
+				*It->GetName(), Night->StreetLights().Num(), Night->ShopLights().Num(), Night->LightsShown(), Night->ShopLightsShown(), Night->ShadowedLightsShown(),
+				Night->StreetLightsWithin() - StreetsStanding, Night->ShopLightsWithin() - Night->ShopLightsShown(), *MegaLights,
+				DreamCityNightPrivate::MaxLightsOf(*Night, bMegaLit), DreamCityNightPrivate::ReachOf(*Night) / 100.0,
+				bMegaLit && DreamCityNightPrivate::CVarShadowed.GetValueOnGameThread() < 0 ? TEXT("every street light") : *FString::FromInt(DreamCityNightPrivate::ShadowedOf(*Night))));
+		}
+		return Lines.IsEmpty() ? FString(TEXT("no city's night in the world")) : FString::Join(Lines, TEXT("\n"));
+	}
+
+	bool CanUseMegaLights()
+	{
+		using namespace DreamCityNightPrivate;
+		if (const int32 Said = CVarMegaLightsSupported.GetValueOnGameThread(); Said >= 0)
+		{
+			return Said != 0;
+		}
+		// Asked for: allowed, its shaders made for this platform (MegaLights::IsRequested, MegaLights.cpp:531-539).
+		if (ValueOf(TEXT("r.MegaLights.Allowed"), 1) == 0 || !ShouldCompileMegaLightsShaders(GMaxRHIShaderPlatform))
+		{
+			return false;
+		}
+		// Rays to trace, by hardware or through distance fields (MegaLights::HasRequiredTracingData, MegaLights.cpp:541-544;
+		// IsHardwareRayTracingSupported and IsSoftwareRayTracingSupported, MegaLightsRayTracing.cpp:361-382).
+		bool bHardware = false;
+#if RHI_RAYTRACING
+		bHardware = IsRayTracingEnabled() && ValueOf(TEXT("r.MegaLights.HardwareRayTracing"), 1) != 0
+			&& (GRHISupportsRayTracingShaders || (GRHISupportsInlineRayTracing && ValueOf(TEXT("r.MegaLights.HardwareRayTracing.Inline"), 1) != 0));
+#endif
+		const bool bSoftware = DoesProjectSupportDistanceFields() && ValueOf(TEXT("r.MegaLights.SoftwareRayTracing.Allow"), 0) != 0;
+		return bHardware || bSoftware;
 	}
 }
 
@@ -312,14 +481,19 @@ void UDreamCityNightComponent::ReadLights()
 	}
 	LightsOf = Data;
 	PointsRead = Points;
+	// The lamps are others: no light stands at one.
+	LetGo();
 	Lights.Reset();
 	ShopFronts.Reset();
+	LightLooks.Reset();
+	ShopLooks.Reset();
 	for (const FDreamCityPoint& Point : Data ? Data->Points : TArray<FDreamCityPoint>())
 	{
-		// A street profile's on no lot, a building's over its shop's front.
+		// A street profile's on no lot, a building's over its shop's front; each shining as its point said.
 		if (Point.HasTag(DreamCity::PointTags::Light))
 		{
 			(Point.Lot.IsValid() ? ShopFronts : Lights).Add(Point.Location);
+			(Point.Lot.IsValid() ? ShopLooks : LightLooks).Add(Point.Light);
 		}
 	}
 }
@@ -427,61 +601,138 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	const FTransform& CitySpace = GetOwner() ? GetOwner()->GetActorTransform() : FTransform::Identity;
 	TArray<int32> NearShops;
 	TArray<int32> Near;
-	if (Night > 0.01f && MaxLights > 0)
+	// With MegaLights where they are asked for and the renderer can: the world's turned on by a post-process of the city's own.
+	// Where the level's own turns them off at the view, the city follows it: lit as without, and no post-process of its own.
+	const bool bAsked = DreamCityNightPrivate::MegaLightsAskedOf(*this);
+	const bool bCan = bAsked && DreamCity::Night::CanUseMegaLights();
+	OverruledBy.Reset();
+	const bool bOverruled = bCan && World && DreamCityNightPrivate::LevelTurnsOffMegaLights(*World, View, MegaLightsVolume, OverruledBy);
+	const bool bMegaLit = bCan && !bOverruled;
+	MegaLit = bMegaLit ? EDreamCityMegaLights::On : bOverruled ? EDreamCityMegaLights::Overruled : bAsked ? EDreamCityMegaLights::Unsupported : EDreamCityMegaLights::Off;
+	if (bMegaLit && !MegaLightsVolume)
+	{
+		MegaLightsVolume = NewObject<UPostProcessComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
+		MegaLightsVolume->bUnbound = true;
+		// Below every other: a level's own volume that says otherwise has its way.
+		MegaLightsVolume->Priority = -TNumericLimits<float>::Max();
+		MegaLightsVolume->Settings.bOverride_bMegaLights = true;
+		MegaLightsVolume->Settings.bMegaLights = true;
+		MegaLightsVolume->SetupAttachment(this);
+		MegaLightsVolume->RegisterComponent();
+	}
+	else if (!bMegaLit && MegaLightsVolume)
+	{
+		MegaLightsVolume->DestroyComponent();
+		MegaLightsVolume = nullptr;
+	}
+	// As many, as far and as many shadowed as the console says over this night's own; with MegaLights every street light.
+	const int32 MaxNow = DreamCityNightPrivate::MaxLightsOf(*this, bMegaLit);
+	const double ReachNow = DreamCityNightPrivate::ReachOf(*this);
+	const int32 ShadowedNow = bMegaLit && DreamCityNightPrivate::CVarShadowed.GetValueOnGameThread() < 0 ? MAX_int32 : DreamCityNightPrivate::ShadowedOf(*this);
+	// And how many of each are within reach, to say how many are left dark.
+	int32 StreetsNear = 0;
+	int32 ShopsNear = 0;
+	if (Night > 0.01f)
 	{
 		constexpr double Behind = 1000.0;
 		const FVector From = CitySpace.InverseTransformPosition(View);
 		const FVector Along = CitySpace.InverseTransformVectorNoScale(Facing);
-		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxLights), Reach, Along, Behind);
-		Near = DreamCity::Night::Nearest(Lights, From, MaxLights - NearShops.Num(), Reach, Along, Behind);
+		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxNow), ReachNow, Along, Behind, &ShopsNear);
+		Near = DreamCity::Night::Nearest(Lights, From, MaxNow - NearShops.Num(), ReachNow, Along, Behind, &StreetsNear);
 	}
 	const int32 Standing = Near.Num() + NearShops.Num();
-	while (Pool.Num() < Standing)
+
+	// Each lamp lit keeps the light it has for as long as it is among those lit: a light moving from one lamp to another would
+	// pass for one going out and another coming on to what MegaLights carries from frame to frame, a smear. A lamp no longer
+	// lit lets its light go; one lit now takes one let go of, or a new one. A street light is known by its index, a shop's
+	// front by StreetLights' count and its.
+	const int32 ShopKeys = Lights.Num();
+	TMap<int32, int32> Wanted;
+	Wanted.Reserve(Standing);
+	for (int32 Rank = 0; Rank < Near.Num(); ++Rank)
 	{
-		USpotLightComponent* Light = NewObject<USpotLightComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
-		Light->SetMobility(EComponentMobility::Movable);
-		Light->SetCastShadows(false);
-		Light->SetIntensityUnits(ELightUnits::Candelas);
-		Light->SetupAttachment(this);
-		Light->RegisterComponent();
-		Pool.Add(Light);
+		Wanted.Add(Near[Rank], Rank);
 	}
-	for (int32 Index = 0; Index < Pool.Num(); ++Index)
+	for (int32 Rank = 0; Rank < NearShops.Num(); ++Rank)
 	{
-		USpotLightComponent* Light = Pool[Index];
-		const bool bStreet = Near.IsValidIndex(Index);
-		// Each straight down from its lamp, in its cone.
-		if (Index < Standing)
+		Wanted.Add(ShopKeys + NearShops[Rank], Near.Num() + Rank);
+	}
+	for (auto It = StandingAt.CreateIterator(); It; ++It)
+	{
+		if (!Wanted.Contains(It.Key()))
 		{
-			Light->SetWorldRotation(FRotator(-90.0, 0.0, 0.0));
-			Light->SetInnerConeAngle(InnerConeAngle);
-			Light->SetOuterConeAngle(OuterConeAngle);
+			UPointLightComponent* Light = Pool[It.Value()];
+			if (Light)
+			{
+				Light->SetVisibility(false);
+				Light->SetCastShadows(false);
+			}
+			(Light && !Light->IsA<USpotLightComponent>() ? FreeRound : Free).Add(It.Value());
+			It.RemoveCurrent();
 		}
-		const bool bShop = !bStreet && NearShops.IsValidIndex(Index - Near.Num());
-		if (bStreet)
+	}
+	int32 Shadows = 0;
+	for (const TPair<int32, int32>& Each : Wanted)
+	{
+		const bool bStreet = Each.Key < ShopKeys;
+		// How it shines: as its point said, what it did not say as the night does.
+		const FDreamCityLampLight& Look = bStreet ? LightLooks[Each.Key] : ShopLooks[Each.Key - ShopKeys];
+		const bool bRound = Look.bSaid && Look.Shine == EDreamCityShine::Round;
+		int32* At = StandingAt.Find(Each.Key);
+		if (!At)
 		{
-			Light->SetWorldLocation(CitySpace.TransformPosition(Lights[Near[Index]]));
-			Light->SetLightColor(LightColour);
-			Light->SetIntensity(Intensity * Night * Glow.Lamps);
-			Light->SetAttenuationRadius(Radius);
+			// A light of its kind let go of, or a new one: a spot for a lamp that shines down, a light all round for one that
+			// shines Round.
+			TArray<int32>& FreeOfKind = bRound ? FreeRound : Free;
+			int32 Index = INDEX_NONE;
+			if (!FreeOfKind.IsEmpty())
+			{
+				Index = FreeOfKind.Pop(EAllowShrinking::No);
+			}
+			else
+			{
+				UObject* Outer = GetOwner() ? static_cast<UObject*>(GetOwner()) : this;
+				UPointLightComponent* Made = bRound ? NewObject<UPointLightComponent>(Outer, NAME_None, RF_Transient)
+					: NewObject<USpotLightComponent>(Outer, NAME_None, RF_Transient);
+				Made->SetMobility(EComponentMobility::Movable);
+				Made->SetCastShadows(false);
+				Made->SetIntensityUnits(ELightUnits::Candelas);
+				Made->SetupAttachment(this);
+				Made->RegisterComponent();
+				Index = Pool.Add(Made);
+			}
+			At = &StandingAt.Add(Each.Key, Index);
+			Pool[Index]->SetVisibility(true);
 		}
-		else if (bShop)
+		// At its lamp, straight down in its cone or all round, as bright as it is dark -- each set only where it changed: the
+		// city moved, its night edited, the dark deepening -- the nearest street lights casting shadows as many as asked,
+		// Nearest giving them nearest first, or with MegaLights every one.
+		UPointLightComponent* Light = Pool[*At];
+		Light->SetWorldLocationAndRotation(CitySpace.TransformPosition(bStreet ? Lights[Each.Key] : ShopFronts[Each.Key - ShopKeys]), FRotator(-90.0, 0.0, 0.0));
+		if (USpotLightComponent* Spot = Cast<USpotLightComponent>(Light))
 		{
-			Light->SetWorldLocation(CitySpace.TransformPosition(ShopFronts[NearShops[Index - Near.Num()]]));
-			Light->SetLightColor(ShopLightColour);
-			Light->SetIntensity(ShopIntensity * Night * Glow.Shops);
-			Light->SetAttenuationRadius(ShopRadius);
+			const bool bCone = Look.bSaid && Look.OuterCone > 0.0f;
+			Spot->SetInnerConeAngle(bCone ? Look.InnerCone : InnerConeAngle);
+			Spot->SetOuterConeAngle(bCone ? Look.OuterCone : OuterConeAngle);
 		}
-		// The nearest street lights cast shadows, as many as asked: Nearest gives them nearest first.
-		const bool bShadow = bStreet && Index < ShadowedLights;
-		if ((bStreet || bShop) && Light->CastShadows != bShadow)
+		Light->SetLightColor(bStreet ? LightColour : ShopLightColour);
+		const float Reaches = Look.bSaid && Look.Reach > 0.0f ? Look.Reach : bStreet ? Radius : ShopRadius;
+		Light->SetAttenuationRadius(Reaches);
+		const float Bright = Look.bSaid ? Look.Bright : 1.0f;
+		Light->SetIntensity(Bright * (bStreet ? Intensity * Night * Glow.Lamps : ShopIntensity * Night * Glow.Shops));
+		Light->SetSourceRadius(Look.bSaid ? Look.Source : 0.0f);
+		const bool bShadow = bStreet && Each.Value < ShadowedNow;
+		if (Light->CastShadows != bShadow)
 		{
 			Light->SetCastShadows(bShadow);
 		}
-		Light->SetVisibility(bStreet || bShop);
+		Shadows += bShadow ? 1 : 0;
 	}
 	Shown = Standing;
 	ShopsShown = NearShops.Num();
+	ShadowsShown = Shadows;
+	StreetsWithin = StreetsNear;
+	ShopsWithin = ShopsNear;
 }
 
 void UDreamCityNightComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -517,7 +768,7 @@ void UDreamCityNightComponent::TickComponent(const float DeltaTime, const ELevel
 
 void UDreamCityNightComponent::OnUnregister()
 {
-	for (USpotLightComponent* Light : Pool)
+	for (UPointLightComponent* Light : Pool)
 	{
 		if (Light)
 		{
@@ -525,9 +776,59 @@ void UDreamCityNightComponent::OnUnregister()
 		}
 	}
 	Pool.Reset();
+	StandingAt.Reset();
+	Free.Reset();
+	FreeRound.Reset();
+	if (MegaLightsVolume)
+	{
+		MegaLightsVolume->DestroyComponent();
+		MegaLightsVolume = nullptr;
+	}
+	MegaLit = EDreamCityMegaLights::Off;
+	OverruledBy.Reset();
 	Shown = 0;
 	ShopsShown = 0;
+	ShadowsShown = 0;
+	StreetsWithin = 0;
+	ShopsWithin = 0;
 	Super::OnUnregister();
+}
+
+void UDreamCityNightComponent::LetGo()
+{
+	for (const TPair<int32, int32>& Each : StandingAt)
+	{
+		UPointLightComponent* Light = Pool.IsValidIndex(Each.Value) ? Pool[Each.Value].Get() : nullptr;
+		if (Light)
+		{
+			Light->SetVisibility(false);
+			Light->SetCastShadows(false);
+		}
+		(Light && !Light->IsA<USpotLightComponent>() ? FreeRound : Free).Add(Each.Value);
+	}
+	StandingAt.Reset();
+}
+
+const USpotLightComponent* UDreamCityNightComponent::LightAtStreetLight(const int32 Index) const
+{
+	return Cast<USpotLightComponent>(LampLightAtStreetLight(Index));
+}
+
+const USpotLightComponent* UDreamCityNightComponent::LightAtShopLight(const int32 Index) const
+{
+	return Cast<USpotLightComponent>(LampLightAtShopLight(Index));
+}
+
+const UPointLightComponent* UDreamCityNightComponent::LampLightAtStreetLight(const int32 Index) const
+{
+	const int32* At = Lights.IsValidIndex(Index) ? StandingAt.Find(Index) : nullptr;
+	return At && Pool.IsValidIndex(*At) ? Pool[*At].Get() : nullptr;
+}
+
+const UPointLightComponent* UDreamCityNightComponent::LampLightAtShopLight(const int32 Index) const
+{
+	const int32* At = ShopFronts.IsValidIndex(Index) ? StandingAt.Find(Lights.Num() + Index) : nullptr;
+	return At && Pool.IsValidIndex(*At) ? Pool[*At].Get() : nullptr;
 }
 
 void UDreamCityShownSubsystem::Add(UPrimitiveComponent& Component, const EDreamCityShown Shown)

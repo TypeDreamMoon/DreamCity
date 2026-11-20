@@ -1,0 +1,55 @@
+// A tree's falling leaves (Environment.md, Fallen leaves near; UDreamCityLeavesComponent): a system at the tree's root, its
+// leaves leaving the crown LeafRate a second in LeafColour, falling in the wind to Ground, lying there a while and shrinking
+// away. The component sets every user parameter each quarter of a second and moves the system on to another tree as the
+// view moves: the leaves are in the world's space and each keeps the ground it falls to, so those in the air fall on. A leaf
+// lies on the ground under it where it comes down: Ground until it nears it, then what the world's collision has there
+// (DreamCityLeafFall).
+System(Name="FX/NS_DreamCityFallingLeaves", Root="Plugin.DreamCity")
+{
+    Settings = {
+        WarmupTime  = 0.0;
+        ModulePaths = ["/DreamCity/FX/Modules"];
+    }
+
+    Properties = {
+        float   LeafRate   = 0.0                     [ Description="How many leaves leave the crown a second." ];
+        Color   LeafColour = (0.08, 0.11, 0.05, 1.0) [ Description="The colour they fall in, linear." ];
+        Vector2 Crown      = (400.0, 760.0)          [ Description="The crown's width and height over the root, cm." ];
+        Vector  Wind       = (0.0, 0.0, 0.0)         [ Description="The wind at the tree, cm/s, the world's." ];
+        float   Gust       = 0.0                     [ Description="How gusty the wind is, 0 to 1." ];
+        float   Ground     = 0.0                     [ Description="The height of the ground under the tree, cm, the world's." ];
+    }
+
+    Emitter Leaves
+    {
+        Settings = {
+            SimTarget          = CPU;
+            LocalSpace         = false;
+            // A tree's leaves at most: 3 a second at the fastest, half again in a wind, falling some 8 s and lying 12.
+            AllocationMode     = Fixed;
+            PreAllocationCount = 64;
+        }
+
+        EmitterUpdate = {
+            EmitterState(LifeCycleMode = Self, LoopBehavior = Infinite);
+            SpawnRate(SpawnRate = User.LeafRate);
+        }
+
+        ParticleSpawn = {
+            DreamCityLeafSpawn(Crown = User.Crown, Ground = User.Ground, LeafColour = User.LeafColour, Size = 0.125);
+        }
+
+        ParticleUpdate = {
+            ParticleState();
+            DreamCityLeafWind(Wind = User.Wind, Gust = User.Gust);
+            DreamCityLeafFall();
+        }
+
+        MeshRenderer Leaf
+        {
+            Meshes             = ["/Engine/BasicShapes/Plane"];
+            bOverrideMaterials = true;
+            OverrideMaterials  = ["Plugin.DreamCity:Materials/M_DreamCityLeaf"];
+        }
+    }
+}

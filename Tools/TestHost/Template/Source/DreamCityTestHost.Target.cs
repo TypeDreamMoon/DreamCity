@@ -7,8 +7,8 @@ using System.Collections.Generic;
  * The game target of the DreamCity test host.
  *
  * dcc.ps1 builds DreamCityTestHostEditor, and a runtime check runs that editor binary with -game. This
- * one is built only to package the host for the smoke run of a shipping game (Tools/TestHost/README.md,
- * "A packaged game"), with BuildCookRun.
+ * one is built only to package the host for a packaged game's smoke run -- Shipping, or Development to look
+ * into it (Tools/TestHost/README.md, "A packaged game") -- with BuildCookRun.
  *
  * Building it is expensive against a source engine: a game target there is monolithic and defaults to
  * a unique build environment, which compiles the whole engine again into this project. Against an

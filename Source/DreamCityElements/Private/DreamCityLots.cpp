@@ -2295,9 +2295,7 @@ namespace DreamCityLotsPrivate
 			// passes, and nothing else takes it.
 			Item.bFrozen = Lot.bFlag || Lot.bColumn;
 		}
-		DreamCityLotTidy::JoinSlivers(Mesh, Items, Tidiness);
-		DreamCityLotTidy::Regularise(Mesh, Items, Tidiness, AlongStreet);
-		DreamCityLotTidy::TrimSpikes(Mesh, Items, Tidiness);
+		DreamCityLotTidy::Tidy(Mesh, Items, Tidiness, AlongStreet);
 	}
 
 	void FBlockCutter::FinishMesh()

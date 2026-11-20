@@ -231,15 +231,23 @@ bool FDreamCityLotQualityCeilingTest::RunTest(const FString& Parameters)
 	};
 	// The island has one more notched than the 7 it had while its patchwork's borders met by its arterials in bends: carried
 	// on to the road now, they cut its patches otherwise, and of the lots in them 7 are notched anew and 6 no longer, each new
-	// notch a lot's own side or back of 0.08 to 1.96 m inside it.
+	// notch a lot's own side or back of 0.08 to 1.96 m inside it. And one more than that since its business grid keeps off
+	// the street round the tower, whose ground cuts into its block's edge: the blocks round the tower, and two of the
+	// harbour's beside them, are cut anew, and their new notches are each a lot's own short side of 0.03 to 1.5 m inside it.
 	// The medieval town has three more notched than the 34 it had while JunctionSpacing left its fills' short side streets out:
 	// drawn in to their corners now, seven of its blocks are cut anew, and their new notches are each a lot's own short
 	// side of 0.1 to 1.8 m inside it, 17 to 140 m from the nearest junction drawn in and none at a corner of one. With the
-	// side streets left out as before it has 34 again.
+	// side streets left out as before it has 34 again. And five more since its old town's lanes keep the room they need by
+	// its roads: 63 of the old town's blocks are cut anew, and their new notches are each a lot's own short side of 0.05 to
+	// 1.96 m inside it. Since the island's grids keep their streets out of the room by its roads it has one fewer, eight. And
+	// since the steps the cuts across sharp tips leave are folded as well, the island has one fewer again and the medieval
+	// town six fewer: each the lot whose tip was cut, what is left past the cut of the edge it shares with the lot beside it,
+	// 0.05 to 1.42 m, turning at once. And since a lot less wide than MinWidth and a fold's depth gives up a notch of its own
+	// where what the fold leaves it is still wide enough, the medieval town has three fewer.
 	const FBar Bars[] = {
 		{ TEXT("the test town"), 0, 3, 1, 0.454 },
-		{ TEXT("@dreamcity/cities/Island"), 0, 8, 0, 0.600 },
-		{ TEXT("@dreamcity/cities/Medieval"), 1, 37, 0, 0.864 } };
+		{ TEXT("@dreamcity/cities/Island"), 0, 7, 0, 0.600 },
+		{ TEXT("@dreamcity/cities/Medieval"), 1, 33, 0, 0.864 } };
 	for (const FBar& Bar : Bars)
 	{
 		const FDreamCityLayout Layout = FCString::Strcmp(Bar.City, TEXT("the test town")) == 0

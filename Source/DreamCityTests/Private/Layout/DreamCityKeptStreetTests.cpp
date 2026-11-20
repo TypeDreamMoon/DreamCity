@@ -3,7 +3,8 @@
 // Small roads kept: a block mostly where they were kept takes them, as they lay, when a road round it moves -- what lies
 // inside left to the centimetre, each end that met the block's outline met to it again -- where a block filled again would
 // lay them anew; a locked end stays and is said; and let go, the blocks are filled again as if nothing had been kept. Where
-// nothing moved, kept or drawn by hand from the fills, they leave the city as it was to the last bit.
+// nothing moved, kept or drawn by hand from the fills, they leave the city as it was to the last bit. A city that keeps any
+// is told, once, that they are frozen and how to let them go.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
@@ -355,6 +356,61 @@ bool FDreamCityKeptEverywhereTest::RunTest(const FString& Parameters)
 	Drawn.KeptAreas = Laid.FilledAreas;
 	const bool bDrawn = SameToTheBit(Laid, DreamCity::BuildCity(Drawn), Why);
 	TestTrue(FString::Printf(TEXT("drawn, the city as it was to the bit%s%s"), bDrawn ? TEXT("") : TEXT(": "), *Why), bDrawn);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeptFrozenTest, "DreamCity.Layout.KeptStreets.ACityThatKeepsSmallRoadsIsToldOnceTheyAreFrozenAndHowToLetThemGo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKeptFrozenTest::RunTest(const FString& Parameters)
+{
+	FDreamCityDefinition First;
+	if (!Compile(*this, Town(200.0), First))
+	{
+		return false;
+	}
+	const FDreamCityLayout Laid = DreamCity::BuildCity(First);
+	if (!TestTrue(TEXT("the fills laid small roads in more than one block"), Laid.Filled.Num() > 1 && Laid.FilledAreas.Num() > 1))
+	{
+		return false;
+	}
+	const auto Told = [](const FDreamCityDefinition& Definition)
+	{
+		return DreamCity::BuildCity(Definition).Diagnostics.FilterByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT5214"); });
+	};
+	TestEqual(TEXT("nothing kept: nothing told"), Told(First).Num(), 0);
+
+	// Every road and block kept: told once for the city, a warning that says how many and how to let them go.
+	FDreamCityDefinition Keeping = First;
+	Keeping.KeptStreets = Laid.Filled;
+	Keeping.KeptAreas = Laid.FilledAreas;
+	const TArray<FDreamCityDiagnostic> Kept = Told(Keeping);
+	if (TestEqual(TEXT("kept: told once"), Kept.Num(), 1))
+	{
+		const FString Counts = FString::Printf(TEXT("%d small roads in %d blocks"), Laid.Filled.Num(), Laid.FilledAreas.Num());
+		TestTrue(*FString::Printf(TEXT("a warning that says how many, and how to let them go (%s)"), *Kept[0].Message),
+			Kept[0].Severity == EDreamCityDiagnosticSeverity::Warning && Kept[0].Message.Contains(Counts) && Kept[0].Message.Contains(TEXT("Let Kept Small Roads Go"))
+			&& Kept[0].Message.Contains(TEXT("edits { }")));
+	}
+
+	// Blocks kept and no roads -- their roads drawn as splines -- or roads and no blocks: told all the same.
+	FDreamCityDefinition Blocks = First;
+	Blocks.KeptAreas = Laid.FilledAreas;
+	TestEqual(TEXT("blocks kept, no roads: told"), Told(Blocks).Num(), 1);
+	FDreamCityDefinition Roads = First;
+	Roads.KeptStreets = Laid.Filled;
+	TestEqual(TEXT("roads kept, no blocks: told"), Told(Roads).Num(), 1);
+
+	// A road drawn by hand is the level's, not kept: nothing told.
+	FDreamCityDefinition Drawn = First;
+	FDreamCityKeptStreet& Hand = Drawn.DrawnStreets.Add_GetRef(Laid.Filled[0]);
+	Hand.bDrawn = true;
+	TestEqual(TEXT("a road drawn by hand: nothing told"), Told(Drawn).Num(), 0);
+
+	// Let go everywhere: nothing told.
+	FDreamCityDefinition Released = Keeping;
+	DreamCity::Kept::Replan(Released.KeptStreets, Released.KeptAreas, FBox2D(FVector2D(-1e9), FVector2D(1e9)));
+	TestEqual(TEXT("let go: nothing told"), Told(Released).Num(), 0);
 	return true;
 }
 

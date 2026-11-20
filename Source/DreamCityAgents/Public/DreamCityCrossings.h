@@ -38,6 +38,14 @@ struct FDreamCityCrossing
 	int32 Lanes = 0;
 };
 
+/** A stretch of a track, From to To cm along it. */
+struct FDreamCityTrackSpan
+{
+	int32 Track = INDEX_NONE;
+	double From = 0.0;
+	double To = 0.0;
+};
+
 /**
  * A city's crossings and the traffic over each, by walk edge: where people wait for the lights, and where the traffic must
  * wait for people -- on the ways over the roads away from their crossings too. Built once for a baked city's graphs and only
@@ -59,6 +67,17 @@ public:
 
 	/** The crossing walk edge Edge is; null when it is none. */
 	const FDreamCityCrossing* Find(int32 Edge) const;
+
+	/** A crossing's place on a track, which the traffic keeps clear of while anyone is on it, reaches this far beyond the
+	 *  crossing's edges, cm. */
+	static constexpr double Spill = 50.0;
+
+	/**
+	 * Each crossing's place on each track that goes over it -- a crossing at a junction, not a way over the road away from
+	 * one -- as wide as the crossing and Spill beyond either edge: where no vehicle stops, so that people may cross (Traffic.md,
+	 * Driving). Walks is the walk graph these were made from.
+	 */
+	TArray<FDreamCityTrackSpan> KeepClear(const FDreamCityWalkGraph& Walks) const;
 
 private:
 	TArray<FDreamCityCrossing> Crossings;

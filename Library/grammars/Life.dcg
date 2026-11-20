@@ -85,9 +85,12 @@ grammar MarketSquare(Kit = "@dreamcity/kits/Life")
     CartIn  -> mesh(Kit.CartCovered, Fit = Center, Shown = Night)
     Tree    -> mesh(Kit.Tree, Fit = Center, Footprint = 1.2m)
     Seat    -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center)
+    // A column of light shines all round, out to some 10 m, not down in a cone: its light stands beside it, 40 cm off its
+    // axis, under its cap's height, where the column does not stand in its way; from a source 25 cm round, so the ground at
+    // its foot is not too bright.
     Light   -> Column Glow
     Column  -> mesh(Kit.LightColumn, Fit = Center, Footprint = 30cm)
-    Glow    -> point("light", Offset = (0, 0, 3.3m))
+    Glow    -> point("light", Offset = (40cm, 0, 3.3m), Shine = Round, Reach = 16m, Bright = 0.7, Source = 25cm)
     Bare    -> nil
 
     Lights when scope.inradius < 12m -> nil

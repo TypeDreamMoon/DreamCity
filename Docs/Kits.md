@@ -39,7 +39,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
 | `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
 | `Decal` | `true` says the piece is a decal on the ground -- a flat piece in a decal material, oil or a puddle: nothing collides with it and it casts no shadow, and it is tagged `decal` too (below) |
-| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling) |
+| `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling); `tree` says it is a tree, its leaves falling from it in their season: the bake marks where every piece of the slot's meshes stands -- a point tagged `tree` at its root, its crown's width and height its `Size` -- of the kind another of its tags names, `Deciduous`, `Gold`, `Evergreen` or `Grass` (`Environment.md`, The season it is drawn in), `Deciduous` if none does (`DreamCity.Streets.Trees.TheBakeMarksWhereEachTreeStands`) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
 or facing the other way is measured as it will stand. Without a mesh, or with nothing to read meshes from, `auto` is
@@ -603,6 +603,10 @@ pwsh -NoProfile -File Tools\dcc.ps1 kitmeshes
 ```
 
 which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what it writes under `Content` is committed.
+Its material functions -- the weather's, the season's, a window's, the words' -- are made again with the identities their
+inputs and outputs had, as a material calling one finds them by: a pack's own material that calls one, or a copy made of one,
+stays connected however often the library's are made again
+(`DreamCity.Editor.KitMeshes.AFunctionMadeAgainKeepsWhatCalledItConnected`).
 
 - A piece is written in its slot's axes -- X along the face, Y up, Z out, from the box's minimum corner -- and stored
   turned back into the mesh's own axes through the slot's `Forward` and `Up`, its origin at the slot's pivot. It fills
@@ -705,7 +709,12 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   sign -- arranged as the packs `Moving`, `Accident`, `Memorial` and `Works` (Packs above), each tagged `story`.
 - Corners are modelled for a face's first end, X = 0 at the building's corner, and the grammar mirrors them at its
   last. The meshes are Nanite: a mirrored instance has a negative scale, and Nanite turns its faces back out per
-  instance where an instanced mesh without it draws them inside out. Each has a box to collide with.
+  instance where an instanced mesh without it draws them inside out. What a body meets of each is boxes, storey by storey:
+  for each 2 m of it up from its foot a box round what it has there, two storeys alike across one box -- so a wall is one
+  box from its foot to its top, and a signal or a lamp a box round its post below the box round its arm, a tree one round
+  its trunk below one round its crown. Below 2 m, where a car is, none is wider than the piece stands. Any static mesh may
+  be given the same (`DreamCity::KitMeshes::CollideAsSolids`, `DreamCityKitSolids.h`): the test host's importer gives them
+  to a kit modelled elsewhere wherever its file brings no collision of its own (`Tools/TestHost`).
 - The decal master, `/DreamCity/Materials/M_Decal`, is a deferred decal as the paint's is: it colours what lies under a flat
   piece and changes its roughness, writes no normal and casts no shadow; its shape across the piece is round, square
   (`Square`) or a strip fading only across X (`Streak`), solid inside and fading over `Softness` to its edge, made ragged
@@ -715,7 +724,10 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   and varies brightness per instance, over the world and as a fine grain, and darkens a piece by its grime (Grime above). It,
   `M_RoofTiles`, the decal master and the paint's draw the weather `MPC_DreamCity` holds -- wet, snow, puddles spreading --
   as much as an instance's `Weathered` says, water's none, taking it from the one function that works it out,
-  `MF_DreamCityWeather`, which a pack's own material may call too (`Environment.md`, The weather it is drawn in). It is marked for instanced and Nanite meshes,
+  `MF_DreamCityWeather`, which a pack's own material may call too (`Environment.md`, The weather it is drawn in); and it and
+  `M_RoofTiles` the season before the weather, from `MF_DreamCitySeason` -- a plant's colour where an instance's static switch
+  `Seasonal` says, the fallen leaves where `Littered` says, off unless it says: the street tree's `Leaves`, `Hedge`, the
+  streets' lawns, ground and paving (`Environment.md`, The season it is drawn in). It is marked for instanced and Nanite meshes,
   since a game cannot add a usage to a material it loads. Its instances are `/DreamCity/Kits/Materials/MI_<surface>`
   for the kits -- Wall, Stone, Trim, Glass, Metal, Roof, Wood, Plaster, Shoji, Noren, RoofTile, Shadow (the dark
   behind an opening), Ashlar, ClayTile, Slate, Hedge, Crop, Paint, PaintGreen (a palette's other paint, no piece is
@@ -741,9 +753,16 @@ which runs `-run=DreamCityKitMeshes` headlessly and replaces what is there; what
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
   name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).
   A sixth, `MI_NeonBrand`, is a brand's letters: that white neon, a little brighter, painted and lit in the colour its corners
-  carry (`NightTint` 1), its brand's (`City.md`, Shops and brands). The six are of `/DreamCity/Materials/M_DreamCityWords`,
+  carry (`NightTint` 1), its brand's (`City.md`, Shops and brands). Two more are words printed, not lit: `MI_SignPrint`, a
+  sign's letters or an ad's texts painted in the ink their corners carry -- a brand's colour, a district's `SignInk`, a text's
+  ink -- with no light of their own, for a white lightbox's dark letters; and `MI_SignPrintLit`, the same on a lightbox, lit
+  with its picture as much as its ink is light. A third, `MI_SignChalk`, is chalk on a board: printed so, dry and dull, in a
+  chalk's off-white whatever ink its corners carry -- of the master's `Ink`, how much of their corners' colour its words are
+  painted in, 1 for the rest, it has 0. Their words cast no shadow, baked into a cell, on what they are printed half a
+  centimetre over (`DreamCity::Words::CastsNoShadow`). The nine are of `/DreamCity/Materials/M_DreamCityWords`,
   the master made by the same code, its letters masked where a city's atlas of words says its word's glyphs are not
-  (`MF_DreamCityWords`; `City.md`, The atlas of words) and whole where it has none.
+  (`MF_DreamCityWords`; `City.md`, The atlas of words) and whole where it has none
+  (`DreamCity.Editor.KitMeshes.PrintedWordsAreOfTheWordsMasterAndCastNoShadow`).
 - A third master, `/DreamCity/Materials/M_Screen`, is a screen on a wall: dark glossy glass showing a picture of its own that
   changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
   sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's

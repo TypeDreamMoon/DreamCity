@@ -4,6 +4,7 @@
 
 #include "DreamCityNight.h"
 #include "DreamCityWeather.h"
+#include "DreamCityVehicleLook.h"
 #include "DreamCityWords.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
@@ -14,23 +15,33 @@
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDesaturation.h"
+#include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
+#include "Materials/MaterialExpressionParticleColor.h"
+#include "Materials/MaterialExpressionParticleRandom.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionStaticBool.h"
+#include "Materials/MaterialExpressionStaticBoolParameter.h"
+#include "Materials/MaterialExpressionStaticSwitch.h"
+#include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
+#include "Materials/MaterialExpressionTruncateLWC.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
@@ -71,6 +82,7 @@ namespace DreamCity::KitMeshes
 		const FName NightColourName(TEXT("NightColour"));
 		const FName NightGroupName(TEXT("NightGroup"));
 		const FName NightTintName(TEXT("NightTint"));
+		const FName InkName(TEXT("Ink"));
 		const FName GrimyName(TEXT("Grimy"));
 		const FName GrimeHeightName(TEXT("GrimeHeight"));
 		const FName LedgeDustName(TEXT("LedgeDust"));
@@ -225,6 +237,206 @@ namespace DreamCity::KitMeshes
 			"if (Waves > 0.0) { float k = 6.2831853 * Waves / TileWidth; dx = -waveFade * WaveDepth * k * sin(k * x); }\n"
 			"float dy = courseFade * CourseLift / Course;\n"
 			"return normalize(float3(-dx, dy, 1.0));\n");
+
+		// The season (CreateSeasonFunction): a static switch for a plant's colour and one for the fallen leaves, and what a plant
+		// follows the season by (FSeasonLook), as the masters and their instances name them.
+		const FName SeasonalName(TEXT("Seasonal"));
+		const FName LitteredName(TEXT("Littered"));
+		const FName SeasonedName(TEXT("Seasoned"));
+		const FName SpringTintName(TEXT("SpringTint"));
+		const FName SummerTintName(TEXT("SummerTint"));
+		const FName AutumnTintName(TEXT("AutumnTint"));
+		const FName WinterTintName(TEXT("WinterTint"));
+		const FName SpringLeavesName(TEXT("SpringLeaves"));
+		const FName SummerLeavesName(TEXT("SummerLeaves"));
+		const FName AutumnLeavesName(TEXT("AutumnLeaves"));
+		const FName WinterLeavesName(TEXT("WinterLeaves"));
+		const FName SeasonShiftName(TEXT("SeasonShift"));
+		const FName SeasonSpreadName(TEXT("SeasonSpread"));
+		const FName ClumpSpreadName(TEXT("ClumpSpread"));
+		const FName ClumpSizeName(TEXT("ClumpSize"));
+		const FName LitterAmountName(TEXT("LitterAmount"));
+		const FName LitterFootName(TEXT("LitterFoot"));
+		const FName GutterName(TEXT("Gutter"));
+		const FName LitterTintName(TEXT("LitterTint"));
+
+		// The season at a point, 0 to 4: the collection's, the kind's Shift, a piece's random times Spread -- an instanced
+		// piece's own, one of none counted as the middle -- and a clump's noise, -1 to 1, times half ClumpSpread.
+		const TCHAR* const SeasonAt = TEXT(
+			"float r = Random > 0.0 ? Random : 0.5;\n"
+			"float s = Season + Shift + Spread * (r - 0.5) + ClumpSpread * 0.5 * Clump;\n"
+			"return s - 4.0 * floor(s * 0.25);\n");
+
+		// The four seasons' weights at S, 0 to 4: each 1 over the middle half of its season -- within a quarter of a season of
+		// its whole number, exactly, every other 0 -- and turning smoothly into the next over the rest, together 1.
+		const TCHAR* const SeasonWeights = TEXT(
+			"float k = floor(S);\n"
+			"float t = smoothstep(0.25, 0.75, S - k);\n"
+			"float a = fmod(k, 4.0);\n"
+			"float b = fmod(k + 1.0, 4.0);\n"
+			"float4 w = float4(a < 0.5 ? 1.0 : 0.0, abs(a - 1.0) < 0.5 ? 1.0 : 0.0, abs(a - 2.0) < 0.5 ? 1.0 : 0.0, a > 2.5 ? 1.0 : 0.0) * (1.0 - t)\n"
+			"    + float4(b < 0.5 ? 1.0 : 0.0, abs(b - 1.0) < 0.5 ? 1.0 : 0.0, abs(b - 2.0) < 0.5 ? 1.0 : 0.0, b > 2.5 ? 1.0 : 0.0) * t;\n");
+
+		// A plant at its season S: its tint, the seasons' weighed together, and how many of its leaves it keeps.
+		const FString SeasonProfile = FString(SeasonWeights) + TEXT(
+			"float3 tint = w.x * SpringTint + w.y * SummerTint + w.z * AutumnTint + w.w * WinterTint;\n"
+			"return float4(tint, dot(w, float4(SpringLeaves, SummerLeaves, AutumnLeaves, WinterLeaves)));\n");
+
+		// A leaf kept or fallen: where a clump's noise, -1 to 1, lies under as many of the leaves as Keep says.
+		const TCHAR* const LeafFall = TEXT(
+			"return saturate(Fall * 0.5 + 0.5) <= Keep ? Mask : 0.0;\n");
+
+		// The fallen leaves themselves, the same code where the ground draws them (LitterCover) and where a stirred leaf's material does
+		// (CreateLeafMaster), so a leaf come down from the air lies as the ground's own. LeafBrowns: the browns, and their mean.
+		// LeafPatches: round p, a point's world position, cm, the patches a metre or two across -- dens, how thick, and tint,
+		// darker and cooler or lighter and warmer. LeafEdge: in a leaf's own frame m -- its length along x, of its half length,
+		// the tip at 1, the stalk out to -1.25 -- with len its half length and px a pixel in one unit, and its randoms g, 0 to
+		// 1: how much of the pixel the leaf covers, pointed at the tip, fuller toward its stalk. LeafColour: one of the browns,
+		// as often as each, a little lighter or darker, its rib darker, times tint.
+		const TCHAR* const LeafBrowns = TEXT(
+			"float3 rust = float3(0.1595, 0.0887, 0.0513);\n"
+			"float3 ochre = float3(0.2542, 0.1779, 0.0802);\n"
+			"float3 umber = float3(0.1119, 0.0762, 0.0452);\n"
+			"float3 sere = float3(0.2346, 0.1980, 0.1221);\n"
+			"float3 ember = float3(0.2540, 0.1170, 0.0510);\n"
+			"float3 gold = float3(0.3410, 0.2540, 0.0650);\n"
+			"float3 mean = 0.18 * rust + 0.18 * ochre + 0.16 * umber + 0.16 * sere + 0.18 * ember + 0.14 * gold;\n");
+		const TCHAR* const LeafPatches = TEXT(
+			"float field[3];\n"
+			"[unroll] for (int o = 0; o < 3; ++o)\n"
+			"{\n"
+			"    float2 x = p / (o == 0 ? 170.0 : (o == 1 ? 65.0 : 260.0)) + float2(17.3, 5.9) * o;\n"
+			"    float2 i = floor(x);\n"
+			"    float2 f = x - i;\n"
+			"    f = f * f * (3.0 - 2.0 * f);\n"
+			"    float corner[4];\n"
+			"    [unroll] for (int c4 = 0; c4 < 4; ++c4)\n"
+			"    {\n"
+			"        uint3 v = asuint(int3(int2(i + float2(c4 & 1, c4 >> 1)) + 1048576, 31 + o));\n"
+			"        v = v * 1664525u + 1013904223u;\n"
+			"        v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u;\n"
+			"        v.x += v.y * v.z;\n"
+			"        corner[c4] = float(v.x & 0xFFFFFFu) / 16777216.0;\n"
+			"    }\n"
+			"    field[o] = lerp(lerp(corner[0], corner[1], f.x), lerp(corner[2], corner[3], f.x), f.y);\n"
+			"}\n"
+			"float dens = lerp(0.4, 1.0, smoothstep(0.25, 0.75, 0.65 * field[0] + 0.35 * field[1]));\n"
+			"float3 tint = lerp(float3(0.78, 0.8, 0.86), float3(1.15, 1.05, 0.88), smoothstep(0.2, 0.8, field[2]));\n");
+		const TCHAR* const LeafEdge = TEXT(
+			"m.y /= 1.0 - 0.22 * clamp(m.x, -1.0, 1.0);\n"
+			"float w = 0.38 + 0.12 * g.z;\n"
+			"float r = (1.0 + w * w) / (2.0 * w);\n"
+			"float blade = max(length(m - float2(0.0, w - r)), length(m - float2(0.0, r - w))) - r;\n"
+			"float stalk = max(abs(m.y) - 0.035, max(-1.25 - m.x, m.x + 0.95));\n"
+			"float edge = saturate(0.5 - min(blade, stalk) * len / px);\n");
+		const TCHAR* const LeafColour = TEXT(
+			"float pick = frac(g.y * 13.7 + g.z * 7.3);\n"
+			"float3 c = pick < 0.18 ? rust : (pick < 0.36 ? ochre : (pick < 0.52 ? umber : (pick < 0.68 ? sere : (pick < 0.86 ? ember : gold))));\n"
+			"float rib = 1.0 - 0.2 * saturate(1.0 - abs(m.y) * len / max(px * 1.5, 0.02)) * step(-1.0, m.x) * step(m.x, 0.85);\n"
+			"c *= tint * (0.88 + 0.24 * frac(g.x * 29.1)) * rib;\n");
+
+		// The fallen leaves on a point, as many as the collection's Litter times Amount and Mask, as snow lies (SnowCover): on what
+		// faces up, the flatter the sooner, in patches over the world, sooner by Foot at the foot of a piece that carries how high
+		// it stands (Rise, Rel); none at all while Litter is 0. On a road -- a Gutter of cm -- only along its kerbs, as its second
+		// texture coordinates say how far one is (DreamCity::KerbUV), the nearer the sooner, gone a little beyond the gutter; a
+		// third as many anywhere where they say nothing of kerbs. Near, leaves: three grids turned from each other, cells of 16, 12
+		// and 9 cm, each cell holding a leaf once its random is under the cover -- pointed at the tip, fuller toward its stalk, a
+		// darker rib along it, turned every way, set anywhere in its cell, a little larger where they lie thick -- each of the
+		// street kit's browns (Rust, Ochre, Umber, Sere) or a fallen crown's ember or gold, a little lighter or darker; their
+		// edges as sharp as a pixel, a cell's neighbours' leaves drawn over it where they reach. Over them, patches a metre or two
+		// across, thicker and thinner (a leaf there or not), darker and cooler or lighter and warmer (every leaf there tinted):
+		// near and far alike, far off as many as the leaves there cover on the whole, in their mean colour as each is picked,
+		// so the leaves and the patches meet with no line between them. Out comes the leaves' colour and how much of the point
+		// they cover.
+		const FString LitterCover = FString(TEXT(
+			"float Up = saturate(Normal.z);\n"
+			"float foot = Rise > -50000.0 ? Foot * saturate(1.0 - (Rel.z + Rise) / 60.0) : 0.0;\n"
+			"float kerb = 1.0;\n"
+			"if (Gutter > 0.0)\n"
+			"{\n"
+			"    float toKerb = Kerb.x < 0.0 && Kerb.y < 0.0 ? min(-Kerb.x, -Kerb.y) - 1.0 : -1.0;\n"
+			"    kerb = toKerb < 0.0 ? 0.35 : 1.0 - smoothstep(Gutter * 0.6, Gutter * 1.2, toKerb);\n"
+			"    foot = max(foot, toKerb < 0.0 ? 0.0 : 0.3 * saturate(1.0 - toKerb / Gutter));\n"
+			"}\n"
+			"float at = 0.25 + (1.0 - Up) * 3.0 - 0.25 * Patch - foot;\n"
+			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"))
+			+ LeafBrowns + TEXT(
+			"if (cover <= 0.0) { return float4(mean, 0.0); }\n"
+			"float2 p = Pos.xy;\n"
+			"float fw = max(length(ddx(p)), length(ddy(p)));\n"
+			"float fine = saturate(2.0 - fw / 2.5);\n")
+			+ LeafPatches + TEXT(
+			"float3 colour = mean * tint;\n"
+			"float alpha = 0.0;\n"
+			"if (fine > 0.0)\n"
+			"{\n"
+			"    [unroll] for (int layer = 0; layer < 3; ++layer)\n"
+			"    {\n"
+			"        float size = layer == 0 ? 16.0 : (layer == 1 ? 12.0 : 9.0);\n"
+			"        float k = layer == 0 ? 1.0 : (layer == 1 ? 0.85 : 0.7);\n"
+			"        float turn = 2.39996 * layer;\n"
+			"        float ct = cos(turn), st = sin(turn);\n"
+			"        float2 q = float2(ct * p.x - st * p.y, st * p.x + ct * p.y) / size + float2(0.37, 0.61) * layer;\n"
+			"        float px = max(fw / size, 1e-4);\n"
+			"        float2 base = floor(q - 0.5);\n"
+			"        [unroll] for (int n = 0; n < 4; ++n)\n"
+			"        {\n"
+			"            float2 cell = base + float2(n & 1, n >> 1);\n"
+			"            uint3 v = asuint(int3(int2(cell) + 1048576, layer * 2 + 7));\n"
+			"            v = v * 1664525u + 1013904223u;\n"
+			"            v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u;\n"
+			"            v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;\n"
+			"            float3 h = float3(v & 0xFFFFFFu) / 16777216.0;\n"
+			"            uint3 u = v * 747796405u + 2891336453u;\n"
+			"            u.x += u.y * u.z; u.y += u.z * u.x; u.z += u.x * u.y; u ^= u >> 16u;\n"
+			"            float3 g = float3(u & 0xFFFFFFu) / 16777216.0;\n"
+			"            if (h.x >= cover * k * dens) { continue; }\n"
+			"            float2 d = q - (cell + 0.5 + (h.yz - 0.5) * 0.6);\n"
+			"            float a = g.x * 6.28318;\n"
+			"            float ca = cos(a), sa = sin(a);\n"
+			"            float len = (0.42 + 0.22 * g.y) * lerp(0.85, 1.15, cover);\n"
+			"            float2 m = float2(ca * d.x + sa * d.y, ca * d.y - sa * d.x) / len;\n")
+			+ LeafEdge + TEXT(
+			"            if (edge <= 0.0) { continue; }\n")
+			+ LeafColour + TEXT(
+			"            colour = lerp(colour, c, edge);\n"
+			"            alpha += edge * (1.0 - alpha);\n"
+			"        }\n"
+			"    }\n"
+			"}\n"
+			"float area = 0.33 * pow(lerp(0.85, 1.15, cover), 2.0);\n"
+			"float thick = cover * dens * area;\n"
+			"float distant = 1.0 - (1.0 - saturate(thick)) * (1.0 - saturate(thick * 0.85)) * (1.0 - saturate(thick * 0.7));\n"
+			"return float4(lerp(mean * tint, colour, fine), lerp(distant, alpha, fine));\n");
+
+		// The library's kinds of plant, one table with what draws the season at run time (DreamCity::Season::Looks).
+		FSeasonLook SeasonLookOf(const TCHAR* Name)
+		{
+			const FSeasonLook* Look = DreamCity::Season::Find(Name);
+			check(Look);
+			return *Look;
+		}
+
+		FSeasonLook DeciduousSeason()
+		{
+			return SeasonLookOf(TEXT("Deciduous"));
+		}
+
+		FSeasonLook EvergreenSeason()
+		{
+			return SeasonLookOf(TEXT("Evergreen"));
+		}
+
+		FSeasonLook GrassSeason()
+		{
+			return SeasonLookOf(TEXT("Grass"));
+		}
+	}
+
+	TArray<TPair<FName, FSeasonLook>> SeasonLooks()
+	{
+		const TConstArrayView<TPair<FName, FSeasonLook>> Looks = DreamCity::Season::Looks();
+		return TArray<TPair<FName, FSeasonLook>>(Looks.GetData(), Looks.Num());
 	}
 
 	FString SurfaceMaterialPath(const ESurface Surface)
@@ -287,7 +499,13 @@ namespace DreamCity::KitMeshes
 		case ESurface::Slate:
 			return Look(FColor(72, 76, 82), 0.55f, 0.0f, 0.06f, 0.1f, 0.06f);
 		case ESurface::Hedge:
-			return Look(FColor(70, 84, 56), 0.95f, 0.0f, 0.1f, 0.15f, 0.2f);
+		{
+			// A hedge, evergreen through the seasons (EvergreenSeason).
+			FSurfaceLook Hedge = Look(FColor(70, 84, 56), 0.95f, 0.0f, 0.1f, 0.15f, 0.2f);
+			Hedge.bSeasonal = true;
+			Hedge.Season = EvergreenSeason();
+			return Hedge;
+		}
 		case ESurface::Crop:
 			return Look(FColor(170, 158, 108), 0.95f, 0.0f, 0.08f, 0.2f, 0.15f);
 		case ESurface::Paint:
@@ -295,7 +513,14 @@ namespace DreamCity::KitMeshes
 		case ESurface::PaintGreen:
 			return Look(FColor(46, 62, 54), 0.5f, 0.0f, 0.04f, 0.0f, 0.02f);
 		case ESurface::Leaves:
-			return Look(FColor(78, 96, 60), 0.9f, 0.0f, 0.14f, 0.12f, 0.2f);
+		{
+			// A street tree's crown, turning through the seasons (DeciduousSeason); LeavesAutumn, a crown dressed for autumn when the
+			// city is baked for it, follows none, being autumn already.
+			FSurfaceLook Leaves = Look(FColor(78, 96, 60), 0.9f, 0.0f, 0.14f, 0.12f, 0.2f);
+			Leaves.bSeasonal = true;
+			Leaves.Season = DeciduousSeason();
+			return Leaves;
+		}
 		case ESurface::Lens:
 		{
 			// Every lamp lit at night.
@@ -422,15 +647,33 @@ namespace DreamCity::KitMeshes
 			Lit.Emissive = 40.0f;
 			return Lit;
 		};
+		// A lawn, turning straw in autumn and winter (GrassSeason) as much as Seasoned says, and fallen leaves gathering on it, as
+		// on paving.
+		const auto Lawn = [](FSurfaceLook Base, const float Seasoned)
+		{
+			Base.bSeasonal = true;
+			Base.Season = GrassSeason();
+			Base.Season.Seasoned = Seasoned;
+			Base.Litter = 1.0f;
+			return Base;
+		};
+		// A road's: the fallen leaves along its kerbs alone, in the gutter its traffic leaves them, as the leaves' particles lie
+		// within 60 cm of one; none on a junction's face.
+		const auto Kerbed = [](FSurfaceLook Base)
+		{
+			Base.Litter = 1.0f;
+			Base.Gutter = 60.0f;
+			return Base;
+		};
 		return {
 			{ TEXT("/DreamCity/Materials/Streets/MI_SignalRed"), Signal(FColor(255, 48, 36)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_SignalYellow"), Signal(FColor(255, 166, 24)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_SignalGreen"), Signal(FColor(40, 214, 150)) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Ground"), Lawn(Look(FColor(98, 104, 88), 0.95f, 0.0f, 0.0f, 0.25f, 0.1f), 0.6f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Carriageway"), Kerbed(Look(FColor(52, 53, 55), 0.85f, 0.0f, 0.0f, 0.1f, 0.25f)) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Water"), Water },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Wall"), Look(FColor(150, 140, 124), 0.9f, 0.0f, 0.0f, 0.15f, 0.12f) },
-			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_Park"), Lawn(Look(FColor(84, 112, 68), 0.95f, 0.0f, 0.0f, 0.25f, 0.15f), 1.0f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Viaduct"), Look(FColor(128, 126, 120), 0.9f, 0.0f, 0.0f, 0.12f, 0.15f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Tunnel"), Look(FColor(158, 156, 150), 0.85f, 0.0f, 0.0f, 0.1f, 0.12f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Lamp"), Lamp },
@@ -444,7 +687,7 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Materials/Streets/MI_Trackbed"), Look(FColor(96, 88, 80), 0.95f, 0.0f, 0.0f, 0.2f, 0.35f) },
 			{ TEXT("/DreamCity/Materials/Streets/MI_Rail"), Look(FColor(110, 106, 100), 0.4f, 0.85f, 0.0f, 0.05f, 0.05f) },
 			// A junction paved in colour, a dull oxblood over the asphalt.
-			{ TEXT("/DreamCity/Materials/Streets/MI_ColourPaving"), Look(FColor(112, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f) },
+			{ TEXT("/DreamCity/Materials/Streets/MI_ColourPaving"), Kerbed(Look(FColor(112, 58, 52), 0.88f, 0.0f, 0.0f, 0.1f, 0.25f)) },
 			// Tactile paving, the yellow of its tiles, rough and a little worn.
 			{ TEXT("/DreamCity/Materials/Streets/MI_Tactile"), Look(FColor(204, 168, 46), 0.8f, 0.0f, 0.0f, 0.05f, 0.1f) },
 			// A hump's dark blocks, black rubber gone grey with tyres; its yellow ones, the yellow paint's amber in rubber.
@@ -534,6 +777,11 @@ namespace DreamCity::KitMeshes
 		LitWords.NightColour = FColor::White;
 		LitWords.NightGroup = DreamCity::Night::ShopGroup;
 		LitWords.NightTint = 1.0f;
+		// And chalk on a board: printed so, dry and dull and a little mottled, a chalk's off-white whatever ink its corners carry.
+		FSurfaceLook Chalk = Look(FColor(236, 233, 224), 0.95f, 0.0f, 0.0f, 0.0f, 0.06f);
+		Chalk.Specular = 0.3f;
+		Chalk.Grimy = 0.0f;
+		Chalk.Ink = 0.0f;
 		return {
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
@@ -543,6 +791,11 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonBrand"), Brand },
 			{ TEXT("/DreamCity/Kits/Materials/MI_AdWords"), Printed },
 			{ TEXT("/DreamCity/Kits/Materials/MI_AdWordsLit"), LitWords },
+			// Words printed on a sign or over an ad's picture, read from their city's atlas: the same print, painted in the ink
+			// their corners carry, unlit; and on a lightbox lit with it (DreamCity::Words::PrintMaterial).
+			{ FString(DreamCity::Words::PrintMaterial), Printed },
+			{ FString(DreamCity::Words::PrintLitMaterial), LitWords },
+			{ FString(DreamCity::Words::ChalkMaterial), Chalk },
 		};
 	}
 
@@ -573,6 +826,8 @@ namespace DreamCity::KitMeshes
 		Pavers.LapShade = 0.0f;
 		Pavers.JointShade = 0.3f;
 		Pavers.TileVariation = 0.06f;
+		// Fallen leaves gather on it.
+		Pavers.Surface.Litter = 1.0f;
 
 		// A plaza's flags, a deck's floor with them: large slabs 80 by 60 cm, lighter and warmer than the sidewalk's.
 		FRoofLook Flags;
@@ -585,6 +840,7 @@ namespace DreamCity::KitMeshes
 		Flags.LapShade = 0.0f;
 		Flags.JointShade = 0.4f;
 		Flags.TileVariation = 0.1f;
+		Flags.Surface.Litter = 1.0f;
 
 		return {
 			{ TEXT("/DreamCity/Materials/Streets/MI_Retaining"), Stone },
@@ -638,6 +894,44 @@ namespace DreamCity::KitMeshes
 		};
 	}
 
+	FFunctionIds IdsOf(const UMaterialFunction& Function)
+	{
+		FFunctionIds Ids;
+		for (const UMaterialExpression* Expression : Function.GetExpressions())
+		{
+			if (const UMaterialExpressionFunctionInput* Input = Cast<UMaterialExpressionFunctionInput>(Expression))
+			{
+				Ids.Inputs.Add(Input->InputName, Input->Id);
+			}
+			else if (const UMaterialExpressionFunctionOutput* Output = Cast<UMaterialExpressionFunctionOutput>(Expression))
+			{
+				Ids.Outputs.Add(Output->OutputName, Output->Id);
+			}
+		}
+		return Ids;
+	}
+
+	void KeepIds(UMaterialFunction& Function, const FFunctionIds& Ids)
+	{
+		for (UMaterialExpression* Expression : Function.GetExpressions())
+		{
+			if (UMaterialExpressionFunctionInput* Input = Cast<UMaterialExpressionFunctionInput>(Expression))
+			{
+				if (const FGuid* Id = Ids.Inputs.Find(Input->InputName))
+				{
+					Input->Id = *Id;
+				}
+			}
+			else if (UMaterialExpressionFunctionOutput* Output = Cast<UMaterialExpressionFunctionOutput>(Expression))
+			{
+				if (const FGuid* Id = Ids.Outputs.Find(Output->OutputName))
+				{
+					Output->Id = *Id;
+				}
+			}
+		}
+	}
+
 	UMaterialParameterCollection* CreateParameters(UObject* Outer, const FName Name)
 	{
 		UMaterialParameterCollection* Parameters = NewObject<UMaterialParameterCollection>(Outer, Name, RF_Public | RF_Standalone);
@@ -654,6 +948,15 @@ namespace DreamCity::KitMeshes
 			Weather.ParameterName = Parameter;
 			Weather.Id = DreamCity::Weather::ParameterId(Parameter);
 			Weather.DefaultValue = 0.0f;
+		}
+		// The season the plants are drawn in and the fallen leaves on the ground: the middle of summer and none unless something
+		// sets them (DreamCity::Weather::Season, Litter), each the same identity every time too.
+		for (const TPair<FName, float>& Each : { TPair<FName, float>(DreamCity::Weather::Season, DreamCity::Weather::DefaultSeason), TPair<FName, float>(DreamCity::Weather::Litter, 0.0f) })
+		{
+			FCollectionScalarParameter& Season = Parameters->ScalarParameters.AddDefaulted_GetRef();
+			Season.ParameterName = Each.Key;
+			Season.Id = DreamCity::Weather::ParameterId(Each.Key);
+			Season.DefaultValue = Each.Value;
 		}
 		// And the hour, as the night is worked out from (DreamCity::Night::FromHour): noon unless a city says.
 		FCollectionScalarParameter& Hour = Parameters->ScalarParameters.AddDefaulted_GetRef();
@@ -674,6 +977,11 @@ namespace DreamCity::KitMeshes
 			Glow.Id = Each.Value;
 			Glow.DefaultValue = 1.0f;
 		}
+		// And the wind the leaves fall in (DreamCity::Weather::Wind): none unless something sets it, the same identity every time.
+		FCollectionVectorParameter& Wind = Parameters->VectorParameters.AddDefaulted_GetRef();
+		Wind.ParameterName = DreamCity::Weather::Wind;
+		Wind.Id = DreamCity::Weather::ParameterId(DreamCity::Weather::Wind);
+		Wind.DefaultValue = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 		Parameters->PostEditChange();
 		return Parameters;
 	}
@@ -912,6 +1220,413 @@ namespace DreamCity::KitMeshes
 		return Function;
 	}
 
+	UMaterialFunction* CreateSeasonFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("The season the city is in, from MPC_DreamCity's Season and Litter: a plant's colour and leaves (Foliage), the fallen leaves on the "
+			"ground (Ground), before the weather and before it is lit (Environment.md, The season it is drawn in). In the middle of summer with no litter it gives back "
+			"what it is given.");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		const auto Connect = [](UMaterialExpression* From, UMaterialExpression* To, const TCHAR* Input)
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(From, FString(), To, Input);
+		};
+		const auto Product = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionMultiply::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			return Expression;
+		};
+		const auto Lerp = [&Make, &Connect](UMaterialExpression* A, UMaterialExpression* B, UMaterialExpression* Alpha)
+		{
+			UMaterialExpression* Expression = Make(UMaterialExpressionLinearInterpolate::StaticClass());
+			Connect(A, Expression, TEXT("A"));
+			Connect(B, Expression, TEXT("B"));
+			Connect(Alpha, Expression, TEXT("Alpha"));
+			return Expression;
+		};
+		const auto Constant = [&Make](const float Value)
+		{
+			UMaterialExpressionConstant* Expression = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			Expression->R = Value;
+			return Expression;
+		};
+		const auto Channels = [&Make](UMaterialExpression* From, const bool bRGB)
+		{
+			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Expression->Input.Connect(0, From);
+			Expression->R = bRGB;
+			Expression->G = bRGB;
+			Expression->B = bRGB;
+			Expression->A = !bRGB;
+			return Expression;
+		};
+		const auto Switch = [&Make](UMaterialExpression* Value, UMaterialExpression* IfTrue, UMaterialExpression* IfFalse)
+		{
+			UMaterialExpressionStaticSwitch* Expression = CastChecked<UMaterialExpressionStaticSwitch>(Make(UMaterialExpressionStaticSwitch::StaticClass()));
+			Expression->A.Connect(0, IfTrue);
+			Expression->B.Connect(0, IfFalse);
+			Expression->Value.Connect(0, Value);
+			return Expression;
+		};
+		const auto Custom = [&Make](const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description, const TArray<TPair<FName, UMaterialExpression*>>& Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Code = Code;
+			Expression->OutputType = Output;
+			Expression->Description = Description;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Added = Expression->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		const auto Collected = [&Make, Parameters](const FName Parameter)
+		{
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+		// Every input has what it is when nothing is given: a material gives what it has.
+		int32 Priority = 0;
+		const auto Input = [&Make, &Priority](const FName InputName, const EFunctionInputType Type, const FVector4f& Default, const TCHAR* Description)
+		{
+			UMaterialExpressionFunctionInput* Expression = CastChecked<UMaterialExpressionFunctionInput>(Make(UMaterialExpressionFunctionInput::StaticClass()));
+			Expression->InputName = InputName;
+			Expression->InputType = Type;
+			Expression->PreviewValue = Default;
+			Expression->bUsePreviewValueAsDefault = true;
+			Expression->Description = Description;
+			Expression->SortPriority = Priority++;
+			return Expression;
+		};
+		const auto Flag = [&Input, &Make](const FName InputName, const bool bDefault, const TCHAR* Description)
+		{
+			UMaterialExpressionFunctionInput* Expression = Input(InputName, FunctionInput_StaticBool, FVector4f(bDefault ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f), Description);
+			UMaterialExpressionStaticBool* Preview = CastChecked<UMaterialExpressionStaticBool>(Make(UMaterialExpressionStaticBool::StaticClass()));
+			Preview->Value = bDefault;
+			Expression->Preview.Connect(0, Preview);
+			return Expression;
+		};
+		const FVector4f White(1.0f, 1.0f, 1.0f, 0.0f);
+
+		UMaterialExpressionFunctionInput* BaseColour = Input(TEXT("BaseColor"), FunctionInput_Vector3, FVector4f(0.5f, 0.5f, 0.5f, 0.0f), TEXT("The colour before the season."));
+		UMaterialExpressionFunctionInput* Opacity = Input(TEXT("OpacityMask"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("A masked plant's opacity, its leaves' shapes."));
+		UMaterialExpressionFunctionInput* Roughness = Input(TEXT("Roughness"), FunctionInput_Scalar, FVector4f(0.5f, 0.0f, 0.0f, 0.0f), TEXT("The roughness before the season."));
+		UMaterialExpressionFunctionInput* Normal = Input(TEXT("Normal"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 1.0f, 0.0f),
+			TEXT("The normal in tangent space, a normal map's: the fallen leaves' own, flat, where they lie."));
+		UMaterialExpressionFunctionInput* Facing = Input(TEXT("SurfaceNormal"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 1.0f, 0.0f),
+			TEXT("Which way the surface faces, in the world: fallen leaves lie on what faces up. The vertex normal unless given."));
+		Facing->Preview.Connect(0, Make(UMaterialExpressionVertexNormalWS::StaticClass()));
+		UMaterialExpressionFunctionInput* Rise = Input(TEXT("Rise"), FunctionInput_Scalar, FVector4f(-100000.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How high the piece's origin stands over its ground, cm, for leaves to gather sooner at its foot; far below, none."));
+		UMaterialExpressionFunctionInput* Rel = Input(TEXT("Rel"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f), TEXT("The point from the piece's origin, cm, with Rise."));
+		UMaterialExpressionFunctionInput* Foliage = Flag(TEXT("Foliage"), true, TEXT("Whether it is a plant, its colour and leaves following the season."));
+		UMaterialExpressionFunctionInput* Ground = Flag(TEXT("Ground"), false, TEXT("Whether fallen leaves gather on it."));
+		UMaterialExpressionFunctionInput* Seasoned = Input(SeasonedName, FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("How much of the season the plant takes, 0 to 1."));
+		UMaterialExpressionFunctionInput* SpringTint = Input(SpringTintName, FunctionInput_Vector3, White, TEXT("Its colour times this in the middle of spring, linear."));
+		UMaterialExpressionFunctionInput* SummerTint = Input(SummerTintName, FunctionInput_Vector3, White, TEXT("Its colour times this in the middle of summer, linear."));
+		UMaterialExpressionFunctionInput* AutumnTint = Input(AutumnTintName, FunctionInput_Vector3, White, TEXT("Its colour times this in the middle of autumn, linear."));
+		UMaterialExpressionFunctionInput* WinterTint = Input(WinterTintName, FunctionInput_Vector3, White, TEXT("Its colour times this in the middle of winter, linear."));
+		UMaterialExpressionFunctionInput* SpringLeaves = Input(SpringLeavesName, FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("How many of its leaves it keeps in the middle of spring, 0 to 1."));
+		UMaterialExpressionFunctionInput* SummerLeaves = Input(SummerLeavesName, FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("How many in the middle of summer."));
+		UMaterialExpressionFunctionInput* AutumnLeaves = Input(AutumnLeavesName, FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("How many in the middle of autumn."));
+		UMaterialExpressionFunctionInput* WinterLeaves = Input(WinterLeavesName, FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("How many in the middle of winter."));
+		UMaterialExpressionFunctionInput* Shift = Input(SeasonShiftName, FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f), TEXT("How much earlier (below 0) or later the kind turns, in seasons."));
+		UMaterialExpressionFunctionInput* Spread = Input(SeasonSpreadName, FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How far apart its pieces turn, in seasons, each by a random of its own: with ClumpSpread under half a season, the middle of each season is as said."));
+		UMaterialExpressionFunctionInput* ClumpSpread = Input(ClumpSpreadName, FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f), TEXT("How far apart its clumps turn, in seasons."));
+		UMaterialExpressionFunctionInput* ClumpSize = Input(ClumpSizeName, FunctionInput_Scalar, FVector4f(40.0f, 0.0f, 0.0f, 0.0f), TEXT("How big a clump is, cm: what turns and falls together."));
+		UMaterialExpressionFunctionInput* LitterAmount = Input(LitterAmountName, FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How many of the fallen leaves gather on it, 0 to 1: a carriageway's traffic sweeps most away."));
+		UMaterialExpressionFunctionInput* LitterMask = Input(TEXT("LitterMask"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f), TEXT("Where they gather, 0 to 1: more under trees, none indoors."));
+		UMaterialExpressionFunctionInput* LitterFoot = Input(LitterFootName, FunctionInput_Scalar, FVector4f(0.35f, 0.0f, 0.0f, 0.0f), TEXT("How much sooner they gather at a piece's foot."));
+		UMaterialExpressionFunctionInput* LitterTint = Input(LitterTintName, FunctionInput_Vector3, White, TEXT("The fallen leaves' colour times this, linear."));
+		UMaterialExpressionFunctionInput* LitterRoughness = Input(TEXT("LitterRoughness"), FunctionInput_Scalar, FVector4f(0.85f, 0.0f, 0.0f, 0.0f), TEXT("The fallen leaves' roughness."));
+		UMaterialExpressionFunctionInput* Gutter = Input(GutterName, FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("A road's: the fallen leaves only within this many cm of a kerb, where its second texture coordinates say how far one is (DreamCity::KerbUV), a third of LitterAmount where they do not; 0 for anywhere."));
+		UMaterialExpressionFunctionInput* Occlusion = Input(TEXT("AmbientOcclusion"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("The ambient occlusion before the season, a ground's: none where fallen leaves lie over its seams."));
+		// What says how far a kerb is: a carriageway's second texture coordinates, as the bake writes them (DreamCity::KerbUV),
+		// read only where Gutter is above 0 -- what they mean is each surface's own: an ad's or a sign's face has its atlas
+		// cell there, read by its own material.
+		UMaterialExpressionTextureCoordinate* KerbCoordinates = CastChecked<UMaterialExpressionTextureCoordinate>(Make(UMaterialExpressionTextureCoordinate::StaticClass()));
+		KerbCoordinates->CoordinateIndex = 1;
+
+		// A plant at its own season (SeasonAt, SeasonProfile): the collection's, its Shift, its piece's random and its clump's
+		// noise; its tint and the leaves it keeps; its colour times its tint and its leaves falling clump by clump (LeafFall),
+		// as much as Seasoned says.
+		// Where the point is, as a float -- a few hundredths of a centimetre off at the edge of a city kilometres across, as fine
+		// as clumps and leaves need -- as a custom expression reads it.
+		UMaterialExpressionTruncateLWC* Here = CastChecked<UMaterialExpressionTruncateLWC>(Make(UMaterialExpressionTruncateLWC::StaticClass()));
+		Here->Input.Connect(0, Make(UMaterialExpressionWorldPosition::StaticClass()));
+		UMaterialExpressionDivide* InClumps = CastChecked<UMaterialExpressionDivide>(Make(UMaterialExpressionDivide::StaticClass()));
+		Connect(Here, InClumps, TEXT("A"));
+		Connect(ClumpSize, InClumps, TEXT("B"));
+		const auto ClumpNoise = [&Make](UMaterialExpression* Position)
+		{
+			UMaterialExpressionNoise* Expression = CastChecked<UMaterialExpressionNoise>(Make(UMaterialExpressionNoise::StaticClass()));
+			Expression->Position.Connect(0, Position);
+			Expression->Scale = 1.0f;
+			Expression->Levels = 1;
+			Expression->NoiseFunction = NOISEFUNCTION_GradientTex;
+			Expression->OutputMin = -1.0f;
+			Expression->OutputMax = 1.0f;
+			return Expression;
+		};
+		UMaterialExpressionConstant3Vector* Aside = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		Aside->Constant = FLinearColor(17.3f, 5.1f, 9.7f);
+		UMaterialExpressionAdd* Elsewhere = CastChecked<UMaterialExpressionAdd>(Make(UMaterialExpressionAdd::StaticClass()));
+		Connect(InClumps, Elsewhere, TEXT("A"));
+		Connect(Aside, Elsewhere, TEXT("B"));
+		UMaterialExpression* At = Custom(SeasonAt, CMOT_Float1, TEXT("Season at"), {
+			{ TEXT("Season"), Collected(DreamCity::Weather::Season) }, { TEXT("Shift"), Shift }, { TEXT("Spread"), Spread }, { TEXT("ClumpSpread"), ClumpSpread },
+			{ TEXT("Random"), Make(UMaterialExpressionPerInstanceRandom::StaticClass()) }, { TEXT("Clump"), ClumpNoise(InClumps) } });
+		UMaterialExpression* Profile = Custom(SeasonProfile, CMOT_Float4, TEXT("Season profile"), {
+			{ TEXT("S"), At }, { TEXT("SpringTint"), SpringTint }, { TEXT("SummerTint"), SummerTint }, { TEXT("AutumnTint"), AutumnTint }, { TEXT("WinterTint"), WinterTint },
+			{ TEXT("SpringLeaves"), SpringLeaves }, { TEXT("SummerLeaves"), SummerLeaves }, { TEXT("AutumnLeaves"), AutumnLeaves }, { TEXT("WinterLeaves"), WinterLeaves } });
+		UMaterialExpression* Keep = Lerp(Constant(1.0f), Channels(Profile, false), Seasoned);
+		UMaterialExpression* PlantColour = Lerp(BaseColour, Product(BaseColour, Channels(Profile, true)), Seasoned);
+		UMaterialExpression* PlantMask = Custom(LeafFall, CMOT_Float1, TEXT("Leaf fall"), { { TEXT("Mask"), Opacity }, { TEXT("Keep"), Keep }, { TEXT("Fall"), ClumpNoise(Elsewhere) } });
+		UMaterialExpression* ColourOut = Switch(Foliage, PlantColour, BaseColour);
+		UMaterialExpression* MaskOut = Switch(Foliage, PlantMask, Opacity);
+		UMaterialExpression* LeavesOut = Switch(Foliage, Keep, Constant(1.0f));
+
+		// The fallen leaves (LitterCover) over that: as far as they cover the point, theirs -- their colour, their roughness, their
+		// normal, flat, and no ambient occlusion -- so the seams of what they lie on show nowhere through them.
+		UMaterialExpressionNoise* Patch = CastChecked<UMaterialExpressionNoise>(Make(UMaterialExpressionNoise::StaticClass()));
+		Patch->Scale = 0.008f;
+		Patch->Levels = 2;
+		Patch->NoiseFunction = NOISEFUNCTION_GradientTex;
+		Patch->OutputMin = -1.0f;
+		Patch->OutputMax = 1.0f;
+		UMaterialExpression* Fallen = Custom(LitterCover, CMOT_Float4, TEXT("Litter"), {
+			{ TEXT("Litter"), Collected(DreamCity::Weather::Litter) }, { TEXT("Amount"), LitterAmount }, { TEXT("Mask"), LitterMask }, { TEXT("Normal"), Facing },
+			{ TEXT("Rise"), Rise }, { TEXT("Rel"), Rel }, { TEXT("Foot"), LitterFoot }, { TEXT("Patch"), Patch }, { TEXT("Pos"), Here },
+			{ TEXT("Gutter"), Gutter }, { TEXT("Kerb"), KerbCoordinates } });
+		UMaterialExpression* Cover = Channels(Fallen, false);
+		UMaterialExpressionConstant3Vector* Flat = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		Flat->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
+		UMaterialExpression* GroundColour = Lerp(ColourOut, Product(Channels(Fallen, true), LitterTint), Cover);
+		UMaterialExpression* GroundRoughness = Lerp(Roughness, LitterRoughness, Cover);
+		UMaterialExpression* GroundNormal = Lerp(Normal, Flat, Cover);
+		UMaterialExpression* GroundOcclusion = Lerp(Occlusion, Constant(1.0f), Cover);
+		ColourOut = Switch(Ground, GroundColour, ColourOut);
+		UMaterialExpression* RoughnessOut = Switch(Ground, GroundRoughness, Roughness);
+		UMaterialExpression* NormalOut = Switch(Ground, GroundNormal, Normal);
+		UMaterialExpression* LitterOut = Switch(Ground, Cover, Constant(0.0f));
+		UMaterialExpression* OcclusionOut = Switch(Ground, GroundOcclusion, Occlusion);
+
+		struct FOut
+		{
+			const TCHAR* Name;
+			UMaterialExpression* Expression;
+			const TCHAR* Description;
+		};
+		const FOut Outputs[] = {
+			{ TEXT("BaseColor"), ColourOut, TEXT("The colour in the season.") },
+			{ TEXT("Roughness"), RoughnessOut, TEXT("The roughness in the season, rougher under fallen leaves.") },
+			{ TEXT("Normal"), NormalOut, TEXT("The normal in tangent space, the fallen leaves' own, flat, where they lie.") },
+			{ TEXT("OpacityMask"), MaskOut, TEXT("A masked plant's opacity, its fallen leaves gone.") },
+			{ TEXT("Leaves"), LeavesOut, TEXT("How many of its leaves a plant keeps at the point, 0 to 1.") },
+			{ TEXT("Litter"), LitterOut, TEXT("How much of the point fallen leaves cover, 0 to 1.") },
+			{ TEXT("AmbientOcclusion"), OcclusionOut, TEXT("The ambient occlusion, none where fallen leaves lie.") },
+		};
+		int32 OutputPriority = 0;
+		for (const FOut& Each : Outputs)
+		{
+			UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+			Output->OutputName = Each.Name;
+			Output->Description = Each.Description;
+			Output->SortPriority = OutputPriority++;
+			Output->A.Connect(0, Each.Expression);
+		}
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
+	}
+
+	UMaterialFunction* CreateSeasonWeightsFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("The four seasons' weights at MPC_DreamCity's Season plus Shift, together 1, each 1 over the middle half of its season, and the season "
+			"made 0 to 4: for a material's own season (Environment.md, The season it is drawn in).");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		UMaterialExpressionFunctionInput* Shift = CastChecked<UMaterialExpressionFunctionInput>(Make(UMaterialExpressionFunctionInput::StaticClass()));
+		Shift->InputName = SeasonShiftName;
+		Shift->InputType = FunctionInput_Scalar;
+		Shift->PreviewValue = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+		Shift->bUsePreviewValueAsDefault = true;
+		Shift->Description = TEXT("How much later (above 0) or earlier the material's seasons are, in seasons.");
+		UMaterialExpressionCollectionParameter* Season = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+		Season->Collection = Parameters;
+		Season->ParameterName = DreamCity::Weather::Season;
+		Season->ParameterId = Parameters->GetParameterId(DreamCity::Weather::Season);
+		UMaterialExpressionCustom* Wrapped = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Wrapped->Code = TEXT("float s = Season + Shift;\nreturn s - 4.0 * floor(s * 0.25);\n");
+		Wrapped->OutputType = CMOT_Float1;
+		Wrapped->Description = TEXT("Season");
+		Wrapped->Inputs.Reset();
+		for (const TPair<FName, UMaterialExpression*>& Each : { TPair<FName, UMaterialExpression*>(TEXT("Season"), Season), TPair<FName, UMaterialExpression*>(TEXT("Shift"), Shift) })
+		{
+			FCustomInput& Added = Wrapped->Inputs.AddDefaulted_GetRef();
+			Added.InputName = Each.Key;
+			Added.Input.Connect(0, Each.Value);
+		}
+		UMaterialExpressionCustom* Weights = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Weights->Code = FString(SeasonWeights) + TEXT("return w;\n");
+		Weights->OutputType = CMOT_Float4;
+		Weights->Description = TEXT("Season weights");
+		Weights->Inputs.Reset();
+		FCustomInput& S = Weights->Inputs.AddDefaulted_GetRef();
+		S.InputName = TEXT("S");
+		S.Input.Connect(0, Wrapped);
+		int32 Priority = 0;
+		const TCHAR* const Seasons[] = { TEXT("Spring"), TEXT("Summer"), TEXT("Autumn"), TEXT("Winter") };
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Seasons); ++Index)
+		{
+			UMaterialExpressionComponentMask* Channel = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Channel->Input.Connect(0, Weights);
+			Channel->R = Index == 0;
+			Channel->G = Index == 1;
+			Channel->B = Index == 2;
+			Channel->A = Index == 3;
+			UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+			Output->OutputName = Seasons[Index];
+			Output->Description = TEXT("How much of the season it is, 0 to 1.");
+			Output->SortPriority = Priority++;
+			Output->A.Connect(0, Channel);
+		}
+		UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+		Output->OutputName = TEXT("Season");
+		Output->Description = TEXT("The season, 0 to 4: 0 the middle of spring, 1 of summer, 2 of autumn, 3 of winter.");
+		Output->SortPriority = Priority++;
+		Output->A.Connect(0, Wrapped);
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
+	}
+
+	UMaterialFunction* CreateNatureFunction(UObject* Outer, const FName Name, UMaterialFunction* Season, UMaterialFunction* Weather)
+	{
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("MF_DreamCitySeason and then MF_DreamCityWeather in one node, every input of each once: the season's colour, roughness and normal going on "
+			"to the weather (Environment.md, The season it is drawn in).");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		const auto Call = [&Make](UMaterialFunction* Of)
+		{
+			UMaterialExpressionMaterialFunctionCall* Expression = CastChecked<UMaterialExpressionMaterialFunctionCall>(Make(UMaterialExpressionMaterialFunctionCall::StaticClass()));
+			Expression->SetMaterialFunction(Of);
+			return Expression;
+		};
+		UMaterialExpressionMaterialFunctionCall* Seasoning = Call(Season);
+		UMaterialExpressionMaterialFunctionCall* Weathering = Call(Weather);
+
+		// Every input of each, once, as it is there: the season's, then those of the weather's it has not -- the surface's
+		// normal, a piece's rise and the point from its origin taken by both.
+		TMap<FName, UMaterialExpressionFunctionInput*> Inputs;
+		int32 Priority = 0;
+		const auto Mirror = [&Make, &Inputs, &Priority](const UMaterialFunction* From)
+		{
+			TArray<const UMaterialExpressionFunctionInput*> Theirs;
+			for (const UMaterialExpression* Expression : From->GetExpressions())
+			{
+				if (const UMaterialExpressionFunctionInput* Input = Cast<UMaterialExpressionFunctionInput>(Expression))
+				{
+					Theirs.Add(Input);
+				}
+			}
+			Theirs.Sort([](const UMaterialExpressionFunctionInput& A, const UMaterialExpressionFunctionInput& B) { return A.SortPriority < B.SortPriority; });
+			for (const UMaterialExpressionFunctionInput* Their : Theirs)
+			{
+				if (Inputs.Contains(Their->InputName))
+				{
+					continue;
+				}
+				UMaterialExpressionFunctionInput* Mine = CastChecked<UMaterialExpressionFunctionInput>(Make(UMaterialExpressionFunctionInput::StaticClass()));
+				Mine->InputName = Their->InputName;
+				Mine->InputType = Their->InputType;
+				Mine->PreviewValue = Their->PreviewValue;
+				Mine->bUsePreviewValueAsDefault = Their->bUsePreviewValueAsDefault;
+				Mine->Description = Their->Description;
+				Mine->SortPriority = Priority++;
+				if (const UMaterialExpression* Preview = Their->Preview.Expression)
+				{
+					UMaterialExpression* Copy = Make(Preview->GetClass());
+					if (const UMaterialExpressionStaticBool* Bool = Cast<UMaterialExpressionStaticBool>(Preview))
+					{
+						CastChecked<UMaterialExpressionStaticBool>(Copy)->Value = Bool->Value;
+					}
+					Mine->Preview.Connect(0, Copy);
+				}
+				Inputs.Add(Mine->InputName, Mine);
+			}
+		};
+		Mirror(Season);
+		Mirror(Weather);
+		// The colour, roughness and normal the weather takes are the season's; the rest, the inputs'.
+		const auto IsChained = [](const FName InputName)
+		{
+			return InputName == TEXT("BaseColor") || InputName == TEXT("Roughness") || InputName == TEXT("Normal");
+		};
+		for (const FFunctionExpressionInput& Each : Seasoning->FunctionInputs)
+		{
+			const FName InputName = Each.ExpressionInput->InputName;
+			if (UMaterialExpressionFunctionInput* Mine = Inputs.FindRef(InputName))
+			{
+				UMaterialEditingLibrary::ConnectMaterialExpressions(Mine, FString(), Seasoning, InputName.ToString());
+			}
+		}
+		for (const FFunctionExpressionInput& Each : Weathering->FunctionInputs)
+		{
+			const FName InputName = Each.ExpressionInput->InputName;
+			if (IsChained(InputName))
+			{
+				UMaterialEditingLibrary::ConnectMaterialExpressions(Seasoning, InputName.ToString(), Weathering, InputName.ToString());
+			}
+			else if (UMaterialExpressionFunctionInput* Mine = Inputs.FindRef(InputName))
+			{
+				UMaterialEditingLibrary::ConnectMaterialExpressions(Mine, FString(), Weathering, InputName.ToString());
+			}
+		}
+
+		const TPair<const TCHAR*, UMaterialExpressionMaterialFunctionCall*> Outputs[] = {
+			{ TEXT("BaseColor"), Weathering }, { TEXT("Roughness"), Weathering }, { TEXT("Normal"), Weathering }, { TEXT("OpacityMask"), Seasoning },
+			{ TEXT("Leaves"), Seasoning }, { TEXT("Litter"), Seasoning }, { TEXT("Wet"), Weathering }, { TEXT("Snow"), Weathering }, { TEXT("Film"), Weathering },
+			{ TEXT("Puddles"), Weathering }, { TEXT("AmbientOcclusion"), Seasoning },
+		};
+		int32 OutputPriority = 0;
+		for (const TPair<const TCHAR*, UMaterialExpressionMaterialFunctionCall*>& Each : Outputs)
+		{
+			const FName OutputName(Each.Key);
+			const int32 Index = Each.Value->FunctionOutputs.IndexOfByPredicate([OutputName](const FFunctionExpressionOutput& Theirs)
+			{
+				return Theirs.ExpressionOutput && Theirs.ExpressionOutput->OutputName == OutputName;
+			});
+			check(Index != INDEX_NONE);
+			UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+			Output->OutputName = OutputName;
+			Output->Description = Each.Value->FunctionOutputs[Index].ExpressionOutput->Description;
+			Output->SortPriority = OutputPriority++;
+			Output->A.Connect(Index, Each.Value);
+		}
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
+	}
+
 	UTexture2D* CreateNoWords(UObject* Outer, const FName Name)
 	{
 		UTexture2D* Texture = NewObject<UTexture2D>(Outer, Name, RF_Public | RF_Standalone);
@@ -1009,7 +1724,7 @@ namespace DreamCity::KitMeshes
 	}
 
 	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather,
-		UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr)
+		UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr, UMaterialFunction* Season = nullptr)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -1074,8 +1789,18 @@ namespace DreamCity::KitMeshes
 		Tint->ConstDefaultValue = FLinearColor::White;
 
 		// And the vertex colour's: white on the kit's own meshes, a tinted piece's tint where the bake made the piece of
-		// triangles -- bent, or cut where its tiling ends -- as a surface, which has no custom data.
-		UMaterialExpression* BaseColour = Product(Product(Product(Colour, Brightness), Tint), Make(UMaterialExpressionVertexColor::StaticClass()));
+		// triangles -- bent, or cut where its tiling ends -- as a surface, which has no custom data. A words master's, a word's
+		// ink, as much as Ink says: all of it, or none for chalk, as light whatever its sign inks it.
+		UMaterialExpression* Corners = Make(UMaterialExpressionVertexColor::StaticClass());
+		if (Words)
+		{
+			UMaterialExpressionLinearInterpolate* Inked = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+			Inked->ConstA = 1.0f;
+			Connect(Corners, Inked, TEXT("B"));
+			Connect(Scalar(InkName, 1.0f), Inked, TEXT("Alpha"));
+			Corners = Inked;
+		}
+		UMaterialExpression* BaseColour = Product(Product(Product(Colour, Brightness), Tint), Corners);
 
 		// A piece's grime, as the instance's custom data 3 says, and how high its origin stands over its ground, 4: none for a
 		// piece without, which is drawn as it always was -- its colour times 1, its roughness its own.
@@ -1184,16 +1909,83 @@ namespace DreamCity::KitMeshes
 		FString ColourPin;
 		FString RoughnessPin;
 		FString NormalPin;
+		// The season (CreateSeasonFunction) first, so the weather lies over it: a plant's colour as its static switch Seasonal and
+		// its tints say, the fallen leaves as Littered and its LitterAmount say -- both off unless an instance says, so a surface of
+		// neither is drawn as it was, to the pixel.
+		if (Season)
+		{
+			UMaterialExpressionMaterialFunctionCall* Seasoning = CallWeather(Material, Season);
+			const auto Flag = [&Make](const FName Parameter)
+			{
+				UMaterialExpressionStaticBoolParameter* Expression = CastChecked<UMaterialExpressionStaticBoolParameter>(Make(UMaterialExpressionStaticBoolParameter::StaticClass()));
+				Expression->ParameterName = Parameter;
+				Expression->DefaultValue = false;
+				return Expression;
+			};
+			const auto Vector = [&Make](const FName Parameter)
+			{
+				UMaterialExpressionVectorParameter* Expression = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+				Expression->ParameterName = Parameter;
+				Expression->DefaultValue = FLinearColor::White;
+				return Expression;
+			};
+			const TPair<FName, UMaterialExpression*> Inputs[] = {
+				{ TEXT("BaseColor"), BaseColour },
+				{ TEXT("Roughness"), Rougher },
+				{ TEXT("Normal"), TileNormal },
+				{ TEXT("Rel"), Rel },
+				{ TEXT("Rise"), Data(4, -100000.0f) },
+				{ TEXT("Foliage"), Flag(SeasonalName) },
+				{ TEXT("Ground"), Flag(LitteredName) },
+				{ SeasonedName, Scalar(SeasonedName, 1.0f) },
+				{ SpringTintName, Vector(SpringTintName) },
+				{ SummerTintName, Vector(SummerTintName) },
+				{ AutumnTintName, Vector(AutumnTintName) },
+				{ WinterTintName, Vector(WinterTintName) },
+				{ SpringLeavesName, Scalar(SpringLeavesName, 1.0f) },
+				{ SummerLeavesName, Scalar(SummerLeavesName, 1.0f) },
+				{ AutumnLeavesName, Scalar(AutumnLeavesName, 1.0f) },
+				{ WinterLeavesName, Scalar(WinterLeavesName, 1.0f) },
+				{ SeasonShiftName, Scalar(SeasonShiftName, 0.0f) },
+				{ SeasonSpreadName, Scalar(SeasonSpreadName, 0.0f) },
+				{ ClumpSpreadName, Scalar(ClumpSpreadName, 0.0f) },
+				{ ClumpSizeName, Scalar(ClumpSizeName, 40.0f) },
+				{ LitterAmountName, Scalar(LitterAmountName, 1.0f) },
+				{ GutterName, Scalar(GutterName, 0.0f) },
+				{ LitterFootName, Scalar(LitterFootName, 0.35f) },
+				{ LitterTintName, Vector(LitterTintName) },
+			};
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				if (Input.Value)
+				{
+					Connect(Input.Value, Seasoning, *Input.Key.ToString());
+				}
+			}
+			BaseColour = Seasoning;
+			ColourPin = TEXT("BaseColor");
+			Roughness = Seasoning;
+			RoughnessPin = TEXT("Roughness");
+			if (TileNormal)
+			{
+				TileNormal = Seasoning;
+				NormalPin = TEXT("Normal");
+			}
+		}
 		if (Weather)
 		{
 			UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
 			UMaterialExpressionVectorParameter* SnowColour = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
 			SnowColour->ParameterName = TEXT("SnowColour");
 			SnowColour->DefaultValue = FLinearColor(0.86f, 0.88f, 0.92f);
+			// What it is under the season, or as it is with none.
+			UMaterialEditingLibrary::ConnectMaterialExpressions(BaseColour, ColourPin, Weathering, TEXT("BaseColor"));
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Roughness, RoughnessPin, Weathering, TEXT("Roughness"));
+			if (TileNormal)
+			{
+				UMaterialEditingLibrary::ConnectMaterialExpressions(TileNormal, NormalPin, Weathering, TEXT("Normal"));
+			}
 			const TPair<const TCHAR*, UMaterialExpression*> Inputs[] = {
-				{ TEXT("BaseColor"), BaseColour },
-				{ TEXT("Roughness"), Rougher },
-				{ TEXT("Normal"), TileNormal },
 				{ TEXT("Rel"), Rel },
 				{ TEXT("Rise"), Data(4, -100000.0f) },
 				{ TEXT("Weathered"), Scalar(WeatheredName, 1.0f) },
@@ -1968,6 +2760,101 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
+	UMaterial* CreateLeafMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		UMaterialExpression* Wetness = nullptr;
+		if (Parameters)
+		{
+			UMaterialExpressionCollectionParameter* Collected = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Collected->Collection = Parameters;
+			Collected->ParameterName = DreamCity::Weather::Wetness;
+			Collected->ParameterId = Parameters->GetParameterId(DreamCity::Weather::Wetness);
+			Wetness = Collected;
+		}
+		else
+		{
+			UMaterialExpressionConstant* Dry = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			Dry->R = 0.0f;
+			Wetness = Dry;
+		}
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Type, const FString& Code, const TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->OutputType = Type;
+			Expression->Description = Description;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		const auto Mask = [&Make](UMaterialExpression* Of, const bool bColour)
+		{
+			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Expression->Input.Connect(0, Of);
+			Expression->R = bColour;
+			Expression->G = bColour;
+			Expression->B = bColour;
+			Expression->A = !bColour;
+			return Expression;
+		};
+		// A leaf on its quad as the ground draws its fallen leaves (LeafEdge, LeafColour, the same code): its frame from the
+		// quad's texture coordinates -- the quad square, the leaf across it, its length along the first -- its randoms from the
+		// particle's own (Particles.MaterialRandom); the colour what draws it gives it where it says so (alpha 1, a crown's
+		// leaf), or else one of the ground's browns as the ground picks them, tinted as the ground's patches are where it is;
+		// its rib darker either way; wet, darker, as a wet street's leaves are. Out of the leaf's edge, nothing.
+		UMaterialExpressionTruncateLWC* Here = CastChecked<UMaterialExpressionTruncateLWC>(Make(UMaterialExpressionTruncateLWC::StaticClass()));
+		Here->Input.Connect(0, Make(UMaterialExpressionWorldPosition::StaticClass()));
+		UMaterialExpression* Colour = Make(UMaterialExpressionParticleColor::StaticClass());
+		UMaterialExpressionCustom* Leaf = Custom(TEXT("Leaf"), CMOT_Float4, FString(TEXT(
+			"float2 m = float2(lerp(-1.3, 1.05, UV.x), lerp(-1.175, 1.175, UV.y));\n"
+			"float len = 1.0;\n"
+			"float px = max(max(length(ddx(m)), length(ddy(m))), 1e-4);\n"
+			"uint3 v = asuint(int3(int(saturate(Random) * 16777215.0), 7, 11));\n"
+			"v = v * 1664525u + 1013904223u;\n"
+			"v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u;\n"
+			"v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;\n"
+			"float3 g = float3(v & 0xFFFFFFu) / 16777216.0;\n"
+			"float2 p = Pos.xy;\n"))
+			+ LeafBrowns + LeafPatches + LeafEdge + LeafColour + TEXT(
+			"float3 own = Colour.a > 0.5 ? Colour.rgb * rib : c;\n"
+			"return float4(own * lerp(1.0, 0.55, saturate(Wetness)), edge);\n"),
+			{ { TEXT("UV"), Make(UMaterialExpressionTextureCoordinate::StaticClass()) }, { TEXT("Random"), Make(UMaterialExpressionParticleRandom::StaticClass()) },
+				{ TEXT("Pos"), Here }, { TEXT("Colour"), Colour }, { TEXT("Wetness"), Wetness } });
+		// The particle's colour whole, its alpha too: the expression's first output is its colour alone, its sixth all four.
+		for (FCustomInput& Input : Leaf->Inputs)
+		{
+			if (Input.InputName == TEXT("Colour"))
+			{
+				Input.Input.Connect(5, Colour);
+			}
+		}
+		// Glossier wet; as rough dry as the ground's fallen leaves (LitterRoughness), as specular as the ground.
+		UMaterialExpressionCustom* Rough = Custom(TEXT("Leaf roughness"), CMOT_Float1, TEXT("return lerp(0.85, 0.3, saturate(Wetness));\n"),
+			{ { TEXT("Wetness"), Wetness } });
+		UMaterialExpressionConstant* Specular = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+		Specular->R = 0.5f;
+		UMaterialEditingLibrary::ConnectMaterialProperty(Mask(Leaf, true), FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Mask(Leaf, false), FString(), MP_OpacityMask);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Rough, FString(), MP_Roughness);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Specular, FString(), MP_Specular);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		Material->BlendMode = BLEND_Masked;
+		Material->OpacityMaskClipValue = 0.5f;
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_NiagaraMeshParticles, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
 	UMaterialInstanceConstant* CreateAdInstance(UObject* Outer, const FName Name, UMaterialInterface* Parent, const FAdLook& Look)
 	{
 		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
@@ -2026,14 +2913,14 @@ namespace DreamCity::KitMeshes
 		return Blank;
 	}
 
-	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather)
+	UMaterial* CreateMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)
 	{
-		return MakeMaster(Outer, Name, false, Parameters, Weather);
+		return MakeMaster(Outer, Name, false, Parameters, Weather, nullptr, nullptr, Season);
 	}
 
-	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather)
+	UMaterial* CreateRoofMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)
 	{
-		return MakeMaster(Outer, Name, true, Parameters, Weather);
+		return MakeMaster(Outer, Name, true, Parameters, Weather, nullptr, nullptr, Season);
 	}
 
 	UMaterial* CreateWordsMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Words, UTexture* NoWords)
@@ -2076,6 +2963,10 @@ namespace DreamCity::KitMeshes
 		{
 			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WeatheredName), Look.Weathered);
 		}
+		if (Look.Ink != 1.0f)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(InkName), Look.Ink);
+		}
 		if (Look.Emissive > 0.0f)
 		{
 			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(EmissiveName), Look.Emissive);
@@ -2094,7 +2985,369 @@ namespace DreamCity::KitMeshes
 			}
 			Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(NightColourName), FLinearColor::FromSRGBColor(Look.NightColour));
 		}
+		// A plant following the season, and a surface fallen leaves gather on: each a static switch of the master, off unless said.
+		if (Look.bSeasonal)
+		{
+			const FSeasonLook& Season = Look.Season;
+			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(SeasonalName), true);
+			const TPair<FName, FLinearColor> Tints[] = {
+				{ SpringTintName, Season.SpringTint }, { SummerTintName, Season.SummerTint }, { AutumnTintName, Season.AutumnTint }, { WinterTintName, Season.WinterTint },
+			};
+			for (const TPair<FName, FLinearColor>& Tint : Tints)
+			{
+				Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(Tint.Key), Tint.Value);
+			}
+			const TPair<FName, float> Values[] = {
+				{ SpringLeavesName, Season.SpringLeaves }, { SummerLeavesName, Season.SummerLeaves }, { AutumnLeavesName, Season.AutumnLeaves },
+				{ WinterLeavesName, Season.WinterLeaves }, { SeasonShiftName, Season.Shift }, { SeasonSpreadName, Season.Spread },
+				{ ClumpSpreadName, Season.ClumpSpread }, { ClumpSizeName, Season.ClumpSize }, { SeasonedName, Season.Seasoned },
+			};
+			for (const TPair<FName, float>& Value : Values)
+			{
+				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(Value.Key), Value.Value);
+			}
+		}
+		if (Look.Litter > 0.0f)
+		{
+			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(LitteredName), true);
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(LitterAmountName), Look.Litter);
+			if (Look.Gutter > 0.0f)
+			{
+				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(GutterName), Look.Gutter);
+			}
+		}
 		Instance->PostEditChange();
 		return Instance;
+	}
+
+	UMaterialFunction* CreateVehicleFunction(UObject* Outer, const FName Name)
+	{
+		namespace Traffic = DreamCity::Traffic;
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("A vehicle as the city paints it and lights its lamps, from the seven floats each vehicle carries: an instance's custom data 0 "
+			"to 6, else its component's custom primitive data 0 to 6 (Traffic.md, Paint and lights).");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		int32 Priority = 0;
+		const auto Input = [&Make, &Priority](const FName InputName, const EFunctionInputType Type, const FVector4f& Default, const TCHAR* Description)
+		{
+			UMaterialExpressionFunctionInput* Expression = CastChecked<UMaterialExpressionFunctionInput>(Make(UMaterialExpressionFunctionInput::StaticClass()));
+			Expression->InputName = InputName;
+			Expression->InputType = Type;
+			Expression->PreviewValue = Default;
+			Expression->bUsePreviewValueAsDefault = true;
+			Expression->Description = Description;
+			Expression->SortPriority = Priority++;
+			return Expression;
+		};
+		const auto Custom = [&Make](const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description, const TArray<TPair<FName, UMaterialExpression*>>& Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Code = Code;
+			Expression->OutputType = Output;
+			Expression->Description = Description;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Each : Inputs)
+			{
+				FCustomInput& Added = Expression->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Each.Key;
+				Added.Input.Connect(0, Each.Value);
+			}
+			return Expression;
+		};
+		// A float of the look: the instance's, of one drawn among others; else its component's own, an actor's.
+		const auto Data = [&Make](const int32 Index, const TCHAR* Parameter)
+		{
+			UMaterialExpressionScalarParameter* Primitive = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Primitive->ParameterName = Parameter;
+			Primitive->Group = TEXT("Vehicle");
+			Primitive->bUseCustomPrimitiveData = true;
+			Primitive->PrimitiveDataIndex = static_cast<uint8>(Index);
+			Primitive->DefaultValue = 0.0f;
+			UMaterialExpressionPerInstanceCustomData* Instance = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Instance->DataIndex = Index;
+			Instance->DefaultValue.Connect(0, Primitive);
+			return Instance;
+		};
+
+		UMaterialExpressionFunctionInput* BodyColour = Input(TEXT("BodyColour"), FunctionInput_Vector3, FVector4f(0.5f, 0.5f, 0.5f, 0.0f),
+			TEXT("The body's own colour, linear: a livery's, kept where the vehicle is not painted from a palette."));
+		UMaterialExpressionFunctionInput* BodyMetallic = Input(TEXT("BodyMetallic"), FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f), TEXT("The livery's metallic."));
+		UMaterialExpressionFunctionInput* BodyRoughness = Input(TEXT("BodyRoughness"), FunctionInput_Scalar, FVector4f(0.4f, 0.0f, 0.0f, 0.0f), TEXT("The livery's roughness."));
+		const FLinearColor Clear = Traffic::DefaultLampColour;
+		UMaterialExpressionFunctionInput* LampColour = Input(TEXT("LampColour"), FunctionInput_Vector3, FVector4f(Clear.R, Clear.G, Clear.B, 0.0f),
+			TEXT("A clear lens's colour unlit, linear: a headlight's, a position lamp's, a reversing lamp's; a tail lamp's is red, a turn signal's amber."));
+		UMaterialExpressionFunctionInput* ExtraColour = Input(Traffic::ExtraColourName, FunctionInput_Vector3, FVector4f(1.0f, 1.0f, 1.0f, 0.0f),
+			TEXT("The colour the vehicle's extra lamps shine, its own, linear -- a beacon's blue: their light and, times LampColour, their lens unlit."));
+		TArray<TPair<FName, UMaterialExpression*>> Intensities;
+		for (const TPair<FName, float>& Each : Traffic::LampIntensityInputs())
+		{
+			Intensities.Emplace(Each.Key, Input(Each.Key, FunctionInput_Scalar, FVector4f(Each.Value, 0.0f, 0.0f, 0.0f), TEXT("How brightly this kind of lamp shines while it is on.")));
+		}
+		UMaterialExpressionFunctionInput* VertexColour = Input(TEXT("VertexColour"), FunctionInput_Vector3, FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("The lamp's vertex colour, its red the band that says which lamp it is: the mesh's unless given."));
+		VertexColour->Preview.Connect(0, Make(UMaterialExpressionVertexColor::StaticClass()));
+
+		UMaterialExpression* Flags = Data(Traffic::FlagsFloat, TEXT("VehicleFlags"));
+		UMaterialExpression* Painted = Custom(FString::Printf(TEXT("uint Bits = uint(max(Flags, 0.0) + 0.5);\nreturn (Bits & %uu) != 0u ? 1.0 : 0.0;\n"), Traffic::VehicleFlags::Painted),
+			CMOT_Float1, TEXT("Painted"), { { TEXT("Flags"), Flags } });
+		UMaterialExpression* Paint = Custom(TEXT("return lerp(BodyColour, float3(Red, Green, Blue), Painted);\n"), CMOT_Float3, TEXT("Paint"),
+			{ { TEXT("BodyColour"), BodyColour }, { TEXT("Red"), Data(Traffic::PaintRedFloat, TEXT("VehiclePaintRed")) },
+				{ TEXT("Green"), Data(Traffic::PaintGreenFloat, TEXT("VehiclePaintGreen")) }, { TEXT("Blue"), Data(Traffic::PaintBlueFloat, TEXT("VehiclePaintBlue")) },
+				{ TEXT("Painted"), Painted } });
+		const auto Painting = [&Custom, Painted](UMaterialExpression* Body, UMaterialExpression* Given, const TCHAR* Description)
+		{
+			return Custom(TEXT("return lerp(Body, Paint, Painted);\n"), CMOT_Float1, Description, { { TEXT("Body"), Body }, { TEXT("Paint"), Given }, { TEXT("Painted"), Painted } });
+		};
+		UMaterialExpression* Metallic = Painting(BodyMetallic, Data(Traffic::MetallicFloat, TEXT("VehicleMetallic")), TEXT("Metallic"));
+		UMaterialExpression* Roughness = Painting(BodyRoughness, Data(Traffic::RoughnessFloat, TEXT("VehicleRoughness")), TEXT("Roughness"));
+		UMaterialExpression* Random = Data(Traffic::RandomFloat, TEXT("VehicleRandom"));
+
+		// The lamps, told apart by their vertex colour's red: as DreamCity::Traffic::LampGlow and LampLens, from the same table.
+		UMaterialExpressionComponentMask* Red = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+		Red->R = true;
+		Red->G = false;
+		Red->B = false;
+		Red->A = false;
+		Red->Input.Connect(0, VertexColour);
+		TArray<TPair<FName, UMaterialExpression*>> GlowInputs = { { TEXT("Red"), Red }, { TEXT("Flags"), Flags }, { TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) } };
+		// Whether the lamp's face turns to the vehicle's side, a side marker's: its normal in the vehicle's own frame -- near by,
+		// its component's; far off, each instance's own -- turned at the vertex and carried to the pixel, its Y either way at
+		// least SideMarkerFacing.
+		UMaterialExpressionTransform* Turned = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		Turned->TransformSourceType = TRANSFORMSOURCE_World;
+		Turned->TransformType = TRANSFORM_Instance;
+		Turned->Input.Connect(0, Make(UMaterialExpressionVertexNormalWS::StaticClass()));
+		UMaterialExpressionVertexInterpolator* Carried = CastChecked<UMaterialExpressionVertexInterpolator>(Make(UMaterialExpressionVertexInterpolator::StaticClass()));
+		Carried->Input.Connect(0, Turned);
+		UMaterialExpression* Sideways = Custom(FString::Printf(TEXT("return abs(normalize(Normal).y) >= %.6f ? 1.0 : 0.0;\n"), Traffic::SideMarkerFacing), CMOT_Float1,
+			TEXT("Sideways"), { { TEXT("Normal"), Carried } });
+		GlowInputs.Append(Intensities);
+		GlowInputs.Emplace(Traffic::ExtraColourName, ExtraColour);
+		GlowInputs.Emplace(TEXT("Sideways"), Sideways);
+		UMaterialExpression* Glow = Custom(Traffic::LampGlowCode(), CMOT_Float3, TEXT("Lamp glow"), GlowInputs);
+		UMaterialExpression* Lens = Custom(Traffic::LampLensCode(), CMOT_Float3, TEXT("Lamp lens"),
+			{ { TEXT("Red"), Red }, { TEXT("LampColour"), LampColour }, { Traffic::ExtraColourName, ExtraColour }, { TEXT("Sideways"), Sideways } });
+
+		Priority = 0;
+		const TPair<FName, UMaterialExpression*> Outputs[] = {
+			{ TEXT("Paint"), Paint }, { TEXT("Metallic"), Metallic }, { TEXT("Roughness"), Roughness }, { TEXT("Random"), Random },
+			{ TEXT("LampEmissive"), Glow }, { TEXT("LampBaseColor"), Lens },
+		};
+		for (const TPair<FName, UMaterialExpression*>& Each : Outputs)
+		{
+			UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+			Output->OutputName = Each.Key;
+			Output->SortPriority = Priority++;
+			Output->A.Connect(0, Each.Value);
+		}
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
+	}
+
+	namespace
+	{
+		/** A master calling the vehicle function, drawn by a vehicle's skeletal mesh, by the instances far vehicles are drawn
+		 *  with and by Nanite. */
+		UMaterial* VehicleMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialExpressionMaterialFunctionCall*& Call)
+		{
+			UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+			Call = CastChecked<UMaterialExpressionMaterialFunctionCall>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionMaterialFunctionCall::StaticClass()));
+			Call->SetMaterialFunction(Vehicle);
+			Material->SetUsageByFlag(MATUSAGE_SkeletalMesh, true);
+			Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+			Material->SetUsageByFlag(MATUSAGE_Nanite, true);
+			return Material;
+		}
+
+		void FinishVehicleMaster(UMaterial* Material)
+		{
+			UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+			Material->PreEditChange(nullptr);
+			Material->PostEditChange();
+		}
+
+		UMaterialExpressionScalarParameter* VehicleScalar(UMaterial* Material, const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(
+				UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		}
+
+		UMaterialExpressionVectorParameter* VehicleVector(UMaterial* Material, const FName Parameter, const FLinearColor& Default)
+		{
+			UMaterialExpressionVectorParameter* Expression = CastChecked<UMaterialExpressionVectorParameter>(
+				UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionVectorParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		}
+	}
+
+	UMaterial* CreateVehiclePaintMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
+	{
+		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
+		Material->SetShadingModel(MSM_ClearCoat);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, DreamCity::Traffic::BodyColourName, FLinearColor(0.5f, 0.5f, 0.5f)), FString(), Call, TEXT("BodyColour"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, TEXT("BodyMetallic"), 0.0f), FString(), Call, TEXT("BodyMetallic"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, TEXT("BodyRoughness"), 0.4f), FString(), Call, TEXT("BodyRoughness"));
+		// Its livery's picture over the paint, whichever it is -- its own colour or the palette's -- where an instance switches
+		// Livery on: LiveryTexture by its first texture coordinates, as much of it as its alpha says. Off, nothing is read.
+		UMaterialExpressionStaticSwitchParameter* Livery = CastChecked<UMaterialExpressionStaticSwitchParameter>(
+			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionStaticSwitchParameter::StaticClass()));
+		Livery->ParameterName = DreamCity::Traffic::LiveryName;
+		Livery->DefaultValue = false;
+		UMaterialExpressionTextureSampleParameter2D* Picture = CastChecked<UMaterialExpressionTextureSampleParameter2D>(
+			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionTextureSampleParameter2D::StaticClass()));
+		Picture->ParameterName = DreamCity::Traffic::LiveryTextureName;
+		Picture->SamplerType = SAMPLERTYPE_Color;
+		Picture->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		UMaterialExpression* Over = UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionLinearInterpolate::StaticClass());
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Paint"), Over, TEXT("A"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Picture, TEXT("RGB"), Over, TEXT("B"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Picture, TEXT("A"), Over, TEXT("Alpha"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Over, FString(), Livery, TEXT("True"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Paint"), Livery, TEXT("False"));
+		// Under the weather (CreateWeatherFunction): wet, darker and smoother as it faces the sky; snow on its roof and bonnet --
+		// the livery with it. The clear coat over it stays as it is.
+		UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Livery, FString(), Weathering, TEXT("BaseColor"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Roughness"), Weathering, TEXT("Roughness"));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("Metallic"), MP_Metallic);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
+		// A coat of lacquer over the paint, smoother than it: the clear coat's amount and roughness.
+		UMaterialEditingLibrary::ConnectMaterialProperty(VehicleScalar(Material, TEXT("ClearCoat"), 1.0f), FString(), MP_CustomData0);
+		UMaterialEditingLibrary::ConnectMaterialProperty(VehicleScalar(Material, TEXT("ClearCoatRoughness"), 0.05f), FString(), MP_CustomData1);
+		FinishVehicleMaster(Material);
+		return Material;
+	}
+
+	UMaterial* CreateVehicleLampsMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
+	{
+		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, TEXT("LampColour"), DreamCity::Traffic::DefaultLampColour), FString(), Call, TEXT("LampColour"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, DreamCity::Traffic::ExtraColourName, FLinearColor::White), FString(), Call,
+			DreamCity::Traffic::ExtraColourName);
+		for (const TPair<FName, float>& Each : DreamCity::Traffic::LampIntensityInputs())
+		{
+			UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, Each.Key, Each.Value), FString(), Call, Each.Key.ToString());
+		}
+		// The lenses under the weather as the paint is; their light shines through it as it is.
+		UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("LampBaseColor"), Weathering, TEXT("BaseColor"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, RoughnessName, 0.1f), FString(), Weathering, TEXT("Roughness"));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("LampEmissive"), MP_EmissiveColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
+		FinishVehicleMaster(Material);
+		return Material;
+	}
+
+	namespace
+	{
+		/** The glass's tint: dark, a little grey-green, letting about a quarter of the light through, linear. */
+		const FLinearColor GlassTint(0.22f, 0.27f, 0.25f);
+
+		/** How much more or less each vehicle's glass lets through than another's, by its Random: a twentieth either way. */
+		constexpr float GlassSpread = 0.1f;
+
+		/** Glass wet: three times as rough, a film of water on it 0.15, letting through 0.85 of what it did dry. */
+		constexpr float GlassWetRoughness = 3.0f;
+		constexpr float GlassFilmRoughness = 0.15f;
+		constexpr float GlassWetThrough = 0.85f;
+
+		/** Far off, the glass's tint darkened to the colour the near pane takes with the car's dark inside behind it. */
+		constexpr float GlassFarDarken = 0.35f;
+
+		/** A custom expression in Material returning Code, of Output, its inputs added after. */
+		UMaterialExpressionCustom* CustomIn(UMaterial* Material, const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionCustom::StaticClass()));
+			Expression->Code = Code;
+			Expression->OutputType = Output;
+			Expression->Description = Description;
+			Expression->Inputs.Reset();
+			return Expression;
+		}
+
+		void FeedWith(UMaterialExpressionCustom* To, const FName Name, UMaterialExpression* From)
+		{
+			FCustomInput& Added = To->Inputs.AddDefaulted_GetRef();
+			Added.InputName = Name;
+			Added.Input.Connect(0, From);
+		}
+
+		/** The glass under the weather: its own roughness, wet rougher and a film of water no smoother than GlassFilmRoughness. */
+		UMaterialExpressionMaterialFunctionCall* GlassWeather(UMaterial* Material, UMaterialFunction* Weather, UMaterialExpression* BaseColour, const float Roughness)
+		{
+			UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
+			UMaterialEditingLibrary::ConnectMaterialExpressions(BaseColour, FString(), Weathering, TEXT("BaseColor"));
+			UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, TEXT("GlassRoughness"), Roughness), FString(), Weathering, TEXT("Roughness"));
+			const TPair<const TCHAR*, float> Wet[] = { { TEXT("WetRoughness"), GlassWetRoughness }, { TEXT("FilmRoughness"), GlassFilmRoughness }, { TEXT("WetDarken"), GlassWetThrough } };
+			for (const TPair<const TCHAR*, float>& Each : Wet)
+			{
+				UMaterialExpressionConstant* Value = CastChecked<UMaterialExpressionConstant>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionConstant::StaticClass()));
+				Value->R = Each.Value;
+				UMaterialEditingLibrary::ConnectMaterialExpressions(Value, FString(), Weathering, Each.Key);
+			}
+			return Weathering;
+		}
+	}
+
+	UMaterial* CreateVehicleGlassMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
+	{
+		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
+		// A thin pane, lit forward at its surface: its glass reflecting as glass does, the light through it tinted; over it a
+		// coat, as much as its opacity says, of its base colour -- none on clean glass.
+		Material->BlendMode = BLEND_Translucent;
+		Material->SetShadingModel(MSM_ThinTranslucent);
+		Material->TranslucencyLightingMode = TLM_SurfacePerPixelLighting;
+		// The coat black, and the snow on what faces up; rougher wet.
+		UMaterialExpressionConstant3Vector* Black = CastChecked<UMaterialExpressionConstant3Vector>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionConstant3Vector::StaticClass()));
+		Black->Constant = FLinearColor::Black;
+		UMaterialExpressionMaterialFunctionCall* Weathering = GlassWeather(Material, Weather, Black, 0.05f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
+		// The light through it: its tint, a vehicle's a little more or less than another's, less wet, none through snow.
+		UMaterialExpressionCustom* Through = CustomIn(Material, FString::Printf(TEXT("return saturate(Tint * (1.0 + (Random - 0.5) * %.3f) * lerp(1.0, %.3f, Wet) * (1.0 - Snow));\n"),
+			GlassSpread, GlassWetThrough), CMOT_Float3, TEXT("Through"));
+		FeedWith(Through, TEXT("Tint"), VehicleVector(Material, TEXT("GlassTint"), GlassTint));
+		FeedFrom(Through, TEXT("Random"), Call, TEXT("Random"));
+		FeedFrom(Through, TEXT("Wet"), Weathering, TEXT("Wet"));
+		FeedFrom(Through, TEXT("Snow"), Weathering, TEXT("Snow"));
+		// The coat over as much of it as GlassOpacity says, none unless said -- grime, frost -- and all of it under snow.
+		UMaterialExpressionCustom* Covered = CustomIn(Material, TEXT("return lerp(saturate(Opacity), 1.0, Snow);\n"), CMOT_Float1, TEXT("Covered"));
+		FeedWith(Covered, TEXT("Opacity"), VehicleScalar(Material, TEXT("GlassOpacity"), 0.0f));
+		FeedFrom(Covered, TEXT("Snow"), Weathering, TEXT("Snow"));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Covered, FString(), MP_Opacity);
+		UMaterialExpressionThinTranslucentMaterialOutput* Thin = CastChecked<UMaterialExpressionThinTranslucentMaterialOutput>(
+			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionThinTranslucentMaterialOutput::StaticClass()));
+		Thin->TransmittanceColor.Connect(0, Through);
+		FinishVehicleMaster(Material);
+		return Material;
+	}
+
+	UMaterial* CreateVehicleGlassFarMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
+	{
+		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
+		// Opaque, its tint darkened, a vehicle's a little lighter or darker than another's as the near pane lets more or less through.
+		UMaterialExpressionCustom* Colour = CustomIn(Material, FString::Printf(TEXT("return Tint * %.3f * (1.0 + (Random - 0.5) * %.3f);\n"), GlassFarDarken, GlassSpread),
+			CMOT_Float3, TEXT("Far glass"));
+		FeedWith(Colour, TEXT("Tint"), VehicleVector(Material, TEXT("GlassTint"), GlassTint));
+		FeedFrom(Colour, TEXT("Random"), Call, TEXT("Random"));
+		UMaterialExpressionMaterialFunctionCall* Weathering = GlassWeather(Material, Weather, Colour, 0.08f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
+		FinishVehicleMaster(Material);
+		return Material;
 	}
 }

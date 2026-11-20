@@ -17,7 +17,12 @@ layout's job.
   first), then by identity -- so two branches 14 m apart become one cross before either swallows a crossing
   further on.
 - A merge is refused when the result has more than `MaxDegree` roads (5), two roads leaving within
-  `MinLegAngle` (12°), or the sites are further apart than `MaxMergeDistance` (35 m).
+  `MinLegAngle` (12°), or the sites are further apart than `MaxMergeDistance` (35 m). Two roads that each run in
+  one straight stretch to one other junction leave together whichever way they leave as they stand: a merge moves
+  only a road's ends, so both would run straight between the same two junctions, one on the other, and that merge
+  is refused as two roads leaving together (`FDreamCityJunctionSite::LegStraight`;
+  `DreamCity.Junctions.Merging.NoMergeLaysTwoStraightRoadsOnEachOther`). The layout's `JunctionRoom` parts such a
+  pair as it parts any the planner refuses.
 - A merged junction stands at the centroid of its highest-class sites; an arterial's junction is never dragged
   towards a side street. Moved sites re-aim their roads at where they lead.
 - After each merge everything is re-shaped and looked at again, until nothing overlaps or nothing more may
@@ -192,16 +197,19 @@ out.
 
 The island said seven while its patchwork's borders met 8 m off arterial B's middle -- the border that would run on to B
 shorter than `MinRoad` and left out, the two left meeting in a bend, its face on B and B on the collectors -- and ran a
-border 12 m inside A, a strip the business grid laid streets in. Its patchwork keeps room by its roads now,
-`Room = true`, carrying such a border on to the road (`Fills.md`, Patchwork), and those went, and so did a collector lying
-on a junction's face by B's crossing with A. So did the street
-laid round the business district's tower running 4 to 5.5 m beside a street of the grid: the patches cut otherwise, the
-grid falls otherwise there, not mended -- a grid's street may still run so beside one laid round a landmark.
+border 12 m inside A, a strip the business grid laid streets in. Its patchwork keeps room by its roads now, as every
+patchwork does unless told `Room = false`, carrying such a border on to the road (`Fills.md`, Patchwork), and those went,
+and so did a collector lying on a junction's face by B's crossing with A. So did the street laid round the business
+district's tower running 4 to 5.5 m beside a street of the grid, then only because the patches cut otherwise. A fill's
+roads keep off the street laid round a landmark's ground now (`Fills.md`, `MeetObstacles`): a grid's street beside one
+whose ground cuts into the block's edge, and a patchwork's border or an organic lane passing one, are laid so no more.
 
 The medieval town said four, all of one kind: its lanes met three at a time a hand's breadth beside the West road and the
 East, the third a stub of a metre or two on to the road, and `JunctionSpacing` left the stub out as a side street
 crowding the next junction -- the lanes it joined left ending in the road's carriageway. `JunctionSpacing` draws such a
-stub in now, its far corner brought on to the road (`Layout.md`), and the town says none.
+stub in now, its far corner brought on to the road (`Layout.md`), and the town says none. Its organic lanes keep the room
+they need beside its roads now as well (`Fills.md`, Organic), no corner of their cells left a few metres off a road; it says
+none still, its blocks by its roads cut anew.
 
 ## A road's surface -- `BuildRoadSurface`
 
@@ -363,7 +371,16 @@ height of what it is painted on, and laid on it once the bake has made it all, t
 - The plugin draws it with decals: `/DreamCity/Materials/M_Paint`, a deferred decal, and its instances `MI_Marking`,
   `MI_MarkingYellow`, `MI_Crossing`, `MI_BusLane`, `MI_BikeLane` and `MI_Median`. A decal colours what lies under it and
   makes it smoother, but leaves its bumps -- it writes no normal -- and casts no shadow of its own; so paint a centimetre
-  over the road shows no shadow beside it, however low the sun. It needs a project's DBuffer decals, which are on unless
+  over the road shows no shadow beside it, however low the sun. Nor is it there for traced rays: with hardware ray-traced
+  shadows, the sun's rays rising from the carriageway under the paint would meet it and shade the carriageway -- the paint
+  with it, darker in the sun than the road beside it, a light edge on its sunward side. Baked into cells, a section whose
+  material is a decal takes no part in ray tracing, distance fields or shadows
+  (`DreamCity.Editor.Cells.DecalsTakeNoPartInTracedRaysDistanceFieldsOrShadows`); the preview and a city grown at run time
+  draw a square's decals on a mesh of their own that nothing collides with, that casts no shadow and that neither ray
+  tracing nor distance fields know (`DreamCity.Editor.Preview.DecalsAreDrawnApartAsTheBakeDrawsThem`), and a PCG graph's
+  City Surfaces gives them apart for Spawn Decals to draw so ([Runtime.md](Runtime.md)). The paint's
+  material casting no traced shadow is not enough, nor is `r.RayTracing.ExcludeDecals`: a shadow ray still stops at a decal
+  section of a mesh that has solid ones, for a reason not known. It needs a project's DBuffer decals, which are on unless
   `r.DBuffer` turns them off. An instance's `Opacity` says how much of the paint there is, and `Wear` how much of that is
   worn away in patches a few metres across. A city's own material for a kind of paint (`surfaces`, [City.md](City.md)) may
   be a decal or opaque: opaque, it is drawn as it lies, the lift over the carriageway.

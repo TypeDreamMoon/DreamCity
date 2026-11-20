@@ -36,10 +36,11 @@ namespace DreamCityPipelinePrivate
 		return Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road;
 	}
 
-	/** Laid by a fill: a road with no source of its own. */
+	/** Laid by a fill: a road with no source of its own, that no hand holds (DreamCityRoadEdits.h). */
 	bool IsLaid(const FDreamCityNetwork& Network, const int32 SubEdge)
 	{
-		return IsRoad(Network, SubEdge) && !Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex].Source.IsValid();
+		const FDreamCityParentEdge* Parent = IsRoad(Network, SubEdge) ? &Network.ParentEdges[Network.SubEdges[SubEdge].ParentIndex] : nullptr;
+		return Parent && !Parent->Source.IsValid() && !Parent->bHeld;
 	}
 
 	/** Only roads fills laid reach the node, so it may move. */
@@ -98,7 +99,8 @@ namespace DreamCityPipelinePrivate
 		return Diagnostic;
 	}
 
-	/** Of two roads, whether A goes before B: the lower class first, then the shorter, then the larger identity. */
+	/** Of two roads, whether A goes before B: the lower class first; of one rank, the narrower carriageway, so a way on foot
+	 *  gives way to a street however long it runs; then the shorter; then the larger identity. */
 	bool GoesFirst(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const int32 A, const int32 B)
 	{
 		const FDreamCitySubEdge& First = Network.SubEdges[A];
@@ -108,6 +110,10 @@ namespace DreamCityPipelinePrivate
 		if (RankA != RankB)
 		{
 			return RankA < RankB;
+		}
+		if (First.Width != Second.Width)
+		{
+			return First.Width < Second.Width;
 		}
 		const double LengthA = Length2D(First.Points);
 		const double LengthB = Length2D(Second.Points);
@@ -871,7 +877,7 @@ namespace DreamCityPipelinePrivate
 	/**
 	 * Junctions -- nodes where three roads or more meet -- nearer each other along a road than MinSpacing are parted:
 	 * of the side streets at either end, every road there but the one between them and the one carrying it straight
-	 * on, one a fill laid goes, the lower class first, then the shorter, then the larger identity; again until no two
+	 * on, one a fill laid goes, the lower class first, then the narrower, then the shorter, then the larger identity; again until no two
 	 * are that near or nothing a fill laid is left to leave out, which is said.
 	 *
 	 * Roads are scanned in the network's order, and a road left out is only marked gone: nothing is renumbered until the
@@ -1382,7 +1388,7 @@ namespace DreamCityPipelinePrivate
 
 	/**
 	 * Realign: at every node, of two neighbouring roads leaving less than MinAngle apart, one a fill laid -- the lower
-	 * class first, then the shorter, then the larger identity -- is bent over its first Reach (at most 45% of it) to
+	 * class first, then the narrower, then the shorter, then the larger identity -- is bent over its first Reach (at most 45% of it) to
 	 * leave at MinAngle from the other, or halfway to its neighbour on the far side if that is nearer. Each end of a
 	 * road is bent once at most. A bend that would make the road cross another is tried at half the turn, then not made;
 	 * two roads drawn by hand are left as they are drawn. Both are said.
@@ -1445,7 +1451,7 @@ namespace DreamCityPipelinePrivate
 					}
 					continue;
 				}
-				// Of two laid, or told Hand of two drawn, the lower class, the shorter; of one of each, the one laid.
+				// Of two laid, or told Hand of two drawn, the lower class, the narrower, the shorter; of one of each, the one laid.
 				const bool bBendFirst = bFirstLaid == bSecondLaid ? GoesFirst(Network, Streets, Around[First].SubEdge, Around[Second].SubEdge) : bFirstLaid;
 				const int32 Bender = bBendFirst ? First : Second;
 				const FAround Road = Around[Bender];
@@ -1606,10 +1612,20 @@ namespace DreamCityPipelinePrivate
 		}
 	}
 
+	/** Whether the road SubEdge is of runs on through Node: another of its stretches, not gone, leaves the node too. */
+	bool RunsThrough(const FDreamCityNetwork& Network, const int32 Node, const int32 SubEdge, const TArray<bool>& Gone)
+	{
+		const FDreamCityId& Parent = Network.SubEdges[SubEdge].Parent;
+		return Network.Nodes[Node].Links.ContainsByPredicate([&Network, &Gone, SubEdge, &Parent](const FDreamCityNodeLink& Link)
+		{
+			return Link.SubEdge != SubEdge && !Gone[Link.SubEdge] && Network.SubEdges[Link.SubEdge].Parent == Parent;
+		});
+	}
+
 	/**
 	 * Conform's first half. At every node, of two neighbouring roads that leave less than MinAngle apart -- each measured
 	 * towards where it runs Reach along, not to its first bend -- the one a fill laid goes (the lower class, then the
-	 * shorter, then the larger identity, if both were): bent to run Reach straight at MinAngle from the other, and curve back
+	 * narrower, then the shorter, then the larger identity, if both were): bent to run Reach straight at MinAngle from the other, and curve back
 	 * onto where it ran, when that takes a turn of MaxTurn at most, the far side has the room, the road is long enough to
 	 * spare the bend 45% of it and the bend crosses nothing; left out when it takes more or cannot be done. Two roads drawn by
 	 * hand are left as they are drawn.
@@ -1674,7 +1690,14 @@ namespace DreamCityPipelinePrivate
 					Excused.Emplace(FMath::Min(Around[First].SubEdge, Around[Second].SubEdge), FMath::Max(Around[First].SubEdge, Around[Second].SubEdge));
 					continue;
 				}
-				const bool bBendFirst = bFirstLaid && bSecondLaid ? GoesFirst(Network, Streets, Around[First].SubEdge, Around[Second].SubEdge) : bFirstLaid;
+				// Of two a fill laid of one class, one running on through the node -- the road the other meets there -- stays: the
+				// other ends at it, and is bent or left out, not a piece of the road it meets. Of two classes, the lower goes first.
+				const bool bOneClass = Streets.ClassOf(Network.SubEdges[Around[First].SubEdge].Class).Rank == Streets.ClassOf(Network.SubEdges[Around[Second].SubEdge].Class).Rank;
+				const bool bFirstThrough = RunsThrough(Network, Node, Around[First].SubEdge, Gone);
+				const bool bSecondThrough = RunsThrough(Network, Node, Around[Second].SubEdge, Gone);
+				const bool bBendFirst = bFirstLaid && bSecondLaid
+					? (bOneClass && bFirstThrough != bSecondThrough ? bSecondThrough : GoesFirst(Network, Streets, Around[First].SubEdge, Around[Second].SubEdge))
+					: bFirstLaid;
 				const int32 Bender = bBendFirst ? First : Second;
 				const int32 Other = bBendFirst ? Second : First;
 				const FAround Road = Around[Bender];
@@ -1732,11 +1755,22 @@ namespace DreamCityPipelinePrivate
 		}
 	}
 
+	/** Two roads end at Point, both of them: they meet at a node there. */
+	bool MeetAt(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B, const FVector2D& Point)
+	{
+		const auto EndsAt = [&Point](const FDreamCitySubEdge& Edge)
+		{
+			return Edge.Points.Num() >= 2 && (FVector2D(Edge.Points[0]).Equals(Point, 1.0) || FVector2D(Edge.Points.Last()).Equals(Point, 1.0));
+		};
+		return EndsAt(A) && EndsAt(B);
+	}
+
 	/**
 	 * Conform's second half: a road a fill laid goes when it runs nearly parallel to a road drawn by hand -- within MinAngle
 	 * less MaxTurn of its direction -- nearer than the two surfaces and Clearance more, for MinAlongside or more of its length;
 	 * and so does a dead end a fill laid that runs so along another road a fill laid, their surfaces meeting -- one of two
-	 * fills' streets come together, which neither crosses nor joins. With no Clearance, none goes.
+	 * fills' streets come together, which neither crosses nor joins. Near the other only at the other's end, at a node the two
+	 * meet at, it is not alongside it there. With no Clearance, none goes.
 	 */
 	void KeepClear(const FDreamCityNetwork& Network, const FDreamCityPipelineStep& Step, TArray<bool>& Gone, FDreamCityPipelineResult& Result)
 	{
@@ -1845,7 +1879,15 @@ namespace DreamCityPipelinePrivate
 								}
 								const FVector2D Along = Host.B - Host.A;
 								const double T = Along.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(At - Host.A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
-								bAlongside = FVector2D::Distance(At, Host.A + Along * T) < Half + Host.Half + (Host.bLaid ? 0.0 : Step.Clearance);
+								// Nearest the end of the other where the two meet, it is near it only for leaving the node it does: how two
+								// roads leave a node is MeetSquarer's to settle, and two leaving it nearly opposite -- their lines a few degrees
+								// apart, the roads near half a turn -- run alongside nothing.
+								const FVector2D Nearest = Host.A + Along * T;
+								if ((T <= 0.0 || T >= 1.0) && MeetAt(Network.SubEdges[Host.SubEdge], Edge, Nearest))
+								{
+									continue;
+								}
+								bAlongside = FVector2D::Distance(At, Nearest) < Half + Host.Half + (Host.bLaid ? 0.0 : Step.Clearance);
 							}
 						}
 					}

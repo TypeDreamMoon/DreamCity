@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityNight.h"
+#include "DreamCityWeather.h"
 #include "KitMeshes/DreamCityKitPieceBuilder.h"
 
 class UMaterial;
@@ -16,6 +17,14 @@ class UTexture2D;
 
 namespace DreamCity::KitMeshes
 {
+	/** How a plant follows the season (FDreamCitySeasonLook, DreamCityWeather.h; CreateSeasonFunction): the library's masters'
+	 *  instances take its tints, leaves and spreads as parameters of the same names. */
+	using FSeasonLook = FDreamCitySeasonLook;
+
+	/** The library's kinds of plant as they follow the season, by name (DreamCity::Season::Looks): one table for the
+	 *  materials made here and for what draws the season at run time, the leaves' particles. */
+	TArray<TPair<FName, FSeasonLook>> SeasonLooks();
+
 	/** How a surface looks: the master material's parameters. */
 	struct FSurfaceLook
 	{
@@ -49,6 +58,17 @@ namespace DreamCity::KitMeshes
 		/** How much its light at night takes its corners' colour, as its colour by day does: 1 for a brand's letters, painted
 		 *  and lit in its colour (DreamCity::Brands); 0, none. */
 		float NightTint = 0.0f;
+		/** A words master's (CreateWordsMaster): how much of its corners' colour its words are painted in, 0 to 1 -- all of a
+		 *  word's ink, its brand's, its district's, its text's; none for chalk, as light whatever a sign's words are inked. */
+		float Ink = 1.0f;
+		/** Whether its colour follows the season, as Season says: a plant's (the master's static switch Seasonal). */
+		bool bSeasonal = false;
+		FSeasonLook Season;
+		/** How many of the fallen leaves on the ground (DreamCity::Weather::Litter) gather on it, 0 for none (the master's static
+		 *  switch Littered and its LitterAmount): the ground's, a sidewalk's, a carriageway's. */
+		float Litter = 0.0f;
+		/** A road's: its fallen leaves only within this many cm of a kerb (the master's Gutter, DreamCity::KerbUV); 0 for anywhere. */
+		float Gutter = 0.0f;
 	};
 
 	/** The master every library material instance is made from. */
@@ -56,6 +76,24 @@ namespace DreamCity::KitMeshes
 
 	/** The parameters every library material reads the time of day from (DreamCity::Night::CollectionPath). */
 	UMaterialParameterCollection* CreateParameters(UObject* Outer, FName Name);
+
+	/** The identities of a material function's inputs and outputs, by their names. */
+	struct FFunctionIds
+	{
+		TMap<FName, FGuid> Inputs;
+		TMap<FName, FGuid> Outputs;
+	};
+
+	/** A function's inputs' and outputs' identities. */
+	FFunctionIds IdsOf(const UMaterialFunction& Function);
+
+	/**
+	 * Gives a function made again the identities its inputs and outputs had, by name: a material calling a function finds its
+	 * inputs and outputs by their identities, not their names, so one made anew -- each input and output a new identity --
+	 * would leave every material that called it before, a pack's own or a copy of one, with nothing on those inputs. Call it
+	 * before anything calls the function. Inputs and outputs it did not have keep their new ones.
+	 */
+	void KeepIds(UMaterialFunction& Function, const FFunctionIds& Ids);
 
 	/** Where a pack's own material for a window -- a room seen through its glass -- finds how the library lights it at night. */
 	inline constexpr const TCHAR* WindowFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWindow");
@@ -65,6 +103,44 @@ namespace DreamCity::KitMeshes
 	 *  Colour, the colour it is lit in, white for no window. It reads the instance's custom data 4 to 7 and Parameters' Hour
 	 *  and Night. */
 	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/**
+	 * A vehicle as the city paints it and lights its lamps (DreamCity::Traffic; Traffic.md, Paint and lights), at
+	 * DreamCity::Traffic::VehicleFunctionPath, for a vehicle's own materials and the vehicle masters: its look's seven floats, an
+	 * instance's custom data 0 to 6 or else its component's custom primitive data 0 to 6. Out come Paint, Metallic and
+	 * Roughness -- the palette's where the vehicle is painted from one, else BodyColour, BodyMetallic and BodyRoughness, its
+	 * livery's -- and Random, the vehicle's own; LampEmissive, how its lamp shines (DreamCity::Traffic::LampGlow: which lamp
+	 * from VertexColour's red, the mesh's unless given, how brightly from HeadlightIntensity to ExtraIntensity, an extra lamp
+	 * in ExtraColour, white unless given, a position lamp's face turned to the vehicle's side amber, a side marker's), and
+	 * LampBaseColor, its lens's colour unlit (LampLens, a clear one LampColour, an extra lamp's times ExtraColour, a side
+	 * marker's amber). With nothing carried, a livery with no lamp lit.
+	 */
+	UMaterialFunction* CreateVehicleFunction(UObject* Outer, FName Name);
+
+	/** A vehicle's paint, Vehicle's Paint, Metallic and Roughness under the weather (Weather: wet as it faces the sky, snow on
+	 *  what faces up) and a clear coat (ClearCoat, ClearCoatRoughness), its own colour BodyColour, BodyMetallic and
+	 *  BodyRoughness; with the static switch Livery on, its livery's picture LiveryTexture over the paint by its alpha, under
+	 *  the weather with it (DreamCity::Traffic::LiveryName, LiveryTextureName). The master of a vehicle's Paint slot
+	 *  (DreamCity::Traffic::VehiclePaintMasterPath). */
+	UMaterial* CreateVehiclePaintMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
+
+	/** Every lamp of a vehicle, told apart by its vertex colour: its lens's colour, LampColour for a clear one, and its glow, each
+	 *  kind as bright as its parameter of the vehicle function's name says (HeadlightIntensity and on), its extra lamps in
+	 *  ExtraColour (DreamCity::Traffic::ExtraColourName), white unless an instance says. The master of a vehicle's Lamps slot
+	 *  (DreamCity::Traffic::VehicleLampsMasterPath). */
+	UMaterial* CreateVehicleLampsMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
+
+	/** A vehicle's windows near by, a thin pane: reflecting as glass does, GlassRoughness 0.05, the light through it GlassTint,
+	 *  about a quarter of it, each vehicle's a little more or less by Vehicle's Random; a coat over it of its black base colour
+	 *  as much as GlassOpacity says, none unless said. Under the weather: wet, rougher and letting less through; snow on what
+	 *  faces up, a coat through which nothing shows. Thin translucent, lit forward at its surface. The master of a vehicle's
+	 *  Glass slot (DreamCity::Traffic::VehicleGlassMasterPath). */
+	UMaterial* CreateVehicleGlassMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
+
+	/** A vehicle's windows far off, opaque: GlassTint darkened, as the near pane looks with the car's dark inside behind it,
+	 *  GlassRoughness 0.08, the weather on it as on the near one. Drawn by the far mesh's instances in place of the near
+	 *  master, which hundreds of them would each sort and draw over (DreamCity::Traffic::VehicleGlassFarMasterPath). */
+	UMaterial* CreateVehicleGlassFarMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
 
 	/** Where any material -- the library's masters, a pack's own -- finds the weather the city is drawn in. */
 	inline constexpr const TCHAR* WeatherFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWeather");
@@ -80,6 +156,38 @@ namespace DreamCity::KitMeshes
 	 * and Puddles, for a puddle's decal. With all three 0 every step is a lerp by nothing: what is given is given back.
 	 */
 	UMaterialFunction* CreateWeatherFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** Where any material finds the season the city is drawn in; its four seasons' weights, for a material's own use; and the
+	 *  season and the weather in one, for a material that takes both. */
+	inline constexpr const TCHAR* SeasonFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCitySeason");
+	inline constexpr const TCHAR* SeasonWeightsFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCitySeasonWeights");
+	inline constexpr const TCHAR* NatureFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityNature");
+
+	/**
+	 * The season the city is drawn in (DreamCity::Weather::Season, Litter), the one place it is worked out, on a surface before
+	 * it is lit and before the weather (CreateWeatherFunction), so the weather lies over it. With Foliage -- a static bool, true
+	 * unless given -- a plant's BaseColor follows the season as its tints and leaves say (FSeasonLook, as inputs of the same
+	 * names), at a point's own season: the collection's, Shift, a piece's random times Spread and a clump's noise times
+	 * ClumpSpread; its OpacityMask kept only where as many of its leaves as the season leaves are, clump by clump. With Ground
+	 * -- false unless given -- the fallen leaves on what faces up, as many as Litter times LitterAmount and LitterMask: the
+	 * flatter the sooner, in patches over the world, sooner by LitterFoot at the foot of a piece whose Rise and Rel say where it
+	 * stands; leaves of the street kit's browns, a few centimetres each near, their mean far off; where they lie, theirs -- their
+	 * roughness, their normal, flat, and no AmbientOcclusion -- so no seam shows through them. Out come BaseColor, Roughness,
+	 * Normal, OpacityMask and AmbientOcclusion, and Leaves and Litter, how much of each is at the point.
+	 * Each step a lerp by how much of it there is, and the seasons held over the middle half of each: in the middle of summer
+	 * with no litter, as the collection is unless set, what is given is given back, to the bit.
+	 */
+	UMaterialFunction* CreateSeasonFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** The four seasons' weights at the collection's Season plus Shift, 0 to 1 each, together 1 -- each 1 over the middle half of
+	 *  its season -- and the season itself, made 0 to 4: for a material's own season, as Ultra Dynamic Weather's Sample Seasons. */
+	UMaterialFunction* CreateSeasonWeightsFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** Season and then Weather in one function, for a material that would take both from one node: every input of each, once,
+	 *  the season's colour, roughness and normal going on to the weather; out come the weather's colour, roughness and normal,
+	 *  the season's OpacityMask, how much of each -- leaves, litter, wet, snow, a film of water -- is at the point, and the
+	 *  season's AmbientOcclusion. */
+	UMaterialFunction* CreateNatureFunction(UObject* Outer, FName Name, UMaterialFunction* Season, UMaterialFunction* Weather);
 
 	/** Where a city's words are read from its atlas (DreamCity::Words; City.md, The atlas of words): the function every material
 	 *  that draws them reads them with, the master of a sign's letters, and the atlas a material reads with none of its own. */
@@ -243,15 +351,17 @@ namespace DreamCity::KitMeshes
 	 * world and in a fine grain, by parameters that default to none; light of its own, and light at night as Parameters'
 	 * Night says, none by default; and a piece's grime, as its custom data 3 and 4 say -- darker and rougher at its foot
 	 * up to GrimeHeight over its ground, dust on what faces up, blotched over the world -- none for a piece without, which
-	 * is drawn as it was, to the pixel; and the weather (Weather, CreateWeatherFunction) -- wet, darker and smoother, glossy
-	 * where it faces up; snow on what faces up, the flatter the sooner -- as its WetDarken, SnowColour and the rest say,
-	 * none while it is 0, drawn as it was to the pixel.
+	 * is drawn as it was, to the pixel; the season (Season, CreateSeasonFunction) before the weather -- a plant's colour as its
+	 * static switch Seasonal and its tints say, the fallen leaves as Littered and its LitterAmount say, both off unless an
+	 * instance says, so a surface of neither is drawn as it was, to the pixel; and the weather (Weather, CreateWeatherFunction)
+	 * -- wet, darker and smoother, glossy where it faces up; snow on what faces up, the flatter the sooner -- as its WetDarken,
+	 * SnowColour and the rest say, none while it is 0, drawn as it was to the pixel.
 	 */
-	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather);
+	UMaterial* CreateMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season = nullptr);
 
 	/** The master as above, with a roof's tiles drawn into it: its normals from their waves and courses, its colour
 	 *  shaded by them. */
-	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather);
+	UMaterial* CreateRoofMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season = nullptr);
 
 	/**
 	 * A decal master for what lies on the ground -- oil, grime, a patch, a puddle -- drawn on a flat piece a metre across
@@ -301,6 +411,12 @@ namespace DreamCity::KitMeshes
 	 * data float -- and as it stands where they walk no faster than a shuffle -- its second; drawn in the walk's colour.
 	 */
 	UMaterial* CreateCrowdWalkMaster(UObject* Outer, FName Name);
+
+	/** The master the fallen leaves near the view are drawn with (DreamCityLeaves.h), a Niagara mesh's: both its faces, in the
+	 *  colour each leaf is given, darker and glossier as Parameters' Wetness says. It casts no shadow -- what draws it says so --
+	 *  so leaves moving every frame keep the shadows' pages as they are. */
+	constexpr const TCHAR* LeafMasterPath = TEXT("/DreamCity/Materials/M_DreamCityLeaf");
+	UMaterial* CreateLeafMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	UMaterialInstanceConstant* CreateInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FSurfaceLook& Look);
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, FName Name, UMaterialInterface* Master, const FRoofLook& Look);

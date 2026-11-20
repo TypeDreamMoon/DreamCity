@@ -212,6 +212,13 @@ struct FDreamCityDistrictRules
 	/** The words its signs are written with (SignWords; DreamCity::LetterSigns); empty takes the city's. */
 	TArray<FString> SignWords;
 
+	/** The face its signs that are of no brand are written in (SignFont): an engine face's file or a file face, as written
+	 *  (DreamCity::Lettering::IsFileFace); empty takes the city's. */
+	FString SignFont;
+
+	/** The colour those signs' words are given, sRGB, for a material that paints them in it (SignInk); none takes the city's. */
+	TOptional<FColor> SignInk;
+
 	/** What its shops sell, by weight (Shops = { Cafe: 3, Florist: 1 }): each of its lots on a street has a shop on its
 	 *  ground floor, of a brand of the city's (Brands) that sells what it draws. Empty, only a lot for Shop has one, selling
 	 *  anything. */
@@ -609,8 +616,13 @@ struct FDreamCityDefinition
 	TArray<FDreamCityKeptArea> KeptAreas;
 
 	/** The small roads drawn by hand, the level's splines its .dct reads with streets() (DreamCityKeptStreets.h): each laid
-	 *  with the fill of the blocks it lies in, as a kept road is, the fill's own roads laid round it. */
+	 *  with the fill of the blocks it lies in, as a kept road is, the fill's own roads laid round it. The streets its edits
+	 *  add are among them. */
 	TArray<FDreamCityKeptStreet> DrawnStreets;
+
+	/** What a hand moved of the roads the city lays, as its edits { ... } say (DreamCityRoadEdits.h): the roads its fills lay
+	 *  bent or taken out as they are laid, and junctions moved once the roads are fused. */
+	FDreamCityRoadEdits RoadEdits;
 
 	/** Arterials, rings, the boundary: the roads drawn by hand. A road's width and sidewalk come from its class when
 	 *  the class is listed. */
@@ -632,6 +644,11 @@ struct FDreamCityDefinition
 	/** The words the signs of its buildings are written with, where a district gives none of its own (SignWords;
 	 *  DreamCity::LetterSigns). */
 	TArray<FString> SignWords;
+
+	/** The face and the colour its signs of no brand are written in where a district gives none of its own (SignFont,
+	 *  SignInk): the default face and none unless it says. */
+	FString SignFont;
+	TOptional<FColor> SignInk;
 
 	/** How finely the meshes of its cells build their distance fields (DistanceFields). */
 	EDreamCityDistanceFields DistanceFields = EDreamCityDistanceFields::Full;

@@ -11,6 +11,8 @@
 // its scope's axes, a box where it has no mesh, changed by hand -- and the polygons and pieces gathered by material and
 // by mesh. Placing and gathering live here and nowhere else, so a building made at run time is the baked one to the bit.
 
+struct FDreamCityDressedStreet;
+
 /** How the mesh of a placed piece is bent, for the piece that is: what bends it, and the mesh placed in the space that
  *  curve measures (FDreamCityGrammarDeform), as Transform places it in the world, hands included. */
 struct FDreamCityPlacedBend
@@ -75,6 +77,9 @@ struct FDreamCityLetters
 	/** A quad of the atlas: the word's cell, its top-left corner and its size as fractions of the atlas, the second and third
 	 *  texture coordinates of every corner. */
 	TOptional<FVector4f> Cell;
+	/** How bold a quad's word is drawn where it is drawn less bold than its material draws words
+	 *  (DreamCity::Words::BoldenOf): -1 as its material does. */
+	float Bolden = -1.0f;
 };
 
 /** The picture an ad's face shows (DreamCity::Adverts): of the city's adverts tables (FDreamCityExpansion::Adverts) the table,
@@ -117,6 +122,9 @@ struct FDreamCityAdvert
 	TArray<FVector2f> WordUVs;
 	FVector4f WordCell = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 	FColor Ink = FColor::White;
+	/** Its ad's texts (FDreamCityAd::Texts), printed over it: a quad of its atlas's cell for each line, and a solid one for
+	 *  each rule -- a cell of no size -- in its ink. */
+	TArray<FDreamCityLetters> Texts;
 };
 
 /** One lot's building: its pieces placed, in the order the grammar emitted them, those hidden by hand left out; its
@@ -246,6 +254,14 @@ namespace DreamCity
 	 *  building that give one number say one word. Empty where there are no words. */
 	DREAMCITYELEMENTS_API FString SignWord(const FDreamCityLot& Lot, int32 Word, TConstArrayView<FString> Words);
 
+	/** How a lot's signs of no brand are written: the face and the colour its district, or its city, gives them (SignFont,
+	 *  SignInk; DreamCity::SignFontFor, SignInkFor) -- the default face and none where nothing says. */
+	struct FDreamCitySignStyle
+	{
+		FString Font;
+		TOptional<FColor> Ink;
+	};
+
 	/**
 	 * The words on a lot's signs: at each point its grammar marked "sign" (DreamCity::Grammar::SignTag), SignWord of Words for
 	 * the point's Word, written on a face as big as its Size, upright, facing its way (DreamCity::Lettering::StandSign), in its
@@ -255,15 +271,37 @@ namespace DreamCity
 	 * no glyph for are gathered in OutMissing. A sign whose word, in its face, along a line or upright as the sign writes it, is
 	 * one of Cells -- its city's atlas of words -- is a quad of its cell, as big as the word is written, cut to the sign's face.
 	 * A word along a line is written by its line among Shaped where it has one, as the engine shaped it
-	 * (DreamCity::Lettering::ShapeWithEngine).
+	 * (DreamCity::Lettering::ShapeWithEngine). A sign of no brand is written in Style's face and given its ink where it has
+	 * them.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
 		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(),
-		TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
+		TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>(), const FDreamCitySignStyle& Style = FDreamCitySignStyle());
 
 	/** The words LetterSigns writes on a lot's signs, each in its face and along a line or upright as the sign writes it, added
 	 *  to Out: what its city's atlas of words is drawn of; and, to OutMaterials, each with what it is drawn in. */
 	DREAMCITYELEMENTS_API void SignWordsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
+		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials = nullptr,
+		const FDreamCitySignStyle& Style = FDreamCitySignStyle());
+
+	/**
+	 * The lot a sign of the city's dressing is written as a sign of (Grammar.md, Signs): one a street's, a corner's or a stop's
+	 * profile marks (point("sign")) on the ground a door holds (Grammar.md, Occupying), of the door's lot -- its brand's word or
+	 * its words, as its building's own signs; one open ground's grammar marks, of the lot the ground is dressed as -- a square,
+	 * of no district, in the district of the lot nearest; any other, of none: a lot standing in for one, of no brand, its seed
+	 * the dressing's, in the district of the lot nearest where the sign stands, within 20 m as a field reckons it
+	 * (FDreamCityFields), else in none, so written with that district's words, face and colour, else the city's.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityLot DressingSignLot(const FDreamCityLayout& Layout, const FDreamCityDressedStreet& Street, const FDreamCityGrammarPoint& Point);
+
+	/** The words on the signs a piece of the city's dressing marks, each as LetterSigns writes a sign of the lot
+	 *  DressingSignLot gives it, with the words, face and colour SignWords gives that lot. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterDressingSigns(const FDreamCityLayout& Layout, const FDreamCityDressedStreet& Street,
+		TConstArrayView<FDreamCitySignWords> SignWords, TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr,
+		TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(), TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
+
+	/** The words LetterDressingSigns writes, as SignWordsOf gives a lot's. */
+	DREAMCITYELEMENTS_API void DressingSignWordsOf(const FDreamCityLayout& Layout, const FDreamCityDressedStreet& Street, TConstArrayView<FDreamCitySignWords> SignWords,
 		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials = nullptr);
 
 	/** Signs' quads and ads' pictures that read their words from their city's atlas drawn in the city's own children of their

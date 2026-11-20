@@ -10,6 +10,7 @@
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
+class UDreamCityLeavesComponent;
 class UDreamCityNightComponent;
 class UDreamCityOverrides;
 class UDreamCityTrafficDrawingComponent;
@@ -35,8 +36,9 @@ struct FDreamCityPreviewPieces
 	bool bLit = false;
 };
 
-/** One square of a city's preview: its surfaces as one mesh, with a fingerprint of what they were drawn from, and its
- *  pieces by mesh and materials, the lots' apart from the streets'. */
+/** One square of a city's preview: its surfaces as one mesh and its decals -- the streets' paint -- as another, drawn as
+ *  decals are, with a fingerprint of what they were drawn from; and its pieces by mesh and materials, the lots' apart from
+ *  the streets'. */
 USTRUCT()
 struct FDreamCityPreviewCell
 {
@@ -44,6 +46,9 @@ struct FDreamCityPreviewCell
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDynamicMeshComponent> Surfaces;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UDynamicMeshComponent> Decals;
 
 	UPROPERTY(Transient)
 	TMap<FString, FDreamCityPreviewPieces> Pieces;
@@ -66,7 +71,8 @@ struct FDreamCityPreviewDraw
 /**
  * A compiled city in a level: the .dct it comes from, its asset, and -- until it is baked into cells -- a preview of
  * it, in squares of PreviewCellSize: in each, the ground, streets and the grammars' polygons as one dynamic mesh, a
- * material per kind, and the kit pieces -- the lots' and what the street profiles placed along the roads -- as an
+ * material per kind, the decals among them -- the streets' paint -- as another, drawn as decals are and as the bake
+ * draws them, and the kit pieces -- the lots' and what the street profiles placed along the roads -- as an
  * instanced mesh per mesh, boxes where a slot has none. The preview is made from the asset when the actor is
  * registered, and whenever the asset is baked again only the squares whose contents changed are drawn again; none of
  * it is saved with the level. Baked into cells (ADreamCityCellActor), the city is in the level for good and the preview
@@ -95,6 +101,11 @@ public:
 	/** Lights the city at night: its materials' Night, and lights at the street lights near the view (DreamCityNight.h). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<UDreamCityNightComponent> Night;
+
+	/** Draws the city's fallen leaves near the view as leaves of their own: falling from its trees in their season, and lying on
+	 *  its ground (DreamCityLeaves.h). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityLeavesComponent> Leaves;
 
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")
@@ -186,27 +197,15 @@ public:
 	/** What BuildFarCells does; the editor module sets it. */
 	static TFunction<void(ADreamCityActor&)> FarCellsHandler;
 
-	/** Keeps the small roads its fills laid, as last baked, in its overrides: their blocks are not filled again when the
-	 *  roads round them change, their roads met to them as they then lie (City.md, Small roads kept). */
+	/** Lets the small roads its overrides keep go -- kept as they were by a DreamCity that kept them, their blocks never filled
+	 *  again -- where whatever else is selected in the level stands, the box of it in plan, or, with nothing else selected,
+	 *  everywhere: those blocks are filled again, round a kept road that crosses the box's edge, and the city's roads are moved
+	 *  in its text from then on, with edits { } (Overrides.md, Small roads kept). */
 	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
-	void KeepSmallRoads();
+	void LetKeptSmallRoadsGo();
 
-	/** Lets the kept small roads go where whatever else is selected in the level stands -- the box of it in plan -- or, with
-	 *  nothing else selected, everywhere: those blocks are filled again, round a kept road that crosses the box's edge. */
-	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
-	void ReplanSmallRoads();
-
-	/** Draws the small roads its fills laid, as last baked, as Dream City splines in the folder <city>/Streets, in the blocks
-	 *  whatever else is selected in the level touches -- the box of it in plan -- or, with nothing else selected, everywhere:
-	 *  the city stays the same, and from then on they are shaped by hand as the splines are, new ones drawn among them (City.md,
-	 *  Small roads drawn by hand). */
-	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
-	void DrawSmallRoadsAsSplines();
-
-	/** What KeepSmallRoads, ReplanSmallRoads and DrawSmallRoadsAsSplines do; the editor module sets them. */
-	static TFunction<void(ADreamCityActor&)> KeepRoadsHandler;
-	static TFunction<void(ADreamCityActor&)> ReplanRoadsHandler;
-	static TFunction<void(ADreamCityActor&)> DrawRoadsHandler;
+	/** What LetKeptSmallRoadsGo does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> LetGoRoadsHandler;
 #endif
 
 #if WITH_EDITORONLY_DATA

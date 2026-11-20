@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "DreamCityGrammarIR.h"
 #include "DreamCityKit.h"
 #include "DreamCityNightLight.h"
 #include "Engine/EngineTypes.h"
@@ -13,8 +14,22 @@
 class ADirectionalLight;
 class UDreamCityData;
 class UMaterialParameterCollection;
+class UPostProcessComponent;
+class UPointLightComponent;
 class USpotLightComponent;
 class UPrimitiveComponent;
+
+/** Whether a city's night lights its street lamps with MegaLights: asked not to; asked to and the renderer can; asked to and it
+ *  cannot here, lit as it is without; asked to and it can, but the level's own post-process turns MegaLights off where the
+ *  view is, lit as without too. */
+UENUM()
+enum class EDreamCityMegaLights : uint8
+{
+	Off,
+	On,
+	Unsupported,
+	Overruled,
+};
 
 // A city by night. The library's materials read the time of day from one collection of parameters: Hour, the hour of the
 // day, and Night, how dark that hour is: 0 by day, 1 at night, between at dusk and dawn. There is one time: the hour, from
@@ -117,10 +132,30 @@ namespace DreamCity::Night
 	 *  - cos outer) / 3) times its candelas. */
 	DREAMCITYELEMENTS_API double SpotFlux(double Candelas, double InnerDegrees, double OuterDegrees);
 
-	/** The indices of the Count points nearest From, no farther than Reach, nearest first. Looking along Facing, where it is
-	 *  given: those before From, or no farther behind it than Behind, first, nearest first; then the rest, nearest first. */
+	/** The indices of the Count points nearest From, no farther than Reach, nearest first: how far across the ground, X and Y,
+	 *  so that From high over the points is as near them as From among them. Looking along Facing, where it is given: those
+	 *  before From, or no farther behind it than Behind, first, nearest first; then the rest, nearest first. Within, where
+	 *  given, is set to how many are within Reach, those left out by Count with them. */
 	DREAMCITYELEMENTS_API TArray<int32> Nearest(TConstArrayView<FVector> Points, const FVector& From, int32 Count, double Reach,
-		const FVector& Facing = FVector::ZeroVector, double Behind = 0.0);
+		const FVector& Facing = FVector::ZeroVector, double Behind = 0.0, int32* Within = nullptr);
+
+	/** What each city's night in World stands now, a line each: how many street lights and shops' fronts it marks, how many
+	 *  lights stand, of them how many over the shops' fronts and how many casting shadows, how many of the street lights and
+	 *  of the shops' fronts within reach no light stands at -- left dark by MaxLights, and the shops' by the city's ShopLights
+	 *  -- and the MaxLights, Reach and ShadowedLights it stands them by, the console's where it says
+	 *  (DreamCity.NightLight.*). DreamCity.NightLight.Report logs it. */
+	DREAMCITYELEMENTS_API FString Report(UWorld& World);
+
+	/**
+	 * Whether the renderer can light with MegaLights here, as it asks itself for a view (MegaLights::IsEnabled,
+	 * Renderer/Private/MegaLights/MegaLights.cpp:531-549), but for what only a view knows -- its post-process settings and
+	 * show flags, and whether ray tracing is allowed in it: MegaLights allowed (r.MegaLights.Allowed) and its shaders made for
+	 * this platform (ShouldCompileMegaLightsShaders); and rays to trace -- hardware ray tracing on, MegaLights tracing with it
+	 * (r.MegaLights.HardwareRayTracing) and the RHI tracing by shaders or, r.MegaLights.HardwareRayTracing.Inline on, inline;
+	 * or the project's distance fields, with r.MegaLights.SoftwareRayTracing.Allow on
+	 * (MegaLightsRayTracing.cpp:361-382). The console's DreamCity.NightLight.MegaLightsSupported, 0 or 1, says over it.
+	 */
+	DREAMCITYELEMENTS_API bool CanUseMegaLights();
 }
 
 /**
@@ -209,20 +244,44 @@ public:
 
 	/** How many lights near the view shed light at once -- the street lamps', and of them as many over the shops' fronts as
 	 *  the city says (FDreamCityNightLight::ShopLights) -- 0 for none, the lamps still lit. Those before the view first, and
-	 *  those so little behind it their light still falls before it: the rest only while there are lights to spare. */
-	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 256))
-	int32 MaxLights = 48;
+	 *  those so little behind it their light still falls before it: the rest only while there are lights to spare. 256 with
+	 *  Reach's 500 m light every lamp of a town of a few hundred, some 300 m across, from anywhere over it; a city of
+	 *  thousands its nearest 256. The console's DreamCity.NightLight.MaxLights, .Shadowed and .Reach, 0 or more, stand over
+	 *  this, ShadowedLights and Reach in every city, to weigh what its lights cost; DreamCity.NightLight.Report says what
+	 *  each stands, and how many within reach it leaves dark. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 1024))
+	int32 MaxLights = 256;
 
 	/** How many of the street lights, the nearest the view, cast shadows; 0 for none. Each that does costs a shadow of its own. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 64))
 	int32 ShadowedLights = 0;
 
-	/** How far from the view a street light sheds light, cm. */
+	/**
+	 * Light the street lamps with MegaLights where the renderer can (DreamCity::Night::CanUseMegaLights): the world's MegaLights
+	 * turned on, whatever the project says, by a post-process of the city's own, unbound and below every other, and then as
+	 * many lights as MegaLightsMaxLights, every street lamp's casting a traced shadow, at a cost much the same however many
+	 * there are; the shops' cast none. The level's own post-process volumes have their say: where the one the renderer heeds
+	 * last at the view turns MegaLights off, the city follows it. Where the renderer cannot, or the level turns them off, the
+	 * lamps are lit as they are without: MaxLights, ShadowedLights. The console's DreamCity.NightLight.MegaLights, 0 or 1, says
+	 * over it in every city.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night")
+	bool bMegaLights = true;
+
+	/** How many lights near the view shed light at once with MegaLights, over MaxLights: what they cost the game thread grows
+	 *  with them, what they cost the GPU much less. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 4096))
+	int32 MegaLightsMaxLights = 1024;
+
+	/** How far from the view a street light or a shop's front's sheds light, cm, across the ground: a view high over the city
+	 *  as near its lamps as one on its streets. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, Units = "cm"))
-	float Reach = 15000.0f;
+	float Reach = 50000.0f;
 
 	/** Each light shines straight down from its lamp in a cone, as a street lamp's head does: full within InnerConeAngle of
-	 *  straight down, fading to none at OuterConeAngle, so the ground under each lamp has a pool of light of its own. */
+	 *  straight down, fading to none at OuterConeAngle, so the ground under each lamp has a pool of light of its own. A light
+	 *  whose point said how it shines (FDreamCityLampLight) shines so instead: in its own cone, or all round from a light that
+	 *  is no spot, as far and as bright as it said; what it did not say, as these say. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 80, Units = "Degrees"))
 	float InnerConeAngle = 20.0f;
 
@@ -260,9 +319,35 @@ public:
 	const TArray<FVector>& StreetLights() const { return Lights; }
 	const TArray<FVector>& ShopLights() const { return ShopFronts; }
 
+	/** How each of StreetLights and ShopLights shines, by the same index, as its point said. */
+	const TArray<FDreamCityLampLight>& StreetLightLooks() const { return LightLooks; }
+	const TArray<FDreamCityLampLight>& ShopLightLooks() const { return ShopLooks; }
+
+	/** Whether the lights were last moved lit with MegaLights, asked not to, asked to where the renderer could not, or turned
+	 *  off by the level; and the level's volume that turned them off, by its actor's name and its own. */
+	EDreamCityMegaLights MegaLightsLit() const { return MegaLit; }
+	const FString& MegaLightsOverruledBy() const { return OverruledBy; }
+
+	/** The spot light standing at a street light or a shop's front, by its index among StreetLights or ShopLights; null where
+	 *  none does, or the light there shines all round. A lamp keeps its light for as long as it is among those lit: a light
+	 *  never moves from one lamp to another. */
+	const USpotLightComponent* LightAtStreetLight(int32 Index) const;
+	const USpotLightComponent* LightAtShopLight(int32 Index) const;
+
+	/** The light standing at a street light or a shop's front, of either kind: a spot where it shines down, a light all round
+	 *  where it shines Round. */
+	const UPointLightComponent* LampLightAtStreetLight(int32 Index) const;
+	const UPointLightComponent* LampLightAtShopLight(int32 Index) const;
+
 	/** The lights standing now, and how many of them are over the shops' fronts. */
 	int32 LightsShown() const { return Shown; }
 	int32 ShopLightsShown() const { return ShopsShown; }
+	int32 ShadowedLightsShown() const { return ShadowsShown; }
+
+	/** How many of the street lights and of the shops' fronts were within Reach when the lights were last moved, those no light
+	 *  stood at with them; none by day. */
+	int32 StreetLightsWithin() const { return StreetsWithin; }
+	int32 ShopLightsWithin() const { return ShopsWithin; }
 
 	/** Reads Night and moves the lights, as a tick does when Interval has passed; View in the world, and the way it looks
 	 *  (Facing, in the world; none, every way alike). Sets out or packs away what the city shows by day or by night alone
@@ -275,8 +360,25 @@ protected:
 	virtual void OnUnregister() override;
 
 private:
+	/** The lights made: spots, for the lamps that shine down, and lights all round, for those that shine Round. */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<USpotLightComponent>> Pool;
+	TArray<TObjectPtr<UPointLightComponent>> Pool;
+
+	/** Which light of Pool stands at each lamp lit -- a street light by its index, a shop's front by StreetLights' count and
+	 *  its index -- and the lights of Pool standing at none, the spots and the lights all round apart. */
+	TMap<int32, int32> StandingAt;
+	TArray<int32> Free;
+	TArray<int32> FreeRound;
+
+	/** The post-process turning the world's MegaLights on while the city lights with them. */
+	UPROPERTY(Transient)
+	TObjectPtr<UPostProcessComponent> MegaLightsVolume;
+
+	EDreamCityMegaLights MegaLit = EDreamCityMegaLights::Off;
+	FString OverruledBy;
+
+	/** Takes every light off its lamp. */
+	void LetGo();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialParameterCollection> Collection;
@@ -285,8 +387,13 @@ private:
 	int32 PointsRead = 0;
 	TArray<FVector> Lights;
 	TArray<FVector> ShopFronts;
+	TArray<FDreamCityLampLight> LightLooks;
+	TArray<FDreamCityLampLight> ShopLooks;
 	int32 Shown = 0;
 	int32 ShopsShown = 0;
+	int32 ShadowsShown = 0;
+	int32 StreetsWithin = 0;
+	int32 ShopsWithin = 0;
 
 	/** How brightly the collection was last set to light the shops, the windows and the lamps; none before. */
 	TOptional<FDreamCityNightLight> GlowSet;

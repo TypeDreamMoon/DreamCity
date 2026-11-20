@@ -4,13 +4,35 @@
 
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DreamCityChaosWheels.h"
+#include "DreamCityLog.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/World.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
 namespace DreamCityChaosVehiclePrivate
 {
+	/**
+	 * Whether World's physics step may be running now: as it ticks its StartPhysics or DuringPhysics group, or its EndPhysics
+	 * one before the step is done. Once it is, hits are told -- still in EndPhysics -- and a vehicle may be made again in them.
+	 */
+	bool StepMayBeRunning(const UWorld* World)
+	{
+		if (!World || !World->bInTick)
+		{
+			return false;
+		}
+		if (World->TickGroup == TG_StartPhysics || World->TickGroup == TG_DuringPhysics)
+		{
+			return true;
+		}
+		const FPhysScene* Scene = World->GetPhysicsScene();
+		return World->TickGroup == TG_EndPhysics && Scene && Scene->AreAnyTasksPending();
+	}
+
 	/**
 	 * One body on Mesh's root of every shape of Panels' bodies, each where its bone is as the mesh was made: the car whole.
 	 * A convex shape is its bounds' box -- no hull is made at run time.
@@ -98,6 +120,9 @@ ADreamCityChaosVehicle::ADreamCityChaosVehicle(const FObjectInitializer& ObjectI
 {
 	PrimaryActorTick.bCanEverTick = true;
 	AutoPossessAI = EAutoPossessAI::Disabled;
+	// Its wheels drawn as Chaos has them, unless its Blueprint draws them its own way.
+	GetMesh()->SetAnimationMode(EAnimationMode::AnimationBlueprint);
+	GetMesh()->AnimClass = UDreamCityChaosWheels::StaticClass();
 	Exterior = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Exterior"));
 	Exterior->SetupAttachment(GetMesh());
 	Exterior->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -117,6 +142,12 @@ UChaosWheeledVehicleMovementComponent* ADreamCityChaosVehicle::GetWheeledMovemen
 void ADreamCityChaosVehicle::PostInitializeComponents()
 {
 	Super::PostInitializeComponents();
+	// The traffic's to drive until a player takes it: its brake a brake.
+	if (UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement())
+	{
+		bOwnReverseAsBrake = Movement->bReverseAsBrake;
+		Movement->bReverseAsBrake = false;
+	}
 	if (Exterior && Exterior->GetSkeletalMeshAsset())
 	{
 		Exterior->SetLeaderPoseComponent(GetMesh());
@@ -141,6 +172,25 @@ void ADreamCityChaosVehicle::Tick(const float DeltaSeconds)
 	if (bWreckWaiting)
 	{
 		Wreck(WreckAt, WreckSpeed);
+	}
+}
+
+void ADreamCityChaosVehicle::EndPlay(const EEndPlayReason::Type Reason)
+{
+	if (Reason == EEndPlayReason::Destroyed)
+	{
+		SayIfInStep(TEXT("destroyed"));
+	}
+	Super::EndPlay(Reason);
+}
+
+void ADreamCityChaosVehicle::SayIfInStep(const TCHAR* What) const
+{
+	const UWorld* World = GetWorld();
+	if (DreamCityChaosVehiclePrivate::StepMayBeRunning(World))
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("%s %s while the physics step may be running (%s): the engine's Chaos vehicle code drives it on the physics thread meanwhile, reading what this makes again, and may crash. Change a vehicle from a tick before or after the step (Traffic.md, Outside the physics step)."),
+			*GetName(), What, *UEnum::GetValueAsString(World->TickGroup.GetValue()));
 	}
 }
 
@@ -186,6 +236,7 @@ void ADreamCityChaosVehicle::Become(UPhysicsAsset* Asset, const bool bSimulate)
 
 void ADreamCityChaosVehicle::Wreck(const FVector& Where, const float Speed)
 {
+	SayIfInStep(TEXT("wrecked"));
 	bWreckWaiting = false;
 	WreckSpeed = 0.0f;
 	USkeletalMeshComponent* Body = GetMesh();
@@ -204,14 +255,23 @@ void ADreamCityChaosVehicle::Wreck(const FVector& Where, const float Speed)
 	{
 		return;
 	}
-	// The panels near the hit come loose, each from what held it.
+	// The panels near the hit come loose, each from what held it: near as the nearest of its body is, wherever its bone --
+	// its hinge -- is. A hood hinged at the windscreen is hit at its front. A body of no shape that can be measured so
+	// (none convex) is as near as its bone.
 	const FName Root = Body->GetBoneName(0);
 	TArray<FName> Loose;
 	for (const FConstraintInstance* Joint : Body->Constraints)
 	{
 		const FName Child = Joint ? Joint->GetChildBoneName() : NAME_None;
 		const FBodyInstance* Panel = Child.IsNone() || Child == Root ? nullptr : Body->GetBodyInstance(Child);
-		if (Panel && FVector::Dist(Panel->GetUnrealWorldTransform().GetLocation(), Where) < LooseReach)
+		if (!Panel)
+		{
+			continue;
+		}
+		FVector Nearest;
+		const float OnBody = Panel->GetDistanceToBody(Where, Nearest);
+		const double Distance = OnBody >= 0.0f ? OnBody : FVector::Dist(Panel->GetUnrealWorldTransform().GetLocation(), Where);
+		if (Distance < LooseReach)
 		{
 			Loose.Add(Joint->JointName);
 		}
@@ -223,6 +283,12 @@ void ADreamCityChaosVehicle::Wreck(const FVector& Where, const float Speed)
 }
 
 void ADreamCityChaosVehicle::Mend()
+{
+	SayIfInStep(TEXT("mended"));
+	MendNow();
+}
+
+void ADreamCityChaosVehicle::MendNow()
 {
 	bWreckWaiting = false;
 	WreckSpeed = 0.0f;
@@ -267,13 +333,23 @@ void ADreamCityChaosVehicle::SetDriveInputs(const FDreamCityDriveInputs& Inputs)
 	Movement->SetHandbrakeInput(Inputs.bHandbrake);
 }
 
+void ADreamCityChaosVehicle::SetTaken(const bool bTaken)
+{
+	if (UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement())
+	{
+		Movement->bReverseAsBrake = bTaken && bOwnReverseAsBrake;
+	}
+}
+
 void ADreamCityChaosVehicle::SetTrafficMode(const EDreamCityVehicleMode InMode, const FVector& Velocity)
 {
+	// A body made again, or one wrecked mended: either makes its physics again.
+	SayIfInStep(TEXT("told what to be"));
 	Mode = InMode;
 	// Moved along or put away, it is whole again.
 	if (Mode != EDreamCityVehicleMode::Physics)
 	{
-		Mend();
+		MendNow();
 	}
 	USkeletalMeshComponent* Body = GetMesh();
 	UChaosWheeledVehicleMovementComponent* Movement = GetWheeledMovement();

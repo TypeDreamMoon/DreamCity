@@ -52,6 +52,17 @@ public class DreamCityEditor : ModuleRules
 			"DreamCityTraffic",
 			"DreamCityCrowd",
 			"Landscape",
+			"AssetTools",
+			"Projects",
+			"DreamCityTrafficChaos",
+			"ChaosVehicles",
+			"PhysicsCore",
+			"GeometryCore",
+			"DynamicMesh",
+			"MeshConversion",
+			"InterchangeCore",
+			"InterchangeEngine",
+			"InterchangePipelines",
 		});
 	}
 }

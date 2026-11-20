@@ -2509,24 +2509,70 @@ namespace DreamCity::Project
 		// The words its signs and its ads write, each drawn once in its atlas of words; those it has no room for said once, by
 		// name, at its Brands -- or its Adverts, or the top of the .dct.
 		Out.Words = LayWords(City, Out, &Out.WordMaterials);
-		if (!Out.Words.Left.IsEmpty())
+		const FDreamCitySourcePosition& WordsAt = City.Definition.BrandsPosition.Line > 0 ? City.Definition.BrandsPosition : City.Definition.AdvertsPosition;
+		const auto Why = [](const DreamCity::Words::FWord& Word)
 		{
-			TArray<FString> Named;
-			for (const DreamCity::Words::FWord& Word : Out.Words.Left)
+			return !DreamCity::Words::FitsACell(Word) ? FString(TEXT("upright, too long for a cell: more than 16 characters")) : Word.bUpright ? FString(TEXT("upright, no room")) : FString(TEXT("no room"));
+		};
+		// An engine face's words left out of the atlas are written as triangles, said once; a file face's cannot be, nor one
+		// with a character its face lacks: each an error.
+		TArray<FString> Named;
+		TArray<FString> Unwritten;
+		for (const DreamCity::Words::FWord& Word : Out.Words.Left)
+		{
+			if (DreamCity::Lettering::IsFileFace(Word.Font))
 			{
-				Named.Add(FString::Printf(TEXT("\"%s\"%s"), *Word.Text, !DreamCity::Words::FitsACell(Word) ? TEXT(" (upright, too long for a cell: more than 16 characters)")
-					: Word.bUpright ? TEXT(" (upright)") : TEXT("")));
+				Unwritten.Add(FString::Printf(TEXT("\"%s\" in %s (%s)"), *Word.Text, *Word.Font, *Why(Word)));
+				continue;
 			}
-			const FDreamCitySourcePosition& At = City.Definition.BrandsPosition.Line > 0 ? City.Definition.BrandsPosition : City.Definition.AdvertsPosition;
+			Named.Add(FString::Printf(TEXT("\"%s\"%s"), *Word.Text, !DreamCity::Words::FitsACell(Word) ? TEXT(" (upright, too long for a cell: more than 16 characters)")
+				: Word.bUpright ? TEXT(" (upright)") : TEXT("")));
+		}
+		TSet<TPair<FString, FString>> Asked;
+		const auto Lacking = [&Asked, &Unwritten](const FString& Text, const FString& Font)
+		{
+			if (!DreamCity::Lettering::IsFileFace(Font) || Asked.Contains({ Text, Font }))
+			{
+				return;
+			}
+			Asked.Add({ Text, Font });
+			const FString Missing = DreamCity::Lettering::MissingOf(Text, Font);
+			if (!Missing.IsEmpty())
+			{
+				Unwritten.Add(FString::Printf(TEXT("\"%s\" in %s (no glyph for %s)"), *Text, *Font, *Missing));
+			}
+		};
+		for (const FDreamCityWordCell& Cell : Out.Words.Cells)
+		{
+			Lacking(Cell.Text, Cell.Font);
+		}
+		for (const DreamCity::Words::FWord& Word : Out.Words.Left)
+		{
+			Lacking(Word.Text, Word.Font);
+		}
+		if (!Named.IsEmpty())
+		{
 			FDreamCityDiagnostic& Left = Out.Diagnostics.AddDefaulted_GetRef();
 			Left.Code = DreamCity::DctCodes::WordsLeft;
 			Left.Severity = EDreamCityDiagnosticSeverity::Warning;
 			Left.File = City.File;
-			Left.Line = At.Line;
-			Left.Column = At.Column;
-			Left.Count = Out.Words.Left.Num();
+			Left.Line = WordsAt.Line;
+			Left.Column = WordsAt.Column;
+			Left.Count = Named.Num();
 			Left.Message = FString::Printf(TEXT("the city's atlas of words holds %d words; %d more of its signs and ads, for no room or no cell long enough, are written as triangles: %s"),
-				Out.Words.Cells.Num(), Out.Words.Left.Num(), *FString::Join(Named, TEXT(", ")));
+				Out.Words.Cells.Num(), Named.Num(), *FString::Join(Named, TEXT(", ")));
+		}
+		if (!Unwritten.IsEmpty())
+		{
+			FDreamCityDiagnostic& Bad = Out.Diagnostics.AddDefaulted_GetRef();
+			Bad.Code = DreamCity::DctCodes::WordsUnwritten;
+			Bad.Severity = EDreamCityDiagnosticSeverity::Error;
+			Bad.File = City.File;
+			Bad.Line = WordsAt.Line;
+			Bad.Column = WordsAt.Column;
+			Bad.Count = Unwritten.Num();
+			Bad.Message = FString::Printf(TEXT("%d of the city's words in a font file cannot be written: a file face's words are drawn from the atlas alone, every character of them its own: %s"),
+				Unwritten.Num(), *FString::Join(Unwritten, TEXT(", ")));
 		}
 		return Out;
 	}
@@ -2534,16 +2580,24 @@ namespace DreamCity::Project
 	TArray<FDreamCitySignWords> SignWordsOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout)
 	{
 		TArray<FDreamCitySignWords> SignWords;
-		if (!City.Definition.SignWords.IsEmpty())
+		// The city's, and each district's that says any of its signs' words, face or colour.
+		const auto Add = [&SignWords](const FDreamCityId& District, const TArray<FString>& Words, const FString& Font, const TOptional<FColor>& Ink)
 		{
-			SignWords.Add({ FDreamCityId(), City.Definition.SignWords });
-		}
+			if (Words.IsEmpty() && Font.IsEmpty() && !Ink.IsSet())
+			{
+				return;
+			}
+			FDreamCitySignWords& Each = SignWords.AddDefaulted_GetRef();
+			Each.District = District;
+			Each.Words = Words;
+			Each.Font = Font;
+			Each.bInk = Ink.IsSet();
+			Each.Ink = Ink.Get(FColor::White);
+		};
+		Add(FDreamCityId(), City.Definition.SignWords, City.Definition.SignFont, City.Definition.SignInk);
 		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
 		{
-			if (!District.SignWords.IsEmpty())
-			{
-				SignWords.Add({ DreamCity::DistrictId(Layout.City, District.Name), District.SignWords });
-			}
+			Add(DreamCity::DistrictId(Layout.City, District.Name), District.SignWords, District.SignFont, District.SignInk);
 		}
 		return SignWords;
 	}
@@ -2560,7 +2614,7 @@ namespace DreamCity::Project
 			: DreamCity::Adverts::TablesOf(City.Definition.Adverts, City.Definition.Brands, [&City](const FName Name) { return City.Grammars.Find(Name); });
 	}
 
-	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)
+	DreamCity::Words::FAtlas LayWords(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FDreamCityWordMaterial>* OutMaterials)
 	{
 		using DreamCity::Words::FWord;
 		// Its words as triangles, as a city baked before there were atlases: for setting the two side by side. And, as one baked
@@ -2583,9 +2637,11 @@ namespace DreamCity::Project
 		TArray<TArray<FWord>> Each;
 		TArray<TArray<TPair<FWord, FString>>> Signs;
 		TArray<TArray<FString>> Pictures;
+		TArray<TArray<TPair<FWord, FString>>> Texts;
 		Each.SetNum(Lots + Built.Streets.Num());
 		Signs.SetNum(Each.Num());
 		Pictures.SetNum(Each.Num());
+		Texts.SetNum(Each.Num());
 		ParallelFor(Each.Num(), [&](const int32 Index)
 		{
 			if (Index < Lots)
@@ -2593,11 +2649,17 @@ namespace DreamCity::Project
 				const FDreamCityLot& Lot = Built.Layout.Lots[Index];
 				const TConstArrayView<FDreamCityGrammarPoint> Points = Built.Buildings[Index].Points;
 				TArray<FWord> SignsWords;
-				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, SignsWords, &Signs[Index]);
-				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index], &Pictures[Index]);
+				// A sign of no brand in the face its district or city gives.
+				const FString Font = DreamCity::SignFontFor(SignWords, Lot);
+				DreamCity::SignWordsOf(Lot, Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, SignsWords, &Signs[Index], DreamCity::FDreamCitySignStyle{ Font, {} });
+				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
 				return;
 			}
-			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index]);
+			// A street's or open ground's signs as signs of the lots they are written as (DreamCity::DressingSignLot).
+			const FDreamCityDressedStreet& Street = Built.Streets[Index - Lots];
+			TArray<FWord> SignsWords;
+			DreamCity::DressingSignWordsOf(Built.Layout, Street, SignWords, Brands, SignsWords, &Signs[Index]);
+			DreamCity::Adverts::WordsOf(Street.Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
 		});
 		// A sign's word only where its material reads words from an atlas (DreamCity::Words::AtlasParameter): one that does
 		// not, a project's own, would draw its quad whole. A material not found is taken to.
@@ -2670,20 +2732,38 @@ namespace DreamCity::Project
 		// layout of surface, its faces with words and without alike.
 		if (OutMaterials)
 		{
-			TSet<FString> Materials;
+			// Each material, and each less bold a file face's dense words are drawn in it (DreamCity::Words::BoldenOf).
+			TSet<TPair<FString, float>> Materials;
 			for (int32 Index = 0; Index < Each.Num() && !Laid.Cells.IsEmpty(); ++Index)
 			{
 				for (const TPair<FWord, FString>& Sign : Signs[Index])
 				{
-					if (ReadsWords(Sign.Value) && DreamCity::Words::Find(Laid.Cells, Sign.Key))
+					const FDreamCityWordCell* Cell = ReadsWords(Sign.Value) ? DreamCity::Words::Find(Laid.Cells, Sign.Key) : nullptr;
+					if (Cell)
 					{
-						Materials.Add(Sign.Value);
+						Materials.Add({ Sign.Value, DreamCity::Words::BoldenOf(*Cell) });
 					}
 				}
-				Materials.Append(Pictures[Index]);
+				for (const FString& Picture : Pictures[Index])
+				{
+					Materials.Add({ Picture, -1.0f });
+				}
+				for (const TPair<FWord, FString>& Text : Texts[Index])
+				{
+					if (const FDreamCityWordCell* Cell = DreamCity::Words::Find(Laid.Cells, Text.Key))
+					{
+						Materials.Add({ Text.Value, DreamCity::Words::BoldenOf(*Cell) });
+					}
+				}
 			}
-			*OutMaterials = Materials.Array();
-			OutMaterials->Sort();
+			OutMaterials->Reset();
+			for (const TPair<FString, float>& Material : Materials)
+			{
+				FDreamCityWordMaterial& Made = OutMaterials->AddDefaulted_GetRef();
+				Made.Material = Material.Key;
+				Made.Bolden = Material.Value;
+			}
+			OutMaterials->Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
 		}
 		return Laid;
 	}

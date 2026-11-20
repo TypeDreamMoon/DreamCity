@@ -351,13 +351,21 @@ namespace DreamCity::Project
 			}
 			UTexture* Reads = nullptr;
 			const bool bReads = Child->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Reads, /*bOveriddenOnly=*/true);
-			if (!bNew && Child->Parent == Parent && bReads && Reads == Atlas)
+			// And, drawing its words less bold than its parent does, as bold as it says.
+			float Bold = -1.0f;
+			const bool bBold = Child->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::BoldenParameter), Bold, /*bOveriddenOnly=*/true);
+			const bool bBoldAsSaid = Each.Bolden < 0.0f ? !bBold : bBold && Bold == Each.Bolden;
+			if (!bNew && Child->Parent == Parent && bReads && Reads == Atlas && bBoldAsSaid)
 			{
 				continue;
 			}
 			Child->PreEditChange(nullptr);
 			Child->SetParentEditorOnly(Parent);
 			Child->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
+			if (Each.Bolden >= 0.0f)
+			{
+				Child->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Words::BoldenParameter), Each.Bolden);
+			}
 			Child->PostEditChange();
 			Child->MarkPackageDirty();
 			if (bNew)

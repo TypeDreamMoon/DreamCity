@@ -61,6 +61,11 @@ struct DREAMCITYELEMENTS_API FDreamCityParentEdge
 	UPROPERTY()
 	bool bRoundabout = false;
 
+	/** A road a fill laid that a hand bent, or whose junction a hand moved (DreamCityRoadEdits.h): the pipeline holds it as it
+	 *  holds a road drawn by hand -- never leaves it out, nor moves it but where told Hand. */
+	UPROPERTY()
+	bool bHeld = false;
+
 	/** The authored polyline, heights kept. Positions along a parent edge are given as a parameter: the index
 	 *  of the authored segment plus the fraction along it, so 0 is the road's start and the point count less
 	 *  one (the segment count, for a closed road) is its end. */

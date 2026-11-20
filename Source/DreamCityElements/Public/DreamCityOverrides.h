@@ -139,7 +139,8 @@ public:
 	TArray<FDreamCityStationOverride> Stations;
 
 	/** The small roads kept, and the blocks they were kept with (DreamCityKeptStreets.h): those blocks are not filled again
-	 *  when the roads round them change. A city actor's Keep Small Roads keeps them; Replan Small Roads lets them go. */
+	 *  when the roads round them change. An older DreamCity kept them; nothing keeps them now, and a city actor's Let Kept
+	 *  Small Roads Go lets them go, its roads moved with edits { } from then on. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Small Roads")
 	TArray<FDreamCityKeptStreet> KeptStreets;
 

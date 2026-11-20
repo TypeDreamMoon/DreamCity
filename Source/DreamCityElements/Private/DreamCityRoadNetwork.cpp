@@ -1222,6 +1222,7 @@ namespace DreamCity
 			Parent.bClosed = Road.bClosed;
 			Parent.Title = bEdge ? FString() : Road.Title;
 			Parent.bRoundabout = !bEdge && Road.bRoundabout;
+			Parent.bHeld = !bEdge && Road.bHeld;
 			Parent.Points = Road.Points;
 			if (!bLaid)
 			{

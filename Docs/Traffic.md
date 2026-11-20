@@ -18,6 +18,7 @@ round the players at once, and keep it as they move.
 | | |
 | --- | --- |
 | `Vehicles` | the kinds of vehicle, each a static mesh, its front along +X, a weight for how often it comes, the actor it is near the players (below), and its `Role`: a car, or a bus or a tram that runs the city's lines (below). A kind's size is its mesh's, its wheels on the bottom of its bounds. With none, boxes the size of a car |
+| `Paints` | the palette vehicles are painted from, unless a kind has its own; a kind's `Paint` says whether it is painted from one or keeps its livery, and its `Look` whether it carries a look at all (Paint and lights) |
 | `StopDwell`, `LineCapacity`, `BoardTime` | how long a bus or tram stands at each of its stops; how many ride one at most; how long it stands on for someone getting on after it would have gone (20 s, 40, 2 s) |
 | `MaxVehicles`, `Density` | at most this many at once, as many as `Density` asks of the lanes round the players: vehicles to a kilometre of lane (250, 12) |
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new vehicles come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees a vehicle out to `ViewDistance` (300 m, 60 m, 360 m, 400 m) |
@@ -117,9 +118,11 @@ in a game. Each step:
   way, or stopping first -- and the first vehicle of a lane holds at its stop line, or where none is drawn the lane's end:
   coming by a stop sign until it has stood there `StopTime` (1 s); for whoever is on a way through the junction that
   crosses its own, or ends on the lane its own ends on; for whoever comes up to such a way with the way over its own --
-  a road on its way, not turning across one on its way that does not -- and would be there before it or within
-  `YieldTime` (3 s) after; and, of those with no more way than its own, for one that has stood waiting longer, or is there
-  sooner, or was made first. A vehicle from a stop sign that has still to stop comes after.
+  a road on its way over one giving way or stopping, however either turns; of two on their way, the one not turning across
+  the other's -- and would be there before it or within `YieldTime` (3 s) after; and, of those with no more way than its
+  own, for one that came to wait at its line first -- however it has crept on since -- or is there sooner, or was made
+  first. A vehicle from a stop sign that has still to stop comes after. Who waits for whom is so an order -- the road,
+  then the turn, then who came first -- and nobody waits round in a circle.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
   whoever is first onto the lane its movement joins -- the speed it likes, a share either side of its road's limit, and
@@ -129,6 +132,11 @@ in a game. Each step:
   joins before it, or within `YieldTime` (3 s) after -- on the movement carrying the freeway on, or still coming along the
   lane before it -- and goes once nobody would. A freeway's lanes are driven at its class's `Speed`, where it gives one.
   It never closes to less than 30 cm behind what it follows, however a step falls.
+- **Crossings kept clear.** No vehicle stops on a crossing, so that people may cross. The traffic is given the crossings'
+  places on its tracks (`SetKeepClear`; the Dream City Traffic gives it the city's, `FDreamCityCrossings::KeepClear`,
+  whether a crowd walks them or not), each as wide as its crossing and half a metre beyond either edge. A vehicle whose way
+  ahead stands -- slower than 2 m/s -- too near past one for it to get over waits a metre short of it; and it goes into a
+  junction only with room for it beyond the one where its way out begins, unless nobody is on the way out.
 - **The way on.** A vehicle coming onto a lane chooses the movement it will take at its end: straight on four times as
   often as a turn, back the way it came only at a dead end, and a lane that leads nowhere hardly ever.
 - **Bus lanes.** A lane for buses alone (`BusLane`, `City.md`) is driven by a bus alone: no car moves over into one, comes
@@ -177,6 +185,32 @@ steps, from where everything stood at the step; each frame only puts the actors 
 near a player do is the same at any frame rate no lower than the step rate, for the same players at each step -- up to what
 the physics scene does with the bodies (`Architecture.md`, Traffic and people are simulated by DreamCity).
 
+**The physics scene must keep up.** A game's project steps its physics scene in parts -- its Physics settings,
+`[/Script/Engine.PhysicsSettings]` in `DefaultEngine.ini`:
+
+```ini
+bSubstepping=True
+MaxSubstepDeltaTime=0.016667
+MaxSubsteps=6
+```
+
+-- or at a fixed rate (Tick Physics Async). Stepped whole, as the engine does by default, a frame's physics is at most
+`MaxPhysicsDeltaTime`, 1/30 s, however long the frame: below 30 frames a second the bodies near the players fall behind
+the rest of the traffic, which goes on by the frames' time -- at 20 frames a second they go two thirds as fast, at 10 a
+third. In parts of 1/60 s, six to a frame, the physics scene keeps up down to 10 frames a second. The test hosts are made
+so (`Tools/TestHost`).
+
+**Outside the physics step.** The traffic ticks before the physics step (`TG_PrePhysics`): what it does to its vehicles
+-- made actors and bodies, put away, mended, let go of -- is done before the step starts, and the throttle, brake and
+steering it gives its bodies drive that frame's step. What a game's own code does to them is to be outside the step too.
+`TakeVehicle`, `Restart` and a vehicle's own `SetTrafficMode` may each make a Chaos vehicle's physics again, and the
+engine's Chaos vehicle code, driving each vehicle on the physics thread while the step runs, reads the vehicle's own
+objects as it goes: made again meanwhile, they are gone under it, and the game crashes in the vehicle code now and then,
+as the two happen to meet. Call them from a tick in `TG_PrePhysics` or `TG_PostPhysics`, from a timer, or from a hit's
+event, which is told once the step is done -- not from a component's tick left where a component ticks unless told,
+`TG_DuringPhysics`, beside the step. With Tick Physics Async none of this holds: the step runs on beside the frame, past
+`TG_EndPhysics`, so no tick group is outside it, and a Chaos vehicle tells of being made again only in the groups below.
+
 **Parked cars.** Where a road's class has `Parking` (`Roads.md`), cars stand in its spots: which spots, and what car,
 the seed says, the same every run -- a kind longer than a spot parks in none. Far off they are instances of their
 kinds' meshes, out to `SpawnRadius` of a player; near, the nearest are actors standing in their spots, kinematic,
@@ -191,7 +225,8 @@ pawns are stopped behind in a lane too.
 
 **Vehicles of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityTrafficVehicle`
 (`DreamCityTrafficVehicle.h`): it is told what it is -- put away, moved along, a body -- and, as a body, its throttle,
-brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase.
+brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase;
+and it is told when a player takes it and gives it back (`SetTaken`), to be driven as the player drives it meanwhile.
 `ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
 spins. A player drives it by `SetInputs`. As a body it is driven each step of the physics scene, on whichever thread that
@@ -206,16 +241,26 @@ brake and steering with no controller; a player possesses it as any vehicle pawn
 following the first's pose, for cars, like City Sample's, that drive a bare skeleton and dress it; `RoadOffset` is where
 the actor stands from the car's middle on the road, for a mesh whose origin is elsewhere; `WheelBase` is between its axles.
 
+- Its wheels are drawn as Chaos has them -- turned as they have turned, the front ones steered, each moved on its
+  suspension -- by `UDreamCityChaosWheels`, its mesh's animation unless its Blueprint gives it an animation Blueprint of its
+  own (one with the engine's Wheel Controller node does the same).
+- Driven by the traffic, its brake is only a brake: a Chaos vehicle's brake held at a standstill backs it, as its
+  `bReverseAsBrake` has it, and the traffic stops a car, and holds one it lets go of, by braking. Taken by a player
+  (`TakeVehicle`) it is as its Blueprint has it again, and given back the traffic's.
 - A car made of panels -- City Sample's, its doors, hood, bumpers and trunk each a body held to its frame -- is given that
   physics asset as its `Panels`. It is driven as one body of all the panels' shapes on its root bone, made from them where
   each was made (a convex shape as its bounds' box); hit so hard its speed changes by `CrashSpeed` (6 m/s), it is wrecked
-  as the next frame begins: the panels each a body as the asset holds them, those within `LooseReach` of the hit let go of
-  where it changed by `LooseSpeed`, and the traffic drives it no more nor takes it up again (`IsWrecked`). Put away, it is
+  as the next frame begins: the panels each a body as the asset holds them, those whose shapes come within `LooseReach`
+  of the hit -- a hood hinged at the windscreen is near a hit at the front -- let go of where it changed by `LooseSpeed`, and the traffic drives it no more nor takes it up again (`IsWrecked`). Put away, it is
   whole again. Without `Panels`, the physics asset wants one body, or a few welded, over the wheels: many bodies
   simulated apart are no body to drive.
 - Set up by hand in C++ rather than in a Blueprint -- wheels or engine given after the actor is spawned -- the vehicle was
   set up as its mesh registered, before them; a vehicle set up with no engine turns its engine off for good. Call
   `EnableMechanicalSim(true)` and `RecreatePhysicsState()` on its movement once it is as it should be.
+- Told what to be, wrecked, mended or destroyed while the physics step may be running -- its world ticking its
+  `TG_StartPhysics` or `TG_DuringPhysics` group, or its `TG_EndPhysics` one before the step is done -- it does as it is
+  asked and logs an error saying so: what may crash in the engine's vehicle code now and then is told at once (Outside
+  the physics step, above).
 
 The tier of a vehicle, and so whether it is an actor, depends on the players. What is far off -- the lanes, the lights,
 the vehicles as numbers -- is the same every run for the same seed and players; what is near them is decided on the same
@@ -226,6 +271,219 @@ steps, and is the same at any frame rate up to what the physics scene does with 
 Each kind is drawn with instances of its mesh, one instance a vehicle for as long as it lives; one whose vehicle went is
 hidden and kept for the next. A vehicle is drawn between where it was a step ago and where it is, so it moves smoothly
 however the frames fall against the steps; it faces from its back to its front, round a bend as it takes it.
+
+## Paint and lights
+
+Every vehicle of the traffic carries its look (`DreamCityVehicleLook.h`): seven floats, an instance's custom data 0 to 6,
+and custom primitive data 0 to 6 of every primitive component of an actor -- its body, its panels, its exterior alike, so
+a panel knocked loose keeps its paint.
+
+But a kind whose `Look` is `None` carries not a float of it: its materials keep a way of their own with what they read of
+their instances -- a vehicle made for another city, whose material takes its custom data 0 for a random or a lamp. Its
+instances have no custom data, its actors' components none written, `GetVehicleLook` and `GetParkedLook` give it none, and
+its `Paint` and `Paints` are nothing to it; it drives and parks as any other. `DreamCity` carries the look. `Auto`, the
+default, goes by the kind's mesh: it carries the look where any of the mesh's materials draws with the vehicle function
+(`MF_DreamCityVehicle`), as the functions each material depends on say -- kept in a packaged game too -- and none where
+none does, so a vehicle made for another city carries none without being told. The boxes the traffic draws where it has
+no kinds carry the look.
+
+| Float | What it is |
+| --- | --- |
+| 0, 1, 2 | the paint, linear red, green and blue |
+| 3 | its metallic |
+| 4 | its roughness |
+| 5 | a random of the vehicle's own, 0 to 1, for its materials to vary it by -- how dirty, how worn -- if they would |
+| 6 | flags, a whole number kept as a float: which lights are on, and whether it is painted |
+
+The flags' bits: 0, the front position lights; 1, the rear ones; 2, the headlights; 3, the brake lights; 4 and 5, the left
+and right turn signals; 6, the reversing lamps; 7, an extra lamp, a taxi's sign; 8, painted -- its paint is floats 0 to 4.
+Not painted, a vehicle keeps its livery, its materials' own colour.
+
+**Paint.** A vehicle is painted from a palette, each paint a colour, a weight for how often it comes among the others, a
+metallic and a roughness: the traffic's `Paints` -- unless set, ten quiet colours in about the shares a street has them --
+or a kind's own `Paints` over them, a van in white and silver alone. A kind's `Paint` says whether it is painted: `Auto`, a
+car from the palette and a bus or tram in its livery; `Palette`; or `Livery`, a taxi's. Which paint, and its random, come
+from the vehicle's identity -- the traffic's seed and its Number, a parked car's spot -- so the same vehicle has the same
+look drawn by any instance and as an actor, and the same city and seed paint their traffic the same; a car parked in a spot
+has its spot's however often it is streamed in, and one that takes up a lane again keeps the paint it had.
+
+**Lights.** A vehicle on the roads has its position lights on, front and rear, and its headlights on at night -- once the
+city's night switches what is set out by night (`UDreamCityShownSubsystem`, a Night of 0.6, off again at 0.4), all of the
+traffic's at once; a parked car has none on. The brake lights, turn signals, reversing and extra lamps have their bits, for
+a game's own vehicles to set; the traffic lights none of them.
+
+**The vehicle function.** `MF_DreamCityVehicle` (`/DreamCity/Materials`, made with the kits) reads a vehicle's look for its
+materials: each float an instance's custom data, and where the vehicle is no instance the custom primitive data of the same
+index, so the same material draws a vehicle far off and near. It takes `BodyColour`, `BodyMetallic` and `BodyRoughness`, a
+livery's; `LampColour`, a clear lens's colour unlit; `ExtraColour`, the colour the vehicle's extra lamps shine, its own --
+a beacon's blue, white unless given; how brightly each kind of lamp shines while it is on --
+`HeadlightIntensity`, `PositionIntensity`, `TailIntensity`, `BrakeIntensity`, `IndicatorIntensity`, `ReversingIntensity` and
+`ExtraIntensity` (60, 4, 6, 30, 30, 25, 15) -- and `VertexColour`, the mesh's unless given. It gives `Paint`, `Metallic` and
+`Roughness` -- the look's where the vehicle is painted, else the livery's -- `Random`, and for a lamp `LampEmissive`, its
+light's colour times how brightly it shines, and `LampBaseColor`, its lens unlit:
+
+| Lamp | Lit | Lens |
+| --- | --- | --- |
+| headlight | white, `HeadlightIntensity` with the headlights on; `PositionIntensity` with the front position lights alone | clear |
+| front position lamp | white, with the front position lights; a face of it turned to the vehicle's side -- its normal's Y in the vehicle's own frame 0.7 or more either way, within 45° of facing straight out -- a side marker, amber | clear; a side marker's amber |
+| tail lamp | red, `TailIntensity` with the rear position lights; `BrakeIntensity` braking | red |
+| turn signal, left or right | amber, on for the first half of every 0.7 s while its signal is on | amber |
+| reversing lamp | white, reversing | clear |
+| extra lamp | `ExtraColour`, with the extra lamp on: every extra lamp of a vehicle in its one colour | clear, times `ExtraColour` |
+| a lamp's housing | never | dark |
+
+A lamp's face is told turned to the side by its normal turned into the vehicle's own frame at the vertex -- near by, its
+component's, the body moving as one with it; far off, each instance's own -- and carried to the pixel: a position lamp
+wrapped round a corner is amber on its side, as such a lamp is.
+`DreamCity::Traffic::LampGlow` and `LampLens` give the same in code. Its masters: `M_DreamCityVehiclePaint`,
+the paint under the weather -- wet, darker and smoother as it faces the sky, snow on the roof and bonnet (Environment.md, The
+weather it is drawn in) -- and a clear coat (`ClearCoat`, `ClearCoatRoughness`), its own colour `BodyColour`, `BodyMetallic`
+and `BodyRoughness` for a vehicle's own instance to set; with its static switch `Livery` on, its livery's picture,
+`LiveryTexture`, is laid over the paint by `Paint`'s first texture coordinates, as much of it as its alpha says -- over its own
+colour or the palette's, whichever it is painted in -- and is wet and under snow with it, its metallic and roughness the
+paint's; off, as it is unless an instance says, nothing is read. `M_DreamCityVehicleLamps`, every lamp of a vehicle in one material, its
+`LampColour`, `ExtraColour` and intensities parameters of the same names, its lenses under the weather as the paint is and their light as
+it is; and the glass, near and far. `M_DreamCityVehicleGlass`, a vehicle's windows near by, is a thin pane, thin
+translucent and lit forward at its surface: reflecting as glass does, `GlassRoughness` 0.05; the light through it
+`GlassTint`, dark and a little grey-green, about a quarter of it, each vehicle's a twentieth more or less by its `Random`.
+`GlassOpacity` is how much of it a coat of its black base colour covers -- grime, frost -- none unless an instance says: a
+thin translucent material's opacity is that coat, and 1 would make the pane a black one. Wet, it is three times as rough
+and lets 0.85 of that through; snow lies on what faces up, a sunroof or a rear window's top, a coat nothing shows through.
+`M_DreamCityVehicleGlassFar`, its
+windows far off, is opaque, `GlassTint` darkened as the near pane looks with a car's dark inside behind it, `GlassRoughness`
+0.08, under the weather as the near one: far off no one sees into a car, and hundreds of far vehicles drawn translucent would
+each be sorted and drawn over. All four are drawn by a skeletal mesh, by instances and by Nanite, and each reads the vehicle
+function, so a kind drawn in any of them carries the look (`Auto`). A vehicle's other slots take any material that reads
+nothing of an instance's custom data or a component's custom primitive data, where a vehicle carries its look -- not the
+library's kit materials (`M_Surface`'s instances), which read a kit piece's grime and a window's light there: on a vehicle
+its glass would glow as a lit window by night, speckled with grime.
+
+**Making a vehicle.** A vehicle is made as one skeletal mesh, `SK_Veh_<Name>`, in FBX:
+
+- Made in Blender (5.2) of real size, in a scene whose unit is a centimetre (Unit Scale 0.01, Length Centimeters): made in
+  one of metres, a skeletal mesh comes into Unreal with its root bone scaled 100. Its front along +X, its left along +Y,
+  +Z up -- in Unreal its front along +X and its left along -Y; its origin on the ground, midway between its axles and
+  across its width, its wheels' lowest points at Z 0; every transform applied before it is exported. 40,000 to 80,000
+  triangles.
+- Its armature object named `Armature`, which the import leaves out, and its bones, named exactly and each placed, never
+  turned or scaled, each lying along +Y with no roll: `root`, at the origin; `body`, on it, what is not a part of its own;
+  `wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`, front left to rear right, each at its wheel's middle, turning about
+  Y; and its parts on `body`, each at its hinge -- `door_fl`, `door_fr`, `door_rl` and `door_rr` at their front edges (a
+  car of two doors the front ones alone; a van's sliding door made one of them, hinged at its front edge too), `door_bl`
+  and `door_br`, a van's two doors at its back, at their outer edges, `hood` at its back edge, `trunk` at its front edge,
+  `bumper_f` and `bumper_r`. Each door opens 70 degrees away from the vehicle about Z, a side door's back edge outward, a
+  back door's inner edge back; any bone named `door_*` is a door so, and any `bumper_*` a bumper, though one the standard
+  does not name is said. Each vertex is weighted to one bone, 1, and a part's never shared with the body: wrecked, it comes
+  off whole, a shell closed on every side, and the body under it closed too.
+- Its material slots, named exactly, each there only if it is needed: `Paint`, the painted body and its panels, unwrapped
+  in its first texture coordinates without overlaps, a livery's picture laid on them so, its material's colour the body's
+  own; `Trim`, the trim, black plastic, grilles and mirrors' shells; `Glass`,
+  the windows, a single face each, facing out -- each face drawn lets about a quarter of the light through; `Lamps`, every
+  lamp's lens; `Interior`, what is seen inside, single-sided: the dark face inside the windows is drawn with it, to hide
+  the far side's outside seen through them, and the tool leaves it as it is; `Wheels`, the tyres and wheels, on the wheels'
+  bones; `Plate`, a flat plate front and back, its first texture coordinates filling 0 to 1.
+- Its lamps told apart by the red of their vertex colour alone, each of the `Lamps` slot's faces whole in one, a lamp's own
+  vertices not shared with the next's: 16 a housing, lit by nothing; 48 a front position lamp, and a lorry's side markers
+  along its sides, told by their faces turned to its side; 80 a headlight; 112 a tail
+  lamp, left and right, which is its brake light too; 144 a left turn signal and 176 a right one, front and back; 208 a
+  reversing lamp; 240 an extra lamp. Green and blue 0. Every other slot's corners are read by nothing, and may stay
+  white. Each value is the middle of a band of 32, so a red that comes in a little off is still its lamp
+  (`DreamCity::Traffic::LampBandOf`).
+- In Blender, one colour attribute, `Lamps`, of the Face Corner domain and the Byte Color type
+  (`mesh.color_attributes.new(name="Lamps", type='BYTE_COLOR', domain='CORNER')`), active and the one rendered; written by
+  its `color_srgb`, (red / 255, 0, 0, 1) -- its `color` is linear and stored made sRGB, 80 coming out about 155.
+- Exported with `bpy.ops.export_scene.fbx(..., object_types={'ARMATURE', 'MESH'}, add_leaf_bones=False, bake_anim=False,
+  apply_unit_scale=True, apply_scale_options='FBX_SCALE_ALL', axis_forward='-Z', axis_up='Y', primary_bone_axis='Y',
+  secondary_bone_axis='X', colors_type='SRGB', prioritize_active_color=True)`: no node scaled, its bones as they stand; SRGB
+  writes the colours' bytes as they are stored, where LINEAR would turn them again, 80 coming out about 20.
+- In Unreal, imported as the project imports an FBX, its vertex colours replacing the mesh's.
+
+`Tools/Blender/DreamCityTestCar.py` makes a test car so, run headless
+(`blender -b --factory-startup --python DreamCityTestCar.py -- <folder>`), and reads it back; the car it made is
+`Tests/Vehicles/SK_Veh_TestCar.fbx`, which `DreamCity.Editor.Vehicles.*` imports to find every lamp's band as it was
+written, its bones where they were put -- no `Armature` among them, none scaled or turned, in real centimetres, front +X and
+left -Y -- and its slots. `Tests/Vehicles/SK_Veh_BadCar.fbx` is one made wrongly on purpose (`name=SK_Veh_BadCar
+misname=wheel_fl:Wheel_FL share=bumper_f`), its front left wheel's bone misnamed and one of its front bumper's vertices
+half on the body, for what the vehicle tool says of a car not made so (below). `Tests/Vehicles/SK_Veh_TestVan.fbx` is a
+test van made the same way (`van=1`): a tall box, a door each side of its cab, its sliding door `door_rr`, its two doors at
+its back `door_bl` and `door_br`, its tail lamps strips up its back corners beside them.
+
+## From a vehicle's mesh
+
+What the traffic needs of a vehicle made so, the `DreamCityVehicle` commandlet makes from its skeletal mesh, and so does
+**Make DreamCity Vehicle** on a skeletal mesh's menu in the content browser (`DreamCity::Vehicles`,
+`DreamCityVehicleImport.h`):
+
+```text
+UnrealEditor-Cmd <project> -run=DreamCityVehicle (-Fbx=<file> -Folder=/Game/<folder> | -Mesh=/Game/<folder>/SK_Veh_<Name>)
+    [-Check] [-Mass=<kg>] [-FarTriangles=4000] [-Drive=Rear|Front|All] [-Nanite] [-Role=Car|Bus|Tram]
+    [-Class=Compact|Car|Van|Truck|Bus] [-Livery[=<texture>]] [-ExtraColour=<R>,<G>,<B>]
+```
+
+`-Fbx` imports the file into `-Folder` as the project imports an FBX, but for the physics asset an import makes: the tool
+makes its own. It reads the mesh and checks it is made as Making a vehicle says -- what it cannot work without is an error,
+and it makes nothing; the rest are warnings (Codes, below) -- gives its `Paint` and `Lamps` slots instances of the traffic's
+masters of their own, its `Glass` slot the near glass, unless it has it or an instance of it, its other slots keeping their
+own, and makes beside it:
+
+| | |
+| --- | --- |
+| `MI_Veh_<Name>_Paint` | its `Paint` slot's, near and far: `M_DreamCityVehiclePaint`, its `BodyColour` the colour the vehicle's own material has as its FBX brought it -- the slot's, unless the tool gave it, else the one the import left beside the mesh named `Paint`; its `DiffuseColor`, as Interchange brings an FBX's, else its `BaseColor` -- and where it has none, the master's grey, said (DCV1059); its metallic and roughness the master's, 0 and 0.4. With `-Livery=<texture>`, `Livery` on and the texture its `LiveryTexture`; a texture there is not is said, and nothing is done |
+| `MI_Veh_<Name>_Lamps` | its `Lamps` slot's, near and far: `M_DreamCityVehicleLamps`, its `ExtraColour` what `-ExtraColour` says -- sRGB, each 0 to 255, made linear -- or white; a colour not so written is said, and nothing is done |
+| `PA_Veh_<Name>` | the mesh's physics asset, and the vehicle's `Panels` where it has parts. A body for `body` of two boxes -- from its wheels' middles up to its windows' foot, the lowest of its `Glass` on `body`, and from there up; one where it has no glass -- and a box a part, over its vertices; no body for a wheel, which the vehicle's movement turns. Each part is held to the body at its hinge, where its bone is, moving with it: a door turning away from the vehicle about Z as far as 70° -- a side door outward, a back door back -- the hood and the trunk lid upward about Y as far as 60° and 80°, a bumper not at all. None of its bodies collides with another. The body has 85% of its mass, the parts the rest by their boxes' volumes |
+| `CVW_Veh_<Name>_Front`, `_Rear` | a wheel class an axle (`_Axle<n>` past two), its radius and width measured from its wheels' vertices of the `Wheels` slot: the front axle's steering as far as 35°, the others' braked by hand, those `-Drive` says driven; each wheel's spring, its preload and its brakes as a car's wheel's for the load it carries -- a 12000 kg lorry's on six wheels five times and a third as stiff and strong -- so that a heavy vehicle stands as high on its wheels as a car and stops as soon |
+| `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles, halfway along that; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
+| `SM_Veh_<Name>` | the mesh as it was made, its slots by name and in their order -- its `Glass` the far glass, `M_DreamCityVehicleGlassFar` -- its texture coordinates and colours as they are, cut to `-FarTriangles` -- but its lamps, every triangle of which is kept, so that none is lost far off; an edge between two slots, an open edge and a seam each collapsed only along itself. With `-Nanite`, every triangle kept and drawn by Nanite, its fallback `-FarTriangles` |
+
+Its mass, unless given, is its kind's, with `-Class` -- a truck's and a bus's 12000 kg, any other's 1500 kg -- or else its
+size's: a vehicle longer than 9 m a bus's, any other a car's; so is its role, unless `-Role`: a `Bus` runs the city's bus
+lines, every other kind is a car, and a lorry longer than 9 m said to be a `Truck` is no bus. Last, it says its kind as a
+traffic's `Vehicles` takes it, a line to paste into the array: its `Mesh`
+the far mesh, its `Actor` the Blueprint, its `Role` where it is not a car's, `Paint=Livery` with `-Livery`, with a texture
+or none -- no `Look`: drawn in the traffic's masters, the far mesh reads the look, and `Auto` gives it. It changes no level and no traffic. Run again,
+it makes the same assets over. `-Check` checks alone, and writes nothing.
+
+Its size is checked for what a mistaken unit or scale does, not for what kind of vehicle it is, which is the design's to
+say: a road vehicle is 250 to 1300 cm long, 120 to 260 wide and 100 to 420 high, and one out of that is most likely made in
+other units -- the warning says which would make it one, and its size so (made in metres, 100 times as large; in inches,
+2.54 times); whatever its kind, its wheels are 20 to 70 cm in radius and its axles span 0.45 to 0.80 of its length. With
+`-Class`, its size is checked against its kind's as well, and only told where it is out of it:
+
+| Class | Long | Wide | High |
+| --- | --- | --- | --- |
+| `Compact` | 250–420 | 140–180 | 130–190 |
+| `Car` | 400–520 | 165–200 | 130–200 |
+| `Van` | 420–650 | 170–210 | 180–290 |
+| `Truck` | 500–1200 | 190–255 | 220–400 |
+| `Bus` | 900–1300 | 230–260 | 280–420 |
+
+`DreamCity.Editor.Vehicles.*` makes the test car so: its physics asset as the test car's script shapes it, each part held at
+its hinge; its wheels as large as the script makes them and its Blueprint on them; its glass the near glass and its far
+mesh's the far glass, its other slots its own; its paint its own instance, near and far, in the colour its FBX brought --
+Blender's own grey, the script giving its colours in the viewport alone -- the same made again, a picture laid over it and
+its kind in its livery where told, and a slot with no colour to read said and grey; its lamps their own instance, its extra
+lamps white unless given a colour, and in it once given, a colour read only as R,G,B of 0 to 255; its far mesh whole and cut to fewer triangles than it has, its slots and
+every lamp kept; the Blueprint driven along a way by the traffic's driver and wrecked
+into a wall, coming apart; every body and joint of its physics asset as recorded. The test van so: its doors at its back
+opening back from it, backed into a wall, a door at its back loose and its front held. And the car made wrongly, told what
+is wrong, nothing made of it; and the size checks, on shapes made for them: a car made in metres told so, a 3 m kei car and
+a 9.1 m truck told nothing, each told against a kind it is not.
+
+### Codes
+
+| Code | | Code | |
+| --- | --- | --- | --- |
+| DCV1001 | a bone it needs missing: `root` first, `body`, wheels of two axles at least, a left and a right on each | DCV1050 | its wheels not at Z 0, or its origin not between its wheels and halfway along its wheelbase -- a lorry's two axles at the back as one (warning) |
+| DCV1002 | a bone turned or scaled | DCV1051 | a material slot the standard does not name (warning) |
+| DCV1003 | its front not along +X, or its left not along -Y, by its wheels | DCV1052 | a lamp's red off its band's middle, or its green or blue not 0 (warning) |
+| DCV1004 | a vertex on more than one bone, or not wholly on one | DCV1053 | not of a road vehicle's size, most likely made in other units (warning) |
+| DCV1005 | the file not one skeletal mesh | DCV1054 | a part sharing a place with the body (warning) |
+| DCV1006 | a wheel with no vertices to measure it by | DCV1055 | a bone the standard does not name (warning) |
+| | | DCV1056 | the far mesh more triangles than asked: its lamps alone more, or no further cut (warning) |
+| | | DCV1057 | a wheel not of a road vehicle's radius, 20 to 70 cm (warning) |
+| | | DCV1058 | its axles' span not 0.45 to 0.80 of its length (warning) |
+| | | DCV1059 | no colour of its own to read for its `Paint` slot, drawn in the master's grey (warning) |
+| | | DCV1090 | not of the size of the kind `-Class` says (told only) |
 
 ## The lamps
 
@@ -249,3 +507,5 @@ game's own traffic lights mark their lenses the same way and name their own lamp
 ## Not yet
 
 - Riders are not drawn aboard a bus or tram.
+- A vehicle's brake lights, turn signals and reversing lamps are not lit: the traffic keeps no braking, turning or
+  reversing to light them by.

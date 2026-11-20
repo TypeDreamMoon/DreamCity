@@ -246,6 +246,54 @@ enum class EDreamCityAdLit : uint8
 	Front,
 };
 
+/** How a light point("light") marks shines at night (point("light", Shine = ...)): down in a cone, as a street light's lamp
+ *  does, or all round, as a column of light does. */
+UENUM()
+enum class EDreamCityShine : uint8
+{
+	Down,
+	Round,
+};
+
+/**
+ * How a light a rule marks with point("light") shines at night (UDreamCityNightComponent): as the night's street lights do
+ * where its rule said nothing of it; otherwise down in its cone or all round, as far, as bright and from a source as big as
+ * it said, what it did not say the night's.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityLampLight
+{
+	GENERATED_BODY()
+
+	/** Whether its rule said how it shines: a light that said nothing is the night's street light, all of it. */
+	UPROPERTY()
+	bool bSaid = false;
+
+	UPROPERTY()
+	EDreamCityShine Shine = EDreamCityShine::Down;
+
+	/** Down: its cone's half angles, degrees, inner within outer, outer 80 at most; 0 for the night's. */
+	UPROPERTY()
+	float InnerCone = 0.0f;
+
+	UPROPERTY()
+	float OuterCone = 0.0f;
+
+	/** How far it reaches, cm; 0 for the night's Radius. */
+	UPROPERTY()
+	float Reach = 0.0f;
+
+	/** How bright it is, of the night's street light's Intensity. */
+	UPROPERTY()
+	float Bright = 1.0f;
+
+	/** How far its source is round, cm: a larger one softens its light near it. */
+	UPROPERTY()
+	float Source = 0.0f;
+
+	bool operator==(const FDreamCityLampLight& Other) const = default;
+};
+
 /** mesh(...), poly(...), point(...) or walk(...). */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
@@ -363,6 +411,32 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 
 	UPROPERTY()
 	EDreamCityAdLit Lit = EDreamCityAdLit::None;
+
+	/** Point, a light's (point("light")): whether its source said how it shines -- else it shines as the night's street lights
+	 *  do -- and how: Shine, and expressions, its cone's inner and outer half angles (two, Down's alone; empty for the
+	 *  night's), how far it reaches, how bright it is of the night's street light, and how far its source is round; INDEX_NONE
+	 *  where the source gives none. */
+	UPROPERTY()
+	bool bShines = false;
+
+	UPROPERTY()
+	EDreamCityShine Shine = EDreamCityShine::Down;
+
+	UPROPERTY()
+	TArray<int32> Cone;
+
+	UPROPERTY()
+	int32 Reach = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Bright = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Source = INDEX_NONE;
+
+	/** Point: the only shape of picture an ad's face shows, width to height (Shape = (3, 1)); zero for any near its own. */
+	UPROPERTY()
+	FVector2f AdShape = FVector2f::ZeroVector;
 
 	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
 	UPROPERTY()
@@ -725,12 +799,108 @@ struct DREAMCITYGRAMMAR_API FDreamCityBrand
 	UPROPERTY()
 	EDreamCityBrandFont Font = EDreamCityBrandFont::Sans;
 
+	/** A face of a file in place of Font, as the table writes it -- "@game/Fonts/A.otf" -- or none
+	 *  (DreamCity::Lettering::IsFileFace). */
+	UPROPERTY()
+	FString FontPath;
+
 	UPROPERTY()
 	bool bChain = false;
 
 	/** A chain's limit in the city's settle table; none for no more than one shop to a street side's neighbours. */
 	UPROPERTY()
 	FName Limit;
+};
+
+/** Where a text's lines stand in its box, along the way they run: from its start -- the left, the top -- in its middle, or
+ *  to its end. */
+UENUM()
+enum class EDreamCityTextAlign : uint8
+{
+	Start,
+	Centre,
+	End,
+};
+
+/** Which side of a text a rule is drawn along: none; below or above its lines; before -- right of -- or after its upright
+ *  columns. */
+UENUM()
+enum class EDreamCityTextRule : uint8
+{
+	None,
+	Below,
+	Above,
+	Before,
+	After,
+};
+
+/**
+ * One block of words an ad writes over its picture (ad Lumen { text Head { ... } }): in its Box, as fractions of the picture
+ * from its top left, its lines -- or its brand's word -- all at one size, the largest its box holds, in its face, its ink and
+ * its way; and a thin rule along one side of them where it says.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityAdText
+{
+	GENERATED_BODY()
+
+	/** What the ad's texts call it, for a localization's key (DCG5072). */
+	UPROPERTY()
+	FName Name;
+
+	/** Where its words stand over the picture: x, y, width and height as fractions of it from its top left. */
+	UPROPERTY()
+	FVector4f Box = FVector4f(0.0f, 0.0f, 1.0f, 1.0f);
+
+	/** Its lines, from the first; none where it writes its brand's word (bBrand). */
+	UPROPERTY()
+	TArray<FString> Lines;
+
+	UPROPERTY()
+	bool bBrand = false;
+
+	/** Its face, as written -- a file face, "@game/...", or an engine face's file -- or none, its brand's. */
+	UPROPERTY()
+	FString Font;
+
+	/** Its ink, sRGB, where it says one; else its ad's. */
+	UPROPERTY()
+	bool bInk = false;
+
+	UPROPERTY()
+	FColor Ink = FColor::Black;
+
+	UPROPERTY()
+	EDreamCityTextAlign Align = EDreamCityTextAlign::Centre;
+
+	/** Written upright: a line a column, the columns from the right. */
+	UPROPERTY()
+	bool bUpright = false;
+
+	/** How far one line stands from the next, in its em. */
+	UPROPERTY()
+	float Leading = 1.3f;
+
+	UPROPERTY()
+	EDreamCityTextRule Rule = EDreamCityTextRule::None;
+
+	/** The rule's ink, sRGB, where it says one; else the text's. */
+	UPROPERTY()
+	bool bRuleInk = false;
+
+	UPROPERTY()
+	FColor RuleInk = FColor::Black;
+
+	/** How long the rule is, as a fraction of the picture along it; 0 for as long as its longest line. */
+	UPROPERTY()
+	float RuleLength = 0.0f;
+
+	/** How thick the rule is and how far from its lines it is drawn, in their em. */
+	UPROPERTY()
+	float RuleWeight = 0.04f;
+
+	UPROPERTY()
+	float RuleGap = 0.45f;
 };
 
 /**
@@ -767,6 +937,14 @@ struct DREAMCITYGRAMMAR_API FDreamCityAd
 	/** What its words are written in, sRGB: dark on a light picture, light on a dark one. */
 	UPROPERTY()
 	FColor Ink = FColor::Black;
+
+	/** What its texts' localization keys know it by: its Id where it says one, else its brand (DreamCity::Adverts::KeyOf). */
+	UPROPERTY()
+	FName Id;
+
+	/** The blocks of words it writes over its picture in place of its brand's word in Words: none for that alone. */
+	UPROPERTY()
+	TArray<FDreamCityAdText> Texts;
 };
 
 /**
