@@ -751,9 +751,14 @@ stays connected however often the library's are made again
   `/DreamCity/Kits/Materials`, are a painted acrylic of their colour by day and lit neon of it by night, for a kit to
   name for a sign's letters; `MI_NeonWhite` is what a sign's words are drawn in unless its rule says (`Grammar.md`, Signs).
   A sixth, `MI_NeonBrand`, is a brand's letters: that white neon, a little brighter, painted and lit in the colour its corners
-  carry (`NightTint` 1), its brand's (`City.md`, Shops and brands). The six are of `/DreamCity/Materials/M_DreamCityWords`,
+  carry (`NightTint` 1), its brand's (`City.md`, Shops and brands). Two more are words printed, not lit: `MI_SignPrint`, a
+  sign's letters or an ad's texts painted in the ink their corners carry -- a brand's colour, a district's `SignInk`, a text's
+  ink -- with no light of their own, for a white lightbox's dark letters; and `MI_SignPrintLit`, the same on a lightbox, lit
+  with its picture as much as its ink is light. Their words cast no shadow, baked into a cell, on what they are printed half
+  a centimetre over (`DreamCity::Words::CastsNoShadow`). The eight are of `/DreamCity/Materials/M_DreamCityWords`,
   the master made by the same code, its letters masked where a city's atlas of words says its word's glyphs are not
-  (`MF_DreamCityWords`; `City.md`, The atlas of words) and whole where it has none.
+  (`MF_DreamCityWords`; `City.md`, The atlas of words) and whole where it has none
+  (`DreamCity.Editor.KitMeshes.PrintedWordsAreOfTheWordsMasterAndCastNoShadow`).
 - A third master, `/DreamCity/Materials/M_Screen`, is a screen on a wall: dark glossy glass showing a picture of its own that
   changes every `Hold` seconds (8) -- two colours of a muted wheel graded down it, `Saturation` of their full colour, a band
   sweeping across and the fine grid of its pixels, faded in and out -- each piece at a time of its own, from its instance's

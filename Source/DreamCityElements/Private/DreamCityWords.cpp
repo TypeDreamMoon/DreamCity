@@ -6,6 +6,7 @@
 #include "DreamCityLettering.h"
 #include "HAL/FileManager.h"
 #include "Hash/CityHash.h"
+#include "Materials/MaterialInstance.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Misc/Paths.h"
@@ -365,6 +366,21 @@ namespace DreamCity::Words
 	{
 		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; });
 		return Found ? Found->Words : Material;
+	}
+
+	bool CastsNoShadow(const UMaterialInterface* Material)
+	{
+		for (int32 Depth = 0; Material && Depth < 16; ++Depth)
+		{
+			const FString Package = Material->GetOutermost()->GetName();
+			if (Package == PrintMaterial || Package == PrintLitMaterial)
+			{
+				return true;
+			}
+			const UMaterialInstance* Instance = Cast<UMaterialInstance>(Material);
+			Material = Instance ? Instance->Parent.Get() : nullptr;
+		}
+		return false;
 	}
 
 	FVector2D CellBox(const bool bUpright, const FString& Text, const double Advance)

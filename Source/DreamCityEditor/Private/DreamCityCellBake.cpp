@@ -11,6 +11,7 @@
 #include "DreamCityHandEdits.h"
 #include "DreamCityLog.h"
 #include "DreamCityUnusedMeshes.h"
+#include "DreamCityWords.h"
 #include "Editor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -480,7 +481,8 @@ namespace DreamCityCellBakePrivate
 				Info.MaterialIndex = Section;
 				Info.bAffectDistanceFieldLighting = false;
 				Info.bVisibleInRayTracing = false;
-				Info.bCastShadow = !bDecal;
+				// Printed words, half a centimetre over what they are printed on, cast no shadow onto it either.
+				Info.bCastShadow = !bDecal && !(bWords && DreamCity::Words::CastsNoShadow(Drawn));
 				Mesh->GetSectionInfoMap().Set(0, Section, Info);
 			}
 		}

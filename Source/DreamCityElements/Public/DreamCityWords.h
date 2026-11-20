@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "DreamCityWords.generated.h"
 
+class UMaterialInterface;
+
 // A city's words drawn once each into one atlas of signed distances: every word its signs and its ads write -- a brand's,
 // in the brand's face, and the city's or a district's SignWords -- along a line or upright as DreamCity::Lettering::ShapeSign
 // would write it there, in a cell of its own. A face shows its word as a quad of the cell's box, scaled as ShapeSign
@@ -115,6 +117,16 @@ namespace DreamCity::Words
 
 	/** What a city's own child of a material its words are drawn in reads its atlas as. */
 	inline const TCHAR* const AtlasParameter = TEXT("WordsAtlas");
+
+	/** Words printed -- on a sign whose rule says, over an ad's picture as its texts (Grammar.md, Adverts tables) -- read from
+	 *  their atlas, painted in the ink their corners carry and unlit; and on a lightbox, lit with its picture (Kits.md). A cell's
+	 *  section in either casts no shadow, as it takes no part in distance fields or traced rays (CastsNoShadow). */
+	inline const TCHAR* const PrintMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignPrint");
+	inline const TCHAR* const PrintLitMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignPrintLit");
+
+	/** Whether words drawn in Material cast no shadow: it is one of the printed materials, or a child of one -- a city's own
+	 *  (MaterialsOf). Printed words lie half a centimetre over what they are printed on. */
+	DREAMCITYELEMENTS_API bool CastsNoShadow(const UMaterialInterface* Material);
 
 	/** The city's own children of Materials, each "<City>_Words_<its name>" beside the city's asset at the package City --
 	 *  "_2", "_3" after a name an earlier one took -- sorted by material. None for a city of no package. */

@@ -783,6 +783,10 @@ namespace DreamCity::KitMeshes
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonBrand"), Brand },
 			{ TEXT("/DreamCity/Kits/Materials/MI_AdWords"), Printed },
 			{ TEXT("/DreamCity/Kits/Materials/MI_AdWordsLit"), LitWords },
+			// Words printed on a sign or over an ad's picture, read from their city's atlas: the same print, painted in the ink
+			// their corners carry, unlit; and on a lightbox lit with it (DreamCity::Words::PrintMaterial).
+			{ FString(DreamCity::Words::PrintMaterial), Printed },
+			{ FString(DreamCity::Words::PrintLitMaterial), LitWords },
 		};
 	}
 
