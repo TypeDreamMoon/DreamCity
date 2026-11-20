@@ -297,7 +297,7 @@ looks level however its scope is bent or settled
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` -- and
 with a door, `shop` or `home`, what it opens into whatever its lot is for (`City.md`, Ways out) -- the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
-(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, a building's `sign`, its `light` over a shop's front, a corner's `directions`, and anything's `screen`, a screen's face as big as its `Size`, kept with it for a game to draw a live picture over (`Runtime.md`, What the asset keeps)
+(`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, a `sign`, a building's or its dressing's, a building's `light` over a shop's front, a corner's `directions`, and anything's `screen`, a screen's face as big as its `Size`, kept with it for a game to draw a live picture over (`Runtime.md`, What the asset keeps)
 (Corner profiles, Overhead wires, Name plates, Signs, Direction signs, below; `Runtime.md`, By night), any other is a game's. A point is a terminal: a door with its mesh is two
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
@@ -1085,6 +1085,20 @@ what the face has no glyph for in Droid Sans Fallback, at its em, the whole word
 district or city gives, `SignFont`, and given the colour it gives, `SignInk`, for a material that paints its letters so --
 `Material = "Print"` where a kit names `MI_SignPrint` so (City.md, Shops and brands). A sign is no place to go to: the bake
 keeps no point there.
+
+The city's dressing marks signs the same way -- a street's, a corner's or a stop's profile, and the grammar a yard, a square
+or a park is dressed with (City.md, Yards, Dressing open ground) -- and each is written as a sign of a lot
+(`DreamCity::DressingSignLot`, `DreamCity::LetterDressingSigns`): one a profile marks on the ground a shop's door holds
+(Occupying, above), as a sign of the door's lot, its brand's word in its face and colour or its words as its building's
+own signs say them -- a board set out beside a cafe's door says the cafe's name; one open ground's grammar marks, as a sign
+of the lot the ground is dressed as -- a yard's, its lot's; a square's, of no district, in the words of the district of the
+lot nearest; and any other -- a post by the kerb -- as a sign of no lot, of no brand, in the words, face and colour of the
+district of the lot nearest where it stands, within 20 m as a field reckons it (City.md, Fields), else the city's, which of
+them drawn from the street's or the ground's own seed, `H(seed, "sign/<Word>")`, so the faces of one post that give one
+`Word` say one word. The bake writes them into the dressing's surfaces with the rest of it, its atlas of words laying them as
+it lays a building's, and keeps no point there either
+(`DreamCity.Signs.Dressing.AStreetsAndAYardsSignsAreWrittenAsTheirLotsOrTheirDistrictsAndAreNoPlace`); a city grown at run
+time draws them as baked, as it does its streets.
 
 The words are part of the building wherever it is made -- the bake, the Expand Building node, a city grown at run time
 (`FDreamCityBuilding::Letters`) -- since the asset keeps the words and the brands (`FDreamCityExpansion::SignWords`, `Brands`), and are drawn into the

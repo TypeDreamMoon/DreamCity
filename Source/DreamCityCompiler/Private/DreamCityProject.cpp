@@ -2655,7 +2655,11 @@ namespace DreamCity::Project
 				DreamCity::Adverts::WordsOf(Points, DreamCity::Brands::BrandOf(Lot, Brands), Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
 				return;
 			}
-			DreamCity::Adverts::WordsOf(Built.Streets[Index - Lots].Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
+			// A street's or open ground's signs as signs of the lots they are written as (DreamCity::DressingSignLot).
+			const FDreamCityDressedStreet& Street = Built.Streets[Index - Lots];
+			TArray<FWord> SignsWords;
+			DreamCity::DressingSignWordsOf(Built.Layout, Street, SignWords, Brands, SignsWords, &Signs[Index]);
+			DreamCity::Adverts::WordsOf(Street.Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
 		});
 		// A sign's word only where its material reads words from an atlas (DreamCity::Words::AtlasParameter): one that does
 		// not, a project's own, would draw its quad whole. A material not found is taken to.

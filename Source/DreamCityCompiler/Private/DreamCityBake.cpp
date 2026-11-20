@@ -1011,6 +1011,11 @@ namespace DreamCity::Project
 					}
 					continue;
 				}
+				// Nor is a sign's face: words are written on it, below.
+				if (Marked.Tags.Contains(DreamCity::Grammar::SignTag))
+				{
+					continue;
+				}
 				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Street.Output.Points[Index]));
 				Point.Road = Street.PointRoads.IsValidIndex(Index) ? Layout.Network.SubEdges[Street.PointRoads[Index]].Id : Road;
 				Point.Junction = Street.IsCorner() ? Layout.Network.Nodes[Street.Node].Id : FDreamCityId();
@@ -1025,6 +1030,11 @@ namespace DreamCity::Project
 					Point.AdVersion = Picks[Index].Version;
 				}
 			}
+			// Its signs' words: each a sign of the lot of the door whose ground it stands on, else of no lot, in the words of the
+			// district it stands by (DreamCity::LetterDressingSigns).
+			TArray<FDreamCityLetters> Signs = DreamCity::LetterDressingSigns(Layout, Street, SignWords, Brands, &SignsMissing, Cells, Shaped);
+			DreamCity::UseWordMaterials(Signs, {}, WordMaterials);
+			Streets.AddLetters(Signs);
 			const double Placing = FPlatformTime::Seconds();
 			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Street.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Street.Output.Deforms))
 			{
@@ -1063,6 +1073,11 @@ namespace DreamCity::Project
 			for (int32 Index = 0; Index < Ground.Output.Points.Num(); ++Index)
 			{
 				const FDreamCityGrammarPoint& Marked = Ground.Output.Points[Index];
+				// A sign's face is no place to go to: words are written on it, below.
+				if (Marked.Tags.Contains(DreamCity::Grammar::SignTag))
+				{
+					continue;
+				}
 				FDreamCityPoint& Point = Out.Points.Add_GetRef(PointOf(Marked));
 				// A light it marks -- a square's column -- is a street light's, over no shop's front: on no lot.
 				Point.Lot = Point.HasTag(DreamCity::PointTags::Light) ? FDreamCityId() : Ground.Lot;
@@ -1076,6 +1091,10 @@ namespace DreamCity::Project
 					Point.AdVersion = Picks[Index].Version;
 				}
 			}
+			// Its signs' words, each a sign of the lot it is dressed as (DreamCity::LetterDressingSigns).
+			TArray<FDreamCityLetters> Signs = DreamCity::LetterDressingSigns(Layout, Ground, SignWords, Brands, &SignsMissing, Cells, Shaped);
+			DreamCity::UseWordMaterials(Signs, {}, WordMaterials);
+			Streets.AddLetters(Signs);
 			for (const FDreamCityPlacedPiece& Piece : DreamCity::PlacePieces(Ground.Output.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Ground.Output.Deforms))
 			{
 				Streets.AddPiece(Piece, Ground.Lot);

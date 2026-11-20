@@ -11,6 +11,8 @@
 // its scope's axes, a box where it has no mesh, changed by hand -- and the polygons and pieces gathered by material and
 // by mesh. Placing and gathering live here and nowhere else, so a building made at run time is the baked one to the bit.
 
+struct FDreamCityDressedStreet;
+
 /** How the mesh of a placed piece is bent, for the piece that is: what bends it, and the mesh placed in the space that
  *  curve measures (FDreamCityGrammarDeform), as Transform places it in the world, hands included. */
 struct FDreamCityPlacedBend
@@ -281,6 +283,26 @@ namespace DreamCity
 	DREAMCITYELEMENTS_API void SignWordsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
 		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials = nullptr,
 		const FDreamCitySignStyle& Style = FDreamCitySignStyle());
+
+	/**
+	 * The lot a sign of the city's dressing is written as a sign of (Grammar.md, Signs): one a street's, a corner's or a stop's
+	 * profile marks (point("sign")) on the ground a door holds (Grammar.md, Occupying), of the door's lot -- its brand's word or
+	 * its words, as its building's own signs; one open ground's grammar marks, of the lot the ground is dressed as -- a square,
+	 * of no district, in the district of the lot nearest; any other, of none: a lot standing in for one, of no brand, its seed
+	 * the dressing's, in the district of the lot nearest where the sign stands, within 20 m as a field reckons it
+	 * (FDreamCityFields), else in none, so written with that district's words, face and colour, else the city's.
+	 */
+	DREAMCITYELEMENTS_API FDreamCityLot DressingSignLot(const FDreamCityLayout& Layout, const FDreamCityDressedStreet& Street, const FDreamCityGrammarPoint& Point);
+
+	/** The words on the signs a piece of the city's dressing marks, each as LetterSigns writes a sign of the lot
+	 *  DressingSignLot gives it, with the words, face and colour SignWords gives that lot. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterDressingSigns(const FDreamCityLayout& Layout, const FDreamCityDressedStreet& Street,
+		TConstArrayView<FDreamCitySignWords> SignWords, TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr,
+		TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(), TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
+
+	/** The words LetterDressingSigns writes, as SignWordsOf gives a lot's. */
+	DREAMCITYELEMENTS_API void DressingSignWordsOf(const FDreamCityLayout& Layout, const FDreamCityDressedStreet& Street, TConstArrayView<FDreamCitySignWords> SignWords,
+		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials = nullptr);
 
 	/** Signs' quads and ads' pictures that read their words from their city's atlas drawn in the city's own children of their
 	 *  materials (FDreamCityExpansion::WordMaterials): the rest as they are. */
