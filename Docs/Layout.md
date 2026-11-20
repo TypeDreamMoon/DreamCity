@@ -248,6 +248,11 @@ what it reads: the lots, roads, nodes and blocks of the library's cities and the
 (`DreamCity.NamedStreets.ChainingChangesNoIdentityOfTheLayout`, which a change meaning to move them updates in the same
 commit, saying why).
 
+The layout names no street. A project's build names them once it is laid out, from what the city writes and its names
+tables (City.md, Streets and names); a road drawn by hand with a `Title` is named so, whether or not the city names a table.
+Names are values: nudged, the island keeps every street's name too (`DreamCity.City.Perturbation.*`, its streets named from
+a table of the test's own).
+
 ## Lots
 
 The buildable land of a block is the block less every road surface reaching into it. With shaped streets (the

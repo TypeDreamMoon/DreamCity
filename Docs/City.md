@@ -1229,6 +1229,60 @@ stops', not the open ground's -- kept clear of every driveway and of the stretch
 ground's clear of what is over the street; each piece measured by its slot's box and each point where it is, whatever
 footprint its terminal gave. A piece tagged `decal` is a decal under it too (`DreamCity.Settle.ACityWithoutATableIsAsItWas`).
 
+### Streets and names
+
+A name belongs to a street -- the roads one name runs along, a road drawn by hand or a fill's line across its blocks (Layout.md,
+Named streets) -- and the city names its streets once their layout is built (`DreamCity::StreetNames::Name`,
+`DreamCityStreetNames.h`; `FDreamCityNamedStreet::Name`, where its name comes from `NameSource`, the table, stem and sequence
+number it was named from beside it). A city that names no table names none but those it writes, as it always did
+(`DreamCity.NamedStreets.Names.ACityOfNoTableNamesOnlyTheStreetsItTitles`). One that does, `Names = Harbour;`, a names
+table its imports hold (Grammar.md, Names tables), names each street of a class the table gives a format for, the same each
+time it is built; naming changes nothing of the layout but the names, and none of them is part of an identity
+(`DreamCity.NamedStreets.Names.ACityNamesEveryStreetFromItsTableTheSameEachTime`). A district may name its own, `Names =
+Market;` among its properties, and a preset too: a street is named from the table of the district it fronts most along -- its
+lots' front edges on it, summed by district -- else the city's, else its preset's
+(`DreamCity.NamedStreets.Names.ADistrictsTableStandsOverTheCitysAndTheCitysOverItsPresets`).
+
+What the city writes comes first: its `streets` block's names, then the `Title` of a road drawn by hand. No street the table
+names takes a name either gave (`DreamCity.NamedStreets.Names.WhatTheCityWritesComesFirst`). The rest are named in the order
+of their identities, each with its class's format: the stems of the table tried in an order its own identity draws, H(the
+street, "name", k), the first making a name no street before it has. Past every stem, a street takes the first again with a
+sequence number -- where its format has `{seq}`, there, else after the name, after a space where it ends in letters of a script
+that writes them -- and the city says how many streets of a table were told apart so (`DCT4003`, info). A format that names
+the street a street branches off, `{parent}`, or its number along it, `{n}`, is filled once the streets it can branch off
+are: the longest named street that one of its ends -- its start, then its end -- meets within a metre, and the number its
+door at that end would have along it (Grammar.md, Names tables, `Numbers`): `Lane = "{parent} Lane {n}";` names the lanes
+either side of Ash Road 105 m along it Ash Road Lane 21 and 22
+(`DreamCity.NamedStreets.Names.ALaneIsNamedByTheStreetItBranchesOffAndItsNumberAlongIt`). A street that branches off no
+named street, of such a format, has no name.
+
+So a street takes a name only from the streets after it: a street laid, or one gone, leaves every street before it in the
+order of their identities named as it was, and those after it named as they were unless one of them wanted the name it takes
+or gave up (`DreamCity.NamedStreets.Names.AStreetTakesANameOnlyFromTheStreetsAfterIt`). A city that would keep its names
+whatever is laid freezes them: `-run=DreamCityNames -City=@game/cities/Harbour` lists its streets, each with its class, name
+and where the name comes from, and with `-Freeze` writes the stem each street named from a table was named by into the city's
+`streets` block -- the only thing it writes, made at the city's end where it has none:
+
+```text
+streets {
+    street "DC:street:0123456789abcdef" { Name = "Harbour Road"; }
+    street "DC:street:fedcba9876543210" { Stem = "Yingqiao"; }
+}
+```
+
+A street given a `Name` is called so, whatever its table; one given a `Stem` is named from its table with that stem, before
+every street the block keeps none for, so a street laid later never takes its name
+(`DreamCity.NamedStreets.Names.FrozenStreetsKeepTheirNamesWhateverIsLaidBeforeThem`). A street the block already names,
+and one named with no stem, freezing leaves as it is; freezing a frozen city writes nothing.
+
+A `Names` that names no table the imports hold, or a grammar, a profile or a table of another kind, is an error at it
+(`DCT4000`); a format of the table for a class the city does not declare is said at the city's `Names` and never drawn
+(`DCT4005`, a warning). In the `streets` block a street the city has not is said and kept, naming nothing (`DCT4001`, a
+warning); a street written twice is an error (`DCT4002`), as is one given both a name and a stem, or neither, and one given a
+stem its table does not have or a class whose format takes none (`DCT4004`), which is then named from its table as if it
+were given nothing (`DreamCity.NamedStreets.Names.WhatIsWrongOfTheStreetsBlockIsSaid`). The asset keeps no name, and no sign
+writes one.
+
 ### Shops and brands
 
 A lot on a street has shops on its ground floor where it is for `Shop`, or its district -- or patch, which takes its

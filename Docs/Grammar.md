@@ -391,6 +391,31 @@ there is not -- a path starting with neither `@game/` nor `@dreamcity/`, of no .
 holds no font -- or a `Chain` neither true nor false (`DCG2006`), a brand that sells nothing or a table with no name (`DCG2005`)
 and a brand given twice (`DCG2007`) are errors (`DreamCity.Signs.Brands.ATableIsReadAndItsMistakesSaid`).
 
+**Names tables.** A `names` block beside them is a table of the names a city's streets are given (City.md, Streets and
+names), which a city or a district names with `Names = Harbour;`, sharing their names and imported alike. Its `Stems` are the
+words names are made of, in any script, each once; `Formats` says how a street of each class of road is named, a string for
+each class: `{stem}` a stem, `{parent}` the name of the street it branches off and `{n}` its number along that one, `{seq}`
+where a sequence number goes once the stems run out. A street of a class it gives no format for, or one `Skip` lists, has no
+name. `Numbers` says how the doors along a street are numbered: `Format`, a door's address, of `{street}` and `{n}`; `Sub`, a
+second door's of one number, of `{n}` and `{sub}`; `Odd`, the side the odd numbers are on, looking along the street from where
+it starts, `Left` or `Right`; and `Step`, how far along it one pair of numbers runs -- `{street}{n}`, `{n}-{sub}`, `Left` and
+10 m unless it says. The library's is `Names.dcg`'s `Example`, which no city of the library takes:
+
+```text
+names Harbour
+{
+    Stems = { "Qingshi", "Yingqiao", "Liuhe" };
+    Skip = { Ramp };
+    Formats { Arterial = "{stem} Avenue"; Local = "{stem} Street"; Lane = "{parent} Lane {n}"; }
+    Numbers { Format = "{n} {street}"; Odd = Right; Step = 20m; }
+}
+```
+
+A table of no stems is an error (`DCG5090`), as is a format holding a placeholder it does not fill there, or one left open
+(`DCG5091`), and an `Odd` of neither side or a `Step` of no length (`DCG5093`); a stem given twice is drawn once, and said
+(`DCG5092`, a warning). A stem or a format that is no string is an error (`DCG2006`), as is anything else in the table
+(`DCG2004`) (`DreamCity.Grammar.Names.ATableIsReadAsItIsWritten`, `DreamCity.Grammar.Names.WhatIsWrongOfATableIsSaid`).
+
 **Adverts tables.** An `adverts` block beside them is a table of the pictures a city shows on the faces its grammars and
 profiles mark `point("ad")` (City.md, Adverts), which a city names with `Adverts = TownAds;` -- or several, `Adverts =
 (TownAds, TownAds2);` -- sharing their names and imported alike. Its pictures are cells of one atlas, `Atlas`, a texture's
