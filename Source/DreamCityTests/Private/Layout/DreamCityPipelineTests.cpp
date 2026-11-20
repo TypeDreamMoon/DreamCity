@@ -1217,6 +1217,53 @@ bool FDreamCityPipelineJunctionNeedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineEdgeRoomTest, "DreamCity.Layout.Pipeline.TwoRoadsEndingOnTheTownsEdgeArePartedWhereNearerThanTheyTakeOfIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineEdgeRoomTest::RunTest(const FString& Parameters)
+{
+	// Three avenues and the town's edge round a square, its south side the edge, where no junction is shaped nor merged. Two
+	// local streets end on that side, one
+	// leaning west at 75 degrees to it, the other east at 47: each takes 6 m of the edge, its half width and sidewalk. 6.3 m
+	// apart they lie on each other, and one goes; 13 m apart, neither. Drawn by hand, neither goes however near. And a street
+	// leaving the edge at 11 degrees with a square one 4.5 m beside it: one goes.
+	const FDreamCityStreetSettings Streets = StreetClasses();
+	FDreamCityPipelineStep Step;
+	Step.Op = EDreamCityPipelineOp::JunctionRoom;
+	const auto Square = []()
+	{
+		return TArray<FDreamCityRoad>{
+			MakeBoundary(TEXT("Edge"), { FVector2D(-20, 0), FVector2D(220, 0), FVector2D(220, 240), FVector2D(-20, 240) }),
+			MakeRoad(TEXT("North"), { FVector2D(-20, 200), FVector2D(220, 200) }, 12.0, 2.0, false, 0, TEXT("Avenue")),
+			MakeRoad(TEXT("West"), { FVector2D(0, 0), FVector2D(0, 240) }, 12.0, 2.0, false, 0, TEXT("Avenue")),
+			MakeRoad(TEXT("East"), { FVector2D(200, 0), FVector2D(200, 240) }, 12.0, 2.0, false, 0, TEXT("Avenue")),
+		};
+	};
+	const FVector2D East(FMath::Cos(FMath::DegreesToRadians(47.0)), FMath::Sin(FMath::DegreesToRadians(47.0)));
+	const auto Pair = [&](const double Apart, const bool bLaid)
+	{
+		TArray<FDreamCityRoad> Roads = Square();
+		const TArray<FVector2D> West = { FVector2D(100, 0), FVector2D(100 - 200.0 / FMath::Tan(FMath::DegreesToRadians(75.0)), 200) };
+		const FVector2D From(100 + Apart, 0);
+		const TArray<FVector2D> Leaning = { From, From + East * ((200 - From.X) / East.X) };
+		Roads.Add(bLaid ? LaidRoad(TEXT("L1"), West) : MakeRoad(TEXT("L1"), West, 8.0, 2.0, false, 0, TEXT("Local")));
+		Roads.Add(bLaid ? LaidRoad(TEXT("L2"), Leaning) : MakeRoad(TEXT("L2"), Leaning, 8.0, 2.0, false, 0, TEXT("Local")));
+		FDreamCityNetwork Network = NetworkOfRoads(*this, Roads);
+		return DreamCity::RefineNetwork(Network, OneStep(Step), Streets).Removed;
+	};
+	TestTrue(TEXT("6.3 m apart, one goes"), Pair(6.3, true) > 0);
+	TestEqual(TEXT("13 m apart, neither"), Pair(13.0, true), 0);
+	TestEqual(TEXT("drawn by hand, neither"), Pair(6.3, false), 0);
+
+	TArray<FDreamCityRoad> Roads = Square();
+	const FVector2D Slant(FMath::Cos(FMath::DegreesToRadians(11.0)), FMath::Sin(FMath::DegreesToRadians(11.0)));
+	Roads.Add(LaidRoad(TEXT("Shallow"), { FVector2D(100, 0), FVector2D(100, 0) + Slant * (100.0 / Slant.X) }));
+	Roads.Add(LaidRoad(TEXT("Square"), { FVector2D(95.5, 0), FVector2D(95.5, 200) }));
+	FDreamCityNetwork Network = NetworkOfRoads(*this, Roads);
+	TestTrue(TEXT("a street at 11 degrees and a square one 4.5 m beside it: one goes"), DreamCity::RefineNetwork(Network, OneStep(Step), Streets).Removed > 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineConformThroughTest, "DreamCity.Layout.Pipeline.ConformBendsTheRoadEndingAtAJunctionNotThePieceOfTheRoadItMeets",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

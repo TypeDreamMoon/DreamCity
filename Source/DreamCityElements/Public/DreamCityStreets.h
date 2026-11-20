@@ -250,8 +250,10 @@ namespace DreamCity
 	 * pair of junctions that need more of the road between them than it has, by more than Slack, and may not be merged,
 	 * one road at either end -- the road between them if a fill laid it, else the lowest class there, the one that meets
 	 * the road between them at the sharpest angle, the shorter, the larger identity. Where one road serves a pair, its
-	 * neighbours' pairs are left to the next round. Roads drawn by hand are never named. Indices into the network's
-	 * sub-edges, ascending.
+	 * neighbours' pairs are left to the next round. So too two roads ending on the town's edge, where no junction is shaped
+	 * nor merged, nearer than they take of it: each its half width and sidewalk over the sine of the angle it meets it at,
+	 * where it leans toward the other, else its half width and sidewalk. Roads drawn by hand are never named. Indices into
+	 * the network's sub-edges, ascending.
 	 */
 	DREAMCITYELEMENTS_API TArray<int32> JunctionsToPart(const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Settings, double Slack);
 

@@ -49,8 +49,8 @@ namespace DreamCityOverlapOriginTests
 	/**
 	 * A quarter laid out as a patchwork, its patches homes with a grid of their own, and an avenue drawn in from the south to
 	 * end in it. A patch's grid lays its streets to its block's outline wherever its spacing falls, so where one ends a metre
-	 * or two beside the corner a patchwork border makes with the town's edge or with another border, the border and the street
-	 * lie on each other: on the town's edge no junctions are merged, and at the other corner the two are too near to be one.
+	 * or two beside the corner two patchwork borders make, the border and the street lie on each other: the two are too near
+	 * to be one junction. (Two that end so near on the town's edge are parted: one goes.)
 	 */
 	const TCHAR* const PatchTown = TEXT(R"DCT(city PatchTown(Seed = 3)
 {

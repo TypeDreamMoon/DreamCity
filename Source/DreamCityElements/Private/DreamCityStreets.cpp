@@ -1768,6 +1768,46 @@ namespace DreamCity
 				Pair.Between = SubEdge;
 			}
 		}
+		// And two roads ending on the town's edge -- no road, where no junction is shaped nor merged -- nearer than they take of
+		// it: each as much of it as its half width and sidewalk over the sine of the angle it meets it at, where it leans toward
+		// the other, else as its half width and sidewalk.
+		constexpr double LeastSine = 0.05;
+		const auto TakesOfEdge = [&Network](const int32 Node, const FVector2D& Along)
+		{
+			double Most = -1.0;
+			for (const FDreamCityNodeLink& Link : Network.Nodes[Node].Links)
+			{
+				if (!IsRoad(Network, Link.SubEdge))
+				{
+					continue;
+				}
+				const FDreamCitySubEdge& Road = Network.SubEdges[Link.SubEdge];
+				const double Reach = Road.Width * 0.5 + FMath::Max(Road.Sidewalk, 0.0);
+				const double Cos = FVector2D::DotProduct(LeavingDirection(Road, Link.bLeaves), Along);
+				const double Sin = FMath::Sqrt(FMath::Max(1.0 - Cos * Cos, 0.0));
+				Most = FMath::Max(Most, Cos > 0 ? Reach / FMath::Max(Sin, LeastSine) : Reach);
+			}
+			return Most;
+		};
+		for (int32 SubEdge = 0; SubEdge < Network.SubEdges.Num(); ++SubEdge)
+		{
+			const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+			if (!Network.ParentEdges.IsValidIndex(Edge.ParentIndex) || Network.ParentEdges[Edge.ParentIndex].Kind != EDreamCityRoadKind::Boundary
+				|| Edge.StartNode == Edge.EndNode || Edge.Points.Num() < 2)
+			{
+				continue;
+			}
+			const double AtStart = TakesOfEdge(Edge.StartNode, LeavingDirection(Edge, true));
+			const double AtEnd = TakesOfEdge(Edge.EndNode, LeavingDirection(Edge, false));
+			if (AtStart >= 0 && AtEnd >= 0 && AtStart + AtEnd - Length2D(Edge.Points) > Slack)
+			{
+				FPair& Pair = Pairs.AddDefaulted_GetRef();
+				Pair.Members = { Edge.StartNode, Edge.EndNode };
+				Pair.EndOf.Add(Edge.StartNode, Edge.StartNode);
+				Pair.EndOf.Add(Edge.EndNode, Edge.EndNode);
+				Pair.Between = SubEdge;
+			}
+		}
 
 		return VictimsOf(Network, Settings, Pairs);
 	}
