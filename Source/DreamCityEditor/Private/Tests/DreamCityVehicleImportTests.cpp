@@ -5,8 +5,9 @@
 // vehicle's mesh): its physics asset, its body in two boxes and a box a part, each part held to the body at its hinge and
 // opening as it would; a wheel class an axle, as large as its wheels, the front's steering; a Chaos vehicle Blueprint on
 // them; a far mesh of its slots, cut to as few triangles as asked but every lamp; the car driven along a way and wrecked into
-// a wall, coming apart, its front bumper and its hood loose. And a car made wrongly on purpose, told each thing wrong,
-// nothing made of it.
+// a wall, coming apart, its front bumper and its hood loose; every body and joint of its physics asset as recorded. The test
+// van the same script makes: its doors at its back, hinged at their outer edges, opening back and coming loose when it backs
+// into a wall, its front held. And a car made wrongly on purpose, told each thing wrong, nothing made of it.
 
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -94,21 +95,27 @@ namespace DreamCityVehicleImportTests
 		});
 	}
 
+	/** Where a bone stands on the car, its bones placed and not turned. */
+	FVector BoneAt(const USkeletalMesh& Mesh, const FName Bone)
+	{
+		FVector At = FVector::ZeroVector;
+		for (int32 Each = Mesh.GetRefSkeleton().FindBoneIndex(Bone); Each != INDEX_NONE; Each = Mesh.GetRefSkeleton().GetParentIndex(Each))
+		{
+			At += Mesh.GetRefSkeleton().GetRefBonePose()[Each].GetLocation();
+		}
+		return At;
+	}
+
 	/** A body's boxes where they stand on the car: each box's middle from its bone, which is placed and not turned. */
 	TArray<FBox> BoxesOf(const UPhysicsAsset& Asset, const USkeletalMesh& Mesh, const FName Bone)
 	{
 		TArray<FBox> Boxes;
 		const int32 Index = Asset.FindBodyIndex(Bone);
-		const int32 BoneIndex = Mesh.GetRefSkeleton().FindBoneIndex(Bone);
-		if (Index == INDEX_NONE || BoneIndex == INDEX_NONE)
+		if (Index == INDEX_NONE || Mesh.GetRefSkeleton().FindBoneIndex(Bone) == INDEX_NONE)
 		{
 			return Boxes;
 		}
-		FVector At = FVector::ZeroVector;
-		for (int32 Each = BoneIndex; Each != INDEX_NONE; Each = Mesh.GetRefSkeleton().GetParentIndex(Each))
-		{
-			At += Mesh.GetRefSkeleton().GetRefBonePose()[Each].GetLocation();
-		}
+		const FVector At = BoneAt(Mesh, Bone);
 		for (const FKBoxElem& Box : Asset.SkeletalBodySetups[Index]->AggGeom.BoxElems)
 		{
 			const FVector Half(Box.X * 0.5, Box.Y * 0.5, Box.Z * 0.5);
@@ -120,6 +127,68 @@ namespace DreamCityVehicleImportTests
 	bool Near(const FBox& Box, const FVector& Min, const FVector& Max)
 	{
 		return Box.Min.Equals(Min, 0.6) && Box.Max.Equals(Max, 0.6);
+	}
+
+	/** Whether a joint's part is loose, its joint broken; false for a part it has no joint of. */
+	bool IsLoose(const USkeletalMeshComponent& Body, const FName Part)
+	{
+		for (const FConstraintInstance* Joint : Body.Constraints)
+		{
+			if (Joint && Joint->GetChildBoneName() == Part)
+			{
+				return Joint->IsTerminated();
+			}
+		}
+		return false;
+	}
+
+	const TCHAR* MotionOf(const int32 Motion)
+	{
+		return Motion == ACM_Free ? TEXT("free") : Motion == ACM_Limited ? TEXT("limited") : TEXT("locked");
+	}
+
+	/** A number to a hundredth, written so: a zero always 0.00, never -0.00. */
+	FString Num(const double Value)
+	{
+		return FString::Printf(TEXT("%.2f"), FMath::RoundToDouble(Value * 100.0) / 100.0 + 0.0);
+	}
+
+	FString FrameOf(const FTransform& RefFrame)
+	{
+		const FVector At = RefFrame.GetLocation();
+		const FRotator Turned = RefFrame.Rotator();
+		return FString::Printf(TEXT("at (%s, %s, %s) turned (%s, %s, %s)"), *Num(At.X), *Num(At.Y), *Num(At.Z), *Num(Turned.Pitch), *Num(Turned.Yaw), *Num(Turned.Roll));
+	}
+
+	/**
+	 * A physics asset written out whole, a line a body and a line a joint, in its own order: each body's bone, mass and boxes,
+	 * each box's middle from its bone and its size; each joint's bones, its two frames, and how far it moves and turns each way;
+	 * and how many pairs of its bodies collide with none of the other.
+	 */
+	TArray<FString> Written(const UPhysicsAsset& Asset)
+	{
+		TArray<FString> Lines;
+		for (const USkeletalBodySetup* Body : Asset.SkeletalBodySetups)
+		{
+			FString Line = FString::Printf(TEXT("body %s: %s kg%s"), *Body->BoneName.ToString(), *Num(Body->DefaultInstance.GetMassOverride()),
+				Body->DefaultInstance.bOverrideMass ? TEXT("") : TEXT(" (not set)"));
+			for (const FKBoxElem& Box : Body->AggGeom.BoxElems)
+			{
+				Line += FString::Printf(TEXT("; box at (%s, %s, %s) %s x %s x %s"), *Num(Box.Center.X), *Num(Box.Center.Y), *Num(Box.Center.Z), *Num(Box.X), *Num(Box.Y), *Num(Box.Z));
+			}
+			Lines.Add(Line);
+		}
+		for (const UPhysicsConstraintTemplate* Template : Asset.ConstraintSetup)
+		{
+			const FConstraintInstance& Joint = Template->DefaultInstance;
+			Lines.Add(FString::Printf(TEXT("joint %s, %s to %s: frame 1 %s, frame 2 %s; moving %s %s %s; swing 1 %s %s, swing 2 %s %s, twist %s %s"),
+				*Joint.JointName.ToString(), *Joint.ConstraintBone1.ToString(), *Joint.ConstraintBone2.ToString(), *FrameOf(Joint.GetRefFrame(EConstraintFrame::Frame1)),
+				*FrameOf(Joint.GetRefFrame(EConstraintFrame::Frame2)), MotionOf(Joint.GetLinearXMotion()), MotionOf(Joint.GetLinearYMotion()), MotionOf(Joint.GetLinearZMotion()),
+				MotionOf(Joint.GetAngularSwing1Motion()), *Num(Joint.GetAngularSwing1Limit()), MotionOf(Joint.GetAngularSwing2Motion()), *Num(Joint.GetAngularSwing2Limit()),
+				MotionOf(Joint.GetAngularTwistMotion()), *Num(Joint.GetAngularTwistLimit())));
+		}
+		Lines.Add(FString::Printf(TEXT("pairs colliding with none of the other: %d"), Asset.CollisionDisableTable.Num()));
+		return Lines;
 	}
 
 	/**
@@ -445,20 +514,164 @@ bool FDreamCityVehicleToolDriveTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a body each part and the body"), Body->Bodies.Num(), 9);
 	TestTrue(FString::Printf(TEXT("those it hit with loose: %d of %d"), Loose, Body->Constraints.Num()), Loose > 0 && Loose < Body->Constraints.Num());
 	// Those it hit, however far their hinges are from where: its front bumper, and its hood, hinged at the windscreen.
-	const auto IsLoose = [Body](const FName Part)
-	{
-		for (const FConstraintInstance* Joint : Body->Constraints)
-		{
-			if (Joint && Joint->GetChildBoneName() == Part)
-			{
-				return Joint->IsTerminated();
-			}
-		}
-		return false;
+	TestTrue(TEXT("its front bumper loose"), IsLoose(*Body, TEXT("bumper_f")));
+	TestTrue(TEXT("and its hood, hinged at the windscreen"), IsLoose(*Body, TEXT("hood")));
+	TestFalse(TEXT("its trunk, at the back, held"), IsLoose(*Body, TEXT("trunk")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolRecordTest, "DreamCity.Editor.Vehicles.ATestCarsBodiesAndJointsAreEachAsRecorded",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleToolRecordTest::RunTest(const FString& Parameters)
+{
+	// The test car's physics asset, every body and every joint of it, as recorded: what a van needs of the tool -- doors at its
+	// back among them -- changes nothing it makes of a car.
+	static const TCHAR* const Recorded[] = {
+		TEXT("body body: 1275.00 kg; box at (0.00, 0.00, 4.00) 430.00 x 170.00 x 62.00; box at (-10.00, 0.00, 66.00) 200.00 x 160.00 x 62.00"),
+		TEXT("body door_fl: 10.21 kg; box at (-35.00, 2.35, -7.50) 70.00 x 4.70 x 55.00"),
+		TEXT("body door_fr: 10.21 kg; box at (-35.00, -2.35, -7.50) 70.00 x 4.70 x 55.00"),
+		TEXT("body door_rl: 10.94 kg; box at (-12.50, 2.35, -7.50) 75.00 x 4.70 x 55.00"),
+		TEXT("body door_rr: 10.94 kg; box at (-12.50, -2.35, -7.50) 75.00 x 4.70 x 55.00"),
+		TEXT("body hood: 46.68 kg; box at (55.00, 0.00, -2.35) 110.00 x 160.00 x 4.70"),
+		TEXT("body trunk: 38.19 kg; box at (-45.00, 0.00, -2.35) 90.00 x 160.00 x 4.70"),
+		TEXT("body bumper_f: 48.91 kg; box at (5.15, 0.00, 0.50) 19.70 x 176.00 x 25.00"),
+		TEXT("body bumper_r: 48.91 kg; box at (-5.15, 0.00, 0.50) 19.70 x 176.00 x 25.00"),
+		TEXT("joint door_fl, door_fl to body: frame 1 at (0.00, 0.00, 0.00) turned (0.00, 0.00, 0.00), frame 2 at (75.00, -90.00, 15.00) turned (0.00, 35.00, 0.00); moving locked locked locked; swing 1 limited 35.00, swing 2 locked 0.00, twist locked 0.00"),
+		TEXT("joint door_fr, door_fr to body: frame 1 at (0.00, 0.00, 0.00) turned (0.00, 0.00, 0.00), frame 2 at (75.00, 90.00, 15.00) turned (0.00, -35.00, 0.00); moving locked locked locked; swing 1 limited 35.00, swing 2 locked 0.00, twist locked 0.00"),
+		TEXT("joint door_rl, door_rl to body: frame 1 at (0.00, 0.00, 0.00) turned (0.00, 0.00, 0.00), frame 2 at (-25.00, -90.00, 15.00) turned (0.00, 35.00, 0.00); moving locked locked locked; swing 1 limited 35.00, swing 2 locked 0.00, twist locked 0.00"),
+		TEXT("joint door_rr, door_rr to body: frame 1 at (0.00, 0.00, 0.00) turned (0.00, 0.00, 0.00), frame 2 at (-25.00, 90.00, 15.00) turned (0.00, -35.00, 0.00); moving locked locked locked; swing 1 limited 35.00, swing 2 locked 0.00, twist locked 0.00"),
+		TEXT("joint hood, hood to body: frame 1 at (0.00, 0.00, 0.00) turned (0.00, 0.00, 0.00), frame 2 at (95.00, 0.00, 40.00) turned (30.00, 0.00, 0.00); moving locked locked locked; swing 1 locked 0.00, swing 2 limited 30.00, twist locked 0.00"),
+		TEXT("joint trunk, trunk to body: frame 1 at (0.00, 0.00, 0.00) turned (0.00, 0.00, 0.00), frame 2 at (-115.00, 0.00, 40.00) turned (-40.00, 0.00, 0.00); moving locked locked locked; swing 1 locked 0.00, swing 2 limited 40.00, twist locked 0.00"),
+		TEXT("joint bumper_f, bumper_f to body: frame 1 at (0.00, 0.00, 0.00) turned (0.00, 0.00, 0.00), frame 2 at (215.00, 0.00, -18.00) turned (0.00, 0.00, 0.00); moving locked locked locked; swing 1 locked 0.00, swing 2 locked 0.00, twist locked 0.00"),
+		TEXT("joint bumper_r, bumper_r to body: frame 1 at (0.00, 0.00, 0.00) turned (0.00, 0.00, 0.00), frame 2 at (-215.00, 0.00, -18.00) turned (0.00, 0.00, 0.00); moving locked locked locked; swing 1 locked 0.00, swing 2 locked 0.00, twist locked 0.00"),
+		TEXT("pairs colliding with none of the other: 36"),
 	};
-	TestTrue(TEXT("its front bumper loose"), IsLoose(TEXT("bumper_f")));
-	TestTrue(TEXT("and its hood, hinged at the windscreen"), IsLoose(TEXT("hood")));
-	TestFalse(TEXT("its trunk, at the back, held"), IsLoose(TEXT("trunk")));
+	const FCar Car = MakeCar(*this, TEXT("SK_Veh_TestCar.fbx"), TEXT("/Temp/DreamCityVehicleTool/Record"));
+	if (!Car.Mesh || !TestNotNull(TEXT("its physics asset"), Car.Made.Physics))
+	{
+		return false;
+	}
+	const TArray<FString> Lines = Written(*Car.Made.Physics);
+	TestEqual(TEXT("as many bodies and joints as recorded"), Lines.Num(), static_cast<int32>(UE_ARRAY_COUNT(Recorded)));
+	for (int32 Index = 0; Index < Lines.Num(); ++Index)
+	{
+		TestEqual(FString::Printf(TEXT("line %d as recorded"), Index), Lines[Index], FString(Index < static_cast<int32>(UE_ARRAY_COUNT(Recorded)) ? Recorded[Index] : TEXT("(not recorded)")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolVanTest, "DreamCity.Editor.Vehicles.ATestVansDoorsAtItsBackOpenBackAndComeLooseWhenItBacksIntoAWall",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleToolVanTest::RunTest(const FString& Parameters)
+{
+	const FCar Van = MakeCar(*this, TEXT("SK_Veh_TestVan.fbx"), TEXT("/Temp/DreamCityVehicleTool/Van"));
+	if (!Van.Mesh || !TestTrue(TEXT("made"), Van.bMade && Van.Made.Vehicle && Van.Made.Physics))
+	{
+		return false;
+	}
+	// Made as the standard says, the doors at its back among the bones it names.
+	TestTrue(FString::Printf(TEXT("the test van is made as the standard says, each of its bones one it names: said%s"), *Said(Van.Diagnostics)), Van.Diagnostics.IsEmpty());
+	const UPhysicsAsset* Physics = Van.Made.Physics;
+	TArray<FString> Bodies;
+	for (const USkeletalBodySetup* Body : Physics->SkeletalBodySetups)
+	{
+		Bodies.Add(Body->BoneName.ToString());
+	}
+	Bodies.Sort();
+	TestEqual(TEXT("a body for the body and each of its seven parts: its cab's doors, the door to its cargo, the two at its back, its bumpers"),
+		FString::Join(Bodies, TEXT(" ")), FString(TEXT("body bumper_f bumper_r door_bl door_br door_fl door_fr door_rr")));
+
+	// Each door held at its hinge, turning about Z alone, 35 degrees either way of the middle of its way. Opened to that middle,
+	// a door at its side swings out from the van, one at its back -- hinged at its outer edge -- back from it.
+	int32 Doors = 0;
+	for (const UPhysicsConstraintTemplate* Template : Physics->ConstraintSetup)
+	{
+		const FConstraintInstance& Joint = Template->DefaultInstance;
+		const FString Part = Joint.ConstraintBone1.ToString();
+		if (!Part.StartsWith(TEXT("door_")))
+		{
+			continue;
+		}
+		++Doors;
+		TestTrue(FString::Printf(TEXT("%s turning about Z alone, 35 degrees either way of the middle of its way"), *Part), Joint.GetAngularSwing1Motion() == ACM_Limited
+			&& FMath::IsNearlyEqual(Joint.GetAngularSwing1Limit(), 35.0f) && Joint.GetAngularSwing2Motion() == ACM_Locked && Joint.GetAngularTwistMotion() == ACM_Locked);
+		const TArray<FBox> Box = BoxesOf(*Physics, *Van.Mesh, Joint.ConstraintBone1);
+		if (!TestEqual(FString::Printf(TEXT("%s a box"), *Part), Box.Num(), 1))
+		{
+			continue;
+		}
+		const FVector Hinge = BoneAt(*Van.Mesh, Joint.ConstraintBone1);
+		const FVector Shut = Box[0].GetCenter();
+		const FVector Opened = Hinge + Joint.GetRefFrame(EConstraintFrame::Frame2).GetRotation().RotateVector(Shut - Hinge);
+		if (Part == TEXT("door_bl") || Part == TEXT("door_br"))
+		{
+			TestTrue(FString::Printf(TEXT("%s, at its back, swings back: its middle from X %.1f to %.1f"), *Part, Shut.X, Opened.X), Opened.X < Shut.X - 10.0);
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("%s, at its side, swings out: its middle from Y %.1f to %.1f"), *Part, Shut.Y, Opened.Y), FMath::Abs(Opened.Y) > FMath::Abs(Shut.Y) + 10.0);
+		}
+	}
+	TestEqual(TEXT("a joint each of its five doors"), Doors, 5);
+
+	// Driven east at 10 m/s by the traffic's driver, it goes along its way, whole, on its wheels.
+	FDrivingWorld World;
+	FActorSpawnParameters Spawning;
+	Spawning.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADreamCityChaosVehicle* Vehicle = World.Get().SpawnActor<ADreamCityChaosVehicle>(Van.Made.Vehicle->GeneratedClass, FTransform(FVector(-10000.0, 0.0, 40.0)), Spawning);
+	if (!TestNotNull(TEXT("its Blueprint spawned"), Vehicle))
+	{
+		return false;
+	}
+	USkeletalMeshComponent* Body = Vehicle->GetMesh();
+	Vehicle->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	const double Worst = DriveEast(World, *Vehicle, 1000.0, 60 * 6, [] { return false; });
+	TestTrue(FString::Printf(TEXT("driven, it goes along its way: to %.1f m, %.0f cm off at most"), Vehicle->GetActorLocation().X / 100.0, Worst),
+		Vehicle->GetActorLocation().X > -10000.0 + 2000.0 && Worst < 200.0);
+	TestTrue(TEXT("on its wheels, whole"), Vehicle->GetActorUpVector().Z > 0.9 && !Vehicle->IsWrecked() && Body->Bodies.Num() == 1);
+
+	// Its throttle let go, pushed back at 54 km/h into a wall 3 m behind it, as one reversing into it: wrecked, a body each part
+	// and the body, a door at its back loose at least; its front, 4 m from the hit, held.
+	Vehicle->SetDriveInputs(FDreamCityDriveInputs());
+	const FVector Back = -Vehicle->GetActorForwardVector().GetSafeNormal2D();
+	AStaticMeshActor* Wall = World.Get().SpawnActor<AStaticMeshActor>(Vehicle->GetActorLocation() + Back * (240.0 + 300.0 + 100.0) + FVector(0.0, 0.0, 200.0), Back.Rotation());
+	Wall->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Wall->SetActorScale3D(FVector(2.0, 20.0, 4.0));
+	Body->SetAllPhysicsLinearVelocity(Back * 1500.0);
+	double Struck = 0.0;
+	for (int32 Tick = 0; Tick < 120 && !Vehicle->IsWrecked(); ++Tick)
+	{
+		Struck = FMath::Max(Struck, Body->GetPhysicsLinearVelocity() | Back);
+		World.Tick(Frame);
+	}
+	for (int32 Tick = 0; Tick < 30; ++Tick)
+	{
+		World.Tick(Frame);
+	}
+	int32 Loose = 0;
+	for (const FConstraintInstance* Joint : Body->Constraints)
+	{
+		Loose += Joint && Joint->IsTerminated() ? 1 : 0;
+	}
+	TArray<FString> LooseParts;
+	for (const FConstraintInstance* Joint : Body->Constraints)
+	{
+		if (Joint && Joint->IsTerminated())
+		{
+			LooseParts.Add(Joint->GetChildBoneName().ToString());
+		}
+	}
+	AddInfo(FString::Printf(TEXT("backed into the wall at %.1f m/s; loose: %s"), Struck / 100.0, *FString::Join(LooseParts, TEXT(", "))));
+	TestTrue(FString::Printf(TEXT("backed into a wall at %.1f m/s, it is wrecked"), Struck / 100.0), Vehicle->IsWrecked());
+	TestEqual(TEXT("a body each part and the body"), Body->Bodies.Num(), 8);
+	TestTrue(FString::Printf(TEXT("those it hit with loose: %d of %d"), Loose, Body->Constraints.Num()), Loose > 0 && Loose < Body->Constraints.Num());
+	TestTrue(FString::Printf(TEXT("a door at its back loose: door_bl %s, door_br %s"), IsLoose(*Body, TEXT("door_bl")) ? TEXT("loose") : TEXT("held"),
+		IsLoose(*Body, TEXT("door_br")) ? TEXT("loose") : TEXT("held")), IsLoose(*Body, TEXT("door_bl")) || IsLoose(*Body, TEXT("door_br")));
+	TestFalse(TEXT("its front bumper held"), IsLoose(*Body, TEXT("bumper_f")));
+	TestFalse(TEXT("its cab's doors held"), IsLoose(*Body, TEXT("door_fl")) || IsLoose(*Body, TEXT("door_fr")));
 	return true;
 }
 

@@ -33,15 +33,19 @@ namespace DreamCityVehicleImportPrivate
 {
 	using namespace DreamCity::Vehicles;
 
-	/** The bones the standard names, but the wheels' (wheel_*). */
+	/** The bones the standard names, but the wheels' (wheel_*): a van's doors at its back, door_bl and door_br, among its doors. */
 	const TArray<FName>& StandardBones()
 	{
-		static const TArray<FName> Names = { TEXT("root"), TEXT("body"), TEXT("door_fl"), TEXT("door_fr"), TEXT("door_rl"), TEXT("door_rr"), TEXT("hood"),
-			TEXT("trunk"), TEXT("bumper_f"), TEXT("bumper_r") };
+		static const TArray<FName> Names = { TEXT("root"), TEXT("body"), TEXT("door_fl"), TEXT("door_fr"), TEXT("door_rl"), TEXT("door_rr"), TEXT("door_bl"),
+			TEXT("door_br"), TEXT("hood"), TEXT("trunk"), TEXT("bumper_f"), TEXT("bumper_r") };
 		return Names;
 	}
 
-	/** The parts that come loose, of the standard's bones. */
+	/**
+	 * The parts that come loose, of the standard's bones: told by their names' beginnings, so any door_* is a door -- at its
+	 * side or at its back -- and any bumper_* a bumper. A bone the standard does not name is said (StandardBones) but, so
+	 * begun, still a part.
+	 */
 	bool IsPart(const FName Bone)
 	{
 		const FString Name = Bone.ToString();

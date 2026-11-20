@@ -14,7 +14,8 @@
 # Writes <out>/SK_Veh_TestCar.fbx, <out>/SK_Veh_TestCar.png and <out>/SK_Veh_TestCar.json. A car made wrongly on purpose, for
 # the plugin's test of what the vehicle tool says of one (DreamCity.Editor.Vehicles): name=SK_Veh_BadCar to call it so,
 # misname=<bone>:<name> to name a bone otherwise, share=<bone> to weight one of that bone's vertices half to it and half to the
-# body.
+# body. van=1 for the test van instead, SK_Veh_TestVan: a tall box, a door each side of its cab, a door on its right to its
+# cargo, two doors at its back hinged at its outer edges.
 
 import json
 import math
@@ -59,6 +60,28 @@ BONES = [
     ("bumper_r", "body", (-2.15, 0.0, 0.42)),
 ]
 
+# The test van, metres: 4.8 long over its plates, 1.84 wide over its doors, 1.95 high to its roof, 3.0 between its axles, 0.18
+# over the ground. A box behind a short nose, no hood or trunk: a door each side of its cab, hinged at its front edge; a door on
+# its right to its cargo -- sliding, as a van's is, but made a door hinged at its front edge -- and two at its back, each hinged
+# at its outer edge, beside which its tail lamps run up its back corners in strips.
+VAN = False
+VAN_AXLE, VAN_ROOF, VAN_CLEARANCE = 1.5, 1.95, 0.18
+VAN_BONES = [
+    ("root", None, (0.0, 0.0, 0.0)),
+    ("body", "root", (0.0, 0.0, 0.9)),
+    ("wheel_fl", "body", (VAN_AXLE, TRACK, WHEEL_RADIUS)),
+    ("wheel_fr", "body", (VAN_AXLE, -TRACK, WHEEL_RADIUS)),
+    ("wheel_rl", "body", (-VAN_AXLE, TRACK, WHEEL_RADIUS)),
+    ("wheel_rr", "body", (-VAN_AXLE, -TRACK, WHEEL_RADIUS)),
+    ("door_fl", "body", (1.15, 0.92, 0.7)),
+    ("door_fr", "body", (1.15, -0.92, 0.7)),
+    ("door_rr", "body", (0.35, -0.92, 1.1)),
+    ("door_bl", "body", (-2.247, 0.797, 1.2)),
+    ("door_br", "body", (-2.247, -0.797, 1.2)),
+    ("bumper_f", "body", (2.25, 0.0, 0.42)),
+    ("bumper_r", "body", (-2.25, 0.0, 0.42)),
+]
+
 # How it is exported (the standard's section 7): mesh and armature alone, no leaf bones, no animation, the scale applied to
 # every transform so no node of it is scaled, the axes Blender's defaults for FBX. In a scene of metres a skeletal mesh comes
 # into Unreal with its root bone scaled 100, whatever the scale is applied as; in one of centimetres, scaled 1.
@@ -75,7 +98,8 @@ MISNAME = {}
 SHARE = None
 
 # Any of those given after the folder as name=value, to try another way of exporting: True and False, numbers, or words;
-# units=CENTIMETERS for the scene's units; name, misname and share for a car made wrongly.
+# units=CENTIMETERS for the scene's units; name, misname and share for a car made wrongly; van=1 for the van.
+_named = False
 for _setting in (sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []):
     _name, _value = _setting.split("=", 1)
     if _name == "units":
@@ -83,6 +107,10 @@ for _setting in (sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
         continue
     if _name == "name":
         NAME = _value
+        _named = True
+        continue
+    if _name == "van":
+        VAN = _value not in ("0", "False")
         continue
     if _name == "misname":
         _bone, _called = _value.split(":", 1)
@@ -92,10 +120,81 @@ for _setting in (sys.argv[sys.argv.index("--") + 2:] if "--" in sys.argv else []
         SHARE = _value
         continue
     EXPORT[_name] = True if _value == "True" else False if _value == "False" else float(_value) if _value.replace(".", "", 1).isdigit() else _value
+if VAN:
+    BONES = VAN_BONES
+    NAME = NAME if _named else "SK_Veh_TestVan"
 
 
 def clear():
     bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def car_shape(box):
+    # The body: a lower shell over the ground, the cabin's glass and roof, the doors, hood and trunk each a panel of its own
+    # a few millimetres off the shell, the bumpers.
+    box((-2.1, -0.85, CLEARANCE), (2.1, 0.85, 0.95), "Paint", "body")
+    box((-1.1, -0.8, 0.95), (0.9, 0.8, ROOF - 0.05), "Glass", "body")
+    box((-1.0, -0.75, ROOF - 0.05), (0.8, 0.75, ROOF), "Paint", "body")
+    box((-0.9, -0.7, 0.5), (0.7, 0.7, 1.3), "Interior", "body")
+    box((0.05, 0.853, 0.4), (0.75, HALF_WIDTH, 0.95), "Paint", "door_fl")
+    box((0.05, -HALF_WIDTH, 0.4), (0.75, -0.853, 0.95), "Paint", "door_fr")
+    box((-0.75, 0.853, 0.4), (0.0, HALF_WIDTH, 0.95), "Paint", "door_rl")
+    box((-0.75, -HALF_WIDTH, 0.4), (0.0, -0.853, 0.95), "Paint", "door_rr")
+    box((0.95, -0.8, 0.953), (2.05, 0.8, 1.0), "Paint", "hood")
+    box((-2.05, -0.8, 0.953), (-1.15, 0.8, 1.0), "Paint", "trunk")
+    box((2.103, -0.88, 0.3), (2.25, 0.88, 0.55), "Trim", "bumper_f")
+    box((-2.25, -0.88, 0.3), (-2.103, 0.88, 0.55), "Trim", "bumper_r")
+    # Plates, flat on the bumpers' middles.
+    box((2.25, -0.26, 0.36), (HALF_LENGTH, 0.26, 0.48), "Plate", "bumper_f")
+    box((-HALF_LENGTH, -0.26, 0.36), (-2.25, 0.26, 0.48), "Plate", "bumper_r")
+    # Lamps, front: a headlight and a position lamp each side, the turn signals at the corners; rear: the tail lamps, the
+    # turn signals, a reversing lamp; a sign on the roof; a housing beside each headlight.
+    for side, turn in ((1, TURN_LEFT), (-1, TURN_RIGHT)):
+        y0, y1 = sorted((side * 0.45, side * 0.7))
+        box((2.1, y0, 0.7), (2.15, y1, 0.85), "Lamps", "body", HEADLIGHT)
+        box((2.1, y0, 0.62), (2.15, y1, 0.68), "Lamps", "body", POSITION)
+        yo0, yo1 = sorted((side * 0.72, side * 0.84))
+        box((2.08, yo0, 0.62), (2.13, yo1, 0.85), "Lamps", "body", turn)
+        box((-2.15, y0, 0.7), (-2.1, y1, 0.85), "Lamps", "body", TAIL)
+        box((-2.15, yo0, 0.7), (-2.08, yo1, 0.85), "Lamps", "body", turn)
+        box((2.1, side * 0.3 - 0.05, 0.66), (2.12, side * 0.3 + 0.05, 0.88), "Lamps", "body", HOUSING)
+    box((-2.15, -0.15, 0.62), (-2.1, 0.15, 0.68), "Lamps", "body", REVERSING)
+    box((-0.3, -0.2, ROOF), (0.3, 0.2, ROOF + 0.12), "Lamps", "body", EXTRA)
+
+
+def van_shape(box):
+    # The body: a lower shell over the ground, its cab's glass and roof, the box behind them, what is inside the cab and the
+    # cargo; the doors each a panel of its own a few millimetres off the shell, the bumpers below the doors at its back.
+    box((-2.2, -0.87, VAN_CLEARANCE), (2.2, 0.87, 1.0), "Paint", "body")
+    box((0.4, -0.84, 1.0), (2.1, 0.84, 1.7), "Glass", "body")
+    box((0.4, -0.84, 1.7), (2.05, 0.84, VAN_ROOF - 0.03), "Paint", "body")
+    box((-2.2, -0.87, 1.0), (0.4, 0.87, VAN_ROOF), "Paint", "body")
+    box((0.5, -0.75, 0.5), (1.9, 0.75, 1.5), "Interior", "body")
+    box((-2.15, -0.82, 0.3), (0.35, 0.82, 1.9), "Interior", "body")
+    box((0.4, 0.873, 0.4), (1.15, 0.92, 1.0), "Paint", "door_fl")
+    box((0.4, -0.92, 0.4), (1.15, -0.873, 1.0), "Paint", "door_fr")
+    box((-0.65, -0.92, 0.4), (0.35, -0.873, 1.85), "Paint", "door_rr")
+    box((-2.247, 0.003, 0.58), (-2.203, 0.797, 1.9), "Paint", "door_bl")
+    box((-2.247, -0.797, 0.58), (-2.203, -0.003, 1.9), "Paint", "door_br")
+    box((2.203, -0.9, 0.3), (2.35, 0.9, 0.55), "Trim", "bumper_f")
+    box((-2.35, -0.9, 0.3), (-2.203, 0.9, 0.55), "Trim", "bumper_r")
+    # Plates, flat on the bumpers' middles.
+    box((2.35, -0.26, 0.36), (2.4, 0.26, 0.48), "Plate", "bumper_f")
+    box((-2.4, -0.26, 0.36), (-2.35, 0.26, 0.48), "Plate", "bumper_r")
+    # Lamps, front: as the car's. Back: up each corner beside the doors, a reversing lamp, the tail lamp a strip, the turn
+    # signal; a beacon on the roof.
+    for side, turn in ((1, TURN_LEFT), (-1, TURN_RIGHT)):
+        y0, y1 = sorted((side * 0.45, side * 0.7))
+        box((2.2, y0, 0.7), (2.25, y1, 0.85), "Lamps", "body", HEADLIGHT)
+        box((2.2, y0, 0.62), (2.25, y1, 0.68), "Lamps", "body", POSITION)
+        yo0, yo1 = sorted((side * 0.72, side * 0.84))
+        box((2.18, yo0, 0.62), (2.23, yo1, 0.85), "Lamps", "body", turn)
+        box((2.2, side * 0.3 - 0.05, 0.66), (2.22, side * 0.3 + 0.05, 0.88), "Lamps", "body", HOUSING)
+        p0, p1 = sorted((side * 0.81, side * 0.86))
+        box((-2.25, p0, 0.6), (-2.2, p1, 0.7), "Lamps", "body", REVERSING)
+        box((-2.25, p0, 0.72), (-2.2, p1, 1.5), "Lamps", "body", TAIL)
+        box((-2.25, p0, 1.52), (-2.2, p1, 1.64), "Lamps", "body", turn)
+    box((-0.6, -0.2, VAN_ROOF), (0.0, 0.2, VAN_ROOF + 0.12), "Lamps", "body", EXTRA)
 
 
 def build():
@@ -148,36 +247,10 @@ def build():
             f.material_index = SLOTS.index("Wheels")
             f[band] = WHITE
 
-    # The body: a lower shell over the ground, the cabin's glass and roof, the doors, hood and trunk each a panel of its own
-    # a few millimetres off the shell, the bumpers.
-    box((-2.1, -0.85, CLEARANCE), (2.1, 0.85, 0.95), "Paint", "body")
-    box((-1.1, -0.8, 0.95), (0.9, 0.8, ROOF - 0.05), "Glass", "body")
-    box((-1.0, -0.75, ROOF - 0.05), (0.8, 0.75, ROOF), "Paint", "body")
-    box((-0.9, -0.7, 0.5), (0.7, 0.7, 1.3), "Interior", "body")
-    box((0.05, 0.853, 0.4), (0.75, HALF_WIDTH, 0.95), "Paint", "door_fl")
-    box((0.05, -HALF_WIDTH, 0.4), (0.75, -0.853, 0.95), "Paint", "door_fr")
-    box((-0.75, 0.853, 0.4), (0.0, HALF_WIDTH, 0.95), "Paint", "door_rl")
-    box((-0.75, -HALF_WIDTH, 0.4), (0.0, -0.853, 0.95), "Paint", "door_rr")
-    box((0.95, -0.8, 0.953), (2.05, 0.8, 1.0), "Paint", "hood")
-    box((-2.05, -0.8, 0.953), (-1.15, 0.8, 1.0), "Paint", "trunk")
-    box((2.103, -0.88, 0.3), (2.25, 0.88, 0.55), "Trim", "bumper_f")
-    box((-2.25, -0.88, 0.3), (-2.103, 0.88, 0.55), "Trim", "bumper_r")
-    # Plates, flat on the bumpers' middles.
-    box((2.25, -0.26, 0.36), (HALF_LENGTH, 0.26, 0.48), "Plate", "bumper_f")
-    box((-HALF_LENGTH, -0.26, 0.36), (-2.25, 0.26, 0.48), "Plate", "bumper_r")
-    # Lamps, front: a headlight and a position lamp each side, the turn signals at the corners; rear: the tail lamps, the
-    # turn signals, a reversing lamp; a sign on the roof; a housing beside each headlight.
-    for side, turn in ((1, TURN_LEFT), (-1, TURN_RIGHT)):
-        y0, y1 = sorted((side * 0.45, side * 0.7))
-        box((2.1, y0, 0.7), (2.15, y1, 0.85), "Lamps", "body", HEADLIGHT)
-        box((2.1, y0, 0.62), (2.15, y1, 0.68), "Lamps", "body", POSITION)
-        yo0, yo1 = sorted((side * 0.72, side * 0.84))
-        box((2.08, yo0, 0.62), (2.13, yo1, 0.85), "Lamps", "body", turn)
-        box((-2.15, y0, 0.7), (-2.1, y1, 0.85), "Lamps", "body", TAIL)
-        box((-2.15, yo0, 0.7), (-2.08, yo1, 0.85), "Lamps", "body", turn)
-        box((2.1, side * 0.3 - 0.05, 0.66), (2.12, side * 0.3 + 0.05, 0.88), "Lamps", "body", HOUSING)
-    box((-2.15, -0.15, 0.62), (-2.1, 0.15, 0.68), "Lamps", "body", REVERSING)
-    box((-0.3, -0.2, ROOF), (0.3, 0.2, ROOF + 0.12), "Lamps", "body", EXTRA)
+    if VAN:
+        van_shape(box)
+    else:
+        car_shape(box)
     for bone, (x, y, z) in [(b[0], b[2]) for b in BONES if b[0].startswith("wheel_")]:
         wheel((x, y, z), bone)
 
@@ -318,7 +391,8 @@ def picture(path):
     scene.render.resolution_x, scene.render.resolution_y = 800, 800
     camera = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
     scene.collection.objects.link(camera)
-    camera.location = (6.5, 5.0, 3.2)
+    # The car from ahead of it, on its left; the van from behind, to see the doors at its back.
+    camera.location = (-6.5, 5.0, 3.2) if VAN else (6.5, 5.0, 3.2)
     direction = Vector((0.0, 0.0, 0.7)) - camera.location
     camera.rotation_euler = direction.to_track_quat('-Z', 'Y').to_euler()
     scene.camera = camera

@@ -22,7 +22,7 @@ namespace DreamCityVehicleBuildPrivate
 	/** The share of a vehicle's mass its body has; its parts share the rest by their boxes' volumes. */
 	constexpr float BodyShare = 0.85f;
 
-	/** How far each part opens from shut, degrees: a door outward about Z, the hood and the trunk lid upward about Y; a bumper not at all. */
+	/** How far each part opens from shut, degrees: a door away from the car about Z, the hood and the trunk lid upward about Y; a bumper not at all. */
 	constexpr float DoorOpens = 70.0f;
 	constexpr float HoodOpens = 60.0f;
 	constexpr float TrunkOpens = 80.0f;
@@ -127,7 +127,9 @@ namespace DreamCity::Vehicles
 			FRotator Half = FRotator::ZeroRotator;
 			if (Bone.StartsWith(TEXT("door_")))
 			{
-				// A door hinged at its front edge opens outward: its back edge to the car's side, -Y for a left door.
+				// A door hinged at an edge on its car's left, -Y, turns the same way about Z as any other there, its free edge
+				// swinging away from the car: a door at its side, hinged at its front edge, its back edge outward; a door at its
+				// back, hinged at its outer edge, its inner edge back. A door on the right turns the other way.
 				const bool bLeft = Part.Hinge.Y < Shape.BodyBone.Y;
 				Joint.SetAngularSwing1Limit(ACM_Limited, DoorOpens * 0.5f);
 				Half.Yaw = (bLeft ? 1.0f : -1.0f) * DoorOpens * 0.5f;

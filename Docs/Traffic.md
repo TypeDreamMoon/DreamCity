@@ -336,10 +336,13 @@ its glass would glow as a lit window by night, speckled with grime.
 - Its armature object named `Armature`, which the import leaves out, and its bones, named exactly and each placed, never
   turned or scaled, each lying along +Y with no roll: `root`, at the origin; `body`, on it, what is not a part of its own;
   `wheel_fl`, `wheel_fr`, `wheel_rl` and `wheel_rr`, front left to rear right, each at its wheel's middle, turning about
-  Y; and its parts on `body`, each at its hinge -- `door_fl`, `door_fr`, `door_rl` and `door_rr` (a car of two doors the front ones alone),
-  `hood` at its back edge, `trunk` at its front edge, `bumper_f` and `bumper_r`. Each vertex is weighted to one bone, 1,
-  and a part's never shared with the body: wrecked, it comes off whole, a shell closed on every side, and the body under it
-  closed too.
+  Y; and its parts on `body`, each at its hinge -- `door_fl`, `door_fr`, `door_rl` and `door_rr` at their front edges (a
+  car of two doors the front ones alone; a van's sliding door made one of them, hinged at its front edge too), `door_bl`
+  and `door_br`, a van's two doors at its back, at their outer edges, `hood` at its back edge, `trunk` at its front edge,
+  `bumper_f` and `bumper_r`. Each door opens 70 degrees away from the vehicle about Z, a side door's back edge outward, a
+  back door's inner edge back; any bone named `door_*` is a door so, and any `bumper_*` a bumper, though one the standard
+  does not name is said. Each vertex is weighted to one bone, 1, and a part's never shared with the body: wrecked, it comes
+  off whole, a shell closed on every side, and the body under it closed too.
 - Its material slots, named exactly, each there only if it is needed: `Paint`, the painted body and its panels, unwrapped
   in its first texture coordinates without overlaps; `Trim`, the trim, black plastic, grilles and mirrors' shells; `Glass`,
   the windows, with their thickness, facing out; `Lamps`, every lamp's lens; `Interior`, what is seen inside; `Wheels`, the
@@ -366,7 +369,9 @@ its glass would glow as a lit window by night, speckled with grime.
 written, its bones where they were put -- no `Armature` among them, none scaled or turned, in real centimetres, front +X and
 left -Y -- and its slots. `Tests/Vehicles/SK_Veh_BadCar.fbx` is one made wrongly on purpose (`name=SK_Veh_BadCar
 misname=wheel_fl:Wheel_FL share=bumper_f`), its front left wheel's bone misnamed and one of its front bumper's vertices
-half on the body, for what the vehicle tool says of a car not made so (below).
+half on the body, for what the vehicle tool says of a car not made so (below). `Tests/Vehicles/SK_Veh_TestVan.fbx` is a
+test van made the same way (`van=1`): a tall box, a door each side of its cab, its sliding door `door_rr`, its two doors at
+its back `door_bl` and `door_br`, its tail lamps strips up its back corners beside them.
 
 ## From a vehicle's mesh
 
@@ -386,7 +391,7 @@ unless they have them or instances of them, and makes beside it:
 
 | | |
 | --- | --- |
-| `PA_Veh_<Name>` | the mesh's physics asset, and the vehicle's `Panels` where it has parts. A body for `body` of two boxes -- from its wheels' middles up to its windows' foot, the lowest of its `Glass` on `body`, and from there up; one where it has no glass -- and a box a part, over its vertices; no body for a wheel, which the vehicle's movement turns. Each part is held to the body at its hinge, where its bone is, moving with it: a door turning outward about Z as far as 70°, the hood and the trunk lid upward about Y as far as 60° and 80°, a bumper not at all. None of its bodies collides with another. The body has 85% of its mass, the parts the rest by their boxes' volumes |
+| `PA_Veh_<Name>` | the mesh's physics asset, and the vehicle's `Panels` where it has parts. A body for `body` of two boxes -- from its wheels' middles up to its windows' foot, the lowest of its `Glass` on `body`, and from there up; one where it has no glass -- and a box a part, over its vertices; no body for a wheel, which the vehicle's movement turns. Each part is held to the body at its hinge, where its bone is, moving with it: a door turning away from the vehicle about Z as far as 70° -- a side door outward, a back door back -- the hood and the trunk lid upward about Y as far as 60° and 80°, a bumper not at all. None of its bodies collides with another. The body has 85% of its mass, the parts the rest by their boxes' volumes |
 | `CVW_Veh_<Name>_Front`, `_Rear` | a wheel class an axle (`_Axle<n>` past two), its radius and width measured from its wheels' vertices of the `Wheels` slot: the front axle's steering as far as 35°, the others' braked by hand, those `-Drive` says driven |
 | `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
 | `SM_Veh_<Name>` | the mesh as it was made, its slots by name and in their order, its texture coordinates and colours as they are, cut to `-FarTriangles` -- but its lamps, every triangle of which is kept, so that none is lost far off; an edge between two slots, an open edge and a seam each collapsed only along itself. With `-Nanite`, every triangle kept and drawn by Nanite, its fallback `-FarTriangles` |
@@ -400,7 +405,9 @@ it makes the same assets over. `-Check` checks alone, and writes nothing.
 `DreamCity.Editor.Vehicles.*` makes the test car so: its physics asset as the test car's script shapes it, each part held at
 its hinge; its wheels as large as the script makes them and its Blueprint on them; its far mesh whole and cut to fewer
 triangles than it has, its slots and every lamp kept; the Blueprint driven along a way by the traffic's driver and wrecked
-into a wall, coming apart; and the car made wrongly, told what is wrong, nothing made of it.
+into a wall, coming apart; every body and joint of its physics asset as recorded. The test van so: its doors at its back
+opening back from it, backed into a wall, a door at its back loose and its front held. And the car made wrongly, told what
+is wrong, nothing made of it.
 
 ### Codes
 
