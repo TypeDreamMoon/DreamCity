@@ -6,6 +6,7 @@
 // a crossing near; washing hangs in the yards; and the square tells two tales at most in its district, each tale once, the
 // most conspicuous places first -- the same, to the bit, every time it is built.
 
+#include "DreamCityData.h"
 #include "DreamCityNodes.h"
 #include "DreamCityProject.h"
 #include "DreamCitySettle.h"
@@ -14,6 +15,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -213,6 +215,82 @@ bool FDreamCityLibraryLifeTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("built again, the same to the bit"), bSame);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryColumnsTest, "DreamCity.Library.Life.ASquaresColumnsShineAllRoundFromBesideThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLibraryColumnsTest::RunTest(const FString& Parameters)
+{
+	const FDreamCityCompiledCity City = Compile(*this);
+	if (!TestFalse(TEXT("the town compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+
+	// On the square, a light at each column of light: beside it, 40 cm off its axis -- out of its shaft, 16 cm square, and its
+	// cap, 30 -- at 3.3 m, under its cap's top, shining all round, out to 16 m, 0.7 as bright as a street light, from 25 cm.
+	int32 Columns = 0;
+	int32 Lights = 0;
+	int32 Astray = 0;
+	int32 Inside = 0;
+	int32 Unlike = 0;
+	for (const FDreamCityDressedStreet& Ground : Built.Streets)
+	{
+		if (!Ground.IsGround())
+		{
+			continue;
+		}
+		TArray<FVector> Feet;
+		for (const FDreamCityGrammarInstance& Instance : Ground.Output.Instances)
+		{
+			if (Instance.Slot == TEXT("LightColumn"))
+			{
+				Feet.Add(Instance.Transform.GetLocation());
+			}
+		}
+		Columns += Feet.Num();
+		for (const FDreamCityGrammarPoint& Point : Ground.Output.Points)
+		{
+			if (!Point.Tags.Contains(DreamCity::PointTags::Light))
+			{
+				continue;
+			}
+			++Lights;
+			const FVector At = Point.Transform.GetLocation();
+			const FVector* Foot = Feet.FindByPredicate([&At](const FVector& Each) { return FVector::Dist2D(Each, At) < 100.0; });
+			Astray += Foot && FMath::IsNearlyEqual(FVector::Dist2D(*Foot, At), 40.0, 1.0) && FMath::IsNearlyEqual(At.Z - Foot->Z, 330.0, 1.0) ? 0 : 1;
+			// Out of the column's box, whichever way the column is turned: its half diagonal 21 cm.
+			Inside += Foot && FVector::Dist2D(*Foot, At) <= 15.0 * UE_SQRT_2 ? 1 : 0;
+			const FDreamCityLampLight& Light = Point.Light;
+			Unlike += Light.bSaid && Light.Shine == EDreamCityShine::Round && FMath::IsNearlyEqual(Light.Reach, 1600.0f) && FMath::IsNearlyEqual(Light.Bright, 0.7f)
+				&& FMath::IsNearlyEqual(Light.Source, 25.0f) ? 0 : 1;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("columns on the square (%d)"), Columns), Columns >= 2);
+	TestEqual(TEXT("a light at each"), Lights, Columns);
+	TestEqual(TEXT("each beside its column, at 3.3 m"), Astray, 0);
+	TestEqual(TEXT("none in its column, which would stand in its way"), Inside, 0);
+	TestEqual(TEXT("each shining all round as the square says"), Unlike, 0);
+
+	// Kept so by the bake, where the night reads them.
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	int32 Kept = 0;
+	int32 Streets = 0;
+	for (const FDreamCityPoint& Point : Data->Points)
+	{
+		if (Point.HasTag(DreamCity::PointTags::Light))
+		{
+			Kept += Point.Light.bSaid && Point.Light.Shine == EDreamCityShine::Round ? 1 : 0;
+			// The streets' lamps said nothing: as the night's street lights.
+			Streets += Point.Light == FDreamCityLampLight() ? 1 : 0;
+		}
+	}
+	TestEqual(TEXT("every column's light kept shining all round"), Kept, Lights);
+	TestTrue(FString::Printf(TEXT("the streets' lamps kept as the night's (%d)"), Streets), Streets > 0);
 	return true;
 }
 

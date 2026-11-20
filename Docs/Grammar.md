@@ -308,7 +308,9 @@ the inner and none past the outer, the outer 80deg at most -- the engine's -- an
 times the city's `Lamps` or `Shops` as every light is; and `Source`, how far round its source is, so a light low over the
 ground is not too bright at its foot. What it does not say is the night's: `Shine = Round, Reach = 14m` is as bright as a street
 light from no source. A light near a mesh stands beside it, not in it: the lights cast shadows, and one within what stands
-round it -- a column's within its cap -- lights a ring round a dark middle, if anything. Any of them on a point no light,
+round it -- a column's within its cap -- lights a ring round a dark middle, if anything; the library's `MarketSquare` stands
+each column's light 40 cm off its axis, at 3.3 m, shining all round out to 16 m, 0.7 as bright as a street light, from a
+source 25 cm round (`DreamCity.Library.Life.ASquaresColumnsShineAllRoundFromBesideThem`). Any of them on a point no light,
 `Cone` on one shining `Round`, a cone of one angle, and a plain value out of what a light can be -- an outer angle over
 80deg or none, an inner over the outer, a `Reach` of nothing, a `Bright` or a `Source` under nothing -- are errors
 (`DCG2006`); a value drawn or read out of it is made what it can be as the light is marked, and said
