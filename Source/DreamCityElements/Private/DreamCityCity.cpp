@@ -2390,6 +2390,115 @@ namespace DreamCity
 			}
 			FlushHigh();
 		}
+		// And a raised or sunken road's landing: a road on the ground one comes down to that meets no other road on the ground --
+		// only the boundary, and where raised or sunken roads come down -- and so leads nowhere on the ground: a dead end in the
+		// block the fills lay in, as the foot of the ramp is, which no street of theirs meets or runs beside. A road on the
+		// ground that streets do meet, one the ramp comes down to on its way somewhere, is no landing.
+		{
+			const auto GroundOf = [&GroundField, &LotBaseZ](const FVector2D& Point)
+			{
+				if (GroundField.IsSet())
+				{
+					return GroundField.At(Point);
+				}
+				FDreamCityLot Spot;
+				Spot.Polygon = { Point };
+				return LotBaseZ ? LotBaseZ(Spot) : 0.0;
+			};
+			// Where the raised and sunken roads come down to the ground.
+			TArray<FVector2D> Feet;
+			for (const FDreamCityRoad& Road : Definition.Roads)
+			{
+				if (Road.Layer == 0 || Road.Kind != EDreamCityRoadKind::Road || Road.Points.Num() < 2)
+				{
+					continue;
+				}
+				for (const FVector& End : { Road.Points[0], Road.Points.Last() })
+				{
+					if (FMath::Abs(End.Z - GroundOf(FVector2D(End))) < UnderpassHeight)
+					{
+						Feet.Add(FVector2D(End));
+					}
+				}
+			}
+			// Whether two roads on the ground touch: a corner of one on the other, or the two crossing.
+			const auto Touch = [](const FDreamCityRoad& A, const FDreamCityRoad& B)
+			{
+				constexpr double Near = 1.0;
+				const auto OnLine = [](const FVector2D& Point, const FDreamCityRoad& Road)
+				{
+					for (int32 Index = 1; Index < Road.Points.Num(); ++Index)
+					{
+						double T = 0;
+						if (DreamCityGeometry::DistanceToSegment(Point, FVector2D(Road.Points[Index - 1]), FVector2D(Road.Points[Index]), T) <= Near)
+						{
+							return true;
+						}
+					}
+					return false;
+				};
+				for (const FVector& Point : A.Points)
+				{
+					if (OnLine(FVector2D(Point), B))
+					{
+						return true;
+					}
+				}
+				for (const FVector& Point : B.Points)
+				{
+					if (OnLine(FVector2D(Point), A))
+					{
+						return true;
+					}
+				}
+				for (int32 I = 1; I < A.Points.Num(); ++I)
+				{
+					for (int32 J = 1; J < B.Points.Num(); ++J)
+					{
+						const FVector2D P(A.Points[I - 1]);
+						const FVector2D Q(A.Points[I]);
+						const FVector2D R(B.Points[J - 1]);
+						const FVector2D S(B.Points[J]);
+						if (FVector2D::CrossProduct(Q - P, R - P) * FVector2D::CrossProduct(Q - P, S - P) < 0
+							&& FVector2D::CrossProduct(S - R, P - R) * FVector2D::CrossProduct(S - R, Q - R) < 0)
+						{
+							return true;
+						}
+					}
+				}
+				return false;
+			};
+			for (const FDreamCityRoad& Road : Definition.Roads)
+			{
+				const FDreamCityStreetClass* WayClass = Streets.Classes.Find(Road.Class);
+				if (Road.Layer != 0 || Road.Kind != EDreamCityRoadKind::Road || Road.Points.Num() < 2 || (WayClass && WayClass->bFoot))
+				{
+					continue;
+				}
+				const FVector2D First(Road.Points[0]);
+				const FVector2D Last(Road.Points.Last());
+				if (!Feet.ContainsByPredicate([&First, &Last](const FVector2D& Foot) { return FVector2D::Distance(Foot, First) <= 1.0 || FVector2D::Distance(Foot, Last) <= 1.0; })
+					|| Definition.Roads.ContainsByPredicate([&Road, &Touch](const FDreamCityRoad& Other)
+						{
+							return &Other != &Road && Other.Layer == 0 && Other.Kind == EDreamCityRoadKind::Road && Touch(Road, Other);
+						}))
+				{
+					continue;
+				}
+				TArray<FVector2D> Line;
+				for (const FVector& Point : Road.Points)
+				{
+					Line.Add(FVector2D(Point));
+				}
+				for (const FPolygon& Piece : DreamCityGeometry::Buffer(Line, /*bClosed=*/false, Road.Width * 0.5 + FMath::Max(Road.Sidewalk, 0.0)))
+				{
+					FKeepClear& Clear = Underpasses.AddDefaulted_GetRef();
+					Clear.Footprint = Piece;
+					Clear.Bounds = DreamCityGeometry::PolygonBounds(Piece);
+					Clear.Setback = UnderpassMargin;
+				}
+			}
+		}
 		// And of a rail line open to the sky, out to its walls: a fill's streets cross one on the ground at level crossings, but
 		// none runs along it; none crosses its cutting, too shallow for a bridge over its trains.
 		for (const FDreamCityRail& Line : Transit.Transit.Lines)

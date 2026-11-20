@@ -458,7 +458,11 @@ piers do, the ground being the height of the ground road nearest it. A landmark 
 and takes the deck's height over it as its `lot.clearance`. A road a fill lays passes under a raised road, or over a sunken
 one, only where the two are 5.7 m apart in height at least -- 4.5 m of headroom under a deck: where a ramp comes down to the
 street it lands on, or a road runs into its cutting, the fill keeps 3 m clear of it; and since nobody goes there, a street
-reaching it is taken back to where it meets the rest. So too a way for people on foot alone round a block: no street a
+reaching it is taken back to where it meets the rest. So too of the landing a raised or sunken road runs on along the
+ground where it meets no other road there -- only the boundary, and where raised or sunken roads come down: a freeway
+coming down at the city's edge, or between two ramps -- which leads nowhere on the ground and is a dead end in the block
+the fills lay in; a road on the ground that streets do meet, one a ramp comes down to on its way somewhere, is no landing
+(`DreamCity.City.AFillsRoadsKeepOffAFreewaysLandingInTheirBlock`). So too a way for people on foot alone round a block: no street a
 fill lays ends on one, nor crosses its steps. A way on foot alone that runs near the ground off it -- a stair up to a
 walkway or a megastructure's roof, or down to an underground street -- is not kept clear of: where a street a fill lays
 comes within 3 m of it there, the way is left out, as one the `.dct` draws keeps off a street drawn there. Roads drawn by

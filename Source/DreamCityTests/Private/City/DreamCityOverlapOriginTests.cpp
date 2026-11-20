@@ -4,7 +4,7 @@
 // border on the street a patch's grid laid by it, and two avenues drawn by hand side by side. And what fills lay keeps off
 // the roads it runs beside: an old town's organic lanes off the avenues drawn by hand round it, and a fill's roads off the
 // street laid round a landmark's ground -- a grid's street that ran beside it, the ground cutting into the town's edge, and
-// a patchwork's border that ran beside it, are laid so no more.
+// a patchwork's border that ran beside it, are laid so no more -- and off a freeway's landing, a dead end in their block.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
@@ -132,6 +132,29 @@ namespace DreamCityOverlapOriginTests
 }
 )DCT");
 
+	/**
+	 * A freeway that comes down at the town's west edge and runs 40 m on the ground before it rises over the town, and comes
+	 * down again 40 m short of its east edge: its two landings lead nowhere on the ground, dead ends in the block a patchwork
+	 * lays in. Some seeds ended a border on a landing -- a junction on a road no street meets -- or beside it on the town's edge.
+	 */
+	const TCHAR* const LandingTown = TEXT(R"DCT(city LandingTown(Seed = {Seed})
+{
+    Boundary = rect(Size = (600m, 400m), Center = (300m, 0m));
+    network {
+        LandW = line((0m, 0m), (40m, 0m), Class = Freeway);
+        Over  = line((40m, 0m, 0m), (150m, 0m, 10m), (450m, 0m, 10m), (560m, 0m, 0m), Class = Freeway, Level = 1);
+        LandE = line((560m, 0m), (600m, 0m), Class = Freeway);
+        class Freeway { Width = 22m; Sidewalk = 0m; Lanes = (3, 3); Median = 2m; Priority = 5; Access = Controlled; Speed = 100; Piers = 30m; Clearance = 12m; }
+        class Local   { Width = 8m;  Sidewalk = 2m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; }
+    }
+    district Town {
+        Fill = patchwork(Size = 200m, Jitter = 0.4, Class = Local, Room = true);
+        patch Low { Where = block.y < 0m; Fill = grid(Cell = (70m, 50m), Class = Local); }
+        patch High { Fill = grid(Cell = (80m, 60m), Class = Local); }
+    }
+}
+)DCT");
+
 	/** The DCT5209 a town's build says. */
 	TArray<FString> OverlapsOf(FAutomationTestBase& Test, const FString& Name, const FString& Text)
 	{
@@ -222,6 +245,64 @@ bool FDreamCityOldTownRoomTest::RunTest(const FString& Parameters)
 	const TArray<FString> Said = OverlapsOf(*this, TEXT("the old town"), OldTown);
 	TestTrue(FString::Printf(TEXT("the old town says no more than four (%d)"), Said.Num()), Said.Num() <= 4);
 	TestFalse(TEXT("none by the West avenue"), Said.ContainsByPredicate([](const FString& Message) { return Message.Contains(TEXT("drawn as West")); }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandingTest, "DreamCity.City.AFillsRoadsKeepOffAFreewaysLandingInTheirBlock",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLandingTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityOverlapOriginTests;
+	// The landing town's freeway comes down to the ground for 40 m at each edge, where no other road meets it: the patchwork
+	// and its patches' grids keep clear of each landing as of the ramp it carries on, seed after seed. No road they lay comes
+	// within the freeway's half width and a street's of a landing's middle -- none meets one, nor lies on it.
+	const TArray<TPair<FVector2D, FVector2D>> Landings = { { FVector2D(0, 0), FVector2D(4000, 0) }, { FVector2D(56000, 0), FVector2D(60000, 0) } };
+	constexpr double Reach = 1100.0 + 600.0;
+	int32 Within = 0;
+	int32 Laid = 0;
+	for (int32 Seed = 1; Seed <= 6; ++Seed)
+	{
+		const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(FString(LandingTown).Replace(TEXT("{Seed}"), *FString::FromInt(Seed)));
+		if (!TestFalse(FString::Printf(TEXT("seed %d compiles"), Seed), Compiled.HasErrors()))
+		{
+			return true;
+		}
+		const FDreamCityLayout Layout = DreamCity::BuildCity(Compiled.City);
+		for (const FDreamCitySubEdge& Edge : Layout.Network.SubEdges)
+		{
+			const bool bByFill = Layout.Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && !Layout.Network.ParentEdges[Edge.ParentIndex].Source.IsValid()
+				&& Layout.Network.ParentEdges[Edge.ParentIndex].Kind == EDreamCityRoadKind::Road;
+			if (!bByFill)
+			{
+				continue;
+			}
+			++Laid;
+			bool bNear = false;
+			for (int32 Index = 1; Index < Edge.Points.Num() && !bNear; ++Index)
+			{
+				const FVector2D A(Edge.Points[Index - 1]);
+				const FVector2D B(Edge.Points[Index]);
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / 100.0));
+				for (int32 Step = 0; Step <= Steps && !bNear; ++Step)
+				{
+					const FVector2D Point = FMath::Lerp(A, B, double(Step) / Steps);
+					for (const TPair<FVector2D, FVector2D>& Landing : Landings)
+					{
+						const FVector2D On = FMath::ClosestPointOnSegment2D(Point, Landing.Key, Landing.Value);
+						bNear |= FVector2D::Distance(On, Point) < Reach;
+					}
+				}
+			}
+			if (bNear)
+			{
+				++Within;
+				AddInfo(FString::Printf(TEXT("seed %d: %s comes within %.0f m of a landing"), Seed, *Edge.Id.ToString(), Reach / 100.0));
+			}
+		}
+	}
+	TestTrue(TEXT("the fills lay roads"), Laid > 0);
+	TestEqual(TEXT("no road a fill lays comes near a landing"), Within, 0);
 	return true;
 }
 
