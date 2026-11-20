@@ -4,6 +4,7 @@
 // hook between two lots is folded away for both, a boundary that ends a street's edge stays, and the tip of a sharp
 // corner is cut off. The lots go on tiling the land they tiled.
 
+#include "Algo/Reverse.h"
 #include "DreamCityFootprint.h"
 #include "DreamCityLotTidy.h"
 #include "Fixtures/DreamCityLotQuality.h"
@@ -321,6 +322,60 @@ bool FDreamCityLotTidyTrimStepTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the wall the cut left is folded away"), Tidied.Num() == 2 && (HasNotch(Tidied[0], 200.0) || HasNotch(Tidied[1], 200.0)));
 	TestFalse(TEXT("for both: the boundary no longer turns where it did"), HasCorner(Lots[0], Turn) || HasCorner(Lots[1], Turn));
 	TestTrue(TEXT("they still meet from the cut up to the top"), HasCorner(Lots[0], Top) && HasCorner(Lots[1], Top));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotTidyTipBetweenLotsTest, "DreamCity.Lots.Tidy.ATipCutOffBetweenTwoLotsGoesToTheOneSharingTheMostOfIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLotTidyTipBetweenLotsTest::RunTest(const FString& Parameters)
+{
+	FRules Rules;
+	Rules.MinCorner = 20.0;
+
+	// An old town's three lots as a block was cut into them: the one behind, fronting the street to the south, runs a
+	// spike 9 m up between the other two to the street to the north (y = -1100), where it ends in a point -- a tip of 6
+	// degrees, whose edges the two lots either side share, the west one the longer.
+	const auto Ccw = [](TArray<FVector2D> Ring)
+	{
+		double Twice = 0;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			Twice += FVector2D::CrossProduct(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+		}
+		if (Twice < 0)
+		{
+			Algo::Reverse(Ring);
+		}
+		return Ring;
+	};
+	const FVector2D Tip(-2494, -1100);
+	const FVector2D WestFoot(-2505, -2011);
+	const FVector2D EastFoot(-2428, -1779);
+	TArray<FLot> Lots;
+	Lots.Add(MakeLot(TEXT("West"), Ccw({ FVector2D(-3273, -2399), FVector2D(-2697, -2591), WestFoot, Tip, FVector2D(-3446, -1100) })));
+	Lots.Add(MakeLot(TEXT("Behind"), Ccw({ FVector2D(-2697, -2591), FVector2D(-1906, -2855), FVector2D(-1787, -2499), FVector2D(-1635, -2043), EastFoot, Tip, WestFoot })));
+	Lots.Add(MakeLot(TEXT("East"), Ccw({ FVector2D(-1514, -1100), Tip, EastFoot, FVector2D(-1635, -2043), FVector2D(-1787, -2499), FVector2D(-1554, -2499), FVector2D(-1538, -1969) })));
+	TArray<double> Before;
+	for (const FLot& Lot : Lots)
+	{
+		Before.Add(RingArea(Lot.Ring));
+	}
+	const double Wedge = FMath::Abs(FVector2D::CrossProduct(WestFoot - Tip, EastFoot - Tip)) * 0.5;
+	TestTrue(FString::Printf(TEXT("the spike's tip is sharp (%.1f degrees)"), DreamCity::SharpestCorner(Lots[1].Ring)), DreamCity::SharpestCorner(Lots[1].Ring) < Rules.MinCorner);
+
+	TestTrue(TEXT("its tip is trimmed"), DreamCityLotTidy::TrimSpikes(Lots, Rules));
+	TArray<double> After;
+	for (const FLot& Lot : Lots)
+	{
+		After.Add(Lot.bGone ? 0.0 : RingArea(Lot.Ring));
+	}
+	TestFalse(TEXT("the lot behind no longer reaches the street"), HasCorner(Lots[1], Tip));
+	TestEqual(TEXT("the lot behind gives up the spike"), After[1], Before[1] - Wedge, 1.0);
+	TestEqual(TEXT("which the west lot, sharing the most of it, takes"), After[0], Before[0] + Wedge, 1.0);
+	TestTrue(TEXT("up to where the three meet"), HasCorner(Lots[0], EastFoot));
+	TestEqual(TEXT("the east lot is as it was"), After[2], Before[2], 1.0);
+	TestEqual(TEXT("so the three still tile the land they tiled: none goes to open ground between them"), After[0] + After[1] + After[2], Before[0] + Before[1] + Before[2], 1.0);
 	return true;
 }
 

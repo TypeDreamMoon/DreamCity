@@ -80,7 +80,8 @@ namespace DreamCityLotTidy
 
 	/**
 	 * Cuts off the tip of each corner sharper than Rules.MinCorner, across, about as wide as a notch: the land goes to
-	 * open ground. Returns whether any lot changed.
+	 * open ground -- save a spike cut off whole that runs in between other lots, a lot across every edge of it, which joins
+	 * the lot sharing the most of it where that lot keeps a shape a building fits. Returns whether any lot changed.
 	 */
 	DREAMCITYELEMENTS_API bool TrimSpikes(FDreamCityLotMesh& Mesh, TConstArrayView<FLot> Lots, const FRules& Rules);
 

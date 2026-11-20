@@ -16,6 +16,12 @@ namespace DreamCityLotTidy
 		/** The edge a trimmed tip ends in is about this wide, cm. */
 		constexpr double TipWidth = 200.0;
 
+		/** A lot takes a tip cut off another only if it stays at least this share of its convex hull (as a scrap). */
+		constexpr double TipHullShare = 0.85;
+
+		/** A notch a lot taking a tip may not gain, where the rules name no notch size, cm. */
+		constexpr double TipNotch = 200.0;
+
 		/** A run of corners folded away is this many at most: steps and notches are small things. */
 		constexpr int32 MaxRun = 8;
 
@@ -610,6 +616,97 @@ namespace DreamCityLotTidy
 		return bChanged;
 	}
 
+	/** The area of the convex hull round a ring. */
+	double HullArea(TArray<FVector2D> Points)
+	{
+		Points.Sort([](const FVector2D& A, const FVector2D& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+		TArray<FVector2D> Hull;
+		for (int32 Pass = 0; Pass < 2; ++Pass)
+		{
+			const int32 Start = Hull.Num();
+			for (int32 Index = 0; Index < Points.Num(); ++Index)
+			{
+				const FVector2D& Point = Points[Pass == 0 ? Index : Points.Num() - 1 - Index];
+				while (Hull.Num() >= Start + 2 && FVector2D::CrossProduct(Hull.Last() - Hull.Last(1), Point - Hull.Last(1)) <= 0.0)
+				{
+					Hull.Pop(EAllowShrinking::No);
+				}
+				Hull.Add(Point);
+			}
+			Hull.Pop(EAllowShrinking::No);
+		}
+		return FMath::Abs(DreamCityGeometry::SignedArea(Hull));
+	}
+
+	/** How many notches or steps a counter-clockwise ring has: an edge shorter than Size between corners that really turn,
+	 *  one of them reflex. */
+	int32 NotchesOf(const TArray<FVector2D>& Ring, const double Size)
+	{
+		int32 Notches = 0;
+		for (int32 At = 0; At < Ring.Num(); ++At)
+		{
+			const int32 Next = (At + 1) % Ring.Num();
+			if (FVector2D::Distance(Ring[At], Ring[Next]) >= Size)
+			{
+				continue;
+			}
+			const double TurnAt = 180.0 - CornerAngle(Ring, At);
+			const double TurnNext = 180.0 - CornerAngle(Ring, Next);
+			Notches += FMath::Abs(TurnAt) >= NotchTurn && FMath::Abs(TurnNext) >= NotchTurn && (TurnAt < 0 || TurnNext < 0) ? 1 : 0;
+		}
+		return Notches;
+	}
+
+	/**
+	 * What a spike cut off a lot whole, at Cut, becomes. Open ground where it lies along a street or open ground; but one that runs in
+	 * between other lots, whatever lies across its edges a lot and the street reached at its point alone, is the land between
+	 * them: it joins the one sharing the most of it -- half a metre at least -- as a scrap joins a lot (the block cutter's
+	 * leftovers), where that lot keeps a shape a building fits: no less of its convex hull than a scrap's lot keeps, no corner
+	 * sharper than Rules.MinCorner and no notch it did not have. Else it stays open ground. Not back into the lot it came off.
+	 */
+	void GiveTipAway(FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const FRules& Rules, const int32 Region, const int32 Cut)
+	{
+		const TArray<FVector2D> Ring = Mesh.RingOf(Cut);
+		double Perimeter = 0.0;
+		for (int32 Index = 0; Index < Ring.Num(); ++Index)
+		{
+			Perimeter += FVector2D::Distance(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+		}
+		double AlongLots = 0.0;
+		int32 Best = INDEX_NONE;
+		double BestShared = LeastShared;
+		for (const TPair<int32, double>& Across : Mesh.Neighbours(Cut))
+		{
+			const int32 Lot = LotOf(Mesh, Lots, Across.Key);
+			if (Lot == INDEX_NONE)
+			{
+				continue;
+			}
+			AlongLots += Across.Value;
+			if (Across.Key != Region && !Lots[Lot].bFrozen && Across.Value > BestShared)
+			{
+				Best = Across.Key;
+				BestShared = Across.Value;
+			}
+		}
+		TArray<int32> Joined;
+		if (Best == INDEX_NONE || AlongLots < Perimeter - MatchTolerance || !Mesh.JoinedRing(Best, Cut, Joined))
+		{
+			return;
+		}
+		TArray<FVector2D> Together;
+		for (const int32 Corner : Joined)
+		{
+			Together.Add(Mesh.Points[Corner]);
+		}
+		const double NotchSize = Rules.Notch > 0 ? Rules.Notch : TipNotch;
+		if (FMath::Abs(DreamCityGeometry::SignedArea(Together)) >= TipHullShare * HullArea(Together) && DreamCity::SharpestCorner(Together) >= Rules.MinCorner
+			&& NotchesOf(Together, NotchSize) <= NotchesOf(Mesh.RingOf(Best), NotchSize))
+		{
+			Mesh.Join(Best, Cut);
+		}
+	}
+
 	bool TrimSpikes(FDreamCityLotMesh& Mesh, const TConstArrayView<FLot> Lots, const FRules& Rules)
 	{
 		if (Rules.MinCorner <= 0)
@@ -659,6 +756,7 @@ namespace DreamCityLotTidy
 				const double LengthAfter = FVector2D::Distance(TipPoint, AfterPoint);
 				const double Reach = TipWidth * 0.5 / FMath::Sin(FMath::DegreesToRadians(Angle * 0.5));
 				int32 Made = INDEX_NONE;
+				bool bWhole = false;
 				if (Reach < FMath::Min(LengthBefore, LengthAfter) - MatchTolerance)
 				{
 					const int32 Near = Mesh.InsertCorner(Before, Tip, TipPoint + (BeforePoint - TipPoint) / LengthBefore * Reach);
@@ -668,10 +766,16 @@ namespace DreamCityLotTidy
 				else
 				{
 					Made = Mesh.Split(Region, After, Before, INDEX_NONE);
+					bWhole = true;
 				}
 				if (Made == INDEX_NONE)
 				{
 					break;
+				}
+				// A spike cut off whole, to the corners beside its tip, can be the land between two lots.
+				if (bWhole)
+				{
+					GiveTipAway(Mesh, Lots, Rules, Region, Made);
 				}
 				bChanged = true;
 			}

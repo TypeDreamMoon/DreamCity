@@ -321,8 +321,14 @@ folded; a square corner, a notch only of the lot beside it, it keeps
 at every corner where a third lot, a street or open ground meets it, and those corners never move; nor does an edge
 along a street, a shore or a boundary, nor one along open public ground or land kept clear, nor a flag lot or any
 boundary it has. An edge of a lot against open ground only gives land up, never takes it. Last, a
-corner sharper than `MinCorner` has its tip cut off across, about 2 m wide, and the land goes to open ground; where a tip
-was cut, the boundaries are straightened once more, for the cut meets the edges either side a reach along them, and what
+corner sharper than `MinCorner` has its tip cut off across, about 2 m wide, and the land goes to open ground -- save a
+spike too short for that, cut off whole to the corners beside its tip, that runs in between other lots, a lot across every
+edge of it and a street reached at its point alone: that is the land between them, and it joins the lot sharing the most of
+it, half a metre at least, where that lot keeps a shape a building fits -- no less of its convex hull than a scrap's lot
+keeps, no corner sharper than `MinCorner`, no notch it did not have -- so two neighbours share the wall between them rather
+than each build one beside a sliver no one holds
+(`DreamCity.Lots.Tidy.ATipCutOffBetweenTwoLotsGoesToTheOneSharingTheMostOfIt`); where a tip was cut, the boundaries are
+straightened once more, for the cut meets the edges either side a reach along them, and what
 it leaves of one another lot shares can be a wall too short to mean anything that turns at once where the boundary runs on
 (`DreamCityLotTidy::Tidy`; `DreamCity.Lots.Tidy.TheStepACutAcrossATipLeavesIsFoldedAway`). The tidying
 never moves two lots apart or over each other, and a block of plain rectangular lots has nothing for it to do.
