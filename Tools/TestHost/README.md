@@ -31,6 +31,16 @@ DreamCityTestHost/                        (I:\UnrealProject_Moon\DEV_58\DreamCit
 The template lives in `Tools/TestHost/Template/`, outside the plugin's `Source/`, so UnrealBuildTool never
 mistakes its `.Build.cs` or `.Target.cs` files for the plugin's own.
 
+## Importing a modelled kit
+
+`-run=DreamCityImportMeshes -Source=<folder of .fbx> -Dest=/Game/DreamCity/Kits/<Kit> [-Only=Name,...]
+[-NoCollision=Name,... | @file] [-Fresh]` imports a kit modelled elsewhere, one static mesh a file, and gives each what a
+body meets of it: the collision its file brings, where it has `UCX_` nodes; none for a mesh `-NoCollision` names -- a
+name a line in a file, `#` a comment, by convention `DCity/kits/<Kit>.nocollision.txt` -- which its package's metadata
+says (`DreamCity.Collision = None`); else boxes storey by storey, as the library's kits have
+(`DreamCity::KitMeshes::CollideAsSolids`). The test `DreamCityHost.ImportedKitPiecesCollideNoWiderThanTheyStand` holds
+every imported piece to it, and below 2 m to no box wider than the piece stands.
+
 ## Creating or checking it
 
 ```powershell

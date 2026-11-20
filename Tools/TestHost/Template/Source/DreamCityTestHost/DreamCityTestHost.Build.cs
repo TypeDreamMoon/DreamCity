@@ -38,11 +38,12 @@ public class DreamCityTestHost : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityCore", "DreamCityElements", "DreamCityTraffic", "DreamCityCrowd", "DreamCityAgents", "NavigationSystem", "AssetRegistry", "RenderCore", "RHI", "Json", "MeshDescription", "StaticMeshDescription", "ChaosVehicles", "Niagara" });
 
 		// The play-in-editor test: the editor that plays, and the behaviour trees it compiles; the commandlet that imports a
-		// modelled kit's meshes: the asset tools; the ones that plan and remake a city: DreamCity's compiler; the one that lays
-		// a landscape: the landscape's own. None of them is in a game, which builds without them.
+		// modelled kit's meshes: the asset tools, and DreamCity's editor for the boxes its pieces collide with; the ones that
+		// plan and remake a city: DreamCity's compiler; the one that lays a landscape: the landscape's own. None of them is in a
+		// game, which builds without them.
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AssetTools", "StateTreeModule", "StateTreeEditorModule", "PropertyBindingUtils", "MaterialEditor", "DreamCityCompiler", "Landscape" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AssetTools", "StateTreeModule", "StateTreeEditorModule", "PropertyBindingUtils", "MaterialEditor", "DreamCityCompiler", "DreamCityEditor", "Landscape" });
 		}
 	}
 }

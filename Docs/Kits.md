@@ -713,7 +713,8 @@ stays connected however often the library's are made again
   for each 2 m of it up from its foot a box round what it has there, two storeys alike across one box -- so a wall is one
   box from its foot to its top, and a signal or a lamp a box round its post below the box round its arm, a tree one round
   its trunk below one round its crown. Below 2 m, where a car is, none is wider than the piece stands. Any static mesh may
-  be given the same (`DreamCity::KitMeshes::CollideAsSolids`, `DreamCityKitSolids.h`).
+  be given the same (`DreamCity::KitMeshes::CollideAsSolids`, `DreamCityKitSolids.h`): the test host's importer gives them
+  to a kit modelled elsewhere wherever its file brings no collision of its own (`Tools/TestHost`).
 - The decal master, `/DreamCity/Materials/M_Decal`, is a deferred decal as the paint's is: it colours what lies under a flat
   piece and changes its roughness, writes no normal and casts no shadow; its shape across the piece is round, square
   (`Square`) or a strip fading only across X (`Streak`), solid inside and fading over `Softness` to its edge, made ragged
