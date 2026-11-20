@@ -884,7 +884,7 @@ namespace DreamCity::Vehicles
 		Masters(Mesh, Out.Lines);
 
 		Out.Physics = MakePhysics(Mesh, Shape, Mass);
-		Out.Wheels = MakeWheels(Mesh, Shape, Options.Drive);
+		Out.Wheels = MakeWheels(Mesh, Shape, Options.Drive, Mass);
 		Out.Vehicle = MakeVehicle(Mesh, Shape, *Out.Physics, Out.Wheels, Mass, Options.Drive);
 		Out.Far = MakeFar(Mesh, Shape, Options, Diagnostics);
 		for (const FStaticMaterial& Slot : Out.Far ? Out.Far->GetStaticMaterials() : TArray<FStaticMaterial>())

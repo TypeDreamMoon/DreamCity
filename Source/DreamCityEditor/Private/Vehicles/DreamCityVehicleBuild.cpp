@@ -49,6 +49,12 @@ namespace DreamCityVehicleBuildPrivate
 		}
 		return Made;
 	}
+
+	/** How many times a car's load each wheel of a vehicle of Mass, kg, on Wheels wheels carries: 1 for a car's 1500 kg on four. */
+	double LoadOf(const float Mass, const int32 Wheels)
+	{
+		return (Mass / FMath::Max(Wheels, 1)) / (1500.0 / 4.0);
+	}
 }
 
 namespace DreamCity::Vehicles
@@ -160,8 +166,12 @@ namespace DreamCity::Vehicles
 		return Asset;
 	}
 
-	TArray<UBlueprint*> MakeWheels(const USkeletalMesh& Mesh, const FShape& Shape, const EDrive Drive)
+	TArray<UBlueprint*> MakeWheels(const USkeletalMesh& Mesh, const FShape& Shape, const EDrive Drive, const float Mass)
 	{
+		// Each wheel's spring as stiff, and its brakes as strong, as a car's wheel's are for the load it carries: a lorry stands
+		// as high on its wheels as a car, and stops as soon.
+		const double Load = LoadOf(Mass, Shape.Wheels.Num());
+		const UChaosVehicleWheel* Car = GetDefault<UChaosVehicleWheel>();
 		TArray<UBlueprint*> Wheels;
 		for (int32 Axle = 0; Axle < Shape.Axles.Num(); ++Axle)
 		{
@@ -193,6 +203,10 @@ namespace DreamCity::Vehicles
 			Wheel->MaxSteerAngle = Axle == 0 ? 35.0f : 0.0f;
 			Wheel->bAffectedByHandbrake = Axle != 0;
 			Wheel->bAffectedByEngine = Drive == EDrive::All || (Drive == EDrive::Front) == (Axle == 0);
+			Wheel->SpringRate = static_cast<float>(Car->SpringRate * Load);
+			Wheel->SpringPreload = static_cast<float>(Car->SpringPreload * Load);
+			Wheel->MaxBrakeTorque = static_cast<float>(Car->MaxBrakeTorque * Load);
+			Wheel->MaxHandBrakeTorque = static_cast<float>(Car->MaxHandBrakeTorque * Load);
 			// Told it was changed: its class then copies what was set into each wheel made of it, as loaded again it would --
 			// else a wheel made in the same session is the engine's as it comes.
 			FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);

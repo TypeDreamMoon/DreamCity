@@ -570,6 +570,58 @@ bool FDreamCityVehicleToolDriveTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolLoadTest, "DreamCity.Editor.Vehicles.AHeavyVehicleStandsAsHighOnItsWheelsAsACar",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleToolLoadTest::RunTest(const FString& Parameters)
+{
+	// The test car made as a car, 1500 kg, and as heavy as a loaded van, 6000 kg: each wheel of the heavy one carrying four
+	// times the load, its spring four times as stiff and its brakes four times as strong.
+	const FCar Light = MakeCar(*this, TEXT("SK_Veh_TestCar.fbx"), TEXT("/Temp/DreamCityVehicleTool/Light"));
+	FOptions Heavier;
+	Heavier.Mass = 6000.0f;
+	const FCar Heavy = MakeCar(*this, TEXT("SK_Veh_TestCar.fbx"), TEXT("/Temp/DreamCityVehicleTool/Heavy"), Heavier);
+	if (!Light.Mesh || !Heavy.Mesh || !TestTrue(TEXT("both made"), Light.bMade && Heavy.bMade && Light.Made.Vehicle && Heavy.Made.Vehicle))
+	{
+		return false;
+	}
+	const UChaosVehicleWheel* LightWheel = Cast<UChaosVehicleWheel>(Light.Made.Wheels[0]->GeneratedClass->GetDefaultObject());
+	const UChaosVehicleWheel* HeavyWheel = Cast<UChaosVehicleWheel>(Heavy.Made.Wheels[0]->GeneratedClass->GetDefaultObject());
+	TestTrue(FString::Printf(TEXT("a car's wheel a car's: spring %.0f, brake %.0f"), LightWheel->SpringRate, LightWheel->MaxBrakeTorque),
+		LightWheel->SpringRate == GetDefault<UChaosVehicleWheel>()->SpringRate && LightWheel->MaxBrakeTorque == GetDefault<UChaosVehicleWheel>()->MaxBrakeTorque);
+	TestTrue(FString::Printf(TEXT("the heavy one's four times: spring %.0f, preload %.0f, brake %.0f"), HeavyWheel->SpringRate, HeavyWheel->SpringPreload, HeavyWheel->MaxBrakeTorque),
+		FMath::IsNearlyEqual(HeavyWheel->SpringRate, LightWheel->SpringRate * 4.0f) && FMath::IsNearlyEqual(HeavyWheel->SpringPreload, LightWheel->SpringPreload * 4.0f)
+		&& FMath::IsNearlyEqual(HeavyWheel->MaxBrakeTorque, LightWheel->MaxBrakeTorque * 4.0f));
+
+	// Stood side by side, braked, and left to settle on their wheels: the heavy one as high as the car.
+	FDrivingWorld World;
+	FActorSpawnParameters Spawning;
+	Spawning.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ADreamCityChaosVehicle* Car = World.Get().SpawnActor<ADreamCityChaosVehicle>(Light.Made.Vehicle->GeneratedClass, FTransform(FVector(-2000.0, 0.0, 40.0)), Spawning);
+	ADreamCityChaosVehicle* Van = World.Get().SpawnActor<ADreamCityChaosVehicle>(Heavy.Made.Vehicle->GeneratedClass, FTransform(FVector(2000.0, 0.0, 40.0)), Spawning);
+	if (!TestNotNull(TEXT("the car spawned"), Car) || !TestNotNull(TEXT("the heavy one spawned"), Van))
+	{
+		return false;
+	}
+	FDreamCityDriveInputs Hold;
+	Hold.Brake = 1.0f;
+	Hold.bHandbrake = true;
+	for (ADreamCityChaosVehicle* Each : { Car, Van })
+	{
+		Each->SetTrafficMode(EDreamCityVehicleMode::Physics, FVector::ZeroVector);
+	}
+	for (int32 Tick = 0; Tick < 60 * 4; ++Tick)
+	{
+		Car->SetDriveInputs(Hold);
+		Van->SetDriveInputs(Hold);
+		World.Tick(Frame);
+	}
+	const double CarZ = Car->GetActorLocation().Z;
+	const double VanZ = Van->GetActorLocation().Z;
+	TestTrue(FString::Printf(TEXT("standing, the heavy one as high on its wheels as the car: %.1f cm and %.1f cm"), VanZ, CarZ), FMath::Abs(VanZ - CarZ) < 2.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolRecordTest, "DreamCity.Editor.Vehicles.ATestCarsBodiesAndJointsAreEachAsRecorded",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

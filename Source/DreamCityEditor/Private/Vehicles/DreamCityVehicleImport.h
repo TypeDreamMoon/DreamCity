@@ -197,8 +197,9 @@ namespace DreamCity::Vehicles
 	/** PA_Veh_<Name>: the body's boxes on body and a box a part, each part held to the body at its hinge. */
 	UPhysicsAsset* MakePhysics(USkeletalMesh& Mesh, const FShape& Shape, float Mass);
 
-	/** CVW_Veh_<Name>_<Axle>: a wheel class an axle, its radius and width, the front's steering. */
-	TArray<UBlueprint*> MakeWheels(const USkeletalMesh& Mesh, const FShape& Shape, EDrive Drive);
+	/** CVW_Veh_<Name>_<Axle>: a wheel class an axle, its radius and width, the front's steering; its spring and its brakes as
+	 *  a car's are for the load it carries of Mass, kg. */
+	TArray<UBlueprint*> MakeWheels(const USkeletalMesh& Mesh, const FShape& Shape, EDrive Drive, float Mass);
 
 	/** BP_Veh_<Name>: an ADreamCityChaosVehicle on Mesh and Physics, its wheels and engine. */
 	UBlueprint* MakeVehicle(USkeletalMesh& Mesh, const FShape& Shape, UPhysicsAsset& Physics, const TArray<UBlueprint*>& Wheels, float Mass, EDrive Drive);
