@@ -475,12 +475,12 @@ namespace DreamCity::Dct
 		}
 
 		/**
-		 * Writes Text, with Note after it, into the city's edits: over Existing where it is given -- the note after it with it --
-		 * else after the block's last statement, on a line of its own where that ends its line; into an empty block, on lines of
-		 * its own; the block made before the city's closing brace where there is none.
+		 * Writes Text, with Note after it, into the city's edits -- or the city's block of another Keyword: over Existing where it
+		 * is given -- the note after it with it -- else after the block's last statement, on a line of its own where that ends its
+		 * line; into an empty block, on lines of its own; the block made before the city's closing brace where there is none.
 		 */
 		FDreamCityDctEdit WriteIntoEdits(const FStringView Source, const FParsed& Parsed, const FStatement& City, const FStatement* Edits, const FStatement* Existing,
-			const FString& Text, const FStringView Note)
+			const FString& Text, const FStringView Note, const TCHAR* const Keyword = TEXT("edits"))
 		{
 			const FString Break = LineBreakOf(Source);
 			const FString Noted = NoteText(Note);
@@ -521,12 +521,12 @@ namespace DreamCity::Dct
 			const FString Step = IndentStepOf(Source);
 			if (!StartsLine(Source, City.CloseBrace))
 			{
-				return Written(Apply(Source, { FSplice{ City.CloseBrace, City.CloseBrace, TEXT("edits { ") + Text + TEXT(" } ") } }));
+				return Written(Apply(Source, { FSplice{ City.CloseBrace, City.CloseBrace, FString(Keyword) + TEXT(" { ") + Text + TEXT(" } ") } }));
 			}
 			const int32 At = LineStart(Source, City.CloseBrace);
 			// A blank line before it, where the city's last line has none after it.
 			const bool bGap = At > 0 && !IsBlankLine(Source, At - 1);
-			const FString Block = (bGap ? Break : FString()) + Indent + TEXT("edits {") + Break + Indent + Step + Text + Noted + Break + Indent + TEXT("}") + Break;
+			const FString Block = (bGap ? Break : FString()) + Indent + Keyword + TEXT(" {") + Break + Indent + Step + Text + Noted + Break + Indent + TEXT("}") + Break;
 			return Written(Apply(Source, { FSplice{ At, At, Block } }));
 		}
 
@@ -755,6 +755,37 @@ namespace DreamCity::Dct
 			return Written(Apply(Source, { FSplice{ Points[Point - 1].Read.End, Taken.End, FString() } }));
 		}
 		return Written(Apply(Source, { FSplice{ Taken.Begin, Points[1].Read.Begin, FString() } }));
+	}
+
+	FDreamCityDctEdit SetStreetName(const FStringView Source, const FDreamCityId& Street, const FStringView Name, const FStringView Stem)
+	{
+		FParsed Parsed = Parse(Source);
+		FString Why;
+		if (!Clean(Parsed, Why))
+		{
+			return Refused(Source, Why);
+		}
+		const FStatement* City = FindCity(Parsed.File);
+		if (!City)
+		{
+			return Refused(Source, TEXT("the file holds no city"));
+		}
+		if (Name.IsEmpty() == Stem.IsEmpty())
+		{
+			return Refused(Source, TEXT("a street of the streets block is given a name or a stem, one of them"));
+		}
+		const FString Id = Street.ToString();
+		const FStatement* Streets = FindChild(Parsed.File, *City, [](const FStatement& Each)
+		{
+			return Each.Kind == EStatement::Block && Each.Keyword == TEXT("streets") && Each.Name.IsEmpty();
+		});
+		const FStatement* Existing = Streets ? FindChild(Parsed.File, *Streets, [&Id](const FStatement& Each)
+		{
+			return Each.Kind == EStatement::Block && Each.Keyword == TEXT("street") && Each.Name == Id;
+		}) : nullptr;
+		const FString Value = FString(Name.IsEmpty() ? Stem : Name).Replace(TEXT("\\"), TEXT("\\\\")).Replace(TEXT("\""), TEXT("\\\""));
+		const FString Text = FString::Printf(TEXT("street \"%s\" { %s = \"%s\"; }"), *Id, Name.IsEmpty() ? TEXT("Stem") : TEXT("Name"), *Value);
+		return WriteIntoEdits(Source, Parsed, *City, Streets, Existing, Text, FStringView(), TEXT("streets"));
 	}
 
 	FDreamCityDctEdit SetEdit(const FStringView Source, const FDreamCityJunctionEdit& Edit, const FStringView Note)

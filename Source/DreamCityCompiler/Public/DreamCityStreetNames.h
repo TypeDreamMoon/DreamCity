@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityDctPatch.h"
 
 struct FDreamCityCompiledCity;
 struct FDreamCityDiagnostic;
@@ -23,4 +24,12 @@ namespace DreamCity::StreetNames
 	/** A format filled: {stem}, {parent} and {n} as given, {seq} the sequence number where it is more than 0 and nothing where
 	 *  it is 0; a sequence number a format has no {seq} for follows the name. */
 	DREAMCITYCOMPILER_API FString Fill(const FString& Format, const FString& Stem, const FString& Parent, int32 Number, int32 Seq);
+
+	/**
+	 * Source, the city's .dct, with each street a names table named from a stem written into its streets block with that stem --
+	 * street "DC:street:..." { Stem = "..."; } -- so that no street laid later takes it from it, the city's streets named as
+	 * they are (the streets block's freezing). A street the block names already, and one named with no stem, are left as they
+	 * are; how many it writes, OutWritten. Layout is City built.
+	 */
+	DREAMCITYCOMPILER_API FDreamCityDctEdit Freeze(FStringView Source, const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout, int32& OutWritten);
 }

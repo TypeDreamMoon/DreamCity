@@ -7,6 +7,7 @@
 // branches off, and its number along it.
 
 #include "DreamCityDctCodes.h"
+#include "DreamCityDctPatch.h"
 #include "DreamCityLayout.h"
 #include "DreamCityNamedStreets.h"
 #include "DreamCityProject.h"
@@ -380,6 +381,79 @@ bool FDreamCityStreetNamesAfterTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(TEXT("some street took a name from one after it"), bTaken);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesFreezeTest, "DreamCity.NamedStreets.Names.FrozenStreetsKeepTheirNamesWhateverIsLaidBeforeThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesFreezeTest::RunTest(const FString& Parameters)
+{
+	const DreamCityTests::FFileTable Table = Files(TEXT("Names = Other;"));
+	const FNamed Named = Build(Table);
+	if (!TestFalse(TEXT("the town compiles"), Named.City.HasErrors()))
+	{
+		return false;
+	}
+	const FString& Source = Table.Texts[CityFile];
+	const auto Rebuilt = [&Table](const FString& Text)
+	{
+		DreamCityTests::FFileTable Frozen = Table;
+		Frozen.Texts[CityFile] = Text;
+		return Build(Frozen);
+	};
+
+	// Frozen as it is, the town is named as it was, every street now by the stem it keeps.
+	int32 Written = 0;
+	const FDreamCityDctEdit Frozen = DreamCity::StreetNames::Freeze(Source, Named.City, Named.Built.Layout, Written);
+	if (!TestTrue(FString::Printf(TEXT("it freezes (%s)"), *Frozen.Error), Frozen.Succeeded()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("every street written"), Written, Named.Built.Layout.NamedStreets.Num());
+	const FNamed Again = Rebuilt(Frozen.Text);
+	TestFalse(TEXT("which compiles"), Again.City.HasErrors() || HasErrors(Again.Built.Diagnostics));
+	TestTrue(TEXT("and names its streets as they were"), NamesOf(Named.Built.Layout).OrderIndependentCompareEqual(NamesOf(Again.Built.Layout)));
+	TestTrue(TEXT("each by the stem it keeps"), !Again.Built.Layout.NamedStreets.ContainsByPredicate([](const FDreamCityNamedStreet& Each)
+	{
+		return Each.NameSource != EDreamCityStreetNameSource::Pinned;
+	}));
+	int32 Twice = -1;
+	const FDreamCityDctEdit Refrozen = DreamCity::StreetNames::Freeze(Frozen.Text, Again.City, Again.Built.Layout, Twice);
+	TestTrue(TEXT("frozen again, nothing written"), Refrozen.Succeeded() && Twice == 0 && Refrozen.Text == Frozen.Text);
+
+	// The town frozen without its first street, then laid with it: that street takes a name from those after it if they are
+	// not frozen, and none if they are.
+	FDreamCityLayout Without = Named.Built.Layout;
+	const FDreamCityId First = Without.NamedStreets[0].Id;
+	Without.NamedStreets.RemoveAt(0);
+	TArray<FDreamCityDiagnostic> Ignored;
+	DreamCity::StreetNames::Name(Named.City, Without, Ignored);
+	const TMap<FDreamCityId, FString> Before = NamesOf(Without);
+	int32 Taken = 0;
+	for (const FDreamCityNamedStreet& Street : Named.Built.Layout.NamedStreets)
+	{
+		Taken += Street.Id != First && Before[Street.Id] != Street.Name ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("unfrozen, it takes a name from a street after it (%d)"), Taken), Taken > 0);
+	const FDreamCityDctEdit Kept = DreamCity::StreetNames::Freeze(Source, Named.City, Without, Written);
+	TestTrue(TEXT("frozen without it"), Kept.Succeeded() && Written == Without.NamedStreets.Num());
+	const FNamed Laid = Rebuilt(Kept.Text);
+	TestFalse(TEXT("which compiles"), Laid.City.HasErrors() || HasErrors(Laid.Built.Diagnostics));
+	TSet<FString> Seen;
+	for (const FDreamCityNamedStreet& Street : Laid.Built.Layout.NamedStreets)
+	{
+		if (Street.Id == First)
+		{
+			TestEqual(TEXT("the street laid is named from the table"), Street.NameSource, EDreamCityStreetNameSource::Auto);
+		}
+		else
+		{
+			TestEqual(FString::Printf(TEXT("frozen, %s keeps its name"), *Street.Id.ToString()), Street.Name, Before[Street.Id]);
+		}
+		TestFalse(FString::Printf(TEXT("%s is named as no other (%s)"), *Street.Id.ToString(), *Street.Name), Seen.Contains(Street.Name));
+		Seen.Add(Street.Name);
+	}
 	return true;
 }
 

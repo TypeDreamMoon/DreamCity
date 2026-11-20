@@ -109,6 +109,41 @@ namespace DreamCity::StreetNames
 		return Out;
 	}
 
+	FDreamCityDctEdit Freeze(const FStringView Source, const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout, int32& OutWritten)
+	{
+		OutWritten = 0;
+		TSet<FDreamCityId> Pinned;
+		for (const FDreamCityStreetPin& Pin : City.Definition.StreetPins)
+		{
+			Pinned.Add(Pin.Street);
+		}
+		FDreamCityDctEdit Out;
+		Out.Text = FString(Source);
+		for (const FDreamCityNamedStreet& Street : Layout.NamedStreets)
+		{
+			if (Street.NameSource != EDreamCityStreetNameSource::Auto || Street.Stem == INDEX_NONE || Pinned.Contains(Street.Id))
+			{
+				continue;
+			}
+			const FDreamCityGrammarIR* Table = City.Grammars.Find(Street.Table);
+			if (!Table || !Table->bNames || !Table->Names.Stems.IsValidIndex(Street.Stem))
+			{
+				continue;
+			}
+			const FDreamCityDctEdit Edit = DreamCity::Dct::SetStreetName(Out.Text, Street.Id, FStringView(), Table->Names.Stems[Street.Stem]);
+			if (!Edit.Succeeded())
+			{
+				Out.Error = Edit.Error;
+				Out.Text = FString(Source);
+				OutWritten = 0;
+				return Out;
+			}
+			Out.Text = Edit.Text;
+			++OutWritten;
+		}
+		return Out;
+	}
+
 	void Name(const FDreamCityCompiledCity& City, FDreamCityLayout& Layout, TArray<FDreamCityDiagnostic>& OutDiagnostics)
 	{
 		using namespace DreamCityStreetNamesPrivate;
