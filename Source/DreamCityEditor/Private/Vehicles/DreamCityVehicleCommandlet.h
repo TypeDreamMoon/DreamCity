@@ -12,12 +12,14 @@
  *
  *   UnrealEditor-Cmd <project> -run=DreamCityVehicle (-Fbx=<file> -Folder=/Game/<folder> | -Mesh=/Game/<folder>/SK_Veh_<Name>)
  *       [-Check] [-Mass=<kg>] [-FarTriangles=4000] [-Drive=Rear|Front|All] [-Nanite] [-Role=Car|Bus|Tram]
- *       [-Class=Compact|Car|Van|Truck|Bus]
+ *       [-Class=Compact|Car|Van|Truck|Bus] [-Livery[=<texture>]]
  *
  * Fbx: imported into Folder as the project imports an FBX, but for a physics asset of its own; Mesh: a skeletal mesh already
- * imported. Its Paint and Lamps slots are given the traffic's masters, unless they have them already; beside it are made
- * PA_Veh_<Name>, a CVW_Veh_<Name>_<axle> wheel class an axle, BP_Veh_<Name> and SM_Veh_<Name>, and the line a traffic's
- * Vehicles takes for it is printed. Mass unless given is its kind's, said by Class -- 12000 kg a truck's and a bus's, 1500 kg
+ * imported. Its Paint slot is given MI_Veh_<Name>_Paint, an instance of the traffic's paint master in the colour its own
+ * material has as its FBX brought it; its Lamps and Glass slots the traffic's masters, unless they have them already; beside
+ * it are made PA_Veh_<Name>, a CVW_Veh_<Name>_<axle> wheel class an axle, BP_Veh_<Name> and SM_Veh_<Name>, and the line a
+ * traffic's Vehicles takes for it is printed: Paint=Livery in it with Livery, and with a texture given the picture laid over
+ * its paint by its alpha -- a texture there is not, and nothing is done. Mass unless given is its kind's, said by Class -- 12000 kg a truck's and a bus's, 1500 kg
  * any other's -- or else its size's, 1500 kg a car's and 12000 kg a bus's (longer than 9 m), and so is its role: only a Bus,
  * or a vehicle of a bus's length and no kind said, runs a city's bus lines. Class: its size checked against its kind's as
  * well, only told where it is out of it. Check: says what is not made as the standard says, and writes nothing. Run again,

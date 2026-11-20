@@ -116,8 +116,10 @@ namespace DreamCity::KitMeshes
 	UMaterialFunction* CreateVehicleFunction(UObject* Outer, FName Name);
 
 	/** A vehicle's paint, Vehicle's Paint, Metallic and Roughness under the weather (Weather: wet as it faces the sky, snow on
-	 *  what faces up) and a clear coat (ClearCoat, ClearCoatRoughness), its livery BodyColour, BodyMetallic and BodyRoughness:
-	 *  the master of a vehicle's Paint slot (DreamCity::Traffic::VehiclePaintMasterPath). */
+	 *  what faces up) and a clear coat (ClearCoat, ClearCoatRoughness), its own colour BodyColour, BodyMetallic and
+	 *  BodyRoughness; with the static switch Livery on, its livery's picture LiveryTexture over the paint by its alpha, under
+	 *  the weather with it (DreamCity::Traffic::LiveryName, LiveryTextureName). The master of a vehicle's Paint slot
+	 *  (DreamCity::Traffic::VehiclePaintMasterPath). */
 	UMaterial* CreateVehiclePaintMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
 
 	/** Every lamp of a vehicle, told apart by its vertex colour: its lens's colour, LampColour for a clear one, and its glow, each

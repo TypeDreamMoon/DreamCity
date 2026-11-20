@@ -17,7 +17,10 @@
 #include "InterchangeManager.h"
 #include "InterchangeProjectSettings.h"
 #include "InterchangeSourceData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Texture.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInterface.h"
 #include "DreamCityLog.h"
 #include "Engine/Blueprint.h"
@@ -165,19 +168,23 @@ namespace DreamCityVehicleImportPrivate
 		return Legacy;
 	}
 
+	UMaterial* MasterAt(const TCHAR* Path)
+	{
+		return LoadObject<UMaterial>(nullptr, *(FString(Path) + TEXT(".") + FPackageName::GetShortName(Path)));
+	}
+
 	/**
-	 * The traffic's masters on a vehicle's Paint, Lamps and Glass slots, unless a slot has one of them, or an instance of it,
-	 * already. Every other slot keeps its own -- Interior among them, single-sided as it was made: the dark face inside the
-	 * windows it draws hides the far side's outside, seen through them.
+	 * The traffic's masters on a vehicle's Lamps and Glass slots, unless a slot has one of them, or an instance of it, already;
+	 * its Paint slot has its own instance (MakePaint). Every other slot keeps its own -- Interior among them, single-sided as
+	 * it was made: the dark face inside the windows it draws hides the far side's outside, seen through them.
 	 */
 	void Masters(USkeletalMesh& Mesh, TArray<FString>& Lines)
 	{
-		const TPair<FName, const TCHAR*> Slots[] = { { TEXT("Paint"), DreamCity::Traffic::VehiclePaintMasterPath }, { TEXT("Lamps"), DreamCity::Traffic::VehicleLampsMasterPath },
-			{ TEXT("Glass"), DreamCity::Traffic::VehicleGlassMasterPath } };
+		const TPair<FName, const TCHAR*> Slots[] = { { TEXT("Lamps"), DreamCity::Traffic::VehicleLampsMasterPath }, { TEXT("Glass"), DreamCity::Traffic::VehicleGlassMasterPath } };
 		bool bChanged = false;
 		for (const TPair<FName, const TCHAR*>& Slot : Slots)
 		{
-			UMaterial* Master = LoadObject<UMaterial>(nullptr, *(FString(Slot.Value) + TEXT(".") + FPackageName::GetShortName(Slot.Value)));
+			UMaterial* Master = MasterAt(Slot.Value);
 			for (FSkeletalMaterial& Material : Mesh.GetMaterials())
 			{
 				if (Material.MaterialSlotName != Slot.Key || !Master)
@@ -199,6 +206,48 @@ namespace DreamCityVehicleImportPrivate
 			Mesh.PostEditChange();
 			Mesh.MarkPackageDirty();
 		}
+	}
+
+	/** An instance of Master named Name beside Mesh: the one there, or one made; its parameters cleared, to be set as the tool
+	 *  is told, the same each time it is run. */
+	UMaterialInstanceConstant* InstanceBeside(const USkeletalMesh& Mesh, const FString& Name, UMaterial& Master)
+	{
+		UPackage* Package = PackageBeside(Mesh, Name);
+		UMaterialInstanceConstant* Instance = FindObject<UMaterialInstanceConstant>(Package, *Name);
+		if (!Instance)
+		{
+			Instance = NewObject<UMaterialInstanceConstant>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+			FAssetRegistryModule::AssetCreated(Instance);
+		}
+		Instance->PreEditChange(nullptr);
+		Instance->SetParentEditorOnly(&Master);
+		Instance->ClearParameterValuesEditorOnly();
+		return Instance;
+	}
+
+	/**
+	 * The colour of the vehicle's own material for Slot, as its FBX brought it, linear: the slot's material, unless it is of
+	 * Master -- the tool gave it -- else the one beside the mesh named as the slot is, which an import leaves there; its
+	 * DiffuseColor, as Interchange brings an FBX's, else its BaseColor. False where neither has either; From, the material
+	 * read, or none.
+	 */
+	bool OwnColour(const USkeletalMesh& Mesh, const FSkeletalMaterial& Slot, const UMaterial& Master, FLinearColor& Out, const UMaterialInterface*& From)
+	{
+		From = Slot.MaterialInterface && Slot.MaterialInterface->GetBaseMaterial() != &Master ? Slot.MaterialInterface.Get() : nullptr;
+		if (!From)
+		{
+			const FString Name = Slot.MaterialSlotName.ToString();
+			const FString Path = FPackageName::GetLongPackagePath(Mesh.GetOutermost()->GetName()) / Name;
+			From = LoadObject<UMaterialInterface>(nullptr, *(Path + TEXT(".") + Name), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		}
+		for (const TCHAR* Parameter : { TEXT("DiffuseColor"), TEXT("BaseColor") })
+		{
+			if (From && From->GetVectorParameterValue(FHashedMaterialParameterInfo(Parameter), Out))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Low and high, inclusive. */
@@ -834,12 +883,58 @@ namespace DreamCity::Vehicles
 		return bSaved;
 	}
 
-	FString KindOf(UStaticMesh* Far, UClass* Actor, const EDreamCityVehicleRole Role)
+	UMaterialInstanceConstant* MakePaint(USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FString>& Lines, TArray<FDreamCityDiagnostic>& Diagnostics)
+	{
+		namespace Traffic = DreamCity::Traffic;
+		UMaterial* Master = MasterAt(Traffic::VehiclePaintMasterPath);
+		FSkeletalMaterial* Slot = Mesh.GetMaterials().FindByPredicate([](const FSkeletalMaterial& Each) { return Each.MaterialSlotName == TEXT("Paint"); });
+		if (!Master || !Slot)
+		{
+			return nullptr;
+		}
+		FLinearColor Colour;
+		const UMaterialInterface* From = nullptr;
+		const bool bOwn = OwnColour(Mesh, *Slot, *Master, Colour, From);
+		UMaterialInstanceConstant* Paint = InstanceBeside(Mesh, TEXT("MI_Veh_") + Shape.Name + TEXT("_Paint"), *Master);
+		FString Said = FString::Printf(TEXT("Paint slot: given %s"), *Paint->GetName());
+		if (bOwn)
+		{
+			Paint->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(Traffic::BodyColourName), Colour);
+			Said += FString::Printf(TEXT(", its own colour (%.3f, %.3f, %.3f) from %s"), Colour.R, Colour.G, Colour.B, *From->GetName());
+		}
+		else
+		{
+			Said += TEXT(", the master's grey");
+			AddDiagnostic(Diagnostics, Codes::NoOwnColour, EDreamCityDiagnosticSeverity::Warning, From
+				? FString::Printf(TEXT("its Paint slot's own material %s has no DiffuseColor or BaseColor to read its colour from: it is drawn in the master's grey"), *From->GetName())
+				: FString(TEXT("there is no material of its own for its Paint slot, on the slot or named Paint beside it, to read its colour from: it is drawn in the master's grey")), &Mesh);
+		}
+		// Set on or off each time, as the tool is told, not left to the instance's clearing.
+		Paint->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(Traffic::LiveryName), Options.LiveryTexture != nullptr);
+		if (Options.LiveryTexture)
+		{
+			Paint->SetTextureParameterValueEditorOnly(FMaterialParameterInfo(Traffic::LiveryTextureName), Options.LiveryTexture);
+			Said += FString::Printf(TEXT(", its livery %s"), *Options.LiveryTexture->GetName());
+		}
+		Paint->PostEditChange();
+		Paint->MarkPackageDirty();
+		Lines.Add(Said);
+		if (Slot->MaterialInterface != Paint)
+		{
+			Slot->MaterialInterface = Paint;
+			Mesh.PostEditChange();
+			Mesh.MarkPackageDirty();
+		}
+		return Paint;
+	}
+
+	FString KindOf(UStaticMesh* Far, UClass* Actor, const EDreamCityVehicleRole Role, const bool bLivery)
 	{
 		FDreamCityVehicleType Kind;
 		Kind.Mesh = Far;
 		Kind.Actor = Actor;
 		Kind.Role = Role;
+		Kind.Paint = bLivery ? EDreamCityVehiclePaintRule::Livery : EDreamCityVehiclePaintRule::Auto;
 		const FDreamCityVehicleType Defaults;
 		FString Text;
 		FDreamCityVehicleType::StaticStruct()->ExportText(Text, &Kind, &Defaults, nullptr, PPF_None, nullptr);
@@ -881,6 +976,7 @@ namespace DreamCity::Vehicles
 			Parts.Add(Part.Bone.ToString());
 		}
 		Out.Lines.Add(FString::Printf(TEXT("its body %d boxes; its parts that come loose: %s"), Shape.Body.Num(), Parts.Num() ? *FString::Join(Parts, TEXT(", ")) : TEXT("none")));
+		Out.Paint = MakePaint(Mesh, Shape, Options, Out.Lines, Diagnostics);
 		Masters(Mesh, Out.Lines);
 
 		Out.Physics = MakePhysics(Mesh, Shape, Mass);
@@ -894,8 +990,9 @@ namespace DreamCity::Vehicles
 				Out.Lines.Add(FString::Printf(TEXT("Glass slot far off: given %s"), *Slot.MaterialInterface->GetName()));
 			}
 		}
-		Out.Kind = KindOf(Out.Far, Out.Vehicle ? Out.Vehicle->GeneratedClass.Get() : nullptr, Role);
+		Out.Kind = KindOf(Out.Far, Out.Vehicle ? Out.Vehicle->GeneratedClass.Get() : nullptr, Role, Options.bLivery);
 		Out.Assets.Add(&Mesh);
+		Out.Assets.Add(Out.Paint);
 		Out.Assets.Add(Out.Physics);
 		for (UBlueprint* Wheel : Out.Wheels)
 		{

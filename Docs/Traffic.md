@@ -333,8 +333,11 @@ light's colour times how brightly it shines, and `LampBaseColor`, its lens unlit
 
 `DreamCity::Traffic::LampGlow` and `LampLens` give the same in code. Its masters: `M_DreamCityVehiclePaint`,
 the paint under the weather -- wet, darker and smoother as it faces the sky, snow on the roof and bonnet (Environment.md, The
-weather it is drawn in) -- and a clear coat (`ClearCoat`, `ClearCoatRoughness`), the livery its `BodyColour`, `BodyMetallic` and
-`BodyRoughness` for a kind's own instance to set; `M_DreamCityVehicleLamps`, every lamp of a vehicle in one material, its
+weather it is drawn in) -- and a clear coat (`ClearCoat`, `ClearCoatRoughness`), its own colour `BodyColour`, `BodyMetallic`
+and `BodyRoughness` for a vehicle's own instance to set; with its static switch `Livery` on, its livery's picture,
+`LiveryTexture`, is laid over the paint by `Paint`'s first texture coordinates, as much of it as its alpha says -- over its own
+colour or the palette's, whichever it is painted in -- and is wet and under snow with it, its metallic and roughness the
+paint's; off, as it is unless an instance says, nothing is read. `M_DreamCityVehicleLamps`, every lamp of a vehicle in one material, its
 `LampColour` and intensities parameters of the same names, its lenses under the weather as the paint is and their light as
 it is; and the glass, near and far. `M_DreamCityVehicleGlass`, a vehicle's windows near by, is a thin pane, thin
 translucent and lit forward at its surface: reflecting as glass does, `GlassRoughness` 0.05; the light through it
@@ -369,7 +372,8 @@ its glass would glow as a lit window by night, speckled with grime.
   does not name is said. Each vertex is weighted to one bone, 1, and a part's never shared with the body: wrecked, it comes
   off whole, a shell closed on every side, and the body under it closed too.
 - Its material slots, named exactly, each there only if it is needed: `Paint`, the painted body and its panels, unwrapped
-  in its first texture coordinates without overlaps; `Trim`, the trim, black plastic, grilles and mirrors' shells; `Glass`,
+  in its first texture coordinates without overlaps, a livery's picture laid on them so, its material's colour the body's
+  own; `Trim`, the trim, black plastic, grilles and mirrors' shells; `Glass`,
   the windows, a single face each, facing out -- each face drawn lets about a quarter of the light through; `Lamps`, every
   lamp's lens; `Interior`, what is seen inside, single-sided: the dark face inside the windows is drawn with it, to hide
   the far side's outside seen through them, and the tool leaves it as it is; `Wheels`, the tyres and wheels, on the wheels'
@@ -408,16 +412,18 @@ What the traffic needs of a vehicle made so, the `DreamCityVehicle` commandlet m
 ```text
 UnrealEditor-Cmd <project> -run=DreamCityVehicle (-Fbx=<file> -Folder=/Game/<folder> | -Mesh=/Game/<folder>/SK_Veh_<Name>)
     [-Check] [-Mass=<kg>] [-FarTriangles=4000] [-Drive=Rear|Front|All] [-Nanite] [-Role=Car|Bus|Tram]
-    [-Class=Compact|Car|Van|Truck|Bus]
+    [-Class=Compact|Car|Van|Truck|Bus] [-Livery[=<texture>]]
 ```
 
 `-Fbx` imports the file into `-Folder` as the project imports an FBX, but for the physics asset an import makes: the tool
 makes its own. It reads the mesh and checks it is made as Making a vehicle says -- what it cannot work without is an error,
-and it makes nothing; the rest are warnings (Codes, below) -- gives its `Paint`, `Lamps` and `Glass` slots the traffic's
-masters, unless they have them or instances of them, its other slots keeping their own, and makes beside it:
+and it makes nothing; the rest are warnings (Codes, below) -- gives its `Paint` slot an instance of the paint master of its
+own, its `Lamps` and `Glass` slots the traffic's masters, unless they have them or instances of them, its other slots keeping
+their own, and makes beside it:
 
 | | |
 | --- | --- |
+| `MI_Veh_<Name>_Paint` | its `Paint` slot's, near and far: `M_DreamCityVehiclePaint`, its `BodyColour` the colour the vehicle's own material has as its FBX brought it -- the slot's, unless the tool gave it, else the one the import left beside the mesh named `Paint`; its `DiffuseColor`, as Interchange brings an FBX's, else its `BaseColor` -- and where it has none, the master's grey, said (DCV1059); its metallic and roughness the master's, 0 and 0.4. With `-Livery=<texture>`, `Livery` on and the texture its `LiveryTexture`; a texture there is not is said, and nothing is done |
 | `PA_Veh_<Name>` | the mesh's physics asset, and the vehicle's `Panels` where it has parts. A body for `body` of two boxes -- from its wheels' middles up to its windows' foot, the lowest of its `Glass` on `body`, and from there up; one where it has no glass -- and a box a part, over its vertices; no body for a wheel, which the vehicle's movement turns. Each part is held to the body at its hinge, where its bone is, moving with it: a door turning away from the vehicle about Z as far as 70° -- a side door outward, a back door back -- the hood and the trunk lid upward about Y as far as 60° and 80°, a bumper not at all. None of its bodies collides with another. The body has 85% of its mass, the parts the rest by their boxes' volumes |
 | `CVW_Veh_<Name>_Front`, `_Rear` | a wheel class an axle (`_Axle<n>` past two), its radius and width measured from its wheels' vertices of the `Wheels` slot: the front axle's steering as far as 35°, the others' braked by hand, those `-Drive` says driven; each wheel's spring, its preload and its brakes as a car's wheel's for the load it carries -- a 12000 kg lorry's on six wheels five times and a third as stiff and strong -- so that a heavy vehicle stands as high on its wheels as a car and stops as soon |
 | `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles, halfway along that; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
@@ -427,8 +433,8 @@ Its mass, unless given, is its kind's, with `-Class` -- a truck's and a bus's 12
 size's: a vehicle longer than 9 m a bus's, any other a car's; so is its role, unless `-Role`: a `Bus` runs the city's bus
 lines, every other kind is a car, and a lorry longer than 9 m said to be a `Truck` is no bus. Last, it says its kind as a
 traffic's `Vehicles` takes it, a line to paste into the array: its `Mesh`
-the far mesh, its `Actor` the Blueprint, its `Role` where it is not a car's -- no `Look`: drawn in the traffic's masters,
-the far mesh reads the look, and `Auto` gives it. It changes no level and no traffic. Run again,
+the far mesh, its `Actor` the Blueprint, its `Role` where it is not a car's, `Paint=Livery` with `-Livery`, with a texture
+or none -- no `Look`: drawn in the traffic's masters, the far mesh reads the look, and `Auto` gives it. It changes no level and no traffic. Run again,
 it makes the same assets over. `-Check` checks alone, and writes nothing.
 
 Its size is checked for what a mistaken unit or scale does, not for what kind of vehicle it is, which is the design's to
@@ -447,7 +453,9 @@ other units -- the warning says which would make it one, and its size so (made i
 
 `DreamCity.Editor.Vehicles.*` makes the test car so: its physics asset as the test car's script shapes it, each part held at
 its hinge; its wheels as large as the script makes them and its Blueprint on them; its glass the near glass and its far
-mesh's the far glass, its other slots its own; its far mesh whole and cut to fewer triangles than it has, its slots and
+mesh's the far glass, its other slots its own; its paint its own instance, near and far, in the colour its FBX brought --
+Blender's own grey, the script giving its colours in the viewport alone -- the same made again, a picture laid over it and
+its kind in its livery where told, and a slot with no colour to read said and grey; its far mesh whole and cut to fewer triangles than it has, its slots and
 every lamp kept; the Blueprint driven along a way by the traffic's driver and wrecked
 into a wall, coming apart; every body and joint of its physics asset as recorded. The test van so: its doors at its back
 opening back from it, backed into a wall, a door at its back loose and its front held. And the car made wrongly, told what
@@ -467,6 +475,7 @@ a 9.1 m truck told nothing, each told against a kind it is not.
 | | | DCV1056 | the far mesh more triangles than asked: its lamps alone more, or no further cut (warning) |
 | | | DCV1057 | a wheel not of a road vehicle's radius, 20 to 70 cm (warning) |
 | | | DCV1058 | its axles' span not 0.45 to 0.80 of its length (warning) |
+| | | DCV1059 | no colour of its own to read for its `Paint` slot, drawn in the master's grey (warning) |
 | | | DCV1090 | not of the size of the kind `-Class` says (told only) |
 
 ## The lamps

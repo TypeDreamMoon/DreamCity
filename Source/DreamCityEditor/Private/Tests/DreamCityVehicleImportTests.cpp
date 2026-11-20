@@ -4,7 +4,7 @@
 // Tests/Vehicles as the project imports an FBX but for a physics asset of its own (DreamCity::Vehicles; Traffic.md, From a
 // vehicle's mesh): its physics asset, its body in two boxes and a box a part, each part held to the body at its hinge and
 // opening as it would; a wheel class an axle, as large as its wheels, the front's steering; a Chaos vehicle Blueprint on
-// them; a far mesh of its slots, cut to as few triangles as asked but every lamp; the car driven along a way and wrecked into
+// them; its paint an instance of its own in the colour its FBX brought, a livery's picture over it where told; a far mesh of its slots, cut to as few triangles as asked but every lamp; the car driven along a way and wrecked into
 // a wall, coming apart, its front bumper and its hood loose; every body and joint of its physics asset as recorded. The test
 // van the same script makes: its doors at its back, hinged at their outer edges, opening back and coming loose when it backs
 // into a wall, its front held. And a car made wrongly on purpose, told each thing wrong, nothing made of it; and the size
@@ -25,7 +25,9 @@
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "Interfaces/IPluginManager.h"
+#include "Engine/Texture.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/Paths.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -429,6 +431,98 @@ bool FDreamCityVehicleToolBlueprintTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("told its Glass slot was given the near glass"), Car.Made.Lines.Contains(TEXT("Glass slot: given M_DreamCityVehicleGlass")));
 	TestTrue(FString::Printf(TEXT("its kind, to paste: %s"), *Car.Made.Kind), Car.Made.Far && Car.Made.Kind.Contains(Car.Made.Far->GetPathName())
 		&& Car.Made.Kind.Contains(Blueprint->GeneratedClass->GetPathName()) && !Car.Made.Kind.Contains(TEXT("Role=")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolPaintTest, "DreamCity.Editor.Vehicles.ATestCarsPaintIsItsOwnColourAndItsLiveryWhereGiven",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleToolPaintTest::RunTest(const FString& Parameters)
+{
+	namespace Traffic = DreamCity::Traffic;
+	FCar Car = MakeCar(*this, TEXT("SK_Veh_TestCar.fbx"), TEXT("/Temp/DreamCityVehicleTool/Paint"));
+	const UMaterial* Master = LoadObject<UMaterial>(nullptr, *(FString(Traffic::VehiclePaintMasterPath) + TEXT(".M_DreamCityVehiclePaint")));
+	UMaterialInstanceConstant* Paint = Car.Made.Paint;
+	if (!Car.Mesh || !TestTrue(TEXT("made"), Car.bMade) || !TestNotNull(TEXT("the paint master"), Master) || !TestNotNull(TEXT("its paint"), Paint))
+	{
+		return false;
+	}
+	const auto SlotOf = [](const USkeletalMesh& Mesh) -> UMaterialInterface*
+	{
+		const FSkeletalMaterial* Slot = Mesh.GetMaterials().FindByPredicate([](const FSkeletalMaterial& Each) { return Each.MaterialSlotName == TEXT("Paint"); });
+		return Slot ? Slot->MaterialInterface.Get() : nullptr;
+	};
+	const auto FarSlotOf = [](const UStaticMesh* Far) -> UMaterialInterface*
+	{
+		const FStaticMaterial* Slot = Far ? Far->GetStaticMaterials().FindByPredicate([](const FStaticMaterial& Each) { return Each.MaterialSlotName == TEXT("Paint"); }) : nullptr;
+		return Slot ? Slot->MaterialInterface.Get() : nullptr;
+	};
+	const auto ColourOf = [](const UMaterialInstanceConstant& Instance)
+	{
+		FLinearColor Colour(FLinearColor::Black);
+		Instance.GetVectorParameterValue(FHashedMaterialParameterInfo(Traffic::BodyColourName), Colour);
+		return Colour;
+	};
+	const auto LiveryOf = [](const UMaterialInstanceConstant& Instance, UTexture*& OutPicture)
+	{
+		bool bOn = false;
+		FGuid Id;
+		Instance.GetStaticSwitchParameterValue(FHashedMaterialParameterInfo(Traffic::LiveryName), bOn, Id);
+		OutPicture = nullptr;
+		Instance.GetTextureParameterValue(FHashedMaterialParameterInfo(Traffic::LiveryTextureName), OutPicture);
+		return bOn;
+	};
+
+	// Its Paint slot an instance of the paint master of its own, near and far, in the colour its Paint material has as the
+	// FBX brought it -- Blender's own grey, 0.8, the test car's script giving its materials their colours in the viewport
+	// alone, not the master's 0.5; no livery over it, and its kind left to be painted as Auto says.
+	const FLinearColor Made(0.8f, 0.8f, 0.8f);
+	TestTrue(FString::Printf(TEXT("MI_Veh_TestCar_Paint, of the paint master: %s"), *Paint->GetPathName()), Paint->GetName() == TEXT("MI_Veh_TestCar_Paint")
+		&& Paint->Parent == Master && Paint->GetPathName().StartsWith(TEXT("/Temp/DreamCityVehicleTool/Paint/")));
+	TestTrue(TEXT("on its Paint slot, near and far"), SlotOf(*Car.Mesh) == Paint && FarSlotOf(Car.Made.Far) == Paint);
+	TestTrue(FString::Printf(TEXT("its own colour, as made: %s"), *ColourOf(*Paint).ToString()), ColourOf(*Paint).Equals(Made, 0.005f));
+	UTexture* Picture = nullptr;
+	TestFalse(TEXT("no livery over it"), LiveryOf(*Paint, Picture));
+	TestFalse(FString::Printf(TEXT("its kind painted as Auto says: %s"), *Car.Made.Kind), Car.Made.Kind.Contains(TEXT("Paint=")));
+	TestFalse(TEXT("its colour found"), Has(Car.Diagnostics, Codes::NoOwnColour, EDreamCityDiagnosticSeverity::Warning));
+	TestTrue(TEXT("told so"), Car.Made.Lines.Contains(TEXT("Paint slot: given MI_Veh_TestCar_Paint, its own colour (0.800, 0.800, 0.800) from Paint")));
+
+	// Made again, as -Mesh makes it, in its livery and a picture laid over it: the same instance, its colour as it was -- read
+	// from the Paint material the import left beside it -- the picture on, and its kind in its livery.
+	UTexture* Given = LoadObject<UTexture>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+	FOptions Livery;
+	Livery.bSave = false;
+	Livery.bLivery = true;
+	Livery.LiveryTexture = Given;
+	FMade Again;
+	TArray<FDreamCityDiagnostic> Told;
+	TestTrue(TEXT("made again"), Given && Make(*Car.Mesh, Livery, Again, Told));
+	TestTrue(TEXT("the same instance on its slot, near and far"), Again.Paint == Paint && SlotOf(*Car.Mesh) == Paint && FarSlotOf(Again.Far) == Paint);
+	TestTrue(FString::Printf(TEXT("its colour as it was: %s"), *ColourOf(*Paint).ToString()), ColourOf(*Paint).Equals(Made, 0.005f));
+	TestTrue(TEXT("the picture over it"), LiveryOf(*Paint, Picture) && Picture == Given);
+	TestTrue(FString::Printf(TEXT("its kind in its livery: %s"), *Again.Kind), Again.Kind.Contains(TEXT("Paint=Livery")));
+	TestTrue(TEXT("told its livery"), Again.Lines.ContainsByPredicate([](const FString& Line) { return Line.StartsWith(TEXT("Paint slot: given MI_Veh_TestCar_Paint")) && Line.EndsWith(TEXT(", its livery Black")); }));
+
+	// Made again as it was first: no picture, as it is told each time.
+	FOptions Plain;
+	Plain.bSave = false;
+	TestTrue(TEXT("made as first"), Make(*Car.Mesh, Plain, Again, Told));
+	TestFalse(TEXT("no picture over it again"), LiveryOf(*Paint, Picture));
+	TestTrue(FString::Printf(TEXT("its picture the master's again: %s"), Picture ? *Picture->GetName() : TEXT("none")), Picture != Given);
+
+	// Its Paint slot given a material with no colour to read: told so, and drawn in the master's grey.
+	UMaterialInterface* Bare = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/DefaultMaterial.DefaultMaterial"));
+	for (FSkeletalMaterial& Slot : Car.Mesh->GetMaterials())
+	{
+		if (Slot.MaterialSlotName == TEXT("Paint"))
+		{
+			Slot.MaterialInterface = Bare;
+		}
+	}
+	Told.Reset();
+	TestTrue(TEXT("made with no colour of its own"), Bare && Make(*Car.Mesh, Plain, Again, Told));
+	TestTrue(FString::Printf(TEXT("told it has none:%s"), *Said(Told)), Has(Told, Codes::NoOwnColour, EDreamCityDiagnosticSeverity::Warning, TEXT("DefaultMaterial")));
+	TestTrue(FString::Printf(TEXT("the master's grey: %s"), *ColourOf(*Paint).ToString()), SlotOf(*Car.Mesh) == Paint && ColourOf(*Paint).Equals(FLinearColor(0.5f, 0.5f, 0.5f), 0.001f));
 	return true;
 }
 

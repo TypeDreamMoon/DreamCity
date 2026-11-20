@@ -31,10 +31,12 @@
 #include "Materials/MaterialExpressionStaticBool.h"
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionStaticSwitch.h"
+#include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionSubtract.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
@@ -3175,13 +3177,30 @@ namespace DreamCity::KitMeshes
 		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
 		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
 		Material->SetShadingModel(MSM_ClearCoat);
-		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, TEXT("BodyColour"), FLinearColor(0.5f, 0.5f, 0.5f)), FString(), Call, TEXT("BodyColour"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, DreamCity::Traffic::BodyColourName, FLinearColor(0.5f, 0.5f, 0.5f)), FString(), Call, TEXT("BodyColour"));
 		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, TEXT("BodyMetallic"), 0.0f), FString(), Call, TEXT("BodyMetallic"));
 		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, TEXT("BodyRoughness"), 0.4f), FString(), Call, TEXT("BodyRoughness"));
-		// Under the weather (CreateWeatherFunction): wet, darker and smoother as it faces the sky; snow on its roof and bonnet.
-		// The clear coat over it stays as it is.
+		// Its livery's picture over the paint, whichever it is -- its own colour or the palette's -- where an instance switches
+		// Livery on: LiveryTexture by its first texture coordinates, as much of it as its alpha says. Off, nothing is read.
+		UMaterialExpressionStaticSwitchParameter* Livery = CastChecked<UMaterialExpressionStaticSwitchParameter>(
+			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionStaticSwitchParameter::StaticClass()));
+		Livery->ParameterName = DreamCity::Traffic::LiveryName;
+		Livery->DefaultValue = false;
+		UMaterialExpressionTextureSampleParameter2D* Picture = CastChecked<UMaterialExpressionTextureSampleParameter2D>(
+			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionTextureSampleParameter2D::StaticClass()));
+		Picture->ParameterName = DreamCity::Traffic::LiveryTextureName;
+		Picture->SamplerType = SAMPLERTYPE_Color;
+		Picture->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		UMaterialExpression* Over = UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionLinearInterpolate::StaticClass());
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Paint"), Over, TEXT("A"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Picture, TEXT("RGB"), Over, TEXT("B"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Picture, TEXT("A"), Over, TEXT("Alpha"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Over, FString(), Livery, TEXT("True"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Paint"), Livery, TEXT("False"));
+		// Under the weather (CreateWeatherFunction): wet, darker and smoother as it faces the sky; snow on its roof and bonnet --
+		// the livery with it. The clear coat over it stays as it is.
 		UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
-		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Paint"), Weathering, TEXT("BaseColor"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Livery, FString(), Weathering, TEXT("BaseColor"));
 		UMaterialEditingLibrary::ConnectMaterialExpressions(Call, TEXT("Roughness"), Weathering, TEXT("Roughness"));
 		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("Metallic"), MP_Metallic);

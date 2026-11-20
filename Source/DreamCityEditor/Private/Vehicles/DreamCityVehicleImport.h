@@ -7,10 +7,12 @@
 #include "DreamCityTrafficComponent.h"
 
 class UBlueprint;
+class UMaterialInstanceConstant;
 class UObject;
 class UPhysicsAsset;
 class USkeletalMesh;
 class UStaticMesh;
+class UTexture;
 
 /**
  * What a vehicle made as DreamCity's are made (Traffic.md, Making a vehicle; the vehicle standard) needs to be driven by the
@@ -62,7 +64,14 @@ namespace DreamCity::Vehicles
 		 *  its kind's unless said (KindOfSize). */
 		TOptional<EVehicleClass> Class;
 
-		/** Whether what is made, and the mesh given its physics asset and its masters, are saved. */
+		/** Its kind in its own livery, not painted from a palette: Paint=Livery in the line said for a traffic's Vehicles. */
+		bool bLivery = false;
+
+		/** The picture its livery lays over its paint, by its first texture coordinates and as much as its alpha says: its
+		 *  Paint slot's instance has Livery switched on, and this its LiveryTexture. None for no picture. */
+		UTexture* LiveryTexture = nullptr;
+
+		/** Whether what is made, and the mesh given its physics asset and its materials, are saved. */
 		bool bSave = true;
 	};
 
@@ -122,6 +131,8 @@ namespace DreamCity::Vehicles
 	/** What the tool made, and what it says of it. */
 	struct FMade
 	{
+		/** MI_Veh_<Name>_Paint, its Paint slot's: the traffic's paint master, its own colour as its FBX brought it. */
+		UMaterialInstanceConstant* Paint = nullptr;
 		UPhysicsAsset* Physics = nullptr;
 		/** A wheel class for each axle, the front's first. */
 		TArray<UBlueprint*> Wheels;
@@ -153,6 +164,7 @@ namespace DreamCity::Vehicles
 		inline const TCHAR* const FarOverBudget = TEXT("DCV1056");
 		inline const TCHAR* const OddWheel = TEXT("DCV1057");
 		inline const TCHAR* const OddWheelBase = TEXT("DCV1058");
+		inline const TCHAR* const NoOwnColour = TEXT("DCV1059");
 		inline const TCHAR* const NotItsClass = TEXT("DCV1090");
 	}
 
@@ -207,8 +219,16 @@ namespace DreamCity::Vehicles
 	/** SM_Veh_<Name>: Mesh as it was made, its slots, coordinates and colours as they are, cut to FarTriangles but its lamps. */
 	UStaticMesh* MakeFar(const USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FDreamCityDiagnostic>& Diagnostics);
 
-	/** The kind of vehicle as text a traffic's Vehicles takes, pasted. */
-	FString KindOf(UStaticMesh* Far, UClass* Actor, EDreamCityVehicleRole Role);
+	/**
+	 * MI_Veh_<Name>_Paint on Mesh's Paint slot: an instance of the traffic's paint master, its BodyColour the colour the
+	 * vehicle's own material has as its FBX brought it -- the slot's, unless the tool gave it, else the one beside the mesh named
+	 * Paint, its DiffuseColor or else its BaseColor -- the master's grey where it has none (DCV1059); Options' LiveryTexture
+	 * laid over it where given. Made over each time, as Options say; none where Mesh has no Paint slot.
+	 */
+	UMaterialInstanceConstant* MakePaint(USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FString>& Lines, TArray<FDreamCityDiagnostic>& Diagnostics);
+
+	/** The kind of vehicle as text a traffic's Vehicles takes, pasted: Paint=Livery where bLivery. */
+	FString KindOf(UStaticMesh* Far, UClass* Actor, EDreamCityVehicleRole Role, bool bLivery);
 
 	/** The asset named Name in the folder Mesh is in: its package, made where there is none. */
 	UPackage* PackageBeside(const USkeletalMesh& Mesh, const FString& Name);

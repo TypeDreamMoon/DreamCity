@@ -2,8 +2,8 @@
 
 // The vehicles' material function and masters, and the test car made in Blender as Traffic.md says vehicles are made. The
 // function takes what a vehicle's materials give it and gives what they need, reading the look's seven floats from an
-// instance's custom data or else its component's custom primitive data; the masters draw a vehicle's paint, its lamps and its
-// glass, near and far, from it; the plugin's function is the one the code makes. And the test car, imported as the project
+// instance's custom data or else its component's custom primitive data; the masters draw a vehicle's paint -- a livery's
+// picture over it where switched on -- its lamps and its glass, near and far, from it; the plugin's function is the one the code makes. And the test car, imported as the project
 // imports an FBX, comes in as it was made in Blender: its lamps' bands, its bones where they were put, unscaled and in real
 // centimetres, front +X and left -Y, no bone of its armature object's, and its material slots.
 
@@ -20,9 +20,12 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionStaticSwitchParameter.h"
+#include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/AutomationTest.h"
@@ -144,9 +147,27 @@ bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
 	const UMaterialExpressionMaterialFunctionCall* LampsCall = CallIn(*Lamps, Function);
 	const UMaterialExpressionMaterialFunctionCall* LampsWeather = CallIn(*Lamps, Weather);
 	TestTrue(TEXT("the paint master clear coated"), Paint->GetShadingModels().HasShadingModel(MSM_ClearCoat));
-	TestTrue(TEXT("its colour and roughness the function's under the weather, its metallic the function's"), Feeds(PaintCall, TEXT("Paint"), PaintWeather, TEXT("BaseColor"))
-		&& Feeds(PaintCall, TEXT("Roughness"), PaintWeather, TEXT("Roughness")) && FedBy(PaintData.BaseColor, PaintWeather, TEXT("BaseColor"))
-		&& FedBy(PaintData.Roughness, PaintWeather, TEXT("Roughness")) && FedBy(PaintData.Metallic, PaintCall, TEXT("Metallic")));
+	TestTrue(TEXT("its roughness the function's under the weather, its metallic the function's"), Feeds(PaintCall, TEXT("Roughness"), PaintWeather, TEXT("Roughness"))
+		&& FedBy(PaintData.BaseColor, PaintWeather, TEXT("BaseColor")) && FedBy(PaintData.Roughness, PaintWeather, TEXT("Roughness")) && FedBy(PaintData.Metallic, PaintCall, TEXT("Metallic")));
+	// Its colour the function's, and its livery's picture over it where an instance switches Livery on -- off unless said --
+	// by the picture's alpha; under the weather, so the picture is wet and under snow with the paint.
+	const UMaterialExpressionStaticSwitchParameter* Livery = nullptr;
+	for (UMaterialExpression* Expression : Paint->GetExpressions())
+	{
+		Livery = Livery ? Livery : Cast<UMaterialExpressionStaticSwitchParameter>(Expression);
+	}
+	const UMaterialExpressionLinearInterpolate* Over = Livery ? Cast<UMaterialExpressionLinearInterpolate>(Livery->A.Expression) : nullptr;
+	const UMaterialExpressionTextureSampleParameter2D* Picture = Over ? Cast<UMaterialExpressionTextureSampleParameter2D>(Over->B.Expression) : nullptr;
+	const FFunctionExpressionInput* Weathered = PaintWeather ? PaintWeather->FunctionInputs.FindByPredicate([](const FFunctionExpressionInput& Each)
+	{
+		return Each.ExpressionInput && Each.ExpressionInput->InputName == TEXT("BaseColor");
+	}) : nullptr;
+	TestTrue(TEXT("its livery a static switch, off unless said, under the weather"), Livery && Livery->ParameterName == DreamCity::Traffic::LiveryName && !Livery->DefaultValue
+		&& Weathered && Weathered->Input.Expression == Livery);
+	TestTrue(TEXT("off, the function's paint"), Livery && FedBy(Livery->B, PaintCall, TEXT("Paint")));
+	TestTrue(TEXT("on, its picture over the function's paint by its alpha"), Over && FedBy(Over->A, PaintCall, TEXT("Paint")) && Picture
+		&& Picture->ParameterName == DreamCity::Traffic::LiveryTextureName && Picture->SamplerType == SAMPLERTYPE_Color && Over->B.OutputIndex == 0
+		&& Over->Alpha.Expression == Picture && Over->Alpha.OutputIndex == 4);
 	TestTrue(TEXT("the lamps master its lens's colour under the weather and its glow"), Feeds(LampsCall, TEXT("LampBaseColor"), LampsWeather, TEXT("BaseColor"))
 		&& FedBy(LampsData.BaseColor, LampsWeather, TEXT("BaseColor")) && FedBy(LampsData.EmissiveColor, LampsCall, TEXT("LampEmissive")));
 	bool bDrawn = true;
@@ -188,7 +209,18 @@ bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
 		NamesOf(*Committed, CommittedInputs, CommittedOutputs);
 		TestTrue(TEXT("taking and giving what the code's does"), CommittedInputs == Inputs && CommittedOutputs == Outputs);
 	}
-	TestNotNull(TEXT("and its paint master"), LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehiclePaintMasterPath));
+	const UMaterial* CommittedPaint = LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehiclePaintMasterPath);
+	TArray<FMaterialParameterInfo> Switches;
+	TArray<FMaterialParameterInfo> Textures;
+	TArray<FGuid> Ids;
+	if (CommittedPaint)
+	{
+		CommittedPaint->GetAllStaticSwitchParameterInfo(Switches, Ids);
+		CommittedPaint->GetAllTextureParameterInfo(Textures, Ids);
+	}
+	TestTrue(TEXT("and its paint master, its livery switched and its picture"), CommittedPaint
+		&& Switches.ContainsByPredicate([](const FMaterialParameterInfo& Info) { return Info.Name == DreamCity::Traffic::LiveryName; })
+		&& Textures.ContainsByPredicate([](const FMaterialParameterInfo& Info) { return Info.Name == DreamCity::Traffic::LiveryTextureName; }));
 	TestNotNull(TEXT("and its lamps master"), LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehicleLampsMasterPath));
 	for (const TCHAR* Path : { DreamCity::Traffic::VehicleGlassMasterPath, DreamCity::Traffic::VehicleGlassFarMasterPath })
 	{

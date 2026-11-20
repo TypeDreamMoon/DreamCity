@@ -4,6 +4,7 @@
 
 #include "DreamCityLog.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/Texture.h"
 #include "Misc/PackageName.h"
 #include "Vehicles/DreamCityVehicleImport.h"
 
@@ -50,6 +51,19 @@ int32 UDreamCityVehicleCommandlet::Main(const FString& Params)
 		}
 		Options.Class = Kind;
 	}
+	FString Livery;
+	if (FParse::Value(*Params, TEXT("Livery="), Livery))
+	{
+		const FString Object = Livery.Contains(TEXT(".")) ? Livery : Livery + TEXT(".") + FPackageName::GetShortName(Livery);
+		Options.LiveryTexture = LoadObject<UTexture>(nullptr, *Object);
+		if (!Options.LiveryTexture)
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("DreamCityVehicle: -Livery=%s is no texture"), *Livery);
+			return 1;
+		}
+		Options.bLivery = true;
+	}
+	Options.bLivery |= FParse::Param(*Params, TEXT("Livery"));
 	if (Fbx.IsEmpty() == MeshPath.IsEmpty() || (!Fbx.IsEmpty() && Folder.IsEmpty() && !bCheck))
 	{
 		UE_LOG(LogDreamCity, Error, TEXT("DreamCityVehicle: -Fbx=<file> -Folder=/Game/<folder>, or -Mesh=<skeletal mesh>"));

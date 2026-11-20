@@ -12,7 +12,7 @@ class UStaticMesh;
 // lights are on, seven floats each vehicle carries -- an instance's custom data 0 to 6, every component of an actor its custom
 // primitive data 0 to 6 -- for the library's vehicle function (MF_DreamCityVehicle) to read. Its lamps are told apart on the
 // mesh by the red of their vertex colour, in bands. The function's paths, for a vehicle's own materials to call it, and its
-// masters'.
+// masters', and the names of what a vehicle's own instance of them sets.
 
 namespace DreamCity::Traffic
 {
@@ -21,6 +21,12 @@ namespace DreamCity::Traffic
 	inline constexpr const TCHAR* VehicleLampsMasterPath = TEXT("/DreamCity/Materials/M_DreamCityVehicleLamps");
 	inline constexpr const TCHAR* VehicleGlassMasterPath = TEXT("/DreamCity/Materials/M_DreamCityVehicleGlass");
 	inline constexpr const TCHAR* VehicleGlassFarMasterPath = TEXT("/DreamCity/Materials/M_DreamCityVehicleGlassFar");
+
+	/** The paint master's: the body's own colour, linear; the static switch that lays its livery's picture over the paint;
+	 *  and the picture, its alpha how much of it covers. */
+	inline constexpr const TCHAR* BodyColourName = TEXT("BodyColour");
+	inline constexpr const TCHAR* LiveryName = TEXT("Livery");
+	inline constexpr const TCHAR* LiveryTextureName = TEXT("LiveryTexture");
 }
 
 /** A paint of a palette vehicles are painted from: its colour, how often it comes among the others, and its finish. */
