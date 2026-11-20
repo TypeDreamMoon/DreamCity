@@ -110,8 +110,9 @@ namespace DreamCity::KitMeshes
 	 * instance's custom data 0 to 6 or else its component's custom primitive data 0 to 6. Out come Paint, Metallic and
 	 * Roughness -- the palette's where the vehicle is painted from one, else BodyColour, BodyMetallic and BodyRoughness, its
 	 * livery's -- and Random, the vehicle's own; LampEmissive, how its lamp shines (DreamCity::Traffic::LampGlow: which lamp
-	 * from VertexColour's red, the mesh's unless given, how brightly from HeadlightIntensity to ExtraIntensity), and
-	 * LampBaseColor, its lens's colour unlit (LampLens, a clear one LampColour). With nothing carried, a livery with no lamp lit.
+	 * from VertexColour's red, the mesh's unless given, how brightly from HeadlightIntensity to ExtraIntensity, an extra lamp
+	 * in ExtraColour, white unless given), and LampBaseColor, its lens's colour unlit (LampLens, a clear one LampColour, an
+	 * extra lamp's times ExtraColour). With nothing carried, a livery with no lamp lit.
 	 */
 	UMaterialFunction* CreateVehicleFunction(UObject* Outer, FName Name);
 
@@ -123,8 +124,9 @@ namespace DreamCity::KitMeshes
 	UMaterial* CreateVehiclePaintMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
 
 	/** Every lamp of a vehicle, told apart by its vertex colour: its lens's colour, LampColour for a clear one, and its glow, each
-	 *  kind as bright as its parameter of the vehicle function's name says (HeadlightIntensity and on). The master of a vehicle's
-	 *  Lamps slot (DreamCity::Traffic::VehicleLampsMasterPath). */
+	 *  kind as bright as its parameter of the vehicle function's name says (HeadlightIntensity and on), its extra lamps in
+	 *  ExtraColour (DreamCity::Traffic::ExtraColourName), white unless an instance says. The master of a vehicle's Lamps slot
+	 *  (DreamCity::Traffic::VehicleLampsMasterPath). */
 	UMaterial* CreateVehicleLampsMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
 
 	/** A vehicle's windows near by, a thin pane: reflecting as glass does, GlassRoughness 0.05, the light through it GlassTint,

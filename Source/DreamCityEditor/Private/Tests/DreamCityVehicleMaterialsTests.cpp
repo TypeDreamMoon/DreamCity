@@ -26,6 +26,7 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/AutomationTest.h"
@@ -111,7 +112,7 @@ bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
 	TArray<FName> Inputs;
 	TArray<FName> Outputs;
 	NamesOf(*Function, Inputs, Outputs);
-	TArray<FName> Wanted = { TEXT("BodyColour"), TEXT("BodyMetallic"), TEXT("BodyRoughness"), TEXT("LampColour") };
+	TArray<FName> Wanted = { TEXT("BodyColour"), TEXT("BodyMetallic"), TEXT("BodyRoughness"), TEXT("LampColour"), TEXT("ExtraColour") };
 	for (const TPair<FName, float>& Each : DreamCity::Traffic::LampIntensityInputs())
 	{
 		Wanted.Add(Each.Key);
@@ -170,6 +171,13 @@ bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
 		&& Over->Alpha.Expression == Picture && Over->Alpha.OutputIndex == 4);
 	TestTrue(TEXT("the lamps master its lens's colour under the weather and its glow"), Feeds(LampsCall, TEXT("LampBaseColor"), LampsWeather, TEXT("BaseColor"))
 		&& FedBy(LampsData.BaseColor, LampsWeather, TEXT("BaseColor")) && FedBy(LampsData.EmissiveColor, LampsCall, TEXT("LampEmissive")));
+	const FFunctionExpressionInput* Extra = LampsCall ? LampsCall->FunctionInputs.FindByPredicate([](const FFunctionExpressionInput& Each)
+	{
+		return Each.ExpressionInput && Each.ExpressionInput->InputName == TEXT("ExtraColour");
+	}) : nullptr;
+	const UMaterialExpressionVectorParameter* ExtraParameter = Extra ? Cast<UMaterialExpressionVectorParameter>(Extra->Input.Expression) : nullptr;
+	TestTrue(TEXT("its extra lamps' colour a parameter of its own, white unless an instance says"), ExtraParameter
+		&& ExtraParameter->ParameterName == TEXT("ExtraColour") && ExtraParameter->DefaultValue == FLinearColor::White);
 	bool bDrawn = true;
 	for (const UMaterial* Master : { Paint, Lamps })
 	{
@@ -221,7 +229,14 @@ bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and its paint master, its livery switched and its picture"), CommittedPaint
 		&& Switches.ContainsByPredicate([](const FMaterialParameterInfo& Info) { return Info.Name == DreamCity::Traffic::LiveryName; })
 		&& Textures.ContainsByPredicate([](const FMaterialParameterInfo& Info) { return Info.Name == DreamCity::Traffic::LiveryTextureName; }));
-	TestNotNull(TEXT("and its lamps master"), LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehicleLampsMasterPath));
+	const UMaterial* CommittedLamps = LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehicleLampsMasterPath);
+	TArray<FMaterialParameterInfo> Vectors;
+	if (CommittedLamps)
+	{
+		CommittedLamps->GetAllVectorParameterInfo(Vectors, Ids);
+	}
+	TestTrue(TEXT("and its lamps master, its extra lamps' colour"), CommittedLamps
+		&& Vectors.ContainsByPredicate([](const FMaterialParameterInfo& Info) { return Info.Name == DreamCity::Traffic::ExtraColourName; }));
 	for (const TCHAR* Path : { DreamCity::Traffic::VehicleGlassMasterPath, DreamCity::Traffic::VehicleGlassFarMasterPath })
 	{
 		const UMaterial* CommittedGlass = LoadObject<UMaterial>(nullptr, Path);

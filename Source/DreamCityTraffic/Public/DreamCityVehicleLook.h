@@ -27,6 +27,10 @@ namespace DreamCity::Traffic
 	inline constexpr const TCHAR* BodyColourName = TEXT("BodyColour");
 	inline constexpr const TCHAR* LiveryName = TEXT("Livery");
 	inline constexpr const TCHAR* LiveryTextureName = TEXT("LiveryTexture");
+
+	/** The lamps master's, and the vehicle function's input of the same name: the colour the vehicle's extra lamps shine, its
+	 *  own, linear -- white unless given. */
+	inline constexpr const TCHAR* ExtraColourName = TEXT("ExtraColour");
 }
 
 /** A paint of a palette vehicles are painted from: its colour, how often it comes among the others, and its finish. */
@@ -118,17 +122,20 @@ namespace DreamCity::Traffic
 	 * How a lamp of the band Red is nearest shines, its vehicle's Flags as they are, Seconds into the game: its light's colour
 	 * times how brightly (Intensities) -- a headlight at Headlight with Headlights on, at Position with the front position
 	 * lights alone; a position lamp at Position with them; a tail lamp at Tail with the rear position lights, at Brake braking;
-	 * a turn signal amber, on for the first half of every 0.7 s while it is on; a reversing lamp and an extra one white while
-	 * on; a housing never. The vehicle function gives the same, from LampGlowCode.
+	 * a turn signal amber, on for the first half of every 0.7 s while it is on; a reversing lamp white while on, an extra one
+	 * ExtraColour, the vehicle's own -- a beacon's blue, white unless given; a housing never. The vehicle function gives the
+	 * same, from LampGlowCode.
 	 */
-	DREAMCITYTRAFFIC_API FLinearColor LampGlow(int32 Red, uint32 Flags, double Seconds, const FLampIntensities& Intensities = FLampIntensities());
+	DREAMCITYTRAFFIC_API FLinearColor LampGlow(int32 Red, uint32 Flags, double Seconds, const FLampIntensities& Intensities = FLampIntensities(),
+		const FLinearColor& ExtraColour = FLinearColor::White);
 
-	/** The colour of a lamp's lens unlit: Clear for a clear one, red for a tail lamp, amber for a turn signal; a housing dark. */
-	DREAMCITYTRAFFIC_API FLinearColor LampLens(int32 Red, const FLinearColor& Clear = DefaultLampColour);
+	/** The colour of a lamp's lens unlit: Clear for a clear one, an extra lamp's Clear times ExtraColour; red for a tail lamp,
+	 *  amber for a turn signal; a housing dark. */
+	DREAMCITYTRAFFIC_API FLinearColor LampLens(int32 Red, const FLinearColor& Clear = DefaultLampColour, const FLinearColor& ExtraColour = FLinearColor::White);
 
 	/** LampGlow and LampLens as material code, for a Custom node. LampGlowCode's inputs: Red (the vertex colour's, 0 to 1),
-	 *  Flags, Seconds and each of LampIntensityInputs; it returns the glow. LampLensCode's: Red and LampColour, the clear lens's
-	 *  colour; it returns the lens's. */
+	 *  Flags, Seconds, each of LampIntensityInputs and ExtraColour; it returns the glow. LampLensCode's: Red, LampColour, the
+	 *  clear lens's colour, and ExtraColour; it returns the lens's. */
 	DREAMCITYTRAFFIC_API FString LampGlowCode();
 	DREAMCITYTRAFFIC_API FString LampLensCode();
 

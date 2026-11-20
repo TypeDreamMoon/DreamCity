@@ -64,6 +64,12 @@ int32 UDreamCityVehicleCommandlet::Main(const FString& Params)
 		Options.bLivery = true;
 	}
 	Options.bLivery |= FParse::Param(*Params, TEXT("Livery"));
+	FString Extra;
+	if (FParse::Value(*Params, TEXT("ExtraColour="), Extra, false) && !ColourOf(Extra, Options.ExtraColour))
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("DreamCityVehicle: -ExtraColour=%s is not R,G,B, each 0 to 255"), *Extra);
+		return 1;
+	}
 	if (Fbx.IsEmpty() == MeshPath.IsEmpty() || (!Fbx.IsEmpty() && Folder.IsEmpty() && !bCheck))
 	{
 		UE_LOG(LogDreamCity, Error, TEXT("DreamCityVehicle: -Fbx=<file> -Folder=/Game/<folder>, or -Mesh=<skeletal mesh>"));

@@ -2,7 +2,7 @@
 
 // A vehicle's look -- its paint and its lights -- as DreamCity's vehicles are made to be drawn (Traffic.md, Paint and lights):
 // seven floats, float for float; a paint picked from a palette by its weights, from the vehicle's identity, or none for a
-// livery; each lamp lit by its own lights, told apart by its band. Carried by each vehicle of every kind wherever it is drawn -- an instance,
+// livery; each lamp lit by its own lights, told apart by its band, an extra lamp in its vehicle's own colour. Carried by each vehicle of every kind wherever it is drawn -- an instance,
 // another instance after it, an actor -- the same for the same vehicle; by a parked car its spot's, however often it is
 // streamed in, no light on; the headlights on once night falls, all of them at once. And not a float of it on a kind that
 // carries none.
@@ -327,15 +327,33 @@ bool FDreamCityVehicleLampsTest::RunTest(const FString& Parameters)
 		&& LampLens(LampBand::TurnRight, Clear).R > LampLens(LampBand::TurnRight, Clear).B);
 	TestTrue(TEXT("a housing dark"), Brightest(LampLens(LampBand::Housing, Clear)) < 0.1f);
 
+	// A vehicle's own extra colour, a beacon's blue: its extra lamps shine it, and their lens is the clear lens's colour times
+	// it; no other lamp is tinted by it. Unsaid, white: the extra lamps as they were.
+	const FLinearColor Blue = FLinearColor::FromSRGBColor(FColor(109, 165, 242));
+	TestTrue(TEXT("an extra lamp in its vehicle's extra colour"), LampGlow(LampBand::Extra, VehicleFlags::Extra, 0.0, Is, Blue).Equals(Blue * Is.Extra, 1.0e-4f));
+	TestTrue(TEXT("unsaid, white"), LampGlow(LampBand::Extra, VehicleFlags::Extra, 0.0).Equals(FLinearColor::White * Is.Extra, 1.0e-4f)
+		&& LampLens(LampBand::Extra, Clear) == Clear);
+	TestTrue(TEXT("its lens the clear one's colour times it"), LampLens(LampBand::Extra, Clear, Blue).Equals(Clear * Blue, 1.0e-6f));
+	bool bOthers = true;
+	for (const uint8 Band : Bands)
+	{
+		if (Band != LampBand::Extra)
+		{
+			bOthers &= LampGlow(Band, All, 0.1, Is, Blue) == LampGlow(Band, All, 0.1, Is) && LampLens(Band, Clear, Blue) == LampLens(Band, Clear);
+		}
+	}
+	TestTrue(TEXT("no other lamp tinted by it, lit or unlit"), bOthers);
+
 	// The material's code reads the same inputs it is given.
 	const FString Code = LampGlowCode();
-	bool bReads = Code.Contains(TEXT("Red")) && Code.Contains(TEXT("Flags")) && Code.Contains(TEXT("Seconds"));
+	bool bReads = Code.Contains(TEXT("Red")) && Code.Contains(TEXT("Flags")) && Code.Contains(TEXT("Seconds")) && Code.Contains(ExtraColourName);
 	for (const TPair<FName, float>& Input : LampIntensityInputs())
 	{
 		bReads &= Code.Contains(Input.Key.ToString());
 	}
-	TestTrue(TEXT("the glow's code reads the red, the flags, the time and every intensity"), bReads && LampIntensityInputs().Num() == 7);
-	TestTrue(TEXT("the lens's code the red and the clear lens's colour"), LampLensCode().Contains(TEXT("LampColour")) && LampLensCode().Contains(TEXT("Red")));
+	TestTrue(TEXT("the glow's code reads the red, the flags, the time, every intensity and the extra colour"), bReads && LampIntensityInputs().Num() == 7);
+	TestTrue(TEXT("the lens's code the red, the clear lens's colour and the extra colour"), LampLensCode().Contains(TEXT("LampColour")) && LampLensCode().Contains(TEXT("Red"))
+		&& LampLensCode().Contains(ExtraColourName));
 	return !HasAnyErrors();
 }
 

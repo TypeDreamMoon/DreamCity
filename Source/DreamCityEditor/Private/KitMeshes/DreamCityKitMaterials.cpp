@@ -3077,6 +3077,8 @@ namespace DreamCity::KitMeshes
 		const FLinearColor Clear = Traffic::DefaultLampColour;
 		UMaterialExpressionFunctionInput* LampColour = Input(TEXT("LampColour"), FunctionInput_Vector3, FVector4f(Clear.R, Clear.G, Clear.B, 0.0f),
 			TEXT("A clear lens's colour unlit, linear: a headlight's, a position lamp's, a reversing lamp's; a tail lamp's is red, a turn signal's amber."));
+		UMaterialExpressionFunctionInput* ExtraColour = Input(Traffic::ExtraColourName, FunctionInput_Vector3, FVector4f(1.0f, 1.0f, 1.0f, 0.0f),
+			TEXT("The colour the vehicle's extra lamps shine, its own, linear -- a beacon's blue: their light and, times LampColour, their lens unlit."));
 		TArray<TPair<FName, UMaterialExpression*>> Intensities;
 		for (const TPair<FName, float>& Each : Traffic::LampIntensityInputs())
 		{
@@ -3110,8 +3112,10 @@ namespace DreamCity::KitMeshes
 		Red->Input.Connect(0, VertexColour);
 		TArray<TPair<FName, UMaterialExpression*>> GlowInputs = { { TEXT("Red"), Red }, { TEXT("Flags"), Flags }, { TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) } };
 		GlowInputs.Append(Intensities);
+		GlowInputs.Emplace(Traffic::ExtraColourName, ExtraColour);
 		UMaterialExpression* Glow = Custom(Traffic::LampGlowCode(), CMOT_Float3, TEXT("Lamp glow"), GlowInputs);
-		UMaterialExpression* Lens = Custom(Traffic::LampLensCode(), CMOT_Float3, TEXT("Lamp lens"), { { TEXT("Red"), Red }, { TEXT("LampColour"), LampColour } });
+		UMaterialExpression* Lens = Custom(Traffic::LampLensCode(), CMOT_Float3, TEXT("Lamp lens"),
+			{ { TEXT("Red"), Red }, { TEXT("LampColour"), LampColour }, { Traffic::ExtraColourName, ExtraColour } });
 
 		Priority = 0;
 		const TPair<FName, UMaterialExpression*> Outputs[] = {
@@ -3217,6 +3221,8 @@ namespace DreamCity::KitMeshes
 		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
 		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
 		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, TEXT("LampColour"), DreamCity::Traffic::DefaultLampColour), FString(), Call, TEXT("LampColour"));
+		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleVector(Material, DreamCity::Traffic::ExtraColourName, FLinearColor::White), FString(), Call,
+			DreamCity::Traffic::ExtraColourName);
 		for (const TPair<FName, float>& Each : DreamCity::Traffic::LampIntensityInputs())
 		{
 			UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, Each.Key, Each.Value), FString(), Call, Each.Key.ToString());

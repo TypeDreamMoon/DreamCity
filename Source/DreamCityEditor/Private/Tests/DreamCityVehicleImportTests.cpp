@@ -4,7 +4,8 @@
 // Tests/Vehicles as the project imports an FBX but for a physics asset of its own (DreamCity::Vehicles; Traffic.md, From a
 // vehicle's mesh): its physics asset, its body in two boxes and a box a part, each part held to the body at its hinge and
 // opening as it would; a wheel class an axle, as large as its wheels, the front's steering; a Chaos vehicle Blueprint on
-// them; its paint an instance of its own in the colour its FBX brought, a livery's picture over it where told; a far mesh of its slots, cut to as few triangles as asked but every lamp; the car driven along a way and wrecked into
+// them; its paint an instance of its own in the colour its FBX brought, a livery's picture over it where told, its lamps one
+// too, its extra lamps in the colour given; a far mesh of its slots, cut to as few triangles as asked but every lamp; the car driven along a way and wrecked into
 // a wall, coming apart, its front bumper and its hood loose; every body and joint of its physics asset as recorded. The test
 // van the same script makes: its doors at its back, hinged at their outer edges, opening back and coming loose when it backs
 // into a wall, its front held. And a car made wrongly on purpose, told each thing wrong, nothing made of it; and the size
@@ -523,6 +524,56 @@ bool FDreamCityVehicleToolPaintTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("made with no colour of its own"), Bare && Make(*Car.Mesh, Plain, Again, Told));
 	TestTrue(FString::Printf(TEXT("told it has none:%s"), *Said(Told)), Has(Told, Codes::NoOwnColour, EDreamCityDiagnosticSeverity::Warning, TEXT("DefaultMaterial")));
 	TestTrue(FString::Printf(TEXT("the master's grey: %s"), *ColourOf(*Paint).ToString()), SlotOf(*Car.Mesh) == Paint && ColourOf(*Paint).Equals(FLinearColor(0.5f, 0.5f, 0.5f), 0.001f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolLampsTest, "DreamCity.Editor.Vehicles.ATestCarsExtraLampsShineTheColourItIsGiven",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleToolLampsTest::RunTest(const FString& Parameters)
+{
+	namespace Traffic = DreamCity::Traffic;
+	// A colour as -ExtraColour takes it: R,G,B, each a whole number 0 to 255, sRGB, made linear; anything else not.
+	FLinearColor Cyan;
+	TestTrue(TEXT("119,246,236 read, made linear"), ColourOf(TEXT("119,246,236"), Cyan) && Cyan.Equals(FLinearColor::FromSRGBColor(FColor(119, 246, 236)), 1.0e-6f));
+	FLinearColor Wrong;
+	bool bWrong = false;
+	for (const TCHAR* Text : { TEXT("119,246"), TEXT("119,246,236,1"), TEXT("256,0,0"), TEXT("-1,0,0"), TEXT("0.5,0,0"), TEXT("a,b,c"), TEXT("1,,2"), TEXT("") })
+	{
+		bWrong |= ColourOf(Text, Wrong);
+	}
+	TestFalse(TEXT("two numbers, four, past 255, below 0, a fraction, words or none, not read"), bWrong);
+
+	// Its Lamps slot an instance of the lamps master of its own, near and far: unsaid, its extra lamps white; made again with a
+	// colour, the same instance in it.
+	FCar Car = MakeCar(*this, TEXT("SK_Veh_TestCar.fbx"), TEXT("/Temp/DreamCityVehicleTool/Lamps"));
+	const UMaterial* Master = LoadObject<UMaterial>(nullptr, *(FString(Traffic::VehicleLampsMasterPath) + TEXT(".M_DreamCityVehicleLamps")));
+	UMaterialInstanceConstant* Lamps = Car.Made.Lamps;
+	if (!Car.Mesh || !TestTrue(TEXT("made"), Car.bMade) || !TestNotNull(TEXT("its lamps"), Lamps))
+	{
+		return false;
+	}
+	const auto ExtraOf = [](const UMaterialInstanceConstant& Instance)
+	{
+		FLinearColor Colour(FLinearColor::Black);
+		Instance.GetVectorParameterValue(FHashedMaterialParameterInfo(Traffic::ExtraColourName), Colour);
+		return Colour;
+	};
+	const FSkeletalMaterial* Near = Car.Mesh->GetMaterials().FindByPredicate([](const FSkeletalMaterial& Each) { return Each.MaterialSlotName == TEXT("Lamps"); });
+	const FStaticMaterial* Far = Car.Made.Far ? Car.Made.Far->GetStaticMaterials().FindByPredicate([](const FStaticMaterial& Each) { return Each.MaterialSlotName == TEXT("Lamps"); }) : nullptr;
+	TestTrue(FString::Printf(TEXT("MI_Veh_TestCar_Lamps, of the lamps master, near and far: %s"), *Lamps->GetPathName()), Lamps->GetName() == TEXT("MI_Veh_TestCar_Lamps")
+		&& Master && Lamps->Parent == Master && Near && Near->MaterialInterface == Lamps && Far && Far->MaterialInterface == Lamps);
+	TestTrue(FString::Printf(TEXT("unsaid, its extra lamps white: %s"), *ExtraOf(*Lamps).ToString()), ExtraOf(*Lamps).Equals(FLinearColor::White, 1.0e-6f));
+	TestTrue(TEXT("told so"), Car.Made.Lines.Contains(TEXT("Lamps slot: given MI_Veh_TestCar_Lamps, its extra lamps (255, 255, 255)")));
+	FOptions Coloured;
+	Coloured.bSave = false;
+	Coloured.ExtraColour = Cyan;
+	FMade Again;
+	TArray<FDreamCityDiagnostic> Told;
+	TestTrue(TEXT("made again"), Make(*Car.Mesh, Coloured, Again, Told));
+	TestTrue(FString::Printf(TEXT("the same instance, its extra lamps the colour given: %s"), *ExtraOf(*Lamps).ToString()), Again.Lamps == Lamps
+		&& ExtraOf(*Lamps).Equals(Cyan, 1.0e-6f));
+	TestTrue(TEXT("told so"), Again.Lines.Contains(TEXT("Lamps slot: given MI_Veh_TestCar_Lamps, its extra lamps (119, 246, 236)")));
 	return true;
 }
 

@@ -71,6 +71,9 @@ namespace DreamCity::Vehicles
 		 *  Paint slot's instance has Livery switched on, and this its LiveryTexture. None for no picture. */
 		UTexture* LiveryTexture = nullptr;
 
+		/** The colour its extra lamps shine, linear -- a beacon's blue: its Lamps slot's instance's ExtraColour. */
+		FLinearColor ExtraColour = FLinearColor::White;
+
 		/** Whether what is made, and the mesh given its physics asset and its materials, are saved. */
 		bool bSave = true;
 	};
@@ -133,6 +136,8 @@ namespace DreamCity::Vehicles
 	{
 		/** MI_Veh_<Name>_Paint, its Paint slot's: the traffic's paint master, its own colour as its FBX brought it. */
 		UMaterialInstanceConstant* Paint = nullptr;
+		/** MI_Veh_<Name>_Lamps, its Lamps slot's: the traffic's lamps master, its extra lamps in their colour. */
+		UMaterialInstanceConstant* Lamps = nullptr;
 		UPhysicsAsset* Physics = nullptr;
 		/** A wheel class for each axle, the front's first. */
 		TArray<UBlueprint*> Wheels;
@@ -226,6 +231,13 @@ namespace DreamCity::Vehicles
 	 * laid over it where given. Made over each time, as Options say; none where Mesh has no Paint slot.
 	 */
 	UMaterialInstanceConstant* MakePaint(USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FString>& Lines, TArray<FDreamCityDiagnostic>& Diagnostics);
+
+	/** MI_Veh_<Name>_Lamps on Mesh's Lamps slot: an instance of the traffic's lamps master, its ExtraColour Options'. Made over
+	 *  each time; none where Mesh has no Lamps slot. */
+	UMaterialInstanceConstant* MakeLamps(USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FString>& Lines);
+
+	/** The colour Text says as R,G,B, each 0 to 255 and sRGB, made linear; false for anything else. */
+	bool ColourOf(const FString& Text, FLinearColor& Out);
 
 	/** The kind of vehicle as text a traffic's Vehicles takes, pasted: Paint=Livery where bLivery. */
 	FString KindOf(UStaticMesh* Far, UClass* Actor, EDreamCityVehicleRole Role, bool bLivery);

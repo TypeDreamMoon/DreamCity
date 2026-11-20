@@ -315,7 +315,8 @@ a game's own vehicles to set; the traffic lights none of them.
 **The vehicle function.** `MF_DreamCityVehicle` (`/DreamCity/Materials`, made with the kits) reads a vehicle's look for its
 materials: each float an instance's custom data, and where the vehicle is no instance the custom primitive data of the same
 index, so the same material draws a vehicle far off and near. It takes `BodyColour`, `BodyMetallic` and `BodyRoughness`, a
-livery's; `LampColour`, a clear lens's colour unlit; how brightly each kind of lamp shines while it is on --
+livery's; `LampColour`, a clear lens's colour unlit; `ExtraColour`, the colour the vehicle's extra lamps shine, its own --
+a beacon's blue, white unless given; how brightly each kind of lamp shines while it is on --
 `HeadlightIntensity`, `PositionIntensity`, `TailIntensity`, `BrakeIntensity`, `IndicatorIntensity`, `ReversingIntensity` and
 `ExtraIntensity` (60, 4, 6, 30, 30, 25, 15) -- and `VertexColour`, the mesh's unless given. It gives `Paint`, `Metallic` and
 `Roughness` -- the look's where the vehicle is painted, else the livery's -- `Random`, and for a lamp `LampEmissive`, its
@@ -328,7 +329,7 @@ light's colour times how brightly it shines, and `LampBaseColor`, its lens unlit
 | tail lamp | red, `TailIntensity` with the rear position lights; `BrakeIntensity` braking | red |
 | turn signal, left or right | amber, on for the first half of every 0.7 s while its signal is on | amber |
 | reversing lamp | white, reversing | clear |
-| extra lamp | white, with the extra lamp on | clear |
+| extra lamp | `ExtraColour`, with the extra lamp on: every extra lamp of a vehicle in its one colour | clear, times `ExtraColour` |
 | a lamp's housing | never | dark |
 
 `DreamCity::Traffic::LampGlow` and `LampLens` give the same in code. Its masters: `M_DreamCityVehiclePaint`,
@@ -338,7 +339,7 @@ and `BodyRoughness` for a vehicle's own instance to set; with its static switch 
 `LiveryTexture`, is laid over the paint by `Paint`'s first texture coordinates, as much of it as its alpha says -- over its own
 colour or the palette's, whichever it is painted in -- and is wet and under snow with it, its metallic and roughness the
 paint's; off, as it is unless an instance says, nothing is read. `M_DreamCityVehicleLamps`, every lamp of a vehicle in one material, its
-`LampColour` and intensities parameters of the same names, its lenses under the weather as the paint is and their light as
+`LampColour`, `ExtraColour` and intensities parameters of the same names, its lenses under the weather as the paint is and their light as
 it is; and the glass, near and far. `M_DreamCityVehicleGlass`, a vehicle's windows near by, is a thin pane, thin
 translucent and lit forward at its surface: reflecting as glass does, `GlassRoughness` 0.05; the light through it
 `GlassTint`, dark and a little grey-green, about a quarter of it, each vehicle's a twentieth more or less by its `Random`.
@@ -412,18 +413,19 @@ What the traffic needs of a vehicle made so, the `DreamCityVehicle` commandlet m
 ```text
 UnrealEditor-Cmd <project> -run=DreamCityVehicle (-Fbx=<file> -Folder=/Game/<folder> | -Mesh=/Game/<folder>/SK_Veh_<Name>)
     [-Check] [-Mass=<kg>] [-FarTriangles=4000] [-Drive=Rear|Front|All] [-Nanite] [-Role=Car|Bus|Tram]
-    [-Class=Compact|Car|Van|Truck|Bus] [-Livery[=<texture>]]
+    [-Class=Compact|Car|Van|Truck|Bus] [-Livery[=<texture>]] [-ExtraColour=<R>,<G>,<B>]
 ```
 
 `-Fbx` imports the file into `-Folder` as the project imports an FBX, but for the physics asset an import makes: the tool
 makes its own. It reads the mesh and checks it is made as Making a vehicle says -- what it cannot work without is an error,
-and it makes nothing; the rest are warnings (Codes, below) -- gives its `Paint` slot an instance of the paint master of its
-own, its `Lamps` and `Glass` slots the traffic's masters, unless they have them or instances of them, its other slots keeping
-their own, and makes beside it:
+and it makes nothing; the rest are warnings (Codes, below) -- gives its `Paint` and `Lamps` slots instances of the traffic's
+masters of their own, its `Glass` slot the near glass, unless it has it or an instance of it, its other slots keeping their
+own, and makes beside it:
 
 | | |
 | --- | --- |
 | `MI_Veh_<Name>_Paint` | its `Paint` slot's, near and far: `M_DreamCityVehiclePaint`, its `BodyColour` the colour the vehicle's own material has as its FBX brought it -- the slot's, unless the tool gave it, else the one the import left beside the mesh named `Paint`; its `DiffuseColor`, as Interchange brings an FBX's, else its `BaseColor` -- and where it has none, the master's grey, said (DCV1059); its metallic and roughness the master's, 0 and 0.4. With `-Livery=<texture>`, `Livery` on and the texture its `LiveryTexture`; a texture there is not is said, and nothing is done |
+| `MI_Veh_<Name>_Lamps` | its `Lamps` slot's, near and far: `M_DreamCityVehicleLamps`, its `ExtraColour` what `-ExtraColour` says -- sRGB, each 0 to 255, made linear -- or white; a colour not so written is said, and nothing is done |
 | `PA_Veh_<Name>` | the mesh's physics asset, and the vehicle's `Panels` where it has parts. A body for `body` of two boxes -- from its wheels' middles up to its windows' foot, the lowest of its `Glass` on `body`, and from there up; one where it has no glass -- and a box a part, over its vertices; no body for a wheel, which the vehicle's movement turns. Each part is held to the body at its hinge, where its bone is, moving with it: a door turning away from the vehicle about Z as far as 70° -- a side door outward, a back door back -- the hood and the trunk lid upward about Y as far as 60° and 80°, a bumper not at all. None of its bodies collides with another. The body has 85% of its mass, the parts the rest by their boxes' volumes |
 | `CVW_Veh_<Name>_Front`, `_Rear` | a wheel class an axle (`_Axle<n>` past two), its radius and width measured from its wheels' vertices of the `Wheels` slot: the front axle's steering as far as 35°, the others' braked by hand, those `-Drive` says driven; each wheel's spring, its preload and its brakes as a car's wheel's for the load it carries -- a 12000 kg lorry's on six wheels five times and a third as stiff and strong -- so that a heavy vehicle stands as high on its wheels as a car and stops as soon |
 | `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles, halfway along that; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
@@ -455,7 +457,8 @@ other units -- the warning says which would make it one, and its size so (made i
 its hinge; its wheels as large as the script makes them and its Blueprint on them; its glass the near glass and its far
 mesh's the far glass, its other slots its own; its paint its own instance, near and far, in the colour its FBX brought --
 Blender's own grey, the script giving its colours in the viewport alone -- the same made again, a picture laid over it and
-its kind in its livery where told, and a slot with no colour to read said and grey; its far mesh whole and cut to fewer triangles than it has, its slots and
+its kind in its livery where told, and a slot with no colour to read said and grey; its lamps their own instance, its extra
+lamps white unless given a colour, and in it once given, a colour read only as R,G,B of 0 to 255; its far mesh whole and cut to fewer triangles than it has, its slots and
 every lamp kept; the Blueprint driven along a way by the traffic's driver and wrecked
 into a wall, coming apart; every body and joint of its physics asset as recorded. The test van so: its doors at its back
 opening back from it, backed into a wall, a door at its back loose and its front held. And the car made wrongly, told what

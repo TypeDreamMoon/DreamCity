@@ -174,38 +174,50 @@ namespace DreamCityVehicleImportPrivate
 	}
 
 	/**
-	 * The traffic's masters on a vehicle's Lamps and Glass slots, unless a slot has one of them, or an instance of it, already;
-	 * its Paint slot has its own instance (MakePaint). Every other slot keeps its own -- Interior among them, single-sided as
-	 * it was made: the dark face inside the windows it draws hides the far side's outside, seen through them.
+	 * The traffic's near glass on a vehicle's Glass slot, unless it has it, or an instance of it, already; its Paint and Lamps
+	 * slots have instances of their own (MakePaint, MakeLamps). Every other slot keeps its own -- Interior among them,
+	 * single-sided as it was made: the dark face inside the windows it draws hides the far side's outside, seen through them.
 	 */
-	void Masters(USkeletalMesh& Mesh, TArray<FString>& Lines)
+	void Glass(USkeletalMesh& Mesh, TArray<FString>& Lines)
 	{
-		const TPair<FName, const TCHAR*> Slots[] = { { TEXT("Lamps"), DreamCity::Traffic::VehicleLampsMasterPath }, { TEXT("Glass"), DreamCity::Traffic::VehicleGlassMasterPath } };
+		UMaterial* Master = MasterAt(DreamCity::Traffic::VehicleGlassMasterPath);
 		bool bChanged = false;
-		for (const TPair<FName, const TCHAR*>& Slot : Slots)
+		for (FSkeletalMaterial& Material : Mesh.GetMaterials())
 		{
-			UMaterial* Master = MasterAt(Slot.Value);
-			for (FSkeletalMaterial& Material : Mesh.GetMaterials())
+			if (Material.MaterialSlotName != TEXT("Glass") || !Master)
 			{
-				if (Material.MaterialSlotName != Slot.Key || !Master)
-				{
-					continue;
-				}
-				if (Material.MaterialInterface && Material.MaterialInterface->GetBaseMaterial() == Master)
-				{
-					Lines.Add(FString::Printf(TEXT("%s slot: %s, of the traffic's master already"), *Slot.Key.ToString(), *Material.MaterialInterface->GetName()));
-					continue;
-				}
-				Lines.Add(FString::Printf(TEXT("%s slot: given %s"), *Slot.Key.ToString(), *Master->GetName()));
-				Material.MaterialInterface = Master;
-				bChanged = true;
+				continue;
 			}
+			if (Material.MaterialInterface && Material.MaterialInterface->GetBaseMaterial() == Master)
+			{
+				Lines.Add(FString::Printf(TEXT("Glass slot: %s, of the traffic's master already"), *Material.MaterialInterface->GetName()));
+				continue;
+			}
+			Lines.Add(FString::Printf(TEXT("Glass slot: given %s"), *Master->GetName()));
+			Material.MaterialInterface = Master;
+			bChanged = true;
 		}
 		if (bChanged)
 		{
 			Mesh.PostEditChange();
 			Mesh.MarkPackageDirty();
 		}
+	}
+
+	/** Slot, of Mesh, given Material, where it has another. */
+	void Give(USkeletalMesh& Mesh, FSkeletalMaterial& Slot, UMaterialInterface* Material)
+	{
+		if (Slot.MaterialInterface != Material)
+		{
+			Slot.MaterialInterface = Material;
+			Mesh.PostEditChange();
+			Mesh.MarkPackageDirty();
+		}
+	}
+
+	FSkeletalMaterial* SlotNamed(USkeletalMesh& Mesh, const FName Name)
+	{
+		return Mesh.GetMaterials().FindByPredicate([Name](const FSkeletalMaterial& Each) { return Each.MaterialSlotName == Name; });
 	}
 
 	/** An instance of Master named Name beside Mesh: the one there, or one made; its parameters cleared, to be set as the tool
@@ -887,7 +899,7 @@ namespace DreamCity::Vehicles
 	{
 		namespace Traffic = DreamCity::Traffic;
 		UMaterial* Master = MasterAt(Traffic::VehiclePaintMasterPath);
-		FSkeletalMaterial* Slot = Mesh.GetMaterials().FindByPredicate([](const FSkeletalMaterial& Each) { return Each.MaterialSlotName == TEXT("Paint"); });
+		FSkeletalMaterial* Slot = SlotNamed(Mesh, TEXT("Paint"));
 		if (!Master || !Slot)
 		{
 			return nullptr;
@@ -919,13 +931,55 @@ namespace DreamCity::Vehicles
 		Paint->PostEditChange();
 		Paint->MarkPackageDirty();
 		Lines.Add(Said);
-		if (Slot->MaterialInterface != Paint)
-		{
-			Slot->MaterialInterface = Paint;
-			Mesh.PostEditChange();
-			Mesh.MarkPackageDirty();
-		}
+		Give(Mesh, *Slot, Paint);
 		return Paint;
+	}
+
+	UMaterialInstanceConstant* MakeLamps(USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FString>& Lines)
+	{
+		namespace Traffic = DreamCity::Traffic;
+		UMaterial* Master = MasterAt(Traffic::VehicleLampsMasterPath);
+		FSkeletalMaterial* Slot = SlotNamed(Mesh, TEXT("Lamps"));
+		if (!Master || !Slot)
+		{
+			return nullptr;
+		}
+		UMaterialInstanceConstant* Lamps = InstanceBeside(Mesh, TEXT("MI_Veh_") + Shape.Name + TEXT("_Lamps"), *Master);
+		Lamps->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(Traffic::ExtraColourName), Options.ExtraColour);
+		Lamps->PostEditChange();
+		Lamps->MarkPackageDirty();
+		const FColor Said = Options.ExtraColour.ToFColorSRGB();
+		Lines.Add(FString::Printf(TEXT("Lamps slot: given %s, its extra lamps (%d, %d, %d)"), *Lamps->GetName(), Said.R, Said.G, Said.B));
+		Give(Mesh, *Slot, Lamps);
+		return Lamps;
+	}
+
+	bool ColourOf(const FString& Text, FLinearColor& Out)
+	{
+		TArray<FString> Parts;
+		Text.ParseIntoArray(Parts, TEXT(","), false);
+		if (Parts.Num() != 3)
+		{
+			return false;
+		}
+		uint8 Bytes[3];
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			const FString Part = Parts[Index].TrimStartAndEnd();
+			bool bDigits = !Part.IsEmpty() && Part.Len() <= 3;
+			for (const TCHAR Char : Part)
+			{
+				bDigits &= FChar::IsDigit(Char);
+			}
+			const int32 Value = bDigits ? FCString::Atoi(*Part) : 256;
+			if (Value > 255)
+			{
+				return false;
+			}
+			Bytes[Index] = static_cast<uint8>(Value);
+		}
+		Out = FLinearColor::FromSRGBColor(FColor(Bytes[0], Bytes[1], Bytes[2]));
+		return true;
 	}
 
 	FString KindOf(UStaticMesh* Far, UClass* Actor, const EDreamCityVehicleRole Role, const bool bLivery)
@@ -977,7 +1031,8 @@ namespace DreamCity::Vehicles
 		}
 		Out.Lines.Add(FString::Printf(TEXT("its body %d boxes; its parts that come loose: %s"), Shape.Body.Num(), Parts.Num() ? *FString::Join(Parts, TEXT(", ")) : TEXT("none")));
 		Out.Paint = MakePaint(Mesh, Shape, Options, Out.Lines, Diagnostics);
-		Masters(Mesh, Out.Lines);
+		Out.Lamps = MakeLamps(Mesh, Shape, Options, Out.Lines);
+		Glass(Mesh, Out.Lines);
 
 		Out.Physics = MakePhysics(Mesh, Shape, Mass);
 		Out.Wheels = MakeWheels(Mesh, Shape, Options.Drive, Mass);
@@ -993,6 +1048,7 @@ namespace DreamCity::Vehicles
 		Out.Kind = KindOf(Out.Far, Out.Vehicle ? Out.Vehicle->GeneratedClass.Get() : nullptr, Role, Options.bLivery);
 		Out.Assets.Add(&Mesh);
 		Out.Assets.Add(Out.Paint);
+		Out.Assets.Add(Out.Lamps);
 		Out.Assets.Add(Out.Physics);
 		for (UBlueprint* Wheel : Out.Wheels)
 		{
