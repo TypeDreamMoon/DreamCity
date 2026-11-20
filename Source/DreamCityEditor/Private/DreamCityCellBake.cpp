@@ -737,7 +737,8 @@ namespace DreamCityEditor
 				bPieces = Result.HandEdits == 0 && HasPieces(Actor->Pieces, Cell.Instances);
 				bStreetPieces = Result.HandEdits == 0 && HasPieces(Actor->StreetPieces, Cell.StreetPieces);
 				if (bSurfaces && bPieces && bStreetPieces && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
-					&& Actor->GetFolderPath() == Folder && Actor->GetHLODLayer() == Options.HLODLayer)
+					&& Actor->GetFolderPath() == Folder && Actor->GetHLODLayer() == Options.HLODLayer
+					&& Actor->bEnableAutoLODGeneration == (Options.HLODLayer != nullptr))
 				{
 					++Result.Cells;
 					++Result.Unchanged;
@@ -756,6 +757,8 @@ namespace DreamCityEditor
 			Actor->SetActorLabel(Label);
 			Actor->SetFolderPath(Folder);
 			Actor->SetHLODLayer(Options.HLODLayer);
+			// Out of HLODs unless a layer is named for them: the grid's default layer would copy every instance.
+			Actor->bEnableAutoLODGeneration = Options.HLODLayer != nullptr;
 			if (!bSurfaces)
 			{
 				Actor->Surfaces->SetStaticMesh(Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(MeshPath, Cell.Surfaces, Origin, Data.DistanceFields));

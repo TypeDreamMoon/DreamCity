@@ -167,8 +167,9 @@ shadows and occlusion a little coarser; `Off`, none, which hardware ray tracing 
 cell again) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
-so a partitioned world streams the city cell by cell and builds HLODs for it like for any other actor; the cells take
-their HLOD setup from the grid they stream in. A bake updates the cell actors an earlier bake of the same asset made,
+so a partitioned world streams the city cell by cell. The cells stay out of HLODs: the grid's default layer would copy
+every piece's instance into its HLOD, and a city draws its own far view (`Runtime.md`, Far cells). A bake made with an
+HLOD layer (`FDreamCityBakeOptions::HLODLayer`) puts its cells in that layer. A bake updates the cell actors an earlier bake of the same asset made,
 in place, so their packages keep their names; cells now empty are removed in memory, with their actor and mesh packages
 left dirty. Saving deletes those files; an unsaved bake leaves the previous files intact. Undoing a bake that removed
 cells -- **Bake Into Cells** in the Details panel is one transaction -- brings them back with their meshes, which are
@@ -368,7 +369,8 @@ already has baked cells in the target map, including unloaded partition cells; u
 the existing map without `-Preview`. Other cities' cells do not block a preview, and `-Verify` remains read-only. The
 editor asks the same question (`DreamCityEditor::CanPreviewCity`) of the Details panel (`DreamCityPreviewGuard.h`).
 `dcc.ps1 compile -HLOD` then runs the engine's HLOD builder on the
-map (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionHLODsBuilder`, which renders, so it takes a few minutes). It fails when the city does
+map (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionHLODsBuilder`, which renders, so it takes a few minutes), for
+what else the map holds: the city's cells stay out of HLODs (Into the level for good: cells, above). It fails when the city does
 not compile or nothing can be saved; a lot whose grammar fails is reported and left empty. It logs how long the build
 took, part by part, and the bake. Like `build` and `test`, it refuses to run while an editor has the project open.
 

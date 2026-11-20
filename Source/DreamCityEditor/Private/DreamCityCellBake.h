@@ -14,8 +14,9 @@ struct FDreamCityBakeOptions
 	/** The cells' side, cm: the default runtime grid's cell, so a cell actor streams with the cell it stands in. */
 	double CellSize = 12800.0;
 
-	/** The HLOD layer every cell actor is given; none leaves them to the HLOD setup of the grid they stream in, which a
-	 *  project requiring explicit HLOD layer assignment per partition needs. */
+	/** The HLOD layer every cell actor is given and goes into. None, the default, keeps the cells out of HLODs: a grid's
+	 *  default layer would copy every piece's instance into its HLOD, and a city draws its own far view (Runtime.md,
+	 *  Far cells). */
 	UHLODLayer* HLODLayer = nullptr;
 
 	/** Bake over hand edits in the cells, losing them; otherwise a city whose cells were edited by hand is not baked. */
