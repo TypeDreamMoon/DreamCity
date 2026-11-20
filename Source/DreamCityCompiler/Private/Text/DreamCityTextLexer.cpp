@@ -144,8 +144,40 @@ namespace DreamCity::Text
 					{
 						++Position;
 					}
-					const FStringView Unit = Source.Mid(UnitStart, Position - UnitStart);
-					if (Unit.Equals(TEXT("m"), ESearchCase::CaseSensitive))
+					// A speed's unit runs over its slash, 25km/h or 2m/s: only those, so 4m/lot.width still divides.
+					const auto Over = [&At, &Source, Position](const TCHAR* Per)
+					{
+						const int32 PerLength = FCString::Strlen(Per);
+						return At(Position) == TEXT('/') && Source.Mid(Position + 1, PerLength).Equals(Per, ESearchCase::CaseSensitive)
+							&& !IsLetter(At(Position + 1 + PerLength)) && !IsDigit(At(Position + 1 + PerLength));
+					};
+					FStringView Unit = Source.Mid(UnitStart, Position - UnitStart);
+					if ((Unit.Equals(TEXT("m"), ESearchCase::CaseSensitive) && Over(TEXT("s"))) || (Unit.Equals(TEXT("km"), ESearchCase::CaseSensitive) && Over(TEXT("h"))))
+					{
+						Position += 2;
+						Unit = Source.Mid(UnitStart, Position - UnitStart);
+					}
+					if (Unit.Equals(TEXT("m/s"), ESearchCase::CaseSensitive))
+					{
+						Token.Unit = EUnit::MeterPerSecond;
+					}
+					else if (Unit.Equals(TEXT("km/h"), ESearchCase::CaseSensitive))
+					{
+						Token.Unit = EUnit::KilometerPerHour;
+					}
+					else if (Unit.Equals(TEXT("s"), ESearchCase::CaseSensitive))
+					{
+						Token.Unit = EUnit::Second;
+					}
+					else if (Unit.Equals(TEXT("min"), ESearchCase::CaseSensitive))
+					{
+						Token.Unit = EUnit::Minute;
+					}
+					else if (Unit.Equals(TEXT("kg"), ESearchCase::CaseSensitive))
+					{
+						Token.Unit = EUnit::Kilogram;
+					}
+					else if (Unit.Equals(TEXT("m"), ESearchCase::CaseSensitive))
 					{
 						Token.Unit = EUnit::Meter;
 					}
@@ -168,7 +200,7 @@ namespace DreamCity::Text
 					else
 					{
 						AddDiagnostic(Diagnostics, Codes.BadNumber, EDreamCityDiagnosticSeverity::Error, Lines.At(UnitStart),
-							FString::Printf(TEXT("unknown unit '%.*s': lengths are m, cm or mm, angles deg, areas m2, ratios %%"), Unit.Len(), Unit.GetData()));
+							FString::Printf(TEXT("unknown unit '%.*s': lengths are m, cm or mm, angles deg, areas m2, ratios %%, times s or min, masses kg, speeds m/s or km/h"), Unit.Len(), Unit.GetData()));
 					}
 				}
 				Token.Text = FString(Source.Mid(Start, Position - Start));

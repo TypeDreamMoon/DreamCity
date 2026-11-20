@@ -20,6 +20,12 @@ namespace DreamCity::Text
 		Length,
 		Area,
 		Angle,
+		/** Seconds. */
+		Time,
+		/** Kilograms. */
+		Mass,
+		/** Centimetres a second: a length over a time. */
+		Speed,
 		Bool,
 		/** A value whose unit cannot be known, such as a lot value zoning added: it goes with anything. */
 		Any,

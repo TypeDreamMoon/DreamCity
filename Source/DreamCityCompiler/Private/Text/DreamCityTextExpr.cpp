@@ -18,6 +18,12 @@ namespace DreamCity::Text
 			return TEXT("an area");
 		case EDim::Angle:
 			return TEXT("an angle");
+		case EDim::Time:
+			return TEXT("a time");
+		case EDim::Mass:
+			return TEXT("a mass");
+		case EDim::Speed:
+			return TEXT("a speed");
 		case EDim::Bool:
 			return TEXT("a condition");
 		case EDim::Any:
@@ -29,7 +35,8 @@ namespace DreamCity::Text
 
 	bool IsNumeric(const EDim Dim)
 	{
-		return Dim == EDim::Scalar || Dim == EDim::Length || Dim == EDim::Area || Dim == EDim::Angle || Dim == EDim::Any;
+		return Dim == EDim::Scalar || Dim == EDim::Length || Dim == EDim::Area || Dim == EDim::Angle || Dim == EDim::Time || Dim == EDim::Mass
+			|| Dim == EDim::Speed || Dim == EDim::Any;
 	}
 
 	EDim Unify(const EDim Left, const EDim Right)
@@ -67,6 +74,10 @@ namespace DreamCity::Text
 		{
 			return EDim::Area;
 		}
+		if ((Left == EDim::Speed && Right == EDim::Time) || (Left == EDim::Time && Right == EDim::Speed))
+		{
+			return EDim::Length;
+		}
 		return EDim::Error;
 	}
 
@@ -91,6 +102,14 @@ namespace DreamCity::Text
 		if (Left == EDim::Area && Right == EDim::Length)
 		{
 			return EDim::Length;
+		}
+		if (Left == EDim::Length && Right == EDim::Time)
+		{
+			return EDim::Speed;
+		}
+		if (Left == EDim::Length && Right == EDim::Speed)
+		{
+			return EDim::Time;
 		}
 		return EDim::Error;
 	}
@@ -243,6 +262,24 @@ namespace DreamCity::Text
 			case EUnit::Percent:
 				Value *= 0.01;
 				Dim = EDim::Scalar;
+				break;
+			case EUnit::Second:
+				Dim = EDim::Time;
+				break;
+			case EUnit::Minute:
+				Value *= 60.0;
+				Dim = EDim::Time;
+				break;
+			case EUnit::Kilogram:
+				Dim = EDim::Mass;
+				break;
+			case EUnit::MeterPerSecond:
+				Value *= 100.0;
+				Dim = EDim::Speed;
+				break;
+			case EUnit::KilometerPerHour:
+				Value *= 100000.0 / 3600.0;
+				Dim = EDim::Speed;
 				break;
 			default:
 				// A bare 0 is zero of anything, as in Offset = (0, 0, 10cm).

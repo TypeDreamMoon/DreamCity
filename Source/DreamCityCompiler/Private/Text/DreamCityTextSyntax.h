@@ -70,6 +70,11 @@ namespace DreamCity::Text
 		Degree,
 		SquareMeter,
 		Percent,
+		Second,
+		Minute,
+		Kilogram,
+		MeterPerSecond,
+		KilometerPerHour,
 	};
 
 	struct FToken
