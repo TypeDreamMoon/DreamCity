@@ -2,13 +2,15 @@
 
 // Lanes in a U: each leaves the block's quietest road, runs along it a depth in and comes back to it; a long road takes
 // several, a deep block one off its far road too, and none crowds another; a shallow block takes a shallower lane; its
-// identities survive a corner moving; a city fills its blocks with them; and their legs keep from a corner what the junction
-// there and theirs ask of the road, so neither is merged into the other.
+// identities survive a corner moving; a city fills its blocks with them; and their legs keep from a corner, and from a
+// junction along their road, what the junction there and theirs ask of the road and a straight between the two, so neither
+// is merged into the other nor the two overlap.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
+#include "DreamCityRoadSurface.h"
 #include "DreamCityStreets.h"
 #include "Misc/AutomationTest.h"
 
@@ -221,10 +223,12 @@ city Corners(Seed = 4)
 		Ask = FMath::Max(Ask, Each.Value);
 	}
 	const double Lane = DreamCity::JunctionNeed(Streets, { TEXT("Avenue"), 1200.0, 400.0 }, FVector2D(1.0, 0.0), { TEXT("Lane"), 500.0, 150.0 }, FVector2D(0.0, 1.0));
-	const double Keep = Ask + Lane;
-	TestTrue(*FString::Printf(TEXT("the crossing and a lane ask %.1f m of an avenue, more than a lane's room and 2 m"), Keep / 100.0), Keep > (600.0 + 400.0) + (250.0 + 150.0) + 200.0);
+	const double Straight = 2.0 * FDreamCityRoadSurfaceInput().MarkingGap;
+	const double Keep = Ask + Lane + Straight;
+	TestTrue(*FString::Printf(TEXT("the crossing and a lane ask %.1f m of an avenue, more than a lane's room and 2 m"), (Ask + Lane) / 100.0), Ask + Lane > (600.0 + 400.0) + (250.0 + 150.0) + 200.0);
 
-	// Every leg on an avenue that far from the crossing, or farther; none merged into it.
+	// Every leg on an avenue that far from the crossing and a straight besides, the gap a stop line stands back from the
+	// crossing at each of the two junctions, or farther; none merged into it.
 	double Nearest = TNumericLimits<double>::Max();
 	for (const FDreamCityKeptStreet& Street : Laid.Filled)
 	{
@@ -239,6 +243,129 @@ city Corners(Seed = 4)
 	TestTrue(*FString::Printf(TEXT("the nearest leg %.1f m from the crossing"), Nearest / 100.0), Nearest >= Keep - 1.0);
 	TestEqual(TEXT("the crossing, the avenues' alone"), Laid.Network.Nodes[Crossing].Links.Num(), 4);
 	TestFalse(TEXT("no road lies on another (DCT5209)"), Laid.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT5209"); }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLoopAlongTest, "DreamCity.Fills.Loop.ALanesLegsKeepOffAJunctionAlongTheirRoadAsOffACorner",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLoopAlongTest::RunTest(const FString& Parameters)
+{
+	// 200 by 60 m, its quiet south road two, a junction between them 100 m along -- a T whose third road leaves south, away
+	// from the block -- that each keeps 22 m from: the two lanes along it keep their legs that far from it too, drawn back
+	// toward their other legs, and are laid all the same.
+	FDreamCityFillFrame Frame = Block(200, 60);
+	const FVector2D Middle(10000.0, 0.0);
+	Frame.Polygon.Insert(Middle, 1);
+	Frame.Streets[0] = { { FVector2D(0, 0), Middle }, 600.0 };
+	Frame.Streets.Insert({ { Middle, FVector2D(20000.0, 0) }, 600.0 }, 1);
+	Frame.Streets[0].EndKeep = 2200.0;
+	Frame.Streets[1].StartKeep = 2200.0;
+	const FDreamCityFillResult Lanes2 = FillLoop(Frame, Lanes());
+	if (!TestEqual(TEXT("the south road takes two lanes"), Lanes2.Roads.Num(), 2))
+	{
+		return false;
+	}
+	double Nearest = TNumericLimits<double>::Max();
+	for (const FDreamCityFillRoad& Lane : Lanes2.Roads)
+	{
+		TestTrue(TEXT("off the south road and back to it"), EndsOn(Lane, 0.0));
+		Nearest = FMath::Min3(Nearest, FVector2D::Distance(Lane.Points[0], Middle), FVector2D::Distance(Lane.Points.Last(), Middle));
+	}
+	TestTrue(*FString::Printf(TEXT("the nearest leg %.1f m from the junction, 22 m or more"), Nearest / 100.0), Nearest >= 2200.0 - 1.0);
+
+	// Where the roads say nothing of it, the lanes are as they were.
+	FDreamCityFillFrame Unsaid = Frame;
+	Unsaid.Streets[0].EndKeep = -1;
+	Unsaid.Streets[1].StartKeep = -1;
+	FDreamCityFillFrame Whole = Block(200, 60);
+	const FDreamCityFillResult Plain = FillLoop(Unsaid, Lanes());
+	const FDreamCityFillResult Before = FillLoop(Whole, Lanes());
+	const auto Same = [](const FDreamCityFillRoad& A, const FDreamCityFillRoad& B)
+	{
+		if (A.Points.Num() != B.Points.Num())
+		{
+			return false;
+		}
+		for (int32 Point = 0; Point < A.Points.Num(); ++Point)
+		{
+			if (FVector2D::Distance(A.Points[Point], B.Points[Point]) > 0.01)
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	TestTrue(TEXT("said nothing, laid as along one road"), Plain.Roads.Num() == 2 && Before.Roads.Num() == 2 && Same(Plain.Roads[0], Before.Roads[0]) && Same(Plain.Roads[1], Before.Roads[1]));
+	double Unkept = TNumericLimits<double>::Max();
+	for (const FDreamCityFillRoad& Lane : Plain.Roads)
+	{
+		Unkept = FMath::Min3(Unkept, FVector2D::Distance(Lane.Points[0], Middle), FVector2D::Distance(Lane.Points.Last(), Middle));
+	}
+	TestTrue(*FString::Printf(TEXT("and a leg %.1f m from the junction, nearer than it keeps"), Unkept / 100.0), Unkept < 2200.0 - 1.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLoopStraightTest, "DreamCity.Fills.Loop.ALanesLegsLeaveAStraightToEachJunctionOnTheirRoad",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLoopStraightTest::RunTest(const FString& Parameters)
+{
+	// A grid of locals, merged here and there, and lanes in a U off each block's quietest road, as a district of homes lays them.
+	// A leg kept from a corner by what the two junctions ask alone met the corner's junction across a road that was all
+	// junction, and a hair more of either than asked overlapped them (DCT5201); one by a junction along its road, kept from
+	// nothing, was merged into it, the road there dragged askew and the next corner asking the more for it. Every local a leg
+	// ends on leaves a straight between the two junctions at its ends, the gap a stop line stands back from the crossing at
+	// each, and no road says its junctions overlap.
+	const TCHAR* Source = TEXT(R"DCT(
+city Homes(Seed = 11)
+{
+    Boundary = rect(Size = (900m, 700m), Center = (0m, 0m));
+    network {
+        class Local { Width = 10m; Sidewalk = 3m; Priority = 1; Corner = 4.5m; Crossing = 2.5m; Control = Stop; }
+        class Lane  { Width = 5m;  Sidewalk = 1.5m; Priority = 1; Corner = 3m; Control = Stop; }
+    }
+    district Residential {
+        Fill   = grid(Cell = (80m, 55m), Jitter = 0.15, Merge = 10%, Class = Local);
+        Infill = loop(Depth = 30m, Span = 90m, Class = Lane);
+    }
+}
+)DCT");
+	const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Source);
+	if (!TestFalse(TEXT("the town compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout Laid = DreamCity::BuildCity(Compiled.City);
+	const int32 Overlapping = Laid.Diagnostics.FilterByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT5201"); }).Num();
+	TestEqual(TEXT("no road's junctions overlap (DCT5201)"), Overlapping, 0);
+	const auto HasLane = [&Laid](const int32 Node)
+	{
+		return Laid.Network.Nodes[Node].Links.ContainsByPredicate([&Laid](const FDreamCityNodeLink& Link) { return Laid.Network.SubEdges[Link.SubEdge].Class == TEXT("Lane"); });
+	};
+	const double Straight = 2.0 * FDreamCityRoadSurfaceInput().MarkingGap;
+	int32 Legs = 0;
+	int32 Short = 0;
+	double Least = TNumericLimits<double>::Max();
+	for (int32 SubEdge = 0; SubEdge < Laid.Network.SubEdges.Num() && SubEdge < Laid.Streets.Spare.Num(); ++SubEdge)
+	{
+		const FDreamCitySubEdge& Edge = Laid.Network.SubEdges[SubEdge];
+		if (Edge.Class != TEXT("Local") || Edge.StartNode == Edge.EndNode || (!HasLane(Edge.StartNode) && !HasLane(Edge.EndNode)))
+		{
+			continue;
+		}
+		++Legs;
+		Least = FMath::Min(Least, Laid.Streets.Spare[SubEdge]);
+		if (Laid.Streets.Spare[SubEdge] < Straight - 1.0)
+		{
+			++Short;
+			AddInfo(FString::Printf(TEXT("%.2f m clear between (%.1f, %.1f) and (%.1f, %.1f)"), Laid.Streets.Spare[SubEdge] / 100.0, Laid.Network.Nodes[Edge.StartNode].Position.X / 100.0,
+				Laid.Network.Nodes[Edge.StartNode].Position.Y / 100.0, Laid.Network.Nodes[Edge.EndNode].Position.X / 100.0, Laid.Network.Nodes[Edge.EndNode].Position.Y / 100.0));
+		}
+	}
+	AddInfo(FString::Printf(TEXT("%d locals a leg ends on; the least clear of the junctions at their ends: %.2f m"), Legs, Least / 100.0));
+	TestTrue(TEXT("the lanes have legs on the locals"), Legs > 0);
+	TestEqual(*FString::Printf(TEXT("each keeps a straight of %.0f m between them"), Straight / 100.0), Short, 0);
 	return true;
 }
 

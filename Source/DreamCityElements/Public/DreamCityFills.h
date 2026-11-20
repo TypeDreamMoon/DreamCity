@@ -62,7 +62,7 @@ struct FDreamCityFillStreet
 
 	/** How far along it from its first point and from its last a road of the fill meeting it keeps from the junction there,
 	 *  cm: what that junction asks of it and what one where the fill's road meets it would (DreamCity::JunctionNeed), so the
-	 *  two are not merged into one. Negative where the caller does not say. */
+	 *  two are not merged into one, and the straight the road keeps between them. Negative where the caller does not say. */
 	double StartKeep = -1;
 	double EndKeep = -1;
 };
@@ -383,8 +383,11 @@ DREAMCITYELEMENTS_API FDreamCityFillResult FillFields(const FDreamCityFillFrame&
  * anchor -- a corner turns more than 15 degrees, and a run bending more than 1.5 m off its chord is parted there too --
  * and the runs are tried quietest first (the road along each reaching least out from its middle, FDreamCityFillFrame::
  * Streets), then longest, then by k. Along a run, the lanes keep the room a road of the fill needs from its ends and 2 m
- * more -- or, where the road there says what the junction at that end and one of a lane would ask of it (FDreamCityFillStreet::
- * StartKeep, EndKeep), that, if it is more: so neither is merged into the other, and the lane dragged to the corner; each is
+ * more -- or, where the road there says what the junction at that end and one of a lane would ask of it and a straight
+ * between them (FDreamCityFillStreet::StartKeep, EndKeep), that, if it is more: so neither is merged into the other, and the
+ * lane dragged to the corner, nor the two overlap on the road between them. Its legs keep the same, each way, from a
+ * junction where the road ends between the run's corners: one that would stand nearer is drawn back to the edge of what is
+ * kept, toward the other leg, and a lane left shorter than MinSpan is not laid. Each is
  * H(Edge, district, "loop", face, k, i), i counted along the run. A lane is laid where all of it lies in the block, clear
  * of its holes and obstacles, as far from its edge as a road of the fill needs wherever it is deeper in than that and no
  * nearer any other edge than its own road where it is not, and clear of every lane laid before it; else shallower, and

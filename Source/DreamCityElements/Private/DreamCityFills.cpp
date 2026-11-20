@@ -2226,6 +2226,39 @@ namespace DreamCityFillsPrivate
 		return Otherwise;
 	}
 
+	/** Where along Run no leg of a lane stands, cm from its start, ascending by where each begins: about each junction on the
+	 *  road along it between its corners -- a T whose third road leaves on the road's far side, as where a grid's line is
+	 *  merged away -- what the frame says the road keeps from it each way (KeepAt), as at a corner. Where it says nothing,
+	 *  nothing. */
+	TArray<TPair<double, double>> KeptAlong(const FDreamCityFillFrame& Frame, const FLoopRun& Run)
+	{
+		TArray<TPair<double, double>> Kept;
+		const FVector2D In(-Run.Direction.Y, Run.Direction.X);
+		for (const FDreamCityFillStreet& Street : Frame.Streets)
+		{
+			if (Street.Line.Num() < 2)
+			{
+				continue;
+			}
+			for (const FVector2D& End : { Street.Line[0], Street.Line.Last() })
+			{
+				const double Along = FVector2D::DotProduct(End - Run.Start, Run.Direction);
+				if (Along <= 1.0 || Along >= Run.Length - 1.0 || FMath::Abs(FVector2D::DotProduct(End - Run.Start, In)) > LoopBend + 1.0)
+				{
+					continue;
+				}
+				const double Behind = KeepAt(Frame, End, -Run.Direction, 0.0);
+				const double Ahead = KeepAt(Frame, End, Run.Direction, 0.0);
+				if (Behind > 0.0 || Ahead > 0.0)
+				{
+					Kept.AddUnique({ Along - Behind, Along + Ahead });
+				}
+			}
+		}
+		Kept.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key != B.Key ? A.Key < B.Key : A.Value < B.Value; });
+		return Kept;
+	}
+
 	TArray<FLoopRun> LoopRunsOf(const FDreamCityFillFrame& Frame)
 	{
 		TArray<FLoopRun> Runs;
@@ -2404,14 +2437,34 @@ FDreamCityFillResult FillLoop(const FDreamCityFillFrame& Frame, const FDreamCity
 		}
 		const double Each = (Usable - (Count - 1) * Gap) / Count;
 		const FVector2D In(-Run.Direction.Y, Run.Direction.X);
+		const TArray<TPair<double, double>> Kept = KeptAlong(Frame, Run);
 		for (int32 Lane = 0; Lane < Count; ++Lane)
 		{
-			const FVector2D Base0 = Run.Start + Run.Direction * (FromStart + Lane * (Each + Gap));
-			const FVector2D Base1 = Base0 + Run.Direction * Each;
+			// Nor does a leg stand nearer a junction along the road than the road keeps from it: one that would is drawn back to
+			// the edge of what is kept, toward the other leg, and a lane left shorter than MinSpan is not laid.
+			const double Laid0 = FromStart + Lane * (Each + Gap);
+			double Leg0 = Laid0;
+			double Leg1 = Laid0 + Each;
+			for (const TPair<double, double>& Around : Kept)
+			{
+				Leg0 = Leg0 > Around.Key && Leg0 < Around.Value ? Around.Value : Leg0;
+			}
+			for (int32 Index = Kept.Num() - 1; Index >= 0; --Index)
+			{
+				Leg1 = Leg1 > Kept[Index].Key && Leg1 < Kept[Index].Value ? Kept[Index].Key : Leg1;
+			}
+			const bool bDrawn = Leg0 != Laid0 || Leg1 != Laid0 + Each;
+			const double Width = bDrawn ? Leg1 - Leg0 : Each;
+			if (bDrawn && Width < Settings.MinSpan)
+			{
+				continue;
+			}
+			const FVector2D Base0 = Run.Start + Run.Direction * Leg0;
+			const FVector2D Base1 = Base0 + Run.Direction * Width;
 			// As deep as the block allows, down to half the depth asked, and never so shallow it runs beside its road.
 			for (double Depth = Settings.Depth; Depth >= Settings.Depth * 0.5 - 1.0 && Depth >= Room - 1.0; Depth -= Settings.Depth * 0.125)
 			{
-				const double Radius = FMath::Min3(Settings.Radius, Depth * 0.5, Each * 0.5);
+				const double Radius = FMath::Min3(Settings.Radius, Depth * 0.5, Width * 0.5);
 				TArray<FVector2D> Points = LoopLane(Base0, Base1, Run.Direction, In, Depth, Radius);
 				const TArray<FVector2D> Checks = Samples(Points, LoopStep);
 				const TArray<FVector2D> Held = {

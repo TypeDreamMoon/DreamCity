@@ -16,6 +16,7 @@
 #include "DreamCityPCGRunner.h"
 #include "DreamCityRandom.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityRoadSurface.h"
 #include "DreamCityStationHalls.h"
 #include "DreamCityRoundabouts.h"
 #include "DreamCityStationStairs.h"
@@ -2710,7 +2711,11 @@ namespace DreamCity
 			{
 				// How far from the junction at each end of each road round the block a lane keeps: what that junction asks of the
 				// road, and what one where a lane meets it square would, as the streets shape junctions -- so the two are never
-				// merged, and the lane dragged into the corner.
+				// merged, and the lane dragged into the corner -- and a straight between them besides: past each one's crossing
+				// the gap its stop line stands back from it, where the paint begins (FDreamCityRoadSurfaceInput::MarkingGap). Kept at
+				// the two asks alone, the road between the two junctions was all junction, and a hair more of either than the
+				// streets asked of it at the end overlapped them.
+				const double Straight = 2.0 * FDreamCityRoadSurfaceInput().MarkingGap;
 				for (int32 Side = 0; Side < Block.Sides.Num() && Side < Frame.Streets.Num(); ++Side)
 				{
 					FDreamCityFillStreet& Street = Frame.Streets[Side];
@@ -2723,8 +2728,8 @@ namespace DreamCity
 					const FVector2D Along = (Street.Line.Last() - Street.Line[0]).GetSafeNormal();
 					const double Lane = DreamCity::JunctionNeed(Streets, { Edge.Class, Edge.Width, FMath::Max(Edge.Sidewalk, 0.0) }, Along,
 						{ Dressed.Class, Dressed.Width, FMath::Max(Dressed.Sidewalk, 0.0) }, FVector2D(-Along.Y, Along.X));
-					Street.StartKeep = DreamCity::JunctionAsks(Network, Streets, Edge.StartNode).FindRef(SubEdge) + Lane;
-					Street.EndKeep = DreamCity::JunctionAsks(Network, Streets, Edge.EndNode).FindRef(SubEdge) + Lane;
+					Street.StartKeep = DreamCity::JunctionAsks(Network, Streets, Edge.StartNode).FindRef(SubEdge) + Lane + Straight;
+					Street.EndKeep = DreamCity::JunctionAsks(Network, Streets, Edge.EndNode).FindRef(SubEdge) + Lane + Straight;
 				}
 				Result = FillLoop(Frame, Rules.Loop);
 				break;

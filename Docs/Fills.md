@@ -161,9 +161,16 @@ mouth on the street.
 - Along a run a lane keeps the room a road of the fill needs beside the block's from each end and 2 m more -- or, where
   more, what the junction at that corner asks of the road and what one where a lane meets it would, as the streets shape
   junctions (`DreamCity::JunctionNeed`; `FDreamCityFillStreet::StartKeep`, `EndKeep`), so a leg is never merged into the
-  corner and its lane dragged across it (`DreamCity.Fills.Loop.ALanesLegsKeepFromACornerWhatItsJunctionAndTheirsAsk`) --
-  and a run longer than `Span` takes several, `Depth` apart; one shorter than `MinSpan` takes none. Each lane's stretch along the road is
-  `Depth` in from its middle, its legs turning into it on `Radius`; its legs end on the road, where they cross it.
+  corner and its lane dragged across it (`DreamCity.Fills.Loop.ALanesLegsKeepFromACornerWhatItsJunctionAndTheirsAsk`),
+  and a straight between the two besides: past each one's crossing the gap its stop line stands back from it, where the
+  paint begins (`FDreamCityRoadSurfaceInput::MarkingGap`, 1 m), so the road between them is never all junction and the
+  two never overlap on it (DCT5201; `DreamCity.Fills.Loop.ALanesLegsLeaveAStraightToEachJunctionOnTheirRoad`). A junction
+  on the road between a run's corners -- a T whose third road leaves on the road's far side, as where a grid's line is
+  merged away -- is kept from the same way, each way along the road: a leg that would stand nearer it is drawn back to the
+  edge of what it keeps, toward the lane's other leg, and a lane left shorter than `MinSpan` is not laid; else the leg is
+  merged into it and the road there dragged askew
+  (`DreamCity.Fills.Loop.ALanesLegsKeepOffAJunctionAlongTheirRoadAsOffACorner`). A run longer than `Span` takes several,
+  `Depth` apart; one shorter than `MinSpan` takes none. Each lane's stretch along the road is `Depth` in from its middle, its legs turning into it on `Radius`; its legs end on the road, where they cross it.
 - A lane is laid where all of it lies in the block, clear of its holes and obstacles, as far from its edge as a road of
   the fill needs wherever it is deeper in than that -- and no nearer any other edge than its own road where it is not,
   so a leg by a sharp corner does not run along the road beside -- and clear of every lane laid before it. Else it is
