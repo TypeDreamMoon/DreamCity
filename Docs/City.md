@@ -1662,6 +1662,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT5211 | an edit whose road or junction is gone follows the one that stands where it stood (info; build; `Overrides.md`) |
 | | | DCT5212 | an edit left out: it would make a road cross another, leave its block, cross itself, or run less than a metre to its next junction, or it moves a junction only roads drawn by hand meet at (warning; build; `Overrides.md`) |
 | | | DCT5213 | a road or a junction the edits name twice: the first edit of it is kept (warning) |
+| | | DCT5214 | the city's overrides keep small roads as an older DreamCity kept them, their blocks frozen: let them go, and move the roads with edits (warning; build; `Overrides.md`) |
 | DCT2005 | missing name or argument | | |
 | DCT2006 | wrong kind of value | | |
 | | | DCT7001 | a zone names a district the city lacks: left out (warning; project compile) |

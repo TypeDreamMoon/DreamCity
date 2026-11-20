@@ -123,7 +123,8 @@ patchwork -- and whether each of its ends met its block's outline; and each bloc
 froze those blocks: what the fills would lay there now is not laid, however the roads round them change. Both are retired,
 as is moving a kept road's points in the viewport: a city's roads are moved in its text now, as edits on what it lays
 ([Roads moved in the text](#roads-moved-in-the-text)). What an older DreamCity kept is read still, as it was, so the city it
-makes is the city it made.
+makes is the city it made; and the city is told so, once, with how many roads and blocks are kept and how to let them go
+(`DCT5214`, a warning; `DreamCity.Layout.KeptStreets.ACityThatKeepsSmallRoadsIsToldOnceTheyAreFrozenAndHowToLetThemGo`).
 
 A block that lies at least half within the kept blocks of its fill is not filled again
 (`DreamCity::Kept::IsKept`): it takes the kept roads that lie in it, met to it as it now lies (`DreamCity::Kept::Adapt`).

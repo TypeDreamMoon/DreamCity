@@ -4103,6 +4103,11 @@ namespace DreamCity
 		}
 		Layout.Filled = MoveTemp(FilledStreets);
 		Layout.FilledAreas = MoveTemp(FilledAreas);
+		// Small roads an older DreamCity kept: their blocks frozen, and nothing left to move them with but letting them go.
+		if (!Definition.KeptStreets.IsEmpty() || !Definition.KeptAreas.IsEmpty())
+		{
+			Layout.Diagnostics.Add(DreamCity::Kept::Frozen(Definition.KeptStreets.Num(), Definition.KeptAreas.Num()));
+		}
 		Layout.Diagnostics.Append(MoveTemp(KeptSaid));
 		Layout.Diagnostics.Append(MoveTemp(EditsSaid.Diagnostics));
 		SayWhereTheyCameFrom(Layout, Definition, *OutOrigins);

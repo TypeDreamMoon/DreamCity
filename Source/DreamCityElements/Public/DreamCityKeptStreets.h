@@ -176,4 +176,9 @@ namespace DreamCity::Kept
 
 	/** A small road drawn new, from its spline's identity: H(Edge, H(Source, guid), "street"). */
 	DREAMCITYELEMENTS_API FDreamCityId DrawnId(const FGuid& Guid);
+
+	/** What a city is told whose small roads an older DreamCity kept, Streets roads and Areas blocks of them (DCT5214, a
+	 *  warning): those blocks are frozen, the tools that kept them retired, and letting them go is the way to move its roads
+	 *  with edits. Said once for the city, wherever they lie. */
+	DREAMCITYELEMENTS_API FDreamCityDiagnostic Frozen(int32 Streets, int32 Areas);
 }
