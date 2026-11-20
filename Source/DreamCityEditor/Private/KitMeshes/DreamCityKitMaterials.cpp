@@ -80,6 +80,7 @@ namespace DreamCity::KitMeshes
 		const FName NightColourName(TEXT("NightColour"));
 		const FName NightGroupName(TEXT("NightGroup"));
 		const FName NightTintName(TEXT("NightTint"));
+		const FName InkName(TEXT("Ink"));
 		const FName GrimyName(TEXT("Grimy"));
 		const FName GrimeHeightName(TEXT("GrimeHeight"));
 		const FName LedgeDustName(TEXT("LedgeDust"));
@@ -774,6 +775,11 @@ namespace DreamCity::KitMeshes
 		LitWords.NightColour = FColor::White;
 		LitWords.NightGroup = DreamCity::Night::ShopGroup;
 		LitWords.NightTint = 1.0f;
+		// And chalk on a board: printed so, dry and dull and a little mottled, a chalk's off-white whatever ink its corners carry.
+		FSurfaceLook Chalk = Look(FColor(236, 233, 224), 0.95f, 0.0f, 0.0f, 0.0f, 0.06f);
+		Chalk.Specular = 0.3f;
+		Chalk.Grimy = 0.0f;
+		Chalk.Ink = 0.0f;
 		return {
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
@@ -787,6 +793,7 @@ namespace DreamCity::KitMeshes
 			// their corners carry, unlit; and on a lightbox lit with it (DreamCity::Words::PrintMaterial).
 			{ FString(DreamCity::Words::PrintMaterial), Printed },
 			{ FString(DreamCity::Words::PrintLitMaterial), LitWords },
+			{ FString(DreamCity::Words::ChalkMaterial), Chalk },
 		};
 	}
 
@@ -1780,8 +1787,18 @@ namespace DreamCity::KitMeshes
 		Tint->ConstDefaultValue = FLinearColor::White;
 
 		// And the vertex colour's: white on the kit's own meshes, a tinted piece's tint where the bake made the piece of
-		// triangles -- bent, or cut where its tiling ends -- as a surface, which has no custom data.
-		UMaterialExpression* BaseColour = Product(Product(Product(Colour, Brightness), Tint), Make(UMaterialExpressionVertexColor::StaticClass()));
+		// triangles -- bent, or cut where its tiling ends -- as a surface, which has no custom data. A words master's, a word's
+		// ink, as much as Ink says: all of it, or none for chalk, as light whatever its sign inks it.
+		UMaterialExpression* Corners = Make(UMaterialExpressionVertexColor::StaticClass());
+		if (Words)
+		{
+			UMaterialExpressionLinearInterpolate* Inked = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+			Inked->ConstA = 1.0f;
+			Connect(Corners, Inked, TEXT("B"));
+			Connect(Scalar(InkName, 1.0f), Inked, TEXT("Alpha"));
+			Corners = Inked;
+		}
+		UMaterialExpression* BaseColour = Product(Product(Product(Colour, Brightness), Tint), Corners);
 
 		// A piece's grime, as the instance's custom data 3 says, and how high its origin stands over its ground, 4: none for a
 		// piece without, which is drawn as it always was -- its colour times 1, its roughness its own.
@@ -2943,6 +2960,10 @@ namespace DreamCity::KitMeshes
 		if (Look.Weathered != 1.0f)
 		{
 			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WeatheredName), Look.Weathered);
+		}
+		if (Look.Ink != 1.0f)
+		{
+			Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(InkName), Look.Ink);
 		}
 		if (Look.Emissive > 0.0f)
 		{

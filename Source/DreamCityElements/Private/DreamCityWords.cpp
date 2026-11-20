@@ -411,7 +411,7 @@ namespace DreamCity::Words
 		for (int32 Depth = 0; Material && Depth < 16; ++Depth)
 		{
 			const FString Package = Material->GetOutermost()->GetName();
-			if (Package == PrintMaterial || Package == PrintLitMaterial)
+			if (Package == PrintMaterial || Package == PrintLitMaterial || Package == ChalkMaterial)
 			{
 				return true;
 			}

@@ -58,6 +58,9 @@ namespace DreamCity::KitMeshes
 		/** How much its light at night takes its corners' colour, as its colour by day does: 1 for a brand's letters, painted
 		 *  and lit in its colour (DreamCity::Brands); 0, none. */
 		float NightTint = 0.0f;
+		/** A words master's (CreateWordsMaster): how much of its corners' colour its words are painted in, 0 to 1 -- all of a
+		 *  word's ink, its brand's, its district's, its text's; none for chalk, as light whatever a sign's words are inked. */
+		float Ink = 1.0f;
 		/** Whether its colour follows the season, as Season says: a plant's (the master's static switch Seasonal). */
 		bool bSeasonal = false;
 		FSeasonLook Season;

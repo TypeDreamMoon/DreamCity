@@ -129,6 +129,9 @@ namespace DreamCity::Words
 	inline const TCHAR* const PrintMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignPrint");
 	inline const TCHAR* const PrintLitMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignPrintLit");
 
+	/** Chalk on a board: printed so, but a chalk's off-white whatever ink its corners carry (Kits.md). */
+	inline const TCHAR* const ChalkMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignChalk");
+
 	/** Whether words drawn in Material cast no shadow: it is one of the printed materials, or a child of one -- a city's own
 	 *  (MaterialsOf). Printed words lie half a centimetre over what they are printed on. */
 	DREAMCITYELEMENTS_API bool CastsNoShadow(const UMaterialInterface* Material);

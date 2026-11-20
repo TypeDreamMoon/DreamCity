@@ -756,8 +756,10 @@ stays connected however often the library's are made again
   carry (`NightTint` 1), its brand's (`City.md`, Shops and brands). Two more are words printed, not lit: `MI_SignPrint`, a
   sign's letters or an ad's texts painted in the ink their corners carry -- a brand's colour, a district's `SignInk`, a text's
   ink -- with no light of their own, for a white lightbox's dark letters; and `MI_SignPrintLit`, the same on a lightbox, lit
-  with its picture as much as its ink is light. Their words cast no shadow, baked into a cell, on what they are printed half
-  a centimetre over (`DreamCity::Words::CastsNoShadow`). The eight are of `/DreamCity/Materials/M_DreamCityWords`,
+  with its picture as much as its ink is light. A third, `MI_SignChalk`, is chalk on a board: printed so, dry and dull, in a
+  chalk's off-white whatever ink its corners carry -- of the master's `Ink`, how much of their corners' colour its words are
+  painted in, 1 for the rest, it has 0. Their words cast no shadow, baked into a cell, on what they are printed half a
+  centimetre over (`DreamCity::Words::CastsNoShadow`). The nine are of `/DreamCity/Materials/M_DreamCityWords`,
   the master made by the same code, its letters masked where a city's atlas of words says its word's glyphs are not
   (`MF_DreamCityWords`; `City.md`, The atlas of words) and whole where it has none
   (`DreamCity.Editor.KitMeshes.PrintedWordsAreOfTheWordsMasterAndCastNoShadow`).

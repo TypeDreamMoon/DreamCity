@@ -1084,7 +1084,8 @@ what the face has no glyph for in Droid Sans Fallback, at its em, the whole word
 `MI_NeonBrand` unless the sign says its own
 `Material` (`DreamCity.Signs.Brands.ABrandsSignIsWrittenInItsColourAndFont`). A sign of no brand is written in the face its
 district or city gives, `SignFont`, and given the colour it gives, `SignInk`, for a material that paints its letters so --
-`Material = "Print"` where a kit names `MI_SignPrint` so (City.md, Shops and brands). A sign is no place to go to: the bake
+`Material = "Print"` where a kit names `MI_SignPrint` so (City.md, Shops and brands); a board's chalked words in
+`MI_SignChalk`, light whatever they are inked (Kits.md). A sign is no place to go to: the bake
 keeps no point there.
 
 The city's dressing marks signs the same way -- a street's, a corner's or a stop's profile, and the grammar a yard, a square
