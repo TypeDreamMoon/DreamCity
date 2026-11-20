@@ -211,7 +211,10 @@ that hang off them theirs, so overrides on them stay on them; only the blocks th
 `DreamCity.Layout.RoadEdits.ABentRoadRunsThroughItsPointsAndIsHeld`). A road an edit bends, and every road at a junction one moves,
 is held (`FDreamCityParentEdge::bHeld`): the pipeline leaves it as it leaves a road drawn by hand -- never out, moved only where
 told `Hand` -- and treats the roads round it as it treats those round one
-(`DreamCity.Layout.RoadEdits.AnEditedRoadIsHeldByThePipeline`). An edit that would make a road cross another, leave its block or a
+(`DreamCity.Layout.RoadEdits.AnEditedRoadIsHeldByThePipeline`). For its block and its junctions it runs from junction to
+junction, not along the stretches the hand gave it: a grid beside a road bent runs as it ran, and the junctions at it are
+merged as they were, so the roads that met there meet there still and an edit of that junction still finds it
+(`DreamCity.Layout.RoadEdits.ARoadBentLeavesTheRoadsAtItsJunctionAsTheyMetAndOneMovedThereTakesThemAll`). An edit that would make a road cross another, leave its block or a
 hole of it, cross itself, or run less than a metre to its next junction is left out and said (`DCT5212`).
 
 An edit whose road or junction the city no longer makes -- an organic, fields or tensor fill laid with other parameters numbers

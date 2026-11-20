@@ -4,14 +4,17 @@
 // junction moved stands where it was put and every identity stays; a road bent runs through its points and is held, so the
 // pipeline leaves it; a road taken out is gone; a street added is laid as one drawn by hand; an edit that would cross a road is
 // left out and said; one whose road or junction is gone follows the one that stands where it stood, or is said; a junction on a
-// road drawn by hand slides along it; the roads an Infill lays meet a junction moved where it now stands; edits read in any order
-// give the same city, and none give the city as it was, to the bit.
+// road drawn by hand slides along it; the roads an Infill lays meet a junction moved where it now stands; a road bent leaves the
+// roads round it as they met -- a grid beside it unturned, the junctions at it merged as they were -- so a junction moved there
+// takes them all; edits read in any order give the same city, and none give the city as it was, to the bit.
 
 #include "DreamCityCity.h"
 #include "DreamCityDctCompiler.h"
 #include "DreamCityKeptStreets.h"
 #include "DreamCityLayout.h"
+#include "DreamCityProject.h"
 #include "DreamCityRoadEdits.h"
+#include "Fixtures/DreamCityCacheFixture.h"
 #include "Fixtures/DreamCityLayoutBytes.h"
 #include "Misc/AutomationTest.h"
 
@@ -889,6 +892,88 @@ bool FDreamCityRoadEditDctTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a street of no class the city declares"), Compile(TEXT("edits { street A = line((0m, 0m), (10m, 0m), Class = Nope); }")).HasErrors());
 	TestTrue(TEXT("no other edit"), Compile(TEXT("edits { move(\"DC:node:0000000000000001\"); }")).HasErrors());
 	TestTrue(TEXT("one edits block"), Compile(TEXT("edits { } edits { }")).HasErrors());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadEditNeighboursTest, "DreamCity.Layout.RoadEdits.ARoadBentLeavesTheRoadsAtItsJunctionAsTheyMetAndOneMovedThereTakesThemAll",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadEditNeighboursTest::RunTest(const FString& Parameters)
+{
+	// The library's island, as the editor was tried on it: a Collector a patchwork laid between two of its patches meets two
+	// others at a Y, and a patch's Local leaves it -- the Y the city makes is merged there of the patchwork's and the corner
+	// 16.8 m down its edge where the Local began (DC:node:2e20217a5fd7f481). The Collector bent 7.8 m off its middle: the
+	// patch's grid beside it runs as it ran, square to the roads it met, not to the first stretch of the bend; the Y is merged
+	// as before and the Local still leaves it, not left out for leaving the Y as the bent road's first stretch comes into it.
+	// The Y moved too: it stands where it was put, all three roads at it, and nothing is said of either edit.
+	using namespace DreamCityTests;
+	const TCHAR* const Island = TEXT("@dreamcity/cities/Island");
+	const FString Tail = TEXT("Setback   = 10m;\r\n    }\r\n}");
+	const FString Moved = TEXT("        junction(\"DC:node:2e20217a5fd7f481\", Near = (-151.45m, 177.1m), By = (6.58m, -7.57m));\r\n");
+	const FString Bend = TEXT("        road \"DC:edge:a755751d45a5547f\"(Near = (-118.29m, 183.64m), Heading = 11.14deg) { bend(39.32m, 7.84m); }\r\n");
+	const auto Laid = [this, Island, &Tail](const FString& Edits)
+	{
+		const FDreamCityCompiledCity City = Edits.IsEmpty() ? CompileLibrary(*this, Island)
+			: CompileLibrary(*this, Island, Tail, TEXT("Setback   = 10m;\r\n    }\r\n    edits {\r\n") + Edits + TEXT("    }\r\n}"));
+		TestFalse(TEXT("the island compiles"), City.HasErrors());
+		return DreamCity::BuildCity(City.Definition);
+	};
+	const FDreamCityLayout Plain = Laid(FString());
+	const FDreamCityLayout Bent = Laid(Bend);
+	const FDreamCityLayout Both = Laid(Moved + Bend);
+
+	FDreamCityId Y;
+	FDreamCityId Collector;
+	FDreamCityId Local;
+	FDreamCityId Other;
+	FDreamCityId::Parse(TEXT("DC:node:2e20217a5fd7f481"), Y);
+	FDreamCityId::Parse(TEXT("DC:edge:a755751d45a5547f"), Collector);
+	FDreamCityId::Parse(TEXT("DC:edge:eb4cdb420cdc7bde"), Local);
+	FDreamCityId::Parse(TEXT("DC:edge:e25e6b2b615bf7db"), Other);
+	// The roads at the Y, by their parent edges.
+	const auto RoadsAtY = [&Y](const FDreamCityLayout& Layout)
+	{
+		TArray<FDreamCityId> Roads;
+		const int32 Node = Layout.Network.FindNode(Y);
+		for (int32 Link = 0; Node != INDEX_NONE && Link < Layout.Network.Nodes[Node].Links.Num(); ++Link)
+		{
+			Roads.AddUnique(Layout.Network.SubEdges[Layout.Network.Nodes[Node].Links[Link].SubEdge].Parent);
+		}
+		Roads.Sort();
+		return Roads;
+	};
+	TArray<FDreamCityId> Three = { Collector, Local, Other };
+	Three.Sort();
+	// What the patches laid, by identity: a grid turned numbers its streets anew.
+	const auto Patched = [](const FDreamCityLayout& Layout)
+	{
+		TArray<FDreamCityId> Roads;
+		for (const FDreamCityKeptStreet& Street : Layout.Filled)
+		{
+			if (Street.Pass == 1)
+			{
+				Roads.AddUnique(Street.Id);
+			}
+		}
+		Roads.Sort();
+		return Roads;
+	};
+	if (!TestTrue(TEXT("the island makes the Y, the Collector, the other and the Local at it"), RoadsAtY(Plain) == Three))
+	{
+		return false;
+	}
+
+	// Bent alone.
+	TestTrue(TEXT("bent: the patches lay the streets they laid"), Patched(Bent) == Patched(Plain));
+	TestTrue(TEXT("bent: the Y made as before, the Local still at it"), RoadsAtY(Bent) == Three);
+	TestTrue(TEXT("bent: nothing said of the edit"), Quiet(*this, Bent));
+
+	// Bent, and the Y moved.
+	const int32 Node = Both.Network.FindNode(Y);
+	TestTrue(TEXT("both: the Y stands where it was put"), Node != INDEX_NONE && FVector2D(Both.Network.Nodes[Node].Position).Equals(FVector2D(-14487.0, 16953.0), 1.0));
+	TestTrue(TEXT("both: the Collector, the other and the Local at it"), RoadsAtY(Both) == Three);
+	TestTrue(TEXT("both: the patches lay the streets they laid"), Patched(Both) == Patched(Plain));
+	TestTrue(TEXT("both: nothing said of either edit"), Quiet(*this, Both));
 	return true;
 }
 

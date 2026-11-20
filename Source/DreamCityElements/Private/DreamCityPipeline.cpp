@@ -1750,6 +1750,16 @@ namespace DreamCityPipelinePrivate
 		}
 	}
 
+	/** Two roads end at Point, both of them: they meet at a node there. */
+	bool MeetAt(const FDreamCitySubEdge& A, const FDreamCitySubEdge& B, const FVector2D& Point)
+	{
+		const auto EndsAt = [&Point](const FDreamCitySubEdge& Edge)
+		{
+			return Edge.Points.Num() >= 2 && (FVector2D(Edge.Points[0]).Equals(Point, 1.0) || FVector2D(Edge.Points.Last()).Equals(Point, 1.0));
+		};
+		return EndsAt(A) && EndsAt(B);
+	}
+
 	/**
 	 * Conform's second half: a road a fill laid goes when it runs nearly parallel to a road drawn by hand -- within MinAngle
 	 * less MaxTurn of its direction -- nearer than the two surfaces and Clearance more, for MinAlongside or more of its length;
@@ -1772,6 +1782,8 @@ namespace DreamCityPipelinePrivate
 			int32 Layer = 0;
 			int32 SubEdge = INDEX_NONE;
 			bool bLaid = false;
+			/** A road a fill laid that a hand bent or moved a junction of (FDreamCityParentEdge::bHeld). */
+			bool bHeld = false;
 		};
 		const auto CellOf = [](const FVector2D& Point) { return FIntPoint(FMath::FloorToInt32(Point.X / Cell), FMath::FloorToInt32(Point.Y / Cell)); };
 		TArray<FHost> Hosts;
@@ -1794,6 +1806,7 @@ namespace DreamCityPipelinePrivate
 				Host.Layer = Edge.Layer;
 				Host.SubEdge = Index;
 				Host.bLaid = IsLaid(Network, Index);
+				Host.bHeld = Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].bHeld;
 				LargestHalf = FMath::Max(LargestHalf, Host.Half);
 				const FIntPoint Min = CellOf(FVector2D(FMath::Min(Host.A.X, Host.B.X), FMath::Min(Host.A.Y, Host.B.Y)));
 				const FIntPoint Max = CellOf(FVector2D(FMath::Max(Host.A.X, Host.B.X), FMath::Max(Host.A.Y, Host.B.Y)));
@@ -1863,7 +1876,16 @@ namespace DreamCityPipelinePrivate
 								}
 								const FVector2D Along = Host.B - Host.A;
 								const double T = Along.SizeSquared() > 0 ? FMath::Clamp(FVector2D::DotProduct(At - Host.A, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
-								bAlongside = FVector2D::Distance(At, Host.A + Along * T) < Half + Host.Half + (Host.bLaid ? 0.0 : Step.Clearance);
+								// Nearest the end of a road a hand bent or moved a junction of, where the two meet, it is near it only for
+								// leaving the node it does: how two roads leave a node is MeetSquarer's to settle, and two leaving it nearly
+								// opposite run alongside nothing. As laid, that road was a fill's, which keeps nothing clear of it; held, it
+								// keeps the roads round it clear of it as a road drawn by hand does, but none for meeting it.
+								const FVector2D Nearest = Host.A + Along * T;
+								if ((T <= 0.0 || T >= 1.0) && Host.bHeld && MeetAt(Network.SubEdges[Host.SubEdge], Edge, Nearest))
+								{
+									continue;
+								}
+								bAlongside = FVector2D::Distance(At, Nearest) < Half + Host.Half + (Host.bLaid ? 0.0 : Step.Clearance);
 							}
 						}
 					}

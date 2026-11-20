@@ -8,7 +8,8 @@ planarize with the roads around them.
 ## Identities count from the block's anchor
 
 The anchor is the block's corner node with the smallest identity; the axis is the direction of the smallest
-boundary parent edge leaving it. Fills number what they make from there -- grid lines, lattice points -- so a
+boundary parent edge leaving it -- toward its next junction where a hand bent that road or moved a junction of it
+(`FDreamCityParentEdge::bHeld`, `Overrides.md`), not along the first stretch the hand gave it. Fills number what they make from there -- grid lines, lattice points -- so a
 block keeps its fill's identities while its boundary keeps its parent edges, however its corners move. Random
 values (jitter, merges, drops) are drawn after identities are assigned, from streams seeded by them.
 
@@ -33,7 +34,9 @@ Two families of straight streets at right angles, `Cell` apart, turned `Turn` fr
 that is not fixed of each block before the fill runs, `follow()` among it (`City.md`), so the fill itself always gets
 an angle. Where the city gives no `Turn`, the grid runs square to the block's main road: of the directions the
 stretches of the block's roads run in, the one most of its frontage runs along or square to -- each stretch by its length
-and its width, street line to street line, a way on foot by nothing -- when the axis runs more than 15 degrees off it;
+and its width, street line to street line, a way on foot by nothing, a road a hand bent or moved a junction of by its
+chord from junction to junction, so the bend does not turn the grid off the roads it met square -- when the axis runs
+more than 15 degrees off it;
 nearer, the axis decides, as it always has. A block on an avenue with a slanting road at its back gets streets that meet
 the avenue square, not ones that run off the slant and cut it into triangles.
 

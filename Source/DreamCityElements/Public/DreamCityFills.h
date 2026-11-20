@@ -403,7 +403,8 @@ namespace DreamCity
 	/**
 	 * The frame a fill counts from in a block: the block's outer outline and its other rings, its anchor -- the node on
 	 * its boundary with the smallest identity -- and its axis, the direction a boundary road leaves the anchor in, the
-	 * road with the smallest parent edge identity among those that do; and its roads, as wide as each reaches. The seed is
+	 * road with the smallest parent edge identity among those that do -- toward its next junction where a hand bent it or
+	 * moved a junction of it (FDreamCityParentEdge::bHeld); and its roads, as wide as each reaches. The seed is
 	 * H(seed, district seed, block). It keeps clear of nothing: what the block holds is the caller's to add
 	 * (FDreamCityFillFrame::Obstacles).
 	 */

@@ -2585,7 +2585,8 @@ namespace DreamCity
 		}
 		Frame.Anchor = FVector2D(Network.Nodes[Anchor].Position);
 
-		// The axis: along the boundary road with the smallest parent edge leaving the anchor.
+		// The axis: along the boundary road with the smallest parent edge leaving the anchor -- toward its next junction where a
+		// hand bent it or moved one of its junctions, not along the first stretch the hand gave it.
 		const FDreamCitySubEdge* Best = nullptr;
 		for (const FDreamCityBlockSide& Side : Block.Sides)
 		{
@@ -2599,7 +2600,12 @@ namespace DreamCity
 		{
 			const bool bFromStart = Best->StartNode == Anchor;
 			const FVector2D From(bFromStart ? Best->Points[0] : Best->Points.Last());
-			const FVector2D To(bFromStart ? Best->Points[1] : Best->Points.Last(1));
+			FVector2D To(bFromStart ? Best->Points[1] : Best->Points.Last(1));
+			// Held (FDreamCityParentEdge::bHeld): its chord.
+			if (Network.ParentEdges.IsValidIndex(Best->ParentIndex) && Network.ParentEdges[Best->ParentIndex].bHeld)
+			{
+				To = FVector2D(bFromStart ? Best->Points.Last() : Best->Points[0]);
+			}
 			Frame.Axis = (To - From).GetSafeNormal();
 		}
 		return Frame;

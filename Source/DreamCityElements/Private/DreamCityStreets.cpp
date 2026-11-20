@@ -1371,6 +1371,23 @@ namespace DreamCityStreetsPrivate
 			Site.Center = FVector2D(Network.Nodes[Node].Position);
 			TArray<int32> LegLinks;
 			LegsOf(Network, Settings, Node, Site.Legs, LegLinks);
+			// A road a hand bent, or whose junction a hand moved (FDreamCityParentEdge::bHeld), leaves the junction toward its next,
+			// as it runs for its block: the way the first stretch the hand gave it leaves would change what the roads round it ask
+			// of each other, and part junctions that met as one before the hand, or merge ones that stood apart.
+			for (int32 Leg = 0; Leg < Site.Legs.Num() && Leg < LegLinks.Num(); ++Leg)
+			{
+				const FDreamCityNodeLink& Link = Network.Nodes[Node].Links[LegLinks[Leg]];
+				const FDreamCitySubEdge& Edge = Network.SubEdges[Link.SubEdge];
+				if (Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].bHeld && !Edge.bRoundabout && Edge.StartNode != Edge.EndNode
+					&& Edge.Points.Num() >= 2)
+				{
+					const FVector2D Chord = Link.bLeaves ? FVector2D(Edge.Points.Last() - Edge.Points[0]) : FVector2D(Edge.Points[0] - Edge.Points.Last());
+					if (!Chord.IsNearlyZero())
+					{
+						Site.Legs[Leg].Direction = Chord.GetSafeNormal();
+					}
+				}
+			}
 			int32 Rank = 0;
 			for (const int32 LinkIndex : LegLinks)
 			{

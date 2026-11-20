@@ -620,8 +620,9 @@ namespace DreamCityCityPrivate
 	/**
 	 * How far to turn a grid from its block's axis for it to run square to the block's main road: of the directions the
 	 * stretches of the block's roads run in, the one most of its frontage runs along or square to -- each stretch by its
-	 * length and its width street line to street line, a way on foot by nothing -- and 0 where the axis runs within
-	 * SquareSlack of that already. A grid's streets then meet the road the block is on square, not slantwise.
+	 * length and its width street line to street line, a way on foot by nothing, a road a hand bent or moved a junction of
+	 * by its chord from junction to junction -- and 0 where the axis runs within SquareSlack of that already. A grid's
+	 * streets then meet the road the block is on square, not slantwise.
 	 */
 	double SquareTurn(const FDreamCityBlock& Block, const FDreamCityNetwork& Network, const FDreamCityStreetSettings& Streets, const FVector2D& Axis)
 	{
@@ -631,6 +632,18 @@ namespace DreamCityCityPrivate
 			const FDreamCitySubEdge& Edge = Network.SubEdges[Side.SubEdge];
 			const FDreamCityStreetClass* Class = Streets.Classes.Find(Edge.Class);
 			const double Wide = Class && Class->bFoot ? 0.0 : Edge.Width + 2.0 * FMath::Max(Edge.Sidewalk, 0.0);
+			// A road a hand bent, or whose junction a hand moved, runs for the block from its junction to its next: the stretches
+			// the hand gave it are no way the block faces, and counted one by one turned the grid in it off the roads it had
+			// met square.
+			if (Network.ParentEdges.IsValidIndex(Edge.ParentIndex) && Network.ParentEdges[Edge.ParentIndex].bHeld && Edge.Points.Num() >= 2 && Wide > 0)
+			{
+				const FVector2D Chord(Edge.Points.Last() - Edge.Points[0]);
+				if (!Chord.IsNearlyZero())
+				{
+					Stretches.Emplace(FMath::Atan2(Chord.Y, Chord.X), Chord.Size() * Wide);
+				}
+				continue;
+			}
 			for (int32 Index = 0; Index + 1 < Edge.Points.Num() && Wide > 0; ++Index)
 			{
 				const FVector2D Way(Edge.Points[Index + 1] - Edge.Points[Index]);
