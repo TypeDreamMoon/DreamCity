@@ -335,6 +335,14 @@ namespace DreamCity::Adverts
 			}
 			const double Face = Point.Size.X / Point.Size.Y;
 			const FName Wanted = Point.Ad == EDreamCityAdChoice::Brand ? Point.AdBrand : Point.Ad == EDreamCityAdChoice::Shop && Shop ? Shop->Name : NAME_None;
+			// A face that says the only shape it shows takes pictures of that shape alone, uncut; any other one near its own.
+			const bool bShape = Point.AdShape.X > 0.0f && Point.AdShape.Y > 0.0f;
+			const auto Fits = [&](const FDreamCityAdverts& Table, const FDreamCityAd& Each)
+			{
+				const double Picture = ShapeOf(Table, Each);
+				return bShape ? FMath::Abs(FMath::Loge(static_cast<double>(Point.AdShape.X) / Point.AdShape.Y / Picture)) <= ShapeExact
+					: FMath::Loge(Face / Picture) <= ShapeTolerance && FMath::Loge(Face / Picture) >= -NarrowTolerance;
+			};
 			// The ads it may show: of a brand with words, a shape near its own, of the brand it wants; a shop of no ad of its own
 			// shows any.
 			const auto Fitting = [&](const FName Brand)
@@ -345,8 +353,7 @@ namespace DreamCity::Adverts
 					for (int32 Ad = 0; Ad < Tables[Table].Ads.Num(); ++Ad)
 					{
 						const FDreamCityAd& Each = Tables[Table].Ads[Ad];
-						if (!Each.Cells.IsEmpty() && FindBrand(Brands, Each.Brand) && (Brand.IsNone() || Each.Brand == Brand)
-							&& FMath::Loge(Face / ShapeOf(Tables[Table], Each)) <= ShapeTolerance && FMath::Loge(Face / ShapeOf(Tables[Table], Each)) >= -NarrowTolerance)
+						if (!Each.Cells.IsEmpty() && FindBrand(Brands, Each.Brand) && (Brand.IsNone() || Each.Brand == Brand) && Fits(Tables[Table], Each))
 						{
 							Fit.Add(FIntPoint(Table, Ad));
 						}

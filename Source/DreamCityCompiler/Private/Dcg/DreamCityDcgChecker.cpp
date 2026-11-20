@@ -1600,9 +1600,11 @@ namespace DreamCity::Dcg
 				if (Call.Name == TEXT("point"))
 				{
 					Terminal.Kind = EDreamCityTerminalKind::Point;
-					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
+					// Its parameters, in the order they may be written unnamed; Shape read by its name (SlotOf), not by where it stands.
+					static const TCHAR* const PointArgs[] = { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
 						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes"),
-						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source") }, Bound))
+						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source"), TEXT("Shape") };
+					if (!Bind(Call, PointArgs, Bound))
 					{
 						return;
 					}
@@ -1692,6 +1694,29 @@ namespace DreamCity::Dcg
 							// In the order EDreamCityAdLit has them.
 							const int32 Lit = ReadWord(Bound[13], { TEXT("None"), TEXT("Back"), TEXT("Front") }, TEXT("how an ad's face is lit"));
 							Terminal.Lit = Lit == INDEX_NONE ? EDreamCityAdLit::None : static_cast<EDreamCityAdLit>(Lit);
+						}
+					}
+					// The only shape of picture it shows, where it says one: width to height, as an ad's Shape.
+					if (const FAstArg* Shape = Bound[SlotOf(PointArgs, TEXT("Shape"))])
+					{
+						const FAstExpr* Pair = !Shape->bBraced && File.Exprs.IsValidIndex(Shape->Expr) ? &ExprAt(Shape->Expr) : nullptr;
+						bool bShape = Pair && Pair->Kind == EAstExpr::Tuple && Pair->Children.Num() == 2;
+						for (int32 Index = 0; bShape && Index < 2; ++Index)
+						{
+							const FAstExpr& Item = ExprAt(Pair->Children[Index]);
+							bShape = Item.Kind == EAstExpr::Number && Item.Unit == EUnit::None && Item.Number > 0.0;
+						}
+						if (!bAd)
+						{
+							Error(Codes::WrongArgument, Shape->Pos, TEXT("Shape says the only shape of picture an ad's face shows; only a point(\"ad\") shows one"));
+						}
+						else if (!bShape)
+						{
+							Error(Codes::WrongArgument, Shape->Pos, TEXT("Shape is the width to the height of the only pictures an ad's face shows, as in Shape = (3, 1)"));
+						}
+						else
+						{
+							Terminal.AdShape = FVector2f(static_cast<float>(ExprAt(Pair->Children[0]).Number), static_cast<float>(ExprAt(Pair->Children[1]).Number));
 						}
 					}
 					if (Bound[5])

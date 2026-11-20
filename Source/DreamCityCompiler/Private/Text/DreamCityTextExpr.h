@@ -114,6 +114,11 @@ namespace DreamCity::Text
 
 		/** Arguments to parameters, by name or in order; unknown, extra and repeated ones are reported. */
 		bool Bind(const FAstCall& Call, std::initializer_list<const TCHAR*> Params, TArray<const FAstArg*>& OutBound);
+		bool Bind(const FAstCall& Call, TConstArrayView<const TCHAR*> Params, TArray<const FAstArg*>& OutBound);
+
+		/** Where Bind puts the argument of the parameter Name among Params: what a call whose parameters are a list of its own
+		 *  reads each by, rather than by where it stands in the list, which moves when one is added. Name must be one of them. */
+		static int32 SlotOf(TConstArrayView<const TCHAR*> Params, const TCHAR* Name);
 
 		/** A bare word from a fixed set, such as an axis; INDEX_NONE (reported) if it is not one of them. */
 		int32 ReadWord(const FAstArg* Arg, std::initializer_list<const TCHAR*> Words, const TCHAR* What);

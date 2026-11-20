@@ -434,6 +434,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	int32 Source = INDEX_NONE;
 
+	/** Point: the only shape of picture an ad's face shows, width to height (Shape = (3, 1)); zero for any near its own. */
+	UPROPERTY()
+	FVector2f AdShape = FVector2f::ZeroVector;
+
 	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
 	UPROPERTY()
 	int32 Min = INDEX_NONE;

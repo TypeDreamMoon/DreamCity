@@ -185,6 +185,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	/** A light's (point("light")): how it shines at night. */
 	UPROPERTY()
 	FDreamCityLampLight Light;
+
+	/** The only shape of picture it shows, width to height, where its rule said one; zero for any near its own. */
+	UPROPERTY()
+	FVector2f AdShape = FVector2f::ZeroVector;
 };
 
 /**

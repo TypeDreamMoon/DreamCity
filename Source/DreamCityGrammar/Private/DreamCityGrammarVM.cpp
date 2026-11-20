@@ -3577,6 +3577,7 @@ namespace DreamCityGrammarVMPrivate
 				Point.AdBrand = Terminal.AdBrand;
 				Point.Lit = Terminal.Lit;
 				Point.Light = Light;
+				Point.AdShape = Terminal.AdShape;
 				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
 				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);

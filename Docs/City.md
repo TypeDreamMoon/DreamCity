@@ -1308,6 +1308,11 @@ versions the one (`FDreamCityPoint::AdTable`, `Ad`, `AdVersion`), and its `Size`
 whose brand, `DreamCity::Adverts::BrandOf`, so that a live page over a face that is a screen too shows the same --
 (`DreamCity.Adverts.AGrownBuildingShowsTheAdsTheBakeShowed`). Data version 41.
 
+A face that says the one shape it shows, `point("ad", Shape = (3, 1))`, takes pictures of that shape alone -- within a
+hundredth, `DreamCity::Adverts::ShapeExact` -- and none cut to it: a 3:1 roof board shows no 2:1 picture and a 2:1 board, told
+so, no 3:1 one, which the tolerances above would take, its middle two thirds shown
+(`DreamCity.Adverts.AFaceOfAShapeTakesOnlyPicturesOfIt`).
+
 An ad of texts (Grammar.md, Adverts tables) writes them in place of its brand's word: each in its box over the picture, as much
 of it as the face shows, its lines -- or its brand's word -- at one size, the largest at which every line runs within the box
 and all of them, a line `Leading` ems from the next, stand within its depth: a headline of two lines at one size. Along a line

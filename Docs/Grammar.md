@@ -1136,14 +1136,16 @@ A grammar or a profile marks the face of an advertisement with `point("ad", Size
 on a wall or a column, a billboard -- its middle at the point, facing its way, `w` wide and `h` high; one that says no `Size`
 is an error. What it shows, `Ad`: `Any` picture of the city's adverts tables (City.md, Adverts), unless it says; `Shop`,
 one of its lot's brand (`lot.brand`); or a brand's own, by its name, `Ad = Brindlo`. How it is lit, `Lit`: `None`, a printed
-picture, unless it says; `Back`, a lightbox's, lit from behind; or `Front`, a billboard's, lit by its lamps. A point that is no
-ad saying either, or either saying anything else, is an error (`DCG2006`). An ad's face is no place to go to; a point may be a
-screen's face as well, `point(("ad", "screen"), ...)`, for a game to draw a live picture over (Runtime.md)
-(`DreamCity.Adverts.AnAdsFaceSaysWhatItShowsAndIsNoPlace`).
+picture, unless it says; `Back`, a lightbox's, lit from behind; or `Front`, a billboard's, lit by its lamps. The one shape of
+picture it shows, `Shape = (3, 1)`, width to height, where it says one: pictures of that shape alone, uncut (City.md, Adverts).
+A point that is no ad saying any of them, or one saying anything else -- a shape of nothing -- is an error (`DCG2006`). An ad's
+face is no place to go to; a point may be a screen's face as well, `point(("ad", "screen"), ...)`, for a game to draw a live
+picture over (Runtime.md) (`DreamCity.Adverts.AnAdsFaceSaysWhatItShowsAndIsNoPlace`, `DreamCity.Adverts.AFaceOfAShapeTakesOnlyPicturesOfIt`).
 
 ```text
     Poster -> point("ad", Size = (101.6cm, 152.4cm), Offset = (0, 1.4m, 2cm), Ad = Shop)
     Board  -> point("ad", Size = (6.1m, 3.05m), Offset = (0, 3m, 30cm), Lit = Front)
+    Wide   -> point("ad", Size = (9.15m, 3.05m), Offset = (0, 3m, 30cm), Shape = (3, 1), Lit = Front)
 ```
 
 ## Diagnostics

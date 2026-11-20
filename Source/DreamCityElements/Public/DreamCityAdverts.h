@@ -27,6 +27,10 @@ namespace DreamCity::Adverts
 	inline constexpr double ShapeTolerance = 0.35;
 	inline constexpr double NarrowTolerance = 0.5;
 
+	/** How near a picture's proportions must be the shape a face says it shows alone (point("ad", Shape = (3, 1))): within a
+	 *  hundredth. */
+	inline constexpr double ShapeExact = 0.01;
+
 	/** How near another face of the same building or piece of street stands, cm, to keep a face off its brand. */
 	inline constexpr double Neighbours = 1000.0;
 
@@ -47,7 +51,8 @@ namespace DreamCity::Adverts
 
 	/**
 	 * Which picture each of Points shows, by its place among them: of each that is an ad's face (Grammar::AdTag) with a Size,
-	 * of the ads of Tables of a brand of Brands whose shape is near enough the face's (ShapeTolerance, NarrowTolerance), those its Ad says --
+	 * of the ads of Tables of a brand of Brands whose shape is near enough the face's (ShapeTolerance, NarrowTolerance) -- or is
+	 * the shape the point says it shows alone (FDreamCityGrammarPoint::AdShape, ShapeExact) -- those its Ad says --
 	 * Shop's brand's where it says Shop and there is one, else any -- the one H(its identity, "ad") draws, not of the brand of
 	 * an earlier face among Points within Neighbours where another is left, and of its versions H(its identity, "ad/version")'s.
 	 * None for any other point, or where no ad fits it.

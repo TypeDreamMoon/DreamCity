@@ -85,6 +85,10 @@ namespace DreamCityBakePrivate
 				Fingerprint.Put(static_cast<int32>(Point.Ad));
 				Fingerprint.Put(Point.AdBrand);
 				Fingerprint.Put(static_cast<int32>(Point.Lit));
+				if (Point.AdShape.X > 0.0f)
+				{
+					Fingerprint.Put(FVector2D(Point.AdShape));
+				}
 			}
 		}
 		Fingerprint.Put(Ads);
