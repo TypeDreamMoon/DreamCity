@@ -76,7 +76,7 @@ namespace DreamCity::Adverts
 			}
 			// In its brand's face, else the face that writes every script.
 			Out.Text = Brand->Word;
-			Out.Font = Lettering::FaceFor(Brand->Word, DreamCity::Brands::FontFile(Brand->Font));
+			Out.Font = Lettering::FaceFor(Brand->Word, DreamCity::Brands::FaceOf(*Brand));
 			Out.bUpright = Lettering::SignUpright(Brand->Word, OutRoom.X, OutRoom.Y);
 			return true;
 		}
@@ -237,6 +237,22 @@ namespace DreamCity::Adverts
 		FVector2D Room = FVector2D::ZeroVector;
 		if (WordOnFace(Point, Pick, Tables, Brands, Word, Middle, Room))
 		{
+			// A file face's word from its cell alone, its font never read (DreamCity::Words::ScaleOnFace); none where the atlas
+			// has it not.
+			if (Lettering::IsFileFace(Word.Font))
+			{
+				const FDreamCityWordCell* Cell = Cells.IsEmpty() ? nullptr : DreamCity::Words::Find(Cells, Word);
+				const double Scale = Cell ? DreamCity::Words::ScaleOnFace(*Cell, Room) : 0.0;
+				if (Cell && Scale > 0.0)
+				{
+					for (int32 Index = 0; Index < Flats.Num(); ++Index)
+					{
+						Out.WordUVs[Index] = DreamCity::Words::LocalAt(*Cell, Scale, Middle, Flats[Index]);
+					}
+					Out.WordCell = FVector4f(Cell->Origin.X, Cell->Origin.Y, Cell->Size.X, Cell->Size.Y);
+				}
+				return true;
+			}
 			TArray<FVector2D> Shape;
 			FString Missing;
 			const bool bShaped = Lettering::ShapeSign(Word.Text, Word.Font, Room.X, Room.Y, Shape, &Missing, DreamCity::Words::FindShaped(Shaped, Word.Text, Word.Font));

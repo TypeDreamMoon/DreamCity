@@ -173,4 +173,9 @@ namespace DreamCity::Brands
 		}
 		return FPaths::Combine(FPaths::EngineContentDir(), TEXT("Slate/Fonts"), Name);
 	}
+
+	FString FaceOf(const FDreamCityBrand& Brand)
+	{
+		return Brand.FontPath.IsEmpty() ? FontFile(Brand.Font) : Brand.FontPath;
+	}
 }

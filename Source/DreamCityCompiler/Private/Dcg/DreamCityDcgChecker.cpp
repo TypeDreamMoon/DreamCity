@@ -14,6 +14,7 @@
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityKit.h"
+#include "DreamCityLettering.h"
 
 namespace DreamCity::Dcg
 {
@@ -2573,11 +2574,27 @@ namespace DreamCity::Dcg
 					}
 					else if (Each.Name == TEXT("Font"))
 					{
-						const TCHAR* const Fonts[] = { TEXT("Sans"), TEXT("Bold"), TEXT("Condensed"), TEXT("Light"), TEXT("Black"), TEXT("Italic"), TEXT("Mono"), TEXT("CJK") };
-						const int32 Font = Word(Each, Fonts, TEXT("the face its signs are written in"));
-						if (Font != INDEX_NONE)
+						// One of the engine's faces by name, or a font file of the project's or the plugin's, written as a path.
+						if (Expr && Expr->Kind == EAstExpr::String)
 						{
-							Out.Font = static_cast<EDreamCityBrandFont>(Font);
+							FString Why;
+							if (DreamCity::Lettering::CheckFileFace(Expr->Text, Why))
+							{
+								Out.FontPath = Expr->Text;
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Each.ValuePos, FString::Printf(TEXT("Font is one of the engine's faces or a font file of the project's or the plugin's, as in Font = \"@game/Fonts/A.otf\": %s"), *Why));
+							}
+						}
+						else
+						{
+							const TCHAR* const Fonts[] = { TEXT("Sans"), TEXT("Bold"), TEXT("Condensed"), TEXT("Light"), TEXT("Black"), TEXT("Italic"), TEXT("Mono"), TEXT("CJK") };
+							const int32 Font = Word(Each, Fonts, TEXT("the face its signs are written in"));
+							if (Font != INDEX_NONE)
+							{
+								Out.Font = static_cast<EDreamCityBrandFont>(Font);
+							}
 						}
 					}
 					else if (Each.Name == TEXT("Chain"))

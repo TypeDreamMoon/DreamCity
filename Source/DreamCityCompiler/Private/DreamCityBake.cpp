@@ -67,7 +67,7 @@ namespace DreamCityBakePrivate
 	}
 
 	uint64 LotFingerprint(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides,
-		const TConstArrayView<FString> Words, const FDreamCityBrand* Brand, const uint64 Adverts, const uint64 WordAtlas)
+		const TConstArrayView<FString> Words, const DreamCity::FDreamCitySignStyle& Style, const FDreamCityBrand* Brand, const uint64 Adverts, const uint64 WordAtlas)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
@@ -123,6 +123,16 @@ namespace DreamCityBakePrivate
 				Fingerprint.Put(Brand->Word);
 				Fingerprint.Put(static_cast<int32>(Brand->Font));
 				Fingerprint.Put(static_cast<int32>(Brand->Colour.ToPackedARGB()));
+				if (!Brand->FontPath.IsEmpty())
+				{
+					Fingerprint.Put(Brand->FontPath);
+				}
+			}
+			// The face and the colour its district gives signs of no brand, where it gives any.
+			else if (!Style.Font.IsEmpty() || Style.Ink.IsSet())
+			{
+				Fingerprint.Put(Style.Font);
+				Fingerprint.Put(Style.Ink.IsSet() ? static_cast<int32>(Style.Ink.GetValue().ToPackedARGB()) : 0);
 			}
 			// Where its city's atlas of words draws its words.
 			Fingerprint.Put(WordAtlas);
@@ -280,14 +290,15 @@ namespace DreamCityBakePrivate
 	 *  made pieces of into Made too, each by its piece, and the meshes it made them of into MadeOf. */
 	void AddLot(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, TFunctionRef<const FDreamCityInstanceOverride*(const FDreamCityId&)> OverrideOf,
 		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts, const TConstArrayView<FDreamCityWordCell> Cells,
-		const TConstArrayView<FDreamCityShapedLine> Shaped, const TConstArrayView<FDreamCityWordMaterial> WordMaterials, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
+		const DreamCity::FDreamCitySignStyle& Style, const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts,
+		const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped, const TConstArrayView<FDreamCityWordMaterial> WordMaterials,
+		FString& OutMissing, TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
-		TArray<FDreamCityLetters> Letters = DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells, Shaped);
+		TArray<FDreamCityLetters> Letters = DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells, Shaped, Style);
 		TArray<FDreamCityAdvert> Pictures = DreamCity::Adverts::AdvertSigns(Lot, Building.Points, Adverts, Brands, &OutMissing, Cells, Shaped);
 		DreamCity::UseWordMaterials(Letters, Pictures, WordMaterials);
 		Target.AddLetters(Letters);
@@ -696,6 +707,13 @@ namespace DreamCity::Project
 		// The words the signs are written with: the city's, and each district's that gives its own.
 		TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Layout);
 		const auto WordsOf = [&SignWords](const FDreamCityLot& Lot) { return DreamCity::SignWordsFor(SignWords, Lot); };
+		// And the face and the colour they are written in where a district or the city says: none where nothing does.
+		const FString DefaultFace = DreamCity::Lettering::DefaultFont();
+		const auto StyleOf = [&SignWords, &DefaultFace](const FDreamCityLot& Lot)
+		{
+			const FString Font = DreamCity::SignFontFor(SignWords, Lot);
+			return DreamCity::FDreamCitySignStyle{ Font == DefaultFace ? FString() : Font, DreamCity::SignInkFor(SignWords, Lot) };
+		};
 		// The words its signs and ads write that its atlas of words has: written as quads of their cells; and what the atlas is
 		// drawn from, for the lots that write any.
 		const TConstArrayView<FDreamCityWordCell> Cells = Built.Words.Cells;
@@ -739,11 +757,11 @@ namespace DreamCity::Project
 				}
 			}
 			Fingerprints.SetNumUninitialized(Count);
-			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &Brands, AdvertsPrint, WordsPrint](const int32 Index)
+			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &StyleOf, &Brands, AdvertsPrint, WordsPrint](const int32 Index)
 			{
 				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
 				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]),
-					DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands), AdvertsPrint, WordsPrint);
+					StyleOf(Layout.Lots[Index]), DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands), AdvertsPrint, WordsPrint);
 			});
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -752,7 +770,7 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, SignsMissing);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, SignsMissing);
 				continue;
 			}
 
@@ -778,7 +796,7 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, SignsMissing, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it

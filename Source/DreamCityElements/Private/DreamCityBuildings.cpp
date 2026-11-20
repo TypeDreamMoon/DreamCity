@@ -471,11 +471,12 @@ namespace DreamCity
 	}
 
 	TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped)
+		const TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped,
+		const FDreamCitySignStyle& Style)
 	{
 		TArray<FDreamCityLetters> Out;
 		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
-		const FString Font = Brand ? Brands::FontFile(Brand->Font) : Lettering::DefaultFont();
+		const FString Font = Brand ? Brands::FaceOf(*Brand) : Style.Font.IsEmpty() ? Lettering::DefaultFont() : Style.Font;
 		for (const FDreamCityGrammarPoint& Point : Points)
 		{
 			DreamCity::Words::FWord Word;
@@ -491,13 +492,16 @@ namespace DreamCity
 			bool bStood = false;
 			const FDreamCityWordCell* Cell = Cells.IsEmpty() ? nullptr : DreamCity::Words::Find(Cells, Word);
 			const FDreamCityShapedLine* Line = DreamCity::Words::FindShaped(Shaped, Word.Text, Word.Font);
+			// A file face's word from its cell alone, its font never read; any other as ShapeSign writes it, measured against
+			// its cell.
+			const bool bFileFace = Lettering::IsFileFace(Word.Font);
 			TArray<FVector2D> Glyphs;
-			if (Cell && Lettering::ShapeSign(Word.Text, Word.Font, Point.Size.X, Point.Size.Y, Glyphs, &Missing, Line) && !Glyphs.IsEmpty())
+			if (Cell && (bFileFace || (Lettering::ShapeSign(Word.Text, Word.Font, Point.Size.X, Point.Size.Y, Glyphs, &Missing, Line) && !Glyphs.IsEmpty())))
 			{
 				// The word's cell as big as the word is written on the face, cut to the face, its corners where they fall in it.
-				const double Scale = DreamCity::Words::ScaleOf(*Cell, Glyphs);
+				const double Scale = bFileFace ? DreamCity::Words::ScaleOnFace(*Cell, Point.Size) : DreamCity::Words::ScaleOf(*Cell, Glyphs);
 				const FVector2D Half = 0.5 * Point.Size;
-				const FVector2D Box = 0.5 * Scale * DreamCity::Words::CellBox(Cell->bUpright, Cell->Text);
+				const FVector2D Box = 0.5 * Scale * DreamCity::Words::CellBox(*Cell);
 				const FVector2D Low(FMath::Max(-Half.X, -Box.X), FMath::Max(-Half.Y, -Box.Y));
 				const FVector2D High(FMath::Min(Half.X, Box.X), FMath::Min(Half.Y, Box.Y));
 				const FVector2D Quad[] = { Low, { High.X, Low.Y }, High, Low, High, { Low.X, High.Y } };
@@ -512,7 +516,9 @@ namespace DreamCity
 					bStood = true;
 				}
 			}
-			else
+			// A file face's word the atlas has not -- the bake said so (DCT2106), or a city grown without its atlas -- is not
+			// written: its font is not read to write it as triangles.
+			else if (!bFileFace)
 			{
 				Missing.Reset();
 				bStood = Lettering::StandSign(Word.Text, Location, Forward, Point.Size.X, Point.Size.Y, Word.Font, Sign.Corners, Sign.UVs, &Missing, Line);
@@ -524,6 +530,10 @@ namespace DreamCity
 			if (Brand)
 			{
 				Sign.Colour = Brand->Colour;
+			}
+			else if (Style.Ink.IsSet())
+			{
+				Sign.Colour = Style.Ink.GetValue();
 			}
 			// A quad's four corners one random of the sign's own, H(its identity) as a polygon's, where a material reads which of
 			// its kind are lit (NightShare): a word one light, as its glyphs were.
@@ -542,10 +552,11 @@ namespace DreamCity
 	}
 
 	void SignWordsOf(const FDreamCityLot& Lot, const TConstArrayView<FDreamCityGrammarPoint> Points, const TConstArrayView<FString> Words,
-		const TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials)
+		const TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials,
+		const FDreamCitySignStyle& Style)
 	{
 		const FDreamCityBrand* Brand = Brands::BrandOf(Lot, Brands);
-		const FString Font = Brand ? Brands::FontFile(Brand->Font) : Lettering::DefaultFont();
+		const FString Font = Brand ? Brands::FaceOf(*Brand) : Style.Font.IsEmpty() ? Lettering::DefaultFont() : Style.Font;
 		for (const FDreamCityGrammarPoint& Point : Points)
 		{
 			DreamCity::Words::FWord Word;
@@ -604,7 +615,8 @@ namespace DreamCity
 			Building.Pieces.RemoveAll([&Expansion](const FDreamCityPlacedPiece& Piece) { return Expansion.IsCulled(Piece.Instance); });
 		}
 		Building.Polygons = MoveTemp(Expanded.Polygons);
-		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, nullptr, Expansion.Words, Expansion.Shaped);
+		Building.Letters = LetterSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, nullptr, Expansion.Words, Expansion.Shaped,
+			FDreamCitySignStyle{ DreamCity::SignFontFor(Expansion.SignWords, Lot), DreamCity::SignInkFor(Expansion.SignWords, Lot) });
 		Building.Adverts = Adverts::AdvertSigns(Lot, Expanded.Points, Expansion.Adverts, Expansion.Brands, nullptr, Expansion.Words, Expansion.Shaped);
 		UseWordMaterials(Building.Letters, Building.Adverts, Expansion.WordMaterials);
 		Building.Diagnostics = MoveTemp(Expanded.Diagnostics);

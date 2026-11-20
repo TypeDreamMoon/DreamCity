@@ -30,6 +30,29 @@ namespace DreamCity::Lettering
 	DREAMCITYELEMENTS_API FString DefaultFont();
 
 	/**
+	 * Whether Face is a file of a project's own or of the plugin's, written as a grammar names it -- "@game/Fonts/A.otf", under
+	 * the project; "@dreamcity/...", under the plugin -- rather than one of the engine's: a face whose words a city lays from
+	 * its atlas's cells alone, with no glyph of it read once the city is baked, and none of the default face's for what it
+	 * lacks (City.md, Words).
+	 */
+	DREAMCITYELEMENTS_API bool IsFileFace(const FString& Face);
+
+	/** The file Face is read from on this machine: a file face's under its project or the plugin; any other as it is. What is
+	 *  kept of a face -- in a word's cell, a shaped line -- is the face as it is written, never this. */
+	DREAMCITYELEMENTS_API FString FontFileOf(const FString& Face);
+
+	/** Whether Face can be read: its file there and a font in it. */
+	DREAMCITYELEMENTS_API bool CanRead(const FString& Face);
+
+	/** Whether Face is a file face that can be read -- "@game/" or "@dreamcity/", then a .ttf, .otf or .ttc that is there and
+	 *  holds a font -- and, where it is not, why, in OutWhy. */
+	DREAMCITYELEMENTS_API bool CheckFileFace(const FString& Face, FString& OutWhy);
+
+	/** The characters of Text Face has no glyph for, whitespace aside, each once, in order: all of them where it cannot be
+	 *  read. The default face is not asked. */
+	DREAMCITYELEMENTS_API FString MissingOf(const FString& Text, const FString& Face);
+
+	/**
 	 * The triangles of Text written in a plane, X to the right and Y up, three corners each wound counter-clockwise: the
 	 * middle of the line of text -- of its advance across and of the font's ascent and descent up -- at the origin, the em
 	 * Height high, all of it drawn smaller where it would run wider than Width. Characters the font has no glyph for are
@@ -97,12 +120,21 @@ namespace DreamCity::Lettering
 	 *  as high as it is wide, where it is more than one character. */
 	DREAMCITYELEMENTS_API bool SignUpright(const FString& Text, double Width, double Height);
 
+	/** The em ShapeSign writes a word at on a face Width wide and Height high, SignMargin clear at each edge: along a line,
+	 *  SignLine of the height left, less where its Advance -- ems -- would run wider than the width left; upright, a
+	 *  character a line, Characters of them, the width left at most. */
+	DREAMCITYELEMENTS_API double SignEm(bool bUpright, int32 Characters, double Advance, double Width, double Height);
+
+	/** How far Text, trimmed, moves the pen along a line in a face, ems: by Shaped where it is given for it, as the engine
+	 *  shaped it, else by its glyphs' own advances -- a character the face lacks half an em. 0 where it cannot be read. */
+	DREAMCITYELEMENTS_API double AdvanceOf(const FString& Text, const FString& Face, const FDreamCityShapedLine* Shaped = nullptr);
+
 	/** How many characters Text is: code points, a pair of surrogates one. */
 	DREAMCITYELEMENTS_API int32 CharactersOf(const FString& Text);
 
 	/** The face a brand's word is written in: FontFile, or, where it has none of the characters of Text but its spaces --
 	 *  Chinese, Japanese -- the default face, which writes every script. FontFile where it has some -- ShapeSign writes the
-	 *  rest in the default face -- or cannot be read. */
+	 *  rest in the default face -- or cannot be read; and a file face (IsFileFace) always, without reading it. */
 	DREAMCITYELEMENTS_API FString FaceFor(const FString& Text, const FString& FontFile);
 
 	/** A timetable's lines: its title's em and the height of its line, the height of each stop's line, and the room before

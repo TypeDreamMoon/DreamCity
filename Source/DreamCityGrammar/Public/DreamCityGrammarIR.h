@@ -795,6 +795,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityBrand
 	UPROPERTY()
 	EDreamCityBrandFont Font = EDreamCityBrandFont::Sans;
 
+	/** A face of a file in place of Font, as the table writes it -- "@game/Fonts/A.otf" -- or none
+	 *  (DreamCity::Lettering::IsFileFace). */
+	UPROPERTY()
+	FString FontPath;
+
 	UPROPERTY()
 	bool bChain = false;
 

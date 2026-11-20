@@ -347,7 +347,9 @@ alike. Each `brand Name { ... }` says what it sells, `Category`, a word a distri
 say, `Word`, in any script -- its name unless it says; its colour, `Colour = "#RRGGBB"`, sRGB, the letters painted in it by
 day and lit in it at night, best muted, their light bright enough of itself; the face its signs are written in, `Font` --
 `Sans`, `Bold`, `Condensed`, `Light`, `Black` and `Italic` the engine's Roboto, `Mono` its Droid Sans Mono and `CJK` its
-Droid Sans Fallback, which writes Chinese and Japanese and what another face has no glyph for; and whether
+Droid Sans Fallback, which writes Chinese and Japanese and what another face has no glyph for -- or a font file of the
+project's or the plugin's, written as a path, `Font = "@game/Fonts/SourceHanSansSC-Medium.otf"` (City.md, Words in a font
+file); and whether
 it is a chain, `Chain = true`, with the limit of the city's settle table it counts against, `Limit = CafeChain` -- one that
 is no chain stands once along a road. The library's are `Brands.dcg`'s `Town`, every name made up:
 
@@ -360,7 +362,8 @@ brands Town
 ```
 
 A property a brand has not (`DCG2004`), anything in the table but a brand (`DCG2004`), a colour not `"#RRGGBB"`, a face
-there is not or a `Chain` neither true nor false (`DCG2006`), a brand that sells nothing or a table with no name (`DCG2005`)
+there is not -- a path starting with neither `@game/` nor `@dreamcity/`, of no .ttf, .otf or .ttc, to no file, or to one that
+holds no font -- or a `Chain` neither true nor false (`DCG2006`), a brand that sells nothing or a table with no name (`DCG2005`)
 and a brand given twice (`DCG2007`) are errors (`DreamCity.Signs.Brands.ATableIsReadAndItsMistakesSaid`).
 
 **Adverts tables.** An `adverts` block beside them is a table of the pictures a city shows on the faces its grammars and
@@ -1047,8 +1050,10 @@ palettes, drawn once for the building as a mesh's is; the plugin's white neon, `
 of a brand (`City.md`, Shops and brands) writes its brand's `Word` on every one of its signs instead, in its brand's face --
 what the face has no glyph for in Droid Sans Fallback, at its em, the whole word where it has none of it -- and colour, in
 `MI_NeonBrand` unless the sign says its own
-`Material` (`DreamCity.Signs.Brands.ABrandsSignIsWrittenInItsColourAndFont`). A sign is no place to go to: the bake keeps no
-point there.
+`Material` (`DreamCity.Signs.Brands.ABrandsSignIsWrittenInItsColourAndFont`). A sign of no brand is written in the face its
+district or city gives, `SignFont`, and given the colour it gives, `SignInk`, for a material that paints its letters so --
+`Material = "Print"` where a kit names `MI_SignPrint` so (City.md, Shops and brands). A sign is no place to go to: the bake
+keeps no point there.
 
 The words are part of the building wherever it is made -- the bake, the Expand Building node, a city grown at run time
 (`FDreamCityBuilding::Letters`) -- since the asset keeps the words and the brands (`FDreamCityExpansion::SignWords`, `Brands`), and are drawn into the

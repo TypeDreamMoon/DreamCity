@@ -380,12 +380,30 @@ struct DREAMCITYELEMENTS_API FDreamCitySignWords
 
 	UPROPERTY()
 	TArray<FString> Words;
+
+	/** The face its signs of no brand are written in, as written (SignFont); empty for the default face, or the city's. */
+	UPROPERTY()
+	FString Font;
+
+	/** Whether it gives those signs' words a colour (SignInk), and the colour, sRGB. */
+	UPROPERTY()
+	bool bInk = false;
+
+	UPROPERTY()
+	FColor Ink = FColor::White;
 };
 
 namespace DreamCity
 {
 	/** The words the signs of a lot are written with: its district's where SignWords gives some, else the city's. */
 	DREAMCITYELEMENTS_API TConstArrayView<FString> SignWordsFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
+
+	/** The face the signs of a lot that are of no brand are written in: its district's where SignFont gives one, else the
+	 *  city's, else the default face (DreamCity::Lettering::DefaultFont). */
+	DREAMCITYELEMENTS_API FString SignFontFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
+
+	/** The colour those signs' words are given: its district's where SignInk gives one, else the city's, else none. */
+	DREAMCITYELEMENTS_API TOptional<FColor> SignInkFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
 }
 
 /**

@@ -66,7 +66,8 @@ namespace DreamCity::Adverts
 	 * Where Cells -- its city's atlas of words -- is not empty, each corner also keeps where it falls in the cell its word is
 	 * drawn in and the cell, and the ad's Ink (FDreamCityAdvert::bWordsLaid); a word Cells has is not written over it, the
 	 * picture's material drawing it from the atlas. A word along a line is written by its line among Shaped where it has one,
-	 * as the engine shaped it (DreamCity::Lettering::ShapeWithEngine).
+	 * as the engine shaped it (DreamCity::Lettering::ShapeWithEngine). A word in a file face (DreamCity::Lettering::IsFileFace)
+	 * is written from its cell alone, its font not read, or not at all where Cells has it not.
 	 */
 	DREAMCITYELEMENTS_API bool Draw(const FDreamCityGrammarPoint& Point, const FDreamCityAdPick& Pick, TConstArrayView<FDreamCityAdverts> Tables, TConstArrayView<FDreamCityBrand> Brands,
 		FDreamCityAdvert& Out, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(),

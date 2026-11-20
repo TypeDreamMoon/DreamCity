@@ -25,6 +25,7 @@
 #include "DreamCityParks.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLeaves.h"
+#include "DreamCityLettering.h"
 #include "DreamCityLog.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityStationStairs.h"
@@ -1715,8 +1716,12 @@ namespace DreamCityDataVersion
 		 *  how big a source (FDreamCityPoint::Light). Nothing is lacking before it: a light that said nothing shines as the night's
 		 *  street lights, as every light did. */
 		LampLights = 46,
+		/** Words in a font file of the project's or the plugin's, laid from their cells alone: each cell's advance, an ad's
+		 *  texts, the face and ink of a district's signs, a brand's face's file, the boldness of the city's materials of words.
+		 *  Nothing is lacking before it: a city made before it named no font file, SignFont, SignInk or text, and writes as it did. */
+		FileLettering = 47,
 
-		Latest = LampLights,
+		Latest = FileLettering,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -2122,6 +2127,20 @@ TConstArrayView<FString> DreamCity::SignWordsFor(const TConstArrayView<FDreamCit
 	const FDreamCitySignWords* Own = Lot.District.IsValid() ? SignWords.FindByPredicate([&Lot](const FDreamCitySignWords& Each) { return Each.District == Lot.District; }) : nullptr;
 	const FDreamCitySignWords* City = SignWords.FindByPredicate([](const FDreamCitySignWords& Each) { return !Each.District.IsValid(); });
 	return Own && !Own->Words.IsEmpty() ? TConstArrayView<FString>(Own->Words) : City ? TConstArrayView<FString>(City->Words) : TConstArrayView<FString>();
+}
+
+FString DreamCity::SignFontFor(const TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot)
+{
+	const FDreamCitySignWords* Own = Lot.District.IsValid() ? SignWords.FindByPredicate([&Lot](const FDreamCitySignWords& Each) { return Each.District == Lot.District; }) : nullptr;
+	const FDreamCitySignWords* City = SignWords.FindByPredicate([](const FDreamCitySignWords& Each) { return !Each.District.IsValid(); });
+	return Own && !Own->Font.IsEmpty() ? Own->Font : City && !City->Font.IsEmpty() ? City->Font : DreamCity::Lettering::DefaultFont();
+}
+
+TOptional<FColor> DreamCity::SignInkFor(const TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot)
+{
+	const FDreamCitySignWords* Own = Lot.District.IsValid() ? SignWords.FindByPredicate([&Lot](const FDreamCitySignWords& Each) { return Each.District == Lot.District; }) : nullptr;
+	const FDreamCitySignWords* City = SignWords.FindByPredicate([](const FDreamCitySignWords& Each) { return !Each.District.IsValid(); });
+	return Own && Own->bInk ? TOptional<FColor>(Own->Ink) : City && City->bInk ? TOptional<FColor>(City->Ink) : TOptional<FColor>();
 }
 
 TConstArrayView<FString> FDreamCityExpansion::WordsFor(const FDreamCityLot& Lot) const

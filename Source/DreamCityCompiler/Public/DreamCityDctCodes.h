@@ -60,6 +60,10 @@ namespace DreamCity::DctCodes
 	/** A preset of the city's own, imported from anywhere but the library, named as one of the library's (@dreamcity): the
 	 *  city's own is the one Preset takes, the library's hidden (info). */
 	inline const TCHAR* const PresetHidden = TEXT("DCT2105");
+	/** Words of the city's signs and ads in a file face (DreamCity::Lettering::IsFileFace) that cannot be written: a character
+	 *  the face has no glyph for, no room in the atlas, or an upright word too long for a cell. A file face's words are laid
+	 *  from their cells alone and never as triangles, so each is an error, named. */
+	inline const TCHAR* const WordsUnwritten = TEXT("DCT2106");
 	/** What a rule of play did: the lots it kept open, the cover it found and laid, the pieces it lowered away (info). */
 	inline const TCHAR* const RulePlayed = TEXT("DCT9002");
 

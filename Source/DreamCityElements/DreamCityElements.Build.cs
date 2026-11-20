@@ -41,6 +41,8 @@ public class DreamCityElements : ModuleRules
 			"GeometryFramework",
 			// Its font cache shapes a sign's words as the engine writes text (DreamCity::Lettering::ShapeWithEngine).
 			"SlateCore",
+			// Where the plugin stands, for a face of its own, "@dreamcity/..." (DreamCity::Lettering::FontFileOf).
+			"Projects",
 			// Whether the renderer can light the night with MegaLights, asked as it asks itself (DreamCity::Night::CanUseMegaLights).
 			"RenderCore",
 			"RHI",

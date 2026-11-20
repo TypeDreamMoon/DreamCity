@@ -46,6 +46,12 @@ struct DREAMCITYELEMENTS_API FDreamCityWordCell
 	 *  city's light as its triangles' area did (DreamCity::Words::InkArea). */
 	UPROPERTY()
 	float Ink = 0.0f;
+
+	/** How far a word along a line in a file face (DreamCity::Lettering::IsFileFace) moves the pen, ems: what its cell is as
+	 *  wide as, and what a face writes it as big as from its cell alone (DreamCity::Words::ScaleOnFace). 0 for every other
+	 *  word. */
+	UPROPERTY()
+	float Advance = 0.0f;
 };
 
 /** A material a city's words are drawn in, and the city's own child of it, "<city>_Words_<its name>" beside the city's asset,
@@ -128,10 +134,16 @@ namespace DreamCity::Words
 	inline constexpr int32 Spread = 8;
 	inline constexpr int32 Fine = 4;
 
-	/** An atlas's width, texels; the height it starts at, and the most it grows to when that holds too few. */
+	/** An atlas's width, texels; the height it starts at, and the most it grows to when that holds too few -- a city's that
+	 *  writes words in a file face, MostFileHeight, every one of them laid in it. */
 	inline constexpr int32 Width = 2048;
 	inline constexpr int32 FirstHeight = 1024;
 	inline constexpr int32 MostHeight = 2048;
+	inline constexpr int32 MostFileHeight = 4096;
+
+	/** The widest a cell of a word along a line in a file face grows, texels: LineTexels an em of its advance, its margins
+	 *  added, in steps of Short, from Long. */
+	inline constexpr int32 MostWide = 1024;
 
 	/** What draws an atlas: a city's whose fingerprint was taken by another is drawn again. 2: from the glyphs' outlines; 3: an
 	 *  upright word's characters in their forms for upright text; 4: a word along a line as the engine shapes it. */
@@ -182,9 +194,18 @@ namespace DreamCity::Words
 	/** The cell of Word among Cells, or none. */
 	DREAMCITYELEMENTS_API const FDreamCityWordCell* Find(TConstArrayView<FDreamCityWordCell> Cells, const FWord& Word);
 
-	/** The box Text is drawn in, in ShapeSign's units, its middle at the origin: Long by Short along a line; upright, Short
-	 *  wide and LineTexels a character high in steps of Short, Long at least and MostLong at most -- a cell, texel for unit. */
-	DREAMCITYELEMENTS_API FVector2D CellBox(bool bUpright, const FString& Text);
+	/** The box Text is drawn in, in ShapeSign's units, its middle at the origin: Long by Short along a line -- a file face's,
+	 *  Advance ems along, LineTexels an em and its margins added, in steps of Short, Long to MostWide; upright, Short wide and
+	 *  LineTexels a character high in steps of Short, Long at least and MostLong at most -- a cell, texel for unit. */
+	DREAMCITYELEMENTS_API FVector2D CellBox(bool bUpright, const FString& Text, double Advance = 0.0);
+
+	/** A cell's own box (CellBox), as its word was laid. */
+	DREAMCITYELEMENTS_API FVector2D CellBox(const FDreamCityWordCell& Cell);
+
+	/** How much bigger than in its box a word of a file face is written on a face Face wide and high, from its cell alone --
+	 *  its em on the face over its em in the box, as a sign writes it (DreamCity::Lettering::SignEm) -- with no glyph of its
+	 *  font read: what a city that writes in a font file places its words by, baked and grown alike. */
+	DREAMCITYELEMENTS_API double ScaleOnFace(const FDreamCityWordCell& Cell, const FVector2D& Face);
 
 	/** Whether a cell holds Word: along a line any; upright, one of no more characters than MostLong holds LineTexels each,
 	 *  sixteen. A longer one is written as triangles, and said (Lay leaves it Left). */

@@ -1254,6 +1254,16 @@ say its brand's word, in its brand's face and colour (Grammar.md, Signs). The li
 of each front onto a street, over its middle, its machiya a signboard over each way in and its medieval houses one over each shop, each along the
 band, none higher than 9 m; the island's business district has shops of the library's town brands (`Brands.dcg`).
 
+A sign of no brand is written in the face its district gives, `SignFont`, else the city's, else Droid Sans Fallback: one of
+the engine's faces by name, as a brand's `Font`, or a font file of the project's or the plugin's, `SignFont =
+"@game/Fonts/SourceHanSerifSC-SemiBold.otf";` ([The atlas of words](#the-atlas-of-words), Words in a font file); and given
+the colour its district or city gives, `SignInk = "#3F3A36";`, for a material that paints its letters in their corners' colour
+-- the printed words, `MI_SignPrint` (Kits.md) -- as a brand's are given its colour. A district that gives words of its own
+and no face takes the city's face, and one that gives a face and no words the city's words. The asset keeps them with the
+words (`FDreamCitySignWords::Font`, `Ink`; `DreamCity::SignFontFor`, `SignInkFor`), so a lot grown again writes them so; a
+city that says neither writes as it did (`DreamCity.Signs.ADistrictWritesItsSignsInItsOwnFaceAndInk`). A face that is not,
+or an ink not `"#RRGGBB"`, is an error (`DCT2006`, at it).
+
 A `Brands` that names no table the imports hold, or a grammar, a profile or a settle table, is said at it (`DCT2096`, a
 warning), and the city's shops are of no brand; a table named as a district's, a landmark's or a wall's grammar is an error
 (`DCT2096`). What a district's `Shops` names that no brand of the table sells is said at it (`DCT2097`, a warning), and a
@@ -1401,6 +1411,26 @@ them; and one whose `WordAtlas` is none or does not load grows its words as tria
 -- at run time, in a level's PCG and into far cells alike (`UDreamCityData::GetExpansionToGrow`;
 `DreamCity.Words.ACityWhoseAtlasIsGoneGrowsItsWordsAsTriangles`). Data version 42.
 
+**Words in a font file.** A brand's `Font` or a district's `SignFont` may name a font file of the project's or
+the plugin's in place of one of the engine's faces, `"@game/Fonts/SourceHanSansSC-Medium.otf"` -- under the project --
+or `"@dreamcity/..."` -- under the plugin (`DreamCity::Lettering::IsFileFace`). What a city keeps of it is the path as it is
+written, never where it lies on a machine (`FontFileOf`): a word's cell, a shaped line and the atlas's fingerprint name it so
+(`DreamCity.Signs.Brands.AFaceMayBeAFileOfTheProjects`). Its words are written as an engine face's are, but for three things:
+- It stands alone: a character it has no glyph for is not written in Droid Sans Fallback, and the bake says each word with
+  one, and the characters, an error (`DCT2106`; `DreamCity.Signs.Brands.AFileFaceLackingACharacterIsAnError`).
+- Its words are written from their cells alone: as big on a face as the em a sign writes them at there is to the em they are
+  drawn at in their cells (`DreamCity::Lettering::SignEm`, `DreamCity::Words::ScaleOnFace`), the cell keeping how far a word
+  along a line runs (`FDreamCityWordCell::Advance`). No glyph of the font is read once the city is baked: not to place a sign,
+  not to grow a lot at run time, not for words the atlas has not -- which are not written, never as triangles -- so a game needs
+  no font file, and a project ships none (`DreamCity.Words.AFileFacesWordIsPlacedFromItsCellAlone`,
+  `DreamCity.Words.AGrownLotWritesFileFacesWithNoFontToRead`). A word of it the atlas has no room for, or an upright one of
+  more than sixteen characters, is an error (`DCT2106`), and the atlas grows to 2048 by 4096 before that is said
+  (`DreamCity.Words.AFileFacesWordsGrowTheAtlasTo4096`): a city of some eighty words of Chinese, its brands', its ads' texts
+  and its old town's signs, takes about two thirds of that, 5.6 MB as BC4 with its mips.
+- A word along a line takes a cell as wide as it runs -- an em 64 texels and its margins, in steps of 128, from 512 to 1024 --
+  so thirteen Chinese characters are drawn 66 texels an em, not 36; a word of Latin, half an em a letter, keeps 512
+  (`DreamCity.Words.ALongLineOfAFileFaceTakesAWiderCell`).
+A city of no file face writes as it did, to the bit. Data version 47.
 How much a city advertises, and where, is the library's grammars' and profiles' to say, by a field of the city's
 ([Fields](#fields)): `field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);`, a class's or
 a district's own value over its default -- `district Old { ...; Advertising = Strict; }` -- and a hand's paint over those. A lot
@@ -1582,6 +1612,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2103 | faces marked `point("ad")` that show no picture, said once with how many (warning; project build) |
 | | | DCT2104 | words of the city's signs and ads its atlas of words has no room for, written as triangles, said once naming them (warning; project build) |
 | | | DCT2105 | a preset of the city's own, imported from anywhere but the library, hides the library's of its name: `Preset` takes the city's own (info; project compile) |
+| | | DCT2106 | words of the city's signs and ads in a font file that cannot be written: a character the face lacks, no room in the atlas, an upright word too long for a cell; said once naming each (error; project build) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |
