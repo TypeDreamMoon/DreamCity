@@ -75,6 +75,9 @@ namespace DreamCityIds
 	/** H(Party, smaller lot, larger lot, k). */
 	FMade Party(const FDreamCityId& A, const FDreamCityId& B, int32 Ordinal, bool bRecord);
 
+	/** H(Street, anchor): the parent edges a name runs along, by the one it is known by (DreamCityNamedStreets.h). */
+	FMade Street(const FDreamCityId& Anchor, bool bRecord);
+
 	FDreamCityIdentityRecord Record(const FMade& Made, const FDreamCityId& Parent = FDreamCityId(), bool bPositionAnchored = false);
 
 	/** Appends an error for every identity two records share. */
