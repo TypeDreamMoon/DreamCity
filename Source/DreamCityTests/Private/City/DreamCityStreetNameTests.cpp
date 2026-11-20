@@ -1,0 +1,452 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// Street names (City.md, Streets and names): a city that names no table names no street but those it writes; one that does
+// names every street of a class its table formats, the same each time, from the table of the district it fronts most along,
+// else the city's, else its preset's. What the city writes comes first. A street takes a name only from the streets after it
+// in the order of their identities, and none from a street its stem was frozen for. A lane is named by the street it
+// branches off, and its number along it.
+
+#include "DreamCityDctCodes.h"
+#include "DreamCityLayout.h"
+#include "DreamCityNamedStreets.h"
+#include "DreamCityProject.h"
+#include "DreamCityStreetNames.h"
+#include "Fixtures/DreamCityProjectFixture.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityStreetNameTests
+{
+	/** Town, a stem for each of twelve trees; Other, two stems for more streets than that; Wide, a format for a class the
+	 *  town has not; and a preset naming its streets from Other. */
+	const TCHAR* const Tables = TEXT(R"DCG(
+names Town
+{
+    Stems = { "Ash", "Birch", "Cedar", "Elm", "Fir", "Hazel", "Larch", "Maple", "Oak", "Pine", "Rowan", "Yew" };
+    Formats { Road = "{stem} Road"; Lane = "{parent} Lane {n}"; }
+}
+
+names Other
+{
+    Stems = { "North", "South" };
+    Formats { Road = "{stem} Way"; }
+}
+
+names Wide
+{
+    Stems = { "Long" };
+    Formats { Road = "{stem} Road"; Avenue = "{stem} Avenue"; }
+}
+
+preset Named
+{
+    Names = Other;
+}
+)DCG");
+
+	const TCHAR* const CityFile = TEXT("Cities/Small.dct");
+
+	/** The small town importing the tables; Says written among its own properties, DistrictSays among its district's,
+	 *  Streets before its district. */
+	DreamCityTests::FFileTable Files(const TCHAR* Says, const TCHAR* DistrictSays = TEXT(""), const TCHAR* Streets = TEXT(""))
+	{
+		DreamCityTests::FFileTable Out = DreamCityTests::SmallFiles();
+		FString& City = Out.Texts[CityFile];
+		City = City.Replace(TEXT("import \"@dreamcity/grammars/Box.dcg\";"), TEXT("import \"@dreamcity/grammars/Box.dcg\";\nimport \"@dreamcity/grammars/Names.dcg\";"));
+		City = City.Replace(TEXT("    Boundary ="), *FString::Printf(TEXT("    %s\n    Boundary ="), Says), ESearchCase::CaseSensitive);
+		City = City.Replace(TEXT("        Grammar = Box;"), *FString::Printf(TEXT("        Grammar = Box;\n        %s"), DistrictSays), ESearchCase::CaseSensitive);
+		City = City.Replace(TEXT("    district All {"), *FString::Printf(TEXT("    %s\n\n    district All {"), Streets), ESearchCase::CaseSensitive);
+		Out.Texts.Add(TEXT("Lib/grammars/Names.dcg"), Tables);
+		return Out;
+	}
+
+	/** Its main road titled. */
+	DreamCityTests::FFileTable Titled(DreamCityTests::FFileTable Files, const TCHAR* Title)
+	{
+		FString& City = Files.Texts[CityFile];
+		City = City.Replace(TEXT("(210m, 75m), Class = Road)"), *FString::Printf(TEXT("(210m, 75m), Class = Road, Title = \"%s\")"), Title), ESearchCase::CaseSensitive);
+		return Files;
+	}
+
+	struct FNamed
+	{
+		FDreamCityCompiledCity City;
+		FDreamCityBuiltCity Built;
+	};
+
+	FNamed Build(const DreamCityTests::FFileTable& Table)
+	{
+		FNamed Out;
+		Out.City = DreamCity::Project::CompileCity(CityFile, DreamCityTests::SmallSources(Table));
+		if (!Out.City.HasErrors())
+		{
+			Out.Built = DreamCity::Project::BuildCity(Out.City);
+		}
+		return Out;
+	}
+
+	/** Each street's name, by its identity. */
+	TMap<FDreamCityId, FString> NamesOf(const FDreamCityLayout& Layout)
+	{
+		TMap<FDreamCityId, FString> Out;
+		for (const FDreamCityNamedStreet& Street : Layout.NamedStreets)
+		{
+			Out.Add(Street.Id, Street.Name);
+		}
+		return Out;
+	}
+
+	int32 Count(const TArray<FDreamCityDiagnostic>& Diagnostics, const TCHAR* Code)
+	{
+		int32 Out = 0;
+		for (const FDreamCityDiagnostic& Each : Diagnostics)
+		{
+			Out += Each.Code == Code ? 1 : 0;
+		}
+		return Out;
+	}
+
+	bool HasErrors(const TArray<FDreamCityDiagnostic>& Diagnostics)
+	{
+		return Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Severity == EDreamCityDiagnosticSeverity::Error; });
+	}
+
+	const FDreamCityNamedStreet* Drawn(const FDreamCityLayout& Layout)
+	{
+		return Layout.NamedStreets.FindByPredicate([](const FDreamCityNamedStreet& Each) { return Each.bDrawn; });
+	}
+
+	/** The street laid by a fill of the smallest identity. */
+	const FDreamCityNamedStreet* FirstLaid(const FDreamCityLayout& Layout)
+	{
+		return Layout.NamedStreets.FindByPredicate([](const FDreamCityNamedStreet& Each) { return !Each.bDrawn; });
+	}
+}
+
+using namespace DreamCityStreetNameTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesFillTest, "DreamCity.NamedStreets.Names.AFormatIsFilledWithItsStemParentNumberAndSequence",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesFillTest::RunTest(const FString& Parameters)
+{
+	using DreamCity::StreetNames::Fill;
+	// 青石街, 青石街7巷, 号.
+	const FString Qingshi = TEXT("青石");
+	const FString Street = TEXT("街");
+	TestEqual(TEXT("a stem"), Fill(TEXT("{stem} Road"), TEXT("Ash"), FString(), 0, 0), FString(TEXT("Ash Road")));
+	TestEqual(TEXT("a sequence number it has no {seq} for follows, after a space"), Fill(TEXT("{stem} Road"), TEXT("Ash"), FString(), 0, 2), FString(TEXT("Ash Road 2")));
+	TestEqual(TEXT("after a script of no spaces, none"), Fill(TEXT("{stem}") + Street, Qingshi, FString(), 0, 2), Qingshi + Street + TEXT("2"));
+	TestEqual(TEXT("{seq} is nothing where there is none"), Fill(TEXT("{stem}{seq}号"), TEXT("A"), FString(), 0, 0), FString(TEXT("A号")));
+	TestEqual(TEXT("and where it is"), Fill(TEXT("{stem}{seq}号"), TEXT("A"), FString(), 0, 3), FString(TEXT("A3号")));
+	TestEqual(TEXT("a lane by its street and number"), Fill(TEXT("{parent}{n}巷"), FString(), Qingshi + Street, 7, 0), Qingshi + Street + TEXT("7巷"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesNoneTest, "DreamCity.NamedStreets.Names.ACityOfNoTableNamesOnlyTheStreetsItTitles",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesNoneTest::RunTest(const FString& Parameters)
+{
+	const FNamed Plain = Build(DreamCityTests::SmallFiles());
+	if (!TestFalse(TEXT("the town compiles"), Plain.City.HasErrors()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("a few streets"), Plain.Built.Layout.NamedStreets.Num() >= 3);
+	for (const FDreamCityNamedStreet& Street : Plain.Built.Layout.NamedStreets)
+	{
+		TestTrue(FString::Printf(TEXT("%s has no name"), *Street.Id.ToString()), Street.Name.IsEmpty() && Street.NameSource == EDreamCityStreetNameSource::None);
+	}
+
+	const FNamed Main = Build(Titled(DreamCityTests::SmallFiles(), TEXT("High Street")));
+	const FDreamCityNamedStreet* High = Drawn(Main.Built.Layout);
+	TestTrue(TEXT("its main road titled is named so"), High && High->Name == TEXT("High Street") && High->NameSource == EDreamCityStreetNameSource::Written);
+	for (const FDreamCityNamedStreet& Street : Main.Built.Layout.NamedStreets)
+	{
+		TestTrue(FString::Printf(TEXT("%s, laid by a fill, has none"), *Street.Id.ToString()), Street.bDrawn || Street.Name.IsEmpty());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesTableTest, "DreamCity.NamedStreets.Names.ACityNamesEveryStreetFromItsTableTheSameEachTime",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesTableTest::RunTest(const FString& Parameters)
+{
+	const FNamed Named = Build(Files(TEXT("Names = Town;")));
+	if (!TestFalse(TEXT("the town compiles"), Named.City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout& Layout = Named.Built.Layout;
+	const FDreamCityGrammarIR* Table = Named.City.Grammars.Find(TEXT("Town"));
+	if (!TestTrue(TEXT("it holds the table"), Table && Table->bNames))
+	{
+		return false;
+	}
+	TSet<FString> Seen;
+	for (const FDreamCityNamedStreet& Street : Layout.NamedStreets)
+	{
+		const FString Id = Street.Id.ToString();
+		TestEqual(FString::Printf(TEXT("%s is named from the table"), *Id), Street.NameSource, EDreamCityStreetNameSource::Auto);
+		TestEqual(FString::Printf(TEXT("%s: from Town"), *Id), Street.Table, FName(TEXT("Town")));
+		if (TestTrue(FString::Printf(TEXT("%s: of a stem of it"), *Id), Table->Names.Stems.IsValidIndex(Street.Stem)))
+		{
+			TestEqual(FString::Printf(TEXT("%s: its stem and Road"), *Id), Street.Name,
+				DreamCity::StreetNames::Fill(TEXT("{stem} Road"), Table->Names.Stems[Street.Stem], FString(), 0, Street.Seq));
+		}
+		TestFalse(FString::Printf(TEXT("%s: no street named as another (%s)"), *Id, *Street.Name), Seen.Contains(Street.Name));
+		Seen.Add(Street.Name);
+	}
+	AddInfo(FString::Printf(TEXT("%d streets: %s"), Seen.Num(), *FString::Join(Seen.Array(), TEXT(", "))));
+
+	const FNamed Again = Build(Files(TEXT("Names = Town;")));
+	TestTrue(TEXT("built again, every street is named the same"), NamesOf(Layout).OrderIndependentCompareEqual(NamesOf(Again.Built.Layout)));
+
+	// Naming changes nothing but the names.
+	const FNamed Plain = Build(DreamCityTests::SmallFiles());
+	TestEqual(TEXT("as many streets as with no table"), Layout.NamedStreets.Num(), Plain.Built.Layout.NamedStreets.Num());
+	bool bSame = Layout.Lots.Num() == Plain.Built.Layout.Lots.Num();
+	for (int32 Lot = 0; bSame && Lot < Layout.Lots.Num(); ++Lot)
+	{
+		bSame = Layout.Lots[Lot].Id == Plain.Built.Layout.Lots[Lot].Id && Layout.Lots[Lot].Polygon == Plain.Built.Layout.Lots[Lot].Polygon;
+	}
+	TestTrue(TEXT("and the lots, each where it was"), bSame);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesWrittenTest, "DreamCity.NamedStreets.Names.WhatTheCityWritesComesFirst",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesWrittenTest::RunTest(const FString& Parameters)
+{
+	const FNamed First = Build(Files(TEXT("Names = Town;")));
+	const FDreamCityNamedStreet* Laid = FirstLaid(First.Built.Layout);
+	if (!TestNotNull(TEXT("a street laid by a fill"), Laid))
+	{
+		return false;
+	}
+	// Its main road titled with one name the table makes, a street laid by a fill given another; and a street the town has not.
+	const FDreamCityId Gone = FDreamCityIdBuilder(EDreamCityIdKind::Street).Text(TEXT("no such street")).Build();
+	const FString Streets = FString::Printf(TEXT("streets { street \"%s\" { Name = \"Birch Road\"; } street \"%s\" { Name = \"Nowhere Road\"; } }"),
+		*Laid->Id.ToString(), *Gone.ToString());
+	const FNamed Named = Build(Titled(Files(TEXT("Names = Town;"), TEXT(""), *Streets), TEXT("Ash Road")));
+	if (!TestFalse(TEXT("the town compiles"), Named.City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout& Layout = Named.Built.Layout;
+	const FDreamCityNamedStreet* Main = Drawn(Layout);
+	TestTrue(TEXT("the main road takes its title"), Main && Main->Name == TEXT("Ash Road") && Main->NameSource == EDreamCityStreetNameSource::Written);
+	const FDreamCityNamedStreet* Pinned = Layout.NamedStreets.FindByPredicate([Laid](const FDreamCityNamedStreet& Each) { return Each.Id == Laid->Id; });
+	TestTrue(TEXT("the street the block names, its name"), Pinned && Pinned->Name == TEXT("Birch Road") && Pinned->NameSource == EDreamCityStreetNameSource::Pinned);
+	int32 Ash = 0;
+	int32 Birch = 0;
+	for (const FDreamCityNamedStreet& Street : Layout.NamedStreets)
+	{
+		Ash += Street.Name == TEXT("Ash Road") ? 1 : 0;
+		Birch += Street.Name == TEXT("Birch Road") ? 1 : 0;
+		TestFalse(FString::Printf(TEXT("%s is named"), *Street.Id.ToString()), Street.Name.IsEmpty());
+	}
+	TestTrue(TEXT("no street the table names takes either name"), Ash == 1 && Birch == 1);
+	TestEqual(TEXT("a street the town has not is said"), Count(Named.Built.Diagnostics, DreamCity::DctCodes::PinnedStreetGone), 1);
+	TestFalse(TEXT("as no error"), HasErrors(Named.Built.Diagnostics));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesBlockTest, "DreamCity.NamedStreets.Names.WhatIsWrongOfTheStreetsBlockIsSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesBlockTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::DctCodes;
+	const FNamed First = Build(Files(TEXT("Names = Town;")));
+	const FDreamCityNamedStreet* Laid = FirstLaid(First.Built.Layout);
+	if (!TestNotNull(TEXT("a street laid by a fill"), Laid))
+	{
+		return false;
+	}
+	const FString Id = Laid->Id.ToString();
+	const auto Compiled = [&](const FString& Streets)
+	{
+		return DreamCity::Project::CompileCity(CityFile, DreamCityTests::SmallSources(Files(TEXT("Names = Town;"), TEXT(""), *Streets)));
+	};
+	TestEqual(TEXT("a street named twice"), Count(Compiled(FString::Printf(TEXT("streets { street \"%s\" { Name = \"A\"; } street \"%s\" { Name = \"B\"; } }"), *Id, *Id)).Diagnostics,
+		StreetPinnedTwice), 1);
+	TestEqual(TEXT("a street given a name and a stem"), Count(Compiled(FString::Printf(TEXT("streets { street \"%s\" { Name = \"A\"; Stem = \"Ash\"; } }"), *Id)).Diagnostics,
+		StreetPinWrong), 1);
+	TestEqual(TEXT("a street given neither"), Count(Compiled(FString::Printf(TEXT("streets { street \"%s\" { } }"), *Id)).Diagnostics, StreetPinWrong), 1);
+	TestTrue(TEXT("a street by no identity"), Compiled(TEXT("streets { street \"Main\" { Name = \"A\"; } }")).HasErrors());
+
+	// A stem its table has not is said as the streets are named, and the street is named from the table.
+	const FNamed Wrong = Build(Files(TEXT("Names = Town;"), TEXT(""), *FString::Printf(TEXT("streets { street \"%s\" { Stem = \"Willow\"; } }"), *Id)));
+	TestFalse(TEXT("which compiles"), Wrong.City.HasErrors());
+	TestEqual(TEXT("a stem the table has not"), Count(Wrong.Built.Diagnostics, StreetPinWrong), 1);
+	const FDreamCityNamedStreet* Street = Wrong.Built.Layout.NamedStreets.FindByPredicate([Laid](const FDreamCityNamedStreet& Each) { return Each.Id == Laid->Id; });
+	TestTrue(TEXT("the street named from the table"), Street && !Street->Name.IsEmpty() && Street->NameSource == EDreamCityStreetNameSource::Auto);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesOrderTest, "DreamCity.NamedStreets.Names.ADistrictsTableStandsOverTheCitysAndTheCitysOverItsPresets",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesOrderTest::RunTest(const FString& Parameters)
+{
+	const auto From = [this](const DreamCityTests::FFileTable& Table, const TCHAR* What) -> FName
+	{
+		const FNamed Named = Build(Table);
+		TSet<FName> Used;
+		for (const FDreamCityNamedStreet& Street : Named.Built.Layout.NamedStreets)
+		{
+			Used.Add(Street.Table);
+		}
+		const bool bOne = !Named.City.HasErrors() && Used.Num() == 1;
+		TestTrue(FString::Printf(TEXT("%s: every street named from one table"), What), bOne);
+		return bOne ? *Used.CreateConstIterator() : NAME_None;
+	};
+	TestEqual(TEXT("the district's over the city's"), From(Files(TEXT("Names = Town;"), TEXT("Names = Other;")), TEXT("a district's")), FName(TEXT("Other")));
+	TestEqual(TEXT("the city's over its preset's"), From(Files(TEXT("Preset = Named;\n    Names = Town;")), TEXT("a city's")), FName(TEXT("Town")));
+	TestEqual(TEXT("its preset's, where it says none"), From(Files(TEXT("Preset = Named;")), TEXT("a preset's")), FName(TEXT("Other")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesSaidTest, "DreamCity.NamedStreets.Names.ATableNotThereOrAClassTheCityHasNotIsSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesSaidTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::DctCodes;
+	const auto Said = [](const DreamCityTests::FFileTable& Table)
+	{
+		return DreamCity::Project::CompileCity(CityFile, DreamCityTests::SmallSources(Table)).Diagnostics;
+	};
+	TestEqual(TEXT("a city's table no import holds"), Count(Said(Files(TEXT("Names = Nowhere;"))), NamesNotFound), 1);
+	TestEqual(TEXT("a district's"), Count(Said(Files(TEXT(""), TEXT("Names = Nowhere;"))), NamesNotFound), 1);
+	TestEqual(TEXT("a grammar named as a table"), Count(Said(Files(TEXT("Names = Box;"))), NamesNotFound), 1);
+	const TArray<FDreamCityDiagnostic> Wide = Said(Files(TEXT("Names = Wide;")));
+	TestEqual(TEXT("a table's format for a class the city has not"), Count(Wide, NamesClassUnknown), 1);
+	TestFalse(TEXT("as no error"), HasErrors(Wide));
+
+	// More streets than stems: told apart by a number, and said.
+	const FNamed Few = Build(Files(TEXT("Names = Other;")));
+	TestEqual(TEXT("a table that runs out of stems"), Count(Few.Built.Diagnostics, StemsRanOut), 1);
+	TSet<FString> Seen;
+	for (const FDreamCityNamedStreet& Street : Few.Built.Layout.NamedStreets)
+	{
+		TestFalse(FString::Printf(TEXT("%s is named as no other (%s)"), *Street.Id.ToString(), *Street.Name), Street.Name.IsEmpty() || Seen.Contains(Street.Name));
+		Seen.Add(Street.Name);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesAfterTest, "DreamCity.NamedStreets.Names.AStreetTakesANameOnlyFromTheStreetsAfterIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesAfterTest::RunTest(const FString& Parameters)
+{
+	// Two stems for the town's streets, so each takes something from those after it.
+	const FNamed Named = Build(Files(TEXT("Names = Other;")));
+	if (!TestFalse(TEXT("the town compiles"), Named.City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout& Layout = Named.Built.Layout;
+	const TMap<FDreamCityId, FString> All = NamesOf(Layout);
+	bool bTaken = false;
+	for (int32 Gone = 0; Gone < Layout.NamedStreets.Num(); ++Gone)
+	{
+		// The town without that street: those before it in the order of their identities named as they were.
+		FDreamCityLayout Without = Layout;
+		const FDreamCityId Id = Without.NamedStreets[Gone].Id;
+		Without.NamedStreets.RemoveAt(Gone);
+		TArray<FDreamCityDiagnostic> Ignored;
+		DreamCity::StreetNames::Name(Named.City, Without, Ignored);
+		int32 Changed = 0;
+		for (const FDreamCityNamedStreet& Street : Without.NamedStreets)
+		{
+			const bool bChanged = All[Street.Id] != Street.Name;
+			Changed += bChanged ? 1 : 0;
+			if (Street.Id < Id)
+			{
+				TestFalse(FString::Printf(TEXT("without %s, %s before it keeps its name"), *Id.ToString(), *Street.Id.ToString()), bChanged);
+			}
+		}
+		bTaken |= Changed > 0;
+		if (Gone == Layout.NamedStreets.Num() - 1)
+		{
+			TestEqual(TEXT("without the last, every street keeps its name"), Changed, 0);
+		}
+	}
+	TestTrue(TEXT("some street took a name from one after it"), bTaken);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesLaneTest, "DreamCity.NamedStreets.Names.ALaneIsNamedByTheStreetItBranchesOffAndItsNumberAlongIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesLaneTest::RunTest(const FString& Parameters)
+{
+	// A main road west to east, and a lane off it either side, 105 m along it from the town's west edge.
+	DreamCityTests::FFileTable Table = DreamCityTests::SmallFiles();
+	Table.Texts[CityFile] = TEXT(R"DCT(import "@dreamcity/grammars/Box.dcg";
+import "@dreamcity/grammars/Names.dcg";
+
+city Small(Seed = 3)
+{
+    Names = Town;
+    Boundary = rect(Size = (200m, 150m), Center = (100m, 75m));
+
+    network {
+        Main  = line((-10m, 75m), (210m, 75m), Class = Road);
+        North = line((105m, 75m), (105m, 160m), Class = Lane);
+        South = line((105m, 75m), (105m, -10m), Class = Lane);
+        class Road { Width = 10m; Sidewalk = 2m; }
+        class Lane { Width = 6m; Sidewalk = 1m; }
+    }
+
+    district All {
+        Fill    = none;
+        Lots    = subdivide(Frontage = 10m .. 16m, MaxDepth = 20m, MinArea = 60m2);
+        Height  = 9m .. 15m;
+        Grammar = Box;
+    }
+}
+)DCT");
+	Table.Texts.Add(TEXT("Lib/grammars/Names.dcg"), Tables);
+	const FNamed Named = Build(Table);
+	if (!TestFalse(TEXT("the town compiles"), Named.City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout& Layout = Named.Built.Layout;
+	const FDreamCityNamedStreet* Main = Layout.NamedStreets.FindByPredicate([](const FDreamCityNamedStreet& Each) { return Each.Class == TEXT("Road"); });
+	TArray<const FDreamCityNamedStreet*> Lanes;
+	for (const FDreamCityNamedStreet& Street : Layout.NamedStreets)
+	{
+		if (Street.Class == TEXT("Lane"))
+		{
+			Lanes.Add(&Street);
+		}
+	}
+	if (!TestTrue(TEXT("a main road and two lanes"), Main && !Main->Name.IsEmpty() && Lanes.Num() == 2))
+	{
+		return false;
+	}
+	// The lane running north is on the main road's left, looking along it from where it starts: odd; the one south, even.
+	const FDreamCityNamedStreet* North = Lanes[0]->Start.Y > 7000.0 ? Lanes[0] : Lanes[1];
+	const FDreamCityNamedStreet* South = North == Lanes[0] ? Lanes[1] : Lanes[0];
+	const FString Prefix = Main->Name + TEXT(" Lane ");
+	const auto Number = [&Prefix](const FDreamCityNamedStreet& Lane)
+	{
+		return Lane.Name.StartsWith(Prefix, ESearchCase::CaseSensitive) ? FCString::Atoi(*Lane.Name.Mid(Prefix.Len())) : 0;
+	};
+	const int32 Pair = 2 * FMath::FloorToInt32((10500.0 - Main->Start.X) / 1000.0);
+	TestEqual(FString::Printf(TEXT("north: %s"), *North->Name), Number(*North), Pair + 1);
+	TestEqual(FString::Printf(TEXT("south: %s"), *South->Name), Number(*South), Pair + 2);
+	TestTrue(TEXT("both named from the table"), North->NameSource == EDreamCityStreetNameSource::Auto && South->NameSource == EDreamCityStreetNameSource::Auto);
+	return true;
+}
+
+#endif

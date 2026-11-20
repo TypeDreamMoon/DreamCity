@@ -94,4 +94,23 @@ namespace DreamCity::DctCodes
 
 	// Settling the dressing.
 	inline const TCHAR* const Settled = TEXT("DCT9001");
+
+	// Streets and names (City.md, Streets and names).
+	/** A city's or a district's Names names no names table its imports hold, or a district, a landmark or a wall names one as
+	 *  its grammar. */
+	inline const TCHAR* const NamesNotFound = TEXT("DCT4000");
+	/** A street the city's streets block names that the city does not have: the name stays in the file, given to nothing
+	 *  (warning). */
+	inline const TCHAR* const PinnedStreetGone = TEXT("DCT4001");
+	/** A street the streets block names twice: the first is kept. */
+	inline const TCHAR* const StreetPinnedTwice = TEXT("DCT4002");
+	/** The stems of a names table ran out for a format: the streets past them are told apart by {seq}, said once with how many
+	 *  (info). */
+	inline const TCHAR* const StemsRanOut = TEXT("DCT4003");
+	/** A street of the streets block giving both Name and Stem, or neither, or a Stem the names table its street is named from
+	 *  does not have. */
+	inline const TCHAR* const StreetPinWrong = TEXT("DCT4004");
+	/** A format of a names table a city or a district names its streets from is for a class of road the city does not declare:
+	 *  it names no street (warning). */
+	inline const TCHAR* const NamesClassUnknown = TEXT("DCT4005");
 }

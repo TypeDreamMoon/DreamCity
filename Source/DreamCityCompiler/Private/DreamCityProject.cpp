@@ -26,6 +26,7 @@
 #include "DreamCityPlay.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityRoadSurface.h"
+#include "DreamCityStreetNames.h"
 #include "DreamCitySettle.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityTerrain.h"
@@ -1440,6 +1441,12 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("%s is an adverts table, which a city names as its Adverts; a district, a landmark or a wall names a grammar"), *Name.ToString()),
 					NamedAt[Name]);
 			}
+			else if (Grammar->bNames)
+			{
+				Report(Out.Diagnostics, NamesNotFound, EDreamCityDiagnosticSeverity::Error, File,
+					FString::Printf(TEXT("%s is a names table, which a city or a district names as its Names; a district, a landmark or a wall names a grammar"), *Name.ToString()),
+					NamedAt[Name]);
+			}
 			else if (Grammar->bYard)
 			{
 				Report(Out.Diagnostics, NotAYardGrammar, EDreamCityDiagnosticSeverity::Error, File,
@@ -1488,6 +1495,52 @@ namespace DreamCity::Project
 					Report(Out.Diagnostics, SettleNotFound, EDreamCityDiagnosticSeverity::Warning, File,
 						FString::Printf(TEXT("settle table %s declares no limit %s: nothing holds it"), *Name.ToString(), *Each), Out.Definition.SettlePosition);
 				}
+			}
+		}
+
+		// The names tables the city and its districts name their streets from, and the classes of road a table names the city does
+		// not declare.
+		{
+			TSet<FName> Classes;
+			for (const FDreamCityRoadClass& Class : Out.Definition.Classes)
+			{
+				Classes.Add(Class.Name);
+			}
+			TSet<FName> Checked;
+			const auto CheckNames = [&Out, &File, &Classes, &Checked](const FName Name, const FDreamCitySourcePosition& At)
+			{
+				if (Name.IsNone())
+				{
+					return;
+				}
+				const FDreamCityGrammarIR* Table = Out.Grammars.Find(Name);
+				if (!Table || !Table->bNames)
+				{
+					Report(Out.Diagnostics, NamesNotFound, EDreamCityDiagnosticSeverity::Error, File, !Table
+						? FString::Printf(TEXT("no import holds names table %s: the streets it would name have only the names their roads' Titles and the streets block give them"), *Name.ToString())
+						: FString::Printf(TEXT("%s is not a names table: the streets it would name have only the names their roads' Titles and the streets block give them"), *Name.ToString()),
+						At);
+					return;
+				}
+				if (Checked.Contains(Name))
+				{
+					return;
+				}
+				Checked.Add(Name);
+				for (const TPair<FName, FString>& Format : Table->Names.Formats)
+				{
+					if (!Classes.Contains(Format.Key))
+					{
+						Report(Out.Diagnostics, NamesClassUnknown, EDreamCityDiagnosticSeverity::Warning, File,
+							FString::Printf(TEXT("names table %s names the streets of class %s, which the city does not declare: it names none"), *Name.ToString(), *Format.Key.ToString()),
+							At);
+					}
+				}
+			};
+			CheckNames(Out.Definition.Names, Out.Definition.NamesPosition);
+			for (const FDreamCityDistrictRules& District : Out.Definition.Districts)
+			{
+				CheckNames(District.Names, District.NamesPosition);
 			}
 		}
 
@@ -1916,6 +1969,9 @@ namespace DreamCity::Project
 				},
 				Settle && Settle->bSettle ? &Settle->Settle : nullptr);
 		}
+
+		// The streets' names, once the lots say which district each street fronts (City.md, Streets and names).
+		DreamCity::StreetNames::Name(City, Out.Layout, Out.Diagnostics);
 
 		// The stations the city has, for those moved by hand that it no longer has to be said.
 		TSet<FDreamCityId> StationsMade;

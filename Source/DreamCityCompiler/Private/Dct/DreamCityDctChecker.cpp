@@ -652,7 +652,7 @@ namespace DreamCity::Dct
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
 							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Channelize"), TEXT("Tactile"), TEXT("Humps"),
-							TEXT("Directions"), TEXT("NoParking"), TEXT("KeepClear"), TEXT("CornerPosts"), TEXT("SignWords"), TEXT("SignFont"), TEXT("SignInk"), TEXT("Title") };
+							TEXT("Directions"), TEXT("NoParking"), TEXT("KeepClear"), TEXT("CornerPosts"), TEXT("SignWords"), TEXT("SignFont"), TEXT("SignInk"), TEXT("Title"), TEXT("Names") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
 							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
@@ -810,6 +810,7 @@ namespace DreamCity::Dct
 				bool bNetwork = false;
 				bool bSurfaces = false;
 				bool bEdits = false;
+				bool bStreets = false;
 				TArray<int32> Megastructures;
 				for (const int32 Child : Block.Children)
 				{
@@ -945,6 +946,20 @@ namespace DreamCity::Dct
 								City->Season = FName(Word);
 							}
 						}
+						else if (Statement.Name == TEXT("Names"))
+						{
+							// The names table its streets are named from.
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Names is the name of a names table, as in Names = Harbour"));
+							}
+							else
+							{
+								City->Names = FName(Word);
+								City->NamesPosition = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("Brands"))
 						{
 							// The brands table its shops are of.
@@ -1047,7 +1062,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Preset, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Names, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 
@@ -1109,6 +1124,16 @@ namespace DreamCity::Dct
 							// Once the network and the areas are read: a rule rules them.
 							PlayRules.Add(Child);
 						}
+						else if (Statement.Keyword == TEXT("streets") && Statement.Name.IsEmpty() && Statement.Call == INDEX_NONE)
+						{
+							if (bStreets)
+							{
+								Error(Codes::DuplicateName, Statement.Pos, TEXT("a city has one streets block"));
+								break;
+							}
+							bStreets = true;
+							CompileStreets(Statement);
+						}
 						else if (Statement.Keyword == TEXT("edits") && Statement.Name.IsEmpty() && Statement.Call == INDEX_NONE)
 						{
 							if (bEdits)
@@ -1121,7 +1146,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges, its surfaces, its rules of play and its edits, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -2899,6 +2924,66 @@ namespace DreamCity::Dct
 			 * road: Block, the block's own, unless it says Patch, a patch's of a patchwork, or Infill. Of two edits of one road or one
 			 * junction the first is kept, the other said (DCT5213).
 			 */
+			/**
+			 * streets { street "DC:street:0123456789abcdef" { Name = "Yingqiao Road"; } street "DC:street:..." { Stem = "Yingqiao"; } }:
+			 * the names given streets by their identities (City.md, Streets and names) -- one written, or a stem of the names table
+			 * the street is named from kept for it, as freezing writes it.
+			 */
+			void CompileStreets(const FDctStatement& Block)
+			{
+				const TCHAR* const Usage = TEXT("the streets block names a street by its identity, as in street \"DC:street:0123456789abcdef\" { Name = \"Yingqiao Road\"; }, or keeps a stem for it, { Stem = \"Yingqiao\"; }");
+				TSet<FDreamCityId> Seen;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					FDreamCityId Street;
+					if (Statement.Kind != EDctStatement::Block || Statement.Keyword != TEXT("street") || !FDreamCityId::Parse(Statement.Name, Street)
+						|| Street.Kind != EDreamCityIdKind::Street)
+					{
+						Error(Codes::WrongArgument, Statement.Pos, Usage);
+						continue;
+					}
+					if (Seen.Contains(Street))
+					{
+						Error(Codes::StreetPinnedTwice, Statement.Pos, FString::Printf(TEXT("%s is named twice in the streets block: the first is kept"), *Street.ToString()));
+						continue;
+					}
+					Seen.Add(Street);
+					FDreamCityStreetPin Pin;
+					Pin.Street = Street;
+					Pin.Position = PositionOf(Statement.Pos);
+					TSet<FString> Given;
+					for (const int32 Inner : Statement.Children)
+					{
+						const FDctStatement& Each = StatementAt(Inner);
+						if (Each.Kind != EDctStatement::Property || (Each.Name != TEXT("Name") && Each.Name != TEXT("Stem")))
+						{
+							Error(Codes::UnknownArgument, Each.Pos, FString::Printf(TEXT("a street of the streets block takes Name or Stem, not %s"), *Describe(Each)));
+							continue;
+						}
+						if (!Once(Given, Each))
+						{
+							continue;
+						}
+						const int32 Value = ExprOf(Each, TEXT("a string"));
+						const bool bString = Value != INDEX_NONE && ExprAt(Value).Kind == EAstExpr::String && !ExprAt(Value).Text.TrimStartAndEnd().IsEmpty();
+						if (!bString)
+						{
+							Error(Codes::StreetPinWrong, Each.ValuePos, FString::Printf(TEXT("%s is a string with something in it"), *Each.Name));
+							continue;
+						}
+						(Each.Name == TEXT("Name") ? Pin.Name : Pin.Stem) = ExprAt(Value).Text;
+					}
+					if (Pin.Name.IsEmpty() == Pin.Stem.IsEmpty())
+					{
+						Error(Codes::StreetPinWrong, Statement.Pos, FString::Printf(TEXT("%s gives either the name it is written as, Name = \"...\", or the stem it keeps, Stem = \"...\"; one of them"),
+							*Street.ToString()));
+						continue;
+					}
+					City->StreetPins.Add(MoveTemp(Pin));
+				}
+			}
+
 			void CompileEdits(const FDctStatement& Block)
 			{
 				FDreamCityRoadEdits& Edits = City->RoadEdits;
@@ -5070,6 +5155,8 @@ namespace DreamCity::Dct
 					Rules.Uses = From.Uses;
 					Rules.Shops = From.Shops;
 					Rules.ShopsPosition = From.ShopsPosition;
+					Rules.Names = From.Names;
+					Rules.NamesPosition = From.NamesPosition;
 					Rules.Reserve = From.Reserve;
 					Rules.ReserveScores = From.ReserveScores;
 					Rules.Fields = From.Fields;
@@ -5204,6 +5291,19 @@ namespace DreamCity::Dct
 					{
 						ReadSignInk(Statement, Rules.SignInk);
 					}
+					else if (Name == TEXT("Names"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Names is the name of a names table, as in Names = Harbour"));
+						}
+						else
+						{
+							Rules.Names = FName(Word);
+							Rules.NamesPosition = PositionOf(Statement.ValuePos);
+						}
+					}
 					else if (Name == TEXT("Shops"))
 					{
 						CompileWeighted(Statement, Rules.Shops, TEXT("Shops"), TEXT("category"), TEXT("Shops is what the shops sell, as in Cafe, or a weighted set, as in { Cafe: 3, Florist: 1 }"));
@@ -5247,7 +5347,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, SignFont, SignInk, Shops, Title, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, SignFont, SignInk, Shops, Title, Names, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}

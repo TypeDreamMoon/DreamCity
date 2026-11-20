@@ -228,6 +228,10 @@ struct FDreamCityDistrictRules
 	/** What direction signs call it (Title; DreamCity::Directions); empty, it is not named on them. */
 	FString Title;
 
+	/** The names table its streets are named from (Names; City.md, Streets and names), over the city's; none, the city's. */
+	FName Names;
+	FDreamCitySourcePosition NamesPosition;
+
 	/** Blocks reserved whole, by share or by merit: a reserved block is one lot whose grammar is the reservation's
 	 *  name. A reservation with a count chooses by the score its expression gives each block (ReserveScores, in the
 	 *  same order; INDEX_NONE for a share). */
@@ -587,6 +591,16 @@ struct FDreamCityLineDefinition
 	FDreamCitySourcePosition Position;
 };
 
+/** A name a city's streets block gives a street, by its identity (City.md, Streets and names): one written (Name), or a stem of
+ *  the names table it is named from kept for it (Stem), as freezing writes it. */
+struct FDreamCityStreetPin
+{
+	FDreamCityId Street;
+	FString Name;
+	FString Stem;
+	FDreamCitySourcePosition Position;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -687,6 +701,14 @@ struct FDreamCityDefinition
 	 *  its signs written with its words. */
 	FName Brands;
 	FDreamCitySourcePosition BrandsPosition;
+
+	/** The names table its streets are named from where their district names none (Names; City.md, Streets and names): one its
+	 *  imports hold; none, its streets have only the names its roads' Titles and its streets block give them. */
+	FName Names;
+	FDreamCitySourcePosition NamesPosition;
+
+	/** The names its streets block gives streets, by their identities (City.md, Streets and names). */
+	TArray<FDreamCityStreetPin> StreetPins;
 
 	/** The adverts tables the pictures on its faces marked point("ad") are of (Adverts; City.md, Adverts): tables its imports
 	 *  hold, in the order it names them; none for no pictures. */

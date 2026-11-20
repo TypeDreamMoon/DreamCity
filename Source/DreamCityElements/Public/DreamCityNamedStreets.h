@@ -15,6 +15,19 @@ struct FDreamCityNetwork;
 // road, reshaping it or adding a dead end keeps every street; a road cutting a block in two, which lays the block's fill
 // again, can give the streets laid there new ones. A name is a value: chaining reads the network and changes nothing of it.
 
+/** Where a street's name comes from (City.md, Streets and names). */
+enum class EDreamCityStreetNameSource : uint8
+{
+	/** It has none. */
+	None,
+	/** Its road drawn by hand's Title. */
+	Written,
+	/** The city's streets block: a name written there, or a stem of its names table kept there. */
+	Pinned,
+	/** Drawn from its names table. */
+	Auto,
+};
+
 /** A street: the parent edges one name runs along, in order. */
 struct DREAMCITYELEMENTS_API FDreamCityNamedStreet
 {
@@ -40,6 +53,17 @@ struct DREAMCITYELEMENTS_API FDreamCityNamedStreet
 
 	/** Along its parent edges, cm. */
 	double Length = 0;
+
+	/** What it is called, as the city's own words write it; empty for none. Given once the city is compiled with its imports
+	 *  (DreamCity::StreetNames::Name), a value: no identity is made of it. */
+	FString Name;
+	EDreamCityStreetNameSource NameSource = EDreamCityStreetNameSource::None;
+
+	/** The names table it is named from, and the stem of it its name has (an index into the table's Stems), where a table named
+	 *  it; INDEX_NONE for a name with no stem. Seq tells it from the streets before it of the same name, 0 for none. */
+	FName Table;
+	int32 Stem = INDEX_NONE;
+	int32 Seq = 0;
 };
 
 namespace DreamCity::NamedStreets
