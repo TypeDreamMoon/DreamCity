@@ -73,4 +73,6 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const WalkTooNarrow = TEXT("DCG5071");
 	/** Two ads of an adverts table whose texts are known to a localization by one key: of one brand, neither given an Id. */
 	inline const TCHAR* const AdTextKeyShared = TEXT("DCG5072");
+	/** A point laid Every so far along a box shorter than that: none is laid there. A warning. */
+	inline const TCHAR* const EveryTooShort = TEXT("DCG5080");
 }

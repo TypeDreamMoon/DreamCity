@@ -195,6 +195,34 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	/** The only shape of picture it shows, width to height, where its rule said one; zero for any near its own. */
 	UPROPERTY()
 	FVector2f AdShape = FVector2f::ZeroVector;
+
+	/** A point someone uses (Kits.md, Interaction) -- its tags name a seat, a lean, a lie, a use or a stand -- as its rule said:
+	 *  the sides it is come to from, world space and level (empty for its kind's own); how much room it takes across and how
+	 *  long someone lying there lies, cm (0 for its kind's own); where a hand touches, world space, where bTouch; who may use
+	 *  it; what using it tells a game; the word a game chooses an animation by. */
+	UPROPERTY()
+	TArray<FVector> Enter;
+
+	UPROPERTY()
+	float Width = 0.0f;
+
+	UPROPERTY()
+	float Length = 0.0f;
+
+	UPROPERTY()
+	bool bTouch = false;
+
+	UPROPERTY()
+	FVector Touch = FVector::ZeroVector;
+
+	UPROPERTY()
+	EDreamCityPointUsers Users = EDreamCityPointUsers::All;
+
+	UPROPERTY()
+	FString Event;
+
+	UPROPERTY()
+	FName Anim;
 };
 
 /**

@@ -3550,57 +3550,138 @@ namespace DreamCityGrammarVMPrivate
 				Settle.Territory = Scope.Territory;
 				bSettle = true;
 			}
+			// How someone uses it, where it is used: the sides it is come to from, how much room it takes, where a hand touches.
+			const auto Measure = [&](const int32 Expr)
+			{
+				if (Expr == INDEX_NONE)
+				{
+					return 0.0;
+				}
+				const double Value = Eval(Expr, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				return FMath::IsFinite(Value) ? FMath::Max(Value, 0.0) : 0.0;
+			};
+			TArray<FVector, TInlineAllocator<4>> Enters;
+			for (int32 Index = 0; Index + 2 < Terminal.Enter.Num(); Index += 3)
+			{
+				FVector Way;
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					Way[Axis] = Terminal.Enter[Index + Axis] == INDEX_NONE ? 0.0 : Eval(Terminal.Enter[Index + Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				}
+				if (Way.Normalize())
+				{
+					Enters.Add(Way);
+				}
+			}
+			FVector Touch = FVector::ZeroVector;
+			for (int32 Axis = 0; Axis < 3 && Terminal.Touch.Num() == 3; ++Axis)
+			{
+				Touch[Axis] = Terminal.Touch[Axis] == INDEX_NONE ? 0.0 : Eval(Terminal.Touch[Axis], &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+			}
+			const double Every = Measure(Terminal.Every);
+			const float Width = static_cast<float>(Measure(Terminal.Width));
+			const float Length = static_cast<float>(Measure(Terminal.Length));
 			int32 Ordinal = 0;
 			for (const FTarget& Target : TargetsOf(Scope, false))
 			{
-				const bool bLevel = FMath::Abs(Target.Frame.Z.Z) > 0.7;
-				const FVector Local = FVector(Across * Target.Size.X, bLevel ? 0.5 * Target.Size.Y : 0.0, 0.0) + Offset;
-				const FVector Way = Facing.IsNearlyZero() ? (bLevel ? FVector::YAxisVector : FVector::ZAxisVector) : Facing.GetSafeNormal();
-				FVector Where = Target.Frame.ToWorld(Local);
-				FVector Forward = Target.Frame.Direction(Way);
-				TOptional<FTransform> Onto;
-				if (Scope.Geo.Bend)
+				// Laid again every Every along the box's X, as many as fit, half a step in from each end: none where none fits.
+				TArray<double, TInlineAllocator<8>> Acrosses;
+				if (Every > 0.0)
 				{
-					const FTransform Placed(Target.Frame.Rotation(), Where);
-					Onto = OntoBend(Scope, Target.Frame, FVector::ZeroVector, Target.Size, Placed, nullptr, true);
-					Where = Onto->TransformPosition(Where);
-					Forward = Onto->TransformVectorNoScale(Forward);
+					const int32 Count = FMath::FloorToInt32(Target.Size.X / Every + 1e-6);
+					if (Count <= 0)
+					{
+						Report(Codes::EveryTooShort, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+							FString::Printf(TEXT("a point laid every %gcm along a box %gcm long: none is laid there (first at %s)"), Every, Target.Size.X, *Scope.Path));
+					}
+					for (int32 Each = 0; Each < Count; ++Each)
+					{
+						Acrosses.Add((Each + 0.5) / Count);
+					}
 				}
-				FVector Level(Forward.X, Forward.Y, 0.0);
-				if (!Level.Normalize())
+				else
 				{
-					Level = FVector(Target.Frame.X.X, Target.Frame.X.Y, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+					Acrosses.Add(Across);
 				}
-				// A sign's or an ad's face its Facing leans out of the scope's level -- up or down a level scope's Z, an upright
-				// one's Y -- keeps the lean: X the way it looks, Z the world's up as it lies on the face; one that looks all but
-				// straight up or down has no up on it, and stands level as every other point does.
-				const FVector Looks = Forward.GetSafeNormal();
-				const bool bFace = Terminal.Tags.Contains(DreamCity::Grammar::SignTag) || Terminal.Tags.Contains(DreamCity::Grammar::AdTag);
-				const bool bLeans = bFace && (bLevel ? Way.Z : Way.Y) != 0.0 && FMath::Abs(Looks.Z) < MostLean;
-				FDreamCityGrammarPoint& Point = Output.Points.AddDefaulted_GetRef();
-				Point.Tags = Terminal.Tags;
-				Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(bLeans ? Looks : Level, FVector::UpVector).ToQuat(), Where);
-				Point.bLeans = bLeans;
-				Point.Rule = RuleName;
-				Point.Size = Size;
-				Point.Word = Word;
-				Point.Material = Material;
-				Point.Ad = Terminal.Ad;
-				Point.AdBrand = Terminal.AdBrand;
-				Point.Lit = Terminal.Lit;
-				Point.Light = Light;
-				Point.AdShape = Terminal.AdShape;
-				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
-				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
-				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);
-				if (Options.bRecordPaths)
+				for (int32 Row = 0; Row < Acrosses.Num(); ++Row)
 				{
-					Point.Path = Path;
+					const bool bLevel = FMath::Abs(Target.Frame.Z.Z) > 0.7;
+					const FVector Local = FVector(Acrosses[Row] * Target.Size.X, bLevel ? 0.5 * Target.Size.Y : 0.0, 0.0) + Offset;
+					const FVector Way = Facing.IsNearlyZero() ? (bLevel ? FVector::YAxisVector : FVector::ZAxisVector) : Facing.GetSafeNormal();
+					FVector Where = Target.Frame.ToWorld(Local);
+					FVector Forward = Target.Frame.Direction(Way);
+					FVector Hand = Target.Frame.ToWorld(Local + Touch);
+					TArray<FVector, TInlineAllocator<4>> Sides;
+					for (const FVector& Enter : Enters)
+					{
+						Sides.Add(Target.Frame.Direction(Enter));
+					}
+					TOptional<FTransform> Onto;
+					if (Scope.Geo.Bend)
+					{
+						const FTransform Placed(Target.Frame.Rotation(), Where);
+						Onto = OntoBend(Scope, Target.Frame, FVector::ZeroVector, Target.Size, Placed, nullptr, true);
+						Where = Onto->TransformPosition(Where);
+						Forward = Onto->TransformVectorNoScale(Forward);
+						Hand = Onto->TransformPosition(Hand);
+						for (FVector& Side : Sides)
+						{
+							Side = Onto->TransformVectorNoScale(Side);
+						}
+					}
+					FVector Level(Forward.X, Forward.Y, 0.0);
+					if (!Level.Normalize())
+					{
+						Level = FVector(Target.Frame.X.X, Target.Frame.X.Y, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+					}
+					// A sign's or an ad's face its Facing leans out of the scope's level -- up or down a level scope's Z, an upright
+					// one's Y -- keeps the lean: X the way it looks, Z the world's up as it lies on the face; one that looks all but
+					// straight up or down has no up on it, and stands level as every other point does.
+					const FVector Looks = Forward.GetSafeNormal();
+					const bool bFace = Terminal.Tags.Contains(DreamCity::Grammar::SignTag) || Terminal.Tags.Contains(DreamCity::Grammar::AdTag);
+					const bool bLeans = bFace && (bLevel ? Way.Z : Way.Y) != 0.0 && FMath::Abs(Looks.Z) < MostLean;
+					FDreamCityGrammarPoint& Point = Output.Points.AddDefaulted_GetRef();
+					Point.Tags = Terminal.Tags;
+					Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(bLeans ? Looks : Level, FVector::UpVector).ToQuat(), Where);
+					Point.bLeans = bLeans;
+					Point.Rule = RuleName;
+					Point.Size = Size;
+					Point.Word = Word;
+					Point.Material = Material;
+					Point.Ad = Terminal.Ad;
+					Point.AdBrand = Terminal.AdBrand;
+					Point.Lit = Terminal.Lit;
+					Point.Light = Light;
+					Point.AdShape = Terminal.AdShape;
+					for (const FVector& Side : Sides)
+					{
+						FVector Flat(Side.X, Side.Y, 0.0);
+						if (Flat.Normalize())
+						{
+							Point.Enter.AddUnique(Flat);
+						}
+					}
+					Point.Width = Width;
+					Point.Length = Length;
+					Point.bTouch = Terminal.Touch.Num() == 3;
+					Point.Touch = Point.bTouch ? Hand : FVector::ZeroVector;
+					Point.Users = Terminal.Users;
+					Point.Event = Terminal.Event;
+					Point.Anim = Terminal.Anim;
+					// One of a row laid every so far is the row's, by where it stands in it; a point alone is as it always was.
+					const FString Path = Every > 0.0 ? FString::Printf(TEXT("%s/point[%d]/%d"), *Scope.Path, Ordinal, Row) : FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal);
+					Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
+					Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);
+					if (Options.bRecordPaths)
+					{
+						Point.Path = Path;
+					}
+					if (bSettle)
+					{
+						AddSettle(Settle, Point.Instance, Scope, Target.Frame, Onto.GetPtrOrNull());
+					}
 				}
-				if (bSettle)
-				{
-					AddSettle(Settle, Point.Instance, Scope, Target.Frame, Onto.GetPtrOrNull());
-				}
+				++Ordinal;
 			}
 		}
 

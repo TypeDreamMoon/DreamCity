@@ -1605,7 +1605,8 @@ namespace DreamCity::Dcg
 					// in the list, which moves when one is added.
 					static const TCHAR* const PointArgs[] = { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
 						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes"),
-						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source"), TEXT("Shape") };
+						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source"), TEXT("Shape"),
+						TEXT("Enter"), TEXT("Every"), TEXT("Width"), TEXT("Length"), TEXT("Touch"), TEXT("Users"), TEXT("Event"), TEXT("Anim") };
 					if (!Bind(Call, PointArgs, Bound))
 					{
 						return;
@@ -1633,6 +1634,84 @@ namespace DreamCity::Dcg
 					if (Arg(TEXT("Facing")))
 					{
 						ReadAxes(*Arg(TEXT("Facing")), EDim::Scalar, TEXT("a Facing"), TEXT("Facing is the way the point faces along the scope's axes, as in Facing = (1, 0, 0)"), Terminal.Facing);
+					}
+					// How someone uses it (Kits.md, Interaction): a point that is a seat, a lean, a lie, a use or a stand alone.
+					const bool bUsed = Terminal.Tags.ContainsByPredicate([](const FName& Tag) { return DreamCity::Interaction::IsKnownKind(Tag); });
+					for (const TCHAR* const Name : { TEXT("Enter"), TEXT("Every"), TEXT("Width"), TEXT("Length"), TEXT("Touch"), TEXT("Users"), TEXT("Event"), TEXT("Anim") })
+					{
+						if (Arg(Name) && !bUsed)
+						{
+							Error(Codes::WrongArgument, Arg(Name)->Pos, FString::Printf(TEXT("%s says how someone uses a point; only a point(\"seat\"), (\"lean\"), (\"lie\"), (\"use\") or (\"stand\") is used"), Name));
+							return;
+						}
+					}
+					if (const FAstArg* Enter = Arg(TEXT("Enter")))
+					{
+						// One direction, three numbers; or several, a tuple of them.
+						const TCHAR* const EnterUsage = TEXT("Enter is the sides the point is come to from along the scope's axes, a direction or several, as in Enter = (0, -1, 0) or Enter = ((0, -1, 0), (1, 0, 0))");
+						const FAstExpr* Value = !Enter->bBraced && File.Exprs.IsValidIndex(Enter->Expr) ? &ExprAt(Enter->Expr) : nullptr;
+						const bool bSeveral = Value && Value->Kind == EAstExpr::Tuple && !Value->Children.IsEmpty() && ExprAt(Value->Children[0]).Kind == EAstExpr::Tuple;
+						TArray<int32> Directions = !Value ? TArray<int32>() : bSeveral ? Value->Children : TArray<int32>{ Enter->Expr };
+						for (const int32 Direction : Directions)
+						{
+							const FAstExpr& Each = ExprAt(Direction);
+							if (Each.Kind != EAstExpr::Tuple || Each.Children.Num() != 3)
+							{
+								Error(Codes::WrongArgument, Enter->Pos, EnterUsage);
+								Terminal.Enter.Reset();
+								break;
+							}
+							for (const int32 Child : Each.Children)
+							{
+								Terminal.Enter.Add(CompileAs(Child, Allowed, EDim::Scalar, TEXT("an Enter")));
+							}
+						}
+						if (Directions.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Enter->Pos, EnterUsage);
+						}
+					}
+					if (Arg(TEXT("Every")))
+					{
+						Terminal.Every = ReadValue(Arg(TEXT("Every")), Allowed, EDim::Length, TEXT("Every"));
+					}
+					if (Arg(TEXT("Width")))
+					{
+						Terminal.Width = ReadValue(Arg(TEXT("Width")), Allowed, EDim::Length, TEXT("Width"));
+					}
+					if (Arg(TEXT("Length")))
+					{
+						Terminal.Length = ReadValue(Arg(TEXT("Length")), Allowed, EDim::Length, TEXT("Length"));
+					}
+					if (Arg(TEXT("Touch")))
+					{
+						ReadAxes(*Arg(TEXT("Touch")), EDim::Length, TEXT("a Touch"), TEXT("Touch is where a hand touches what is used, three lengths from the point along the scope's axes, as in Touch = (0, 30cm, 1m)"), Terminal.Touch);
+					}
+					if (Arg(TEXT("Users")))
+					{
+						// In the order EDreamCityPointUsers has them.
+						const int32 Users = ReadWord(Arg(TEXT("Users")), { TEXT("All"), TEXT("Players"), TEXT("People") }, TEXT("who may use a point"));
+						Terminal.Users = Users == INDEX_NONE ? EDreamCityPointUsers::All : static_cast<EDreamCityPointUsers>(Users);
+					}
+					if (Arg(TEXT("Event")))
+					{
+						FString Event;
+						if (ReadString(Arg(TEXT("Event")), TEXT("Event"), Event))
+						{
+							Terminal.Event = Event;
+						}
+					}
+					if (const FAstArg* Anim = Arg(TEXT("Anim")))
+					{
+						const FAstExpr* Value = !Anim->bBraced && File.Exprs.IsValidIndex(Anim->Expr) ? &ExprAt(Anim->Expr) : nullptr;
+						if (!Value || Value->Kind != EAstExpr::Name || Value->Text.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Anim->Pos, TEXT("Anim is a word a game chooses an animation by, as in Anim = Press"));
+						}
+						else
+						{
+							Terminal.Anim = FName(Value->Text);
+						}
 					}
 					// What a sign is written with: how wide and high its words run, which of the city's words, in what.
 					const TCHAR* const SizeUsage = TEXT("Size is how wide and how high the words written there run, their middle at the point, as in Size = (60cm, 2.4m)");

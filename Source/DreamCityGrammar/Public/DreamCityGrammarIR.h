@@ -438,6 +438,36 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	FVector2f AdShape = FVector2f::ZeroVector;
 
+	/** Point, one someone uses (a seat, a lean, a lie, a use or a stand; Kits.md, Interaction): the sides it is come to from,
+	 *  three expressions each along the scope's axes; empty for its kind's own. */
+	UPROPERTY()
+	TArray<int32> Enter;
+
+	/** Point used: expressions -- laid again every Every along the scope's X, half a step in from each end; how much room it
+	 *  takes across; how long someone lying there lies -- INDEX_NONE where the source gives none. */
+	UPROPERTY()
+	int32 Every = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Width = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Length = INDEX_NONE;
+
+	/** Point used: three expressions, where a hand touches what is used, from the point along the scope's axes; empty for none. */
+	UPROPERTY()
+	TArray<int32> Touch;
+
+	/** Point used: who may use it, what using it tells a game, and the word a game chooses an animation by. */
+	UPROPERTY()
+	EDreamCityPointUsers Users = EDreamCityPointUsers::All;
+
+	UPROPERTY()
+	FString Event;
+
+	UPROPERTY()
+	FName Anim;
+
 	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
 	UPROPERTY()
 	int32 Min = INDEX_NONE;
