@@ -674,6 +674,10 @@ struct DREAMCITYELEMENTS_API FDreamCityPoint
 	UPROPERTY()
 	bool bMade = false;
 
+	/** A light's (PointTags::Light): how it shines at night, as its point(...) said -- unsaid, as the night's street lights. */
+	UPROPERTY()
+	FDreamCityLampLight Light;
+
 	bool HasTag(const FName Tag) const
 	{
 		return Tags.Contains(Tag);

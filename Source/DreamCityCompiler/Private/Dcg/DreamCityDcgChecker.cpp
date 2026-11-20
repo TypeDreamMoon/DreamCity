@@ -1599,7 +1599,8 @@ namespace DreamCity::Dcg
 				{
 					Terminal.Kind = EDreamCityTerminalKind::Point;
 					if (!Bind(Call, { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
-						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes") }, Bound))
+						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes"),
+						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source") }, Bound))
 					{
 						return;
 					}
@@ -1701,6 +1702,84 @@ namespace DreamCity::Dcg
 						if (ReadString(Bound[6], TEXT("Material"), Material))
 						{
 							Terminal.Material = FName(Material);
+						}
+					}
+					// How a light shines: down in its cone or all round, how far, how bright, from how big a source; what it does not
+					// say, the night's. A value that is plain is checked here; one drawn or read, as it grows.
+					const bool bLight = Terminal.Tags.Contains(DreamCity::Grammar::LightTag);
+					for (int32 Slot = 15; Slot <= 19; ++Slot)
+					{
+						if (!Bound[Slot])
+						{
+							continue;
+						}
+						if (!bLight)
+						{
+							Error(Codes::WrongArgument, Bound[Slot]->Pos, TEXT("Shine, Cone, Reach, Bright and Source say how a light shines; only a point(\"light\") is one"));
+							return;
+						}
+						Terminal.bShines = true;
+					}
+					// Plain or not: the value, where it folds to one.
+					const auto Plain = [this](const int32 Node, double& Value) { return Node != INDEX_NONE && FoldConstant(Node, Value); };
+					if (Bound[15])
+					{
+						// In the order EDreamCityShine has them.
+						const int32 Shine = ReadWord(Bound[15], { TEXT("Down"), TEXT("Round") }, TEXT("how a light shines"));
+						Terminal.Shine = Shine == INDEX_NONE ? EDreamCityShine::Down : static_cast<EDreamCityShine>(Shine);
+					}
+					const TCHAR* const ConeUsage = TEXT("Cone is the half angles of a light's cone down, inner and outer, the outer 80deg at most and the inner within it, as in Cone = (60deg, 80deg)");
+					if (Bound[16])
+					{
+						const FAstExpr* Pair = !Bound[16]->bBraced && File.Exprs.IsValidIndex(Bound[16]->Expr) ? &ExprAt(Bound[16]->Expr) : nullptr;
+						if (Terminal.Shine == EDreamCityShine::Round)
+						{
+							Error(Codes::WrongArgument, Bound[16]->Pos, TEXT("Cone is a light's cone down: one that shines Round shines all round, in no cone"));
+						}
+						else if (!Pair || Pair->Kind != EAstExpr::Tuple || Pair->Children.Num() != 2)
+						{
+							Error(Codes::WrongArgument, Bound[16]->Pos, ConeUsage);
+						}
+						else
+						{
+							for (const int32 Child : Pair->Children)
+							{
+								Terminal.Cone.Add(CompileAs(Child, Allowed, EDim::Angle, TEXT("a Cone")));
+							}
+							double Inner = 0.0;
+							double Outer = 0.0;
+							if (Plain(Terminal.Cone[0], Inner) && Plain(Terminal.Cone[1], Outer) && !(Inner >= 0.0 && Inner <= Outer && Outer > 0.0 && Outer <= 80.0))
+							{
+								Error(Codes::WrongArgument, Bound[16]->Pos, ConeUsage);
+							}
+						}
+					}
+					// How far, how bright and how big a source: a reach over nothing, neither of the others under it.
+					const struct
+					{
+						int32 Slot;
+						EDim Dim;
+						const TCHAR* Name;
+						bool bAboveZero;
+						const TCHAR* Usage;
+						int32 FDreamCityGrammarTerminal::*Field;
+					} Amounts[] = {
+						{ 17, EDim::Length, TEXT("Reach"), true, TEXT("Reach is how far a light reaches, a length over nothing, as in Reach = 14m"), &FDreamCityGrammarTerminal::Reach },
+						{ 18, EDim::Scalar, TEXT("Bright"), false, TEXT("Bright is how bright a light is of the night's street light, 0 or more, as in Bright = 0.4"), &FDreamCityGrammarTerminal::Bright },
+						{ 19, EDim::Length, TEXT("Source"), false, TEXT("Source is how far round a light's source is, a length of 0 or more, as in Source = 25cm"), &FDreamCityGrammarTerminal::Source },
+					};
+					for (const auto& Amount : Amounts)
+					{
+						if (!Bound[Amount.Slot])
+						{
+							continue;
+						}
+						const int32 Node = ReadValue(Bound[Amount.Slot], Allowed, Amount.Dim, Amount.Name);
+						Terminal.*Amount.Field = Node;
+						double Value = 0.0;
+						if (Plain(Node, Value) && (Amount.bAboveZero ? !(Value > 0.0) : !(Value >= 0.0)))
+						{
+							Error(Codes::WrongArgument, Bound[Amount.Slot]->Pos, Amount.Usage);
 						}
 					}
 					return;

@@ -485,12 +485,15 @@ void UDreamCityNightComponent::ReadLights()
 	LetGo();
 	Lights.Reset();
 	ShopFronts.Reset();
+	LightLooks.Reset();
+	ShopLooks.Reset();
 	for (const FDreamCityPoint& Point : Data ? Data->Points : TArray<FDreamCityPoint>())
 	{
-		// A street profile's on no lot, a building's over its shop's front.
+		// A street profile's on no lot, a building's over its shop's front; each shining as its point said.
 		if (Point.HasTag(DreamCity::PointTags::Light))
 		{
 			(Point.Lot.IsValid() ? ShopFronts : Lights).Add(Point.Location);
+			(Point.Lot.IsValid() ? ShopLooks : LightLooks).Add(Point.Light);
 		}
 	}
 }
@@ -658,12 +661,13 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	{
 		if (!Wanted.Contains(It.Key()))
 		{
-			if (USpotLightComponent* Light = Pool[It.Value()])
+			UPointLightComponent* Light = Pool[It.Value()];
+			if (Light)
 			{
 				Light->SetVisibility(false);
 				Light->SetCastShadows(false);
 			}
-			Free.Add(It.Value());
+			(Light && !Light->IsA<USpotLightComponent>() ? FreeRound : Free).Add(It.Value());
 			It.RemoveCurrent();
 		}
 	}
@@ -671,17 +675,25 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 	for (const TPair<int32, int32>& Each : Wanted)
 	{
 		const bool bStreet = Each.Key < ShopKeys;
+		// How it shines: as its point said, what it did not say as the night does.
+		const FDreamCityLampLight& Look = bStreet ? LightLooks[Each.Key] : ShopLooks[Each.Key - ShopKeys];
+		const bool bRound = Look.bSaid && Look.Shine == EDreamCityShine::Round;
 		int32* At = StandingAt.Find(Each.Key);
 		if (!At)
 		{
+			// A light of its kind let go of, or a new one: a spot for a lamp that shines down, a light all round for one that
+			// shines Round.
+			TArray<int32>& FreeOfKind = bRound ? FreeRound : Free;
 			int32 Index = INDEX_NONE;
-			if (!Free.IsEmpty())
+			if (!FreeOfKind.IsEmpty())
 			{
-				Index = Free.Pop(EAllowShrinking::No);
+				Index = FreeOfKind.Pop(EAllowShrinking::No);
 			}
 			else
 			{
-				USpotLightComponent* Made = NewObject<USpotLightComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
+				UObject* Outer = GetOwner() ? static_cast<UObject*>(GetOwner()) : this;
+				UPointLightComponent* Made = bRound ? NewObject<UPointLightComponent>(Outer, NAME_None, RF_Transient)
+					: NewObject<USpotLightComponent>(Outer, NAME_None, RF_Transient);
 				Made->SetMobility(EComponentMobility::Movable);
 				Made->SetCastShadows(false);
 				Made->SetIntensityUnits(ELightUnits::Candelas);
@@ -692,16 +704,23 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 			At = &StandingAt.Add(Each.Key, Index);
 			Pool[Index]->SetVisibility(true);
 		}
-		// At its lamp, straight down in its cone, as bright as it is dark -- each set only where it changed: the city moved, its
-		// night edited, the dark deepening -- the nearest street lights casting shadows as many as asked, Nearest giving them
-		// nearest first, or with MegaLights every one.
-		USpotLightComponent* Light = Pool[*At];
+		// At its lamp, straight down in its cone or all round, as bright as it is dark -- each set only where it changed: the
+		// city moved, its night edited, the dark deepening -- the nearest street lights casting shadows as many as asked,
+		// Nearest giving them nearest first, or with MegaLights every one.
+		UPointLightComponent* Light = Pool[*At];
 		Light->SetWorldLocationAndRotation(CitySpace.TransformPosition(bStreet ? Lights[Each.Key] : ShopFronts[Each.Key - ShopKeys]), FRotator(-90.0, 0.0, 0.0));
-		Light->SetInnerConeAngle(InnerConeAngle);
-		Light->SetOuterConeAngle(OuterConeAngle);
+		if (USpotLightComponent* Spot = Cast<USpotLightComponent>(Light))
+		{
+			const bool bCone = Look.bSaid && Look.OuterCone > 0.0f;
+			Spot->SetInnerConeAngle(bCone ? Look.InnerCone : InnerConeAngle);
+			Spot->SetOuterConeAngle(bCone ? Look.OuterCone : OuterConeAngle);
+		}
 		Light->SetLightColor(bStreet ? LightColour : ShopLightColour);
-		Light->SetAttenuationRadius(bStreet ? Radius : ShopRadius);
-		Light->SetIntensity(bStreet ? Intensity * Night * Glow.Lamps : ShopIntensity * Night * Glow.Shops);
+		const float Reaches = Look.bSaid && Look.Reach > 0.0f ? Look.Reach : bStreet ? Radius : ShopRadius;
+		Light->SetAttenuationRadius(Reaches);
+		const float Bright = Look.bSaid ? Look.Bright : 1.0f;
+		Light->SetIntensity(Bright * (bStreet ? Intensity * Night * Glow.Lamps : ShopIntensity * Night * Glow.Shops));
+		Light->SetSourceRadius(Look.bSaid ? Look.Source : 0.0f);
 		const bool bShadow = bStreet && Each.Value < ShadowedNow;
 		if (Light->CastShadows != bShadow)
 		{
@@ -749,7 +768,7 @@ void UDreamCityNightComponent::TickComponent(const float DeltaTime, const ELevel
 
 void UDreamCityNightComponent::OnUnregister()
 {
-	for (USpotLightComponent* Light : Pool)
+	for (UPointLightComponent* Light : Pool)
 	{
 		if (Light)
 		{
@@ -759,6 +778,7 @@ void UDreamCityNightComponent::OnUnregister()
 	Pool.Reset();
 	StandingAt.Reset();
 	Free.Reset();
+	FreeRound.Reset();
 	if (MegaLightsVolume)
 	{
 		MegaLightsVolume->DestroyComponent();
@@ -778,23 +798,34 @@ void UDreamCityNightComponent::LetGo()
 {
 	for (const TPair<int32, int32>& Each : StandingAt)
 	{
-		if (USpotLightComponent* Light = Pool.IsValidIndex(Each.Value) ? Pool[Each.Value].Get() : nullptr)
+		UPointLightComponent* Light = Pool.IsValidIndex(Each.Value) ? Pool[Each.Value].Get() : nullptr;
+		if (Light)
 		{
 			Light->SetVisibility(false);
 			Light->SetCastShadows(false);
 		}
-		Free.Add(Each.Value);
+		(Light && !Light->IsA<USpotLightComponent>() ? FreeRound : Free).Add(Each.Value);
 	}
 	StandingAt.Reset();
 }
 
 const USpotLightComponent* UDreamCityNightComponent::LightAtStreetLight(const int32 Index) const
 {
+	return Cast<USpotLightComponent>(LampLightAtStreetLight(Index));
+}
+
+const USpotLightComponent* UDreamCityNightComponent::LightAtShopLight(const int32 Index) const
+{
+	return Cast<USpotLightComponent>(LampLightAtShopLight(Index));
+}
+
+const UPointLightComponent* UDreamCityNightComponent::LampLightAtStreetLight(const int32 Index) const
+{
 	const int32* At = Lights.IsValidIndex(Index) ? StandingAt.Find(Index) : nullptr;
 	return At && Pool.IsValidIndex(*At) ? Pool[*At].Get() : nullptr;
 }
 
-const USpotLightComponent* UDreamCityNightComponent::LightAtShopLight(const int32 Index) const
+const UPointLightComponent* UDreamCityNightComponent::LampLightAtShopLight(const int32 Index) const
 {
 	const int32* At = ShopFronts.IsValidIndex(Index) ? StandingAt.Find(Lights.Num() + Index) : nullptr;
 	return At && Pool.IsValidIndex(*At) ? Pool[*At].Get() : nullptr;

@@ -323,6 +323,22 @@ fronts and how many casting shadows, how many of the street lights and of the sh
 -- the street lights' by `MaxLights`, the shops' by the city's `ShopLights` too -- and by what
 (`DreamCity.Night.Light.TheConsoleSaysHowManyShineHowFarAndHowManyCastShadows`).
 
+**A light that says how it shines.** A `point("light")` may say how its light shines (`Grammar.md`, Lights): down in a cone
+of its own, `Cone`, or all round, `Shine = Round`; as far as `Reach`; `Bright` as bright as the night's street light -- or
+shop's light -- times the city's `Lamps` or `Shops`; from a source `Source` round. The bake keeps it with the light
+(`FDreamCityPoint::Light`), and the component stands such a light at it: a spot in its own cone, as far and as bright as it
+said, or, shining Round, a point light, no spot, lighting all round it -- the ground, the walls and the trees -- out to its
+reach; what it did not say as the night says. A light that said nothing shines as above, to the bit, as every light did
+before lights could say how they shine; a city baked before then has none that said anything
+(`DreamCity.Night.Light.EachLampShinesAsItsPointSaid`). Both kinds share the budget: the `MaxLights` nearest the view, the
+shops' as many as `ShopLights`, whichever way each shines, the nearest street lights casting shadows as many as
+`ShadowedLights` -- with MegaLights every one. A lamp keeps its light while it is lit, and a light let go of goes to a lamp
+of its kind: the component keeps its spots and its lights all round apart, a light never turning from one into the other
+(`LampLightAtStreetLight`, `LampLightAtShopLight` the light at a lamp of either kind; `LightAtStreetLight` and
+`LightAtShopLight` a spot's alone). With MegaLights a light all round costs about what a spot does, its shadow traced as a
+spot's is; without them, a light all round casting a shadow costs more than a spot -- six faces to a spot's one -- which is
+why only the nearest cast shadows.
+
 A lamp keeps the light it has for as long as it is among those lit: as the view moves only the lamps coming in and going out
 of the lit take or let go of a light, the light let go of the next to come in, and no light moves from one lamp to another
 while both are lit (`DreamCity.Night.Light.EachLampKeepsItsLightWhileItIsLit`). MegaLights, which carry what each light lit

@@ -123,6 +123,10 @@ namespace DreamCity::Grammar
 	/** The point a rule marks an advertisement's face with: a picture of the city's adverts tables is shown there, as big as its
 	 *  Size, its brand's words written over it (DreamCity::Adverts), and it is no place to go to. */
 	inline const FName AdTag(TEXT("ad"));
+
+	/** The point a rule marks a light with: at night a light of its own stands there, as the point says it shines
+	 *  (FDreamCityLampLight; UDreamCityNightComponent). */
+	inline const FName LightTag(TEXT("light"));
 }
 
 /**
@@ -177,6 +181,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 
 	UPROPERTY()
 	EDreamCityAdLit Lit = EDreamCityAdLit::None;
+
+	/** A light's (point("light")): how it shines at night. */
+	UPROPERTY()
+	FDreamCityLampLight Light;
 };
 
 /**

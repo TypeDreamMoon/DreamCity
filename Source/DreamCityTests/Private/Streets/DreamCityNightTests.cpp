@@ -457,6 +457,86 @@ bool FDreamCityNightConeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLampLightTest, "DreamCity.Night.Light.EachLampShinesAsItsPointSaid",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNightLampLightTest::RunTest(const FString& Parameters)
+{
+	DreamCityTests::FPhysicsWorld World;
+	ADreamCityActor* City = StreetOfLights(*this, World, 4);
+	if (!City)
+	{
+		return false;
+	}
+	// The second lamp down in a cone of its own, as far and as bright as it says; the third all round, from a source 25 cm round.
+	TArray<FDreamCityPoint>& Points = const_cast<UDreamCityData*>(City->City.Get())->Points;
+	FDreamCityLampLight& Cone = Points[1].Light;
+	Cone.bSaid = true;
+	Cone.InnerCone = 30.0f;
+	Cone.OuterCone = 70.0f;
+	Cone.Reach = 1200.0f;
+	Cone.Bright = 0.5f;
+	FDreamCityLampLight& Round = Points[2].Light;
+	Round.bSaid = true;
+	Round.Shine = EDreamCityShine::Round;
+	Round.Reach = 1400.0f;
+	Round.Bright = 0.4f;
+	Round.Source = 25.0f;
+	UDreamCityNightComponent& Night = *City->Night;
+	Night.Refresh(FVector(-500.0, 0.0, 200.0));
+	const float Full = Night.Intensity * Night.Night;
+
+	// One that said nothing, as the night's street lights shine.
+	const USpotLightComponent* First = Night.LightAtStreetLight(0);
+	if (!TestNotNull(TEXT("the first lamp lit by a spot"), First))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("in the night's cone, as far and as bright as its street lights (%.0f-%.0f, %.0f cm, %.0f cd)"), First->InnerConeAngle, First->OuterConeAngle,
+		First->AttenuationRadius, First->Intensity), First->InnerConeAngle == Night.InnerConeAngle && First->OuterConeAngle == Night.OuterConeAngle
+		&& First->AttenuationRadius == Night.Radius && FMath::IsNearlyEqual(First->Intensity, Full) && First->SourceRadius == 0.0f);
+	// One in a cone of its own.
+	const USpotLightComponent* Second = Night.LightAtStreetLight(1);
+	if (!TestNotNull(TEXT("the second lamp lit by a spot"), Second))
+	{
+		return false;
+	}
+	TestTrue(FString::Printf(TEXT("in its own cone, as far and as bright as it said (%.0f-%.0f, %.0f cm, %.0f cd)"), Second->InnerConeAngle, Second->OuterConeAngle,
+		Second->AttenuationRadius, Second->Intensity), Second->InnerConeAngle == 30.0f && Second->OuterConeAngle == 70.0f && Second->AttenuationRadius == 1200.0f
+		&& FMath::IsNearlyEqual(Second->Intensity, 0.5f * Full));
+	// One all round: a light that is no spot.
+	const UPointLightComponent* Third = Night.LampLightAtStreetLight(2);
+	if (!TestNotNull(TEXT("the third lamp lit"), Third))
+	{
+		return false;
+	}
+	TestFalse(TEXT("by a light all round, no spot"), Third->IsA<USpotLightComponent>());
+	TestNull(TEXT("so no spot is said to stand there"), Night.LightAtStreetLight(2));
+	TestTrue(FString::Printf(TEXT("as far and as bright as it said, from its source (%.0f cm, %.0f cd, %.0f cm)"), Third->AttenuationRadius, Third->Intensity, Third->SourceRadius),
+		Third->AttenuationRadius == 1400.0f && FMath::IsNearlyEqual(Third->Intensity, 0.4f * Full) && Third->SourceRadius == 25.0f);
+
+	// The view down the street, three lamps lit: those let go of give their lights to those coming in, each of its kind -- the
+	// lamps that shine down spots, though a light all round is free.
+	Night.MaxLights = 3;
+	Night.Refresh(FVector(9000.0, 0.0, 200.0));
+	TestNull(TEXT("the third lamp no longer lit"), Night.LampLightAtStreetLight(2));
+	TestFalse(TEXT("its light let go of"), Third->IsVisible());
+	for (const int32 Lamp : { 3, 4, 5 })
+	{
+		const UPointLightComponent* Light = Night.LampLightAtStreetLight(Lamp);
+		TestTrue(FString::Printf(TEXT("lamp %d lit by a spot"), Lamp), Light && Light->IsA<USpotLightComponent>() && Light->IsVisible());
+	}
+	TArray<UPointLightComponent*> Made;
+	City->GetComponents(Made);
+	int32 Rounds = 0;
+	for (const UPointLightComponent* Light : Made)
+	{
+		Rounds += Light->IsA<USpotLightComponent>() ? 0 : 1;
+	}
+	TestEqual(TEXT("one light all round made, for the one lamp shining so"), Rounds, 1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightFacingTest, "DreamCity.Night.Light.TheLightsBeforeTheViewAreLitFirst",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

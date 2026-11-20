@@ -1711,8 +1711,12 @@ namespace DreamCityDataVersion
 		/** Where its trees stand, their kinds and their crowns, for their leaves to fall from (DreamCity::PointTags::Tree); and
 		 *  the ground's leaves' maps. */
 		Trees = 45,
+		/** How each of its lights shines, as its point("light") said: down in its cone or all round, how far, how bright and from
+		 *  how big a source (FDreamCityPoint::Light). Nothing is lacking before it: a light that said nothing shines as the night's
+		 *  street lights, as every light did. */
+		LampLights = 46,
 
-		Latest = Trees,
+		Latest = LampLights,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);

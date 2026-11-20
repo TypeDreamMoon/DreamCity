@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
+#include "DreamCityGrammarIR.h"
 #include "DreamCityKit.h"
 #include "DreamCityNightLight.h"
 #include "Engine/EngineTypes.h"
@@ -14,6 +15,7 @@ class ADirectionalLight;
 class UDreamCityData;
 class UMaterialParameterCollection;
 class UPostProcessComponent;
+class UPointLightComponent;
 class USpotLightComponent;
 class UPrimitiveComponent;
 
@@ -277,7 +279,9 @@ public:
 	float Reach = 50000.0f;
 
 	/** Each light shines straight down from its lamp in a cone, as a street lamp's head does: full within InnerConeAngle of
-	 *  straight down, fading to none at OuterConeAngle, so the ground under each lamp has a pool of light of its own. */
+	 *  straight down, fading to none at OuterConeAngle, so the ground under each lamp has a pool of light of its own. A light
+	 *  whose point said how it shines (FDreamCityLampLight) shines so instead: in its own cone, or all round from a light that
+	 *  is no spot, as far and as bright as it said; what it did not say, as these say. */
 	UPROPERTY(EditAnywhere, Category = "Dream City|Night", meta = (ClampMin = 0, ClampMax = 80, Units = "Degrees"))
 	float InnerConeAngle = 20.0f;
 
@@ -315,15 +319,25 @@ public:
 	const TArray<FVector>& StreetLights() const { return Lights; }
 	const TArray<FVector>& ShopLights() const { return ShopFronts; }
 
+	/** How each of StreetLights and ShopLights shines, by the same index, as its point said. */
+	const TArray<FDreamCityLampLight>& StreetLightLooks() const { return LightLooks; }
+	const TArray<FDreamCityLampLight>& ShopLightLooks() const { return ShopLooks; }
+
 	/** Whether the lights were last moved lit with MegaLights, asked not to, asked to where the renderer could not, or turned
 	 *  off by the level; and the level's volume that turned them off, by its actor's name and its own. */
 	EDreamCityMegaLights MegaLightsLit() const { return MegaLit; }
 	const FString& MegaLightsOverruledBy() const { return OverruledBy; }
 
-	/** The light standing at a street light or a shop's front, by its index among StreetLights or ShopLights; null where none
-	 *  does. A lamp keeps its light for as long as it is among those lit: a light never moves from one lamp to another. */
+	/** The spot light standing at a street light or a shop's front, by its index among StreetLights or ShopLights; null where
+	 *  none does, or the light there shines all round. A lamp keeps its light for as long as it is among those lit: a light
+	 *  never moves from one lamp to another. */
 	const USpotLightComponent* LightAtStreetLight(int32 Index) const;
 	const USpotLightComponent* LightAtShopLight(int32 Index) const;
+
+	/** The light standing at a street light or a shop's front, of either kind: a spot where it shines down, a light all round
+	 *  where it shines Round. */
+	const UPointLightComponent* LampLightAtStreetLight(int32 Index) const;
+	const UPointLightComponent* LampLightAtShopLight(int32 Index) const;
 
 	/** The lights standing now, and how many of them are over the shops' fronts. */
 	int32 LightsShown() const { return Shown; }
@@ -346,13 +360,15 @@ protected:
 	virtual void OnUnregister() override;
 
 private:
+	/** The lights made: spots, for the lamps that shine down, and lights all round, for those that shine Round. */
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<USpotLightComponent>> Pool;
+	TArray<TObjectPtr<UPointLightComponent>> Pool;
 
 	/** Which light of Pool stands at each lamp lit -- a street light by its index, a shop's front by StreetLights' count and
-	 *  its index -- and the lights of Pool standing at none. */
+	 *  its index -- and the lights of Pool standing at none, the spots and the lights all round apart. */
 	TMap<int32, int32> StandingAt;
 	TArray<int32> Free;
+	TArray<int32> FreeRound;
 
 	/** The post-process turning the world's MegaLights on while the city lights with them. */
 	UPROPERTY(Transient)
@@ -371,6 +387,8 @@ private:
 	int32 PointsRead = 0;
 	TArray<FVector> Lights;
 	TArray<FVector> ShopFronts;
+	TArray<FDreamCityLampLight> LightLooks;
+	TArray<FDreamCityLampLight> ShopLooks;
 	int32 Shown = 0;
 	int32 ShopsShown = 0;
 	int32 ShadowsShown = 0;

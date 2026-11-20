@@ -115,7 +115,7 @@ local Z:
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank, Takes)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
-| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
@@ -296,6 +296,23 @@ city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garag
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
+
+**Lights.** `point("light")` marks where a light stands at night (`Runtime.md`, By night): a street profile's lamp's, under
+its lens, or a square's column's -- on no lot, a street light -- or a building's over a shop's front, on its lot. Saying
+nothing more, it shines as the night's street lights or shops' lights do: a spot straight down in the night's cone, as far and
+as bright as the night says. It may say how it shines instead (`FDreamCityLampLight`): `Shine = Down`, a spot straight down,
+as unsaid, or `Round`, a light all round -- a column of light's, which lights the ground round it and the walls and the trees
+too, up to its reach, where a spot down lights the ground alone; `Cone = (inner, outer)`, a spot's half angles, full within
+the inner and none past the outer, the outer 80deg at most -- the engine's -- and the inner within it, Down's alone;
+`Reach`, how far its light reaches; `Bright`, how bright it is of the night's street light's or shop's light's `Intensity`,
+times the city's `Lamps` or `Shops` as every light is; and `Source`, how far round its source is, so a light low over the
+ground is not too bright at its foot. What it does not say is the night's: `Shine = Round, Reach = 14m` is as bright as a street
+light from no source. A light near a mesh stands beside it, not in it: the lights cast shadows, and one within what stands
+round it -- a column's within its cap -- lights a ring round a dark middle, if anything. Any of them on a point no light,
+`Cone` on one shining `Round`, a cone of one angle, and a plain value out of what a light can be -- an outer angle over
+80deg or none, an inner over the outer, a `Reach` of nothing, a `Bright` or a `Source` under nothing -- are errors
+(`DCG2006`); a value drawn or read out of it is made what it can be as the light is marked, and said
+(`DreamCity.Night.Light.APointSaysHowItsLightShines`).
 
 **Settling.** What the street profiles and the grammars of open ground lay is the city's dressing, gathered in one list
 (City.md, Dressing open ground), and a terminal says how what it lays is to be settled among the rest of it: `Tags = "tree"`

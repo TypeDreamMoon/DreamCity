@@ -3497,6 +3497,44 @@ namespace DreamCityGrammarVMPrivate
 				Word = FMath::IsFinite(Given) ? static_cast<int32>(FMath::Clamp(FMath::RoundToDouble(Given), -1e9, 1e9)) : 0;
 			}
 			const FName Material = Terminal.Material.IsNone() || Kit.FindPalette(Terminal.Material) == INDEX_NONE ? Terminal.Material : PaletteChoice(Terminal.Material);
+			// A light's: how it shines, as said -- a value out of what a light can be made what it can, and said.
+			FDreamCityLampLight Light;
+			if (Terminal.bShines)
+			{
+				Light.bSaid = true;
+				Light.Shine = Terminal.Shine;
+				const auto Given = [&](const int32 Expr)
+				{
+					const double Value = Eval(Expr, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+					return FMath::IsFinite(Value) ? Value : 0.0;
+				};
+				const auto Within = [&](const TCHAR* What, const double Value, const double Low, const double High)
+				{
+					if (!(Value >= Low && Value <= High))
+					{
+						Report(Codes::BadValue, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+							FString::Printf(TEXT("%s runs from %g to %g, got %g (first at %s): it is clamped"), What, Low, High, Value, *Scope.Path));
+					}
+					return FMath::Clamp(Value, Low, High);
+				};
+				if (Terminal.Shine == EDreamCityShine::Down && Terminal.Cone.Num() == 2)
+				{
+					Light.OuterCone = static_cast<float>(Within(TEXT("A Cone's outer angle"), Given(Terminal.Cone[1]), 1.0, 80.0));
+					Light.InnerCone = static_cast<float>(Within(TEXT("A Cone's inner angle"), Given(Terminal.Cone[0]), 0.0, Light.OuterCone));
+				}
+				if (Terminal.Reach != INDEX_NONE)
+				{
+					Light.Reach = static_cast<float>(Within(TEXT("Reach"), Given(Terminal.Reach), 1.0, 1e6));
+				}
+				if (Terminal.Bright != INDEX_NONE)
+				{
+					Light.Bright = static_cast<float>(Within(TEXT("Bright"), Given(Terminal.Bright), 0.0, 1e3));
+				}
+				if (Terminal.Source != INDEX_NONE)
+				{
+					Light.Source = static_cast<float>(Within(TEXT("Source"), Given(Terminal.Source), 0.0, 1e4));
+				}
+			}
 			const FName RuleName = Grammar.Symbols[Scope.Symbol].Name;
 			FDreamCityGrammarSettle Settle;
 			bool bSettle = SettleOf(Rule, Scope, Settle);
@@ -3538,6 +3576,7 @@ namespace DreamCityGrammarVMPrivate
 				Point.Ad = Terminal.Ad;
 				Point.AdBrand = Terminal.AdBrand;
 				Point.Lit = Terminal.Lit;
+				Point.Light = Light;
 				const FString Path = FString::Printf(TEXT("%s/point[%d]"), *Scope.Path, Ordinal++);
 				Point.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Path);
 				Point.Instance = DreamCity::Grammar::InstanceId(Point.Scope);

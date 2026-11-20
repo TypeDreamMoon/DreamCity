@@ -246,6 +246,54 @@ enum class EDreamCityAdLit : uint8
 	Front,
 };
 
+/** How a light point("light") marks shines at night (point("light", Shine = ...)): down in a cone, as a street light's lamp
+ *  does, or all round, as a column of light does. */
+UENUM()
+enum class EDreamCityShine : uint8
+{
+	Down,
+	Round,
+};
+
+/**
+ * How a light a rule marks with point("light") shines at night (UDreamCityNightComponent): as the night's street lights do
+ * where its rule said nothing of it; otherwise down in its cone or all round, as far, as bright and from a source as big as
+ * it said, what it did not say the night's.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityLampLight
+{
+	GENERATED_BODY()
+
+	/** Whether its rule said how it shines: a light that said nothing is the night's street light, all of it. */
+	UPROPERTY()
+	bool bSaid = false;
+
+	UPROPERTY()
+	EDreamCityShine Shine = EDreamCityShine::Down;
+
+	/** Down: its cone's half angles, degrees, inner within outer, outer 80 at most; 0 for the night's. */
+	UPROPERTY()
+	float InnerCone = 0.0f;
+
+	UPROPERTY()
+	float OuterCone = 0.0f;
+
+	/** How far it reaches, cm; 0 for the night's Radius. */
+	UPROPERTY()
+	float Reach = 0.0f;
+
+	/** How bright it is, of the night's street light's Intensity. */
+	UPROPERTY()
+	float Bright = 1.0f;
+
+	/** How far its source is round, cm: a larger one softens its light near it. */
+	UPROPERTY()
+	float Source = 0.0f;
+
+	bool operator==(const FDreamCityLampLight& Other) const = default;
+};
+
 /** mesh(...), poly(...), point(...) or walk(...). */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
@@ -363,6 +411,28 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 
 	UPROPERTY()
 	EDreamCityAdLit Lit = EDreamCityAdLit::None;
+
+	/** Point, a light's (point("light")): whether its source said how it shines -- else it shines as the night's street lights
+	 *  do -- and how: Shine, and expressions, its cone's inner and outer half angles (two, Down's alone; empty for the
+	 *  night's), how far it reaches, how bright it is of the night's street light, and how far its source is round; INDEX_NONE
+	 *  where the source gives none. */
+	UPROPERTY()
+	bool bShines = false;
+
+	UPROPERTY()
+	EDreamCityShine Shine = EDreamCityShine::Down;
+
+	UPROPERTY()
+	TArray<int32> Cone;
+
+	UPROPERTY()
+	int32 Reach = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Bright = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Source = INDEX_NONE;
 
 	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
 	UPROPERTY()

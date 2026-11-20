@@ -337,6 +337,11 @@ namespace DreamCityBakePrivate
 		{
 			Point.Size = Marked.Size;
 		}
+		// A light keeps how it shines.
+		if (Marked.Tags.Contains(DreamCity::PointTags::Light))
+		{
+			Point.Light = Marked.Light;
+		}
 		return Point;
 	}
 
