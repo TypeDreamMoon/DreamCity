@@ -31,8 +31,28 @@ namespace DreamCity::DckCodes
 	inline const TCHAR* const ImportNotResolved = TEXT("DCK2090");
 	inline const TCHAR* const NotSupported = TEXT("DCK2091");
 
+	// How a piece is used (Kits.md, Interaction): its points, what it does when hit, whether it is carried, how it opens.
+	/** A point whose At stands more than a metre outside its slot's box. A warning. */
+	inline const TCHAR* const PointOutside = TEXT("DCK2301");
+	/** A point's Blocks names a kind no other point of the piece is. */
+	inline const TCHAR* const BlocksNothing = TEXT("DCK2302");
+	/** A point laid Every so little apart that two of them overlap, Every under its Width. A warning. */
+	inline const TCHAR* const PointsOverlap = TEXT("DCK2303");
+	/** A piece that bends with no Bent mesh to be drawn with once bent. */
+	inline const TCHAR* const BendsToNothing = TEXT("DCK2304");
+	/** A piece that breaks with no Pieces to break into. */
+	inline const TCHAR* const BreaksToNothing = TEXT("DCK2305");
+	/** A slot that is a door and is carried too. */
+	inline const TCHAR* const CarriedDoor = TEXT("DCK2306");
+	/** A door that slides or is gone through saying how it swings: Hinge, Swing or Angle. */
+	inline const TCHAR* const DoorDoesNotSwing = TEXT("DCK2307");
+	/** A pack saying how it is used: its pieces are used as their own slots say. */
+	inline const TCHAR* const PackInteraction = TEXT("DCK2308");
+
 	// Assets.
 	inline const TCHAR* const NoBounds = TEXT("DCK8001");
 	inline const TCHAR* const MeshNotFound = TEXT("DCK8002");
 	inline const TCHAR* const MaterialNotFound = TEXT("DCK8003");
+	/** A Bent mesh, or the Pieces a piece breaks into, that is not there, where the assets can be read. */
+	inline const TCHAR* const ReactAssetNotFound = TEXT("DCK8004");
 }

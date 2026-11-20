@@ -29,6 +29,12 @@ public:
 	{
 		return false;
 	}
+
+	/** Whether there is an asset of any kind at Path -- a geometry collection a piece breaks into; true where nothing can tell. */
+	virtual bool AssetExists(const FString& Path) const
+	{
+		return true;
+	}
 };
 
 /** What compiling one .dck file gives: its kits, and every diagnostic in source order. */

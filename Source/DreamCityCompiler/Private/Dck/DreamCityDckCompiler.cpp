@@ -165,7 +165,7 @@ namespace DreamCity::Dck
 			}
 
 			/** Tags = "window" or Tags = ("window", "glass"): words, as strings or bare. */
-			void ReadTags(const FStatement& Statement, FDreamCityKitSlot& Slot)
+			void ReadTags(const FStatement& Statement, TArray<FString>& OutTags)
 			{
 				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
 				const TArray<int32> Parts = !Value ? TArray<int32>() : Value->Kind == EAstExpr::Tuple ? Value->Children : TArray<int32>{ Statement.Value };
@@ -182,7 +182,7 @@ namespace DreamCity::Dck
 				}
 				for (const int32 Part : Parts)
 				{
-					Slot.Tags.AddUnique(ExprAt(Part).Text);
+					OutTags.AddUnique(ExprAt(Part).Text);
 				}
 			}
 
@@ -233,6 +233,7 @@ namespace DreamCity::Dck
 						}
 						FDreamCityKitSlot Slot;
 						CompileSlot(Statement, Kit, Slot);
+						CompileInteraction(Statement, Slot);
 						Kit.Slots.Add(MoveTemp(Slot));
 					}
 				}
@@ -308,6 +309,11 @@ namespace DreamCity::Dck
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
+					if (IsInteractionBlock(Statement))
+					{
+						Error(Codes::SeasonPlaces, Statement.Pos, FString::Printf(TEXT("a season changes how slot %s is drawn, not how it is used: its %s block is the slot's alone"), *Slot.Name.ToString(), *Statement.Keyword));
+						continue;
+					}
 					if (Statement.Kind != EStatement::Property)
 					{
 						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a season of slot %s holds Mesh, Materials and Flat"), *Slot.Name.ToString()));
@@ -398,7 +404,12 @@ namespace DreamCity::Dck
 							continue;
 						}
 						bTags = true;
-						ReadTags(Statement, Pack);
+						ReadTags(Statement, Pack.Tags);
+						continue;
+					}
+					if (IsInteractionBlock(Statement))
+					{
+						Error(Codes::PackInteraction, Statement.Pos, FString::Printf(TEXT("pack %s is used as its pieces are: say how in their own slots, not in the pack"), *Block.Name));
 						continue;
 					}
 					if (Statement.Kind != EStatement::Block || Statement.Keyword != TEXT("place"))
@@ -562,6 +573,600 @@ namespace DreamCity::Dck
 				return bAll;
 			}
 
+			// ------------------------------------------------------------------ how a piece is used (Kits.md, Interaction)
+
+			/** point Kind { ... }, react { ... }, carry { ... } and door { ... }: how a slot is used. */
+			static bool IsInteractionBlock(const FStatement& Statement)
+			{
+				return Statement.Kind == EStatement::Block && (Statement.Keyword.Equals(TEXT("point"), ESearchCase::CaseSensitive)
+					|| Statement.Keyword.Equals(TEXT("react"), ESearchCase::CaseSensitive) || Statement.Keyword.Equals(TEXT("carry"), ESearchCase::CaseSensitive)
+					|| Statement.Keyword.Equals(TEXT("door"), ESearchCase::CaseSensitive));
+			}
+
+			/** A plain number as written, or one negated: an item of three that make one direction, not a direction of its own. */
+			bool IsNumberLike(const int32 AstIndex) const
+			{
+				const FAstExpr& Expr = ExprAt(AstIndex);
+				return Expr.Kind == EAstExpr::Number || (Expr.Kind == EAstExpr::Unary && Expr.Children.Num() == 1 && ExprAt(Expr.Children[0]).Kind == EAstExpr::Number);
+			}
+
+			/** A direction in the slot's axes, a unit vector: X, Y, Z, -X, -Y or -Z, or three numbers; false where it is none. */
+			bool ReadDirection(const int32 AstIndex, FVector& Out)
+			{
+				if (!Tree.Exprs.IsValidIndex(AstIndex))
+				{
+					return false;
+				}
+				const FAstExpr* Expr = &ExprAt(AstIndex);
+				if (Expr->Kind == EAstExpr::Tuple)
+				{
+					if (Expr->Children.Num() != 3)
+					{
+						return false;
+					}
+					FVector Read = FVector::ZeroVector;
+					for (int32 Axis = 0; Axis < 3; ++Axis)
+					{
+						if (!ReadFixed(Expr->Children[Axis], EDim::Scalar, TEXT("a direction"), Read[Axis]))
+						{
+							return false;
+						}
+					}
+					return Read.Normalize() && (Out = Read, true);
+				}
+				double Sign = 1.0;
+				if (Expr->Kind == EAstExpr::Unary && Expr->Text == TEXT("-") && Expr->Children.Num() == 1)
+				{
+					Sign = -1.0;
+					Expr = &ExprAt(Expr->Children[0]);
+				}
+				if (Expr->Kind == EAstExpr::Name)
+				{
+					if (Expr->Text.Equals(TEXT("X"), ESearchCase::CaseSensitive))
+					{
+						Out = FVector(Sign, 0, 0);
+						return true;
+					}
+					if (Expr->Text.Equals(TEXT("Y"), ESearchCase::CaseSensitive))
+					{
+						Out = FVector(0, Sign, 0);
+						return true;
+					}
+					if (Expr->Text.Equals(TEXT("Z"), ESearchCase::CaseSensitive))
+					{
+						Out = FVector(0, 0, Sign);
+						return true;
+					}
+				}
+				return false;
+			}
+
+			/** Enter = X, Enter = (0, -1, 0) or Enter = (-Y, X, -X): one direction, or several. */
+			bool ReadDirections(const FStatement& Statement, TArray<FVector>& Out)
+			{
+				const int32 Value = Statement.bSet ? INDEX_NONE : Statement.Value;
+				if (!Tree.Exprs.IsValidIndex(Value))
+				{
+					return false;
+				}
+				const FAstExpr& Expr = ExprAt(Value);
+				const bool bOne = Expr.Kind != EAstExpr::Tuple || (Expr.Children.Num() == 3 && Algo::AllOf(Expr.Children, [this](const int32 Child) { return IsNumberLike(Child); }));
+				TArray<FVector> Read;
+				for (const int32 Each : bOne ? TArray<int32>{ Value } : Expr.Children)
+				{
+					FVector Direction;
+					if (!ReadDirection(Each, Direction))
+					{
+						return false;
+					}
+					Read.AddUnique(Direction);
+				}
+				Out = MoveTemp(Read);
+				return true;
+			}
+
+			/** Its bare word, if it is one of Words: its index there; INDEX_NONE, said with What, otherwise. */
+			int32 ReadChoice(const FStatement& Statement, std::initializer_list<const TCHAR*> Words, const TCHAR* What)
+			{
+				const FString Word = WordOf(Statement);
+				int32 Index = 0;
+				for (const TCHAR* Each : Words)
+				{
+					if (Word.Equals(Each, ESearchCase::CaseSensitive))
+					{
+						return Index;
+					}
+					++Index;
+				}
+				TArray<const TCHAR*> List(Words);
+				Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is %s"), What, *JoinWords(List)));
+				return INDEX_NONE;
+			}
+
+			/** A fixed value of one measure, more than Least (or at least Least where bOrEqual), said with Usage where it is not. */
+			bool ReadMeasure(const FStatement& Statement, const EDim Want, const double Least, const bool bOrEqual, const TCHAR* Usage, double& Out)
+			{
+				double Value = 0.0;
+				if (Statement.bSet || !ReadFixed(Statement.Value, Want, *Statement.Name, Value))
+				{
+					if (Statement.bSet)
+					{
+						Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+					}
+					return false;
+				}
+				if (bOrEqual ? Value < Least : Value <= Least)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+					return false;
+				}
+				Out = Value;
+				return true;
+			}
+
+			/** A string that is an asset's path. */
+			bool ReadPath(const FStatement& Statement, const TCHAR* Usage, FString& Out)
+			{
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (!Value || Value->Kind != EAstExpr::String || !Value->Text.StartsWith(TEXT("/")))
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+					return false;
+				}
+				Out = Value->Text;
+				return true;
+			}
+
+			/** The statements of a block that say how a piece is used, each once: false, said, for one given twice. */
+			bool FirstTime(const FStatement& Statement, TSet<FString>& Given)
+			{
+				bool bAlready = false;
+				Given.Add(Statement.Name, &bAlready);
+				if (bAlready)
+				{
+					Error(Codes::DuplicateArgument, Statement.NamePos, FString::Printf(TEXT("%s is given twice"), *Statement.Name));
+				}
+				return !bAlready;
+			}
+
+			/** Every block of a slot that says how it is used, once its box is known. */
+			void CompileInteraction(const FStatement& Block, FDreamCityKitSlot& Slot)
+			{
+				FDreamCityKitInteraction& Out = Slot.Interaction;
+				const FStatement* ReactOf = nullptr;
+				const FStatement* CarryOf = nullptr;
+				const FStatement* DoorOf = nullptr;
+				TArray<const FStatement*> Points;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (!IsInteractionBlock(Statement))
+					{
+						continue;
+					}
+					if (Statement.Keyword.Equals(TEXT("point"), ESearchCase::CaseSensitive))
+					{
+						Points.Add(&Statement);
+						continue;
+					}
+					const FStatement*& Once = Statement.Keyword.Equals(TEXT("react"), ESearchCase::CaseSensitive) ? ReactOf
+						: Statement.Keyword.Equals(TEXT("carry"), ESearchCase::CaseSensitive) ? CarryOf : DoorOf;
+					if (Once)
+					{
+						Error(Codes::DuplicateName, Statement.Pos, FString::Printf(TEXT("slot %s says its %s block twice"), *Slot.Name.ToString(), *Statement.Keyword));
+						continue;
+					}
+					if (!Statement.Name.IsEmpty() || Statement.Call != INDEX_NONE)
+					{
+						Error(Codes::WrongArgument, Statement.NamePos, FString::Printf(TEXT("%s takes its values in braces, as in %s { ... }"), *Statement.Keyword, *Statement.Keyword));
+					}
+					Once = &Statement;
+				}
+				for (const FStatement* Statement : Points)
+				{
+					CompilePoint(*Statement, Slot, Out.Points.AddDefaulted_GetRef());
+				}
+				// What one point takes of its piece's others must be among them.
+				for (int32 Index = 0; Index < Out.Points.Num(); ++Index)
+				{
+					for (const FName& Kind : Out.Points[Index].Blocks)
+					{
+						bool bFound = false;
+						for (int32 Other = 0; Other < Out.Points.Num() && !bFound; ++Other)
+						{
+							bFound = Other != Index && Out.Points[Other].Kind == Kind;
+						}
+						if (!bFound)
+						{
+							Error(Codes::BlocksNothing, Points[Index]->Pos, FString::Printf(TEXT("point %s blocks %s, which no other point of slot %s is"), *Out.Points[Index].Kind.ToString(), *Kind.ToString(), *Slot.Name.ToString()));
+						}
+					}
+				}
+				if (ReactOf)
+				{
+					CompileReact(*ReactOf, Slot, Out.React);
+				}
+				if (CarryOf)
+				{
+					CompileCarry(*CarryOf, Slot, Out.Carry);
+				}
+				if (DoorOf)
+				{
+					CompileDoor(*DoorOf, Slot, Out.Door);
+				}
+				if (CarryOf && DoorOf)
+				{
+					Error(Codes::CarriedDoor, CarryOf->Pos, FString::Printf(TEXT("slot %s is a door, which is not carried: give it a door block or a carry block, not both"), *Slot.Name.ToString()));
+				}
+			}
+
+			/** point Kind { At = (x, y, z); ... }: where someone uses the piece, in the slot's axes from its box's minimum corner. */
+			void CompilePoint(const FStatement& Block, const FDreamCityKitSlot& Slot, FDreamCityKitPoint& Point)
+			{
+				if (Block.Name.IsEmpty() || Block.bQuotedName || Block.Call != INDEX_NONE)
+				{
+					Error(Codes::MissingArgument, Block.Pos, TEXT("a point says what it is for, a word -- Seat, Lean, Lie, Use, Stand or a game's own -- as in point Seat { At = (35cm, 30cm, 45cm); }"));
+				}
+				Point.Kind = FName(Block.Name);
+				TSet<FString> Given;
+				bool bAt = false;
+				bool bWidth = false;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a point takes At, Facing, Enter, Width, Length, Touch, Tags, Users, Blocks, Event, Anim, Every and Along"));
+						continue;
+					}
+					if (!FirstTime(Statement, Given))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("At"))
+					{
+						bAt = ReadThree(Statement, EDim::Length, TEXT("At is where the point stands in the slot's box, three lengths from its minimum corner, as in At = (35cm, 30cm, 45cm)"), Point.At);
+					}
+					else if (Name == TEXT("Facing"))
+					{
+						if (Statement.bSet || !ReadDirection(Statement.Value, Point.Facing))
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Facing is the way someone there faces: X, Y, Z, -X, -Y or -Z, or three numbers, as in Facing = (1, 0, 0)"));
+						}
+					}
+					else if (Name == TEXT("Enter") || Name == TEXT("Along"))
+					{
+						TArray<FVector> Read;
+						const bool bAlong = Name == TEXT("Along");
+						if (!ReadDirections(Statement, Read) || (bAlong && Read.Num() != 1))
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, bAlong ? TEXT("Along is the axis the point is laid along again and again: X, Y or Z")
+								: TEXT("Enter is the sides the point is come to from, a direction or several, as in Enter = -Y or Enter = (-Y, X, -X)"));
+						}
+						else if (bAlong)
+						{
+							Point.Along = Read[0];
+						}
+						else
+						{
+							Point.Enter = MoveTemp(Read);
+						}
+					}
+					else if (Name == TEXT("Width"))
+					{
+						bWidth = ReadMeasure(Statement, EDim::Length, 0.0, false, TEXT("Width is how much room the point takes across, a length, as in Width = 55cm"), Point.Width);
+					}
+					else if (Name == TEXT("Length"))
+					{
+						ReadMeasure(Statement, EDim::Length, 0.0, false, TEXT("Length is how long someone lying there lies, a length, as in Length = 170cm"), Point.Length);
+					}
+					else if (Name == TEXT("Every"))
+					{
+						ReadMeasure(Statement, EDim::Length, 0.0, false, TEXT("Every is how far apart the point is laid again along the piece, a length, as in Every = 60cm"), Point.Every);
+					}
+					else if (Name == TEXT("Touch"))
+					{
+						Point.bTouch = ReadThree(Statement, EDim::Length, TEXT("Touch is where a hand touches the piece in using it, three lengths from its box's minimum corner"), Point.Touch);
+					}
+					else if (Name == TEXT("Tags"))
+					{
+						ReadTags(Statement, Point.Tags);
+					}
+					else if (Name == TEXT("Users"))
+					{
+						// In the order EDreamCityPointUsers has them.
+						const int32 Users = ReadChoice(Statement, { TEXT("All"), TEXT("Players"), TEXT("People") }, TEXT("Users, who may use the point,"));
+						Point.Users = Users == INDEX_NONE ? EDreamCityPointUsers::All : static_cast<EDreamCityPointUsers>(Users);
+					}
+					else if (Name == TEXT("Blocks"))
+					{
+						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+						const TArray<int32> Parts = !Value ? TArray<int32>() : Value->Kind == EAstExpr::Tuple ? Value->Children : TArray<int32>{ Statement.Value };
+						const bool bWords = !Parts.IsEmpty() && Algo::AllOf(Parts, [this](const int32 Part) { return ExprAt(Part).Kind == EAstExpr::Name; });
+						if (!bWords)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Blocks is the kinds of the piece's other points someone here takes too, as in Blocks = Seat"));
+						}
+						for (const int32 Part : bWords ? Parts : TArray<int32>())
+						{
+							Point.Blocks.AddUnique(FName(ExprAt(Part).Text));
+						}
+					}
+					else if (Name == TEXT("Event"))
+					{
+						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+						if (!Value || Value->Kind != EAstExpr::String || Value->Text.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Event is the gameplay tag using the point tells a game, a string, as in Event = \"Game.Use.Vending\""));
+						}
+						else
+						{
+							Point.Event = Value->Text;
+						}
+					}
+					else if (Name == TEXT("Anim"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Anim is a word a game chooses an animation by, as in Anim = Press"));
+						}
+						else
+						{
+							Point.Anim = FName(Word);
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a point has no %s; it takes At, Facing, Enter, Width, Length, Touch, Tags, Users, Blocks, Event, Anim, Every and Along"), *Name));
+					}
+				}
+				if (!bAt && !Given.Contains(TEXT("At")))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("point %s says where it stands, as in At = (35cm, 30cm, 45cm)"), *Block.Name));
+				}
+				if (Point.Every > 0.0 && Point.Along.IsZero())
+				{
+					Point.Along = FVector::XAxisVector;
+				}
+				else if (Point.Every <= 0.0 && !Point.Along.IsZero())
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("point %s is laid along %s again only every so far: give Every, as in Every = 60cm"), *Block.Name, *Point.Along.ToCompactString()));
+				}
+				// Where it stands against the box it belongs to, where the box is known.
+				if (bAt && !Slot.Size.IsNearlyZero())
+				{
+					const FBox Box(FVector::ZeroVector, Slot.Size);
+					if (Box.ComputeSquaredDistanceToPoint(Point.At) > FMath::Square(100.0))
+					{
+						Warning(Codes::PointOutside, Block.Pos, FString::Printf(TEXT("point %s stands more than a metre outside slot %s's box"), *Block.Name, *Slot.Name.ToString()));
+					}
+				}
+				const double Width = bWidth ? Point.Width : DreamCity::Interaction::WidthOf(Point.Kind);
+				if (Point.Every > 0.0 && Point.Every < Width)
+				{
+					Warning(Codes::PointsOverlap, Block.Pos, FString::Printf(TEXT("point %s is laid every %gcm, less than it is wide (%gcm): they overlap"), *Block.Name, Point.Every, Width));
+				}
+			}
+
+			/** react { Knock = Tip; Kick = Fixed; Mass = 45kg; Speed = 25km/h; Bent = "..."; Pieces = "..."; Restore = Unseen(10min); } */
+			void CompileReact(const FStatement& Block, const FDreamCityKitSlot& Slot, FDreamCityKitReact& React)
+			{
+				React.bSaid = true;
+				TSet<FString> Given;
+				const FStatement* BentOf = nullptr;
+				const FStatement* PiecesOf = nullptr;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a react block takes Knock, Kick, Mass, Speed, Bent, Pieces and Restore"));
+						continue;
+					}
+					if (!FirstTime(Statement, Given))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Knock") || Name == TEXT("Kick"))
+					{
+						// In the order EDreamCityPieceReaction has them, after Unsaid.
+						const int32 Reaction = ReadChoice(Statement, { TEXT("Fixed"), TEXT("Tip"), TEXT("Fly"), TEXT("Slide"), TEXT("Bend"), TEXT("Break") },
+							Name == TEXT("Knock") ? TEXT("Knock, what the piece does when something fast hits it,") : TEXT("Kick, what the piece does when someone kicks or pushes it,"));
+						(Name == TEXT("Knock") ? React.Knock : React.Kick) = Reaction == INDEX_NONE ? EDreamCityPieceReaction::Unsaid : static_cast<EDreamCityPieceReaction>(Reaction + 1);
+					}
+					else if (Name == TEXT("Mass"))
+					{
+						ReadMeasure(Statement, EDim::Mass, 0.0, false, TEXT("Mass is how heavy the piece is, as in Mass = 12kg"), React.Mass);
+					}
+					else if (Name == TEXT("Speed"))
+					{
+						ReadMeasure(Statement, EDim::Speed, 0.0, true, TEXT("Speed is how fast what comes at the piece must be to move it, as in Speed = 25km/h or Speed = 2m/s"), React.Speed);
+					}
+					else if (Name == TEXT("Bent"))
+					{
+						BentOf = &Statement;
+						ReadPath(Statement, TEXT("Bent is the mesh the piece is drawn with once bent, its path, as in Bent = \"/Game/Kit/SM_Rail_Bent\""), React.Bent);
+					}
+					else if (Name == TEXT("Pieces"))
+					{
+						PiecesOf = &Statement;
+						ReadPath(Statement, TEXT("Pieces is the geometry collection the piece breaks into, its path, as in Pieces = \"/Game/Kit/GC_Shelter\""), React.Pieces);
+					}
+					else if (Name == TEXT("Restore"))
+					{
+						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+						const FAstCall* Call = Value && Value->Kind == EAstExpr::Call && Tree.Calls.IsValidIndex(Value->Call) ? &Tree.Calls[Value->Call] : nullptr;
+						const FString Word = WordOf(Statement);
+						if (Word.Equals(TEXT("Never"), ESearchCase::CaseSensitive))
+						{
+							React.Restore = EDreamCityRestore::Never;
+						}
+						else if (Word.Equals(TEXT("Round"), ESearchCase::CaseSensitive))
+						{
+							React.Restore = EDreamCityRestore::Round;
+						}
+						else if (Call && Call->Name.Equals(TEXT("Unseen"), ESearchCase::CaseSensitive) && Call->Args.Num() == 1 && Call->Args[0].Name.IsEmpty() && !Call->Args[0].bBraced
+							&& ReadFixed(Call->Args[0].Expr, EDim::Time, TEXT("how long nobody must have seen it"), React.RestoreAfter) && React.RestoreAfter > 0.0)
+						{
+							React.Restore = EDreamCityRestore::Unseen;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Restore is when the piece is put back as it was: Never, Round, or Unseen(10min), once nobody has seen it so long"));
+						}
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a react block has no %s; it takes Knock, Kick, Mass, Speed, Bent, Pieces and Restore"), *Name));
+					}
+				}
+				const bool bBends = React.Knock == EDreamCityPieceReaction::Bend || React.Kick == EDreamCityPieceReaction::Bend;
+				const bool bBreaks = React.Knock == EDreamCityPieceReaction::Break || React.Kick == EDreamCityPieceReaction::Break;
+				if (bBends && !BentOf)
+				{
+					Error(Codes::BendsToNothing, Block.Pos, FString::Printf(TEXT("slot %s bends, and has no mesh to be drawn with once bent: give Bent, as in Bent = \"/Game/Kit/SM_Rail_Bent\""), *Slot.Name.ToString()));
+				}
+				if (bBreaks && !PiecesOf)
+				{
+					Error(Codes::BreaksToNothing, Block.Pos, FString::Printf(TEXT("slot %s breaks, and has nothing to break into: give Pieces, as in Pieces = \"/Game/Kit/GC_Shelter\""), *Slot.Name.ToString()));
+				}
+				FBox Ignored;
+				if (Meshes && BentOf && !React.Bent.IsEmpty() && !Meshes->Bounds(React.Bent, Ignored))
+				{
+					Error(Codes::ReactAssetNotFound, BentOf->ValuePos, FString::Printf(TEXT("slot %s's Bent mesh %s is not there"), *Slot.Name.ToString(), *React.Bent));
+				}
+				if (Meshes && PiecesOf && !React.Pieces.IsEmpty() && !Meshes->AssetExists(React.Pieces))
+				{
+					Error(Codes::ReactAssetNotFound, PiecesOf->ValuePos, FString::Printf(TEXT("slot %s's Pieces %s are not there"), *Slot.Name.ToString(), *React.Pieces));
+				}
+			}
+
+			/** carry { Hands = 2; Grip = (x, y, z); Mass = 12kg; Throw = false; } */
+			void CompileCarry(const FStatement& Block, const FDreamCityKitSlot& Slot, FDreamCityKitCarry& Carry)
+			{
+				Carry.bSaid = true;
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a carry block takes Hands, Grip, Mass and Throw"));
+						continue;
+					}
+					if (!FirstTime(Statement, Given))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Hands"))
+					{
+						double Hands = 0.0;
+						if (!ReadFixed(Statement.Value, EDim::Scalar, TEXT("Hands"), Hands) || (Hands != 1.0 && Hands != 2.0))
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Hands is 1 or 2, how many hands the piece is carried in"));
+						}
+						else
+						{
+							Carry.Hands = static_cast<int32>(Hands);
+						}
+					}
+					else if (Name == TEXT("Grip"))
+					{
+						Carry.bGrip = ReadThree(Statement, EDim::Length, TEXT("Grip is where the piece is held, three lengths from its box's minimum corner"), Carry.Grip);
+					}
+					else if (Name == TEXT("Mass"))
+					{
+						ReadMeasure(Statement, EDim::Mass, 0.0, false, TEXT("Mass is how heavy the piece is, as in Mass = 4kg"), Carry.Mass);
+					}
+					else if (Name == TEXT("Throw"))
+					{
+						ReadFlag(Statement, Carry.bThrow);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a carry block has no %s; it takes Hands, Grip, Mass and Throw"), *Name));
+					}
+				}
+			}
+
+			/** door { Kind = Swing; Hinge = Start; Swing = Both; Angle = 95deg; Time = 0.8s; Close = 6s; } */
+			void CompileDoor(const FStatement& Block, const FDreamCityKitSlot& Slot, FDreamCityKitDoor& Door)
+			{
+				Door.bSaid = true;
+				TSet<FString> Given;
+				const FStatement* SwingsBy = nullptr;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a door block takes Kind, Hinge, Swing, Angle, Time and Close"));
+						continue;
+					}
+					if (!FirstTime(Statement, Given))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Kind"))
+					{
+						// In the order EDreamCityDoorOpening has them.
+						const int32 Kind = ReadChoice(Statement, { TEXT("Swing"), TEXT("Slide"), TEXT("Pass") }, TEXT("Kind, how the door opens,"));
+						Door.Kind = Kind == INDEX_NONE ? EDreamCityDoorOpening::Swing : static_cast<EDreamCityDoorOpening>(Kind);
+					}
+					else if (Name == TEXT("Hinge"))
+					{
+						SwingsBy = SwingsBy ? SwingsBy : &Statement;
+						const int32 Hinge = ReadChoice(Statement, { TEXT("Start"), TEXT("End") }, TEXT("Hinge, which end of the slot's X the door hangs from,"));
+						Door.bHingeAtEnd = Hinge == 1;
+					}
+					else if (Name == TEXT("Swing"))
+					{
+						SwingsBy = SwingsBy ? SwingsBy : &Statement;
+						// In the order EDreamCityDoorSwing has them.
+						const int32 Swing = ReadChoice(Statement, { TEXT("Both"), TEXT("Out"), TEXT("In") }, TEXT("Swing, which way the door opens,"));
+						Door.Swing = Swing == INDEX_NONE ? EDreamCityDoorSwing::Both : static_cast<EDreamCityDoorSwing>(Swing);
+					}
+					else if (Name == TEXT("Angle"))
+					{
+						SwingsBy = SwingsBy ? SwingsBy : &Statement;
+						double Angle = 0.0;
+						if (ReadMeasure(Statement, EDim::Angle, 0.0, false, TEXT("Angle is how far the door swings open, more than 0deg and up to 180deg"), Angle))
+						{
+							if (Angle > 180.0)
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Angle is how far the door swings open, more than 0deg and up to 180deg"));
+							}
+							else
+							{
+								Door.Angle = Angle;
+							}
+						}
+					}
+					else if (Name == TEXT("Time"))
+					{
+						ReadMeasure(Statement, EDim::Time, 0.0, false, TEXT("Time is how long the door takes to open or close, as in Time = 0.8s"), Door.Time);
+					}
+					else if (Name == TEXT("Close"))
+					{
+						ReadMeasure(Statement, EDim::Time, 0.0, true, TEXT("Close is how long the door stands open before it closes of itself, as in Close = 6s, or 0s for never"), Door.Close);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a door block has no %s; it takes Kind, Hinge, Swing, Angle, Time and Close"), *Name));
+					}
+				}
+				if (Door.Kind != EDreamCityDoorOpening::Swing && SwingsBy)
+				{
+					Error(Codes::DoorDoesNotSwing, SwingsBy->Pos, FString::Printf(TEXT("slot %s's door %s, so it has no %s: Hinge, Swing and Angle are a swinging door's"), *Slot.Name.ToString(),
+						Door.Kind == EDreamCityDoorOpening::Slide ? TEXT("slides") : TEXT("is gone through"), *SwingsBy->Name));
+				}
+			}
+
 			void CompileSlot(const FStatement& Block, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)
 			{
 				Slot.Name = FName(Block.Keyword);
@@ -581,9 +1186,14 @@ namespace DreamCity::Dck
 						CompileSeason(Statement, Kit, Slot);
 						continue;
 					}
+					// How it is used, once its box is known (CompileInteraction).
+					if (IsInteractionBlock(Statement))
+					{
+						continue;
+					}
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags, and how it is drawn in a season, as in Autumn { Material = \"...\"; }"), *Block.Keyword));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags, how it is drawn in a season, as in Autumn { Material = \"...\"; }, and how it is used, as in point Seat { At = (35cm, 30cm, 45cm); }, react { Knock = Tip; }, carry { Hands = 2; } and door { Hinge = Start; }"), *Block.Keyword));
 						continue;
 					}
 					bool bAlready = false;
@@ -645,7 +1255,7 @@ namespace DreamCity::Dck
 					}
 					else if (Name == TEXT("Tags"))
 					{
-						ReadTags(Statement, Slot);
+						ReadTags(Statement, Slot.Tags);
 					}
 					else
 					{

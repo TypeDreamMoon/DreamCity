@@ -82,6 +82,256 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSeason
 	FString Flat;
 };
 
+/** Who may use a point (Kits.md, Interaction): anyone, the players alone, or the city's people and a game's alone. */
+UENUM()
+enum class EDreamCityPointUsers : uint8
+{
+	All,
+	Players,
+	People,
+};
+
+/** What a piece does when something hits it or kicks it (react { Knock = ...; Kick = ...; }): Unsaid where its block says
+ *  nothing of it -- it then does nothing -- else stays put, tips over, flies, slides, bends or breaks. */
+UENUM()
+enum class EDreamCityPieceReaction : uint8
+{
+	Unsaid,
+	Fixed,
+	Tip,
+	Fly,
+	Slide,
+	Bend,
+	Break,
+};
+
+/** When a piece moved, knocked over or broken is put back as it was: as its kind is by default; never; at the next round
+ *  (a load, or the city's round begun again); or once nobody has seen it for a while (Restore = Unseen(10min)). */
+UENUM()
+enum class EDreamCityRestore : uint8
+{
+	Default,
+	Never,
+	Round,
+	Unseen,
+};
+
+/** How a door opens: swung on its hinge, slid along its face, or a curtain gone through (a noren), which does not move. */
+UENUM()
+enum class EDreamCityDoorOpening : uint8
+{
+	Swing,
+	Slide,
+	Pass,
+};
+
+/** Which way a swinging door opens: out of its face, into it, or either way, away from whoever opens it. */
+UENUM()
+enum class EDreamCityDoorSwing : uint8
+{
+	Both,
+	Out,
+	In,
+};
+
+/**
+ * Where someone uses a piece (a .dck's point <Kind> { ... }; Kits.md, Interaction): sits on it, leans on it, lies on it, uses
+ * it, stands by it, or does what a game's word says. In the slot's axes -- X along its face, Y up it, Z out of it -- from the
+ * box's minimum corner, as Pivot is; it goes wherever the piece goes, stretched, mirrored or bent onto a road with it.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitPoint
+{
+	GENERATED_BODY()
+
+	/** Seat, Lean, Lie, Use, Stand, or a word of a game's own. */
+	UPROPERTY()
+	FName Kind;
+
+	/** The point of reference: where someone sitting sits, on the seat; the back of someone leaning, where it touches; the
+	 *  middle of someone lying; the feet of someone using it or standing by it. */
+	UPROPERTY()
+	FVector At = FVector::ZeroVector;
+
+	/** The way they face, a unit vector; for someone lying, the way their head is. */
+	UPROPERTY()
+	FVector Facing = FVector(1.0, 0.0, 0.0);
+
+	/** The sides they may come to it from and leave it by, unit vectors; empty for its kind's own -- the way it faces for a
+	 *  seat, a lean, a use and a stand, its sides for a lie. */
+	UPROPERTY()
+	TArray<FVector> Enter;
+
+	/** How much room it takes across, cm; 0 for its kind's own (DreamCity::Interaction::WidthOf). */
+	UPROPERTY()
+	double Width = 0.0;
+
+	/** How long someone lying there lies, cm; 0 for DreamCity::Interaction::LieLength. */
+	UPROPERTY()
+	double Length = 0.0;
+
+	/** Where a hand touches it in using it, in the same axes, where bTouch: for a game's hands to reach for. */
+	UPROPERTY()
+	bool bTouch = false;
+
+	UPROPERTY()
+	FVector Touch = FVector::ZeroVector;
+
+	/** Words a game or the city's people choose it by: cafe, shade, view, sheltered. */
+	UPROPERTY()
+	TArray<FString> Tags;
+
+	UPROPERTY()
+	EDreamCityPointUsers Users = EDreamCityPointUsers::All;
+
+	/** The other points of the piece someone here takes too, by their kinds -- a bench lain on takes its seats. */
+	UPROPERTY()
+	TArray<FName> Blocks;
+
+	/** What using it tells a game besides the city's own event, a gameplay tag's name; empty for nothing more. */
+	UPROPERTY()
+	FString Event;
+
+	/** A word a game chooses an animation by: Press, Insert, Drop, Pull; none for its kind's own. */
+	UPROPERTY()
+	FName Anim;
+
+	/** Laid again every Every along Along, one of the slot's axes, as many as fit along the piece as it stands -- stretched,
+	 *  as many more -- half a step in from each end; 0 for one, where At says. */
+	UPROPERTY()
+	double Every = 0.0;
+
+	UPROPERTY()
+	FVector Along = FVector::ZeroVector;
+};
+
+/** What a piece does when it is hit or kicked (react { ... }), and when it is put back. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitReact
+{
+	GENERATED_BODY()
+
+	/** Whether the slot says a react block at all. */
+	UPROPERTY()
+	bool bSaid = false;
+
+	/** Hit by a vehicle, or anything fast. */
+	UPROPERTY()
+	EDreamCityPieceReaction Knock = EDreamCityPieceReaction::Unsaid;
+
+	/** Kicked, or pushed, by someone on foot. */
+	UPROPERTY()
+	EDreamCityPieceReaction Kick = EDreamCityPieceReaction::Unsaid;
+
+	/** Kilograms; 0 for what its physics says. */
+	UPROPERTY()
+	double Mass = 0.0;
+
+	/** Slower than this, cm/s, what comes at it moves it not; 0 for any. */
+	UPROPERTY()
+	double Speed = 0.0;
+
+	/** The mesh a piece that bends is drawn with once bent. */
+	UPROPERTY()
+	FString Bent;
+
+	/** The pieces a piece that breaks breaks into: a geometry collection's path. */
+	UPROPERTY()
+	FString Pieces;
+
+	UPROPERTY()
+	EDreamCityRestore Restore = EDreamCityRestore::Default;
+
+	/** Restore = Unseen(...): how long nobody must have seen it, seconds. */
+	UPROPERTY()
+	double RestoreAfter = 0.0;
+};
+
+/** What a piece that can be picked up says of it (carry { ... }). */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitCarry
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bSaid = false;
+
+	/** In one hand or both. */
+	UPROPERTY()
+	int32 Hands = 1;
+
+	/** Where it is held, in the slot's axes from the box's minimum corner, where bGrip; its middle otherwise. */
+	UPROPERTY()
+	bool bGrip = false;
+
+	UPROPERTY()
+	FVector Grip = FVector::ZeroVector;
+
+	/** Kilograms; 0 for its react block's, or its physics'. */
+	UPROPERTY()
+	double Mass = 0.0;
+
+	/** Whether it may be thrown. */
+	UPROPERTY()
+	bool bThrow = true;
+};
+
+/** What a door says of how it opens (door { ... }). Its two ways through are points of its own, one each side. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitDoor
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bSaid = false;
+
+	UPROPERTY()
+	EDreamCityDoorOpening Kind = EDreamCityDoorOpening::Swing;
+
+	/** Its hinge at the start of the slot's X (false) or at its end; a door that slides slides towards its start. */
+	UPROPERTY()
+	bool bHingeAtEnd = false;
+
+	UPROPERTY()
+	EDreamCityDoorSwing Swing = EDreamCityDoorSwing::Both;
+
+	/** How far it swings open, degrees. */
+	UPROPERTY()
+	double Angle = 95.0;
+
+	/** How long it takes to open or close, seconds. */
+	UPROPERTY()
+	double Time = 0.8;
+
+	/** How long it stands open before it closes of itself, seconds; 0 for never. */
+	UPROPERTY()
+	double Close = 6.0;
+};
+
+/** Everything a slot says of how it is used: its points, what it does when hit, whether it is picked up, how it opens. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityKitInteraction
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FDreamCityKitPoint> Points;
+
+	UPROPERTY()
+	FDreamCityKitReact React;
+
+	UPROPERTY()
+	FDreamCityKitCarry Carry;
+
+	UPROPERTY()
+	FDreamCityKitDoor Door;
+
+	bool IsEmpty() const
+	{
+		return Points.IsEmpty() && !React.bSaid && !Carry.bSaid && !Door.bSaid;
+	}
+};
+
 /**
  * One piece of a kit, as the grammar sees it: a name and a box.
  *
@@ -171,6 +421,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	 *  origin sits, and no Mesh of its own. Empty for a slot of one mesh. */
 	UPROPERTY()
 	TArray<FDreamCityKitPackMember> Members;
+
+	/** How the piece is used (Kits.md, Interaction): its points, what it does when hit, whether it is picked up, how it opens;
+	 *  empty for a piece that is only seen. A pack has none of its own: its pieces are used as their slots say. */
+	UPROPERTY()
+	FDreamCityKitInteraction Interaction;
 
 	bool IsPack() const
 	{
@@ -270,6 +525,32 @@ namespace DreamCity::Kit
 	/** The kit as it is drawn in Season: each slot that says how it is drawn then drawn so -- its mesh, its materials, its
 	 *  Flat -- and no slot saying any more of seasons. A season a slot does not name, or none, leaves the slot as it is. */
 	DREAMCITYGRAMMAR_API void InSeason(FDreamCityKit& Kit, FName Season);
+}
+
+/** The kinds of point the city knows (Kits.md, Interaction), and what each takes where its point says nothing. A kind is
+ *  compared without case, so a kit's point Seat and a grammar's point("seat") are one kind. */
+namespace DreamCity::Interaction
+{
+	inline const FName Seat(TEXT("seat"));
+	inline const FName Lean(TEXT("lean"));
+	inline const FName Lie(TEXT("lie"));
+	inline const FName Use(TEXT("use"));
+	inline const FName Stand(TEXT("stand"));
+
+	/** How long someone lying lies, cm, where the point says no Length. */
+	inline constexpr double LieLength = 180.0;
+
+	/** Whether Kind is one of the city's own, or a game's word. */
+	DREAMCITYGRAMMAR_API bool IsKnownKind(FName Kind);
+
+	/** How much room a point of Kind takes across where it says no Width, cm: a seat 55, a lean 60, a use 70, a stand 60;
+	 *  someone lying, LieLength; a game's kind, 60. */
+	DREAMCITYGRAMMAR_API double WidthOf(FName Kind);
+
+	/** The sides a point of Kind facing Facing is come to from where it says none, level: a seat's and a lean's front, the way
+	 *  someone there faces, away from what they sit or lean on; a lie's two sides, across the way the head is; a use's, a
+	 *  stand's and a game's kind's back, someone there facing what they use. Unit vectors, Facing made level first. */
+	DREAMCITYGRAMMAR_API TArray<FVector> EnterOf(FName Kind, const FVector& Facing);
 }
 
 /** The seasons a city is dressed for (City.md, Seasons), by the names a city, a grammar and a kit write them with. */

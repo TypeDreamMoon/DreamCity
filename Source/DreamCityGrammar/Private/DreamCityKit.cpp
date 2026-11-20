@@ -106,3 +106,27 @@ namespace DreamCity::Seasons
 		return FName(FString::Printf(TEXT("season.%s"), *Season.ToString()));
 	}
 }
+
+namespace DreamCity::Interaction
+{
+	bool IsKnownKind(const FName Kind)
+	{
+		return Kind == Seat || Kind == Lean || Kind == Lie || Kind == Use || Kind == Stand;
+	}
+
+	double WidthOf(const FName Kind)
+	{
+		return Kind == Seat ? 55.0 : Kind == Use ? 70.0 : Kind == Lie ? LieLength : 60.0;
+	}
+
+	TArray<FVector> EnterOf(const FName Kind, const FVector& Facing)
+	{
+		const FVector Way = FVector(Facing.X, Facing.Y, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::XAxisVector);
+		if (Kind == Lie)
+		{
+			const FVector Side = FVector::CrossProduct(FVector::ZAxisVector, Way);
+			return { Side, -Side };
+		}
+		return { Kind == Seat || Kind == Lean ? Way : -Way };
+	}
+}
