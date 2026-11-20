@@ -573,6 +573,18 @@ namespace DreamCityEditor::Roads
 		return At + Way / Far * (bPerspective ? FMath::Min(By, Far * 0.5) : By);
 	}
 
+	bool IsDrag(const FIntPoint& From, const FIntPoint& To)
+	{
+		return FMath::Abs(To.X - From.X) > LeastDrag || FMath::Abs(To.Y - From.Y) > LeastDrag;
+	}
+
+	FString ClickNote(const FIntPoint& From, const FIntPoint& To)
+	{
+		const int32 Moved = FMath::Max(FMath::Abs(To.X - From.X), FMath::Abs(To.Y - From.Y));
+		return FString::Printf(TEXT("moved %d pixel%s, not more than %d: a click, and nothing is written -- drag further to move it"), Moved, Moved == 1 ? TEXT("") : TEXT("s"),
+			LeastDrag);
+	}
+
 	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy, bool* bOutStale)
 	{
 		if (bOutStale)

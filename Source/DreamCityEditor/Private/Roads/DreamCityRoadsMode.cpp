@@ -34,9 +34,6 @@ namespace DreamCityRoadsModePrivate
 	constexpr double Reach = 50000.0;
 	constexpr double Lift = 150.0;
 
-	/** A drag shorter than this, in pixels, is a click. */
-	constexpr int32 LeastDrag = 3;
-
 	/** How much nearer the viewer than the roads' lines a handle is drawn, cm: over them, drawn for picking too. */
 	constexpr double HandleRise = 100.0;
 
@@ -324,9 +321,24 @@ bool FDreamCityRoadsMode::InputKey(FEditorViewportClient* ViewportClient, FViewp
 	if (Event == IE_Released && bDragging)
 	{
 		bDragging = false;
+		// Measured again where it was let go, and aimed there: a short or quick drag may have brought no captured move.
+		const FIntPoint At(Viewport->GetMouseX(), Viewport->GetMouseY());
+		if (DreamCityEditor::Roads::IsDrag(PressedAt, At))
+		{
+			FVector2D Plan;
+			if (Aim(ViewportClient, Viewport, At.X, At.Y, Held.At.Z, Plan))
+			{
+				DragTo = Plan;
+			}
+			bMoved = true;
+		}
 		if (bMoved)
 		{
 			Commit();
+		}
+		else
+		{
+			Status = DreamCityEditor::Roads::ClickNote(PressedAt, At);
 		}
 		return true;
 	}
@@ -389,7 +401,7 @@ bool FDreamCityRoadsMode::CapturedMouseMove(FEditorViewportClient* ViewportClien
 	{
 		DragTo = Plan;
 	}
-	bMoved |= FMath::Abs(X - PressedAt.X) > DreamCityRoadsModePrivate::LeastDrag || FMath::Abs(Y - PressedAt.Y) > DreamCityRoadsModePrivate::LeastDrag;
+	bMoved |= DreamCityEditor::Roads::IsDrag(PressedAt, FIntPoint(X, Y));
 	ViewportClient->Invalidate(false, false);
 	return true;
 }

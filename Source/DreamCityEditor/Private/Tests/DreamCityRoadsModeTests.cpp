@@ -4,8 +4,9 @@
 // city's .dct as its edit, one step that an undo takes back and a redo makes again -- but never over what was written into the
 // file elsewhere since, nor where the file is not what the city was made from; a point dragged bends the road through where
 // it was let go of; and where two roads the text draws meet, both their lines move. And how it is seen and clicked: its lines
-// as wide on the screen whatever the view, its handles over them and taken before the road through them, and a click that
-// finds no handle picking nothing the city made.
+// as wide on the screen whatever the view, its handles over them and taken before the road through them, a click that finds
+// no handle picking nothing the city made, and a press let go more than 3 pixels away a drag, nearer a click that says it
+// wrote nothing.
 
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
@@ -632,6 +633,25 @@ bool FDreamCityRoadsLinesTest::RunTest(const FString& Parameters)
 	const TStrongObjectPtr<UDreamCityData> Built(Baked(*this, Moved.Text, After));
 	const int32 Now = After.Network.Nodes.IndexOfByPredicate([&Main, &Cross](const FDreamCityNode& Each) { return Each.Parents.Contains(Main) && Each.Parents.Contains(Cross); });
 	TestTrue(TEXT("and they meet there"), Now != INDEX_NONE && FVector2D(After.Network.Nodes[Now].Position).Equals(To, 1.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsLetGoTest, "DreamCity.Editor.RoadEdits.APressLetGoMoreThanThreePixelsAwayIsADragAndOneNearerSaysItWroteNothing",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsLetGoTest::RunTest(const FString& Parameters)
+{
+	// Let go where it was let go, whatever moves the editor captured on the way: 6 pixels is a drag, either way and
+	// either axis; 3 or fewer is a click, which says so and that nothing was written.
+	using DreamCityEditor::Roads::IsDrag;
+	const FIntPoint Pressed(400, 300);
+	TestTrue(TEXT("6 pixels right, a drag"), IsDrag(Pressed, Pressed + FIntPoint(6, 0)));
+	TestTrue(TEXT("6 pixels up, a drag"), IsDrag(Pressed, Pressed + FIntPoint(0, -6)));
+	TestTrue(TEXT("4 pixels left, a drag"), IsDrag(Pressed, Pressed + FIntPoint(-4, 1)));
+	TestFalse(TEXT("3 pixels, a click"), IsDrag(Pressed, Pressed + FIntPoint(3, -3)));
+	TestFalse(TEXT("where it was pressed, a click"), IsDrag(Pressed, Pressed));
+	const FString Said = DreamCityEditor::Roads::ClickNote(Pressed, Pressed + FIntPoint(2, 1));
+	TestTrue(*FString::Printf(TEXT("a click says it wrote nothing (%s)"), *Said), Said.Contains(TEXT("2 pixels")) && Said.Contains(TEXT("nothing is written")));
 	return true;
 }
 

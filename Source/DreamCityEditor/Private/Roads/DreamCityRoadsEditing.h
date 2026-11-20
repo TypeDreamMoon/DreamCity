@@ -151,6 +151,17 @@ namespace DreamCityEditor::Roads
 	/** How wide a line of the mode's is drawn for picking, in pixels: a road a few pixels wide is found near the cursor. */
 	constexpr float PickWidth = 10.0f;
 
+	/** A drag shorter than this either way, in pixels, is a click. */
+	constexpr int32 LeastDrag = 3;
+
+	/** Whether a press on a handle at From, the mouse now at To, is a drag: further than LeastDrag either way. The mode asks it
+	 *  as the mouse moves and again where the button is let go -- a short or quick drag may bring no move the editor
+	 *  captures before then. */
+	bool IsDrag(const FIntPoint& From, const FIntPoint& To);
+
+	/** What the mode says of a press on a handle let go at To short of a drag: a click, and nothing written. */
+	FString ClickNote(const FIntPoint& From, const FIntPoint& To);
+
 	/** A line of the mode's drawing, Pixels wide on the screen whatever the view, over what it is drawn on; PickWidth wide
 	 *  when it is drawn for picking. */
 	void DrawLine(FPrimitiveDrawInterface* PDI, const FVector& Start, const FVector& End, const FLinearColor& Colour, float Pixels);
