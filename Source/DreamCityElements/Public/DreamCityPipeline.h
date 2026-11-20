@@ -126,7 +126,8 @@ namespace DreamCity
 {
 	/**
 	 * Runs the pipeline's operators on the network in order; the network stays sorted by identity and its nodes
-	 * linked. Road classes rank the roads an operator chooses between: the lower class goes first.
+	 * linked. Road classes rank the roads an operator chooses between: the lower class goes first, and of one rank the
+	 * narrower carriageway, then the shorter.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityPipelineResult RefineNetwork(FDreamCityNetwork& Network, const FDreamCityPipeline& Pipeline, const FDreamCityStreetSettings& Streets);
 

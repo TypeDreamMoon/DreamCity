@@ -89,7 +89,7 @@ namespace DreamCityPipelineTests
 			{
 				for (const TCHAR* Name : { TEXT("Through"), TEXT("Stub"), TEXT("Long"), TEXT("Stem"), TEXT("BranchA"), TEXT("BranchB"), TEXT("L1"), TEXT("L2"), TEXT("L3"),
 					TEXT("Shallow"), TEXT("Steep"), TEXT("SouthStreet"), TEXT("NorthStreet"), TEXT("S100"), TEXT("N100"), TEXT("S120"), TEXT("N120"), TEXT("Bendable"), TEXT("Square"),
-					TEXT("Chain1"), TEXT("Chain2"), TEXT("Nub"), TEXT("Cul"), TEXT("Converging"), TEXT("Beside") })
+					TEXT("Chain1"), TEXT("Chain2"), TEXT("Nub"), TEXT("Cul"), TEXT("Converging"), TEXT("Beside"), TEXT("Way"), TEXT("Street") })
 				{
 					if (LaidRoadId(Name) == Road.ParentEdge)
 					{
@@ -1628,6 +1628,41 @@ city Radial(Seed = 4)
 	TestTrue(TEXT("and of the overlaps and refused merges it said, nine in ten are gone"), BadWith * 10 <= BadWithout);
 	TestFalse(TEXT("laid out"), With.HasErrors());
 	TestTrue(TEXT("and still has lots in most of what it had"), With.Lots.Num() * 10 >= Without.Lots.Num() * 8);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineNarrowerFirstTest, "DreamCity.Layout.Pipeline.OfTwoRoadsOfOneRankTheNarrowerGivesWayBeforeTheShorter",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineNarrowerFirstTest::RunTest(const FString& Parameters)
+{
+	// Off the south road, 10 degrees apart, two roads a fill laid of one class: a way on foot 3 m wide running 80 m, and a street
+	// 8 m wide running 40 m. Of the two, the way on foot goes, though the street is the shorter.
+	TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+	const auto At = [](const FVector2D& From, const double Degrees, const double Length)
+	{
+		return From + FVector2D(FMath::Cos(FMath::DegreesToRadians(Degrees)), FMath::Sin(FMath::DegreesToRadians(Degrees))) * Length;
+	};
+	FDreamCityRoad Way = LaidRoad(TEXT("Way"), { FVector2D(100, 0), At(FVector2D(100, 0), 80.0, 80.0) });
+	Way.Width = 300.0;
+	Way.Sidewalk = 0.0;
+	Roads.Add(Way);
+	Roads.Add(LaidRoad(TEXT("Street"), { FVector2D(100, 0), At(FVector2D(100, 0), 90.0, 40.0) }));
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+	FDreamCityPipelineStep Step;
+	Step.Op = EDreamCityPipelineOp::MinAngle;
+	Step.MinAngle = FMath::DegreesToRadians(15.0);
+	FDreamCityNetwork After = Before;
+	DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("the way on foot goes, not the shorter street"), LaidGone(After, Roads), TArray<FString>{ TEXT("Way") });
+	CheckKept(*this, Before, After);
+
+	// Of one width, the shorter goes, as before.
+	Roads.Last(1).Width = Roads.Last().Width;
+	const FDreamCityNetwork Even = NetworkOfRoads(*this, Roads);
+	FDreamCityNetwork EvenAfter = Even;
+	DreamCity::RefineNetwork(EvenAfter, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("of one width, the shorter goes"), LaidGone(EvenAfter, Roads), TArray<FString>{ TEXT("Street") });
 	return true;
 }
 
