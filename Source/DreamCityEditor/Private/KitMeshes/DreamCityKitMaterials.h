@@ -111,8 +111,9 @@ namespace DreamCity::KitMeshes
 	 * Roughness -- the palette's where the vehicle is painted from one, else BodyColour, BodyMetallic and BodyRoughness, its
 	 * livery's -- and Random, the vehicle's own; LampEmissive, how its lamp shines (DreamCity::Traffic::LampGlow: which lamp
 	 * from VertexColour's red, the mesh's unless given, how brightly from HeadlightIntensity to ExtraIntensity, an extra lamp
-	 * in ExtraColour, white unless given), and LampBaseColor, its lens's colour unlit (LampLens, a clear one LampColour, an
-	 * extra lamp's times ExtraColour). With nothing carried, a livery with no lamp lit.
+	 * in ExtraColour, white unless given, a position lamp's face turned to the vehicle's side amber, a side marker's), and
+	 * LampBaseColor, its lens's colour unlit (LampLens, a clear one LampColour, an extra lamp's times ExtraColour, a side
+	 * marker's amber). With nothing carried, a livery with no lamp lit.
 	 */
 	UMaterialFunction* CreateVehicleFunction(UObject* Outer, FName Name);
 

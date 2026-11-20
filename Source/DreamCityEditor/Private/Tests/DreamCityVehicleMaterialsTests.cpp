@@ -26,7 +26,11 @@
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionStaticSwitchParameter.h"
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionVertexInterpolator.h"
+#include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/AutomationTest.h"
@@ -131,6 +135,22 @@ bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
 		Read |= Primitive && Primitive->bUseCustomPrimitiveData && Primitive->PrimitiveDataIndex == Data->DataIndex ? 1 << Data->DataIndex : 0;
 	}
 	TestEqual(TEXT("it reads floats 0 to 6 from an instance, else from its component"), Read, (1 << DreamCity::Traffic::VehicleLookFloats) - 1);
+
+	// A lamp's glow and its lens told whether its face turns to the vehicle's side: its normal turned into the vehicle's own
+	// frame at the vertex, carried to the pixel.
+	int32 Facing = 0;
+	for (const UMaterialExpression* Expression : Function->GetExpressions())
+	{
+		const UMaterialExpressionCustom* Lamp = Cast<UMaterialExpressionCustom>(Expression);
+		const FCustomInput* Told = Lamp && (Lamp->Description == TEXT("Lamp glow") || Lamp->Description == TEXT("Lamp lens"))
+			? Lamp->Inputs.FindByPredicate([](const FCustomInput& Each) { return Each.InputName == TEXT("Sideways"); }) : nullptr;
+		const UMaterialExpressionCustom* Sideways = Told ? Cast<UMaterialExpressionCustom>(Told->Input.Expression) : nullptr;
+		const UMaterialExpressionVertexInterpolator* Carried = Sideways && Sideways->Inputs.Num() == 1 ? Cast<UMaterialExpressionVertexInterpolator>(Sideways->Inputs[0].Input.Expression) : nullptr;
+		const UMaterialExpressionTransform* Turned = Carried ? Cast<UMaterialExpressionTransform>(Carried->Input.Expression) : nullptr;
+		Facing += Turned && Turned->TransformSourceType == TRANSFORMSOURCE_World && Turned->TransformType == TRANSFORM_Instance
+			&& Cast<UMaterialExpressionVertexNormalWS>(Turned->Input.Expression) ? 1 : 0;
+	}
+	TestEqual(TEXT("its glow and its lens told its face's facing in the vehicle's own frame, turned at the vertex"), Facing, 2);
 
 	// The masters: the paint under the weather and a clear coat, the lamps lit, their lenses under the weather too; both drawn
 	// by a skeletal mesh, instances and Nanite.

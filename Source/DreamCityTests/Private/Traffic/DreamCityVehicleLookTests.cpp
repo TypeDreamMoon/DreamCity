@@ -2,7 +2,8 @@
 
 // A vehicle's look -- its paint and its lights -- as DreamCity's vehicles are made to be drawn (Traffic.md, Paint and lights):
 // seven floats, float for float; a paint picked from a palette by its weights, from the vehicle's identity, or none for a
-// livery; each lamp lit by its own lights, told apart by its band, an extra lamp in its vehicle's own colour. Carried by each vehicle of every kind wherever it is drawn -- an instance,
+// livery; each lamp lit by its own lights, told apart by its band, an extra lamp in its vehicle's own colour, a position lamp
+// facing its side amber. Carried by each vehicle of every kind wherever it is drawn -- an instance,
 // another instance after it, an actor -- the same for the same vehicle; by a parked car its spot's, however often it is
 // streamed in, no light on; the headlights on once night falls, all of them at once. And not a float of it on a kind that
 // carries none.
@@ -344,16 +345,38 @@ bool FDreamCityVehicleLampsTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("no other lamp tinted by it, lit or unlit"), bOthers);
 
+	// A position lamp's face turned to the vehicle's side, a side marker: amber, as a turn signal's light and lens are; facing
+	// ahead, white with a clear lens as before. No other lamp lit otherwise for facing sideways.
+	const FLinearColor Side = LampGlow(LampBand::Position, VehicleFlags::FrontPosition, 0.0, Is, FLinearColor::White, true);
+	const FLinearColor Ahead = LampGlow(LampBand::Position, VehicleFlags::FrontPosition, 0.0, Is, FLinearColor::White, false);
+	const FLinearColor SignalLit = LampGlow(LampBand::TurnLeft, VehicleFlags::TurnLeft, 0.0);
+	TestTrue(FString::Printf(TEXT("a side marker lit amber, as a turn signal's light, as bright as a position lamp: %s"), *Side.ToString()),
+		Side.Equals(SignalLit / Is.Indicator * Is.Position, 1.0e-4f));
+	TestTrue(FString::Printf(TEXT("facing ahead, white as before: %s"), *Ahead.ToString()), Ahead == LampGlow(LampBand::Position, VehicleFlags::FrontPosition, 0.0)
+		&& Ahead.B > 0.8f * Ahead.R);
+	TestTrue(TEXT("its lens amber, as a turn signal's; facing ahead, clear"), LampLens(LampBand::Position, Clear, FLinearColor::White, true) == LampLens(LampBand::TurnLeft, Clear)
+		&& LampLens(LampBand::Position, Clear, FLinearColor::White, false) == Clear);
+	bool bAhead = true;
+	for (const uint8 Band : Bands)
+	{
+		if (Band != LampBand::Position)
+		{
+			bAhead &= LampGlow(Band, All, 0.1, Is, Blue, true) == LampGlow(Band, All, 0.1, Is, Blue) && LampLens(Band, Clear, Blue, true) == LampLens(Band, Clear, Blue);
+		}
+	}
+	TestTrue(TEXT("no other lamp lit otherwise facing sideways, lit or unlit"), bAhead);
+
 	// The material's code reads the same inputs it is given.
 	const FString Code = LampGlowCode();
-	bool bReads = Code.Contains(TEXT("Red")) && Code.Contains(TEXT("Flags")) && Code.Contains(TEXT("Seconds")) && Code.Contains(ExtraColourName);
+	bool bReads = Code.Contains(TEXT("Red")) && Code.Contains(TEXT("Flags")) && Code.Contains(TEXT("Seconds")) && Code.Contains(ExtraColourName)
+		&& Code.Contains(TEXT("Sideways"));
 	for (const TPair<FName, float>& Input : LampIntensityInputs())
 	{
 		bReads &= Code.Contains(Input.Key.ToString());
 	}
-	TestTrue(TEXT("the glow's code reads the red, the flags, the time, every intensity and the extra colour"), bReads && LampIntensityInputs().Num() == 7);
-	TestTrue(TEXT("the lens's code the red, the clear lens's colour and the extra colour"), LampLensCode().Contains(TEXT("LampColour")) && LampLensCode().Contains(TEXT("Red"))
-		&& LampLensCode().Contains(ExtraColourName));
+	TestTrue(TEXT("the glow's code reads the red, the flags, the time, every intensity, the extra colour and the facing"), bReads && LampIntensityInputs().Num() == 7);
+	TestTrue(TEXT("the lens's code the red, the clear lens's colour, the extra colour and the facing"), LampLensCode().Contains(TEXT("LampColour"))
+		&& LampLensCode().Contains(TEXT("Red")) && LampLensCode().Contains(ExtraColourName) && LampLensCode().Contains(TEXT("Sideways")));
 	return !HasAnyErrors();
 }
 

@@ -25,8 +25,8 @@ namespace DreamCityVehicleLookPrivate
 	};
 
 	/** By band: the light's colour, linear; the flag that lights it and how brightly; the flag that lights it less, if any,
-	 *  and how brightly then; whether it blinks; its lens; and whether its light and its lens are tinted the vehicle's own
-	 *  extra colour. */
+	 *  and how brightly then; whether it blinks; its lens; whether its light and its lens are tinted the vehicle's own extra
+	 *  colour; and whether a face of it turned to the vehicle's side is a side marker, its light and its lens amber. */
 	struct FLamp
 	{
 		FLinearColor Light;
@@ -37,19 +37,23 @@ namespace DreamCityVehicleLookPrivate
 		bool bBlinks;
 		ELens Lens;
 		bool bExtraColoured;
+		bool bSideMarker;
 	};
 
 	namespace Bit = DreamCity::Traffic::VehicleFlags;
 
+	/** A turn signal's light, and a side marker's. */
+	const FLinearColor AmberLight(1.0f, 0.45f, 0.05f);
+
 	const FLamp Lamps[8] = {
-		{ FLinearColor(0.0f, 0.0f, 0.0f), 0u, nullptr, 0u, nullptr, false, ELens::Dark, false },
-		{ FLinearColor(1.0f, 0.95f, 0.85f), Bit::FrontPosition, &FLampIntensities::Position, 0u, nullptr, false, ELens::Clear, false },
-		{ FLinearColor(1.0f, 0.97f, 0.92f), Bit::Headlights, &FLampIntensities::Headlight, Bit::FrontPosition, &FLampIntensities::Position, false, ELens::Clear, false },
-		{ FLinearColor(1.0f, 0.04f, 0.02f), Bit::Brake, &FLampIntensities::Brake, Bit::RearPosition, &FLampIntensities::Tail, false, ELens::Red, false },
-		{ FLinearColor(1.0f, 0.45f, 0.05f), Bit::TurnLeft, &FLampIntensities::Indicator, 0u, nullptr, true, ELens::Amber, false },
-		{ FLinearColor(1.0f, 0.45f, 0.05f), Bit::TurnRight, &FLampIntensities::Indicator, 0u, nullptr, true, ELens::Amber, false },
-		{ FLinearColor(1.0f, 0.97f, 0.92f), Bit::Reversing, &FLampIntensities::Reversing, 0u, nullptr, false, ELens::Clear, false },
-		{ FLinearColor(1.0f, 1.0f, 1.0f), Bit::Extra, &FLampIntensities::Extra, 0u, nullptr, false, ELens::Clear, true },
+		{ FLinearColor(0.0f, 0.0f, 0.0f), 0u, nullptr, 0u, nullptr, false, ELens::Dark, false, false },
+		{ FLinearColor(1.0f, 0.95f, 0.85f), Bit::FrontPosition, &FLampIntensities::Position, 0u, nullptr, false, ELens::Clear, false, true },
+		{ FLinearColor(1.0f, 0.97f, 0.92f), Bit::Headlights, &FLampIntensities::Headlight, Bit::FrontPosition, &FLampIntensities::Position, false, ELens::Clear, false, false },
+		{ FLinearColor(1.0f, 0.04f, 0.02f), Bit::Brake, &FLampIntensities::Brake, Bit::RearPosition, &FLampIntensities::Tail, false, ELens::Red, false, false },
+		{ AmberLight, Bit::TurnLeft, &FLampIntensities::Indicator, 0u, nullptr, true, ELens::Amber, false, false },
+		{ AmberLight, Bit::TurnRight, &FLampIntensities::Indicator, 0u, nullptr, true, ELens::Amber, false, false },
+		{ FLinearColor(1.0f, 0.97f, 0.92f), Bit::Reversing, &FLampIntensities::Reversing, 0u, nullptr, false, ELens::Clear, false, false },
+		{ FLinearColor(1.0f, 1.0f, 1.0f), Bit::Extra, &FLampIntensities::Extra, 0u, nullptr, false, ELens::Clear, true, false },
 	};
 
 	/** The intensities by their inputs' names, in the order LampIntensityInputs gives them. */
@@ -101,18 +105,23 @@ namespace DreamCity::Traffic
 		return FMath::Clamp(Red / 32, 0, 7);
 	}
 
-	FLinearColor LampGlow(const int32 Red, const uint32 Flags, const double Seconds, const FLampIntensities& Intensities, const FLinearColor& ExtraColour)
+	FLinearColor LampGlow(const int32 Red, const uint32 Flags, const double Seconds, const FLampIntensities& Intensities, const FLinearColor& ExtraColour, const bool bSideways)
 	{
 		const FLamp& Lamp = Lamps[LampBandOf(Red)];
 		const bool bBlinkOn = !Lamp.bBlinks || FMath::Frac(Seconds / BlinkSeconds) < 0.5;
 		const float Brightness = (Flags & Lamp.Full) != 0u && bBlinkOn ? Intensities.*Lamp.FullIntensity
 			: (Flags & Lamp.Faint) != 0u ? Intensities.*Lamp.FaintIntensity : 0.0f;
-		return (Lamp.bExtraColoured ? Lamp.Light * ExtraColour : Lamp.Light) * Brightness;
+		const FLinearColor Light = Lamp.bSideMarker && bSideways ? AmberLight : Lamp.bExtraColoured ? Lamp.Light * ExtraColour : Lamp.Light;
+		return Light * Brightness;
 	}
 
-	FLinearColor LampLens(const int32 Red, const FLinearColor& Clear, const FLinearColor& ExtraColour)
+	FLinearColor LampLens(const int32 Red, const FLinearColor& Clear, const FLinearColor& ExtraColour, const bool bSideways)
 	{
 		const FLamp& Lamp = Lamps[LampBandOf(Red)];
+		if (Lamp.bSideMarker && bSideways)
+		{
+			return AmberLens;
+		}
 		switch (Lamp.Lens)
 		{
 		case ELens::Clear:
@@ -134,7 +143,8 @@ namespace DreamCity::Traffic
 		{
 			const FLamp& Lamp = Lamps[Band];
 			const FString BlinkOn = Lamp.bBlinks ? FString::Printf(TEXT("frac(Seconds / %.6f) < 0.5"), BlinkSeconds) : FString(TEXT("true"));
-			const FString Light = Lamp.bExtraColoured ? Float3(Lamp.Light) + TEXT(" * ExtraColour") : Float3(Lamp.Light);
+			FString Light = Lamp.bExtraColoured ? Float3(Lamp.Light) + TEXT(" * ExtraColour") : Float3(Lamp.Light);
+			Light = Lamp.bSideMarker ? FString::Printf(TEXT("(Sideways > 0.5 ? %s : %s)"), *Float3(AmberLight), *Light) : Light;
 			Code += FString::Printf(TEXT("if (Band == %d)\n{\n\tfloat Brightness = ((Bits & %uu) != 0u && %s) ? %s : ((Bits & %uu) != 0u ? %s : 0.0);\n\tGlow = %s * Brightness;\n}\n"),
 				Band, Lamp.Full, *BlinkOn, InputOf(Lamp.FullIntensity), Lamp.Faint, Lamp.FaintIntensity ? InputOf(Lamp.FaintIntensity) : TEXT("0.0"), *Light);
 		}
@@ -148,8 +158,9 @@ namespace DreamCity::Traffic
 		{
 			const FLamp& Lamp = Lamps[Band];
 			const FString Clear = Lamp.bExtraColoured ? FString(TEXT("LampColour * ExtraColour")) : FString(TEXT("LampColour"));
-			Code += FString::Printf(TEXT("if (Band == %d) { Lens = %s; }\n"), Band,
-				Lamp.Lens == ELens::Clear ? *Clear : *Float3(Lamp.Lens == ELens::Red ? RedLens : Lamp.Lens == ELens::Amber ? AmberLens : DarkLens));
+			FString Lens = Lamp.Lens == ELens::Clear ? Clear : Float3(Lamp.Lens == ELens::Red ? RedLens : Lamp.Lens == ELens::Amber ? AmberLens : DarkLens);
+			Lens = Lamp.bSideMarker ? FString::Printf(TEXT("(Sideways > 0.5 ? %s : %s)"), *Float3(AmberLens), *Lens) : Lens;
+			Code += FString::Printf(TEXT("if (Band == %d) { Lens = %s; }\n"), Band, *Lens);
 		}
 		return Code + TEXT("return Lens;\n");
 	}

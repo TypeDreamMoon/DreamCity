@@ -3111,11 +3111,23 @@ namespace DreamCity::KitMeshes
 		Red->A = false;
 		Red->Input.Connect(0, VertexColour);
 		TArray<TPair<FName, UMaterialExpression*>> GlowInputs = { { TEXT("Red"), Red }, { TEXT("Flags"), Flags }, { TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) } };
+		// Whether the lamp's face turns to the vehicle's side, a side marker's: its normal in the vehicle's own frame -- near by,
+		// its component's; far off, each instance's own -- turned at the vertex and carried to the pixel, its Y either way at
+		// least SideMarkerFacing.
+		UMaterialExpressionTransform* Turned = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		Turned->TransformSourceType = TRANSFORMSOURCE_World;
+		Turned->TransformType = TRANSFORM_Instance;
+		Turned->Input.Connect(0, Make(UMaterialExpressionVertexNormalWS::StaticClass()));
+		UMaterialExpressionVertexInterpolator* Carried = CastChecked<UMaterialExpressionVertexInterpolator>(Make(UMaterialExpressionVertexInterpolator::StaticClass()));
+		Carried->Input.Connect(0, Turned);
+		UMaterialExpression* Sideways = Custom(FString::Printf(TEXT("return abs(normalize(Normal).y) >= %.6f ? 1.0 : 0.0;\n"), Traffic::SideMarkerFacing), CMOT_Float1,
+			TEXT("Sideways"), { { TEXT("Normal"), Carried } });
 		GlowInputs.Append(Intensities);
 		GlowInputs.Emplace(Traffic::ExtraColourName, ExtraColour);
+		GlowInputs.Emplace(TEXT("Sideways"), Sideways);
 		UMaterialExpression* Glow = Custom(Traffic::LampGlowCode(), CMOT_Float3, TEXT("Lamp glow"), GlowInputs);
 		UMaterialExpression* Lens = Custom(Traffic::LampLensCode(), CMOT_Float3, TEXT("Lamp lens"),
-			{ { TEXT("Red"), Red }, { TEXT("LampColour"), LampColour }, { Traffic::ExtraColourName, ExtraColour } });
+			{ { TEXT("Red"), Red }, { TEXT("LampColour"), LampColour }, { Traffic::ExtraColourName, ExtraColour }, { TEXT("Sideways"), Sideways } });
 
 		Priority = 0;
 		const TPair<FName, UMaterialExpression*> Outputs[] = {

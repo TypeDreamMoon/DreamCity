@@ -325,13 +325,16 @@ light's colour times how brightly it shines, and `LampBaseColor`, its lens unlit
 | Lamp | Lit | Lens |
 | --- | --- | --- |
 | headlight | white, `HeadlightIntensity` with the headlights on; `PositionIntensity` with the front position lights alone | clear |
-| front position lamp | white, with the front position lights | clear |
+| front position lamp | white, with the front position lights; a face of it turned to the vehicle's side -- its normal's Y in the vehicle's own frame 0.7 or more either way, within 45° of facing straight out -- a side marker, amber | clear; a side marker's amber |
 | tail lamp | red, `TailIntensity` with the rear position lights; `BrakeIntensity` braking | red |
 | turn signal, left or right | amber, on for the first half of every 0.7 s while its signal is on | amber |
 | reversing lamp | white, reversing | clear |
 | extra lamp | `ExtraColour`, with the extra lamp on: every extra lamp of a vehicle in its one colour | clear, times `ExtraColour` |
 | a lamp's housing | never | dark |
 
+A lamp's face is told turned to the side by its normal turned into the vehicle's own frame at the vertex -- near by, its
+component's, the body moving as one with it; far off, each instance's own -- and carried to the pixel: a position lamp
+wrapped round a corner is amber on its side, as such a lamp is.
 `DreamCity::Traffic::LampGlow` and `LampLens` give the same in code. Its masters: `M_DreamCityVehiclePaint`,
 the paint under the weather -- wet, darker and smoother as it faces the sky, snow on the roof and bonnet (Environment.md, The
 weather it is drawn in) -- and a clear coat (`ClearCoat`, `ClearCoatRoughness`), its own colour `BodyColour`, `BodyMetallic`
@@ -380,7 +383,8 @@ its glass would glow as a lit window by night, speckled with grime.
   the far side's outside seen through them, and the tool leaves it as it is; `Wheels`, the tyres and wheels, on the wheels'
   bones; `Plate`, a flat plate front and back, its first texture coordinates filling 0 to 1.
 - Its lamps told apart by the red of their vertex colour alone, each of the `Lamps` slot's faces whole in one, a lamp's own
-  vertices not shared with the next's: 16 a housing, lit by nothing; 48 a front position lamp; 80 a headlight; 112 a tail
+  vertices not shared with the next's: 16 a housing, lit by nothing; 48 a front position lamp, and a lorry's side markers
+  along its sides, told by their faces turned to its side; 80 a headlight; 112 a tail
   lamp, left and right, which is its brake light too; 144 a left turn signal and 176 a right one, front and back; 208 a
   reversing lamp; 240 an extra lamp. Green and blue 0. Every other slot's corners are read by nothing, and may stay
   white. Each value is the middle of a band of 32, so a red that comes in a little off is still its lamp
