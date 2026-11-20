@@ -16,7 +16,7 @@ builds on, and nothing else.
 ## Layout
 
 ```
-DreamCityTestHost/                        (I:\UnrealProject_Moon\DEV_58\DreamCityTestHost)
+DreamCityTestHost/                        (<host>, anywhere outside this repository)
   DreamCityTestHost.uproject              from Template/
   Config/DefaultEngine.ini                from Template/
   Config/DefaultGame.ini                  from Template/
@@ -119,7 +119,7 @@ pwsh -NoProfile -File Tools\dcc.ps1 compile -City '@dreamcity/cities/Island' -As
 
 ```powershell
 & <engine>\Engine\Build\BatchFiles\RunUAT.bat BuildCookRun -project=<host>\DreamCityTestHost.uproject -noP4 `
-    -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive -archivedirectory=G:\DreamCitySmoke\Package `
+    -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -archive -archivedirectory=<package> `
     -map=/Game/DreamCitySmoke/Island_Map+/Game/DreamCitySmoke/IslandGrown_Map -nocompileeditor -unattended -utf8output
 ```
 
@@ -160,8 +160,8 @@ game and what of it loads -- what the game was cooked with.
 **The run.**
 
 ```powershell
-G:\DreamCitySmoke\Package\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/Island_Map -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
-G:\DreamCitySmoke\Package\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/IslandGrown_Map -DreamCityGrow -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
+<package>\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/Island_Map -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
+<package>\Windows\DreamCityTestHost.exe -DreamCitySmokeMap=/Game/DreamCitySmoke/IslandGrown_Map -DreamCityGrow -DreamCitySmoke=300 -windowed -ResX=1600 -ResY=900 -nosound
 ```
 
 A packaged game opens its default map whatever map its command line names, so `-DreamCitySmokeMap` opens the city's
