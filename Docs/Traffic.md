@@ -200,6 +200,16 @@ the rest of the traffic, which goes on by the frames' time -- at 20 frames a sec
 third. In parts of 1/60 s, six to a frame, the physics scene keeps up down to 10 frames a second. The test hosts are made
 so (`Tools/TestHost`).
 
+**Outside the physics step.** The traffic ticks before the physics step (`TG_PrePhysics`): what it does to its vehicles
+-- made actors and bodies, put away, mended, let go of -- is done before the step starts, and the throttle, brake and
+steering it gives its bodies drive that frame's step. What a game's own code does to them is to be outside the step too.
+`TakeVehicle`, `Restart` and a vehicle's own `SetTrafficMode` may each make a Chaos vehicle's physics again, and the
+engine's Chaos vehicle code, driving each vehicle on the physics thread while the step runs, reads the vehicle's own
+objects as it goes: made again meanwhile, they are gone under it, and the game crashes in the vehicle code now and then,
+as the two happen to meet. Call them from a tick in `TG_PrePhysics` or `TG_PostPhysics`, from a timer, or from a hit's
+event, which is told once the step is done -- not from a component's tick left where a component ticks unless told,
+`TG_DuringPhysics`, beside the step.
+
 **Parked cars.** Where a road's class has `Parking` (`Roads.md`), cars stand in its spots: which spots, and what car,
 the seed says, the same every run -- a kind longer than a spot parks in none. Far off they are instances of their
 kinds' meshes, out to `SpawnRadius` of a player; near, the nearest are actors standing in their spots, kinematic,

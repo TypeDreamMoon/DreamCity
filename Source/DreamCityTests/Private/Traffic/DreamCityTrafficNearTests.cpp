@@ -2,13 +2,15 @@
 
 // The traffic near the players, in a world whose physics scene steps: within reach vehicles are actors, nearer still bodies,
 // each within its budget, drawn no more as instances; actors stand where the traffic says and bodies drive their way; a body
-// knocked off its way is let go of, the traffic stopping behind it, and takes up its lane again once it stands in it; and a
-// vehicle a player takes leaves the traffic for good until given back, told so each time.
+// knocked off its way is let go of, the traffic stopping behind it, and takes up its lane again once it stands in it; a
+// vehicle a player takes leaves the traffic for good until given back, told so each time; and ticked by its world, as in a
+// game, the traffic makes its vehicles bodies and puts them away only outside the physics step.
 
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityTestStepCar.h"
 #include "DreamCityTestTakenCar.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityVehicle.h"
@@ -236,6 +238,51 @@ bool FDreamCityTrafficNearTakenTest::RunTest(const FString& Parameters)
 	Tick(World, *Traffic, 30);
 	Traffic->ReleaseVehicle(Car);
 	TestTrue(FString::Printf(TEXT("given back, it is told so: %s, told %d times"), Car->bTaken ? TEXT("taken") : TEXT("not taken"), Car->Told), !Car->bTaken && Car->Told == 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficNearStepTest, "DreamCity.Traffic.Near.ItMakesItsVehiclesBodiesAndPutsThemAwayOutsideThePhysicsStep",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrafficNearStepTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	// Played, the world ticks the traffic itself, in the traffic's tick group, as a game does.
+	DreamCityTests::FPhysicsWorld World(/*bPlayed*/ true);
+	UDreamCityTrafficComponent* Traffic = TrafficIn(World.Get(), *City);
+	// Cars that mind when they are told what to be.
+	FDreamCityVehicleType Minding;
+	Minding.Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	Minding.Actor = ADreamCityTestStepCar::StaticClass();
+	Traffic->Vehicles = { Minding };
+	Traffic->Restart();
+	// The viewer goes along the south street and back: vehicles come near it and are left behind.
+	for (int32 Index = 0; Index < 60 * 20; ++Index)
+	{
+		FDreamCityViewer Viewer;
+		Viewer.Location = Standing + FVector(FMath::Sin(Index * Frame * 0.5) * 4000.0, 0.0, 0.0);
+		Viewer.Forward = FVector::ForwardVector;
+		Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+		Traffic->SetViewers({ Viewer });
+		World.Tick(Frame);
+	}
+	int32 Told = 0;
+	int32 Bodies = 0;
+	int32 Away = 0;
+	int32 InStep = 0;
+	ETickingGroup Group = TG_MAX;
+	for (TActorIterator<ADreamCityTestStepCar> It(&World.Get()); It; ++It)
+	{
+		Told += It->Told;
+		Bodies += It->ToldBodies;
+		Away += It->ToldAway;
+		InStep += It->ToldInStep;
+		Group = It->ToldInStep > 0 ? It->StepGroup.GetValue() : Group;
+	}
+	AddInfo(FString::Printf(TEXT("told %d times, %d to be bodies, %d put away; %d of them while the physics step may run"), Told, Bodies, Away, InStep));
+	TestTrue(FString::Printf(TEXT("its vehicles are made bodies and put away: told %d times, %d to be bodies, %d put away"), Told, Bodies, Away), Bodies > 0 && Away > 0);
+	// A Chaos vehicle's physics made again as the physics thread drives it is the engine's vehicle code reading what is gone.
+	TestEqual(FString::Printf(TEXT("none of them while the physics step may be running (the last in %s)"), *UEnum::GetValueAsString(Group)), InStep, 0);
 	return true;
 }
 

@@ -146,6 +146,10 @@ UDreamCityTrafficComponent::UDreamCityTrafficComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
+	// Before the physics step, not beside it as a component ticks unless told: all it does to its vehicles -- made bodies, put
+	// away, mended, made, gone -- is done before the step starts, for a Chaos vehicle's physics made again is what the engine's
+	// vehicle code, driving it on the physics thread, reads as it goes; and the inputs it gives them drive this frame's step.
+	PrimaryComponentTick.TickGroup = TG_PrePhysics;
 	bTickInEditor = false;
 
 	// To work in the morning, about the town by day, home in the evening and at night.

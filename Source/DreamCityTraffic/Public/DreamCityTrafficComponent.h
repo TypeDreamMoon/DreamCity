@@ -161,6 +161,10 @@ struct FDreamCityLineVehicle
  * turned round, on its side -- drives no more; once it stands still it takes up its lane again where it can, and is put
  * away where no player sees it. A vehicle of a type with a behaviour runs it (DreamCityBehaviour.h, DreamCityVehicleBehaviour.h):
  * which way it turns, how it drives, when it stops or leaves are its behaviour's to say.
+ *
+ * It ticks before the physics step, so what it does to its vehicles is done before the step starts. So is to be what a game
+ * does with them -- TakeVehicle, Restart, a vehicle's own SetTrafficMode: each may make a Chaos vehicle's physics again,
+ * which the engine's vehicle code, driving it on the physics thread while the step runs, reads as it goes (Traffic.md).
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Traffic"))
 class DREAMCITYTRAFFIC_API UDreamCityTrafficComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityAgentsSaved
