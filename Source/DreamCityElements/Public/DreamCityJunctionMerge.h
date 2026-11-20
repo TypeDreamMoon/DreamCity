@@ -46,6 +46,11 @@ struct FDreamCityJunctionSite
 
 	/** For each leg, the link it runs along to another site, or INDEX_NONE for a road leading elsewhere. */
 	TArray<int32> LegLinks;
+
+	/** For each leg, whether its road runs to the site its link leads to in one straight stretch: where that site is merged
+	 *  into a junction standing elsewhere, the merge ends the road there, and it leaves this end toward it too. None given,
+	 *  none is. */
+	TArray<bool> LegStraight;
 };
 
 struct FDreamCityJunctionMergeSettings

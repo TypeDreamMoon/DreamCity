@@ -1393,6 +1393,7 @@ namespace DreamCityStreetsPrivate
 			{
 				const int32 SubEdge = Network.Nodes[Node].Links[LinkIndex].SubEdge;
 				Site.LegLinks.Add(LinkOf[SubEdge]);
+				Site.LegStraight.Add(LinkOf[SubEdge] != INDEX_NONE && Network.SubEdges[SubEdge].Points.Num() == 2);
 				Rank = FMath::Max(Rank, Settings.ClassOf(Network.SubEdges[SubEdge].Class).Rank);
 			}
 			// Its roads' class first, then how many meet there: a merged junction stands where the most important

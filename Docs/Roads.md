@@ -17,7 +17,12 @@ layout's job.
   first), then by identity -- so two branches 14 m apart become one cross before either swallows a crossing
   further on.
 - A merge is refused when the result has more than `MaxDegree` roads (5), two roads leaving within
-  `MinLegAngle` (12°), or the sites are further apart than `MaxMergeDistance` (35 m).
+  `MinLegAngle` (12°), or the sites are further apart than `MaxMergeDistance` (35 m). Two roads that each run in
+  one straight stretch to one other junction leave together whichever way they leave as they stand: a merge moves
+  only a road's ends, so both would run straight between the same two junctions, one on the other, and that merge
+  is refused as two roads leaving together (`FDreamCityJunctionSite::LegStraight`;
+  `DreamCity.Junctions.Merging.NoMergeLaysTwoStraightRoadsOnEachOther`). The layout's `JunctionRoom` parts such a
+  pair as it parts any the planner refuses.
 - A merged junction stands at the centroid of its highest-class sites; an arterial's junction is never dragged
   towards a side street. Moved sites re-aim their roads at where they lead.
 - After each merge everything is re-shaped and looked at again, until nothing overlaps or nothing more may
