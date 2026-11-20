@@ -3,8 +3,11 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
+#include "DreamCityVehicleLook.h"
 #include "DynamicMeshToMeshDescription.h"
 #include "Engine/SkeletalMesh.h"
+#include "Materials/Material.h"
+#include "Misc/PackageName.h"
 #include "Engine/StaticMesh.h"
 #include "MeshConstraints.h"
 #include "MeshConstraintsUtil.h"
@@ -212,10 +215,15 @@ namespace DreamCity::Vehicles
 		const bool bMade = !Far;
 		Far = Far ? Far : NewObject<UStaticMesh>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
 		Far->PreEditChange(nullptr);
+		// Its slots the mesh's, but its Glass the traffic's far glass, opaque: hundreds of far vehicles drawn with the near pane
+		// would each be sorted and drawn over, and far off no one sees into a car.
+		UMaterialInterface* FarGlass = LoadObject<UMaterial>(nullptr, *(FString(DreamCity::Traffic::VehicleGlassFarMasterPath) + TEXT(".")
+			+ FPackageName::GetShortName(DreamCity::Traffic::VehicleGlassFarMasterPath)));
 		TArray<FStaticMaterial> Slots;
 		for (const FSkeletalMaterial& Material : Materials)
 		{
-			Slots.Add(FStaticMaterial(Material.MaterialInterface, Material.MaterialSlotName, SlotOf(Material)));
+			const bool bGlass = FarGlass && Material.MaterialSlotName == TEXT("Glass");
+			Slots.Add(FStaticMaterial(bGlass ? FarGlass : Material.MaterialInterface.Get(), Material.MaterialSlotName, SlotOf(Material)));
 		}
 		Far->SetStaticMaterials(Slots);
 		Far->GetSectionInfoMap().Clear();

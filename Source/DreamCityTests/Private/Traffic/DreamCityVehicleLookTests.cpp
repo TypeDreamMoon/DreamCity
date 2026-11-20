@@ -576,6 +576,18 @@ bool FDreamCityVehicleAutoLookTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	// Drawn in the library's glass alone, near or far, the box reads the look too: the glass reads each vehicle's Random.
+	for (const TCHAR* Path : { VehicleGlassMasterPath, VehicleGlassFarMasterPath })
+	{
+		UMaterialInterface* Glass = LoadObject<UMaterialInterface>(nullptr, *(FString(Path) + TEXT(".") + FPackageName::GetShortName(Path)));
+		if (!TestNotNull(FString::Printf(TEXT("the glass %s"), Path), Glass))
+		{
+			continue;
+		}
+		Painted->GetStaticMaterials()[0].MaterialInterface = Glass;
+		Painted->Build(/*bInSilent*/ true);
+		TestTrue(FString::Printf(TEXT("the box drawn in %s alone reads the look"), Path), ReadsVehicleLook(*Painted));
+	}
 	Painted->GetStaticMaterials()[0].MaterialInterface = Paint;
 	Painted->Build(/*bInSilent*/ true);
 	TestTrue(TEXT("the painted box's material reads the look"), ReadsVehicleLook(*Painted));

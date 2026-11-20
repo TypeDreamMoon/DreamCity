@@ -316,12 +316,22 @@ light's colour times how brightly it shines, and `LampBaseColor`, its lens unlit
 | extra lamp | white, with the extra lamp on | clear |
 | a lamp's housing | never | dark |
 
-`DreamCity::Traffic::LampGlow` and `LampLens` give the same in code. Two masters are made from it: `M_DreamCityVehiclePaint`,
+`DreamCity::Traffic::LampGlow` and `LampLens` give the same in code. Its masters: `M_DreamCityVehiclePaint`,
 the paint under the weather -- wet, darker and smoother as it faces the sky, snow on the roof and bonnet (Environment.md, The
 weather it is drawn in) -- and a clear coat (`ClearCoat`, `ClearCoatRoughness`), the livery its `BodyColour`, `BodyMetallic` and
-`BodyRoughness` for a kind's own instance to set; and `M_DreamCityVehicleLamps`, every lamp of a vehicle in one material, its
+`BodyRoughness` for a kind's own instance to set; `M_DreamCityVehicleLamps`, every lamp of a vehicle in one material, its
 `LampColour` and intensities parameters of the same names, its lenses under the weather as the paint is and their light as
-it is. Both are drawn by a skeletal mesh, by instances and by Nanite. A vehicle's other slots take any material that reads
+it is; and the glass, near and far. `M_DreamCityVehicleGlass`, a vehicle's windows near by, is a thin pane, thin
+translucent and lit forward at its surface: reflecting as glass does, `GlassRoughness` 0.05; the light through it
+`GlassTint`, dark and a little grey-green, about a quarter of it, each vehicle's a twentieth more or less by its `Random`.
+`GlassOpacity` is how much of it a coat of its black base colour covers -- grime, frost -- none unless an instance says: a
+thin translucent material's opacity is that coat, and 1 would make the pane a black one. Wet, it is three times as rough
+and lets 0.85 of that through; snow lies on what faces up, a sunroof or a rear window's top, a coat nothing shows through.
+`M_DreamCityVehicleGlassFar`, its
+windows far off, is opaque, `GlassTint` darkened as the near pane looks with a car's dark inside behind it, `GlassRoughness`
+0.08, under the weather as the near one: far off no one sees into a car, and hundreds of far vehicles drawn translucent would
+each be sorted and drawn over. All four are drawn by a skeletal mesh, by instances and by Nanite, and each reads the vehicle
+function, so a kind drawn in any of them carries the look (`Auto`). A vehicle's other slots take any material that reads
 nothing of an instance's custom data or a component's custom primitive data, where a vehicle carries its look -- not the
 library's kit materials (`M_Surface`'s instances), which read a kit piece's grime and a window's light there: on a vehicle
 its glass would glow as a lit window by night, speckled with grime.
@@ -345,9 +355,10 @@ its glass would glow as a lit window by night, speckled with grime.
   off whole, a shell closed on every side, and the body under it closed too.
 - Its material slots, named exactly, each there only if it is needed: `Paint`, the painted body and its panels, unwrapped
   in its first texture coordinates without overlaps; `Trim`, the trim, black plastic, grilles and mirrors' shells; `Glass`,
-  the windows, with their thickness, facing out; `Lamps`, every lamp's lens; `Interior`, what is seen inside; `Wheels`, the
-  tyres and wheels, on the wheels' bones; `Plate`, a flat plate front and back, its first texture coordinates filling 0 to
-  1.
+  the windows, a single face each, facing out -- each face drawn lets about a quarter of the light through; `Lamps`, every
+  lamp's lens; `Interior`, what is seen inside, single-sided: the dark face inside the windows is drawn with it, to hide
+  the far side's outside seen through them, and the tool leaves it as it is; `Wheels`, the tyres and wheels, on the wheels'
+  bones; `Plate`, a flat plate front and back, its first texture coordinates filling 0 to 1.
 - Its lamps told apart by the red of their vertex colour alone, each of the `Lamps` slot's faces whole in one, a lamp's own
   vertices not shared with the next's: 16 a housing, lit by nothing; 48 a front position lamp; 80 a headlight; 112 a tail
   lamp, left and right, which is its brake light too; 144 a left turn signal and 176 a right one, front and back; 208 a
@@ -387,15 +398,15 @@ UnrealEditor-Cmd <project> -run=DreamCityVehicle (-Fbx=<file> -Folder=/Game/<fol
 
 `-Fbx` imports the file into `-Folder` as the project imports an FBX, but for the physics asset an import makes: the tool
 makes its own. It reads the mesh and checks it is made as Making a vehicle says -- what it cannot work without is an error,
-and it makes nothing; the rest are warnings (Codes, below) -- gives its `Paint` and `Lamps` slots the traffic's masters,
-unless they have them or instances of them, and makes beside it:
+and it makes nothing; the rest are warnings (Codes, below) -- gives its `Paint`, `Lamps` and `Glass` slots the traffic's
+masters, unless they have them or instances of them, its other slots keeping their own, and makes beside it:
 
 | | |
 | --- | --- |
 | `PA_Veh_<Name>` | the mesh's physics asset, and the vehicle's `Panels` where it has parts. A body for `body` of two boxes -- from its wheels' middles up to its windows' foot, the lowest of its `Glass` on `body`, and from there up; one where it has no glass -- and a box a part, over its vertices; no body for a wheel, which the vehicle's movement turns. Each part is held to the body at its hinge, where its bone is, moving with it: a door turning away from the vehicle about Z as far as 70° -- a side door outward, a back door back -- the hood and the trunk lid upward about Y as far as 60° and 80°, a bumper not at all. None of its bodies collides with another. The body has 85% of its mass, the parts the rest by their boxes' volumes |
 | `CVW_Veh_<Name>_Front`, `_Rear` | a wheel class an axle (`_Axle<n>` past two), its radius and width measured from its wheels' vertices of the `Wheels` slot: the front axle's steering as far as 35°, the others' braked by hand, those `-Drive` says driven |
 | `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
-| `SM_Veh_<Name>` | the mesh as it was made, its slots by name and in their order, its texture coordinates and colours as they are, cut to `-FarTriangles` -- but its lamps, every triangle of which is kept, so that none is lost far off; an edge between two slots, an open edge and a seam each collapsed only along itself. With `-Nanite`, every triangle kept and drawn by Nanite, its fallback `-FarTriangles` |
+| `SM_Veh_<Name>` | the mesh as it was made, its slots by name and in their order -- its `Glass` the far glass, `M_DreamCityVehicleGlassFar` -- its texture coordinates and colours as they are, cut to `-FarTriangles` -- but its lamps, every triangle of which is kept, so that none is lost far off; an edge between two slots, an open edge and a seam each collapsed only along itself. With `-Nanite`, every triangle kept and drawn by Nanite, its fallback `-FarTriangles` |
 
 Its mass, unless given, is its size's: a vehicle longer than 9 m a bus's, 12000 kg, any other a car's, 1500 kg; so is its
 role, unless `-Role`. Last, it says its kind as a traffic's `Vehicles` takes it, a line to paste into the array: its `Mesh`
@@ -418,8 +429,9 @@ other units -- the warning says which would make it one, and its size so (made i
 | `Bus` | 900–1300 | 230–260 | 280–420 |
 
 `DreamCity.Editor.Vehicles.*` makes the test car so: its physics asset as the test car's script shapes it, each part held at
-its hinge; its wheels as large as the script makes them and its Blueprint on them; its far mesh whole and cut to fewer
-triangles than it has, its slots and every lamp kept; the Blueprint driven along a way by the traffic's driver and wrecked
+its hinge; its wheels as large as the script makes them and its Blueprint on them; its glass the near glass and its far
+mesh's the far glass, its other slots its own; its far mesh whole and cut to fewer triangles than it has, its slots and
+every lamp kept; the Blueprint driven along a way by the traffic's driver and wrecked
 into a wall, coming apart; every body and joint of its physics asset as recorded. The test van so: its doors at its back
 opening back from it, backed into a wall, a door at its back loose and its front held. And the car made wrongly, told what
 is wrong, nothing made of it; and the size checks, on shapes made for them: a car made in metres told so, a 3 m kei car and

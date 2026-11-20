@@ -35,6 +35,7 @@
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureObjectParameter.h"
+#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionTime.h"
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
@@ -3182,6 +3183,107 @@ namespace DreamCity::KitMeshes
 		UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, RoughnessName, 0.1f), FString(), Weathering, TEXT("Roughness"));
 		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("LampEmissive"), MP_EmissiveColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
+		FinishVehicleMaster(Material);
+		return Material;
+	}
+
+	namespace
+	{
+		/** The glass's tint: dark, a little grey-green, letting about a quarter of the light through, linear. */
+		const FLinearColor GlassTint(0.22f, 0.27f, 0.25f);
+
+		/** How much more or less each vehicle's glass lets through than another's, by its Random: a twentieth either way. */
+		constexpr float GlassSpread = 0.1f;
+
+		/** Glass wet: three times as rough, a film of water on it 0.15, letting through 0.85 of what it did dry. */
+		constexpr float GlassWetRoughness = 3.0f;
+		constexpr float GlassFilmRoughness = 0.15f;
+		constexpr float GlassWetThrough = 0.85f;
+
+		/** Far off, the glass's tint darkened to the colour the near pane takes with the car's dark inside behind it. */
+		constexpr float GlassFarDarken = 0.35f;
+
+		/** A custom expression in Material returning Code, of Output, its inputs added after. */
+		UMaterialExpressionCustom* CustomIn(UMaterial* Material, const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionCustom::StaticClass()));
+			Expression->Code = Code;
+			Expression->OutputType = Output;
+			Expression->Description = Description;
+			Expression->Inputs.Reset();
+			return Expression;
+		}
+
+		void FeedWith(UMaterialExpressionCustom* To, const FName Name, UMaterialExpression* From)
+		{
+			FCustomInput& Added = To->Inputs.AddDefaulted_GetRef();
+			Added.InputName = Name;
+			Added.Input.Connect(0, From);
+		}
+
+		/** The glass under the weather: its own roughness, wet rougher and a film of water no smoother than GlassFilmRoughness. */
+		UMaterialExpressionMaterialFunctionCall* GlassWeather(UMaterial* Material, UMaterialFunction* Weather, UMaterialExpression* BaseColour, const float Roughness)
+		{
+			UMaterialExpressionMaterialFunctionCall* Weathering = CallWeather(Material, Weather);
+			UMaterialEditingLibrary::ConnectMaterialExpressions(BaseColour, FString(), Weathering, TEXT("BaseColor"));
+			UMaterialEditingLibrary::ConnectMaterialExpressions(VehicleScalar(Material, TEXT("GlassRoughness"), Roughness), FString(), Weathering, TEXT("Roughness"));
+			const TPair<const TCHAR*, float> Wet[] = { { TEXT("WetRoughness"), GlassWetRoughness }, { TEXT("FilmRoughness"), GlassFilmRoughness }, { TEXT("WetDarken"), GlassWetThrough } };
+			for (const TPair<const TCHAR*, float>& Each : Wet)
+			{
+				UMaterialExpressionConstant* Value = CastChecked<UMaterialExpressionConstant>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionConstant::StaticClass()));
+				Value->R = Each.Value;
+				UMaterialEditingLibrary::ConnectMaterialExpressions(Value, FString(), Weathering, Each.Key);
+			}
+			return Weathering;
+		}
+	}
+
+	UMaterial* CreateVehicleGlassMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
+	{
+		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
+		// A thin pane, lit forward at its surface: its glass reflecting as glass does, the light through it tinted; over it a
+		// coat, as much as its opacity says, of its base colour -- none on clean glass.
+		Material->BlendMode = BLEND_Translucent;
+		Material->SetShadingModel(MSM_ThinTranslucent);
+		Material->TranslucencyLightingMode = TLM_SurfacePerPixelLighting;
+		// The coat black, and the snow on what faces up; rougher wet.
+		UMaterialExpressionConstant3Vector* Black = CastChecked<UMaterialExpressionConstant3Vector>(UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionConstant3Vector::StaticClass()));
+		Black->Constant = FLinearColor::Black;
+		UMaterialExpressionMaterialFunctionCall* Weathering = GlassWeather(Material, Weather, Black, 0.05f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
+		// The light through it: its tint, a vehicle's a little more or less than another's, less wet, none through snow.
+		UMaterialExpressionCustom* Through = CustomIn(Material, FString::Printf(TEXT("return saturate(Tint * (1.0 + (Random - 0.5) * %.3f) * lerp(1.0, %.3f, Wet) * (1.0 - Snow));\n"),
+			GlassSpread, GlassWetThrough), CMOT_Float3, TEXT("Through"));
+		FeedWith(Through, TEXT("Tint"), VehicleVector(Material, TEXT("GlassTint"), GlassTint));
+		FeedFrom(Through, TEXT("Random"), Call, TEXT("Random"));
+		FeedFrom(Through, TEXT("Wet"), Weathering, TEXT("Wet"));
+		FeedFrom(Through, TEXT("Snow"), Weathering, TEXT("Snow"));
+		// The coat over as much of it as GlassOpacity says, none unless said -- grime, frost -- and all of it under snow.
+		UMaterialExpressionCustom* Covered = CustomIn(Material, TEXT("return lerp(saturate(Opacity), 1.0, Snow);\n"), CMOT_Float1, TEXT("Covered"));
+		FeedWith(Covered, TEXT("Opacity"), VehicleScalar(Material, TEXT("GlassOpacity"), 0.0f));
+		FeedFrom(Covered, TEXT("Snow"), Weathering, TEXT("Snow"));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Covered, FString(), MP_Opacity);
+		UMaterialExpressionThinTranslucentMaterialOutput* Thin = CastChecked<UMaterialExpressionThinTranslucentMaterialOutput>(
+			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionThinTranslucentMaterialOutput::StaticClass()));
+		Thin->TransmittanceColor.Connect(0, Through);
+		FinishVehicleMaster(Material);
+		return Material;
+	}
+
+	UMaterial* CreateVehicleGlassFarMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
+	{
+		UMaterialExpressionMaterialFunctionCall* Call = nullptr;
+		UMaterial* Material = VehicleMaster(Outer, Name, Vehicle, Call);
+		// Opaque, its tint darkened, a vehicle's a little lighter or darker than another's as the near pane lets more or less through.
+		UMaterialExpressionCustom* Colour = CustomIn(Material, FString::Printf(TEXT("return Tint * %.3f * (1.0 + (Random - 0.5) * %.3f);\n"), GlassFarDarken, GlassSpread),
+			CMOT_Float3, TEXT("Far glass"));
+		FeedWith(Colour, TEXT("Tint"), VehicleVector(Material, TEXT("GlassTint"), GlassTint));
+		FeedFrom(Colour, TEXT("Random"), Call, TEXT("Random"));
+		UMaterialExpressionMaterialFunctionCall* Weathering = GlassWeather(Material, Weather, Colour, 0.08f);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("BaseColor"), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Weathering, TEXT("Roughness"), MP_Roughness);
 		FinishVehicleMaster(Material);
 		return Material;

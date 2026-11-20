@@ -2,10 +2,10 @@
 
 // The vehicles' material function and masters, and the test car made in Blender as Traffic.md says vehicles are made. The
 // function takes what a vehicle's materials give it and gives what they need, reading the look's seven floats from an
-// instance's custom data or else its component's custom primitive data; the masters draw a vehicle's paint and its lamps from
-// it; the plugin's function is the one the code makes. And the test car, imported as the project imports an FBX, comes in as
-// it was made in Blender: its lamps' bands, its bones where they were put, unscaled and in real centimetres, front +X and
-// left -Y, no bone of its armature object's, and its material slots.
+// instance's custom data or else its component's custom primitive data; the masters draw a vehicle's paint, its lamps and its
+// glass, near and far, from it; the plugin's function is the one the code makes. And the test car, imported as the project
+// imports an FBX, comes in as it was made in Blender: its lamps' bands, its bones where they were put, unscaled and in real
+// centimetres, front +X and left -Y, no bone of its armature object's, and its material slots.
 
 #include "AssetImportTask.h"
 #include "AnimationRuntime.h"
@@ -16,11 +16,14 @@
 #include "Interfaces/IPluginManager.h"
 #include "KitMeshes/DreamCityKitMaterials.h"
 #include "Materials/Material.h"
+#include "MaterialCachedData.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialFunction.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
@@ -92,7 +95,7 @@ namespace DreamCityVehicleMaterialsTests
 
 using namespace DreamCityVehicleMaterialsTests;
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleFunctionTest, "DreamCity.Editor.KitMeshes.TheVehicleFunctionReadsALookAndDrawsPaintAndLamps",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleFunctionTest, "DreamCity.Editor.KitMeshes.TheVehicleFunctionReadsALookAndDrawsPaintLampsAndGlass",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
@@ -153,6 +156,29 @@ bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("both drawn by a skeletal mesh, by instances and by Nanite"), bDrawn);
 
+	// The glass near by, a thin translucent pane lit forward at its surface, its roughness under the weather and the light
+	// through it given; far off, opaque, its colour and roughness under the weather; each reading the vehicle function, so a
+	// kind drawn in either reads the traffic's look.
+	UMaterial* Glass = CreateVehicleGlassMaster(Package, MakeUniqueObjectName(Package, UMaterial::StaticClass(), TEXT("VehicleGlass")), Function, Weather);
+	UMaterial* FarGlass = CreateVehicleGlassFarMaster(Package, MakeUniqueObjectName(Package, UMaterial::StaticClass(), TEXT("VehicleGlassFar")), Function, Weather);
+	const UMaterialExpressionMaterialFunctionCall* GlassWeather = CallIn(*Glass, Weather);
+	const UMaterialExpressionMaterialFunctionCall* FarWeather = CallIn(*FarGlass, Weather);
+	bool bThrough = false;
+	for (const UMaterialExpression* Expression : Glass->GetExpressions())
+	{
+		const UMaterialExpressionThinTranslucentMaterialOutput* Thin = Cast<UMaterialExpressionThinTranslucentMaterialOutput>(Expression);
+		bThrough |= Thin && Thin->TransmittanceColor.Expression != nullptr;
+	}
+	TestTrue(TEXT("the near glass thin translucent, lit forward at its surface"), Glass->GetShadingModels().HasShadingModel(MSM_ThinTranslucent)
+		&& IsTranslucentBlendMode(Glass->GetBlendMode()) && Glass->TranslucencyLightingMode == TLM_SurfacePerPixelLighting);
+	TestTrue(TEXT("its roughness under the weather, the light through it given, its cover"), FedBy(Glass->GetEditorOnlyData()->Roughness, GlassWeather, TEXT("Roughness"))
+		&& bThrough && Glass->GetEditorOnlyData()->Opacity.Expression != nullptr);
+	TestTrue(TEXT("the far glass opaque, its colour and roughness under the weather"), FarGlass->GetBlendMode() == BLEND_Opaque
+		&& FarGlass->GetShadingModels().HasShadingModel(MSM_DefaultLit) && FedBy(FarGlass->GetEditorOnlyData()->BaseColor, FarWeather, TEXT("BaseColor"))
+		&& FedBy(FarGlass->GetEditorOnlyData()->Roughness, FarWeather, TEXT("Roughness")));
+	TestTrue(TEXT("both reading the vehicle function, drawn by a skeletal mesh, by instances and by Nanite"), CallIn(*Glass, Function) && CallIn(*FarGlass, Function)
+		&& Glass->GetUsageByFlag(MATUSAGE_SkeletalMesh) && FarGlass->GetUsageByFlag(MATUSAGE_InstancedStaticMeshes) && FarGlass->GetUsageByFlag(MATUSAGE_Nanite));
+
 	// The plugin's own, as the kits were last made: the same as the code makes.
 	const UMaterialFunction* Committed = LoadObject<UMaterialFunction>(nullptr, DreamCity::Traffic::VehicleFunctionPath);
 	if (TestNotNull(TEXT("the plugin has the vehicle function"), Committed))
@@ -164,6 +190,20 @@ bool FDreamCityVehicleFunctionTest::RunTest(const FString& Parameters)
 	}
 	TestNotNull(TEXT("and its paint master"), LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehiclePaintMasterPath));
 	TestNotNull(TEXT("and its lamps master"), LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehicleLampsMasterPath));
+	for (const TCHAR* Path : { DreamCity::Traffic::VehicleGlassMasterPath, DreamCity::Traffic::VehicleGlassFarMasterPath })
+	{
+		const UMaterial* CommittedGlass = LoadObject<UMaterial>(nullptr, Path);
+		bool bReads = false;
+		for (const FMaterialFunctionInfo& Info : CommittedGlass ? CommittedGlass->GetCachedExpressionData().FunctionInfos : TArray<FMaterialFunctionInfo>())
+		{
+			bReads |= Info.Function.Get() == Committed;
+		}
+		TestTrue(FString::Printf(TEXT("and its glass master %s, reading the vehicle function"), Path), CommittedGlass && Committed && bReads);
+	}
+	const UMaterial* CommittedNear = LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehicleGlassMasterPath);
+	const UMaterial* CommittedFar = LoadObject<UMaterial>(nullptr, DreamCity::Traffic::VehicleGlassFarMasterPath);
+	TestTrue(TEXT("the near one thin translucent, the far one opaque"), CommittedNear && CommittedFar && CommittedNear->GetShadingModels().HasShadingModel(MSM_ThinTranslucent)
+		&& IsTranslucentBlendMode(CommittedNear->GetBlendMode()) && CommittedFar->GetBlendMode() == BLEND_Opaque);
 	return !HasAnyErrors();
 }
 

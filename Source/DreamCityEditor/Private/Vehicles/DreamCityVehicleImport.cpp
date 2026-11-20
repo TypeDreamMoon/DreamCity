@@ -165,10 +165,15 @@ namespace DreamCityVehicleImportPrivate
 		return Legacy;
 	}
 
-	/** The traffic's masters on a vehicle's Paint and Lamps slots, unless a slot has one of them, or an instance of it, already. */
+	/**
+	 * The traffic's masters on a vehicle's Paint, Lamps and Glass slots, unless a slot has one of them, or an instance of it,
+	 * already. Every other slot keeps its own -- Interior among them, single-sided as it was made: the dark face inside the
+	 * windows it draws hides the far side's outside, seen through them.
+	 */
 	void Masters(USkeletalMesh& Mesh, TArray<FString>& Lines)
 	{
-		const TPair<FName, const TCHAR*> Slots[] = { { TEXT("Paint"), DreamCity::Traffic::VehiclePaintMasterPath }, { TEXT("Lamps"), DreamCity::Traffic::VehicleLampsMasterPath } };
+		const TPair<FName, const TCHAR*> Slots[] = { { TEXT("Paint"), DreamCity::Traffic::VehiclePaintMasterPath }, { TEXT("Lamps"), DreamCity::Traffic::VehicleLampsMasterPath },
+			{ TEXT("Glass"), DreamCity::Traffic::VehicleGlassMasterPath } };
 		bool bChanged = false;
 		for (const TPair<FName, const TCHAR*>& Slot : Slots)
 		{
@@ -856,6 +861,13 @@ namespace DreamCity::Vehicles
 		Out.Wheels = MakeWheels(Mesh, Shape, Options.Drive);
 		Out.Vehicle = MakeVehicle(Mesh, Shape, *Out.Physics, Out.Wheels, Mass, Options.Drive);
 		Out.Far = MakeFar(Mesh, Shape, Options, Diagnostics);
+		for (const FStaticMaterial& Slot : Out.Far ? Out.Far->GetStaticMaterials() : TArray<FStaticMaterial>())
+		{
+			if (Slot.MaterialSlotName == TEXT("Glass") && Slot.MaterialInterface)
+			{
+				Out.Lines.Add(FString::Printf(TEXT("Glass slot far off: given %s"), *Slot.MaterialInterface->GetName()));
+			}
+		}
 		Out.Kind = KindOf(Out.Far, Out.Vehicle ? Out.Vehicle->GeneratedClass.Get() : nullptr, Role);
 		Out.Assets.Add(&Mesh);
 		Out.Assets.Add(Out.Physics);

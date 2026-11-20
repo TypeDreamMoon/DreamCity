@@ -402,16 +402,26 @@ bool FDreamCityVehicleToolBlueprintTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a car's 1500 kg, its rear wheels driven, an engine"), Movement->Mass == 1500.0f && Movement->DifferentialSetup.DifferentialType == EVehicleDifferential::RearWheelDrive
 		&& Movement->EngineSetup.MaxTorque > 0.0f && Movement->EngineSetup.TorqueCurve.GetRichCurveConst()->GetNumKeys() == 3);
 
-	// Its Paint and Lamps slots the traffic's masters; its kind, as a traffic's Vehicles takes it, its far mesh and its Blueprint.
+	// Its Paint, Lamps and Glass slots the traffic's masters, each of its other slots its own; its kind, as a traffic's
+	// Vehicles takes it, its far mesh and its Blueprint.
 	const UMaterial* Paint = LoadObject<UMaterial>(nullptr, *(FString(DreamCity::Traffic::VehiclePaintMasterPath) + TEXT(".M_DreamCityVehiclePaint")));
 	const UMaterial* Lamps = LoadObject<UMaterial>(nullptr, *(FString(DreamCity::Traffic::VehicleLampsMasterPath) + TEXT(".M_DreamCityVehicleLamps")));
+	const UMaterial* Glass = LoadObject<UMaterial>(nullptr, *(FString(DreamCity::Traffic::VehicleGlassMasterPath) + TEXT(".M_DreamCityVehicleGlass")));
 	bool bMasters = Paint && Lamps;
+	bool bGlass = false;
+	bool bOwn = true;
 	for (const FSkeletalMaterial& Material : Car.Mesh->GetMaterials())
 	{
 		const UMaterial* Base = Material.MaterialInterface ? Material.MaterialInterface->GetBaseMaterial() : nullptr;
 		bMasters &= Material.MaterialSlotName == TEXT("Paint") ? Base == Paint : Material.MaterialSlotName == TEXT("Lamps") ? Base == Lamps : true;
+		bGlass |= Glass && Material.MaterialSlotName == TEXT("Glass") && Base == Glass;
+		bOwn &= Material.MaterialSlotName == TEXT("Paint") || Material.MaterialSlotName == TEXT("Lamps") || Material.MaterialSlotName == TEXT("Glass")
+			|| (Material.MaterialInterface && !Material.MaterialInterface->GetPathName().StartsWith(TEXT("/DreamCity/")));
 	}
 	TestTrue(TEXT("its Paint and Lamps slots the traffic's masters"), bMasters);
+	TestTrue(TEXT("its Glass slot the traffic's near glass"), bGlass);
+	TestTrue(TEXT("each of its other slots its own, Interior among them"), bOwn);
+	TestTrue(TEXT("told its Glass slot was given the near glass"), Car.Made.Lines.Contains(TEXT("Glass slot: given M_DreamCityVehicleGlass")));
 	TestTrue(FString::Printf(TEXT("its kind, to paste: %s"), *Car.Made.Kind), Car.Made.Far && Car.Made.Kind.Contains(Car.Made.Far->GetPathName())
 		&& Car.Made.Kind.Contains(Blueprint->GeneratedClass->GetPathName()) && !Car.Made.Kind.Contains(TEXT("Role=")));
 	return true;
@@ -460,8 +470,13 @@ bool FDreamCityVehicleToolFarTest::RunTest(const FString& Parameters)
 			Wanted.Add(Material.MaterialSlotName.ToString());
 		}
 		TestEqual(FString::Printf(TEXT("%s: its slots the car's, in order"), Which), FString::Join(Slots, TEXT(" ")), FString::Join(Wanted, TEXT(" ")));
-		// Drawn in the traffic's masters, a kind of it left to itself carries the traffic's look far off.
+		// Drawn in the traffic's masters, a kind of it left to itself carries the traffic's look far off; its glass the far
+		// glass, opaque, in place of the near pane the car itself is drawn with.
 		TestTrue(FString::Printf(TEXT("%s: its materials read the traffic's look"), Which), DreamCity::Traffic::ReadsVehicleLook(*Far));
+		const UMaterial* FarGlass = LoadObject<UMaterial>(nullptr, *(FString(Traffic::VehicleGlassFarMasterPath) + TEXT(".M_DreamCityVehicleGlassFar")));
+		const FStaticMaterial* GlassSlot = Far->GetStaticMaterials().FindByPredicate([](const FStaticMaterial& Slot) { return Slot.MaterialSlotName == TEXT("Glass"); });
+		TestTrue(FString::Printf(TEXT("%s: its Glass slot the far glass, opaque"), Which), FarGlass && GlassSlot && GlassSlot->MaterialInterface == FarGlass
+			&& FarGlass->GetBlendMode() == BLEND_Opaque);
 		TestTrue(FString::Printf(TEXT("%s: its bounds the car's, on the ground: %s"), Which, *Far->GetBoundingBox().ToString()),
 			Far->GetBoundingBox().Min.Equals(Car.Shape.Bounds.Min, 1.0) && Far->GetBoundingBox().Max.Equals(Car.Shape.Bounds.Max, 1.0));
 

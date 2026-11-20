@@ -307,13 +307,16 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Words) ? 0 : 1;
 	UMaterial* WordsMaster = CreateWordsMaster(PackageFor(WordsMasterPath), FName(FPackageName::GetShortName(WordsMasterPath)), Parameters, Weather, Words, NoWords);
 	Failed += Save(WordsMaster) ? 0 : 1;
-	// How a vehicle is painted and its lamps lit, for a vehicle's own materials; and the masters of its paint and its lamps.
+	// How a vehicle is painted and its lamps lit, for a vehicle's own materials; and the masters of its paint, its lamps and its
+	// glass, near and far.
 	{
 		using namespace DreamCity::Traffic;
 		UMaterialFunction* Vehicle = Kept(CreateVehicleFunction(PackageFor(VehicleFunctionPath), FName(FPackageName::GetShortName(VehicleFunctionPath))), Ids, VehicleFunctionPath);
 		Failed += Save(Vehicle) ? 0 : 1;
 		Failed += Save(CreateVehiclePaintMaster(PackageFor(VehiclePaintMasterPath), FName(FPackageName::GetShortName(VehiclePaintMasterPath)), Vehicle, Weather)) ? 0 : 1;
 		Failed += Save(CreateVehicleLampsMaster(PackageFor(VehicleLampsMasterPath), FName(FPackageName::GetShortName(VehicleLampsMasterPath)), Vehicle, Weather)) ? 0 : 1;
+		Failed += Save(CreateVehicleGlassMaster(PackageFor(VehicleGlassMasterPath), FName(FPackageName::GetShortName(VehicleGlassMasterPath)), Vehicle, Weather)) ? 0 : 1;
+		Failed += Save(CreateVehicleGlassFarMaster(PackageFor(VehicleGlassFarMasterPath), FName(FPackageName::GetShortName(VehicleGlassFarMasterPath)), Vehicle, Weather)) ? 0 : 1;
 	}
 	// The ground's decals: oil, grime, a patch, a puddle and a gutter's grime, oil the Stain surface's.
 	TMap<ESurface, UMaterialInterface*> Materials;

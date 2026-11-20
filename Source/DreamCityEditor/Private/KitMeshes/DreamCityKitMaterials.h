@@ -122,6 +122,18 @@ namespace DreamCity::KitMeshes
 	 *  Lamps slot (DreamCity::Traffic::VehicleLampsMasterPath). */
 	UMaterial* CreateVehicleLampsMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
 
+	/** A vehicle's windows near by, a thin pane: reflecting as glass does, GlassRoughness 0.05, the light through it GlassTint,
+	 *  about a quarter of it, each vehicle's a little more or less by Vehicle's Random; a coat over it of its black base colour
+	 *  as much as GlassOpacity says, none unless said. Under the weather: wet, rougher and letting less through; snow on what
+	 *  faces up, a coat through which nothing shows. Thin translucent, lit forward at its surface. The master of a vehicle's
+	 *  Glass slot (DreamCity::Traffic::VehicleGlassMasterPath). */
+	UMaterial* CreateVehicleGlassMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
+
+	/** A vehicle's windows far off, opaque: GlassTint darkened, as the near pane looks with the car's dark inside behind it,
+	 *  GlassRoughness 0.08, the weather on it as on the near one. Drawn by the far mesh's instances in place of the near
+	 *  master, which hundreds of them would each sort and draw over (DreamCity::Traffic::VehicleGlassFarMasterPath). */
+	UMaterial* CreateVehicleGlassFarMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
+
 	/** Where any material -- the library's masters, a pack's own -- finds the weather the city is drawn in. */
 	inline constexpr const TCHAR* WeatherFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWeather");
 

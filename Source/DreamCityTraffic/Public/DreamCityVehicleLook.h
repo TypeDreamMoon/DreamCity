@@ -19,6 +19,8 @@ namespace DreamCity::Traffic
 	inline constexpr const TCHAR* VehicleFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityVehicle");
 	inline constexpr const TCHAR* VehiclePaintMasterPath = TEXT("/DreamCity/Materials/M_DreamCityVehiclePaint");
 	inline constexpr const TCHAR* VehicleLampsMasterPath = TEXT("/DreamCity/Materials/M_DreamCityVehicleLamps");
+	inline constexpr const TCHAR* VehicleGlassMasterPath = TEXT("/DreamCity/Materials/M_DreamCityVehicleGlass");
+	inline constexpr const TCHAR* VehicleGlassFarMasterPath = TEXT("/DreamCity/Materials/M_DreamCityVehicleGlassFar");
 }
 
 /** A paint of a palette vehicles are painted from: its colour, how often it comes among the others, and its finish. */
