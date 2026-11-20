@@ -37,6 +37,9 @@ the rule's answer is the one taken; where none does, the game's policy's, or the
 point of the asset (`Runtime.md`, What the asset keeps) as a place -- but those whose tags `DreamCity::Places::NotPlaces`
 lists, a rail along a kerb, a signal head and a lamp, a street's or one over a shop's front, which are no place to go to
 (`DreamCity.Agents.Places.ALampOverAShopOrAStreetIsNoPlaceToGoTo`) --
+and every point someone uses of how its pieces are used (`UDreamCityData::Interaction`; Kits.md, How a piece is used) -- a
+bench's seats, a ledge's, a shelter's, a machine's -- tagged its kind and its own tags, at the point, its item and which of the
+item's points it is kept with it (`FDreamCityPlace::Item`, `Spot`; `DreamCity.Interact.Places.EveryPointSomeoneUsesIsAPlace`); each
 with the lot it is on and what that is for, where it is
 reached on foot -- the nearest walkway at its level within 40 m that is not a crossing -- and, a lot's, by road -- the
 nearest lane within 60 m. Places are found by what their lot is for (`OfUse`), by tag (`WithTag`), by the story their lot is

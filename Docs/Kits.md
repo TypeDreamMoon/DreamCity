@@ -272,11 +272,77 @@ rule's tagged `window` (above), so they carry their light; a piece that carries 
 level's -- is never lit. The function and the masters are made from the same code (`WindowLitCode`, `WindowColourCode`,
 `GlowCode`), so they light a window alike (`DreamCity.Night.TheMastersLightWindowsAsTheLibraryWorksThemOut`).
 
+## How a piece is used
+
+A slot says how the pieces of it are used -- sat on, leant on, lain on, used, knocked over, carried, opened -- in four blocks
+of its own, so that wherever a grammar lays the piece the city knows it, and a street of benches has somewhere to sit
+(`FDreamCityKitSlot::Interaction`, `FDreamCityKitInteraction`):
+
+```text
+Bench { Mesh = "/DreamCity/Kits/Street/SM_Bench"; Size = (70cm, 180cm, 80cm); Pivot = (35cm, 90cm, 0); Up = Y;
+        point Seat { At = (38cm, 90cm, 46cm); Facing = X; Every = 60cm; Along = Y; }
+        point Lie  { At = (38cm, 90cm, 46cm); Facing = Y; Length = 170cm; Enter = X; Blocks = Seat; }
+        react { Knock = Tip; Mass = 45kg; Speed = 25km/h; } }
+Bin   { ...;
+        point Use { At = (-20cm, 25cm, 0); Facing = X; Touch = (25cm, 25cm, 90cm); Tags = "bin"; Anim = Drop; }
+        react { Knock = Fly; Kick = Tip; Mass = 12kg; Speed = 1.5m/s; }
+        carry { Hands = 2; } }
+Door  { ...; door { Hinge = Start; Swing = Both; } }
+```
+
+Places and ways are in the slot's axes -- X along its face, Y up it, Z out of it, from its box's minimum corner, as `Pivot` is;
+a direction is `X`, `-X`, `Y`, `-Y`, `Z` or `-Z`, as `Forward` and `Up` are written, or three numbers. They go wherever the
+piece goes, stretched, mirrored, turned and bent onto a road with it, by the transform it is drawn with. A piece that says none
+of it is only seen. None of it changes where a piece stands or how it is drawn: a city's lots are placed as they were, their
+cache kept (`DreamCityBake.cpp`, `KitFingerprint`), and a season cannot say it (`DCK2008`). A pack says none of its own: its
+pieces are used as their own slots say (`DCK2308`).
+
+**point Kind { ... }** is where someone uses the piece, and what for: `Seat`, `Lean`, `Lie`, `Use`, `Stand`, or a game's own
+word -- a kind is compared without case, so a kit's `Seat` and a grammar's `point("seat")` are one (`DreamCity::Interaction`).
+A slot has as many as it is used at.
+
+| | |
+| --- | --- |
+| `At` | its point of reference: where someone sitting sits, on the seat; the small of a back leaning, where it touches; the middle of someone lying; the feet of someone using it or standing by it. Given always (`DCK2005`); more than a metre outside the slot's box is said (`DCK2301`, a warning) |
+| `Facing` | the way someone there faces; for someone lying, the way their head is (`X`) |
+| `Enter` | the sides it is come to from and left by, a direction or several, `Enter = (-Y, X, -X)`: by default a seat's and a lean's front, the way someone there faces; a lie's two sides; a use's, a stand's and a game's kind's back, someone there facing what they use (`DreamCity::Interaction::EnterOf`) |
+| `Width`, `Length` | how much room it takes across -- a seat 55 cm, a lean and a stand 60, a use 70 -- and how long someone lying lies, 180 cm (`WidthOf`, `LieLength`) |
+| `Touch` | where a hand touches it in using it, for a game's hands to reach for |
+| `Tags` | words the city's people and a game choose it by: `cafe`, `shade`, `view`, `sheltered` |
+| `Users` | `All`, `Players` or `People`: who may use it |
+| `Blocks` | the kinds of the piece's other points someone here takes too: a bench lain on takes its seats. A kind no other point of it is is `DCK2302` |
+| `Event` | a gameplay tag's name that using it tells a game, besides the city's own |
+| `Anim` | a word a game chooses an animation by: `Press`, `Insert`, `Drop`, `Pull` |
+| `Every`, `Along` | laid again every `Every` along `Along`, one of the slot's axes (`X` where it says none), as many as fit along the piece as it stands -- one stretched longer has more -- half a step in from each end; its own place along that axis left to the row. Closer than it is wide is said (`DCK2303`, a warning); `Along` without `Every`, `DCK2005` |
+
+**react { ... }** is what the piece does when something hits it (`Knock`, a vehicle or anything fast) or kicks or pushes it
+(`Kick`, someone on foot): `Fixed`, `Tip`, `Fly`, `Slide`, `Bend` -- drawn with its `Bent` mesh once bent (`DCK2304` without one)
+-- or `Break` -- into its `Pieces`, a geometry collection's path (`DCK2305` without them); a `Bent` or `Pieces` not there is
+`DCK8004`, where assets can be read. `Mass` is how heavy it is, `Speed` how fast what comes at it must be to move it, and
+`Restore` when it is put back as it was: `Never`, `Round` -- a load, or the city's round begun again -- or `Unseen(10min)`, once
+nobody has seen it so long; by default a piece knocked over, bent or broken is put back once unseen ten minutes, and one moved
+or carried off stays as it is until the next round.
+
+**carry { ... }** is a piece that may be picked up: in `Hands = 1` or `2`, held at `Grip` (its middle where none is given),
+`Mass`, and whether it may be thrown, `Throw` (`true`). **door { ... }** is a door: one that swings on its `Hinge`, `Start` or
+`End` of the slot's X, opening `Out` of its face, `In` or either way, `Both`, as far as `Angle` (95deg); one that slides,
+`Kind = Slide`, or a curtain gone through that does not move, `Kind = Pass` -- neither of which has a hinge to say (`DCK2307`);
+taking `Time` to open or close (0.8s) and closing of itself after `Close` (6s; 0 for never). Its two ways through are points of
+its own, a use either side of it. What a door opens into is what its lot's door point says (`City.md`, Ways out). A door is not
+carried (`DCK2306`). Each block is said once (`DCK2002`), each of its values once (`DCK2007`).
+
+Times are written in `s` or `min`, masses in `kg`, speeds in `m/s` or `km/h` (`Speed = 25km/h`); a speed's slash is its unit's,
+so `4m/lot.width` still divides.
+
+The bake keeps every piece of such a slot where it is drawn (`Runtime.md`, What the asset keeps), and what a grammar marks for
+someone to use with it (`Grammar.md`, Points).
+
 ## The kit editor
 
 **Window > Tools > Dream City Kits** (`DreamCityEditor`), or `DreamCity.Kits` in the console, opens a tab over the
 `.dck` files under the package roots (`Project.md`): the files and their kits on the left; in the middle the chosen
-kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up, Flip, Scalable, Tileable, Mirrorable, Tags -- then the
+kit's slots as a table -- Name, Mesh, Size, Pivot, Forward, Up, Flip, Scalable, Tileable, Mirrorable, Tags, and Used, how the slot
+is used, in a few words, as its point, react, carry and door blocks say (`DreamCity::KitEditor::DescribeUse`) -- then the
 file's diagnostics, then the fit preview; on the right a 3D view of the chosen slot or of the fit preview's row. The
 text is the only truth: a cell shows its property as the file writes it (a mesh's path without its quotes), an empty
 cell a property not written, with what the slot compiles to greyed in it and in the cell's tooltip.
@@ -326,7 +392,10 @@ are drawn from the scope's origin and named; orbit, pan and zoom as in any asset
 - **Slot** shows the slot last chosen, at its own size with its box from the scope's origin, as `mesh(Kit.<Slot>,
   Fit = None)` stands it: its mesh turned into the scope's axes by Forward and Up and moved by its pivot, as a bake
   places it (`DreamCity::PlacePiece`), made of the slot's materials (a palette's first); its box, solid; the mesh's own
-  bounds where they end up, dashed; and the pivot, a cross through the mesh's origin. A slot without a mesh, or whose
+  bounds where they end up, dashed; and the pivot, a cross through the mesh's origin. Where the slot is used, each of its points --
+  laid out as a city made of it lays them (`DreamCity::Interaction::TemplateOf`, `SpotsOf`), a piece whose points all face
+  along its X and Y standing on level ground as the street kit's do -- is drawn as its room, flat, an arrow the way someone
+  there faces and a dashed line out of each side it is come to from; the caption says how it is used. A slot without a mesh, or whose
   mesh is not there, shows its box alone. An edit to the slot, in the tab or in a text editor, redraws it; the camera
   stays where it is until another slot is chosen.
 - **Fit row** shows the fit preview's row with the kit's meshes, each piece in its cell of a face as tall as the fit
@@ -447,11 +516,19 @@ Each is a regular expression matched ignoring case: under `[Categories]`, `Windo
 matches in the category `Windows` -- the first that matches, in order -- written under the slots as `category Windows =
 { ... };` unless a slot has that name; under `[Tileable]`, a match makes the slot `Tileable`; under `[Tags]`, `inside =
 (^|_)In($|_)` tags it; and under `[Pairs]`, `Sides = L, R` makes two meshes whose names differ only in their last part, one
-`L` and the other `R`, mirror images, both `Mirrorable` and each tagged `pair:<the other slot>`. Each guess is said above its
+`L` and the other `R`, mirror images, both `Mirrorable` and each tagged `pair:<the other slot>`. Under `[Points]`, `Seat =
+Bench|Seat` makes a slot whose mesh's name matches -- by the first such rule -- used at a point of the kind the rule is named
+for, where its mesh measures it (`DreamCity::Dck::GuessPoint`, `FDreamCityKitImportShape`): a seat on what faces up at the middle
+of the mesh, the highest of its triangles facing up under the line through its middle -- else just over half its height --
+facing out of its face, laid every 60 cm along it where it is 110 cm long or more; a lean along its top, every 70 cm where it
+is 140 cm long or more; a lie along it; a use or a stand 40 cm out in front of it, facing it. The library's rules make benches,
+seats, chairs, stools and sofas seats, rails leant on and machines and letter boxes used. A guessed point is a guess as a
+name is: which way the piece faces the import cannot tell. Each guess is said above its
 slot (`/// guessed: name; Windows by Win(dow)?; Tileable by Tile`). The modulus four in five of the pieces 50 cm wide or more
 are a whole number of wide, within 2% each, is said at the top for a grammar's header (`// header: Modulus = 100cm.`,
 `DreamCity::Dck::GuessModulus`); a kit's own arguments mean nothing
-(`DreamCity.Grammar.Dck.ImportRulesGuessCategoriesTilesTagsAndPairs`).
+(`DreamCity.Grammar.Dck.ImportRulesGuessCategoriesTilesTagsAndPairs`); and the points
+guessed are read and compile (`DreamCity.Interact.Import.TheRulesGuessWhereAnImportedPieceIsUsed`).
 
 **City Sample's building meshes**, `SM_BLDG_<City>_L<Level>_<Variant>_<Part>_<Index>_N<LOD>` under its `Content/Building`,
 come in with `-Preset=CitySample` as a kit per city and variant, the package `-Kit` gives as a prefix: `-Kit=@game/kits/CitySample`
@@ -805,3 +882,8 @@ stays connected however often the library's are made again
 | DCK2002 | slot, pack, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
 | DCK2004 | unknown property or statement | DCK2008 | a slot's season saying what places the piece, not only how it is drawn |
+| DCK2301 | a point more than a metre outside its slot's box (warning) | DCK2305 | a piece that breaks with no Pieces |
+| DCK2302 | Blocks naming a kind no other point of the piece is | DCK2306 | a door that is carried |
+| DCK2303 | points laid closer than they are wide (warning) | DCK2307 | a door that does not swing saying how it swings |
+| DCK2304 | a piece that bends with no Bent mesh | DCK2308 | a pack saying how it is used |
+| DCK8004 | no Bent mesh or Pieces at the path | | |

@@ -30,6 +30,26 @@ doors open into -- shops, homes, anything else -- with how long its street line 
 `FDreamCityConnection::Road` and `bRight` name it: what the crowd and a game read of how busy a street's frontage is. Each
 connection says what its door opens into (`FDreamCityConnection::Door`). Data version 39.
 
+`UDreamCityData::Interaction` holds how its pieces are used (Kits.md, How a piece is used; `DreamCityInteraction.h`): an item for
+every piece of the lots and of the dressing whose slot says points, a react, carry or door block, at the very transform it is
+drawn with, and for every point a grammar marked for someone to use (Grammar.md, Points someone uses), where it was marked --
+which is then no place among `Points`. Each item keeps its identity, its transform, its kind -- a template of its slot's, in the
+frame its transform places (`FDreamCityInteractionTemplate`) -- what it is (`ItemFlags`), the lot or road it stands on, and the
+points of the city's that are its own: a lamp's light, an ad's face and a screen standing in a piece that reacts, the door
+point before a door. Kept in bulk, a column each of what items have, a few dozen bytes an item, sorted by the 16 m cell it
+stands in and then by identity. `DreamCity::Interaction::SpotsOf` lays out an item's points where they are as it stands -- one
+laid again every so far as many times as fit along its piece, stretched as it is -- each upright, facing as someone there
+faces, with the sides it is come to from; `ItemsIn`, `FindItems` and `FindSpots` find them by cell, by what they are and by
+distance across the ground, nearest first, as finding them one by one finds them
+(`DreamCity.Interact.Index.FindingThemIsFindingEachOne`). The places people go to (`Agents.md`, Places) take every point of
+them as a place, tagged its kind and its own tags: the city's people sit on a bench's seats. Nothing of it runs until something
+asks. `DreamCity.Interact.Debug 1` in the console draws, each frame, the points within `DreamCity.Interact.DebugReach`
+(30 m) of the view of every city in every world -- each point's room, the way someone there faces, the sides it is come to
+from -- and the boxes of the pieces that react and of the doors, in muted colours; `DreamCity.Interact.Report` says, of each
+city, how many items it keeps and of what kinds, how many points of each kind, how many react, are carried and are doors, and
+how many stand to a cell at the most and on the whole (`DreamCity::Interaction::Report`). Data version 48: a city made before has none, whatever its kits say, until it is baked again
+(`DreamCity.Interact.Bake.EveryPieceThatIsUsedIsKeptWhereItIsDrawn`).
+
 `UDreamCityData::Expansion` holds, as the bake left them:
 
 - the city's compiled grammars and the kits they are built from (the compiler, `DreamCityCompiler`, is UncookedOnly and

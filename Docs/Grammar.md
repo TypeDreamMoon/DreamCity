@@ -115,7 +115,7 @@ local Z:
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
 | `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank, Takes)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
-| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source, Shape)` | any | marks a place people go to: a door, a seat, a stop (Points below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
+| `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source, Shape, Enter, Every, Width, Length, Touch, Users, Event, Anim)` | any | marks a place people go to: a door, a stop (Points below); or one someone uses, a seat, a lean, a lie, a use or a stand (Points someone uses, below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
@@ -302,6 +302,24 @@ city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garag
 successors, `Door -> Leaf Way`, `Leaf -> mesh(Kit.Door)`, `Way -> point("door")`. What it marks comes out in
 `FDreamCityGrammarOutput::Points`, its identity H(Instance, scope) of the path `.../point[n]`, and the bake keeps it
 (`Project.md`); nothing is drawn.
+
+**Points someone uses.** A point whose tags name a seat, a lean, a lie, a use or a stand -- `point("seat")`,
+`point(("seat", "shade"))` -- is a point someone uses (Kits.md, How a piece is used), and says how as a kit's point does:
+`Enter`, the sides it is come to from along the scope's axes, a direction or a tuple of them, `Enter = ((0, -1, 0), (1, 0, 0))`;
+`Width` and `Length`; `Touch`, where a hand touches what is used, from the point along the scope's axes; `Users`, `All`,
+`Players` or `People`; `Event`, a gameplay tag's name; `Anim`, a word; and `Every`, laid again every so far along the scope's X,
+as many as fit in each box, half a step in from each end, `Place` left to the row -- a planter's edge or a wall's top sat on
+along its length:
+
+```text
+PlanterEdge -> point(("seat", "shade"), Every = 60cm, Offset = (0, 0, 45cm), Facing = (0, -1, 0), Enter = (0, -1, 0))
+```
+
+Its first tag that is a kind is its kind, the others its tags. None of them is said of any other point (`DCG2006`), and a box
+shorter than `Every` lays none, which is said (`DCG5080`, a warning). One of a row is the row's, its identity of the path
+`.../point[n]/k`; a point alone is as it always was. The bake keeps such points with how the city's pieces are used
+(`UDreamCityData::Interaction`), not among the places: a bench of a kit that says its seats needs no point beside it, and the
+library's have none.
 
 **Lights.** `point("light")` marks where a light stands at night (`Runtime.md`, By night): a street profile's lamp's, under
 its lens, or a square's column's -- on no lot, a street light -- or a building's over a shop's front, on its lot. Saying
@@ -1202,6 +1220,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5063 / 5064 | `occupy` by doors outside a street profile / on a scope that is not level: nothing is held |
 | | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
 | | | DCG5072 | two ads of an adverts table with texts known to a localization by one key: of one brand, neither given an `Id` (error) |
+| | | DCG5080 | a point laid `Every` so far along a box shorter than that: none is laid there (warning) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing
