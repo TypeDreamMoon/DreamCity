@@ -766,6 +766,53 @@ bool FDreamCityVehicleToolSizeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolStandingTest, "DreamCity.Editor.Vehicles.ALorrysTwoAxlesAtItsBackAreOneWhereItsOriginIsTold",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleToolStandingTest::RunTest(const FString& Parameters)
+{
+	using Severity = EDreamCityDiagnosticSeverity;
+	const auto Standing = [](const FShape& Shape)
+	{
+		TArray<FDreamCityDiagnostic> Diagnostics;
+		CheckStanding(Shape, 0.0, Diagnostics, nullptr);
+		return Diagnostics;
+	};
+	// A lorry of three axles, its front one 2.8 m ahead of its origin and its two at the back 135 cm apart, their middle 2.8 m
+	// behind it: its wheelbase from its front axle to the middle of the others, its origin halfway along that.
+	FShape Lorry = ShapeOf(910.0, 245.0, 320.0, 48.0, 560.0);
+	Lorry.Axles = { 280.0, -212.5, -347.5 };
+	for (FWheel& Wheel : Lorry.Wheels)
+	{
+		Wheel.Center.X = Lorry.Axles[Wheel.Axle];
+	}
+	const FWheel Front = Lorry.Wheels[0];
+	for (const bool bLeft : { true, false })
+	{
+		FWheel& Wheel = Lorry.Wheels.Add_GetRef(Front);
+		Wheel.Axle = 2;
+		Wheel.bLeft = bLeft;
+		Wheel.Center = FVector(Lorry.Axles[2], (bLeft ? -0.4 : 0.4) * 245.0, 48.0);
+	}
+	TestEqual(TEXT("its wheelbase from its front axle to the middle of the others"), Lorry.WheelBase(), 560.0);
+	TestEqual(TEXT("its middle halfway along that, where its origin is"), Lorry.Middle(), 0.0);
+	TestTrue(FString::Printf(TEXT("standing on its origin so, told nothing: said%s"), *Said(Standing(Lorry))), Standing(Lorry).IsEmpty());
+	// Its origin halfway between its first axle and its last instead: told where its wheelbase's middle is.
+	FShape Moved = Lorry;
+	for (double& Axle : Moved.Axles)
+	{
+		Axle += 33.75;
+	}
+	TestTrue(FString::Printf(TEXT("its origin between its first and last axles, told so: said%s"), *Said(Standing(Moved))),
+		Has(Standing(Moved), Codes::OffGround, Severity::Warning, TEXT("wheelbase's middle at X 33.8")));
+	// A car of two axles, as ever.
+	const FShape Family = ShapeOf(430.0, 180.0, 185.0, 34.0, 290.0);
+	TestEqual(TEXT("a car's middle between its two axles"), Family.Middle(), 0.0);
+	TestTrue(TEXT("a car on its origin told nothing"), Standing(Family).IsEmpty());
+	return true;
+}
+
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolBadCarTest, "DreamCity.Editor.Vehicles.ABadCarIsToldWhatIsWrongAndNothingIsMade",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

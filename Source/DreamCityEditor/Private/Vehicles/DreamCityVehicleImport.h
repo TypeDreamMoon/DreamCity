@@ -109,6 +109,10 @@ namespace DreamCity::Vehicles
 		/** Between its front axle and the middle of the others, cm. */
 		double WheelBase() const;
 
+		/** Halfway along its wheelbase, as WheelBase measures it -- a lorry's two axles at the back as one, between them: where
+		 *  its origin is to be, and its mass; X, cm. */
+		double Middle() const;
+
 		/** Its wheels' middles' height, cm. */
 		double AxleHeight() const;
 	};
@@ -162,6 +166,10 @@ namespace DreamCity::Vehicles
 	 * its Class said, whether it is its kind's size, only told (DCV1090).
 	 */
 	void CheckSize(const FShape& Shape, const TOptional<EVehicleClass>& Class, TArray<FDreamCityDiagnostic>& Diagnostics, const UObject* About);
+
+	/** Whether Shape stands as a vehicle is to: the lowest of its wheels, Lowest, at Z = 0, its origin halfway along its
+	 *  wheelbase (FShape::Middle) and between its wheels; DCV1050 where it does not. */
+	void CheckStanding(const FShape& Shape, double Lowest, TArray<FDreamCityDiagnostic>& Diagnostics, const UObject* About);
 
 	/** The kind a name says, Compact, Car, Van, Truck or Bus, its case as it may be; false for none of them. */
 	bool ClassOf(const FString& Name, EVehicleClass& Out);

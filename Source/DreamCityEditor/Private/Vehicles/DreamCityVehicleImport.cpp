@@ -295,6 +295,11 @@ namespace DreamCity::Vehicles
 		return Axles[0] - Rest / (Axles.Num() - 1);
 	}
 
+	double FShape::Middle() const
+	{
+		return Axles.IsEmpty() ? 0.0 : Axles[0] - WheelBase() * 0.5;
+	}
+
 	double FShape::AxleHeight() const
 	{
 		double Sum = 0.0;
@@ -324,6 +329,22 @@ namespace DreamCity::Vehicles
 			}
 		}
 		return false;
+	}
+
+	void CheckStanding(const FShape& Shape, const double Lowest, TArray<FDreamCityDiagnostic>& Diagnostics, const UObject* About)
+	{
+		double Track = 0.0;
+		for (const FWheel& Wheel : Shape.Wheels)
+		{
+			Track += Wheel.Center.Y / Shape.Wheels.Num();
+		}
+		const double Middle = Shape.Middle();
+		if (FMath::Abs(Lowest) > 1.0 || FMath::Abs(Middle) > 2.0 || FMath::Abs(Track) > 2.0)
+		{
+			AddDiagnostic(Diagnostics, Codes::OffGround, EDreamCityDiagnosticSeverity::Warning,
+				FString::Printf(TEXT("its wheels stand at Z = 0, its origin halfway along its wheelbase and between its wheels: lowest at %.1f, wheelbase's middle at X %.1f, wheels' at Y %.1f"),
+					Lowest, Middle, Track), About);
+		}
 	}
 
 	void CheckSize(const FShape& Shape, const TOptional<EVehicleClass>& Class, TArray<FDreamCityDiagnostic>& Diagnostics, const UObject* About)
@@ -728,17 +749,7 @@ namespace DreamCity::Vehicles
 				Lowest = Vertex.Bone == Bones.FindBoneIndex(Wheel.Bone) ? FMath::Min(Lowest, static_cast<double>(Vertex.Position.Z)) : Lowest;
 			}
 		}
-		double Track = 0.0;
-		for (const FWheel& Wheel : Out.Wheels)
-		{
-			Track += Wheel.Center.Y / Out.Wheels.Num();
-		}
-		const double Middle = (Out.Axles[0] + Out.Axles.Last()) * 0.5;
-		if (FMath::Abs(Lowest) > 1.0 || FMath::Abs(Middle) > 2.0 || FMath::Abs(Track) > 2.0)
-		{
-			Warn(Codes::OffGround, FString::Printf(TEXT("its wheels stand at Z = 0, its origin between its axles and its wheels: lowest at %.1f, axles' middle at X %.1f, wheels' at Y %.1f"),
-				Lowest, Middle, Track));
-		}
+		CheckStanding(Out, Lowest, Diagnostics, &Mesh);
 		CheckSize(Out, Class, Diagnostics, &Mesh);
 		return true;
 	}

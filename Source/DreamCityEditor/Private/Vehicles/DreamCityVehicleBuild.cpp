@@ -236,9 +236,9 @@ namespace DreamCity::Vehicles
 		Movement->DifferentialSetup.DifferentialType = Drive == EDrive::Front ? EVehicleDifferential::FrontWheelDrive
 			: Drive == EDrive::Rear ? EVehicleDifferential::RearWheelDrive : EVehicleDifferential::AllWheelDrive;
 		Movement->Mass = Mass;
-		// Its mass low, at its wheels' middles, between its axles.
+		// Its mass low, at its wheels' middles, halfway along its wheelbase.
 		Movement->bEnableCenterOfMassOverride = true;
-		Movement->CenterOfMassOverride = FVector((Shape.Axles[0] + Shape.Axles.Last()) * 0.5, 0.0, Shape.AxleHeight());
+		Movement->CenterOfMassOverride = FVector(Shape.Middle(), 0.0, Shape.AxleHeight());
 		const FVector Size = Shape.Bounds.GetSize();
 		Movement->ChassisWidth = static_cast<float>(Size.Y);
 		Movement->ChassisHeight = static_cast<float>(Size.Z);

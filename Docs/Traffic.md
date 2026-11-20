@@ -420,7 +420,7 @@ masters, unless they have them or instances of them, its other slots keeping the
 | --- | --- |
 | `PA_Veh_<Name>` | the mesh's physics asset, and the vehicle's `Panels` where it has parts. A body for `body` of two boxes -- from its wheels' middles up to its windows' foot, the lowest of its `Glass` on `body`, and from there up; one where it has no glass -- and a box a part, over its vertices; no body for a wheel, which the vehicle's movement turns. Each part is held to the body at its hinge, where its bone is, moving with it: a door turning away from the vehicle about Z as far as 70° -- a side door outward, a back door back -- the hood and the trunk lid upward about Y as far as 60° and 80°, a bumper not at all. None of its bodies collides with another. The body has 85% of its mass, the parts the rest by their boxes' volumes |
 | `CVW_Veh_<Name>_Front`, `_Rear` | a wheel class an axle (`_Axle<n>` past two), its radius and width measured from its wheels' vertices of the `Wheels` slot: the front axle's steering as far as 35°, the others' braked by hand, those `-Drive` says driven |
-| `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
+| `BP_Veh_<Name>` | an `ADreamCityChaosVehicle` on the mesh: its wheels by their bones; `WheelBase` from its front axle to the middle of the others; its mass low, at its wheels' middles, halfway along that; an engine as strong for its mass as one of 500 Nm for 1500 kg, at most 6000 rpm |
 | `SM_Veh_<Name>` | the mesh as it was made, its slots by name and in their order -- its `Glass` the far glass, `M_DreamCityVehicleGlassFar` -- its texture coordinates and colours as they are, cut to `-FarTriangles` -- but its lamps, every triangle of which is kept, so that none is lost far off; an edge between two slots, an open edge and a seam each collapsed only along itself. With `-Nanite`, every triangle kept and drawn by Nanite, its fallback `-FarTriangles` |
 
 Its mass, unless given, is its size's: a vehicle longer than 9 m a bus's, 12000 kg, any other a car's, 1500 kg; so is its
@@ -456,7 +456,7 @@ a 9.1 m truck told nothing, each told against a kind it is not.
 
 | Code | | Code | |
 | --- | --- | --- | --- |
-| DCV1001 | a bone it needs missing: `root` first, `body`, wheels of two axles at least, a left and a right on each | DCV1050 | its wheels not at Z 0, or its origin not between its axles and its wheels (warning) |
+| DCV1001 | a bone it needs missing: `root` first, `body`, wheels of two axles at least, a left and a right on each | DCV1050 | its wheels not at Z 0, or its origin not between its wheels and halfway along its wheelbase -- a lorry's two axles at the back as one (warning) |
 | DCV1002 | a bone turned or scaled | DCV1051 | a material slot the standard does not name (warning) |
 | DCV1003 | its front not along +X, or its left not along -Y, by its wheels | DCV1052 | a lamp's red off its band's middle, or its green or blue not 0 (warning) |
 | DCV1004 | a vertex on more than one bone, or not wholly on one | DCV1053 | not of a road vehicle's size, most likely made in other units (warning) |
