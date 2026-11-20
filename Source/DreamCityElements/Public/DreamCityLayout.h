@@ -13,6 +13,7 @@
 #include "DreamCityLayoutTypes.h"
 #include "DreamCityLot.h"
 #include "DreamCityLots.h"
+#include "DreamCityNamedStreets.h"
 #include "DreamCityPipeline.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityRoadEdits.h"
@@ -253,6 +254,10 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 
 	/** The junctions and road surfaces, when the input asked for them. */
 	FDreamCityStreets Streets;
+
+	/** The streets names belong to, sorted by identity (DreamCityNamedStreets.h; Layout.md, Named streets): made from the
+	 *  network once everything else is laid out, read by nothing in the layout. Not kept in the asset. */
+	TArray<FDreamCityNamedStreet> NamedStreets;
 
 	/** The lanes, the movements through the junctions and the walkways of the streets, when they were shaped. */
 	UPROPERTY()

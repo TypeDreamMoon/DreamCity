@@ -1,0 +1,97 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// Naming the streets changes nothing of the layout: the library's cities and the test town keep every lot, road, node and
+// block identity, hashed in order, as they were measured before named streets were made. A change that means to move lots or
+// roads updates these in the same commit and says why; none updates them to make this pass.
+
+#include "DreamCityLayout.h"
+#include "DreamCityProject.h"
+#include "Fixtures/DreamCityLayoutFixture.h"
+#include "Hash/xxhash.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityNamedStreetGateTests
+{
+	struct FHashes
+	{
+		uint64 Lots = 0;
+		uint64 Roads = 0;
+		uint64 Nodes = 0;
+		uint64 Blocks = 0;
+	};
+
+	template <typename T, typename F>
+	uint64 HashOf(const TArray<T>& Items, F&& IdOf)
+	{
+		FXxHash64Builder Builder;
+		for (const T& Item : Items)
+		{
+			const FString Id = IdOf(Item).ToString();
+			Builder.Update(*Id, Id.Len() * sizeof(TCHAR));
+		}
+		return Builder.Finalize().Hash;
+	}
+
+	FHashes HashesOf(const FDreamCityLayout& Layout)
+	{
+		return { HashOf(Layout.Lots, [](const FDreamCityLot& Lot) { return Lot.Id; }),
+			HashOf(Layout.Network.ParentEdges, [](const FDreamCityParentEdge& Edge) { return Edge.Id; }),
+			HashOf(Layout.Network.Nodes, [](const FDreamCityNode& Node) { return Node.Id; }),
+			HashOf(Layout.Blocks, [](const FDreamCityBlock& Block) { return Block.Id; }) };
+	}
+
+	struct FCase
+	{
+		const TCHAR* Name;
+		/** As v2 (3921ad68) lays it out. */
+		FHashes Was;
+	};
+
+	// Measured before streets were named (lots, roads, nodes, blocks). Island: 315 lots, 48 roads, 90 nodes, 43 blocks; Medieval
+	// 1526, 403, 548, 198; Night 124, 13, 25, 15; Wards 142, 15, 31, 24; the test town 170, 13, 63, 33.
+	const FCase Cases[] = {
+		{ TEXT("@dreamcity/cities/Island"), { 0xb5f8e6c5dc60b93dull, 0x9b6090a78de14b38ull, 0x38ccfdcc9d40843full, 0x59b89ecbd97eecd7ull } },
+		{ TEXT("@dreamcity/cities/Medieval"), { 0x94ab8be5cb2b15eeull, 0x3ff74aa353912943ull, 0xc04f9eb77a678d2full, 0x96a1414292cc2e89ull } },
+		{ TEXT("@dreamcity/cities/Night"), { 0xbe7e62d20f27f477ull, 0x52435be093e5f495ull, 0xd61b59c96958151aull, 0x670e2d5f23d8f6feull } },
+		{ TEXT("@dreamcity/cities/Wards"), { 0x1e575193a32d0380ull, 0x10d0396a1461ef99ull, 0x67d89c94cbd69883ull, 0x1cf0baccacc45365ull } },
+		{ TEXT("MixedInput"), { 0x7cd65efbd82b804aull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull } },
+	};
+}
+
+using namespace DreamCityNamedStreetGateTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNamedStreetGateTest, "DreamCity.NamedStreets.ChainingChangesNoIdentityOfTheLayout",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNamedStreetGateTest::RunTest(const FString& Parameters)
+{
+	for (const FCase& Case : Cases)
+	{
+		FDreamCityLayout Layout;
+		if (FCString::Strcmp(Case.Name, TEXT("MixedInput")) == 0)
+		{
+			Layout = DreamCityTests::RunLayout(*this, DreamCityTests::MixedInput());
+		}
+		else
+		{
+			const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(Case.Name));
+			if (!TestFalse(FString::Printf(TEXT("%s compiles"), Case.Name), City.HasErrors()))
+			{
+				continue;
+			}
+			Layout = DreamCity::Project::BuildCity(City).Layout;
+		}
+		const FHashes Now = HashesOf(Layout);
+		AddInfo(FString::Printf(TEXT("%s: { 0x%016llx, 0x%016llx, 0x%016llx, 0x%016llx } (%d lots, %d roads, %d nodes, %d blocks)"), Case.Name, Now.Lots, Now.Roads,
+			Now.Nodes, Now.Blocks, Layout.Lots.Num(), Layout.Network.ParentEdges.Num(), Layout.Network.Nodes.Num(), Layout.Blocks.Num()));
+		TestEqual(FString::Printf(TEXT("%s keeps every lot"), Case.Name), Now.Lots, Case.Was.Lots);
+		TestEqual(FString::Printf(TEXT("%s keeps every road"), Case.Name), Now.Roads, Case.Was.Roads);
+		TestEqual(FString::Printf(TEXT("%s keeps every node"), Case.Name), Now.Nodes, Case.Was.Nodes);
+		TestEqual(FString::Printf(TEXT("%s keeps every block"), Case.Name), Now.Blocks, Case.Was.Blocks);
+	}
+	return true;
+}
+
+#endif // WITH_DEV_AUTOMATION_TESTS

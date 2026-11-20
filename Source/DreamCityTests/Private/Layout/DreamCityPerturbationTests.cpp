@@ -174,6 +174,33 @@ namespace DreamCityPerturbationTests
 		return Report;
 	}
 
+	/** Whether two layouts name the same streets, each of the same parent edges in the same order (Layout.md, Named streets);
+	 *  where not, the first that differs. */
+	bool SameStreets(const FDreamCityLayout& A, const FDreamCityLayout& B, FString& OutWhy)
+	{
+		if (A.NamedStreets.Num() != B.NamedStreets.Num())
+		{
+			OutWhy = FString::Printf(TEXT("%d streets, then %d"), A.NamedStreets.Num(), B.NamedStreets.Num());
+			return false;
+		}
+		for (int32 Index = 0; Index < A.NamedStreets.Num(); ++Index)
+		{
+			const FDreamCityNamedStreet& Was = A.NamedStreets[Index];
+			const FDreamCityNamedStreet& Now = B.NamedStreets[Index];
+			bool bSame = Was.Id == Now.Id && Was.Parents.Num() == Now.Parents.Num() && Was.Forward == Now.Forward;
+			for (int32 Parent = 0; bSame && Parent < Was.Parents.Num(); ++Parent)
+			{
+				bSame = A.Network.ParentEdges[Was.Parents[Parent]].Id == B.Network.ParentEdges[Now.Parents[Parent]].Id;
+			}
+			if (!bSame)
+			{
+				OutWhy = FString::Printf(TEXT("street %s, then %s"), *Was.Id.ToString(), *Now.Id.ToString());
+				return false;
+			}
+		}
+		return true;
+	}
+
 	FDreamCityLayoutInput Nudged(FDreamCityLayoutInput Input, FNudge Nudge)
 	{
 		for (FDreamCityRoad& Road : Input.Roads)
@@ -276,8 +303,12 @@ bool FDreamCityPerturbedLayoutTest::RunTest(const FString& Parameters)
 		// Way 0 the last bit; the rest a tenth of a millimetre, each their own way.
 		const bool bLastBit = Way == 0;
 		const FString Name = bLastBit ? FString(TEXT("the last bit")) : FString::Printf(TEXT("a tenth of a millimetre, way %d"), Way);
-		const FReport Report = Compare(Layout, RunLayout(*this, Nudged(Input, bLastBit ? LastBit() : By(0.01, Way))));
+		const FDreamCityLayout Again = RunLayout(*this, Nudged(Input, bLastBit ? LastBit() : By(0.01, Way)));
+		const FReport Report = Compare(Layout, Again);
 		AddInfo(FString::Printf(TEXT("%s: %s"), *Name, *Report.Describe()));
+		FString StreetsWhy;
+		const bool bSameStreets = SameStreets(Layout, Again, StreetsWhy);
+		TestTrue(FString::Printf(TEXT("%s: every street keeps its identity and its parent edges (%s)"), *Name, *StreetsWhy), bSameStreets);
 		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 4); ++Block)
 		{
 			AddInfo(Report.Blocks[Block]);
@@ -323,6 +354,9 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 		const FDreamCityBuiltCity Again = DreamCity::Project::BuildCity(Nudged(City, bLastBit ? LastBit() : By(0.01, Way)));
 		const FReport Report = Compare(Built.Layout, Again.Layout);
 		AddInfo(FString::Printf(TEXT("%s: %s"), *Name, *Report.Describe()));
+		FString StreetsWhy;
+		const bool bSameStreets = SameStreets(Built.Layout, Again.Layout, StreetsWhy);
+		TestTrue(FString::Printf(TEXT("%s: every street keeps its identity and its parent edges (%s)"), *Name, *StreetsWhy), bSameStreets);
 		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 4); ++Block)
 		{
 			AddInfo(Report.Blocks[Block]);

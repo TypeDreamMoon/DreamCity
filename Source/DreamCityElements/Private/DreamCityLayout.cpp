@@ -297,6 +297,9 @@ namespace DreamCity
 		Layout.Identities.Append(MoveTemp(Lots.Identities));
 		WriteClearances(Layout.Network, Layout.Lots);
 
+		// The streets names belong to, once everything they could change is laid out: nothing reads them here.
+		Layout.NamedStreets = DreamCity::NamedStreets::Chain(Layout.Network, Input.bRecordRecipes, &Layout.Identities);
+
 		DreamCityIds::FindCollisions(Layout.Identities, Layout.Diagnostics);
 		Layout.Identities.Sort([](const FDreamCityIdentityRecord& A, const FDreamCityIdentityRecord& B)
 		{
