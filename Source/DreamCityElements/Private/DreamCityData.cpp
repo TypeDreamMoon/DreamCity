@@ -1720,8 +1720,12 @@ namespace DreamCityDataVersion
 		 *  texts, the face and ink of a district's signs, a brand's face's file, the boldness of the city's materials of words.
 		 *  Nothing is lacking before it: a city made before it named no font file, SignFont, SignInk or text, and writes as it did. */
 		FileLettering = 47,
+		/** How its pieces are used (UDreamCityData::Interaction, Kits.md, Interaction): every piece whose slot says points,
+		 *  a react, carry or door block, and every point a grammar marked for someone to use, each where the bake laid it; and
+		 *  each cell's own of them. A city made before has none, whatever its kits say. */
+		Interaction = 48,
 
-		Latest = FileLettering,
+		Latest = Interaction,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1870,14 +1874,23 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		}
 		bReadsFields |= !DreamCity::Grammar::FieldsRead(Grammar).IsEmpty();
 	}
-	// A kit that draws trees: their leaves fall from them.
+	// A kit that draws trees: their leaves fall from them. One whose pieces are used, or a grammar marking points that are.
 	bool bTrees = false;
+	bool bUsed = false;
 	for (const FDreamCityKit& Kit : Expansion.Kits)
 	{
 		for (const FDreamCityKitSlot& Slot : Kit.Slots)
 		{
 			bShown |= Slot.Members.ContainsByPredicate([](const FDreamCityKitPackMember& Member) { return Member.Shown != EDreamCityShown::Always; });
 			bTrees |= Slot.Tags.Contains(DreamCity::PointTags::Tree.ToString());
+			bUsed |= !Slot.Interaction.IsEmpty();
+		}
+	}
+	for (const FDreamCityGrammarIR& Grammar : Expansion.Grammars)
+	{
+		for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+		{
+			bUsed |= Rule.Terminal.Kind == EDreamCityTerminalKind::Point && Rule.Terminal.Tags.ContainsByPredicate([](const FName& Tag) { return DreamCity::Interaction::IsKnownKind(Tag); });
 		}
 	}
 	struct FAdded
@@ -1920,6 +1933,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Gutters, !Network.SubEdges.IsEmpty(), TEXT("how far its carriageways are from their kerbs, for fallen leaves to gather along them") },
 		// The kits only its street profiles name are not kept with it: any city they dressed may have trees among their pieces.
 		{ Version::Trees, bTrees || !StreetPieces.IsEmpty(), TEXT("where its trees stand, for their leaves to fall from") },
+		// And benches, bins and lamps that are used.
+		{ Version::Interaction, bUsed || !StreetPieces.IsEmpty(), TEXT("how its pieces are used: where they are sat on and used, what does what when hit, what is carried and opened") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2061,6 +2076,23 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	{
 		Ar << Shown;
 	}
+	return true;
+}
+
+bool FDreamCityInteractionItems::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(DreamCityDataVersion::Guid);
+	if (Ar.IsLoading() && Ar.CustomVer(DreamCityDataVersion::Guid) < DreamCityDataVersion::Interaction)
+	{
+		*this = FDreamCityInteractionItems();
+		return true;
+	}
+	DreamCityDataVersion::SerializeIds(Ar, Pieces);
+	Ar << Locations << Rotations << Scales << Templates << Flags;
+	DreamCityDataVersion::SerializeIds(Ar, Owners);
+	Ar << FirstLinks << LinkCounts;
+	DreamCityDataVersion::SerializeIds(Ar, Links);
+	Ar << CellSize << Cells << CellStarts << Reach;
 	return true;
 }
 

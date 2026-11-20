@@ -11,6 +11,7 @@
 #include "DreamCityEnvironment.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityGroundLeaves.h"
+#include "DreamCityInteraction.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
 #include "DreamCityNightLight.h"
@@ -791,6 +792,12 @@ public:
 	 *  front, on its lot -- that the night lights (UDreamCityNightComponent), and a screen's face. */
 	UPROPERTY()
 	TArray<FDreamCityPoint> Points;
+
+	/** How its pieces are used (Kits.md, Interaction; DreamCityInteraction.h): every piece whose slot says how, and every point
+	 *  a grammar marked for someone to use -- a seat, a lean, a lie, a use, a stand, which are kept here and not in Points --
+	 *  each where the bake laid it, by cell. Empty for a city made before data version 48. */
+	UPROPERTY()
+	FDreamCityInteractionData Interaction;
 
 	/** The lots let go of, apart from the rest: never in Surfaces or Instances. */
 	UPROPERTY()
