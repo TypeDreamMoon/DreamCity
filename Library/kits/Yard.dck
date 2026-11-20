@@ -16,7 +16,9 @@ kit "@dreamcity/kits/Yard"
               point Lie  { At = (38cm, 90cm, 46cm); Facing = Y; Length = 170cm; Enter = X; Blocks = Seat; }
               react { Knock = Tip; Mass = 45kg; Speed = 25km/h; } }
     Bin       { Mesh = "/DreamCity/Kits/Street/SM_Bin";   Size = (50cm, 50cm, 90cm);    Pivot = (25cm, 25cm, 0);   Up = Y; Materials = ("", Paint);
-              point Use { At = (-20cm, 25cm, 0); Facing = X; Touch = (25cm, 25cm, 90cm); Tags = "bin"; Anim = Drop; }
+              // Used from before it, off the wall it stands by: a side yard's bins stand against the house, the yard open in
+              // front of them, along the wall a fence or a hedge (Yards.dcg).
+              point Use { At = (25cm, -20cm, 0); Facing = Y; Touch = (25cm, 25cm, 90cm); Tags = "bin"; Anim = Drop; }
               react { Knock = Fly; Kick = Tip; Mass = 12kg; Speed = 1.5m/s; } }
 
     // Along a line: X along it, Y up, Z across.
