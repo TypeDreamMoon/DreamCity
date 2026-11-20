@@ -69,6 +69,40 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	EDreamCityShown Shown = EDreamCityShown::Always;
 };
 
+/** One piece of a cell that is used (UDreamCityData::Interaction): its identity, and where the cell draws it -- an instanced
+ *  mesh among its Pieces, or among its StreetPieces where bStreet, and which of that mesh's instances. Its item is found by its
+ *  identity, in the cell of the city's items it stands in. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityCellItem
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FDreamCityId Piece;
+
+	UPROPERTY()
+	bool bStreet = false;
+
+	UPROPERTY()
+	int32 Group = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Instance = INDEX_NONE;
+
+	bool operator==(const FDreamCityCellItem& Other) const
+	{
+		return Piece == Other.Piece && bStreet == Other.bStreet && Group == Other.Group && Instance == Other.Instance;
+	}
+};
+
+namespace DreamCity::Interaction
+{
+	/** The pieces of a cell's -- Pieces, then StreetPieces, each in the order it keeps them -- that are items of ItemOf
+	 *  (DreamCity::Interaction::ItemsByPiece), each with where the cell draws it. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityCellItem> CellItems(const TMap<FDreamCityId, int32>& ItemOf, TConstArrayView<FDreamCityCellPieces> Pieces,
+		TConstArrayView<FDreamCityCellPieces> StreetPieces);
+}
+
 /**
  * One cell of a baked city: its streets, ground and the grammars' polygons as a static mesh of their own, its kit
  * pieces as an instanced mesh per mesh, the lots' and what the street profiles placed apart. Everything is saved with
@@ -110,6 +144,12 @@ public:
 	 *  edit is looked for in them: a bake sets them again as the profiles place them. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<FDreamCityCellPieces> StreetPieces;
+
+	/** Its pieces that are used -- sat on, knocked over, opened -- and where it draws each (DreamCity::Interaction::CellItems):
+	 *  what finds a piece's instance from its item without a look through every instance of the cell. None in a cell baked
+	 *  before data version 48. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TArray<FDreamCityCellItem> Items;
 
 #if WITH_EDITORONLY_DATA
 	/** A fingerprint of what its surfaces' mesh was last baked from, and where: a bake that would write the same mesh

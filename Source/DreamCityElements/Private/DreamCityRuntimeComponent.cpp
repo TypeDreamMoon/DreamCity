@@ -156,6 +156,7 @@ bool UDreamCityRuntimeComponent::Prepare()
 	PreparedExpansion = Data->GetExpansionToGrow();
 	Prepared->Surfaces = Data->Surfaces;
 	Prepared->StreetPieces = Data->StreetPieces;
+	PreparedItems = DreamCity::Interaction::ItemsByPiece(Data->Interaction);
 	Prepared->MadePieces = Data->MadePieces;
 	Prepared->FarCells = Data->FarCells;
 	Prepared->FarCellSize = Data->FarCellSize;
@@ -717,6 +718,11 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Pieces.Lights = Group.Lights;
 		Pieces.Baked = Group.Transforms;
 	}
+	// A cell of no lots is grown once its streets are: it keeps where it draws each of its pieces that is used.
+	if (Cell.IsGrown())
+	{
+		Cell.Items = DreamCity::Interaction::CellItems(PreparedItems, Cell.Pieces, Cell.StreetPieces);
+	}
 	return true;
 }
 
@@ -836,6 +842,11 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 			AddSurfaces(Cell.Surfaces, *this, DreamCityDrawing::MeshOf(Batch.Value->Surfaces), Sections);
 		}
 		Lap(Phases.Surfaces);
+		// Grown, it keeps where it draws each of its pieces that is used, as a baked cell does.
+		if (Cell.IsGrown())
+		{
+			Cell.Items = DreamCity::Interaction::CellItems(PreparedItems, Cell.Pieces, Cell.StreetPieces);
+		}
 	}
 }
 

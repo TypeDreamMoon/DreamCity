@@ -715,6 +715,8 @@ namespace DreamCityEditor
 		}
 
 		const TArray<FDreamCityCell> Cells = Data.SplitIntoCells(Options.CellSize);
+		// Which pieces are used, for each cell to keep where it draws its own.
+		const TMap<FDreamCityId, int32> ItemOf = DreamCity::Interaction::ItemsByPiece(Data.Interaction);
 		for (const FDreamCityCell& Cell : Cells)
 		{
 			const FVector Origin((Cell.Cell.X + 0.5) * Options.CellSize, (Cell.Cell.Y + 0.5) * Options.CellSize, 0.0);
@@ -736,7 +738,9 @@ namespace DreamCityEditor
 				bSurfaces = HasSurfaces(*Actor, MeshPath, Fingerprint, Cell.Surfaces.IsEmpty());
 				bPieces = Result.HandEdits == 0 && HasPieces(Actor->Pieces, Cell.Instances);
 				bStreetPieces = Result.HandEdits == 0 && HasPieces(Actor->StreetPieces, Cell.StreetPieces);
-				if (bSurfaces && bPieces && bStreetPieces && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
+				// Its pieces as they were may be used otherwise now: a kit says more or less of them.
+				const bool bItems = bPieces && bStreetPieces && Actor->Items == DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
+				if (bSurfaces && bPieces && bStreetPieces && bItems && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
 					&& Actor->GetFolderPath() == Folder && Actor->GetHLODLayer() == Options.HLODLayer
 					&& Actor->bEnableAutoLODGeneration == (Options.HLODLayer != nullptr))
 				{
@@ -772,6 +776,7 @@ namespace DreamCityEditor
 			{
 				SetPieces(*Actor, Actor->StreetPieces, Cell.StreetPieces);
 			}
+			Actor->Items = DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 			Actor->MarkPackageDirty();
 			++Result.Cells;
 		}

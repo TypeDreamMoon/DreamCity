@@ -3,6 +3,7 @@
 #include "DreamCityInteraction.h"
 
 #include "Algo/BinarySearch.h"
+#include "DreamCityCellActor.h"
 #include "DreamCityData.h"
 
 namespace DreamCityInteractionPrivate
@@ -324,6 +325,36 @@ namespace DreamCity::Interaction
 			}
 		}
 		return ItemOf;
+	}
+
+	TArray<FDreamCityCellItem> CellItems(const TMap<FDreamCityId, int32>& ItemOf, const TConstArrayView<FDreamCityCellPieces> Pieces,
+		const TConstArrayView<FDreamCityCellPieces> StreetPieces)
+	{
+		TArray<FDreamCityCellItem> Out;
+		if (ItemOf.IsEmpty())
+		{
+			return Out;
+		}
+		for (const bool bStreet : { false, true })
+		{
+			const TConstArrayView<FDreamCityCellPieces> Groups = bStreet ? StreetPieces : Pieces;
+			for (int32 Group = 0; Group < Groups.Num(); ++Group)
+			{
+				const TArray<FDreamCityId>& Instances = Groups[Group].Instances;
+				for (int32 Instance = 0; Instance < Instances.Num(); ++Instance)
+				{
+					if (ItemOf.Contains(Instances[Instance]))
+					{
+						FDreamCityCellItem& Used = Out.AddDefaulted_GetRef();
+						Used.Piece = Instances[Instance];
+						Used.bStreet = bStreet;
+						Used.Group = Group;
+						Used.Instance = Instance;
+					}
+				}
+			}
+		}
+		return Out;
 	}
 
 	void SortIntoCells(FDreamCityInteractionItems& Items)

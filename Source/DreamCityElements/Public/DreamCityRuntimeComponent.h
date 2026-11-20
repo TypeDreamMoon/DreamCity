@@ -36,6 +36,11 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 	UPROPERTY()
 	TArray<FDreamCityCellPieces> StreetPieces;
 
+	/** Its pieces that are used, and where it draws each, as a baked cell keeps them (ADreamCityCellActor::Items): once it is
+	 *  grown. */
+	UPROPERTY()
+	TArray<FDreamCityCellItem> Items;
+
 	/** Its streets and ground once drawn, then a mesh for each update's worth of its lots' polygons; the decals of each --
 	 *  the streets' paint -- a mesh of their own, drawn as decals are. */
 	UPROPERTY()
@@ -286,6 +291,9 @@ private:
 	/** What Prepared's lots grow with: the source's expansion at PreparedRevision, shared with whatever else grows
 	 *  from that revision. Prepared keeps none of its own. */
 	TSharedPtr<const struct FDreamCityExpansion> PreparedExpansion;
+
+	/** Prepared's source's items by their pieces' identities, for each cell grown to keep where it draws its own. */
+	TMap<FDreamCityId, int32> PreparedItems;
 
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UStaticMesh>> Meshes;
