@@ -183,6 +183,13 @@ bool FDreamCityIdStringTest::RunTest(const FString& Parameters)
 		FDreamCityId Back;
 		TestTrue(FString::Printf(TEXT("%s reads back"), *Written.ToString()), FDreamCityId::Parse(Written.ToString(), Back) && Back == Written);
 	}
+
+	// A street, written with its byte: 21, whatever is merged before it.
+	TestEqual(TEXT("a street's kind is byte 21"), static_cast<int32>(EDreamCityIdKind::Street), 21);
+	const FDreamCityId Street(EDreamCityIdKind::Street, 0x0123456789abcdefull);
+	TestEqual(TEXT("a street is written as one"), Street.ToString(), FString(TEXT("DC:street:0123456789abcdef")));
+	FDreamCityId StreetBack;
+	TestTrue(TEXT("and reads back"), FDreamCityId::Parse(Street.ToString(), StreetBack) && StreetBack == Street);
 	return true;
 }
 

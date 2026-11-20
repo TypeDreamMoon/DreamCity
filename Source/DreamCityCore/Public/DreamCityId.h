@@ -41,6 +41,10 @@ enum class EDreamCityIdKind : uint8
 	// Kept for the transit: a rail line, made from its source, and a station on one, from its name.
 	Rail,
 	Station,
+
+	// Each written with its byte from here on, so that kinds added on branches merged in any order keep theirs: a street, the
+	// parent edges a name runs along, made from the one it is known by (DreamCityNamedStreets.h). 22 is taken and not used.
+	Street = 21,
 };
 
 /**
