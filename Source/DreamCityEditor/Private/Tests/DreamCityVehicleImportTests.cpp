@@ -7,7 +7,8 @@
 // them; a far mesh of its slots, cut to as few triangles as asked but every lamp; the car driven along a way and wrecked into
 // a wall, coming apart, its front bumper and its hood loose; every body and joint of its physics asset as recorded. The test
 // van the same script makes: its doors at its back, hinged at their outer edges, opening back and coming loose when it backs
-// into a wall, its front held. And a car made wrongly on purpose, told each thing wrong, nothing made of it.
+// into a wall, its front held. And a car made wrongly on purpose, told each thing wrong, nothing made of it; and the size
+// checks on shapes made for them, which tell a wrong unit and leave a vehicle's kind to its design.
 
 #include "ChaosVehicleWheel.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -127,6 +128,35 @@ namespace DreamCityVehicleImportTests
 	bool Near(const FBox& Box, const FVector& Min, const FVector& Max)
 	{
 		return Box.Min.Equals(Min, 0.6) && Box.Max.Equals(Max, 0.6);
+	}
+
+	/** A shape for the size checks alone, cm: on the ground, Length by Width by Height, two axles Span apart of wheels Radius in radius. */
+	FShape ShapeOf(const double Length, const double Width, const double Height, const double Radius, const double Span)
+	{
+		FShape Shape;
+		Shape.Name = TEXT("Sized");
+		Shape.Bounds = FBox(FVector(-Length * 0.5, -Width * 0.5, 0.0), FVector(Length * 0.5, Width * 0.5, Height));
+		Shape.Axles = { Span * 0.5, -Span * 0.5 };
+		const TCHAR* const Bones[] = { TEXT("wheel_fl"), TEXT("wheel_fr"), TEXT("wheel_rl"), TEXT("wheel_rr") };
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			FWheel& Wheel = Shape.Wheels.AddDefaulted_GetRef();
+			Wheel.Bone = Bones[Index];
+			Wheel.Axle = Index / 2;
+			Wheel.bLeft = Index % 2 == 0;
+			Wheel.Radius = Radius;
+			Wheel.Width = Radius * 0.6;
+			Wheel.Center = FVector(Shape.Axles[Wheel.Axle], (Wheel.bLeft ? -0.4 : 0.4) * Width, Radius);
+		}
+		return Shape;
+	}
+
+	/** What the size checks say of Shape, of Class if set. */
+	TArray<FDreamCityDiagnostic> SizeSaid(const FShape& Shape, const TOptional<EVehicleClass>& Class = {})
+	{
+		TArray<FDreamCityDiagnostic> Diagnostics;
+		CheckSize(Shape, Class, Diagnostics, nullptr);
+		return Diagnostics;
 	}
 
 	/** Whether a joint's part is loose, its joint broken; false for a part it has no joint of. */
@@ -672,6 +702,52 @@ bool FDreamCityVehicleToolVanTest::RunTest(const FString& Parameters)
 		IsLoose(*Body, TEXT("door_br")) ? TEXT("loose") : TEXT("held")), IsLoose(*Body, TEXT("door_bl")) || IsLoose(*Body, TEXT("door_br")));
 	TestFalse(TEXT("its front bumper held"), IsLoose(*Body, TEXT("bumper_f")));
 	TestFalse(TEXT("its cab's doors held"), IsLoose(*Body, TEXT("door_fl")) || IsLoose(*Body, TEXT("door_fr")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolSizeTest, "DreamCity.Editor.Vehicles.ASizeIsCheckedForWhatAWrongUnitDoesNotForAKind",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityVehicleToolSizeTest::RunTest(const FString& Parameters)
+{
+	using Severity = EDreamCityDiagnosticSeverity;
+	// Road vehicles of every kind and size, told nothing: a 3 m kei car, a family car, a 9.1 m truck, a 12 m bus.
+	const FShape Kei = ShapeOf(300.0, 148.0, 160.0, 27.0, 200.0);
+	const FShape Family = ShapeOf(430.0, 180.0, 185.0, 34.0, 290.0);
+	const FShape Truck = ShapeOf(910.0, 250.0, 320.0, 50.0, 550.0);
+	const FShape Bus = ShapeOf(1200.0, 255.0, 320.0, 50.0, 600.0);
+	for (const TPair<const TCHAR*, const FShape*>& Each : { TPair<const TCHAR*, const FShape*>(TEXT("a 3 m kei car"), &Kei), TPair<const TCHAR*, const FShape*>(TEXT("a family car"), &Family),
+		TPair<const TCHAR*, const FShape*>(TEXT("a 9.1 m truck"), &Truck), TPair<const TCHAR*, const FShape*>(TEXT("a 12 m bus"), &Bus) })
+	{
+		TestTrue(FString::Printf(TEXT("%s told nothing: said%s"), Each.Key, *Said(SizeSaid(*Each.Value))), SizeSaid(*Each.Value).IsEmpty());
+	}
+
+	// The family car made in metres, a hundred times too small, and in inches: told its units are most likely wrong, and what
+	// it would be in the units it was made in; made in metres, its wheels too small as well.
+	const TArray<FDreamCityDiagnostic> Metres = SizeSaid(ShapeOf(4.3, 1.8, 1.85, 0.34, 2.9));
+	TestTrue(FString::Printf(TEXT("made in metres, told so, 430 long so: said%s"), *Said(Metres)), Has(Metres, Codes::OddSize, Severity::Warning, TEXT("made in metres, it would be 430 long, 180 wide and 185 high")));
+	TestTrue(TEXT("and its wheels too small"), Has(Metres, Codes::OddWheel, Severity::Warning, TEXT("wheel_fl 0.3")));
+	TestFalse(TEXT("but not its axles' span, which no unit changes"), Has(Metres, Codes::OddWheelBase, Severity::Warning));
+	const TArray<FDreamCityDiagnostic> Inches = SizeSaid(ShapeOf(430.0 / 2.54, 180.0 / 2.54, 185.0 / 2.54, 34.0 / 2.54, 290.0 / 2.54));
+	TestTrue(FString::Printf(TEXT("made in inches, told so: said%s"), *Said(Inches)), Has(Inches, Codes::OddSize, Severity::Warning, TEXT("made in inches, it would be 430 long")));
+
+	// Its wheels or its axles' span out of a road vehicle's, whatever its size.
+	TestTrue(TEXT("wheels 80 cm in radius told"), Has(SizeSaid(ShapeOf(430.0, 180.0, 185.0, 80.0, 290.0)), Codes::OddWheel, Severity::Warning, TEXT("wheel_rr 80.0")));
+	TestTrue(TEXT("its axles 1 m apart on a car 4.3 m long told"), Has(SizeSaid(ShapeOf(430.0, 180.0, 185.0, 34.0, 100.0)), Codes::OddWheelBase, Severity::Warning, TEXT("0.23 of it")));
+
+	// Said to be of a kind: of its kind's size, told nothing; of another's, only told -- no warning.
+	TestTrue(TEXT("the family car as a Car told nothing"), SizeSaid(Family, EVehicleClass::Car).IsEmpty());
+	TestTrue(TEXT("the kei car as a Compact told nothing"), SizeSaid(Kei, EVehicleClass::Compact).IsEmpty());
+	TestTrue(TEXT("the truck as a Truck told nothing"), SizeSaid(Truck, EVehicleClass::Truck).IsEmpty());
+	const TArray<FDreamCityDiagnostic> TruckAsCar = SizeSaid(Truck, EVehicleClass::Car);
+	TestTrue(FString::Printf(TEXT("the truck as a Car only told it is not a car's size: said%s"), *Said(TruckAsCar)), TruckAsCar.Num() == 1
+		&& Has(TruckAsCar, Codes::NotItsClass, Severity::Info, TEXT("where a Car is 400 to 520 long")));
+	TestTrue(TEXT("the kei car as a Bus only told"), SizeSaid(Kei, EVehicleClass::Bus).Num() == 1 && Has(SizeSaid(Kei, EVehicleClass::Bus), Codes::NotItsClass, Severity::Info));
+
+	// A kind by its name, its case as it may be.
+	EVehicleClass Kind = EVehicleClass::Car;
+	TestTrue(TEXT("van a Van"), ClassOf(TEXT("van"), Kind) && Kind == EVehicleClass::Van);
+	TestFalse(TEXT("Lorry no kind"), ClassOf(TEXT("Lorry"), Kind));
 	return true;
 }
 

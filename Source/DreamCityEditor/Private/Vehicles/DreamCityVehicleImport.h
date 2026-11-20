@@ -28,6 +28,16 @@ namespace DreamCity::Vehicles
 		All,
 	};
 
+	/** What kind of road vehicle it is, for its size to be checked against its kind's as well as a road vehicle's. */
+	enum class EVehicleClass : uint8
+	{
+		Compact,
+		Car,
+		Van,
+		Truck,
+		Bus,
+	};
+
 	/** Longer than this, a vehicle is of a bus's size: its mass and its role a bus's unless said. */
 	inline constexpr double BusLength = 900.0;
 
@@ -46,6 +56,9 @@ namespace DreamCity::Vehicles
 
 		/** Its role among the traffic's kinds; unset, its size's: a bus's longer than BusLength, else a car's. */
 		TOptional<EDreamCityVehicleRole> Role;
+
+		/** Its kind, if said: its size checked against its kind's too, out of it only told (CheckSize). */
+		TOptional<EVehicleClass> Class;
 
 		/** Whether what is made, and the mesh given its physics asset and its masters, are saved. */
 		bool bSave = true;
@@ -116,7 +129,7 @@ namespace DreamCity::Vehicles
 		TArray<FString> Lines;
 	};
 
-	/** The DCV codes (Traffic.md, From a vehicle's mesh, Codes): errors from 1001, warnings from 1050. */
+	/** The DCV codes (Traffic.md, From a vehicle's mesh, Codes): errors from 1001, warnings from 1050, what is only told from 1090. */
 	namespace Codes
 	{
 		inline const TCHAR* const MissingBone = TEXT("DCV1001");
@@ -132,10 +145,26 @@ namespace DreamCity::Vehicles
 		inline const TCHAR* const PartTouchesBody = TEXT("DCV1054");
 		inline const TCHAR* const UnknownBone = TEXT("DCV1055");
 		inline const TCHAR* const FarOverBudget = TEXT("DCV1056");
+		inline const TCHAR* const OddWheel = TEXT("DCV1057");
+		inline const TCHAR* const OddWheelBase = TEXT("DCV1058");
+		inline const TCHAR* const NotItsClass = TEXT("DCV1090");
 	}
 
-	/** Reads Mesh and checks it is made as the standard says; false where a check it cannot do without failed. */
-	bool Read(const USkeletalMesh& Mesh, FShape& Out, TArray<FDreamCityDiagnostic>& Diagnostics);
+	/**
+	 * Reads Mesh and checks it is made as the standard says, its size against Class's too if said; false where a check it
+	 * cannot do without failed.
+	 */
+	bool Read(const USkeletalMesh& Mesh, FShape& Out, TArray<FDreamCityDiagnostic>& Diagnostics, const TOptional<EVehicleClass>& Class = {});
+
+	/**
+	 * Whether a vehicle so shaped is a road vehicle's size, centimetres -- out of it, most likely made in other units, which
+	 * it says (DCV1053); whether its wheels and its axles' span are a road vehicle's, whatever its kind (DCV1057, DCV1058); and,
+	 * its Class said, whether it is its kind's size, only told (DCV1090).
+	 */
+	void CheckSize(const FShape& Shape, const TOptional<EVehicleClass>& Class, TArray<FDreamCityDiagnostic>& Diagnostics, const UObject* About);
+
+	/** The kind a name says, Compact, Car, Van, Truck or Bus, its case as it may be; false for none of them. */
+	bool ClassOf(const FString& Name, EVehicleClass& Out);
 
 	/** An FBX imported into Folder as the project imports one, but for a physics asset of its own: its skeletal mesh, or none. */
 	USkeletalMesh* Import(const FString& Fbx, const FString& Folder, TArray<UObject*>& Imported, TArray<FDreamCityDiagnostic>& Diagnostics);

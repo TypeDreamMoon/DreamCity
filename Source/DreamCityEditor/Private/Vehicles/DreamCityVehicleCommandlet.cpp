@@ -39,6 +39,17 @@ int32 UDreamCityVehicleCommandlet::Main(const FString& Params)
 	{
 		Options.Role = Role == TEXT("Bus") ? EDreamCityVehicleRole::Bus : Role == TEXT("Tram") ? EDreamCityVehicleRole::Tram : EDreamCityVehicleRole::Car;
 	}
+	FString Class;
+	if (FParse::Value(*Params, TEXT("Class="), Class))
+	{
+		EVehicleClass Kind = EVehicleClass::Car;
+		if (!ClassOf(Class, Kind))
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("DreamCityVehicle: -Class=%s is none of Compact, Car, Van, Truck and Bus"), *Class);
+			return 1;
+		}
+		Options.Class = Kind;
+	}
 	if (Fbx.IsEmpty() == MeshPath.IsEmpty() || (!Fbx.IsEmpty() && Folder.IsEmpty() && !bCheck))
 	{
 		UE_LOG(LogDreamCity, Error, TEXT("DreamCityVehicle: -Fbx=<file> -Folder=/Game/<folder>, or -Mesh=<skeletal mesh>"));
@@ -69,7 +80,7 @@ int32 UDreamCityVehicleCommandlet::Main(const FString& Params)
 	if (Mesh && bCheck)
 	{
 		FShape Shape;
-		bMade = Read(*Mesh, Shape, Diagnostics);
+		bMade = Read(*Mesh, Shape, Diagnostics, Options.Class);
 	}
 	else if (Mesh)
 	{
@@ -81,9 +92,13 @@ int32 UDreamCityVehicleCommandlet::Main(const FString& Params)
 		{
 			UE_LOG(LogDreamCity, Error, TEXT("%s"), *Diagnostic.ToString());
 		}
-		else
+		else if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Warning)
 		{
 			UE_LOG(LogDreamCity, Warning, TEXT("%s"), *Diagnostic.ToString());
+		}
+		else
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("%s"), *Diagnostic.ToString());
 		}
 	}
 	for (const FString& Line : Made.Lines)

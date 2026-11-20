@@ -382,6 +382,7 @@ What the traffic needs of a vehicle made so, the `DreamCityVehicle` commandlet m
 ```text
 UnrealEditor-Cmd <project> -run=DreamCityVehicle (-Fbx=<file> -Folder=/Game/<folder> | -Mesh=/Game/<folder>/SK_Veh_<Name>)
     [-Check] [-Mass=<kg>] [-FarTriangles=4000] [-Drive=Rear|Front|All] [-Nanite] [-Role=Car|Bus|Tram]
+    [-Class=Compact|Car|Van|Truck|Bus]
 ```
 
 `-Fbx` imports the file into `-Folder` as the project imports an FBX, but for the physics asset an import makes: the tool
@@ -402,12 +403,27 @@ the far mesh, its `Actor` the Blueprint, its `Role` where it is not a car's -- n
 the far mesh reads the look, and `Auto` gives it. It changes no level and no traffic. Run again,
 it makes the same assets over. `-Check` checks alone, and writes nothing.
 
+Its size is checked for what a mistaken unit or scale does, not for what kind of vehicle it is, which is the design's to
+say: a road vehicle is 250 to 1300 cm long, 120 to 260 wide and 100 to 420 high, and one out of that is most likely made in
+other units -- the warning says which would make it one, and its size so (made in metres, 100 times as large; in inches,
+2.54 times); whatever its kind, its wheels are 20 to 70 cm in radius and its axles span 0.45 to 0.80 of its length. With
+`-Class`, its size is checked against its kind's as well, and only told where it is out of it:
+
+| Class | Long | Wide | High |
+| --- | --- | --- | --- |
+| `Compact` | 250–420 | 140–180 | 130–190 |
+| `Car` | 400–520 | 165–200 | 130–200 |
+| `Van` | 420–650 | 170–210 | 180–290 |
+| `Truck` | 500–1200 | 190–255 | 220–400 |
+| `Bus` | 900–1300 | 230–260 | 280–420 |
+
 `DreamCity.Editor.Vehicles.*` makes the test car so: its physics asset as the test car's script shapes it, each part held at
 its hinge; its wheels as large as the script makes them and its Blueprint on them; its far mesh whole and cut to fewer
 triangles than it has, its slots and every lamp kept; the Blueprint driven along a way by the traffic's driver and wrecked
 into a wall, coming apart; every body and joint of its physics asset as recorded. The test van so: its doors at its back
 opening back from it, backed into a wall, a door at its back loose and its front held. And the car made wrongly, told what
-is wrong, nothing made of it.
+is wrong, nothing made of it; and the size checks, on shapes made for them: a car made in metres told so, a 3 m kei car and
+a 9.1 m truck told nothing, each told against a kind it is not.
 
 ### Codes
 
@@ -416,10 +432,13 @@ is wrong, nothing made of it.
 | DCV1001 | a bone it needs missing: `root` first, `body`, wheels of two axles at least, a left and a right on each | DCV1050 | its wheels not at Z 0, or its origin not between its axles and its wheels (warning) |
 | DCV1002 | a bone turned or scaled | DCV1051 | a material slot the standard does not name (warning) |
 | DCV1003 | its front not along +X, or its left not along -Y, by its wheels | DCV1052 | a lamp's red off its band's middle, or its green or blue not 0 (warning) |
-| DCV1004 | a vertex on more than one bone, or not wholly on one | DCV1053 | not of a car's or a bus's size (warning) |
+| DCV1004 | a vertex on more than one bone, or not wholly on one | DCV1053 | not of a road vehicle's size, most likely made in other units (warning) |
 | DCV1005 | the file not one skeletal mesh | DCV1054 | a part sharing a place with the body (warning) |
 | DCV1006 | a wheel with no vertices to measure it by | DCV1055 | a bone the standard does not name (warning) |
 | | | DCV1056 | the far mesh more triangles than asked: its lamps alone more, or no further cut (warning) |
+| | | DCV1057 | a wheel not of a road vehicle's radius, 20 to 70 cm (warning) |
+| | | DCV1058 | its axles' span not 0.45 to 0.80 of its length (warning) |
+| | | DCV1090 | not of the size of the kind `-Class` says (told only) |
 
 ## The lamps
 

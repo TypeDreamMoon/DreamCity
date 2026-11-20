@@ -195,6 +195,72 @@ namespace DreamCityVehicleImportPrivate
 			Mesh.MarkPackageDirty();
 		}
 	}
+
+	/** Low and high, inclusive. */
+	struct FBand
+	{
+		double Low;
+		double High;
+
+		bool Holds(const double Value) const
+		{
+			return Value >= Low && Value <= High;
+		}
+	};
+
+	/**
+	 * A road vehicle's size, cm, whatever its kind -- from a kei car to a twelve-metre bus or a truck -- for what is far out of
+	 * it: made in other units, a hundred times too small or 2.54 times, or its scale set wrongly.
+	 */
+	constexpr FBand RoadLength = { 250.0, 1300.0 };
+	constexpr FBand RoadWidth = { 120.0, 260.0 };
+	constexpr FBand RoadHeight = { 100.0, 420.0 };
+	/** A road vehicle's wheels' radius, cm, and the span of its axles against its length, whatever its kind. */
+	constexpr FBand RoadWheelRadius = { 20.0, 70.0 };
+	constexpr FBand RoadSpanOfLength = { 0.45, 0.80 };
+
+	/** Each kind's size, cm, by EVehicleClass. */
+	struct FClassSize
+	{
+		const TCHAR* Name;
+		FBand Length;
+		FBand Width;
+		FBand Height;
+	};
+	constexpr FClassSize ClassSizes[] = {
+		{ TEXT("Compact"), { 250.0, 420.0 }, { 140.0, 180.0 }, { 130.0, 190.0 } },
+		{ TEXT("Car"), { 400.0, 520.0 }, { 165.0, 200.0 }, { 130.0, 200.0 } },
+		{ TEXT("Van"), { 420.0, 650.0 }, { 170.0, 210.0 }, { 180.0, 290.0 } },
+		{ TEXT("Truck"), { 500.0, 1200.0 }, { 190.0, 255.0 }, { 220.0, 400.0 } },
+		{ TEXT("Bus"), { 900.0, 1300.0 }, { 230.0, 260.0 }, { 280.0, 420.0 } },
+	};
+
+	FString BandText(const FBand& Range)
+	{
+		return FString::Printf(TEXT("%.0f to %.0f"), Range.Low, Range.High);
+	}
+
+	/** The units a vehicle of Size, out of a road vehicle's, was most likely made in: each by which it would be one, and its size so. */
+	FString LikelyUnits(const FVector& Size)
+	{
+		struct FUnit
+		{
+			const TCHAR* Said;
+			double Times;
+		};
+		static const FUnit Units[] = { { TEXT("made in metres"), 100.0 }, { TEXT("made in inches"), 2.54 }, { TEXT("made in decimetres"), 10.0 },
+			{ TEXT("made in millimetres"), 0.1 }, { TEXT("its scale a hundred times too large"), 0.01 } };
+		TArray<FString> Each;
+		for (const FUnit& Unit : Units)
+		{
+			const FVector Would = Size * Unit.Times;
+			if (RoadLength.Holds(Would.X) && RoadWidth.Holds(Would.Y) && RoadHeight.Holds(Would.Z))
+			{
+				Each.Add(FString::Printf(TEXT("%s, it would be %.0f long, %.0f wide and %.0f high"), Unit.Said, Would.X, Would.Y, Would.Z));
+			}
+		}
+		return Each.Num() ? TEXT("most likely its units are wrong -- ") + FString::Join(Each, TEXT("; or ")) : FString(TEXT("most likely its units or its scale are wrong"));
+	}
 }
 
 namespace DreamCity::Vehicles
@@ -242,7 +308,61 @@ namespace DreamCity::Vehicles
 		return Package;
 	}
 
-	bool Read(const USkeletalMesh& Mesh, FShape& Out, TArray<FDreamCityDiagnostic>& Diagnostics)
+	bool ClassOf(const FString& Name, EVehicleClass& Out)
+	{
+		for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(ClassSizes)); ++Index)
+		{
+			if (Name.Equals(ClassSizes[Index].Name, ESearchCase::IgnoreCase))
+			{
+				Out = static_cast<EVehicleClass>(Index);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void CheckSize(const FShape& Shape, const TOptional<EVehicleClass>& Class, TArray<FDreamCityDiagnostic>& Diagnostics, const UObject* About)
+	{
+		// A road vehicle's size, whatever its kind: out of it, its units are most likely wrong.
+		const FVector Size = Shape.Bounds.IsValid ? Shape.Bounds.GetSize() : FVector::ZeroVector;
+		if (!RoadLength.Holds(Size.X) || !RoadWidth.Holds(Size.Y) || !RoadHeight.Holds(Size.Z))
+		{
+			AddDiagnostic(Diagnostics, Codes::OddSize, EDreamCityDiagnosticSeverity::Warning, FString::Printf(TEXT("%.1f long, %.1f wide and %.1f high, where a road vehicle is %s long, %s wide and %s high, in centimetres: %s"),
+				Size.X, Size.Y, Size.Z, *BandText(RoadLength), *BandText(RoadWidth), *BandText(RoadHeight), *LikelyUnits(Size)), About);
+		}
+		// Its wheels and the span of its axles a road vehicle's, whatever its kind: what a mistaken scale or shape puts out.
+		TArray<FString> OddWheels;
+		for (const FWheel& Wheel : Shape.Wheels)
+		{
+			if (!RoadWheelRadius.Holds(Wheel.Radius))
+			{
+				OddWheels.Add(FString::Printf(TEXT("%s %.1f"), *Wheel.Bone.ToString(), Wheel.Radius));
+			}
+		}
+		if (OddWheels.Num())
+		{
+			AddDiagnostic(Diagnostics, Codes::OddWheel, EDreamCityDiagnosticSeverity::Warning, FString::Printf(TEXT("a road vehicle's wheels are %s in radius: %s"),
+				*BandText(RoadWheelRadius), *FString::Join(OddWheels, TEXT(", "))), About);
+		}
+		const double Span = Size.X > 0.0 ? Shape.WheelBase() / Size.X : 0.0;
+		if (Shape.Axles.Num() >= 2 && !RoadSpanOfLength.Holds(Span))
+		{
+			AddDiagnostic(Diagnostics, Codes::OddWheelBase, EDreamCityDiagnosticSeverity::Warning, FString::Printf(TEXT("between its axles %.1f of its %.1f length, %.2f of it, where a road vehicle's is %.2f to %.2f of it"),
+				Shape.WheelBase(), Size.X, Span, RoadSpanOfLength.Low, RoadSpanOfLength.High), About);
+		}
+		// Its kind's size, said: out of it, only told -- a kind's size is the design's to say, not the check's.
+		if (Class.IsSet())
+		{
+			const FClassSize& Kind = ClassSizes[static_cast<int32>(Class.GetValue())];
+			if (!Kind.Length.Holds(Size.X) || !Kind.Width.Holds(Size.Y) || !Kind.Height.Holds(Size.Z))
+			{
+				AddDiagnostic(Diagnostics, Codes::NotItsClass, EDreamCityDiagnosticSeverity::Info, FString::Printf(TEXT("%.1f long, %.1f wide and %.1f high, where a %s is %s long, %s wide and %s high"),
+					Size.X, Size.Y, Size.Z, Kind.Name, *BandText(Kind.Length), *BandText(Kind.Width), *BandText(Kind.Height)), About);
+			}
+		}
+	}
+
+	bool Read(const USkeletalMesh& Mesh, FShape& Out, TArray<FDreamCityDiagnostic>& Diagnostics, const TOptional<EVehicleClass>& Class)
 	{
 		Out = FShape();
 		const FString MeshName = Mesh.GetName();
@@ -594,7 +714,7 @@ namespace DreamCity::Vehicles
 			Warn(Codes::LampOffBand, FString::Printf(TEXT("a lamp's red is the middle of its band, its green and blue 0: %s"), *Joined(Colours)));
 		}
 
-		// On the ground, its origin between its axles; of a car's or a bus's size.
+		// On the ground, its origin between its axles; of a road vehicle's size.
 		double Lowest = TNumericLimits<double>::Max();
 		for (const FVertex& Vertex : Vertices)
 		{
@@ -614,13 +734,7 @@ namespace DreamCity::Vehicles
 			Warn(Codes::OffGround, FString::Printf(TEXT("its wheels stand at Z = 0, its origin between its axles and its wheels: lowest at %.1f, axles' middle at X %.1f, wheels' at Y %.1f"),
 				Lowest, Middle, Track));
 		}
-		const FVector Size = Out.Bounds.GetSize();
-		const bool bBus = Out.IsBusSized();
-		if (bBus ? (Size.X < 1050.0 || Size.X > 1200.0) : (Size.X < 450.0 || Size.X > 490.0 || Size.Y < 175.0 || Size.Y > 185.0))
-		{
-			Warn(Codes::OddSize, FString::Printf(TEXT("%.0f long and %.0f wide, where a %s is %s"), Size.X, Size.Y, bBus ? TEXT("bus") : TEXT("car"),
-				bBus ? TEXT("1050 to 1200 long") : TEXT("450 to 490 long and 175 to 185 wide")));
-		}
+		CheckSize(Out, Class, Diagnostics, &Mesh);
 		return true;
 	}
 
@@ -705,7 +819,7 @@ namespace DreamCity::Vehicles
 	{
 		Out = FMade();
 		FShape Shape;
-		if (!Read(Mesh, Shape, Diagnostics))
+		if (!Read(Mesh, Shape, Diagnostics, Options.Class))
 		{
 			return false;
 		}
