@@ -2736,6 +2736,235 @@ namespace DreamCity::Dcg
 		};
 
 		/**
+		 * names Name { Stems = { "Qingshi", "Yingqiao" }; Formats { Local = "{stem} Street"; Lane = "{parent} Lane {n}"; }
+		 * Numbers { Format = "{n} {street}"; Sub = "{n}-{sub}"; Odd = Left; Step = 10m; } Skip = { Lane }; } (Names): the stems a
+		 * city's streets are named from, how each class's are named from a stem, and how their doors are numbered.
+		 */
+		class FNamesChecker final : public FTableChecker
+		{
+		public:
+			FNamesChecker(const FStatementFile& InFile, TArray<FDreamCityDiagnostic>& InDiagnostics)
+				: FTableChecker(InFile, InDiagnostics, TEXT("a names table"))
+			{
+			}
+
+			void Run(FDreamCityNameTable& Out)
+			{
+				for (const int32 Top : File.Top)
+				{
+					const FStatement& Block = File.Statements[Top];
+					TSet<FString> Seen;
+					bool bStems = false;
+					for (const int32 Child : Block.Children)
+					{
+						const FStatement& Statement = File.Statements[Child];
+						if (!Once(Statement, Seen))
+						{
+							continue;
+						}
+						if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Stems"))
+						{
+							bStems = Stems(Statement, Out.Stems);
+						}
+						else if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Skip"))
+						{
+							Skip(Statement, Out.Skip);
+						}
+						else if (Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("Formats") && Statement.Name.IsEmpty())
+						{
+							Formats(Statement, Out.Formats);
+						}
+						else if (Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("Numbers") && Statement.Name.IsEmpty())
+						{
+							Numbers(Statement, Out);
+						}
+						else
+						{
+							Unknown(Statement, TEXT("a names table"), TEXT("Stems = { ... }, Skip = { ... }, and blocks Formats { ... } and Numbers { ... }"));
+						}
+					}
+					if (!bStems)
+					{
+						Error(Codes::NamesWithoutStems, Block.Pos, TEXT("a names table names its streets from Stems, as in Stems = { \"Qingshi\", \"Yingqiao\" }"));
+					}
+				}
+			}
+
+		private:
+			/** Whether every {placeholder} of a format is one of Known; each that is not is said. */
+			bool Placeholders(const FString& Format, const FSourcePos& Pos, const TConstArrayView<const TCHAR*> Known)
+			{
+				bool bGood = true;
+				for (int32 Open = Format.Find(TEXT("{")); Open != INDEX_NONE; Open = Format.Find(TEXT("{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open + 1))
+				{
+					const int32 Close = Format.Find(TEXT("}"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Open + 1);
+					const FString Word = Close == INDEX_NONE ? Format.Mid(Open + 1) : Format.Mid(Open + 1, Close - Open - 1);
+					if (Close == INDEX_NONE || !Known.ContainsByPredicate([&Word](const TCHAR* Each) { return Word.Equals(Each, ESearchCase::CaseSensitive); }))
+					{
+						FString Fills;
+						for (const TCHAR* Each : Known)
+						{
+							Fills += Fills.IsEmpty() ? FString::Printf(TEXT("{%s}"), Each) : FString::Printf(TEXT(", {%s}"), Each);
+						}
+						Error(Codes::NamesUnknownPlaceholder, Pos, FString::Printf(TEXT("%s holds {%s}, which a names table does not fill here: it fills %s"), *Format, *Word, *Fills));
+						bGood = false;
+					}
+				}
+				return bGood;
+			}
+
+			/** A string property's value; empty, said, where it is no string with something in it. */
+			FString Text(const FStatement& Statement, const TCHAR* What)
+			{
+				const FAstExpr* Expr = Statement.Kind == EStatement::Property && !Statement.bSet && Statement.Value != INDEX_NONE ? &ExprAt(Statement.Value) : nullptr;
+				if (Expr && Expr->Kind == EAstExpr::String && !Expr->Text.TrimStartAndEnd().IsEmpty())
+				{
+					return Expr->Text;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is %s, a string"), *Statement.Name, What));
+				return FString();
+			}
+
+			/** True where Stems was given, rightly or not: what is wrong of it is said here. */
+			bool Stems(const FStatement& Statement, TArray<FString>& Out)
+			{
+				if (!Statement.bSet)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Stems is a braced set of strings, as in Stems = { \"Qingshi\", \"Yingqiao\" }"));
+					return true;
+				}
+				for (const FSetItem& Item : Statement.Items)
+				{
+					if (!Item.bQuoted || Item.Value != INDEX_NONE || Item.Args != INDEX_NONE || Item.Name.TrimStartAndEnd().IsEmpty())
+					{
+						Error(Codes::WrongArgument, Item.Pos, TEXT("a stem is a string with something in it, as in Stems = { \"Qingshi\", \"Yingqiao\" }"));
+						continue;
+					}
+					if (Out.Contains(Item.Name))
+					{
+						Warning(Codes::NamesStemTwice, Item.Pos, FString::Printf(TEXT("the stem \"%s\" is given twice: it is drawn once"), *Item.Name));
+						continue;
+					}
+					Out.Add(Item.Name);
+				}
+				if (Out.IsEmpty())
+				{
+					Error(Codes::NamesWithoutStems, Statement.ValuePos, TEXT("Stems holds no stem: a names table names its streets from them"));
+				}
+				return true;
+			}
+
+			void Skip(const FStatement& Statement, TArray<FName>& Out)
+			{
+				if (!Statement.bSet)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Skip is a braced set of road classes, as in Skip = { Lane }"));
+					return;
+				}
+				for (const FSetItem& Item : Statement.Items)
+				{
+					if (Item.Value != INDEX_NONE || Item.Args != INDEX_NONE || Item.Name.IsEmpty())
+					{
+						Error(Codes::WrongArgument, Item.Pos, TEXT("Skip is a braced set of road classes, as in Skip = { Lane }"));
+						continue;
+					}
+					Out.AddUnique(FName(Item.Name));
+				}
+			}
+
+			void Formats(const FStatement& Block, TArray<TPair<FName, FString>>& Out)
+			{
+				static const TCHAR* const Known[] = { TEXT("stem"), TEXT("parent"), TEXT("n"), TEXT("seq") };
+				TSet<FString> Seen;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					if (Each.Kind != EStatement::Property)
+					{
+						Unknown(Each, TEXT("Formats"), TEXT("one Class = \"...\" for each class of road"));
+						continue;
+					}
+					const FString Format = Text(Each, TEXT("how a street of the class is named"));
+					if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+					{
+						Out.Emplace(FName(Each.Name), Format);
+					}
+				}
+			}
+
+			void Numbers(const FStatement& Block, FDreamCityNameTable& Out)
+			{
+				TSet<FString> Seen;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					if (Each.Kind != EStatement::Property)
+					{
+						Unknown(Each, TEXT("Numbers"), TEXT("Format, Sub, Odd and Step"));
+					}
+					else if (Each.Name == TEXT("Format"))
+					{
+						static const TCHAR* const Known[] = { TEXT("street"), TEXT("n") };
+						const FString Format = Text(Each, TEXT("how a door's address is written"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.NumberFormat = Format;
+						}
+					}
+					else if (Each.Name == TEXT("Sub"))
+					{
+						static const TCHAR* const Known[] = { TEXT("n"), TEXT("sub") };
+						const FString Format = Text(Each, TEXT("how a second door's number is written"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.SubFormat = Format;
+						}
+					}
+					else if (Each.Name == TEXT("Odd"))
+					{
+						const FAstExpr* Expr = !Each.bSet && Each.Value != INDEX_NONE ? &ExprAt(Each.Value) : nullptr;
+						if (Expr && Expr->Kind == EAstExpr::Name && (Expr->Text == TEXT("Left") || Expr->Text == TEXT("Right")))
+						{
+							Out.bOddLeft = Expr->Text == TEXT("Left");
+						}
+						else
+						{
+							Error(Codes::NamesNumbersWrong, Each.ValuePos, TEXT("Odd is the side the odd numbers are on, looking along a street from where it starts: Left or Right"));
+						}
+					}
+					else if (Each.Name == TEXT("Step"))
+					{
+						// A length; nothing or less is no step.
+						double Step = 0.0;
+						if (Number(Each, EDim::Length, TEXT("how far along a street one pair of numbers runs, a length"), 0.0, Step))
+						{
+							if (Step > 0.0)
+							{
+								Out.Step = Step;
+							}
+							else
+							{
+								Error(Codes::NamesNumbersWrong, Each.ValuePos, TEXT("Step is how far along a street one pair of numbers runs: more than nothing, as in Step = 10m"));
+							}
+						}
+					}
+					else
+					{
+						Unknown(Each, TEXT("Numbers"), TEXT("Format, Sub, Odd and Step"));
+					}
+				}
+			}
+		};
+
+		/**
 		 * adverts Name { Brands = Town; Atlas = "/Game/Ads/T_Ads"; Grid = (8, 4); Pad = 16; ad Lumen { Cells = (0, 1);
 		 * Shape = (2, 3); Words = (0.08, 0.05, 0.84, 0.2); Ink = "#5A4433"; } ... } (Adverts): the pictures of one atlas, each a
 		 * brand's, in the cells of its grid.
@@ -3297,7 +3526,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Grammar.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Grammar.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and adverts tables share one set of names"), *Grammar.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Grammar.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -3327,7 +3556,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Settle.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Settle.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and adverts tables share one set of names"), *Settle.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Settle.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -3353,7 +3582,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Brands.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Brands.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and adverts tables share one set of names"), *Brands.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Brands.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -3379,7 +3608,7 @@ namespace DreamCity::Dcg
 			if (Result.Find(FName(Adverts.Name)))
 			{
 				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Adverts.Pos,
-					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables and adverts tables share one set of names"), *Adverts.Name));
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Adverts.Name));
 				continue;
 			}
 			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
@@ -3391,6 +3620,32 @@ namespace DreamCity::Dcg
 			{
 				FAdvertsChecker Checker(Adverts.Statements, Result.Diagnostics);
 				Checker.Run(IR.Adverts);
+			}
+		}
+
+		// A names table too.
+		for (const FAstTable& Names : File.Names)
+		{
+			if (Names.Name.IsEmpty())
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::MissingArgument, EDreamCityDiagnosticSeverity::Error, Names.Pos, TEXT("a names table has a name, as in names Harbour { ... }"));
+				continue;
+			}
+			if (Result.Find(FName(Names.Name)))
+			{
+				AddDiagnostic(Result.Diagnostics, Codes::DuplicateName, EDreamCityDiagnosticSeverity::Error, Names.Pos,
+					FString::Printf(TEXT("%s is defined twice: grammars, profiles, settle tables, brands tables, adverts tables and names tables share one set of names"), *Names.Name));
+				continue;
+			}
+			FDreamCityGrammarIR& IR = Result.Grammars.AddDefaulted_GetRef();
+			IR.Name = FName(Names.Name);
+			IR.bNames = true;
+			IR.SourceFile = FileName;
+			Result.GrammarPositions.Add(IR.Name, { Names.Pos.Line, Names.Pos.Column });
+			if (bParsed)
+			{
+				FNamesChecker Checker(Names.Statements, Result.Diagnostics);
+				Checker.Run(IR.Names);
 			}
 		}
 

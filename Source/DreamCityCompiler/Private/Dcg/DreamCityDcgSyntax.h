@@ -127,6 +127,7 @@ namespace DreamCity::Dcg
 		TArray<FAstTable> Settles;
 		TArray<FAstTable> Brands;
 		TArray<FAstTable> Adverts;
+		TArray<FAstTable> Names;
 		TArray<FAstPreset> Presets;
 		TArray<FAstImport> Imports;
 	};

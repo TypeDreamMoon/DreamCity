@@ -1440,7 +1440,8 @@ namespace DreamCity::Project
 		for (const TPair<FName, FDreamCityGrammarIR>& Grammar : City.Grammars)
 		{
 			(Grammar.Value.bProfile ? NamedByProfiles : Named).Add(Grammar.Value.Kit.ToLower());
-			if (!Grammar.Value.bProfile)
+			// A names table names the city's streets as the city is built: nothing grown reads it.
+			if (!Grammar.Value.bProfile && !Grammar.Value.bNames)
 			{
 				Out.Expansion.Grammars.Add(Grammar.Value);
 			}

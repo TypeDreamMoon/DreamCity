@@ -1060,6 +1060,40 @@ struct DREAMCITYGRAMMAR_API FDreamCitySettleRules
 
 /** One compiled grammar, or a street profile: the same rules, run by the same interpreter, over a piece of road; or a
  *  settle table, which has no rules. */
+/**
+ * A names table (names X { ... }; City.md, Streets and names): the stems a city's streets are named from, how the streets of
+ * each class of road are named from a stem, how their doors are numbered, and the classes left unnamed. Kept by the compiler:
+ * no property of it is a grammar's, so an asset's grammars do not carry it.
+ */
+struct FDreamCityNameTable
+{
+	/** As written, in order, none twice. */
+	TArray<FString> Stems;
+
+	/** By road class, in the order written: how a street of the class is named, with {stem}, {parent}, {n} and {seq} in it. */
+	TArray<TPair<FName, FString>> Formats;
+
+	/** How a door's address is written, with {street} and {n} in it; a second door's number, with {n} and {sub}. */
+	FString NumberFormat = TEXT("{street}{n}");
+	FString SubFormat = TEXT("{n}-{sub}");
+
+	/** The odd numbers are on the left, looking along a street from where it starts; else on its right. */
+	bool bOddLeft = true;
+
+	/** How far along a street one pair of numbers runs, cm. */
+	double Step = 1000.0;
+
+	/** The classes of road whose streets are given no name. */
+	TArray<FName> Skip;
+
+	/** How a street of Class is named; null where the table says nothing of the class. */
+	const FString* FormatOf(const FName Class) const
+	{
+		const TPair<FName, FString>* Found = Formats.FindByPredicate([Class](const TPair<FName, FString>& Each) { return Each.Key == Class; });
+		return Found ? &Found->Value : nullptr;
+	}
+};
+
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 {
@@ -1117,6 +1151,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 
 	UPROPERTY()
 	FDreamCityAdverts Adverts;
+
+	/** A names table (Names) rather than a grammar: a city's or a district's Names names it. Neither is a property: the compiler
+	 *  alone reads it, and the asset's grammars do not carry it. */
+	bool bNames = false;
+	FDreamCityNameTable Names;
 
 	/** A grammar that dresses the ground round buildings instead of building on lots (Yard = true): each yard, way out and
 	 *  piece of open land starts as the symbol of its kind (DreamCity::YardStarts) -- Start is none -- and reads yard.* as

@@ -75,4 +75,14 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const AdTextKeyShared = TEXT("DCG5072");
 	/** A point laid Every so far along a box shorter than that: none is laid there. A warning. */
 	inline const TCHAR* const EveryTooShort = TEXT("DCG5080");
+
+	// Names tables (City.md, Streets and names).
+	/** A names table with no Stems, or an empty set of them. */
+	inline const TCHAR* const NamesWithoutStems = TEXT("DCG5090");
+	/** A format of a names table with a {placeholder} it does not know. */
+	inline const TCHAR* const NamesUnknownPlaceholder = TEXT("DCG5091");
+	/** A stem given twice in one names table: the second is not drawn. A warning. */
+	inline const TCHAR* const NamesStemTwice = TEXT("DCG5092");
+	/** A names table's Numbers saying Odd or Step wrongly. */
+	inline const TCHAR* const NamesNumbersWrong = TEXT("DCG5093");
 }
