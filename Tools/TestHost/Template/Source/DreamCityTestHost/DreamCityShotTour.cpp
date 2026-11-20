@@ -75,6 +75,24 @@ namespace DreamCityShotTourPrivate
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityShots") / (Name + TEXT(".png")));
 	}
+
+	/** A vehicle's box in its own frame, cm: its mesh's, or a car's where it has none. */
+	FBox BoxOf(const AActor* Actor)
+	{
+		if (const AWheeledVehiclePawn* Pawn = Cast<AWheeledVehiclePawn>(Actor); Pawn && Pawn->GetMesh())
+		{
+			const FBoxSphereBounds Local = Pawn->GetMesh()->CalcBounds(FTransform::Identity);
+			return Local.GetBox();
+		}
+		return FBox(FVector(-220.0, -90.0, 0.0), FVector(220.0, 90.0, 160.0));
+	}
+
+	/** How much further off a vehicle is looked at than a car is: as many times as it is longer than 4.5 m, a car's never
+	 *  nearer. */
+	double ScaleOf(const FBox& Box)
+	{
+		return FMath::Max(1.0, Box.GetSize().X / 450.0);
+	}
 }
 
 bool UDreamCityShotTour::ShouldCreateSubsystem(UObject* Outer) const
@@ -143,6 +161,12 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 	FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotHeadway="), Headway);
 	FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotJaywalk="), Jaywalk);
 	FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotLamps="), LampsOn);
+	FString PlateText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotPlate="), PlateText))
+	{
+		PlateMaterial = LoadObject<UMaterialInterface>(nullptr, *PlateText);
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: plates of %s"), PlateMaterial ? *PlateMaterial->GetPathName() : TEXT("nothing: it did not load"));
+	}
 	bNavMesh = FParse::Param(FCommandLine::Get(), TEXT("DreamCityShotNavMesh"));
 	FString MoveText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotMove="), MoveText, /*bShouldStopOnSeparator*/ false))
@@ -282,8 +306,8 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 	// The city's traffic and trains, where its actor has none of its own and the tour asks for them.
 	for (TActorIterator<ADreamCityActor> It(&World); bAgents && It; ++It)
 	{
-		// The cars the tour is asked for, in place of the host's own -- a city's own traffic's too: each a far mesh, and the
-		// actor it is near the players where given, <mesh>@<actor class>.
+		// The cars the tour is asked for, in place of the host's own -- a city's own traffic's too: each a far mesh, the actor
+		// it is near the players where given, and how often it comes among the others where given, <mesh>@<actor class>*<weight>.
 		TArray<FDreamCityVehicleType> Cars;
 		{
 			FString CarsText;
@@ -292,8 +316,14 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			{
 				CarsText.ParseIntoArray(Entries, TEXT(","));
 			}
-			for (const FString& Entry : Entries)
+			for (const FString& Given : Entries)
 			{
+				FString Entry = Given;
+				FString WeightText;
+				if (Given.Contains(TEXT("*")))
+				{
+					Given.Split(TEXT("*"), &Entry, &WeightText);
+				}
 				FString MeshPath = Entry;
 				FString ActorPath;
 				if (Entry.Contains(TEXT("@")))
@@ -307,8 +337,9 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 					Vehicle.Mesh = Mesh;
 					Vehicle.Role = EDreamCityVehicleRole::Car;
 					Vehicle.Actor = ActorPath.IsEmpty() ? nullptr : LoadObject<UClass>(nullptr, *ActorPath);
-					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: car %s, near the players %s"), *Mesh->GetPathName(),
-						Vehicle.Actor ? *Vehicle.Actor->GetPathName() : TEXT("the traffic's own"));
+					Vehicle.Weight = WeightText.IsEmpty() ? 1.0f : FMath::Max(FCString::Atof(*WeightText), 0.0f);
+					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: car %s, near the players %s, weight %g"), *Mesh->GetPathName(),
+						Vehicle.Actor ? *Vehicle.Actor->GetPathName() : TEXT("the traffic's own"), Vehicle.Weight);
 				}
 			}
 		}
@@ -755,7 +786,19 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 				DreamCity::Traffic::ApplyVehicleLook(*Actor, Look);
 			}
 		}
-		if (bCar && (AimWait > 0.0 || Shots[Current].Name.StartsWith(TEXT("car_wheel"))))
+		if (PlateMaterial && Actor)
+		{
+			TInlineComponentArray<UMeshComponent*> Meshes(Actor);
+			for (UMeshComponent* Mesh : Meshes)
+			{
+				const int32 Slot = Mesh->GetMaterialIndex(TEXT("Plate"));
+				if (Slot != INDEX_NONE && Mesh->GetMaterial(Slot) != PlateMaterial)
+				{
+					Mesh->SetMaterial(Slot, PlateMaterial);
+				}
+			}
+		}
+		if (bCar && (AimWait > 0.0 || Shots[Current].Name.StartsWith(TEXT("car_wheel")) || Shots[Current].Name.StartsWith(TEXT("car_plate"))))
 		{
 			PlaceByCar(*World, Them, Actor);
 		}
@@ -1169,16 +1212,20 @@ void UDreamCityShotTour::PlaceByCar(UWorld& World, const FTransform& Them, const
 	const FVector Right(-Forward.Y, Forward.X, 0.0);
 	const FVector Car = Them.GetLocation();
 	const FString& Name = Shots[Current].Name;
+	// A van, a sweeper or a lorry from as much further off as it is longer than a car, looked at as much higher up.
+	const FBox Box = DreamCityShotTourPrivate::BoxOf(Actor);
+	const double Scale = DreamCityShotTourPrivate::ScaleOf(Box);
+	const double Middle = FMath::Max(70.0, Box.Max.Z * 0.38);
 	// Beside it on the road's side, the left where the traffic keeps right.
-	FVector From = Car - Right * 900.0 + Forward * 250.0 + FVector(0.0, 0.0, 170.0);
-	FVector At = Car + FVector(0.0, 0.0, 70.0);
+	FVector From = Car + (-Right * 900.0 + Forward * 250.0) * Scale + FVector(0.0, 0.0, 170.0);
+	FVector At = Car + FVector(0.0, 0.0, Middle);
 	if (Name.StartsWith(TEXT("car_front")) || Name.StartsWith(TEXT("car_stop_front")))
 	{
-		From = Car + Forward * 900.0 + Right * 250.0 + FVector(0.0, 0.0, 170.0);
+		From = Car + (Forward * 900.0 + Right * 250.0) * Scale + FVector(0.0, 0.0, 170.0);
 	}
 	else if (Name.StartsWith(TEXT("car_rear")) || Name.StartsWith(TEXT("car_stop_rear")))
 	{
-		From = Car - Forward * 900.0 + Right * 250.0 + FVector(0.0, 0.0, 170.0);
+		From = Car + (-Forward * 900.0 + Right * 250.0) * Scale + FVector(0.0, 0.0, 170.0);
 	}
 	else if (Name.StartsWith(TEXT("car_wreck")))
 	{
@@ -1186,20 +1233,29 @@ void UDreamCityShotTour::PlaceByCar(UWorld& World, const FTransform& Them, const
 		// through where they were.
 		const FVector Side = Name.StartsWith(TEXT("car_wreck_right")) ? Right * 450.0 : Name.StartsWith(TEXT("car_wreck_front")) ? Forward * 560.0 + Right * 120.0
 			: Name.StartsWith(TEXT("car_wreck_rear")) ? -Forward * 560.0 + Right * 120.0 : -Right * 450.0;
-		From = Car + Side + Forward * 40.0 + FVector(0.0, 0.0, 180.0);
-		At = Car + FVector(0.0, 0.0, 80.0);
+		From = Car + (Side + Forward * 40.0) * Scale + FVector(0.0, 0.0, 180.0);
+		At = Car + FVector(0.0, 0.0, Middle + 10.0);
 	}
 	else if (Name.StartsWith(TEXT("car_stop_near")))
 	{
 		// Near beside it, a little ahead and above: its window band, the panels over its arches and in through its windows.
-		From = Car - Right * 450.0 + Forward * 120.0 + FVector(0.0, 0.0, 200.0);
-		At = Car + FVector(0.0, 0.0, 90.0);
+		From = Car + (-Right * 450.0 + Forward * 120.0) * Scale + FVector(0.0, 0.0, 200.0);
+		At = Car + FVector(0.0, 0.0, Middle + 20.0);
 	}
 	else if (Name.StartsWith(TEXT("car_wheel")))
 	{
 		// Low, ahead of its front wheel on the road's side: the wheel as it turns and steers.
-		From = Car + Forward * 450.0 - Right * 320.0 + FVector(0.0, 0.0, 90.0);
-		At = Car + Forward * 140.0 - Right * 80.0 + FVector(0.0, 0.0, 35.0);
+		From = Car + (Forward * 450.0 - Right * 320.0) * Scale + FVector(0.0, 0.0, 90.0);
+		At = Car + (Forward * 140.0 - Right * 80.0) * Scale + FVector(0.0, 0.0, 35.0);
+	}
+	else if (Name.StartsWith(TEXT("car_plate")))
+	{
+		// Straight before its front, or behind its back, 2.4 m off at a plate's height: which way round its plate reads.
+		const bool bBack = Name.StartsWith(TEXT("car_plate_rear"));
+		const double Reach = bBack ? -Box.Min.X : Box.Max.X;
+		const FVector Face = Car + Forward * (bBack ? -Reach : Reach);
+		From = Face + Forward * (bBack ? -240.0 : 240.0) + FVector(0.0, 0.0, 45.0);
+		At = Face + FVector(0.0, 0.0, 40.0);
 	}
 	// Never behind a wall: in front of whatever is between it and the car.
 	FHitResult Between;
@@ -1245,16 +1301,26 @@ void UDreamCityShotTour::MarkWheels(AActor* Actor)
 void UDreamCityShotTour::Crash(UWorld& World, const FTransform& Them, AActor* Actor)
 {
 	// car_crash_side_*: a block 4 m long and 1.2 m high beside it on the road's side, the car pushed at it sideways at
-	// 54 km/h as it goes on; car_crash_rear_*: a wall 3 m wide and 2 m high 5 m behind it, the car pushed back at it at
+	// 54 km/h as it goes on; car_crash_kerb_*: the same on its other side, the kerb's where the traffic keeps right -- a
+	// van's sliding door; car_crash_rear_*: a wall 3 m wide and 2 m high 5 m behind it, the car pushed back at it at
 	// 25 km/h, as one reversing into it; car_crash_*: a wall 3 m wide and 2 m high 7 m ahead of it, the car pushed at it at
 	// 54 km/h.
 	const FVector Forward = Them.GetRotation().GetForwardVector().GetSafeNormal2D();
 	const FVector Right(-Forward.Y, Forward.X, 0.0);
 	const FVector Car = Them.GetLocation();
-	const bool bSide = Shots[Current].Name.StartsWith(TEXT("car_crash_side"));
+	const bool bKerb = Shots[Current].Name.StartsWith(TEXT("car_crash_kerb"));
+	const bool bSide = bKerb || Shots[Current].Name.StartsWith(TEXT("car_crash_side"));
 	const bool bRear = Shots[Current].Name.StartsWith(TEXT("car_crash_rear"));
-	const FVector Toward = bSide ? -Right : bRear ? -Forward : Forward;
-	const FVector Place = Car + Toward * (bSide ? 250.0 : bRear ? 500.0 : 700.0) + (bSide ? Forward * 100.0 : FVector::ZeroVector);
+	// Which of its sides a side hit is on: its left, the road's, or its right, the kerb's.
+	const double Away = bKerb ? 1.0 : -1.0;
+	const FVector Toward = bSide ? Right * Away : bRear ? -Forward : Forward;
+	// As far from its front, its back or its side as from a car's: a lorry's back is where a car's wall would stand.
+	const FBox Box = DreamCityShotTourPrivate::BoxOf(Actor);
+	const double Scale = DreamCityShotTourPrivate::ScaleOf(Box);
+	// On the kerb's side nearer, 60 cm off, before the kerb that would stop it, and along its middle: a van's sliding door.
+	const double Off = bKerb ? Box.Max.Y + 60.0 : bSide ? Box.Max.Y + 160.0 : bRear ? 290.0 - Box.Min.X : Box.Max.X + 480.0;
+	const double Along = bKerb ? (Box.Min.X + Box.Max.X) * 0.5 : bSide ? 100.0 : 0.0;
+	const FVector Place = Car + Toward * Off + Forward * Along;
 	FHitResult Ground;
 	const bool bGround = World.LineTraceSingleByChannel(Ground, Place + FVector(0.0, 0.0, 1000.0), Place - FVector(0.0, 0.0, 1000.0), ECC_Visibility);
 	const FVector Foot(Place.X, Place.Y, bGround ? Ground.ImpactPoint.Z : Car.Z);
@@ -1273,11 +1339,13 @@ void UDreamCityShotTour::Crash(UWorld& World, const FTransform& Them, AActor* Ac
 		// car_crash_rear_fast_*: pushed back at it at 54 km/h, as the others are.
 		const bool bSlow = bRear && !Shots[Current].Name.StartsWith(TEXT("car_crash_rear_fast"));
 		Pawn->GetMesh()->SetAllPhysicsLinearVelocity(Toward * (bSlow ? 700.0 : 1500.0), /*bAddToCurrent*/ bSide);
+		// Told of its hits, a vehicle of no panels too, which nothing wrecks and which tells of none of its own.
+		Pawn->GetMesh()->SetNotifyRigidBodyCollision(true);
 		Pawn->GetMesh()->OnComponentHit.AddUniqueDynamic(this, &UDreamCityShotTour::OnCrashHit);
 	}
 	// From the road's side, never behind a wall: for a side hit ahead of them, down between the car and the block.
-	FVector From = bSide ? Car + Forward * 650.0 - Right * 200.0 + FVector(0.0, 0.0, 260.0) : Foot - Right * 1100.0 - Toward * 500.0 + FVector(0.0, 0.0, 350.0);
-	const FVector At = bSide ? Car - Right * 140.0 - Forward * 50.0 + FVector(0.0, 0.0, 40.0) : Foot - Toward * 150.0 + FVector(0.0, 0.0, 60.0);
+	FVector From = bSide ? Car + (Forward * 650.0 + Right * (200.0 * Away)) * Scale + FVector(0.0, 0.0, 260.0) : Foot + (-Right * 1100.0 - Toward * 500.0) * Scale + FVector(0.0, 0.0, 350.0);
+	const FVector At = bSide ? Car + Right * (Box.Max.Y + 50.0) * Away - Forward * 50.0 + FVector(0.0, 0.0, 40.0) : Foot - Toward * 150.0 + FVector(0.0, 0.0, 60.0);
 	FHitResult Between;
 	FCollisionQueryParams Query(TEXT("DreamCityShotCar"), false, Actor);
 	Query.AddIgnoredActor(Block);

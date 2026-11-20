@@ -8,6 +8,7 @@
 
 class ACameraActor;
 class UDreamCityTrafficComponent;
+class UMaterialInterface;
 class UStaticMeshComponent;
 
 /**
@@ -33,11 +34,14 @@ class UStaticMeshComponent;
  * -DreamCityShotSpawn=<mesh>@<X>,<Y>,<Z>,<Yaw>;... stands a static or skeletal mesh at each place before the first picture:
  * for a mesh of a pack to be seen in a city's light and weather without a map of its own.
  *
- * -DreamCityShotVehicles=<mesh>,... with -DreamCityShotAgents: the cars of the traffic the tour gives a city, in place of the
- * host's own (the bus stays). A car_* shot is aimed at the nearest of them; -DreamCityShotCarClass=<part of a class's name>
- * aims it only at a vehicle drawn as an actor whose class's name holds it -- one kind's, not the bus's; and
+ * -DreamCityShotVehicles=<mesh>[@<actor class>][*<weight>],... with -DreamCityShotAgents: the cars of the traffic the tour
+ * gives a city, in place of the host's own (the bus stays), each the actor it is near the players and how often it comes
+ * among the others where given. A car_* shot is aimed at the nearest of them; -DreamCityShotCarClass=<part of a class's
+ * name> aims it only at a vehicle drawn as an actor whose class's name holds it -- one kind's, not the bus's;
  * -DreamCityShotLamps=<bits> puts on those of its lights as well, DreamCity::Traffic::VehicleFlags, whatever the traffic has
- * on: its brake lights, turn signals, reversing and extra lamps, which the traffic lights none of.
+ * on: its brake lights, turn signals, reversing and extra lamps, which the traffic lights none of; and
+ * -DreamCityShotPlate=<material> gives its plates -- the slot named Plate of each of its meshes -- that material: a picture
+ * that is not the same mirrored, to tell from car_plate_front_* and car_plate_rear_* whether they read the right way round.
  */
 UCLASS()
 class UDreamCityShotTour final : public UTickableWorldSubsystem
@@ -84,6 +88,10 @@ private:
 
 	/** -DreamCityShotLamps: the lights of the car aimed at put on as well, DreamCity::Traffic::VehicleFlags bits; none unless said. */
 	uint32 LampsOn = 0;
+
+	/** -DreamCityShotPlate: what the plates of the car aimed at are given; none unless said. */
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> PlateMaterial;
 
 	/** A shot named near_*: the camera moved, as it settles, to behind whoever of the crowd is nearest where it stands. */
 	bool bAimed = false;
