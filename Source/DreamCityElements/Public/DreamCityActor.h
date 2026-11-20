@@ -197,27 +197,15 @@ public:
 	/** What BuildFarCells does; the editor module sets it. */
 	static TFunction<void(ADreamCityActor&)> FarCellsHandler;
 
-	/** Keeps the small roads its fills laid, as last baked, in its overrides: their blocks are not filled again when the
-	 *  roads round them change, their roads met to them as they then lie (City.md, Small roads kept). */
+	/** Lets the small roads its overrides keep go -- kept as they were by a DreamCity that kept them, their blocks never filled
+	 *  again -- where whatever else is selected in the level stands, the box of it in plan, or, with nothing else selected,
+	 *  everywhere: those blocks are filled again, round a kept road that crosses the box's edge, and the city's roads are moved
+	 *  in its text from then on, with edits { } (Overrides.md, Small roads kept). */
 	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
-	void KeepSmallRoads();
+	void LetKeptSmallRoadsGo();
 
-	/** Lets the kept small roads go where whatever else is selected in the level stands -- the box of it in plan -- or, with
-	 *  nothing else selected, everywhere: those blocks are filled again, round a kept road that crosses the box's edge. */
-	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
-	void ReplanSmallRoads();
-
-	/** Draws the small roads its fills laid, as last baked, as Dream City splines in the folder <city>/Streets, in the blocks
-	 *  whatever else is selected in the level touches -- the box of it in plan -- or, with nothing else selected, everywhere:
-	 *  the city stays the same, and from then on they are shaped by hand as the splines are, new ones drawn among them (City.md,
-	 *  Small roads drawn by hand). */
-	UFUNCTION(CallInEditor, Category = "Dream City|Small Roads")
-	void DrawSmallRoadsAsSplines();
-
-	/** What KeepSmallRoads, ReplanSmallRoads and DrawSmallRoadsAsSplines do; the editor module sets them. */
-	static TFunction<void(ADreamCityActor&)> KeepRoadsHandler;
-	static TFunction<void(ADreamCityActor&)> ReplanRoadsHandler;
-	static TFunction<void(ADreamCityActor&)> DrawRoadsHandler;
+	/** What LetKeptSmallRoadsGo does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> LetGoRoadsHandler;
 #endif
 
 #if WITH_EDITORONLY_DATA
