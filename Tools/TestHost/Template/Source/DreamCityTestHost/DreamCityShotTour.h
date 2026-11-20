@@ -34,9 +34,9 @@ class UStaticMeshComponent;
  * -DreamCityShotSpawn=<mesh>@<X>,<Y>,<Z>,<Yaw>;... stands a static or skeletal mesh at each place before the first picture:
  * for a mesh of a pack to be seen in a city's light and weather without a map of its own.
  *
- * -DreamCityShotVehicles=<mesh>[@<actor class>][*<weight>],... with -DreamCityShotAgents: the cars of the traffic the tour
- * gives a city, in place of the host's own (the bus stays), each the actor it is near the players and how often it comes
- * among the others where given. A car_* shot is aimed at the nearest of them; -DreamCityShotCarClass=<part of a class's
+ * -DreamCityShotVehicles=<mesh>[@<actor class>][*<weight>][!<paint>],... with -DreamCityShotAgents: the cars of the traffic
+ * the tour gives a city, in place of the host's own (the bus stays), each the actor it is near the players, how often it
+ * comes among the others and how it is painted -- Auto, Palette or Livery, as a kind's Paint -- where given. A car_* shot is aimed at the nearest of them; -DreamCityShotCarClass=<part of a class's
  * name> aims it only at a vehicle drawn as an actor whose class's name holds it -- one kind's, not the bus's;
  * -DreamCityShotLamps=<bits> puts on those of its lights as well, DreamCity::Traffic::VehicleFlags, whatever the traffic has
  * on: its brake lights, turn signals, reversing and extra lamps, which the traffic lights none of; and

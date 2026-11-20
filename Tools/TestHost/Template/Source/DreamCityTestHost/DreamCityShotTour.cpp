@@ -307,7 +307,8 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 	for (TActorIterator<ADreamCityActor> It(&World); bAgents && It; ++It)
 	{
 		// The cars the tour is asked for, in place of the host's own -- a city's own traffic's too: each a far mesh, the actor
-		// it is near the players where given, and how often it comes among the others where given, <mesh>@<actor class>*<weight>.
+		// it is near the players, how often it comes among the others and how it is painted, each where given,
+		// <mesh>@<actor class>*<weight>!<paint>.
 		TArray<FDreamCityVehicleType> Cars;
 		{
 			FString CarsText;
@@ -318,11 +319,24 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			}
 			for (const FString& Given : Entries)
 			{
-				FString Entry = Given;
-				FString WeightText;
-				if (Given.Contains(TEXT("*")))
+				FString Painted = Given;
+				FString PaintText;
+				if (Given.Contains(TEXT("!")))
 				{
-					Given.Split(TEXT("*"), &Entry, &WeightText);
+					Given.Split(TEXT("!"), &Painted, &PaintText);
+				}
+				FString Entry = Painted;
+				FString WeightText;
+				if (Painted.Contains(TEXT("*")))
+				{
+					Painted.Split(TEXT("*"), &Entry, &WeightText);
+				}
+				const int64 Paint = PaintText.IsEmpty() ? static_cast<int64>(EDreamCityVehiclePaintRule::Auto)
+					: StaticEnum<EDreamCityVehiclePaintRule>()->GetValueByNameString(PaintText);
+				if (Paint == INDEX_NONE)
+				{
+					UE_LOG(LogTemp, Error, TEXT("DreamCity shot tour: %s is no way a kind is painted -- Auto, Palette or Livery"), *PaintText);
+					continue;
 				}
 				FString MeshPath = Entry;
 				FString ActorPath;
@@ -338,8 +352,10 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 					Vehicle.Role = EDreamCityVehicleRole::Car;
 					Vehicle.Actor = ActorPath.IsEmpty() ? nullptr : LoadObject<UClass>(nullptr, *ActorPath);
 					Vehicle.Weight = WeightText.IsEmpty() ? 1.0f : FMath::Max(FCString::Atof(*WeightText), 0.0f);
-					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: car %s, near the players %s, weight %g"), *Mesh->GetPathName(),
-						Vehicle.Actor ? *Vehicle.Actor->GetPathName() : TEXT("the traffic's own"), Vehicle.Weight);
+					Vehicle.Paint = static_cast<EDreamCityVehiclePaintRule>(Paint);
+					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: car %s, near the players %s, weight %g, painted %s"), *Mesh->GetPathName(),
+						Vehicle.Actor ? *Vehicle.Actor->GetPathName() : TEXT("the traffic's own"), Vehicle.Weight,
+						*StaticEnum<EDreamCityVehiclePaintRule>()->GetNameStringByValue(Paint));
 				}
 			}
 		}
