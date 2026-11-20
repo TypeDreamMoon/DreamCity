@@ -101,12 +101,11 @@ profile Lived(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftBenches when road.length > 20m -> split(Y) "[Rest, LeftBench]*[Rest]"
     LeftBenches -> nil
     Rest(Size = 14m, Scalable) -> nil
-    RightBench(Size = Kit.Bench.Size.y) -> RightBenchMesh RightSeat
-    LeftBench(Size = Kit.Bench.Size.y)  -> LeftBenchMesh LeftSeat
+    RightBench(Size = Kit.Bench.Size.y) -> RightBenchMesh
+    LeftBench(Size = Kit.Bench.Size.y)  -> LeftBenchMesh
+    // Each sat on as the street kit's Bench says: three seats along it, facing the road, and lain on whole.
     RightBenchMesh -> mesh(Kit.Bench, Fit = None, Place = 1)
     LeftBenchMesh  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
-    RightSeat -> point("seat", Place = 1, Offset = (-35cm, 0, 0), Facing = (1, 0, 0))
-    LeftSeat  -> point("seat", Place = 0, Offset = (35cm, 0, 0), Facing = (-1, 0, 0))
 
     // A cover every 24 m on the paving's 50 cm courses, measured along the whole road.
     Covers when road.length > 2.5m - (road.u - floor(road.u / 50cm) * 50cm) + 1m -> split(Y, Fit = Start) "[CoverLead][Cover, CoverRun]*[Over]"

@@ -147,20 +147,18 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     LeftPath -> nil
     Rest(Size = 7m, Scalable) -> nil
     // A bench where people wait or cross: within 8 m of a stop, or 6 m of a crossing.
-    RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> RightBenchMesh RightSeat
+    RightBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> RightBenchMesh
     RightBench -> nil
-    LeftBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> LeftBenchMesh LeftSeat
+    LeftBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> LeftBenchMesh
     LeftBench -> nil
     // A bin by each crossing, in the middle of the first 2 m back from it.
     RightBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
     RightBin -> nil
     LeftBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
     LeftBin -> nil
+    // Each sat on as the street kit's Bench says: three seats along it, facing the road, and lain on whole.
     RightBenchMesh -> mesh(Kit.Bench, Fit = None, Place = 1)
     LeftBenchMesh  -> mesh(Kit.Bench, Fit = None, Place = 0, Mirror = true)
-    // Somewhere to sit: the middle of each bench, facing the road.
-    RightSeat -> point("seat", Place = 1, Offset = (-35cm, 0, 0), Facing = (1, 0, 0))
-    LeftSeat  -> point("seat", Place = 0, Offset = (35cm, 0, 0), Facing = (-1, 0, 0))
 
     // A stretch between junctions too short for a row -- whose first lamp asks for 20.4 m -- and 6 m or more: still a lamp in
     // the middle of each verge.
@@ -269,7 +267,7 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     Walk(Size = 1m, Scalable) -> walk(Min = 1.5m)
     Clear(Size = 37cm) -> nil
     Shelter(Size = 150cm) -> split(Y) "[Space][Shed][Space]"
-    Shed(Size = 4m) -> ShedMesh ShedSeat RoadScreen LineScreen InScreen OutScreen ShedFront
+    Shed(Size = 4m) -> ShedMesh RoadScreen LineScreen InScreen OutScreen ShedFront
     // Free to slide along the kerb, its seat and screens with it, as far as the stop's 12 m leave it either way: to where the
     // street's lamps, standing first, leave it room, and leave the way from its open side to the kerb clear -- where people
     // step on board.
@@ -279,8 +277,6 @@ profile BusStop(Kit = "@dreamcity/kits/Street")
     // it, the nearest such place, and takes that lamp's place: a post where people step on board is worse than a lamp the
     // fewer, and the shelter's lightboxes light the stop.
     ShedFront -> point("boarding", Offset = (153.5cm, 0, 0), Footprint = (157cm, 4m), Takes = "lamp")
-    // Somewhere to sit while waiting: the middle of the shelter's bench, facing the road.
-    ShedSeat -> point("seat", Offset = (-40cm, 0, 0), Facing = (1, 0, 0))
     // Each face of its advertisements (Runtime.md, What the asset keeps): the long one along its back, facing the road and
     // the street line, and the short one across its last end, facing in and out along the street.
     // Where the city lets the street advertise (road.advertising General or more, City.md, Adverts), each is an ad's face too,

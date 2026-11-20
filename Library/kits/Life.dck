@@ -10,8 +10,13 @@ kit "@dreamcity/kits/Life"
 
     Lamp  { Mesh = "/DreamCity/Kits/Street/SM_Lamp";  Size = (180cm, 40cm, 870cm);  Pivot = (20cm, 20cm, 0);   Up = Y; Material = Paint; Tags = "lamp"; }
     Tree  { Mesh = "/DreamCity/Kits/Street/SM_Tree";  Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; Tags = "tree"; }
-    Bench { Mesh = "/DreamCity/Kits/Street/SM_Bench"; Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bench"; }
-    Bin   { Mesh = "/DreamCity/Kits/Street/SM_Bin";   Size = (50cm, 50cm, 90cm);    Pivot = (25cm, 25cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bin"; }
+    Bench { Mesh = "/DreamCity/Kits/Street/SM_Bench"; Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bench";
+              point Seat { At = (38cm, 90cm, 46cm); Facing = X; Every = 60cm; Along = Y; }
+              point Lie  { At = (38cm, 90cm, 46cm); Facing = Y; Length = 170cm; Enter = X; Blocks = Seat; }
+              react { Knock = Tip; Mass = 45kg; Speed = 25km/h; } }
+    Bin   { Mesh = "/DreamCity/Kits/Street/SM_Bin";   Size = (50cm, 50cm, 90cm);    Pivot = (25cm, 25cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bin";
+              point Use { At = (-20cm, 25cm, 0); Facing = X; Touch = (25cm, 25cm, 90cm); Tags = "bin"; Anim = Drop; }
+              react { Knock = Fly; Kick = Tip; Mass = 12kg; Speed = 1.5m/s; } }
     LightColumn { Mesh = "/DreamCity/Kits/Street/SM_LightColumn"; Size = (30cm, 30cm, 340cm); Pivot = (15cm, 15cm, 0); Up = Y; Tags = "lamp"; }
 
     // Set out by day, packed away by night.
