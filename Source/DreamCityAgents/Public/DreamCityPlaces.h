@@ -81,8 +81,13 @@ struct FDreamCityDensity
 /** A place of the city's people and vehicles go to (FDreamCityPoint), as they find their way to it. */
 struct FDreamCityPlace
 {
-	/** Its point in the asset (UDreamCityData::Points). */
+	/** Its point in the asset (UDreamCityData::Points); INDEX_NONE for a point of a piece that is used, or one marked to be. */
 	int32 Point = INDEX_NONE;
+
+	/** A point someone uses (UDreamCityData::Interaction): its item, and which of the item's points (DreamCity::Interaction::
+	 *  SpotsOf); INDEX_NONE for any other place. */
+	int32 Item = INDEX_NONE;
+	int32 Spot = INDEX_NONE;
 
 	FVector Location = FVector::ZeroVector;
 

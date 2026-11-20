@@ -75,27 +75,23 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 	}
 
 	const TArray<FDreamCityWalkEdge>& Edges = Walks.GetEdges();
-	for (int32 Index = 0; Index < City.Points.Num(); ++Index)
+	// A place where it stands, facing as it does, of its tags and on its lot -- or a street's -- with where it is reached on foot
+	// and, a lot's, by road; found by its lot's use, its tags and its lot's story.
+	const auto AddPlace = [&](const FVector& Location, const FVector& Forward, const TArray<FName>& Tags, const FDreamCityId& OnLot) -> FDreamCityPlace&
 	{
-		const FDreamCityPoint& Point = City.Points[Index];
-		// A rail along a kerb is no place to go to, nor a signal head, nor a lamp: what NotPlaces lists.
-		if (!DreamCity::Places::IsPlace(Point))
-		{
-			continue;
-		}
-		FDreamCityPlace& Place = Places.AddDefaulted_GetRef();
-		Place.Point = Index;
-		Place.Location = Point.Location;
-		Place.Forward = Point.Forward;
-		Place.Tags = Point.Tags;
-		if (const int32* Lot = LotIndex.Find(Point.Lot))
+		const int32 Placed = Places.AddDefaulted();
+		FDreamCityPlace& Place = Places[Placed];
+		Place.Location = Location;
+		Place.Forward = Forward;
+		Place.Tags = Tags;
+		if (const int32* Lot = LotIndex.Find(OnLot))
 		{
 			Place.Lot = *Lot;
 			Place.Use = City.Lots[*Lot].Use;
 		}
 		// On foot: the nearest walkway at its level that is not a crossing.
 		double Best = TNumericLimits<double>::Max();
-		for (const int32 Edge : Walks.EdgesNear(Point.Location, WalkReach))
+		for (const int32 Edge : Walks.EdgesNear(Location, WalkReach))
 		{
 			if (Edges[Edge].Kind == EDreamCityWalkwayKind::Crossing || Edges[Edge].Points.Num() < 2)
 			{
@@ -103,9 +99,9 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 			}
 			double Along = 0.0;
 			double Gap = 0.0;
-			NearestOn(Edges[Edge].Points, Edges[Edge].Distances, Point.Location, Along, Gap);
+			NearestOn(Edges[Edge].Points, Edges[Edge].Distances, Location, Along, Gap);
 			const FVector At = Walks.PointAt(Edge, Along);
-			if (Gap < Best && Gap <= WalkReach && FMath::Abs(At.Z - Point.Location.Z) <= LevelReach)
+			if (Gap < Best && Gap <= WalkReach && FMath::Abs(At.Z - Location.Z) <= LevelReach)
 			{
 				Best = Gap;
 				Place.WalkEdge = Edge;
@@ -115,14 +111,13 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 		// By road: a lot's, the nearest lane cars drive.
 		if (Place.Lot != INDEX_NONE)
 		{
-			const FDreamCityTrackPoint Lane = Lanes.FindNearest(Point.Location, LaneReach, true, /*bForCars*/ true);
+			const FDreamCityTrackPoint Lane = Lanes.FindNearest(Location, LaneReach, true, /*bForCars*/ true);
 			if (Lane.IsValid())
 			{
 				Place.Lane = Lane.Track;
 				Place.LaneDistance = Lane.Distance;
 			}
 		}
-		const int32 Placed = Places.Num() - 1;
 		if (!Place.Use.IsNone())
 		{
 			ByUse.FindOrAdd(Place.Use).Add(Placed);
@@ -134,6 +129,36 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 		if (Place.Lot != INDEX_NONE && !City.Lots[Place.Lot].Story.IsNone())
 		{
 			ByStory.FindOrAdd(City.Lots[Place.Lot].Story).Add(Placed);
+		}
+		return Place;
+	};
+	for (int32 Index = 0; Index < City.Points.Num(); ++Index)
+	{
+		const FDreamCityPoint& Point = City.Points[Index];
+		// A rail along a kerb is no place to go to, nor a signal head, nor a lamp: what NotPlaces lists.
+		if (!DreamCity::Places::IsPlace(Point))
+		{
+			continue;
+		}
+		AddPlace(Point.Location, Point.Forward, Point.Tags, Point.Lot).Point = Index;
+	}
+	// And every point someone uses -- a bench's seats, a ledge's, a shelter's, a machine's -- tagged its kind and its own tags,
+	// at the side it is come to from, facing as someone there faces.
+	TArray<FDreamCitySpot> Spots;
+	for (int32 Item = 0; Item < City.Interaction.Items.Num(); ++Item)
+	{
+		Spots.Reset();
+		DreamCity::Interaction::SpotsOf(City.Interaction, Item, Spots);
+		for (const FDreamCitySpot& Spot : Spots)
+		{
+			TArray<FName> Tags = { Spot.Kind };
+			for (const FString& Tag : Spot.Point->Tags)
+			{
+				Tags.AddUnique(FName(Tag));
+			}
+			FDreamCityPlace& Place = AddPlace(Spot.Transform.GetLocation(), Spot.Transform.GetUnitAxis(EAxis::X), Tags, City.Interaction.Items.Owners[Item]);
+			Place.Item = Item;
+			Place.Spot = Spot.Index;
 		}
 	}
 
