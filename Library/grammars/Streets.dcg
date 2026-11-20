@@ -151,10 +151,11 @@ profile Street(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     RightBench -> nil
     LeftBench(Size = Kit.Bench.Size.y) when near.stop < 8m || near.crossing < 6m -> LeftBenchMesh
     LeftBench -> nil
-    // A bin by each crossing, in the middle of the first 2 m back from it.
+    // A bin by each crossing, in the middle of the first 2 m back from it, its back to the street line -- where the street
+    // kit's Bin is used from -- the left one mirrored to face the road as the right one does.
     RightBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
     RightBin -> nil
-    LeftBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center)
+    LeftBin(Size = 2m) when near.crossing < 4m -> mesh(Kit.Bin, Fit = Center, Mirror = true)
     LeftBin -> nil
     // Each sat on as the street kit's Bench says: three seats along it, facing the road, and lain on whole.
     RightBenchMesh -> mesh(Kit.Bench, Fit = None, Place = 1)
@@ -202,9 +203,11 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Spot(Size = 4m, Scalable) when field.Litter > 0 .. 1 -> Rubbish
     Spot -> nil
     Rubbish -> translate(0, 0.5m .. 2.5m, 0) size(1m, 1m, 6cm) mesh(Kit.Litter, Fit = None, Place = 0.5)
+    // A bin by the verge, its back to the walk -- where the street kit's Bin is used from -- the left one mirrored to face
+    // the road as the right one does.
     RightStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 1)
     RightStop -> nil
-    LeftStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0)
+    LeftStop(Size = 60cm) when field.Crowd > 0 .. 1 -> mesh(Kit.Bin, Fit = None, Place = 0, Mirror = true)
     LeftStop -> nil
 
     // A stretch between junctions too short for a row -- whose first lamp asks for 20.4 m -- and 6 m or more: still a lamp in
@@ -224,10 +227,11 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     RightGlow -> point("light", Place = 1, Offset = (109cm, 0, 8.3m))
     LeftGlow  -> point("light", Place = 0, Offset = (-109cm, 0, 8.3m))
 
-    // The rail, 30 cm from the kerb's face: posts and spans in turn, a post at each end.
+    // The rail, 30 cm from the kerb's face: posts and spans in turn, a post at each end; each span facing the road -- the
+    // left ones mirrored, as the street's left pieces are -- and so leant on from the walk, as the street kit's Rail says.
     RightRail(Size = 30cm) when road.length > 6m -> split(Y) "[Post, Span]*[Post]"
     RightRail -> nil
-    LeftRail(Size = 30cm) when road.length > 6m -> split(Y) "[Post, Span]*[Post]"
+    LeftRail(Size = 30cm) when road.length > 6m -> split(Y) "[Post, LeftSpan]*[Post]"
     LeftRail -> nil
     Post(Size = 10cm) when field.Opening.max > 0.5 -> nil
     Post -> PostMesh PostMark
@@ -235,6 +239,9 @@ profile Guarded(Kit = "@dreamcity/kits/Street", MinWidth = 14m)
     Span(Size = 1m, Scalable) when field.Opening.max > 0.5 -> nil
     Span -> SpanMesh SpanMark
     SpanMesh -> mesh(Kit.Rail, Fit = Deform)
+    LeftSpan(Size = 1m, Scalable) when field.Opening.max > 0.5 -> nil
+    LeftSpan -> LeftSpanMesh SpanMark
+    LeftSpanMesh -> mesh(Kit.Rail, Fit = Deform, Mirror = true)
     // Nobody steps across it to cross the road (Traffic.md, the walk graph): its middle marked; a post too, so a gap
     // between two spans is no way over.
     PostMark -> point("barrier")
