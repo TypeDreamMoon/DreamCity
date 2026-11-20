@@ -165,13 +165,15 @@ namespace DreamCity::Lettering
 
 	/** Flat triangles, counter-clockwise in X to the right and Y up, stood upright facing Forward made level, their origin Lift
 	 *  in front of Location: read from in front, X to the reader's right. Added to OutWorld three corners each, wound to face
-	 *  the reader, and their flat corners to OutUVs. False, adding nothing, where Forward is upright. */
+	 *  the reader, and their flat corners to OutUVs. False, adding nothing, where Forward is upright. Where bLeans says the face
+	 *  leans (FDreamCityGrammarPoint::bLeans) they lie square to Forward as it is, Y up the face -- the world's up as it lies on
+	 *  the face -- and Lift out of it along Forward; false, adding nothing, where Forward is upright or down. */
 	DREAMCITYELEMENTS_API bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, double Lift, TArray<FVector>& OutWorld,
-		TArray<FVector2D>& OutUVs);
+		TArray<FVector2D>& OutUVs, bool bLeans = false);
 
 	/** ShapeSign's triangles standing upright, facing Forward made level, their middle SignWordsLift in front of Location;
 	 *  added to OutCorners three corners each, wound to face the reader, and their flat corners to OutUVs. False, adding
-	 *  nothing, where Forward is upright or the font cannot be read. */
+	 *  nothing, where Forward is upright or the font cannot be read. Where bLeans, lying on the face as Stand lays them. */
 	DREAMCITYELEMENTS_API bool StandSign(const FString& Text, const FVector& Location, const FVector& Forward, double Width, double Height, const FString& FontFile,
-		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing = nullptr, const FDreamCityShapedLine* Shaped = nullptr);
+		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing = nullptr, const FDreamCityShapedLine* Shaped = nullptr, bool bLeans = false);
 }

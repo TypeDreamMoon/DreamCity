@@ -508,7 +508,7 @@ namespace DreamCity
 				const FVector2D High(FMath::Min(Half.X, Box.X), FMath::Min(Half.Y, Box.Y));
 				const FVector2D Quad[] = { Low, { High.X, Low.Y }, High, Low, High, { Low.X, High.Y } };
 				TArray<FVector2D> Flats;
-				if (Scale > 0.0 && Lettering::Stand(Quad, Location, Forward, Lettering::SignWordsLift, Sign.Corners, Flats))
+				if (Scale > 0.0 && Lettering::Stand(Quad, Location, Forward, Lettering::SignWordsLift, Sign.Corners, Flats, Point.bLeans))
 				{
 					for (const FVector2D& Flat : Flats)
 					{
@@ -524,7 +524,7 @@ namespace DreamCity
 			else if (!bFileFace)
 			{
 				Missing.Reset();
-				bStood = Lettering::StandSign(Word.Text, Location, Forward, Point.Size.X, Point.Size.Y, Word.Font, Sign.Corners, Sign.UVs, &Missing, Line);
+				bStood = Lettering::StandSign(Word.Text, Location, Forward, Point.Size.X, Point.Size.Y, Word.Font, Sign.Corners, Sign.UVs, &Missing, Line, Point.bLeans);
 			}
 			if (OutMissing)
 			{

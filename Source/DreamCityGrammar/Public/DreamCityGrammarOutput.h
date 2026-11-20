@@ -142,9 +142,15 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	UPROPERTY()
 	TArray<FName> Tags;
 
-	/** World space: where it stands, X the way it faces, level, and Z up. */
+	/** World space: where it stands, X the way it faces, level, and Z up -- but where bLeans. */
 	UPROPERTY()
 	FTransform Transform;
+
+	/** A sign's or an ad's face whose Facing leans up or down out of its scope's level (Grammar.md, Points): its Transform keeps
+	 *  the lean, X the way the face looks and Z up it -- the world's up as it lies on the face -- and what is written or shown
+	 *  there lies on the face as it leans (DreamCity::Lettering::Stand). False for every other point, which stands level. */
+	UPROPERTY()
+	bool bLeans = false;
 
 	UPROPERTY()
 	FDreamCityId Scope;

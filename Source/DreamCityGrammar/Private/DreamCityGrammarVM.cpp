@@ -2230,6 +2230,10 @@ namespace DreamCityGrammarVMPrivate
 		/** The least length along a street a door's ground is held at, cm: less is none. */
 		static constexpr double LeastHeld = 10.0;
 
+		/** How steeply a sign's or an ad's face may look up or down and still lean (FDreamCityGrammarPoint::bLeans): the up of the
+		 *  way it looks, sin 87 degrees. Steeper, it stands level. */
+		static constexpr double MostLean = 0.9986;
+
 		/** How far a point is from the nearest edge of an outline. */
 		static double DistanceToOutline(const TArray<FVector2D>& Outline, const FVector2D& Point)
 		{
@@ -3450,8 +3454,9 @@ namespace DreamCityGrammarVMPrivate
 		/**
 		 * point(...): a point on the ground of each box of the scope -- at the foot of a side face, at the middle of a level
 		 * one -- Place of the way across it (the middle where none is given), moved by Offset along the scope's axes, facing
-		 * out of a side face or along a level scope's Y unless Facing says otherwise; upright, its way made level. In a bent
-		 * scope it goes onto the bend as a piece at its own size does.
+		 * out of a side face or along a level scope's Y unless Facing says otherwise; upright, its way made level -- but a sign's
+		 * or an ad's face that Facing leans up or down, which keeps the lean (FDreamCityGrammarPoint::bLeans). In a bent scope
+		 * it goes onto the bend as a piece at its own size does.
 		 */
 		void LayPoints(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
@@ -3566,9 +3571,16 @@ namespace DreamCityGrammarVMPrivate
 				{
 					Level = FVector(Target.Frame.X.X, Target.Frame.X.Y, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
 				}
+				// A sign's or an ad's face its Facing leans out of the scope's level -- up or down a level scope's Z, an upright
+				// one's Y -- keeps the lean: X the way it looks, Z the world's up as it lies on the face; one that looks all but
+				// straight up or down has no up on it, and stands level as every other point does.
+				const FVector Looks = Forward.GetSafeNormal();
+				const bool bFace = Terminal.Tags.Contains(DreamCity::Grammar::SignTag) || Terminal.Tags.Contains(DreamCity::Grammar::AdTag);
+				const bool bLeans = bFace && (bLevel ? Way.Z : Way.Y) != 0.0 && FMath::Abs(Looks.Z) < MostLean;
 				FDreamCityGrammarPoint& Point = Output.Points.AddDefaulted_GetRef();
 				Point.Tags = Terminal.Tags;
-				Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(Level, FVector::UpVector).ToQuat(), Where);
+				Point.Transform = FTransform(FRotationMatrix::MakeFromXZ(bLeans ? Looks : Level, FVector::UpVector).ToQuat(), Where);
+				Point.bLeans = bLeans;
 				Point.Rule = RuleName;
 				Point.Size = Size;
 				Point.Word = Word;

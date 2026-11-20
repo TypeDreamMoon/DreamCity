@@ -287,7 +287,13 @@ scope's own ground, is told so (`DCG2040`). A door that leads out of no lot read
 **Points.** `point("door")`, or `point(("seat", "shade"))`, marks a place on the ground of each box of its scope -- at the
 foot of a side face, in the middle of a level one (a footprint, a top, a road's section) -- `Place` of the way across it
 (the middle where none is given), moved by `Offset` along the scope's axes. It faces out of a side face, along a level
-scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level. In a bent scope
+scope's Y, or the way `Facing = (x, y, z)` says in the scope's axes; it stands upright, its way made level -- but a sign's or
+an ad's face that `Facing` leans up or down out of its scope's level, along a level scope's Z or an upright one's Y, keeps the
+lean, its X the way it looks and its Z the world's up as it lies on the face (`FDreamCityGrammarPoint::bLeans`), bent onto a
+road leaning still, and what is written or shown there lies on the face: a board on the pavement leaning back, a sign high
+up looking down at the street; one that looks all but straight up or down stands level as before, and so does a face that
+looks level however its scope is bent or settled
+(`DreamCity.Grammar.Signs.ASignsOrAnAdsFaceThatLeansKeepsItsLeanAndItsWordsLieOnIt`). In a bent scope
 it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` -- and
 with a door, `shop` or `home`, what it opens into whatever its lot is for (`City.md`, Ways out) -- the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face

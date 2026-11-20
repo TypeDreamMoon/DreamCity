@@ -154,13 +154,13 @@ namespace DreamCity::Adverts
 		}
 
 		/**
-		 * One of an ad's texts over its picture, the face showing From to To of it, Size big, at Location facing Forward: each
-		 * line a quad of its cell -- or, of an engine face along a line the atlas has not, its triangles -- and its rule, into
-		 * Out (DreamCity::Adverts::Draw).
+		 * One of an ad's texts over its picture, the face showing From to To of it, Size big, at Location facing Forward -- lying
+		 * on the face as it leans where bLeans: each line a quad of its cell -- or, of an engine face along a line the atlas has
+		 * not, its triangles -- and its rule, into Out (DreamCity::Adverts::Draw).
 		 */
 		void DrawText(const FDreamCityAdText& Text, const FDreamCityBrand& Brand, const FColor& AdInk, const FVector2D& From, const FVector2D& To, const FVector2D& Size,
-			const FVector& Location, const FVector& Forward, const FString& Print, const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped,
-			TArray<FDreamCityLetters>& Out, FString* OutMissing)
+			const FVector& Location, const FVector& Forward, const bool bLeans, const FString& Print, const TConstArrayView<FDreamCityWordCell> Cells,
+			const TConstArrayView<FDreamCityShapedLine> Shaped, TArray<FDreamCityLetters>& Out, FString* OutMissing)
 		{
 			FVector2D Middle;
 			FVector2D Room;
@@ -219,7 +219,7 @@ namespace DreamCity::Adverts
 					const FVector2D Box = DreamCity::Words::CellBox(*Line.Cell);
 					const double InBox = Lettering::SignEm(bUpright, Lettering::CharactersOf(Line.Word.Text), Line.Run, Box.X, Box.Y);
 					TArray<FVector2D> Quad;
-					if (InBox <= 0.0 || !QuadOn(Centre, 0.5 * (Em / InBox) * Box, Size, Quad) || !Lettering::Stand(Quad, Location, Forward, WordsLift, Letters.Corners, Flats))
+					if (InBox <= 0.0 || !QuadOn(Centre, 0.5 * (Em / InBox) * Box, Size, Quad) || !Lettering::Stand(Quad, Location, Forward, WordsLift, Letters.Corners, Flats, bLeans))
 					{
 						continue;
 					}
@@ -246,7 +246,7 @@ namespace DreamCity::Adverts
 					{
 						Glyph += Centre;
 					}
-					if (!Lettering::Stand(Glyphs, Location, Forward, WordsLift, Letters.Corners, Letters.UVs))
+					if (!Lettering::Stand(Glyphs, Location, Forward, WordsLift, Letters.Corners, Letters.UVs, bLeans))
 					{
 						continue;
 					}
@@ -273,7 +273,7 @@ namespace DreamCity::Adverts
 				Rule.Colour = Text.bRuleInk ? Text.RuleInk : Ink;
 				Rule.Cell = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
 				TArray<FVector2D> Quad;
-				if (Weight > 0.0 && Length > 0.0 && QuadOn(Centre, Half, Size, Quad) && Lettering::Stand(Quad, Location, Forward, WordsLift, Rule.Corners, Rule.UVs))
+				if (Weight > 0.0 && Length > 0.0 && QuadOn(Centre, Half, Size, Quad) && Lettering::Stand(Quad, Location, Forward, WordsLift, Rule.Corners, Rule.UVs, bLeans))
 				{
 					Out.Add(MoveTemp(Rule));
 				}
@@ -411,7 +411,7 @@ namespace DreamCity::Adverts
 		const FVector2D Flat[] = { { -Half.X, -Half.Y }, { Half.X, -Half.Y }, { Half.X, Half.Y }, { -Half.X, -Half.Y }, { Half.X, Half.Y }, { -Half.X, Half.Y } };
 		TArray<FVector> Corners;
 		TArray<FVector2D> Flats;
-		if (!Lettering::Stand(Flat, Location, Forward, PictureLift, Corners, Flats))
+		if (!Lettering::Stand(Flat, Location, Forward, PictureLift, Corners, Flats, Point.bLeans))
 		{
 			return false;
 		}
@@ -443,7 +443,7 @@ namespace DreamCity::Adverts
 			const FString Print = Point.Lit == EDreamCityAdLit::Back ? DreamCity::Words::PrintLitMaterial : DreamCity::Words::PrintMaterial;
 			for (const FDreamCityAdText& Text : Ad.Texts)
 			{
-				DrawText(Text, *Brand, Ad.Ink, From, To, Size, Location, Forward, Print, Cells, Shaped, Out.Texts, OutMissing);
+				DrawText(Text, *Brand, Ad.Ink, From, To, Size, Location, Forward, Point.bLeans, Print, Cells, Shaped, Out.Texts, OutMissing);
 			}
 			return true;
 		}
@@ -495,7 +495,7 @@ namespace DreamCity::Adverts
 			}
 			Out.Words.Material = Point.Lit == EDreamCityAdLit::Back ? LitWordsMaterial : WordsMaterial;
 			Out.Words.Colour = Ad.Ink;
-			if (!bShaped || Shape.IsEmpty() || !Lettering::Stand(Shape, Location, Forward, WordsLift, Out.Words.Corners, Out.Words.UVs))
+			if (!bShaped || Shape.IsEmpty() || !Lettering::Stand(Shape, Location, Forward, WordsLift, Out.Words.Corners, Out.Words.UVs, Point.bLeans))
 			{
 				Out.Words = FDreamCityLetters();
 			}

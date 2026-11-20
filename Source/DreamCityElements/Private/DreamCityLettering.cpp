@@ -1395,7 +1395,8 @@ namespace DreamCity::Lettering
 		return true;
 	}
 
-	bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, const double Lift, TArray<FVector>& OutWorld, TArray<FVector2D>& OutUVs)
+	bool Stand(TConstArrayView<FVector2D> Corners, const FVector& Location, const FVector& Forward, const double Lift, TArray<FVector>& OutWorld, TArray<FVector2D>& OutUVs,
+		const bool bLeans)
 	{
 		const FVector Facing = FVector(Forward.X, Forward.Y, 0.0).GetSafeNormal();
 		if (Facing.IsZero())
@@ -1405,7 +1406,11 @@ namespace DreamCity::Lettering
 		// Read from in front: the reader's right is Facing x Up. A triangle counter-clockwise in (Right, Up) faces away from
 		// the reader, so each is laid the other way round.
 		const FVector Right = FVector::CrossProduct(Facing, FVector::UpVector);
-		const FVector Origin = Location + Facing * Lift;
+		// A face that leans lies square to the way it looks, its up the world's as it lies on it: the reader's right as level,
+		// and its up Right x Way, the world's up less what of it runs along the way.
+		const FVector Way = bLeans ? Forward.GetSafeNormal() : Facing;
+		const FVector Up = bLeans ? FVector::CrossProduct(Right, Way) : FVector::UpVector;
+		const FVector Origin = Location + Way * Lift;
 		OutWorld.Reserve(OutWorld.Num() + Corners.Num());
 		OutUVs.Reserve(OutUVs.Num() + Corners.Num());
 		for (int32 Index = 0; Index + 2 < Corners.Num(); Index += 3)
@@ -1413,7 +1418,7 @@ namespace DreamCity::Lettering
 			for (const int32 Corner : { 0, 2, 1 })
 			{
 				const FVector2D& Flat = Corners[Index + Corner];
-				OutWorld.Add(Origin + Right * Flat.X + FVector::UpVector * Flat.Y);
+				OutWorld.Add(Origin + Right * Flat.X + Up * Flat.Y);
 				OutUVs.Add(Flat);
 			}
 		}
@@ -1436,13 +1441,13 @@ namespace DreamCity::Lettering
 	}
 
 	bool StandSign(const FString& Text, const FVector& Location, const FVector& Forward, const double Width, const double Height, const FString& FontFile,
-		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing, const FDreamCityShapedLine* Shaped)
+		TArray<FVector>& OutCorners, TArray<FVector2D>& OutUVs, FString* OutMissing, const FDreamCityShapedLine* Shaped, const bool bLeans)
 	{
 		TArray<FVector2D> Corners;
 		if (FVector(Forward.X, Forward.Y, 0.0).IsNearlyZero() || !ShapeSign(Text, FontFile, Width, Height, Corners, OutMissing, Shaped))
 		{
 			return false;
 		}
-		return Stand(Corners, Location, Forward, SignWordsLift, OutCorners, OutUVs);
+		return Stand(Corners, Location, Forward, SignWordsLift, OutCorners, OutUVs, bLeans);
 	}
 }
