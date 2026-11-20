@@ -7,6 +7,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityGrammarVM.h"
+#include "DreamCityInteraction.h"
 #include "EditorViewportClient.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
@@ -41,6 +42,8 @@ namespace DreamCityKitViewportPrivate
 	const FLinearColor BoundsColor(0.66f, 0.54f, 0.34f);
 	const FLinearColor PivotColor(0.80f, 0.76f, 0.62f);
 	const FLinearColor CellColor(0.36f, 0.46f, 0.52f);
+	const FLinearColor PointColor(0.56f, 0.62f, 0.64f);
+	const FLinearColor EnterColor(0.48f, 0.52f, 0.46f);
 	const FLinearColor AxisColors[] = { FLinearColor(0.70f, 0.38f, 0.34f), FLinearColor(0.42f, 0.62f, 0.40f), FLinearColor(0.38f, 0.48f, 0.72f) };
 	const TCHAR* const AxisNames[] = { TEXT("X along"), TEXT("Y up"), TEXT("Z out") };
 
@@ -62,6 +65,19 @@ namespace DreamCityKitViewportPrivate
 		FVector Pivot = FVector::ZeroVector;
 		/** A fitted row's cell; not valid for a slot shown alone. */
 		FBox Cell = FBox(ForceInit);
+		/** Where it is used, as a city made of it has it (DreamCity::Interaction::SpotsOf): each point where it stands, the way someone
+		 *  there faces, the sides it is come to from, its room. */
+		struct FPoint
+		{
+			FName Kind;
+			FVector Where = FVector::ZeroVector;
+			FVector Ahead = FVector::ForwardVector;
+			FVector Up = FVector::UpVector;
+			TArray<FVector> Enter;
+			double Width = 0.0;
+			double Length = 0.0;
+		};
+		TArray<FPoint> Points;
 	};
 
 	/** The 8 corners of a box, in the order DrawBoxEdges joins them. */
@@ -150,6 +166,10 @@ public:
 			: Piece.Component
 			? FText::Format(LOCTEXT("SlotWithMesh", "{0}: {1}"), FText::FromName(Slot.Name), FText::FromString(Slot.Mesh))
 			: FText::Format(LOCTEXT("SlotMeshMissing", "{0}: its mesh {1} is not there, the slot's box alone"), FText::FromName(Slot.Name), FText::FromString(Slot.Mesh));
+		if (!Slot.Interaction.IsEmpty())
+		{
+			Caption = FText::Format(LOCTEXT("SlotUsed", "{0}; used: {1}"), Caption, FText::FromString(DreamCity::KitEditor::DescribeUse(Slot.Interaction)));
+		}
 		Finish(FString::Printf(TEXT("slot:%s:%s"), *Kit.Name, *Slot.Name.ToString()));
 	}
 
@@ -253,6 +273,26 @@ public:
 				PDI->DrawLine(Pivot - Along, Pivot + Along, PivotColor, SDPG_Foreground, 1.5f);
 			}
 			DrawWireSphere(PDI, Pivot, PivotColor, Reach * 0.5, 12, SDPG_Foreground, 1.0f);
+			// Where it is used: each point's room, flat -- across its width a hand deep, or a body's length lying -- an arrow the way
+			// someone there faces, and a line out of each side it is come to from.
+			for (const FShownPiece::FPoint& Point : Piece.Points)
+			{
+				const bool bLie = Point.Kind == DreamCity::Interaction::Lie;
+				const double Long = bLie ? Point.Length : 20.0;
+				const double Wide = bLie ? 50.0 : Point.Width;
+				const FVector Side = FVector::CrossProduct(Point.Up, Point.Ahead);
+				const FVector Pad[4] = { Point.Where + Point.Ahead * Long * 0.5 + Side * Wide * 0.5, Point.Where + Point.Ahead * Long * 0.5 - Side * Wide * 0.5,
+					Point.Where - Point.Ahead * Long * 0.5 - Side * Wide * 0.5, Point.Where - Point.Ahead * Long * 0.5 + Side * Wide * 0.5 };
+				for (int32 Edge = 0; Edge < 4; ++Edge)
+				{
+					PDI->DrawLine(Pad[Edge], Pad[(Edge + 1) % 4], PointColor, SDPG_Foreground, 1.5f);
+				}
+				DrawDirectionalArrow(PDI, FRotationMatrix::MakeFromX(Point.Ahead) * FTranslationMatrix(Point.Where), PointColor, 30.0f, 4.0f, SDPG_Foreground, 1.5f);
+				for (const FVector& Way : Point.Enter)
+				{
+					DrawDashedLine(PDI, Point.Where + Way * 15.0, Point.Where + Way * 55.0, EnterColor, 5.0, SDPG_Foreground);
+				}
+			}
 		}
 		if (!Pieces.IsEmpty())
 		{
@@ -361,9 +401,54 @@ private:
 		FTransform MeshTransform;
 		const auto MeshExists = [](const FString& Path) { return DreamCity::KitEditor::LoadKitAsset<UStaticMesh>(Path) != nullptr; };
 		UStaticMesh* StaticMesh = nullptr;
-		if (Slot && DreamCity::PlacePiece(Instance, &Kit, nullptr, MeshExists, Mesh, MeshTransform) && !Mesh.IsEmpty())
+		const bool bPlaced = Slot && DreamCity::PlacePiece(Instance, &Kit, nullptr, MeshExists, Mesh, MeshTransform);
+		if (bPlaced && !Mesh.IsEmpty())
 		{
 			StaticMesh = DreamCity::KitEditor::LoadKitAsset<UStaticMesh>(Mesh);
+		}
+		// Where it is used: its points laid out as a city made of it lays them, by the transform it is drawn with. A piece whose
+		// points all face along its X and Y stands on level ground, Z up, as the street kit's do: laid out so, then turned into
+		// the view as its mesh is, standing on the face; one facing out of its face -- a door -- stands in the face.
+		if (bPlaced && !Slot->Interaction.IsEmpty())
+		{
+			const bool bOnGround = !Slot->Interaction.Door.bSaid && !Slot->Interaction.Points.ContainsByPredicate([](const FDreamCityKitPoint& Point) { return FMath::Abs(Point.Facing.Z) > 0.5; });
+			FTransform Drawn = MeshTransform;
+			if (bOnGround)
+			{
+				FDreamCityGrammarInstance Level = Instance;
+				Level.Transform = FTransform(FQuat::Identity, Placed.GetTranslation(), Scale);
+				FString LevelMesh;
+				DreamCity::PlacePiece(Level, &Kit, nullptr, MeshExists, LevelMesh, Drawn);
+			}
+			const auto Shown = [&](const FVector& Way) { return bOnGround ? ToWorld(Way) : Way; };
+			FDreamCityInteractionData Used;
+			Used.Templates.Add(DreamCity::Interaction::TemplateOf(Kit, *Slot, Mesh.IsEmpty()));
+			FDreamCityInteractionItems& Items = Used.Items;
+			Items.Pieces.Add(FDreamCityId(EDreamCityIdKind::Instance, 1));
+			Items.Locations.Add(FVector3f(Drawn.GetLocation()));
+			Items.Rotations.Add(FQuat4f(Drawn.GetRotation()));
+			Items.Scales.Add(FVector3f(Drawn.GetScale3D()));
+			Items.Templates.Add(0);
+			Items.Flags.Add(DreamCity::Interaction::ItemFlags::Points);
+			Items.Owners.AddDefaulted();
+			Items.FirstLinks.Add(INDEX_NONE);
+			Items.LinkCounts.Add(0);
+			TArray<FDreamCitySpot> Spots;
+			DreamCity::Interaction::SpotsOf(Used, 0, Spots);
+			for (const FDreamCitySpot& Spot : Spots)
+			{
+				FShownPiece::FPoint& Point = Piece.Points.AddDefaulted_GetRef();
+				Point.Kind = Spot.Kind;
+				Point.Where = Shown(Spot.Transform.GetLocation());
+				Point.Ahead = Shown(Spot.Transform.GetUnitAxis(EAxis::X));
+				Point.Up = Shown(FVector::UpVector);
+				for (const FVector& Way : Spot.Enter)
+				{
+					Point.Enter.Add(Shown(Way));
+				}
+				Point.Width = Spot.Width;
+				Point.Length = Spot.Length;
+			}
 		}
 		if (StaticMesh)
 		{

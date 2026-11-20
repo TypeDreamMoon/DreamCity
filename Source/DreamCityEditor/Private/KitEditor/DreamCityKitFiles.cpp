@@ -75,6 +75,59 @@ namespace DreamCity::KitEditor
 		}
 		return Asset && Asset->IsA(Class) ? Asset : nullptr;
 	}
+
+	FString DescribeUse(const FDreamCityKitInteraction& Interaction)
+	{
+		TArray<FString> Parts;
+		// Its points by kind, in the order first written; one laid every so far, as such.
+		TArray<FName> Kinds;
+		for (const FDreamCityKitPoint& Point : Interaction.Points)
+		{
+			Kinds.AddUnique(Point.Kind);
+		}
+		for (const FName& Kind : Kinds)
+		{
+			int32 Count = 0;
+			double Every = 0.0;
+			for (const FDreamCityKitPoint& Point : Interaction.Points)
+			{
+				if (Point.Kind == Kind)
+				{
+					++Count;
+					Every = FMath::Max(Every, Point.Every);
+				}
+			}
+			Parts.Add(Every > 0.0 ? FString::Printf(TEXT("%s every %gcm"), *Kind.ToString(), Every) : Count > 1 ? FString::Printf(TEXT("%d %s"), Count, *Kind.ToString())
+				: Kind.ToString());
+		}
+		const auto Reaction = [](const EDreamCityPieceReaction Reaction)
+		{
+			return StaticEnum<EDreamCityPieceReaction>()->GetNameStringByValue(static_cast<int64>(Reaction));
+		};
+		if (Interaction.React.bSaid)
+		{
+			TArray<FString> Ways;
+			if (Interaction.React.Knock != EDreamCityPieceReaction::Unsaid)
+			{
+				Ways.Add(TEXT("knocked: ") + Reaction(Interaction.React.Knock));
+			}
+			if (Interaction.React.Kick != EDreamCityPieceReaction::Unsaid)
+			{
+				Ways.Add(TEXT("kicked: ") + Reaction(Interaction.React.Kick));
+			}
+			Parts.Add(Ways.IsEmpty() ? FString(TEXT("reacts")) : FString::Join(Ways, TEXT(", ")));
+		}
+		if (Interaction.Carry.bSaid)
+		{
+			Parts.Add(Interaction.Carry.Hands == 2 ? TEXT("carried in both hands") : TEXT("carried"));
+		}
+		if (Interaction.Door.bSaid)
+		{
+			Parts.Add(Interaction.Door.Kind == EDreamCityDoorOpening::Slide ? TEXT("a sliding door") : Interaction.Door.Kind == EDreamCityDoorOpening::Pass ? TEXT("a curtain gone through")
+				: TEXT("a door"));
+		}
+		return FString::Join(Parts, TEXT("; "));
+	}
 }
 
 FDreamCityKitFiles::FDreamCityKitFiles(const FDreamCityPackages& InPackages)

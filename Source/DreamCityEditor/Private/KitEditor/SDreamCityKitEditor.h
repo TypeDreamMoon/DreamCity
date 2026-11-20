@@ -53,6 +53,8 @@ public:
 		TArray<FText> Tips;
 		/** Whether the slot compiles to a mesh, or to a box alone. */
 		bool bHasMesh = false;
+		/** How the slot is used, in a few words (DreamCity::KitEditor::DescribeUse); empty for one only seen. */
+		FString Used;
 	};
 
 	/** The properties of the table's columns after the name, in order. */

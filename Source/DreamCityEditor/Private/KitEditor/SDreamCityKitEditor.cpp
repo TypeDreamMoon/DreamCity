@@ -55,6 +55,7 @@ namespace DreamCityKitEditorPrivate
 	const FName NameColumn(TEXT("Name"));
 	const FName RevealColumn(TEXT("Reveal"));
 	const FName RemoveColumn(TEXT("Remove"));
+	const FName UsedColumn(TEXT("Used"));
 	const FName SeverityColumn(TEXT("Severity"));
 	const FName CodeColumn(TEXT("Code"));
 	const FName WhereColumn(TEXT("Where"));
@@ -239,6 +240,19 @@ namespace DreamCityKitEditorPrivate
 						SNew(SImage)
 						.Image(FAppStyle::GetBrush("Icons.OpenSourceLocation"))
 						.ColorAndOpacity(FSlateColor::UseForeground())
+					];
+			}
+			if (Column == UsedColumn)
+			{
+				const TSharedPtr<FSlotRow> Item = Row;
+				return SNew(SBox)
+					.Padding(FMargin(4.0f, 1.0f))
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text_Lambda([Item] { return FText::FromString(Item->Used); })
+						.ToolTipText_Lambda([Item] { return FText::FromString(Item->Used); })
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 					];
 			}
 			if (Column == RemoveColumn)
@@ -435,6 +449,10 @@ void SDreamCityKitEditor::Construct(const FArguments& InArgs)
 			.DefaultLabel(LOCTEXT("TagsColumn", "Tags"))
 			.DefaultTooltip(LOCTEXT("TagsTip", "A word or a list of them, as in (\"window\", \"glass\"); kept for tools, not read by the grammar"))
 			.FillWidth(0.1f)
+		+ SHeaderRow::Column(UsedColumn)
+			.DefaultLabel(LOCTEXT("UsedColumn", "Used"))
+			.DefaultTooltip(LOCTEXT("UsedTip", "How the slot is used, as its point, react, carry and door blocks say: written in the .dck, shown here"))
+			.FillWidth(0.12f)
 		+ SHeaderRow::Column(RevealColumn)
 			.DefaultLabel(FText::GetEmpty())
 			.FixedWidth(28.0f)
@@ -887,6 +905,7 @@ void SDreamCityKitEditor::RefreshKit()
 			Row->Tips.SetNum(PropertyCount);
 			const int32 Built = Compiled ? Compiled->FindSlot(FName(Slot.Name)) : INDEX_NONE;
 			Row->bHasMesh = Built != INDEX_NONE && !Compiled->Slots[Built].Mesh.IsEmpty();
+			Row->Used = Built != INDEX_NONE ? DreamCity::KitEditor::DescribeUse(Compiled->Slots[Built].Interaction) : FString();
 			for (int32 Property = 0; Property < PropertyCount; ++Property)
 			{
 				const FDreamCityDckOutlineProperty* Written = Slot.Find(Properties[Property]);

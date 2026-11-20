@@ -54,6 +54,10 @@ namespace DreamCity::KitEditor
 	{
 		return Cast<AssetType>(LoadKitAsset(Path, AssetType::StaticClass()));
 	}
+
+	/** How a slot is used, in a few words (Kits.md, How a piece is used): its points by kind -- a point laid every so far said
+	 *  so -- what it does when hit, whether it is carried, whether it is a door; empty for a slot only seen. */
+	FString DescribeUse(const struct FDreamCityKitInteraction& Interaction);
 }
 
 /** The .dck files under the package roots, read from and written to the disk, and watched there. */
