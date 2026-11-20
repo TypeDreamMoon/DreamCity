@@ -1406,6 +1406,30 @@ bool FDreamCityPipelineConformConvergingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineConformOppositeTest, "DreamCity.Layout.Pipeline.ConformKeepsARoadLeavingTheEndOfAHandDrawnRoadNearlyOppositeIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPipelineConformOppositeTest::RunTest(const FString& Parameters)
+{
+	// An avenue drawn by hand from the east road 80 m into the square, ending at a junction with two roads a fill laid: one north
+	// to the north road, one on to the west road, leaving the junction 159 degrees from the avenue -- its line 21 degrees off the
+	// avenue's. Its first 22 m lie within the two surfaces and Clearance of the avenue's end, but it runs away from the avenue,
+	// not along it: both roads a fill laid stay.
+	TArray<FDreamCityRoad> Roads = SquareOfAvenues();
+	Roads.Add(MakeRoad(TEXT("Spur"), { FVector2D(200, 100), FVector2D(120, 100) }, 12.0, 2.0, false, 0, TEXT("Avenue")));
+	Roads.Add(LaidRoad(TEXT("Up"), { FVector2D(120, 100), FVector2D(120, 200) }));
+	Roads.Add(LaidRoad(TEXT("Onward"), { FVector2D(120, 100), FVector2D(0, 55) }));
+	const FDreamCityNetwork Before = NetworkOfRoads(*this, Roads);
+	FDreamCityNetwork After = Before;
+	FDreamCityPipelineStep Step = ConformStep();
+	Step.Clearance = 800.0;
+	const FDreamCityPipelineResult Result = DreamCity::RefineNetwork(After, OneStep(Step), StreetClasses());
+	TestEqual(TEXT("both roads a fill laid at the avenue's end stay"), LaidGone(After, Roads), TArray<FString>());
+	TestEqual(TEXT("none removed"), Result.Removed, 0);
+	CheckKept(*this, Before, After);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineConformSectorTest, "DreamCity.Layout.Pipeline.ConformFitsAGridToASectorBetweenTwoArcsAndTwoRadials",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
