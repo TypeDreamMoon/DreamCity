@@ -1453,6 +1453,19 @@ written, never where it lies on a machine (`FontFileOf`): a word's cell, a shape
   that says so, `<asset>_Words_<material>_B<boldness in thousandths>` (`FDreamCityWordMaterial::Bolden`;
   `DreamCity.Words.ADenseWordIsDrawnLessBold`).
 A city of no file face writes as it did, to the bit. Data version 47.
+
+#### Localization
+
+A city's words a localization translates are listed for one to take up, in the list DreamLoc reads (its design, Extraction
+lists; `DreamCity::Loc`, `DreamCityLoc.h`): each brand's `Word`, its key `brand.<table>.<brand>`, and each of an ad's texts
+that writes lines of its own, `<table>.<the ad's Id, else its brand>.<text>`, its lines one string apart at each `\n`, with its
+brand, its picture's shape, its box and whether it is upright (`DreamCity.Loc.ACitysBrandsAndAdTextsAreWrittenForDreamLoc`). A
+.dcg's list is `Intermediate/DLoc/extract/DreamCity/<its path>.json` of the project, its namespace `DCity/<its base name>` --
+of the plugin's own `Library`, the plugin's, and saying `"root": "Plugin.DreamCity"` -- written when a city that imports it is
+baked into a package of its own, and only where it says something else; `-run=DreamCityLocExtract` writes the lists of every
+.dcg of the project's `DCity` and the plugin's `Library` at once. The keys stand: a text has a name, and two ads of a brand with
+texts and no `Id` are an error (`DCG5072`). The words a city is baked with are its sources' own: only taken up.
+
 How much a city advertises, and where, is the library's grammars' and profiles' to say, by a field of the city's
 ([Fields](#fields)): `field Advertising = kinds(None = 0, Strict = 1, General = 2, Showcase = 3, Default = General);`, a class's or
 a district's own value over its default -- `district Old { ...; Advertising = Strict; }` -- and a hand's paint over those. A lot

@@ -4,6 +4,7 @@
 // standing as they say, along a line or upright, with a rule; printed from the atlas.
 // A face that says the one shape it shows.
 // A face's form for upright text believed only of the same shape.
+// The words a city writes, listed for a localization.
 
 #include "DreamCityAdverts.h"
 #include "DreamCityBrands.h"
@@ -11,6 +12,7 @@
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityLettering.h"
+#include "DreamCityLoc.h"
 #include "DreamCityWords.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
 #include "HAL/FileManager.h"
@@ -376,6 +378,46 @@ bool FDreamCityUprightFormTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Noto's full stop upright at the top right of its square (%s)"), *Stop.GetCenter().ToString()), Stop.bIsValid && Stop.GetCenter().X > 0.0
 			&& Stop.GetCenter().Y > -25.2);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLocListTest, "DreamCity.Loc.ACitysBrandsAndAdTextsAreWrittenForDreamLoc",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLocListTest::RunTest(const FString& Parameters)
+{
+	const FString Source = FString(TEXT("brands Town { brand Lumen { Word = \"Lumen\"; Category = Cafe; } }\n"))
+		+ With(TEXT("ad Lumen { Cells = (0); text Head { Box = (0, 0, 1, 0.2); Say = \"One \\\"line\\\"\\nTwo\"; } text Name { Box = (0, 0.9, 1, 0.1); Say = Brand; } }"));
+	const FDreamCityDcgResult Read = DreamCity::Dcg::Compile(Source, TEXT("Ads.dcg"));
+	TArray<const FDreamCityGrammarIR*> Tables;
+	for (const FDreamCityGrammarIR& Each : Read.Grammars)
+	{
+		Tables.Add(&Each);
+	}
+	const TArray<DreamCity::Loc::FEntry> Entries = DreamCity::Loc::EntriesOf(Tables);
+	if (!TestEqual(TEXT("its brand's word and its one text of lines of its own"), Entries.Num(), 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("the brand's, by table and brand"), Entries[0].Key == TEXT("brand.Town.Lumen") && Entries[0].Source == TEXT("Lumen") && Entries[0].Kind == TEXT("brand"));
+	TestTrue(TEXT("the text's, by table, ad and text, its lines one string"), Entries[1].Key == TEXT("T.Lumen.Head") && Entries[1].Source == TEXT("One \"line\"\nTwo")
+		&& Entries[1].Kind == TEXT("ad") && Entries[1].Context.ContainsByPredicate([](const TPair<FString, FString>& Each) { return Each.Key == TEXT("brand") && Each.Value == TEXT("Lumen"); }));
+	const FString List = DreamCity::Loc::ListOf(TEXT("DCity/grammars/Ads.dcg"), /*bPlugin=*/true, Entries);
+	TestTrue(TEXT("a list as DreamLoc reads it: escaped, its namespace, its root"), List.Contains(TEXT("\"provider\": \"DreamCity\"")) && List.Contains(TEXT("\"namespace\": \"DCity/Ads\""))
+		&& List.Contains(TEXT("\"root\": \"Plugin.DreamCity\"")) && List.Contains(TEXT("\"src\": \"One \\\"line\\\"\\nTwo\"")));
+	// Written beside the project's sources once, and not again while it says the same; none for a file under neither.
+	const FString File = FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved/DreamCityTests/Loc/Ads.dcg"));
+	const FString Path = FPaths::Combine(FPaths::ProjectDir(), TEXT("Intermediate/DLoc/extract/DreamCity/Saved/DreamCityTests/Loc/Ads.dcg.json"));
+	IFileManager::Get().Delete(*Path);
+	bool bFirst = false;
+	bool bSecond = true;
+	TestTrue(TEXT("written"), DreamCity::Loc::WriteList(File, Tables, &bFirst) && bFirst && FPaths::FileExists(Path));
+	TestTrue(TEXT("not again"), DreamCity::Loc::WriteList(File, Tables, &bSecond) && !bSecond);
+	FString Written;
+	TestTrue(TEXT("of the project, no root, its source under it"), FFileHelper::LoadFileToString(Written, *Path) && !Written.Contains(TEXT("\"root\""))
+		&& Written.Contains(TEXT("\"source\": \"Saved/DreamCityTests/Loc/Ads.dcg\"")));
+	IFileManager::Get().Delete(*Path);
+	TestFalse(TEXT("none for a file under neither"), DreamCity::Loc::WriteList(TEXT("Z:/Elsewhere/Ads.dcg"), Tables));
 	return true;
 }
 

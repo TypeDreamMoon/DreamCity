@@ -15,6 +15,7 @@
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLettering.h"
 #include "DreamCityLines.h"
+#include "DreamCityLoc.h"
 #include "DreamCityLog.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityParks.h"
@@ -1201,6 +1202,11 @@ namespace DreamCity::Project
 		// its words are drawn in, reading it.
 		KeepWordAtlas(Out, Built.Words);
 		KeepWordMaterials(Out);
+		// And, baked into a package of its own, the words of its brands and its ads' texts written for a localization.
+		if (Owner && Owner != GetTransientPackage())
+		{
+			DreamCity::Loc::WriteLists(City);
+		}
 		Out.Expansion.Sort();
 		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground
 		// taken out of the lots' pieces and the dressing's, and kept by identity, so that a lot grown again lays none of it
