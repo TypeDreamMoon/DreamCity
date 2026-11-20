@@ -197,6 +197,8 @@ struct FDreamCitySpotQuery
 	int32 Max = 0;
 };
 
+class UDreamCityData;
+
 namespace DreamCity::Interaction
 {
 	/**
@@ -207,6 +209,9 @@ namespace DreamCity::Interaction
 	 * its middle where it says none. What the bake keeps of each kind of piece, and what the kit editor shows.
 	 */
 	DREAMCITYELEMENTS_API FDreamCityInteractionTemplate TemplateOf(const FDreamCityKit& Kit, const FDreamCityKitSlot& Slot, bool bBox);
+
+	/** Of a city: how many of its pieces are used and how, and how many stand to a cell (DreamCity.Interact.Report). */
+	DREAMCITYELEMENTS_API FString Report(const UDreamCityData& City);
 
 	/** The world-space box an item's piece stands in, from its template's slot box. */
 	DREAMCITYELEMENTS_API FBox WorldBox(const FDreamCityInteractionData& Data, int32 Item);
