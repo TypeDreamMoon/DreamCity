@@ -3,6 +3,7 @@
 // An ad's texts (Grammar.md, Adverts tables; City.md, Adverts): read and their mistakes said; laid in their boxes at one size,
 // standing as they say, along a line or upright, with a rule; printed from the atlas.
 // A face that says the one shape it shows.
+// A face's form for upright text believed only of the same shape.
 
 #include "DreamCityAdverts.h"
 #include "DreamCityBrands.h"
@@ -328,6 +329,53 @@ bool FDreamCityAdShapeTest::RunTest(const FString& Parameters)
 	};
 	TestEqual(TEXT("on a point that is no ad"), Count(Read(TEXT("point(\"door\", Shape = (3, 1))")).Diagnostics, WrongArgument), 1);
 	TestEqual(TEXT("of no shape"), Count(Read(TEXT("point(\"ad\", Size = (2m, 1m), Shape = (0, 1))")).Diagnostics, WrongArgument), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityUprightFormTest, "DreamCity.Signs.AnUprightFormMustBeOfTheSameShape",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityUprightFormTest::RunTest(const FString& Parameters)
+{
+	// DroidSansFallback's table of forms for upright text gives a comma for a full stop, as big as one: not believed, the full
+	// stop written as it stands, a ring.
+	const FString Droid = DreamCity::Lettering::DefaultFont();
+	const FString Stops = FString() + TCHAR(0x3002) + TCHAR(0x3002);
+	TArray<TArray<FVector2D>> Rings;
+	DreamCity::Lettering::ShapeSignOutline(Stops, Droid, 60.0, 200.0, Rings);
+	TestEqual(FString::Printf(TEXT("two full stops upright, each a ring of two contours (%d)"), Rings.Num()), Rings.Num(), 4);
+	// For a closing bracket it gives the opening one's form, of the same box and outline but turned the other way: not believed,
+	// the bracket turned a quarter clockwise as one running along a line is -- its bulge down, the middle of its bottom filled.
+	TArray<TArray<FVector2D>> Closing;
+	DreamCity::Lettering::ShapeSignOutline(FString() + TCHAR(0x4E00) + TCHAR(0xFF09), Droid, 60.0, 200.0, Closing);
+	if (TestEqual(TEXT("one ring for each, the bracket's last"), Closing.Num(), 2))
+	{
+		FBox2D Bracket(ForceInit);
+		for (const FVector2D& At : Closing.Last())
+		{
+			Bracket += At;
+		}
+		const TArray<TArray<FVector2D>> Its = { Closing.Last() };
+		const FVector2D Bottom(Bracket.GetCenter().X, Bracket.Min.Y + 0.1 * Bracket.GetSize().Y);
+		const FVector2D Top(Bracket.GetCenter().X, Bracket.Max.Y - 0.1 * Bracket.GetSize().Y);
+		TestTrue(FString::Printf(TEXT("the closing bracket's bulge down (%s)"), *Bracket.ToString()), DreamCity::Lettering::Fills(Its, Bottom)
+			&& !DreamCity::Lettering::Fills(Its, Top));
+	}
+	// A face whose forms are its own, moved: its full stop upright in the top right of its square, along a line at the bottom left.
+	const FString Noto = TEXT("C:/Windows/Fonts/NotoSansSC-VF.ttf");
+	if (FPaths::FileExists(Noto))
+	{
+		TArray<TArray<FVector2D>> Up;
+		DreamCity::Lettering::ShapeSignOutline(FString() + TCHAR(0x4E00) + TCHAR(0x3002), Noto, 60.0, 200.0, Up);
+		FBox2D Stop(ForceInit);
+		for (const FVector2D& At : Up.IsEmpty() ? TArray<FVector2D>() : Up.Last())
+		{
+			Stop += At;
+		}
+		// Two characters a line each, an em of 50.4: the second's square from the middle down, its own middle at -25.2.
+		TestTrue(FString::Printf(TEXT("Noto's full stop upright at the top right of its square (%s)"), *Stop.GetCenter().ToString()), Stop.bIsValid && Stop.GetCenter().X > 0.0
+			&& Stop.GetCenter().Y > -25.2);
+	}
 	return true;
 }
 

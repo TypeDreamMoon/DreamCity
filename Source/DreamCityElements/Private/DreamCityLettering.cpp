@@ -447,10 +447,16 @@ namespace DreamCityLetteringPrivate
 			return FBox2D(FVector2D(static_cast<double>(Box.xMin), static_cast<double>(Box.yMin)), FVector2D(static_cast<double>(Box.xMax), static_cast<double>(Box.yMax)));
 		}
 
+		/** How finely Holds compares a form's shape with its base's -- each filled on a grid of this many points a side of its
+		 *  own box -- and the share of the points either fills that both must. */
+		static constexpr int32 ShapeGrid = 32;
+		static constexpr double ShapeAlike = 0.7;
+
 		/**
 		 * Whether the glyph Form its table gives for Base in upright text is a form of it: of Base's box, moved or turned a quarter,
-		 * each side within a fifth of itself or a twentieth of the em. A table that names other glyphs -- DroidSansFallback's
-		 * gives a ring for the long vowel mark and two bars for a comma -- is not believed, glyph by glyph.
+		 * each side within a fifth of itself or a twentieth of the em, and of its shape (ShapeHolds). A table that names other
+		 * glyphs -- DroidSansFallback's gives a ring for the long vowel mark, two bars for a comma, a comma for a full stop, which
+		 * is as big as one, and for a closing bracket the opening one's form -- is not believed, glyph by glyph.
 		 */
 		bool Holds(const FT_UInt Base, const FT_UInt Form)
 		{
@@ -458,18 +464,86 @@ namespace DreamCityLetteringPrivate
 			{
 				return *Known;
 			}
-			const TOptional<FBox2D> Was = BoxOf(Base);
-			const TOptional<FBox2D> Is = BoxOf(Form);
-			bool bHolds = false;
-			if (Was.IsSet() && Is.IsSet())
-			{
-				const FVector2D A = Was->GetSize();
-				const FVector2D B = Is->GetSize();
-				const auto Near = [this](const double X, const double Y) { return FMath::Abs(X - Y) <= FMath::Max(0.2 * FMath::Max(X, Y), 0.05 * Em()); };
-				bHolds = (Near(A.X, B.X) && Near(A.Y, B.Y)) || (Near(A.X, B.Y) && Near(A.Y, B.X));
-			}
+			const bool bHolds = BoxHolds(Base, Form) && ShapeHolds(Base, Form);
 			Checked.Add(Base, bHolds);
 			return bHolds;
+		}
+
+		/** Whether Form is of Base's box, moved or turned a quarter (Holds). */
+		bool BoxHolds(const FT_UInt Base, const FT_UInt Form) const
+		{
+			const TOptional<FBox2D> Was = BoxOf(Base);
+			const TOptional<FBox2D> Is = BoxOf(Form);
+			if (!Was.IsSet() || !Is.IsSet())
+			{
+				return false;
+			}
+			const FVector2D A = Was->GetSize();
+			const FVector2D B = Is->GetSize();
+			const auto Near = [this](const double X, const double Y) { return FMath::Abs(X - Y) <= FMath::Max(0.2 * FMath::Max(X, Y), 0.05 * Em()); };
+			return (Near(A.X, B.X) && Near(A.Y, B.Y)) || (Near(A.X, B.Y) && Near(A.Y, B.X));
+		}
+
+		/**
+		 * Whether Form is of Base's shape (Holds): each filled on a grid of ShapeGrid points a side of its own box, at least
+		 * ShapeAlike of the points either fills filled by both -- Form as it stands, moved, or turned a quarter clockwise back, as
+		 * a form for upright text is turned. A face draws many of its forms afresh, a point more or less, a stroke's end shaped
+		 * for running down; another glyph is of another shape, a closing bracket's form the opening one's turned the other way.
+		 */
+		bool ShapeHolds(const FT_UInt Base, const FT_UInt Form)
+		{
+			const TOptional<FBox2D> WasBox = BoxOf(Base);
+			const TOptional<FBox2D> IsBox = BoxOf(Form);
+			const FGlyph* Was = GlyphAt(Base, EDetail::Outline);
+			const FGlyph* Is = GlyphAt(Form, EDetail::Outline);
+			if (!WasBox.IsSet() || !IsBox.IsSet() || !Was || !Is)
+			{
+				return false;
+			}
+			// Point (I, J) of a grid, I across and J up, at Index I * ShapeGrid + J.
+			const auto FilledOf = [](const FGlyph& Glyph, const FBox2D& Box)
+			{
+				TBitArray<> Out(false, ShapeGrid * ShapeGrid);
+				const FVector2D Size = Box.GetSize();
+				for (int32 I = 0; I < ShapeGrid; ++I)
+				{
+					for (int32 J = 0; J < ShapeGrid; ++J)
+					{
+						const FVector2D At = Box.Min + FVector2D((I + 0.5) / ShapeGrid * Size.X, (J + 0.5) / ShapeGrid * Size.Y);
+						Out[I * ShapeGrid + J] = DreamCity::Lettering::Fills(Glyph.Rings, At);
+					}
+				}
+				return Out;
+			};
+			const TBitArray<> A = FilledOf(*Was, *WasBox);
+			const TBitArray<> B = FilledOf(*Is, *IsBox);
+			// Turned a quarter clockwise, Base's point (u, v) of its box stands at (v, 1 - u) of the turned one's.
+			const auto Alike = [&A, &B](const bool bTurned)
+			{
+				int32 Both = 0;
+				int32 Either = 0;
+				for (int32 I = 0; I < ShapeGrid; ++I)
+				{
+					for (int32 J = 0; J < ShapeGrid; ++J)
+					{
+						const bool bWas = bTurned ? A[(ShapeGrid - 1 - J) * ShapeGrid + I] : A[I * ShapeGrid + J];
+						const bool bIs = B[I * ShapeGrid + J];
+						Both += bWas && bIs ? 1 : 0;
+						Either += bWas || bIs ? 1 : 0;
+					}
+				}
+				return Either == 0 ? 1.0 : static_cast<double>(Both) / Either;
+			};
+			return Alike(false) >= ShapeAlike || Alike(true) >= ShapeAlike;
+		}
+
+		/** Whether the face's table names a form for upright text of Code's box but not of its shape: one a table believed by its
+		 *  box alone would have written. */
+		bool RefusesByShape(const uint32 Code)
+		{
+			const FT_UInt Index = FT_Get_Char_Index(Face, Code);
+			const uint32* Form = Index == 0 ? nullptr : Vertical.Find(Index);
+			return Form && BoxHolds(Index, *Form) && !ShapeHolds(Index, *Form);
 		}
 
 		/** The glyph for Code, drawn the first time it is asked for at Detail, null where the font has none. Upright, the face's
@@ -1024,6 +1098,22 @@ namespace DreamCity::Lettering
 			return false;
 		}
 		return true;
+	}
+
+	FString UprightFormsRefused(const FString& Text, const FString& Face)
+	{
+		FString Out;
+		FScopeLock Lock(&FontsLock);
+		FFont* Font = FontOf(Face);
+		for (const uint32 Code : Font ? CodesOf(Text) : TArray<uint32>())
+		{
+			const TCHAR Char = static_cast<TCHAR>(Code);
+			if (Font->RefusesByShape(Code) && !Out.Contains(FString(1, &Char), ESearchCase::CaseSensitive))
+			{
+				Out.AppendChar(Char);
+			}
+		}
+		return Out;
 	}
 
 	FString MissingOf(const FString& Text, const FString& Face)

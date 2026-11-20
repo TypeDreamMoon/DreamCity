@@ -52,6 +52,11 @@ namespace DreamCity::Lettering
 	 *  read. The default face is not asked. */
 	DREAMCITYELEMENTS_API FString MissingOf(const FString& Text, const FString& Face);
 
+	/** The characters of Text, each once, in order, whose form for upright text Face's table names is of their box but not of
+	 *  their shape: written upright as they stand -- or turned -- where a table believed by its box alone wrote the form
+	 *  (ShapeSign). What believing a table by shapes too changed of a city's upright words. */
+	DREAMCITYELEMENTS_API FString UprightFormsRefused(const FString& Text, const FString& Face);
+
 	/**
 	 * The triangles of Text written in a plane, X to the right and Y up, three corners each wound counter-clockwise: the
 	 * middle of the line of text -- of its advance across and of the font's ascent and descent up -- at the origin, the em
@@ -81,10 +86,12 @@ namespace DreamCity::Lettering
 	 * face holds less SignMargin at each edge: along one line, or, on a face half again as high as it is wide, a character a
 	 * line down from the top, as an upright sign is written: each character in its face's form for upright text where it has
 	 * one (its OpenType vert or vrt2 substitution: a long vowel mark running down, a comma at the top right) and the form is of
-	 * the character's own box, moved or turned a quarter (DroidSansFallback's table names other glyphs, and is not believed),
+	 * the character's own box and shape, moved or turned a quarter clockwise -- filled on a grid of each one's box, seven
+	 * tenths of the points either fills filled by both (DroidSansFallback's table names other glyphs, and is not believed) --
 	 * else, if it runs along a line -- a long vowel mark, a dash, a tilde, a bracket -- turned a quarter clockwise, else as it
 	 * stands. A character the font has no glyph for is written in the default face's, at the font's em -- the line about the
-	 * default face's middle where it writes all of it -- and one neither has is left as a space and gathered in OutMissing.
+	 * default face's middle where it writes all of it -- and one neither has is left as a space and gathered in OutMissing; a
+	 * file face (IsFileFace) takes none of the default face's, and leaves each it lacks as a space, gathered.
 	 * Along a line, as Shaped places its glyphs where it is given for Text, trimmed, in FontFile: as the engine shapes it
 	 * (ShapeWithEngine), kerned, a ligature's characters one glyph. Leading and trailing spaces are left out. False where the
 	 * font cannot be read.
