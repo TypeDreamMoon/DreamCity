@@ -12,8 +12,9 @@ using UnrealBuildTool;
  *     city from above into a picture (DreamCityPlanCommandlet.h), one that times a city made again as the editor makes
  *     it when a source changes (DreamCityRemakeCommandlet.h), one that imports a folder of FBX files as a kit's meshes
  *     (DreamCityImportMeshesCommandlet.h), one that lights a baked city's map for a mood (DreamCityMoodCommandlet.h), one
- *     that gives a city's map the host's look -- fog, clouds, grading (DreamCityLookCommandlet.h), and one that takes a
- *     machine's paths out of assets' metadata (DreamCityScrubPathsCommandlet.h);
+ *     that gives a city's map the host's look -- fog, clouds, grading (DreamCityLookCommandlet.h), one that takes a
+ *     machine's paths out of assets' metadata (DreamCityScrubPathsCommandlet.h), and one that lays a landscape of hills
+ *     under a city's map and writes the city into it (DreamCityLandscapeCommandlet.h);
  *   - a test that plays a city in the editor (DreamCityPlayInEditorTest.cpp).
  *
  * A project needs a primary game module to be a code project, and a code project is what gives the host its own
@@ -37,11 +38,11 @@ public class DreamCityTestHost : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityCore", "DreamCityElements", "DreamCityTraffic", "DreamCityCrowd", "DreamCityAgents", "NavigationSystem", "AssetRegistry", "RenderCore", "RHI", "Json", "MeshDescription", "StaticMeshDescription", "ChaosVehicles", "Niagara" });
 
 		// The play-in-editor test: the editor that plays, and the behaviour trees it compiles; the commandlet that imports a
-		// modelled kit's meshes: the asset tools; the ones that plan and remake a city: DreamCity's compiler. None of them is
-		// in a game, which builds without them.
+		// modelled kit's meshes: the asset tools; the ones that plan and remake a city: DreamCity's compiler; the one that lays
+		// a landscape: the landscape's own. None of them is in a game, which builds without them.
 		if (Target.bBuildEditor)
 		{
-			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AssetTools", "StateTreeModule", "StateTreeEditorModule", "PropertyBindingUtils", "MaterialEditor", "DreamCityCompiler" });
+			PrivateDependencyModuleNames.AddRange(new string[] { "UnrealEd", "AssetTools", "StateTreeModule", "StateTreeEditorModule", "PropertyBindingUtils", "MaterialEditor", "DreamCityCompiler", "Landscape" });
 		}
 	}
 }
