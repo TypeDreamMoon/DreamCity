@@ -5,8 +5,8 @@
 // file elsewhere since, nor where the file is not what the city was made from; a point dragged bends the road through where
 // it was let go of; and where two roads the text draws meet, both their lines move. And how it is seen and clicked: its lines
 // as wide on the screen whatever the view, its handles over them and taken before the road through them, a click that finds
-// no handle picking nothing the city made, and a press let go more than 3 pixels away a drag, nearer a click that says it
-// wrote nothing.
+// no handle picking nothing the city made, a press let go more than 3 pixels away a drag, nearer a click that says it
+// wrote nothing, and what a click finds drawn again whenever the handles change.
 
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
@@ -189,6 +189,24 @@ namespace DreamCityRoadsModeTests
 					CachedHitProxyData[Y * SizeX + X] = Proxy.Id.GetColor();
 				}
 			}
+		}
+	};
+
+	/** A viewport that counts how often its map of what lies under each pixel is invalidated: what an editor's viewport hands
+	 *  its client, to draw the map again after its next frame (FSceneViewport::DeferInvalidateHitProxy). */
+	class FCountingViewport final : public FDummyViewport
+	{
+	public:
+		int32 Invalidated = 0;
+
+		explicit FCountingViewport(const TSharedRef<FPickingClient>& Client)
+		{
+			SetViewportClient(Client);
+		}
+
+		virtual void DeferInvalidateHitProxy() override
+		{
+			++Invalidated;
 		}
 	};
 
@@ -652,6 +670,89 @@ bool FDreamCityRoadsLetGoTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("where it was pressed, a click"), IsDrag(Pressed, Pressed));
 	const FString Said = DreamCityEditor::Roads::ClickNote(Pressed, Pressed + FIntPoint(2, 1));
 	TestTrue(*FString::Printf(TEXT("a click says it wrote nothing (%s)"), *Said), Said.Contains(TEXT("2 pixels")) && Said.Contains(TEXT("nothing is written")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsHitProxiesTest, "DreamCity.Editor.RoadEdits.WhatAClickFindsIsDrawnAgainWheneverTheHandlesChangeNotOnlyWhenTheViewMoves",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRoadsHitProxiesTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityEditor::Roads;
+	FDreamCityLayout Layout;
+	const TStrongObjectPtr<UDreamCityData> Data(Baked(*this, Town, Layout));
+	if (!Data)
+	{
+		return false;
+	}
+	FIndex Index;
+	Read(Town, *Data, Index);
+	TArray<FDreamCityId> Laid;
+	Index.Laid.GetKeys(Laid);
+	const int32 Node = Crossing(Data->Network);
+	if (!TestTrue(TEXT("roads a fill laid, and a crossing of them"), !Laid.IsEmpty() && Node != INDEX_NONE))
+	{
+		return false;
+	}
+	const TSharedRef<FPickingClient> Client = MakeShared<FPickingClient>();
+	FCountingViewport Viewport(Client);
+	FHitProxies Proxies;
+	const auto Seen = [&Proxies, &Index](FCountingViewport& Each, const FDreamCityId& Picked = FDreamCityId(), const bool bHeld = false)
+	{
+		Proxies.See(Each, HandlesFrom(Index, Picked, bHeld));
+		return Each.Invalidated;
+	};
+
+	// Seen first: its map was drawn before, without the handles. Then not drawn again tick after tick for nothing.
+	TestEqual(TEXT("seen first: drawn again"), Seen(Viewport), 1);
+	TestEqual(TEXT("nothing changed: not drawn again"), Seen(Viewport), 1);
+
+	// A road picked: its points and + are handles now; picked again, nothing changes; another, they move.
+	TestEqual(TEXT("a road picked"), Seen(Viewport, Laid[0]), 2);
+	TestEqual(TEXT("the same road still picked"), Seen(Viewport, Laid[0]), 2);
+	TestEqual(TEXT("another road picked"), Seen(Viewport, Laid.Last()), 3);
+	TestEqual(TEXT("none picked"), Seen(Viewport), 4);
+
+	// A handle held, drawn where it is dragged to; let go of.
+	TestEqual(TEXT("a handle held"), Seen(Viewport, FDreamCityId(), true), 5);
+	TestEqual(TEXT("let go of"), Seen(Viewport), 6);
+
+	// The junction's edit written, and the text read again: the junction where it was moved to.
+	const FDreamCityJunctionEdit Edit = MovedJunction(Index, Node, FVector2D(Data->Network.Nodes[Node].Position) + FVector2D(400.0, -300.0));
+	const FDreamCityDctEdit Written = DreamCity::Dct::SetEdit(Town, Edit, NoteOf(Index, Edit));
+	if (!TestTrue(TEXT("the edit written into the text"), Written.Succeeded()))
+	{
+		return false;
+	}
+	Read(Written.Text, *Data, Index);
+	TestEqual(TEXT("the text written, read again"), Seen(Viewport), 7);
+	Read(Written.Text, *Data, Index);
+	TestEqual(TEXT("read again as it is"), Seen(Viewport), 7);
+
+	// The city made again from it; the edit taken out, as an undo or Take Out does, and the city made again from that.
+	++Data->Revision;
+	Read(Written.Text, *Data, Index);
+	TestEqual(TEXT("the city made again"), Seen(Viewport), 8);
+	Read(Town, *Data, Index);
+	TestEqual(TEXT("the edit taken out"), Seen(Viewport), 9);
+	++Data->Revision;
+	Read(Town, *Data, Index);
+	TestEqual(TEXT("and the city made again without it"), Seen(Viewport), 10);
+
+	// Another viewport is seen on its own: first, it is drawn again; the first one is not, nothing having changed for it.
+	FCountingViewport Other(Client);
+	TestEqual(TEXT("another viewport, seen first"), Seen(Other), 1);
+	TestEqual(TEXT("the first, nothing changed for it"), Seen(Viewport), 10);
+
+	// No city to read: drawn again once, not every tick that there is none.
+	Index = FIndex();
+	Index.Error = TEXT("the level has no city");
+	TestEqual(TEXT("no city"), Seen(Viewport), 11);
+	TestEqual(TEXT("still none"), Seen(Viewport), 11);
+
+	// The mode left and entered again: every viewport seen first again.
+	Proxies.Forget();
+	TestEqual(TEXT("the mode entered again"), Seen(Viewport), 12);
 	return true;
 }
 

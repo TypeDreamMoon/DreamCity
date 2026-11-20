@@ -312,7 +312,10 @@ within 500 m of the view are drawn over the streets -- a fill's dark slate, pale
 moved amber, those the text draws blue, the road picked twice as wide -- as many pixels wide however near or far the view,
 and their junctions are handles,
 drawn over the roads' lines: a click on a junction, or a point or a + of the road picked, or a few pixels from one, takes it
-rather than the road through it.
+rather than the road through it. What a click finds is drawn again in each viewport whenever the handles change -- a road
+picked, a handle let go of, the text written, the city made again -- not only when its view moves, so a + just come or a
+junction put back is found where it now is
+(`DreamCity.Editor.RoadEdits.WhatAClickFindsIsDrawnAgainWheneverTheHandlesChangeNotOnlyWhenTheViewMoves`).
 Drag a junction to move it: one where only roads the text draws meet moves in both their lines, a point added where none
 stands. Click a road to pick it, then drag one of its points, or a green one between two, to bend it there -- a road the text
 draws, to move a point of its line or add one; a road a fill laid has a green one halfway along each stretch of it 4 m long or

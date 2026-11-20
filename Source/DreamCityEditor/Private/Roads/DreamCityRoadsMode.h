@@ -68,7 +68,8 @@ public:
 	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 
 	/** A city made by a DreamCity that kept no record of the roads its fills laid (DreamCityEditor::Roads::HoldsNoFills) is made
-	 *  again, once, saying so: until it is, none of those can be bent or taken out. */
+	 *  again, once, saying so: until it is, none of those can be bent or taken out. And the viewport's map of what lies under
+	 *  the cursor is drawn again whenever its handles are drawn from something else (DreamCityEditor::Roads::FHitProxies). */
 	virtual void Tick(FEditorViewportClient* ViewportClient, float DeltaTime) override;
 	virtual bool DisallowMouseDeltaTracking() const override
 	{
@@ -149,6 +150,9 @@ private:
 
 	/** The point picked, for Delete. */
 	FHandle PickedPoint;
+
+	/** What each viewport's handles were drawn from, to draw its map of what lies under the cursor again when they change. */
+	DreamCityEditor::Roads::FHitProxies HitProxies;
 
 	/** The lane drawn so far, and where the cursor is. */
 	TArray<FVector> Lane;

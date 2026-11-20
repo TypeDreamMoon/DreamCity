@@ -11,10 +11,12 @@
 #include "DreamCityRoadNetwork.h"
 #include "Editor.h"
 #include "Engine/EngineTypes.h"
+#include "Hash/CityHash.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PrimitiveDrawInterface.h"
 #include "ScopedTransaction.h"
+#include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace DreamCityRoadsEditingPrivate
@@ -164,6 +166,7 @@ namespace DreamCityEditor::Roads
 		Out.Data = &Data;
 		Out.Revision = Data.Revision;
 		Out.Text = Text;
+		Out.TextHash = CityHash64(reinterpret_cast<const char*>(*Text), Text.Len() * sizeof(TCHAR));
 		const FDreamCityDctResult Compiled = DreamCity::Dct::Compile(Text);
 		Out.Definition = Compiled.City;
 		for (int32 Index = 0; Index < Data.FilledStreets.Num(); ++Index)
@@ -583,6 +586,40 @@ namespace DreamCityEditor::Roads
 		const int32 Moved = FMath::Max(FMath::Abs(To.X - From.X), FMath::Abs(To.Y - From.Y));
 		return FString::Printf(TEXT("moved %d pixel%s, not more than %d: a click, and nothing is written -- drag further to move it"), Moved, Moved == 1 ? TEXT("") : TEXT("s"),
 			LeastDrag);
+	}
+
+	bool FHandlesFrom::operator==(const FHandlesFrom& Other) const
+	{
+		return Data == Other.Data && Revision == Other.Revision && Text == Other.Text && bRead == Other.bRead && Picked == Other.Picked && bHeld == Other.bHeld;
+	}
+
+	FHandlesFrom HandlesFrom(const FIndex& Index, const FDreamCityId& Picked, const bool bHeld)
+	{
+		FHandlesFrom Out;
+		Out.Data = Index.Data;
+		Out.Revision = Index.Revision;
+		Out.Text = Index.TextHash;
+		Out.bRead = Index.IsValid();
+		Out.Picked = Picked;
+		Out.bHeld = bHeld;
+		return Out;
+	}
+
+	bool FHitProxies::See(FViewport& Viewport, const FHandlesFrom& Now)
+	{
+		if (const FHandlesFrom* Then = Seen.Find(&Viewport); Then && *Then == Now)
+		{
+			return false;
+		}
+		Seen.Add(&Viewport, Now);
+		// An editor's viewport hands this to its client, which draws the map again after its next frame.
+		Viewport.Invalidate();
+		return true;
+	}
+
+	void FHitProxies::Forget()
+	{
+		Seen.Reset();
 	}
 
 	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy, bool* bOutStale)

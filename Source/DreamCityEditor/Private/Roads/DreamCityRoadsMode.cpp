@@ -140,6 +140,7 @@ void FDreamCityRoadsMode::Exit()
 {
 	CancelLane();
 	bDragging = false;
+	HitProxies.Forget();
 	if (Toolkit.IsValid())
 	{
 		FToolkitManager::Get().CloseToolkit(Toolkit.ToSharedRef());
@@ -356,6 +357,12 @@ void FDreamCityRoadsMode::Tick(FEditorViewportClient* ViewportClient, const floa
 		AskedToMake = Now.Data;
 		MakeAgain(*City, FString::Printf(TEXT("%s was made by a DreamCity that kept no record of the roads its fills laid: it is made again, so they can be bent or taken out"),
 			*City->GetActorLabel()));
+	}
+	// Its handles drawn from something else than when this viewport was last seen -- a road picked, a handle held or let go, the
+	// city's text written, the city made again or another chosen -- its map of what lies under the cursor is drawn again.
+	if (ViewportClient && ViewportClient->Viewport)
+	{
+		HitProxies.See(*ViewportClient->Viewport, DreamCityEditor::Roads::HandlesFrom(Index(), Picked, bDragging));
 	}
 }
 

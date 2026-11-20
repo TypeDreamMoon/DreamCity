@@ -11,6 +11,7 @@
 
 class ADreamCityActor;
 class FPrimitiveDrawInterface;
+class FViewport;
 class UDreamCityData;
 
 // What the Dream City Roads mode does to a city, apart from how it draws and is clicked (DreamCityRoadsMode.h): reads what
@@ -58,6 +59,9 @@ namespace DreamCityEditor::Roads
 		FString File;
 		FString Text;
 		FDreamCityDefinition Definition;
+
+		/** Text hashed as it is read, to tell one reading of it from another (FHandlesFrom). */
+		uint64 TextHash = 0;
 
 		/** Of each road a fill laid, its record as kept (UDreamCityData::FilledStreets), by identity. */
 		TMap<FDreamCityId, int32> Laid;
@@ -161,6 +165,46 @@ namespace DreamCityEditor::Roads
 
 	/** What the mode says of a press on a handle let go at To short of a drag: a click, and nothing written. */
 	FString ClickNote(const FIntPoint& From, const FIntPoint& To);
+
+	/** What the mode's handles are drawn from, for picking as for the eye: the city as read -- its asset, how often it has been
+	 *  made, its text -- the road picked, whose points and + are handles, and whether a handle is held, drawn where it is
+	 *  dragged to. Not the view: a viewport's view moved, the engine draws its map of what lies under the cursor again itself. */
+	struct FHandlesFrom
+	{
+		TWeakObjectPtr<const UDreamCityData> Data;
+		int32 Revision = INDEX_NONE;
+		uint64 Text = 0;
+		bool bRead = false;
+		FDreamCityId Picked;
+		bool bHeld = false;
+
+		bool operator==(const FHandlesFrom& Other) const;
+	};
+
+	FHandlesFrom HandlesFrom(const FIndex& Index, const FDreamCityId& Picked, bool bHeld);
+
+	/**
+	 * A viewport draws its map of what lies under each of its pixels (FViewport::GetHitProxy), which a click is found in, when
+	 * first asked for it, and keeps it until it is invalidated -- as the engine does when the view moves, not when a mode's
+	 * handles come, go or move: the + of a road just picked, or a junction put back where it stood, is not found under the
+	 * cursor until the view moves. The mode shows each viewport here as it ticks, and its map is invalidated whenever its
+	 * handles are drawn from something else than when it was shown last -- and the first time: drawn before then, it holds
+	 * none of them.
+	 */
+	class FHitProxies
+	{
+	public:
+		/** Invalidates Viewport's map, and its pixels, where Now is not what it was last seen with; true where it did. */
+		bool See(FViewport& Viewport, const FHandlesFrom& Now);
+
+		/** Forgets every viewport seen: the mode is left. */
+		void Forget();
+
+	private:
+		/** By viewport, what its handles were drawn from when it was last seen. One opened where one closed stood is taken for
+		 *  it, which does no harm: a viewport just opened draws its map when first asked anyway. */
+		TMap<const FViewport*, FHandlesFrom> Seen;
+	};
 
 	/** A line of the mode's drawing, Pixels wide on the screen whatever the view, over what it is drawn on; PickWidth wide
 	 *  when it is drawn for picking. */
