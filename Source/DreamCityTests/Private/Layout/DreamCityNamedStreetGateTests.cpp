@@ -50,13 +50,15 @@ namespace DreamCityNamedStreetGateTests
 	};
 
 	// Measured before streets were named (lots, roads, nodes, blocks). Island: 315 lots, 48 roads, 90 nodes, 43 blocks; Medieval
-	// 1526, 403, 548, 198; Night 124, 13, 25, 15; Wards 142, 15, 31, 24; the test town 170, 13, 63, 33.
+	// 1526, 403, 548, 198; Night 124, 13, 25, 15; Wards 142, 15, 31, 24; the test town 170, 13, 63, 33, merged 159 lots.
 	const FCase Cases[] = {
 		{ TEXT("@dreamcity/cities/Island"), { 0xb5f8e6c5dc60b93dull, 0x9b6090a78de14b38ull, 0x38ccfdcc9d40843full, 0x59b89ecbd97eecd7ull } },
 		{ TEXT("@dreamcity/cities/Medieval"), { 0x94ab8be5cb2b15eeull, 0x3ff74aa353912943ull, 0xc04f9eb77a678d2full, 0x96a1414292cc2e89ull } },
 		{ TEXT("@dreamcity/cities/Night"), { 0xbe7e62d20f27f477ull, 0x52435be093e5f495ull, 0xd61b59c96958151aull, 0x670e2d5f23d8f6feull } },
 		{ TEXT("@dreamcity/cities/Wards"), { 0x1e575193a32d0380ull, 0x10d0396a1461ef99ull, 0x67d89c94cbd69883ull, 0x1cf0baccacc45365ull } },
 		{ TEXT("MixedInput"), { 0x7cd65efbd82b804aull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull } },
+		// The test town again, its inner land merged into the lots round it (Inner = Merge), as most of a city's districts do.
+		{ TEXT("MixedInput, Inner = Merge"), { 0xba42b7792bb58de1ull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull } },
 	};
 }
 
@@ -73,6 +75,12 @@ bool FDreamCityNamedStreetGateTest::RunTest(const FString& Parameters)
 		if (FCString::Strcmp(Case.Name, TEXT("MixedInput")) == 0)
 		{
 			Layout = DreamCityTests::RunLayout(*this, DreamCityTests::MixedInput());
+		}
+		else if (FCString::Strcmp(Case.Name, TEXT("MixedInput, Inner = Merge")) == 0)
+		{
+			FDreamCityLayoutInput Input = DreamCityTests::MixedInput();
+			Input.Lots.Inner = EDreamCityInnerLand::Merge;
+			Layout = DreamCityTests::RunLayout(*this, Input);
 		}
 		else
 		{
