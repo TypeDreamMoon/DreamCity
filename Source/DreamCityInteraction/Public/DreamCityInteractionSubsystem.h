@@ -1,0 +1,147 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityOccupancy.h"
+#include "DreamCitySpots.h"
+#include "DreamCitySpotUser.h"
+#include "GameplayTagContainer.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "DreamCityInteractionSubsystem.generated.h"
+
+class UDreamCityData;
+
+/**
+ * Who uses the points of a world's cities: one table of who holds each (FDreamCityOccupancy), for every city of the world and
+ * everyone in it -- the players, a story's people, a game's characters, the crowds -- so that nobody takes what someone else
+ * has. Each city's points come into it as they are first asked after, as their city is at its revision; baked again, what was
+ * held of it is lost, and its points come in afresh. A search finds the points nearest first, those its user may use and take;
+ * someone takes one by reserving it -- for as long as their walk there takes, half again and ten seconds more, a minute at most
+ * -- and then using it, and lets it go. One at a time: taking another, what else they held is let go. What happens is told
+ * among the agents' events (DreamCityInteractionEvents.h), and, to code, by OnSpotLost to whoever no longer holds a point.
+ * Game thread.
+ */
+UCLASS()
+class DREAMCITYINTERACTION_API UDreamCityInteractionSubsystem : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	/** How long a reservation lasts beyond the walk there, and at most, s. */
+	static constexpr double ReserveSlack = 10.0;
+	static constexpr double MaxReserve = 60.0;
+
+	/** The subsystem of the world Context is in; null in a world that has none, as the editor's own. */
+	static UDreamCityInteractionSubsystem* Get(const UObject* Context);
+
+	virtual void Deinitialize() override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	/** The number City's points go by (FDreamCitySpotRef::Source), its points come in as they are now: as it was baked last
+	 *  time, the same; baked again, a new one, and what was held of it before lost. */
+	int32 AddCity(const UDreamCityData& City);
+
+	/** The city of a source; null for a component's, or one gone. */
+	const UDreamCityData* CityOf(int32 Source) const;
+
+	/** One of City's points, by its item and which of its points. */
+	FDreamCitySpotRef RefOf(const UDreamCityData& City, int32 Item, int32 Point);
+
+	/** The points Search asks for, nearest first -- across the ground, then up and down; ties by source, item and point. */
+	void FindSpots(const FDreamCitySpotSearch& Search, TArray<FDreamCityFoundSpot>& Out);
+
+	/** One point as it is now; false where its source is gone, or it has no such point. */
+	bool Resolve(const FDreamCitySpotRef& Ref, FDreamCityFoundSpot& Out);
+
+	/** The other points of its piece a point takes with it (FDreamCityKitPoint::Blocks). */
+	TArray<FDreamCitySpotRef> BlocksOf(const FDreamCitySpotRef& Ref);
+
+	/** Whether User may use and take a point now. */
+	bool CanTake(const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User);
+
+	/**
+	 * Reserves a point for User, who reaches it in WalkSeconds: until then half again and ReserveSlack more, MaxReserve at most,
+	 * on the city's clock for its people -- a crowd's, its cast -- and on the world's for the players and a game's characters.
+	 * What else they held let go. False where they may not have it.
+	 */
+	bool Reserve(const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User, double WalkSeconds);
+
+	/** Puts off when User's reservation runs out, as Reserve would from now. */
+	bool Renew(const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User, double WalkSeconds);
+
+	/** A point in use by User: what they reserved, or taken straight away. False where they may not have it. */
+	bool Occupy(const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User);
+
+	/** Lets go what User holds of a point; false where it is not theirs. */
+	bool Release(const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User);
+
+	/** Lets go all those Which takes hold, untold: a crowd made again, someone of it gone. */
+	int32 ReleaseWhere(TFunctionRef<bool(const FDreamCitySpotUser&)> Which);
+
+	/** Puts a piece of City's off for Reason, or on again: whoever is at it put out. */
+	void SetPieceOff(const UDreamCityData& City, int32 Item, uint32 Reason, bool bOff);
+
+	/** How a point stands, and who holds it. */
+	EDreamCitySpotState StateOf(const FDreamCitySpotRef& Ref) const
+	{
+		return Occupancy.StateOf(Ref);
+	}
+
+	const FDreamCityOccupant* FindHolder(const FDreamCitySpotRef& Ref) const
+	{
+		return Occupancy.Find(Ref);
+	}
+
+	/** The point User holds; an invalid one for none. */
+	FDreamCitySpotRef HeldBy(const FDreamCitySpotUser& User) const;
+
+	const FDreamCityOccupancy& GetOccupancy() const
+	{
+		return Occupancy;
+	}
+
+	/** Who may use what, from now on (IDreamCityInteractionPolicy); none puts back the points' own Users. */
+	void SetPolicy(TSharedPtr<IDreamCityInteractionPolicy> InPolicy);
+
+	/** Now, on the clock a user's reservations run out by. */
+	double NowFor(const FDreamCitySpotUser& User) const;
+	static EDreamCitySpotClock ClockOf(const FDreamCitySpotUser& User);
+
+	/** Told to code as someone holds a point no more but for letting it go themselves: put off, the point lost, run out. */
+	TMulticastDelegate<void(const FDreamCitySpotLost&)> OnSpotLost;
+
+protected:
+	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
+
+private:
+	/** A city whose points come in, as it was baked when they did. */
+	struct FCitySource
+	{
+		TWeakObjectPtr<const UDreamCityData> City;
+		int32 Revision = INDEX_NONE;
+	};
+
+	/** A source's city, at its revision still; null where it is gone or baked again -- what was held of it then lost. */
+	const UDreamCityData* LiveCity(int32 Source);
+
+	/** What a city's points let go of before tells. */
+	void TellLost(TConstArrayView<FDreamCitySpotLost> Lost);
+
+	/** Tells an event of the points among the agents'. */
+	void Tell(const FGameplayTag& Tag, const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User, EDreamCitySpotLoss Why);
+
+	/** What a found point is made from: a city's spot. */
+	void FillFound(int32 Source, const UDreamCityData& City, FDreamCitySpot&& Spot, const FVector& From, FDreamCityFoundSpot& Out) const;
+
+	bool CanUse(const FDreamCitySpotUser& User, const FDreamCityFoundSpot& Spot) const;
+
+	/** Takes a point for User: reserved until Until, or in use. */
+	bool Take(const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User, double Until, bool bUse);
+
+	FDreamCityOccupancy Occupancy;
+	TMap<int32, FCitySource> Cities;
+	int32 NextSource = 1;
+	TSharedPtr<IDreamCityInteractionPolicy> Policy;
+};
