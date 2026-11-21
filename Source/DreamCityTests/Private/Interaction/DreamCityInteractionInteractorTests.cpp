@@ -1,9 +1,10 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// What a player is before: the seat in front of them, from their side, none behind; reserved for them as they interact, in use
-// as they sit, and told gone as its bench is knocked over.
+// What a player is before: the seat in front of them, from their side, none behind -- of a city whose points nothing else has
+// brought in yet; reserved for them as they interact, in use as they sit, and told gone as its bench is knocked over.
 
 #include "Components/SceneComponent.h"
+#include "DreamCityActor.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityInteractorComponent.h"
@@ -31,7 +32,9 @@ bool FDreamCityInteractInteractorTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	Interaction->AddCity(*Data);
+	// Only a city actor of the world: its points come in as the player first looks, no crowd nor interaction component of its.
+	ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+	CityActor->City = Data.Get();
 
 	// A bench of the city's as made, and its first seat: the player 1.2 m in front of it, on the ground, facing it.
 	const FDreamCityInteractionData& Used = Data->Interaction;

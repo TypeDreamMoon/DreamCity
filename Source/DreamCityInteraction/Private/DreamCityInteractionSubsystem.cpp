@@ -226,6 +226,18 @@ void UDreamCityInteractionSubsystem::FindSpots(const FDreamCitySpotSearch& Searc
 	{
 		AddCity(*Search.City);
 	}
+	else if (const UWorld* World = GetWorld())
+	{
+		// Every city of the world, its points in whatever asks after them first: a player's search too, where no crowd or
+		// interaction component of the city's has brought them in.
+		for (TActorIterator<ADreamCityActor> It(World); It; ++It)
+		{
+			if (const UDreamCityData* City = It->City.Get())
+			{
+				AddCity(*City);
+			}
+		}
+	}
 	TArray<int32> Sources;
 	Cities.GetKeys(Sources);
 	Sources.Sort();

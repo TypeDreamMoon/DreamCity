@@ -74,7 +74,8 @@ public:
 	 *  then of the world's city actors. Null for none. */
 	const FDreamCityInteractionTemplate* FindKitSlot(const FString& Kit, FName Slot) const;
 
-	/** The points Search asks for, nearest first -- across the ground, then up and down; ties by source, item and point. */
+	/** The points Search asks for, nearest first -- across the ground, then up and down; ties by source, item and point. Of
+	 *  every city of the world where Search names none: each city actor's points come in as it is first searched. */
 	void FindSpots(const FDreamCitySpotSearch& Search, TArray<FDreamCityFoundSpot>& Out);
 
 	/** One point as it is now; false where its source is gone, or it has no such point. */
