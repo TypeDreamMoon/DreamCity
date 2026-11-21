@@ -287,8 +287,11 @@ private:
 	/** What a city's points let go of before tells. */
 	void TellLost(TConstArrayView<FDreamCitySpotLost> Lost);
 
-	/** Tells an event of the points among the agents'. */
+	/** Tells an event of the points among the agents': of a point of the kind use taken into use, Used besides. */
 	void Tell(const FGameplayTag& Tag, const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User, EDreamCitySpotLoss Why);
+
+	/** The Events of points that name no registered tag, said once each (DCI1012). */
+	TSet<FString> SaidEvents;
 
 	/** What a found point is made from: a city's spot, or a component's. */
 	void FillFound(const FDreamCitySpotRef& Ref, const UDreamCityData* City, UDreamCitySpotComponent* Component, FDreamCitySpot&& Spot, const FVector& From,

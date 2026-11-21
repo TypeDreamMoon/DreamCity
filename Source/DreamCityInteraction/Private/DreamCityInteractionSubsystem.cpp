@@ -4,6 +4,7 @@
 
 #include "DreamCityAgentsStats.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityBrands.h"
 #include "DreamCityData.h"
 #include "DreamCityActor.h"
 #include "DreamCityInteractionEvents.h"
@@ -18,6 +19,7 @@ namespace DreamCity::Tags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SpotFreed, "DreamCity.Event.Spot.Freed", "Someone let go of a point, or their reservation ran out.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SpotBumped, "DreamCity.Event.Spot.Bumped", "Someone's reservation of a point taken by someone before them.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SpotLost, "DreamCity.Event.Spot.Lost", "A point gone from under whoever held it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SpotUsed, "DreamCity.Event.Spot.Used", "Someone at a point a Dream City's people use -- a machine, a bin, a door's -- in use.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceKnocked, "DreamCity.Event.Piece.Knocked", "A piece of a Dream City hit hard enough to move, and set going.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceKicked, "DreamCity.Event.Piece.Kicked", "A piece of a Dream City kicked or pushed by someone on foot.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceBent, "DreamCity.Event.Piece.Bent", "A piece of a Dream City bent by what hit it.");
@@ -641,8 +643,52 @@ void UDreamCityInteractionSubsystem::Tell(const FGameplayTag& Tag, const FDreamC
 	{
 		Event.Actor = Cast<AActor>(User.Object.Get());
 	}
+	// A point of the kind use taken into use: used, said with what it is and where, and under its own event's tag besides.
+	const bool bUsed = Tag == DreamCity::Tags::SpotTaken && Payload.Kind == DreamCity::Interaction::Use && Spots.IsValidIndex(Ref.Point);
+	FDreamCityAgentEvent Used;
+	if (bUsed)
+	{
+		const FDreamCityKitPoint* Point = Spots[Ref.Point].Point;
+		for (const FString& Each : Point ? Point->Tags : TArray<FString>())
+		{
+			Payload.Tags.Add(FName(Each));
+		}
+		if (Point && !Point->Event.IsEmpty())
+		{
+			Payload.Event = FGameplayTag::RequestGameplayTag(FName(Point->Event), /*ErrorIfNotFound*/ false);
+			bool bSaid = false;
+			if (!Payload.Event.IsValid() && (SaidEvents.Add(Point->Event, &bSaid), !bSaid))
+			{
+				UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1012: a point's Event names %s, no gameplay tag registered: used is told without it"), *Point->Event);
+			}
+		}
+		if (const UDreamCityData* City = CityOf(Ref.Source); City && City->Interaction.Items.Owners.IsValidIndex(Ref.Item))
+		{
+			const int32 Lot = City->FindLot(City->Interaction.Items.Owners[Ref.Item]);
+			if (City->Lots.IsValidIndex(Lot))
+			{
+				Payload.Lot = City->Lots[Lot].Id;
+				Payload.Use = City->Lots[Lot].Use;
+				const FDreamCityBrand* Brand = DreamCity::Brands::BrandOf(City->Lots[Lot], City->Expansion.Brands);
+				Payload.Brand = Brand ? Brand->Name : NAME_None;
+			}
+		}
+		Used = Event;
+		Used.Tag = DreamCity::Tags::SpotUsed;
+		Used.Payload = FInstancedStruct::Make(Payload);
+	}
 	Event.Payload = FInstancedStruct::Make(Payload);
 	Agents->Tell(MoveTemp(Event));
+	if (bUsed)
+	{
+		const FGameplayTag Own = Payload.Event;
+		Agents->Tell(FDreamCityAgentEvent(Used));
+		if (Own.IsValid())
+		{
+			Used.Tag = Own;
+			Agents->Tell(MoveTemp(Used));
+		}
+	}
 }
 
 FIntPoint UDreamCityInteractionSubsystem::ComponentCellOf(const FVector& Location) const

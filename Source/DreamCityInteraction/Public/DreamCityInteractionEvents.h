@@ -30,6 +30,10 @@ namespace DreamCity::Tags
 	/** A point gone from under whoever held it -- its piece knocked over or put off, its component gone: told of them. */
 	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SpotLost);
 
+	/** Someone at a point of the kind use -- a machine, a cash point, a bin, a door's -- in use: told after Taken, with its tags,
+	 *  its lot and what that is for, its shop's brand; and told again under the tag its own Event names, where it names one. */
+	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SpotUsed);
+
 	/** A piece of a city's hit hard enough to move -- by a vehicle, by anything fast -- and set going as its react says: Location
 	 *  where it was hit, Actor what hit it, Payload an FDreamCityPieceEvent. */
 	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PieceKnocked);
@@ -95,4 +99,22 @@ struct DREAMCITYINTERACTION_API FDreamCitySpotEvent
 
 	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
 	TWeakObjectPtr<UActorComponent> Component;
+
+	/** For Used: the point's own tags, and the tag its Event names -- none where it names none, or one not registered. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	TArray<FName> Tags;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FGameplayTag Event;
+
+	/** For Used: the lot its piece stands on, what the lot is for, and the brand of its shop where it is one; none where its
+	 *  piece stands by a street, or the point is a component's. */
+	UPROPERTY()
+	FDreamCityId Lot;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FName Use;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FName Brand;
 };
