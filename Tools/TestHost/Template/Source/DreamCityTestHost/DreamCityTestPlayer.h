@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "DreamCityCrowdPerson.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCityTestPlayer.generated.h"
 
@@ -61,8 +62,8 @@ private:
 /**
  * The host's poses at work, with -DreamCityPoses or -DreamCitySitDemo on the command line: as a game world begins, every crowd
  * of it whose people have none for a kind of point is given the host's, made by code for the mannequins' skeleton; and with
- * -DreamCitySitDemo=<X>,<Y>,<Z>,<Yaw>;... a placeholder player stands at each place, facing that way, and two seconds on sits
- * on what is before it -- each a player of its own -- for a tour of pictures to see. Without either it is never made: what a
+ * -DreamCitySitDemo=<X>,<Y>,<Z>,<Yaw>[,<kind>];... a placeholder player stands at each place, facing that way, and two seconds
+ * on sits on what is before it -- of that kind alone, where given -- each a player of its own, for a tour of pictures to see. Without either it is never made: what a
  * test observes comes from the plugins under test.
  */
 UCLASS()
@@ -85,6 +86,16 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ADreamCityTestPlayer>> Players;
+
+	/** The poses given every crowd whose people have none; and the crowds given them. */
+	TArray<FDreamCityPersonPose> Given;
+	TSet<TWeakObjectPtr<class UDreamCityCrowdComponent>> Tended;
+
+	/** Each crowd of the world as it comes: the poses; and, as the switches say, its people actors near the players
+	 *  (-DreamCityCrowdActors), more of them to the seats and the stops near them (-DreamCitySeats=<weight>,
+	 *  -DreamCityStops=<weight>), and one kind of person, a baked walk's mesh far off and the mannequin near
+	 *  (-DreamCityCrowdBody=<static mesh>). */
+	void TendCrowds();
 
 	double Waited = 0.0;
 	bool bSat = false;
