@@ -70,6 +70,16 @@ public:
 	/** The point component of a source; null for a city's, or one gone. */
 	UDreamCitySpotComponent* ComponentOf(int32 Source) const;
 
+	/** The point components whose points have come in, in the order of their sources. */
+	void GetComponents(TArray<UDreamCitySpotComponent*>& Out) const;
+
+	/** Counts each time a point component comes in, goes or moves: whoever keeps where their points are -- a crowd going to
+	 *  them as to its city's -- looks again as it changes. */
+	int32 GetComponentsRevision() const
+	{
+		return ComponentsRevision;
+	}
+
 	/** A kit's slot as one of the world's cities keeps it, for a component that names it: of the cities whose points have come in,
 	 *  then of the world's city actors. Null for none. */
 	const FDreamCityInteractionTemplate* FindKitSlot(const FString& Kit, FName Slot) const;
@@ -192,4 +202,5 @@ private:
 	TMap<FIntPoint, TArray<int32>> ComponentCells;
 	TMap<int32, FIntPoint> ComponentCellBySource;
 	double ComponentReach = 0.0;
+	int32 ComponentsRevision = 0;
 };

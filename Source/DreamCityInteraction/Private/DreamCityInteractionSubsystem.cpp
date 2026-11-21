@@ -92,7 +92,7 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 		TArray<FDreamCitySpotLost> Lost;
 		Occupancy.RemoveSource(Source, Lost);
 		Cities.Remove(Source);
-		Components.Remove(Source);
+		ComponentsRevision += Components.Remove(Source);
 		if (const FIntPoint* Cell = ComponentCellBySource.Find(Source))
 		{
 			if (TArray<int32>* In = ComponentCells.Find(*Cell))
@@ -581,6 +581,21 @@ UDreamCitySpotComponent* UDreamCityInteractionSubsystem::ComponentOf(const int32
 	return Found ? Found->Get() : nullptr;
 }
 
+void UDreamCityInteractionSubsystem::GetComponents(TArray<UDreamCitySpotComponent*>& Out) const
+{
+	Out.Reset();
+	TArray<int32> Sources;
+	Components.GetKeys(Sources);
+	Sources.Sort();
+	for (const int32 Source : Sources)
+	{
+		if (UDreamCitySpotComponent* Component = ComponentOf(Source))
+		{
+			Out.Add(Component);
+		}
+	}
+}
+
 const FDreamCityInteractionTemplate* UDreamCityInteractionSubsystem::FindKitSlot(const FString& Kit, const FName Slot) const
 {
 	const auto Of = [&Kit, Slot](const UDreamCityData* City) -> const FDreamCityInteractionTemplate*
@@ -624,6 +639,7 @@ void UDreamCityInteractionSubsystem::AddComponent(UDreamCitySpotComponent& Compo
 	const int32 Source = NextSource++;
 	Component.Source = Source;
 	Components.Add(Source, &Component);
+	++ComponentsRevision;
 	ComponentReach = FMath::Max(ComponentReach, Component.GetReach());
 	const FIntPoint Cell = ComponentCellOf(Component.GetComponentLocation());
 	ComponentCells.FindOrAdd(Cell).Add(Source);
@@ -641,6 +657,7 @@ void UDreamCityInteractionSubsystem::RemoveComponent(UDreamCitySpotComponent& Co
 	}
 	Component.Source = 0;
 	Components.Remove(Source);
+	++ComponentsRevision;
 	if (const FIntPoint* Cell = ComponentCellBySource.Find(Source))
 	{
 		if (TArray<int32>* In = ComponentCells.Find(*Cell))
@@ -670,6 +687,7 @@ void UDreamCityInteractionSubsystem::MoveComponent(UDreamCitySpotComponent& Comp
 	{
 		return;
 	}
+	++ComponentsRevision;
 	const FIntPoint Cell = ComponentCellOf(Component.GetComponentLocation());
 	if (Cell != *Was)
 	{
