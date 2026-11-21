@@ -469,6 +469,18 @@ UDreamCityNightComponent::UDreamCityNightComponent()
 	bTickInEditor = true;
 }
 
+void UDreamCityNightComponent::SetPointOff(const FDreamCityId& Point, const bool bOff)
+{
+	if (bOff)
+	{
+		OffPoints.Add(Point);
+	}
+	else
+	{
+		OffPoints.Remove(Point);
+	}
+}
+
 void UDreamCityNightComponent::ReadLights()
 {
 	// Read again when the city is another, or baked again.
@@ -487,6 +499,8 @@ void UDreamCityNightComponent::ReadLights()
 	ShopFronts.Reset();
 	LightLooks.Reset();
 	ShopLooks.Reset();
+	LightIds.Reset();
+	ShopIds.Reset();
 	for (const FDreamCityPoint& Point : Data ? Data->Points : TArray<FDreamCityPoint>())
 	{
 		// A street profile's on no lot, a building's over its shop's front; each shining as its point said.
@@ -494,6 +508,7 @@ void UDreamCityNightComponent::ReadLights()
 		{
 			(Point.Lot.IsValid() ? ShopFronts : Lights).Add(Point.Location);
 			(Point.Lot.IsValid() ? ShopLooks : LightLooks).Add(Point.Light);
+			(Point.Lot.IsValid() ? ShopIds : LightIds).Add(Point.Id);
 		}
 	}
 }
@@ -639,6 +654,12 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 		const FVector Along = CitySpace.InverseTransformVectorNoScale(Facing);
 		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxNow), ReachNow, Along, Behind, &ShopsNear);
 		Near = DreamCity::Night::Nearest(Lights, From, MaxNow - NearShops.Num(), ReachNow, Along, Behind, &StreetsNear);
+		// None at a light put off: its lamp knocked over.
+		if (!OffPoints.IsEmpty())
+		{
+			Near.RemoveAll([this](const int32 Index) { return LightIds.IsValidIndex(Index) && OffPoints.Contains(LightIds[Index]); });
+			NearShops.RemoveAll([this](const int32 Index) { return ShopIds.IsValidIndex(Index) && OffPoints.Contains(ShopIds[Index]); });
+		}
 	}
 	const int32 Standing = Near.Num() + NearShops.Num();
 

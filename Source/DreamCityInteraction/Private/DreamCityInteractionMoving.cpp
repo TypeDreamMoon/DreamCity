@@ -293,6 +293,15 @@ bool UDreamCityInteractionSubsystem::SetGoing(const UDreamCityData& City, const 
 		Made.Reaction = Reaction;
 		Actor->LetGo(Reaction, bKick ? Velocity : GoingAt(Velocity));
 		SetPieceOff(City, Item, DreamCity::Interaction::PieceOff::Knocked, true);
+		// A lamp knocked over shines no more, nor glows.
+		if (SetLightsOff(City, Item, true) && Made.CustomData.Num() >= 8)
+		{
+			for (int32 Float = 5; Float < 8; ++Float)
+			{
+				Made.CustomData[Float] = 0.0f;
+			}
+			Actor->Drawn->SetCustomData(0, Made.CustomData, /*bMarkRenderStateDirty*/ true);
+		}
 		TellPiece(bKick ? DreamCity::Tags::PieceKicked : DreamCity::Tags::PieceKnocked, City, Piece, Item, By, Velocity, Reaction, Actor->GetActorLocation());
 		return true;
 	}

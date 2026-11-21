@@ -14,6 +14,7 @@
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "DreamCityNight.h"
 #include "DreamCityPieceActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -47,6 +48,7 @@ namespace DreamCityInteractionMovingTests
 		DreamCityTests::FPhysicsWorld World;
 		UDreamCityInteractionSubsystem* Interaction = nullptr;
 		UDreamCityAgentsSubsystem* Agents = nullptr;
+		ADreamCityActor* CityActor = nullptr;
 		TArray<FGameplayTag> Told;
 		FDelegateHandle Hearing;
 
@@ -54,7 +56,7 @@ namespace DreamCityInteractionMovingTests
 		{
 			Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
 			Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
-			ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+			CityActor = World.Get().SpawnActor<ADreamCityActor>();
 			CityActor->City = &Data;
 			CityActor->Redraw();
 			if (Agents)
@@ -278,4 +280,44 @@ bool FDreamCityInteractBendTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractLampTest, "DreamCity.Interact.Moving.ALampKnockedOverPutsItsLightOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractLampTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Lamp = Data ? FirstOf(*Data, TEXT("Lamp")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a lamp of the town's"), Lamp != INDEX_NONE))
+	{
+		return false;
+	}
+	// Its light: the point of the city's that is its own, a light.
+	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+	FDreamCityId Light;
+	for (int32 Link = Items.FirstLinks[Lamp]; Items.FirstLinks[Lamp] != INDEX_NONE && Link < Items.FirstLinks[Lamp] + Items.LinkCounts[Lamp]; ++Link)
+	{
+		const FDreamCityPoint* Point = Data->Points.FindByPredicate([&](const FDreamCityPoint& Each) { return Each.Id == Items.Links[Link]; });
+		Light = Point && Point->HasTag(DreamCity::PointTags::Light) ? Point->Id : Light;
+	}
+	if (!TestTrue(TEXT("its light"), Light.IsValid()))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	UDreamCityNightComponent* Night = Town.CityActor->Night;
+	const FDreamCityId Piece = Items.Pieces[Lamp];
+	TestFalse(TEXT("lit as it stands"), Night->IsPointOff(Light));
+	TestTrue(TEXT("knocked at 15 m/s"), Town.Interaction->Knock(*Data, Piece, FVector(0.0, 1500.0, 0.0)));
+	TestTrue(TEXT("its light out as it goes"), Night->IsPointOff(Light));
+	for (int32 Second = 0; Second < 20 && Town.Interaction->NumPromoted() > 0; ++Second)
+	{
+		Town.Tick(1.0);
+	}
+	TestTrue(TEXT("out still where it lies"), Night->IsPointOff(Light) && Town.Interaction->PieceStateOf(*Data, Piece));
+	TestTrue(TEXT("put back"), Town.Interaction->RestorePiece(*Data, Piece));
+	TestFalse(TEXT("lit again"), Night->IsPointOff(Light));
+	return true;
+}
+
 #endif
+

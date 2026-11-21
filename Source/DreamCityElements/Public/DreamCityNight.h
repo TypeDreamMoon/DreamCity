@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/SceneComponent.h"
 #include "DreamCityGrammarIR.h"
+#include "DreamCityId.h"
 #include "DreamCityKit.h"
 #include "DreamCityNightLight.h"
 #include "Engine/EngineTypes.h"
@@ -323,6 +324,14 @@ public:
 	const TArray<FDreamCityLampLight>& StreetLightLooks() const { return LightLooks; }
 	const TArray<FDreamCityLampLight>& ShopLightLooks() const { return ShopLooks; }
 
+	/** Puts a light point of the city's off -- its lamp knocked over -- or on again, by its identity: no light stands at it while
+	 *  it is off, from the lights' next move on. */
+	void SetPointOff(const FDreamCityId& Point, bool bOff);
+	bool IsPointOff(const FDreamCityId& Point) const
+	{
+		return OffPoints.Contains(Point);
+	}
+
 	/** Whether the lights were last moved lit with MegaLights, asked not to, asked to where the renderer could not, or turned
 	 *  off by the level; and the level's volume that turned them off, by its actor's name and its own. */
 	EDreamCityMegaLights MegaLightsLit() const { return MegaLit; }
@@ -389,6 +398,11 @@ private:
 	TArray<FVector> ShopFronts;
 	TArray<FDreamCityLampLight> LightLooks;
 	TArray<FDreamCityLampLight> ShopLooks;
+
+	/** The points each of Lights and ShopFronts is, by the same index; and those off. */
+	TArray<FDreamCityId> LightIds;
+	TArray<FDreamCityId> ShopIds;
+	TSet<FDreamCityId> OffPoints;
 	int32 Shown = 0;
 	int32 ShopsShown = 0;
 	int32 ShadowsShown = 0;

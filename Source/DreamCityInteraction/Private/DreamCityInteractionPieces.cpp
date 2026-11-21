@@ -5,8 +5,11 @@
 // interaction's own.
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
+#include "DreamCityNight.h"
+#include "EngineUtils.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -69,6 +72,11 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		Of.States.Remove(Piece);
 		UndrawMoved({ Key, Piece });
 		ApplyToOriginal(City, Piece, nullptr, &Was);
+		SetLightsOff(City, ItemOf(City, Piece), false);
+		if (Was.Where == EDreamCityPieceWhere::Moved)
+		{
+			TellBlockers();
+		}
 		return;
 	}
 	FDreamCityPieceState Made = State;
@@ -102,6 +110,41 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		TellBlockers();
 	}
+	// A lamp moved, bent or hidden shines no more.
+	SetLightsOff(City, ItemOf(City, Piece), Kept.HidesOriginal());
+}
+
+bool UDreamCityInteractionSubsystem::SetLightsOff(const UDreamCityData& City, const int32 Item, const bool bOff)
+{
+	const FDreamCityInteractionItems& Items = City.Interaction.Items;
+	if (!Items.FirstLinks.IsValidIndex(Item) || Items.FirstLinks[Item] == INDEX_NONE || !Items.LinkCounts.IsValidIndex(Item))
+	{
+		return false;
+	}
+	TArray<FDreamCityId> Lit;
+	for (int32 Link = Items.FirstLinks[Item]; Link < Items.FirstLinks[Item] + Items.LinkCounts[Item] && Items.Links.IsValidIndex(Link); ++Link)
+	{
+		const FDreamCityPoint* Point = City.Points.FindByPredicate([&](const FDreamCityPoint& Each) { return Each.Id == Items.Links[Link]; });
+		if (Point && Point->HasTag(DreamCity::PointTags::Light))
+		{
+			Lit.Add(Point->Id);
+		}
+	}
+	if (Lit.IsEmpty() || !GetWorld())
+	{
+		return false;
+	}
+	for (TActorIterator<ADreamCityActor> It(GetWorld()); It; ++It)
+	{
+		if (It->City == &City && It->Night)
+		{
+			for (const FDreamCityId& Point : Lit)
+			{
+				It->Night->SetPointOff(Point, bOff);
+			}
+		}
+	}
+	return true;
 }
 
 void UDreamCityInteractionSubsystem::TellBlockers()

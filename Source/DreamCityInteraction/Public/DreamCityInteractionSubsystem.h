@@ -350,6 +350,9 @@ private:
 	 *  SetBlockers): each as the box of its mesh where it lies. */
 	void TellBlockers();
 
+	/** An item's own lights (its Links that are lights) put off at the city's night, or on again; whether it has any. */
+	bool SetLightsOff(const UDreamCityData& City, int32 Item, bool bOff);
+
 	/** An item's points as its piece stands now: moved and upright, where it was moved to. */
 	void MoveSpots(const UDreamCityData& City, int32 Item, TArray<FDreamCitySpot>& Spots) const;
 
