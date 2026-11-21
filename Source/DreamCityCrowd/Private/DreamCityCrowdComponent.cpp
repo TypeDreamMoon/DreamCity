@@ -460,9 +460,9 @@ bool UDreamCityCrowdComponent::Prepare()
 	// How many of the ways of being at a point each kind's material has frames for.
 	for (UStaticMesh* KindMesh : KindMeshes)
 	{
-		float Poses = 0.0f;
+		float PoseFrames = 0.0f;
 		const UMaterialInterface* Material = KindMesh ? KindMesh->GetMaterial(0) : nullptr;
-		MeshPoses.Add(Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(PosesParameter), Poses) ? FMath::RoundToInt32(Poses) : 0);
+		MeshPoses.Add(Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(PosesParameter), PoseFrames) ? FMath::RoundToInt32(PoseFrames) : 0);
 	}
 	for (UStaticMesh* KindMesh : KindMeshes)
 	{
@@ -1288,8 +1288,13 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 const FDreamCityPersonPose* UDreamCityCrowdComponent::PoseOf(const int32 Kind, const FName SpotKind) const
 {
 	const int32 Type = KindTypes.IsValidIndex(Kind) ? KindTypes[Kind] : INDEX_NONE;
-	const FDreamCityPersonPose* Pose = Types.IsValidIndex(Type)
-		? Types[Type].Poses.FindByPredicate([SpotKind](const FDreamCityPersonPose& Each) { return Each.Kind == SpotKind && Each.Loop; }) : nullptr;
+	const auto Of = [SpotKind](const TArray<FDreamCityPersonPose>& Given)
+	{
+		return Given.FindByPredicate([SpotKind](const FDreamCityPersonPose& Each) { return Each.Kind == SpotKind && Each.Loop; });
+	};
+	// The type's own, else the crowd's.
+	const FDreamCityPersonPose* Pose = Types.IsValidIndex(Type) ? Of(Types[Type].Poses) : nullptr;
+	Pose = Pose ? Pose : Of(Poses);
 	if (!Pose && !SaidNoPose.Contains(TPair<int32, FName>(Kind, SpotKind)))
 	{
 		SaidNoPose.Add(TPair<int32, FName>(Kind, SpotKind));

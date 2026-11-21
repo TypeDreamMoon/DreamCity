@@ -174,6 +174,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dream City|People")
 	TArray<FDreamCityPersonType> PersonTypes() const;
 
+	/** How the people of a type with no Poses of its own for a kind of point are at it near the players: a game's poses for
+	 *  every body of one skeleton, say. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|People")
+	TArray<FDreamCityPersonPose> Poses;
+
 	/** How many people there may be at once, round all players together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (ClampMin = "0"))
 	int32 MaxPeople = 300;
