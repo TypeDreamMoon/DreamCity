@@ -49,10 +49,19 @@ namespace DreamCity::DckCodes
 	/** A pack saying how it is used: its pieces are used as their own slots say. */
 	inline const TCHAR* const PackInteraction = TEXT("DCK2308");
 
+	// How a piece collides (Kits.md, Collision).
+	/** A pack saying how it collides: its pieces collide as their own slots say. A warning. */
+	inline const TCHAR* const PackCollision = TEXT("DCK2350");
+	/** A piece that moves -- reacts, is carried or is a door -- said to be Merged: it keeps a body of its own. A warning. */
+	inline const TCHAR* const MovingMerged = TEXT("DCK2351");
+	/** A decal said to collide: nothing collides with a decal. A warning. */
+	inline const TCHAR* const DecalCollides = TEXT("DCK2352");
+
 	// Assets.
 	inline const TCHAR* const NoBounds = TEXT("DCK8001");
 	inline const TCHAR* const MeshNotFound = TEXT("DCK8002");
 	inline const TCHAR* const MaterialNotFound = TEXT("DCK8003");
 	/** A Bent mesh, or the Pieces a piece breaks into, that is not there, where the assets can be read. */
 	inline const TCHAR* const ReactAssetNotFound = TEXT("DCK8004");
+	// DCK8006 and DCK8007, a piece to be merged whose mesh cannot be, are said as its collision is merged (DreamCityCollision.h).
 }

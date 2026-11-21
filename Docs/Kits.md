@@ -39,6 +39,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
 | `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
 | `Decal` | `true` says the piece is a decal on the ground -- a flat piece in a decal material, oil or a puddle: nothing collides with it and it casts no shadow, and it is tagged `decal` too (below) |
+| `Collision` | `Own`, `Merged` or `None`: how the piece collides -- a body of its own, its mesh's simple shapes merged into its lot's body, or nothing; unsaid, as where it stands says (How a piece collides, below) |
 | `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling); `tree` says it is a tree, its leaves falling from it in their season: the bake marks where every piece of the slot's meshes stands -- a point tagged `tree` at its root, its crown's width and height its `Size` -- of the kind another of its tags names, `Deciduous`, `Gold`, `Evergreen` or `Grass` (`Environment.md`, The season it is drawn in), `Deciduous` if none does (`DreamCity.Streets.Trees.TheBakeMarksWhereEachTreeStands`) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
@@ -128,7 +129,7 @@ Tree { Mesh = "/DreamCity/Kits/Street/SM_Tree"; Size = (400cm, 400cm, 760cm); Up
 A city dressed for that season draws the slot so, and in any other season, or none, as the slot itself says
 (`DreamCity::Kit::InSeason`): the kit the city keeps in its asset is the one it draws, so a city grown at run time draws what
 the bake drew. A season changes only how the piece is drawn, never where it stands or what it is: its `Size`, `Pivot`, axes,
-`Scalable`, `Decal` and `Tags` are the slot's alone (`DCK2008`), so a city dressed for another season lays every piece where it
+`Scalable`, `Decal`, `Collision` and `Tags` are the slot's alone (`DCK2008`), so a city dressed for another season lays every piece where it
 lay. A season's mesh is drawn in the slot's box as the slot's own is, so it is modelled to the same size. A season said twice
 is `DCK2002`. `FDreamCityKitSlot::Seasons` keeps what each says (`FDreamCityKitSeason`), none once the kit is drawn for one.
 
@@ -271,6 +272,44 @@ and a room seen by parallax takes the same glow onto its own picture of the room
 rule's tagged `window` (above), so they carry their light; a piece that carries none -- one placed by hand, a mesh of the
 level's -- is never lit. The function and the masters are made from the same code (`WindowLitCode`, `WindowColourCode`,
 `GlowCode`), so they light a window alike (`DreamCity.Night.TheMastersLightWindowsAsTheLibraryWorksThemOut`).
+
+## How a piece collides
+
+A city of a few thousand buildings lays close on a million pieces, and a body of their own each is more than the physics
+takes in as the city streams: a cell coming in stalls the game while every piece of it is added. So the pieces of a lot that
+stand still -- its walls, windows, balconies, shop fronts -- give their meshes' simple shapes to one body of the lot's, and
+only what must stand alone keeps a body of its own (`City.md`, A lot's collision). A slot says which its pieces are:
+
+```text
+Wall    { Mesh = "/Game/Kit/SM_Wall";    Collision = Merged; }
+Glass   { Mesh = "/Game/Kit/SM_Glass";   Collision = Own; }
+AirCon  { Mesh = "/Game/Kit/SM_AirCon";  Collision = None; }
+```
+
+- `Own`: a body of its own, as every piece once had. For what is hidden or changed alone -- a shop's front glass a room
+  changes as it opens -- and what must collide just as its mesh does.
+- `Merged`: its mesh's simple shapes -- boxes, spheres, capsules, a convex shape as its box -- moved into its lot's body.
+- `None`: nothing collides with it -- what nobody stands on or bumps into, an air conditioner high on a wall, a vent.
+
+A slot that says nothing (`EDreamCityCollision::Unsaid`, `FDreamCityKitSlot::Collision`) collides as where it stands says
+(`DreamCity::Collision::ModeOf`), the first of these that holds:
+
+1. a decal: `None`;
+2. a piece that moves -- one that reacts, is carried or is a door (How a piece is used, below): `Own`, whatever its slot says;
+3. what its slot says;
+4. what the street profiles place: `Own`;
+5. a piece drawn by day or by night alone (`Grammar.md`, Terminals: Shown): `Own`;
+6. any other piece of a lot: `Merged`.
+
+A piece to be merged that cannot be keeps a body of its own, said once for its mesh as the city is baked: a mesh that collides
+as its triangles do, with no simple shapes (`DCK8006`), and one whose convex shape fills too little of its box to stand as one
+(`DCK8007`) -- a wall with a door open through it, say, whose box would shut the door. A mesh with no simple shapes that does
+not collide as its triangles do either gives nothing to merge, and collides with nothing.
+
+`Collision` is a slot's alone, not a season's (`DCK2008`), and one of the three words, anything else being a wrong kind of
+value (`DCK2006`). A pack collides as its pieces do, each as its own slot says, so a pack's `Collision` is left unread
+(`DCK2350`); a piece that moves said to be `Merged` keeps a body of its own (`DCK2351`); and a decal said to collide collides
+with nothing still (`DCK2352`). The three are warnings.
 
 ## How a piece is used
 
@@ -892,4 +931,6 @@ stays connected however often the library's are made again
 | DCK2302 | Blocks naming a kind no other point of the piece is | DCK2306 | a door that is carried |
 | DCK2303 | points laid closer than they are wide (warning) | DCK2307 | a door that does not swing saying how it swings |
 | DCK2304 | a piece that bends with no Bent mesh | DCK2308 | a pack saying how it is used |
-| DCK8004 | no Bent mesh or Pieces at the path | | |
+| DCK8004 | no Bent mesh or Pieces at the path | DCK2350 | a pack saying how it collides (warning) |
+| DCK2351 | a piece that moves said to be merged (warning) | DCK2352 | a decal said to collide (warning) |
+| DCK8006 | a piece to be merged whose mesh has no simple shapes: its own body (info) | DCK8007 | a piece to be merged whose convex shape fills too little of its box: its own body (info) |

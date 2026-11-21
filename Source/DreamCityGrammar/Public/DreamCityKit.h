@@ -15,6 +15,21 @@ enum class EDreamCityShown : uint8
 	Night,
 };
 
+/** How a piece collides (Kits.md, Collision): as its slot says, or, where it says nothing, as where it stands says
+ *  (DreamCity::Collision::ModeOf). */
+UENUM()
+enum class EDreamCityCollision : uint8
+{
+	/** Nothing said. */
+	Unsaid,
+	/** A body of its own, as every piece once had: what is hidden or changed alone, what must collide as its mesh does. */
+	Own,
+	/** Its mesh's simple shapes merged into its lot's body with the rest of the lot's pieces that are merged. */
+	Merged,
+	/** Nothing collides with it: what nobody stands on or bumps into. */
+	None,
+};
+
 /**
  * One piece of a pack (a .dck's `pack`): a slot of the kit, or a mesh by its path, and where it stands in the pack -- its
  * slot's pivot At, cm; turned by Rotation; scaled by Scale -- in the pack's axes, which are the scope's it is laid in, as a
@@ -393,6 +408,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	 *  last. */
 	UPROPERTY()
 	bool bDecal = false;
+
+	/** How the piece collides, where its slot says (Kits.md, Collision); Unsaid, as where it stands says. The grammar does not
+	 *  read it. */
+	UPROPERTY()
+	EDreamCityCollision Collision = EDreamCityCollision::Unsaid;
 
 	UPROPERTY()
 	TArray<FString> Tags;

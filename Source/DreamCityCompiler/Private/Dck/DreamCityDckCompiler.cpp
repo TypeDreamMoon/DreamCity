@@ -234,6 +234,7 @@ namespace DreamCity::Dck
 						FDreamCityKitSlot Slot;
 						CompileSlot(Statement, Kit, Slot);
 						CompileInteraction(Statement, Slot);
+						CheckCollision(Statement, Slot);
 						Kit.Slots.Add(MoveTemp(Slot));
 					}
 				}
@@ -354,7 +355,7 @@ namespace DreamCity::Dck
 						ReadFlat(Statement, Kit, Slot.Name, Variant.Flat);
 					}
 					else if (Name == TEXT("Size") || Name == TEXT("Pivot") || Name == TEXT("Forward") || Name == TEXT("Up") || Name == TEXT("Flip") || Name == TEXT("Scalable")
-						|| Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Decal") || Name == TEXT("Tags"))
+						|| Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Decal") || Name == TEXT("Collision") || Name == TEXT("Tags"))
 					{
 						Error(Codes::SeasonPlaces, Statement.NamePos, FString::Printf(TEXT("a season changes how slot %s is drawn, not where it stands or what it is: %s is the slot's alone"), *Slot.Name.ToString(), *Name));
 					}
@@ -410,6 +411,11 @@ namespace DreamCity::Dck
 					if (IsInteractionBlock(Statement))
 					{
 						Error(Codes::PackInteraction, Statement.Pos, FString::Printf(TEXT("pack %s is used as its pieces are: say how in their own slots, not in the pack"), *Block.Name));
+						continue;
+					}
+					if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Collision"))
+					{
+						Warning(Codes::PackCollision, Statement.NamePos, FString::Printf(TEXT("pack %s collides as its pieces do: say Collision in their own slots; this one is left unread"), *Block.Name));
 						continue;
 					}
 					if (Statement.Kind != EStatement::Block || Statement.Keyword != TEXT("place"))
@@ -1167,6 +1173,36 @@ namespace DreamCity::Dck
 				}
 			}
 
+			/** What a slot's Collision says against what its piece is (Kits.md, Collision): nothing collides with a decal, and a piece
+			 *  that moves -- that reacts, is carried or is a door -- keeps a body of its own. Each said, left as written. */
+			void CheckCollision(const FStatement& Block, const FDreamCityKitSlot& Slot)
+			{
+				const FStatement* Said = nullptr;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Collision"))
+					{
+						Said = &Statement;
+						break;
+					}
+				}
+				if (!Said || Slot.Collision == EDreamCityCollision::Unsaid)
+				{
+					return;
+				}
+				if (Slot.bDecal && Slot.Collision != EDreamCityCollision::None)
+				{
+					Warning(Codes::DecalCollides, Said->ValuePos, FString::Printf(TEXT("slot %s is a decal, and nothing collides with a decal"), *Slot.Name.ToString()));
+				}
+				const FDreamCityKitInteraction& Use = Slot.Interaction;
+				if (Slot.Collision == EDreamCityCollision::Merged && (Use.React.bSaid || Use.Carry.bSaid || Use.Door.bSaid))
+				{
+					Warning(Codes::MovingMerged, Said->ValuePos, FString::Printf(TEXT("slot %s moves -- it reacts, is carried or is a door -- so it keeps a body of its own and is not merged"),
+						*Slot.Name.ToString()));
+				}
+			}
+
 			void CompileSlot(const FStatement& Block, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)
 			{
 				Slot.Name = FName(Block.Keyword);
@@ -1193,7 +1229,7 @@ namespace DreamCity::Dck
 					}
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags, how it is drawn in a season, as in Autumn { Material = \"...\"; }, and how it is used, as in point Seat { At = (35cm, 30cm, 45cm); }, react { Knock = Tip; }, carry { Hands = 2; } and door { Hinge = Start; }"), *Block.Keyword));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("slot %s holds Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal, Collision and Tags, how it is drawn in a season, as in Autumn { Material = \"...\"; }, and how it is used, as in point Seat { At = (35cm, 30cm, 45cm); }, react { Knock = Tip; }, carry { Hands = 2; } and door { Hinge = Start; }"), *Block.Keyword));
 						continue;
 					}
 					bool bAlready = false;
@@ -1253,13 +1289,20 @@ namespace DreamCity::Dck
 								: Name == TEXT("Decal") ? Slot.bDecal : bFlip) = bValue;
 						}
 					}
+					else if (Name == TEXT("Collision"))
+					{
+						// In the order EDreamCityCollision has them, after Unsaid.
+						const int32 Collision = ReadChoice(Statement, { TEXT("Own"), TEXT("Merged"), TEXT("None") },
+							TEXT("Collision, how the piece collides: a body of its own, merged into its lot's or none,"));
+						Slot.Collision = Collision == INDEX_NONE ? EDreamCityCollision::Unsaid : static_cast<EDreamCityCollision>(Collision + 1);
+					}
 					else if (Name == TEXT("Tags"))
 					{
 						ReadTags(Statement, Slot.Tags);
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal and Tags"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal, Collision and Tags"), *Name));
 					}
 				}
 				// Flip turns the mesh's Forward the other way, as writing the opposite axis does, whichever of the two comes first.
