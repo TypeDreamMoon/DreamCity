@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Names tables (City.md, Streets and names): what a names table holds as it is read -- its stems, how each class of road is
-// named, how doors are numbered, the classes it names no street of -- and each thing written wrong of one, said.
+// named, how doors are numbered, the classes it names no street of, how stops are called -- and each thing written wrong of
+// one, said.
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityGrammarCodes.h"
@@ -51,6 +52,7 @@ names Harbour
         Odd = Right;
         Step = 20m;
     }
+    Stops { Cross = "{street} & {cross}"; Along = "{street}"; }
 }
 )DCG");
 	const FDreamCityDcgResult Read = DreamCity::Dcg::Compile(Source, TEXT("Harbour.dcg"));
@@ -73,11 +75,13 @@ names Harbour
 	TestEqual(TEXT("ramps given no name"), Names.Skip, TArray<FName>({ TEXT("Ramp") }));
 	TestTrue(TEXT("its doors numbered as it says"), Names.NumberFormat == TEXT("{n} {street}") && Names.SubFormat == TEXT("{n}{sub}") && !Names.bOddLeft
 		&& FMath::IsNearlyEqual(Names.Step, 2000.0));
+	TestTrue(TEXT("its stops called as it says"), Names.StopCross == TEXT("{street} & {cross}") && Names.StopAlong == TEXT("{street}"));
 
 	// Saying only its stems, a table numbers doors as a street's name and a number, odd on the left, a pair every 10 m.
 	const FDreamCityDcgResult Plain = DreamCity::Dcg::Compile(TEXT("names P { Stems = { \"A\" }; }"), TEXT("P.dcg"));
 	const FDreamCityNameTable Default = Plain.Grammars.IsEmpty() ? FDreamCityNameTable() : Plain.Grammars[0].Names;
 	TestTrue(TEXT("a table of stems alone"), Plain.Diagnostics.IsEmpty() && Default.Stems.Num() == 1 && Default.Formats.IsEmpty());
+	TestTrue(TEXT("and calls no stop"), Default.StopCross.IsEmpty() && Default.StopAlong.IsEmpty());
 	TestTrue(TEXT("numbers its doors by default"), Default.NumberFormat == TEXT("{street}{n}") && Default.SubFormat == TEXT("{n}-{sub}") && Default.bOddLeft
 		&& FMath::IsNearlyEqual(Default.Step, 1000.0));
 	return true;

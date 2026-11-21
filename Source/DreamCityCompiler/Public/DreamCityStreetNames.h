@@ -26,6 +26,17 @@ namespace DreamCity::StreetNames
 	 *  by hand. A street with no name, and an edge titled by hand, are left as they are. */
 	DREAMCITYCOMPILER_API void TitleParents(FDreamCityLayout& Layout);
 
+	/** A junction this near a stop, along its street, names the stop by the street crossing there, cm. */
+	constexpr double StopCrossReach = 15000.0;
+
+	/**
+	 * Each bus and tram stop the city gives no title (FDreamCityLineStop::Title) called as the names table of its street says
+	 * (Stops { Cross, Along }): by the named street that meets its own at the junction of its street nearest it, within
+	 * StopCrossReach -- of two meeting there, the one of the smaller identity -- else along its own street. A stop on a street
+	 * with no name, or whose table says nothing of stops, keeps its name. Layout's streets are named (Name).
+	 */
+	DREAMCITYCOMPILER_API void NameStops(const FDreamCityCompiledCity& City, FDreamCityLayout& Layout);
+
 	/** A format filled: {stem}, {parent} and {n} as given, {seq} the sequence number where it is more than 0 and nothing where
 	 *  it is 0; a sequence number a format has no {seq} for follows the name. */
 	DREAMCITYCOMPILER_API FString Fill(const FString& Format, const FString& Stem, const FString& Parent, int32 Number, int32 Seq);

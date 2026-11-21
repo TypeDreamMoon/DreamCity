@@ -368,6 +368,87 @@ namespace DreamCity::StreetNames
 		}
 	}
 
+	void NameStops(const FDreamCityCompiledCity& City, FDreamCityLayout& Layout)
+	{
+		const FDreamCityNetwork& Network = Layout.Network;
+		const TArray<FDreamCityNamedStreet>& Streets = Layout.NamedStreets;
+		// The street of each parent edge, the sub-edges of each street and those at each node, and each sub-edge by identity.
+		TArray<int32> StreetOfParent;
+		StreetOfParent.Init(INDEX_NONE, Network.ParentEdges.Num());
+		for (int32 Street = 0; Street < Streets.Num(); ++Street)
+		{
+			for (const int32 Parent : Streets[Street].Parents)
+			{
+				if (StreetOfParent.IsValidIndex(Parent))
+				{
+					StreetOfParent[Parent] = Street;
+				}
+			}
+		}
+		const auto StreetOfSub = [&](const int32 Sub)
+		{
+			return Network.SubEdges.IsValidIndex(Sub) && StreetOfParent.IsValidIndex(Network.SubEdges[Sub].ParentIndex) ? StreetOfParent[Network.SubEdges[Sub].ParentIndex] : INDEX_NONE;
+		};
+		TMap<int32, TArray<int32>> AtNode;
+		TMap<FDreamCityId, int32> SubById;
+		for (int32 Sub = 0; Sub < Network.SubEdges.Num(); ++Sub)
+		{
+			AtNode.FindOrAdd(Network.SubEdges[Sub].StartNode).Add(Sub);
+			AtNode.FindOrAdd(Network.SubEdges[Sub].EndNode).Add(Sub);
+			SubById.Add(Network.SubEdges[Sub].Id, Sub);
+		}
+		const auto Named = [&Streets](const int32 Street) { return Streets.IsValidIndex(Street) && !Streets[Street].Name.IsEmpty(); };
+		for (FDreamCityLine& Line : Layout.Traffic.Lines)
+		{
+			const FDreamCityLineDefinition* Definition = City.Definition.Routes.FindByPredicate([&Line](const FDreamCityLineDefinition& Each) { return Each.Name == Line.Name; });
+			for (FDreamCityLineStop& Stop : Line.Stops)
+			{
+				const FDreamCityLineStopDefinition* Given = Definition ? Definition->Stops.FindByPredicate([&Stop](const FDreamCityLineStopDefinition& Each) { return Each.Name == Stop.Name; }) : nullptr;
+				const int32* Sub = Given && Given->Title.IsEmpty() && Layout.Traffic.Lanes.IsValidIndex(Stop.Lane) ? SubById.Find(Layout.Traffic.Lanes[Stop.Lane].SubEdge) : nullptr;
+				const int32 Street = Sub ? StreetOfSub(*Sub) : INDEX_NONE;
+				const FDreamCityGrammarIR* Table = Named(Street) && !Streets[Street].Numbering.Table.IsNone() ? City.Grammars.Find(Streets[Street].Numbering.Table) : nullptr;
+				if (!Table || !Table->bNames || (Table->Names.StopCross.IsEmpty() && Table->Names.StopAlong.IsEmpty()))
+				{
+					continue;
+				}
+				// The junction of its street nearest it that a named street of another meets, and of those meeting there the one of the
+				// smallest identity.
+				const FVector2D At(Stop.Kerb);
+				int32 Cross = INDEX_NONE;
+				double Nearest = StopCrossReach;
+				for (const TPair<int32, TArray<int32>>& Node : AtNode)
+				{
+					if (!Network.Nodes.IsValidIndex(Node.Key) || !Node.Value.ContainsByPredicate([&](const int32 Each) { return StreetOfSub(Each) == Street; }))
+					{
+						continue;
+					}
+					const double Distance = FVector2D::Distance(At, FVector2D(Network.Nodes[Node.Key].Position));
+					int32 There = INDEX_NONE;
+					for (const int32 Each : Node.Value)
+					{
+						const int32 Other = StreetOfSub(Each);
+						if (Other != Street && Named(Other) && (There == INDEX_NONE || Streets[Other].Id < Streets[There].Id))
+						{
+							There = Other;
+						}
+					}
+					if (There != INDEX_NONE && (Distance < Nearest - 1.0 || (FMath::Abs(Distance - Nearest) <= 1.0 && Cross != INDEX_NONE && Streets[There].Id < Streets[Cross].Id)))
+					{
+						Cross = There;
+						Nearest = Distance;
+					}
+				}
+				const FString& Format = Cross != INDEX_NONE && !Table->Names.StopCross.IsEmpty() ? Table->Names.StopCross : Table->Names.StopAlong;
+				if (Format.IsEmpty())
+				{
+					continue;
+				}
+				Stop.Title = Format.Replace(TEXT("{street}"), *Streets[Street].Name, ESearchCase::CaseSensitive)
+					.Replace(TEXT("{cross}"), Cross != INDEX_NONE ? *Streets[Cross].Name : TEXT(""), ESearchCase::CaseSensitive);
+			}
+		}
+	}
+
 	void TitleParents(FDreamCityLayout& Layout)
 	{
 		// What an earlier naming wrote on goes first: the names are what they are now.

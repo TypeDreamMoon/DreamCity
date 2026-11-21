@@ -1981,6 +1981,8 @@ namespace DreamCity::Project
 		// and ways out, as a title drawn by hand is.
 		DreamCity::StreetNames::Name(City, Out.Layout, Out.Diagnostics);
 		DreamCity::StreetNames::TitleParents(Out.Layout);
+		// The stops the city gives no title, called by their streets as the names tables say.
+		DreamCity::StreetNames::NameStops(City, Out.Layout);
 
 		// The stations the city has, for those moved by hand that it no longer has to be said.
 		TSet<FDreamCityId> StationsMade;

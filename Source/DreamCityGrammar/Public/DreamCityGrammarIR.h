@@ -1086,6 +1086,11 @@ struct FDreamCityNameTable
 	/** The classes of road whose streets are given no name. */
 	TArray<FName> Skip;
 
+	/** How a bus or tram stop the city gives no title is called: by a street that crosses its own near it, with {street} and
+	 *  {cross} in it; else along its own street, with {street}. Empty: such stops keep their names. */
+	FString StopCross;
+	FString StopAlong;
+
 	/** How a street of Class is named; null where the table says nothing of the class. */
 	const FString* FormatOf(const FName Class) const
 	{

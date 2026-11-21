@@ -8,6 +8,7 @@
 
 #include "DreamCityDctCodes.h"
 #include "DreamCityDctPatch.h"
+#include "DreamCityGrammarCodes.h"
 #include "DreamCityLayout.h"
 #include "DreamCityNamedStreets.h"
 #include "DreamCityProject.h"
@@ -575,6 +576,119 @@ city Small(Seed = 3)
 	TestEqual(FString::Printf(TEXT("north: %s"), *North->Name), Number(*North), Pair + 1);
 	TestEqual(FString::Printf(TEXT("south: %s"), *South->Name), Number(*South), Pair + 2);
 	TestTrue(TEXT("both named from the table"), North->NameSource == EDreamCityStreetNameSource::Auto && South->NameSource == EDreamCityStreetNameSource::Auto);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesStopsTest, "DreamCity.NamedStreets.Names.AStopTheCityGivesNoTitleIsCalledByItsStreetsAsTheTableSays",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesStopsTest::RunTest(const FString& Parameters)
+{
+	// A square of four avenues, a bus round it stopping halfway along each: one stop titled by the city, three not. Stops says
+	// how those three are called: by the street they stand on and one crossing it, or along it; a city that names no table, or
+	// one whose table says nothing of stops, leaves them their names.
+	const auto Square = [](const TCHAR* Stops)
+	{
+		DreamCityTests::FFileTable Files;
+		Files.Texts.Add(TEXT("Cities/Square.dct"), TEXT(R"DCT(import "@dreamcity/grammars/Names.dcg";
+
+city Square(Seed = 12)
+{
+    Names = Square;
+    Boundary = rect(Size = (330m, 330m), Center = (100m, 100m));
+    network {
+        South = line((-70m, 0m), (270m, 0m), Class = Avenue);
+        North = line((-70m, 200m), (270m, 200m), Class = Avenue);
+        West = line((0m, -70m), (0m, 270m), Class = Avenue);
+        East = line((200m, -70m), (200m, 270m), Class = Avenue);
+        class Avenue { Width = 14m; Sidewalk = 4m; Lanes = (1, 1); Crossing = 3m; }
+        transit {
+            bus Loop {
+                stop Westside = (8m, 100m);
+                stop Southside = (100m, 8m);
+                stop Eastside { At = (192m, 100m); Title = "East Gate"; }
+                stop Northside = (100m, 192m);
+            }
+        }
+    }
+    district Market {
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+    }
+}
+)DCT"));
+		Files.Texts.Add(TEXT("Lib/grammars/Names.dcg"), FString::Printf(TEXT(R"DCG(names Square
+{
+    Stems = { "Ash", "Birch", "Cedar", "Elm" };
+    Formats { Avenue = "{stem} Avenue"; }
+    %s
+}
+)DCG"), Stops));
+		FNamed Out;
+		Out.City = DreamCity::Project::CompileCity(TEXT("Cities/Square.dct"), DreamCityTests::SmallSources(Files));
+		if (!Out.City.HasErrors())
+		{
+			Out.Built = DreamCity::Project::BuildCity(Out.City);
+		}
+		return Out;
+	};
+	const auto TitlesOf = [](const FDreamCityLayout& Layout)
+	{
+		TMap<FName, FString> Out;
+		for (const FDreamCityLine& Line : Layout.Traffic.Lines)
+		{
+			for (const FDreamCityLineStop& Stop : Line.Stops)
+			{
+				Out.Add(Stop.Name, Stop.Title);
+			}
+		}
+		return Out;
+	};
+
+	const FNamed Crossed = Square(TEXT("Stops { Cross = \"{street} & {cross}\"; Along = \"{street} Stop\"; }"));
+	if (!TestFalse(TEXT("the square compiles"), Crossed.City.HasErrors()))
+	{
+		return false;
+	}
+	TSet<FString> Names;
+	for (const FDreamCityNamedStreet& Street : Crossed.Built.Layout.NamedStreets)
+	{
+		Names.Add(Street.Name);
+	}
+	const TMap<FName, FString> Titles = TitlesOf(Crossed.Built.Layout);
+	TestEqual(TEXT("four stops"), Titles.Num(), 4);
+	for (const TPair<FName, FString>& Each : Titles)
+	{
+		if (Each.Key == TEXT("Eastside"))
+		{
+			TestEqual(TEXT("the stop the city titles keeps its title"), Each.Value, FString(TEXT("East Gate")));
+			continue;
+		}
+		FString Own;
+		FString Cross;
+		const bool bSplit = Each.Value.Split(TEXT(" & "), &Own, &Cross);
+		TestTrue(FString::Printf(TEXT("%s is called by its street and a street crossing it, both named (%s)"), *Each.Key.ToString(), *Each.Value),
+			bSplit && Own != Cross && Names.Contains(Own) && Names.Contains(Cross));
+	}
+	const FNamed Again = Square(TEXT("Stops { Cross = \"{street} & {cross}\"; Along = \"{street} Stop\"; }"));
+	TestTrue(TEXT("built again, called the same"), TitlesOf(Again.Built.Layout).OrderIndependentCompareEqual(Titles));
+
+	const FNamed Along = Square(TEXT("Stops { Along = \"{street} Stop\"; }"));
+	for (const TPair<FName, FString>& Each : TitlesOf(Along.Built.Layout))
+	{
+		TestTrue(FString::Printf(TEXT("with no Cross, %s is called along its street (%s)"), *Each.Key.ToString(), *Each.Value),
+			Each.Key == TEXT("Eastside") ? Each.Value == TEXT("East Gate") : Each.Value.EndsWith(TEXT(" Stop")) && Names.Contains(Each.Value.LeftChop(5)));
+	}
+	const FNamed Silent = Square(TEXT(""));
+	for (const TPair<FName, FString>& Each : TitlesOf(Silent.Built.Layout))
+	{
+		TestEqual(FString::Printf(TEXT("a table saying nothing of stops leaves %s its name"), *Each.Key.ToString()), Each.Value,
+			Each.Key == TEXT("Eastside") ? FString(TEXT("East Gate")) : Each.Key.ToString());
+	}
+
+	const FNamed Wrong = Square(TEXT("Stops { Cross = \"{street} by {corner}\"; Near = \"x\"; }"));
+	TestTrue(TEXT("a placeholder Stops does not fill, and a key it has not, are errors"), Wrong.City.HasErrors()
+		&& Count(Wrong.City.Diagnostics, DreamCity::GrammarCodes::NamesUnknownPlaceholder) == 1);
 	return true;
 }
 

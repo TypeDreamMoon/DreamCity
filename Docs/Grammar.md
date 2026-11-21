@@ -399,7 +399,10 @@ where a sequence number goes once the stems run out. A street of a class it give
 name. `Numbers` says how the doors along a street are numbered (City.md, Addresses): `Format`, a door's address, of
 `{street}` and `{n}`; `Sub`, a second door's of one number, of `{n}` and `{sub}`; `Odd`, the side the odd numbers are on,
 looking along the street from where it starts, `Left` or `Right`; and `Step`, how far along it one pair of numbers runs --
-`{street}{n}`, `{n}-{sub}`, `Left` and 10 m unless it says. The library's is `Names.dcg`'s `Example`, which no city of the library takes:
+`{street}{n}`, `{n}-{sub}`, `Left` and 10 m unless it says. `Stops` says how a bus or tram stop the city gives no title is
+called (City.md, Streets and names): `Cross`, by the street it stands on and one crossing it near it, of `{street}` and
+`{cross}`; `Along`, along its street alone, of `{street}`; a table with neither leaves such stops their names. The library's
+is `Names.dcg`'s `Example`, which no city of the library takes:
 
 ```text
 names Harbour
@@ -408,6 +411,7 @@ names Harbour
     Skip = { Ramp };
     Formats { Arterial = "{stem} Avenue"; Local = "{stem} Street"; Lane = "{parent} Lane {n}"; }
     Numbers { Format = "{n} {street}"; Odd = Right; Step = 20m; }
+    Stops { Cross = "{street} & {cross}"; Along = "{street}"; }
 }
 ```
 

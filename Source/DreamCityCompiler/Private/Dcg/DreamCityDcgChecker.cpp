@@ -2778,9 +2778,13 @@ namespace DreamCity::Dcg
 						{
 							Numbers(Statement, Out);
 						}
+						else if (Statement.Kind == EStatement::Block && Statement.Keyword == TEXT("Stops") && Statement.Name.IsEmpty())
+						{
+							Stops(Statement, Out);
+						}
 						else
 						{
-							Unknown(Statement, TEXT("a names table"), TEXT("Stems = { ... }, Skip = { ... }, and blocks Formats { ... } and Numbers { ... }"));
+							Unknown(Statement, TEXT("a names table"), TEXT("Stems = { ... }, Skip = { ... }, and blocks Formats { ... }, Numbers { ... } and Stops { ... }"));
 						}
 					}
 					if (!bStems)
@@ -2892,6 +2896,42 @@ namespace DreamCity::Dcg
 					if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
 					{
 						Out.Emplace(FName(Each.Name), Format);
+					}
+				}
+			}
+
+			/** Stops { Cross = "{street}{cross}口"; Along = "{street}站"; }: how a stop the city gives no title is called. */
+			void Stops(const FStatement& Block, FDreamCityNameTable& Out)
+			{
+				TSet<FString> Seen;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Each = File.Statements[Child];
+					if (!Once(Each, Seen))
+					{
+						continue;
+					}
+					if (Each.Kind == EStatement::Property && Each.Name == TEXT("Cross"))
+					{
+						static const TCHAR* const Known[] = { TEXT("street"), TEXT("cross") };
+						const FString Format = Text(Each, TEXT("how a stop is called by the street crossing its own near it"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.StopCross = Format;
+						}
+					}
+					else if (Each.Kind == EStatement::Property && Each.Name == TEXT("Along"))
+					{
+						static const TCHAR* const Known[] = { TEXT("street") };
+						const FString Format = Text(Each, TEXT("how a stop is called along its own street"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.StopAlong = Format;
+						}
+					}
+					else
+					{
+						Unknown(Each, TEXT("Stops"), TEXT("Cross and Along"));
 					}
 				}
 			}

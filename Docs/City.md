@@ -1294,6 +1294,13 @@ whatever language the game is played in. An edge titled by hand keeps its title;
 of a city that names no table, has no name and so no plate it would not have had
 (`DreamCity.NamedStreets.Names.AStreetsNameIsOnItsPlatesAsATitleDrawnByHandIs`).
 
+A bus or tram stop the city gives no title is called by its streets as the names table of the street it stands on says
+(`Stops`, Grammar.md, Names tables; `DreamCity::StreetNames::NameStops`): `Cross` by the named street that meets its own at
+the junction of its street nearest it, within 150 m -- of two meeting there, the one of the smaller identity -- and `Along`
+by its street alone where none does, or where the table has no `Cross`. That is the title its line's timetables write; a
+stop the city titles keeps its title, and one on a street with no name, or whose table says nothing of stops, keeps its name,
+as it always did (`DreamCity.NamedStreets.Names.AStopTheCityGivesNoTitleIsCalledByItsStreetsAsTheTableSays`).
+
 ### Addresses
 
 Every door of a city has an address, a street and a number, given once its doors meet their streets
