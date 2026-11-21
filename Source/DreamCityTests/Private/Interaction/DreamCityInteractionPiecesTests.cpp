@@ -18,6 +18,7 @@
 #include "GameFramework/Actor.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -116,14 +117,32 @@ bool FDreamCityInteractPieceHideTest::RunTest(const FString& Parameters)
 		const UDreamCityData* HitCity = nullptr;
 		FDreamCityId HitPiece;
 		TestTrue(TEXT("the post hit as it stands"), Interaction->ResolveHit(Before, HitCity, HitPiece) && HitPiece == Post);
+		// What a lot's merged collision would be told of it: only as whether it is shown changes, and again as its cell is
+		// drawn again hidden.
+		TArray<TPair<FDreamCityId, bool>> Told;
+		DreamCity::Drawn::SetPieceCollisionHook([&Told](const UDreamCityData&, const FDreamCityId& Piece, const bool bOn)
+		{
+			Told.Add({ Piece, bOn });
+			return false;
+		});
+		ON_SCOPE_EXIT
+		{
+			DreamCity::Drawn::SetPieceCollisionHook(nullptr);
+		};
 		TestTrue(TEXT("hidden"), Interaction->HidePiece(*Data, Post, Room) && IsHidden(*Interaction, *Data, Post));
+		TestTrue(TEXT("its collision told off as it is hidden"), Told.Num() == 1 && Told[0].Key == Post && !Told[0].Value);
+		TestTrue(TEXT("hidden again"), Interaction->HidePiece(*Data, Post, Room));
+		TestEqual(TEXT("hidden again, not told again"), Told.Num(), 1);
 		World.Tick(0.02f);
 		const FHitResult After = Down(World.Get(), Where.GetLocation());
 		TestFalse(TEXT("nothing of it to hit"), Interaction->ResolveHit(After, HitCity, HitPiece) && HitPiece == Post);
 		CityActor->Rebuild();
 		TestTrue(TEXT("hidden still as its cell is drawn again"), IsHidden(*Interaction, *Data, Post));
+		TestTrue(TEXT("its collision told off again as its cell is drawn again"), Told.Num() > 1 && Told.Last().Key == Post && !Told.Last().Value);
+		const int32 BeforeBack = Told.Num();
 		TestEqual(TEXT("what its owner changed put back"), Interaction->RestoreOwned(Room), 1);
 		TestFalse(TEXT("there again"), IsHidden(*Interaction, *Data, Post));
+		TestTrue(TEXT("its collision told on as it is put back"), Told.Num() == BeforeBack + 1 && Told.Last().Key == Post && Told.Last().Value);
 		TestNull(TEXT("as it was baked, nothing of it kept"), Interaction->PieceStateOf(*Data, Post));
 		AddExpectedMessage(TEXT("DCI1011"), EAutomationExpectedMessageFlags::Contains, 1);
 		TestFalse(TEXT("no such piece to hide"), Interaction->HidePiece(*Data, FDreamCityId(EDreamCityIdKind::Instance, 12345), Room));

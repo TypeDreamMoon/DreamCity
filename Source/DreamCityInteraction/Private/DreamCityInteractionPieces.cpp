@@ -64,6 +64,9 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		Was = *Of.States.Find(Piece);
 	}
 	const FBox Before = BoxOf(City, Piece, bWas ? &Was : nullptr);
+	// A piece of a lot's merged collision there to hit as long as its original is shown: told only as that changes, whoever
+	// changes it -- one of two who hid it putting it back leaves it hidden still.
+	const bool bWasHidden = bWas && Was.HidesOriginal();
 	if (!State.HidesOriginal() && State.Off == 0)
 	{
 		// As it was baked: its state let go of, the original shown again.
@@ -75,7 +78,10 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		UndrawMoved({ Key, Piece });
 		ApplyToOriginal(City, Piece, nullptr, &Was);
 		SetLightsOff(City, ItemOf(City, Piece), false);
-		DreamCity::Drawn::SetPieceCollision(City, Piece, true);
+		if (bWasHidden)
+		{
+			DreamCity::Drawn::SetPieceCollision(City, Piece, true);
+		}
 		if (Was.Where == EDreamCityPieceWhere::Moved)
 		{
 			TellBlockers();
@@ -116,7 +122,10 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	}
 	// A lamp moved, bent or hidden shines no more; a piece of a lot's merged collision is there to hit no more either.
 	SetLightsOff(City, ItemOf(City, Piece), Kept.HidesOriginal());
-	DreamCity::Drawn::SetPieceCollision(City, Piece, !Kept.HidesOriginal());
+	if (Kept.HidesOriginal() != bWasHidden)
+	{
+		DreamCity::Drawn::SetPieceCollision(City, Piece, !Kept.HidesOriginal());
+	}
 	OnAreaChanged.Broadcast(City, Before, BoxOf(City, Piece, &Kept));
 	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's.
 	if (Of.States.Num() > FDreamCityPieceStates::Capacity)
@@ -291,6 +300,8 @@ void UDreamCityInteractionSubsystem::ApplyToCell(FDrawnCell& Cell)
 		FDreamCityPieceState* State = Of->States.FindToLearn(Piece);
 		const bool bLearnt = !State->bBakedKnown;
 		ApplyToOriginal(*City, Piece, State, nullptr);
+		// The cell's lots' merged collision made again as it was baked, with it: its piece there to hit no more again.
+		DreamCity::Drawn::SetPieceCollision(*City, Piece, false);
 		// Changed in place, unseen until now: drawn so once what it was baked as is known.
 		if (bLearnt && State->IsDrawnElsewhere())
 		{
