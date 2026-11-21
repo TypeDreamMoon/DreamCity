@@ -90,24 +90,7 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 			Place.Use = City.Lots[*Lot].Use;
 		}
 		// On foot: the nearest walkway at its level that is not a crossing.
-		double Best = TNumericLimits<double>::Max();
-		for (const int32 Edge : Walks.EdgesNear(Location, WalkReach))
-		{
-			if (Edges[Edge].Kind == EDreamCityWalkwayKind::Crossing || Edges[Edge].Points.Num() < 2)
-			{
-				continue;
-			}
-			double Along = 0.0;
-			double Gap = 0.0;
-			NearestOn(Edges[Edge].Points, Edges[Edge].Distances, Location, Along, Gap);
-			const FVector At = Walks.PointAt(Edge, Along);
-			if (Gap < Best && Gap <= WalkReach && FMath::Abs(At.Z - Location.Z) <= LevelReach)
-			{
-				Best = Gap;
-				Place.WalkEdge = Edge;
-				Place.WalkDistance = Along;
-			}
-		}
+		FindWalk(Walks, Location, WalkReach, Place.WalkEdge, Place.WalkDistance);
 		// By road: a lot's, the nearest lane cars drive.
 		if (Place.Lot != INDEX_NONE)
 		{
@@ -430,17 +413,52 @@ FDreamCityId FDreamCityPlaces::DistrictAlongLane(const int32 Lane) const
 	return LaneLots.IsValidIndex(Lane) && LotDistricts.IsValidIndex(LaneLots[Lane]) ? LotDistricts[LaneLots[Lane]] : FDreamCityId();
 }
 
+bool FDreamCityPlaces::FindWalk(const FDreamCityWalkGraph& Walks, const FVector& Location, const double Reach, int32& OutEdge, double& OutDistance)
+{
+	using namespace DreamCityPlacesPrivate;
+	const TArray<FDreamCityWalkEdge>& Edges = Walks.GetEdges();
+	double Best = TNumericLimits<double>::Max();
+	bool bFound = false;
+	for (const int32 Edge : Walks.EdgesNear(Location, Reach))
+	{
+		if (Edges[Edge].Kind == EDreamCityWalkwayKind::Crossing || Edges[Edge].Points.Num() < 2)
+		{
+			continue;
+		}
+		double Along = 0.0;
+		double Gap = 0.0;
+		NearestOn(Edges[Edge].Points, Edges[Edge].Distances, Location, Along, Gap);
+		const FVector At = Walks.PointAt(Edge, Along);
+		if (Gap < Best && Gap <= Reach && FMath::Abs(At.Z - Location.Z) <= LevelReach)
+		{
+			Best = Gap;
+			OutEdge = Edge;
+			OutDistance = Along;
+			bFound = true;
+		}
+	}
+	return bFound;
+}
+
 int32 FDreamCityPlaces::Choose(const TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, const bool bByRoad, const double MinDistance,
 	const double MaxDistance, const int32 Nearest) const
+{
+	return ChooseAmong(Candidates, [this](const int32 Candidate) { return Places.IsValidIndex(Candidate) ? &Places[Candidate] : nullptr; }, From, Random, bByRoad,
+		MinDistance, MaxDistance, Nearest);
+}
+
+int32 FDreamCityPlaces::ChooseAmong(const TConstArrayView<int32> Candidates, const TFunctionRef<const FDreamCityPlace*(int32)> PlaceOf, const FVector& From,
+	FDreamCityRandom& Random, const bool bByRoad, const double MinDistance, const double MaxDistance, const int32 Nearest)
 {
 	TArray<TPair<double, int32>, TInlineAllocator<64>> Reached;
 	for (const int32 Candidate : Candidates)
 	{
-		if (!Places.IsValidIndex(Candidate))
+		const FDreamCityPlace* Found = PlaceOf(Candidate);
+		if (!Found)
 		{
 			continue;
 		}
-		const FDreamCityPlace& Place = Places[Candidate];
+		const FDreamCityPlace& Place = *Found;
 		if ((bByRoad ? Place.Lane : Place.WalkEdge) == INDEX_NONE)
 		{
 			continue;
@@ -555,10 +573,15 @@ FDreamCityDensity FDreamCityPlaces::Density(const TConstArrayView<FDreamCityDens
 
 FName FDreamCityPlaces::DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random) const
 {
+	return DrawGoal(Hours, Random, [](FName) { return false; });
+}
+
+FName FDreamCityPlaces::DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random, const TFunctionRef<bool(FName Goal)> AlsoHas) const
+{
 	TArray<FName, TInlineAllocator<16>> Goals;
 	for (const TPair<FName, float>& Goal : Hours.Goals)
 	{
-		if (Goal.Value > 0.0f && !OfGoal(Goal.Key).IsEmpty())
+		if (Goal.Value > 0.0f && (!OfGoal(Goal.Key).IsEmpty() || AlsoHas(Goal.Key)))
 		{
 			Goals.Add(Goal.Key);
 		}

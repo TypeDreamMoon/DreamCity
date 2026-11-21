@@ -198,6 +198,15 @@ public:
 	int32 Choose(TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, bool bByRoad, double MinDistance, double MaxDistance,
 		int32 Nearest = 8) const;
 
+	/** As Choose draws, of places PlaceOf finds by their numbers -- null for no such place: the city's, and others a crowd keeps
+	 *  besides, numbered after them. */
+	static int32 ChooseAmong(TConstArrayView<int32> Candidates, TFunctionRef<const FDreamCityPlace*(int32)> PlaceOf, const FVector& From,
+		FDreamCityRandom& Random, bool bByRoad, double MinDistance, double MaxDistance, int32 Nearest = 8);
+
+	/** Where a place at Location is reached on foot: the nearest walk edge within Reach at its level that is not a crossing, and
+	 *  how far along it from its start. False where there is none. */
+	static bool FindWalk(const FDreamCityWalkGraph& Walks, const FVector& Location, double Reach, int32& OutEdge, double& OutDistance);
+
 	/** Whether From to To holds Hour, past midnight where To is the smaller. */
 	static bool HoldsHour(double From, double To, double Hour);
 
@@ -217,6 +226,9 @@ public:
 	/** A goal drawn from Hours by weight, of those there are places for; none where there are none. In order of the goals'
 	 *  names, whatever order Hours holds them in. */
 	FName DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random) const;
+
+	/** As DrawGoal draws, of those there are places for here or where AlsoHas says there are: a crowd's own besides. */
+	FName DrawGoal(const FDreamCityTripHours& Hours, FDreamCityRandom& Random, TFunctionRef<bool(FName Goal)> AlsoHas) const;
 
 private:
 	TArray<FDreamCityPlace> Places;
