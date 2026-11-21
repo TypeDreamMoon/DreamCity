@@ -134,6 +134,11 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 		DreamCity::Interaction::SpotsOf(City.Interaction, Item, Spots);
 		for (const FDreamCitySpot& Spot : Spots)
 		{
+			// A door's ways through are gone through, not gone to: a lot's way in is its door point's place.
+			if (Spot.Point && Spot.Point->Tags.Contains(TEXT("door")))
+			{
+				continue;
+			}
 			TArray<FName> Tags = { Spot.Kind };
 			for (const FString& Tag : Spot.Point->Tags)
 			{

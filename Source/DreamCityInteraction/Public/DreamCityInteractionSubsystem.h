@@ -160,6 +160,13 @@ public:
 	/** Whether an item of City is a door (its template has a door block). */
 	bool IsDoor(const UDreamCityData& City, int32 Item) const;
 
+	/** A door's door block (FDreamCityKitDoor): how it opens, how long it takes, when it shuts; null for no door. */
+	const FDreamCityKitDoor* DoorBlockOf(const UDreamCityData& City, int32 Item) const;
+
+	/** The door of City that opens the way out made of a point of its (UDreamCityData::Points: a door's, an entry's); INDEX_NONE
+	 *  where none does -- a way out the bake made, or one with no door to it. */
+	int32 DoorOfPoint(const UDreamCityData& City, const FDreamCityId& Point) const;
+
 	/** A door of City asked about: its piece, the way out it opens and what that opens into, the hour now; who would go through
 	 *  and from where left as they are. False where the item is no door. */
 	bool QueryDoor(const UDreamCityData& City, int32 Item, FDreamCityDoorQuery& Out) const;
@@ -379,6 +386,7 @@ private:
 		int32 Revision = INDEX_NONE;
 		TMap<int32, FDoorOf> ByItem;
 		TMap<int32, int32> ItemOfConnection;
+		TMap<FDreamCityId, int32> ItemOfPoint;
 	};
 	mutable TMap<TObjectKey<UDreamCityData>, FCityDoors> Doors;
 	const FCityDoors& DoorsOf(const UDreamCityData& City) const;
@@ -429,8 +437,6 @@ private:
 	void TellDoor(const FGameplayTag& Tag, const FDreamCityDoorQuery& Query, const FDreamCitySpotUser& User, EDreamCityDoorSide Side, bool bForced,
 		EDreamCityDoorAccess Access, EDreamCityDoorLayer SaidBy, AActor* By);
 
-	/** A door's door block (FDreamCityKitDoor) by its item; null for none. */
-	const FDreamCityKitDoor* DoorBlockOf(const UDreamCityData& City, int32 Item) const;
 
 	/** What a found point is made from: a city's spot, or a component's. */
 	void FillFound(const FDreamCitySpotRef& Ref, const UDreamCityData* City, UDreamCitySpotComponent* Component, FDreamCitySpot&& Spot, const FVector& From,

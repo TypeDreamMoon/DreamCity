@@ -73,6 +73,7 @@ const UDreamCityInteractionSubsystem::FCityDoors& UDreamCityInteractionSubsystem
 		}
 		const FDreamCityPoint& Point = City.Points[Way];
 		Door.DoorPoint = Point.Id;
+		Of.ItemOfPoint.Add(Point.Id, Item);
 		if (const int32* Connection = Connections.Find(Point.Id))
 		{
 			const FDreamCityConnection& Out = City.Connections[*Connection];
@@ -91,6 +92,12 @@ const UDreamCityInteractionSubsystem::FCityDoors& UDreamCityInteractionSubsystem
 			: Use == DreamCity::Doors::ShopUse ? EDreamCityDoorKind::Shop : Use == DreamCity::Doors::HomeUse ? EDreamCityDoorKind::Home : EDreamCityDoorKind::Other;
 	}
 	return Of;
+}
+
+int32 UDreamCityInteractionSubsystem::DoorOfPoint(const UDreamCityData& City, const FDreamCityId& Point) const
+{
+	const int32* Item = DoorsOf(City).ItemOfPoint.Find(Point);
+	return Item ? *Item : INDEX_NONE;
 }
 
 bool UDreamCityInteractionSubsystem::QueryDoor(const UDreamCityData& City, const int32 Item, FDreamCityDoorQuery& Out) const

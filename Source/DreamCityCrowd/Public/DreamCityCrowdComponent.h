@@ -371,6 +371,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
 	float MaxStay = 90.0f;
 
+	/** How long someone stays at a point of the kind use they come to -- a machine, a cash point, a bin -- at least and at most. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float MinUseStay = 3.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float MaxUseStay = 8.0f;
+
+	/** What someone on a trip of the crowd's own uses on their way, now and then: a free point of the kind use with one of these
+	 *  tags -- a bin, a machine -- within PassUseReach of them, each time they are looked at (every couple of seconds or so)
+	 *  with PassUseChance; used a while, then on where they were going. None, or no chance, none. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
+	TArray<FName> PassUseTags;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
+	float PassUseChance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float PassUseReach = 400.0f;
+
 	/** How long someone come to a bus or tram stop waits there for one before going on on foot, s. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
 	float LineWait = 900.0f;
@@ -652,7 +671,27 @@ private:
 
 		/** How many trips they have set out on. */
 		int32 Leg = 0;
+
+		/** Gone out of their way to use something: where they were going, to go on to after. Not kept over a save: taken back,
+		 *  they go somewhere else from there. */
+		int32 Then = INDEX_NONE;
 	};
+
+	/** Someone come to a way in with a door to it: through it, as it opens for them -- those near the players opening it for
+	 *  real, and in once it is open -- or kept out by its lock. */
+	enum class EDreamCityThroughDoor : uint8
+	{
+		In,
+		Opening,
+		KeptOut,
+	};
+	EDreamCityThroughDoor ThroughDoor(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityPlace& Place, bool bHomeAsTheyWill);
+
+	/** Those whose way in is opening for them, by Number: when they go in, on the world's clock. */
+	TMap<uint32, double> Entering;
+
+	/** Someone walking on a trip of the crowd's own, looked at: a point of the kind use on their way used, as PassUse* says. */
+	void TendPassUse(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, FTrip& Trip);
 
 	/** Newcomers sent on their trips, those come where they were going sent on or in, and those off their way put back on it.
 	 *  After each step's behaviours. */

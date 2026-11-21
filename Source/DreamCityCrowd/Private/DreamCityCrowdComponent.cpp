@@ -3076,7 +3076,93 @@ bool UDreamCityCrowdComponent::SendSomewhere(const FDreamCityAgentHandle& Handle
 	}
 	Trip.Place = Place;
 	Trip.StayUntil = -1.0;
+	Trip.Then = INDEX_NONE;
 	return true;
+}
+
+void UDreamCityCrowdComponent::TendPassUse(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, FTrip& Trip)
+{
+	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/pass/%d"), Person.Number, Trip.Leg, TripSteps)));
+	if (!Sim || !Places || Random.Fraction() >= PassUseChance)
+	{
+		return;
+	}
+	// A free point of the kind use with one of its tags near them, not the one they go to.
+	TArray<int32> Candidates;
+	for (const FName& Tag : PassUseTags)
+	{
+		TArray<int32> Tagged;
+		PlacesForGoal(Tag, Tagged);
+		for (const int32 Each : Tagged)
+		{
+			if (Each != Trip.Place && PlaceAt(Each).Tags.Contains(DreamCity::Interaction::Use))
+			{
+				Candidates.AddUnique(Each);
+			}
+		}
+	}
+	const FVector From = Sim->LocationOf(Person.Place);
+	const int32 Place = ChooseFree(Candidates, UserOf(Person.Number), From, Random, 0.0, PassUseReach, 4);
+	if (Place == INDEX_NONE || !HoldPlace(Place, Person.Number, FVector::Dist(From, PlaceAt(Place).Location) / FMath::Max(Person.Pace, 50.0), false))
+	{
+		return;
+	}
+	if (!Sim->SetGoal(Handle, PlaceAt(Place).WalkEdge, PlaceAt(Place).WalkDistance))
+	{
+		// Nowhere to walk to it from here: on as they were.
+		LetGoOf(Person.Number);
+		Sim->SetGoal(Handle, PlaceAt(Trip.Place).WalkEdge, PlaceAt(Trip.Place).WalkDistance);
+		return;
+	}
+	Trip.Then = Trip.Place;
+	Trip.Place = Place;
+	Trip.StayUntil = -1.0;
+}
+
+UDreamCityCrowdComponent::EDreamCityThroughDoor UDreamCityCrowdComponent::ThroughDoor(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person,
+	const FDreamCityPlace& Place, const bool bHomeAsTheyWill)
+{
+	const UDreamCityData* Data = SourceCity();
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const int32 Door = Interaction && Data && Data->Points.IsValidIndex(Place.Point) ? Interaction->DoorOfPoint(*Data, Data->Points[Place.Point].Id) : INDEX_NONE;
+	// A way in with no door to open -- one the bake made, a gap in a wall: in.
+	if (Door == INDEX_NONE)
+	{
+		return EDreamCityThroughDoor::In;
+	}
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	if (const double* Goes = Entering.Find(Person.Number))
+	{
+		if (Now < *Goes)
+		{
+			return EDreamCityThroughDoor::Opening;
+		}
+		Entering.Remove(Person.Number);
+		return EDreamCityThroughDoor::In;
+	}
+	// A home's door: the crowd's own trips go home as they always have -- who lives where is for the city's life to say once
+	// its days send people home.
+	FDreamCityDoorQuery Query;
+	if (bHomeAsTheyWill && Interaction->QueryDoor(*Data, Door, Query) && Query.Kind == EDreamCityDoorKind::Home)
+	{
+		return EDreamCityThroughDoor::In;
+	}
+	const FDreamCitySpotUser User = UserOf(Person.Number);
+	AActor* Actor = ActorOf(Handle.Index, Person);
+	// Far from the players: in, or kept out, as its lock says, nothing opened.
+	if (!Actor)
+	{
+		return Interaction->IsDoorLocked(*Data, Door, User) == EDreamCityDoorAccess::Open ? EDreamCityThroughDoor::In : EDreamCityThroughDoor::KeptOut;
+	}
+	// Near them: the door opened for real, and in once it is open.
+	if (!Interaction->OpenDoor(*Data, Door, User, EDreamCityDoorSide::Outside, /*bForce*/ false, Actor))
+	{
+		return EDreamCityThroughDoor::KeptOut;
+	}
+	const FDreamCityKitDoor* Block = Interaction->DoorBlockOf(*Data, Door);
+	Entering.Add(Person.Number, Now + (Block && Block->Kind != EDreamCityDoorOpening::Pass ? Block->Time : 0.3));
+	return EDreamCityThroughDoor::Opening;
 }
 
 void UDreamCityCrowdComponent::TendTrips()
@@ -3095,7 +3181,9 @@ void UDreamCityCrowdComponent::TendTrips()
 		Reroute,
 		Forget,
 		Resend,
+		PassUse,
 	};
+	const bool bPassUse = PassUseChance > 0.0f && !PassUseTags.IsEmpty();
 	TArray<TTuple<FDreamCityAgentHandle, uint32, EDo>> Doing;
 	TSet<uint32> Lost;
 	TendHolding(Lost);
@@ -3146,6 +3234,11 @@ void UDreamCityCrowdComponent::TendTrips()
 		{
 			Doing.Emplace(Handle, Person.Number, EDo::Reroute);
 		}
+		else if (bPassUse && !Trip->bByBehaviour && Trip->Then == INDEX_NONE && (TripSteps + Person.Number) % 20 == 0)
+		{
+			// Walking on, looked at now and then: something to use on their way.
+			Doing.Emplace(Handle, Person.Number, EDo::PassUse);
+		}
 	});
 	NextToSend = Newest;
 
@@ -3172,7 +3265,11 @@ void UDreamCityCrowdComponent::TendTrips()
 		}
 		case EDo::Forget:
 			TripsByNumber.Remove(Number);
+			Entering.Remove(Number);
 			LetGoOf(Number);
+			break;
+		case EDo::PassUse:
+			TendPassUse(Handle, *Person, TripsByNumber[Number]);
 			break;
 		case EDo::Resend:
 		{
@@ -3242,9 +3339,18 @@ void UDreamCityCrowdComponent::TendTrips()
 						Event.Location = Place.Location;
 						Agents->Tell(MoveTemp(Event));
 					}
-					if (Trip.bEnter)
+				}
+				// In, where it said so: through its door as it opens; kept out by its lock, they stand there as their behaviour has them.
+				if (Trip.bEnter)
+				{
+					const EDreamCityThroughDoor Through = ThroughDoor(Handle, *Person, Place, /*bHomeAsTheyWill*/ false);
+					if (Through == EDreamCityThroughDoor::In)
 					{
 						Gone.Add(Handle);
+					}
+					else if (Through == EDreamCityThroughDoor::KeptOut)
+					{
+						Trip.bEnter = false;
 					}
 				}
 				break;
@@ -3289,18 +3395,45 @@ void UDreamCityCrowdComponent::TendTrips()
 			}
 			else if (Place.Tags.Contains(DreamCity::PointTags::Door) && !bOpen)
 			{
-				Gone.Add(Handle);
+				// Through its door as it opens for them; kept out by its lock, somewhere else.
+				const EDreamCityThroughDoor Through = ThroughDoor(Handle, *Person, Place, /*bHomeAsTheyWill*/ true);
+				if (Through == EDreamCityThroughDoor::In)
+				{
+					Gone.Add(Handle);
+				}
+				else if (Through == EDreamCityThroughDoor::KeptOut && !SendSomewhere(Handle, *Person, Trip))
+				{
+					Sim->ClearGoal(Handle);
+					TripsByNumber.Remove(Number);
+					LetGoOf(Number);
+				}
 			}
 			else if (Trip.StayUntil < 0.0)
 			{
+				// A while, or at a point of the kind use -- a machine, a bin -- a moment.
 				FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/stay"), Number, Trip.Leg)));
-				Trip.StayUntil = Now + Random.Range(FMath::Min(MinStay, MaxStay), FMath::Max(MinStay, MaxStay));
+				const bool bUse = Place.Tags.Contains(DreamCity::Interaction::Use);
+				const float Least = bUse ? MinUseStay : MinStay;
+				const float Most = bUse ? MaxUseStay : MaxStay;
+				Trip.StayUntil = Now + Random.Range(FMath::Min(Least, Most), FMath::Max(Least, Most));
 			}
-			else if (Now >= Trip.StayUntil && !SendSomewhere(Handle, *Person, Trip))
+			else if (Now >= Trip.StayUntil)
 			{
-				Sim->ClearGoal(Handle);
-				TripsByNumber.Remove(Number);
-				LetGoOf(Number);
+				// Used on their way: on where they were going. Else somewhere else.
+				const int32 Then = Trip.Then;
+				Trip.Then = INDEX_NONE;
+				if (Then != INDEX_NONE && Places->GetPlaces().IsValidIndex(Then) && Sim->SetGoal(Handle, PlaceAt(Then).WalkEdge, PlaceAt(Then).WalkDistance))
+				{
+					LetGoOf(Number);
+					Trip.Place = Then;
+					Trip.StayUntil = -1.0;
+				}
+				else if (!SendSomewhere(Handle, *Person, Trip))
+				{
+					Sim->ClearGoal(Handle);
+					TripsByNumber.Remove(Number);
+					LetGoOf(Number);
+				}
 			}
 			break;
 		}
@@ -3311,6 +3444,7 @@ void UDreamCityCrowdComponent::TendTrips()
 		if (const FDreamCityPerson* Person = Crowd.Find(Handle))
 		{
 			TripsByNumber.Remove(Person->Number);
+			Entering.Remove(Person->Number);
 			LetGoOf(Person->Number);
 		}
 		Sim->Remove(Handle);
