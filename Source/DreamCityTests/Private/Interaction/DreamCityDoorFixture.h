@@ -23,7 +23,7 @@ namespace DreamCityTests::Doors
     Slider  { Size = (160cm, 220cm, 10cm); door { Kind = Slide; Close = 0s; Time = 0.5s; } }
     Noren   { Size = (160cm, 200cm, 6cm); door { Kind = Pass; } }
     Machine { Size = (90cm, 180cm, 70cm); Tags = "vending";
-              point Use { At = (45cm, 0, 120cm); Facing = -Z; Enter = Z; Tags = "vending"; Event = "DreamCity.Test.Use.Vending"; } }
+              point Use { At = (45cm, 0, 120cm); Facing = -Z; Enter = Z; Tags = "vending"; Event = "DreamCity.Event.Piece.Kicked"; } }
     Bin     { Size = (50cm, 90cm, 50cm); Tags = "bin";
               point Use { At = (25cm, 0, 90cm); Facing = -Z; Enter = Z; Tags = "bin"; Event = "DreamCity.Test.Use.NoSuchTag"; } }
 }

@@ -11,22 +11,18 @@
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
-#include "NativeGameplayTags.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-namespace DreamCityInteractionUseTests
-{
-	UE_DEFINE_GAMEPLAY_TAG_STATIC(TestUseVending, "DreamCity.Test.Use.Vending");
-}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractUsedTest, "DreamCity.Interact.Use.APointUsedSaysWhatItIsAndWhere",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityInteractUsedTest::RunTest(const FString& Parameters)
 {
-	using namespace DreamCityInteractionUseTests;
+	// The machine's Event names a tag a runtime module registers, as a game's own would be: native tags are not a test's to
+	// register.
+	const FGameplayTag Own = DreamCity::Tags::PieceKicked;
 	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
 	if (!Data)
 	{
@@ -56,11 +52,11 @@ bool FDreamCityInteractUsedTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("taken, then used, then its own event"), Told[0].Tag == DreamCity::Tags::SpotTaken && Told[1].Tag == DreamCity::Tags::SpotUsed
-		&& Told[2].Tag == TestUseVending.GetTag());
+		&& Told[2].Tag == Own);
 	const FDreamCitySpotEvent* Used = Told[1].Payload.GetPtr<FDreamCitySpotEvent>();
 	const int32 Lot = Used ? Data->FindLot(Used->Lot) : INDEX_NONE;
 	TestTrue(TEXT("used: of the kind use, tagged vending, saying its event"), Used && Used->Kind == DreamCity::Interaction::Use
-		&& Used->Tags.Contains(TEXT("vending")) && Used->Event == TestUseVending.GetTag());
+		&& Used->Tags.Contains(TEXT("vending")) && Used->Event == Own);
 	TestTrue(TEXT("on the lot its house stands on, as that lot is for"), Data->Lots.IsValidIndex(Lot) && Used->Use == Data->Lots[Lot].Use
 		&& Used->Lot == Data->Interaction.Items.Owners[Machines[0]]);
 	TestTrue(TEXT("its own event says the same"), Told[2].Payload.GetPtr<FDreamCitySpotEvent>() && Told[2].Payload.GetPtr<FDreamCitySpotEvent>()->Spot == Machine);
