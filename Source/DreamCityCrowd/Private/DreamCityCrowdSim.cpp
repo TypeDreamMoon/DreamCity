@@ -219,6 +219,11 @@ bool FDreamCityCrowdSim::SetExternal(const FDreamCityAgentHandle& Person, const 
 	Found->bWaiting = false;
 	Found->bCleared = false;
 	Found->Previous = Found->Place;
+	// Off the point they were at on their own feet -- run from a car, knocked off it: at it no more.
+	if (bExternal)
+	{
+		Found->AtSpot = FDreamCityPersonAtSpot();
+	}
 	return true;
 }
 

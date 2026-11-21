@@ -263,6 +263,91 @@ bool FDreamCityInteractCrowdNearSitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdHandoffTest, "DreamCity.Interact.Crowd.SatFarOffTheyAreSatNearAndBackTheSeatTheirsAllAlong",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractCrowdHandoffTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this));
+	UStaticMesh* Figure = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UAnimSequenceBase* Loop = LoadObject<UAnimSequenceBase>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"));
+	if (!Data || !TestTrue(TEXT("a figure and a loop to sit by"), Figure && Loop))
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityCrowdComponent* Crowd = MakeCrowd(*Holder, *Data, 5);
+	Crowd->bActors = true;
+	Crowd->ActorRadius = 1000.0f;
+	FDreamCityPersonType& Sitter = Crowd->People.AddDefaulted_GetRef();
+	Sitter.Mesh = Figure;
+	FDreamCityPersonPose& Pose = Sitter.Poses.AddDefaulted_GetRef();
+	Pose.Kind = DreamCity::Interaction::Seat;
+	Pose.Loop = Loop;
+	Crowd->Restart();
+	const auto Tick = [&](const int32 Frames)
+	{
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			World.Tick(0.1f);
+			Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		}
+	};
+	// Someone sat far off, nobody near them.
+	int32 Slot = INDEX_NONE;
+	for (int32 Tries = 0; Tries < 12 && Slot == INDEX_NONE; ++Tries)
+	{
+		Tick(100);
+		Crowd->GetSim()->GetPeople().ForEach([&](const int32 Each, const FDreamCityPerson& Person)
+		{
+			Slot = Slot == INDEX_NONE && Person.AtSpot.Stage == EDreamCityAtSpot::There && !Crowd->GetPersonActor(Each) ? Each : Slot;
+		});
+	}
+	if (!TestTrue(TEXT("someone sat far off"), Slot != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityPerson Sat = Crowd->GetSim()->GetPeople()[Slot];
+	const FDreamCitySpotUser Who = FDreamCitySpotUser::OfPerson(Crowd, int32(Sat.Number));
+	const FDreamCitySpotRef Seat = Interaction->HeldBy(Who);
+	TestTrue(TEXT("their seat in use by them"), Seat.IsValid() && Interaction->StateOf(Seat) == EDreamCitySpotState::Used);
+
+	// A player comes up: they become an actor sat on it at once, the seat theirs still.
+	FDreamCityViewer Viewer;
+	Viewer.Location = Sat.AtSpot.Point.GetLocation() + FVector(300.0, 0.0, 120.0);
+	Viewer.Forward = FVector::ForwardVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+	Crowd->SetViewers({ Viewer });
+	Tick(1);
+	const IDreamCityCrowdPerson* Near = Cast<IDreamCityCrowdPerson>(Crowd->GetPersonActor(Slot));
+	TestTrue(TEXT("near, an actor"), Near != nullptr);
+	TestTrue(TEXT("sat as they come near, their feet at the seat"), Near && Near->GetCrowdFeet().GetLocation().Equals(Sat.AtSpot.Point.GetLocation(), 2.0));
+	TestTrue(TEXT("the seat theirs as they come near"), Interaction->HeldBy(Who) == Seat && Interaction->StateOf(Seat) == EDreamCitySpotState::Used);
+	Tick(20);
+	TestTrue(TEXT("and sat on"), Crowd->GetSim()->GetPeople()[Slot].AtSpot.Stage == EDreamCityAtSpot::There && Interaction->HeldBy(Who) == Seat);
+
+	// The player goes: drawn far off sat again, the seat theirs all along.
+	Viewer.Location = FVector(10000.0, 10000.0, 1000.0);
+	Viewer.Forward = FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(10.0);
+	Crowd->SetViewers({ Viewer });
+	Tick(1);
+	TestTrue(TEXT("far again, no actor"), Crowd->GetPersonActor(Slot) == nullptr);
+	const UInstancedStaticMeshComponent* Figures = Crowd->GetMeshes().IsEmpty() ? nullptr : Crowd->GetMeshes()[0].Get();
+	bool bDrawnSat = false;
+	for (int32 Instance = 0; Figures && Instance < Figures->GetInstanceCount(); ++Instance)
+	{
+		FTransform Placed;
+		Figures->GetInstanceTransform(Instance, Placed, /*bWorldSpace*/ true);
+		bDrawnSat |= FVector::Dist2D(Placed.GetLocation(), Sat.AtSpot.Point.GetLocation()) < 1.0 && Figures->PerInstanceSMCustomData[Instance * 3 + 2] == 1.0f;
+	}
+	TestTrue(TEXT("drawn sat at the seat"), bDrawnSat);
+	TestTrue(TEXT("the seat theirs all along"), Interaction->HeldBy(Who) == Seat && Interaction->StateOf(Seat) == EDreamCitySpotState::Used);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdSitTest, "DreamCity.Interact.Crowd.PeopleSitOnTheSeatsTheyHoldAndGetUpAsTheyGo",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

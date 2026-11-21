@@ -552,6 +552,10 @@ private:
 	/** Actors put where the crowd and their own steps have them, Alpha of the way into the next step. */
 	void PlaceNear(double Alpha);
 
+	/** Someone walked by the crowd as their actor, where it has them: on the walkway, or at a point as their type's pose has
+	 *  them there -- as they become an actor too, so that someone sat far off is sat as they come near. */
+	void PlaceWalking(int32 Slot, IDreamCityCrowdPerson& AsCrowd, double Alpha);
+
 	/** What moves among the people: the traffic's vehicles, the players, and what a game added. */
 	TArray<FDreamCityMover> GatherMovers() const;
 

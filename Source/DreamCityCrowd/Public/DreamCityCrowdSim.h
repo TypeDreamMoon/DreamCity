@@ -271,7 +271,7 @@ public:
 
 	bool Remove(const FDreamCityAgentHandle& Person);
 
-	/** Makes a person's place told from outside, or the crowd's again. */
+	/** Makes a person's place told from outside, or the crowd's again: told from outside, at a point no more. */
 	bool SetExternal(const FDreamCityAgentHandle& Person, bool bExternal);
 
 	/** Keeps someone however far from every viewer and however long they stand, or lets them go as anyone. */

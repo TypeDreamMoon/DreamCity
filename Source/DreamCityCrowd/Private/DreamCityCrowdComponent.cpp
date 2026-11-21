@@ -791,6 +791,7 @@ void UDreamCityCrowdComponent::Store(AActor* Actor, const int32 Kind)
 {
 	if (IDreamCityCrowdPerson* Person = DreamCityCrowdComponentPrivate::AsPerson(Actor))
 	{
+		Person->SetCrowdPose(nullptr, false);
 		Person->SetCrowdMode(EDreamCityPersonMode::Stored);
 		Pool[Kind].Add(Actor);
 	}
@@ -870,7 +871,7 @@ void UDreamCityCrowdComponent::UpdateTiers(const TConstArrayView<FDreamCityViewe
 		Entry.Kind = Person.Kind;
 		Entry.State = ENearState::Walking;
 		AsCrowd->SetCrowdMode(EDreamCityPersonMode::Walking);
-		AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, 1.0), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
+		PlaceWalking(Slot, *AsCrowd, 1.0);
 	});
 }
 
@@ -1146,24 +1147,29 @@ void UDreamCityCrowdComponent::PlaceNear(const double Alpha)
 		}
 		if (Entry.State == ENearState::Walking)
 		{
-			const FDreamCityPerson& Person = Crowd[Slot];
-			const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
-			const FSeat* At = Stage == EDreamCityAtSpot::Settling || Stage == EDreamCityAtSpot::There || Stage == EDreamCityAtSpot::Rising ? Seated.Find(Person.Number) : nullptr;
-			const FDreamCityPersonPose* Pose = At ? PoseOf(Person.Kind, At->Kind) : nullptr;
-			UAnimSequenceBase* Play = !Pose ? nullptr : Stage == EDreamCityAtSpot::Settling && Pose->Enter ? Pose->Enter.Get()
-				: Stage == EDreamCityAtSpot::Rising && Pose->Leave ? Pose->Leave.Get() : Pose->Loop.Get();
-			AsCrowd->SetCrowdPose(Play, Play && Play == Pose->Loop.Get());
-			if (At && !Play)
-			{
-				// No way to be there: stood by it, where they step onto it, facing as it does.
-				AsCrowd->SetCrowdWalk(FTransform(Person.AtSpot.Point.GetRotation(), Person.AtSpot.Way), 0.0f, false);
-				continue;
-			}
-			AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
+			PlaceWalking(Slot, *AsCrowd, Alpha);
 			continue;
 		}
 		AsCrowd->SetCrowdWalk(FTransform(Entry.Facing, FMath::Lerp(Entry.Was, Entry.At, Alpha)), Entry.Pace, false);
 	}
+}
+
+void UDreamCityCrowdComponent::PlaceWalking(const int32 Slot, IDreamCityCrowdPerson& AsCrowd, const double Alpha)
+{
+	const FDreamCityPerson& Person = Sim->GetPeople()[Slot];
+	const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
+	const FSeat* At = Stage == EDreamCityAtSpot::Settling || Stage == EDreamCityAtSpot::There || Stage == EDreamCityAtSpot::Rising ? Seated.Find(Person.Number) : nullptr;
+	const FDreamCityPersonPose* Pose = At ? PoseOf(Person.Kind, At->Kind) : nullptr;
+	UAnimSequenceBase* Play = !Pose ? nullptr : Stage == EDreamCityAtSpot::Settling && Pose->Enter ? Pose->Enter.Get()
+		: Stage == EDreamCityAtSpot::Rising && Pose->Leave ? Pose->Leave.Get() : Pose->Loop.Get();
+	AsCrowd.SetCrowdPose(Play, Play && Play == Pose->Loop.Get());
+	if (At && !Play)
+	{
+		// No way to be there: stood by it, where they step onto it, facing as it does.
+		AsCrowd.SetCrowdWalk(FTransform(Person.AtSpot.Point.GetRotation(), Person.AtSpot.Way), 0.0f, false);
+		return;
+	}
+	AsCrowd.SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
 }
 
 bool UDreamCityCrowdComponent::CanFindWays() const
