@@ -889,6 +889,7 @@ FDreamCityTrafficSettings UDreamCityTrafficComponent::MakeSettings(const UDreamC
 	Settings.bChangeLanes = bChangeLanes;
 	Settings.LaneChangeTime = LaneChangeTime;
 	Settings.ChangeCooldown = ChangeCooldown;
+	Settings.SignalLead = SignalLead;
 	Settings.ChangeGain = ChangeGain;
 	Settings.Politeness = Politeness;
 	Settings.SafeBraking = SafeBraking;
@@ -3056,7 +3057,8 @@ void UDreamCityTrafficComponent::PostEditChangeProperty(FPropertyChangedEvent& E
 		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MaxBraking), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, MinGap),
 		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Headway), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SpeedSpread),
 		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, bChangeLanes), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, LaneChangeTime),
-		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ChangeCooldown), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ChangeGain),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ChangeCooldown), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SignalLead),
+		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ChangeGain),
 		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, Politeness), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, SafeBraking),
 		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, KerbBias), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, NoChangeBeforeEnd),
 		GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, bActors), GET_MEMBER_NAME_CHECKED(UDreamCityTrafficComponent, ActorRadius),

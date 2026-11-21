@@ -321,6 +321,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "s", ClampMin = "0"))
 	float ChangeCooldown = 5.0f;
 
+	/** How long a vehicle signals before it moves over of its own choosing: it moves then only where there is still room, and
+	 *  else gives up. One whose way moves over signals as soon as its way says, and moves as soon as there is room. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "s", ClampMin = "0"))
+	float SignalLead = 1.0f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Lane Changes", meta = (Units = "cm/s^2", ClampMin = "0"))
 	float ChangeGain = 20.0f;
 

@@ -69,6 +69,10 @@ struct FDreamCityTrafficSettings
 	double LaneChangeTime = 3.0;
 	double ChangeCooldown = 5.0;
 
+	/** How long a vehicle signals before it moves over of its own choosing, s: it moves then only where there is still room,
+	 *  and else gives up. Where its way moves over, it signals as soon as the way says and moves as soon as there is room. */
+	double SignalLead = 1.0;
+
 	/** cm/s². */
 	double ChangeGain = 20.0;
 	double Politeness = 0.3;
@@ -261,6 +265,12 @@ struct FDreamCityVehicle
 
 	/** Since when its brake lights have been on, the sim's time. */
 	double BrakeSince = 0.0;
+
+	/** The lane change it signals for: over to its left (-1) or its right (1), or none (0); since when, the sim's time; and on
+	 *  which track it began to. Kept while it moves over. */
+	int8 Signal = 0;
+	double SignalSince = 0.0;
+	int32 SignalTrack = INDEX_NONE;
 };
 
 namespace DreamCity::Traffic
@@ -494,6 +504,11 @@ private:
 	/** The lane beside its own a vehicle should move over to, and how far along it it would be: INDEX_NONE where it should
 	 *  stay. Accelerations are every slot's as it is. */
 	int32 ChooseLane(int32 Slot, TConstArrayView<double> Accelerations, double& OutDistance) const;
+
+	/** Signals for the lane change a vehicle chose, Onto (INDEX_NONE: none), and says whether it moves over now: one moving over
+	 *  of its own choosing signals SignalLead first and moves then only where it still chooses to, else gives up; one whose way
+	 *  moves over signals as soon as its way says and moves at the first room. Its signal stays on while it moves over. */
+	bool SignalOver(FDreamCityVehicle& Vehicle, int32 Onto) const;
 
 	/** How far along Track the point of it nearest Point is. */
 	double Along(int32 Track, const FVector& Point) const;

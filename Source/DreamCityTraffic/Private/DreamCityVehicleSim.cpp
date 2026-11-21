@@ -679,6 +679,52 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	return Best;
 }
 
+bool FDreamCityVehicleSim::SignalOver(FDreamCityVehicle& Vehicle, const int32 Onto) const
+{
+	// Moving over: signalling until it is across.
+	if (Vehicle.ChangeLeft > 0.0)
+	{
+		return false;
+	}
+	const FDreamCityTrack& Track = Graph->GetTrack(Vehicle.Place.Track);
+	const auto SideOf = [&Track](const int32 Lane) -> int8
+	{
+		return Lane == INDEX_NONE ? int8(0) : Lane == Track.Left ? int8(-1) : Lane == Track.Right ? int8(1) : int8(0);
+	};
+	const auto Begin = [&Vehicle, this](const int8 Side)
+	{
+		if (Vehicle.Signal != Side || Vehicle.SignalTrack != Vehicle.Place.Track)
+		{
+			Vehicle.Signal = Side;
+			Vehicle.SignalSince = Time;
+			Vehicle.SignalTrack = Side != 0 ? Vehicle.Place.Track : INDEX_NONE;
+		}
+	};
+	// Its way moving over to the lane beside: signalling as soon as its way says, over at the first room.
+	if (Track.IsLane() && Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]))
+	{
+		Begin(SideOf(Vehicle.Route[1]));
+		return Onto != INDEX_NONE;
+	}
+	// Of its own choosing: it signals first, and asks again once it has signalled long enough -- over where it still means to
+	// go there, else it gives up. A signal begun on another track is over.
+	if (Vehicle.Signal != 0 && Vehicle.SignalTrack == Vehicle.Place.Track)
+	{
+		if (Time - Vehicle.SignalSince < Settings.SignalLead - UE_KINDA_SMALL_NUMBER)
+		{
+			return false;
+		}
+		if (SideOf(Onto) == Vehicle.Signal)
+		{
+			return true;
+		}
+		Begin(0);
+		return false;
+	}
+	Begin(SideOf(Onto));
+	return Vehicle.Signal != 0 && Settings.SignalLead <= UE_KINDA_SMALL_NUMBER;
+}
+
 double FDreamCityVehicleSim::FreeAtStart(const int32 Track) const
 {
 	const TPair<int32, int32>* Range = Ranges.Find(Track);
@@ -1149,6 +1195,18 @@ void FDreamCityVehicleSim::LightLamps(FDreamCityVehicle& Vehicle) const
 		const bool bJustIn = Graph->GetTracks().IsValidIndex(Vehicle.Place.Behind) && !Graph->GetTrack(Vehicle.Place.Behind).IsLane() && Vehicle.Place.Distance < SignalAfter;
 		Turn = Ahead != 0 || !bJustIn ? Ahead : Turn;
 	}
+	else
+	{
+		// Through the junction: the way it turns, where the lane it came off had another way on.
+		const bool bChoice = On.Turn == EDreamCityTurn::UTurn
+			|| (Graph->GetTracks().IsValidIndex(Vehicle.Place.Behind) && Graph->NextOf(Vehicle.Place.Behind).Num() > 1);
+		Turn = bChoice ? DreamCity::Traffic::TurnSignalOf(On.Turn, Settings.bKeepRight) : 0;
+	}
+	// Moving over to the lane beside, or about to: that, over the way it turns ahead.
+	if (Vehicle.Signal != 0)
+	{
+		Turn = static_cast<uint16>(Vehicle.Signal < 0 ? Bit::TurnLeft : Bit::TurnRight);
+	}
 	Vehicle.Lamps = static_cast<uint16>((Vehicle.Lamps & ~Signals) | Turn);
 }
 
@@ -1262,11 +1320,12 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		const int32 Slot = Accelerations[Index].Key;
 		double There = 0.0;
 		const int32 Onto = ChooseLane(Slot, BySlot, There);
-		if (Onto == INDEX_NONE)
+		FDreamCityVehicle& Vehicle = Vehicles[Slot];
+		// Signalled first: over only once it has signalled long enough, and still means to.
+		if (!SignalOver(Vehicle, Onto))
 		{
 			continue;
 		}
-		FDreamCityVehicle& Vehicle = Vehicles[Slot];
 		const double Length = Kinds[Vehicle.Kind].Length;
 		if (Claims.ContainsByPredicate([&](const FClaim& Claim)
 			{
@@ -1320,7 +1379,10 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 			Vehicle.Offset = Vehicle.ChangeWidth * Share * Share * (3.0 - 2.0 * Share);
 			if (Vehicle.ChangeLeft <= 0.0)
 			{
+				// Across: its signal goes out.
 				Vehicle.ChangedFrom = INDEX_NONE;
+				Vehicle.Signal = 0;
+				Vehicle.SignalTrack = INDEX_NONE;
 			}
 		}
 		if (Vehicle.bExternal)
@@ -1778,6 +1840,8 @@ uint32 FDreamCityVehicleSim::Digest() const
 		Hash = HashCombine(Hash, GetTypeHash(FMath::RoundToInt64(Vehicle.Speed * 100.0)));
 		Hash = HashCombine(Hash, GetTypeHash(Vehicle.NextMovement));
 		Hash = HashCombine(Hash, GetTypeHash(Vehicle.Kind));
+		Hash = HashCombine(Hash, GetTypeHash(Vehicle.Lamps));
+		Hash = HashCombine(Hash, GetTypeHash(Vehicle.Signal));
 	});
 	return Hash;
 }
@@ -1814,7 +1878,7 @@ namespace DreamCityVehicleSimPrivate
 		FDreamCityTrafficOrders& Own = Vehicle.TrafficOrders;
 		Ar << Own.bStay << Own.bStopAtGoal << Own.bHold << Own.bLeave << Own.bKeepLane;
 		Ar << Vehicle.GoalTrack << Vehicle.GoalDistance << Vehicle.Route << Vehicle.bArrived << Vehicle.bStoppedAtLine << Vehicle.WaitingSince;
-		Ar << Vehicle.Lamps << Vehicle.BrakeSince;
+		Ar << Vehicle.Lamps << Vehicle.BrakeSince << Vehicle.Signal << Vehicle.SignalSince << Vehicle.SignalTrack;
 	}
 }
 
@@ -1849,7 +1913,8 @@ bool FDreamCityVehicleSim::Serialize(FArchive& Ar)
 		SerializeVehicle(Each, Vehicle);
 		bool bSound = Vehicle.Kind >= 0 && Vehicle.Kind < Kinds.Num() && IsTrack(Vehicle.Place.Track, false) && IsTrack(Vehicle.Previous.Track, true)
 			&& IsTrack(Vehicle.Place.Behind, true) && IsTrack(Vehicle.Previous.Behind, true) && IsTrack(Vehicle.NextMovement, true)
-			&& IsTrack(Vehicle.ChangedFrom, true) && IsTrack(Vehicle.GoalTrack, true);
+			&& IsTrack(Vehicle.ChangedFrom, true) && IsTrack(Vehicle.GoalTrack, true) && IsTrack(Vehicle.SignalTrack, true)
+			&& Vehicle.Signal >= -1 && Vehicle.Signal <= 1;
 		for (const int32 Track : Vehicle.Route)
 		{
 			bSound &= IsTrack(Track, false);
