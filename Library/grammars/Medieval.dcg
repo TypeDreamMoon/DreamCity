@@ -41,17 +41,26 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     PanelWindow(Size = auto, Scalable) -> mesh(Kit.PanelWindow)
 
     // The sides and backs: a footed ground floor, framed storeys above; what of a side rises above a lower neighbour's
-    // shared wall is framed panels, and a sliver of it daub.
+    // shared wall is framed panels, and a sliver of it daub. One along a gap between lots is the house's own, with a
+    // downpipe at each end.
+    Flank when edge.gap && scope.size.x >= 1m -> split(X) "[Downpipe][GapFlank][Downpipe]"
     Flank when scope.size.y < 1m     -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
     Flank when scope.size.y < Ground || lot.over > 0 || scope.elevation > 50cm -> mesh(Kit.Panel, Fit = Tile)
     Flank -> split(Y) "[FlankGround][FlankUpper]*"
     FlankGround(Size = Ground, Scalable) -> mesh(Kit.GroundWall, Fit = Tile)
     FlankUpper(Size = Storey, Scalable)  -> mesh(Kit.Panel, Fit = Tile)
+    GapFlank(Size = 50cm, Scalable) when scope.size.y < 1m -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    GapFlank when scope.size.y < Ground || lot.over > 0 || scope.elevation > 50cm -> mesh(Kit.Panel, Fit = Tile)
+    GapFlank -> split(Y) "[FlankGround][FlankUpper]*"
+    Downpipe(Size = Kit.Downpipe.Size.x) -> Daub DownpipeMesh
+    Daub -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    DownpipeMesh -> mesh(Kit.Downpipe, Fit = Stretch)
     PartyWall -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
 
-    // The back is a side with a doorway in the middle of its ground floor, onto the yard behind; one against the town wall,
-    // too narrow for a doorway and a wall either side, too low for a ground floor, or in the air, is a side.
-    Rear when edge.wall || scope.size.x < 2.4m || scope.size.y < Ground || lot.over > 0 || scope.elevation > 50cm -> Flank
+    // The back is a side with a doorway in the middle of its ground floor, onto the yard behind; one against the town wall
+    // or along a gap between lots, too narrow for a doorway and a wall either side, too low for a ground floor, or in the
+    // air, is a side.
+    Rear when edge.wall || edge.gap || scope.size.x < 2.4m || scope.size.y < Ground || lot.over > 0 || scope.elevation > 50cm -> Flank
     Rear -> split(Y) "[RearGround][FlankUpper]*"
     RearGround(Size = Ground, Scalable) -> split(X) "[RearWall][Door][RearWall]"
     RearWall(Size = 60cm, Scalable)     -> mesh(Kit.GroundWall, Fit = Tile)

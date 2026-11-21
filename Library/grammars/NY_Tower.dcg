@@ -11,13 +11,19 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     // One slot per level; L06 and L09 repeat to fill the height. A building too low for every level keeps its ground
     // floor and parapet, and a cornice once it is tall enough for one; L06 fills what is left. A wall that starts in the
     // air -- a piece of the building over a street or a way, or the part of a shared wall above a lower neighbour -- has
-    // no ground floor: window levels to its parapet, and one too low for a level and its parapet is windows tiled.
+    // no ground floor: window levels to its parapet, and one too low for a level and its parapet is windows tiled. A wall
+    // along a gap between lots is the tower's own, blind, with a downpipe at each end.
+    Wall when edge.gap && scope.size.x >= 1m -> split(X) "[Downpipe][GapWall][Downpipe]"
+    Wall when edge.gap -> GapWall
     Wall when (lot.over > 0 || scope.elevation > 50cm) && scope.size.y < 4.8m -> mesh(Kit.L06_Window_01, Fit = Tile)
     Wall when (lot.over > 0 || scope.elevation > 50cm) && scope.size.y < 13.2m -> split(Y) "[L06]*[L20]"
     Wall when lot.over > 0 || scope.elevation > 50cm -> split(Y) "[L06]*[L10][L20]"
     Wall when scope.size.y < 13.2m -> split(Y) "[L00][L06]*[L20]"
     Wall when scope.size.y < 34.8m -> split(Y) "[L00][L01][L06]*[L10][L20]"
     Wall -> split(Y) "[L00][L01][L02][L03][L04][L05][L06]*[L07][L08][L09]*[L10][L20]"
+    GapWall(Size = 50cm, Scalable) -> poly(Material = "/DreamCity/Kits/Materials/MI_Wall")
+    Downpipe(Size = Kit.Downpipe.Size.x) -> GapWall DownpipeMesh
+    DownpipeMesh -> mesh(Kit.Downpipe, Fit = Stretch)
 
     // Each level is split along the face into its modules; module symbols carry their level's prefix so the same
     // module on two levels stays two symbols. A wall too narrow for a level's modules -- a short return beside a

@@ -143,10 +143,16 @@ grammar Walkup(Kit = "@dreamcity/kits/Tower")
     // Its back, built to the lot's rear line -- against the back of the walk-up behind it or onto the block's inside: a plain
     // wall, as high as the parapet, that no one sees but over a lower neighbour's roof.
     Blank -> poly(Material = "/DreamCity/Kits/Materials/MI_Wall")
+    GapWall(Size = 50cm, Scalable) -> poly(Material = "/DreamCity/Kits/Materials/MI_Wall")
+    Downpipe(Size = Kit.Downpipe.Size.x) -> GapWall DownpipeMesh
+    DownpipeMesh -> mesh(Kit.Downpipe, Fit = Stretch)
 
     // Its bays and pilasters, the cornice over them: from four storeys up, as many as the walk-up has.
     FineFront when scope.elevation > 50cm || scope.size.y < 16.5m -> Wall
     FineFront -> split(Y) "[L00][L02][L06]*[L10][L20]"
+    // A side along a gap between lots is the walk-up's own, blind, with a downpipe at each end.
+    Wall when edge.gap && scope.size.x >= 1m -> split(X) "[Downpipe][GapWall][Downpipe]"
+    Wall when edge.gap -> GapWall
     Wall when scope.elevation > 50cm && scope.size.y < 4.8m -> mesh(Kit.L06_Window_01, Fit = Tile)
     Wall when scope.elevation > 50cm -> split(Y) "[L06]*[L20]"
     Wall -> split(Y) "[L00][L06]*[L20]"

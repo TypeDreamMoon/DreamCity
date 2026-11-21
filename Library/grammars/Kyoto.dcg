@@ -45,11 +45,16 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     Drive                          -> point("drive")
     Shoji(Size = auto, Scalable)   -> mesh(Kit.ShojiPanel, Fit = Stretch)
     Lattice(Size = auto, Scalable) -> mesh(Kit.KoshiWindow, Fit = Stretch)
+    // A wall along a gap between lots is the house's own, plaster with a downpipe at each end.
+    Plaster when edge.gap && scope.size.x >= 1m -> split(X) "[Downpipe][GapPlaster][Downpipe]"
     Plaster                        -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    GapPlaster(Size = 50cm, Scalable) -> poly(Material = "/DreamCity/Kits/Materials/MI_Plaster")
+    Downpipe(Size = Kit.Downpipe.Size.x) -> GapPlaster DownpipeMesh
+    DownpipeMesh                   -> mesh(Kit.Downpipe, Fit = Stretch)
 
-    // The back is plaster with a sliding door in the middle of its ground storey, onto the garden behind; one too narrow
-    // for the door and plaster either side, too low for a storey, or in the air, is plaster.
-    Rear when scope.size.x < 2.06m || scope.size.y < FloorH || lot.over > 0 || scope.elevation > 50cm -> Plaster
+    // The back is plaster with a sliding door in the middle of its ground storey, onto the garden behind; one along a gap
+    // between lots, too narrow for the door and plaster either side, too low for a storey, or in the air, is plaster.
+    Rear when edge.gap || scope.size.x < 2.06m || scope.size.y < FloorH || lot.over > 0 || scope.elevation > 50cm -> Plaster
     Rear -> split(Y) "[RearFloor][RearUpper]"
     RearFloor(Size = FloorH)       -> split(X) "[RearWall][BackDoor][RearWall]"
     RearUpper(Size = 1m, Scalable) -> Plaster

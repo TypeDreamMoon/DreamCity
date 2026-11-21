@@ -4,6 +4,8 @@
 // lays the tiles.
 kit "@dreamcity/kits/Kyoto_A"
 {
+    /// A downpipe down a wall along a gap between lots: the street kit's rail post until a mesh is made for it, stretched up the wall.
+    Downpipe    { Mesh = "/DreamCity/Kits/Street/SM_RailPost"; Size = (10cm, 95cm, 10cm); Pivot = (5cm, 0, 5cm); Material = "/DreamCity/Kits/Materials/MI_Metal"; }
     /// Posts stand on the foot of their centre line.
     Post        { Mesh = "/DreamCity/Kits/Kyoto/SM_Post";        Size = (12cm, 280cm, 12cm); Pivot = (6cm, 0, 6cm); }
     NorenDoor   { Mesh = "/DreamCity/Kits/Kyoto/SM_NorenDoor";   Size = (182cm, 220cm, 6cm); door { Kind = Pass; } }
