@@ -91,8 +91,9 @@ namespace DreamCity::Collision
 	 *  takes none at 255 or past it. */
 	inline constexpr int32 MaxShapesPerBody = 255;
 
-	/** A convex shape stands as its box where it fills this much of it, or more. */
-	inline constexpr double LeastConvexFill = 0.7;
+	/** A convex shape stands as its box where it fills this much of it, or more: a bush's or a post's does, a ramp's (a half)
+	 *  or a wall's with a door through it does not. */
+	inline constexpr double LeastConvexFill = 0.6;
 
 	/** How far apart two shapes may be and still be the same plane, the same size or touching, cm. */
 	inline constexpr double Tolerance = 0.5;
