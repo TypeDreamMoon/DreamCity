@@ -2487,7 +2487,8 @@ bool UDreamCityCrowdComponent::SitAt(const FDreamCityAgentHandle& Handle, const 
 
 void UDreamCityCrowdComponent::TendSeated()
 {
-	if (!Sim || (Seated.IsEmpty() && Holding.IsEmpty()))
+	// Everyone looked at, whoever is held or not: a save taken back has people at points and nothing of theirs held.
+	if (!Sim)
 	{
 		return;
 	}

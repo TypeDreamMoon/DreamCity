@@ -436,4 +436,71 @@ bool FDreamCityInteractCrowdSitTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdSatOverASaveTest, "DreamCity.Interact.Crowd.SatAsASaveIsTakenBackTheyGetUp",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractCrowdSatOverASaveTest::RunTest(const FString& Parameters)
+{
+	// Someone of a crowd sat on a seat of the city's as a save is taken: taken back, the crowd is as it was, they at the seat
+	// at first; what they held is not kept, so the seat is theirs no more, and they get up and walk back to the walkway.
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
+	if (!TestNotNull(TEXT("the world's interaction"), Interaction) || !TestNotNull(TEXT("its agents"), Agents))
+	{
+		return false;
+	}
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityCrowdComponent* Crowd = MakeCrowd(*Holder, *Data, 7);
+	const auto Tick = [&](const int32 Frames)
+	{
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			World.Tick(0.1f);
+			Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		}
+	};
+	const auto StageOf = [&](const uint32 Number)
+	{
+		EDreamCityAtSpot Stage = EDreamCityAtSpot::Leaving;
+		Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			Stage = Person.Number == Number ? Person.AtSpot.Stage : Stage;
+		});
+		return Stage;
+	};
+	uint32 Sitter = MAX_uint32;
+	for (int32 Tries = 0; Tries < 12 && Sitter == MAX_uint32; ++Tries)
+	{
+		Tick(100);
+		Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			Sitter = Sitter == MAX_uint32 && Person.AtSpot.Stage == EDreamCityAtSpot::There ? Person.Number : Sitter;
+		});
+	}
+	if (!TestTrue(TEXT("someone sits"), Sitter != MAX_uint32))
+	{
+		return false;
+	}
+	const FDreamCitySpotRef Seat = Interaction->HeldBy(FDreamCitySpotUser::OfPerson(Crowd, int32(Sitter)));
+	TestTrue(TEXT("their seat in use by them"), Seat.IsValid() && Interaction->StateOf(Seat) == EDreamCitySpotState::Used);
+
+	const FDreamCityAgentsState Kept = Agents->CaptureState();
+	const int32 People = Crowd->NumPeople();
+	Agents->RestoreState(Kept);
+	Tick(1);
+	TestEqual(TEXT("the crowd taken back as it was"), Crowd->NumPeople(), People);
+	TestTrue(TEXT("they at the seat as the save was taken"), StageOf(Sitter) != EDreamCityAtSpot::None);
+	const FDreamCityOccupant* Now = Seat.IsValid() ? Interaction->FindHolder(Seat) : nullptr;
+	TestTrue(TEXT("the seat theirs no more"), !Now || !(Now->User == FDreamCitySpotUser::OfPerson(Crowd, int32(Sitter))));
+	Tick(60);
+	TestTrue(TEXT("up and back on the walkway"), StageOf(Sitter) == EDreamCityAtSpot::None || StageOf(Sitter) == EDreamCityAtSpot::Leaving);
+	return true;
+}
+
 #endif
