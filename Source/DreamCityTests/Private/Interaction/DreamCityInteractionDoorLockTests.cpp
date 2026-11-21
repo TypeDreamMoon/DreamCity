@@ -74,6 +74,17 @@ bool FDreamCityInteractDoorLockTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a sliding door into something else"), Interaction->QueryDoor(*Data, Sliders[0], Query) && Query.Kind == EDreamCityDoorKind::Other);
 	TestFalse(TEXT("a machine is no door"), Interaction->IsDoor(*Data, Machines[0]) || Interaction->QueryDoor(*Data, Machines[0], Query));
 
+	// A door's ways through, in front of it and behind, are points a search finds, as a machine's is.
+	FDreamCitySpotSearch Search;
+	Search.City = Data.Get();
+	Search.Query.Location = Data->Interaction.Items.TransformOf(Shop).GetLocation();
+	Search.Query.Radius = 120.0;
+	Search.Query.Below = 300.0;
+	Search.Query.Above = 300.0;
+	TArray<FDreamCityFoundSpot> Near;
+	Interaction->FindSpots(Search, Near);
+	TestEqual(TEXT("its two ways through found"), Near.FilterByPredicate([Shop](const FDreamCityFoundSpot& Each) { return Each.Ref.Item == Shop; }).Num(), 2);
+
 	// The interaction's own rule: a shop open by day from outside, shut at night but from inside; a home the player's not.
 	const FDreamCitySpotUser Player = FDreamCitySpotUser::OfPlayer(0);
 	EDreamCityDoorLayer SaidBy = EDreamCityDoorLayer::Game;

@@ -89,11 +89,13 @@ namespace DreamCityBakePrivate
 		return Template;
 	}
 
-	/** What a template is: DreamCity::Interaction::ItemFlags. */
+	/** What a template is: DreamCity::Interaction::ItemFlags. A door has points of its own, its ways through, whatever its slot
+	 *  says (DreamCity::Interaction::TemplateOf). */
 	uint16 FlagsOf(const FDreamCityKitInteraction& Interaction)
 	{
 		using namespace DreamCity::Interaction::ItemFlags;
-		return (Interaction.Points.IsEmpty() ? 0 : Points) | (Interaction.React.bSaid ? Reacts : 0) | (Interaction.Carry.bSaid ? Carried : 0) | (Interaction.Door.bSaid ? Door : 0);
+		return (Interaction.Points.IsEmpty() && !Interaction.Door.bSaid ? 0 : Points) | (Interaction.React.bSaid ? Reacts : 0) | (Interaction.Carry.bSaid ? Carried : 0)
+			| (Interaction.Door.bSaid ? Door : 0);
 	}
 
 	/** Two templates of points a grammar marked that say the same of them are one. */
