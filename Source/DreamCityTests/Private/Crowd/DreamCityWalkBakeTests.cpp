@@ -106,4 +106,49 @@ bool FDreamCityWalkBakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWalkBakePosesTest, "DreamCity.Crowd.Walk.PosesAtAPointAreBakedAFrameEachAfterStanding",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWalkBakePosesTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Crowd;
+	USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple"));
+	UAnimSequence* Walk = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.MF_Unarmed_Walk_Fwd"));
+	UAnimSequence* Idle = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"));
+	if (!TestTrue(TEXT("the test host's mannequin is there, with its walk and idle"), Body && Walk && Idle))
+	{
+		return true;
+	}
+	FDreamCityWalkBakeSettings Settings;
+	Settings.Frames = 8;
+	FDreamCityBakedWalk Plain;
+	FString Error;
+	TestTrue(TEXT("baked without poses"), BakeWalk(*Body, *Walk, Idle, Settings, FString(), TEXT("Quinn_Plain"), Plain, Error));
+	// Sitting as a step of the walk, no leaning, lying as the walk begins: three frames after standing, the one not given standing's.
+	Settings.Poses = { Walk, nullptr, Idle };
+	FDreamCityBakedWalk Posed;
+	if (!TestTrue(FString::Printf(TEXT("baked with poses%s"), *Error), BakeWalk(*Body, *Walk, Idle, Settings, FString(), TEXT("Quinn_Posed"), Posed, Error)))
+	{
+		return true;
+	}
+	TestEqual(TEXT("as far as the last given"), Posed.Poses, 3);
+	TestEqual(TEXT("a frame each after standing"), Posed.Offsets->Source.GetSizeY(), int64(Posed.Rows * (Posed.Frames + 1 + 3)));
+	double Moved = 0.0;
+	double AsStanding = 0.0;
+	double AsGiven = 0.0;
+	for (int32 Vertex = 0; Vertex < Posed.Vertices; Vertex += 5)
+	{
+		Moved = FMath::Max(Moved, double((WalkOffset(Posed, Vertex, Posed.Frames) - WalkOffset(Plain, Vertex, Plain.Frames)).Size()));
+		AsStanding = FMath::Max(AsStanding, double((WalkOffset(Posed, Vertex, Posed.Frames + 2) - WalkOffset(Posed, Vertex, Posed.Frames)).Size()));
+		AsGiven = FMath::Max(AsGiven, double((WalkOffset(Posed, Vertex, Posed.Frames + 1) - WalkOffset(Posed, Vertex, 0)).Size()));
+	}
+	TestTrue(FString::Printf(TEXT("standing as it was (%.2f cm)"), Moved), Moved < 0.01);
+	TestTrue(FString::Printf(TEXT("the pose not given, standing (%.2f cm)"), AsStanding), AsStanding < 0.01);
+	TestTrue(FString::Printf(TEXT("a pose its animation's first frame (%.2f cm)"), AsGiven), AsGiven < 0.01);
+	float Poses = 0.0f;
+	Posed.Material->GetScalarParameterValue(FMaterialParameterInfo(WalkParameters::Poses), Poses);
+	TestEqual(TEXT("its material says how many"), FMath::RoundToInt32(Poses), 3);
+	return true;
+}
+
 #endif

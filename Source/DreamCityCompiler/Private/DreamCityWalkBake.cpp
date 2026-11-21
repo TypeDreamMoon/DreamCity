@@ -94,7 +94,9 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 		return false;
 	}
 	const USkeleton* Skeleton = Body.GetSkeleton();
-	for (const UAnimSequence* Anim : { &Walk, Idle })
+	TArray<const UAnimSequence*> Animations = { &Walk, Idle };
+	Animations.Append(Settings.Poses);
+	for (const UAnimSequence* Anim : Animations)
 	{
 		if (Anim && (!Skeleton || !Skeleton->IsCompatibleForEditor(Anim->GetSkeleton())))
 		{
@@ -129,10 +131,16 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	const int32 Frames = FMath::Clamp(Settings.Frames, 2, 256);
 	const int32 Width = FMath::Min(Vertices.Num(), MaxWidth);
 	const int32 Rows = FMath::DivideAndRoundUp(Vertices.Num(), Width);
-	const int32 Height = Rows * (Frames + 1);
+	// The poses, as far as the last given.
+	int32 Poses = 0;
+	for (int32 Index = 0; Index < Settings.Poses.Num(); ++Index)
+	{
+		Poses = Settings.Poses[Index] ? Index + 1 : Poses;
+	}
+	const int32 Height = Rows * (Frames + 1 + Poses);
 	if (Height > MaxHeight)
 	{
-		OutError = FString::Printf(TEXT("%s's level of detail %d has too many vertices for %d frames: %d"), *Body.GetName(), Lod, Frames, Vertices.Num());
+		OutError = FString::Printf(TEXT("%s's level of detail %d has too many vertices for %d frames and %d poses: %d"), *Body.GetName(), Lod, Frames, Poses, Vertices.Num());
 		return false;
 	}
 
@@ -197,11 +205,17 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	Texels.SetNumZeroed(Width * Height);
 	TArray<FMatrix44f> RefToLocal;
 	float Farthest = 0.0f;
-	for (int32 Frame = 0; Frame <= Frames; ++Frame)
+	for (int32 Frame = 0; Frame <= Frames + Poses; ++Frame)
 	{
+		const UAnimSequence* Pose = Frame > Frames ? Settings.Poses[Frame - Frames - 1] : nullptr;
 		if (Frame < Frames)
 		{
 			PoseAt(Walk, Length * Frame / Frames, RefToLocal);
+		}
+		else if (Pose)
+		{
+			// At a point: the first frame of its animation, its root at the point's reference.
+			PoseAt(*Pose, 0.0, RefToLocal);
 		}
 		else
 		{
@@ -238,6 +252,7 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Rows), float(Rows));
 	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Frames), float(Frames));
 	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Stride), float(Stride));
+	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Poses), float(Poses));
 	Material->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Colour), Settings.Colour);
 	Material->PostEditChange();
 
@@ -320,6 +335,7 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	Out.Width = Width;
 	Out.Rows = Rows;
 	Out.Frames = Frames;
+	Out.Poses = Poses;
 	Out.Stride = Stride;
 	return true;
 #else
@@ -331,7 +347,7 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 FVector3f DreamCity::Crowd::WalkOffset(const FDreamCityBakedWalk& Walk, const int32 Vertex, const int32 Frame)
 {
 #if WITH_EDITOR
-	if (!Walk.Offsets || Walk.Width <= 0 || Vertex < 0 || Vertex >= Walk.Vertices || Frame < 0 || Frame > Walk.Frames)
+	if (!Walk.Offsets || Walk.Width <= 0 || Vertex < 0 || Vertex >= Walk.Vertices || Frame < 0 || Frame > Walk.Frames + Walk.Poses)
 	{
 		return FVector3f::ZeroVector;
 	}

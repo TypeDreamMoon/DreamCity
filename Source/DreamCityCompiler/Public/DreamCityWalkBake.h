@@ -28,13 +28,19 @@ struct FDreamCityWalkBakeSettings
 
 	/** The colour it is drawn in, far off. */
 	FLinearColor Colour = FLinearColor(0.32f, 0.32f, 0.35f);
+
+	/** The ways of being someone at a point is in, a frame each after standing, as the crowd's instances number them: sitting,
+	 *  leaning, lying -- each the first frame of its animation, its root at the point's reference, facing +X as the body is
+	 *  turned to. Null for one not baked, its frame standing's; none after the last given. */
+	TArray<UAnimSequence*> Poses;
 };
 
 /**
  * A body's walk baked for drawing far off by instances: a static mesh of the body as it was made, turned to face +X, each
  * vertex's number in its second texture coordinates; a texture of how far each vertex is from there at each frame of the
- * walk's cycle -- Rows rows a frame, Width vertices a row, a frame after the cycle for standing; and an instance of the walk
- * master that moves each vertex so by how far each person has walked and how fast (FDreamCityPersonType::Mesh).
+ * walk's cycle -- Rows rows a frame, Width vertices a row, a frame after the cycle for standing, and after that one for each
+ * of Poses ways of being at a point; and an instance of the walk master that moves each vertex so by how far each person has
+ * walked and how fast, or as they are at a point (FDreamCityPersonType::Mesh).
  */
 struct FDreamCityBakedWalk
 {
@@ -45,6 +51,9 @@ struct FDreamCityBakedWalk
 	int32 Width = 0;
 	int32 Rows = 0;
 	int32 Frames = 0;
+
+	/** The frames after standing, for sitting, leaning and lying, as far as they are baked. */
+	int32 Poses = 0;
 
 	/** cm walked in a cycle of the walk. */
 	double Stride = 0.0;
@@ -79,7 +88,7 @@ namespace DreamCity::Crowd
 	DREAMCITYCOMPILER_API bool BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimSequence* Idle, const FDreamCityWalkBakeSettings& Settings,
 		const FString& PackagePath, const FString& Name, FDreamCityBakedWalk& Out, FString& OutError);
 
-	/** How far a baked walk's vertex Vertex is from where the body was made at frame Frame -- the cycle's, or its count for
-	 *  standing -- as its texture holds it, cm. */
+	/** How far a baked walk's vertex Vertex is from where the body was made at frame Frame -- the cycle's, its count for
+	 *  standing, and after that its poses' -- as its texture holds it, cm. */
 	DREAMCITYCOMPILER_API FVector3f WalkOffset(const FDreamCityBakedWalk& Walk, int32 Vertex, int32 Frame);
 }

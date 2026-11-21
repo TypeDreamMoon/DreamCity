@@ -29,7 +29,7 @@ int32 UDreamCityBakeWalkCommandlet::Main(const FString& Params)
 	FString Out;
 	if (!FParse::Value(*Params, TEXT("Body="), BodyPath) || !FParse::Value(*Params, TEXT("Walk="), WalkPath) || !FParse::Value(*Params, TEXT("Out="), Out))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityBakeWalk -Body=<skeletal mesh> -Walk=<animation> [-Idle=<animation>] -Out=/Game/... [-Name=] [-Frames=] [-LOD=] [-Speed=] [-Facing=]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityBakeWalk -Body=<skeletal mesh> -Walk=<animation> [-Idle=<animation>] [-Sit=<animation>] [-Lean=<animation>] [-Lie=<animation>] -Out=/Game/... [-Name=] [-Frames=] [-LOD=] [-Speed=] [-Facing=]"));
 		return 1;
 	}
 	FParse::Value(*Params, TEXT("Idle="), IdlePath);
@@ -48,6 +48,18 @@ int32 UDreamCityBakeWalkCommandlet::Main(const FString& Params)
 	FParse::Value(*Params, TEXT("LOD="), Settings.LOD);
 	FParse::Value(*Params, TEXT("Speed="), Settings.Speed);
 	FParse::Value(*Params, TEXT("Facing="), Settings.Facing);
+	// Sitting, leaning and lying, a frame each, as far as the last given.
+	for (const TCHAR* Way : { TEXT("Sit="), TEXT("Lean="), TEXT("Lie=") })
+	{
+		FString PosePath;
+		UAnimSequence* Pose = FParse::Value(*Params, Way, PosePath) ? LoadObject<UAnimSequence>(nullptr, *PosePath) : nullptr;
+		if (!PosePath.IsEmpty() && !Pose)
+		{
+			UE_LOG(LogDreamCity, Error, TEXT("No %s"), *PosePath);
+			return 1;
+		}
+		Settings.Poses.Add(Pose);
+	}
 
 	FDreamCityBakedWalk Baked;
 	FString Error;
@@ -69,7 +81,7 @@ int32 UDreamCityBakeWalkCommandlet::Main(const FString& Params)
 		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
 		Failed += bSaved ? 0 : 1;
 	}
-	UE_LOG(LogDreamCity, Display, TEXT("%s: %d vertices, %d frames, %d by %d, a stride of %.0f cm"), *Name, Baked.Vertices, Baked.Frames, Baked.Width,
-		Baked.Rows * (Baked.Frames + 1), Baked.Stride);
+	UE_LOG(LogDreamCity, Display, TEXT("%s: %d vertices, %d frames and %d poses, %d by %d, a stride of %.0f cm"), *Name, Baked.Vertices, Baked.Frames, Baked.Poses, Baked.Width,
+		Baked.Rows * (Baked.Frames + 1 + Baked.Poses), Baked.Stride);
 	return Failed;
 }
