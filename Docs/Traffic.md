@@ -49,7 +49,9 @@ make it again, filled at once, on the next tick.
 `Restart` throws it away; it is made again, filled at once, on the next tick, as it is when the city is baked again.
 `SetOtherObstacles` gives it something else in its lanes to stop behind, until told again -- a Dream City Crowd on the same
 actor gives it the people on its crossings, and anyone down in a lane; `GetMovers` lists its vehicles that are actors, and
-those it let go of or a player took, with where each stands, its size and how fast it goes. Where a rail line on the ground crosses a
+those it let go of or a player took, with where each stands, its size and how fast it goes -- told the world's agents as their
+movers each frame (`Agents.md`, In the way). What the world's agents say stands in the way is in its lanes too: each lane a
+blocker lies across, within half a lane of its middle, as long as it lies along it, still -- a lamp knocked over onto the road. Where a rail line on the ground crosses a
 road, the Dream City Trains of the same city close it: the traffic stops a metre short of the walls until it opens
 (`Transit.md`, Trains).
 

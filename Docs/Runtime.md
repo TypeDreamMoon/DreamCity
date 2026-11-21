@@ -320,7 +320,8 @@ street, its machiya under the eaves over each way in, its medieval houses over e
 square's column -- the bake keeps on no lot, a street light. While it is dark the component
 stands a light of its own at each of the `MaxLights` lights nearest the view (256, up to 1024), within `Reach` (500 m),
 moved every `Interval` (a quarter of a second) as the view moves (`DreamCity::Night::Nearest`): as many of the shops' as
-the city says (`ShopLights`, below), nearest first, and the street lights' the rest. How near is measured across the
+the city says (`ShopLights`, below), nearest first, and the street lights' the rest -- none at a light point put off by its
+identity (`SetPointOff`), its lamp knocked over (`Interaction.md`, Knocked over). How near is measured across the
 ground, so a view high over the city is as near its lamps as one on its streets
 (`DreamCity.Night.Light.AViewHighOverTheStreetReachesItsLampsAsOneOnItDoes`); by default every lamp of a town of a few
 hundred, some 300 m across, has a light from anywhere over it, and a city of thousands its nearest 256

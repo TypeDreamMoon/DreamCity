@@ -155,6 +155,18 @@ Every traffic, crowd and trains component is the subsystem's while it is registe
 the traffic it is given, else the one on the same actor, else the first in the world driving the same city
 (`UDreamCityCrowdComponent::GetTraffic`). `GetViewers` gathers the players' points of view once a frame for all of them.
 
+## In the way
+
+What moves fast among the agents and what stands in their way is gathered by the world's agents from whoever says it.
+`SetMovers(Source, Movers)` gives Source's movers in place of what it said before -- a traffic says its vehicles near the
+players each frame -- and `GetMovers` all of them, every source's, the players' pawns besides (`FDreamCityMover`: its actor,
+its middle on the ground facing the way it faces, half its size, how fast it goes): what the world's interaction makes a
+city's pieces ready by before something hits them (`Interaction.md`, Knocked over). `SetBlockers(Source, Blockers)` gives what
+stands in the way where it should not -- the world's interaction, its pieces knocked over or moved -- as boxes
+(`FDreamCityBlocker`: its middle and the way it is turned, half its size), and `GetBlockers` all of them, with a count of
+their changes (`GetBlockersRevision`): a traffic keeps short of one that lies across its lanes, a crowd's people keep round one
+on their walkways. A source gone, what it said goes with it.
+
 ## What happens
 
 What happens to the agents is told as an event (`FDreamCityAgentEvent`): a gameplay tag under `DreamCity.Event`, the

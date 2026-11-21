@@ -321,7 +321,10 @@ A slot has as many as it is used at.
 `DCK8004`, where assets can be read. `Mass` is how heavy it is, `Speed` how fast what comes at it must be to move it, and
 `Restore` when it is put back as it was: `Never`, `Round` -- a load, or the city's round begun again -- or `Unseen(10min)`, once
 nobody has seen it so long; by default a piece knocked over, bent or broken is put back once unseen ten minutes, and one moved
-or carried off stays as it is until the next round.
+or carried off stays as it is until the next round. As the game runs a piece so said is set going by the world's
+interaction as it is hit or kicked, and drawn where it comes to rest (`Interaction.md`, Knocked over); its slot's pieces are
+drawn apart from the rest, movable and no part of the navigation. One bent onto a curve (`Fit = Deform`) does not move
+(`DCG5082`).
 
 **carry { ... }** is a piece that may be picked up: in `Hands = 1` or `2`, held at `Grip` (its middle where none is given),
 `Mass`, and whether it may be thrown, `Throw` (`true`). **door { ... }** is a door: one that swings on its `Hinge`, `Start` or

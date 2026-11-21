@@ -106,6 +106,11 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
 Anyone on a crossing, or let onto it, is an obstacle short of it on every track over it: the traffic stops for them. On
 their way over a road away from its crossings, only on the lanes they have still to cross.
 
+What stands in the way on a walkway, still -- what the world's agents say does (`Agents.md`, In the way), a bench knocked over
+onto the walk -- is kept round as someone standing there is (`FDreamCityCrowdSim::SetBlocks`, each blocker a row of discs along
+its length): out of the line they keep to whichever side there is room, nearer their own, and slowed short of it while it is
+in their way.
+
 The same seed, players and traffic make the same people: everything is done in slot order, from one random stream. How
 fast each walks and where across the way is worked out for everyone at once on the task graph, each reading only where
 everyone stood; what they are let do at the roads -- which a game's or a behaviour's answer may decide -- and the moving

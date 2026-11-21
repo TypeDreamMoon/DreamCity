@@ -2,7 +2,8 @@
 
 Who uses the points of a world's cities as it runs -- the seats, the rails leant on, the benches lain on, the things used --
 and of what is put in a level by hand: one table of who holds each, for the players, a story's people, a game's characters
-and the crowds alike, so that nobody sits where someone else does. What a city keeps of its points -- the kits' `point`
+and the crowds alike, so that nobody sits where someone else does. And how a city's pieces stand where they differ from how
+they were baked -- knocked over, moved, bent, hidden, drawn with another mesh -- kept as long as they should be. What a city keeps of its points -- the kits' `point`
 blocks and the grammars' `point(...)` (`Kits.md`, How a piece is used) -- is its asset's; this is what is done with them. One
 module, `DreamCityInteraction`, on the agents' (`DreamCityAgents`, `Agents.md`); the crowd depends on it, never the other way.
 
@@ -102,6 +103,78 @@ crowd's own trips reserve a seat as they set out, use it as they come, sit on it
 someone waiting at a stop sits under its shelter. Far off they are drawn sat at the point, near the players by their type's
 poses, and the seat is theirs throughout, being held by who they are, not by what draws them.
 
+## Pieces changed
+
+How a city's pieces stand where they differ from how they were baked is kept in the world's interaction by their
+identities, a table a city (`FDreamCityPieceStates`), at most 4096 of them, each change numbered: there still but drawn with
+another mesh, moved, or hidden (`FDreamCityPieceState`). A piece so changed has its original instance scaled to nothing where
+its cell is drawn -- nothing drawn, nothing to hit -- and again as its cell is drawn again or first drawn, a baked cell, a cell
+grown as the game runs and a preview's square alike (`DreamCity::Drawn`, told by each as it draws a cell and as it goes); what
+it was baked as, its mesh, materials and custom data are learnt from it as it is first found drawn. Moved or changed, it is
+drawn by an instanced mesh of the interaction's own, the original's custom data and all -- its colour, its grime, its window
+light -- and a hit there tells which piece it is, as a hit on a city's own instance does (`ResolveHit`).
+
+Any piece -- not only one that is used -- is hidden, or drawn with another mesh in its place, by whoever owns the change, and
+put back by itself or with all its owner changed (`HidePiece`, `ReskinPiece`, `RestorePiece`, `RestoreOwned`, an owner a
+name, kept over a save): a shop's room hiding its window, say. A piece the city draws no instance of -- drawn as the triangles
+of a bend or a cut -- is none to change (`DCI1011`). Each change is told as the box the piece stood in and the box it stands in
+now, either empty where it stood or stands nowhere (`OnAreaChanged`): what the navigation is made again round.
+
+The pieces that move -- that react, are carried or are doors -- are drawn apart from the rest, in instanced meshes of their
+own: movable, no part of the navigation, and told what hits them. Nothing of the asset changes; a cell baked before they were
+drawn apart keeps them with the rest until it is baked again, hidden and moved all the same, but in the navigation still.
+
+## Knocked over
+
+A piece hit hard enough -- `Knock`, by a vehicle or anything fast; `Kick`, by someone on foot, as its react's `Kick` says, its
+`Knock` where it says none -- goes as its `react` says (`Kits.md`): too slow for its `Speed`, `Fixed`, or saying nothing, it does
+not move; `Bend`, it is drawn with its `Bent` mesh where it stands, its points off; `Tip`, `Fly` and `Slide`, it is given a body
+of its own and set going. Its body (`ADreamCityPieceActor`) is hidden, of its mesh's collision and its react's `Mass`, drawing
+it by one instance of an instanced mesh with the original's custom data, so that nothing of how it looks changes as it is
+taken up; at most 64 have one at once (`DCI1010` where all are taken). `Fly` sets it free; `Tip` holds it at its foot on the
+side it falls away from until it leans past 60 degrees; `Slide` keeps it upright. Its points are put off as it goes, and
+whoever was at them lose them (`Spot.Lost`) -- a crowd's people get up. At rest two seconds with nothing fast near, it is drawn
+where it lies: fallen, its points off, where it leans past 30 degrees; upright, its points where it is, turned as it was.
+
+Ahead of whatever moves fast -- a player a second's way, a vehicle half a second's, as wide as it is and a little more; what
+the world's agents gather as moving (`UDreamCityAgentsSubsystem::GetMovers`) -- the pieces that react are made ready, four
+times a second: a body, still and in the way as the piece was, set going only when what comes hits it fast enough, and put
+back as it was once nothing comes for a second. A piece hit unawares, drawn with the city's or moved, goes all the same: the
+meshes of the pieces that move are told what hits them, how fast what hit them came worked out from the hit.
+
+Each is told among the agents' events (`DreamCity.Event.Piece.Knocked`, `.Kicked`, `.Bent`), with what did it, how fast and
+how it went (`FDreamCityPieceEvent`). A lamp knocked over, moved, bent or hidden has its own lights -- its item's links that
+are lights -- put off at its city's night, and glows no more; on again as it is put back (`UDreamCityNightComponent::
+SetPointOff`). A piece moved stands in the way where it lies, the box of its mesh, told the world's agents
+(`SetBlockers`): a traffic keeps short of one on a lane, a crowd keeps round one on a walkway (`Agents.md`, In the way).
+
+## Put back
+
+A piece changed is put back as its state's `Restore` says: knocked, bent or broken, by default once nobody has seen it for ten
+minutes -- its react's `Restore = Unseen(...)` its own time, `Never` and `Round` as they say -- looked at every second: no
+player sees where it is or where it was, and all are 60 m off or more. An owner's change is put back by its owner alone. As a
+new round begins every piece is put back, its owner's too; and, too many changed, the one changed longest ago and seen by
+nobody lately (`DCI1009`).
+
+## Over a save
+
+A city's interaction component keeps, with what is held of its points, how its pieces stand, by their identities -- one going
+as the save is taken, where it is then. Taken back, they stand as they did; what the city draws no instance of now -- baked
+again since -- is said and let go, each and how many (`DCI1008`), and the rest are put back. `SaveState` and `LoadState` write
+it to and read it from a game's own archive, meshes and materials by their names, bound to no save game; `ChangesSince` gives
+the changes after a numbered one and what was put back since -- what a game sends on to others.
+
+## Seen and counted
+
+`DreamCity.Interact.Report` says how many pieces are moved, hidden, drawn with another mesh, drawn moved or changed and with a
+body; under `DreamCity.Interact.Debug` those near the view are drawn as their boxes -- moved a muted blue, hidden grey, bent or
+drawn with another mesh a muted red, with a body amber. `stat DreamCity` counts them, and what making them ready and putting
+them back costs.
+
+The test host's placeholder player kicks what is before its feet, F; `-DreamCityKnock=x,y,z,vx,vy,vz[,kg]` throws a box the
+size of a small car from there at that speed, and `-DreamCityKick=x,y,z,vx,vy,vz` kicks the piece under x,y,z, once,
+`-DreamCityThrowAt=` seconds in: for a shot tour to see them hit.
+
 ## Diagnostics
 
 | | | |
@@ -111,9 +184,13 @@ poses, and the seat is theirs throughout, being held by who they are, not by wha
 | `DCI1005` | warning | a point component a game made as it ran has no key: what is held of it is not kept |
 | `DCI1006` | warning | a point component has a key another has already: what is held of it is not kept |
 | `DCI1007` | display | a crowd's people of a type have no pose for a kind of point near the players: they stand by it, holding it |
+| `DCI1008` | warning | a save taken back changed a piece the city draws no instance of now -- baked again since: let go, each said and how many |
+| `DCI1009` | display | a city has as many pieces changed as are kept: the oldest seen by nobody lately put back |
+| `DCI1010` | display | as many pieces have a body of their own as may: one more is not given one now |
+| `DCI1011` | warning | a piece to hide, draw with another mesh or set going is none the city draws as an instance |
+| `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet
 
-- Knocking over, kicking, carrying and opening doors -- the pieces' `react`, `carry` and `door` -- and the state table they
-  change; a point's `Event` told as it is used.
-- A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance, and is no item of the table.
+- Carrying, and opening doors -- the pieces' `carry` and `door`; a point's `Event` told as it is used; `Break`.
+- A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance: no item of the table, it does not move.
