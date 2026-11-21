@@ -103,6 +103,7 @@ void UDreamCityAgentsSubsystem::ResetRound()
 	Clock.Time = 0.0;
 	Clock.StartHour = Settings->StartHour;
 	++Round;
+	Unclaimed.Reset();
 	FDreamCityAgentEvent Reset;
 	Reset.Tag = DreamCity::Tags::RoundReset;
 	Tell(MoveTemp(Reset));
@@ -140,7 +141,9 @@ void UDreamCityAgentsSubsystem::RestoreState(const FDreamCityAgentsState& State)
 	Clock.bHourHeld = State.bHourHeld;
 	Clock.HeldHour = State.HeldHour;
 	Round = State.Round;
-	for (const TWeakObjectPtr<UActorComponent>& Each : Agents)
+	Unclaimed = State.Parts;
+	// Each given back what it kept, none to those it kept nothing of; what is left kept for those that come after.
+	for (const TWeakObjectPtr<UActorComponent>& Each : TArray<TWeakObjectPtr<UActorComponent>>(Agents))
 	{
 		UActorComponent* Component = Each.Get();
 		IDreamCityAgentsSaved* Saved = Cast<IDreamCityAgentsSaved>(Component);
@@ -149,13 +152,27 @@ void UDreamCityAgentsSubsystem::RestoreState(const FDreamCityAgentsState& State)
 			continue;
 		}
 		const FString Key = KeyOf(*Component);
-		const FDreamCityAgentsPart* Part = State.Parts.FindByPredicate([&Key](const FDreamCityAgentsPart& Each) { return Each.Key == Key; });
-		Saved->RestoreAgents(Part ? Part->State : FInstancedStruct());
+		const int32 Part = Unclaimed.IndexOfByPredicate([&Key](const FDreamCityAgentsPart& Each) { return Each.Key == Key; });
+		if (Part == INDEX_NONE)
+		{
+			Saved->RestoreAgents(FInstancedStruct());
+			continue;
+		}
+		const FInstancedStruct Kept = Unclaimed[Part].State;
+		Unclaimed.RemoveAt(Part);
+		Saved->RestoreAgents(Kept);
 	}
 }
 
 FString UDreamCityAgentsSubsystem::KeyOf(const UObject& InAgents) const
 {
+	if (const IDreamCityAgentsSaved* Saved = Cast<IDreamCityAgentsSaved>(&InAgents))
+	{
+		if (FString Key = Saved->GetAgentsKey(); !Key.IsEmpty())
+		{
+			return Key;
+		}
+	}
 	return InAgents.GetPathName(GetWorld());
 }
 
@@ -175,9 +192,21 @@ UActorComponent* UDreamCityAgentsSubsystem::FindByKey(const FString& Key) const
 void UDreamCityAgentsSubsystem::AddAgents(UActorComponent* InAgents)
 {
 	Agents.RemoveAll([](const TWeakObjectPtr<UActorComponent>& Each) { return !Each.IsValid(); });
-	if (InAgents)
+	if (!InAgents)
 	{
-		Agents.AddUnique(InAgents);
+		return;
+	}
+	Agents.AddUnique(InAgents);
+	// One a game made again after a save was taken back: what it kept, as it comes.
+	if (IDreamCityAgentsSaved* Saved = Cast<IDreamCityAgentsSaved>(InAgents); Saved && !Unclaimed.IsEmpty())
+	{
+		const FString Key = KeyOf(*InAgents);
+		if (const int32 Part = Unclaimed.IndexOfByPredicate([&Key](const FDreamCityAgentsPart& Each) { return Each.Key == Key; }); Part != INDEX_NONE)
+		{
+			const FInstancedStruct Kept = Unclaimed[Part].State;
+			Unclaimed.RemoveAt(Part);
+			Saved->RestoreAgents(Kept);
+		}
 	}
 }
 

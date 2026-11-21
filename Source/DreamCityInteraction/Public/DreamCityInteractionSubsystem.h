@@ -11,9 +11,11 @@
 #include "DreamCityInteractionSubsystem.generated.h"
 
 class UDreamCityData;
+class UDreamCitySpotComponent;
+struct FDreamCityInteractionTemplate;
 
 /**
- * Who uses the points of a world's cities: one table of who holds each (FDreamCityOccupancy), for every city of the world and
+ * Who uses the points of a world's cities and of what is put in it by hand (UDreamCitySpotComponent): one table of who holds each (FDreamCityOccupancy), for every city of the world and
  * everyone in it -- the players, a story's people, a game's characters, the crowds -- so that nobody takes what someone else
  * has. Each city's points come into it as they are first asked after, as their city is at its revision; baked again, what was
  * held of it is lost, and its points come in afresh. A search finds the points nearest first, those its user may use and take;
@@ -54,6 +56,23 @@ public:
 
 	/** One of City's points, by its item and which of its points. */
 	FDreamCitySpotRef RefOf(const UDreamCityData& City, int32 Item, int32 Point);
+
+	/** A point component's points come in, as it registers, made from what it says (UDreamCitySpotComponent::Rebuild); and
+	 *  go as it does -- whoever held one told it is lost. Where it stands now, as it moves; and off for a reason, or on. */
+	void AddComponent(UDreamCitySpotComponent& Component);
+	void RemoveComponent(UDreamCitySpotComponent& Component);
+	void MoveComponent(UDreamCitySpotComponent& Component);
+	void SetComponentOff(UDreamCitySpotComponent& Component, uint32 Reason, bool bOff);
+
+	/** Whether a component's key is its own: of two with one key, the one registered later is not kept (DCI1006). */
+	void CheckKey(UDreamCitySpotComponent& Component);
+
+	/** The point component of a source; null for a city's, or one gone. */
+	UDreamCitySpotComponent* ComponentOf(int32 Source) const;
+
+	/** A kit's slot as one of the world's cities keeps it, for a component that names it: of the cities whose points have come in,
+	 *  then of the world's city actors. Null for none. */
+	const FDreamCityInteractionTemplate* FindKitSlot(const FString& Kit, FName Slot) const;
 
 	/** The points Search asks for, nearest first -- across the ground, then up and down; ties by source, item and point. */
 	void FindSpots(const FDreamCitySpotSearch& Search, TArray<FDreamCityFoundSpot>& Out);
@@ -139,14 +158,21 @@ private:
 	/** A source's city, at its revision still; null where it is gone or baked again -- what was held of it then lost. */
 	const UDreamCityData* LiveCity(int32 Source);
 
+	/** The points of a source's item, where they are now: a city's item's, or a component's own; false for a source gone. */
+	bool SpotsOfSource(int32 Source, int32 Item, TArray<FDreamCitySpot>& Out);
+
 	/** What a city's points let go of before tells. */
 	void TellLost(TConstArrayView<FDreamCitySpotLost> Lost);
 
 	/** Tells an event of the points among the agents'. */
 	void Tell(const FGameplayTag& Tag, const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User, EDreamCitySpotLoss Why);
 
-	/** What a found point is made from: a city's spot. */
-	void FillFound(int32 Source, const UDreamCityData& City, FDreamCitySpot&& Spot, const FVector& From, FDreamCityFoundSpot& Out) const;
+	/** What a found point is made from: a city's spot, or a component's. */
+	void FillFound(const FDreamCitySpotRef& Ref, const UDreamCityData* City, UDreamCitySpotComponent* Component, FDreamCitySpot&& Spot, const FVector& From,
+		FDreamCityFoundSpot& Out) const;
+
+	/** The cell, of ComponentCell across, a component stands in. */
+	FIntPoint ComponentCellOf(const FVector& Location) const;
 
 	bool CanUse(const FDreamCitySpotUser& User, const FDreamCityFoundSpot& Spot) const;
 
@@ -157,4 +183,12 @@ private:
 	TMap<int32, FCitySource> Cities;
 	int32 NextSource = 1;
 	TSharedPtr<IDreamCityInteractionPolicy> Policy;
+
+	/** The point components, by source; the cells they stand in, a few hundred at most in a world, each source with the cell
+	 *  it was put in; and how far any of their points reaches from where it stands. */
+	static constexpr double ComponentCell = 1600.0;
+	TMap<int32, TWeakObjectPtr<UDreamCitySpotComponent>> Components;
+	TMap<FIntPoint, TArray<int32>> ComponentCells;
+	TMap<int32, FIntPoint> ComponentCellBySource;
+	double ComponentReach = 0.0;
 };

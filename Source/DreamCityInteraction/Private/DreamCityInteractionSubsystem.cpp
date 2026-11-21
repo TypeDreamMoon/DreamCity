@@ -4,8 +4,11 @@
 
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
+#include "DreamCityActor.h"
 #include "DreamCityInteractionEvents.h"
+#include "DreamCitySpotComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 
 namespace DreamCity::Tags
@@ -44,6 +47,16 @@ void UDreamCityInteractionSubsystem::Deinitialize()
 {
 	Occupancy.Reset();
 	Cities.Reset();
+	for (const TPair<int32, TWeakObjectPtr<UDreamCitySpotComponent>>& Each : Components)
+	{
+		if (UDreamCitySpotComponent* Component = Each.Value.Get())
+		{
+			Component->Source = 0;
+		}
+	}
+	Components.Reset();
+	ComponentCells.Reset();
+	ComponentCellBySource.Reset();
 	Super::Deinitialize();
 }
 
@@ -64,11 +77,27 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 			Gone.Add(Each.Key);
 		}
 	}
+	for (const TPair<int32, TWeakObjectPtr<UDreamCitySpotComponent>>& Each : Components)
+	{
+		if (!Each.Value.IsValid())
+		{
+			Gone.Add(Each.Key);
+		}
+	}
 	for (const int32 Source : Gone)
 	{
 		TArray<FDreamCitySpotLost> Lost;
 		Occupancy.RemoveSource(Source, Lost);
 		Cities.Remove(Source);
+		Components.Remove(Source);
+		if (const FIntPoint* Cell = ComponentCellBySource.Find(Source))
+		{
+			if (TArray<int32>* In = ComponentCells.Find(*Cell))
+			{
+				In->Remove(Source);
+			}
+			ComponentCellBySource.Remove(Source);
+		}
 		TellLost(Lost);
 	}
 	if (Occupancy.Num() > 0)
@@ -160,11 +189,13 @@ FDreamCitySpotRef UDreamCityInteractionSubsystem::RefOf(const UDreamCityData& Ci
 	return FDreamCitySpotRef(AddCity(City), Item, Point);
 }
 
-void UDreamCityInteractionSubsystem::FillFound(const int32 Source, const UDreamCityData& City, FDreamCitySpot&& Spot, const FVector& From, FDreamCityFoundSpot& Out) const
+void UDreamCityInteractionSubsystem::FillFound(const FDreamCitySpotRef& Ref, const UDreamCityData* City, UDreamCitySpotComponent* Component, FDreamCitySpot&& Spot,
+	const FVector& From, FDreamCityFoundSpot& Out) const
 {
-	Out.Ref = FDreamCitySpotRef(Source, Spot.Item, Spot.Index);
-	Out.City = &City;
-	Out.Piece = City.Interaction.Items.Pieces.IsValidIndex(Spot.Item) ? City.Interaction.Items.Pieces[Spot.Item] : FDreamCityId();
+	Out.Ref = Ref;
+	Out.City = City;
+	Out.Component = Component;
+	Out.Piece = City && City->Interaction.Items.Pieces.IsValidIndex(Spot.Item) ? City->Interaction.Items.Pieces[Spot.Item] : FDreamCityId();
 	Out.Distance = FVector::Dist2D(Spot.Transform.GetLocation(), From);
 	Out.Spot = MoveTemp(Spot);
 	Out.State = Occupancy.StateOf(Out.Ref);
@@ -195,6 +226,23 @@ void UDreamCityInteractionSubsystem::FindSpots(const FDreamCitySpotSearch& Searc
 	Cities.GetKeys(Sources);
 	Sources.Sort();
 	TArray<FDreamCitySpot> Laid;
+	// Of those found, those its user may use and, unless asked for those taken too, take now; never one off.
+	const auto Keep = [&](FDreamCityFoundSpot&& Each)
+	{
+		if (Each.State == EDreamCitySpotState::Off || !CanUse(Search.User, Each))
+		{
+			return;
+		}
+		if (!Search.bTaken)
+		{
+			const bool bTakeable = Search.User.IsValid() ? Occupancy.CanTake(Each.Ref, BlocksOf(Each.Ref), Search.User) : Each.State == EDreamCitySpotState::Free;
+			if (!bTakeable)
+			{
+				return;
+			}
+		}
+		Found.Add(MoveTemp(Each));
+	};
 	for (const int32 Source : Sources)
 	{
 		const UDreamCityData* City = LiveCity(Source);
@@ -207,20 +255,57 @@ void UDreamCityInteractionSubsystem::FindSpots(const FDreamCitySpotSearch& Searc
 		for (FDreamCitySpot& Spot : Laid)
 		{
 			FDreamCityFoundSpot Each;
-			FillFound(Source, *City, MoveTemp(Spot), Search.Query.Location, Each);
-			if (Each.State == EDreamCitySpotState::Off || !CanUse(Search.User, Each))
+			const FDreamCitySpotRef Ref(Source, Spot.Item, Spot.Index);
+			FillFound(Ref, City, nullptr, MoveTemp(Spot), Search.Query.Location, Each);
+			Keep(MoveTemp(Each));
+		}
+	}
+	// The components' near the search, as their points stand.
+	if (!Search.City && Search.bComponents && !Components.IsEmpty())
+	{
+		const double Reach = Search.Query.Radius + ComponentReach;
+		const FIntPoint Low = ComponentCellOf(Search.Query.Location - FVector(Reach, Reach, 0.0));
+		const FIntPoint High = ComponentCellOf(Search.Query.Location + FVector(Reach, Reach, 0.0));
+		TArray<int32> Near;
+		for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+		{
+			for (int32 X = Low.X; X <= High.X; ++X)
+			{
+				if (const TArray<int32>* In = ComponentCells.Find(FIntPoint(X, Y)))
+				{
+					Near.Append(*In);
+				}
+			}
+		}
+		Near.Sort();
+		const double RadiusSquared = Search.Query.Radius * Search.Query.Radius;
+		for (const int32 Source : Near)
+		{
+			UDreamCitySpotComponent* Component = ComponentOf(Source);
+			if (!Component)
 			{
 				continue;
 			}
-			if (!Search.bTaken)
+			Laid.Reset();
+			Component->LaySpots(Laid);
+			for (FDreamCitySpot& Spot : Laid)
 			{
-				const bool bTakeable = Search.User.IsValid() ? Occupancy.CanTake(Each.Ref, BlocksOf(Each.Ref), Search.User) : Each.State == EDreamCitySpotState::Free;
-				if (!bTakeable)
+				const FVector At = Spot.Transform.GetLocation();
+				if (FVector::DistSquaredXY(At, Search.Query.Location) > RadiusSquared || At.Z < Search.Query.Location.Z - Search.Query.Below
+					|| At.Z > Search.Query.Location.Z + Search.Query.Above || (!Search.Query.Kinds.IsEmpty() && !Search.Query.Kinds.Contains(Spot.Kind))
+					|| Search.Query.Tags.ContainsByPredicate([&Spot](const FString& Tag) { return !Spot.Point->Tags.Contains(Tag); }))
 				{
 					continue;
 				}
+				if (Search.Query.bForPlayers.IsSet() && Spot.Users != EDreamCityPointUsers::All && (Spot.Users == EDreamCityPointUsers::Players) != Search.Query.bForPlayers.GetValue())
+				{
+					continue;
+				}
+				FDreamCityFoundSpot Each;
+				const FDreamCitySpotRef Ref(Source, 0, Spot.Index);
+				FillFound(Ref, nullptr, Component, MoveTemp(Spot), Search.Query.Location, Each);
+				Keep(MoveTemp(Each));
 			}
-			Found.Add(MoveTemp(Each));
 		}
 	}
 	const FVector& From = Search.Query.Location;
@@ -241,20 +326,30 @@ void UDreamCityInteractionSubsystem::FindSpots(const FDreamCitySpotSearch& Searc
 	Out.Append(MoveTemp(Found));
 }
 
+bool UDreamCityInteractionSubsystem::SpotsOfSource(const int32 Source, const int32 Item, TArray<FDreamCitySpot>& Out)
+{
+	if (const UDreamCityData* City = LiveCity(Source))
+	{
+		DreamCity::Interaction::SpotsOf(City->Interaction, Item, Out);
+		return true;
+	}
+	if (const UDreamCitySpotComponent* Component = ComponentOf(Source); Component && Item == 0)
+	{
+		Component->LaySpots(Out);
+		return true;
+	}
+	return false;
+}
+
 bool UDreamCityInteractionSubsystem::Resolve(const FDreamCitySpotRef& Ref, FDreamCityFoundSpot& Out)
 {
-	const UDreamCityData* City = Ref.IsValid() ? LiveCity(Ref.Source) : nullptr;
-	if (!City)
-	{
-		return false;
-	}
 	TArray<FDreamCitySpot> Spots;
-	DreamCity::Interaction::SpotsOf(City->Interaction, Ref.Item, Spots);
-	if (!Spots.IsValidIndex(Ref.Point))
+	if (!Ref.IsValid() || !SpotsOfSource(Ref.Source, Ref.Item, Spots) || !Spots.IsValidIndex(Ref.Point))
 	{
 		return false;
 	}
-	FillFound(Ref.Source, *City, MoveTemp(Spots[Ref.Point]), Spots[Ref.Point].Transform.GetLocation(), Out);
+	const FVector At = Spots[Ref.Point].Transform.GetLocation();
+	FillFound(Ref, CityOf(Ref.Source), ComponentOf(Ref.Source), MoveTemp(Spots[Ref.Point]), At, Out);
 	Out.Distance = 0.0;
 	return true;
 }
@@ -262,13 +357,11 @@ bool UDreamCityInteractionSubsystem::Resolve(const FDreamCitySpotRef& Ref, FDrea
 TArray<FDreamCitySpotRef> UDreamCityInteractionSubsystem::BlocksOf(const FDreamCitySpotRef& Ref)
 {
 	TArray<FDreamCitySpotRef> Blocks;
-	const UDreamCityData* City = Ref.IsValid() ? LiveCity(Ref.Source) : nullptr;
-	if (!City)
+	TArray<FDreamCitySpot> Spots;
+	if (!Ref.IsValid() || !SpotsOfSource(Ref.Source, Ref.Item, Spots))
 	{
 		return Blocks;
 	}
-	TArray<FDreamCitySpot> Spots;
-	DreamCity::Interaction::SpotsOf(City->Interaction, Ref.Item, Spots);
 	if (!Spots.IsValidIndex(Ref.Point) || !Spots[Ref.Point].Point || Spots[Ref.Point].Point->Blocks.IsEmpty())
 	{
 		return Blocks;
@@ -437,16 +530,21 @@ void UDreamCityInteractionSubsystem::Tell(const FGameplayTag& Tag, const FDreamC
 	Payload.Why = Why;
 	FDreamCityAgentEvent Event;
 	Event.Tag = Tag;
+	TArray<FDreamCitySpot> Spots;
 	if (const UDreamCityData* City = CityOf(Ref.Source))
 	{
-		TArray<FDreamCitySpot> Spots;
 		DreamCity::Interaction::SpotsOf(City->Interaction, Ref.Item, Spots);
-		if (Spots.IsValidIndex(Ref.Point))
-		{
-			Payload.Kind = Spots[Ref.Point].Kind;
-			Event.Location = Spots[Ref.Point].Transform.GetLocation();
-		}
 		Payload.Piece = City->Interaction.Items.Pieces.IsValidIndex(Ref.Item) ? City->Interaction.Items.Pieces[Ref.Item] : FDreamCityId();
+	}
+	else if (UDreamCitySpotComponent* Component = ComponentOf(Ref.Source))
+	{
+		Component->LaySpots(Spots);
+		Payload.Component = Component;
+	}
+	if (Spots.IsValidIndex(Ref.Point))
+	{
+		Payload.Kind = Spots[Ref.Point].Kind;
+		Event.Location = Spots[Ref.Point].Transform.GetLocation();
 	}
 	if (User.Kind == EDreamCitySpotUserKind::Npc)
 	{
@@ -454,4 +552,155 @@ void UDreamCityInteractionSubsystem::Tell(const FGameplayTag& Tag, const FDreamC
 	}
 	Event.Payload = FInstancedStruct::Make(Payload);
 	Agents->Tell(MoveTemp(Event));
+}
+
+FIntPoint UDreamCityInteractionSubsystem::ComponentCellOf(const FVector& Location) const
+{
+	return FIntPoint(FMath::FloorToInt32(Location.X / ComponentCell), FMath::FloorToInt32(Location.Y / ComponentCell));
+}
+
+UDreamCitySpotComponent* UDreamCityInteractionSubsystem::ComponentOf(const int32 Source) const
+{
+	const TWeakObjectPtr<UDreamCitySpotComponent>* Found = Components.Find(Source);
+	return Found ? Found->Get() : nullptr;
+}
+
+const FDreamCityInteractionTemplate* UDreamCityInteractionSubsystem::FindKitSlot(const FString& Kit, const FName Slot) const
+{
+	const auto Of = [&Kit, Slot](const UDreamCityData* City) -> const FDreamCityInteractionTemplate*
+	{
+		return City ? City->Interaction.Templates.FindByPredicate([&Kit, Slot](const FDreamCityInteractionTemplate& Each)
+		{
+			return Each.Slot == Slot && (Kit.IsEmpty() || Each.Kit == Kit) && !Each.Interaction.Points.IsEmpty();
+		}) : nullptr;
+	};
+	TArray<int32> Sources;
+	Cities.GetKeys(Sources);
+	Sources.Sort();
+	for (const int32 Source : Sources)
+	{
+		if (const FDreamCityInteractionTemplate* Found = Of(CityOf(Source)))
+		{
+			return Found;
+		}
+	}
+	if (const UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ADreamCityActor> It(World); It; ++It)
+		{
+			if (const FDreamCityInteractionTemplate* Found = Of(It->City.Get()))
+			{
+				return Found;
+			}
+		}
+	}
+	return nullptr;
+}
+
+void UDreamCityInteractionSubsystem::AddComponent(UDreamCitySpotComponent& Component)
+{
+	check(IsInGameThread());
+	if (Component.Source != 0 && ComponentOf(Component.Source) == &Component)
+	{
+		return;
+	}
+	Component.Rebuild([this](const FString& Kit, const FName Slot) { return FindKitSlot(Kit, Slot); });
+	const int32 Source = NextSource++;
+	Component.Source = Source;
+	Components.Add(Source, &Component);
+	ComponentReach = FMath::Max(ComponentReach, Component.GetReach());
+	const FIntPoint Cell = ComponentCellOf(Component.GetComponentLocation());
+	ComponentCells.FindOrAdd(Cell).Add(Source);
+	ComponentCellBySource.Add(Source, Cell);
+	CheckKey(Component);
+}
+
+void UDreamCityInteractionSubsystem::RemoveComponent(UDreamCitySpotComponent& Component)
+{
+	check(IsInGameThread());
+	const int32 Source = Component.Source;
+	if (Source == 0 || ComponentOf(Source) != &Component)
+	{
+		return;
+	}
+	Component.Source = 0;
+	Components.Remove(Source);
+	if (const FIntPoint* Cell = ComponentCellBySource.Find(Source))
+	{
+		if (TArray<int32>* In = ComponentCells.Find(*Cell))
+		{
+			In->Remove(Source);
+		}
+		ComponentCellBySource.Remove(Source);
+	}
+	TArray<FDreamCitySpotLost> Lost;
+	Occupancy.RemoveSource(Source, Lost);
+	TellLost(Lost);
+	// Its key another's again, where another had it too.
+	for (const TPair<int32, TWeakObjectPtr<UDreamCitySpotComponent>>& Each : Components)
+	{
+		if (UDreamCitySpotComponent* Other = Each.Value.Get(); Other && Other->bKeyTaken && Other->Key == Component.Key)
+		{
+			CheckKey(*Other);
+		}
+	}
+}
+
+void UDreamCityInteractionSubsystem::MoveComponent(UDreamCitySpotComponent& Component)
+{
+	const int32 Source = Component.Source;
+	FIntPoint* Was = ComponentCellBySource.Find(Source);
+	if (!Was)
+	{
+		return;
+	}
+	const FIntPoint Cell = ComponentCellOf(Component.GetComponentLocation());
+	if (Cell != *Was)
+	{
+		if (TArray<int32>* In = ComponentCells.Find(*Was))
+		{
+			In->Remove(Source);
+		}
+		ComponentCells.FindOrAdd(Cell).Add(Source);
+		*Was = Cell;
+	}
+}
+
+void UDreamCityInteractionSubsystem::SetComponentOff(UDreamCitySpotComponent& Component, const uint32 Reason, const bool bOff)
+{
+	check(IsInGameThread());
+	if (Component.Source == 0)
+	{
+		return;
+	}
+	TArray<FDreamCitySpotLost> Lost;
+	Occupancy.SetOff(Component.Source, 0, Reason, bOff, Lost);
+	TellLost(Lost);
+}
+
+void UDreamCityInteractionSubsystem::CheckKey(UDreamCitySpotComponent& Component)
+{
+	Component.bKeyTaken = false;
+	if (Component.Key.IsEmpty())
+	{
+		return;
+	}
+	TArray<int32> Sources;
+	Components.GetKeys(Sources);
+	Sources.Sort();
+	for (const int32 Source : Sources)
+	{
+		const UDreamCitySpotComponent* Other = ComponentOf(Source);
+		if (!Other || Other == &Component || Source > Component.Source)
+		{
+			continue;
+		}
+		if (Other->Key == Component.Key && !Other->bKeyTaken)
+		{
+			Component.bKeyTaken = true;
+			UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1006: %s has the key %s, which %s has already: what is held of its points is not kept over a save"),
+				*Component.GetPathName(), *Component.Key, *Other->GetPathName());
+			return;
+		}
+	}
 }

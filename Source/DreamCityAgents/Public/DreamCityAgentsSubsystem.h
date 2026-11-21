@@ -126,11 +126,13 @@ public:
 	FDreamCityAgentsState CaptureState() const;
 
 	/** Takes back what was kept: the clock and the round at once, and each traffic, crowd and trains, by its path in the world,
-	 *  made again for it as it next ticks. */
+	 *  made again for it as it next ticks. What none of the world's agents is called is kept for one that comes after, as a game
+	 *  makes again what it made as it ran: given back as it registers, until the next save is taken back or the round begun. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Save")
 	void RestoreState(const FDreamCityAgentsState& State);
 
-	/** What a save calls agents -- their path in the world -- and the agents of the world it calls so; null for none. */
+	/** What a save calls agents -- the key they give themselves (IDreamCityAgentsSaved::GetAgentsKey), else their path in the
+	 *  world -- and the agents of the world it calls so; null for none. */
 	FString KeyOf(const UObject& Agents) const;
 	UActorComponent* FindByKey(const FString& Key) const;
 
@@ -204,4 +206,7 @@ private:
 	TArray<FDreamCityViewer> Viewers;
 	uint64 ViewersFrame = MAX_uint64;
 	TArray<FDreamCityAgentEvent> Recent;
+
+	/** What the last save taken back kept of agents not in the world as it was: for them as they come. */
+	TArray<FDreamCityAgentsPart> Unclaimed;
 };
