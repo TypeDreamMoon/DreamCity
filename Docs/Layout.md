@@ -291,7 +291,15 @@ chooses by district.
 
 Each lot draws its frontage, wide roll and cut angle, in that order, from a stream seeded by its own identity
 alone, so neither the city seed nor any other lot moves it. A stretch's last lot takes what is left when less
-than half a minimum frontage would remain. Where another street lies across less than two lots deep and the
+than half a minimum frontage would remain. A cut between two lots that would land, short of its depth, on land a lot
+already took -- or on the buildable land's edge -- within `Notch` of a corner of it that turns by 5 degrees or more, is
+turned onto that corner, by 15 degrees at most and where it reaches that corner before anything else of that land: the two
+cuts meet at one point, and leave no short wall between two corners where three lots meet, which tidying could never fold
+(`DreamCity.Lots.Quality.NoMoreShortStepsAreLeftBetweenLotsThanToday`). The next lot starts along the turned cut; no lot's
+frontage or draw changes. It is not turned where that would make a corner either side of it there sharper than `MinCorner`
+(or than the cut as drawn makes), make this lot or the next one thinner while it is within a metre of `MinWidth`, or take a
+lot away or make one, of the two: lots are counted along their street, and one more or less would name every lot after it
+otherwise. Where another street lies across less than two lots deep and the
 land between is unclaimed, a lot takes half of it, so lots on opposite streets meet back to back; land backing
 onto the boundary or open ground is taken whole. What no frontage reaches, less its arms narrower than `MinWidth`
 -- such as the strip a building drawn by hand leaves between its front and the street -- which stay open ground,

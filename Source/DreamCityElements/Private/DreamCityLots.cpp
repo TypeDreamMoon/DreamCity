@@ -58,6 +58,15 @@ namespace DreamCityLotsPrivate
 	/** A notch a lot taking a hairline may not gain, where the rules name no notch size, cm. */
 	constexpr double HairlineNotch = 200.0;
 
+	/** A cut between two lots is turned onto a corner of land claimed before that turns by this much at least, degrees... */
+	constexpr double LandingCornerTurn = 5.0;
+
+	/** ...by this much at most, degrees... */
+	constexpr double LandingMaxTurn = 15.0;
+
+	/** ...and not where that makes a lot thinner that is less than this wider than MinWidth, cm. */
+	constexpr double LandingWidthMargin = 100.0;
+
 	/** Land that loses less than this to having its thin arms taken off keeps its outline as it is, cm2. */
 	constexpr double ArmMinArea = 10000.0;
 
@@ -764,6 +773,94 @@ namespace DreamCityLotsPrivate
 			}
 		}
 		return Nearest;
+	}
+
+	/**
+	 * The angle a cut between two lots leans by, from the frontage at S along a run, turned onto a corner of the land already
+	 * claimed, or of the buildable land's edge, within Notch of where it would land on it: two cuts, this and the one that made
+	 * that corner, then meet at one point, and leave no short wall between two corners where three lots meet. Only onto a corner
+	 * that turns by LandingCornerTurn or more -- a cut ending on a straight back line beside another is no step -- that the
+	 * turned cut reaches before anything else of that land, within its depth, by no more than MaxTurn (radians), and where the
+	 * corners it makes there either side of it are no sharper than MinCorner, or than the drawn cut's: the nearest such corner,
+	 * else the angle as drawn. A cut that reaches its depth on land no one has claimed lands on nothing.
+	 */
+	double LandOnCorner(const FRun& Run, const double S, const double Angle, const double Depth, const TArray<FPolygon>& Available, const double Notch,
+		const double MaxTurn, const double MinCorner)
+	{
+		const FVector2D From = Run.PointAt(S);
+		const FVector2D Normal = Run.Inward(Run.SegmentAt(S));
+		const FVector2D Direction = Rotate(Normal, Angle);
+		const double Reach = RayDistance(From + Direction * ProbeInset, Direction, Available) + ProbeInset;
+		if (Notch <= 0.0 || Reach >= Depth - MatchTolerance)
+		{
+			return Angle;
+		}
+		const FVector2D Landing = From + Direction * Reach;
+		const auto Degrees = [](const FVector2D& A, const FVector2D& B)
+		{
+			return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(A.GetSafeNormal(), B.GetSafeNormal()), -1.0, 1.0)));
+		};
+		const auto EachRing = [&Available](const auto& Visit)
+		{
+			for (const FPolygon& Polygon : Available)
+			{
+				Visit(Polygon.GetOuter().GetVertices());
+				for (const UE::Geometry::FPolygon2d& Hole : Polygon.GetHoles())
+				{
+					Visit(Hole.GetVertices());
+				}
+			}
+		};
+		// How sharp the corners are that the cut as drawn makes where it lands: the lots either side of it there.
+		double DrawnSharpest = 90.0;
+		EachRing([&](const TArray<FVector2D>& Ring)
+		{
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				double T = 0;
+				const FVector2D& A = Ring[Index];
+				const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+				if (DreamCityGeometry::DistanceToSegment(Landing, A, B, T) < MatchTolerance)
+				{
+					const double Across = Degrees(Direction, B - A);
+					DrawnSharpest = FMath::Min(DrawnSharpest, FMath::Min(Across, 180.0 - Across));
+				}
+			}
+		});
+		double Nearest = Notch;
+		double Lean = Angle;
+		EachRing([&](const TArray<FVector2D>& Ring)
+		{
+			const int32 Count = Ring.Num();
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const FVector2D& Corner = Ring[Index];
+				const double Distance = FVector2D::Distance(Corner, Landing);
+				if (Distance >= Nearest)
+				{
+					continue;
+				}
+				const FVector2D& Before = Ring[(Index + Count - 1) % Count];
+				const FVector2D& After = Ring[(Index + 1) % Count];
+				if (Degrees(Corner - Before, After - Corner) < LandingCornerTurn)
+				{
+					continue;
+				}
+				const FVector2D Onto = (Corner - From).GetSafeNormal();
+				const double Turned = FMath::Atan2(FVector2D::CrossProduct(Normal, Onto), FVector2D::DotProduct(Normal, Onto));
+				const double Length = FVector2D::Distance(From, Corner);
+				// The corners the turned cut makes there, either side of it, no sharper than MinCorner or than the drawn cut's.
+				const double Sharpest = FMath::Min(Degrees(From - Corner, Before - Corner), Degrees(From - Corner, After - Corner));
+				if (FMath::Abs(Turned - Angle) > MaxTurn || Length > Depth + MatchTolerance || Sharpest < FMath::Min(MinCorner, DrawnSharpest)
+					|| RayDistance(From + Onto * ProbeInset, Onto, Available) + ProbeInset < Length - MatchTolerance)
+				{
+					continue;
+				}
+				Nearest = Distance;
+				Lean = Turned;
+			}
+		});
+		return Lean;
 	}
 
 	int32 PieceHolding(const TArray<FPolygon>& Pieces, const FVector2D& Probe)
@@ -1592,6 +1689,42 @@ namespace DreamCityLotsPrivate
 			double AngleEnd = 0;
 		};
 		TArray<FColumn> Columns;
+		// Back to back: where another street lies across a frontage less than two lots deep, and nothing has claimed the land
+		// between yet, a lot takes half and leaves the rest to the street opposite. Land already claimed across is taken up to;
+		// land backing onto no street is taken whole.
+		const auto DepthOf = [&](const FRun& Run, const double S, const double E, const TArray<FPolygon>& Free)
+		{
+			if (Rules.MaxDepth <= 0)
+			{
+				return Depth;
+			}
+			const double Middle = (S + E) * 0.5;
+			const FVector2D Inward = Run.Inward(Run.SegmentAt(Middle));
+			const FVector2D From = Run.PointAt(Middle) + Inward * ProbeInset;
+			const double Hit = RayDistance(From, Inward, Buildable);
+			const double Across = Hit + ProbeInset;
+			const double Open = RayDistance(From, Inward, Free) + ProbeInset;
+			return Open >= Across - MatchTolerance && Across < 2.0 * Rules.MaxDepth && FacesStreet(From + Inward * Hit) ? Across * 0.5 : Depth;
+		};
+		// What of the land still free a lot's cell would take, as the lot keeps it: false where that is less than a lot may be.
+		const auto Take = [&](const FRun& Run, const FPolygon& Cell, const double S, const double E, const TArray<FPolygon>& Free, FPolygon& OutPart)
+		{
+			const FVector2D Inside = Run.PointAt((S + E) * 0.5) + Run.Inward(Run.SegmentAt((S + E) * 0.5)) * ProbeInset;
+			const TArray<FPolygon> Pieces = DreamCityGeometry::Intersection({ Cell }, Free);
+			const int32 Chosen = PieceHolding(Pieces, Inside);
+			if (Chosen == INDEX_NONE)
+			{
+				return false;
+			}
+			const TArray<FPolygon> Parts = WithoutHoles(Pieces[Chosen]);
+			const int32 Kept = PieceHolding(Parts, Inside);
+			if (Kept == INDEX_NONE || DreamCityGeometry::PolygonArea(Parts[Kept]) < Rules.MinArea)
+			{
+				return false;
+			}
+			OutPart = Parts[Kept];
+			return true;
+		};
 		int32 CurrentParent = INDEX_NONE;
 		int32 Slot = 0;
 		for (const FRun& Run : Runs)
@@ -1613,6 +1746,8 @@ namespace DreamCityLotsPrivate
 				}
 				double S = Stretch.Key;
 				bool bFirst = true;
+				// The angle the cut before this lot was turned to, where the lot before it was taken.
+				TOptional<double> Turned;
 				while (S < Stretch.Value - StretchSlack)
 				{
 					const FDreamCityId SlotId = DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot, false).Id;
@@ -1627,24 +1762,48 @@ namespace DreamCityLotsPrivate
 					// square and reach a little past it, so no sliver is left beside land claimed before.
 					const double CellStart = bFirst ? FMath::Max(0.0, S - Margin) : S;
 					const double CellEnd = bLast ? FMath::Min(Run.Length(), E + Margin) : E;
-					const double AngleStart = bFirst ? 0.0 : Draw.Angle;
-					const double AngleEnd = bLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules).Angle;
-					// Back to back: where another street lies across this frontage less than two lots deep, and
-					// nothing has claimed the land between yet, the lot takes half and leaves the rest to the street
-					// opposite. Land already claimed across is taken up to; land backing onto no street is taken
-					// whole.
-					double CellDepth = Depth;
-					if (Rules.MaxDepth > 0)
+					const double AngleStart = bFirst ? 0.0 : Turned.Get(Draw.Angle);
+					const double DrawnEnd = bLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules).Angle;
+					const double CellDepth = DepthOf(Run, S, E, Available);
+					// Where the cut to the next lot would land on land claimed before within Notch of a corner of it, it is
+					// turned onto that corner, and the next lot starts along the same line -- where that takes no lot away and
+					// makes none, of this lot or the next: lots are counted along their street, so one more or less would
+					// name every lot after it otherwise; nor makes either thinner where it is near MinWidth.
+					double AngleEnd = DrawnEnd;
+					if (!bLast)
 					{
-						const double Middle = (S + E) * 0.5;
-						const FVector2D Inward = Run.Inward(Run.SegmentAt(Middle));
-						const FVector2D From = Run.PointAt(Middle) + Inward * ProbeInset;
-						const double Hit = RayDistance(From, Inward, Buildable);
-						const double Across = Hit + ProbeInset;
-						const double Free = RayDistance(From, Inward, Available) + ProbeInset;
-						if (Free >= Across - MatchTolerance && Across < 2.0 * Rules.MaxDepth && FacesStreet(From + Inward * Hit))
+						const double Landed = LandOnCorner(Run, E, DrawnEnd, CellDepth, Available, Rules.Notch, FMath::DegreesToRadians(LandingMaxTurn), Rules.MinCorner);
+						if (Landed != DrawnEnd)
 						{
-							CellDepth = Across * 0.5;
+							// A lot within LandingWidthMargin of MinWidth is made no thinner: what is cut now is carved and tidied yet.
+							const auto Thinned = [this](const FPolygon& Was, const FPolygon& Now)
+							{
+								const double Width = DreamCity::FootprintWidth(OuterRing(Now));
+								return Rules.MinWidth > 0.0 && Width < Rules.MinWidth + LandingWidthMargin && Width < DreamCity::FootprintWidth(OuterRing(Was)) - MatchTolerance;
+							};
+							FPolygon Drawn;
+							FPolygon Turning;
+							const bool bDrawn = Take(Run, MakeCell(Run, CellStart, CellEnd, AngleStart, DrawnEnd, CellDepth), S, E, Available, Drawn);
+							bool bSame = bDrawn && bDrawn == Take(Run, MakeCell(Run, CellStart, CellEnd, AngleStart, Landed, CellDepth), S, E, Available, Turning)
+								&& !Thinned(Drawn, Turning);
+							if (bSame)
+							{
+								// The next lot as it would be cut either way, its own far cut as drawn.
+								const FLotDraw Next = DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules);
+								const double NextEnd = Stretch.Value - (E + Next.Width) < ShortestLot ? Stretch.Value : E + Next.Width;
+								const bool bNextLast = NextEnd >= Stretch.Value;
+								const double NextCellEnd = bNextLast ? FMath::Min(Run.Length(), NextEnd + Margin) : NextEnd;
+								const double NextAngle = bNextLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 2, false).Id, Rules).Angle;
+								const TArray<FPolygon> AfterDrawn = DreamCityGeometry::Difference(Available, { Drawn });
+								const TArray<FPolygon> AfterTurning = DreamCityGeometry::Difference(Available, { Turning });
+								FPolygon NextDrawn;
+								FPolygon NextTurning;
+								const bool bNextDrawn = Take(Run, MakeCell(Run, E, NextCellEnd, DrawnEnd, NextAngle, DepthOf(Run, E, NextEnd, AfterDrawn)), E, NextEnd, AfterDrawn,
+									NextDrawn);
+								bSame = bNextDrawn == Take(Run, MakeCell(Run, E, NextCellEnd, Landed, NextAngle, DepthOf(Run, E, NextEnd, AfterTurning)), E, NextEnd,
+									AfterTurning, NextTurning) && !(bNextDrawn && Thinned(NextDrawn, NextTurning));
+							}
+							AngleEnd = bSame ? Landed : DrawnEnd;
 						}
 					}
 					const FPolygon Cell = MakeCell(Run, CellStart, CellEnd, AngleStart, AngleEnd, CellDepth);
@@ -1665,7 +1824,16 @@ namespace DreamCityLotsPrivate
 							Lot.SlotParent = Run.Parent;
 							Available = DreamCityGeometry::Difference(Available, { Parts[Kept] });
 							++Slot;
+							Turned = AngleEnd;
 						}
+						else
+						{
+							Turned.Reset();
+						}
+					}
+					else
+					{
+						Turned.Reset();
 					}
 					S = E;
 					bFirst = false;
