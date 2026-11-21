@@ -7,6 +7,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDrawnCells.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "DreamCityLotCollision.h"
 #include "Engine/HitResult.h"
 
 void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
@@ -105,6 +106,25 @@ bool UDreamCityInteractionSubsystem::ResolveHit(const FHitResult& Hit, const UDr
 {
 	OutCity = nullptr;
 	OutPiece = FDreamCityId();
+	// A lot's merged collision: the piece where it was hit, of the city whose cells are drawn here. None of them moves.
+	if (const UDreamCityLotCollisionComponent* Lot = Cast<UDreamCityLotCollisionComponent>(Hit.GetComponent()))
+	{
+		OutPiece = Lot->PieceAt(Hit);
+		for (const TPair<FDrawnKey, FDrawnCell>& Drawn : DrawnCells)
+		{
+			const UDreamCityData* Of = Drawn.Value.City.Get();
+			if (Of && Of->GetOutermost()->GetFName() == Lot->City)
+			{
+				OutCity = Of;
+				break;
+			}
+		}
+		if (bOutMoves)
+		{
+			*bOutMoves = false;
+		}
+		return OutCity && OutPiece.IsValid();
+	}
 	const UInstancedStaticMeshComponent* Component = Cast<UInstancedStaticMeshComponent>(Hit.GetComponent());
 	// A piece moved or changed, drawn by the interaction itself.
 	for (const TPair<FString, FMovedGroup>& Moved : MovedGroups)

@@ -249,7 +249,8 @@ public:
 	bool FindDrawn(const UDreamCityData& City, const FDreamCityId& Piece, UInstancedStaticMeshComponent*& OutComponent, int32& OutInstance);
 
 	/** The piece of a city's a hit is on -- a ray's, a sweep's, a collision's -- its city and identity, and whether it moves
-	 *  (it reacts, is carried or is a door); false for a hit on nothing of a city's pieces. */
+	 *  (it reacts, is carried or is a door): on an instanced mesh of pieces, or on a lot's merged collision, the piece where it
+	 *  was hit (UDreamCityLotCollisionComponent::PieceAt), which never moves. False for a hit on nothing of a city's pieces. */
 	bool ResolveHit(const FHitResult& Hit, const UDreamCityData*& OutCity, FDreamCityId& OutPiece, bool* bOutMoves = nullptr) const;
 
 	/** How many cells are drawn now, of every city. */

@@ -6,6 +6,7 @@
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
+#include "DreamCityLotCollision.h"
 
 namespace DreamCityDrawnCellsPrivate
 {
@@ -176,7 +177,7 @@ namespace DreamCity::Drawn
 	bool SetPieceCollision(const UDreamCityData& City, const FDreamCityId& Piece, const bool bOn)
 	{
 		const FPieceCollisionHook& Hook = DreamCityDrawnCellsPrivate::Collision();
-		return Hook ? Hook(City, Piece, bOn) : false;
+		return Hook ? Hook(City, Piece, bOn) : DreamCity::Collision::SetPieceCollision(City, Piece, bOn);
 	}
 
 	void ApplyMoving(UInstancedStaticMeshComponent& Component)
