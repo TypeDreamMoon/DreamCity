@@ -121,6 +121,9 @@ bool FDreamCityCellItemsTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	// Each cell finds its city by the name it keeps of it -- what it tells the interaction it draws for, in a game.
+	TestTrue(TEXT("the first cell finds its city loaded"), Left->GetLoadedCity() == Data.Get());
+	TestTrue(TEXT("the second cell finds its city loaded"), Right->GetLoadedCity() == Data.Get());
 	// Each cell's used pieces where it draws them: found by identity, drawn by the instance at the item's transform.
 	const TMap<FDreamCityId, int32> ItemOf = DreamCity::Interaction::ItemsByPiece(Data->Interaction);
 	for (const ADreamCityCellActor* Cell : { Left, Right })

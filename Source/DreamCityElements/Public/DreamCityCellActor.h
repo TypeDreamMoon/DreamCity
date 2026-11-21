@@ -132,9 +132,13 @@ public:
 	virtual void PostRegisterAllComponents() override;
 	virtual void PostUnregisterAllComponents() override;
 
-	/** The city this cell belongs to: its asset's path. */
+	/** The city this cell belongs to: the name of its asset's package. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	FString City;
+
+	/** Its city's asset, as City names it, when it is loaded -- as it is with every map its city's actor is in, which is
+	 *  always loaded; null when it is not. */
+	class UDreamCityData* GetLoadedCity() const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	FIntPoint Cell = FIntPoint::ZeroValue;

@@ -8,6 +8,8 @@
 #include "DreamCityDrawnCells.h"
 #include "DreamCityNight.h"
 #include "Engine/World.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectHash.h"
 
 #if WITH_EDITOR
 FName DreamCity::CityActorDescProperty()
@@ -52,12 +54,28 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 	if (World && World->IsGameWorld() && !City.IsEmpty())
 	{
 		FDreamCityDrawnCell Drawn;
-		Drawn.City = Cast<UDreamCityData>(FSoftObjectPath(City).ResolveObject());
+		Drawn.City = GetLoadedCity();
 		Drawn.Owner = this;
 		Drawn.Cell = Cell;
 		DreamCity::Drawn::GroupsOf(Pieces, StreetPieces, Drawn.Groups);
 		DreamCity::Drawn::TellDrawn(Drawn);
 	}
+}
+
+UDreamCityData* ADreamCityCellActor::GetLoadedCity() const
+{
+	// City names a package, not an object: the city asset in it, if it is loaded.
+	const UPackage* Package = City.IsEmpty() ? nullptr : FindPackage(nullptr, *City);
+	UDreamCityData* Found = nullptr;
+	if (Package)
+	{
+		ForEachObjectWithPackage(Package, [&Found](UObject* Each)
+		{
+			Found = Cast<UDreamCityData>(Each);
+			return Found == nullptr;
+		}, /*bIncludeNestedObjects*/ false);
+	}
+	return Found;
 }
 
 void ADreamCityCellActor::PostUnregisterAllComponents()
