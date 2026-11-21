@@ -134,7 +134,9 @@ namespace DreamCityBakePrivate
 			int32 Slot = INDEX_NONE;
 		};
 		TMap<FDreamCityId, FUsedPiece> Used;
-		const auto Note = [&Used](const FDreamCityGrammarOutput& Output, const FDreamCityKit* Kit)
+		// Pieces that move bent onto a curve, by their kits' slots: drawn as triangles, they cannot move (DCG5082).
+		TMap<FString, int32> Bent;
+		const auto Note = [&Used, &Bent](const FDreamCityGrammarOutput& Output, const FDreamCityKit* Kit)
 		{
 			if (!Kit)
 			{
@@ -143,9 +145,15 @@ namespace DreamCityBakePrivate
 			for (const FDreamCityGrammarInstance& Instance : Output.Instances)
 			{
 				const int32 Slot = Instance.Slot.IsNone() ? INDEX_NONE : Kit->FindSlot(Instance.Slot);
-				if (Slot != INDEX_NONE && !Kit->Slots[Slot].Interaction.IsEmpty())
+				if (Slot == INDEX_NONE || Kit->Slots[Slot].Interaction.IsEmpty())
 				{
-					Used.Add(Instance.Instance, FUsedPiece{ Kit, Slot });
+					continue;
+				}
+				Used.Add(Instance.Instance, FUsedPiece{ Kit, Slot });
+				const FDreamCityKitInteraction& Its = Kit->Slots[Slot].Interaction;
+				if (Instance.Deform != INDEX_NONE && (Its.React.bSaid || Its.Carry.bSaid || Its.Door.bSaid))
+				{
+					++Bent.FindOrAdd(FString::Printf(TEXT("%s.%s"), *Kit->Name, *Instance.Slot.ToString()));
 				}
 			}
 		};
@@ -157,6 +165,11 @@ namespace DreamCityBakePrivate
 		{
 			const FDreamCityGrammarIR* Profile = City.Grammars.Find(Street.Profile);
 			Note(Street.Output, Profile ? City.Kits.Find(Profile->Kit) : nullptr);
+		}
+		for (const TPair<FString, int32>& Each : Bent)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("DCG5082: %d piece(s) of %s, which react, are carried or are doors, are bent onto a curve (Fit = Deform): drawn as triangles, they do not move and are no items to use"),
+				Each.Value, *Each.Key);
 		}
 
 		TMap<FString, int32> TemplateAt;
