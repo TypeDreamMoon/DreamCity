@@ -110,6 +110,17 @@ namespace DreamCityTrafficComponentPrivate
 		UPrimitiveComponent* Body = Vehicle ? Vehicle->GetTrafficBody() : nullptr;
 		return Body && Body->IsSimulatingPhysics() ? Body->GetPhysicsLinearVelocity() : FVector::ZeroVector;
 	}
+
+	/** What the traffic tells a line's bus or tram on its way to its next stop: it stays however far from the players, stops at
+	 *  the stop and keeps to its lane but where its way moves over. */
+	FDreamCityTrafficOrders LineOrders()
+	{
+		FDreamCityTrafficOrders Orders;
+		Orders.bStay = true;
+		Orders.bStopAtGoal = true;
+		Orders.bKeepLane = true;
+		return Orders;
+	}
 }
 
 /** What the traffic asks where its vehicles decide, while any has a behaviour: the vehicle's behaviour, where it has a rule
@@ -2707,11 +2718,7 @@ void UDreamCityTrafficComponent::PlaceLines(const UDreamCityData& Data, const TC
 			{
 				continue;
 			}
-			FDreamCityVehicleOrders Orders;
-			Orders.bStay = true;
-			Orders.bStopAtGoal = true;
-			Orders.ChangeLanes = -1;
-			Sim->SetOrders(Handle, Orders);
+			Sim->SetTrafficOrders(Handle, DreamCityTrafficComponentPrivate::LineOrders());
 			Sim->SetWay(Handle, TConstArrayView<int32>(Leg.Tracks).RightChop(Index), Line.Stops[(Stop + 1) % Count].Distance);
 			FDreamCityLineVehicle& Running = LineVehicles.AddDefaulted_GetRef();
 			Running.Line = LineIndex;
@@ -2782,11 +2789,8 @@ void UDreamCityTrafficComponent::SendOn(FDreamCityLineVehicle& Running)
 	}
 	const FDreamCityLine& Line = Data->Traffic.Lines[Running.Line];
 	const int32 Next = (Running.Stop + 1) % Line.Stops.Num();
-	FDreamCityVehicleOrders Orders;
-	Orders.bStay = true;
-	Orders.bStopAtGoal = true;
-	Orders.ChangeLanes = -1;
-	Sim->SetOrders(Running.Handle, Orders);
+	// On from the stop: held no longer.
+	Sim->SetTrafficOrders(Running.Handle, DreamCityTrafficComponentPrivate::LineOrders());
 	if (!Sim->SetWay(Running.Handle, Line.Legs[Running.Stop].Tracks, Line.Stops[Next].Distance))
 	{
 		// Off its way: there by the shortest.
@@ -2859,9 +2863,9 @@ void UDreamCityTrafficComponent::TendLines(const TConstArrayView<FDreamCityViewe
 				Running.Riders.RemoveAt(Rider);
 				++Carried;
 			}
-			FDreamCityVehicleOrders Orders = Vehicle->Orders;
+			FDreamCityTrafficOrders Orders = Vehicle->TrafficOrders;
 			Orders.bHold = true;
-			Sim->SetOrders(Running.Handle, Orders);
+			Sim->SetTrafficOrders(Running.Handle, Orders);
 		}
 		else if (Vehicle->GoalTrack == INDEX_NONE)
 		{
@@ -2977,9 +2981,9 @@ void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewe
 				Sim->ClearGoal(Handle);
 				if (!Brains.Find(int32(Number)))
 				{
-					FDreamCityVehicleOrders Leave = Vehicle->Orders;
+					FDreamCityTrafficOrders Leave = Vehicle->TrafficOrders;
 					Leave.bLeave = true;
-					Sim->SetOrders(Handle, Leave);
+					Sim->SetTrafficOrders(Handle, Leave);
 				}
 			}
 			TripsByNumber.Remove(Number);

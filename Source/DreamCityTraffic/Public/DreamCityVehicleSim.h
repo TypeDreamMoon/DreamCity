@@ -120,7 +120,8 @@ struct FDreamCityTrafficSettings
 	double StuckTime = 60.0;
 };
 
-/** What a vehicle is told of how it drives, over what the traffic's settings say: by its behaviour, say. */
+/** What a vehicle is told of how it drives, over what the traffic's settings say: by its behaviour, say. Telling it again
+ *  leaves what the traffic told it itself (FDreamCityTrafficOrders) as it is. */
 struct FDreamCityVehicleOrders
 {
 	/** How fast it likes to go, and the time it keeps behind the vehicle ahead, as shares of what it would. */
@@ -139,6 +140,13 @@ struct FDreamCityVehicleOrders
 	/** It goes the first step no viewer sees it. */
 	bool bLeave = false;
 
+	bool operator==(const FDreamCityVehicleOrders& Other) const = default;
+};
+
+/** What the traffic tells a vehicle itself, for what it runs it for -- a line's bus or tram, one done with its trip -- over
+ *  its orders: a behaviour telling it how to drive leaves these as they are. */
+struct FDreamCityTrafficOrders
+{
 	/** It stays however far it is from every viewer and however long it stands: a line's bus or tram, whose traffic takes it
 	 *  away itself. */
 	bool bStay = false;
@@ -146,7 +154,16 @@ struct FDreamCityVehicleOrders
 	/** It stops with its front at its goal, as at a stop line, and stands there once it comes to it: a bus at its stop. */
 	bool bStopAtGoal = false;
 
-	bool operator==(const FDreamCityVehicleOrders& Other) const = default;
+	/** It stops where it is, and stays stopped, whatever its orders say: a bus while its riders get on and off. */
+	bool bHold = false;
+
+	/** It goes the first step no viewer sees it, whatever its orders say. */
+	bool bLeave = false;
+
+	/** It never moves over to another lane of its own choosing, whatever its orders say; only where its way does. */
+	bool bKeepLane = false;
+
+	bool operator==(const FDreamCityTrafficOrders& Other) const = default;
 };
 
 /** Where a vehicle's front is on the tracks: the track, how far along it, and the track it came off, where its back may still be. */
@@ -199,8 +216,24 @@ struct FDreamCityVehicle
 	double ChangeDelta = 0.0;
 	double SinceChange = TNumericLimits<double>::Max();
 
-	/** What it is told, over the traffic's settings. */
+	/** What it is told, over the traffic's settings: by its behaviour, and by the traffic itself. */
 	FDreamCityVehicleOrders Orders;
+	FDreamCityTrafficOrders TrafficOrders;
+
+	/** Whether it holds where it is, goes the first step no viewer sees it, and moves over to other lanes (as
+	 *  FDreamCityVehicleOrders::ChangeLanes), its orders and the traffic's together. */
+	bool Holds() const
+	{
+		return Orders.bHold || TrafficOrders.bHold;
+	}
+	bool Leaves() const
+	{
+		return Orders.bLeave || TrafficOrders.bLeave;
+	}
+	int8 ChangesLanes() const
+	{
+		return TrafficOrders.bKeepLane ? int8(-1) : Orders.ChangeLanes;
+	}
 
 	/** Where it is going -- a lane, and how far along it -- and the tracks it goes on by from the one it is on, that one first;
 	 *  GoalTrack INDEX_NONE for nowhere in particular. */
@@ -274,8 +307,12 @@ public:
 	/** Makes a vehicle's place told from outside, or the traffic's again. */
 	bool SetExternal(const FDreamCityAgentHandle& Vehicle, bool bExternal);
 
-	/** Tells a vehicle how to drive, from the next step on, until told again. */
+	/** Tells a vehicle how to drive, from the next step on, until told again: what its behaviour says. What the traffic told
+	 *  it itself (SetTrafficOrders) stays. */
 	bool SetOrders(const FDreamCityAgentHandle& Vehicle, const FDreamCityVehicleOrders& Orders);
+
+	/** Tells a vehicle what the traffic runs it for, from the next step on, until told again: its orders stay. */
+	bool SetTrafficOrders(const FDreamCityAgentHandle& Vehicle, const FDreamCityTrafficOrders& Orders);
 
 	/** Sends a vehicle Distance along the lane Track by the shortest way, turning at each junction as it goes; it drives on
 	 *  as it chooses once it comes there (bArrived). False, and nowhere in particular, where there is no way there. */

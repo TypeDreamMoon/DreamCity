@@ -587,8 +587,8 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	// a little before the lane's end.
 	const int32 Must = Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]) ? Vehicle.Route[1] : INDEX_NONE;
 	const double KeepBeforeEnd = Must != INDEX_NONE ? MustChangeBeforeEnd : Settings.NoChangeBeforeEnd;
-	const bool bChanges = Must != INDEX_NONE || Vehicle.Orders.ChangeLanes > 0 || (Vehicle.Orders.ChangeLanes == 0 && Settings.bChangeLanes);
-	if (!bChanges || Vehicle.Orders.bHold || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || (Must == INDEX_NONE && Vehicle.SinceChange < Settings.ChangeCooldown)
+	const bool bChanges = Must != INDEX_NONE || Vehicle.ChangesLanes() > 0 || (Vehicle.ChangesLanes() == 0 && Settings.bChangeLanes);
+	if (!bChanges || Vehicle.Holds() || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || (Must == INDEX_NONE && Vehicle.SinceChange < Settings.ChangeCooldown)
 		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < KeepBeforeEnd)
 	{
 		return INDEX_NONE;
@@ -822,7 +822,7 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 		Consider(FMath::Max(Last - Here, 0.0) + Settings.MinGap, 0.0);
 	}
 	// Told to stop at its goal: as at a stop line, its front there -- along its way, moving over abreast.
-	if (Vehicle.Orders.bStopAtGoal && Vehicle.GoalTrack != INDEX_NONE && !Vehicle.bArrived && !Vehicle.Route.IsEmpty() && Vehicle.Route[0] == Vehicle.Place.Track)
+	if (Vehicle.TrafficOrders.bStopAtGoal && Vehicle.GoalTrack != INDEX_NONE && !Vehicle.bArrived && !Vehicle.Route.IsEmpty() && Vehicle.Route[0] == Vehicle.Place.Track)
 	{
 		double Travel = 0.0;
 		double At = Here;
@@ -1088,7 +1088,7 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 		Acceleration -= Settings.Acceleration * FMath::Square(Wanted / What.Gap);
 	}
 	// Told to stop where it is: it brakes as it means to, harder only for what is ahead.
-	if (Vehicle.Orders.bHold)
+	if (Vehicle.Holds())
 	{
 		Acceleration = FMath::Min(Acceleration, Speed > 0.0 ? -Settings.ComfortableBraking : 0.0);
 	}
@@ -1390,7 +1390,7 @@ void FDreamCityVehicleSim::Despawn(const TConstArrayView<FDreamCityViewer> Viewe
 		{
 			return;
 		}
-		if (Vehicle.Orders.bLeave || (!Vehicle.Orders.bStay && (DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || Vehicle.Standing > Settings.StuckTime)))
+		if (Vehicle.Leaves() || (!Vehicle.TrafficOrders.bStay && (DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || Vehicle.Standing > Settings.StuckTime)))
 		{
 			Gone.Add(Vehicles.HandleOf(Slot));
 		}
@@ -1569,6 +1569,17 @@ bool FDreamCityVehicleSim::SetOrders(const FDreamCityAgentHandle& Vehicle, const
 	return true;
 }
 
+bool FDreamCityVehicleSim::SetTrafficOrders(const FDreamCityAgentHandle& Vehicle, const FDreamCityTrafficOrders& Orders)
+{
+	FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
+	if (!Found)
+	{
+		return false;
+	}
+	Found->TrafficOrders = Orders;
+	return true;
+}
+
 bool FDreamCityVehicleSim::SetExternal(const FDreamCityAgentHandle& Vehicle, const bool bExternal)
 {
 	FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
@@ -1709,7 +1720,7 @@ uint32 FDreamCityVehicleSim::Signature() const
 namespace DreamCityVehicleSimPrivate
 {
 	/** What a save of the traffic is: as the vehicles are written changes, so does this. */
-	constexpr int32 SavedVersion = 2;
+	constexpr int32 SavedVersion = 3;
 
 	void SerializePlace(FArchive& Ar, FDreamCityVehiclePlace& Place)
 	{
@@ -1724,7 +1735,9 @@ namespace DreamCityVehicleSimPrivate
 		Ar << Vehicle.Speed << Vehicle.Keenness << Vehicle.NextMovement << Vehicle.Standing << Vehicle.Number << Vehicle.bExternal << Vehicle.Command;
 		Ar << Vehicle.Offset << Vehicle.PreviousOffset << Vehicle.ChangeWidth << Vehicle.ChangeLeft << Vehicle.ChangedFrom << Vehicle.ChangeDelta << Vehicle.SinceChange;
 		FDreamCityVehicleOrders& Orders = Vehicle.Orders;
-		Ar << Orders.SpeedFactor << Orders.HeadwayFactor << Orders.Politeness << Orders.ChangeLanes << Orders.bHold << Orders.bLeave << Orders.bStay << Orders.bStopAtGoal;
+		Ar << Orders.SpeedFactor << Orders.HeadwayFactor << Orders.Politeness << Orders.ChangeLanes << Orders.bHold << Orders.bLeave;
+		FDreamCityTrafficOrders& Own = Vehicle.TrafficOrders;
+		Ar << Own.bStay << Own.bStopAtGoal << Own.bHold << Own.bLeave << Own.bKeepLane;
 		Ar << Vehicle.GoalTrack << Vehicle.GoalDistance << Vehicle.Route << Vehicle.bArrived << Vehicle.bStoppedAtLine << Vehicle.WaitingSince;
 	}
 }
