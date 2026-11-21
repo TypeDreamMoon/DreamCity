@@ -37,6 +37,7 @@ namespace DreamCity
 		SetData<int64>(Lots, Seed, static_cast<int64>(Lot.Seed));
 		SetData<int64>(Lots, BuildingId, Bits(Lot.Building));
 		SetData<FName>(Lots, LotAttributes::Grammar, Lot.Grammar);
+		SetData<int32>(Lots, LotAttributes::Address, Lot.Address);
 
 		// In name order, so the same lot always makes the same attribute list.
 		TArray<TPair<FName, double>> Values;
@@ -124,6 +125,7 @@ namespace DreamCity
 		Lot.Seed = static_cast<uint64>(GetData<int64>(*Lots, Seed));
 		Lot.Building = FromBits(GetData<int64>(*Lots, BuildingId), EDreamCityIdKind::Lot);
 		Lot.Grammar = GetData<FName>(*Lots, LotAttributes::Grammar);
+		Lot.Address = GetData<int32>(*Lots, LotAttributes::Address, INDEX_NONE);
 
 		TArray<FName> Names;
 		TArray<EPCGMetadataTypes> Types;

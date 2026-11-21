@@ -353,6 +353,8 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.Fields);
 		Fingerprint.Put(Lot.Use);
 		Fingerprint.Put(Lot.Story);
+		// Not its Address: a lot is numbered once its building's doors meet their streets, after it has grown, and no grammar
+		// reads it.
 		Fingerprint.Put(Grammar);
 		Fingerprint.Put(bOffline);
 		return Fingerprint.Finish();
@@ -2194,6 +2196,23 @@ namespace DreamCity::Project
 			Out.Layout.Connections = DreamCity::Connections::Connect(Out.Layout, City.Definition.Classes, Anchors, Out.Diagnostics);
 			// And how many open onto each side of each street, for the profiles to read.
 			Out.Layout.StreetDoors = DreamCity::Doors::Count(Out.Layout);
+		}
+		// The doors' addresses, now that each meets its street (City.md, Addresses).
+		{
+			TArray<DreamCity::Addresses::FCrowded> Crowded;
+			DreamCity::Addresses::Number(Out.Layout, &Crowded);
+			for (const DreamCity::Addresses::FCrowded& Each : Crowded)
+			{
+				const FDreamCityNamedStreet& Street = Out.Layout.NamedStreets[Each.Street];
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = DreamCity::DctCodes::NumbersCrowded;
+				Said.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Said.File = City.File;
+				Said.Message = FString::Printf(TEXT("%d doors on one side of street %s share the number %d: a Step narrower than %.0f m numbers them apart"),
+					Each.Doors, Street.Name.IsEmpty() ? *Street.Id.ToString() : *FString::Printf(TEXT("\"%s\" (%s)"), *Street.Name, *Street.Id.ToString()), Each.Number,
+					Street.Numbering.Step / 100.0);
+				Said.Ids.Add(Street.Id);
+			}
 		}
 		// The ground round the buildings where zoning dresses it (DreamCityYards.h): each lot's yards and ways out, with the yard
 		// grammar its district, a zone over it or its landmark names, and each block's land no lot holds, with its block's. A lot

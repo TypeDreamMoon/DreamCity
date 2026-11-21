@@ -208,6 +208,34 @@ namespace DreamCityPerturbationTests
 		return true;
 	}
 
+	/** Of the doors and doorless lots two layouts both have -- by their addresses' identities -- how many are given another street
+	 *  or number (City.md, Addresses); the first of them in OutWhy. */
+	int32 AddressesChanged(const FDreamCityLayout& A, const FDreamCityLayout& B, int32& OutBoth, FString& OutWhy)
+	{
+		TMap<FDreamCityId, const FDreamCityAddress*> Then;
+		for (const FDreamCityAddress& Address : B.Addresses)
+		{
+			Then.Add(Address.Id, &Address);
+		}
+		int32 Changed = 0;
+		OutBoth = 0;
+		for (const FDreamCityAddress& Was : A.Addresses)
+		{
+			const FDreamCityAddress* const* Now = Then.Find(Was.Id);
+			if (!Now)
+			{
+				continue;
+			}
+			++OutBoth;
+			const bool bSame = A.NamedStreets[Was.Street].Id == B.NamedStreets[(*Now)->Street].Id && Was.Number == (*Now)->Number && Was.Sub == (*Now)->Sub;
+			if (!bSame && Changed++ == 0)
+			{
+				OutWhy = FString::Printf(TEXT("%s numbered %d-%d, then %d-%d"), *Was.Id.ToString(), Was.Number, Was.Sub, (*Now)->Number, (*Now)->Sub);
+			}
+		}
+		return Changed;
+	}
+
 	FDreamCityLayoutInput Nudged(FDreamCityLayoutInput Input, FNudge Nudge)
 	{
 		for (FDreamCityRoad& Road : Input.Roads)
@@ -376,7 +404,10 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 	{
 		return Each.NameSource == EDreamCityStreetNameSource::Auto && Each.Name.Contains(TEXT(" Lane "));
 	}));
+	TestTrue(FString::Printf(TEXT("the island's doors are numbered (%d addresses)"), Built.Layout.Addresses.Num()), Built.Layout.Addresses.Num() > 100);
 	int32 Total = 0;
+	int32 Renumbered = 0;
+	int32 Numbered = 0;
 	for (int32 Way = 0; Way <= Ways; ++Way)
 	{
 		const bool bLastBit = Way == 0;
@@ -387,6 +418,20 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 		FString StreetsWhy;
 		const bool bSameStreets = SameStreets(Built.Layout, Again.Layout, StreetsWhy);
 		TestTrue(FString::Printf(TEXT("%s: every street keeps its identity and its parent edges (%s)"), *Name, *StreetsWhy), bSameStreets);
+		int32 Both = 0;
+		FString AddressWhy;
+		const int32 Otherwise = AddressesChanged(Built.Layout, Again.Layout, Both, AddressWhy);
+		AddInfo(FString::Printf(TEXT("%s: %d of the %d addresses both have numbered otherwise%s%s"), *Name, Otherwise, Both, Otherwise > 0 ? TEXT(": ") : TEXT(""), *AddressWhy));
+		if (bLastBit)
+		{
+			TestTrue(FString::Printf(TEXT("the last bit: every address kept, as it was (%d of %d, then %d)"), Both, Built.Layout.Addresses.Num(), Again.Layout.Addresses.Num()),
+				Otherwise == 0 && Both == Built.Layout.Addresses.Num() && Both == Again.Layout.Addresses.Num());
+		}
+		else
+		{
+			Renumbered += Otherwise;
+			Numbered += Both;
+		}
 		for (int32 Block = 0; Block < FMath::Min(Report.Blocks.Num(), 4); ++Block)
 		{
 			AddInfo(Report.Blocks[Block]);
@@ -408,6 +453,9 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 	// so that worse shows.
 	TestTrue(FString::Printf(TEXT("a tenth of a millimetre: few lots come or go (%.1f of %d on average)"), double(Total) / Ways, Built.Layout.Lots.Num()),
 		Total * 100 <= Built.Layout.Lots.Num() * 3 * Ways);
+	// And the addresses kept keep their numbers, but where a lot come or gone beside them moves one.
+	TestTrue(FString::Printf(TEXT("a tenth of a millimetre: the addresses kept keep their numbers (%.1f of %.0f renumbered on average)"), double(Renumbered) / Ways,
+		double(Numbered) / Ways), Renumbered * 100 <= Numbered * 1);
 	return true;
 }
 

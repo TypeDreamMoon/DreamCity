@@ -37,6 +37,7 @@ namespace DreamCityIdPrivate
 		{ EDreamCityIdKind::Rail, TEXT("rail") },
 		{ EDreamCityIdKind::Station, TEXT("station") },
 		{ EDreamCityIdKind::Street, TEXT("street") },
+		{ EDreamCityIdKind::Address, TEXT("address") },
 	};
 }
 

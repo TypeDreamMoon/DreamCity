@@ -113,4 +113,7 @@ namespace DreamCity::DctCodes
 	/** A format of a names table a city or a district names its streets from is for a class of road the city does not declare:
 	 *  it names no street (warning). */
 	inline const TCHAR* const NamesClassUnknown = TEXT("DCT4005");
+	/** Four doors or more on one side of a street share a number (City.md, Addresses): its numbering's Step may be too wide for
+	 *  the doors along it. Said once for each street, of its most crowded number (warning). */
+	inline const TCHAR* const NumbersCrowded = TEXT("DCT4006");
 }

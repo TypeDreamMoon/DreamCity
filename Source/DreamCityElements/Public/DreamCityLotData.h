@@ -32,6 +32,8 @@ namespace DreamCity::LotAttributes
 	inline const FName Seed = TEXT("DC/Seed");
 	inline const FName BuildingId = TEXT("DC/BuildingId");
 	inline const FName Grammar = TEXT("DC/Grammar");
+	/** Its address, an index into its city's (FDreamCityLot::Address): none where the polygon carries none. */
+	inline const FName Address = TEXT("DC/Address");
 	inline const TCHAR* const ValuePrefix = TEXT("DC/Lot/");
 
 	// The vertex domain: the edge starting at the vertex.

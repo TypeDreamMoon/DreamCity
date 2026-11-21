@@ -2,6 +2,7 @@
 
 #include "DreamCityStreetNames.h"
 
+#include "DreamCityAddresses.h"
 #include "DreamCityCity.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityDiagnostic.h"
@@ -15,55 +16,6 @@ namespace DreamCityStreetNamesPrivate
 {
 	/** A street a format names by the one it branches off meets it within this, cm. */
 	constexpr double Branches = 100.0;
-
-	FVector2D Flat(const FVector& Point)
-	{
-		return FVector2D(Point.X, Point.Y);
-	}
-
-	/** A street's line, from where it starts. */
-	TArray<FVector2D> LineOf(const FDreamCityNetwork& Network, const FDreamCityNamedStreet& Street)
-	{
-		TArray<FVector2D> Line;
-		for (int32 Index = 0; Index < Street.Parents.Num(); ++Index)
-		{
-			const TArray<FVector>& Points = Network.ParentEdges[Street.Parents[Index]].Points;
-			const int32 Count = Points.Num();
-			for (int32 Step = 0; Step < Count; ++Step)
-			{
-				const FVector2D Point = Flat(Points[Street.Forward[Index] ? Step : Count - 1 - Step]);
-				if (Line.IsEmpty() || !Line.Last().Equals(Point, 1.0))
-				{
-					Line.Add(Point);
-				}
-			}
-		}
-		return Line;
-	}
-
-	/** Where along Line the point nearest Point lies, from its start; how far off it; and the line's way there. */
-	void Along(const TArray<FVector2D>& Line, const FVector2D& Point, double& OutAlong, double& OutOff, FVector2D& OutWay)
-	{
-		OutAlong = 0.0;
-		OutOff = TNumericLimits<double>::Max();
-		OutWay = FVector2D(1.0, 0.0);
-		double Walked = 0.0;
-		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
-		{
-			const FVector2D A = Line[Index];
-			const FVector2D Segment = Line[Index + 1] - A;
-			const double Length = Segment.Size();
-			const double T = Length > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Segment) / (Length * Length), 0.0, 1.0) : 0.0;
-			const double Off = FVector2D::Distance(Point, A + Segment * T);
-			if (Off < OutOff)
-			{
-				OutOff = Off;
-				OutAlong = Walked + Length * T;
-				OutWay = Length > 0.0 ? Segment / Length : OutWay;
-			}
-			Walked += Length;
-		}
-	}
 
 	void Say(TArray<FDreamCityDiagnostic>& Into, const TCHAR* Code, const EDreamCityDiagnosticSeverity Severity, const FString& File, const FString& Message,
 		const FDreamCitySourcePosition& At, const FDreamCityId& Id = FDreamCityId())
@@ -221,6 +173,23 @@ namespace DreamCity::StreetNames
 			return Table && Table->bNames ? &Table->Names : nullptr;
 		};
 
+		// How each street's doors are numbered: as that table's Numbers say, else as the defaults do. A lane's number where it
+		// branches off a street is that street's.
+		for (FDreamCityNamedStreet& Street : Streets)
+		{
+			FName TableName;
+			const FDreamCityNameTable* Table = TableOf(Street, TableName);
+			Street.Numbering = FDreamCityNumbering();
+			if (Table)
+			{
+				Street.Numbering.Table = TableName;
+				Street.Numbering.Format = Table->NumberFormat;
+				Street.Numbering.Sub = Table->SubFormat;
+				Street.Numbering.bOddLeft = Table->bOddLeft;
+				Street.Numbering.Step = Table->Step;
+			}
+		}
+
 		// First the names the city writes: its streets block's, then a road drawn by hand's Title.
 		TSet<FString> Used;
 		for (FDreamCityNamedStreet& Street : Streets)
@@ -252,13 +221,13 @@ namespace DreamCity::StreetNames
 		TArray<FBox2D> Boxes;
 		for (const FDreamCityNamedStreet& Street : Streets)
 		{
-			Lines.Add(LineOf(Network, Street));
+			Lines.Add(DreamCity::Addresses::LineOf(Network, Street));
 			Boxes.Add(FBox2D(Lines.Last()).ExpandBy(Branches));
 		}
 
-		// Where a street branches off a named one, and its number there: the first of its ends that meets one within Branches, of
-		// the longest street met there.
-		const auto Branch = [&](const FDreamCityNamedStreet& Street, const FDreamCityNameTable& Table, FString& OutParent, int32& OutNumber)
+		// Where a street branches off a named one, and its number there, as the doors there are numbered: the first of its ends
+		// that meets one within Branches, of the longest street met there.
+		const auto Branch = [&](const FDreamCityNamedStreet& Street, FString& OutParent, int32& OutNumber)
 		{
 			const int32 Self = static_cast<int32>(&Street - Streets.GetData());
 			const TArray<FVector2D>& Line = Lines[Self];
@@ -280,22 +249,20 @@ namespace DreamCity::StreetNames
 					{
 						continue;
 					}
-					double At = 0.0;
-					double Off = 0.0;
-					FVector2D Way;
-					Along(Lines[Index], End, At, Off, Way);
-					if (Off <= Branches)
+					const DreamCity::Addresses::FStreetPlace At = DreamCity::Addresses::PlaceOn(Lines[Index], End);
+					if (At.Off <= Branches)
 					{
 						Best = &Other;
-						BestAlong = At;
-						BestWay = Way;
+						BestAlong = At.Along;
+						BestWay = At.Way;
 					}
 				}
 				if (Best)
 				{
+					// On the side of it the street runs off into: its end lies on it.
 					const bool bLeft = FVector2D::CrossProduct(BestWay, Into) > 0.0;
 					OutParent = Best->Name;
-					OutNumber = 2 * FMath::FloorToInt32(BestAlong / FMath::Max(Table.Step, 1.0)) + (bLeft == Table.bOddLeft ? 1 : 2);
+					OutNumber = DreamCity::Addresses::NumberAt(BestAlong, bLeft, Best->Numbering);
 					return true;
 				}
 			}
@@ -331,7 +298,7 @@ namespace DreamCity::StreetNames
 				}
 				FString Parent;
 				int32 Number = 0;
-				if (bBranch && !Branch(Street, *Table, Parent, Number))
+				if (bBranch && !Branch(Street, Parent, Number))
 				{
 					continue;
 				}

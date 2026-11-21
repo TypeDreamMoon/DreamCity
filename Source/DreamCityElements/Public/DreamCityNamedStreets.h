@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
+#include "DreamCityNamedStreets.generated.h"
 
 struct FDreamCityIdentityRecord;
 struct FDreamCityNetwork;
@@ -16,6 +17,7 @@ struct FDreamCityNetwork;
 // again, can give the streets laid there new ones. A name is a value: chaining reads the network and changes nothing of it.
 
 /** Where a street's name comes from (City.md, Streets and names). */
+UENUM()
 enum class EDreamCityStreetNameSource : uint8
 {
 	/** It has none. */
@@ -28,42 +30,92 @@ enum class EDreamCityStreetNameSource : uint8
 	Auto,
 };
 
+/** How the doors along a street are numbered (City.md, Addresses): as the names table of the district it fronts most along
+ *  says in its Numbers, else the city's, else as these say. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityNumbering
+{
+	GENERATED_BODY()
+
+	/** The names table it is from; none for the defaults. */
+	UPROPERTY()
+	FName Table;
+
+	/** How an address is written, with {street} and {n} in it; and a number shared, with {n} and {sub}. */
+	UPROPERTY()
+	FString Format = TEXT("{street}{n}");
+
+	UPROPERTY()
+	FString Sub = TEXT("{n}-{sub}");
+
+	/** The odd numbers are on its left, looking along it from where it starts; else on its right. */
+	UPROPERTY()
+	bool bOddLeft = true;
+
+	/** How far along it one pair of numbers runs, cm. */
+	UPROPERTY()
+	double Step = 1000.0;
+};
+
 /** A street: the parent edges one name runs along, in order. */
+USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityNamedStreet
 {
+	GENERATED_BODY()
+
 	/** H(Street, anchor). */
+	UPROPERTY()
 	FDreamCityId Id;
 
 	/** The parent edge it is known by: its road drawn by hand, else the smallest of its parent edges. */
+	UPROPERTY()
 	FDreamCityId Anchor;
 
+	UPROPERTY()
 	FName Class;
 
 	/** A road drawn by hand, alone. */
+	UPROPERTY()
 	bool bDrawn = false;
 
 	/** Its parent edges, as indices into the network's, in order from where it starts. */
+	UPROPERTY()
 	TArray<int32> Parents;
 
 	/** For each, whether the street runs along it the way it is drawn. */
+	UPROPERTY()
 	TArray<bool> Forward;
 
 	/** Where it starts: of its two ends, the one nearer the city's origin; a closed street at its anchor's start. */
+	UPROPERTY()
 	FVector2D Start = FVector2D::ZeroVector;
 
 	/** Along its parent edges, cm. */
+	UPROPERTY()
 	double Length = 0;
 
 	/** What it is called, as the city's own words write it; empty for none. Given once the city is compiled with its imports
 	 *  (DreamCity::StreetNames::Name), a value: no identity is made of it. */
+	UPROPERTY()
 	FString Name;
+
+	UPROPERTY()
 	EDreamCityStreetNameSource NameSource = EDreamCityStreetNameSource::None;
 
 	/** The names table it is named from, and the stem of it its name has (an index into the table's Stems), where a table named
 	 *  it; INDEX_NONE for a name with no stem. Seq tells it from the streets before it of the same name, 0 for none. */
+	UPROPERTY()
 	FName Table;
+
+	UPROPERTY()
 	int32 Stem = INDEX_NONE;
+
+	UPROPERTY()
 	int32 Seq = 0;
+
+	/** How its doors are numbered, given with its name: a value too. */
+	UPROPERTY()
+	FDreamCityNumbering Numbering;
 };
 
 namespace DreamCity::NamedStreets
