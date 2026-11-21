@@ -62,6 +62,12 @@ namespace DreamCityVehicleSimPrivate
 	constexpr double BrakeStillSpeed = 30.0;
 	constexpr double BrakeHeldFor = 0.4;
 
+	/** Turn signals: on from SignalAhead before the stop line of the lane it turns at the end of, or SignalSeconds at the
+	 *  speed it goes, whichever is further; off again SignalAfter into the lane after, cm and s. */
+	constexpr double SignalAhead = 3500.0;
+	constexpr double SignalSeconds = 3.0;
+	constexpr double SignalAfter = 300.0;
+
 	/** How much more often traffic goes on straight than it turns, and how rarely it turns back. */
 	double Tendency(const EDreamCityTurn Turn)
 	{
@@ -1122,7 +1128,42 @@ void FDreamCityVehicleSim::LightLamps(FDreamCityVehicle& Vehicle) const
 	}
 	else if (Slowing < BrakeOffSlowing && Vehicle.Speed > BrakeStillSpeed && Time - Vehicle.BrakeSince >= BrakeHeldFor)
 	{
-		Vehicle.Lamps &= ~uint16(Bit::Brake);
+		Vehicle.Lamps &= static_cast<uint16>(~Bit::Brake);
+	}
+
+	// Turn signals: for the way it turns at the junction ahead, as it comes up to it, through it, and a little into the lane
+	// after. A bend with no other way on shows none; turning back always does.
+	constexpr uint16 Signals = Bit::TurnLeft | Bit::TurnRight;
+	const FDreamCityTrack& On = Graph->GetTrack(Vehicle.Place.Track);
+	uint16 Turn = static_cast<uint16>(Vehicle.Lamps & Signals);
+	if (On.IsLane())
+	{
+		uint16 Ahead = 0;
+		if (Vehicle.NextMovement != INDEX_NONE)
+		{
+			const EDreamCityTurn Way = Graph->GetTrack(Vehicle.NextMovement).Turn;
+			const bool bChoice = Way == EDreamCityTurn::UTurn || Graph->NextOf(Vehicle.Place.Track).Num() > 1;
+			const double ToLine = (On.StopAt >= 0.0 ? On.StopAt : On.Length) - Vehicle.Place.Distance;
+			Ahead = bChoice && ToLine < FMath::Max(SignalAhead, SignalSeconds * Vehicle.Speed) ? DreamCity::Traffic::TurnSignalOf(Way, Settings.bKeepRight) : 0;
+		}
+		const bool bJustIn = Graph->GetTracks().IsValidIndex(Vehicle.Place.Behind) && !Graph->GetTrack(Vehicle.Place.Behind).IsLane() && Vehicle.Place.Distance < SignalAfter;
+		Turn = Ahead != 0 || !bJustIn ? Ahead : Turn;
+	}
+	Vehicle.Lamps = static_cast<uint16>((Vehicle.Lamps & ~Signals) | Turn);
+}
+
+uint16 DreamCity::Traffic::TurnSignalOf(const EDreamCityTurn Turn, const bool bKeepRight)
+{
+	switch (Turn)
+	{
+	case EDreamCityTurn::Left:
+		return VehicleFlags::TurnLeft;
+	case EDreamCityTurn::Right:
+		return VehicleFlags::TurnRight;
+	case EDreamCityTurn::UTurn:
+		return bKeepRight ? VehicleFlags::TurnLeft : VehicleFlags::TurnRight;
+	default:
+		return 0;
 	}
 }
 

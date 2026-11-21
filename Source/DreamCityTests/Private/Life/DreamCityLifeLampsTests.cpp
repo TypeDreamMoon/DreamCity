@@ -44,8 +44,8 @@ namespace DreamCityLifeLampsTests
 	}
 }
 
-using namespace DreamCityLifeLampsTests;
-
+namespace DreamCityLifeLampsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeLampsBrakeTest, "DreamCity.Life.Lamps.ABrakingVehicleShowsItsBrakeLights",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -127,6 +127,115 @@ bool FDreamCityLifeLampsBrakeTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("brake lights come on again and again (%d times)"), Touches), Touches > 20);
 	TestEqual(TEXT("and stay on 0.4 s at least each time"), Short, 0);
 	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeLampsTurnTest, "DreamCity.Life.Lamps.AVehicleSignalsTheWayItTurnsAtTheJunction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeLampsTurnTest::RunTest(const FString& Parameters)
+{
+	using DreamCity::Traffic::TurnSignalOf;
+	TestEqual(TEXT("left, the left signal"), int32(TurnSignalOf(EDreamCityTurn::Left, true)), int32(Bit::TurnLeft));
+	TestEqual(TEXT("right, the right"), int32(TurnSignalOf(EDreamCityTurn::Right, false)), int32(Bit::TurnRight));
+	TestEqual(TEXT("on straight, none"), int32(TurnSignalOf(EDreamCityTurn::Straight, true)), 0);
+	TestEqual(TEXT("turning back where traffic keeps right, the left"), int32(TurnSignalOf(EDreamCityTurn::UTurn, true)), int32(Bit::TurnLeft));
+	TestEqual(TEXT("and where it keeps left, the right"), int32(TurnSignalOf(EDreamCityTurn::UTurn, false)), int32(Bit::TurnRight));
+
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	FDreamCityTrafficSettings Rules = Settings();
+	// None moves over, so that what shows is the junction's alone.
+	Rules.bChangeLanes = false;
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Rules, 5);
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
+	Sim.Populate(Viewers);
+	constexpr uint16 Signals = Bit::TurnLeft | Bit::TurnRight;
+	int32 Left = 0;
+	int32 Right = 0;
+	int32 Wrong = 0;
+	int32 Straight = 0;
+	int32 StraightLit = 0;
+	int32 Far = 0;
+	int32 FarLit = 0;
+	int32 Through = 0;
+	int32 ThroughWrong = 0;
+	int32 After = 0;
+	int32 AfterWrong = 0;
+	int32 Past = 0;
+	int32 PastLit = 0;
+	for (int32 Round = 0; Round < 30 * 90; ++Round)
+	{
+		Sim.Step(Step, Viewers);
+		Sim.GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+		{
+			const uint16 Shown = Vehicle.Lamps & Signals;
+			const FDreamCityTrack& On = Graph.GetTrack(Vehicle.Place.Track);
+			if (!On.IsLane())
+			{
+				// Through the junction: the way it turns, where there was another way to go, and always as it turns back.
+				const bool bChoice = On.Turn == EDreamCityTurn::UTurn
+					|| (Graph.GetTracks().IsValidIndex(Vehicle.Place.Behind) && Graph.NextOf(Vehicle.Place.Behind).Num() > 1);
+				if (bChoice && On.Turn != EDreamCityTurn::Straight)
+				{
+					++Through;
+					ThroughWrong += Shown == TurnSignalOf(On.Turn, Rules.bKeepRight) ? 0 : 1;
+				}
+				return;
+			}
+			const double ToLine = (On.StopAt >= 0.0 ? On.StopAt : On.Length) - Vehicle.Place.Distance;
+			const double Reach = FMath::Max(3500.0, 3.0 * Vehicle.Speed);
+			const bool bAfterTurn = Graph.GetTracks().IsValidIndex(Vehicle.Place.Behind) && !Graph.GetTrack(Vehicle.Place.Behind).IsLane()
+				&& Graph.GetTrack(Vehicle.Place.Behind).Turn != EDreamCityTurn::Straight;
+			const EDreamCityTurn Next = Vehicle.NextMovement != INDEX_NONE ? Graph.GetTrack(Vehicle.NextMovement).Turn : EDreamCityTurn::Straight;
+			// A bend with no other way on shows nothing; a dead end's turning back, its only way on, still does.
+			const bool bChoice = Next == EDreamCityTurn::UTurn || Graph.NextOf(Vehicle.Place.Track).Num() > 1;
+			if (ToLine < Reach && bChoice && Next != EDreamCityTurn::Straight)
+			{
+				// Coming up to its turn: the way it turns.
+				Left += Next == EDreamCityTurn::Left ? 1 : 0;
+				Right += Next == EDreamCityTurn::Right ? 1 : 0;
+				Wrong += Shown == TurnSignalOf(Next, Rules.bKeepRight) ? 0 : 1;
+			}
+			else if (bAfterTurn && Vehicle.Place.Distance < 300.0 - 1.0)
+			{
+				// Just round a turn: still showing it.
+				++After;
+				AfterWrong += Shown == TurnSignalOf(Graph.GetTrack(Vehicle.Place.Behind).Turn, Rules.bKeepRight) || Shown == 0 ? 0 : 1;
+			}
+			else if (Vehicle.Place.Distance > 300.0 + 1.0)
+			{
+				// Further on: dark, going on straight or still far from its turn.
+				if (ToLine < Reach)
+				{
+					++Straight;
+					StraightLit += Shown != 0 ? 1 : 0;
+				}
+				else if (ToLine > Reach + 100.0)
+				{
+					++Far;
+					FarLit += Shown != 0 ? 1 : 0;
+				}
+				if (bAfterTurn)
+				{
+					++Past;
+					PastLit += Shown != 0 && (ToLine >= Reach || Next == EDreamCityTurn::Straight || !bChoice) ? 1 : 0;
+				}
+			}
+		});
+	}
+	TestTrue(FString::Printf(TEXT("vehicles come up to turns left (%d steps) and right (%d)"), Left, Right), Left > 100 && Right > 100);
+	TestEqual(TEXT("signalling the way they turn, from 35 m or 3 s before the line"), Wrong, 0);
+	TestTrue(FString::Printf(TEXT("they turn through junctions (%d steps)"), Through), Through > 50);
+	TestEqual(TEXT("signalling as they go round"), ThroughWrong, 0);
+	TestTrue(FString::Printf(TEXT("they come into a lane round a turn (%d steps)"), After), After > 0);
+	TestEqual(TEXT("and show no other way while a little into it"), AfterWrong, 0);
+	TestTrue(FString::Printf(TEXT("they come up to junctions going on straight (%d steps), and drive far from them (%d)"), Straight, Far), Straight > 100 && Far > 100);
+	TestEqual(TEXT("dark going on straight"), StraightLit, 0);
+	TestEqual(TEXT("and dark far from a turn"), FarLit, 0);
+	TestTrue(FString::Printf(TEXT("they drive on past 3 m into the lane after a turn (%d steps)"), Past), Past > 100);
+	TestEqual(TEXT("dark by then, unless the next turn is near"), PastLit, 0);
+	return true;
+}
 }
 
 #endif

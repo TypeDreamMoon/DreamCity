@@ -263,6 +263,13 @@ struct FDreamCityVehicle
 	double BrakeSince = 0.0;
 };
 
+namespace DreamCity::Traffic
+{
+	/** The turn signals a vehicle shows for a turn, as DreamCity::Traffic::VehicleFlags' bits: left or right; turning back,
+	 *  the side away from the kerb -- left where traffic keeps right; none going on straight. */
+	DREAMCITYTRAFFIC_API uint16 TurnSignalOf(EDreamCityTurn Turn, bool bKeepRight);
+}
+
 /** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
  *  stops behind it as behind a vehicle. */
 struct FDreamCityObstacle
