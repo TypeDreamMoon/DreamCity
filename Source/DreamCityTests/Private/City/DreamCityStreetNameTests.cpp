@@ -218,6 +218,61 @@ bool FDreamCityStreetNamesTableTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesTitledTest, "DreamCity.NamedStreets.Names.AStreetsNameIsOnItsPlatesAsATitleDrawnByHandIs",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesTitledTest::RunTest(const FString& Parameters)
+{
+	// Its name plates, its ways out and road.titled read the title of each of a street's parent edges: a named street's edges with
+	// no title of their own are titled with its name, so the plates of every named street say it.
+	const auto TitlesOf = [](const FDreamCityLayout& Layout, const FDreamCityNamedStreet& Street)
+	{
+		TSet<FString> Titles;
+		for (const int32 Parent : Street.Parents)
+		{
+			Titles.Add(Layout.Network.ParentEdges.IsValidIndex(Parent) ? Layout.Network.ParentEdges[Parent].Title : TEXT("(no edge)"));
+		}
+		return Titles;
+	};
+	const FNamed Named = Build(Titled(Files(TEXT("Names = Town;")), TEXT("High Street")));
+	if (!TestFalse(TEXT("the town compiles"), Named.City.HasErrors()))
+	{
+		return false;
+	}
+	int32 Streets = 0;
+	for (const FDreamCityNamedStreet& Street : Named.Built.Layout.NamedStreets)
+	{
+		++Streets;
+		const TSet<FString> Titles = TitlesOf(Named.Built.Layout, Street);
+		TestTrue(FString::Printf(TEXT("%s, named %s, has its name on each of its edges (%s)"), *Street.Id.ToString(), *Street.Name, *FString::Join(Titles.Array(), TEXT(", "))),
+			!Street.Name.IsEmpty() && Titles.Num() == 1 && Titles.Contains(Street.Name));
+	}
+	TestTrue(TEXT("a few streets"), Streets >= 3);
+	const FDreamCityNamedStreet* High = Drawn(Named.Built.Layout);
+	TestTrue(TEXT("the road titled by hand keeps its title"), High && TitlesOf(Named.Built.Layout, *High).Contains(TEXT("High Street")));
+
+	// With no table, only the road titled by hand is titled; and a class the table skips has no name, so no title.
+	const FNamed Plain = Build(Titled(DreamCityTests::SmallFiles(), TEXT("High Street")));
+	for (const FDreamCityNamedStreet& Street : Plain.Built.Layout.NamedStreets)
+	{
+		const TSet<FString> Titles = TitlesOf(Plain.Built.Layout, Street);
+		TestTrue(FString::Printf(TEXT("with no table, %s is titled only if titled by hand"), *Street.Id.ToString()),
+			Street.bDrawn ? Titles.Contains(TEXT("High Street")) : Titles.Num() == 1 && Titles.Contains(FString()));
+	}
+	DreamCityTests::FFileTable Quiet = Files(TEXT("Names = Quiet;"));
+	Quiet.Texts[TEXT("Lib/grammars/Names.dcg")] += TEXT("\nnames Quiet\n{\n    Stems = { \"Still\" };\n    Formats { Road = \"{stem} Road\"; }\n    Skip = { Road };\n}\n");
+	const FNamed Skipped = Build(Quiet);
+	if (TestFalse(TEXT("the town naming from a table that skips its roads compiles"), Skipped.City.HasErrors()))
+	{
+		for (const FDreamCityNamedStreet& Street : Skipped.Built.Layout.NamedStreets)
+		{
+			TestTrue(FString::Printf(TEXT("%s, of a class the table skips, is neither named nor titled"), *Street.Id.ToString()),
+				Street.Name.IsEmpty() && TitlesOf(Skipped.Built.Layout, Street).Array() == TArray<FString>{ FString() });
+		}
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesWrittenTest, "DreamCity.NamedStreets.Names.WhatTheCityWritesComesFirst",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

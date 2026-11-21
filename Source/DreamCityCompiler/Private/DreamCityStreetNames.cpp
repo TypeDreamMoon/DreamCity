@@ -205,7 +205,8 @@ namespace DreamCity::StreetNames
 				Street.Name = (*Pin)->Name;
 				Street.NameSource = EDreamCityStreetNameSource::Pinned;
 			}
-			else if (Street.bDrawn && Street.Parents.Num() == 1 && !Network.ParentEdges[Street.Parents[0]].Title.IsEmpty())
+			else if (Street.bDrawn && Street.Parents.Num() == 1 && !Network.ParentEdges[Street.Parents[0]].Title.IsEmpty()
+				&& !Network.ParentEdges[Street.Parents[0]].bTitleNamed)
 			{
 				Street.Name = Network.ParentEdges[Street.Parents[0]].Title;
 				Street.NameSource = EDreamCityStreetNameSource::Written;
@@ -364,6 +365,35 @@ namespace DreamCity::StreetNames
 			Say(OutDiagnostics, StemsRanOut, EDreamCityDiagnosticSeverity::Info, City.File,
 				FString::Printf(TEXT("names table %s ran out of stems: %d streets named from it are told apart by a number"), *Each.Key.ToString(), Each.Value),
 				Definition.NamesPosition);
+		}
+	}
+
+	void TitleParents(FDreamCityLayout& Layout)
+	{
+		// What an earlier naming wrote on goes first: the names are what they are now.
+		for (FDreamCityParentEdge& Edge : Layout.Network.ParentEdges)
+		{
+			if (Edge.bTitleNamed)
+			{
+				Edge.Title.Reset();
+				Edge.bTitleNamed = false;
+			}
+		}
+		for (const FDreamCityNamedStreet& Street : Layout.NamedStreets)
+		{
+			if (Street.Name.IsEmpty())
+			{
+				continue;
+			}
+			for (const int32 Parent : Street.Parents)
+			{
+				FDreamCityParentEdge* const Edge = Layout.Network.ParentEdges.IsValidIndex(Parent) ? &Layout.Network.ParentEdges[Parent] : nullptr;
+				if (Edge && (Edge->Title.IsEmpty() || Edge->bTitleNamed))
+				{
+					Edge->Title = Street.Name;
+					Edge->bTitleNamed = true;
+				}
+			}
 		}
 	}
 }

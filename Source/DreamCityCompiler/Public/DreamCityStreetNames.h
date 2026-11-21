@@ -21,6 +21,11 @@ namespace DreamCity::StreetNames
 	/** Names Layout's streets (FDreamCityNamedStreet::Name) as City says; what is wrong is said into OutDiagnostics. */
 	DREAMCITYCOMPILER_API void Name(const FDreamCityCompiledCity& City, FDreamCityLayout& Layout, TArray<FDreamCityDiagnostic>& OutDiagnostics);
 
+	/** Each parent edge of a named street with no title of its own titled with the street's name -- the city's own words, as the
+	 *  plates on the street are written -- so that its name plates, its ways out and road.titled say it as they do a title drawn
+	 *  by hand. A street with no name, and an edge titled by hand, are left as they are. */
+	DREAMCITYCOMPILER_API void TitleParents(FDreamCityLayout& Layout);
+
 	/** A format filled: {stem}, {parent} and {n} as given, {seq} the sequence number where it is more than 0 and nothing where
 	 *  it is 0; a sequence number a format has no {seq} for follows the name. */
 	DREAMCITYCOMPILER_API FString Fill(const FString& Format, const FString& Stem, const FString& Parent, int32 Number, int32 Seq);

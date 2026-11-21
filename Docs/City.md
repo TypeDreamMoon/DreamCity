@@ -1285,7 +1285,14 @@ A `Names` that names no table the imports hold, or a grammar, a profile or a tab
 warning); a street written twice is an error (`DCT4002`), as is one given both a name and a stem, or neither, and one given a
 stem its table does not have or a class whose format takes none (`DCT4004`), which is then named from its table as if it
 were given nothing (`DreamCity.NamedStreets.Names.WhatIsWrongOfTheStreetsBlockIsSaid`). The asset keeps its streets with
-their names (`UDreamCityData::Streets`, below); no sign writes one yet.
+their names (`UDreamCityData::Streets`, below).
+
+A named street's name is on its plates: each of its parent edges with no title of its own is titled with it once the streets
+are named (`DreamCity::StreetNames::TitleParents`), so its name plates, its ways out and `road.titled` say it as they say a
+`Title` drawn by hand (Grammar.md, Name plates and Direction signs) -- in the city's own words, as every plate is written,
+whatever language the game is played in. An edge titled by hand keeps its title; a street of a class its table skips, or one
+of a city that names no table, has no name and so no plate it would not have had
+(`DreamCity.NamedStreets.Names.AStreetsNameIsOnItsPlatesAsATitleDrawnByHandIs`).
 
 ### Addresses
 
