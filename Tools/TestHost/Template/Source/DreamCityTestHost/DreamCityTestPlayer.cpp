@@ -8,6 +8,7 @@
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
@@ -118,7 +119,18 @@ bool ADreamCityTestPlayer::Sit()
 	FTransform Point;
 	Interactor->LookForFocus();
 	FDreamCitySpotFocus Focus;
-	if (bSat || !Interactor->GetFocus(Focus) || !Interactor->Interact(Entry, Point))
+	if (bSat || !Interactor->GetFocus(Focus))
+	{
+		return false;
+	}
+	// A door's way through: the door opened, or shut, nobody sat.
+	if (Focus.Kind == DreamCity::Interaction::Use && Focus.Tags.Contains(TEXT("door")))
+	{
+		const bool bDid = Interactor->Interact(Entry, Point);
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s %s the door before them"), *GetName(), bDid ? TEXT("opens or shuts") : TEXT("is kept out by"));
+		return bDid;
+	}
+	if (!Interactor->Interact(Entry, Point))
 	{
 		return false;
 	}
@@ -180,7 +192,8 @@ bool UDreamCityTestSitDemo::ShouldCreateSubsystem(UObject* Outer) const
 	FString Places;
 	return Super::ShouldCreateSubsystem(Outer) && World && World->IsGameWorld()
 		&& (FParse::Param(FCommandLine::Get(), TEXT("DreamCityPoses")) || FParse::Value(FCommandLine::Get(), TEXT("DreamCitySitDemo="), Places)
-			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityKnock="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityKick="), Places));
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityKnock="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityKick="), Places)
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityOpenDoor="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Places));
 }
 
 TStatId UDreamCityTestSitDemo::GetStatId() const
@@ -210,6 +223,16 @@ void UDreamCityTestSitDemo::OnWorldBeginPlay(UWorld& InWorld)
 {
 	using namespace DreamCityTestPlayerPrivate;
 	Super::OnWorldBeginPlay(InWorld);
+	// The city's clock held at the hour -DreamCityHour= says: a shop's door locked at night.
+	float Hour = -1.0f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Hour) && Hour >= 0.0f)
+	{
+		if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&InWorld))
+		{
+			Agents->HoldHourOfDay(Hour);
+			UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: the city's clock held at %.1f"), Hour);
+		}
+	}
 	// The host's poses, for every crowd whose people have none of a kind of point.
 	if (USkeleton* Skeleton = LoadObject<USkeleton>(nullptr, DreamCityTestPoses::SkeletonPath))
 	{
@@ -313,7 +336,7 @@ void UDreamCityTestSitDemo::TendThrows()
 	{
 		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: as it throws, %s"), *Before->Report());
 	}
-	const auto Each = [](const TCHAR* Switch, TFunctionRef<void(const TArray<double>&)> Do)
+	const auto Each = [](const TCHAR* Switch, const int32 Least, TFunctionRef<void(const TArray<double>&)> Do)
 	{
 		FString Value;
 		if (!FParse::Value(FCommandLine::Get(), Switch, Value, /*bShouldStopOnSeparator*/ false))
@@ -331,14 +354,14 @@ void UDreamCityTestSitDemo::TendThrows()
 			{
 				Numbers.Add(FCString::Atod(*Word));
 			}
-			if (Numbers.Num() >= 6)
+			if (Numbers.Num() >= Least)
 			{
 				Do(Numbers);
 			}
 		}
 	};
 	// A box the size of a small car, thrown.
-	Each(TEXT("DreamCityKnock="), [this, World](const TArray<double>& Numbers)
+	Each(TEXT("DreamCityKnock="), 6, [this, World](const TArray<double>& Numbers)
 	{
 		AStaticMeshActor* Box = World->SpawnActor<AStaticMeshActor>(FVector(Numbers[0], Numbers[1], Numbers[2]), FVector(Numbers[3], Numbers[4], 0.0).Rotation());
 		if (!Box)
@@ -358,7 +381,7 @@ void UDreamCityTestSitDemo::TendThrows()
 	});
 	// The piece that reacts nearest there, within 3 m, kicked.
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
-	Each(TEXT("DreamCityKick="), [World, Interaction](const TArray<double>& Numbers)
+	Each(TEXT("DreamCityKick="), 6, [World, Interaction](const TArray<double>& Numbers)
 	{
 		const FVector At(Numbers[0], Numbers[1], Numbers[2]);
 		const UDreamCityData* City = nullptr;
@@ -381,6 +404,34 @@ void UDreamCityTestSitDemo::TendThrows()
 		const bool bKicked = Interaction && City && Interaction->Kick(*City, City->Interaction.Items.Pieces[Item], FVector(Numbers[3], Numbers[4], Numbers[5]));
 		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: kick near %s: %s"), *At.ToString(), !City ? TEXT("no piece that reacts there")
 			: *FString::Printf(TEXT("the piece at %s %s"), *FVector(City->Interaction.Items.Locations[Item]).ToString(), bKicked ? TEXT("goes") : TEXT("does not move")));
+	});
+	// The door nearest there, within 3 m, opened by the first player: from inside where the fourth number is 1, whatever its
+	// lock says where the fifth is.
+	Each(TEXT("DreamCityOpenDoor="), 3, [World, Interaction](const TArray<double>& Numbers)
+	{
+		const FVector At(Numbers[0], Numbers[1], Numbers[2]);
+		const UDreamCityData* City = nullptr;
+		int32 Item = INDEX_NONE;
+		for (TActorIterator<ADreamCityActor> It(World); It && Item == INDEX_NONE; ++It)
+		{
+			if (const UDreamCityData* Data = It->City.Get())
+			{
+				const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+				TArray<int32> Found;
+				DreamCity::Interaction::FindItems(Data->Interaction, At, 300.0, 300.0, 300.0,
+					[&Items](const int32 Each) { return (Items.Flags[Each] & DreamCity::Interaction::ItemFlags::Door) != 0; }, 1, Found);
+				if (!Found.IsEmpty())
+				{
+					City = Data;
+					Item = Found[0];
+				}
+			}
+		}
+		const EDreamCityDoorSide Side = Numbers.IsValidIndex(3) && Numbers[3] == 1.0 ? EDreamCityDoorSide::Inside : EDreamCityDoorSide::Outside;
+		const bool bForce = Numbers.IsValidIndex(4) && Numbers[4] == 1.0;
+		const bool bOpened = Interaction && City && Interaction->OpenDoor(*City, Item, FDreamCitySpotUser::OfPlayer(0), Side, bForce);
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: door near %s: %s"), *At.ToString(), !City ? TEXT("no door there")
+			: *FString::Printf(TEXT("the door at %s %s"), *FVector(City->Interaction.Items.Locations[Item]).ToString(), bOpened ? TEXT("opens") : TEXT("is kept shut")));
 	});
 }
 
