@@ -22,6 +22,11 @@ public:
 				{
 					return EDreamCitySpotLook::Free;
 				}
+				// A door's ways through as off while it lets nobody in particular through from outside.
+				if (Interaction->IsDoor(City, Item) && Interaction->IsDoorLocked(City, Item) != EDreamCityDoorAccess::Open)
+				{
+					return EDreamCitySpotLook::Off;
+				}
 				switch (Interaction->StateOf(FDreamCitySpotRef(Source, Item, Point)))
 				{
 				case EDreamCitySpotState::Reserved:

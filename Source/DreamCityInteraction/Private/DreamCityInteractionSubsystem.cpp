@@ -118,6 +118,7 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	}
 	INC_DWORD_STAT_BY(STAT_DreamCityPiecesChanged, Changed);
 	INC_DWORD_STAT_BY(STAT_DreamCityPiecesPromoted, Promoted.Num());
+	INC_DWORD_STAT_BY(STAT_DreamCityDoorsMoving, MovingDoors.Num());
 	DrawPieces();
 	// Cities gone, and what was held of them; reservations run out.
 	TArray<int32> Gone;

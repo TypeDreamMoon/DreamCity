@@ -60,6 +60,7 @@ DEFINE_STAT(STAT_DreamCityInteractionReady);
 DEFINE_STAT(STAT_DreamCityInteractionRestore);
 DEFINE_STAT(STAT_DreamCityPiecesChanged);
 DEFINE_STAT(STAT_DreamCityPiecesPromoted);
+DEFINE_STAT(STAT_DreamCityDoorsMoving);
 DEFINE_STAT(STAT_DreamCitySpotsHeld);
 DEFINE_STAT(STAT_DreamCityVehicles);
 DEFINE_STAT(STAT_DreamCityPeople);
