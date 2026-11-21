@@ -3,11 +3,13 @@
 // A crowd's people going to the city's seats hold them in the world's one table: two crowds and a player share it, nobody
 // taking what another has; one put off the seat they went to goes to another; and the same seed holds the same seats.
 
+#include "Animation/AnimSequenceBase.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "GameFramework/Actor.h"
@@ -191,6 +193,73 @@ bool FDreamCityInteractCrowdSameTest::RunTest(const FString& Parameters)
 	const TArray<FString> Again = Run(*Data, 3, 200);
 	TestTrue(FString::Printf(TEXT("seats held (%d)"), Once.Num()), Once.Num() > 0);
 	TestTrue(TEXT("the same seats, by the same people"), Once == Again);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdNearSitTest, "DreamCity.Interact.Crowd.NearThePlayersPeopleSitByTheirTypesPose",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractCrowdNearSitTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this));
+	UStaticMesh* Figure = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UAnimSequenceBase* Loop = LoadObject<UAnimSequenceBase>(nullptr, TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"));
+	if (!Data || !TestTrue(TEXT("a figure and a loop to sit by"), Figure && Loop))
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+	Crowd->City = Data.Get();
+	Crowd->MaxPeople = 40;
+	Crowd->TripShare = 1.0f;
+	Crowd->MinTripDistance = 0.0f;
+	Crowd->MinStay = 600.0f;
+	Crowd->MaxStay = 600.0f;
+	Crowd->ActorRadius = 20000.0f;
+	Crowd->Trips.Reset();
+	Crowd->Trips.AddDefaulted_GetRef().Goals.Add(TEXT("seat"), 1.0f);
+	// Two types alike but for how they sit: the first by a loop, the second by nothing.
+	FDreamCityPersonType& Sitter = Crowd->People.AddDefaulted_GetRef();
+	Sitter.Mesh = Figure;
+	FDreamCityPersonPose& Pose = Sitter.Poses.AddDefaulted_GetRef();
+	Pose.Kind = DreamCity::Interaction::Seat;
+	Pose.Loop = Loop;
+	FDreamCityPersonType& Stander = Crowd->People.AddDefaulted_GetRef();
+	Stander.Mesh = Figure;
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(10000.0, 7500.0, 170.0);
+	Viewer.Forward = FVector::ForwardVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+	Crowd->SetViewers({ Viewer });
+	Crowd->RegisterComponent();
+	bool bSatByLoop = false;
+	bool bStoodBy = false;
+	for (int32 Frame = 0; Frame < 1800 && !(bSatByLoop && bStoodBy); ++Frame)
+	{
+		World.Tick(0.1f);
+		Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		Crowd->GetSim()->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			const IDreamCityCrowdPerson* Actor = Cast<IDreamCityCrowdPerson>(Crowd->GetPersonActor(Slot));
+			if (!Actor || Person.AtSpot.Stage != EDreamCityAtSpot::There)
+			{
+				return;
+			}
+			const FVector Feet = Actor->GetCrowdFeet().GetLocation();
+			if (Person.Kind == 0)
+			{
+				bSatByLoop |= Feet.Equals(Person.AtSpot.Point.GetLocation(), 2.0);
+			}
+			else
+			{
+				bStoodBy |= FVector::Dist2D(Feet, Person.AtSpot.Way) < 2.0 && FMath::Abs(Feet.Z - Person.AtSpot.Way.Z) < 2.0;
+			}
+		});
+	}
+	TestTrue(TEXT("near the players, one with a pose for a seat sits on it, their feet at its point"), bSatByLoop);
+	TestTrue(TEXT("one with none stands by it, holding it"), bStoodBy);
 	return true;
 }
 

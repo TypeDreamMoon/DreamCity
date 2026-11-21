@@ -381,6 +381,7 @@ void UDreamCityCrowdComponent::Discard()
 	Places.Reset();
 	TripsByNumber.Reset();
 	Seated.Reset();
+	SaidNoPose.Reset();
 	ShelterSeats.Reset();
 	StandPoints.Reset();
 	NextToSend = 0;
@@ -1146,6 +1147,18 @@ void UDreamCityCrowdComponent::PlaceNear(const double Alpha)
 		if (Entry.State == ENearState::Walking)
 		{
 			const FDreamCityPerson& Person = Crowd[Slot];
+			const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
+			const FSeat* At = Stage == EDreamCityAtSpot::Settling || Stage == EDreamCityAtSpot::There || Stage == EDreamCityAtSpot::Rising ? Seated.Find(Person.Number) : nullptr;
+			const FDreamCityPersonPose* Pose = At ? PoseOf(Person.Kind, At->Kind) : nullptr;
+			UAnimSequenceBase* Play = !Pose ? nullptr : Stage == EDreamCityAtSpot::Settling && Pose->Enter ? Pose->Enter.Get()
+				: Stage == EDreamCityAtSpot::Rising && Pose->Leave ? Pose->Leave.Get() : Pose->Loop.Get();
+			AsCrowd->SetCrowdPose(Play, Play && Play == Pose->Loop.Get());
+			if (At && !Play)
+			{
+				// No way to be there: stood by it, where they step onto it, facing as it does.
+				AsCrowd->SetCrowdWalk(FTransform(Person.AtSpot.Point.GetRotation(), Person.AtSpot.Way), 0.0f, false);
+				continue;
+			}
 			AsCrowd->SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
 			continue;
 		}
@@ -1264,6 +1277,21 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 			Mesh->MarkRenderStateDirty();
 		}
 	}
+}
+
+const FDreamCityPersonPose* UDreamCityCrowdComponent::PoseOf(const int32 Kind, const FName SpotKind) const
+{
+	const int32 Type = KindTypes.IsValidIndex(Kind) ? KindTypes[Kind] : INDEX_NONE;
+	const FDreamCityPersonPose* Pose = Types.IsValidIndex(Type)
+		? Types[Type].Poses.FindByPredicate([SpotKind](const FDreamCityPersonPose& Each) { return Each.Kind == SpotKind && Each.Loop; }) : nullptr;
+	if (!Pose && !SaidNoPose.Contains(TPair<int32, FName>(Kind, SpotKind)))
+	{
+		SaidNoPose.Add(TPair<int32, FName>(Kind, SpotKind));
+		UE_LOG(LogDreamCityAgents, Display, TEXT("DCI1007: %s's people of %s have no pose for a %s near the players: they stand by it"), *GetPathName(),
+			Types.IsValidIndex(Type) ? (Types[Type].Name.IsNone() ? *FString::Printf(TEXT("type %d"), Type) : *Types[Type].Name.ToString()) : TEXT("the plain figure"),
+			*SpotKind.ToString());
+	}
+	return Pose;
 }
 
 FTransform UDreamCityCrowdComponent::PlaceholderPose(const int32 Kind, const uint8 Pose, const FTransform& At, const FDreamCityPerson& Person) const
@@ -2442,7 +2470,7 @@ bool UDreamCityCrowdComponent::SitAt(const FDreamCityAgentHandle& Handle, const 
 	{
 		return false;
 	}
-	Seated.Add(Person.Number, Spot);
+	Seated.Add(Person.Number, FSeat{ Spot, At.Kind });
 	return true;
 }
 
@@ -2458,7 +2486,7 @@ void UDreamCityCrowdComponent::TendSeated()
 	Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
 	{
 		const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
-		const FDreamCitySpotRef* At = Seated.Find(Person.Number);
+		const FSeat* At = Seated.Find(Person.Number);
 		if (Stage == EDreamCityAtSpot::None)
 		{
 			return;
@@ -2470,7 +2498,7 @@ void UDreamCityCrowdComponent::TendSeated()
 		}
 		// At a point no longer theirs: up.
 		const FHeldSpot* Held = Holding.Find(Person.Number);
-		if (!At || !Held || Held->Spot != *At || !StillHolds(Held->Place, int32(Person.Number)))
+		if (!At || !Held || Held->Spot != At->Spot || !StillHolds(Held->Place, int32(Person.Number)))
 		{
 			Rising.Add(Crowd.HandleOf(Slot));
 		}

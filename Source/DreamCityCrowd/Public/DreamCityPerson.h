@@ -152,6 +152,7 @@ public:
 	virtual void SetCrowdBody(USkeletalMesh* InBody, UPhysicsAsset* Physics, UAnimSequenceBase* Walk, UAnimSequenceBase* Idle) override;
 	virtual bool React(const FDreamCityReaction& Reaction) override;
 	virtual void SetCrowdAnimation(UAnimSequenceBase* Animation, bool bLoop) override;
+	virtual void SetCrowdPose(UAnimSequenceBase* Animation, bool bLoop) override;
 
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -213,4 +214,10 @@ private:
 	TObjectPtr<UAnimSequenceBase> Standing;
 
 	bool bStandingLoops = true;
+
+	/** How it is at a point someone uses, over what it plays standing; none walking. */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> Posed;
+
+	bool bPosedLoops = true;
 };

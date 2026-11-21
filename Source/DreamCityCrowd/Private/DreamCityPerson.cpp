@@ -161,7 +161,11 @@ void ADreamCityPerson::SetCrowdWalk(const FTransform& Feet, const float InSpeed,
 		FRotator(0.0, Feet.Rotator().Yaw, 0.0), false, nullptr, ETeleportType::None);
 	Speed = InSpeed;
 	State = bWaiting ? EDreamCityPersonState::Waiting : EDreamCityPersonState::Walking;
-	if (Speed > StandingSpeed && WalkAnimation)
+	if (Posed)
+	{
+		Play(Posed, bPosedLoops);
+	}
+	else if (Speed > StandingSpeed && WalkAnimation)
 	{
 		Play(WalkAnimation, true, Speed / FMath::Max(WalkAnimationSpeed, 1.0f));
 	}
@@ -179,6 +183,12 @@ void ADreamCityPerson::SetCrowdAnimation(UAnimSequenceBase* Animation, const boo
 {
 	Standing = Animation;
 	bStandingLoops = bLoop;
+}
+
+void ADreamCityPerson::SetCrowdPose(UAnimSequenceBase* Animation, const bool bLoop)
+{
+	Posed = Animation;
+	bPosedLoops = bLoop;
 }
 
 void ADreamCityPerson::ReactToHit(const EDreamCityHit Hit, const FVector& Velocity)

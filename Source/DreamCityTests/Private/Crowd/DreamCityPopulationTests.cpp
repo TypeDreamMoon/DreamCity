@@ -78,6 +78,23 @@ bool FDreamCityPopulationReadTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and says so"), Said.Num() == 1 && Said[0].Contains(TEXT("Variants")));
 	TestEqual(TEXT("nor does nothing"), DreamCity::ReadPopulation(nullptr, NAME_None).Num(), 0);
 
+	// How its people are at points: each kind with a loop, its animations loaded from where they are; one with none, none.
+	const FSoftObjectPath IdlePath(TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle"));
+	FDreamCityTestPopulationPose& Sit = Town->Poses.AddDefaulted_GetRef();
+	Sit.Kind = TEXT("seat");
+	Sit.Loop = TSoftObjectPtr<UAnimSequenceBase>(IdlePath);
+	Sit.Enter = TSoftObjectPtr<UAnimSequenceBase>(IdlePath);
+	FDreamCityTestPopulationPose& Nothing = Town->Poses.AddDefaulted_GetRef();
+	Nothing.Kind = TEXT("lie");
+	const TArray<FDreamCityPersonType> Posed = DreamCity::ReadPopulation(Town.Get(), NAME_None);
+	if (Posed.Num() == 2 && LoadObject<UAnimSequenceBase>(nullptr, *IdlePath.ToString()))
+	{
+		TestEqual(TEXT("a pose of the population's for each type, but one with no loop"), Posed[1].Poses.Num(), 1);
+		TestTrue(TEXT("sitting by the population's loop, and down by its own"), Posed[1].Poses.Num() == 1 && Posed[1].Poses[0].Kind == FName(TEXT("seat"))
+			&& Posed[1].Poses[0].Loop && Posed[1].Poses[0].Loop->GetPathName() == IdlePath.ToString() && Posed[1].Poses[0].Enter && !Posed[1].Poses[0].Leave);
+	}
+	Town->Poses.Reset();
+
 	// A crowd's types: its own people first, then its population's, on its platform.
 	const TStrongObjectPtr<UDreamCityCrowdComponent> Crowd(NewObject<UDreamCityCrowdComponent>(GetTransientPackage(), NAME_None, RF_Transient));
 	FDreamCityPersonType Own;

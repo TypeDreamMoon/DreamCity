@@ -91,6 +91,11 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
 	TObjectPtr<UAnimSequenceBase> IdleAnimation;
+
+	/** How they are at each kind of point someone uses, near the players: sat on a seat, leaning, lying, by an animation each.
+	 *  At a kind of point none is given for they stand by it, holding it all the same (DCI1007). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
+	TArray<FDreamCityPersonPose> Poses;
 };
 
 /** Where someone of the cast was, kept over a save: in a place (FDreamCityPlaces), or out walking at Location. */
@@ -671,8 +676,18 @@ private:
 	 *  and cast. */
 	void TendSeated();
 
-	/** Who is at which point, off the walkway, by Number. */
-	TMap<uint32, FDreamCitySpotRef> Seated;
+	/** Who is at which point, off the walkway, by Number: the point, and its kind. */
+	struct FSeat
+	{
+		FDreamCitySpotRef Spot;
+		FName Kind;
+	};
+	TMap<uint32, FSeat> Seated;
+
+	/** How someone of a kind is at a kind of point near the players, as their type says; null for none. And the kinds of point
+	 *  of the types that have none, said. */
+	const FDreamCityPersonPose* PoseOf(int32 Kind, FName SpotKind) const;
+	mutable TSet<TPair<int32, FName>> SaidNoPose;
 
 	/** How far from where they wait for a bus or tram someone looks for a seat under its shelter, or a place to stand, cm. */
 	static constexpr double StopSeatReach = 800.0;
