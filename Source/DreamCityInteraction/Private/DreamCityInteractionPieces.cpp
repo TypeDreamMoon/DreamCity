@@ -90,6 +90,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		{
 			OnAreaChanged.Broadcast(City, Before, After);
 		}
+		TellDoorChanged(City, Piece, Was, FDreamCityPieceState());
 		return;
 	}
 	FDreamCityPieceState Made = State;
@@ -134,6 +135,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		OnAreaChanged.Broadcast(City, Before, After);
 	}
+	TellDoorChanged(City, Piece, bWas ? Was : FDreamCityPieceState(), Kept);
 	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's.
 	if (Of.States.Num() > FDreamCityPieceStates::Capacity)
 	{

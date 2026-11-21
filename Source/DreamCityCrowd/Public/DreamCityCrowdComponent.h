@@ -9,6 +9,7 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
+#include "DreamCityDoorLocks.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRiders.h"
 #include "DreamCitySpotUser.h"
@@ -143,7 +144,8 @@ struct DREAMCITYCROWD_API FDreamCityCrowdSaved
  * how they take a hit, how they walk are its to say.
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Crowd"))
-class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityRiders, public IDreamCityAgentsSaved
+class DREAMCITYCROWD_API UDreamCityCrowdComponent : public USceneComponent, public IDreamCityBehaviourHost, public IDreamCityRiders, public IDreamCityAgentsSaved,
+	public IDreamCityResidents
 {
 	GENERATED_BODY()
 
@@ -386,6 +388,9 @@ public:
 	/** The resident someone is, by Number: the lot they live on, of the city's, and which of its residents; false for someone
 	 *  no lot is home to. */
 	bool GetResident(int32 Number, FDreamCityId& OutLot, int32& OutResident) const;
+
+	/** IDreamCityResidents: whether someone lives on Lot, as GetResident says -- what lets them through its home's door. */
+	virtual bool LivesIn(int32 Number, const FDreamCityId& Lot) const override;
 
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")

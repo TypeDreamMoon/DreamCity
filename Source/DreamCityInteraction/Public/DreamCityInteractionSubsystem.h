@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityDoorLocks.h"
 #include "DreamCityKit.h"
 #include "DreamCityOccupancy.h"
 #include "DreamCityPieceStates.h"
@@ -156,6 +157,42 @@ public:
 	/** Who may use what, from now on (IDreamCityInteractionPolicy); none puts back the points' own Users. */
 	void SetPolicy(TSharedPtr<IDreamCityInteractionPolicy> InPolicy);
 
+	/** Whether an item of City is a door (its template has a door block). */
+	bool IsDoor(const UDreamCityData& City, int32 Item) const;
+
+	/** A door of City asked about: its piece, the way out it opens and what that opens into, the hour now; who would go through
+	 *  and from where left as they are. False where the item is no door. */
+	bool QueryDoor(const UDreamCityData& City, int32 Item, FDreamCityDoorQuery& Out) const;
+
+	/**
+	 * Whether a door of City lets User through from Side now -- none for nobody in particular, as the navigation asks -- and
+	 * which layer said so (EDreamCityDoorLayer): what a game set for that door, then the interiors' rule, then the shops' rule,
+	 * then the interaction's own. Locked, and said (DCI1013), where the item is no door. Game thread.
+	 */
+	EDreamCityDoorAccess IsDoorLocked(const UDreamCityData& City, int32 Item, const FDreamCitySpotUser& User = FDreamCitySpotUser(),
+		EDreamCityDoorSide Side = EDreamCityDoorSide::Outside, EDreamCityDoorLayer* OutSaidBy = nullptr) const;
+
+	/** The rule of a layer between a game's and the interaction's own -- Interior or Shop -- from now on; none takes it away. Every
+	 *  city's doors told changed. */
+	void SetDoorRule(EDreamCityDoorLayer Layer, TSharedPtr<IDreamCityDoorRule> Rule);
+
+	/** What a door of City lets through, as a game says for it alone -- unset, as its rules say again -- kept with how it stands
+	 *  until Owner restores what it owns (RestoreOwned), or a new round begins. False, and said (DCI1013), for no door. */
+	bool SetDoorAccess(const UDreamCityData& City, int32 Item, TOptional<EDreamCityDoorAccess> Access, FName Owner = NAME_None);
+
+	/** What a layer's rule says changed: of every door of City -- of every city's, City null -- as a clock is set or a save taken
+	 *  back; or of the doors of those ways out alone (UDreamCityData::Connections), as shops open and close. Told on. */
+	void DoorRulesChanged(const UDreamCityData* City = nullptr);
+	void DoorRulesChanged(const UDreamCityData& City, TConstArrayView<int32> Connections);
+
+	/** Told as what a door of City lets through may have changed, or it opened or shut: its items; none for every door of City,
+	 *  City null for every city's. What the navigation marks doorways again by. */
+	TMulticastDelegate<void(const UDreamCityData* City, TConstArrayView<int32> Items)> OnDoorAccessChanged;
+
+	/** The interaction's own rule: a shop's door opens from outside from this hour of the city's clock until that. */
+	static constexpr double ShopOpens = 10.0;
+	static constexpr double ShopCloses = 22.0;
+
 	/** Now, on the clock a user's reservations run out by. */
 	double NowFor(const FDreamCitySpotUser& User) const;
 	static EDreamCitySpotClock ClockOf(const FDreamCitySpotUser& User);
@@ -292,6 +329,34 @@ private:
 
 	/** The Events of points that name no registered tag, said once each (DCI1012). */
 	TSet<FString> SaidEvents;
+
+	/** The rules of the Interior and Shop layers. */
+	TSharedPtr<IDreamCityDoorRule> DoorRules[2];
+
+	/** Each city's doors as they are first asked after: of each door's item, the point of the way out it opens -- of those its
+	 *  piece links, the nearest -- the way out, its lot and what it opens into; and the door of each way out. */
+	struct FDoorOf
+	{
+		FDreamCityId DoorPoint;
+		FDreamCityId Lot;
+		int32 Connection = INDEX_NONE;
+		EDreamCityDoorKind Kind = EDreamCityDoorKind::Other;
+	};
+	struct FCityDoors
+	{
+		int32 Revision = INDEX_NONE;
+		TMap<int32, FDoorOf> ByItem;
+		TMap<int32, int32> ItemOfConnection;
+	};
+	mutable TMap<TObjectKey<UDreamCityData>, FCityDoors> Doors;
+	const FCityDoors& DoorsOf(const UDreamCityData& City) const;
+
+	/** The interaction's own rule (EDreamCityDoorLayer::Default). */
+	EDreamCityDoorAccess DefaultDoorAccess(const FDreamCityDoorQuery& Query) const;
+
+	/** A door told changed (OnDoorAccessChanged) as its state goes from Was to Is: its lock set or let go, or it open where it
+	 *  was shut or shut where it was open. */
+	void TellDoorChanged(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& Was, const FDreamCityPieceState& Is);
 
 	/** What a found point is made from: a city's spot, or a component's. */
 	void FillFound(const FDreamCitySpotRef& Ref, const UDreamCityData* City, UDreamCitySpotComponent* Component, FDreamCitySpot&& Spot, const FVector& From,

@@ -1984,6 +1984,13 @@ bool UDreamCityCrowdComponent::GetResident(const int32 Number, FDreamCityId& Out
 	return true;
 }
 
+bool UDreamCityCrowdComponent::LivesIn(const int32 Number, const FDreamCityId& Lot) const
+{
+	FDreamCityId Home;
+	int32 Resident = INDEX_NONE;
+	return Lot.IsValid() && GetResident(Number, Home, Resident) && Home == Lot;
+}
+
 bool UDreamCityCrowdComponent::PutOut(FCastState& State, const FVector& Location)
 {
 	if (!Sim || !Places || !Characters || !Characters->Members.IsValidIndex(State.Member))
