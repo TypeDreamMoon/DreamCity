@@ -1726,8 +1726,13 @@ namespace DreamCityDataVersion
 		Interaction = 48,
 		/** Its streets, named and numbered, and its doors' addresses (UDreamCityData::Streets, Addresses; City.md, Addresses). */
 		Addresses = 49,
+		/** Its lots as they are cut now (Layout.md, Lots): a hairline given to a lot beside it, a scrap shared among the lots round
+		 *  it, the cuts between lots turned onto the corners they land beside and off landing sharp, a block of lanes keeping from
+		 *  a corner as its junction will be once merged; the gaps left between lots marked, dressed as gaps and walled by the
+		 *  buildings beside them. */
+		TownLots = 50,
 
-		Latest = Addresses,
+		Latest = TownLots,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1958,6 +1963,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Interaction, bUsed || !StreetPieces.IsEmpty(), TEXT("how its pieces are used: where they are sat on and used, what does what when hit, what is carried and opened") },
 		// Every city with a road has streets, and every lot an address.
 		{ Version::Addresses, !Network.ParentEdges.IsEmpty(), TEXT("its streets and its doors' addresses") },
+		// Every city with lots may have them cut otherwise now, and gaps between them.
+		{ Version::TownLots, !Lots.IsEmpty(), TEXT("its lots as they are cut now, and the gaps between them marked and walled") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

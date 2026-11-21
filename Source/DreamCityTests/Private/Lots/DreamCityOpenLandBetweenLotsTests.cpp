@@ -9,6 +9,7 @@
 // city may have no more of them than it has now: one more is a new gap, named where it lies. Those left are marked gaps, and
 // so are the gaps between houses that open onto their street: the lots beside each say so on their edges along it.
 
+#include "DreamCityData.h"
 #include "DreamCityFootprint.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLots.h"
@@ -223,6 +224,23 @@ bool FDreamCityGapsMarkedTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("gaps between houses open onto a street marked too (%d), none wider than 2 m (%s)"), OpenAtAnEnd, Said.IsEmpty() ? TEXT("so") : *FString::Join(Said, TEXT("; "))),
 		OpenAtAnEnd > 0 && Wrong == 0);
 	TestTrue(FString::Printf(TEXT("every lot's edge along a gap tagged so (%d of %d), and no other (%d tagged)"), Tagged, Edges, TaggedEdges), Edges > 0 && Tagged == Edges && TaggedEdges == Edges);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotsMadeBeforeTest, "DreamCity.Lots.ACityMadeBeforeItsLotsWereCutAsNowSaysItLacksThem",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLotsMadeBeforeTest::RunTest(const FString& Parameters)
+{
+	// Its lots cut otherwise before data version 50 (TownLots): a city with lots made before says it lacks them, so the editor
+	// says to bake it again; one made at 50, or with no lots, does not.
+	const TCHAR* const Lacking = TEXT("its lots as they are cut now, and the gaps between them marked and walled");
+	UDreamCityData* City = NewObject<UDreamCityData>();
+	TestFalse(TEXT("a city of no lots lacks nothing of them"), City->LackingSince(49).Contains(Lacking));
+	City->Lots.AddDefaulted();
+	TestTrue(TEXT("one with lots made at 49 lacks them"), City->LackingSince(49).Contains(Lacking));
+	TestFalse(TEXT("made at 50, it does not"), City->LackingSince(50).Contains(Lacking));
+	TestTrue(TEXT("this build makes 50 or later"), UDreamCityData::LatestVersion() >= 50);
 	return true;
 }
 
