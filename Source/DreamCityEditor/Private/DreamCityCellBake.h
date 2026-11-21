@@ -38,7 +38,7 @@ struct FDreamCityBakeResult
 
 	/** Hand edits found in the cells; when there are any and they are not to be discarded, nothing was baked. */
 	int32 HandEdits = 0;
-	/** The bodies of the lots' merged pieces in all the city's cells (City.md, A lot's collision). */
+	/** The bodies of the lots' merged pieces in all the city's cells (Runtime.md, A lot's collision). */
 	int32 LotBodies = 0;
 	/** Cells baked before their lots' pieces were merged, merged now (DCF1003, said once for the bake). */
 	int32 FirstMerged = 0;

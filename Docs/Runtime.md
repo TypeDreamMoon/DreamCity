@@ -89,6 +89,42 @@ identity (`UDreamCityData::MadePieces`), and the run-time component, growing the
 laying the piece, as the baked cells do (`FDreamCityBuildingTarget::MadeOf`). The Expand Building and City Street Pieces
 nodes, which give points, still give such a piece on its chord.
 
+## A lot's collision
+
+A city of a few thousand buildings lays close on a million pieces. Each with a body of its own, a cell streaming in stalls
+the game: the physics takes in every new body as it steps, on one thread, tens of milliseconds a cell, the game waiting on it.
+So the pieces of a lot that stand still give their meshes' simple shapes to bodies of the lot's own, a few for the lot where
+it had hundreds, and only what must stand alone keeps a body of its own -- how each piece collides as its slot says, or as
+where it stands says (`Kits.md`, How a piece collides).
+
+- **Each shape where its piece stands.** A merged piece's mesh gives its spheres, boxes and capsules, and a convex shape as its
+  box where it fills enough of it (`DreamCity::Collision::ShapesOf`), each moved to where the piece stands; stretched unevenly,
+  a sphere or capsule is the box round it. Nothing of them is cooked: a lot's body is spheres, boxes and capsules alone.
+- **Boxes made one.** Boxes of one plane, size and turn that meet edge to edge -- a wall's panels, along it and up it -- are one
+  box, which remembers each panel's part of it; a box wholly in another, a window's frame in its wall, is left out.
+- **Bodies a hit tells apart.** A lot's shapes of one physical material are a body, of no more than 255 shapes
+  (`MaxShapesPerBody`: a hit tells its shape by a byte, `FHitResult::ElementIndex`), more bodies for more, from the ground
+  up; a lot of more than eight bodies in a cell is said (`DCF1001`), most likely of too many materials.
+- **Baked with the cell.** A baked cell keeps a component a body (`UDreamCityLotCollisionComponent`, `ADreamCityCellActor::
+  LotCollision`), its body setup its own, nothing to cook; the instanced meshes of its merged pieces collide with nothing
+  and are drawn as before. A city grown at run time merges each cell as it is grown, before it is told drawn, and its bodies
+  go with it. A cell baked before lots were merged keeps a body a piece until it is baked again (`DCF1003`, said as it is).
+- **A hit is a piece.** A hit on a lot's body is the piece where it hit (`DreamCity::Collision::PieceOf`,
+  `UDreamCityLotCollisionComponent::PieceAt`): its shape's piece, or, on a box made of several, the one whose part holds the
+  point. The world's interaction resolves such a hit so (`Interaction.md`, Pieces changed). `Hit.Component` is the lot's body
+  and `Hit.Item` no instance; a trace that asks for complex collision meets the simple shapes; a piece that must be hit as its
+  mesh is says `Collision = Own`.
+- **A piece hidden.** A piece hidden, drawn with another mesh or moved has the shapes that are its alone put off with it, and
+  on again as it is put back (`DreamCity::Collision::SetPieceCollision`, what the interaction calls through
+  `DreamCity::Drawn::SetPieceCollision`). A panel in a box made of several cannot be: its wall stays. A piece the game hides
+  that must go with its collision says `Collision = Own` -- a shop's front glass a room changes.
+- **Moved by hand.** A cell played in the editor whose merged pieces were moved by hand since it was baked has their
+  collision where the bake left them until the edits are adopted and the city baked again (`DCF1002`).
+
+Pinned by `DreamCity.Collision.*`: what a kit says, how a group's pieces collide where it says nothing, the shapes a mesh gives,
+boxes made one and those left out, bodies of no more than 255, a hit found again as its piece, a piece put off and on in a world
+being played, a baked cell's bodies and a grown one's.
+
 ## In PCG
 
 | Data | As | Where |

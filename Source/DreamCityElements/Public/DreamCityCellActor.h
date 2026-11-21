@@ -167,7 +167,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<FDreamCityCellItem> Items;
 
-	/** The bodies of its lots' pieces that are merged (City.md, A lot's collision): a component a body, of no more shapes than
+	/** The bodies of its lots' pieces that are merged (Runtime.md, A lot's collision): a component a body, of no more shapes than
 	 *  a hit tells apart. None in a cell baked before they were merged, whose pieces have bodies of their own. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<TObjectPtr<UDreamCityLotCollisionComponent>> LotCollision;

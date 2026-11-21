@@ -1,6 +1,6 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A lot's merged collision in a world being played (City.md, A lot's collision): a hit on it tells its piece by the shape it
+// A lot's merged collision in a world being played (Runtime.md, A lot's collision): a hit on it tells its piece by the shape it
 // hit and where; a piece hidden alone in it is no longer there to hit, and there again as it is put back; one merged into a
 // box of several cannot be put off alone, and stays.
 

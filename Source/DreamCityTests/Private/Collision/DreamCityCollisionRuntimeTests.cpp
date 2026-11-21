@@ -1,6 +1,6 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A city grown at run time keeps its lots' collision as a baked one does (City.md, A lot's collision): each grown cell's still
+// A city grown at run time keeps its lots' collision as a baked one does (Runtime.md, A lot's collision): each grown cell's still
 // pieces merged into bodies of their lots', their instanced meshes colliding with nothing, what the streets place with bodies
 // of their own; and a cell's bodies gone with it.
 

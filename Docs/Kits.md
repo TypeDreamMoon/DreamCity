@@ -278,7 +278,7 @@ level's -- is never lit. The function and the masters are made from the same cod
 A city of a few thousand buildings lays close on a million pieces, and a body of their own each is more than the physics
 takes in as the city streams: a cell coming in stalls the game while every piece of it is added. So the pieces of a lot that
 stand still -- its walls, windows, balconies, shop fronts -- give their meshes' simple shapes to one body of the lot's, and
-only what must stand alone keeps a body of its own (`City.md`, A lot's collision). A slot says which its pieces are:
+only what must stand alone keeps a body of its own (`Runtime.md`, A lot's collision). A slot says which its pieces are:
 
 ```text
 Wall    { Mesh = "/Game/Kit/SM_Wall";    Collision = Merged; }

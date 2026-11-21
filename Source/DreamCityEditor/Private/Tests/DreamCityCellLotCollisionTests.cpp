@@ -1,6 +1,6 @@
 // Copyright DreamMoon. All Rights Reserved.
 
-// A baked cell's lots' collision (City.md, A lot's collision): the pieces of a lot that stand still merged into bodies of the
+// A baked cell's lots' collision (Runtime.md, A lot's collision): the pieces of a lot that stand still merged into bodies of the
 // lot's own, their instanced meshes colliding with nothing; what the streets place, and a piece whose slot says so, with
 // bodies of their own; each piece found again by a hit on its lot's body; and a cell baked again as it was left alone, or
 // for its pieces colliding otherwise now.

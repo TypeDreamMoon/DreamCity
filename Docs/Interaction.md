@@ -165,6 +165,12 @@ name, kept over a save): a shop's room hiding its window, say. A piece the city 
 of a bend or a cut -- is none to change (`DCI1011`). Each change is told as the box the piece stood in and the box it stands in
 now, either empty where it stood or stands nowhere (`OnAreaChanged`): what the navigation is made again round.
 
+A piece whose collision is merged into its lot's body (`Runtime.md`, A lot's collision) has the shapes that are its alone put
+off as it is hidden, changed or moved, and on again as it is put back -- said as whether its original is shown changes, and
+again as its cell is drawn again (`DreamCity::Drawn::SetPieceCollision`). A wall panel in a box made of several cannot be put
+off alone and is there still to hit: a piece hidden that must not be says `Collision = Own` in its slot. A hit on a lot's body
+is resolved to the piece where it hit, which never moves (`ResolveHit`).
+
 The pieces that move -- that react, are carried or are doors -- are drawn apart from the rest, in instanced meshes of their
 own: movable, no part of the navigation, and told what hits them. Nothing of the asset changes; a cell baked before they were
 drawn apart keeps them with the rest until it is baked again, hidden and moved all the same, but in the navigation still.
