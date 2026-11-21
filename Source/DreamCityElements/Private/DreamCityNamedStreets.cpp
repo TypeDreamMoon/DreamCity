@@ -72,7 +72,7 @@ namespace DreamCityNamedStreetsPrivate
 
 namespace DreamCity::NamedStreets
 {
-	TArray<FDreamCityNamedStreet> Chain(const FDreamCityNetwork& Network, const bool bRecordRecipes, TArray<FDreamCityIdentityRecord>* Records)
+	TArray<FDreamCityNamedStreet> Chain(const FDreamCityNetwork& Network, const bool bRecordRecipes, TArray<FDreamCityIdentityRecord>* Records, const FVector2D& From)
 	{
 		using namespace DreamCityNamedStreetsPrivate;
 
@@ -213,7 +213,7 @@ namespace DreamCity::NamedStreets
 			Street.Parents.Add(Parent);
 			const FVector2D First = Flat(Edge.Points[0]);
 			const FVector2D Last = Flat(Edge.Points.Last());
-			const bool bForward = Edge.bClosed || First.SizeSquared() <= Last.SizeSquared();
+			const bool bForward = Edge.bClosed || FVector2D::DistSquared(First, From) <= FVector2D::DistSquared(Last, From);
 			Street.Forward.Add(bForward);
 			Street.Start = bForward ? First : Last;
 			Finish(Street);
@@ -272,12 +272,13 @@ namespace DreamCity::NamedStreets
 						Street.Anchor = Network.ParentEdges[Each].Id;
 					}
 				}
-				// It starts at the end nearer the city's origin: walked the other way where its far end is nearer.
+				// It starts at the end nearer the city's origin, or where it numbers its streets from: walked the other way where its
+				// far end is nearer.
 				const FDreamCityParentEdge& FirstEdge = Network.ParentEdges[Street.Parents[0]];
 				const FDreamCityParentEdge& LastEdge = Network.ParentEdges[Street.Parents.Last()];
 				const FVector2D Begin = Flat(Street.Forward[0] ? FirstEdge.Points[0] : FirstEdge.Points.Last());
 				const FVector2D End = Flat(Street.Forward.Last() ? LastEdge.Points.Last() : LastEdge.Points[0]);
-				if (!bLoops && End.SizeSquared() < Begin.SizeSquared())
+				if (!bLoops && FVector2D::DistSquared(End, From) < FVector2D::DistSquared(Begin, From))
 				{
 					Algo::Reverse(Street.Parents);
 					Algo::Reverse(Street.Forward);

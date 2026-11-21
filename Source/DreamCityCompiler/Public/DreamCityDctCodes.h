@@ -116,4 +116,6 @@ namespace DreamCity::DctCodes
 	/** Four doors or more on one side of a street share a number (City.md, Addresses): its numbering's Step may be too wide for
 	 *  the doors along it. Said once for each street, of its most crowded number (warning). */
 	inline const TCHAR* const NumbersCrowded = TEXT("DCT4006");
+	/** AddressFrom given as anything but a point of two lengths, or in a district: the city's alone (City.md, Addresses). */
+	inline const TCHAR* const AddressFromWrong = TEXT("DCT4007");
 }

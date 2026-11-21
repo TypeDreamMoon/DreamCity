@@ -960,6 +960,23 @@ namespace DreamCity::Dct
 								City->NamesPosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("AddressFrom"))
+						{
+							// Where its streets are numbered from: each starts at its end nearer it.
+							const int32 Value = Statement.bSet ? INDEX_NONE : Statement.Value;
+							const FAstExpr* Tuple = Tree.Exprs.IsValidIndex(Value) ? &ExprAt(Value) : nullptr;
+							double X = 0;
+							double Y = 0;
+							if (!Tuple || Tuple->Kind != EAstExpr::Tuple || Tuple->Children.Num() != 2)
+							{
+								Error(Codes::AddressFromWrong, Statement.ValuePos, TEXT("AddressFrom is a point of two lengths, where the city's streets are numbered from, as in AddressFrom = (120m, -40m)"));
+							}
+							else if (ReadFixed(Tuple->Children[0], EDim::Length, TEXT("AddressFrom"), X) && ReadFixed(Tuple->Children[1], EDim::Length, TEXT("AddressFrom"), Y))
+							{
+								City->bAddressFrom = true;
+								City->AddressFrom = FVector2D(X, Y);
+							}
+						}
 						else if (Statement.Name == TEXT("Brands"))
 						{
 							// The brands table its shops are of.
@@ -1062,7 +1079,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Names, Preset, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Names, AddressFrom, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 
@@ -5344,6 +5361,10 @@ namespace DreamCity::Dct
 								Rules.Weight = Weight;
 							}
 						}
+					}
+					else if (Name == TEXT("AddressFrom"))
+					{
+						Error(Codes::AddressFromWrong, Statement.NamePos, FString::Printf(TEXT("AddressFrom is the city's alone: a %s's streets are numbered from where the city's are"), *Block.Keyword));
 					}
 					else
 					{

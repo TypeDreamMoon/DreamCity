@@ -86,7 +86,8 @@ struct DREAMCITYELEMENTS_API FDreamCityNamedStreet
 	UPROPERTY()
 	TArray<bool> Forward;
 
-	/** Where it starts: of its two ends, the one nearer the city's origin; a closed street at its anchor's start. */
+	/** Where it starts: of its two ends, the one nearer the city's origin -- or its AddressFrom -- a closed street at its
+	 *  anchor's start. */
 	UPROPERTY()
 	FVector2D Start = FVector2D::ZeroVector;
 
@@ -123,10 +124,10 @@ namespace DreamCity::NamedStreets
 	/** A fill's road runs on into another where it turns no more than this, degrees. */
 	constexpr double MaxTurn = 30.0;
 
-	/** The network's streets, sorted by identity; with Records, their identities' records appended, recipes where
-	 *  bRecordRecipes. */
+	/** The network's streets, sorted by identity, each starting at its end nearer From -- a closed one at its anchor's start
+	 *  -- which changes no identity; with Records, their identities' records appended, recipes where bRecordRecipes. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityNamedStreet> Chain(const FDreamCityNetwork& Network, bool bRecordRecipes = false,
-		TArray<FDreamCityIdentityRecord>* Records = nullptr);
+		TArray<FDreamCityIdentityRecord>* Records = nullptr, const FVector2D& From = FVector2D::ZeroVector);
 
 	/** The street a parent edge (an index into the network's) belongs to, an index into Streets; INDEX_NONE for none. */
 	DREAMCITYELEMENTS_API int32 StreetOf(TConstArrayView<FDreamCityNamedStreet> Streets, int32 ParentEdge);

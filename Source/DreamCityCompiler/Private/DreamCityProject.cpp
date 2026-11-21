@@ -1972,6 +1972,11 @@ namespace DreamCity::Project
 				Settle && Settle->bSettle ? &Settle->Settle : nullptr);
 		}
 
+		// Where the city numbers its streets from, chained from there: the same streets, each starting at its end nearer it.
+		if (City.Definition.bAddressFrom)
+		{
+			Out.Layout.NamedStreets = DreamCity::NamedStreets::Chain(Out.Layout.Network, false, nullptr, City.Definition.AddressFrom);
+		}
 		// The streets' names, once the lots say which district each street fronts (City.md, Streets and names).
 		DreamCity::StreetNames::Name(City, Out.Layout, Out.Diagnostics);
 

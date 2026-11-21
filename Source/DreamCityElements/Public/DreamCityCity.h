@@ -710,6 +710,11 @@ struct FDreamCityDefinition
 	/** The names its streets block gives streets, by their identities (City.md, Streets and names). */
 	TArray<FDreamCityStreetPin> StreetPins;
 
+	/** Where its streets are numbered from (AddressFrom; City.md, Addresses): each starts at its end nearer this point, and its
+	 *  doors are numbered from there. Not given, from the end nearer the origin. */
+	bool bAddressFrom = false;
+	FVector2D AddressFrom = FVector2D::ZeroVector;
+
 	/** The adverts tables the pictures on its faces marked point("ad") are of (Adverts; City.md, Adverts): tables its imports
 	 *  hold, in the order it names them; none for no pictures. */
 	TArray<FName> Adverts;
