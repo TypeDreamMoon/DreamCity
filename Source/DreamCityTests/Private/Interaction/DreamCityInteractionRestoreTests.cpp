@@ -135,8 +135,15 @@ bool FDreamCityInteractRoundTest::RunTest(const FString& Parameters)
 	}
 	Town.Interaction->SetPieceState(*Data, Town.BenchPiece, Town.Knocked(*Data, 600.0));
 	Town.Interaction->HidePiece(*Data, Town.Post, TEXT("Room.1"));
+	// A game's switch on another piece, nothing else of it changed: kept until a new round.
+	const FDreamCityId Switch = Data->Interaction.Items.Pieces[Town.Bench == 0 ? 1 : 0];
+	TestTrue(TEXT("a game's flag set"), Town.Interaction->SetPieceFlags(*Data, Switch, 0x3u) && Town.Interaction->GetPieceFlags(*Data, Switch) == 0x3u);
+	const FDreamCityPieceState* Flagged = Town.Interaction->PieceStateOf(*Data, Switch);
+	TestTrue(TEXT("kept until a new round, drawn as it was"), Flagged && Flagged->Restore == EDreamCityPieceRestore::Round && !Flagged->HidesOriginal());
+	TestTrue(TEXT("one of them cleared, the other kept"), Town.Interaction->SetPieceFlags(*Data, Switch, 0u, 0x1u) && Town.Interaction->GetPieceFlags(*Data, Switch) == 0x2u);
 	Town.Agents->ResetRound();
 	TestTrue(TEXT("every piece put back, its owner's too"), !Town.Interaction->PieceStateOf(*Data, Town.BenchPiece) && !Town.Interaction->PieceStateOf(*Data, Town.Post));
+	TestEqual(TEXT("a game's flags too"), Town.Interaction->GetPieceFlags(*Data, Switch), 0u);
 	return true;
 }
 
@@ -158,6 +165,7 @@ bool FDreamCityInteractPiecesSaveTest::RunTest(const FString& Parameters)
 	const FDreamCityPieceState Fallen = Town.Knocked(*Data, 600.0);
 	Town.Interaction->SetPieceState(*Data, Town.BenchPiece, Fallen);
 	Town.Interaction->HidePiece(*Data, Town.Post, TEXT("Room.1"));
+	Town.Interaction->SetPieceFlags(*Data, Town.Post, 0x5u);
 	const FDreamCityAgentsState Kept = Town.Agents->CaptureState();
 
 	// Later, otherwise: the bench put back, the post too. Taken back: as they were.
@@ -170,6 +178,7 @@ bool FDreamCityInteractPiecesSaveTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the bench where it lay, fallen"), Bench && Bench->Where == EDreamCityPieceWhere::Moved && Bench->Transform.Equals(Fallen.Transform, 0.1)
 		&& (Bench->Off & DreamCity::Interaction::PieceOff::Knocked));
 	TestTrue(TEXT("the post hidden, its owner's"), Post && Post->Where == EDreamCityPieceWhere::Hidden && Post->Owner == TEXT("Room.1"));
+	TestTrue(TEXT("a game's flags of it kept"), Post && Post->Flags == 0x5u);
 	TestEqual(TEXT("the bench drawn where it lay"), Town.Interaction->NumMovedDrawn(), 1);
 
 	// Written and read by a game's own: the same.
@@ -180,6 +189,7 @@ bool FDreamCityInteractPiecesSaveTest::RunTest(const FString& Parameters)
 	FMemoryReader Reader(Bytes);
 	TestTrue(TEXT("read"), Town.Keeper->LoadState(Reader));
 	TestTrue(TEXT("as written"), Town.Interaction->PieceStateOf(*Data, Town.BenchPiece) && Town.Interaction->PieceStateOf(*Data, Town.Post));
+	TestEqual(TEXT("a game's flags as written"), Town.Interaction->GetPieceFlags(*Data, Town.Post), 0x5u);
 
 	// What changed since a change: the one changed after it.
 	TArray<TPair<FDreamCityId, FDreamCityPieceState>> Changed;
@@ -226,6 +236,8 @@ bool FDreamCityInteractAreaTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("put back: told again"), Told.Num() == 2 && Told[1].Value.ExpandBy(1.0).IsInsideOrOn(Baked));
 	Town.Interaction->HidePiece(*Data, Town.Post, TEXT("Room.1"));
 	TestTrue(TEXT("hidden: stands nowhere now"), Told.Num() == 3 && Told[2].Key.IsValid && !Told[2].Value.IsValid);
+	Town.Interaction->SetPieceFlags(*Data, Town.BenchPiece, 0x1u);
+	TestEqual(TEXT("a game's flag set: where it stands is the same, not told"), Told.Num(), 3);
 	return true;
 }
 

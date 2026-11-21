@@ -205,6 +205,14 @@ public:
 	bool HidePiece(const UDreamCityData& City, const FDreamCityId& Piece, FName Owner);
 	bool ReskinPiece(const UDreamCityData& City, const FDreamCityId& Piece, UStaticMesh* Mesh, TConstArrayView<UMaterialInterface*> Materials, FName Owner);
 
+	/**
+	 * A game's own flags of a piece of City -- a switch on or off, a machine sold out -- those of Mask set as Flags says, the rest
+	 * kept: kept with how the piece stands and saved with it, put back as a new round begins where nothing else of it says
+	 * otherwise. They mean nothing to the city. False for an invalid identity.
+	 */
+	bool SetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece, uint32 Flags, uint32 Mask = ~0u);
+	uint32 GetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece) const;
+
 	/** Puts a piece of City back as it was baked, however it was changed; false where it stood so already. */
 	bool RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece);
 

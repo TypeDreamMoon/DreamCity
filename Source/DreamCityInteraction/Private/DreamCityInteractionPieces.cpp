@@ -67,7 +67,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	// A piece of a lot's merged collision there to hit as long as its original is shown: told only as that changes, whoever
 	// changes it -- one of two who hid it putting it back leaves it hidden still.
 	const bool bWasHidden = bWas && Was.HidesOriginal();
-	if (!State.HidesOriginal() && State.Off == 0)
+	if (State.IsAsBaked())
 	{
 		// As it was baked: its state let go of, the original shown again.
 		if (!bWas)
@@ -86,7 +86,10 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		{
 			TellBlockers();
 		}
-		OnAreaChanged.Broadcast(City, Before, BoxOf(City, Piece, nullptr));
+		if (const FBox After = BoxOf(City, Piece, nullptr); After != Before)
+		{
+			OnAreaChanged.Broadcast(City, Before, After);
+		}
 		return;
 	}
 	FDreamCityPieceState Made = State;
@@ -126,7 +129,11 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		DreamCity::Drawn::SetPieceCollision(City, Piece, !Kept.HidesOriginal());
 	}
-	OnAreaChanged.Broadcast(City, Before, BoxOf(City, Piece, &Kept));
+	// Where it stands told only as that changes: not for a game's flags, nor a door's lock.
+	if (const FBox After = BoxOf(City, Piece, &Kept); After != Before)
+	{
+		OnAreaChanged.Broadcast(City, Before, After);
+	}
 	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's.
 	if (Of.States.Num() > FDreamCityPieceStates::Capacity)
 	{
@@ -409,6 +416,38 @@ bool UDreamCityInteractionSubsystem::ReskinPiece(const UDreamCityData& City, con
 	State.Owner = Owner;
 	SetPieceState(City, Piece, State);
 	return true;
+}
+
+bool UDreamCityInteractionSubsystem::SetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece, const uint32 Flags, const uint32 Mask)
+{
+	if (!Piece.IsValid())
+	{
+		return false;
+	}
+	FDreamCityPieceState State;
+	const FDreamCityPieceState* Was = PieceStateOf(City, Piece);
+	if (Was)
+	{
+		State = *Was;
+	}
+	State.Flags = (State.Flags & ~Mask) | (Flags & Mask);
+	if (State.Flags == (Was ? Was->Flags : 0u))
+	{
+		return true;
+	}
+	// A game's switch kept until a new round, where nothing else of the piece says when it goes back.
+	if (!Was || Was->IsAsBaked())
+	{
+		State.Restore = EDreamCityPieceRestore::Round;
+	}
+	SetPieceState(City, Piece, State);
+	return true;
+}
+
+uint32 UDreamCityInteractionSubsystem::GetPieceFlags(const UDreamCityData& City, const FDreamCityId& Piece) const
+{
+	const FDreamCityPieceState* State = PieceStateOf(City, Piece);
+	return State ? State->Flags : 0u;
 }
 
 bool UDreamCityInteractionSubsystem::RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece)

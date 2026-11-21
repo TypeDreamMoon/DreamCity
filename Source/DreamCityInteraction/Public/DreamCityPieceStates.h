@@ -100,6 +100,20 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 	UPROPERTY(SaveGame)
 	FName Owner;
 
+	/** A door's: how far it stands open, a part of the way its door block says -- above 0 swung out of its face or slid, below
+	 *  0 swung into it -- drawn at Transform; 0, shut. */
+	UPROPERTY(SaveGame)
+	float DoorOpen = 0.0f;
+
+	/** A door's lock as a game set it for that door alone (UDreamCityInteractionSubsystem::SetDoorAccess): 0 for none, else one
+	 *  more than its EDreamCityDoorAccess. */
+	UPROPERTY(SaveGame)
+	uint8 DoorAccess = 0;
+
+	/** A game's own flags of the piece -- a switch on or off -- kept and saved with it, meaning nothing to the city. */
+	UPROPERTY(SaveGame)
+	uint32 Flags = 0;
+
 	/** On the world's clock: when it last changed, and when it was last seen -- by any player -- so far as the interaction
 	 *  looked. */
 	double ChangedAt = 0.0;
@@ -119,6 +133,13 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 	bool HidesOriginal() const
 	{
 		return Where != EDreamCityPieceWhere::There || bReplaced;
+	}
+
+	/** Whether it says nothing other than as the piece was baked: shown where it was, nothing of it off, no game's flags, no
+	 *  door's lock or opening of its own -- a state let go of. */
+	bool IsAsBaked() const
+	{
+		return !HidesOriginal() && Off == 0 && Flags == 0 && DoorAccess == 0 && DoorOpen == 0.0f;
 	}
 };
 
