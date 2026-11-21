@@ -1,8 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // How a city's pieces are used, seen and counted (Runtime.md, What the asset keeps): DreamCity.Interact.Debug draws the points
-// near the view of every city in every world, each frame, in muted colours; DreamCity.Interact.Report says, of each city in the
-// world, how many of its pieces are used and how, and how many stand to a cell.
+// near the view of every city in every world, each frame, in muted colours -- a point someone holds coloured by how they hold
+// it; DreamCity.Interact.Report says, of each city in the world, how many of its pieces are used and how, and how many stand to
+// a cell, and of the world how many of its points are held.
 
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
@@ -25,6 +26,24 @@ namespace DreamCityInteractionDebugPrivate
 	const FColor EnterColour(120, 128, 116);
 	const FColor ReactColour(150, 118, 86);
 	const FColor DoorColour(104, 122, 146);
+
+	/** A point held: reserved, in use -- or taken with another -- and off. Nobody's, as its kind is. */
+	const FColor ReservedColour(176, 138, 76);
+	const FColor UsedColour(108, 128, 152);
+	const FColor OffColour(146, 82, 78);
+
+	/** How the world's interaction says each point stands, and what more it says of a world (SetSpotLooks). */
+	DreamCity::Interaction::FSpotLooks& Looks()
+	{
+		static DreamCity::Interaction::FSpotLooks Kept;
+		return Kept;
+	}
+
+	DreamCity::Interaction::FWorldReport& WorldReport()
+	{
+		static DreamCity::Interaction::FWorldReport Kept;
+		return Kept;
+	}
 
 	/** Where the world is seen from: its first player's camera, else where it was last drawn from. */
 	bool ViewOf(const UWorld& World, FVector& Out)
@@ -80,7 +99,9 @@ namespace DreamCityInteractionDebugPrivate
 				const FVector Ahead = Spot.Transform.GetUnitAxis(EAxis::X);
 				const bool bLie = Spot.Kind == DreamCity::Interaction::Lie;
 				const bool bUse = Spot.Kind == DreamCity::Interaction::Use;
-				const FColor& Colour = bLie ? LieColour : bUse ? UseColour : PointColour;
+				const EDreamCitySpotLook Look = Looks() ? Looks()(World, City, Item, Spot.Index) : EDreamCitySpotLook::Free;
+				const FColor& Colour = Look == EDreamCitySpotLook::Reserved ? ReservedColour : Look == EDreamCitySpotLook::Used ? UsedColour
+					: Look == EDreamCitySpotLook::Off ? OffColour : bLie ? LieColour : bUse ? UseColour : PointColour;
 				// Its room: across its width, a hand's depth -- or a body's length lying.
 				DrawPad(World, Where, Ahead, bLie ? Spot.Length : 20.0, bLie ? 50.0 : Spot.Width, Colour);
 				DrawDebugDirectionalArrow(&World, Where, Where + Ahead * 30.0, 8.0f, Colour, false, -1.0f, SDPG_Foreground, 1.5f);
@@ -154,11 +175,21 @@ namespace DreamCityInteractionDebugPrivate
 					UE_LOG(LogDreamCity, Display, TEXT("%s"), *DreamCity::Interaction::Report(*It->City));
 				}
 			}
+			if (WorldReport())
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("%s"), *WorldReport()(*World));
+			}
 		}));
 }
 
 namespace DreamCity::Interaction
 {
+	void SetSpotLooks(FSpotLooks InLooks, FWorldReport InReport)
+	{
+		DreamCityInteractionDebugPrivate::Looks() = MoveTemp(InLooks);
+		DreamCityInteractionDebugPrivate::WorldReport() = MoveTemp(InReport);
+	}
+
 	FString Report(const UDreamCityData& City)
 	{
 		const FDreamCityInteractionItems& Items = City.Interaction.Items;

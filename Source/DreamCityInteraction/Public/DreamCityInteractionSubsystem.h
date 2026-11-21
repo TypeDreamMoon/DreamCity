@@ -46,6 +46,12 @@ public:
 	/** The city of a source; null for a component's, or one gone. */
 	const UDreamCityData* CityOf(int32 Source) const;
 
+	/** The source City's points go by, where they have come in; 0 where not. */
+	int32 FindCity(const UDreamCityData& City) const;
+
+	/** How many points are held and how, of how many sources, and how many pieces are off (DreamCity.Interact.Report). */
+	FString Report() const;
+
 	/** One of City's points, by its item and which of its points. */
 	FDreamCitySpotRef RefOf(const UDreamCityData& City, int32 Item, int32 Point);
 

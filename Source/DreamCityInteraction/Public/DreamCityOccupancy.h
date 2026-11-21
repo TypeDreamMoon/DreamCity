@@ -117,6 +117,12 @@ public:
 	/** The reasons a piece is off for; 0 for on. */
 	uint32 OffReasons(int32 Source, int32 Item) const;
 
+	/** How many pieces are off. */
+	int32 NumOff() const
+	{
+		return Off.Num();
+	}
+
 	/** What all of Source's points are, gone -- a city baked again, a component gone: whoever held one put out, told in OutLost
 	 *  (Lost); its pieces on again. */
 	void RemoveSource(int32 Source, TArray<FDreamCitySpotLost>& OutLost);

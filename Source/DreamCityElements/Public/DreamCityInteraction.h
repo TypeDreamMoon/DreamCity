@@ -198,9 +198,27 @@ struct FDreamCitySpotQuery
 };
 
 class UDreamCityData;
+class UWorld;
+
+/** How a point stands, as the debug view colours it: nobody's, reserved, in use -- or taken with another point of its piece --
+ *  or off. What the world's interaction says (DreamCityInteraction), where it runs. */
+enum class EDreamCitySpotLook : uint8
+{
+	Free,
+	Reserved,
+	Used,
+	Off,
+};
 
 namespace DreamCity::Interaction
 {
+	/** Who says how each point of a city in a world stands, for DreamCity.Interact.Debug to colour it by, and what
+	 *  DreamCity.Interact.Report says of a world besides its cities: the world's interaction, as its module starts. None, every
+	 *  point free and nothing more said. */
+	using FSpotLooks = TFunction<EDreamCitySpotLook(const UWorld& World, const UDreamCityData& City, int32 Item, int32 Point)>;
+	using FWorldReport = TFunction<FString(const UWorld& World)>;
+	DREAMCITYELEMENTS_API void SetSpotLooks(FSpotLooks Looks, FWorldReport Report);
+
 	/**
 	 * A slot's interaction as its pieces' template: every place and way in it given in the frame the pieces are drawn in -- a
 	 * mesh's own, from its origin, the mesh turned into the slot's axes by MeshRotation and its origin at Pivot; or, drawn as

@@ -1,5 +1,50 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "DreamCityData.h"
+#include "DreamCityInteraction.h"
+#include "DreamCityInteractionSubsystem.h"
+#include "Engine/World.h"
 #include "Modules/ModuleManager.h"
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, DreamCityInteraction);
+class FDreamCityInteractionModule final : public IModuleInterface
+{
+public:
+	virtual void StartupModule() override
+	{
+		// The debug view colours a point by how the world's interaction says it stands, and the report says how many are held.
+		DreamCity::Interaction::SetSpotLooks(
+			[](const UWorld& World, const UDreamCityData& City, const int32 Item, const int32 Point)
+			{
+				const UDreamCityInteractionSubsystem* Interaction = World.GetSubsystem<UDreamCityInteractionSubsystem>();
+				const int32 Source = Interaction ? Interaction->FindCity(City) : 0;
+				if (Source == 0)
+				{
+					return EDreamCitySpotLook::Free;
+				}
+				switch (Interaction->StateOf(FDreamCitySpotRef(Source, Item, Point)))
+				{
+				case EDreamCitySpotState::Reserved:
+					return EDreamCitySpotLook::Reserved;
+				case EDreamCitySpotState::Used:
+				case EDreamCitySpotState::Blocked:
+					return EDreamCitySpotLook::Used;
+				case EDreamCitySpotState::Off:
+					return EDreamCitySpotLook::Off;
+				default:
+					return EDreamCitySpotLook::Free;
+				}
+			},
+			[](const UWorld& World)
+			{
+				const UDreamCityInteractionSubsystem* Interaction = World.GetSubsystem<UDreamCityInteractionSubsystem>();
+				return Interaction ? Interaction->Report() : FString(TEXT("no interaction in this world: its points are nobody's"));
+			});
+	}
+
+	virtual void ShutdownModule() override
+	{
+		DreamCity::Interaction::SetSpotLooks(nullptr, nullptr);
+	}
+};
+
+IMPLEMENT_MODULE(FDreamCityInteractionModule, DreamCityInteraction);

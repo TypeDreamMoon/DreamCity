@@ -113,6 +113,32 @@ const UDreamCityData* UDreamCityInteractionSubsystem::CityOf(const int32 Source)
 	return Found ? Found->City.Get() : nullptr;
 }
 
+int32 UDreamCityInteractionSubsystem::FindCity(const UDreamCityData& City) const
+{
+	for (const TPair<int32, FCitySource>& Each : Cities)
+	{
+		if (Each.Value.City.Get() == &City)
+		{
+			return Each.Key;
+		}
+	}
+	return 0;
+}
+
+FString UDreamCityInteractionSubsystem::Report() const
+{
+	int32 Reserved = 0;
+	int32 Used = 0;
+	int32 People = 0;
+	Occupancy.ForEach([&](const FDreamCitySpotRef&, const FDreamCityOccupant& Holder)
+	{
+		(Holder.State == EDreamCitySpotState::Used ? Used : Reserved) += 1;
+		People += Holder.User.Kind == EDreamCitySpotUserKind::Person ? 1 : 0;
+	});
+	return FString::Printf(TEXT("the world's interaction: %d points held of %d cities -- %d reserved, %d in use, %d of them by a crowd's people; %d pieces off; %llu changes"),
+		Occupancy.Num(), Cities.Num(), Reserved, Used, People, Occupancy.NumOff(), Occupancy.GetChange());
+}
+
 const UDreamCityData* UDreamCityInteractionSubsystem::LiveCity(const int32 Source)
 {
 	const FCitySource* Found = Cities.Find(Source);
