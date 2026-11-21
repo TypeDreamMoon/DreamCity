@@ -354,6 +354,18 @@ float UDreamCityInteractionSubsystem::DoorOpenOf(const UDreamCityData& City, con
 	return State ? State->DoorOpen : 0.0f;
 }
 
+EDreamCityDoorSide UDreamCityInteractionSubsystem::DoorSideOf(const UDreamCityData& City, const int32 Item, const int32 Point) const
+{
+	if (!IsDoor(City, Item))
+	{
+		return EDreamCityDoorSide::Outside;
+	}
+	TArray<FDreamCitySpot> Spots;
+	DreamCity::Interaction::SpotsOf(City.Interaction, Item, Spots);
+	const int32 Front = Spots.IndexOfByPredicate([](const FDreamCitySpot& Spot) { return Spot.Point && Spot.Point->Tags.Contains(TEXT("door")); });
+	return Front == INDEX_NONE || Point == Front ? EDreamCityDoorSide::Outside : EDreamCityDoorSide::Inside;
+}
+
 bool UDreamCityInteractionSubsystem::IsDoorMoving(const UDreamCityData& City, const int32 Item) const
 {
 	return MovingDoors.ContainsByPredicate([&City, Item](const FMovingDoor& Each) { return Each.City.Get() == &City && Each.Item == Item; });

@@ -151,6 +151,19 @@ bool UDreamCityInteractorComponent::Interact(FTransform& OutEntry, FTransform& O
 	{
 		return false;
 	}
+	// A door's way through: the door opened, or shut where it stands open -- nothing held; they go through it as the game moves
+	// them. Kept shut by its lock: false, and told so.
+	const UDreamCityData* City = Interaction->CityOf(Focus.Spot.Source);
+	if (City && Focus.Kind == DreamCity::Interaction::Use && Interaction->IsDoor(*City, Focus.Spot.Item))
+	{
+		OutEntry = Focus.Entry;
+		OutPoint = Focus.Point;
+		if (Interaction->DoorOpenOf(*City, Focus.Spot.Item) != 0.0f)
+		{
+			return Interaction->CloseDoor(*City, Focus.Spot.Item, GetUser(), GetOwner());
+		}
+		return Interaction->OpenDoor(*City, Focus.Spot.Item, GetUser(), Interaction->DoorSideOf(*City, Focus.Spot.Item, Focus.Spot.Point), /*bForce*/ false, GetOwner());
+	}
 	const double Walk = FVector::Dist2D(Focus.Entry.GetLocation(), GetOwner() ? GetOwner()->GetActorLocation() : Focus.Entry.GetLocation()) / 150.0;
 	if (!Interaction->Reserve(Focus.Spot, GetUser(), Walk))
 	{

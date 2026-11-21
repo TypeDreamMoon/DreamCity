@@ -5,6 +5,8 @@
 
 #include "Components/SceneComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityAgentsSubsystem.h"
+#include "DreamCityDoorFixture.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityInteractorComponent.h"
@@ -99,6 +101,85 @@ bool FDreamCityInteractInteractorTest::RunTest(const FString& Parameters)
 	Interactor->Interact(Entry, Point);
 	Interactor->Release();
 	TestTrue(TEXT("let go"), !Interactor->GetHeld(Held) && Interaction->GetOccupancy().Num() == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractInteractorDoorTest, "DreamCity.Interact.Interactor.APlayerOpensTheDoorBeforeThemAndShutsItAgain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractInteractorDoorTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
+	const TArray<int32> Shops = DreamCityTests::Doors::ItemsOf(*Data, TEXT("Door"));
+	const TArray<int32> Gates = DreamCityTests::Doors::ItemsOf(*Data, TEXT("Gate"));
+	if (!TestTrue(TEXT("its doors, the world's interaction"), Interaction && Agents && !Shops.IsEmpty() && !Gates.IsEmpty()))
+	{
+		return false;
+	}
+	ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+	CityActor->City = Data.Get();
+	CityActor->Redraw();
+	Agents->SetHourOfDay(12.0f);
+
+	// The player before a shop's door, outside it, facing it.
+	const auto Before = [&](const int32 Item)
+	{
+		const TArray<FDreamCitySpot> Spots = DreamCityTests::Interaction::SpotsOf(*Data, Item);
+		const FDreamCitySpot* Way = Spots.FindByPredicate([](const FDreamCitySpot& Spot) { return Spot.Point && Spot.Point->Tags.Contains(TEXT("door")); });
+		return Way ? *Way : FDreamCitySpot();
+	};
+	const FDreamCitySpot Way = Before(Shops[0]);
+	if (!TestTrue(TEXT("its way through outside"), Way.Item == Shops[0]))
+	{
+		return false;
+	}
+	const FVector Facing = Way.Transform.GetUnitAxis(EAxis::X).GetSafeNormal2D();
+	AActor* Player = World.Get().SpawnActor<AActor>();
+	USceneComponent* Root = NewObject<USceneComponent>(Player, TEXT("Root"));
+	Player->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Player->SetActorLocationAndRotation(Way.Transform.GetLocation() - Facing * 30.0, FRotationMatrix::MakeFromX(Facing).Rotator());
+	UDreamCityInteractorComponent* Interactor = NewObject<UDreamCityInteractorComponent>(Player, TEXT("Interactor"));
+	Interactor->RegisterComponent();
+	Interactor->LookForFocus();
+	FDreamCitySpotFocus Focus;
+	TestTrue(TEXT("its way through in focus"), Interactor->GetFocus(Focus) && Focus.Spot.Item == Shops[0] && Focus.Tags.Contains(TEXT("door")));
+	TestEqual(TEXT("outside"), Interaction->DoorSideOf(*Data, Focus.Spot.Item, Focus.Spot.Point), EDreamCityDoorSide::Outside);
+
+	// Interacting opens it away from them, holding nothing; again, shuts it.
+	FTransform Entry;
+	FTransform Point;
+	TestTrue(TEXT("opened"), Interactor->Interact(Entry, Point));
+	FDreamCitySpotFocus Held;
+	TestTrue(TEXT("nothing held"), !Interactor->GetHeld(Held) && Interaction->GetOccupancy().Num() == 0);
+	for (int32 Step = 0; Step < 20; ++Step)
+	{
+		World.Tick(0.05f);
+	}
+	TestEqual(TEXT("open into its face, away from them"), Interaction->DoorOpenOf(*Data, Shops[0]), -1.0f);
+	Interactor->LookForFocus();
+	TestTrue(TEXT("shut again"), Interactor->Interact(Entry, Point));
+	for (int32 Step = 0; Step < 20; ++Step)
+	{
+		World.Tick(0.05f);
+	}
+	TestEqual(TEXT("shut"), Interaction->DoorOpenOf(*Data, Shops[0]), 0.0f);
+
+	// A home's gate kept shut to them: false.
+	const FDreamCitySpot Gate = Before(Gates[0]);
+	const FVector GateFacing = Gate.Transform.GetUnitAxis(EAxis::X).GetSafeNormal2D();
+	Player->SetActorLocationAndRotation(Gate.Transform.GetLocation() - GateFacing * 30.0, FRotationMatrix::MakeFromX(GateFacing).Rotator());
+	Interactor->LookForFocus();
+	TestTrue(TEXT("the gate in focus"), Interactor->GetFocus(Focus) && Focus.Spot.Item == Gates[0]);
+	TestFalse(TEXT("kept shut to them"), Interactor->Interact(Entry, Point));
+	TestEqual(TEXT("shut still"), Interaction->DoorOpenOf(*Data, Gates[0]), 0.0f);
 	return true;
 }
 

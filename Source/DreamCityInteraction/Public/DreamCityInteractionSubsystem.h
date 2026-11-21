@@ -212,6 +212,10 @@ public:
 	/** Whether a door of City is swinging or sliding now. */
 	bool IsDoorMoving(const UDreamCityData& City, int32 Item) const;
 
+	/** Which side of a door of City one of its points is on: its first way through, in front of its face, outside; its second
+	 *  inside. A point of no door's, outside. */
+	EDreamCityDoorSide DoorSideOf(const UDreamCityData& City, int32 Item, int32 Point) const;
+
 	/** Where a door of City is drawn standing Open open (DoorOpenOf): turned on its hinge, up through it, or slid along its face;
 	 *  false where it is no door, or its block says too little of where its hinge is. */
 	bool DoorTransformAt(const UDreamCityData& City, int32 Item, float Open, FTransform& Out) const;

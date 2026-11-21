@@ -105,7 +105,8 @@ public:
 	bool GetHeld(FDreamCitySpotFocus& OutHeld) const;
 
 	/** Reserves the point in focus for the player, walking there the time its distance takes: where to step onto it from,
-	 *  and where to be at it. False where there is none, or it is not theirs to have. */
+	 *  and where to be at it. False where there is none, or it is not theirs to have. A door's way through is not held: the
+	 *  door is opened from the player's side of it, or shut where it stands open -- false where its lock keeps it shut. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	bool Interact(FTransform& OutEntry, FTransform& OutPoint);
 
