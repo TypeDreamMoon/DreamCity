@@ -1731,8 +1731,12 @@ namespace DreamCityDataVersion
 		 *  a corner as its junction will be once merged; the gaps left between lots marked, dressed as gaps and walled by the
 		 *  buildings beside them. */
 		TownLots = 50,
+		/** Its streets' names on their plates and ways out, its stops and stations called as its names tables say
+		 *  (City.md, Streets and names; FDreamCityStation::Title). The number is a placeholder until the asset's versions are
+		 *  ordered as the branches merge. */
+		Signs = 51,
 
-		Latest = TownLots,
+		Latest = Signs,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1965,6 +1969,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Addresses, !Network.ParentEdges.IsEmpty(), TEXT("its streets and its doors' addresses") },
 		// Every city with lots may have them cut otherwise now, and gaps between them.
 		{ Version::TownLots, !Lots.IsEmpty(), TEXT("its lots as they are cut now, and the gaps between them marked and walled") },
+		// Every city with a road has streets a names table may name, and every station a name.
+		{ Version::Signs, !Network.ParentEdges.IsEmpty() || !Transit.Stations.IsEmpty(), TEXT("its streets' names on their plates, and its stops and stations called by them") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

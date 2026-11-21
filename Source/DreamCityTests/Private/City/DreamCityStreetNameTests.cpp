@@ -6,6 +6,7 @@
 // in the order of their identities, and none from a street its stem was frozen for. A lane is named by the street it
 // branches off, and its number along it.
 
+#include "DreamCityData.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityDctPatch.h"
 #include "DreamCityGrammarCodes.h"
@@ -769,6 +770,26 @@ city Rails(Seed = 12)
 
 	const FNamed Silent = Square(TEXT("Title = \"Market\";"), TEXT(""));
 	TestEqual(TEXT("a table saying nothing of stations leaves it its name"), TitleOf(Silent, TEXT("Middle")), FString(TEXT("Middle")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesMadeBeforeTest, "DreamCity.NamedStreets.Names.ACityMadeBeforeItsNamesWereOnItsPlatesSaysItLacksThem",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesMadeBeforeTest::RunTest(const FString& Parameters)
+{
+	// Made before data version 51 (Signs), a city with roads or stations says it lacks its names on its plates and its stops and
+	// stations called by them, so the editor says to bake it again; one made at 51, or with neither, does not.
+	const TCHAR* const Lacking = TEXT("its streets' names on their plates, and its stops and stations called by them");
+	UDreamCityData* City = NewObject<UDreamCityData>();
+	TestFalse(TEXT("a city of no roads and no stations lacks nothing of them"), City->LackingSince(50).Contains(Lacking));
+	City->Network.ParentEdges.AddDefaulted();
+	TestTrue(TEXT("one with a road made at 50 lacks them"), City->LackingSince(50).Contains(Lacking));
+	TestFalse(TEXT("made at 51, it does not"), City->LackingSince(51).Contains(Lacking));
+	UDreamCityData* Rails = NewObject<UDreamCityData>();
+	Rails->Transit.Stations.AddDefaulted();
+	TestTrue(TEXT("and one with a station made at 50 lacks them too"), Rails->LackingSince(50).Contains(Lacking));
+	TestTrue(TEXT("this build makes 51 or later"), UDreamCityData::LatestVersion() >= 51);
 	return true;
 }
 
