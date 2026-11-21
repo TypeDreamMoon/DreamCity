@@ -5,6 +5,7 @@
 #include "Async/ParallelFor.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityVehicleLook.h"
 
 namespace DreamCityVehicleSimPrivate
 {
@@ -53,6 +54,13 @@ namespace DreamCityVehicleSimPrivate
 	constexpr double KeepClearSpeed = 200.0;
 	constexpr double KeepClearShort = 100.0;
 	constexpr double KeepClearAtStart = 100.0;
+
+	/** Brake lights: on slowing harder than BrakeOnSlowing, or going slower than BrakeStillSpeed; off again once slowing less
+	 *  than BrakeOffSlowing, faster than that, and on BrakeHeldFor at least. cm/s², cm/s and s. */
+	constexpr double BrakeOnSlowing = 80.0;
+	constexpr double BrakeOffSlowing = 30.0;
+	constexpr double BrakeStillSpeed = 30.0;
+	constexpr double BrakeHeldFor = 0.4;
 
 	/** How much more often traffic goes on straight than it turns, and how rarely it turns back. */
 	double Tendency(const EDreamCityTurn Turn)
@@ -286,6 +294,9 @@ FDreamCityAgentHandle FDreamCityVehicleSim::Add(const int32 Track, const double 
 	Vehicle.Keenness = 1.0 + Random.Range(-Settings.SpeedSpread, Settings.SpeedSpread);
 	Vehicle.Number = Made++;
 	Vehicle.NextMovement = Graph->GetTrack(Track).IsLane() ? ChooseMovement(Track, Vehicle) : INDEX_NONE;
+	// Its lamps from the first it is seen: a car put down standing shows its brake lights, one put down near its turn signals.
+	Vehicle.BrakeSince = Time;
+	LightLamps(Vehicle);
 	return Vehicles.Add(MoveTemp(Vehicle));
 }
 
@@ -1095,6 +1106,26 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 	return FMath::Clamp(Acceleration, -Settings.MaxBraking, Settings.Acceleration);
 }
 
+void FDreamCityVehicleSim::LightLamps(FDreamCityVehicle& Vehicle) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	namespace Bit = DreamCity::Traffic::VehicleFlags;
+	// Brake lights: on as it brakes or stands, and kept on a little, so that a touch of the brakes still shows.
+	const double Slowing = -Vehicle.Acceleration;
+	if ((Vehicle.Lamps & Bit::Brake) == 0u)
+	{
+		if (Slowing > BrakeOnSlowing || Vehicle.Speed < BrakeStillSpeed)
+		{
+			Vehicle.Lamps |= Bit::Brake;
+			Vehicle.BrakeSince = Time;
+		}
+	}
+	else if (Slowing < BrakeOffSlowing && Vehicle.Speed > BrakeStillSpeed && Time - Vehicle.BrakeSince >= BrakeHeldFor)
+	{
+		Vehicle.Lamps &= ~uint16(Bit::Brake);
+	}
+}
+
 bool FDreamCityVehicleSim::MoveOn(FDreamCityVehicle& Vehicle, double Distance)
 {
 	FDreamCityVehiclePlace& Place = Vehicle.Place;
@@ -1285,6 +1316,7 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		Vehicles.Remove(Handle);
 	}
 	Time += DeltaSeconds;
+	Vehicles.ForEach([this](const int32, FDreamCityVehicle& Vehicle) { LightLamps(Vehicle); });
 
 	Despawn(Viewers);
 	Spawn(Viewers, Settings.SpawnsPerStep, false);
@@ -1741,6 +1773,7 @@ namespace DreamCityVehicleSimPrivate
 		FDreamCityTrafficOrders& Own = Vehicle.TrafficOrders;
 		Ar << Own.bStay << Own.bStopAtGoal << Own.bHold << Own.bLeave << Own.bKeepLane;
 		Ar << Vehicle.GoalTrack << Vehicle.GoalDistance << Vehicle.Route << Vehicle.bArrived << Vehicle.bStoppedAtLine << Vehicle.WaitingSince;
+		Ar << Vehicle.Lamps << Vehicle.BrakeSince;
 	}
 }
 

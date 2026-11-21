@@ -254,6 +254,13 @@ struct FDreamCityVehicle
 	/** When it came to wait at the line of a junction no lights run, the sim's time; below 0, it has not. Kept, however it
 	 *  creeps on, until it leaves the lane: of those with no more way than each other, whoever came first goes first. */
 	double WaitingSince = -1.0;
+
+	/** Which of its lamps the traffic has on, as DreamCity::Traffic::VehicleFlags' bits (DreamCityVehicleLook.h): its brake
+	 *  lights, its turn signals. Worked out at the end of every step. */
+	uint16 Lamps = 0;
+
+	/** Since when its brake lights have been on, the sim's time. */
+	double BrakeSince = 0.0;
 };
 
 /** Something in a lane that is no vehicle of the traffic's: a player, a car a player drives or left, one that crashed. Traffic
@@ -490,6 +497,9 @@ private:
 
 	/** The intelligent driver model's acceleration. */
 	double Accelerate(const FDreamCityVehicle& Vehicle, const FAhead& What) const;
+
+	/** Lights a vehicle's lamps for where it is and how it goes, at the end of a step. */
+	void LightLamps(FDreamCityVehicle& Vehicle) const;
 
 	/** How free the start of a track is: from its start to the back of the last vehicle on it, or its length. */
 	double FreeAtStart(int32 Track) const;
