@@ -5,6 +5,7 @@
 #include "Algo/Unique.h"
 #include "Async/ParallelFor.h"
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityFields.h"
 #include "DreamCityLayout.h"
 #include "DreamCityRoadSurface.h"
@@ -682,5 +683,163 @@ namespace DreamCity::Connections
 			}
 		}
 		return Out;
+	}
+}
+
+namespace DreamCityConnectionsPrivate
+{
+	/** Where a door stands among its lot's doors: what DoorsOf orders them by. */
+	struct FDoorPlace
+	{
+		int32 Connection = INDEX_NONE;
+		bool bMet = false;
+		/** The parent edge of the road it meets, and how far along it, cm, the way it is drawn. */
+		FDreamCityId Parent;
+		double Along = 0.0;
+		/** Where it stands, to the centimetre. */
+		int64 X = 0;
+		int64 Y = 0;
+
+		bool operator<(const FDoorPlace& Other) const
+		{
+			if (bMet != Other.bMet)
+			{
+				return bMet;
+			}
+			if (bMet && Parent != Other.Parent)
+			{
+				return Parent < Other.Parent;
+			}
+			// Along an edge to the centimetre, so that a door does not change places with one beside it by a rounding.
+			const int64 Here = bMet ? FMath::RoundToInt64(Along) : 0;
+			const int64 There = Other.bMet ? FMath::RoundToInt64(Other.Along) : 0;
+			if (Here != There)
+			{
+				return Here < There;
+			}
+			return X != Other.X ? X < Other.X : (Y != Other.Y ? Y < Other.Y : Connection < Other.Connection);
+		}
+	};
+
+	/** How far along Points, from their start, the point nearest Point lies, in plan, cm. */
+	double AlongLine(const TConstArrayView<FVector> Points, const FVector2D& Point)
+	{
+		double Best = TNumericLimits<double>::Max();
+		double BestAlong = 0.0;
+		double Walked = 0.0;
+		for (int32 Index = 0; Index + 1 < Points.Num(); ++Index)
+		{
+			const FVector2D A(Points[Index]);
+			const FVector2D Piece = FVector2D(Points[Index + 1]) - A;
+			const double Length = Piece.Size();
+			const double T = Length > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Piece) / (Length * Length), 0.0, 1.0) : 0.0;
+			const double Off = FVector2D::DistSquared(Point, A + Piece * T);
+			if (Off < Best)
+			{
+				Best = Off;
+				BestAlong = Walked + Length * T;
+			}
+			Walked += Length;
+		}
+		return BestAlong;
+	}
+
+	FDoorPlace PlaceOf(const FDreamCityNetwork& Network, const TMap<FDreamCityId, int32>& SubEdges, const FDreamCityConnection& Door, const int32 Index)
+	{
+		FDoorPlace Place;
+		Place.Connection = Index;
+		Place.X = FMath::RoundToInt64(Door.From.X);
+		Place.Y = FMath::RoundToInt64(Door.From.Y);
+		const int32* SubEdge = Door.bConnected ? SubEdges.Find(Door.Road) : nullptr;
+		const int32 Parent = SubEdge ? Network.SubEdges[*SubEdge].ParentIndex : INDEX_NONE;
+		if (Network.ParentEdges.IsValidIndex(Parent))
+		{
+			Place.bMet = true;
+			Place.Parent = Network.ParentEdges[Parent].Id;
+			Place.Along = AlongLine(Network.ParentEdges[Parent].Points, FVector2D(Door.StreetLine));
+		}
+		return Place;
+	}
+
+	TMap<FDreamCityId, int32> SubEdgesById(const FDreamCityNetwork& Network)
+	{
+		TMap<FDreamCityId, int32> Out;
+		Out.Reserve(Network.SubEdges.Num());
+		for (int32 Index = 0; Index < Network.SubEdges.Num(); ++Index)
+		{
+			Out.Add(Network.SubEdges[Index].Id, Index);
+		}
+		return Out;
+	}
+
+	TArray<int32> Ordered(TArray<FDoorPlace>& Places)
+	{
+		Places.Sort();
+		TArray<int32> Out;
+		Out.Reserve(Places.Num());
+		for (const FDoorPlace& Place : Places)
+		{
+			Out.Add(Place.Connection);
+		}
+		return Out;
+	}
+}
+
+namespace DreamCity
+{
+	TArray<int32> DoorsOf(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityConnection> Connections, const FDreamCityId& Lot)
+	{
+		using namespace DreamCityConnectionsPrivate;
+		const TMap<FDreamCityId, int32> SubEdges = SubEdgesById(Network);
+		TArray<FDoorPlace> Places;
+		for (int32 Index = 0; Index < Connections.Num(); ++Index)
+		{
+			if (Connections[Index].Lot == Lot && Connections[Index].Kind == EDreamCityConnectionKind::Foot)
+			{
+				Places.Add(PlaceOf(Network, SubEdges, Connections[Index], Index));
+			}
+		}
+		return Ordered(Places);
+	}
+
+	TArray<int32> DoorsOf(const UDreamCityData& City, const FDreamCityId& Lot)
+	{
+		return DoorsOf(City.Network, City.Connections, Lot);
+	}
+
+	TMap<FDreamCityId, TArray<int32>> DoorsByLot(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityConnection> Connections)
+	{
+		using namespace DreamCityConnectionsPrivate;
+		const TMap<FDreamCityId, int32> SubEdges = SubEdgesById(Network);
+		TMap<FDreamCityId, TArray<FDoorPlace>> Places;
+		for (int32 Index = 0; Index < Connections.Num(); ++Index)
+		{
+			if (Connections[Index].Kind == EDreamCityConnectionKind::Foot)
+			{
+				Places.FindOrAdd(Connections[Index].Lot).Add(PlaceOf(Network, SubEdges, Connections[Index], Index));
+			}
+		}
+		TMap<FDreamCityId, TArray<int32>> Out;
+		Out.Reserve(Places.Num());
+		for (TPair<FDreamCityId, TArray<FDoorPlace>>& Each : Places)
+		{
+			Out.Add(Each.Key, Ordered(Each.Value));
+		}
+		return Out;
+	}
+
+	int32 MainDoor(const TConstArrayView<FDreamCityConnection> Connections, const TConstArrayView<int32> Doors)
+	{
+		for (const EDreamCityDoorKind Kind : { EDreamCityDoorKind::Shop, EDreamCityDoorKind::Home })
+		{
+			for (const int32 Door : Doors)
+			{
+				if (Connections.IsValidIndex(Door) && Connections[Door].Door == Kind)
+				{
+					return Door;
+				}
+			}
+		}
+		return Doors.IsEmpty() ? INDEX_NONE : Doors[0];
 	}
 }
