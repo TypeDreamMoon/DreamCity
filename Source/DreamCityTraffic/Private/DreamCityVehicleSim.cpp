@@ -1256,6 +1256,7 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 			// Where its body is, the traffic is told; what it should go at is the traffic's to say: as fast as it would be
 			// going a second from now, so that a driver lagging behind still knows how hard to press.
 			Vehicle.Command = Clearances[Index] <= Contact ? 0.0 : FMath::Max(Vehicle.Speed + Accelerations[Index].Value * CommandAhead, 0.0);
+			Vehicle.Acceleration = Accelerations[Index].Value;
 			Vehicle.Previous = Vehicle.Place;
 			Vehicle.Standing = Vehicle.Speed < StandingSpeed ? Vehicle.Standing + DeltaSeconds : 0.0;
 			NoteStop(Vehicle);
@@ -1270,6 +1271,7 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 			Speed = FMath::Min(Speed, Travel / DeltaSeconds);
 		}
 		Vehicle.Previous = Vehicle.Place;
+		Vehicle.Acceleration = (Speed - Vehicle.Speed) / DeltaSeconds;
 		Vehicle.Speed = Speed;
 		Vehicle.Standing = Vehicle.Speed < StandingSpeed ? Vehicle.Standing + DeltaSeconds : 0.0;
 		NoteStop(Vehicle);
@@ -1732,7 +1734,7 @@ namespace DreamCityVehicleSimPrivate
 		Ar << Vehicle.Kind;
 		SerializePlace(Ar, Vehicle.Place);
 		SerializePlace(Ar, Vehicle.Previous);
-		Ar << Vehicle.Speed << Vehicle.Keenness << Vehicle.NextMovement << Vehicle.Standing << Vehicle.Number << Vehicle.bExternal << Vehicle.Command;
+		Ar << Vehicle.Speed << Vehicle.Keenness << Vehicle.Acceleration << Vehicle.NextMovement << Vehicle.Standing << Vehicle.Number << Vehicle.bExternal << Vehicle.Command;
 		Ar << Vehicle.Offset << Vehicle.PreviousOffset << Vehicle.ChangeWidth << Vehicle.ChangeLeft << Vehicle.ChangedFrom << Vehicle.ChangeDelta << Vehicle.SinceChange;
 		FDreamCityVehicleOrders& Orders = Vehicle.Orders;
 		Ar << Orders.SpeedFactor << Orders.HeadwayFactor << Orders.Politeness << Orders.ChangeLanes << Orders.bHold << Orders.bLeave;

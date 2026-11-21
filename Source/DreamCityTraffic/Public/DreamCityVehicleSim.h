@@ -187,6 +187,10 @@ struct FDreamCityVehicle
 	double Speed = 0.0;
 	double Keenness = 1.0;
 
+	/** How fast its speed changed over the last step, cm/s², below 0 slowing; of one whose place is told from outside, how
+	 *  hard its driver is told to speed up or brake. */
+	double Acceleration = 0.0;
+
 	/** The movement it takes at the end of the lane it is on, chosen as it came onto the lane; INDEX_NONE on a movement, or
 	 *  on a lane that leaves the city or leads nowhere. */
 	int32 NextMovement = INDEX_NONE;
