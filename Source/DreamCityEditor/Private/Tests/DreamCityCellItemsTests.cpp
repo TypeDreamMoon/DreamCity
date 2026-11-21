@@ -147,8 +147,16 @@ bool FDreamCityCellItemsTest::RunTest(const FString& Parameters)
 	Use(*Data, { 1 });
 	const FDreamCityBakeResult Again = Bake();
 	TestEqual(TEXT("both cells baked again for what of them is used"), Again.Unchanged, 0);
+	// It reacts: drawn apart from the box beside it, the one instance of a mesh of pieces that move.
 	TestTrue(TEXT("the first cell's used piece is now its second box"), Left->Items.Num() == 1 && Left->Items[0].Piece == FDreamCityId(EDreamCityIdKind::Instance, 2)
-		&& Left->Items[0].Instance == 1);
+		&& Left->Pieces.IsValidIndex(Left->Items[0].Group) && Left->Pieces[Left->Items[0].Group].bMoves && Left->Items[0].Instance == 0);
+	TestTrue(TEXT("drawn apart, movable and no part of the navigation"), Left->Pieces.IsValidIndex(Left->Items[0].Group)
+		&& Left->Pieces[Left->Items[0].Group].Component->Mobility == EComponentMobility::Movable
+		&& !Left->Pieces[Left->Items[0].Group].Component->CanEverAffectNavigation());
+	TestTrue(TEXT("the box beside it with the rest, as it was"), Left->Pieces.ContainsByPredicate([](const FDreamCityCellPieces& Each)
+	{
+		return !Each.bMoves && Each.Instances == TArray<FDreamCityId>{ FDreamCityId(EDreamCityIdKind::Instance, 1) } && Each.Component->Mobility == EComponentMobility::Static;
+	}));
 	TestEqual(TEXT("the second cell's none"), Right->Items.Num(), 0);
 	const FDreamCityBakeResult Same = Bake();
 	TestEqual(TEXT("baked the same again, both left alone"), Same.Unchanged, 2);

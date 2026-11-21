@@ -237,9 +237,9 @@ private:
 	void DropCell(const FIntPoint& Cell);
 	/** False when the cell has no streets to draw. */
 	bool DrawStreets(FDreamCityRuntimeCell& Cell);
-	/** An instanced mesh for a group's mesh and materials, the box's material on a slot drawn as a box; null when its
-	 *  mesh does not load. */
-	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group);
+	/** An instanced mesh for a group's mesh and materials, the box's material on a slot drawn as a box -- of pieces that move,
+	 *  bMoves, drawn as they are (DreamCity::Drawn::ApplyMoving); null when its mesh does not load. */
+	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group, bool bMoves);
 	void Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished, FDreamCityRuntimePhases& Phases);
 
 	/** Adds up to Budget of the queued pieces to their instanced meshes, in order; how many it added. */
@@ -292,8 +292,10 @@ private:
 	 *  from that revision. Prepared keeps none of its own. */
 	TSharedPtr<const struct FDreamCityExpansion> PreparedExpansion;
 
-	/** Prepared's source's items by their pieces' identities, for each cell grown to keep where it draws its own. */
+	/** Prepared's source's items by their pieces' identities, for each cell grown to keep where it draws its own; and those of
+	 *  them that move, drawn apart. */
 	TMap<FDreamCityId, int32> PreparedItems;
+	TSet<FDreamCityId> PreparedMoving;
 
 	UPROPERTY(Transient)
 	TMap<FString, TObjectPtr<UStaticMesh>> Meshes;

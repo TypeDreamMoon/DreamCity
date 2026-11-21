@@ -7,6 +7,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityDrawnCells.h"
 #include "DreamCityLeaves.h"
 #include "DreamCityNight.h"
 #include "DreamCityOverrides.h"
@@ -327,6 +328,7 @@ void ADreamCityActor::Redraw()
 	// squares nothing is in any more taken away.
 	TSet<FIntPoint> Seen;
 	const TArray<FDreamCityCell> Cells = City->SplitIntoCells(FMath::Max(PreviewCellSize, 1000.0));
+	const TSet<FDreamCityId> Moving = DreamCity::Drawn::MovingPieces(City->Interaction);
 	// What each square's surfaces draw, found on every thread; drawing is the game thread's.
 	TArray<uint64> Prints;
 	Prints.SetNumZeroed(Cells.Num());
@@ -342,13 +344,17 @@ void ADreamCityActor::Redraw()
 		FDreamCityPreviewCell& Drawing = PreviewCells.FindOrAdd(Cell.Cell);
 		DrawSurfaces(Cell, Prints[Index], Drawing);
 		TSet<FString> Groups;
-		const auto DrawAll = [this, &Groups, &Drawing](const TCHAR* Whose, const TArray<FDreamCityInstanceGroup>& All)
+		// Those that move apart from the rest.
+		const auto DrawAll = [this, &Groups, &Drawing, &Moving](const TCHAR* Whose, const TArray<FDreamCityInstanceGroup>& All)
 		{
-			for (const FDreamCityInstanceGroup& Group : All)
+			TArray<FDreamCityInstanceGroup> Split;
+			TArray<bool> Moves;
+			DreamCity::Drawn::SplitAllMoving(All, Moving, Split, Moves);
+			for (int32 Group = 0; Group < Split.Num(); ++Group)
 			{
-				const FString Key = GroupKey(Whose, Group);
+				const FString Key = GroupKey(Whose, Split[Group]) + (Moves[Group] ? TEXT("|moves") : TEXT(""));
 				Groups.Add(Key);
-				DrawPieces(Group, Drawing.Pieces.FindOrAdd(Key));
+				DrawPieces(Split[Group], Drawing.Pieces.FindOrAdd(Key), Moves[Group]);
 			}
 		};
 		DrawAll(TEXT("lots"), Cell.Instances);
@@ -526,7 +532,7 @@ void ADreamCityActor::DrawSurfaces(const FDreamCityCell& Cell, const uint64 Fing
 	}
 }
 
-void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out)
+void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out, const bool bMoves)
 {
 	using namespace DreamCityActorPrivate;
 	const bool bTinted = !Group.Tints.IsEmpty();
@@ -659,6 +665,10 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 		// Its collision comes once the city stops changing; a decal's never.
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		DreamCity::ApplyDecal(*Piece, Group.bDecal);
+		if (bMoves)
+		{
+			DreamCity::Drawn::ApplyMoving(*Piece);
+		}
 		Piece->RegisterComponent();
 		DreamCity::ApplyShown(*Piece, Group.Shown);
 		if (!Group.bDecal)
@@ -666,6 +676,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 			Unsettled.Add(Piece);
 		}
 		Out.Component = Piece;
+		Out.bMoves = bMoves;
 		Out.bTinted = bTinted;
 		Out.bGrimed = bGrimed;
 		Out.bLit = bLit;

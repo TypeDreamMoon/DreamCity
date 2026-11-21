@@ -67,6 +67,11 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	/** When its pieces are drawn: by day alone, by night alone, or always (FDreamCityInstanceGroup::Shown). */
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
+
+	/** Its pieces are ones that move -- that react, are carried or are doors -- drawn apart from the rest, movable and no part of
+	 *  the navigation (DreamCity::Drawn::ApplyMoving). A cell baked before they were drawn apart has none. */
+	UPROPERTY()
+	bool bMoves = false;
 };
 
 /** One piece of a cell that is used (UDreamCityData::Interaction): its identity, and where the cell draws it -- an instanced

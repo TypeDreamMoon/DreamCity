@@ -8,6 +8,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
+#include "DreamCityDrawnCells.h"
 #include "DreamCityHandEdits.h"
 #include "DreamCityLog.h"
 #include "DreamCityUnusedMeshes.h"
@@ -574,8 +575,8 @@ namespace DreamCityCellBakePrivate
 	}
 
 	/** Whether an actor's pieces are these already, as SetPieces would set them: the same meshes and materials in order,
-	 *  each piece baked where it stands and drawn there. */
-	bool HasPieces(TConstArrayView<FDreamCityCellPieces> Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups)
+	 *  those that move apart as Moves says, each piece baked where it stands and drawn there. */
+	bool HasPieces(TConstArrayView<FDreamCityCellPieces> Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves)
 	{
 		if (Pieces.Num() != Groups.Num())
 		{
@@ -588,6 +589,7 @@ namespace DreamCityCellBakePrivate
 			if (!Have.Component || Have.Mesh != Want.Mesh || Have.Materials != Want.Materials || Have.Instances != Want.Instances
 				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Grimes != Want.Grimes || Have.Lights != Want.Lights || Have.bDecal != Want.bDecal
 				|| Have.Shown != Want.Shown
+				|| Have.bMoves != (Moves.IsValidIndex(Index) && Moves[Index])
 				|| Have.Baked.Num() != Want.Transforms.Num()
 				|| Have.Component->GetInstanceCount() != Want.Transforms.Num())
 			{
@@ -606,21 +608,25 @@ namespace DreamCityCellBakePrivate
 		return true;
 	}
 
-	/** Sets an actor's pieces to these: an instanced mesh per mesh and materials, reused when both are the same. */
-	void SetPieces(AActor& Actor, TArray<FDreamCityCellPieces>& Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups)
+	/** Sets an actor's pieces to these: an instanced mesh per mesh and materials, reused when both are the same; those of
+	 *  pieces that move, as Moves says, movable and no part of the navigation (DreamCity::Drawn::ApplyMoving). */
+	void SetPieces(AActor& Actor, TArray<FDreamCityCellPieces>& Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves = {})
 	{
 		TArray<FDreamCityCellPieces> Old = MoveTemp(Pieces);
 		Pieces.Reset();
-		for (const FDreamCityInstanceGroup& Group : Groups)
+		for (int32 Index = 0; Index < Groups.Num(); ++Index)
 		{
+			const FDreamCityInstanceGroup& Group = Groups[Index];
+			const bool bMoves = Moves.IsValidIndex(Index) && Moves[Index];
 			UStaticMesh* Mesh = Group.Mesh.IsEmpty() ? LoadObject<UStaticMesh>(nullptr, BoxMesh) : LoadQuietly<UStaticMesh>(Group.Mesh);
 			if (!Mesh)
 			{
 				continue;
 			}
-			const int32 Reused = Old.IndexOfByPredicate([&Group](const FDreamCityCellPieces& Pieces)
+			const int32 Reused = Old.IndexOfByPredicate([&Group, bMoves](const FDreamCityCellPieces& Pieces)
 			{
-				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown && Pieces.Component;
+				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown
+					&& Pieces.bMoves == bMoves && Pieces.Component;
 			});
 			UInstancedStaticMeshComponent* Component = nullptr;
 			if (Reused != INDEX_NONE)
@@ -633,6 +639,10 @@ namespace DreamCityCellBakePrivate
 			{
 				Component = NewObject<UInstancedStaticMeshComponent>(&Actor, MakeUniqueObjectName(&Actor, UInstancedStaticMeshComponent::StaticClass(), TEXT("Pieces")), RF_Transactional);
 				Component->SetMobility(EComponentMobility::Static);
+				if (bMoves)
+				{
+					DreamCity::Drawn::ApplyMoving(*Component);
+				}
 				Component->SetupAttachment(Actor.GetRootComponent());
 				Actor.AddInstanceComponent(Component);
 				Component->RegisterComponent();
@@ -660,6 +670,7 @@ namespace DreamCityCellBakePrivate
 			Added.Lights = Group.Lights;
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
+			Added.bMoves = bMoves;
 		}
 		for (const FDreamCityCellPieces& Unused : Old)
 		{
@@ -717,8 +728,16 @@ namespace DreamCityEditor
 		const TArray<FDreamCityCell> Cells = Data.SplitIntoCells(Options.CellSize);
 		// Which pieces are used, for each cell to keep where it draws its own.
 		const TMap<FDreamCityId, int32> ItemOf = DreamCity::Interaction::ItemsByPiece(Data.Interaction);
+		// And which of them move, drawn apart from the rest.
+		const TSet<FDreamCityId> Moving = DreamCity::Drawn::MovingPieces(Data.Interaction);
 		for (const FDreamCityCell& Cell : Cells)
 		{
+			TArray<FDreamCityInstanceGroup> Lots;
+			TArray<bool> LotsMove;
+			DreamCity::Drawn::SplitAllMoving(Cell.Instances, Moving, Lots, LotsMove);
+			TArray<FDreamCityInstanceGroup> Streets;
+			TArray<bool> StreetsMove;
+			DreamCity::Drawn::SplitAllMoving(Cell.StreetPieces, Moving, Streets, StreetsMove);
 			const FVector Origin((Cell.Cell.X + 0.5) * Options.CellSize, (Cell.Cell.Y + 0.5) * Options.CellSize, 0.0);
 			const FString MeshPath = FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell));
 			const uint64 Fingerprint = SurfacesFingerprintAt(Cell.Surfaces, Origin, Data.DistanceFields);
@@ -736,8 +755,8 @@ namespace DreamCityEditor
 				Actor = *Found;
 				Existing.Remove(Cell.Cell);
 				bSurfaces = HasSurfaces(*Actor, MeshPath, Fingerprint, Cell.Surfaces.IsEmpty());
-				bPieces = Result.HandEdits == 0 && HasPieces(Actor->Pieces, Cell.Instances);
-				bStreetPieces = Result.HandEdits == 0 && HasPieces(Actor->StreetPieces, Cell.StreetPieces);
+				bPieces = Result.HandEdits == 0 && HasPieces(Actor->Pieces, Lots, LotsMove);
+				bStreetPieces = Result.HandEdits == 0 && HasPieces(Actor->StreetPieces, Streets, StreetsMove);
 				// Its pieces as they were may be used otherwise now: a kit says more or less of them.
 				const bool bItems = bPieces && bStreetPieces && Actor->Items == DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 				if (bSurfaces && bPieces && bStreetPieces && bItems && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
@@ -770,11 +789,11 @@ namespace DreamCityEditor
 			}
 			if (!bPieces)
 			{
-				SetPieces(*Actor, Actor->Pieces, Cell.Instances);
+				SetPieces(*Actor, Actor->Pieces, Lots, LotsMove);
 			}
 			if (!bStreetPieces)
 			{
-				SetPieces(*Actor, Actor->StreetPieces, Cell.StreetPieces);
+				SetPieces(*Actor, Actor->StreetPieces, Streets, StreetsMove);
 			}
 			Actor->Items = DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 			Actor->MarkPackageDirty();

@@ -7,6 +7,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
+#include "DreamCityDrawnCells.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
@@ -157,6 +158,7 @@ bool UDreamCityRuntimeComponent::Prepare()
 	Prepared->Surfaces = Data->Surfaces;
 	Prepared->StreetPieces = Data->StreetPieces;
 	PreparedItems = DreamCity::Interaction::ItemsByPiece(Data->Interaction);
+	PreparedMoving = DreamCity::Drawn::MovingPieces(Data->Interaction);
 	Prepared->MadePieces = Data->MadePieces;
 	Prepared->FarCells = Data->FarCells;
 	Prepared->FarCellSize = Data->FarCellSize;
@@ -516,7 +518,7 @@ UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cel
 	return Component;
 }
 
-UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDreamCityInstanceGroup& Group)
+UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDreamCityInstanceGroup& Group, const bool bMoves)
 {
 	UStaticMesh* Mesh = MeshFor(Group.Mesh);
 	if (!Mesh)
@@ -532,6 +534,10 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 	}
 	DreamCity::ApplyMaterials(*Component, Group.Materials);
 	DreamCity::ApplyDecal(*Component, Group.bDecal);
+	if (bMoves)
+	{
+		DreamCity::Drawn::ApplyMoving(*Component);
+	}
 	Component->RegisterComponent();
 	DreamCity::ApplyShown(*Component, Group.Shown);
 	return Component;
@@ -697,15 +703,17 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Cell.Triangles += Found->Triangles;
 	}
 
-	// What the street profiles placed, an instanced mesh per mesh and materials, every piece kept as the asset has it.
-	for (const FDreamCityInstanceGroup& Group : Found->Pieces)
+	// What the street profiles placed, an instanced mesh per mesh and materials, every piece kept as the asset has it; those
+	// that move apart from the rest.
+	const auto DrawGroup = [this, &Cell](const FDreamCityInstanceGroup& Group, const bool bMoves)
 	{
 		FDreamCityCellPieces& Pieces = Cell.StreetPieces.AddDefaulted_GetRef();
 		Pieces.Mesh = Group.Mesh;
 		Pieces.Materials = Group.Materials;
 		Pieces.bDecal = Group.bDecal;
 		Pieces.Shown = Group.Shown;
-		Pieces.Component = NewPieces(Group);
+		Pieces.bMoves = bMoves;
+		Pieces.Component = NewPieces(Group, bMoves);
 		if (Pieces.Component)
 		{
 			Pieces.Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
@@ -717,6 +725,23 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Pieces.Grimes = Group.Grimes;
 		Pieces.Lights = Group.Lights;
 		Pieces.Baked = Group.Transforms;
+	};
+	for (const FDreamCityInstanceGroup& Group : Found->Pieces)
+	{
+		FDreamCityInstanceGroup Still;
+		FDreamCityInstanceGroup Moving;
+		if (DreamCity::Drawn::SplitMoving(Group, PreparedMoving, Still, Moving))
+		{
+			for (const TPair<const FDreamCityInstanceGroup*, bool> Each : { TPair<const FDreamCityInstanceGroup*, bool>(&Still, false), TPair<const FDreamCityInstanceGroup*, bool>(&Moving, true) })
+			{
+				if (!Each.Key->Transforms.IsEmpty())
+				{
+					DrawGroup(*Each.Key, Each.Value);
+				}
+			}
+			continue;
+		}
+		DrawGroup(Group, false);
 	}
 	// A cell of no lots is grown once its streets are: it keeps where it draws each of its pieces that is used.
 	if (Cell.IsGrown())
@@ -769,11 +794,30 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 	for (const TPair<FIntPoint, TUniquePtr<FBatch>>& Batch : Batches)
 	{
 		FDreamCityRuntimeCell& Cell = Cells.FindChecked(Batch.Key);
+		// Those that move apart from the rest.
+		TArray<TPair<FDreamCityInstanceGroup, bool>> Split;
 		for (FDreamCityInstanceGroup& Group : Batch.Value->Groups)
 		{
-			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group](const FDreamCityCellPieces& Each)
+			FDreamCityInstanceGroup Still;
+			FDreamCityInstanceGroup Moving;
+			if (!DreamCity::Drawn::SplitMoving(Group, PreparedMoving, Still, Moving))
 			{
-				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown;
+				Split.Emplace(MoveTemp(Group), false);
+				continue;
+			}
+			if (!Still.Transforms.IsEmpty())
+			{
+				Split.Emplace(MoveTemp(Still), false);
+			}
+			Split.Emplace(MoveTemp(Moving), true);
+		}
+		for (TPair<FDreamCityInstanceGroup, bool>& Made : Split)
+		{
+			const FDreamCityInstanceGroup& Group = Made.Key;
+			const bool bMoves = Made.Value;
+			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group, bMoves](const FDreamCityCellPieces& Each)
+			{
+				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.bMoves == bMoves;
 			});
 			if (!Pieces)
 			{
@@ -782,7 +826,8 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Pieces->Materials = Group.Materials;
 				Pieces->bDecal = Group.bDecal;
 				Pieces->Shown = Group.Shown;
-				Pieces->Component = NewPieces(Group);
+				Pieces->bMoves = bMoves;
+				Pieces->Component = NewPieces(Group, bMoves);
 				++Phases.NewComponents;
 			}
 			if (Pieces->Component)

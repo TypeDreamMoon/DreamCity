@@ -31,6 +31,9 @@ struct FDreamCityPreviewPieces
 	TObjectPtr<UInstancedStaticMeshComponent> Component;
 
 	TArray<uint64> Drawn;
+
+	/** Its pieces are ones that move, drawn apart (DreamCity::Drawn::ApplyMoving). */
+	bool bMoves = false;
 	bool bTinted = false;
 	bool bGrimed = false;
 	bool bLit = false;
@@ -299,6 +302,6 @@ private:
 	void Clear();
 	/** A square's surfaces drawn again, where what they draw (Fingerprint, DreamCity::SurfacesContentFingerprint) changed. */
 	void DrawSurfaces(const FDreamCityCell& Cell, uint64 Fingerprint, FDreamCityPreviewCell& Out);
-	void DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out);
+	void DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out, bool bMoves);
 	UMaterialInterface* PreviewMaterial(uint8 Kind, const FString& Material);
 };

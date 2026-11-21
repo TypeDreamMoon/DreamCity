@@ -1,0 +1,112 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityDrawnCells.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityData.h"
+#include "DreamCityInteraction.h"
+
+namespace DreamCityDrawnCellsPrivate
+{
+	/** Appends Group's entry Index to Out: each column Group has, an entry for every piece Out takes of it. */
+	void Take(const FDreamCityInstanceGroup& Group, const int32 Index, FDreamCityInstanceGroup& Out)
+	{
+		Out.Transforms.Add(Group.Transforms[Index]);
+		if (Group.Instances.IsValidIndex(Index))
+		{
+			Out.Instances.Add(Group.Instances[Index]);
+		}
+		if (Group.Lots.IsValidIndex(Index))
+		{
+			Out.Lots.Add(Group.Lots[Index]);
+		}
+		if (!Group.Tints.IsEmpty())
+		{
+			Out.Tints.Add(Group.Tints.IsValidIndex(Index) ? Group.Tints[Index] : FVector3f::OneVector);
+		}
+		if (!Group.Grimes.IsEmpty())
+		{
+			Out.Grimes.Add(Group.Grimes.IsValidIndex(Index) ? Group.Grimes[Index] : FVector2f::ZeroVector);
+		}
+		if (!Group.Lights.IsEmpty())
+		{
+			Out.Lights.Add(Group.Lights.IsValidIndex(Index) ? Group.Lights[Index] : FVector3f::ZeroVector);
+		}
+	}
+
+	/** Out as Group is but for its pieces. */
+	void Like(const FDreamCityInstanceGroup& Group, FDreamCityInstanceGroup& Out)
+	{
+		Out = FDreamCityInstanceGroup();
+		Out.Mesh = Group.Mesh;
+		Out.Materials = Group.Materials;
+		Out.bDecal = Group.bDecal;
+		Out.Shown = Group.Shown;
+	}
+}
+
+namespace DreamCity::Drawn
+{
+	TSet<FDreamCityId> MovingPieces(const FDreamCityInteractionData& Data)
+	{
+		using namespace DreamCity::Interaction::ItemFlags;
+		TSet<FDreamCityId> Out;
+		const FDreamCityInteractionItems& Items = Data.Items;
+		for (int32 Item = 0; Item < Items.Num(); ++Item)
+		{
+			if (Items.Flags.IsValidIndex(Item) && (Items.Flags[Item] & (Reacts | Carried | Door)) && !(Items.Flags[Item] & Marked))
+			{
+				Out.Add(Items.Pieces[Item]);
+			}
+		}
+		return Out;
+	}
+
+	bool SplitMoving(const FDreamCityInstanceGroup& Group, const TSet<FDreamCityId>& Moving, FDreamCityInstanceGroup& OutStill, FDreamCityInstanceGroup& OutMoving)
+	{
+		using namespace DreamCityDrawnCellsPrivate;
+		OutStill = FDreamCityInstanceGroup();
+		OutMoving = FDreamCityInstanceGroup();
+		if (Moving.IsEmpty() || !Group.Instances.ContainsByPredicate([&Moving](const FDreamCityId& Piece) { return Moving.Contains(Piece); }))
+		{
+			return false;
+		}
+		Like(Group, OutStill);
+		Like(Group, OutMoving);
+		for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+		{
+			const bool bMoves = Group.Instances.IsValidIndex(Index) && Moving.Contains(Group.Instances[Index]);
+			Take(Group, Index, bMoves ? OutMoving : OutStill);
+		}
+		return true;
+	}
+
+	void SplitAllMoving(const TConstArrayView<FDreamCityInstanceGroup> Groups, const TSet<FDreamCityId>& Moving, TArray<FDreamCityInstanceGroup>& Out, TArray<bool>& OutMoves)
+	{
+		for (const FDreamCityInstanceGroup& Group : Groups)
+		{
+			FDreamCityInstanceGroup Still;
+			FDreamCityInstanceGroup Moves;
+			if (!SplitMoving(Group, Moving, Still, Moves))
+			{
+				Out.Add(Group);
+				OutMoves.Add(false);
+				continue;
+			}
+			if (!Still.Transforms.IsEmpty())
+			{
+				Out.Add(MoveTemp(Still));
+				OutMoves.Add(false);
+			}
+			Out.Add(MoveTemp(Moves));
+			OutMoves.Add(true);
+		}
+	}
+
+	void ApplyMoving(UInstancedStaticMeshComponent& Component)
+	{
+		Component.SetMobility(EComponentMobility::Movable);
+		Component.SetCanEverAffectNavigation(false);
+		Component.SetNotifyRigidBodyCollision(true);
+	}
+}
