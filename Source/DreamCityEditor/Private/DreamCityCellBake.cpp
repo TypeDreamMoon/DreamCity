@@ -11,6 +11,7 @@
 #include "DreamCityDrawnCells.h"
 #include "DreamCityHandEdits.h"
 #include "DreamCityLog.h"
+#include "DreamCityLotCollision.h"
 #include "DreamCityUnusedMeshes.h"
 #include "DreamCityWords.h"
 #include "Editor.h"
@@ -576,7 +577,8 @@ namespace DreamCityCellBakePrivate
 
 	/** Whether an actor's pieces are these already, as SetPieces would set them: the same meshes and materials in order,
 	 *  those that move apart as Moves says, each piece baked where it stands and drawn there. */
-	bool HasPieces(TConstArrayView<FDreamCityCellPieces> Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves)
+	bool HasPieces(TConstArrayView<FDreamCityCellPieces> Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves,
+		TConstArrayView<EDreamCityCollision> Modes = {})
 	{
 		if (Pieces.Num() != Groups.Num())
 		{
@@ -590,6 +592,7 @@ namespace DreamCityCellBakePrivate
 				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Grimes != Want.Grimes || Have.Lights != Want.Lights || Have.bDecal != Want.bDecal
 				|| Have.Shown != Want.Shown
 				|| Have.bMoves != (Moves.IsValidIndex(Index) && Moves[Index])
+				|| Have.Collision != (Modes.IsValidIndex(Index) ? Modes[Index] : EDreamCityCollision::Unsaid)
 				|| Have.Baked.Num() != Want.Transforms.Num()
 				|| Have.Component->GetInstanceCount() != Want.Transforms.Num())
 			{
@@ -608,9 +611,29 @@ namespace DreamCityCellBakePrivate
 		return true;
 	}
 
+	/** The mesh a group is drawn with: its own, or the engine's cube for a slot drawn as a box; null where it does not load. */
+	UStaticMesh* MeshOf(const FDreamCityInstanceGroup& Group)
+	{
+		return Group.Mesh.IsEmpty() ? LoadObject<UStaticMesh>(nullptr, BoxMesh) : LoadQuietly<UStaticMesh>(Group.Mesh);
+	}
+
+	/** How each of Groups collides (DreamCity::Collision::FinalModeOf), and its mesh. */
+	void ModesOf(TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves, const bool bStreet, DreamCity::Collision::FMeshShapesCache& Cache,
+		TArray<EDreamCityCollision>& OutModes, TArray<const UStaticMesh*>& OutMeshes)
+	{
+		for (int32 Index = 0; Index < Groups.Num(); ++Index)
+		{
+			const UStaticMesh* Mesh = MeshOf(Groups[Index]);
+			OutMeshes.Add(Mesh);
+			OutModes.Add(DreamCity::Collision::FinalModeOf(Groups[Index], bStreet, Moves.IsValidIndex(Index) && Moves[Index], Mesh, Cache));
+		}
+	}
+
 	/** Sets an actor's pieces to these: an instanced mesh per mesh and materials, reused when both are the same; those of
-	 *  pieces that move, as Moves says, movable and no part of the navigation (DreamCity::Drawn::ApplyMoving). */
-	void SetPieces(AActor& Actor, TArray<FDreamCityCellPieces>& Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves = {})
+	 *  pieces that move, as Moves says, movable and no part of the navigation (DreamCity::Drawn::ApplyMoving); each colliding
+	 *  as Modes says (DreamCity::Collision::ApplyMode), with bodies of their own where it says nothing. */
+	void SetPieces(AActor& Actor, TArray<FDreamCityCellPieces>& Pieces, TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves = {},
+		TConstArrayView<EDreamCityCollision> Modes = {})
 	{
 		TArray<FDreamCityCellPieces> Old = MoveTemp(Pieces);
 		Pieces.Reset();
@@ -618,15 +641,16 @@ namespace DreamCityCellBakePrivate
 		{
 			const FDreamCityInstanceGroup& Group = Groups[Index];
 			const bool bMoves = Moves.IsValidIndex(Index) && Moves[Index];
-			UStaticMesh* Mesh = Group.Mesh.IsEmpty() ? LoadObject<UStaticMesh>(nullptr, BoxMesh) : LoadQuietly<UStaticMesh>(Group.Mesh);
+			const EDreamCityCollision Mode = Modes.IsValidIndex(Index) ? Modes[Index] : EDreamCityCollision::Unsaid;
+			UStaticMesh* Mesh = MeshOf(Group);
 			if (!Mesh)
 			{
 				continue;
 			}
-			const int32 Reused = Old.IndexOfByPredicate([&Group, bMoves](const FDreamCityCellPieces& Pieces)
+			const int32 Reused = Old.IndexOfByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Pieces)
 			{
 				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown
-					&& Pieces.bMoves == bMoves && Pieces.Component;
+					&& Pieces.bMoves == bMoves && Pieces.Collision == Mode && Pieces.Component;
 			});
 			UInstancedStaticMeshComponent* Component = nullptr;
 			if (Reused != INDEX_NONE)
@@ -643,6 +667,7 @@ namespace DreamCityCellBakePrivate
 				{
 					DreamCity::Drawn::ApplyMoving(*Component);
 				}
+				DreamCity::Collision::ApplyMode(*Component, Mode);
 				Component->SetupAttachment(Actor.GetRootComponent());
 				Actor.AddInstanceComponent(Component);
 				Component->RegisterComponent();
@@ -671,6 +696,7 @@ namespace DreamCityCellBakePrivate
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
 			Added.bMoves = bMoves;
+			Added.Collision = Mode;
 		}
 		for (const FDreamCityCellPieces& Unused : Old)
 		{
@@ -730,6 +756,9 @@ namespace DreamCityEditor
 		const TMap<FDreamCityId, int32> ItemOf = DreamCity::Interaction::ItemsByPiece(Data.Interaction);
 		// And which of them move, drawn apart from the rest.
 		const TSet<FDreamCityId> Moving = DreamCity::Drawn::MovingPieces(Data.Interaction);
+		// What of each mesh its lots' merged collision reads, once.
+		DreamCity::Collision::FMeshShapesCache Shapes;
+		const FName CityName(*CityPath);
 		for (const FDreamCityCell& Cell : Cells)
 		{
 			TArray<FDreamCityInstanceGroup> Lots;
@@ -739,6 +768,25 @@ namespace DreamCityEditor
 			TArray<bool> StreetsMove;
 			DreamCity::Drawn::SplitAllMoving(Cell.StreetPieces, Moving, Streets, StreetsMove);
 			const FVector Origin((Cell.Cell.X + 0.5) * Options.CellSize, (Cell.Cell.Y + 0.5) * Options.CellSize, 0.0);
+			// How each group collides, and its lots' merged pieces as bodies of their own, in the cell's space.
+			TArray<EDreamCityCollision> LotModes;
+			TArray<EDreamCityCollision> StreetModes;
+			TArray<const UStaticMesh*> Meshes;
+			ModesOf(Lots, LotsMove, false, Shapes, LotModes, Meshes);
+			ModesOf(Streets, StreetsMove, true, Shapes, StreetModes, Meshes);
+			TArray<const FDreamCityInstanceGroup*> Merging;
+			for (const FDreamCityInstanceGroup& Group : Lots)
+			{
+				Merging.Add(&Group);
+			}
+			for (const FDreamCityInstanceGroup& Group : Streets)
+			{
+				Merging.Add(&Group);
+			}
+			TArray<EDreamCityCollision> Modes = LotModes;
+			Modes.Append(StreetModes);
+			const TArray<FDreamCityLotBody> Bodies = DreamCity::Collision::CellBodies(Merging, Modes, Meshes, FTransform(Origin), Shapes);
+			Result.LotBodies += Bodies.Num();
 			const FString MeshPath = FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell));
 			const uint64 Fingerprint = SurfacesFingerprintAt(Cell.Surfaces, Origin, Data.DistanceFields);
 			const FString Label = FString::Printf(TEXT("%s_%s"), *Data.City, *CellName(Cell.Cell).RightChop(3));
@@ -755,11 +803,12 @@ namespace DreamCityEditor
 				Actor = *Found;
 				Existing.Remove(Cell.Cell);
 				bSurfaces = HasSurfaces(*Actor, MeshPath, Fingerprint, Cell.Surfaces.IsEmpty());
-				bPieces = Result.HandEdits == 0 && HasPieces(Actor->Pieces, Lots, LotsMove);
-				bStreetPieces = Result.HandEdits == 0 && HasPieces(Actor->StreetPieces, Streets, StreetsMove);
+				bPieces = Result.HandEdits == 0 && HasPieces(Actor->Pieces, Lots, LotsMove, LotModes);
+				bStreetPieces = Result.HandEdits == 0 && HasPieces(Actor->StreetPieces, Streets, StreetsMove, StreetModes);
 				// Its pieces as they were may be used otherwise now: a kit says more or less of them.
 				const bool bItems = bPieces && bStreetPieces && Actor->Items == DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
-				if (bSurfaces && bPieces && bStreetPieces && bItems && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
+				const bool bLotCollision = DreamCity::Collision::HasLotCollision(Actor->LotCollision, Bodies);
+				if (bSurfaces && bPieces && bStreetPieces && bItems && bLotCollision && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
 					&& Actor->GetFolderPath() == Folder && Actor->GetHLODLayer() == Options.HLODLayer
 					&& Actor->bEnableAutoLODGeneration == (Options.HLODLayer != nullptr))
 				{
@@ -789,12 +838,13 @@ namespace DreamCityEditor
 			}
 			if (!bPieces)
 			{
-				SetPieces(*Actor, Actor->Pieces, Lots, LotsMove);
+				SetPieces(*Actor, Actor->Pieces, Lots, LotsMove, LotModes);
 			}
 			if (!bStreetPieces)
 			{
-				SetPieces(*Actor, Actor->StreetPieces, Streets, StreetsMove);
+				SetPieces(*Actor, Actor->StreetPieces, Streets, StreetsMove, StreetModes);
 			}
+			DreamCity::Collision::SetLotCollision(*Actor, Actor->GetRootComponent(), Actor->LotCollision, Bodies, CityName);
 			Actor->Items = DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 			Actor->MarkPackageDirty();
 			++Result.Cells;

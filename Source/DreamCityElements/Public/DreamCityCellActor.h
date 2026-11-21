@@ -8,6 +8,7 @@
 #include "GameFramework/Actor.h"
 #include "DreamCityCellActor.generated.h"
 
+class UDreamCityLotCollisionComponent;
 class UInstancedStaticMeshComponent;
 class UStaticMeshComponent;
 
@@ -72,6 +73,12 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	 *  the navigation (DreamCity::Drawn::ApplyMoving). A cell baked before they were drawn apart has none. */
 	UPROPERTY()
 	bool bMoves = false;
+
+	/** How its pieces collide, as they were drawn (DreamCity::Collision::FinalModeOf): with bodies of their own, merged into
+	 *  their lots' (ADreamCityCellActor::LotCollision) or not at all, its instanced mesh colliding with nothing but for its own.
+	 *  Unsaid in a cell baked before lots' pieces were merged: bodies of their own. */
+	UPROPERTY()
+	EDreamCityCollision Collision = EDreamCityCollision::Unsaid;
 };
 
 /** One piece of a cell that is used (UDreamCityData::Interaction): its identity, and where the cell draws it -- an instanced
@@ -159,6 +166,11 @@ public:
 	 *  before data version 48. */
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<FDreamCityCellItem> Items;
+
+	/** The bodies of its lots' pieces that are merged (City.md, A lot's collision): a component a body, of no more shapes than
+	 *  a hit tells apart. None in a cell baked before they were merged, whose pieces have bodies of their own. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TArray<TObjectPtr<UDreamCityLotCollisionComponent>> LotCollision;
 
 #if WITH_EDITORONLY_DATA
 	/** A fingerprint of what its surfaces' mesh was last baked from, and where: a bake that would write the same mesh
