@@ -81,6 +81,16 @@ struct FDreamCityMover
 	FVector Velocity = FVector::ZeroVector;
 };
 
+/**
+ * Something that stands in the way where it should not -- a piece of a city knocked over onto a road or a walk -- as a box:
+ * its middle and the way it is turned, and half its size, cm. What vehicles stop short of and people step round.
+ */
+struct FDreamCityBlocker
+{
+	FTransform Where;
+	FVector HalfSize = FVector::ZeroVector;
+};
+
 /** A city's graphs for agents to move along, as its asset is at one revision. */
 struct FDreamCityAgentGraphs
 {

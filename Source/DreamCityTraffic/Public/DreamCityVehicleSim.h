@@ -310,8 +310,12 @@ public:
 	 *  driver steers by. */
 	void WayAhead(const FDreamCityAgentHandle& Vehicle, double Reach, double Spacing, TArray<FVector>& OutPoints) const;
 
-	/** What is in the lanes besides the traffic's vehicles, until told again. */
+	/** What is in the lanes besides the traffic's vehicles, until told again; and what of it is on a track, front first. */
 	void SetObstacles(TArray<FDreamCityObstacle> InObstacles);
+	TConstArrayView<FDreamCityObstacle> GetObstaclesOn(const int32 Track) const
+	{
+		return ObstaclesOn(Track);
+	}
 
 	/**
 	 * The places no vehicle stops on, until told again: the crossings' (FDreamCityCrossings::KeepClear), for their people. One

@@ -6,6 +6,8 @@
 #include "DreamCityAgentsSettings.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 
 namespace DreamCityAgentsSubsystemPrivate
 {
@@ -224,6 +226,80 @@ const TArray<FDreamCityViewer>& UDreamCityAgentsSubsystem::GetViewers()
 		Viewers = World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
 	}
 	return Viewers;
+}
+
+void UDreamCityAgentsSubsystem::SetMovers(const UObject* Source, TArray<FDreamCityMover> InMovers)
+{
+	if (InMovers.IsEmpty())
+	{
+		Movers.Remove(Source);
+		return;
+	}
+	Movers.Add(Source, MoveTemp(InMovers));
+}
+
+void UDreamCityAgentsSubsystem::GetMovers(TArray<FDreamCityMover>& Out) const
+{
+	Out.Reset();
+	for (const TPair<TWeakObjectPtr<const UObject>, TArray<FDreamCityMover>>& Each : Movers)
+	{
+		if (Each.Key.IsValid())
+		{
+			Out.Append(Each.Value);
+		}
+	}
+	// And the players, as they move, but where a source said them already -- in a car of a traffic's.
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		APawn* Pawn = It->IsValid() ? It->Get()->GetPawn() : nullptr;
+		if (!Pawn || Out.ContainsByPredicate([Pawn](const FDreamCityMover& Mover) { return Mover.Actor.Get() == Pawn; }))
+		{
+			continue;
+		}
+		const FBox Extent = Pawn->GetComponentsBoundingBox();
+		if (!Extent.IsValid)
+		{
+			continue;
+		}
+		FDreamCityMover& Mover = Out.AddDefaulted_GetRef();
+		Mover.Actor = Pawn;
+		Mover.Ground = FTransform(FRotator(0.0, Pawn->GetActorRotation().Yaw, 0.0), FVector(Extent.GetCenter().X, Extent.GetCenter().Y, Extent.Min.Z));
+		Mover.HalfSize = Extent.GetExtent();
+		Mover.Velocity = Pawn->GetVelocity();
+	}
+}
+
+void UDreamCityAgentsSubsystem::SetBlockers(const UObject* Source, TArray<FDreamCityBlocker> InBlockers)
+{
+	const bool bHad = Blockers.Contains(Source);
+	if (InBlockers.IsEmpty())
+	{
+		if (bHad)
+		{
+			Blockers.Remove(Source);
+			++BlockersRevision;
+		}
+		return;
+	}
+	Blockers.Add(Source, MoveTemp(InBlockers));
+	++BlockersRevision;
+}
+
+void UDreamCityAgentsSubsystem::GetBlockers(TArray<FDreamCityBlocker>& Out) const
+{
+	Out.Reset();
+	for (const TPair<TWeakObjectPtr<const UObject>, TArray<FDreamCityBlocker>>& Each : Blockers)
+	{
+		if (Each.Key.IsValid())
+		{
+			Out.Append(Each.Value);
+		}
+	}
 }
 
 bool UDreamCityAgentsSubsystem::SendToAgent(const FDreamCityAgent& Agent, const FGameplayTag Tag, const FInstancedStruct& Payload)

@@ -164,6 +164,26 @@ public:
 	/** Where the players see from this frame, gathered once (DreamCity::Agents::ViewersOf). */
 	const TArray<FDreamCityViewer>& GetViewers();
 
+	/**
+	 * What moves fast among the agents, as Source says each frame -- a traffic's vehicles near the players -- in place of what
+	 * it said before; none, none of its. And all of them, every source's and the players' pawns besides: what a city's pieces
+	 * that move are made ready for before something hits them (Interaction.md, Knocked over).
+	 */
+	void SetMovers(const UObject* Source, TArray<FDreamCityMover> Movers);
+	void GetMovers(TArray<FDreamCityMover>& Out) const;
+
+	/**
+	 * What stands in the way where it should not, as Source says -- the world's interaction, its pieces knocked over -- in
+	 * place of what it said before; and all of them, every source's, with a count of their changes: what vehicles stop short of
+	 * and people step round (Agents.md, In the way).
+	 */
+	void SetBlockers(const UObject* Source, TArray<FDreamCityBlocker> Blockers);
+	void GetBlockers(TArray<FDreamCityBlocker>& Out) const;
+	int32 GetBlockersRevision() const
+	{
+		return BlockersRevision;
+	}
+
 	/** Tells what happened to whoever listens, on the city's clock now. */
 	void Tell(FDreamCityAgentEvent Event);
 
@@ -209,4 +229,9 @@ private:
 
 	/** What the last save taken back kept of agents not in the world as it was: for them as they come. */
 	TArray<FDreamCityAgentsPart> Unclaimed;
+
+	/** What moves fast and what stands in the way, by source. */
+	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityMover>> Movers;
+	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityBlocker>> Blockers;
+	int32 BlockersRevision = 0;
 };

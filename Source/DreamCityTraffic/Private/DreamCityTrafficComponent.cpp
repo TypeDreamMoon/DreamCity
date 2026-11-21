@@ -1156,6 +1156,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	}
 	Obstacles.Append(OtherObstacles);
 	Obstacles.Append(CrossingObstacles());
+	Obstacles.Append(BlockerObstacles(Agents));
 	Sim->SetObstacles(MoveTemp(Obstacles));
 	// On the city's clock: as it runs faster or slower than the world, or stands.
 	const double CityDelta = Agents ? Agents->CityDelta(DeltaTime) : DeltaTime;
@@ -1208,6 +1209,13 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	if (bActors)
 	{
 		PlaceNear(Clock.Alpha());
+	}
+	// Its vehicles near the players, for what is made ready before they hit it.
+	if (Agents)
+	{
+		TArray<FDreamCityMover> Mine;
+		GetMovers(Mine);
+		Agents->SetMovers(this, MoveTemp(Mine));
 	}
 	Draw(Clock.Alpha());
 	DrawSignals();
@@ -1457,6 +1465,57 @@ TArray<FDreamCityObstacle> UDreamCityTrafficComponent::CrossingObstacles() const
 		}
 	}
 	return Out;
+}
+
+const TArray<FDreamCityObstacle>& UDreamCityTrafficComponent::BlockerObstacles(const UDreamCityAgentsSubsystem* Agents)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	if (!Agents || !Sim)
+	{
+		Blocked.Reset();
+		return Blocked;
+	}
+	if (Agents->GetBlockersRevision() == BlockedRevision && BlockedSim == Sim.Get())
+	{
+		return Blocked;
+	}
+	BlockedRevision = Agents->GetBlockersRevision();
+	BlockedSim = Sim.Get();
+	Blocked.Reset();
+	TArray<FDreamCityBlocker> Blockers;
+	Agents->GetBlockers(Blockers);
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	for (const FDreamCityBlocker& Blocker : Blockers)
+	{
+		// Along its length every metre, each lane it lies across once: as long as it lies along that lane, from where it
+		// begins on it.
+		const FVector Long = Blocker.Where.TransformVectorNoScale(Blocker.HalfSize.X >= Blocker.HalfSize.Y ? FVector::ForwardVector : FVector::RightVector);
+		const double Half = FMath::Max(Blocker.HalfSize.X, Blocker.HalfSize.Y);
+		const double Across = FMath::Min(Blocker.HalfSize.X, Blocker.HalfSize.Y);
+		TMap<int32, FVector2D> Spans;
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Half * 2.0 / 100.0));
+		for (int32 Step = 0; Step <= Steps; ++Step)
+		{
+			const FVector At = Blocker.Where.GetLocation() + Long * (-Half + 2.0 * Half * Step / Steps);
+			const FDreamCityTrackPoint Found = Graph.FindNearest(At, InALane, /*bLanesOnly*/ true);
+			if (!Found.IsValid())
+			{
+				continue;
+			}
+			FVector2D& Span = Spans.FindOrAdd(Found.Track, FVector2D(TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest()));
+			Span.X = FMath::Min(Span.X, Found.Distance - Across);
+			Span.Y = FMath::Max(Span.Y, Found.Distance + Across);
+		}
+		for (const TPair<int32, FVector2D>& Span : Spans)
+		{
+			FDreamCityObstacle& Obstacle = Blocked.AddDefaulted_GetRef();
+			Obstacle.Track = Span.Key;
+			Obstacle.Distance = Span.Value.Y;
+			Obstacle.Length = FMath::Max(Span.Value.Y - Span.Value.X, 50.0);
+			Obstacle.Speed = 0.0;
+		}
+	}
+	return Blocked;
 }
 
 TArray<FDreamCityObstacle> UDreamCityTrafficComponent::GatherObstacles() const
@@ -2178,6 +2237,7 @@ void UDreamCityTrafficComponent::OnUnregister()
 	{
 		Agents->RemoveAgents(this);
 		Agents->OnAgentEvent.Remove(Hearing);
+		Agents->SetMovers(this, {});
 	}
 	Hearing.Reset();
 	Discard();

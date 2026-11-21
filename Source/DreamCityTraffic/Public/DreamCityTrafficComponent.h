@@ -659,6 +659,13 @@ private:
 	/** What is in the lanes besides the traffic: the players, and the bodies the traffic let go of or a player took. */
 	TArray<FDreamCityObstacle> GatherObstacles() const;
 
+	/** What stands in the way in its lanes as the world's agents say (UDreamCityAgentsSubsystem::GetBlockers): each lane a blocker lies
+	 *  across, as long as it lies along it; made again as they change. */
+	const TArray<FDreamCityObstacle>& BlockerObstacles(const class UDreamCityAgentsSubsystem* Agents);
+	TArray<FDreamCityObstacle> Blocked;
+	int32 BlockedRevision = INDEX_NONE;
+	const FDreamCityVehicleSim* BlockedSim = nullptr;
+
 	/** Where each lane of a road crosses a rail line on the ground, the line a closed crossing holds it at: the crossing, the
 	 *  lane, how far along it the line is, and how thick, cm. */
 	struct FCrossingStop
