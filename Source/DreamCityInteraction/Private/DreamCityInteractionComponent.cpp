@@ -1,0 +1,117 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityInteractionComponent.h"
+
+#include "DreamCityActor.h"
+#include "DreamCityAgentsSubsystem.h"
+#include "DreamCityData.h"
+#include "DreamCityInteraction.h"
+#include "DreamCityInteractionSubsystem.h"
+
+UDreamCityData* UDreamCityInteractionComponent::SourceCity() const
+{
+	if (City)
+	{
+		return City;
+	}
+	const ADreamCityActor* Owner = Cast<ADreamCityActor>(GetOwner());
+	return Owner ? Owner->City.Get() : nullptr;
+}
+
+void UDreamCityInteractionComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->AddAgents(this);
+	}
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	if (const UDreamCityData* Data = SourceCity(); Interaction && Data)
+	{
+		Interaction->AddCity(*Data);
+	}
+}
+
+void UDreamCityInteractionComponent::OnUnregister()
+{
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->RemoveAgents(this);
+	}
+	Super::OnUnregister();
+}
+
+FInstancedStruct UDreamCityInteractionComponent::CaptureAgents() const
+{
+	FDreamCityInteractionSaved Saved;
+	const UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	const int32 Source = Interaction && Data ? Interaction->FindCity(*Data) : 0;
+	if (Source == 0)
+	{
+		return FInstancedStruct::Make(Saved);
+	}
+	const TArray<FDreamCityId>& Pieces = Data->Interaction.Items.Pieces;
+	Interaction->GetOccupancy().ForEach([&](const FDreamCitySpotRef& Spot, const FDreamCityOccupant& Holder)
+	{
+		if (Spot.Source != Source || !Holder.User.IsKept() || !Pieces.IsValidIndex(Spot.Item))
+		{
+			return;
+		}
+		FDreamCityHeldSpotSaved& Kept = Saved.Held.AddDefaulted_GetRef();
+		Kept.Piece = Pieces[Spot.Item];
+		Kept.Point = Spot.Point;
+		Kept.Kind = Holder.User.Kind;
+		Kept.Number = Holder.User.Number;
+		Kept.Name = Holder.User.Name;
+		Kept.bUsed = Holder.State == EDreamCitySpotState::Used;
+		Kept.Left = Kept.bUsed ? 0.0 : FMath::Max(Holder.Until - Interaction->NowFor(Holder.User), 0.0);
+	});
+	// In the order of the pieces, whatever order they were taken in: two saves of the same alike.
+	Saved.Held.Sort([](const FDreamCityHeldSpotSaved& A, const FDreamCityHeldSpotSaved& B)
+	{
+		return A.Piece != B.Piece ? A.Piece < B.Piece : A.Point < B.Point;
+	});
+	return FInstancedStruct::Make(Saved);
+}
+
+void UDreamCityInteractionComponent::RestoreAgents(const FInstancedStruct& State)
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	if (!Interaction || !Data)
+	{
+		return;
+	}
+	const int32 Source = Interaction->AddCity(*Data);
+	// What is held of the city now gives way to what the save held: by those it keeps, and by a crowd's people, the crowds
+	// being made again as their save is taken back.
+	Interaction->ReleaseIf([Source](const FDreamCitySpotRef& Spot, const FDreamCitySpotUser& User)
+	{
+		return Spot.Source == Source && (User.IsKept() || User.Kind == EDreamCitySpotUserKind::Person);
+	});
+	const FDreamCityInteractionSaved* Saved = State.GetPtr<FDreamCityInteractionSaved>();
+	if (!Saved || Saved->Held.IsEmpty())
+	{
+		return;
+	}
+	const TMap<FDreamCityId, int32> Items = DreamCity::Interaction::ItemsByPiece(Data->Interaction);
+	TArray<FString> Missing;
+	for (const FDreamCityHeldSpotSaved& Kept : Saved->Held)
+	{
+		const int32* Item = Items.Find(Kept.Piece);
+		FDreamCitySpotUser User;
+		User.Kind = Kept.Kind;
+		User.Number = Kept.Number;
+		User.Name = Kept.Name;
+		if (!Item || !Interaction->Hold(FDreamCitySpotRef(Source, *Item, Kept.Point), User, Kept.bUsed, Kept.Left))
+		{
+			Missing.Add(FString::Printf(TEXT("%s point %d (%s, %s)"), *Kept.Piece.ToString(), Kept.Point, *User.ToString(), Kept.bUsed ? TEXT("in use") : TEXT("reserved")));
+		}
+	}
+	if (!Missing.IsEmpty())
+	{
+		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1003: %s could not take back %d of the %d points held at its pieces as it was saved -- no such piece or point now, or taken (baked again since?): %s"),
+			*Data->City, Missing.Num(), Saved->Held.Num(), *FString::Join(Missing, TEXT("; ")));
+	}
+}

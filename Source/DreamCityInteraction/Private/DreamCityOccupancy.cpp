@@ -168,10 +168,15 @@ bool FDreamCityOccupancy::Release(const FDreamCitySpotRef& Spot, const FDreamCit
 
 int32 FDreamCityOccupancy::ReleaseWhere(const TFunctionRef<bool(const FDreamCitySpotUser&)> Which)
 {
+	return ReleaseIf([&Which](const FDreamCitySpotRef&, const FDreamCityOccupant& Holder) { return Which(Holder.User); });
+}
+
+int32 FDreamCityOccupancy::ReleaseIf(const TFunctionRef<bool(const FDreamCitySpotRef&, const FDreamCityOccupant&)> Which)
+{
 	TArray<FDreamCitySpotRef> Going;
 	for (const TPair<FDreamCitySpotRef, FDreamCityOccupant>& Each : Held)
 	{
-		if (Which(Each.Value.User))
+		if (Which(Each.Key, Each.Value))
 		{
 			Going.Add(Each.Key);
 		}

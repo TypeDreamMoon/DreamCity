@@ -86,6 +86,13 @@ public:
 	/** Lets go all those Which takes hold, untold: a crowd made again, someone of it gone. */
 	int32 ReleaseWhere(TFunctionRef<bool(const FDreamCitySpotUser&)> Which);
 
+	/** Lets go each point Which takes, untold: what a save takes the place of. */
+	int32 ReleaseIf(TFunctionRef<bool(const FDreamCitySpotRef&, const FDreamCitySpotUser&)> Which);
+
+	/** Holds a point for User as a save had it, untold: in use, or reserved for SecondsLeft more; what else they hold kept. False
+	 *  where they may not have it now. */
+	bool Hold(const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User, bool bUsed, double SecondsLeft);
+
 	/** Puts a piece of City's off for Reason, or on again: whoever is at it put out. */
 	void SetPieceOff(const UDreamCityData& City, int32 Item, uint32 Reason, bool bOff);
 

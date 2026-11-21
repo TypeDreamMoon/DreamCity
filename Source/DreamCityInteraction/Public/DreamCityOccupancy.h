@@ -105,6 +105,9 @@ public:
 	/** Lets go all that those Which takes hold: someone gone, a crowd made again. How many let go. */
 	int32 ReleaseWhere(TFunctionRef<bool(const FDreamCitySpotUser&)> Which);
 
+	/** Lets go each point Which takes, held as it is. How many let go. */
+	int32 ReleaseIf(TFunctionRef<bool(const FDreamCitySpotRef&, const FDreamCityOccupant&)> Which);
+
 	/** Lets go the reservations run out by now -- CityNow and WorldNow, on their clocks -- told in OutLost (Expired). */
 	void Expire(double CityNow, double WorldNow, TArray<FDreamCitySpotLost>& OutLost);
 

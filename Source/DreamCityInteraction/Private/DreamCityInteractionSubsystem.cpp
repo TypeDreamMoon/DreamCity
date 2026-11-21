@@ -371,6 +371,29 @@ int32 UDreamCityInteractionSubsystem::ReleaseWhere(const TFunctionRef<bool(const
 	return Occupancy.ReleaseWhere(Which);
 }
 
+int32 UDreamCityInteractionSubsystem::ReleaseIf(const TFunctionRef<bool(const FDreamCitySpotRef&, const FDreamCitySpotUser&)> Which)
+{
+	check(IsInGameThread());
+	return Occupancy.ReleaseIf([&Which](const FDreamCitySpotRef& Spot, const FDreamCityOccupant& Holder) { return Which(Spot, Holder.User); });
+}
+
+bool UDreamCityInteractionSubsystem::Hold(const FDreamCitySpotRef& Ref, const FDreamCitySpotUser& User, const bool bUsed, const double SecondsLeft)
+{
+	check(IsInGameThread());
+	FDreamCityFoundSpot Spot;
+	if (!User.IsValid() || !Resolve(Ref, Spot))
+	{
+		return false;
+	}
+	TArray<FDreamCitySpotLost> Lost;
+	const double Now = NowFor(User);
+	const TArray<FDreamCitySpotRef> Blocks = BlocksOf(Ref);
+	const bool bHeld = bUsed ? Occupancy.Occupy(Ref, Blocks, User, Now, ClockOf(User), Lost)
+		: Occupancy.Reserve(Ref, Blocks, User, Now, Now + FMath::Max(SecondsLeft, 0.0), ClockOf(User), Lost);
+	TellLost(Lost);
+	return bHeld;
+}
+
 void UDreamCityInteractionSubsystem::SetPieceOff(const UDreamCityData& City, const int32 Item, const uint32 Reason, const bool bOff)
 {
 	check(IsInGameThread());
