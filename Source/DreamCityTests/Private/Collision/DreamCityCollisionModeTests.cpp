@@ -5,7 +5,10 @@
 
 #include "DreamCityCollision.h"
 #include "DreamCityData.h"
+#include "DreamCityLotCollision.h"
+#include "Engine/StaticMesh.h"
 #include "Misc/AutomationTest.h"
+#include "UObject/Package.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -101,6 +104,33 @@ bool FDreamCityCollisionShapesOfTest::RunTest(const FString& Parameters)
 
 	TestTrue(TEXT("a mesh that collides as its triangles do cannot be merged"), ShapesOf(Simple, true, nullptr).Mergeable == EDreamCityMergeable::Triangles);
 	TestTrue(TEXT("a mesh of no shapes has nothing to merge"), ShapesOf(FKAggregateGeom(), false, nullptr).Mergeable == EDreamCityMergeable::Nothing);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCollisionCacheTest, "DreamCity.Collision.Mode.WhatTheCacheGivesStaysWhereItIsAsMoreIsRead",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCollisionCacheTest::RunTest(const FString& Parameters)
+{
+	// The engine's cube first, then hundreds of other meshes after it: what was given for the cube is where it was, as it was --
+	// what the groups to merge hold to while more meshes are read for the rest.
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, DreamCity::BoxMesh);
+	if (!TestNotNull(TEXT("the engine's cube"), Cube))
+	{
+		return false;
+	}
+	DreamCity::Collision::FMeshShapesCache Cache;
+	const FDreamCityMeshShapes& First = Cache.Of(*Cube, {});
+	const FDreamCityMeshShapes* Where = &First;
+	const int32 Boxes = First.Shapes.BoxElems.Num();
+	TArray<UStaticMesh*> Others;
+	for (int32 Index = 0; Index < 300; ++Index)
+	{
+		UStaticMesh* Other = NewObject<UStaticMesh>(GetTransientPackage());
+		Others.Add(Other);
+		Cache.Of(*Other, {});
+	}
+	TestTrue(TEXT("the cube's as it was, where it was"), &Cache.Of(*Cube, {}) == Where && Where->Shapes.BoxElems.Num() == Boxes && Where->Mergeable == EDreamCityMergeable::Yes);
 	return true;
 }
 

@@ -205,9 +205,9 @@ namespace DreamCity::Collision
 	{
 		const FString First = Materials.IsEmpty() ? FString() : Materials[0];
 		const TPair<const UStaticMesh*, FString> Key(&Mesh, First);
-		if (const FDreamCityMeshShapes* Found = Read.Find(Key))
+		if (const TUniquePtr<FDreamCityMeshShapes>* Found = Read.Find(Key))
 		{
-			return *Found;
+			return **Found;
 		}
 		FDreamCityMeshShapes Shapes = ShapesOf(Mesh);
 		if (!Shapes.Material)
@@ -228,7 +228,7 @@ namespace DreamCity::Collision
 			UE_LOG(LogDreamCity, Display, TEXT("%s: a convex shape of %s fills too little of its box to stand as one; its pieces keep bodies of their own"), MergedHollowCode,
 				*Mesh.GetPathName());
 		}
-		return Read.Add(Key, MoveTemp(Shapes));
+		return *Read.Add(Key, MakeUnique<FDreamCityMeshShapes>(MoveTemp(Shapes)));
 	}
 
 	EDreamCityCollision FinalModeOf(const FDreamCityInstanceGroup& Group, const bool bMoves, const UStaticMesh* Mesh, FMeshShapesCache& Cache)

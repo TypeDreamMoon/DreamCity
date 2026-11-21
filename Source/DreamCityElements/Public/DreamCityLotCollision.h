@@ -72,12 +72,20 @@ namespace DreamCity::Collision
 	/** What of each mesh merging reads, read once each: of a group's mesh, as its first material makes its shapes. */
 	struct DREAMCITYELEMENTS_API FMeshShapesCache
 	{
+		FMeshShapesCache() = default;
+		FMeshShapesCache(const FMeshShapesCache&) = delete;
+		FMeshShapesCache& operator=(const FMeshShapesCache&) = delete;
+		FMeshShapesCache(FMeshShapesCache&&) = default;
+		FMeshShapesCache& operator=(FMeshShapesCache&&) = default;
+
 		/** Mesh's shapes, made of what Materials' first says, else its own: its body's material, else its first material's. Each
-		 *  mesh that cannot be merged is said once, DCK8006 or DCK8007. */
+		 *  mesh that cannot be merged is said once, DCK8006 or DCK8007. What it gives stays where it is as more are read, for as
+		 *  long as the cache lives. */
 		const FDreamCityMeshShapes& Of(const UStaticMesh& Mesh, TConstArrayView<FString> Materials);
 
 	private:
-		TMap<TPair<const UStaticMesh*, FString>, FDreamCityMeshShapes> Read;
+		/** Each apart, where it stays: what Of gives is held to as more are read. */
+		TMap<TPair<const UStaticMesh*, FString>, TUniquePtr<FDreamCityMeshShapes>> Read;
 		TSet<const UStaticMesh*> Said;
 	};
 
