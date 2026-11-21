@@ -167,7 +167,13 @@ mouth on the street.
   corner and its lane dragged across it (`DreamCity.Fills.Loop.ALanesLegsKeepFromACornerWhatItsJunctionAndTheirsAsk`),
   and a straight between the two besides: past each one's crossing the gap its stop line stands back from it, where the
   paint begins (`FDreamCityRoadSurfaceInput::MarkingGap`, 1 m), so the road between them is never all junction and the
-  two never overlap on it (DCT5201; `DreamCity.Fills.Loop.ALanesLegsLeaveAStraightToEachJunctionOnTheirRoad`). A junction
+  two never overlap on it (DCT5201; `DreamCity.Fills.Loop.ALanesLegsLeaveAStraightToEachJunctionOnTheirRoad`). A corner
+  whose junction will be merged with one beside it once the city is laid (junctions nearer each other than they ask of the
+  road between, `DreamCity::MergeNearJunctions`) asks what the merged junction will, from where it will stand and farther in
+  along the road for as far as that is from the corner -- its roads dragged to it, an aslant one turned and asking the more --
+  measured on the network the fill is laid on with its near junctions merged; else the merged junction reaches past a leg,
+  too many roads for one junction, and the two are left overlapping (DCT5207;
+  `DreamCity.Fills.Loop.ALanesLegsKeepWhatACornerAsksOnceItsJunctionsAreMerged`). A junction
   on the road between a run's corners -- a T whose third road leaves on the road's far side, as where a grid's line is
   merged away -- is kept from the same way, each way along the road: a leg that would stand nearer it is drawn back to the
   edge of what it keeps, toward the lane's other leg, and a lane left shorter than `MinSpan` is not laid; else the leg is

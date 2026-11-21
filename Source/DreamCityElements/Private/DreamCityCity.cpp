@@ -30,6 +30,10 @@
 
 namespace DreamCityCityPrivate
 {
+	/** A road round a block of lanes is the same road once junctions are merged where its ends lie within this of where they
+	 *  were, cm: a merged junction stands between those it was merged from, well within it. */
+	constexpr double MergedReach = 3000.0;
+
 	double DistanceToPolyline(const FVector2D& Point, const TArray<FVector2D>& Line, const bool bClosed)
 	{
 		double Best = TNumericLimits<double>::Max();
@@ -2572,8 +2576,18 @@ namespace DreamCity
 		TArray<FDreamCityDiagnostic> KeptSaid;
 		// Which of the roads a hand moved the fills met, and what applying them said (DreamCityRoadEdits.h).
 		FDreamCityRoadEditsReport EditsSaid;
+		// Each pass's network as it will be once junctions near each other are merged (DreamCity::MergeNearJunctions), with its
+		// sub-edges by parent edge: what a block of lanes keeps from its corners, made once for all its blocks.
+		struct FMergedPreview
+		{
+			/** What of the network it was made from tells it from another made at the same place later: its counts. */
+			int64 Source = -1;
+			FDreamCityNetwork Network;
+			TMultiMap<FDreamCityId, int32> ByParent;
+		};
+		TMap<const FDreamCityNetwork*, TSharedPtr<FMergedPreview>> MergedPreviews;
 		const auto Fill = [&Laid, &Clears, &Underpasses, &Overheads, &Definition, &Alleys, &Measures, &Frontages, &Streets, OutOrigins, &FilledStreets, &FilledAreas, &KeptSaid,
-			&EditsSaid](const int32 District,
+			&EditsSaid, &MergedPreviews](const int32 District,
 			const FDreamCityFillRules& Rules, const int32 Pass, FDreamCityFillFrame Frame, const FDreamCityNetwork& Network, const FDreamCityBlock& Block,
 			TArray<FDreamCityRoad>& Out, FDreamCityFillResult* Patchwork)
 		{
@@ -2729,6 +2743,70 @@ namespace DreamCity
 				// the two asks alone, the road between the two junctions was all junction, and a hair more of either than the
 				// streets asked of it at the end overlapped them.
 				const double Straight = 2.0 * FDreamCityRoadSurfaceInput().MarkingGap;
+				// A corner whose junction will be merged with one beside it, later, on the city's whole network, asks of the road
+				// what the merged junction will, from where that will stand, and where it drags the road round to it: else the
+				// lanes keep from the small junction it is now, and the larger one laid over them is refused, a junction of too
+				// many roads (DCT5207). One that will not be merged asks what it does now.
+				TSharedPtr<FMergedPreview>& Preview = MergedPreviews.FindOrAdd(&Network);
+				if (!Preview.IsValid() || Preview->Source != Network.SubEdges.Num() + Network.Nodes.Num() * 1000003ll)
+				{
+					Preview = MakeShared<FMergedPreview>();
+					Preview->Source = Network.SubEdges.Num() + Network.Nodes.Num() * 1000003ll;
+					Preview->Network = Network;
+					TArray<FDreamCityDiagnostic> Unsaid;
+					TArray<FDreamCityIdentityRecord> Unrecorded;
+					DreamCity::MergeNearJunctions(Preview->Network, Streets, /*bRecordRecipes=*/false, Unsaid, Unrecorded);
+					for (int32 Index = 0; Index < Preview->Network.SubEdges.Num(); ++Index)
+					{
+						Preview->ByParent.Add(Preview->Network.SubEdges[Index].Parent, Index);
+					}
+				}
+				const auto AskAt = [&Network, &Streets, &Preview](const int32 SubEdge, const bool bStart)
+				{
+					const FDreamCitySubEdge& Edge = Network.SubEdges[SubEdge];
+					const int32 Node = bStart ? Edge.StartNode : Edge.EndNode;
+					const double Own = DreamCity::JunctionAsks(Network, Streets, Node).FindRef(SubEdge);
+					const FVector2D At(Network.Nodes[Node].Position);
+					const FVector2D Far(bStart ? Edge.Points.Last() : Edge.Points[0]);
+					// The same road in the merged network: of its parent edge's sub-edges, the one whose ends lie nearest these, each
+					// within MergedReach of where it was; none where the road went, its two ends merged into one junction.
+					int32 Best = INDEX_NONE;
+					bool bBestStart = true;
+					double BestDistance = 2.0 * MergedReach;
+					TArray<int32> Candidates;
+					Preview->ByParent.MultiFind(Edge.Parent, Candidates);
+					for (const int32 Candidate : Candidates)
+					{
+						const FDreamCitySubEdge& Other = Preview->Network.SubEdges[Candidate];
+						for (const bool bOtherStart : { true, false })
+						{
+							const FVector2D Near(bOtherStart ? Other.Points[0] : Other.Points.Last());
+							const FVector2D Away(bOtherStart ? Other.Points.Last() : Other.Points[0]);
+							const double Distance = FVector2D::Distance(Near, At) + FVector2D::Distance(Away, Far);
+							if (Distance < BestDistance && FVector2D::Distance(Near, At) < MergedReach && FVector2D::Distance(Away, Far) < MergedReach)
+							{
+								BestDistance = Distance;
+								Best = Candidate;
+								bBestStart = bOtherStart;
+							}
+						}
+					}
+					if (Best == INDEX_NONE)
+					{
+						return Own;
+					}
+					const FDreamCitySubEdge& Merged = Preview->Network.SubEdges[Best];
+					const int32 MergedNode = bBestStart ? Merged.StartNode : Merged.EndNode;
+					const FVector2D MergedAt(Preview->Network.Nodes[MergedNode].Position);
+					if (FVector2D::Distance(MergedAt, At) < 1.0)
+					{
+						return Own;
+					}
+					// Where the merged junction stands along the road, from where this one stands: farther into it asks the more.
+					const FVector2D Into = ((bStart ? FVector2D(Edge.Points[1]) : FVector2D(Edge.Points.Last(1))) - At).GetSafeNormal();
+					const double Moved = FMath::Max(0.0, FVector2D::DotProduct(MergedAt - At, Into));
+					return FMath::Max(Own, DreamCity::JunctionAsks(Preview->Network, Streets, MergedNode).FindRef(Best) + Moved);
+				};
 				for (int32 Side = 0; Side < Block.Sides.Num() && Side < Frame.Streets.Num(); ++Side)
 				{
 					FDreamCityFillStreet& Street = Frame.Streets[Side];
@@ -2741,8 +2819,8 @@ namespace DreamCity
 					const FVector2D Along = (Street.Line.Last() - Street.Line[0]).GetSafeNormal();
 					const double Lane = DreamCity::JunctionNeed(Streets, { Edge.Class, Edge.Width, FMath::Max(Edge.Sidewalk, 0.0) }, Along,
 						{ Dressed.Class, Dressed.Width, FMath::Max(Dressed.Sidewalk, 0.0) }, FVector2D(-Along.Y, Along.X));
-					Street.StartKeep = DreamCity::JunctionAsks(Network, Streets, Edge.StartNode).FindRef(SubEdge) + Lane + Straight;
-					Street.EndKeep = DreamCity::JunctionAsks(Network, Streets, Edge.EndNode).FindRef(SubEdge) + Lane + Straight;
+					Street.StartKeep = AskAt(SubEdge, /*bStart=*/true) + Lane + Straight;
+					Street.EndKeep = AskAt(SubEdge, /*bStart=*/false) + Lane + Straight;
 				}
 				Result = FillLoop(Frame, Rules.Loop);
 				break;
