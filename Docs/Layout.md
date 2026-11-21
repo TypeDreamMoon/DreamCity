@@ -348,9 +348,14 @@ scrap's lot keeps, or as it was; no corner sharper than `MinCorner`, or than its
 edge by edge (`DreamCity.Lots.Quality.AHairlineOfLandBetweenLotsGoesToALotBesideIt`). A lot's neighbour
 across an edge is the region of the mesh across it. The land no lot holds once they are finished is kept as the mesh has
 it (`FDreamCityLayout::OpenLand`, each block's from its westmost corner): a ring each, and across each of its edges what a
-lot's edge there would face -- a lot, a street, open public ground, or nothing. It changes nothing of the lots; the yards
-are laid on it, with the yard grammar zoning chose for its block (`FDreamCityOpenLand::Yard`; `City.md`, Yards), and the asset
-does not keep it. Nor does it keep each block inside its street lines (`FDreamCityLayout::BlockLand`): the block's land less
+lot's edge there would face -- a lot, a street, open public ground, or nothing. Land too small or too narrow for a lot or a
+yard is a gap between lots (`FDreamCityOpenLand::Why`, `EDreamCityOpenLandWhy::Gap`): with lots all round it, under 20 m² or
+2 m across somewhere; or under 2 m across with two lots or more along six tenths of its edges at least, open at an end -- the
+gap between two houses onto their street. Each lot's edge along a gap is tagged `gap` (`DreamCity::LotEdgeTags::Gap`), so
+its building builds a blind wall of its own there (`edge.gap`; Grammar.md), and the yards dress the gap as one (`City.md`,
+Yards) (`DreamCity.Lots.AGapLeftBetweenLotsIsMarkedOnTheLandAndOnTheLotsBesideIt`). Marking them moves no lot and changes no
+identity. It changes nothing of the lots; the yards are laid on it, with the yard grammar zoning chose for its block
+(`FDreamCityOpenLand::Yard`; `City.md`, Yards), and the asset does not keep it. Nor does it keep each block inside its street lines (`FDreamCityLayout::BlockLand`): the block's land less
 what its streets and dead ends, and their junctions, pave and walk on as they are shaped -- what the mesh was built from, before
 anything was kept out of it -- less the footprints of the landmarks standing in it, where the open public ground in the
 block is dressed (`City.md`, Dressing open ground).

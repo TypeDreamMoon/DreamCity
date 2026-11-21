@@ -384,7 +384,7 @@
 			"edges": [
 				"front DC:edge:934f46e7efe399e5",
 				"side DC:lot:1051550282fe6732",
-				"back",
+				"back #gap",
 				"back DC:lot:db72922f2a7930d5",
 				"side DC:lot:0cf1d6a1823c5cbb"
 			],
@@ -420,7 +420,7 @@
 				"side DC:lot:db72922f2a7930d5",
 				"side DC:lot:79c37818a6465b05",
 				"side DC:lot:79c37818a6465b05",
-				"side"
+				"side #gap"
 			],
 			"values":
 			{
@@ -445,9 +445,9 @@
 				"side DC:lot:9692d4856690dede",
 				"back DC:lot:3b12908d82e79901",
 				"side DC:lot:3b12908d82e79901",
-				"back",
+				"back #gap",
 				"side DC:lot:db72922f2a7930d5",
-				"side",
+				"side #gap",
 				"side DC:lot:057d3a2498be473c"
 			],
 			"values":
@@ -546,7 +546,7 @@
 			"polygon": "-3159.923 4274.334; -3499.780 4863.135; -3694.218 4749.059; -4430.757 4316.935; -4088.087 3723.385",
 			"edges": [
 				"front DC:edge:3b487d5ba4ec654d",
-				"side",
+				"side #gap",
 				"side DC:lot:32f26e056d8f1208",
 				"back DC:lot:32f26e056d8f1208",
 				"side DC:lot:171decd6710d37f4"
@@ -729,7 +729,7 @@
 				"back DC:lot:171decd6710d37f4",
 				"side DC:lot:1d54431f1d25fdc6",
 				"back DC:lot:1d54431f1d25fdc6",
-				"side"
+				"side #gap"
 			],
 			"values":
 			{
@@ -1098,7 +1098,7 @@
 			"polygon": "-743.441 2488.246; -438.790 1960.437; -302.077 2034.160; 462.729 2446.587; 138.762 3008.778",
 			"edges": [
 				"front DC:edge:3b487d5ba4ec654d",
-				"side",
+				"side #gap",
 				"side DC:lot:0cf1d6a1823c5cbb",
 				"back DC:lot:0cf1d6a1823c5cbb",
 				"side DC:lot:db72922f2a7930d5"
@@ -1464,9 +1464,9 @@
 				"side DC:lot:79c37818a6465b05",
 				"side DC:lot:0cf1d6a1823c5cbb",
 				"side DC:lot:057d3a2498be473c",
-				"back",
+				"back #gap",
 				"back DC:lot:1051550282fe6732",
-				"back",
+				"back #gap",
 				"side DC:lot:a76ae6a5ae42ec10"
 			],
 			"values":
@@ -1571,7 +1571,7 @@
 				"side DC:lot:203002ed8782a176",
 				"back DC:lot:a76ae6a5ae42ec10",
 				"side DC:lot:a76ae6a5ae42ec10",
-				"side",
+				"side #gap",
 				"side DC:lot:3b12908d82e79901"
 			],
 			"values":

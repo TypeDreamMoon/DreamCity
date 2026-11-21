@@ -67,6 +67,13 @@ namespace DreamCityLotsPrivate
 	/** ...and not where that makes a lot thinner that is less than this wider than MinWidth, cm. */
 	constexpr double LandingWidthMargin = 100.0;
 
+	/** Land among lots left open smaller than this is a gap between them, no courtyard (EDreamCityOpenLandWhy::Gap), cm2... */
+	constexpr double GapArea = 20.0e4;
+
+	/** ...and so is land narrower than this somewhere, with lots all round it, or along this share of its edges at least, cm. */
+	constexpr double GapWidth = 200.0;
+	constexpr double GapAlongLots = 0.6;
+
 	/** Land that loses less than this to having its thin arms taken off keeps its outline as it is, cm2. */
 	constexpr double ArmMinArea = 10000.0;
 
@@ -954,6 +961,9 @@ namespace DreamCityLotsPrivate
 
 		/** The kind of open public ground an edge with nothing but air across it faces, as its tag; none for the rest. */
 		TArray<FName> Open;
+
+		/** Whether a gap between lots is across it (EDreamCityOpenLandWhy::Gap). */
+		TArray<bool> Gap;
 	};
 
 	FBox2D RingBounds(const TArray<FVector2D>& Ring)
@@ -1557,6 +1567,10 @@ namespace DreamCityLotsPrivate
 
 		void Tidy();
 		void FinishMesh();
+
+		/** Which regions of no lot are gaps between lots (EDreamCityOpenLandWhy::Gap), once the lots are finished: Gaps. */
+		void FindGaps();
+
 		void Classify(FDreamCityLotsResult& Result);
 		void KeepOpenLand(FDreamCityLotsResult& Result) const;
 		void KeepBlockLand(FDreamCityLotsResult& Result) const;
@@ -1594,6 +1608,9 @@ namespace DreamCityLotsPrivate
 
 		/** Each lot's region in the mesh, once FinishMesh has read the lots back from it. */
 		TArray<int32> LotRegions;
+
+		/** By region of the mesh, whether it is a gap between lots, once FindGaps has found them. */
+		TArray<bool> Gaps;
 
 		/** The block and well past it: ground the lots keep clear of that reaches further -- a raised road's, a landmark's -- is
 		 *  cut to it, so no boolean of the block carries the rest. */
@@ -2951,6 +2968,51 @@ namespace DreamCityLotsPrivate
 		}
 	}
 
+	void FBlockCutter::FindGaps()
+	{
+		Gaps.Init(false, Mesh.Regions.Num());
+		for (int32 Region = 0; Region < Mesh.Regions.Num(); ++Region)
+		{
+			if (!Mesh.IsLive(Region) || Mesh.Regions[Region].Owner != INDEX_NONE)
+			{
+				continue;
+			}
+			const TArray<FVector2D> Ring = Mesh.RingOf(Region);
+			if (Ring.Num() < 3)
+			{
+				continue;
+			}
+			double Perimeter = 0.0;
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				Perimeter += FVector2D::Distance(Ring[Index], Ring[(Index + 1) % Ring.Num()]);
+			}
+			// How much of its boundary lots are across, and how many lots.
+			double AlongLots = 0.0;
+			TSet<int32> Beside;
+			for (const TPair<int32, double>& Across : Mesh.Neighbours(Region))
+			{
+				if (Lots.IsValidIndex(Mesh.Regions[Across.Key].Owner))
+				{
+					AlongLots += Across.Value;
+					Beside.Add(Mesh.Regions[Across.Key].Owner);
+				}
+			}
+			const double Width = DreamCity::FootprintWidth(Ring);
+			const bool bAmongLots = AlongLots > 0.0 && AlongLots >= Perimeter - MatchTolerance;
+			if (bAmongLots)
+			{
+				// Shut in by lots: smaller than a lot could be, or too narrow to stand in.
+				Gaps[Region] = FMath::Abs(DreamCityGeometry::SignedArea(Ring)) < GapArea || Width < GapWidth;
+			}
+			else
+			{
+				// Open at an end: between two lots or more, along most of it, too narrow to stand in.
+				Gaps[Region] = Width < GapWidth && Beside.Num() >= 2 && AlongLots >= Perimeter * GapAlongLots;
+			}
+		}
+	}
+
 	void FBlockCutter::Classify(FDreamCityLotsResult& Result)
 	{
 		TArray<FStreet> Faced = Streets;
@@ -2966,6 +3028,7 @@ namespace DreamCityLotsPrivate
 			Lot.NeighborEdge.Init(INDEX_NONE, Count);
 			Lot.Street.Init(INDEX_NONE, Count);
 			Lot.Open.Init(NAME_None, Count);
+			Lot.Gap.Init(false, Count);
 			for (int32 Edge = 0; Edge < Count; ++Edge)
 			{
 				const FVector2D& A = Lot.Ring[Edge];
@@ -2979,6 +3042,7 @@ namespace DreamCityLotsPrivate
 					// Its edge from To to From starts where its ring has To.
 					Lot.NeighborEdge[Edge] = Mesh.Regions[Across].Ring.Find(To);
 				}
+				Lot.Gap[Edge] = Across != INDEX_NONE && Gaps.IsValidIndex(Across) && Gaps[Across];
 				if (Lot.NeighborLot[Edge] == INDEX_NONE)
 				{
 					Lot.Street[Edge] = StreetAlong(A, B, Faced);
@@ -3179,6 +3243,11 @@ namespace DreamCityLotsPrivate
 					{
 						Out.Tags.Add(Faced[Work.Street[Edge]].bWall ? TEXT("wall") : TEXT("boundary"));
 					}
+					// A gap between lots across: its building builds a blind wall of its own along it.
+					if (Work.Gap[Edge])
+					{
+						Out.Tags.Add(DreamCity::LotEdgeTags::Gap);
+					}
 				}
 			}
 
@@ -3281,6 +3350,7 @@ namespace DreamCityLotsPrivate
 			const TArray<int32>& Corners = Mesh.Regions[Region].Ring;
 			FDreamCityOpenLand& Open = Kept.AddDefaulted_GetRef();
 			Open.Block = Block.Id;
+			Open.Why = Gaps.IsValidIndex(Region) && Gaps[Region] ? EDreamCityOpenLandWhy::Gap : EDreamCityOpenLandWhy::Left;
 			Open.Ring = Mesh.RingOf(Region);
 			const int32 Count = Open.Ring.Num();
 			for (int32 Edge = 0; Edge < Count; ++Edge)
@@ -3549,6 +3619,7 @@ namespace DreamCityLotsPrivate
 			BuildMesh();
 			AbsorbLeftovers();
 			FinishMesh();
+			FindGaps();
 			Classify(Result);
 			KeepOpenLand(Result);
 			KeepBlockLand(Result);
@@ -3610,6 +3681,9 @@ namespace DreamCityLotsPrivate
 		// Lots too thin to build on, notches and steps, spikes: tidied once every lot is cut and carved.
 		Tidy();
 		FinishMesh();
+		// What is left open between the lots too small or too narrow for anything but a gap, which the buildings either side
+		// build their own walls along.
+		FindGaps();
 		Classify(Result);
 		KeepOpenLand(Result);
 		KeepBlockLand(Result);

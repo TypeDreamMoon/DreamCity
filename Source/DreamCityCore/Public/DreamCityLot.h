@@ -280,4 +280,8 @@ namespace DreamCity::LotEdgeTags
 
 	/** A river's or a lake's bank. */
 	inline const FName Water = TEXT("water");
+
+	/** An edge along a gap between lots (EDreamCityOpenLandWhy::Gap): no one walks there and nothing faces it, so its
+	 *  building builds a wall of its own along it, with no door or window. Written by the layout. */
+	inline const FName Gap = TEXT("gap");
 }

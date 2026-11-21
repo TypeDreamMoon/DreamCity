@@ -4,10 +4,10 @@ points 3284 2c69eb5bcadd4991
 surfaces 19 49378 2b155e886dcd8c6f
 items 519 f94dd9a3de5eb3b5
 == Medieval
-street pieces 2825 2cb4ffdc6989010f
-points 3659 117e1afbffaed965
-surfaces 17 197205 91e39c669cd8bb73
-items 2206 1d23c64276023ff1
+street pieces 2825 275850b3428c1716
+points 3659 c26ca8317a87ae76
+surfaces 17 197205 490b18d3ed098969
+items 2206 e83045ea0838d5ad
 == Terraced
 street pieces 40 0449f4812dd364f6
 points 19 31bafae168b24649

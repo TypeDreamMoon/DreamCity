@@ -905,7 +905,7 @@
 			"edges": [
 				"front DC:edge:b7c42f4062014eda",
 				"side DC:lot:b5efd28542c06094",
-				"back",
+				"back #gap",
 				"side DC:lot:8c8300148a662d25",
 				"back DC:lot:1952ddb22f5db525",
 				"side"
@@ -1011,7 +1011,7 @@
 				"front DC:edge:3d6ad57644d32c57",
 				"side DC:lot:1952ddb22f5db525",
 				"back DC:lot:7efa06bc63d6f506",
-				"back",
+				"back #gap",
 				"back DC:lot:2b0e1e168602be27",
 				"back DC:lot:5785824022609e3c",
 				"front DC:edge:d3371cb76640c015"
@@ -1114,7 +1114,7 @@
 				"front DC:edge:b7c42f4062014eda",
 				"front DC:edge:d3371cb76640c015",
 				"back DC:lot:2b0e1e168602be27",
-				"side",
+				"side #gap",
 				"side DC:lot:7efa06bc63d6f506"
 			],
 			"values":
