@@ -13,6 +13,7 @@
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractorComponent.h"
 #include "DreamCityTestPoses.h"
 #include "Engine/SkeletalMesh.h"
@@ -193,7 +194,8 @@ bool UDreamCityTestSitDemo::ShouldCreateSubsystem(UObject* Outer) const
 	return Super::ShouldCreateSubsystem(Outer) && World && World->IsGameWorld()
 		&& (FParse::Param(FCommandLine::Get(), TEXT("DreamCityPoses")) || FParse::Value(FCommandLine::Get(), TEXT("DreamCitySitDemo="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityKnock="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityKick="), Places)
-			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityOpenDoor="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Places));
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityOpenDoor="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Places)
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityStand="), Places));
 }
 
 TStatId UDreamCityTestSitDemo::GetStatId() const
@@ -223,6 +225,26 @@ void UDreamCityTestSitDemo::OnWorldBeginPlay(UWorld& InWorld)
 {
 	using namespace DreamCityTestPlayerPrivate;
 	Super::OnWorldBeginPlay(InWorld);
+	// What the doors and the points used tell, said in the log: who opened what, who was kept out and why.
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&InWorld))
+	{
+		Agents->OnAgentEvent.AddWeakLambda(this, [Agents](const FDreamCityAgentEvent& Event)
+		{
+			if (const FDreamCityDoorEvent* Door = Event.Payload.GetPtr<FDreamCityDoorEvent>())
+			{
+				UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s: door %d (into %s) at %s by %s from %s at %.1f o'clock%s%s"), *Event.Tag.ToString(), Door->Item,
+					*UEnum::GetValueAsString(Door->Kind), *Event.Location.ToString(), *Door->User.ToString(), *UEnum::GetValueAsString(Door->Side), Agents->GetHourOfDay(),
+					Door->bForced ? TEXT(", forced") : TEXT(""),
+					Event.Tag == DreamCity::Tags::DoorRefused ? *FString::Printf(TEXT(", %s by the %s layer"), *UEnum::GetValueAsString(Door->Access), *UEnum::GetValueAsString(Door->SaidBy)) : TEXT(""));
+			}
+			else if (Event.Tag == DreamCity::Tags::SpotUsed)
+			{
+				const FDreamCitySpotEvent* Spot = Event.Payload.GetPtr<FDreamCitySpotEvent>();
+				UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s: %s at %s by %s"), *Event.Tag.ToString(), Spot ? *FString::JoinBy(Spot->Tags, TEXT(","), [](const FName Tag) { return Tag.ToString(); }) : TEXT(""),
+					*Event.Location.ToString(), Spot ? *Spot->User.ToString() : TEXT("?"));
+			}
+		});
+	}
 	// The city's clock held at the hour -DreamCityHour= says: a shop's door locked at night.
 	float Hour = -1.0f;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Hour) && Hour >= 0.0f)
@@ -405,6 +427,31 @@ void UDreamCityTestSitDemo::TendThrows()
 		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: kick near %s: %s"), *At.ToString(), !City ? TEXT("no piece that reacts there")
 			: *FString::Printf(TEXT("the piece at %s %s"), *FVector(City->Interaction.Items.Locations[Item]).ToString(), bKicked ? TEXT("goes") : TEXT("does not move")));
 	});
+	// Someone standing there, as a player's capsule stands in the way, for so many seconds: what a door swinging stops at.
+	Each(TEXT("DreamCityStand="), 4, [this, World](const TArray<double>& Numbers)
+	{
+		AActor* Figure = World->SpawnActor<AActor>(FVector(Numbers[0], Numbers[1], Numbers[2]), FRotator::ZeroRotator);
+		if (!Figure)
+		{
+			return;
+		}
+		UCapsuleComponent* Body = NewObject<UCapsuleComponent>(Figure, TEXT("Body"));
+		Body->InitCapsuleSize(25.0f, 90.0f);
+		Body->SetCollisionObjectType(ECC_Pawn);
+		Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Body->SetCollisionResponseToAllChannels(ECR_Overlap);
+		Figure->SetRootComponent(Body);
+		Body->RegisterComponent();
+		Figure->SetActorLocation(FVector(Numbers[0], Numbers[1], Numbers[2] + 90.0));
+		UStaticMeshComponent* Look = NewObject<UStaticMeshComponent>(Figure, TEXT("Look"));
+		Look->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder")));
+		Look->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Look->SetupAttachment(Body);
+		Look->SetRelativeScale3D(FVector(0.5, 0.5, 1.8));
+		Look->RegisterComponent();
+		Figure->SetLifeSpan(float(FMath::Max(Numbers[3], 0.1)));
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: someone stands at %s for %.1f s"), *Figure->GetActorLocation().ToString(), Numbers[3]);
+	});
 	// The door nearest there, within 3 m, opened by the first player: from inside where the fourth number is 1, whatever its
 	// lock says where the fifth is.
 	Each(TEXT("DreamCityOpenDoor="), 3, [World, Interaction](const TArray<double>& Numbers)
@@ -465,6 +512,8 @@ void UDreamCityTestSitDemo::TendCrowds()
 	const bool bSeats = FParse::Value(FCommandLine::Get(), TEXT("DreamCitySeats="), Seats);
 	float Stops = 0.0f;
 	const bool bStops = FParse::Value(FCommandLine::Get(), TEXT("DreamCityStops="), Stops);
+	float Shops = 0.0f;
+	const bool bShops = FParse::Value(FCommandLine::Get(), TEXT("DreamCityShops="), Shops);
 	FString Far;
 	const bool bBody = FParse::Value(FCommandLine::Get(), TEXT("DreamCityCrowdBody="), Far);
 	for (TObjectIterator<UDreamCityCrowdComponent> It; It; ++It)
@@ -484,8 +533,9 @@ void UDreamCityTestSitDemo::TendCrowds()
 		{
 			Crowd->bActors = true;
 		}
-		// More of them to the seats and the stops, at every hour, and to those near: to be seen sat within a minute or two.
-		if (bSeats || bStops)
+		// More of them to the seats, the stops and the shops' doors, at every hour, and to those near: to be seen sat, or going in,
+		// within a minute or two.
+		if (bSeats || bStops || bShops)
 		{
 			for (FDreamCityTripHours& Hours : Crowd->Trips)
 			{
@@ -496,6 +546,10 @@ void UDreamCityTestSitDemo::TendCrowds()
 				if (bStops)
 				{
 					Hours.Goals.Add(TEXT("stop"), Stops);
+				}
+				if (bShops)
+				{
+					Hours.Goals.Add(TEXT("shop"), Shops);
 				}
 			}
 			Crowd->MinTripDistance = 0.0f;
@@ -524,6 +578,13 @@ void UDreamCityTestSitDemo::Tick(const float DeltaTime)
 	Super::Tick(DeltaTime);
 	TendCrowds();
 	Waited += DeltaTime;
+	// The city's clock kept at the hour -DreamCityHour= says, whatever a tour's sun sets it to.
+	float Hour = -1.0f;
+	UDreamCityAgentsSubsystem* Agents = FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Hour) && Hour >= 0.0f ? UDreamCityAgentsSubsystem::Get(this) : nullptr;
+	if (Agents && !FMath::IsNearlyEqual(Agents->GetHourOfDay(), Hour))
+	{
+		Agents->HoldHourOfDay(Hour);
+	}
 	TendThrows();
 	if (bSat || Players.IsEmpty() || Waited < 2.0)
 	{

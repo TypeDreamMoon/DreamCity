@@ -222,8 +222,10 @@ size of a small car from there at that speed, and `-DreamCityKick=x,y,z,vx,vy,vz
 x,y,z, within 3 m, once, `-DreamCityThrowAt=` seconds in: for a shot tour to see them hit. Its log says what each box hits
 -- the piece of a city, or that it is none -- and how the first piece it hit stands 8 s later; `-DreamCityWatch=x,y,z` says
 the points within 2.5 m of there and their state as it throws and every 2 s after, for 10 s.
-`-DreamCityOpenDoor=x,y,z[,inside][,force]` opens the door nearest there, within 3 m, as the first player, and
-`-DreamCityHour=<h>` holds the city's clock at that hour from the start.
+`-DreamCityOpenDoor=x,y,z[,inside][,force]` opens the door nearest there, within 3 m, as the first player;
+`-DreamCityStand=x,y,z,seconds` stands someone there, in the way as a pawn is, for so many seconds; `-DreamCityShops=<weight>`
+sends more of a crowd's people to the shops' doors at every hour; and `-DreamCityHour=<h>` keeps the city's clock at that hour
+whatever a tour's sun sets it to. What the doors and the points used tell is said in its log.
 
 ## Diagnostics
 

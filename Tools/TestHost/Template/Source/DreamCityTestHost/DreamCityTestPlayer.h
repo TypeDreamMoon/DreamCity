@@ -96,8 +96,8 @@ private:
 	TSet<TWeakObjectPtr<class UDreamCityCrowdComponent>> Tended;
 
 	/** Each crowd of the world as it comes: the poses; and, as the switches say, its people actors near the players
-	 *  (-DreamCityCrowdActors), more of them to the seats and the stops near them (-DreamCitySeats=<weight>,
-	 *  -DreamCityStops=<weight>), and one kind of person, a baked walk's mesh far off and the mannequin near
+	 *  (-DreamCityCrowdActors), more of them to the seats, the stops and the shops' doors near them (-DreamCitySeats=<weight>,
+	 *  -DreamCityStops=<weight>, -DreamCityShops=<weight>), and one kind of person, a baked walk's mesh far off and the mannequin near
 	 *  (-DreamCityCrowdBody=<static mesh>). */
 	void TendCrowds();
 
@@ -105,7 +105,8 @@ private:
 	 *  small car, 1200 kg where it says none, thrown from there at that speed -- what a car does to what it hits, without one;
 	 *  -DreamCityKick=x,y,z,vx,vy,vz;... the piece that reacts nearest x,y,z, within 3 m, kicked going at that speed;
 	 *  -DreamCityOpenDoor=x,y,z[,inside][,force];... the door nearest x,y,z, within 3 m, opened by the first player, from inside
-	 *  where inside is 1, whatever its lock says where force is. And said in the log: what each box hits, how the first piece
+	 *  where inside is 1, whatever its lock says where force is; -DreamCityStand=x,y,z,seconds;... someone standing there, in
+	 *  the way as a player's capsule is, for so many seconds. And said in the log, besides what the doors and points used tell: what each box hits, how the first piece
 	 *  it hit stands 8 s later, and with -DreamCityWatch=x,y,z the points within 2.5 m of there and their state as it throws
 	 *  and every 2 s after for 10 s. -DreamCityHour=<h> holds the city's clock at that hour from the start. */
 	void TendThrows();
