@@ -132,6 +132,9 @@ bool FDreamCityCellLotCollisionTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("its body one box, the three panels made one"), Lot.Body && Lot.Body->AggGeom.BoxElems.Num() == 1 && Lot.Body->AggGeom.GetElementCount() == 1);
 		TestEqual(TEXT("standing for all three"), Lot.Table.Pieces.Num(), 3);
 		TestTrue(TEXT("nothing of it to cook"), Lot.Body && Lot.Body->bNeverNeedsCookedCollisionData);
+		// The navigation is made of the lot's body, not of the panels again.
+		TestTrue(TEXT("the lot's body is part of the navigation"), Lot.IsNavigationRelevant());
+		TestFalse(TEXT("the panels' instanced mesh, colliding with nothing, is not"), Walls->Component->IsNavigationRelevant());
 		TestTrue(TEXT("on the cell, under its root"), Lot.GetOwner() == Cell && Lot.GetAttachParent() == Cell->GetRootComponent());
 		// A hit on the third panel's face, as the engine would tell it.
 		FHitResult Hit;
