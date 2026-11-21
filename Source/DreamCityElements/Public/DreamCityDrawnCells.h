@@ -68,4 +68,14 @@ namespace DreamCity::Drawn
 	 *  elsewhere as they move; no part of the navigation, which they would only leave holes in; and told what hits them, as
 	 *  what makes a body of a piece hit unawares. */
 	DREAMCITYELEMENTS_API void ApplyMoving(UInstancedStaticMeshComponent& Component);
+
+	/**
+	 * A piece's collision where it is not its instance's own -- a lot's collision made of its pieces', merged -- put off as the
+	 * piece is hidden, drawn with another mesh or moved, and on again as it is put back: what keeps a hidden piece from being
+	 * there to hit all the same. Whoever merges the pieces' collision says how; none, nothing is done (a piece with a body of
+	 * its own has it go with its instance). True where the piece's collision was found and put so.
+	 */
+	using FPieceCollisionHook = TFunction<bool(const UDreamCityData& City, const FDreamCityId& Piece, bool bOn)>;
+	DREAMCITYELEMENTS_API void SetPieceCollisionHook(FPieceCollisionHook Hook);
+	DREAMCITYELEMENTS_API bool SetPieceCollision(const UDreamCityData& City, const FDreamCityId& Piece, bool bOn);
 }

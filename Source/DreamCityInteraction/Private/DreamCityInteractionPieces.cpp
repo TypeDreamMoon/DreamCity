@@ -8,11 +8,12 @@
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
+#include "DreamCityDrawnCells.h"
 #include "DreamCityNight.h"
-#include "EngineUtils.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
 
@@ -74,6 +75,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		UndrawMoved({ Key, Piece });
 		ApplyToOriginal(City, Piece, nullptr, &Was);
 		SetLightsOff(City, ItemOf(City, Piece), false);
+		DreamCity::Drawn::SetPieceCollision(City, Piece, true);
 		if (Was.Where == EDreamCityPieceWhere::Moved)
 		{
 			TellBlockers();
@@ -112,8 +114,9 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		TellBlockers();
 	}
-	// A lamp moved, bent or hidden shines no more.
+	// A lamp moved, bent or hidden shines no more; a piece of a lot's merged collision is there to hit no more either.
 	SetLightsOff(City, ItemOf(City, Piece), Kept.HidesOriginal());
+	DreamCity::Drawn::SetPieceCollision(City, Piece, !Kept.HidesOriginal());
 	OnAreaChanged.Broadcast(City, Before, BoxOf(City, Piece, &Kept));
 	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's.
 	if (Of.States.Num() > FDreamCityPieceStates::Capacity)

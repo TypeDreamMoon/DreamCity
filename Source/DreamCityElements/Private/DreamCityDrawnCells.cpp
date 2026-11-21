@@ -21,6 +21,12 @@ namespace DreamCityDrawnCellsPrivate
 		return Kept;
 	}
 
+	DreamCity::Drawn::FPieceCollisionHook& Collision()
+	{
+		static DreamCity::Drawn::FPieceCollisionHook Kept;
+		return Kept;
+	}
+
 	/** Appends Group's entry Index to Out: each column Group has, an entry for every piece Out takes of it. */
 	void Take(const FDreamCityInstanceGroup& Group, const int32 Index, FDreamCityInstanceGroup& Out)
 	{
@@ -150,6 +156,17 @@ namespace DreamCity::Drawn
 			Out.Add(MoveTemp(Moves));
 			OutMoves.Add(true);
 		}
+	}
+
+	void SetPieceCollisionHook(FPieceCollisionHook Hook)
+	{
+		DreamCityDrawnCellsPrivate::Collision() = MoveTemp(Hook);
+	}
+
+	bool SetPieceCollision(const UDreamCityData& City, const FDreamCityId& Piece, const bool bOn)
+	{
+		const FPieceCollisionHook& Hook = DreamCityDrawnCellsPrivate::Collision();
+		return Hook ? Hook(City, Piece, bOn) : false;
 	}
 
 	void ApplyMoving(UInstancedStaticMeshComponent& Component)
