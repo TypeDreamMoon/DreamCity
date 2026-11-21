@@ -48,6 +48,8 @@ public class DreamCityElements : ModuleRules
 			"RHI",
 			// The fallen leaves near the view are Niagara systems (DreamCityLeaves.h).
 			"Niagara",
+			// How a mesh collides, as its body says, for its pieces to be merged into their lots' bodies (DreamCityCollision.h).
+			"PhysicsCore",
 		});
 
 		// Glyph outlines for the lettering the bake writes (DreamCityLettering.h); FreeType links the PNG and zlib it reads with.
