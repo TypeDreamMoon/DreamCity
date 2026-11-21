@@ -72,7 +72,8 @@ kit's point block writes it (`FDreamCitySpotPoint`), in the component's axes; an
 The slot is read from its kit as the editor last read it, else found among the world's cities (`DCI1004` where neither has
 it). Its points come in as it registers, in a few cells of their own, go where it goes, and go as it does -- whoever held one
 told it is lost; `SetEnabled(Reason, false)` puts them off for a game's reason. Selected in a level, its points are drawn as
-the kit editor draws a slot's.
+the kit editor draws a slot's. A crowd's people go to its points as to their city's, those within 10 m of their walkways
+(`Crowd.md`, At a point someone uses).
 
 What is held of one put in a level is kept over a save by its path; of one a game makes as it runs, by the `Key` the game gives
 it -- none, and it is not kept (`DCI1005`); one another has already, not either (`DCI1006`). The city's agents keep what a save
@@ -115,5 +116,4 @@ poses, and the seat is theirs throughout, being held by who they are, not by wha
 
 - Knocking over, kicking, carrying and opening doors -- the pieces' `react`, `carry` and `door` -- and the state table they
   change; a point's `Event` told as it is used.
-- A crowd's people going to the points of point components.
 - A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance, and is no item of the table.

@@ -32,6 +32,7 @@ class UPhysicsAsset;
 class UAnimSequenceBase;
 class UDataAsset;
 class UDreamCityCast;
+class UDreamCitySpotComponent;
 
 /** The point someone uses someone of a crowd holds, as their behaviour reads it (UDreamCityCrowdComponent::DescribeHeldSpot). */
 struct FDreamCityHeldSpot
@@ -488,6 +489,13 @@ public:
 		return Places.Get();
 	}
 
+	/** A place by its number: the city's (GetPlaces), or, numbered after them, a point of a point component near the walkways
+	 *  (UDreamCitySpotComponent), which the crowd's people go to as to the city's points. Null for none. */
+	const FDreamCityPlace* FindPlace(int32 Place) const;
+
+	/** How far from the walkways a point component's point may be for the crowd's people to go to it, cm. */
+	static constexpr double SpotReach = 1000.0;
+
 	virtual bool DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const override;
 	virtual void TakeBack(const FDreamCityPassenger& Passenger) override;
 	virtual FInstancedStruct CaptureAgents() const override;
@@ -708,6 +716,43 @@ private:
 	/** The city's places that are seats under a shelter, and points to stand at, as the crowd was made. */
 	TArray<int32> ShelterSeats;
 	TArray<int32> StandPoints;
+
+	/**
+	 * The points of the world's point components within SpotReach of the walkways: places of the crowd's own, numbered after the
+	 * city's, each where it is reached on foot, tagged its kind and its point's tags, and its point. One whose component has gone,
+	 * or moved away from the walkways, is kept, reached by none, so that no number changes while the crowd lasts. Looked at again
+	 * as the components change (UDreamCityInteractionSubsystem::GetComponentsRevision), before each step's behaviours.
+	 */
+	struct FSpotPlace
+	{
+		TWeakObjectPtr<UDreamCitySpotComponent> Component;
+		FDreamCitySpotRef Spot;
+		FDreamCityPlace Place;
+	};
+	TArray<FSpotPlace> SpotPlaces;
+	TMap<FName, TArray<int32>> SpotPlacesByTag;
+	int32 SpotPlacesRevision = INDEX_NONE;
+	void TendSpotPlaces();
+
+	/** Whether a place is a point component's (SpotPlaces), not the city's. */
+	bool IsSpotPlace(int32 Place) const;
+
+	/** A place there is by its number, as FindPlace finds it. */
+	const FDreamCityPlace& PlaceAt(const int32 Place) const
+	{
+		return *FindPlace(Place);
+	}
+
+	/** The places for Goal, as FDreamCityPlaces::OfGoal says, and the point components' with it as a tag where it is no lot's
+	 *  use. */
+	void PlacesForGoal(FName Goal, TArray<int32>& Out) const;
+
+	/** Of Candidates, the city's places or the components', one FDreamCityPlaces::Choose would draw. */
+	int32 ChooseAmong(TConstArrayView<int32> Candidates, const FVector& From, FDreamCityRandom& Random, double MinDistance, double MaxDistance, int32 Nearest) const;
+
+	/** What a trip to a point component's point is written as over a save: to nowhere, the components' points numbered afresh as
+	 *  the crowd is made again. */
+	static constexpr int32 SpotPlaceSaved = -2;
 
 	/** What each holds of the world's points, by Number: the point, and as whom they took it. */
 	struct FHeldSpot

@@ -211,6 +211,12 @@ leave or are gone; someone of the cast as the cast they are. Put off it on their
 knocked over -- a trip of the crowd's goes elsewhere and `Person.Use` fails. A place that is no such point -- a stop, a
 park, a door -- is everyone's: two may go to one.
 
+The points of what is put in a level by hand (`UDreamCitySpotComponent`) within 10 m of the walkways (`SpotReach`) are
+places of the crowd's too, numbered after the city's (`FindPlace`), tagged their kind and their points' tags: its trips,
+`Use` and `Go To` go to them as to the city's, and someone waiting at a stop sits on a bench put down under
+its shelter (`sheltered`). They are looked at again as such components come, go or move; one gone, whoever was going to it
+goes elsewhere. The cast keeps to the city's places. Over a save, a trip to one is not kept: taken back, they walk on.
+
 Come to the point they hold, someone leaves the walkway where they stand for its way in nearest them, on the ground --
 half its room and a step out, the way it is come to from -- settles onto it in a second and is there as its kind is:
 sitting, leaning, lying, standing at a point to stand at or use. At it they are moved by none of the walkway's and are in

@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A crowd's people going to the city's seats hold them in the world's one table: two crowds and a player share it, nobody
-// taking what another has; one put off the seat they went to goes to another; and the same seed holds the same seats.
+// taking what another has; one put off the seat they went to goes to another; the same seed holds the same seats; and a bench
+// put down by hand is sat on as the city's are.
 
 #include "Animation/AnimSequenceBase.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -9,6 +10,7 @@
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "DreamCitySpotComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
@@ -20,8 +22,8 @@
 
 namespace DreamCityInteractionCrowdTests
 {
-	/** A crowd of Data's going to seats at every hour and staying there long, seen from above the town. */
-	UDreamCityCrowdComponent* MakeCrowd(AActor& Holder, UDreamCityData& Data, const int32 Seed)
+	/** A crowd of Data's going to seats -- to Goal -- at every hour and staying there long, seen from above the town. */
+	UDreamCityCrowdComponent* MakeCrowd(AActor& Holder, UDreamCityData& Data, const int32 Seed, const FName Goal = FName(TEXT("seat")))
 	{
 		UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(&Holder);
 		Crowd->City = &Data;
@@ -34,7 +36,7 @@ namespace DreamCityInteractionCrowdTests
 		Crowd->MaxStay = 600.0f;
 		Crowd->Trips.Reset();
 		FDreamCityTripHours& Hours = Crowd->Trips.AddDefaulted_GetRef();
-		Hours.Goals.Add(TEXT("seat"), 1.0f);
+		Hours.Goals.Add(Goal, 1.0f);
 		FDreamCityViewer Viewer;
 		Viewer.Location = FVector(10000.0, 10000.0, 1000.0);
 		Viewer.Forward = FVector::UpVector;
@@ -500,6 +502,200 @@ bool FDreamCityInteractCrowdSatOverASaveTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the seat theirs no more"), !Now || !(Now->User == FDreamCitySpotUser::OfPerson(Crowd, int32(Sitter))));
 	Tick(60);
 	TestTrue(TEXT("up and back on the walkway"), StageOf(Sitter) == EDreamCityAtSpot::None || StageOf(Sitter) == EDreamCityAtSpot::Leaving);
+	return true;
+}
+
+namespace DreamCityInteractionCrowdTests
+{
+	/** A crowd going to the seats of a bench put down by hand by one of the town's -- seats tagged as none of the city's are --
+	 *  in a world of its own: who of it is sat on the bench, and where each is at a point. */
+	struct FHandPlaced
+	{
+		static FName ByHand()
+		{
+			static const FName Name(TEXT("byhand"));
+			return Name;
+		}
+
+		DreamCityTests::FPhysicsWorld World;
+		UDreamCityInteractionSubsystem* Interaction = nullptr;
+		UDreamCityAgentsSubsystem* Agents = nullptr;
+		AActor* Put = nullptr;
+		UDreamCitySpotComponent* Bench = nullptr;
+		UDreamCityCrowdComponent* Crowd = nullptr;
+		int32 Source = 0;
+
+		FHandPlaced(UDreamCityData& Data, const int32 Seed)
+		{
+			Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
+			Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
+			if (!Interaction || !Agents)
+			{
+				return;
+			}
+			FDreamCitySpotSearch Search;
+			Search.City = &Data;
+			Search.Query.Location = FVector(10000.0, 10000.0, 0.0);
+			Search.Query.Radius = 1e7;
+			Search.Query.Kinds = { DreamCity::Interaction::Seat };
+			Search.Query.Max = 1;
+			TArray<FDreamCityFoundSpot> Near;
+			Interaction->FindSpots(Search, Near);
+			if (Near.IsEmpty())
+			{
+				return;
+			}
+			Put = World.Get().SpawnActor<AActor>();
+			Bench = NewObject<UDreamCitySpotComponent>(Put, TEXT("Bench"));
+			for (const double Across : { -60.0, 60.0 })
+			{
+				FDreamCitySpotPoint& Seat = Bench->Points.AddDefaulted_GetRef();
+				Seat.Kind = DreamCity::Interaction::Seat;
+				Seat.At = FVector(0.0, Across, 0.0);
+				Seat.Tags = { ByHand().ToString() };
+			}
+			Put->SetRootComponent(Bench);
+			Bench->SetWorldTransform(FTransform(Near[0].Spot.Transform.GetRotation(), Near[0].Spot.Transform.GetLocation() + FVector(0.0, 0.0, 5.0)));
+			Bench->RegisterComponent();
+			Source = Bench->GetSource();
+			AActor* Holder = World.Get().SpawnActor<AActor>();
+			Crowd = MakeCrowd(*Holder, Data, Seed, ByHand());
+		}
+
+		bool IsValid() const
+		{
+			return Crowd && Bench && Source != 0;
+		}
+
+		void Tick(const int32 Frames)
+		{
+			for (int32 Frame = 0; Frame < Frames; ++Frame)
+			{
+				World.Tick(0.1f);
+				Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+			}
+		}
+
+		/** Who of the crowd is sat on the bench, by Number; MAX_uint32 for nobody. */
+		uint32 SatOnIt() const
+		{
+			uint32 Who = MAX_uint32;
+			Interaction->GetOccupancy().ForEach([&](const FDreamCitySpotRef& Spot, const FDreamCityOccupant& Each)
+			{
+				if (Who == MAX_uint32 && Spot.Source == Source && Each.State == EDreamCitySpotState::Used && Each.User.Kind == EDreamCitySpotUserKind::Person
+					&& Each.User.Object.Get() == Crowd)
+				{
+					Who = uint32(Each.User.Number);
+				}
+			});
+			return Who;
+		}
+
+		/** How the person of Number is at a point; Leaving for one gone from the walkways. */
+		EDreamCityAtSpot AtSpot(const uint32 Number) const
+		{
+			EDreamCityAtSpot Stage = EDreamCityAtSpot::Leaving;
+			Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+			{
+				if (Person.Number == Number)
+				{
+					Stage = Person.AtSpot.Stage;
+				}
+			});
+			return Stage;
+		}
+
+		/** Someone sat there, waited for a while; MAX_uint32 for nobody. */
+		uint32 WaitForSomeoneSat()
+		{
+			uint32 Sitter = MAX_uint32;
+			for (int32 Tries = 0; Tries < 30 && (Sitter == MAX_uint32 || AtSpot(Sitter) != EDreamCityAtSpot::There); ++Tries)
+			{
+				Tick(50);
+				Sitter = SatOnIt();
+			}
+			return Sitter != MAX_uint32 && AtSpot(Sitter) == EDreamCityAtSpot::There ? Sitter : MAX_uint32;
+		}
+
+		/** How many points the crowd holds of the bench's, and of the city's. */
+		int32 HeldOf(const bool bTheBench) const
+		{
+			int32 Count = 0;
+			Interaction->GetOccupancy().ForEach([&](const FDreamCitySpotRef& Spot, const FDreamCityOccupant& Each)
+			{
+				Count += (Spot.Source == Source) == bTheBench && Each.User.Object.Get() == Crowd ? 1 : 0;
+			});
+			return Count;
+		}
+	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdHandPlacedTest, "DreamCity.Interact.Crowd.PeopleSitOnABenchPutDownByHand",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractCrowdHandPlacedTest::RunTest(const FString& Parameters)
+{
+	// A crowd going to the seats of a bench put down by hand sits on it, as on the city's: none of the city's seats held for
+	// it. Saved with someone on it and taken back, the crowd is as it was, they there at first; the bench is theirs no more,
+	// and they get up.
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	FHandPlaced Town(*Data, 5);
+	if (!TestTrue(TEXT("a bench put down by a seat of the town's, and a crowd"), Town.IsValid()))
+	{
+		return false;
+	}
+	const uint32 Sitter = Town.WaitForSomeoneSat();
+	if (!TestTrue(TEXT("someone of the crowd sits on the bench put down by hand"), Sitter != MAX_uint32))
+	{
+		return false;
+	}
+	FDreamCityHeldSpot Described;
+	TestTrue(TEXT("a seat, in use by them, they at it"), Town.Crowd->DescribeHeldSpot(int32(Sitter), Described) && Described.Kind == DreamCity::Interaction::Seat
+		&& Described.bInUse && Described.bThere);
+	TestEqual(TEXT("none of the city's seats held, none of them tagged so"), Town.HeldOf(false), 0);
+
+	const FDreamCityAgentsState Kept = Town.Agents->CaptureState();
+	const int32 People = Town.Crowd->NumPeople();
+	Town.Agents->RestoreState(Kept);
+	Town.Tick(1);
+	TestEqual(TEXT("the crowd taken back as it was"), Town.Crowd->NumPeople(), People);
+	TestTrue(TEXT("they at the bench as the save was taken"), Town.AtSpot(Sitter) != EDreamCityAtSpot::None);
+	TestTrue(TEXT("the bench theirs no more"), Town.SatOnIt() != Sitter);
+	Town.Tick(60);
+	TestTrue(TEXT("up and off it"), Town.AtSpot(Sitter) == EDreamCityAtSpot::None || Town.AtSpot(Sitter) == EDreamCityAtSpot::Leaving);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdHandPlacedGoneTest, "DreamCity.Interact.Crowd.ABenchPutDownByHandTakenAwayIsNobodys",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractCrowdHandPlacedGoneTest::RunTest(const FString& Parameters)
+{
+	// Someone of a crowd sat on a bench put down by hand, the bench taken away: nobody holds anything of it, they get up and
+	// walk on.
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	FHandPlaced Town(*Data, 6);
+	if (!TestTrue(TEXT("a bench put down by a seat of the town's, and a crowd"), Town.IsValid()))
+	{
+		return false;
+	}
+	const uint32 Sitter = Town.WaitForSomeoneSat();
+	if (!TestTrue(TEXT("someone of the crowd sits on it"), Sitter != MAX_uint32))
+	{
+		return false;
+	}
+	Town.Put->Destroy();
+	Town.Tick(60);
+	TestEqual(TEXT("nothing of the bench taken away held"), Town.HeldOf(true), 0);
+	TestTrue(TEXT("they at it no more"), Town.AtSpot(Sitter) == EDreamCityAtSpot::None || Town.AtSpot(Sitter) == EDreamCityAtSpot::Leaving);
 	return true;
 }
 
