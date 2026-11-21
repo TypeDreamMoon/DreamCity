@@ -54,6 +54,8 @@ struct FDreamCityPlacedPiece
 
 	/** When it is drawn (FDreamCityGrammarInstance::Shown), its group switched by the time of day. */
 	EDreamCityShown Shown = EDreamCityShown::Always;
+	/** How it collides, as its slot says (FDreamCityKitSlot::Collision), its group gathered apart where it says. */
+	EDreamCityCollision Collision = EDreamCityCollision::Unsaid;
 
 	/** World space: of a piece laid offline where its tiling's edge cuts it, what of it to draw (FDreamCityGrammarInstance::Clip). */
 	TArray<FVector> Clip;
@@ -206,7 +208,7 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 
 private:
 	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout(), bool bLetters = false);
-	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown);
+	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown, EDreamCityCollision Collision);
 
 	TMap<FString, int32> SurfaceOf;
 	TMap<FString, int32> GroupOf;

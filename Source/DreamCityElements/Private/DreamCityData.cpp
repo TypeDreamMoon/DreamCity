@@ -1735,8 +1735,11 @@ namespace DreamCityDataVersion
 		 *  (City.md, Streets and names; FDreamCityStation::Title). The number is a placeholder until the asset's versions are
 		 *  ordered as the branches merge. */
 		Signs = 51,
+		/** How an instance group's pieces collide where their slots say (FDreamCityInstanceGroup::Collision, Kits.md, How a piece
+		 *  collides). A city made before gathered its pieces whatever its kits say, as where they stand says they collide. */
+		MergedCollision = 52,
 
-		Latest = Signs,
+		Latest = MergedCollision,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1971,6 +1974,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::TownLots, !Lots.IsEmpty(), TEXT("its lots as they are cut now, and the gaps between them marked and walled") },
 		// Every city with a road has streets a names table may name, and every station a name.
 		{ Version::Signs, !Network.ParentEdges.IsEmpty() || !Transit.Stations.IsEmpty(), TEXT("its streets' names on their plates, and its stops and stations called by them") },
+		// Nothing is lacking before MergedCollision: a kit that says how its pieces collide is a source changed since the bake.
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2111,6 +2115,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Life)
 	{
 		Ar << Shown;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::MergedCollision)
+	{
+		Ar << Collision;
 	}
 	return true;
 }
@@ -2616,6 +2624,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			Added.Materials = Group.Materials;
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
+			Added.Collision = Group.Collision;
 			for (const int32 Index : *Here)
 			{
 				Added.Transforms.Add(Group.Transforms[Index]);

@@ -246,6 +246,11 @@ namespace DreamCityActorPrivate
 		{
 			Key += Group.Shown == EDreamCityShown::Day ? TEXT("|day") : TEXT("|night");
 		}
+		if (Group.Collision != EDreamCityCollision::Unsaid)
+		{
+			Key += TEXT("|collision");
+			Key.AppendInt(static_cast<int32>(Group.Collision));
+		}
 		return Key;
 	}
 

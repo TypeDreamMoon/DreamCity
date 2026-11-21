@@ -61,6 +61,7 @@ namespace DreamCityDrawnCellsPrivate
 		Out.Materials = Group.Materials;
 		Out.bDecal = Group.bDecal;
 		Out.Shown = Group.Shown;
+		Out.Collision = Group.Collision;
 	}
 }
 

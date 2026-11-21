@@ -151,6 +151,7 @@ namespace DreamCity
 					Into->Materials = Group.Materials;
 					Into->bDecal = Group.bDecal;
 					Into->Shown = Group.Shown;
+					Into->Collision = Group.Collision;
 				}
 				Into->Transforms.Add(Group.Transforms[Index]);
 				if (Group.Instances.IsValidIndex(Index))

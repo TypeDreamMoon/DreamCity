@@ -289,6 +289,11 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	EDreamCityShown Shown = EDreamCityShown::Always;
 
+	/** How its pieces collide where their slots say (FDreamCityKitSlot::Collision): pieces of the same mesh whose slots say
+	 *  otherwise are gathered apart. Unsaid, as where they stand says (DreamCity::Collision::ModeOf). */
+	UPROPERTY()
+	EDreamCityCollision Collision = EDreamCityCollision::Unsaid;
+
 	UPROPERTY()
 	TArray<FTransform> Transforms;
 
