@@ -73,10 +73,10 @@ namespace DreamCityNamedStreetGateTests
 	// 1526, 403, 548, 198; Night 124, 13, 25, 15; Wards 142, 15, 31, 24; the test town 170, 13, 63, 33, merged 159 lots.
 	// Outlines since a hairline the mesh pinches off a lot goes to a lot beside it -- the island's one and three of the medieval town's
 	// four -- each lot that took one and those its boundaries were straightened with after: 2 of the island's lots, 9 of the medieval
-	// town's, all in its old town.
+	// town's, all in its old town. The medieval town's again since a scrap no lot takes whole is shared among the lots round it.
 	const FCase Cases[] = {
 		{ TEXT("@dreamcity/cities/Island"), { 0xb5f8e6c5dc60b93dull, 0x9b6090a78de14b38ull, 0x38ccfdcc9d40843full, 0x59b89ecbd97eecd7ull, 0x736fc6fde282f49cull } },
-		{ TEXT("@dreamcity/cities/Medieval"), { 0x94ab8be5cb2b15eeull, 0x3ff74aa353912943ull, 0xc04f9eb77a678d2full, 0x96a1414292cc2e89ull, 0x1a9e48ea24e8e247ull } },
+		{ TEXT("@dreamcity/cities/Medieval"), { 0x94ab8be5cb2b15eeull, 0x3ff74aa353912943ull, 0xc04f9eb77a678d2full, 0x96a1414292cc2e89ull, 0x88a53e435c0f3827ull } },
 		{ TEXT("@dreamcity/cities/Night"), { 0xbe7e62d20f27f477ull, 0x52435be093e5f495ull, 0xd61b59c96958151aull, 0x670e2d5f23d8f6feull, 0x47ccf06d1d449d3dull } },
 		{ TEXT("@dreamcity/cities/Wards"), { 0x1e575193a32d0380ull, 0x10d0396a1461ef99ull, 0x67d89c94cbd69883ull, 0x1cf0baccacc45365ull, 0x10d4ac9ae0471dd2ull } },
 		{ TEXT("MixedInput"), { 0x7cd65efbd82b804aull, 0x846305d1906f12fcull, 0x4f45f0df36ff4702ull, 0xeb14e4e02d4275afull, 0xc1a774157246b901ull } },

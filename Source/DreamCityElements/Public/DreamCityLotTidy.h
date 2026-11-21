@@ -103,4 +103,7 @@ namespace DreamCityLotTidy
 	/** How many notches or steps a counter-clockwise ring has: an edge shorter than Size between corners that really turn,
 	 *  one of them reflex. */
 	int32 NotchesOf(const TArray<FVector2D>& Ring, double Size);
+
+	/** The same, each as the index of the corner its edge starts at. */
+	TArray<int32> NotchEdgesOf(const TArray<FVector2D>& Ring, double Size);
 }

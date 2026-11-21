@@ -39,7 +39,7 @@ namespace DreamCityOpenLandBetweenLotsTests
 	 *  tip cut across between two lots once the lots are cut, and one no lot beside it takes without a worse shape. */
 	const FCity Cities[] = {
 		{ TEXT("@dreamcity/cities/Island"), 6, 0 },
-		{ TEXT("@dreamcity/cities/Medieval"), 22, 2 },
+		{ TEXT("@dreamcity/cities/Medieval"), 16, 2 },
 		{ TEXT("@dreamcity/cities/Night"), 0, 0 },
 		{ TEXT("@dreamcity/cities/Wards"), 0, 0 },
 	};

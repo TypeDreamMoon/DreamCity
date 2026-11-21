@@ -318,8 +318,13 @@ nothing open. A raised road or rail line whose class passes through buildings ke
 in are cut, at that ground, into the pieces of their buildings beside it and under it (`City.md`, Ways through buildings),
 each piece under it frozen against tidying. What is left of the
 block once the shaped streets and the lots are taken -- a stretch too short for a lot, a piece a dead end cut off, a
-corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull, and
-stays open ground otherwise; the lot keeps its identity.
+corner -- joins the lot it shares the most boundary with when that lot stays at least 85% of its convex hull; the lot
+keeps its identity. One with a lot across every edge that no lot takes so is shared among them: each lot round it, the
+one sharing the most first, takes its own column of it -- cut off along the two edges of the lot that leave its boundary
+with the scrap, carried on across it -- where the lot's shape is no worse for it (as for a hairline, below); a piece left
+between two lots that meet at a corner of it without a boundary between them is cut across that corner's bisector, each
+part to a lot beside it. A strip left between the backs of two rows of lots goes so to the lots behind which it lies
+(`DreamCity.Lots.AStripLeftBetweenTwoRowsOfLotsGoesToTheLotsBehindWhichItLies`). What no lot takes stays open ground.
 
 Once the lots are cut and carved, they and the land among them no lot holds are one mesh (`FDreamCityLotMesh`): every
 corner once, every boundary once, corners closer than a centimetre one corner, and a corner that near another's edge on it
@@ -329,8 +334,8 @@ either side changes with it, and the lots meet edge to edge, to the last bit, wi
 mesh makes come by a corner twice -- two of its corners a centimetre apart made one -- keeps its larger loop; another, under a
 quarter of a square metre with a lot across every edge, is a hairline, no land anyone cut, and it joins a lot beside it, the
 one it shares the most boundary with first, however little, whose shape is no worse for it: as near its convex hull as a
-scrap's lot keeps, or as it was; no corner sharper than `MinCorner`, or than its own sharpest; no notch or step it did not have
-(`DreamCity.Lots.Quality.AHairlineOfLandBetweenLotsGoesToALotBesideIt`). A lot's neighbour
+scrap's lot keeps, or as it was; no corner sharper than `MinCorner`, or than its own sharpest; no notch or step it did not have,
+edge by edge (`DreamCity.Lots.Quality.AHairlineOfLandBetweenLotsGoesToALotBesideIt`). A lot's neighbour
 across an edge is the region of the mesh across it. The land no lot holds once they are finished is kept as the mesh has
 it (`FDreamCityLayout::OpenLand`, each block's from its westmost corner): a ring each, and across each of its edges what a
 lot's edge there would face -- a lot, a street, open public ground, or nothing. It changes nothing of the lots; the yards
