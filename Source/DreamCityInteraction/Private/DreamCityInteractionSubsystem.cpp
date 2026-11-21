@@ -18,6 +18,9 @@ namespace DreamCity::Tags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SpotFreed, "DreamCity.Event.Spot.Freed", "Someone let go of a point, or their reservation ran out.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SpotBumped, "DreamCity.Event.Spot.Bumped", "Someone's reservation of a point taken by someone before them.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SpotLost, "DreamCity.Event.Spot.Lost", "A point gone from under whoever held it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceKnocked, "DreamCity.Event.Piece.Knocked", "A piece of a Dream City hit hard enough to move, and set going.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceKicked, "DreamCity.Event.Piece.Kicked", "A piece of a Dream City kicked or pushed by someone on foot.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceBent, "DreamCity.Event.Piece.Bent", "A piece of a Dream City bent by what hit it.");
 }
 
 bool IDreamCityInteractionPolicy::CanUse(const FDreamCitySpotUser& User, const FDreamCityFoundSpot& Spot) const
@@ -64,6 +67,9 @@ void UDreamCityInteractionSubsystem::Deinitialize()
 	MovedGroups.Reset();
 	MovedAt.Reset();
 	MovedHolder.Reset();
+	Promoted.Reset();
+	Pool.Reset();
+	ItemsOf.Reset();
 	Super::Deinitialize();
 }
 
@@ -77,6 +83,14 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	DREAMCITY_SCOPE(STAT_DreamCityInteraction);
 	Super::Tick(DeltaTime);
 	INC_DWORD_STAT_BY(STAT_DreamCitySpotsHeld, Occupancy.Num());
+	// The pieces that move: those at rest drawn where they lie, those ahead of something fast made ready.
+	TendPromoted(DeltaTime);
+	ReadyClock += DeltaTime;
+	if (ReadyClock >= ReadyEvery)
+	{
+		ReadyClock = 0.0;
+		TendReady();
+	}
 	// Cities gone, and what was held of them; reservations run out.
 	TArray<int32> Gone;
 	for (const TPair<int32, FCitySource>& Each : Cities)

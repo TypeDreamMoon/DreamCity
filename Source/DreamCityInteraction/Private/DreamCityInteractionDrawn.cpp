@@ -33,8 +33,12 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 		}
 		DrawnGroups.Add(Group.Component, { Key, Drawn.Groups.Num() });
 		Drawn.Groups.Add({ Group.Component, Group.Pieces, Group.bMoves });
-		// Its instances just added: its bounds as they are now, not as it last said.
+		// Its instances just added: its bounds as they are now, not as it last said. Of pieces that move, heard hit.
 		Group.Component->UpdateBounds();
+		if (Group.bMoves)
+		{
+			Group.Component->OnComponentHit.AddUniqueDynamic(this, &UDreamCityInteractionSubsystem::OnMovingHit);
+		}
 		Drawn.Bounds += Group.Component->Bounds.GetBox();
 	}
 	// What of it stands other than as it was baked, so again.

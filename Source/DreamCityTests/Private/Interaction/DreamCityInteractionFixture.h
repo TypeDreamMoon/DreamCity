@@ -21,7 +21,7 @@ namespace DreamCityTests::Interaction
             point Lie  { At = (38cm, 90cm, 46cm); Facing = Y; Length = 170cm; Enter = X; Blocks = Seat; }
             react { Knock = Tip; Mass = 45kg; } }
     Lamp  { Mesh = "/Game/Street/SM_Lamp"; Size = (180cm, 40cm, 870cm); Pivot = (20cm, 20cm, 0); Up = Y; Tags = "lamp";
-            react { Knock = Tip; } }
+            react { Knock = Tip; Speed = 20km/h; } }
     Post  { Mesh = "/Game/Street/SM_Post"; Size = (30cm, 30cm, 100cm); }
 }
 )DCK");

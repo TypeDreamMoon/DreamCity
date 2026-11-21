@@ -1,0 +1,246 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// A city's pieces that move, as they are hit: knocked over, a bench is given a body, set going, its seats put off, and comes
+// to rest where it falls, drawn there; too slow for a lamp's Speed, nothing; a piece ahead of something fast is made ready, a
+// body still in the way, and put back once nothing comes; hit unawares by a body, it goes all the same; bent, it is drawn with
+// its bent mesh where it stands. Each told among the agents' events.
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "DreamCityActor.h"
+#include "DreamCityAgentsSubsystem.h"
+#include "DreamCityData.h"
+#include "DreamCityInteraction.h"
+#include "DreamCityInteractionEvents.h"
+#include "DreamCityInteractionFixture.h"
+#include "DreamCityInteractionSubsystem.h"
+#include "DreamCityPieceActor.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Engine/World.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
+#include "GameFramework/Actor.h"
+#include "Misc/AutomationTest.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityInteractionMovingTests
+{
+	/** The first item of City's of its kit's slot Slot. */
+	int32 FirstOf(const UDreamCityData& City, const FName Slot)
+	{
+		const FDreamCityInteractionData& Used = City.Interaction;
+		for (int32 Item = 0; Item < Used.Items.Num(); ++Item)
+		{
+			if (Used.Templates.IsValidIndex(Used.Items.Templates[Item]) && Used.Templates[Used.Items.Templates[Item]].Slot == Slot)
+			{
+				return Item;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/** A world with the used town drawn by a preview, its pieces as boxes, and what is told among its agents' events. */
+	struct FTown
+	{
+		DreamCityTests::FPhysicsWorld World;
+		UDreamCityInteractionSubsystem* Interaction = nullptr;
+		UDreamCityAgentsSubsystem* Agents = nullptr;
+		TArray<FGameplayTag> Told;
+		FDelegateHandle Hearing;
+
+		explicit FTown(UDreamCityData& Data)
+		{
+			Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
+			Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
+			ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+			CityActor->City = &Data;
+			CityActor->Redraw();
+			if (Agents)
+			{
+				Hearing = Agents->OnAgentEvent.AddLambda([this](const FDreamCityAgentEvent& Event)
+				{
+					if (Event.Payload.GetPtr<FDreamCityPieceEvent>())
+					{
+						Told.Add(Event.Tag);
+					}
+				});
+			}
+			Tick(0.1);
+		}
+
+		~FTown()
+		{
+			if (Agents)
+			{
+				Agents->OnAgentEvent.Remove(Hearing);
+			}
+		}
+
+		void Tick(const double Seconds)
+		{
+			for (double Done = 0.0; Done < Seconds; Done += 1.0 / 60.0)
+			{
+				World.Tick(1.0f / 60.0f);
+			}
+		}
+
+		bool IsHidden(const UDreamCityData& City, const FDreamCityId& Piece) const
+		{
+			UInstancedStaticMeshComponent* Component = nullptr;
+			int32 Instance = INDEX_NONE;
+			FTransform Drawn;
+			return Interaction->FindDrawn(City, Piece, Component, Instance) && Component->GetInstanceTransform(Instance, Drawn, true) && Drawn.GetScale3D().IsNearlyZero();
+		}
+	};
+}
+
+using namespace DreamCityInteractionMovingTests;
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKnockTest, "DreamCity.Interact.Moving.ABenchKnockedOverLiesWhereItFalls",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractKnockTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Bench = Data ? FirstOf(*Data, TEXT("Bench")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a bench of the town's"), Bench != INDEX_NONE))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Bench];
+	const FTransform Baked = Data->Interaction.Items.TransformOf(Bench);
+	// Across the walk, not along it into the bench beside it.
+	TestTrue(TEXT("knocked at 10 m/s"), Town.Interaction->Knock(*Data, Piece, FVector(0.0, 1000.0, 0.0)));
+	ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, Piece);
+	TestTrue(TEXT("given a body, loose"), Body && Body->IsLoose());
+	TestTrue(TEXT("its original hidden"), Town.IsHidden(*Data, Piece));
+	TestTrue(TEXT("told knocked"), Town.Told.Contains(DreamCity::Tags::PieceKnocked));
+	TestEqual(TEXT("its seats put off"), Town.Interaction->StateOf(Town.Interaction->RefOf(*Data, Bench, 0)), EDreamCitySpotState::Off);
+	Town.Tick(8.0);
+	TestEqual(TEXT("come to rest, its body put away"), Town.Interaction->NumPromoted(), 0);
+	const FDreamCityPieceState* State = Town.Interaction->PieceStateOf(*Data, Piece);
+	TestTrue(TEXT("moved to where it lies"), State && State->Where == EDreamCityPieceWhere::Moved
+		&& FVector::Dist2D(State->Transform.GetLocation(), Baked.GetLocation()) > 30.0);
+	TestTrue(TEXT("drawn there"), Town.Interaction->NumMovedDrawn() == 1 && Town.IsHidden(*Data, Piece));
+	TestTrue(TEXT("put back as it is unseen, by default"), State && State->Restore == EDreamCityPieceRestore::Unseen && State->RestoreAfter == 600.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractSpeedTest, "DreamCity.Interact.Moving.TooSlowForItsSpeedNothingMoves",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractSpeedTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Lamp = Data ? FirstOf(*Data, TEXT("Lamp")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a lamp of the town's"), Lamp != INDEX_NONE))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Lamp];
+	TestFalse(TEXT("at 3 m/s, under its 20 km/h, nothing"), Town.Interaction->Knock(*Data, Piece, FVector(300.0, 0.0, 0.0)));
+	TestEqual(TEXT("no body"), Town.Interaction->NumPromoted(), 0);
+	TestTrue(TEXT("at 15 m/s, knocked"), Town.Interaction->Knock(*Data, Piece, FVector(1500.0, 0.0, 0.0)));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractReadyTest, "DreamCity.Interact.Moving.APieceAheadOfSomethingFastIsMadeReady",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractReadyTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Bench = Data ? FirstOf(*Data, TEXT("Bench")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a bench of the town's"), Bench != INDEX_NONE))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Bench];
+	const FVector At = Data->Interaction.Items.TransformOf(Bench).GetLocation();
+	// A car 4 m off, coming at it at 15 m/s: half a second's way reaches it.
+	AActor* Car = Town.World.Get().SpawnActor<AActor>();
+	FDreamCityMover Coming;
+	Coming.Actor = Car;
+	Coming.Ground = FTransform(At - FVector(400.0, 0.0, 0.0));
+	Coming.HalfSize = FVector(220.0, 90.0, 70.0);
+	Coming.Velocity = FVector(1500.0, 0.0, 0.0);
+	Town.Agents->SetMovers(Car, { Coming });
+	Town.Tick(0.4);
+	ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, Piece);
+	TestTrue(TEXT("made ready: a body, still"), Body && Body->IsTakenUp() && !Body->IsLoose());
+	TestTrue(TEXT("its original hidden, the body in its place"), Town.IsHidden(*Data, Piece) && Body && Body->GetActorLocation().Equals(At, 1.0));
+	TestNull(TEXT("nothing of it changed"), Town.Interaction->PieceStateOf(*Data, Piece));
+	// Gone without reaching it: put back as it was.
+	Town.Agents->SetMovers(Car, {});
+	Town.Tick(1.6);
+	TestNull(TEXT("its body put away"), Town.Interaction->FindPromoted(*Data, Piece));
+	TestFalse(TEXT("its original there again"), Town.IsHidden(*Data, Piece));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractUnawaresTest, "DreamCity.Interact.Moving.HitUnawaresAPieceGoesAllTheSame",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractUnawaresTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Bench = Data ? FirstOf(*Data, TEXT("Bench")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a bench of the town's"), Bench != INDEX_NONE))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Bench];
+	const FBox Box = DreamCity::Interaction::WorldBox(Data->Interaction, Bench);
+	// A heavy box nobody said moves, thrown down onto it at 10 m/s.
+	AStaticMeshActor* Thrown = Town.World.Get().SpawnActor<AStaticMeshActor>(FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Max.Z + 150.0), FRotator::ZeroRotator);
+	UStaticMeshComponent* Mesh = Thrown->GetStaticMeshComponent();
+	Mesh->SetMobility(EComponentMobility::Movable);
+	Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Thrown->SetActorScale3D(FVector(0.6));
+	Mesh->SetSimulatePhysics(true);
+	Mesh->SetEnableGravity(false);
+	Mesh->SetMassOverrideInKg(NAME_None, 400.0f, true);
+	Mesh->SetNotifyRigidBodyCollision(true);
+	Mesh->SetPhysicsLinearVelocity(FVector(0.0, 0.0, -1000.0));
+	Town.Tick(0.5);
+	ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, Piece);
+	TestTrue(TEXT("hit, given a body and set going"), Body && Body->IsLoose());
+	TestTrue(TEXT("told knocked"), Town.Told.Contains(DreamCity::Tags::PieceKnocked));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractBendTest, "DreamCity.Interact.Moving.BentAPieceIsDrawnWithItsBentMesh",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractBendTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Lamp = Data ? FirstOf(*Data, TEXT("Lamp")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a lamp of the town's"), Lamp != INDEX_NONE))
+	{
+		return false;
+	}
+	// Its kind bent when knocked, a cylinder its bent mesh.
+	FDreamCityKitReact& React = Data->Interaction.Templates[Data->Interaction.Items.Templates[Lamp]].Interaction.React;
+	React.Knock = EDreamCityPieceReaction::Bend;
+	React.Bent = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
+	FTown Town(*Data);
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Lamp];
+	TestTrue(TEXT("knocked at 15 m/s"), Town.Interaction->Knock(*Data, Piece, FVector(1500.0, 0.0, 0.0)));
+	const FDreamCityPieceState* State = Town.Interaction->PieceStateOf(*Data, Piece);
+	TestTrue(TEXT("bent where it stands, its points off for it"), State && State->bReplaced && State->Where == EDreamCityPieceWhere::There
+		&& (State->Off & DreamCity::Interaction::PieceOff::Bent) && State->Mesh.ToSoftObjectPath().ToString().Contains(TEXT("Cylinder")));
+	TestTrue(TEXT("drawn bent, the original hidden"), Town.Interaction->NumMovedDrawn() == 1 && Town.IsHidden(*Data, Piece));
+	TestEqual(TEXT("no body"), Town.Interaction->NumPromoted(), 0);
+	TestTrue(TEXT("told bent"), Town.Told.Contains(DreamCity::Tags::PieceBent));
+	TestFalse(TEXT("bent once"), Town.Interaction->Knock(*Data, Piece, FVector(1500.0, 0.0, 0.0)));
+	return true;
+}
+
+#endif

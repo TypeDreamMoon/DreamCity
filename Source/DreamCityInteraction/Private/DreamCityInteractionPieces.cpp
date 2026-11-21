@@ -149,12 +149,27 @@ void UDreamCityInteractionSubsystem::ApplyToOriginal(const UDreamCityData& City,
 void UDreamCityInteractionSubsystem::ApplyToCell(FDrawnCell& Cell)
 {
 	const UDreamCityData* City = Cell.City.Get();
-	FCityPieces* Of = City ? Pieces.Find(TObjectKey<UDreamCityData>(City)) : nullptr;
+	if (!City)
+	{
+		return;
+	}
+	FCityPieces* Of = Pieces.Find(TObjectKey<UDreamCityData>(City));
+	const FBox Near = Cell.Bounds.ExpandBy(100.0);
+	// Those with a body of their own drawn by it, not by the cell again.
+	for (const TPair<FPieceKey, FPromoted>& Each : Promoted)
+	{
+		int32 Group = INDEX_NONE;
+		int32 Instance = INDEX_NONE;
+		if (Each.Key.Key == TObjectKey<UDreamCityData>(City) && Each.Value.bFromOriginal && FindIn(Cell, Each.Key.Value, Group, Instance))
+		{
+			UInstancedStaticMeshComponent* Original = Cell.Groups[Group].Component.Get();
+			Original->UpdateInstanceTransform(Instance, FTransform(Each.Value.From.GetRotation(), Each.Value.From.GetLocation(), FVector::ZeroVector), true, true, true);
+		}
+	}
 	if (!Of || Of->States.Num() == 0)
 	{
 		return;
 	}
-	const FBox Near = Cell.Bounds.ExpandBy(100.0);
 	TArray<FDreamCityId> Here;
 	for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of->States.GetStates())
 	{
@@ -296,7 +311,8 @@ void UDreamCityInteractionSubsystem::DrawMoved(const FPieceKey& Key, const FDrea
 	using namespace DreamCityInteractionPiecesPrivate;
 	UStaticMesh* Mesh = State.Mesh.LoadSynchronous();
 	const bool bPlaced = State.Where == EDreamCityPieceWhere::Moved || State.bBakedKnown;
-	if (!Mesh || !bPlaced || !GetWorld())
+	// A piece with a body of its own is drawn by its body.
+	if (!Mesh || !bPlaced || !GetWorld() || Promoted.Contains(Key))
 	{
 		// Changed in place where it was baked, not drawn yet: once its cell is.
 		UndrawMoved(Key);
@@ -339,6 +355,7 @@ void UDreamCityInteractionSubsystem::DrawMoved(const FPieceKey& Key, const FDrea
 		Component->SetNumCustomDataFloats(State.CustomData.Num());
 		Component->SetupAttachment(Holder->GetRootComponent());
 		Component->RegisterComponent();
+		Component->OnComponentHit.AddUniqueDynamic(this, &UDreamCityInteractionSubsystem::OnMovingHit);
 		Group.Component = Component;
 		Group.Pieces.Reset();
 	}

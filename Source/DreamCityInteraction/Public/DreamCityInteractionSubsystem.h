@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityKit.h"
 #include "DreamCityOccupancy.h"
 #include "DreamCityPieceStates.h"
 #include "DreamCitySpots.h"
@@ -216,6 +217,31 @@ public:
 		return MovedAt.Num();
 	}
 
+	/**
+	 * A piece of City hit by something coming at Velocity, cm/s -- a vehicle, anything fast -- as its react says (Knock): too
+	 * slow for its Speed, Fixed or saying none, nothing; Bend, drawn with its bent mesh where it stands; Tip, Fly or Slide,
+	 * given a body and set going, its points put off, to come to rest where it falls and be drawn there. Told among the agents'
+	 * events (DreamCity.Event.Piece.Knocked, .Bent). False where it does not move.
+	 */
+	bool Knock(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By = nullptr);
+
+	/** The same for a piece kicked or pushed by someone on foot, going at Velocity, as its react's Kick says -- its Knock where
+	 *  it says none (DreamCity.Event.Piece.Kicked). */
+	bool Kick(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By = nullptr);
+
+	/** How many pieces have a body of their own now, loose or made ready; and the one of a piece, null for none. */
+	int32 NumPromoted() const
+	{
+		return Promoted.Num();
+	}
+	class ADreamCityPieceActor* FindPromoted(const UDreamCityData& City, const FDreamCityId& Piece) const;
+
+	/** At most so many pieces have a body of their own at once; what is made ready is looked at so often, s; one loose and at
+	 *  rest so long, with nothing fast near, is drawn where it lies, s. */
+	static constexpr int32 MaxPromoted = 64;
+	static constexpr double ReadyEvery = 0.25;
+	static constexpr double RestFor = 2.0;
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -323,4 +349,57 @@ private:
 	/** A piece drawn as its state says, moved or changed -- made, moved or taken away -- or drawn there no more. */
 	void DrawMoved(const FPieceKey& Key, const FDreamCityPieceState& State);
 	void UndrawMoved(const FPieceKey& Key);
+
+	/** The pieces with a body of their own: its actor, what drew it and where it was taken up from, whether it is loose and
+	 *  how long it has lain at rest, and when it was last wanted ready. */
+	struct FPromoted
+	{
+		TWeakObjectPtr<class ADreamCityPieceActor> Actor;
+		TWeakObjectPtr<const UDreamCityData> City;
+		int32 Item = INDEX_NONE;
+		TSoftObjectPtr<UStaticMesh> Mesh;
+		TArray<TSoftObjectPtr<UMaterialInterface>> Materials;
+		TArray<float> CustomData;
+		FTransform From;
+		bool bFromOriginal = false;
+		double RestingFor = 0.0;
+		double WantedAt = 0.0;
+		bool bKicked = false;
+		EDreamCityPieceReaction Reaction = EDreamCityPieceReaction::Unsaid;
+	};
+	TMap<FPieceKey, FPromoted> Promoted;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class ADreamCityPieceActor>> Pool;
+	double ReadyClock = 0.0;
+	double SaidPoolFull = -1.0e9;
+
+	/** Each city's items by their pieces, as asked. */
+	TMap<TObjectKey<UDreamCityData>, TMap<FDreamCityId, int32>> ItemsOf;
+	int32 ItemOf(const UDreamCityData& City, const FDreamCityId& Piece);
+	const FDreamCityKitReact* ReactOf(const UDreamCityData& City, int32 Item) const;
+
+	/** A piece given a body of its own where it stands, still and in the way; what drew it there hidden. Null where none can be
+	 *  had, or it is drawn nowhere now. */
+	class ADreamCityPieceActor* Promote(const UDreamCityData& City, const FDreamCityId& Piece);
+
+	/** A piece's body put away: drawn where it came to rest, bMoved, or as it was before it was made ready. */
+	void Demote(const FPieceKey& Key, bool bMoved);
+
+	/** Sets a piece going as Reaction says. */
+	bool SetGoing(const UDreamCityData& City, const FDreamCityId& Piece, EDreamCityPieceReaction Reaction, const FVector& Velocity, AActor* By, bool bKick);
+
+	/** Those loose and at rest drawn where they lie; those made ready and no longer wanted put back. */
+	void TendPromoted(float DeltaTime);
+	void TendReady();
+
+	/** Something hit a piece that moves -- drawn with the city's, or moved -- or a piece's body made ready. */
+	UFUNCTION()
+	void OnMovingHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+	void PieceHit(class ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FHitResult& Hit);
+
+	/** What came at a piece, cm/s. */
+	static FVector VelocityOf(const AActor* Other, const UPrimitiveComponent* OtherComp);
+
+	void TellPiece(const FGameplayTag& Tag, const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FVector& Velocity,
+		EDreamCityPieceReaction Reaction, const FVector& Location);
 };
