@@ -15,7 +15,10 @@ using UnrealBuildTool;
  *     that gives a city's map the host's look -- fog, clouds, grading (DreamCityLookCommandlet.h), one that takes a
  *     machine's paths out of assets' metadata (DreamCityScrubPathsCommandlet.h), and one that lays a landscape of hills
  *     under a city's map and writes the city into it (DreamCityLandscapeCommandlet.h);
- *   - a test that plays a city in the editor (DreamCityPlayInEditorTest.cpp).
+ *   - a test that plays a city in the editor (DreamCityPlayInEditorTest.cpp);
+ *   - a placeholder player that sits on what is before it, and poses of the mannequins made by code for it and for the
+ *     crowd's people near the players (DreamCityTestPlayer.h, DreamCityTestPoses.h), which only -DreamCityPoses or
+ *     -DreamCitySitDemo= puts to work.
  *
  * A project needs a primary game module to be a code project, and a code project is what gives the host its own
  * DreamCityTestHostEditor target -- which is what builds DreamCity and the PCGEx fork sitting in Plugins/.
@@ -35,7 +38,7 @@ public class DreamCityTestHost : ModuleRules
 		// The smoke run: DreamCityElements, RenderCore and RHI for the frame's times, Json for its report. The tour and the
 		// commandlets: the traffic, the crowd and the agents, their navigation, Chaos's vehicles and Niagara's systems for
 		// what the tour tells of them, the asset registry and the meshes' descriptions.
-		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityCore", "DreamCityElements", "DreamCityTraffic", "DreamCityCrowd", "DreamCityAgents", "NavigationSystem", "AssetRegistry", "RenderCore", "RHI", "Json", "MeshDescription", "StaticMeshDescription", "ChaosVehicles", "Niagara" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityCore", "DreamCityElements", "DreamCityTraffic", "DreamCityCrowd", "DreamCityAgents", "DreamCityInteraction", "NavigationSystem", "AssetRegistry", "RenderCore", "RHI", "Json", "MeshDescription", "StaticMeshDescription", "ChaosVehicles", "Niagara", "InputCore" });
 
 		// The play-in-editor test: the editor that plays, and the behaviour trees it compiles; the commandlet that imports a
 		// modelled kit's meshes: the asset tools, and DreamCity's editor for the boxes its pieces collide with; the ones that

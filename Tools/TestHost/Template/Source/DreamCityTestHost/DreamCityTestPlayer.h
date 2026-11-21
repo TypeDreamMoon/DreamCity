@@ -1,0 +1,91 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "Subsystems/WorldSubsystem.h"
+#include "DreamCityTestPlayer.generated.h"
+
+class UAnimSequence;
+class UDreamCityInteractorComponent;
+struct FDreamCityPersonPose;
+
+/**
+ * The host's placeholder of what a game does with what a player sits on (UDreamCityInteractorComponent): a mannequin that,
+ * told to (E, possessed; Sit, not), takes the seat, rail or bench before it -- stepping to where it is come to from and
+ * 0.3 s onto it, by the host's poses made by code (DreamCityTestPoses.h) -- and gets up again. To see that it is where it
+ * should be, not to look like anyone sitting.
+ */
+UCLASS()
+class ADreamCityTestPlayer : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	ADreamCityTestPlayer();
+
+	/** Takes what is before it, if anything is; false where nothing is, or it is not to be had. */
+	bool Sit();
+
+	/** Gets up from what it holds. */
+	void Stand();
+
+	void ToggleSit();
+
+	bool IsSat() const
+	{
+		return bSat;
+	}
+
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TObjectPtr<UDreamCityInteractorComponent> Interactor;
+
+	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+private:
+	/** Moved over 0.3 s from From to To, its feet there; and what it plays there. */
+	void MoveTo(const FTransform& Feet, UAnimSequence* Play);
+	void PutFeet(const FTransform& Feet);
+
+	FTransform From;
+	FTransform To;
+	double Moving = -1.0;
+	bool bSat = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequence> Pose;
+};
+
+/**
+ * The host's poses at work, with -DreamCityPoses or -DreamCitySitDemo on the command line: as a game world begins, every crowd
+ * of it whose people have none for a kind of point is given the host's, made by code for the mannequins' skeleton; and with
+ * -DreamCitySitDemo=<X>,<Y>,<Z>,<Yaw>;... a placeholder player stands at each place, facing that way, and two seconds on sits
+ * on what is before it -- each a player of its own -- for a tour of pictures to see. Without either it is never made: what a
+ * test observes comes from the plugins under test.
+ */
+UCLASS()
+class UDreamCityTestSitDemo final : public UTickableWorldSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
+	virtual void OnWorldBeginPlay(UWorld& InWorld) override;
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+
+	/** The pose the host has for a kind of point; null for none. */
+	static UAnimSequence* PoseFor(const UObject* Context, FName Kind);
+
+private:
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequence>> Poses;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ADreamCityTestPlayer>> Players;
+
+	double Waited = 0.0;
+	bool bSat = false;
+};
