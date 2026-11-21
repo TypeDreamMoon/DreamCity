@@ -12,6 +12,7 @@
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "KitEditor/DreamCityKitFiles.h"
+#include "KitEditor/DreamCityPointDrawing.h"
 #include "Materials/MaterialInterface.h"
 #include "PrimitiveDrawingUtils.h"
 #include "SceneManagement.h"
@@ -42,8 +43,6 @@ namespace DreamCityKitViewportPrivate
 	const FLinearColor BoundsColor(0.66f, 0.54f, 0.34f);
 	const FLinearColor PivotColor(0.80f, 0.76f, 0.62f);
 	const FLinearColor CellColor(0.36f, 0.46f, 0.52f);
-	const FLinearColor PointColor(0.56f, 0.62f, 0.64f);
-	const FLinearColor EnterColor(0.48f, 0.52f, 0.46f);
 	const FLinearColor AxisColors[] = { FLinearColor(0.70f, 0.38f, 0.34f), FLinearColor(0.42f, 0.62f, 0.40f), FLinearColor(0.38f, 0.48f, 0.72f) };
 	const TCHAR* const AxisNames[] = { TEXT("X along"), TEXT("Y up"), TEXT("Z out") };
 
@@ -277,21 +276,7 @@ public:
 			// someone there faces, and a line out of each side it is come to from.
 			for (const FShownPiece::FPoint& Point : Piece.Points)
 			{
-				const bool bLie = Point.Kind == DreamCity::Interaction::Lie;
-				const double Long = bLie ? Point.Length : 20.0;
-				const double Wide = bLie ? 50.0 : Point.Width;
-				const FVector Side = FVector::CrossProduct(Point.Up, Point.Ahead);
-				const FVector Pad[4] = { Point.Where + Point.Ahead * Long * 0.5 + Side * Wide * 0.5, Point.Where + Point.Ahead * Long * 0.5 - Side * Wide * 0.5,
-					Point.Where - Point.Ahead * Long * 0.5 - Side * Wide * 0.5, Point.Where - Point.Ahead * Long * 0.5 + Side * Wide * 0.5 };
-				for (int32 Edge = 0; Edge < 4; ++Edge)
-				{
-					PDI->DrawLine(Pad[Edge], Pad[(Edge + 1) % 4], PointColor, SDPG_Foreground, 1.5f);
-				}
-				DrawDirectionalArrow(PDI, FRotationMatrix::MakeFromX(Point.Ahead) * FTranslationMatrix(Point.Where), PointColor, 30.0f, 4.0f, SDPG_Foreground, 1.5f);
-				for (const FVector& Way : Point.Enter)
-				{
-					DrawDashedLine(PDI, Point.Where + Way * 15.0, Point.Where + Way * 55.0, EnterColor, 5.0, SDPG_Foreground);
-				}
+				DreamCity::KitEditor::DrawPoint(PDI, Point.Kind, Point.Where, Point.Ahead, Point.Up, Point.Enter, Point.Width, Point.Length);
 			}
 		}
 		if (!Pieces.IsEmpty())

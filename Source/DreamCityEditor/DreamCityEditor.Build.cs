@@ -49,6 +49,7 @@ public class DreamCityEditor : ModuleRules
 			"StateTreeEditorModule",
 			"PropertyBindingUtils",
 			"DreamCityAgents",
+			"DreamCityInteraction",
 			"DreamCityTraffic",
 			"DreamCityCrowd",
 			"Landscape",

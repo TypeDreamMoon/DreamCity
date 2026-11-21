@@ -15,6 +15,7 @@
 #include "DreamCityReevaluation.h"
 #include "DreamCitySeamsReport.h"
 #include "DreamCitySmallRoads.h"
+#include "DreamCitySpotVisualizer.h"
 #include "DreamCityStaleSources.h"
 #include "DreamCityStationHandles.h"
 #include "DreamCityWorldCompile.h"
@@ -83,12 +84,14 @@ public:
 			DreamCityEditor::RegisterLevelWatch();
 			DreamCityEditor::RegisterPlotClaims();
 			DreamCityEditor::RegisterStationHandles();
+			DreamCityEditor::RegisterSpotVisualizer();
 		}
 	}
 
 	virtual void ShutdownModule() override
 	{
 		DreamCityEditor::UnregisterStationHandles();
+		DreamCityEditor::UnregisterSpotVisualizer();
 		DreamCityEditor::UnregisterWeatheredMenu();
 		DreamCityEditor::UnregisterVehicleMenu();
 		DreamCityEditor::UnregisterPlotClaims();
