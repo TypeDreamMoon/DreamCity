@@ -1250,8 +1250,8 @@ street, "name", k), the first making a name no street before it has. Past every 
 sequence number -- where its format has `{seq}`, there, else after the name, after a space where it ends in letters of a script
 that writes them -- and the city says how many streets of a table were told apart so (`DCT4003`, info). A format that names
 the street a street branches off, `{parent}`, or its number along it, `{n}`, is filled once the streets it can branch off
-are: the longest named street that one of its ends -- its start, then its end -- meets within a metre, and the number its
-door at that end would have along it (Grammar.md, Names tables, `Numbers`): `Lane = "{parent} Lane {n}";` names the lanes
+are: the longest named street that one of its ends -- its start, then its end -- meets within a metre, and the number a door
+there would have along it, as that street numbers its doors (Addresses, below): `Lane = "{parent} Lane {n}";` names the lanes
 either side of Ash Road 105 m along it Ash Road Lane 21 and 22
 (`DreamCity.NamedStreets.Names.ALaneIsNamedByTheStreetItBranchesOffAndItsNumberAlongIt`). A street that branches off no
 named street, of such a format, has no name.
@@ -1280,8 +1280,55 @@ A `Names` that names no table the imports hold, or a grammar, a profile or a tab
 (`DCT4005`, a warning). In the `streets` block a street the city has not is said and kept, naming nothing (`DCT4001`, a
 warning); a street written twice is an error (`DCT4002`), as is one given both a name and a stem, or neither, and one given a
 stem its table does not have or a class whose format takes none (`DCT4004`), which is then named from its table as if it
-were given nothing (`DreamCity.NamedStreets.Names.WhatIsWrongOfTheStreetsBlockIsSaid`). The asset keeps no name, and no sign
-writes one.
+were given nothing (`DreamCity.NamedStreets.Names.WhatIsWrongOfTheStreetsBlockIsSaid`). The asset keeps its streets with
+their names (`UDreamCityData::Streets`, below); no sign writes one yet.
+
+### Addresses
+
+Every door of a city has an address, a street and a number, given once its doors meet their streets
+(`DreamCity::Addresses::Number`, `DreamCityAddresses.h`; `FDreamCityLayout::Addresses`). A street is numbered as the names
+table of the district it fronts most along says in its `Numbers` (Grammar.md, Names tables), else the city's, else 10 m a
+pair of numbers with the odd on its left (`FDreamCityNamedStreet::Numbering`). It is numbered from where it starts, its end
+nearer the city's origin; a city numbering its streets from elsewhere -- its station, say -- says so among its own
+properties, `AddressFrom = (120m, -40m);`, and each street starts at its end nearer that point instead, which changes no
+identity and no lot (`DreamCity.Addresses.From.ACityNumbersItsStreetsFromWhereItSays`). Anything but a point of two
+lengths, or an `AddressFrom` in a district, is an error (`DCT4007`, `DreamCity.Addresses.From.AnythingButAPointOfTheCitysIsSaid`).
+
+A door s along its street on the odd side is numbered 2 × floor(s / Step) + 1, on the even side + 2, so a lot laid or taken
+away leaves the other numbers as they were, with numbers between lots wider than a step that no door has
+(`DreamCity.Addresses.Numbers.ADoorIsNumberedByHowFarAlongItsStreetItIsOddOnOneSideEvenOnTheOther`,
+`DreamCity.Addresses.Numbers.ADoorTakenAwayLeavesTheOthersTheirNumbers`). Along each side, from where it starts, each lot's
+first door there -- its main door, where that is on it -- takes its number. Where a door before it has it, it takes the next
+on its side, where no door stands in that step itself; else it shares the last number given on its side: 12, then 12-1 and
+12-2. So the numbers never go back along a side, and a door laid or taken away moves no number but in its step and the one
+before (`DreamCity.Addresses.Numbers.ADoorInAStepADoorBeforeItHasTakesTheNextNumberNoDoorStandsAtElseSharesTheLast`). Four
+doors or more on one side sharing a number are said once for the street, a step too wide for its doors (`DCT4006`, a warning;
+`DreamCity.Addresses.Numbers.FourDoorsSharingANumberAreSaid`).
+
+A lot's doors are its doors for people -- a garage's way out is none -- in the order `DreamCity::DoorsOf` lists them: those
+meeting a street first, by the identity of the parent edge of the road each meets and along it the way it is drawn, then those
+meeting none, from the west; by where they are, not by their points' identities, so a grammar whose rules are put in another
+order lists them as before (`DreamCity.Addresses.Doors.ALotsDoorsAreOrderedByTheStreetTheyMeetAndWhereAlongIt`). What its
+shops' doors are listed in too. Its main door is the first opening into a shop, else into a home, else the first
+(`DreamCity.Addresses.Doors.ALotsMainDoorIsItsFirstShopsElseItsFirstHomesElseItsFirst`). Its other doors on a street take their
+own numbers where no door has them or stands at them, else its first's there, shared; on another street -- a corner lot's --
+that street's (`DreamCity.Addresses.Numbers.ACornerLotsDoorsAreNumberedOnEachStreetTheyMeet`). A lot with no door meeting a
+street is numbered where its front is, an inner lot along the pole it reaches its street by, and one reaching no street shares
+the number of the nearest lot that has one
+(`DreamCity.Addresses.Numbers.ALotWithNoDoorIsNumberedByItsFrontAndOneReachingNoStreetSharesItsNearest`). A door meeting no
+street has no address of its own. A lot's address (`FDreamCityLot::Address`) is its main door's, else its first door's that has
+one, else its own. An address's identity is H(Address, its lot, its door's place among the lot's doors, -1 for the lot's own);
+an address is a value, part of no identity, and numbering changes nothing of the layout.
+
+The asset keeps its streets, named and numbered (`UDreamCityData::Streets`), and its addresses (`Addresses`), sorted by street,
+then number, then sub; a city made before data version 49 keeps none, and says it lacks them
+(`DreamCity.Addresses.Data.TheBakeKeepsTheStreetsAndAddressesAndTheyReadBackAsWritten`,
+`DreamCity.Addresses.Data.ACityMadeBeforeHasNoneAndSaysItLacksThem`). C++ asks a baked city after them with `DreamCity::Address`:
+a lot's street and address (`StreetOf`, `AddressOf`), a street by its name (`FindStreet`), an address by its street, number and
+sub (`FindAddress`), the door it is (`DoorOf`, a connection, whose point finds the door's piece), the addresses along a street
+between two numbers (`AddressesAlong`), and a street's name and an address written as its street's `Numbers` write them
+(`StreetName`, `FormatAddress`): `Format = "{n} {street}";` writes 12 Main Road, `Sub = "{n}-{sub}";` 12-1 Main Road
+(`DreamCity.Addresses.Query.EachAddressIsFoundByItsLotItsStreetAndItsNumber`). The names are the city's own words.
 
 ### Shops and brands
 

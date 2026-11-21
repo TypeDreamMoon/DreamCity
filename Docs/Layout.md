@@ -229,15 +229,17 @@ and the junctions of the roads crossing it, by centimetres.
 ### Named streets
 
 A name belongs to a street, not to a road: `FDreamCityLayout::NamedStreets`, made from the network once everything else is
-laid out and read by nothing in the layout (`DreamCity::NamedStreets::Chain`, `DreamCityNamedStreets.h`).
+laid out and read by nothing in the layout but the doors' addresses (`DreamCity::NamedStreets::Chain`,
+`DreamCityNamedStreets.h`; City.md, Addresses).
 
 - A road drawn by hand is a street of its own, however many districts it crosses, and so is a closed road a fill laid.
 - The roads the fills laid run on into one another where they meet end to end at a junction: the two of one class, each the
   straightest way on for the other, turning no more than 30 degrees; of two ways on as straight, the one of the smaller parent
   edge. A grid's line across its blocks is one street, across the road between them too; a fill's road going on from the end
   of one drawn by hand is a street of its own.
-- A street starts at whichever of its ends is nearer the city's origin, a closed one at its anchor's start, and lists its
-  parent edges in order from there, with the way it runs along each.
+- A street starts at whichever of its ends is nearer the city's origin -- or the point its city numbers its streets from,
+  `AddressFrom` -- a closed one at its anchor's start, and lists its parent edges in order from there, with the way it runs
+  along each. Which end it starts at changes no identity; its doors are numbered from there.
 
 A street's identity is its anchor's: `street(the parent edge)` of its road drawn by hand, else of the smallest of its parent
 edges. Moving a road or reshaping it, adding a dead end or another street, keeps every street
@@ -251,7 +253,8 @@ commit, saying why).
 The layout names no street. A project's build names them once it is laid out, from what the city writes and its names
 tables (City.md, Streets and names); a road drawn by hand with a `Title` is named so, whether or not the city names a table.
 Names are values: nudged, the island keeps every street's name too (`DreamCity.City.Perturbation.*`, its streets named from
-a table of the test's own).
+a table of the test's own). So are its doors' addresses, made once its doors meet their streets (City.md, Addresses): nudged
+by its last bits it keeps every one, and by a tenth of a millimetre all but the few beside a lot come or gone.
 
 ## Lots
 

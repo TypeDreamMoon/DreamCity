@@ -396,10 +396,10 @@ names), which a city or a district names with `Names = Harbour;`, sharing their 
 words names are made of, in any script, each once; `Formats` says how a street of each class of road is named, a string for
 each class: `{stem}` a stem, `{parent}` the name of the street it branches off and `{n}` its number along that one, `{seq}`
 where a sequence number goes once the stems run out. A street of a class it gives no format for, or one `Skip` lists, has no
-name. `Numbers` says how the doors along a street are numbered: `Format`, a door's address, of `{street}` and `{n}`; `Sub`, a
-second door's of one number, of `{n}` and `{sub}`; `Odd`, the side the odd numbers are on, looking along the street from where
-it starts, `Left` or `Right`; and `Step`, how far along it one pair of numbers runs -- `{street}{n}`, `{n}-{sub}`, `Left` and
-10 m unless it says. The library's is `Names.dcg`'s `Example`, which no city of the library takes:
+name. `Numbers` says how the doors along a street are numbered (City.md, Addresses): `Format`, a door's address, of
+`{street}` and `{n}`; `Sub`, a second door's of one number, of `{n}` and `{sub}`; `Odd`, the side the odd numbers are on,
+looking along the street from where it starts, `Left` or `Right`; and `Step`, how far along it one pair of numbers runs --
+`{street}{n}`, `{n}-{sub}`, `Left` and 10 m unless it says. The library's is `Names.dcg`'s `Example`, which no city of the library takes:
 
 ```text
 names Harbour
