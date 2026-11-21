@@ -3,11 +3,24 @@
 #include "DreamCityDrawnCells.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityCellActor.h"
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
 
 namespace DreamCityDrawnCellsPrivate
 {
+	DreamCity::Drawn::FDrawnHook& Drawn()
+	{
+		static DreamCity::Drawn::FDrawnHook Kept;
+		return Kept;
+	}
+
+	DreamCity::Drawn::FGoneHook& Gone()
+	{
+		static DreamCity::Drawn::FGoneHook Kept;
+		return Kept;
+	}
+
 	/** Appends Group's entry Index to Out: each column Group has, an entry for every piece Out takes of it. */
 	void Take(const FDreamCityInstanceGroup& Group, const int32 Index, FDreamCityInstanceGroup& Out)
 	{
@@ -47,6 +60,42 @@ namespace DreamCityDrawnCellsPrivate
 
 namespace DreamCity::Drawn
 {
+	void SetHooks(FDrawnHook InDrawn, FGoneHook InGone)
+	{
+		DreamCityDrawnCellsPrivate::Drawn() = MoveTemp(InDrawn);
+		DreamCityDrawnCellsPrivate::Gone() = MoveTemp(InGone);
+	}
+
+	void TellDrawn(const FDreamCityDrawnCell& Cell)
+	{
+		if (const FDrawnHook& Hook = DreamCityDrawnCellsPrivate::Drawn(); Hook && Cell.City && Cell.Owner)
+		{
+			Hook(Cell);
+		}
+	}
+
+	void TellGone(const UObject& Owner, const FIntPoint& Cell)
+	{
+		if (const FGoneHook& Hook = DreamCityDrawnCellsPrivate::Gone())
+		{
+			Hook(Owner, Cell);
+		}
+	}
+
+	void GroupsOf(const TConstArrayView<FDreamCityCellPieces> Pieces, const TConstArrayView<FDreamCityCellPieces> StreetPieces, TArray<FDreamCityDrawnGroup>& Out)
+	{
+		for (const TConstArrayView<FDreamCityCellPieces> Groups : { Pieces, StreetPieces })
+		{
+			for (const FDreamCityCellPieces& Each : Groups)
+			{
+				if (Each.Component)
+				{
+					Out.Add({ Each.Component.Get(), &Each.Instances, Each.bMoves });
+				}
+			}
+		}
+	}
+
 	TSet<FDreamCityId> MovingPieces(const FDreamCityInteractionData& Data)
 	{
 		using namespace DreamCity::Interaction::ItemFlags;

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "DreamCityEnvironment.h"
+#include "DreamCityId.h"
 #include "GameFramework/Actor.h"
 #include "UObject/ObjectKey.h"
 #include "DreamCityActor.generated.h"
@@ -21,7 +22,7 @@ struct FDreamCityCell;
 struct FDreamCityInstanceGroup;
 
 /** The pieces of one mesh made of the same materials in a square of a city's preview: the instanced mesh drawing them,
- *  and per instance, in the mesh's order, a fingerprint of where it stands and how it is tinted. */
+ *  and per instance, in the mesh's order, a fingerprint of where it stands and how it is tinted, and its identity. */
 USTRUCT()
 struct FDreamCityPreviewPieces
 {
@@ -31,6 +32,7 @@ struct FDreamCityPreviewPieces
 	TObjectPtr<UInstancedStaticMeshComponent> Component;
 
 	TArray<uint64> Drawn;
+	TArray<FDreamCityId> Pieces;
 
 	/** Its pieces are ones that move, drawn apart (DreamCity::Drawn::ApplyMoving). */
 	bool bMoves = false;
@@ -303,5 +305,9 @@ private:
 	/** A square's surfaces drawn again, where what they draw (Fingerprint, DreamCity::SurfacesContentFingerprint) changed. */
 	void DrawSurfaces(const FDreamCityCell& Cell, uint64 Fingerprint, FDreamCityPreviewCell& Out);
 	void DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCityPreviewPieces& Out, bool bMoves);
+
+	/** Each square of the preview told drawn (DreamCity::Drawn), in a game; or gone. */
+	void TellDrawn() const;
+	void TellGone(const FIntPoint& Square) const;
 	UMaterialInterface* PreviewMaterial(uint8 Kind, const FString& Material);
 };

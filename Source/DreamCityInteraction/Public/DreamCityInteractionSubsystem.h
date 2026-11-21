@@ -12,7 +12,10 @@
 
 class UDreamCityData;
 class UDreamCitySpotComponent;
+class UInstancedStaticMeshComponent;
+struct FDreamCityDrawnCell;
 struct FDreamCityInteractionTemplate;
+struct FHitResult;
 
 /**
  * Who uses the points of a world's cities and of what is put in it by hand (UDreamCitySpotComponent): one table of who holds each (FDreamCityOccupancy), for every city of the world and
@@ -155,6 +158,25 @@ public:
 	/** Told to code as someone holds a point no more but for letting it go themselves: put off, the point lost, run out. */
 	TMulticastDelegate<void(const FDreamCitySpotLost&)> OnSpotLost;
 
+	/** A cell a city draws now, drawn or drawn again, and gone (DreamCity::Drawn): what the drawers tell, through the hooks
+	 *  the module sets. */
+	void CellDrawn(const FDreamCityDrawnCell& Cell);
+	void CellGone(const UObject& Owner, const FIntPoint& Cell);
+
+	/** Where a piece of City is drawn now -- any piece, by its instance's identity -- the instanced mesh and which of its
+	 *  instances; false where no cell drawn now draws it, or it is drawn as triangles of a bend or a cut, no instance. */
+	bool FindDrawn(const UDreamCityData& City, const FDreamCityId& Piece, UInstancedStaticMeshComponent*& OutComponent, int32& OutInstance);
+
+	/** The piece of a city's a hit is on -- a ray's, a sweep's, a collision's -- its city and identity, and whether it moves
+	 *  (it reacts, is carried or is a door); false for a hit on nothing of a city's pieces. */
+	bool ResolveHit(const FHitResult& Hit, const UDreamCityData*& OutCity, FDreamCityId& OutPiece, bool* bOutMoves = nullptr) const;
+
+	/** How many cells are drawn now, of every city. */
+	int32 NumDrawnCells() const
+	{
+		return DrawnCells.Num();
+	}
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -203,4 +225,31 @@ private:
 	TMap<int32, FIntPoint> ComponentCellBySource;
 	double ComponentReach = 0.0;
 	int32 ComponentsRevision = 0;
+
+	/** A cell a city draws now, as its drawer told it (FDreamCityDrawnCell): its groups, the box they stand in, and -- once
+	 *  something is looked for in it -- where in them each of its pieces is, by identity: a group, and which of its instances. */
+	struct FDrawnGroup
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Component;
+		const TArray<FDreamCityId>* Pieces = nullptr;
+		bool bMoves = false;
+	};
+	struct FDrawnCell
+	{
+		TWeakObjectPtr<const UDreamCityData> City;
+		TWeakObjectPtr<const UObject> Owner;
+		FIntPoint Cell = FIntPoint::ZeroValue;
+		TArray<FDrawnGroup> Groups;
+		FBox Bounds = FBox(ForceInit);
+		TMap<FDreamCityId, FIntPoint> Index;
+		bool bIndexed = false;
+	};
+	using FDrawnKey = TPair<const UObject*, FIntPoint>;
+	TMap<FDrawnKey, FDrawnCell> DrawnCells;
+
+	/** Which drawn cell and group an instanced mesh is, of those drawn now. */
+	TMap<const UInstancedStaticMeshComponent*, TPair<FDrawnKey, int32>> DrawnGroups;
+
+	/** Where in a drawn cell a piece is: its group and instance; false where it is not in it. */
+	bool FindIn(FDrawnCell& Cell, const FDreamCityId& Piece, int32& OutGroup, int32& OutInstance);
 };

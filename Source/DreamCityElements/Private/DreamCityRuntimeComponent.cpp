@@ -345,6 +345,10 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 	{
 		return;
 	}
+	if (Cell.bTold)
+	{
+		DreamCity::Drawn::TellGone(*this, Key);
+	}
 	// Its instanced meshes hidden at once and their pieces taken out a budget an update (RemoveDoomed): destroying
 	// thousands of physics bodies at once is a frame's stall. What was still to be added to them is not. Each leaves the
 	// navigation first, whole: a piece taken out of a mesh that bears on it updates the navigation round the piece, and a
@@ -647,6 +651,39 @@ int32 UDreamCityRuntimeComponent::AddPending(const int32 Budget)
 		}
 	}
 	return Added;
+}
+
+void UDreamCityRuntimeComponent::TellDrawn()
+{
+	const UDreamCityData* Source = PreparedSource.Get();
+	if (!Source || !GetWorld() || !GetWorld()->IsGameWorld())
+	{
+		return;
+	}
+	TSet<const UInstancedStaticMeshComponent*> Waiting;
+	for (const FPendingPieces& Each : Pending)
+	{
+		Waiting.Add(Each.Component.Get());
+	}
+	for (TPair<FIntPoint, FDreamCityRuntimeCell>& Each : Cells)
+	{
+		FDreamCityRuntimeCell& Cell = Each.Value;
+		if (Cell.bTold || !Cell.IsGrown() || (Streets && !Cell.bStreets))
+		{
+			continue;
+		}
+		FDreamCityDrawnCell Drawn;
+		Drawn.City = Source;
+		Drawn.Owner = this;
+		Drawn.Cell = Each.Key;
+		DreamCity::Drawn::GroupsOf(Cell.Pieces, Cell.StreetPieces, Drawn.Groups);
+		if (Drawn.Groups.ContainsByPredicate([&Waiting](const FDreamCityDrawnGroup& Group) { return Waiting.Contains(Group.Component); }))
+		{
+			continue;
+		}
+		Cell.bTold = true;
+		DreamCity::Drawn::TellDrawn(Drawn);
+	}
 }
 
 int32 UDreamCityRuntimeComponent::RemoveDoomed(const int32 Budget)
@@ -1041,6 +1078,7 @@ void UDreamCityRuntimeComponent::Update()
 		Lap(Phases.Add);
 		Phases.Removed = RemoveDoomed(PiecesPerFrame > 0 ? Budget - Phases.Added : MAX_int32);
 		Lap(Phases.Remove);
+		TellDrawn();
 	}
 
 	const double Seconds = FPlatformTime::Seconds() - Started;

@@ -55,6 +55,9 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 	/** The triangles of its surfaces drawn so far, as the asset has them. */
 	int32 Triangles = 0;
 
+	/** It has been told drawn (DreamCity::Drawn), grown and its pieces all in its instanced meshes. */
+	bool bTold = false;
+
 	bool IsGrown() const
 	{
 		return Placed == Lots.Num();
@@ -240,6 +243,9 @@ private:
 	/** An instanced mesh for a group's mesh and materials, the box's material on a slot drawn as a box -- of pieces that move,
 	 *  bMoves, drawn as they are (DreamCity::Drawn::ApplyMoving); null when its mesh does not load. */
 	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group, bool bMoves);
+
+	/** Each cell grown whose pieces are all in its instanced meshes told drawn (DreamCity::Drawn), once. */
+	void TellDrawn();
 	void Place(TArray<TPair<FIntPoint, FDreamCityBuilding>>& Finished, FDreamCityRuntimePhases& Phases);
 
 	/** Adds up to Budget of the queued pieces to their instanced meshes, in order; how many it added. */

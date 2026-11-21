@@ -58,6 +58,8 @@ void UDreamCityInteractionSubsystem::Deinitialize()
 	Components.Reset();
 	ComponentCells.Reset();
 	ComponentCellBySource.Reset();
+	DrawnCells.Reset();
+	DrawnGroups.Reset();
 	Super::Deinitialize();
 }
 
@@ -85,6 +87,18 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 		if (!Each.Value.IsValid())
 		{
 			Gone.Add(Each.Key);
+		}
+	}
+	// Cells whose drawer went without saying so: an actor destroyed with its world.
+	for (auto It = DrawnCells.CreateIterator(); It; ++It)
+	{
+		if (!It.Value().Owner.IsValid())
+		{
+			for (const FDrawnGroup& Group : It.Value().Groups)
+			{
+				DrawnGroups.Remove(Group.Component.Get());
+			}
+			It.RemoveCurrent();
 		}
 	}
 	for (const int32 Source : Gone)

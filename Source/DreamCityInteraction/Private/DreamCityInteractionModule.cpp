@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityData.h"
+#include "DreamCityDrawnCells.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "Engine/World.h"
@@ -39,11 +40,28 @@ public:
 				const UDreamCityInteractionSubsystem* Interaction = World.GetSubsystem<UDreamCityInteractionSubsystem>();
 				return Interaction ? Interaction->Report() : FString(TEXT("no interaction in this world: its points are nobody's"));
 			});
+		// The cells the cities draw, as they are drawn and go: where their pieces are, for those that change how they look.
+		DreamCity::Drawn::SetHooks(
+			[](const FDreamCityDrawnCell& Cell)
+			{
+				if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(Cell.Owner))
+				{
+					Interaction->CellDrawn(Cell);
+				}
+			},
+			[](const UObject& Owner, const FIntPoint& Cell)
+			{
+				if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&Owner))
+				{
+					Interaction->CellGone(Owner, Cell);
+				}
+			});
 	}
 
 	virtual void ShutdownModule() override
 	{
 		DreamCity::Interaction::SetSpotLooks(nullptr, nullptr);
+		DreamCity::Drawn::SetHooks(nullptr, nullptr);
 	}
 };
 

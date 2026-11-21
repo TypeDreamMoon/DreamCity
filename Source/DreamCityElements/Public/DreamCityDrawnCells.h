@@ -5,12 +5,51 @@
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
 
+class UDreamCityData;
 class UInstancedStaticMeshComponent;
+struct FDreamCityCellPieces;
 struct FDreamCityInstanceGroup;
 struct FDreamCityInteractionData;
 
+/** One instanced mesh a city draws pieces with in a cell, and the identities of its pieces in the order of its instances;
+ *  bMoves where they are pieces that move -- that react, are carried or are doors -- drawn apart from the rest. */
+struct FDreamCityDrawnGroup
+{
+	UInstancedStaticMeshComponent* Component = nullptr;
+	const TArray<FDreamCityId>* Pieces = nullptr;
+	bool bMoves = false;
+};
+
+/**
+ * A cell as a city draws it now -- a baked cell's actor, a grown cell of a city grown as the game runs, a square of a city's
+ * preview -- for what changes how its pieces look (the world's interaction, Interaction.md): told as it is drawn, again as
+ * what it draws changes, and as it goes. Owner and Cell tell one from another; its groups hold until it is told of again or
+ * is gone.
+ */
+struct FDreamCityDrawnCell
+{
+	const UDreamCityData* City = nullptr;
+	const UObject* Owner = nullptr;
+	FIntPoint Cell = FIntPoint::ZeroValue;
+	TArray<FDreamCityDrawnGroup> Groups;
+};
+
 namespace DreamCity::Drawn
 {
+	/** Who hears of cells drawn and gone: the world's interaction, as its module starts. None, nobody. */
+	using FDrawnHook = TFunction<void(const FDreamCityDrawnCell& Cell)>;
+	using FGoneHook = TFunction<void(const UObject& Owner, const FIntPoint& Cell)>;
+	DREAMCITYELEMENTS_API void SetHooks(FDrawnHook Drawn, FGoneHook Gone);
+
+	/** What the drawers tell: a cell drawn, or drawn again, and a cell gone. */
+	DREAMCITYELEMENTS_API void TellDrawn(const FDreamCityDrawnCell& Cell);
+	DREAMCITYELEMENTS_API void TellGone(const UObject& Owner, const FIntPoint& Cell);
+
+	/** The groups of what a baked or grown cell keeps (FDreamCityCellPieces): its Pieces, then its StreetPieces; appended to
+	 *  Out. */
+	DREAMCITYELEMENTS_API void GroupsOf(TConstArrayView<FDreamCityCellPieces> Pieces, TConstArrayView<FDreamCityCellPieces> StreetPieces,
+		TArray<FDreamCityDrawnGroup>& Out);
+
 	/** The pieces of a city that move -- its items that react, are carried or are doors -- by identity. */
 	DREAMCITYELEMENTS_API TSet<FDreamCityId> MovingPieces(const FDreamCityInteractionData& Data);
 

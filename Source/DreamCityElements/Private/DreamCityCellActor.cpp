@@ -5,6 +5,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityData.h"
+#include "DreamCityDrawnCells.h"
 #include "DreamCityNight.h"
 #include "Engine/World.h"
 
@@ -46,10 +47,22 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 			}
 		}
 	}
+	// Its city as it is loaded, the cell's actor loaded with the level its city's actor is in.
+	UWorld* World = GetWorld();
+	if (World && World->IsGameWorld() && !City.IsEmpty())
+	{
+		FDreamCityDrawnCell Drawn;
+		Drawn.City = Cast<UDreamCityData>(FSoftObjectPath(City).ResolveObject());
+		Drawn.Owner = this;
+		Drawn.Cell = Cell;
+		DreamCity::Drawn::GroupsOf(Pieces, StreetPieces, Drawn.Groups);
+		DreamCity::Drawn::TellDrawn(Drawn);
+	}
 }
 
 void ADreamCityCellActor::PostUnregisterAllComponents()
 {
+	DreamCity::Drawn::TellGone(*this, Cell);
 	UWorld* World = GetWorld();
 	if (UDreamCityShownSubsystem* Switch = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr)
 	{

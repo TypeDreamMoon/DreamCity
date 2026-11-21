@@ -128,7 +128,7 @@ public:
 #endif
 
 	/** Its pieces drawn by day or by night alone switched with its world's night while it is in one; loaded, streamed in or
-	 *  baked, as it is now. */
+	 *  baked, as it is now. And told to what changes how pieces look (DreamCity::Drawn), drawn and gone. */
 	virtual void PostRegisterAllComponents() override;
 	virtual void PostUnregisterAllComponents() override;
 

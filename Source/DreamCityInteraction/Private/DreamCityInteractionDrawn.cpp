@@ -1,0 +1,119 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The cells a world's cities draw now, as their drawers tell them (DreamCity::Drawn): where each piece is drawn, by
+// identity, and which piece a hit is on.
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityData.h"
+#include "DreamCityDrawnCells.h"
+#include "DreamCityInteractionSubsystem.h"
+#include "Engine/HitResult.h"
+
+void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
+{
+	check(IsInGameThread());
+	const FDrawnKey Key(Cell.Owner, Cell.Cell);
+	if (FDrawnCell* Was = DrawnCells.Find(Key))
+	{
+		for (const FDrawnGroup& Group : Was->Groups)
+		{
+			DrawnGroups.Remove(Group.Component.Get());
+		}
+	}
+	FDrawnCell& Drawn = DrawnCells.FindOrAdd(Key);
+	Drawn = FDrawnCell();
+	Drawn.City = Cell.City;
+	Drawn.Owner = Cell.Owner;
+	Drawn.Cell = Cell.Cell;
+	for (const FDreamCityDrawnGroup& Group : Cell.Groups)
+	{
+		if (!Group.Component || !Group.Pieces)
+		{
+			continue;
+		}
+		DrawnGroups.Add(Group.Component, { Key, Drawn.Groups.Num() });
+		Drawn.Groups.Add({ Group.Component, Group.Pieces, Group.bMoves });
+		Drawn.Bounds += Group.Component->Bounds.GetBox();
+	}
+}
+
+void UDreamCityInteractionSubsystem::CellGone(const UObject& Owner, const FIntPoint& Cell)
+{
+	check(IsInGameThread());
+	FDrawnCell Gone;
+	if (!DrawnCells.RemoveAndCopyValue(FDrawnKey(&Owner, Cell), Gone))
+	{
+		return;
+	}
+	for (const FDrawnGroup& Group : Gone.Groups)
+	{
+		DrawnGroups.Remove(Group.Component.Get());
+	}
+}
+
+bool UDreamCityInteractionSubsystem::FindIn(FDrawnCell& Cell, const FDreamCityId& Piece, int32& OutGroup, int32& OutInstance)
+{
+	if (!Cell.bIndexed)
+	{
+		// Every piece of it, once: a few thousand at most, and only of a cell something is looked for in.
+		Cell.bIndexed = true;
+		for (int32 Group = 0; Group < Cell.Groups.Num(); ++Group)
+		{
+			const TArray<FDreamCityId>& Pieces = *Cell.Groups[Group].Pieces;
+			for (int32 Instance = 0; Instance < Pieces.Num(); ++Instance)
+			{
+				Cell.Index.Add(Pieces[Instance], FIntPoint(Group, Instance));
+			}
+		}
+	}
+	const FIntPoint* Found = Cell.Index.Find(Piece);
+	if (!Found || !Cell.Groups.IsValidIndex(Found->X) || !Cell.Groups[Found->X].Component.IsValid())
+	{
+		return false;
+	}
+	OutGroup = Found->X;
+	OutInstance = Found->Y;
+	return true;
+}
+
+bool UDreamCityInteractionSubsystem::FindDrawn(const UDreamCityData& City, const FDreamCityId& Piece, UInstancedStaticMeshComponent*& OutComponent, int32& OutInstance)
+{
+	OutComponent = nullptr;
+	OutInstance = INDEX_NONE;
+	for (TPair<FDrawnKey, FDrawnCell>& Each : DrawnCells)
+	{
+		int32 Group = INDEX_NONE;
+		if (Each.Value.City.Get() == &City && FindIn(Each.Value, Piece, Group, OutInstance))
+		{
+			OutComponent = Each.Value.Groups[Group].Component.Get();
+			return true;
+		}
+	}
+	OutInstance = INDEX_NONE;
+	return false;
+}
+
+bool UDreamCityInteractionSubsystem::ResolveHit(const FHitResult& Hit, const UDreamCityData*& OutCity, FDreamCityId& OutPiece, bool* bOutMoves) const
+{
+	OutCity = nullptr;
+	OutPiece = FDreamCityId();
+	const UInstancedStaticMeshComponent* Component = Cast<UInstancedStaticMeshComponent>(Hit.GetComponent());
+	const TPair<FDrawnKey, int32>* Where = Component ? DrawnGroups.Find(Component) : nullptr;
+	const FDrawnCell* Cell = Where ? DrawnCells.Find(Where->Key) : nullptr;
+	if (!Cell || !Cell->Groups.IsValidIndex(Where->Value) || !Cell->City.IsValid())
+	{
+		return false;
+	}
+	const FDrawnGroup& Group = Cell->Groups[Where->Value];
+	if (!Group.Pieces->IsValidIndex(Hit.Item))
+	{
+		return false;
+	}
+	OutCity = Cell->City.Get();
+	OutPiece = (*Group.Pieces)[Hit.Item];
+	if (bOutMoves)
+	{
+		*bOutMoves = Group.bMoves;
+	}
+	return true;
+}
