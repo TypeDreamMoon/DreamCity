@@ -656,6 +656,17 @@ private:
 	/** Who is at which point, off the walkway, by Number. */
 	TMap<uint32, FDreamCitySpotRef> Seated;
 
+	/** How far from where they wait for a bus or tram someone looks for a seat under its shelter, or a place to stand, cm. */
+	static constexpr double StopSeatReach = 800.0;
+
+	/** Someone come to wait at a stop: on the nearest seat under a shelter they may have within StopSeatReach, else at the
+	 *  nearest point to stand at; else they stand where they are. */
+	void SitToWait(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityPlace& Stop, const FTrip& Trip);
+
+	/** The city's places that are seats under a shelter, and points to stand at, as the crowd was made. */
+	TArray<int32> ShelterSeats;
+	TArray<int32> StandPoints;
+
 	/** What each holds of the world's points, by Number: the point, and as whom they took it. */
 	struct FHeldSpot
 	{

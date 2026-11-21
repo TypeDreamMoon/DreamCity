@@ -205,6 +205,82 @@ bool FDreamCityUseAndBoardTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWaitSeatedTest, "DreamCity.Agents.Trips.WaitingForABusOnItsShelterSeat",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityWaitSeatedTest::RunTest(const FString& Parameters)
+{
+	// The crowd's own trips to the stops: those come to wait sit under its shelter, one to a seat, and get on as a bus comes.
+	const TStrongObjectPtr<UDreamCityData> Data(Bake(*this, /*bLibrary*/ true));
+	if (!TestEqual(TEXT("the bus line"), Data->Traffic.Lines.Num(), 1))
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityTrafficComponent* Traffic = NewObject<UDreamCityTrafficComponent>(Holder);
+	Traffic->City = Data.Get();
+	Traffic->bActors = false;
+	Traffic->MaxVehicles = 10;
+	Traffic->Density = 4.0f;
+	Traffic->StopDwell = 15.0f;
+	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+	Crowd->City = Data.Get();
+	Crowd->bActors = false;
+	Crowd->MaxPeople = 60;
+	Crowd->TripShare = 1.0f;
+	Crowd->MinTripDistance = 0.0f;
+	Crowd->Trips.Reset();
+	Crowd->Trips.AddDefaulted_GetRef().Goals.Add(DreamCity::PointTags::Stop, 1.0f);
+	FDreamCityViewer Viewer;
+	Viewer.Location = FVector(10000.0, 10000.0, 1000.0);
+	Viewer.Forward = FVector::UpVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(10.0);
+	Traffic->SetViewers({ Viewer });
+	Crowd->SetViewers({ Viewer });
+	Holder->SetRootComponent(Traffic);
+	Traffic->RegisterComponent();
+	Crowd->RegisterComponent();
+	Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	const FDreamCityPlaces& Places = *Crowd->GetPlaces();
+	TArray<int32> Shelter;
+	for (const int32 Seat : Places.WithTag(DreamCity::Interaction::Seat))
+	{
+		if (Places.GetPlaces()[Seat].Tags.Contains(TEXT("sheltered")))
+		{
+			Shelter.Add(Seat);
+		}
+	}
+	TestTrue(FString::Printf(TEXT("the shelters' seats (%d)"), Shelter.Num()), Shelter.Num() >= 4);
+	int32 MostSat = 0;
+	TSet<int32> Rode;
+	for (int32 Frame = 0; Frame < 10 * 240; ++Frame)
+	{
+		Traffic->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		for (const FDreamCityLineVehicle& Running : Traffic->GetLineVehicles())
+		{
+			for (const FDreamCityPassenger& Rider : Running.Riders)
+			{
+				Rode.Add(Rider.Id);
+			}
+		}
+		int32 Sat = 0;
+		Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			if (Person.AtSpot.Stage == EDreamCityAtSpot::There && Person.AtSpot.Pose == 1)
+			{
+				const int32 Place = Shelter.IndexOfByPredicate([&](const int32 Seat) { return Crowd->HolderOf(Seat) == int32(Person.Number); });
+				Sat += Place != INDEX_NONE && FVector::Dist2D(Places.GetPlaces()[Shelter[Place]].Location, Person.AtSpot.Point.GetLocation()) < 1.0 ? 1 : 0;
+			}
+		});
+		MostSat = FMath::Max(MostSat, Sat);
+	}
+	TestTrue(FString::Printf(TEXT("some wait sat under a shelter (%d at most)"), MostSat), MostSat > 0);
+	TestTrue(FString::Printf(TEXT("and get on (%d rode)"), Rode.Num()), Rode.Num() > 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCommuterTest, "DreamCity.Agents.Behaviour.TheCommuterRidesInTheMorningAndSitsByDay",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

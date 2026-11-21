@@ -563,6 +563,12 @@ public:
 	 */
 	bool Board(UObject* From, int32 Kind, FName Who, const FDreamCityId& Stop, uint64 Draw, int32 Off = INDEX_NONE);
 
+	/** Whether a bus or tram stands at the stop of identity Stop now with room aboard: what Board would get someone on. */
+	bool HasRoomAt(const FDreamCityId& Stop) const
+	{
+		return VehicleWithRoomAt(Stop) != INDEX_NONE;
+	}
+
 	/** How many have got off a bus or tram since the traffic was made. */
 	int32 NumCarried() const
 	{
@@ -626,6 +632,9 @@ public:
 #endif
 
 private:
+	/** The line vehicle standing at the stop of identity Stop now with room aboard; INDEX_NONE for none. */
+	int32 VehicleWithRoomAt(const FDreamCityId& Stop) const;
+
 	UDreamCityData* SourceCity() const;
 
 	/** Makes the traffic for the city as it is now. False when there is no city, or it has no lanes. */

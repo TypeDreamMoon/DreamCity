@@ -40,6 +40,9 @@ namespace DreamCityCrowdComponentPrivate
 
 	/** What a person is drawn with when the crowd names none: the engine's cylinder, made a figure. */
 	const TCHAR* const FigureMesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
+
+	/** The tag of a seat under a shelter, where someone waiting for a bus or tram sits. */
+	const FName Sheltered(TEXT("sheltered"));
 	const FVector FigureSize(50.0, 50.0, 175.0);
 
 	/** Where an instance drawing nothing waits: far below, too small to see. */
@@ -368,6 +371,8 @@ void UDreamCityCrowdComponent::Discard()
 	Places.Reset();
 	TripsByNumber.Reset();
 	Seated.Reset();
+	ShelterSeats.Reset();
+	StandPoints.Reset();
 	NextToSend = 0;
 	CastStates.Reset();
 	CastNumbers.Reset();
@@ -393,6 +398,15 @@ bool UDreamCityCrowdComponent::Prepare()
 	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*Data);
 	Lanes = Graphs.Lanes;
 	Places = Graphs.Places;
+	// Where someone waiting at a stop may sit or stand.
+	for (const int32 Place : Places->WithTag(DreamCity::Interaction::Seat))
+	{
+		if (Places->GetPlaces()[Place].Tags.Contains(DreamCityCrowdComponentPrivate::Sheltered))
+		{
+			ShelterSeats.Add(Place);
+		}
+	}
+	StandPoints = TArray<int32>(Places->WithTag(DreamCity::Interaction::Stand));
 
 	// The kinds, each stood on its feet by its mesh's bounds, as wide as it is the room it takes; a figure when none is named.
 	TArray<FDreamCityPersonKind> Kinds;
@@ -2331,6 +2345,25 @@ void UDreamCityCrowdComponent::TendHolding(TSet<uint32>& OutLost)
 	}
 }
 
+void UDreamCityCrowdComponent::SitToWait(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityPlace& Stop, const FTrip& Trip)
+{
+	if (!Places || (ShelterSeats.IsEmpty() && StandPoints.IsEmpty()))
+	{
+		return;
+	}
+	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/wait"), Person.Number, Trip.Leg)));
+	const FDreamCitySpotUser User = UserOf(Person.Number);
+	for (const TArray<int32>* Candidates : { &ShelterSeats, &StandPoints })
+	{
+		const int32 Place = ChooseFree(*Candidates, User, Stop.Location, Random, 0.0, StopSeatReach, 1);
+		if (Place != INDEX_NONE && HoldPlace(Place, Person.Number, 0.0, true))
+		{
+			SitAt(Handle, Person, Place);
+			return;
+		}
+	}
+}
+
 bool UDreamCityCrowdComponent::SitAt(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const int32 Place)
 {
 	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
@@ -2886,6 +2919,15 @@ void UDreamCityCrowdComponent::TendTrips()
 				{
 					Trip.bForLine = true;
 					Trip.StayUntil = Now + LineWait;
+					SitToWait(Handle, *Person, Place, Trip);
+				}
+				else if (Seated.Contains(Number) || Person->AtSpot.Stage != EDreamCityAtSpot::None)
+				{
+					// Sat waiting: up as one comes with room, and on it once back where they wait.
+					if (Lines->HasRoomAt(Stop))
+					{
+						LetGoOf(Number);
+					}
 				}
 				else if (Lines->Board(this, Person->Kind, NAME_None, Stop, DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d/ride"), Number, Trip.Leg))))
 				{

@@ -2666,38 +2666,50 @@ bool UDreamCityTrafficComponent::ServesStop(const FDreamCityId& Stop) const
 	return StopsById.Contains(Stop);
 }
 
+int32 UDreamCityTrafficComponent::VehicleWithRoomAt(const FDreamCityId& Stop) const
+{
+	const UDreamCityData* Data = PreparedCity.Get();
+	const TPair<int32, int32>* At = StopsById.Find(Stop);
+	if (!Data || !At || !Data->Traffic.Lines.IsValidIndex(At->Key) || Data->Traffic.Lines[At->Key].Stops.Num() < 2)
+	{
+		return INDEX_NONE;
+	}
+	for (int32 Index = 0; Index < LineVehicles.Num(); ++Index)
+	{
+		const FDreamCityLineVehicle& Running = LineVehicles[Index];
+		if (Running.Line == At->Key && Running.Stop == At->Value && Running.Standing >= 0.0 && Running.Riders.Num() < LineCapacity)
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
 bool UDreamCityTrafficComponent::Board(UObject* From, const int32 Kind, const FName Who, const FDreamCityId& Stop, const uint64 Draw, const int32 Off)
 {
 	const UDreamCityData* Data = PreparedCity.Get();
 	const TPair<int32, int32>* At = StopsById.Find(Stop);
-	if (!Data || !At || !Data->Traffic.Lines.IsValidIndex(At->Key))
+	const int32 Index = VehicleWithRoomAt(Stop);
+	if (Index == INDEX_NONE)
 	{
 		return false;
 	}
 	const int32 Count = Data->Traffic.Lines[At->Key].Stops.Num();
-	for (int32 Index = 0; Index < LineVehicles.Num() && Count >= 2; ++Index)
-	{
-		FDreamCityLineVehicle& Running = LineVehicles[Index];
-		if (Running.Line != At->Key || Running.Stop != At->Value || Running.Standing < 0.0 || Running.Riders.Num() >= LineCapacity)
-		{
-			continue;
-		}
-		// Off at another stop of the line, drawn for them.
-		FDreamCityRandom Random(Draw);
-		FDreamCityPassenger& Rider = Running.Riders.AddDefaulted_GetRef();
-		Rider.Id = NextRider++;
-		Rider.From = From;
-		Rider.Kind = Kind;
-		Rider.Who = Who;
-		Rider.State = EDreamCityPassengerState::Riding;
-		Rider.Line = At->Key;
-		Rider.Station = At->Value;
-		Rider.Destination = Off >= 0 && Off < Count && Off != At->Value ? Off : (At->Value + Random.RangeInt(1, Count - 1)) % Count;
-		Rider.Train = Index;
-		Running.Standing = FMath::Max(Running.Standing, double(BoardTime));
-		return true;
-	}
-	return false;
+	FDreamCityLineVehicle& Running = LineVehicles[Index];
+	// Off at another stop of the line, drawn for them.
+	FDreamCityRandom Random(Draw);
+	FDreamCityPassenger& Rider = Running.Riders.AddDefaulted_GetRef();
+	Rider.Id = NextRider++;
+	Rider.From = From;
+	Rider.Kind = Kind;
+	Rider.Who = Who;
+	Rider.State = EDreamCityPassengerState::Riding;
+	Rider.Line = At->Key;
+	Rider.Station = At->Value;
+	Rider.Destination = Off >= 0 && Off < Count && Off != At->Value ? Off : (At->Value + Random.RangeInt(1, Count - 1)) % Count;
+	Rider.Train = Index;
+	Running.Standing = FMath::Max(Running.Standing, double(BoardTime));
+	return true;
 }
 
 void UDreamCityTrafficComponent::SendOn(FDreamCityLineVehicle& Running)
