@@ -10,8 +10,10 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityPieceActor.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
 
 void UDreamCityInteractionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -26,6 +28,57 @@ void UDreamCityInteractionSubsystem::Initialize(FSubsystemCollectionBase& Collec
 				RestoreAll();
 			}
 		});
+	}
+}
+
+void UDreamCityInteractionSubsystem::DrawPieces() const
+{
+	static IConsoleVariable* Debug = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Interact.Debug"));
+	static IConsoleVariable* Reach = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Interact.DebugReach"));
+	UWorld* World = GetWorld();
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Debug || Debug->GetInt() <= 0 || !World || !Agents)
+	{
+		return;
+	}
+	const double Far = Reach ? Reach->GetFloat() : 3000.0;
+	const TArray<FDreamCityViewer> Viewers = DreamCity::Agents::ViewersOf(*World);
+	const auto Near = [&Viewers, Far](const FVector& At) { return DreamCity::Agents::NearestViewer(At, Viewers) <= Far; };
+	const FColor MovedColour(108, 128, 152);
+	const FColor HiddenColour(140, 140, 140);
+	const FColor BodyColour(176, 138, 76);
+	const FColor ChangedColour(146, 82, 78);
+	for (const TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
+	{
+		if (!Of.Value.City.IsValid())
+		{
+			continue;
+		}
+		for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
+		{
+			const FDreamCityPieceState& State = Each.Value;
+			const FTransform& Where = State.Where == EDreamCityPieceWhere::Moved ? State.Transform : State.Baked;
+			const UStaticMesh* Mesh = State.Mesh.Get();
+			if (!Mesh || !Near(Where.GetLocation()))
+			{
+				continue;
+			}
+			const FBox Box = Mesh->GetBoundingBox();
+			const FColor Colour = State.Where == EDreamCityPieceWhere::Hidden ? HiddenColour : State.bReplaced ? ChangedColour : MovedColour;
+			DrawDebugBox(World, Where.TransformPosition(Box.GetCenter()), Box.GetExtent() * Where.GetScale3D().GetAbs(), Where.GetRotation(), Colour, false, -1.0f, SDPG_Foreground, 1.5f);
+		}
+	}
+	for (const TPair<FPieceKey, FPromoted>& Each : Promoted)
+	{
+		const ADreamCityPieceActor* Actor = Each.Value.Actor.Get();
+		const UStaticMesh* Mesh = Each.Value.Mesh.Get();
+		if (!Actor || !Mesh || !Near(Actor->GetActorLocation()))
+		{
+			continue;
+		}
+		const FTransform Where = Actor->PieceTransform();
+		const FBox Box = Mesh->GetBoundingBox();
+		DrawDebugBox(World, Where.TransformPosition(Box.GetCenter()), Box.GetExtent() * Where.GetScale3D().GetAbs(), Where.GetRotation(), BodyColour, false, -1.0f, SDPG_Foreground, 2.0f);
 	}
 }
 

@@ -382,6 +382,10 @@ private:
 	/** A new round begun among the agents: everything put back. */
 	FDelegateHandle Hearing;
 
+	/** Under DreamCity.Interact.Debug, the pieces moved or changed and those with a body near the view, as boxes: moved a muted
+	 *  blue, hidden grey, with a body amber, bent or drawn with another mesh a muted red. */
+	void DrawPieces() const;
+
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	/** An item's points as its piece stands now: moved and upright, where it was moved to. */

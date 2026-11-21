@@ -93,6 +93,7 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	ReadyClock += DeltaTime;
 	if (ReadyClock >= ReadyEvery)
 	{
+		DREAMCITY_SCOPE(STAT_DreamCityInteractionReady);
 		ReadyClock = 0.0;
 		TendReady();
 	}
@@ -100,9 +101,18 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	RestoreClock += DeltaTime;
 	if (RestoreClock >= RestoreEvery)
 	{
+		DREAMCITY_SCOPE(STAT_DreamCityInteractionRestore);
 		RestoreClock = 0.0;
 		TendRestore();
 	}
+	int32 Changed = 0;
+	for (const TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
+	{
+		Changed += Of.Value.States.Num();
+	}
+	INC_DWORD_STAT_BY(STAT_DreamCityPiecesChanged, Changed);
+	INC_DWORD_STAT_BY(STAT_DreamCityPiecesPromoted, Promoted.Num());
+	DrawPieces();
 	// Cities gone, and what was held of them; reservations run out.
 	TArray<int32> Gone;
 	for (const TPair<int32, FCitySource>& Each : Cities)
@@ -211,8 +221,22 @@ FString UDreamCityInteractionSubsystem::Report() const
 		(Holder.State == EDreamCitySpotState::Used ? Used : Reserved) += 1;
 		People += Holder.User.Kind == EDreamCitySpotUserKind::Person ? 1 : 0;
 	});
-	return FString::Printf(TEXT("the world's interaction: %d points held of %d cities -- %d reserved, %d in use, %d of them by a crowd's people; %d pieces off; %llu changes"),
-		Occupancy.Num(), Cities.Num(), Reserved, Used, People, Occupancy.NumOff(), Occupancy.GetChange());
+	// And the pieces changed: moved, hidden, drawn with another mesh; those with a body of their own.
+	int32 Moved = 0;
+	int32 Hidden = 0;
+	int32 Replaced = 0;
+	for (const TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
+	{
+		for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
+		{
+			Moved += Each.Value.Where == EDreamCityPieceWhere::Moved ? 1 : 0;
+			Hidden += Each.Value.Where == EDreamCityPieceWhere::Hidden ? 1 : 0;
+			Replaced += Each.Value.bReplaced ? 1 : 0;
+		}
+	}
+	return FString::Printf(TEXT("the world's interaction: %d points held of %d cities -- %d reserved, %d in use, %d of them by a crowd's people; %d pieces off; %llu changes; ")
+		TEXT("pieces changed: %d moved, %d hidden, %d drawn with another mesh, %d drawn moved or changed, %d with a body of their own"),
+		Occupancy.Num(), Cities.Num(), Reserved, Used, People, Occupancy.NumOff(), Occupancy.GetChange(), Moved, Hidden, Replaced, MovedAt.Num(), Promoted.Num());
 }
 
 const UDreamCityData* UDreamCityInteractionSubsystem::LiveCity(const int32 Source)
