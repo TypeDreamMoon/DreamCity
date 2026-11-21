@@ -93,10 +93,11 @@ namespace DreamCity::Collision
 	DREAMCITYELEMENTS_API TArray<FDreamCityLotBody> CellBodies(TConstArrayView<const FDreamCityInstanceGroup*> Groups, TConstArrayView<EDreamCityCollision> Modes,
 		TConstArrayView<const UStaticMesh*> Meshes, const FTransform& CellToWorld, FMeshShapesCache& Cache);
 
-	/** Owner's lot collision made Bodies: a component a body, attached to Parent, those it had reused in order and the rest
-	 *  destroyed, of City. Whether any changed. */
+	/** Owner's lot collision made Bodies: a component a body, attached to Parent -- or, bWorldSpace, under it standing at the
+	 *  world's origin, the bodies in world space -- those it had reused in order and the rest destroyed, of City. Whether any
+	 *  changed. */
 	DREAMCITYELEMENTS_API bool SetLotCollision(AActor& Owner, USceneComponent* Parent, TArray<TObjectPtr<UDreamCityLotCollisionComponent>>& Components,
-		TConstArrayView<FDreamCityLotBody> Bodies, FName City);
+		TConstArrayView<FDreamCityLotBody> Bodies, FName City, bool bWorldSpace = false);
 
 	/** Whether Components are Bodies already, in order. */
 	DREAMCITYELEMENTS_API bool HasLotCollision(TConstArrayView<TObjectPtr<UDreamCityLotCollisionComponent>> Components, TConstArrayView<FDreamCityLotBody> Bodies);

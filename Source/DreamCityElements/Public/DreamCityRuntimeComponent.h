@@ -6,6 +6,7 @@
 #include "Components/SceneComponent.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityCellActor.h"
+#include "DreamCityLotCollision.h"
 #include "Tasks/Task.h"
 #include "DreamCityRuntimeComponent.generated.h"
 
@@ -57,6 +58,12 @@ struct DREAMCITYELEMENTS_API FDreamCityRuntimeCell
 
 	/** It has been told drawn (DreamCity::Drawn), grown and its pieces all in its instanced meshes. */
 	bool bTold = false;
+
+	/** The bodies of its lots' merged pieces, as a baked cell's (ADreamCityCellActor::LotCollision): made once it is grown and
+	 *  its pieces are all in its instanced meshes, before it is told drawn. */
+	UPROPERTY()
+	TArray<TObjectPtr<UDreamCityLotCollisionComponent>> LotCollision;
+	bool bMerged = false;
 
 	bool IsGrown() const
 	{
@@ -241,8 +248,15 @@ private:
 	/** False when the cell has no streets to draw. */
 	bool DrawStreets(FDreamCityRuntimeCell& Cell);
 	/** An instanced mesh for a group's mesh and materials, the box's material on a slot drawn as a box -- of pieces that move,
-	 *  bMoves, drawn as they are (DreamCity::Drawn::ApplyMoving); null when its mesh does not load. */
-	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group, bool bMoves);
+	 *  bMoves, drawn as they are (DreamCity::Drawn::ApplyMoving), colliding as Mode says (DreamCity::Collision::ApplyMode); null
+	 *  when its mesh does not load. */
+	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group, bool bMoves, EDreamCityCollision Mode);
+
+	/** How a group of pieces it draws collides (DreamCity::Collision::FinalModeOf). */
+	EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, bool bStreet, bool bMoves);
+
+	/** What of each mesh its cells' merged collision reads, once. */
+	DreamCity::Collision::FMeshShapesCache CollisionShapes;
 
 	/** Each cell grown whose pieces are all in its instanced meshes told drawn (DreamCity::Drawn), once. */
 	void TellDrawn();

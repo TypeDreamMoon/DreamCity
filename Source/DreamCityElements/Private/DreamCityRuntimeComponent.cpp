@@ -349,6 +349,14 @@ void UDreamCityRuntimeComponent::DropCell(const FIntPoint& Key)
 	{
 		DreamCity::Drawn::TellGone(*this, Key);
 	}
+	// Its lots' bodies, a few for many pieces: gone at once.
+	for (const TObjectPtr<UDreamCityLotCollisionComponent>& Lot : Cell.LotCollision)
+	{
+		if (Lot)
+		{
+			Lot->DestroyComponent();
+		}
+	}
 	// Its instanced meshes hidden at once and their pieces taken out a budget an update (RemoveDoomed): destroying
 	// thousands of physics bodies at once is a frame's stall. What was still to be added to them is not. Each leaves the
 	// navigation first, whole: a piece taken out of a mesh that bears on it updates the navigation round the piece, and a
@@ -522,7 +530,12 @@ UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cel
 	return Component;
 }
 
-UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDreamCityInstanceGroup& Group, const bool bMoves)
+EDreamCityCollision UDreamCityRuntimeComponent::ModeOf(const FDreamCityInstanceGroup& Group, const bool bStreet, const bool bMoves)
+{
+	return DreamCity::Collision::FinalModeOf(Group, bStreet, bMoves, MeshFor(Group.Mesh), CollisionShapes);
+}
+
+UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDreamCityInstanceGroup& Group, const bool bMoves, const EDreamCityCollision Mode)
 {
 	UStaticMesh* Mesh = MeshFor(Group.Mesh);
 	if (!Mesh)
@@ -542,6 +555,7 @@ UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDrea
 	{
 		DreamCity::Drawn::ApplyMoving(*Component);
 	}
+	DreamCity::Collision::ApplyMode(*Component, Mode);
 	Component->RegisterComponent();
 	DreamCity::ApplyShown(*Component, Group.Shown);
 	return Component;
@@ -656,10 +670,12 @@ int32 UDreamCityRuntimeComponent::AddPending(const int32 Budget)
 void UDreamCityRuntimeComponent::TellDrawn()
 {
 	const UDreamCityData* Source = PreparedSource.Get();
-	if (!Source || !GetWorld() || !GetWorld()->IsGameWorld())
+	if (!Source || !GetWorld())
 	{
 		return;
 	}
+	// Told in a world being played alone; a cell's lots' bodies made in any.
+	const bool bPlayed = GetWorld()->IsGameWorld();
 	TSet<const UInstancedStaticMeshComponent*> Waiting;
 	for (const FPendingPieces& Each : Pending)
 	{
@@ -668,7 +684,7 @@ void UDreamCityRuntimeComponent::TellDrawn()
 	for (TPair<FIntPoint, FDreamCityRuntimeCell>& Each : Cells)
 	{
 		FDreamCityRuntimeCell& Cell = Each.Value;
-		if (Cell.bTold || !Cell.IsGrown() || (Streets && !Cell.bStreets))
+		if (Cell.bTold || (!bPlayed && Cell.bMerged) || !Cell.IsGrown() || (Streets && !Cell.bStreets))
 		{
 			continue;
 		}
@@ -678,6 +694,31 @@ void UDreamCityRuntimeComponent::TellDrawn()
 		Drawn.Cell = Each.Key;
 		DreamCity::Drawn::GroupsOf(Cell.Pieces, Cell.StreetPieces, Drawn.Groups);
 		if (Drawn.Groups.ContainsByPredicate([&Waiting](const FDreamCityDrawnGroup& Group) { return Waiting.Contains(Group.Component); }))
+		{
+			continue;
+		}
+		// Its lots' merged pieces' bodies first, as a baked cell has them as it is told drawn: what is told of a piece hidden
+		// finds its collision there.
+		TArray<FDreamCityMergeGroup> Merging;
+		for (const TArray<FDreamCityCellPieces>* Groups : { &Cell.Pieces, &Cell.StreetPieces })
+		{
+			for (const FDreamCityCellPieces& Pieces : *Groups)
+			{
+				const UStaticMesh* Mesh = Pieces.Collision == EDreamCityCollision::Merged ? MeshFor(Pieces.Mesh) : nullptr;
+				if (Mesh)
+				{
+					Merging.Add({ &CollisionShapes.Of(*Mesh, Pieces.Materials), Pieces.Baked, Pieces.Instances, Pieces.Lots });
+				}
+			}
+		}
+		AActor* Owner = GetOwner();
+		if (!Cell.bMerged && Owner && !Merging.IsEmpty())
+		{
+			const TArray<FDreamCityLotBody> Bodies = DreamCity::Collision::MergeLots(Merging, FTransform::Identity);
+			DreamCity::Collision::SetLotCollision(*Owner, this, Cell.LotCollision, Bodies, Source->GetOutermost()->GetFName(), /*bWorldSpace=*/true);
+		}
+		Cell.bMerged = true;
+		if (!bPlayed)
 		{
 			continue;
 		}
@@ -750,7 +791,8 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Pieces.bDecal = Group.bDecal;
 		Pieces.Shown = Group.Shown;
 		Pieces.bMoves = bMoves;
-		Pieces.Component = NewPieces(Group, bMoves);
+		Pieces.Collision = ModeOf(Group, /*bStreet=*/true, bMoves);
+		Pieces.Component = NewPieces(Group, bMoves, Pieces.Collision);
 		if (Pieces.Component)
 		{
 			Pieces.Component->AddInstances(Group.Transforms, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
@@ -852,9 +894,11 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		{
 			const FDreamCityInstanceGroup& Group = Made.Key;
 			const bool bMoves = Made.Value;
-			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group, bMoves](const FDreamCityCellPieces& Each)
+			const EDreamCityCollision Mode = ModeOf(Group, /*bStreet=*/false, bMoves);
+			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Each)
 			{
-				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.bMoves == bMoves;
+				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.bMoves == bMoves
+					&& Each.Collision == Mode;
 			});
 			if (!Pieces)
 			{
@@ -864,7 +908,8 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 				Pieces->bDecal = Group.bDecal;
 				Pieces->Shown = Group.Shown;
 				Pieces->bMoves = bMoves;
-				Pieces->Component = NewPieces(Group, bMoves);
+				Pieces->Collision = Mode;
+				Pieces->Component = NewPieces(Group, bMoves, Mode);
 				++Phases.NewComponents;
 			}
 			if (Pieces->Component)

@@ -283,7 +283,7 @@ namespace DreamCity::Collision
 	}
 
 	bool SetLotCollision(AActor& Owner, USceneComponent* Parent, TArray<TObjectPtr<UDreamCityLotCollisionComponent>>& Components, const TConstArrayView<FDreamCityLotBody> Bodies,
-		const FName City)
+		const FName City, const bool bWorldSpace)
 	{
 		if (HasLotCollision(Components, Bodies))
 		{
@@ -302,6 +302,11 @@ namespace DreamCity::Collision
 				if (Parent)
 				{
 					Component->SetupAttachment(Parent);
+				}
+				if (bWorldSpace)
+				{
+					Component->SetAbsolute(true, true, true);
+					Component->SetWorldTransform(FTransform::Identity);
 				}
 				Owner.AddInstanceComponent(Component);
 				Component->SetBody(Bodies[Index]);
