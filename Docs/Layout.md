@@ -325,7 +325,12 @@ Once the lots are cut and carved, they and the land among them no lot holds are 
 corner once, every boundary once, corners closer than a centimetre one corner, and a corner that near another's edge on it
 -- lots grown each its own way into the land behind them can meet a hair apart. From then on nothing is done to one lot
 alone: what joins a scrap or a sliver to a lot, straightens a boundary or trims a tip changes the mesh, so whatever lies on
-either side changes with it, and the lots meet edge to edge, to the last bit, with no slit between them. A lot's neighbour
+either side changes with it, and the lots meet edge to edge, to the last bit, with no slit between them. A ring that the
+mesh makes come by a corner twice -- two of its corners a centimetre apart made one -- keeps its larger loop; another, under a
+quarter of a square metre with a lot across every edge, is a hairline, no land anyone cut, and it joins a lot beside it, the
+one it shares the most boundary with first, however little, whose shape is no worse for it: as near its convex hull as a
+scrap's lot keeps, or as it was; no corner sharper than `MinCorner`, or than its own sharpest; no notch or step it did not have
+(`DreamCity.Lots.Quality.AHairlineOfLandBetweenLotsGoesToALotBesideIt`). A lot's neighbour
 across an edge is the region of the mesh across it. The land no lot holds once they are finished is kept as the mesh has
 it (`FDreamCityLayout::OpenLand`, each block's from its westmost corner): a ring each, and across each of its edges what a
 lot's edge there would face -- a lot, a street, open public ground, or nothing. It changes nothing of the lots; the yards

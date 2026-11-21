@@ -30,18 +30,25 @@ namespace DreamCityOpenLandBetweenLotsTests
 
 		/** How many scraps it leaves between its lots today, at most. */
 		int32 Ceiling;
+
+		/** How many of them are hairlines, at most. */
+		int32 Hairlines;
 	};
 
-	/** The library's cities. Lower a ceiling when a city leaves fewer. */
+	/** The library's cities. Lower a ceiling when a city leaves fewer. Of the medieval town's hairlines one is what is left of a
+	 *  tip cut across between two lots once the lots are cut, and one no lot beside it takes without a worse shape. */
 	const FCity Cities[] = {
-		{ TEXT("@dreamcity/cities/Island"), 7 },
-		{ TEXT("@dreamcity/cities/Medieval"), 25 },
-		{ TEXT("@dreamcity/cities/Night"), 0 },
-		{ TEXT("@dreamcity/cities/Wards"), 0 },
+		{ TEXT("@dreamcity/cities/Island"), 6, 0 },
+		{ TEXT("@dreamcity/cities/Medieval"), 22, 2 },
+		{ TEXT("@dreamcity/cities/Night"), 0, 0 },
+		{ TEXT("@dreamcity/cities/Wards"), 0, 0 },
 	};
 
-	/** Each scrap of land a layout leaves between its lots: where it lies, how big and how wide. */
-	TArray<FString> ScrapsOf(const FDreamCityLayout& Layout)
+	/** A scrap smaller than this is a hairline: what the cutting's arithmetic left, never land a lot was cut round, cm2. */
+	constexpr double Hairline = 0.25e4;
+
+	/** Each scrap of land a layout leaves between its lots, or only its hairlines: where it lies, how big and how wide. */
+	TArray<FString> ScrapsOf(const FDreamCityLayout& Layout, const bool bOnlyHairlines = false)
 	{
 		TArray<FString> Scraps;
 		for (const FDreamCityOpenLand& Open : Layout.OpenLand)
@@ -63,7 +70,7 @@ namespace DreamCityOpenLandBetweenLotsTests
 			}
 			const double Area = FMath::Abs(Twice) * 0.5;
 			const double Width = DreamCity::FootprintWidth(Open.Ring);
-			if (Area < LeastCourtyard || Width < NarrowestCourtyard)
+			if ((Area < LeastCourtyard || Width < NarrowestCourtyard) && (!bOnlyHairlines || Area < Hairline))
 			{
 				Scraps.Add(FString::Printf(TEXT("%.2f m2, %.0f cm across, about (%.0f, %.0f)"), Area / 1.0e4, Width, Middle.X, Middle.Y));
 			}
@@ -95,6 +102,29 @@ bool FDreamCityOpenLandBetweenLotsTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(FString::Printf(TEXT("%s leaves no more scraps of land between its lots than today, %d (%d): %s"), Each.Name, Each.Ceiling, Scraps.Num(),
 			Scraps.Num() > Each.Ceiling ? *FString::Join(Scraps, TEXT("; ")) : TEXT("so")), Scraps.Num() <= Each.Ceiling);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHairlinesBetweenLotsTest, "DreamCity.Lots.Quality.AHairlineOfLandBetweenLotsGoesToALotBesideIt",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityHairlinesBetweenLotsTest::RunTest(const FString& Parameters)
+{
+	// A scrap smaller than a quarter of a square metre with lots all round it is what the mesh of a block's lots pinched off a
+	// lot's ring where two of its corners came within a centimetre of each other: no land anyone cut, so not left open but
+	// given to the lot it shares the most boundary with.
+	using namespace DreamCityOpenLandBetweenLotsTests;
+	for (const FCity& Each : Cities)
+	{
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(DreamCity::Project::ResolveCity(Each.Name));
+		if (!TestFalse(FString::Printf(TEXT("%s compiles"), Each.Name), City.HasErrors()))
+		{
+			continue;
+		}
+		const TArray<FString> Hairlines = ScrapsOf(DreamCity::Project::BuildCity(City).Layout, /*bOnlyHairlines=*/true);
+		TestTrue(FString::Printf(TEXT("%s leaves no more than %d hairlines between its lots (%d): %s"), Each.Name, Each.Hairlines, Hairlines.Num(),
+			Hairlines.IsEmpty() ? TEXT("none") : *FString::Join(Hairlines, TEXT("; "))), Hairlines.Num() <= Each.Hairlines);
 	}
 	return true;
 }

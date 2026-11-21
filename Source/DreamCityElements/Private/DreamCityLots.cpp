@@ -55,6 +55,9 @@ namespace DreamCityLotsPrivate
 	/** A lot takes a scrap only if it stays at least this share of its convex hull. */
 	constexpr double ScrapHullShare = 0.85;
 
+	/** A notch a lot taking a hairline may not gain, where the rules name no notch size, cm. */
+	constexpr double HairlineNotch = 200.0;
+
 	/** Land that loses less than this to having its thin arms taken off keeps its outline as it is, cm2. */
 	constexpr double ArmMinArea = 10000.0;
 
@@ -2066,6 +2069,83 @@ namespace DreamCityLotsPrivate
 			if (DreamCityGeometry::SignedArea(Ring) >= ScrapHullShare * DreamCityGeometry::SignedArea(ConvexHull(Ring)))
 			{
 				Mesh.Join(Best, Scrap.Region);
+			}
+		}
+
+		// A hairline with a lot across every edge is no land either: a tip of a lot's ring that the mesh pinched off it, making
+		// two of its corners a centimetre apart one corner, or a hairline a scrap's ring left so. It cannot go back to the lot it
+		// was cut from -- they touch at a point -- so it joins a lot beside it, the one it shares the most boundary with first,
+		// however little, whose shape is no worse for it: as near its convex hull as a lot that takes a scrap must be, or as it
+		// was; no corner sharper than MinCorner, or than its own sharpest; no notch or step it did not have.
+		const auto HullShare = [](const TArray<FVector2D>& Ring)
+		{
+			const double Hull = DreamCityGeometry::SignedArea(ConvexHull(Ring));
+			return Hull > 0.0 ? DreamCityGeometry::SignedArea(Ring) / Hull : 0.0;
+		};
+		const double NotchSize = Rules.Notch > 0.0 ? Rules.Notch : HairlineNotch;
+		const auto NoWorse = [&](const TArray<FVector2D>& Joined, const TArray<FVector2D>& Was)
+		{
+			return HullShare(Joined) >= FMath::Min(ScrapHullShare, HullShare(Was))
+				&& DreamCity::SharpestCorner(Joined) >= FMath::Min(Rules.MinCorner, DreamCity::SharpestCorner(Was))
+				&& DreamCityLotTidy::NotchesOf(Joined, NotchSize) <= DreamCityLotTidy::NotchesOf(Was, NotchSize);
+		};
+		TArray<FScrap> Hairlines;
+		for (int32 Region = 0; Region < Mesh.Regions.Num(); ++Region)
+		{
+			if (!Mesh.IsLive(Region) || Mesh.Regions[Region].Owner != INDEX_NONE)
+			{
+				continue;
+			}
+			const double Area = Mesh.AreaOf(Region);
+			if (Area > 0.0 && Area < ScrapMinArea)
+			{
+				Hairlines.Add({ Region, Area, RingBounds(Mesh.RingOf(Region)).Min });
+			}
+		}
+		Hairlines.Sort([](const FScrap& A, const FScrap& B)
+		{
+			return A.Min.X != B.Min.X ? A.Min.X < B.Min.X : A.Min.Y < B.Min.Y;
+		});
+		for (const FScrap& Hairline : Hairlines)
+		{
+			const TArray<FVector2D> Own = Mesh.RingOf(Hairline.Region);
+			double Perimeter = 0;
+			for (int32 Index = 0; Index < Own.Num(); ++Index)
+			{
+				Perimeter += FVector2D::Distance(Own[Index], Own[(Index + 1) % Own.Num()]);
+			}
+			TArray<TPair<int32, double>> Beside = Mesh.Neighbours(Hairline.Region);
+			double AlongLots = 0;
+			Beside.RemoveAll([&](const TPair<int32, double>& Across)
+			{
+				const bool bLot = Lots.IsValidIndex(Mesh.Regions[Across.Key].Owner);
+				AlongLots += bLot ? Across.Value : 0.0;
+				return !bLot;
+			});
+			// Beside a street, open ground or the block's edge it is the edge of that, not land between lots.
+			if (Beside.IsEmpty() || AlongLots < Perimeter - MatchTolerance)
+			{
+				continue;
+			}
+			// The most shared first; of two sharing as much, the one round the hairline's ring first.
+			Beside.StableSort([](const TPair<int32, double>& A, const TPair<int32, double>& B) { return A.Value > B.Value; });
+			for (const TPair<int32, double>& Across : Beside)
+			{
+				TArray<int32> Joined;
+				if (!Mesh.JoinedRing(Across.Key, Hairline.Region, Joined))
+				{
+					continue;
+				}
+				TArray<FVector2D> Ring;
+				for (const int32 Corner : Joined)
+				{
+					Ring.Add(Mesh.Points[Corner]);
+				}
+				if (NoWorse(Ring, Mesh.RingOf(Across.Key)))
+				{
+					Mesh.Join(Across.Key, Hairline.Region);
+					break;
+				}
 			}
 		}
 	}
