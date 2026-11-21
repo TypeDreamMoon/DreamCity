@@ -216,7 +216,9 @@ half its room and a step out, the way it is come to from -- settles onto it in a
 sitting, leaning, lying, standing at a point to stand at or use. At it they are moved by none of the walkway's and are in
 nobody's way, and they are stood still -- for `StuckTime` taking them away unseen -- only from when they are there. The point
 no longer theirs, they get up and walk back to where they left the walkway; run off it from a car, or knocked off it, they
-are at it no more.
+are at it no more. Over a save a crowd keeps that someone was at a point, not the point: what its people held is not kept
+(`Interaction.md`), so, a save taken back, those who were sat get up, walk back to the walkway and go on, and the point is
+anyone's again.
 
 Someone come to wait at a stop sits on the nearest seat under a shelter they may have within 8 m (`sheltered`), else stands
 at the nearest point to stand at, else stands where they wait as ever; as one comes with room they get up, walk back and get

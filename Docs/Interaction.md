@@ -59,7 +59,8 @@ world's points are held and how.
 `UDreamCityInteractionComponent` -- add it to a city's actor, as its crowd and traffic are, or to any actor with `City` set --
 brings the city's points in as it starts, and keeps over a save with the city's agents (`FDreamCityAgentsState`) what the
 players, a story's people and a game's characters with an id hold of them: by the identities of the pieces and which of their
-points, in use or reserved for so long yet. Taken back, what a crowd's people hold gives way; what a city baked again no
+points, in use or reserved for so long yet. Taken back, what a crowd's people hold gives way -- what they held is not kept,
+and those of them sat on a point get up and go on (`Crowd.md`, At a point someone uses); what a city baked again no
 longer has is said and let go (`DCI1003`). Without it, the city's points are held all the same -- its people sit on its
 benches -- only nothing of them is kept.
 
@@ -114,6 +115,5 @@ poses, and the seat is theirs throughout, being held by who they are, not by wha
 
 - Knocking over, kicking, carrying and opening doors -- the pieces' `react`, `carry` and `door` -- and the state table they
   change; a point's `Event` told as it is used.
-- A crowd's people going to the points of point components; and, a save taken back, those sat on a point sitting again: they
-  get up and go on.
+- A crowd's people going to the points of point components.
 - A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance, and is no item of the table.
