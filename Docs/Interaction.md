@@ -172,8 +172,10 @@ drawn with another mesh a muted red, with a body amber. `stat DreamCity` counts 
 them back costs.
 
 The test host's placeholder player kicks what is before its feet, F; `-DreamCityKnock=x,y,z,vx,vy,vz[,kg]` throws a box the
-size of a small car from there at that speed, and `-DreamCityKick=x,y,z,vx,vy,vz` kicks the piece under x,y,z, once,
-`-DreamCityThrowAt=` seconds in: for a shot tour to see them hit.
+size of a small car from there at that speed, and `-DreamCityKick=x,y,z,vx,vy,vz` kicks the piece that reacts nearest
+x,y,z, within 3 m, once, `-DreamCityThrowAt=` seconds in: for a shot tour to see them hit. Its log says what each box hits
+-- the piece of a city, or that it is none -- and how the first piece it hit stands 8 s later; `-DreamCityWatch=x,y,z` says
+the points within 2.5 m of there and their state as it throws and every 2 s after, for 10 s.
 
 ## Diagnostics
 

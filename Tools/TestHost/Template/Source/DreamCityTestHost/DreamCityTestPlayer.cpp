@@ -7,7 +7,10 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/InputComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DreamCityActor.h"
 #include "DreamCityCrowdComponent.h"
+#include "DreamCityData.h"
+#include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityInteractorComponent.h"
 #include "DreamCityTestPoses.h"
@@ -265,12 +268,51 @@ void UDreamCityTestSitDemo::TendThrows()
 {
 	float At = 3.0f;
 	FParse::Value(FCommandLine::Get(), TEXT("DreamCityThrowAt="), At);
+	// The points within 2.5 m of where -DreamCityWatch=x,y,z says, and who holds them, as it throws and every 2 s for 10 s.
+	FString WatchText;
+	TArray<FString> Watch;
+	if (Waited >= At + 2.0 * Watched && Watched <= 5 && FParse::Value(FCommandLine::Get(), TEXT("DreamCityWatch="), WatchText, /*bShouldStopOnSeparator*/ false) && WatchText.ParseIntoArray(Watch, TEXT(",")) == 3)
+	{
+		if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+		{
+			FDreamCitySpotSearch Search;
+			Search.Query.Location = FVector(FCString::Atod(*Watch[0]), FCString::Atod(*Watch[1]), FCString::Atod(*Watch[2]));
+			Search.Query.Radius = 250.0;
+			Search.Query.Below = 300.0;
+			Search.Query.Above = 300.0;
+			Search.bTaken = true;
+			TArray<FDreamCityFoundSpot> Near;
+			Interaction->FindSpots(Search, Near);
+			TArray<FString> Said;
+			for (const FDreamCityFoundSpot& Each : Near)
+			{
+				Said.Add(FString::Printf(TEXT("%s %s"), *Each.Spot.Kind.ToString(), *UEnum::GetValueAsString(Each.State).RightChop(21)));
+			}
+			UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %.0f s after it throws, %d points near %s: %s"), 2.0 * Watched, Near.Num(), *Search.Query.Location.ToString(),
+				*FString::Join(Said, TEXT(", ")));
+		}
+		++Watched;
+	}
+	if (bThrown && !bToldHit && HitCity.IsValid() && Waited >= At + 8.0)
+	{
+		bToldHit = true;
+		UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+		const FDreamCityPieceState* State = Interaction ? Interaction->PieceStateOf(*HitCity, HitPiece) : nullptr;
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: 8 s after, piece %s is %s at %s turned %s, off bits %d; %d with a body; %s"), *HitPiece.ToString(),
+			State ? *UEnum::GetValueAsString(State->Where) : TEXT("as it was baked"), State ? *State->Transform.GetLocation().ToString() : TEXT("-"),
+			State ? *State->Transform.Rotator().ToString() : TEXT("-"), State ? int32(State->Off) : 0, Interaction ? Interaction->NumPromoted() : 0,
+			Interaction ? *Interaction->Report() : TEXT("no interaction"));
+	}
 	if (bThrown || Waited < At)
 	{
 		return;
 	}
 	bThrown = true;
 	UWorld* World = GetWorld();
+	if (const UDreamCityInteractionSubsystem* Before = UDreamCityInteractionSubsystem::Get(this))
+	{
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: as it throws, %s"), *Before->Report());
+	}
 	const auto Each = [](const TCHAR* Switch, TFunctionRef<void(const TArray<double>&)> Do)
 	{
 		FString Value;
@@ -296,7 +338,7 @@ void UDreamCityTestSitDemo::TendThrows()
 		}
 	};
 	// A box the size of a small car, thrown.
-	Each(TEXT("DreamCityKnock="), [World](const TArray<double>& Numbers)
+	Each(TEXT("DreamCityKnock="), [this, World](const TArray<double>& Numbers)
 	{
 		AStaticMeshActor* Box = World->SpawnActor<AStaticMeshActor>(FVector(Numbers[0], Numbers[1], Numbers[2]), FVector(Numbers[3], Numbers[4], 0.0).Rotation());
 		if (!Box)
@@ -310,22 +352,58 @@ void UDreamCityTestSitDemo::TendThrows()
 		Mesh->SetSimulatePhysics(true);
 		Mesh->SetMassOverrideInKg(NAME_None, float(Numbers.IsValidIndex(6) ? Numbers[6] : 1200.0), true);
 		Mesh->SetNotifyRigidBodyCollision(true);
+		Mesh->OnComponentHit.AddDynamic(this, &UDreamCityTestSitDemo::BoxHit);
 		Mesh->SetPhysicsLinearVelocity(FVector(Numbers[3], Numbers[4], Numbers[5]));
 		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: a box thrown from %s at %s"), *Box->GetActorLocation().ToString(), *FVector(Numbers[3], Numbers[4], Numbers[5]).ToString());
 	});
-	// The piece there kicked.
+	// The piece that reacts nearest there, within 3 m, kicked.
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
 	Each(TEXT("DreamCityKick="), [World, Interaction](const TArray<double>& Numbers)
 	{
 		const FVector At(Numbers[0], Numbers[1], Numbers[2]);
-		FHitResult Hit;
 		const UDreamCityData* City = nullptr;
-		FDreamCityId Piece;
-		const bool bFound = Interaction && World->LineTraceSingleByChannel(Hit, At + FVector(0.0, 0.0, 300.0), At - FVector(0.0, 0.0, 100.0), ECC_WorldStatic)
-			&& Interaction->ResolveHit(Hit, City, Piece) && City;
-		const bool bKicked = bFound && Interaction->Kick(*City, Piece, FVector(Numbers[3], Numbers[4], Numbers[5]));
-		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: kick at %s: %s"), *At.ToString(), !bFound ? TEXT("no piece there") : bKicked ? TEXT("it goes") : TEXT("it does not move"));
+		int32 Item = INDEX_NONE;
+		for (TActorIterator<ADreamCityActor> It(World); It && Item == INDEX_NONE; ++It)
+		{
+			if (const UDreamCityData* Data = It->City.Get())
+			{
+				const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+				TArray<int32> Found;
+				DreamCity::Interaction::FindItems(Data->Interaction, At, 300.0, 300.0, 300.0,
+					[&Items](const int32 Each) { return (Items.Flags[Each] & DreamCity::Interaction::ItemFlags::Reacts) != 0; }, 1, Found);
+				if (!Found.IsEmpty())
+				{
+					City = Data;
+					Item = Found[0];
+				}
+			}
+		}
+		const bool bKicked = Interaction && City && Interaction->Kick(*City, City->Interaction.Items.Pieces[Item], FVector(Numbers[3], Numbers[4], Numbers[5]));
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: kick near %s: %s"), *At.ToString(), !City ? TEXT("no piece that reacts there")
+			: *FString::Printf(TEXT("the piece at %s %s"), *FVector(City->Interaction.Items.Locations[Item]).ToString(), bKicked ? TEXT("goes") : TEXT("does not move")));
 	});
+}
+
+void UDreamCityTestSitDemo::BoxHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
+{
+	if (++BoxHits > 8 || !HitComponent)
+	{
+		return;
+	}
+	const UDreamCityData* City = nullptr;
+	FDreamCityId Piece;
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const bool bPiece = Interaction && Interaction->ResolveHit(Hit, City, Piece) && City;
+	if (bPiece && !HitCity.IsValid())
+	{
+		HitCity = City;
+		HitPiece = Piece;
+	}
+	UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: the box hit %s (%s, instance %d, %s) at %s going %.0f cm/s, impulse %.0f: %s"),
+		*GetNameSafe(OtherComp), *GetNameSafe(OtherActor), Hit.Item,
+		!OtherComp ? TEXT("none") : OtherComp->Mobility == EComponentMobility::Movable ? TEXT("movable") : TEXT("not movable"),
+		*FVector(Hit.ImpactPoint).ToString(), HitComponent->GetPhysicsLinearVelocity().Size(), NormalImpulse.Size(),
+		bPiece ? *FString::Printf(TEXT("piece %s of %s"), *Piece.ToString(), *GetNameSafe(City)) : TEXT("no piece of a city"));
 }
 
 void UDreamCityTestSitDemo::TendCrowds()

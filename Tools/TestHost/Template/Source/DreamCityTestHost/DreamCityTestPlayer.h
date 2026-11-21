@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
 #include "DreamCityCrowdPerson.h"
+#include "DreamCityId.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCityTestPlayer.generated.h"
 
@@ -102,9 +103,24 @@ private:
 
 	/** What the switches throw and kick, once, ThrowAt seconds in: -DreamCityKnock=x,y,z,vx,vy,vz[,kg];... a box the size of a
 	 *  small car, 1200 kg where it says none, thrown from there at that speed -- what a car does to what it hits, without one;
-	 *  -DreamCityKick=x,y,z,vx,vy,vz;... the piece under x,y,z kicked going at that speed. */
+	 *  -DreamCityKick=x,y,z,vx,vy,vz;... the piece that reacts nearest x,y,z, within 3 m, kicked going at that speed. And
+	 *  said in the log: what each box hits, how the first piece it hit stands 8 s later, and with -DreamCityWatch=x,y,z the
+	 *  points within 2.5 m of there and their state as it throws and every 2 s after for 10 s. */
 	void TendThrows();
 	bool bThrown = false;
+
+	/** What a box thrown hits, said, the first few times: what it hit, the piece of a city that is, and how fast it came. */
+	UFUNCTION()
+	void BoxHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
+	int32 BoxHits = 0;
+
+	/** The first piece of a city a box hit, and how it stands 8 s later, said once. */
+	TWeakObjectPtr<const class UDreamCityData> HitCity;
+	FDreamCityId HitPiece;
+	bool bToldHit = false;
+
+	/** How many times the points where -DreamCityWatch= says have been said. */
+	int32 Watched = 0;
 
 	double Waited = 0.0;
 	bool bSat = false;
