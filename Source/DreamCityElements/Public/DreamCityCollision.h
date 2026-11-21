@@ -97,6 +97,9 @@ namespace DreamCity::Collision
 	/** How far apart two shapes may be and still be the same plane, the same size or touching, cm. */
 	inline constexpr double Tolerance = 0.5;
 
+	/** More bodies than this of one lot in one cell are said (DCF1001). */
+	inline constexpr int32 MostBodiesPerLot = 8;
+
 	/** DCK8006 and DCK8007: a piece to be merged that cannot be (Kits.md, How a piece collides). */
 	inline const TCHAR* const MergedTrianglesCode = TEXT("DCK8006");
 	inline const TCHAR* const MergedHollowCode = TEXT("DCK8007");

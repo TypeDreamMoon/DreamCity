@@ -177,6 +177,16 @@ public:
 	 *  leaves it be. */
 	UPROPERTY()
 	uint64 BakedSurfaces = 0;
+
+	/** Where its merged pieces stood as its lots' collision was made of them (MergedFingerprint): a piece of them moved by
+	 *  hand since is not where its collision is, until the edit is adopted and the city baked again (DCF1002). */
+	UPROPERTY()
+	uint64 MergedFrom = 0;
+#endif
+
+#if WITH_EDITOR
+	/** Where its merged pieces stand now, their instanced meshes' instances, as one number. */
+	uint64 MergedFingerprint() const;
 #endif
 };
 

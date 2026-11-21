@@ -6,8 +6,10 @@
 #include "Components/StaticMeshComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawnCells.h"
+#include "DreamCityLog.h"
 #include "DreamCityNight.h"
 #include "Engine/World.h"
+#include "Hash/xxhash.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 
@@ -25,6 +27,37 @@ namespace DreamCityCellActorPrivate
 		// Paths compare without case, as FNames do.
 		Properties.AddProperty(DreamCity::CityActorDescProperty(), City.IsEmpty() ? NAME_None : FName(*City));
 	}
+}
+#endif
+
+#if WITH_EDITOR
+uint64 ADreamCityCellActor::MergedFingerprint() const
+{
+	FXxHash64Builder Hash;
+	for (const TArray<FDreamCityCellPieces>* Groups : { &Pieces, &StreetPieces })
+	{
+		for (const FDreamCityCellPieces& Each : *Groups)
+		{
+			if (Each.Collision != EDreamCityCollision::Merged || !Each.Component)
+			{
+				continue;
+			}
+			const int32 Count = Each.Component->GetInstanceCount();
+			Hash.Update(&Count, sizeof(Count));
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FTransform Where;
+				Each.Component->GetInstanceTransform(Index, Where, /*bWorldSpace=*/true);
+				const FVector Location = Where.GetLocation();
+				const FQuat Rotation = Where.GetRotation();
+				const FVector Scale = Where.GetScale3D();
+				Hash.Update(&Location, sizeof(Location));
+				Hash.Update(&Rotation, sizeof(Rotation));
+				Hash.Update(&Scale, sizeof(Scale));
+			}
+		}
+	}
+	return Hash.Finalize().Hash;
 }
 #endif
 
@@ -51,6 +84,14 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 	}
 	// Its city as it is loaded, the cell's actor loaded with the level its city's actor is in.
 	UWorld* World = GetWorld();
+#if WITH_EDITOR
+	// Played in the editor, a merged piece moved by hand since the bake: its collision is where the bake left it.
+	if (World && World->WorldType == EWorldType::PIE && MergedFrom != 0 && MergedFingerprint() != MergedFrom)
+	{
+		UE_LOG(LogDreamCity, Warning, TEXT("DCF1002: cell %s of %s has merged pieces moved by hand since it was baked; their lots' collision stands where the bake left them until the edits are adopted and the city is baked again"),
+			*Cell.ToString(), *City);
+	}
+#endif
 	if (World && World->IsGameWorld() && !City.IsEmpty())
 	{
 		FDreamCityDrawnCell Drawn;

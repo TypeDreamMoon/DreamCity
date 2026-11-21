@@ -787,6 +787,20 @@ namespace DreamCityEditor
 			Modes.Append(StreetModes);
 			const TArray<FDreamCityLotBody> Bodies = DreamCity::Collision::CellBodies(Merging, Modes, Meshes, FTransform(Origin), Shapes);
 			Result.LotBodies += Bodies.Num();
+			// A lot of so many bodies in a cell is most likely of too many physical materials, a body or more each.
+			TMap<FDreamCityId, int32> BodiesOfLot;
+			for (const FDreamCityLotBody& Body : Bodies)
+			{
+				++BodiesOfLot.FindOrAdd(Body.Table.Lot);
+			}
+			for (const TPair<FDreamCityId, int32>& Lot : BodiesOfLot)
+			{
+				if (Lot.Value > DreamCity::Collision::MostBodiesPerLot)
+				{
+					UE_LOG(LogDreamCity, Warning, TEXT("DCF1001: lot %s of %s is %d bodies in cell %s, more than %d: its pieces are likely of too many physical materials"),
+						*Lot.Key.ToString(), *Data.City, Lot.Value, *Cell.Cell.ToString(), DreamCity::Collision::MostBodiesPerLot);
+				}
+			}
 			const FString MeshPath = FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell));
 			const uint64 Fingerprint = SurfacesFingerprintAt(Cell.Surfaces, Origin, Data.DistanceFields);
 			const FString Label = FString::Printf(TEXT("%s_%s"), *Data.City, *CellName(Cell.Cell).RightChop(3));
@@ -836,6 +850,11 @@ namespace DreamCityEditor
 				Actor->Surfaces->SetStaticMesh(Cell.Surfaces.IsEmpty() ? nullptr : WriteSurfaces(MeshPath, Cell.Surfaces, Origin, Data.DistanceFields));
 				Actor->BakedSurfaces = Fingerprint;
 			}
+			// A cell baked before its lots' pieces were merged, merged now.
+			if (!Bodies.IsEmpty() && Actor->Pieces.ContainsByPredicate([](const FDreamCityCellPieces& Each) { return Each.Collision == EDreamCityCollision::Unsaid; }))
+			{
+				++Result.FirstMerged;
+			}
 			if (!bPieces)
 			{
 				SetPieces(*Actor, Actor->Pieces, Lots, LotsMove, LotModes);
@@ -845,9 +864,16 @@ namespace DreamCityEditor
 				SetPieces(*Actor, Actor->StreetPieces, Streets, StreetsMove, StreetModes);
 			}
 			DreamCity::Collision::SetLotCollision(*Actor, Actor->GetRootComponent(), Actor->LotCollision, Bodies, CityName);
+			Actor->MergedFrom = Actor->MergedFingerprint();
 			Actor->Items = DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 			Actor->MarkPackageDirty();
 			++Result.Cells;
+		}
+
+		if (Result.FirstMerged > 0)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("DCF1003: %d cells of %s were baked before their lots' pieces were merged, each piece a body of its own; their lots' bodies are made now"),
+				Result.FirstMerged, *Data.City);
 		}
 
 		// Cells now empty go in memory. EditorDestroyActor keeps the external actor package dirty and tracked by its
