@@ -249,6 +249,17 @@ void FDreamCityCrowdSim::SetDensity(FDreamCityDensity InDensity)
 	GatheredAt.Reset();
 }
 
+void FDreamCityCrowdSim::SetBlocks(TArray<FDreamCityWalkBlock> InBlocks)
+{
+	Settle();
+	Blocks = MoveTemp(InBlocks);
+	BlockCells.Reset();
+	for (int32 Index = 0; Index < Blocks.Num(); ++Index)
+	{
+		BlockCells.FindOrAdd(CellOf(Blocks[Index].Location)).Add(Index);
+	}
+}
+
 bool FDreamCityCrowdSim::SetKept(const FDreamCityAgentHandle& Person, const bool bKept)
 {
 	Settle();
@@ -1017,6 +1028,56 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				}
 			}
 		}
+	}
+	// What stands in the way, still: slowed short of it while it is in their way, and round it, as round someone standing, to
+	// whichever side there is room -- nearer their own -- where it is in the line they would keep, nearer than anyone.
+	double NearestBlock = TNumericLimits<double>::Max();
+	double BlockSide = 0.0;
+	double BlockBoth = 0.0;
+	for (int32 CellY = Cell.Y - 1; CellY <= Cell.Y + 1 && !BlockCells.IsEmpty(); ++CellY)
+	{
+		for (int32 CellX = Cell.X - 1; CellX <= Cell.X + 1; ++CellX)
+		{
+			const TArray<int32>* InCell = BlockCells.Find(FIntPoint(CellX, CellY));
+			if (!InCell)
+			{
+				continue;
+			}
+			for (const int32 Index : *InCell)
+			{
+				const FDreamCityWalkBlock& Block = Blocks[Index];
+				const FVector Delta = Block.Location - Spot.Location;
+				const double Ahead = FVector::DotProduct(Delta, Spot.Facing);
+				const double There = Here + FVector::DotProduct(Delta, Spot.Right);
+				const double Both = Radius + Block.Radius;
+				if (FMath::Abs(Delta.Z) > OtherLevel || Ahead > Settings.LookAhead || Ahead <= -Both)
+				{
+					continue;
+				}
+				if (Ahead > 0.0 && FMath::Abs(There - Here) < Both + Clearance)
+				{
+					Cap = FMath::Min(Cap, FMath::Max((Ahead - Both - Settings.Gap) / CloseUp, 0.0));
+				}
+				if (FMath::Abs(There - Kept) < Both + Clearance && Ahead < NearestBlock)
+				{
+					NearestBlock = Ahead;
+					BlockSide = There;
+					BlockBoth = Both;
+				}
+			}
+		}
+	}
+	if (NearestBlock < NearestInLine && NearestBlock < TNumericLimits<double>::Max())
+	{
+		const double Own = BlockSide + Mine * (BlockBoth + PassClearance);
+		const double Other = BlockSide - Mine * (BlockBoth + PassClearance);
+		const bool bOwn = FMath::Abs(Own) <= Room;
+		const bool bOther = FMath::Abs(Other) <= Room;
+		if (bOwn || bOther)
+		{
+			Want = bOwn && (!bOther || FMath::Abs(Own - Kept) <= FMath::Abs(Other - Kept)) ? Own : Other;
+		}
+		NearestInLine = TNumericLimits<double>::Max();
 	}
 	if (NearestInLine < TNumericLimits<double>::Max())
 	{

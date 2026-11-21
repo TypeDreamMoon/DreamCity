@@ -388,6 +388,7 @@ void UDreamCityCrowdComponent::Discard()
 	SpotPlaces.Reset();
 	SpotPlacesByTag.Reset();
 	SpotPlacesRevision = INDEX_NONE;
+	BlocksRevision = INDEX_NONE;
 	NextToSend = 0;
 	CastStates.Reset();
 	CastNumbers.Reset();
@@ -612,6 +613,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 			Sim->Step(Clock.Step, Viewers, Vehicles);
 		}
 		TendSpotPlaces();
+		TendBlocks();
 		Think(Viewers);
 		TendTrips();
 		TendCast();
@@ -1792,6 +1794,34 @@ int32 UDreamCityCrowdComponent::ChooseAmong(const TConstArrayView<int32> Candida
 	const double MaxDistance, const int32 Nearest) const
 {
 	return FDreamCityPlaces::ChooseAmong(Candidates, [this](const int32 Place) { return FindPlace(Place); }, From, Random, false, MinDistance, MaxDistance, Nearest);
+}
+
+void UDreamCityCrowdComponent::TendBlocks()
+{
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Sim || !Agents || Agents->GetBlockersRevision() == BlocksRevision)
+	{
+		return;
+	}
+	BlocksRevision = Agents->GetBlockersRevision();
+	TArray<FDreamCityBlocker> Blockers;
+	Agents->GetBlockers(Blockers);
+	TArray<FDreamCityWalkBlock> Blocks;
+	for (const FDreamCityBlocker& Blocker : Blockers)
+	{
+		const bool bAlongX = Blocker.HalfSize.X >= Blocker.HalfSize.Y;
+		const double Long = bAlongX ? Blocker.HalfSize.X : Blocker.HalfSize.Y;
+		const double Wide = FMath::Max(bAlongX ? Blocker.HalfSize.Y : Blocker.HalfSize.X, 10.0);
+		const FVector Along = Blocker.Where.TransformVectorNoScale(bAlongX ? FVector::ForwardVector : FVector::RightVector);
+		const FVector Foot = Blocker.Where.GetLocation() - FVector(0.0, 0.0, Blocker.HalfSize.Z);
+		const int32 Count = FMath::Max(1, FMath::RoundToInt32(Long / Wide));
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const double At = Count == 1 ? 0.0 : -Long + Wide + (2.0 * (Long - Wide)) * Index / (Count - 1);
+			Blocks.Add({ Foot + Along * At, Wide * 1.1 });
+		}
+	}
+	Sim->SetBlocks(MoveTemp(Blocks));
 }
 
 void UDreamCityCrowdComponent::TendSpotPlaces()

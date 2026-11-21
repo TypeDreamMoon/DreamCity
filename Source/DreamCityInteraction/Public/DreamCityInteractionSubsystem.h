@@ -346,6 +346,13 @@ private:
 	TMap<FPieceKey, FString> MovedAt;
 	TWeakObjectPtr<AActor> MovedHolder;
 
+	/** The pieces moved of every city told to the world's agents as what stands in the way (UDreamCityAgentsSubsystem::
+	 *  SetBlockers): each as the box of its mesh where it lies. */
+	void TellBlockers();
+
+	/** An item's points as its piece stands now: moved and upright, where it was moved to. */
+	void MoveSpots(const UDreamCityData& City, int32 Item, TArray<FDreamCitySpot>& Spots) const;
+
 	/** A piece drawn as its state says, moved or changed -- made, moved or taken away -- or drawn there no more. */
 	void DrawMoved(const FPieceKey& Key, const FDreamCityPieceState& State);
 	void UndrawMoved(const FPieceKey& Key);

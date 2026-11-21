@@ -5,6 +5,7 @@
 // interaction's own.
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "Engine/StaticMesh.h"
@@ -97,6 +98,38 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		UndrawMoved({ Key, Piece });
 	}
+	if (Kept.Where == EDreamCityPieceWhere::Moved || (bWas && Was.Where == EDreamCityPieceWhere::Moved))
+	{
+		TellBlockers();
+	}
+}
+
+void UDreamCityInteractionSubsystem::TellBlockers()
+{
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Agents)
+	{
+		return;
+	}
+	TArray<FDreamCityBlocker> Blockers;
+	for (const TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
+	{
+		for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
+		{
+			const FDreamCityPieceState& State = Each.Value;
+			const UStaticMesh* Mesh = State.Where == EDreamCityPieceWhere::Moved ? State.Mesh.Get() : nullptr;
+			if (!Mesh)
+			{
+				continue;
+			}
+			// The box of its mesh as it lies.
+			const FBox Local = Mesh->GetBoundingBox();
+			FDreamCityBlocker& Blocker = Blockers.AddDefaulted_GetRef();
+			Blocker.Where = FTransform(State.Transform.GetRotation(), State.Transform.TransformPosition(Local.GetCenter()));
+			Blocker.HalfSize = Local.GetExtent() * State.Transform.GetScale3D().GetAbs();
+		}
+	}
+	Agents->SetBlockers(this, MoveTemp(Blockers));
 }
 
 void UDreamCityInteractionSubsystem::ApplyToOriginal(const UDreamCityData& City, const FDreamCityId& Piece, FDreamCityPieceState* State, const FDreamCityPieceState* Was)
@@ -194,6 +227,34 @@ void UDreamCityInteractionSubsystem::ApplyToCell(FDrawnCell& Cell)
 		if (bLearnt && State->IsDrawnElsewhere())
 		{
 			DrawMoved({ TObjectKey<UDreamCityData>(City), Piece }, *State);
+		}
+	}
+}
+
+void UDreamCityInteractionSubsystem::MoveSpots(const UDreamCityData& City, const int32 Item, TArray<FDreamCitySpot>& Spots) const
+{
+	const FDreamCityInteractionItems& Items = City.Interaction.Items;
+	const FDreamCityPieceState* State = Items.Pieces.IsValidIndex(Item) ? PieceStateOf(City, Items.Pieces[Item]) : nullptr;
+	if (!State || State->Where != EDreamCityPieceWhere::Moved
+		|| (State->Off & (DreamCity::Interaction::PieceOff::Knocked | DreamCity::Interaction::PieceOff::Bent)))
+	{
+		return;
+	}
+	// Each as it stood to its piece, the piece where it was moved; its scale its own still.
+	const FTransform Baked = Items.TransformOf(Item);
+	const FTransform From(Baked.GetRotation(), Baked.GetLocation());
+	const FTransform To(State->Transform.GetRotation(), State->Transform.GetLocation());
+	const FQuat Turn = To.GetRotation() * From.GetRotation().Inverse();
+	for (FDreamCitySpot& Spot : Spots)
+	{
+		Spot.Transform = Spot.Transform.GetRelativeTransform(From) * To;
+		for (FVector& Way : Spot.Enter)
+		{
+			Way = Turn.RotateVector(Way);
+		}
+		if (Spot.bTouch)
+		{
+			Spot.Touch = To.TransformPosition(From.InverseTransformPosition(Spot.Touch));
 		}
 	}
 }

@@ -20,6 +20,13 @@ struct FDreamCityObstacle;
 // traffic: what a person is to the player -- drawn far off, an actor near, knocked down by a car -- is the crowd component's.
 
 /** What a kind of person is to the crowd: the room they take, and how often they come among the others. */
+/** What stands in the way on the walkways, still -- a piece of a city knocked over -- as a disc where it stands on the ground. */
+struct FDreamCityWalkBlock
+{
+	FVector Location = FVector::ZeroVector;
+	double Radius = 0.0;
+};
+
 struct FDreamCityPersonKind
 {
 	/** cm: the circle they stand in. */
@@ -284,6 +291,11 @@ public:
 	 *  (FDreamCityPlaces::Density); empty, everywhere as the settings say. People already about stay. */
 	void SetDensity(FDreamCityDensity InDensity);
 
+	/** What stands in the way on the walkways, from the next step on, until told again: people keep round each as round
+	 *  someone standing there -- to whichever side there is room, nearer their own -- and slow short of it while it is in
+	 *  their way. */
+	void SetBlocks(TArray<FDreamCityWalkBlock> InBlocks);
+
 	/** The kinds' weights on a walk edge: as the density says there, else their own. */
 	TArray<double> KindWeightsAt(int32 Edge) const;
 
@@ -503,6 +515,10 @@ private:
 	};
 	TArray<FSpot> Spots;
 	TMap<FIntPoint, TArray<int32>> Cells;
+
+	/** What stands in the way, and in which of the cells each stands. */
+	TArray<FDreamCityWalkBlock> Blocks;
+	TMap<FIntPoint, TArray<int32>> BlockCells;
 
 	/** The moves of the step under way, or of the one begun ahead; and that one, while it holds. */
 	TArray<FMove> Moves;

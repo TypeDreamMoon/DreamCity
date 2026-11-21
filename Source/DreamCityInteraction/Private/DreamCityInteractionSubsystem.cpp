@@ -302,6 +302,12 @@ void UDreamCityInteractionSubsystem::FindSpots(const FDreamCitySpotSearch& Searc
 		DreamCity::Interaction::FindSpots(City->Interaction, Query, Laid);
 		for (FDreamCitySpot& Spot : Laid)
 		{
+			if (Pieces.Contains(TObjectKey<UDreamCityData>(City)))
+			{
+				TArray<FDreamCitySpot> One = { Spot };
+				MoveSpots(*City, Spot.Item, One);
+				Spot = MoveTemp(One[0]);
+			}
 			FDreamCityFoundSpot Each;
 			const FDreamCitySpotRef Ref(Source, Spot.Item, Spot.Index);
 			FillFound(Ref, City, nullptr, MoveTemp(Spot), Search.Query.Location, Each);
@@ -379,6 +385,7 @@ bool UDreamCityInteractionSubsystem::SpotsOfSource(const int32 Source, const int
 	if (const UDreamCityData* City = LiveCity(Source))
 	{
 		DreamCity::Interaction::SpotsOf(City->Interaction, Item, Out);
+		MoveSpots(*City, Item, Out);
 		return true;
 	}
 	if (const UDreamCitySpotComponent* Component = ComponentOf(Source); Component && Item == 0)

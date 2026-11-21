@@ -734,6 +734,11 @@ private:
 	int32 SpotPlacesRevision = INDEX_NONE;
 	void TendSpotPlaces();
 
+	/** What stands in the way as the world's agents say (UDreamCityAgentsSubsystem::GetBlockers), told the crowd as it changes:
+	 *  each blocker a row of discs along its length, as wide as it is. */
+	int32 BlocksRevision = INDEX_NONE;
+	void TendBlocks();
+
 	/** Whether a place is a point component's (SpotPlaces), not the city's. */
 	bool IsSpotPlace(int32 Place) const;
 

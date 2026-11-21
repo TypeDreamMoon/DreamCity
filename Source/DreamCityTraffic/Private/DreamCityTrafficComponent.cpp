@@ -1498,7 +1498,8 @@ const TArray<FDreamCityObstacle>& UDreamCityTrafficComponent::BlockerObstacles(c
 		{
 			const FVector At = Blocker.Where.GetLocation() + Long * (-Half + 2.0 * Half * Step / Steps);
 			const FDreamCityTrackPoint Found = Graph.FindNearest(At, InALane, /*bLanesOnly*/ true);
-			if (!Found.IsValid())
+			// On the lane, not beside it: within half a lane of its middle, as wide as it lies.
+			if (!Found.IsValid() || FVector::Dist2D(At, Graph.PointAt(Found.Track, Found.Distance)) > 180.0 + Across)
 			{
 				continue;
 			}

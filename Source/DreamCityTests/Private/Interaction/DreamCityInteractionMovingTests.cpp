@@ -126,6 +126,41 @@ bool FDreamCityInteractKnockTest::RunTest(const FString& Parameters)
 		&& FVector::Dist2D(State->Transform.GetLocation(), Baked.GetLocation()) > 30.0);
 	TestTrue(TEXT("drawn there"), Town.Interaction->NumMovedDrawn() == 1 && Town.IsHidden(*Data, Piece));
 	TestTrue(TEXT("put back as it is unseen, by default"), State && State->Restore == EDreamCityPieceRestore::Unseen && State->RestoreAfter == 600.0);
+	// In the way where it lies: a box of it told the agents.
+	TArray<FDreamCityBlocker> Blockers;
+	Town.Agents->GetBlockers(Blockers);
+	TestTrue(TEXT("told in the way where it lies"), Blockers.Num() == 1 && State && FVector::Dist2D(Blockers[0].Where.GetLocation(), State->Transform.GetLocation()) < 200.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractFollowTest, "DreamCity.Interact.Moving.ABenchMovedUprightHasItsSeatsWhereItIs",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractFollowTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Bench = Data ? FirstOf(*Data, TEXT("Bench")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a bench of the town's"), Bench != INDEX_NONE))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Bench];
+	const FDreamCitySpotRef Seat = Town.Interaction->RefOf(*Data, Bench, 0);
+	FDreamCityFoundSpot Before;
+	Town.Interaction->Resolve(Seat, Before);
+	// Slid a metre across the walk and turned a little, upright still.
+	FDreamCityPieceState Slid;
+	Slid.Where = EDreamCityPieceWhere::Moved;
+	const FTransform Baked = Data->Interaction.Items.TransformOf(Bench);
+	Slid.Transform = FTransform(FQuat(FVector::UpVector, FMath::DegreesToRadians(10.0)) * Baked.GetRotation(), Baked.GetLocation() + FVector(0.0, 100.0, 0.0), Baked.GetScale3D());
+	Town.Interaction->SetPieceState(*Data, Piece, Slid);
+	FDreamCityFoundSpot After;
+	TestTrue(TEXT("its seat found"), Town.Interaction->Resolve(Seat, After));
+	const FVector Expected = Slid.Transform.GetLocation() + FQuat(FVector::UpVector, FMath::DegreesToRadians(10.0)).RotateVector(Before.Spot.Transform.GetLocation() - Baked.GetLocation());
+	TestTrue(FString::Printf(TEXT("where the bench is now (%s against %s)"), *After.Spot.Transform.GetLocation().ToString(), *Expected.ToString()),
+		After.Spot.Transform.GetLocation().Equals(Expected, 1.0));
+	TestTrue(TEXT("free to sit on"), After.State == EDreamCitySpotState::Free);
 	return true;
 }
 
