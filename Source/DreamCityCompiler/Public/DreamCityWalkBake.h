@@ -55,7 +55,7 @@ namespace DreamCity::Crowd
 	/** The master a baked walk is drawn with, made with the library's materials. */
 	constexpr const TCHAR* WalkMasterPath = TEXT("/DreamCity/Materials/M_CrowdWalk");
 
-	/** Its parameters. */
+	/** Its parameters: names other tools' far materials share too (DreamVEd's), not to be changed without telling them. */
 	namespace WalkParameters
 	{
 		inline const FName Offsets = TEXT("Offsets");
@@ -65,6 +65,10 @@ namespace DreamCity::Crowd
 		inline const FName Frames = TEXT("Frames");
 		inline const FName Stride = TEXT("Stride");
 		inline const FName Colour = TEXT("Colour");
+
+		/** How many poses it has frames for after the frame standing: sitting, leaning, lying, as the instance's third custom data
+		 *  float numbers them (FDreamCityPersonType::Mesh). */
+		inline const FName Poses = TEXT("Poses");
 	}
 
 	/**

@@ -2437,6 +2437,12 @@ namespace DreamCity::KitMeshes
 			"float3 A = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, First * Rows) + 0.5) * Texel, 0).xyz;\n"
 			"float3 B = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Next * Rows) + 0.5) * Texel, 0).xyz;\n"
 			"float3 Standing = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Count * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"float Code = floor(Pose + 0.5);\n"
+			"float Way = Code - 8.0 * floor(Code / 8.0);\n"
+			"if (Way >= 1.0 && Way <= Poses)\n"
+			"{\n"
+			"    return Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, (Count + Way) * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"}\n"
 			"return lerp(Standing, lerp(A, B, Phase - First), saturate((Speed - 10.0) / 30.0));\n");
 		Offset->Inputs.Reset();
 		const TPair<FName, UMaterialExpression*> Inputs[] = {
@@ -2444,6 +2450,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("Number"), Number },
 			{ TEXT("Walked"), Data(0) },
 			{ TEXT("Speed"), Data(1) },
+			{ TEXT("Pose"), Data(2) },
+			{ TEXT("Poses"), Scalar(Walk::Poses, 0.0f) },
 			{ TEXT("Width"), Scalar(Walk::Width, 1.0f) },
 			{ TEXT("Height"), Scalar(Walk::Height, 1.0f) },
 			{ TEXT("Rows"), Scalar(Walk::Rows, 1.0f) },

@@ -178,7 +178,7 @@ bool FDreamCityCrowdComponentTiersTest::RunTest(const FString& Parameters)
 	// Drawn as instances: everyone who is no actor, each with how far they walked and how fast.
 	UInstancedStaticMeshComponent* Mesh = Crowd->GetMeshes()[0];
 	int32 Showing = 0;
-	bool bTold = Mesh->NumCustomDataFloats == 2;
+	bool bTold = Mesh->NumCustomDataFloats == 3;
 	for (int32 Index = 0; Index < Mesh->GetInstanceCount(); ++Index)
 	{
 		FTransform Instance;
@@ -186,12 +186,12 @@ bool FDreamCityCrowdComponentTiersTest::RunTest(const FString& Parameters)
 		if (Instance.GetScale3D().X > 0.001 * 2.0)
 		{
 			++Showing;
-			bTold &= Mesh->PerInstanceSMCustomData.IsValidIndex(Index * 2 + 1) && Mesh->PerInstanceSMCustomData[Index * 2 + 1] > 0.0f;
+			bTold &= Mesh->PerInstanceSMCustomData.IsValidIndex(Index * 3 + 2) && Mesh->PerInstanceSMCustomData[Index * 3 + 1] > 0.0f && Mesh->PerInstanceSMCustomData[Index * 3 + 2] == 0.0f;
 		}
 	}
 	const int32 Actors = Crowd->NumActors(EDreamCityPersonMode::Walking) + Crowd->NumActors(EDreamCityPersonMode::Reacting);
 	TestEqual(TEXT("everyone else is drawn by an instance"), Showing, Crowd->NumPeople() - Actors);
-	TestTrue(TEXT("telling how far they walked and how fast"), bTold);
+	TestTrue(TEXT("telling how far they walked, how fast, and that they walk"), bTold);
 	return true;
 }
 

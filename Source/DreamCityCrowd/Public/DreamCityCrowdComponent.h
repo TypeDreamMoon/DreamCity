@@ -51,8 +51,12 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 
 	/**
 	 * What they look like far off: one mesh, facing +X, standing on the bottom of its bounds; its width is the room they
-	 * take. Drawn by instances, each with two custom data floats -- how far they have walked, cm, and how fast they walk,
-	 * cm/s -- for a material that animates the mesh in step with them.
+	 * take. Drawn by instances, each with three custom data floats -- how far they have walked, cm; how fast they walk, cm/s,
+	 * 0 sitting, leaning or lying; and how they are, 0 walking or standing, 1 sitting, 2 leaning, 3 lying (4 to 6 and 8 on
+	 * kept for other ways of being) -- for a material that animates the mesh in step with them. At a point someone uses,
+	 * sitting, leaning or lying, an instance stands at the point, the point's reference its origin: a material's frame of
+	 * that pose is the body so, its root there. A material that says it has fewer pose frames than that -- its scalar Poses,
+	 * as a baked walk's does -- has the mesh made to look so: a little lower sat, laid flat lying.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
 	TObjectPtr<UStaticMesh> Mesh;
@@ -781,8 +785,14 @@ private:
 	FName StirName;
 	TSharedPtr<const FDreamCityLaneGraph> Lanes;
 
-	/** How each kind's mesh is put on a person's feet, and how much room they take. */
+	/** How each kind's mesh is put on a person's feet, and how much room they take; how tall it stands; and how many of the
+	 *  ways of being someone at a point is in -- sitting, leaning, lying -- its material has frames for. */
 	TArray<FTransform> MeshPlacements;
+	TArray<double> MeshHeights;
+	TArray<int32> MeshPoses;
+
+	/** Where someone far off at a point is drawn, their kind's mesh with no frame for how they are there: made to look so. */
+	FTransform PlaceholderPose(int32 Kind, uint8 Pose, const FTransform& At, const FDreamCityPerson& Person) const;
 
 	/** Each slot's instance: the person it was drawn for, by number, and its kind and instance. */
 	struct FDrawn

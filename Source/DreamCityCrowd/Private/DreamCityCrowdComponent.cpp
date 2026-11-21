@@ -25,6 +25,7 @@
 #include "Engine/DataAsset.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/MaterialInterface.h"
 #include "NavigationPath.h"
 #include "NavigationSystem.h"
 #include "VisualLogger/VisualLogger.h"
@@ -50,6 +51,13 @@ namespace DreamCityCrowdComponentPrivate
 
 	/** How far someone walked, as drawn: kept to this, so a float holds it to the millimetre, cm. */
 	constexpr double WalkedWraps = 100000.0;
+
+	/** The custom data floats of each instance: how far they have walked, how fast, and how they are (FDreamCityPersonType::Mesh). */
+	constexpr int32 CustomFloats = 3;
+
+	/** The scalar of a far mesh's material that says how many poses it has frames for: as a baked walk's master names it
+	 *  (DreamCity::Crowd::WalkParameters::Poses). */
+	const FName PosesParameter(TEXT("Poses"));
 
 	/** Someone walking back this near the walkways takes them up again; further off than FindWayWithin, with no way back to
 	 *  be found, they do not try, cm. */
@@ -362,6 +370,8 @@ void UDreamCityCrowdComponent::Discard()
 	}
 	Meshes.Reset();
 	MeshPlacements.Reset();
+	MeshHeights.Reset();
+	MeshPoses.Reset();
 	Placed.Reset();
 	PlacedData.Reset();
 	Drawn.Reset();
@@ -424,6 +434,7 @@ bool UDreamCityCrowdComponent::Prepare()
 		Kind.Radius = FMath::Clamp(FMath::Max(Box.GetSize().X, Box.GetSize().Y) * 0.5, 15.0, 60.0);
 		Kind.Weight = Type.Weight;
 		KindMeshes.Add(Type.Mesh);
+		MeshHeights.Add(FMath::Max(Box.GetSize().Z, 1.0));
 		KindClasses.Add(Type.Actor && Type.Actor->ImplementsInterface(UDreamCityCrowdPerson::StaticClass()) ? Type.Actor : TSubclassOf<AActor>(ADreamCityPerson::StaticClass()));
 		MeshPlacements.Add(FTransform(FQuat::Identity, FVector(-Box.GetCenter().X, -Box.GetCenter().Y, -Box.Min.Z)));
 	}
@@ -438,12 +449,20 @@ bool UDreamCityCrowdComponent::Prepare()
 		Kind.Radius = FigureSize.X * 0.5;
 		KindTypes.Add(INDEX_NONE);
 		KindMeshes.Add(Figure);
+		MeshHeights.Add(FigureSize.Z);
 		KindClasses.Add(ADreamCityPerson::StaticClass());
 		// The cylinder is a metre each way about its middle.
 		MeshPlacements.Add(FTransform(FQuat::Identity, FVector(0.0, 0.0, FigureSize.Z * 0.5), FigureSize / 100.0));
 	}
 	Pool.SetNum(Kinds.Num());
 
+	// How many of the ways of being at a point each kind's material has frames for.
+	for (UStaticMesh* KindMesh : KindMeshes)
+	{
+		float Poses = 0.0f;
+		const UMaterialInterface* Material = KindMesh ? KindMesh->GetMaterial(0) : nullptr;
+		MeshPoses.Add(Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(PosesParameter), Poses) ? FMath::RoundToInt32(Poses) : 0);
+	}
 	for (UStaticMesh* KindMesh : KindMeshes)
 	{
 		UInstancedStaticMeshComponent* Mesh = NewObject<UInstancedStaticMeshComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
@@ -457,7 +476,7 @@ bool UDreamCityCrowdComponent::Prepare()
 		Mesh->SetCanEverAffectNavigation(false);
 		Mesh->SetStaticMesh(KindMesh);
 		// How far each has walked and how fast it walks: for a material that animates them.
-		Mesh->SetNumCustomDataFloats(2);
+		Mesh->SetNumCustomDataFloats(CustomFloats);
 		Mesh->RegisterComponent();
 		Meshes.Add(Mesh);
 	}
@@ -1196,16 +1215,21 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 			if (Spare[Person.Kind].IsEmpty())
 			{
 				Instance.Instance = Placed[Person.Kind].Add(Hidden);
-				PlacedData[Person.Kind].AddZeroed(2);
+				PlacedData[Person.Kind].AddZeroed(CustomFloats);
 			}
 			else
 			{
 				Instance.Instance = Spare[Person.Kind].Pop(EAllowShrinking::No);
 			}
 		}
-		Placed[Instance.Kind][Instance.Instance] = MeshPlacements[Instance.Kind] * Sim->TransformOf(Slot, Alpha);
-		PlacedData[Instance.Kind][Instance.Instance * 2] = float(FMath::Fmod(Person.Walked, WalkedWraps));
-		PlacedData[Instance.Kind][Instance.Instance * 2 + 1] = float(Sim->WalkingSpeedOf(Person));
+		// At a point, sitting, leaning or lying: at it, as its material's frame for that has the body, else made to look so.
+		const uint8 Pose = FDreamCityCrowdSim::PoseOf(Person);
+		const FTransform At = Sim->TransformOf(Slot, Alpha);
+		Placed[Instance.Kind][Instance.Instance] = Pose > MeshPoses[Instance.Kind] ? PlaceholderPose(Instance.Kind, Pose, At, Person) : MeshPlacements[Instance.Kind] * At;
+		float* Data = PlacedData[Instance.Kind].GetData() + Instance.Instance * CustomFloats;
+		Data[0] = float(FMath::Fmod(Person.Walked, WalkedWraps));
+		Data[1] = Pose > 0 ? 0.0f : float(Sim->WalkingSpeedOf(Person));
+		Data[2] = float(Pose);
 	});
 	for (int32 Kind = 0; Kind < Meshes.Num(); ++Kind)
 	{
@@ -1230,14 +1254,38 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		}
 		int32 DataFirst = INDEX_NONE;
 		int32 DataLast = INDEX_NONE;
-		if (DreamCity::Agents::ChangedRange(PlacedData[Kind], SentData[Kind], 2, DataFirst, DataLast))
+		if (DreamCity::Agents::ChangedRange(PlacedData[Kind], SentData[Kind], CustomFloats, DataFirst, DataLast))
 		{
-			Mesh->SetCustomData(DataFirst, DataLast, TConstArrayView<float>(PlacedData[Kind].GetData() + DataFirst * 2, (DataLast - DataFirst + 1) * 2), /*bMarkRenderStateDirty*/ true);
+			Mesh->SetCustomData(DataFirst, DataLast, TConstArrayView<float>(PlacedData[Kind].GetData() + DataFirst * CustomFloats, (DataLast - DataFirst + 1) * CustomFloats),
+				/*bMarkRenderStateDirty*/ true);
 		}
 		else if (bMoved)
 		{
 			Mesh->MarkRenderStateDirty();
 		}
+	}
+}
+
+FTransform UDreamCityCrowdComponent::PlaceholderPose(const int32 Kind, const uint8 Pose, const FTransform& At, const FDreamCityPerson& Person) const
+{
+	const double Height = MeshHeights.IsValidIndex(Kind) ? MeshHeights[Kind] * MeshPlacements[Kind].GetScale3D().Z : 175.0;
+	const double Radius = Sim && Sim->GetKinds().IsValidIndex(Kind) ? Sim->GetKinds()[Kind].Radius : 25.0;
+	switch (Pose)
+	{
+	case 1:
+		// Sat: a little lower, on the seat.
+		return MeshPlacements[Kind] * FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1.0, 1.0, 0.6)) * At;
+	case 2:
+	{
+		// Leant: stood on the ground before what they lean on, their back to it.
+		const double Down = At.GetLocation().Z - Person.AtSpot.Way.Z;
+		return MeshPlacements[Kind] * FTransform(FVector(Radius, 0.0, -Down)) * At;
+	}
+	case 3:
+		// Lying: laid flat along the way their head is, their middle at the point, on it.
+		return MeshPlacements[Kind] * FTransform(FQuat(FVector::YAxisVector, UE_DOUBLE_HALF_PI)) * FTransform(FVector(-Height * 0.5, 0.0, Radius)) * At;
+	default:
+		return MeshPlacements[Kind] * At;
 	}
 }
 

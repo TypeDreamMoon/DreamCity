@@ -3,6 +3,7 @@
 // A crowd's people going to the city's seats hold them in the world's one table: two crowds and a player share it, nobody
 // taking what another has; one put off the seat they went to goes to another; and the same seed holds the same seats.
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityInteractionFixture.h"
@@ -238,6 +239,25 @@ bool FDreamCityInteractCrowdSitTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("facing as it does"), Drawn.GetRotation().AngularDistance(Sat.AtSpot.Point.GetRotation()) < 0.01);
 	TestTrue(TEXT("sitting, as drawn"), FDreamCityCrowdSim::PoseOf(Sat) == 1);
 	TestTrue(TEXT("stood still only from when they sat"), Sat.Standing <= 10.05);
+	// Far off, drawn at the seat sitting, still: the engine's figure has no frame for it, so it is a little lower.
+	const UInstancedStaticMeshComponent* Figures = Crowd->GetMeshes().IsEmpty() ? nullptr : Crowd->GetMeshes()[0].Get();
+	int32 Figure = INDEX_NONE;
+	for (int32 Instance = 0; Figures && Instance < Figures->GetInstanceCount() && Figure == INDEX_NONE; ++Instance)
+	{
+		FTransform Placed;
+		Figures->GetInstanceTransform(Instance, Placed, /*bWorldSpace*/ true);
+		Figure = FVector::Dist2D(Placed.GetLocation(), Sat.AtSpot.Point.GetLocation()) < 1.0 ? Instance : INDEX_NONE;
+	}
+	if (TestTrue(TEXT("drawn far off at the seat"), Figure != INDEX_NONE) && TestEqual(TEXT("three floats an instance"), Figures->NumCustomDataFloats, 3))
+	{
+		FTransform Placed;
+		Figures->GetInstanceTransform(Figure, Placed, /*bWorldSpace*/ true);
+		const TArray<float>& Floats = Figures->PerInstanceSMCustomData;
+		TestEqual(TEXT("still"), Floats[Figure * 3 + 1], 0.0f);
+		TestEqual(TEXT("sitting"), Floats[Figure * 3 + 2], 1.0f);
+		TestTrue(FString::Printf(TEXT("a little lower (%.2f)"), Placed.GetScale3D().Z), Placed.GetScale3D().Z < 1.75 * 0.9);
+		TestTrue(TEXT("its feet on the seat"), FMath::IsNearlyEqual(Placed.GetLocation().Z, Sat.AtSpot.Point.GetLocation().Z, 60.0));
+	}
 	FDreamCitySpotRef Seat;
 	Interaction->GetOccupancy().ForEach([&](const FDreamCitySpotRef& Spot, const FDreamCityOccupant& Each)
 	{
