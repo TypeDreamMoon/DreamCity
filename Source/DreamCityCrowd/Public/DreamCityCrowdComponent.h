@@ -33,6 +33,16 @@ class UAnimSequenceBase;
 class UDataAsset;
 class UDreamCityCast;
 
+/** The point someone uses someone of a crowd holds, as their behaviour reads it (UDreamCityCrowdComponent::DescribeHeldSpot). */
+struct FDreamCityHeldSpot
+{
+	FName Kind;
+	FVector Location = FVector::ZeroVector;
+	bool bInUse = false;
+	bool bThere = false;
+	TArray<FString> Tags;
+};
+
 /** A kind of person the crowd is made of. */
 USTRUCT(BlueprintType)
 struct DREAMCITYCROWD_API FDreamCityPersonType
@@ -431,7 +441,11 @@ public:
 	 * FreePlace lets it go, nobody else's -- what they held before let go; any other place -- a stop, a park -- everyone's.
 	 * INDEX_NONE for none.
 	 */
-	int32 TakePlace(FName Goal, const FVector& From, FDreamCityRandom& Random, double MaxDistance, int32 Number);
+	int32 TakePlace(FName Goal, const FVector& From, FDreamCityRandom& Random, double MaxDistance, int32 Number, TConstArrayView<FName> Tags = {});
+
+	/** The point someone uses the person of Number holds: its kind, where it is, whether in use by them, whether they are at
+	 *  it, its tags. False where they hold none. */
+	bool DescribeHeldSpot(int32 Number, FDreamCityHeldSpot& Out) const;
 	void FreePlace(int32 Place, int32 Number);
 
 	/** Who of the crowd holds a place that is a point someone uses, by their Number; INDEX_NONE for nobody of it. */

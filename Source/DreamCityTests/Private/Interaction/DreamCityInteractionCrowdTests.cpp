@@ -247,6 +247,9 @@ bool FDreamCityInteractCrowdSitTest::RunTest(const FString& Parameters)
 		}
 	});
 	TestTrue(TEXT("their seat in use by them"), Seat.IsValid() && Interaction->StateOf(Seat) == EDreamCitySpotState::Used);
+	FDreamCityHeldSpot Described;
+	TestTrue(TEXT("as their behaviour reads it: a seat, in use, they at it"), Crowd->DescribeHeldSpot(int32(Sat.Number), Described)
+		&& Described.Kind == DreamCity::Interaction::Seat && Described.bInUse && Described.bThere);
 	FDreamCityFoundSpot Found;
 	TestTrue(TEXT("the point they sit at that seat's"), Interaction->Resolve(Seat, Found) && Found.Spot.Transform.GetLocation().Equals(Sat.AtSpot.Point.GetLocation(), 0.5));
 

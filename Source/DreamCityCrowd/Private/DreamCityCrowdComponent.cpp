@@ -2445,19 +2445,56 @@ void UDreamCityCrowdComponent::TendSeated()
 	}
 }
 
-int32 UDreamCityCrowdComponent::TakePlace(const FName Goal, const FVector& From, FDreamCityRandom& Random, const double MaxDistance, const int32 Number)
+int32 UDreamCityCrowdComponent::TakePlace(const FName Goal, const FVector& From, FDreamCityRandom& Random, const double MaxDistance, const int32 Number,
+	const TConstArrayView<FName> Tags)
 {
 	if (!Places)
 	{
 		return INDEX_NONE;
 	}
-	const int32 Place = ChooseFree(Places->OfGoal(Goal), UserOf(uint32(Number)), From, Random, 0.0, MaxDistance, 1);
+	TArray<int32> Candidates(Places->OfGoal(Goal));
+	if (!Tags.IsEmpty())
+	{
+		Candidates.RemoveAll([this, &Tags](const int32 Place)
+		{
+			const TArray<FName>& Has = Places->GetPlaces()[Place].Tags;
+			return Tags.ContainsByPredicate([&Has](const FName Tag) { return !Has.Contains(Tag); });
+		});
+	}
+	const int32 Place = ChooseFree(Candidates, UserOf(uint32(Number)), From, Random, 0.0, MaxDistance, 1);
 	if (Place == INDEX_NONE)
 	{
 		return INDEX_NONE;
 	}
 	const double Far = FVector::Dist(From, Places->GetPlaces()[Place].Location);
 	return HoldPlace(Place, uint32(Number), Far / FMath::Max(double(WalkSpeed), 50.0), false) ? Place : INDEX_NONE;
+}
+
+bool UDreamCityCrowdComponent::DescribeHeldSpot(const int32 Number, FDreamCityHeldSpot& Out) const
+{
+	Out = FDreamCityHeldSpot();
+	const FHeldSpot* Held = Holding.Find(uint32(Number));
+	UDreamCityInteractionSubsystem* Interaction = Held ? UDreamCityInteractionSubsystem::Get(this) : nullptr;
+	FDreamCityFoundSpot Found;
+	if (!Interaction || !Interaction->Resolve(Held->Spot, Found) || !(Found.Holder == Held->User))
+	{
+		return false;
+	}
+	Out.Kind = Found.Spot.Kind;
+	Out.Location = Found.Spot.Transform.GetLocation();
+	Out.bInUse = Found.State == EDreamCitySpotState::Used;
+	// As the behaviours last ran; else looked for, where none run.
+	const FDreamCityPerson* Person = FindPerson(Number);
+	if (!Person && Sim)
+	{
+		Sim->GetPeople().ForEach([&Person, Number](const int32, const FDreamCityPerson& Each)
+		{
+			Person = !Person && int32(Each.Number) == Number ? &Each : Person;
+		});
+	}
+	Out.bThere = Seated.Contains(uint32(Number)) && Person && Person->AtSpot.Stage == EDreamCityAtSpot::There;
+	Out.Tags = Found.Spot.Point ? Found.Spot.Point->Tags : TArray<FString>();
+	return true;
 }
 
 void UDreamCityCrowdComponent::FreePlace(const int32 Place, const int32 Number)

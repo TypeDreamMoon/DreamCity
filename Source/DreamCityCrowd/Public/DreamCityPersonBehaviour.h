@@ -706,6 +706,10 @@ struct DREAMCITYCROWD_API FDreamCityUseRule : public FDreamCityGoalRule
 {
 	GENERATED_BODY()
 
+	/** Of the places for Goal, those with every one of these tags too: a seat under a shelter, "sheltered". */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	TArray<FName> Tags;
+
 	/** They have come to it. */
 	UPROPERTY(EditAnywhere, Category = "Output")
 	bool bThere = false;
@@ -1034,6 +1038,92 @@ struct DREAMCITYCROWD_API FDreamCityWalkwayEvaluator : public FDreamCityPersonEv
 	GENERATED_BODY()
 
 	using FInstanceDataType = FDreamCityWalkwayInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual void TreeStart(FStateTreeExecutionContext& Context) const override;
+	virtual void Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+
+	TStateTreeExternalDataHandle<UDreamCityCrowdComponent> CrowdHandle;
+};
+
+/** Whether someone holds a point someone uses of Kind -- any where none -- on their way to it or at it; with bThere, only once
+ *  they are at it, sat, leant or lying. */
+USTRUCT()
+struct FDreamCitySpotKindInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName Kind;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bThere = false;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+};
+
+USTRUCT(meta = (DisplayName = "Spot Kind", Category = "Dream City|Person", DreamStateTree = "Person.SpotKind", DreamStateTreeArgs = "Kind"))
+struct DREAMCITYCROWD_API FDreamCitySpotKindCondition : public FDreamCityPersonConditionBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCitySpotKindInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+
+	TStateTreeExternalDataHandle<UDreamCityCrowdComponent> CrowdHandle;
+};
+
+/** What someone's behaviour reads of the point someone uses they hold: whether they hold one, its kind, where it is, whether
+ *  it is in use by them and they are at it, and its tags. */
+USTRUCT()
+struct FDreamCityHeldSpotInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	bool bHolds = false;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	FName Kind;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	FVector Location = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	bool bInUse = false;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	bool bThere = false;
+
+	UPROPERTY(EditAnywhere, Category = "Output")
+	TArray<FString> Tags;
+};
+
+USTRUCT(meta = (DisplayName = "Held Spot", Category = "Dream City|Person", DreamStateTree = "Person.HeldSpot"))
+struct DREAMCITYCROWD_API FDreamCityHeldSpotEvaluator : public FDreamCityPersonEvaluatorBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityHeldSpotInstanceData;
 
 	virtual const UStruct* GetInstanceDataType() const override
 	{

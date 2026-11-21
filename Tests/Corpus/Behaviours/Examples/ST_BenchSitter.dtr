@@ -1,0 +1,11 @@
+{
+    Parameters = { float Sit = 60; }
+    Globals    = { Seat = HeldSpot(); }
+
+    State Root {
+        -> Root
+        State Sheltered { if Hour()  do Use("seat", Tags = ["sheltered"]), Wait(Params.Sit) }
+        State Sitting   { if Chance() and not SpotKind("lie")  do Use("seat"), Wait(Params.Sit) }
+        State Walking   { do Wait(30) }
+    }
+}

@@ -241,7 +241,7 @@ EStateTreeRunStatus FDreamCityUseTask::EnterState(FStateTreeExecutionContext& Co
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
 	FDreamCityMind& Mind = Context.GetExternalData(MindHandle);
 	FDreamCityRandom Random(Mind.Random.GetUnsignedInt());
-	Data.Place = Context.GetExternalData(CrowdHandle).TakePlace(Data.Goal, Data.Agent.Location, Random, Data.MaxDistance, Data.Agent.Number);
+	Data.Place = Context.GetExternalData(CrowdHandle).TakePlace(Data.Goal, Data.Agent.Location, Random, Data.MaxDistance, Data.Agent.Number, Data.Tags);
 	if (Data.Place == INDEX_NONE)
 	{
 		return EStateTreeRunStatus::Failed;
@@ -415,6 +415,44 @@ bool FDreamCityHitGradeCondition::TestCondition(FStateTreeExecutionContext& Cont
 	const FGameplayTag Grade = Data.Grade == EDreamCityHit::Stagger ? DreamCity::Tags::PersonHitStagger
 		: Data.Grade == EDreamCityHit::KnockDown ? DreamCity::Tags::PersonHitKnockDown : DreamCity::Tags::PersonHitThrown;
 	return Heard.MatchesTagExact(Grade) != bInvert;
+}
+
+bool FDreamCitySpotKindCondition::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(CrowdHandle);
+	return true;
+}
+
+bool FDreamCitySpotKindCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	FDreamCityHeldSpot Held;
+	const bool bHolds = Context.GetExternalData(CrowdHandle).DescribeHeldSpot(Data.Agent.Number, Held)
+		&& (Data.Kind.IsNone() || Held.Kind == Data.Kind) && (!Data.bThere || Held.bThere);
+	return bHolds != bInvert;
+}
+
+bool FDreamCityHeldSpotEvaluator::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(CrowdHandle);
+	return true;
+}
+
+void FDreamCityHeldSpotEvaluator::TreeStart(FStateTreeExecutionContext& Context) const
+{
+	Tick(Context, 0.0f);
+}
+
+void FDreamCityHeldSpotEvaluator::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	FDreamCityHeldSpot Held;
+	Data.bHolds = Context.GetExternalData(CrowdHandle).DescribeHeldSpot(Data.Agent.Number, Held);
+	Data.Kind = Held.Kind;
+	Data.Location = Held.Location;
+	Data.bInUse = Held.bInUse;
+	Data.bThere = Held.bThere;
+	Data.Tags = MoveTemp(Held.Tags);
 }
 
 bool FDreamCityWalkwayEvaluator::Link(FStateTreeLinker& Linker)
