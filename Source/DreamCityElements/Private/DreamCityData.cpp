@@ -1724,8 +1724,10 @@ namespace DreamCityDataVersion
 		 *  a react, carry or door block, and every point a grammar marked for someone to use, each where the bake laid it; and
 		 *  each cell's own of them. A city made before has none, whatever its kits say. */
 		Interaction = 48,
+		/** Its streets, named and numbered, and its doors' addresses (UDreamCityData::Streets, Addresses; City.md, Addresses). */
+		Addresses = 49,
 
-		Latest = Interaction,
+		Latest = Addresses,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1935,6 +1937,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Trees, bTrees || !StreetPieces.IsEmpty(), TEXT("where its trees stand, for their leaves to fall from") },
 		// And benches, bins and lamps that are used.
 		{ Version::Interaction, bUsed || !StreetPieces.IsEmpty(), TEXT("how its pieces are used: where they are sat on and used, what does what when hit, what is carried and opened") },
+		// Every city with a road has streets, and every lot an address.
+		{ Version::Addresses, !Network.ParentEdges.IsEmpty(), TEXT("its streets and its doors' addresses") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

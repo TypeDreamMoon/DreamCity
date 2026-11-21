@@ -2,150 +2,22 @@
 
 // The addresses of a city's doors (City.md, Addresses): a door s along its street on the odd side numbered 2 * floor(s / Step)
 // + 1, on the even side + 2, so the numbers of lots wider than a step leave numbers between them; a door whose number a door
-// before it on its side has takes the next, and where that is had too, the number shared, 12-1 after 12. A corner lot's doors
+// before it on its side has takes the next where no door stands at it, else shares the last given, 12-1 after 12, so the
+// numbers never go back along a side. A corner lot's doors
 // are numbered on each street they meet; a lot with no door by its front, and one reaching no street shares the number of the
 // nearest that has one. A door taken away leaves the others' numbers as they were. Four doors sharing a number are said.
 
+#include "Addresses/DreamCityAddressFixture.h"
 #include "DreamCityAddresses.h"
 #include "DreamCityConnections.h"
 #include "DreamCityDctCodes.h"
 #include "DreamCityLayout.h"
-#include "DreamCityProject.h"
-#include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-namespace DreamCityAddressTests
-{
-	using namespace DreamCityTests;
-
-	const TCHAR* const CityFile = TEXT("Cities/Numbered.dct");
-
-	/**
-	 * A road along X, Y = 0, from x = -110 m to 110 m -- its ends as far from the origin, so it starts at its west end and its
-	 * left is north -- 10 m of carriageway and 3 m of sidewalk each side; lots both sides, each building set back 5 m with a
-	 * door in the middle of each face on a street; the street named Main Road from table Plain, whose Numbers are Numbers.
-	 * Roads more, Lots and Grammar the city's own where given.
-	 */
-	FFileTable Files(const TCHAR* Numbers, const TCHAR* Roads = TEXT(""), const TCHAR* Lots = TEXT("subdivide(Frontage = 18m .. 22m, MaxDepth = 25m)"),
-		const TCHAR* Grammar = TEXT("Doors"), const TCHAR* Names = TEXT("Names = Plain;"))
-	{
-		FFileTable Files;
-		Files.Texts.Add(CityFile, FString::Printf(TEXT(R"DCT(import "@dreamcity/grammars/Doors.dcg";
-
-city Numbered(Seed = 3)
-{
-    %s
-    Boundary = rect(Size = (200m, 80m), Center = (0m, 0m));
-    network {
-        Main = line((-110m, 0m), (110m, 0m), Class = Road);
-        %s
-        class Road { Width = 10m; Sidewalk = 3m; }
-    }
-    district All {
-        Fill    = none;
-        Lots    = %s;
-        Grammar = %s;
-    }
-}
-)DCT"), Names, Roads, Lots, Grammar));
-		Files.Texts.Add(TEXT("Lib/grammars/Doors.dcg"), FString::Printf(TEXT(R"DCG(grammar Doors(Kit = "@dreamcity/kits/Doors")
-{
-    Lot   -> setback(5m, 1m, 1m) extrude(6m) comp(Faces) { Front: Front }
-    Front -> point("door", Place = 0.5)
-}
-
-grammar Blind(Kit = "@dreamcity/kits/Doors")
-{
-    Lot   -> setback(5m, 1m, 1m) extrude(6m)
-}
-
-names Plain
-{
-    Stems = { "Main", "Cross" };
-    Formats { Road = "{stem} Road"; }
-    Numbers { %s }
-}
-)DCG"), Numbers));
-		Files.Texts.Add(TEXT("Lib/kits/Doors.dck"), TEXT(R"DCK(kit "@dreamcity/kits/Doors"
-{
-    Post { Size = (20cm, 20cm, 100cm); }
-}
-)DCK"));
-		return Files;
-	}
-
-	struct FNumbered
-	{
-		FDreamCityCompiledCity City;
-		FDreamCityBuiltCity Built;
-	};
-
-	FNumbered Build(FAutomationTestBase& Test, const FFileTable& Table)
-	{
-		FNumbered Out;
-		Out.City = DreamCity::Project::CompileCity(CityFile, SmallSources(Table));
-		for (const FDreamCityDiagnostic& Diagnostic : Out.City.Diagnostics)
-		{
-			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
-			{
-				Test.AddError(Diagnostic.ToString());
-			}
-		}
-		if (!Out.City.HasErrors())
-		{
-			Out.Built = DreamCity::Project::BuildCity(Out.City);
-		}
-		return Out;
-	}
-
-	/** The street of the main road: the one starting on Y = 0, west of the origin. */
-	int32 MainStreet(const FDreamCityLayout& Layout)
-	{
-		for (int32 Index = 0; Index < Layout.NamedStreets.Num(); ++Index)
-		{
-			const FDreamCityNamedStreet& Street = Layout.NamedStreets[Index];
-			if (FMath::Abs(Street.Start.Y) < 1.0 && Street.Start.X < -5000.0)
-			{
-				return Index;
-			}
-		}
-		return INDEX_NONE;
-	}
-
-	FString StreetsOf(const FDreamCityLayout& Layout)
-	{
-		return FString::JoinBy(Layout.NamedStreets, TEXT("; "), [](const FDreamCityNamedStreet& Each)
-		{
-			return FString::Printf(TEXT("%s \"%s\" from (%.1f, %.1f) m, %.1f m"), *Each.Class.ToString(), *Each.Name, Each.Start.X / 100.0, Each.Start.Y / 100.0, Each.Length / 100.0);
-		});
-	}
-
-	/** An address as it is written for a message: 12, or 12-1. */
-	FString Written(const FDreamCityAddress& Address)
-	{
-		return Address.Sub > 0 ? FString::Printf(TEXT("%d-%d"), Address.Number, Address.Sub) : FString::FromInt(Address.Number);
-	}
-
-	/** The addresses of doors on Street, in order along it. */
-	TArray<const FDreamCityAddress*> DoorsAlong(const FDreamCityLayout& Layout, const int32 Street)
-	{
-		TArray<const FDreamCityAddress*> Out;
-		for (const FDreamCityAddress& Address : Layout.Addresses)
-		{
-			if (Address.Street == Street && Address.Connection != INDEX_NONE)
-			{
-				Out.Add(&Address);
-			}
-		}
-		Out.Sort([](const FDreamCityAddress& A, const FDreamCityAddress& B) { return A.Along < B.Along; });
-		return Out;
-	}
-}
-
 using namespace DreamCityTests;
-using namespace DreamCityAddressTests;
+using namespace DreamCityTests::Addresses;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAddressDistanceTest, "DreamCity.Addresses.Numbers.ADoorIsNumberedByHowFarAlongItsStreetItIsOddOnOneSideEvenOnTheOther",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)

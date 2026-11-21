@@ -257,7 +257,8 @@ struct DREAMCITYELEMENTS_API FDreamCityLayout
 	FDreamCityStreets Streets;
 
 	/** The streets names belong to, sorted by identity (DreamCityNamedStreets.h; Layout.md, Named streets): made from the
-	 *  network once everything else is laid out, read by nothing in the layout but the addresses. Not kept in the asset. */
+	 *  network once everything else is laid out, read by nothing in the layout but the addresses; kept in the asset as its
+	 *  Streets. */
 	TArray<FDreamCityNamedStreet> NamedStreets;
 
 	/** The lanes, the movements through the junctions and the walkways of the streets, when they were shaped. */

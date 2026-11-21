@@ -810,6 +810,8 @@ namespace DreamCity::Project
 		Out.LevelFingerprint = City.LevelFingerprint;
 		Out.Connections = Layout.Connections;
 		Out.StreetDoors = Layout.StreetDoors;
+		Out.Streets = Layout.NamedStreets;
+		Out.Addresses = Layout.Addresses;
 		Out.Yards = Layout.Yards;
 		Out.FilledStreets = Layout.Filled;
 		Out.FilledAreas = Layout.FilledAreas;

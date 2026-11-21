@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityAddresses.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
 #include "DreamCityCrowdLevels.h"
@@ -14,6 +15,7 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityKit.h"
 #include "DreamCityLot.h"
+#include "DreamCityNamedStreets.h"
 #include "DreamCityNightLight.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRoadNetwork.h"
@@ -827,6 +829,17 @@ public:
 	/** The doors and driveways along the side of Road -- its right as it runs from its start node, or its left -- null for a
 	 *  road the asset has none of. */
 	const FDreamCityStreetDoors* DoorsAlong(const FDreamCityId& Road, bool bRight) const;
+
+	/** Its streets, sorted by identity, each with its name and how its doors are numbered, as the bake named them
+	 *  (DreamCityNamedStreets.h; City.md, Streets and names). Empty for a city made before data version 49. */
+	UPROPERTY()
+	TArray<FDreamCityNamedStreet> Streets;
+
+	/** Its doors' addresses, and those of its lots with no door meeting a street (DreamCityAddresses.h; City.md, Addresses):
+	 *  sorted by street -- an index into Streets -- then number, then sub; each lot's is its Address. Empty for a city made
+	 *  before data version 49, whose lots have none. */
+	UPROPERTY()
+	TArray<FDreamCityAddress> Addresses;
 
 	/** The ground round the buildings as the bake laid it (DreamCityYards.h): each lot's yards and ways out, and the courtyards
 	 *  and spare land of its blocks, where their districts dress them, by identity. */
