@@ -254,6 +254,11 @@ EStateTreeRunStatus FDreamCityUseTask::EnterState(FStateTreeExecutionContext& Co
 EStateTreeRunStatus FDreamCityUseTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	// Put off a point it held -- someone before them took it, it was knocked over, it ran out -- the state is done with.
+	if (!Context.GetExternalData(CrowdHandle).StillHolds(Data.Place, Data.Agent.Number))
+	{
+		return EStateTreeRunStatus::Failed;
+	}
 	Data.bThere |= Context.GetExternalData(MindHandle).Arrivals != Data.Arrivals;
 	return EStateTreeRunStatus::Running;
 }

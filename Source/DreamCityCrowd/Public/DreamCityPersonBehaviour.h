@@ -698,8 +698,9 @@ struct DREAMCITYCROWD_API FDreamCityGoToTask : public FDreamCityPersonTaskBase
 };
 
 /** A place someone takes for themselves while their state is active: of those for Goal -- a place's tag, seat or stop, or a
- *  lot's use -- the nearest within MaxDistance that nobody else of the crowd holds; they go to it and stand there, and it is
- *  theirs until the state is left. Gone as soon as they go. */
+ *  lot's use -- the nearest within MaxDistance they may have; they go to it and stand there. One that is a point someone uses
+ *  -- a seat, a rail leant on -- is held for them in the world's interaction, nobody else's -- a player's, a crowd's -- until the
+ *  state is left, the state failing where they are put off it; any other place is everyone's. Gone as soon as they go. */
 USTRUCT()
 struct DREAMCITYCROWD_API FDreamCityUseRule : public FDreamCityGoalRule
 {

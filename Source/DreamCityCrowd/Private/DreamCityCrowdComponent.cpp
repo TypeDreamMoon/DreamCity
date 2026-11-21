@@ -10,6 +10,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityInteractionSubsystem.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityPerson.h"
@@ -322,8 +323,16 @@ void UDreamCityCrowdComponent::SetTraffic(UDreamCityTrafficComponent* InTraffic)
 
 void UDreamCityCrowdComponent::Discard()
 {
-	// The behaviours end first: their people are still there as they do.
+	// The behaviours end first: their people are still there as they do. Then what they held of the world's points.
 	Brains.End();
+	if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+	{
+		for (const TPair<uint32, FHeldSpot>& Each : Holding)
+		{
+			Interaction->Release(Each.Value.Spot, Each.Value.User);
+		}
+	}
+	Holding.Reset();
 	SlotsByNumber.Reset();
 	Unstarted.Reset();
 	KindTypes.Reset();
@@ -358,7 +367,6 @@ void UDreamCityCrowdComponent::Discard()
 	Lanes.Reset();
 	Places.Reset();
 	TripsByNumber.Reset();
-	HeldPlaces.Reset();
 	NextToSend = 0;
 	CastStates.Reset();
 	CastNumbers.Reset();
@@ -1594,6 +1602,7 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 			{
 				Sim->ClearGoal(Each.Handle);
 				TripsByNumber.Remove(Each.Number);
+				LetGoOf(Each.Number);
 			}
 			continue;
 		}
@@ -1602,6 +1611,10 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 			continue;
 		}
 		const FDreamCityPlace& Place = Places->GetPlaces()[Each.Place];
+		if (const FHeldSpot* Held = Holding.Find(Each.Number); Held && Held->Place != Each.Place)
+		{
+			LetGoOf(Each.Number);
+		}
 		FTrip& Made = TripsByNumber.Add(Each.Number);
 		Made.Place = Each.Place;
 		Made.bByBehaviour = true;
@@ -1840,7 +1853,13 @@ void UDreamCityCrowdComponent::TendCast()
 			const FName Goal = Stop == INDEX_NONE ? NAME_None : Who.Day[Stop].Goal;
 			State.bEnter = Stop == INDEX_NONE || Who.Day[Stop].bEnter;
 			FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("cast/%s/%d"), *Who.Name.ToString(), Stop)));
-			State.Target = ChoosePlace(Goal, Story, Here, Random, TNumericLimits<double>::Max());
+			if (State.Number != MAX_uint32)
+			{
+				LetGoOf(State.Number);
+			}
+			State.Target = Story.IsNone() && !Goal.IsNone()
+				? ChooseFree(Places->OfGoal(Goal), FDreamCitySpotUser::OfCast(Who.Name), Here, Random, 0.0, TNumericLimits<double>::Max(), 8)
+				: ChoosePlace(Goal, Story, Here, Random, TNumericLimits<double>::Max());
 			if (State.Target == INDEX_NONE && Stop != INDEX_NONE)
 			{
 				const TConstArrayView<int32> Home = Places->OfStory(Who.Home);
@@ -1850,6 +1869,7 @@ void UDreamCityCrowdComponent::TendCast()
 			if (Person && State.Target != INDEX_NONE)
 			{
 				Sim->SetGoal(Handle, Places->GetPlaces()[State.Target].WalkEdge, Places->GetPlaces()[State.Target].WalkDistance);
+				HoldPlace(State.Target, State.Number, FVector::Dist(Here, Places->GetPlaces()[State.Target].Location) / FMath::Max(Person->Pace, 50.0), false);
 			}
 		}
 		if (State.Target == INDEX_NONE)
@@ -1861,9 +1881,10 @@ void UDreamCityCrowdComponent::TendCast()
 			// Out of where they are, for where the hour sends them.
 			if (State.Place != State.Target && PutOut(State, Here))
 			{
-				if (ByNumber(State.Number, Handle))
+				if (const FDreamCityPerson* Out = ByNumber(State.Number, Handle))
 				{
 					Sim->SetGoal(Handle, Places->GetPlaces()[State.Target].WalkEdge, Places->GetPlaces()[State.Target].WalkDistance);
+					HoldPlace(State.Target, State.Number, FVector::Dist(Here, Places->GetPlaces()[State.Target].Location) / FMath::Max(Out->Pace, 50.0), false);
 				}
 			}
 			continue;
@@ -1881,10 +1902,16 @@ void UDreamCityCrowdComponent::TendCast()
 		}
 		else if (Person->bArrived && State.bEnter)
 		{
+			LetGoOf(State.Number);
 			State.bInside = true;
 			State.Place = State.Target;
 			CastNumbers.Remove(State.Number);
 			Sim->Remove(Handle);
+		}
+		else if (Person->bArrived && !Holding.Contains(State.Number) && SpotOfPlace(State.Target).IsValid())
+		{
+			// Come to the point of their day: in use, theirs -- where nobody sits on it.
+			HoldPlace(State.Target, State.Number, 0.0, true);
 		}
 	}
 }
@@ -2161,35 +2188,197 @@ UDreamCityTrainsComponent* UDreamCityCrowdComponent::FindTrains() const
 	return Agents && Data ? Agents->FindAgents<UDreamCityTrainsComponent>([Data](const UDreamCityTrainsComponent& Trains) { return Trains.GetAgentsCity() == Data; }) : nullptr;
 }
 
+FDreamCitySpotRef UDreamCityCrowdComponent::SpotOfPlace(const int32 Place) const
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Places || !Data || !Places->GetPlaces().IsValidIndex(Place) || Places->GetPlaces()[Place].Item == INDEX_NONE)
+	{
+		return FDreamCitySpotRef();
+	}
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const FDreamCityPlace& At = Places->GetPlaces()[Place];
+	return Interaction ? Interaction->RefOf(*Data, At.Item, At.Spot) : FDreamCitySpotRef();
+}
+
+FDreamCitySpotUser UDreamCityCrowdComponent::UserOf(const uint32 Number) const
+{
+	if (Characters && CastNumbers.Contains(Number))
+	{
+		if (const FCastState* State = CastStates.FindByPredicate([Number](const FCastState& Each) { return Each.Number == Number; });
+			State && Characters->Members.IsValidIndex(State->Member))
+		{
+			return FDreamCitySpotUser::OfCast(Characters->Members[State->Member].Name);
+		}
+	}
+	return FDreamCitySpotUser::OfPerson(this, int32(Number));
+}
+
+int32 UDreamCityCrowdComponent::ChooseFree(const TConstArrayView<int32> Candidates, const FDreamCitySpotUser& User, const FVector& From, FDreamCityRandom& Random,
+	const double MinDistance, const double MaxDistance, const int32 Nearest) const
+{
+	if (!Places)
+	{
+		return INDEX_NONE;
+	}
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	TArray<int32> Left(Candidates);
+	// Drawn as Choose draws, those someone else has put aside: the same draws again for the same table.
+	for (int32 Tries = 0; Tries < 16; ++Tries)
+	{
+		const int32 Place = Places->Choose(Left, From, Random, false, MinDistance, MaxDistance, Nearest);
+		if (Place == INDEX_NONE)
+		{
+			return INDEX_NONE;
+		}
+		const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+		if (!Spot.IsValid() || !Interaction || Interaction->CanTake(Spot, User))
+		{
+			return Place;
+		}
+		Left.RemoveSingle(Place);
+	}
+	return INDEX_NONE;
+}
+
+bool UDreamCityCrowdComponent::HoldPlace(const int32 Place, const uint32 Number, const double WalkSeconds, const bool bUse)
+{
+	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	if (!Spot.IsValid() || !Interaction)
+	{
+		// Everyone's: what they held before let go.
+		LetGoOf(Number);
+		return true;
+	}
+	const FDreamCitySpotUser User = UserOf(Number);
+	if (const FHeldSpot* Held = Holding.Find(Number); Held && !(Held->User == User))
+	{
+		LetGoOf(Number);
+	}
+	if (!(bUse ? Interaction->Occupy(Spot, User) : Interaction->Reserve(Spot, User, WalkSeconds)))
+	{
+		return false;
+	}
+	FHeldSpot& Held = Holding.FindOrAdd(Number);
+	Held.Spot = Spot;
+	Held.User = User;
+	Held.Place = Place;
+	return true;
+}
+
+void UDreamCityCrowdComponent::LetGoOf(const uint32 Number)
+{
+	FHeldSpot Held;
+	if (!Holding.RemoveAndCopyValue(Number, Held))
+	{
+		return;
+	}
+	if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+	{
+		Interaction->Release(Held.Spot, Held.User);
+	}
+}
+
+void UDreamCityCrowdComponent::TendHolding(TSet<uint32>& OutLost)
+{
+	if (Holding.IsEmpty() || !Sim)
+	{
+		return;
+	}
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	TMap<uint32, int32> Here;
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	Crowd.ForEach([this, &Here](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		if (Holding.Contains(Person.Number))
+		{
+			Here.Add(Person.Number, Slot);
+		}
+	});
+	TArray<uint32> Numbers;
+	Holding.GetKeys(Numbers);
+	Numbers.Sort();
+	const bool bRenew = TripSteps % 30 == 0;
+	for (const uint32 Number : Numbers)
+	{
+		const FHeldSpot Held = Holding[Number];
+		const int32* Slot = Here.Find(Number);
+		if (!Slot)
+		{
+			// Gone from the walkways: what they held let go.
+			LetGoOf(Number);
+			continue;
+		}
+		const FDreamCityOccupant* Holder = Interaction ? Interaction->FindHolder(Held.Spot) : nullptr;
+		if (!Holder || !(Holder->User == Held.User))
+		{
+			// Put off it, or it lost, or their reservation run out.
+			Holding.Remove(Number);
+			OutLost.Add(Number);
+			continue;
+		}
+		if (bRenew && Holder->State == EDreamCitySpotState::Reserved && Places->GetPlaces().IsValidIndex(Held.Place))
+		{
+			const FDreamCityPerson& Person = *Crowd.Find(Crowd.HandleOf(*Slot));
+			const double Far = FVector::Dist(Sim->LocationOf(Person.Place), Places->GetPlaces()[Held.Place].Location);
+			Interaction->Renew(Held.Spot, Held.User, Far / FMath::Max(Person.Pace, 50.0));
+		}
+	}
+}
+
 int32 UDreamCityCrowdComponent::TakePlace(const FName Goal, const FVector& From, FDreamCityRandom& Random, const double MaxDistance, const int32 Number)
 {
 	if (!Places)
 	{
 		return INDEX_NONE;
 	}
-	TArray<int32> Free;
-	for (const int32 Candidate : Places->OfGoal(Goal))
+	const int32 Place = ChooseFree(Places->OfGoal(Goal), UserOf(uint32(Number)), From, Random, 0.0, MaxDistance, 1);
+	if (Place == INDEX_NONE)
 	{
-		const int32* Holder = HeldPlaces.Find(Candidate);
-		if (!Holder || *Holder == Number)
-		{
-			Free.Add(Candidate);
-		}
+		return INDEX_NONE;
 	}
-	const int32 Place = Places->Choose(Free, From, Random, false, 0.0, MaxDistance, 1);
-	if (Place != INDEX_NONE)
-	{
-		HeldPlaces.Add(Place, Number);
-	}
-	return Place;
+	const double Far = FVector::Dist(From, Places->GetPlaces()[Place].Location);
+	return HoldPlace(Place, uint32(Number), Far / FMath::Max(double(WalkSpeed), 50.0), false) ? Place : INDEX_NONE;
 }
 
 void UDreamCityCrowdComponent::FreePlace(const int32 Place, const int32 Number)
 {
-	if (const int32* Holder = HeldPlaces.Find(Place); Holder && *Holder == Number)
+	if (const FHeldSpot* Held = Holding.Find(uint32(Number)); Held && Held->Place == Place)
 	{
-		HeldPlaces.Remove(Place);
+		LetGoOf(uint32(Number));
 	}
+}
+
+int32 UDreamCityCrowdComponent::HolderOf(const int32 Place) const
+{
+	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+	const UDreamCityInteractionSubsystem* Interaction = Spot.IsValid() ? UDreamCityInteractionSubsystem::Get(this) : nullptr;
+	const FDreamCityOccupant* Holder = Interaction ? Interaction->FindHolder(Spot) : nullptr;
+	if (!Holder)
+	{
+		return INDEX_NONE;
+	}
+	for (const TPair<uint32, FHeldSpot>& Each : Holding)
+	{
+		if (Each.Value.Spot == Spot && Each.Value.User == Holder->User)
+		{
+			return int32(Each.Key);
+		}
+	}
+	return INDEX_NONE;
+}
+
+bool UDreamCityCrowdComponent::StillHolds(const int32 Place, const int32 Number) const
+{
+	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+	const UDreamCityInteractionSubsystem* Interaction = Spot.IsValid() ? UDreamCityInteractionSubsystem::Get(this) : nullptr;
+	if (!Interaction)
+	{
+		return true;
+	}
+	const FDreamCityOccupant* Holder = Interaction->FindHolder(Spot);
+	const FHeldSpot* Held = Holding.Find(uint32(Number));
+	return Holder && Held && Held->Spot == Spot && Holder->User == Held->User;
 }
 
 bool UDreamCityCrowdComponent::PlanBoarding(FDreamCityBoardRule& Rule, FDreamCityRandom& Random) const
@@ -2414,11 +2603,17 @@ bool UDreamCityCrowdComponent::SendSomewhere(const FDreamCityAgentHandle& Handle
 	}
 	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d"), Person.Number, Trip.Leg++)));
 	const FName Goal = Places->DrawGoal(*Hours, Random);
-	const int32 Place = Goal.IsNone() ? INDEX_NONE
-		: Places->Choose(Places->OfGoal(Goal), Sim->LocationOf(Person.Place), Random, false, MinTripDistance, TripDistance);
+	const FVector From = Sim->LocationOf(Person.Place);
+	const int32 Place = Goal.IsNone() ? INDEX_NONE : ChooseFree(Places->OfGoal(Goal), UserOf(Person.Number), From, Random, MinTripDistance, TripDistance, 8);
 	if (Place == INDEX_NONE || !Sim->SetGoal(Handle, Places->GetPlaces()[Place].WalkEdge, Places->GetPlaces()[Place].WalkDistance))
 	{
+		LetGoOf(Person.Number);
 		return false;
+	}
+	// The point someone uses it is held for them on their way: what they held before let go.
+	if (!HoldPlace(Place, Person.Number, FVector::Dist(From, Places->GetPlaces()[Place].Location) / FMath::Max(Person.Pace, 50.0), false))
+	{
+		LetGoOf(Person.Number);
 	}
 	Trip.Place = Place;
 	Trip.StayUntil = -1.0;
@@ -2440,8 +2635,11 @@ void UDreamCityCrowdComponent::TendTrips()
 		Arrive,
 		Reroute,
 		Forget,
+		Resend,
 	};
 	TArray<TTuple<FDreamCityAgentHandle, uint32, EDo>> Doing;
+	TSet<uint32> Lost;
+	TendHolding(Lost);
 	uint32 Newest = NextToSend;
 	Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
 	{
@@ -2472,7 +2670,12 @@ void UDreamCityCrowdComponent::TendTrips()
 		{
 			return;
 		}
-		if (Person.bArrived)
+		if (Lost.Contains(Person.Number) && !Trip->bByBehaviour && SpotOfPlace(Trip->Place).IsValid())
+		{
+			// Put off the point they went to, or it lost: somewhere else. A behaviour's own sees it of itself.
+			Doing.Emplace(Handle, Person.Number, EDo::Resend);
+		}
+		else if (Person.bArrived)
 		{
 			Doing.Emplace(Handle, Person.Number, EDo::Arrive);
 		}
@@ -2510,7 +2713,18 @@ void UDreamCityCrowdComponent::TendTrips()
 		}
 		case EDo::Forget:
 			TripsByNumber.Remove(Number);
+			LetGoOf(Number);
 			break;
+		case EDo::Resend:
+		{
+			FTrip& Trip = TripsByNumber[Number];
+			if (!SendSomewhere(Handle, *Person, Trip))
+			{
+				Sim->ClearGoal(Handle);
+				TripsByNumber.Remove(Number);
+			}
+			break;
+		}
 		case EDo::Reroute:
 		{
 			const FTrip& Trip = TripsByNumber[Number];
@@ -2519,6 +2733,7 @@ void UDreamCityCrowdComponent::TendTrips()
 			{
 				Sim->ClearGoal(Handle);
 				TripsByNumber.Remove(Number);
+				LetGoOf(Number);
 			}
 			break;
 		}
@@ -2526,6 +2741,16 @@ void UDreamCityCrowdComponent::TendTrips()
 		{
 			FTrip& Trip = TripsByNumber[Number];
 			const FDreamCityPlace& Place = Places->GetPlaces()[Trip.Place];
+			// Come to a point someone uses: in use, theirs. Taken from under them meanwhile, the crowd's own trips go elsewhere.
+			if (Trip.StayUntil < 0.0 && !Trip.bTold && SpotOfPlace(Trip.Place).IsValid() && !HoldPlace(Trip.Place, Number, 0.0, true) && !Trip.bByBehaviour)
+			{
+				if (!SendSomewhere(Handle, *Person, Trip))
+				{
+					Sim->ClearGoal(Handle);
+					TripsByNumber.Remove(Number);
+				}
+				break;
+			}
 			if (Trip.bByBehaviour)
 			{
 				// Their behaviour sees them come, and the city hears it; in, where it said so.
@@ -2603,6 +2828,7 @@ void UDreamCityCrowdComponent::TendTrips()
 			{
 				Sim->ClearGoal(Handle);
 				TripsByNumber.Remove(Number);
+				LetGoOf(Number);
 			}
 			break;
 		}
@@ -2613,6 +2839,7 @@ void UDreamCityCrowdComponent::TendTrips()
 		if (const FDreamCityPerson* Person = Crowd.Find(Handle))
 		{
 			TripsByNumber.Remove(Person->Number);
+			LetGoOf(Person->Number);
 		}
 		Sim->Remove(Handle);
 	}

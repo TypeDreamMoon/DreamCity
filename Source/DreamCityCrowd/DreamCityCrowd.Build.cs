@@ -19,6 +19,8 @@ public class DreamCityCrowd : ModuleRules
 			"DreamCityCore",
 			"DreamCityElements",
 			"DreamCityAgents",
+			// The points people sit on, lean on and stand at, held in the one table of the world's.
+			"DreamCityInteraction",
 			"StateTreeModule",
 			"PropertyBindingUtils",
 			"DreamCityTraffic",

@@ -11,6 +11,7 @@
 #include "DreamCityCrowdSim.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRiders.h"
+#include "DreamCitySpotUser.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
 #include "DreamCityCrowdComponent.generated.h"
@@ -425,18 +426,26 @@ public:
 	int32 ChoosePlace(FName Goal, FName Story, const FVector& From, FDreamCityRandom& Random, double MaxDistance) const;
 
 	/**
-	 * Of the places for Goal -- a place's tag or a lot's use -- the nearest within MaxDistance of From that nobody holds, held for
-	 * the person of Number: TakePlace gives it nobody else until FreePlace lets it go. INDEX_NONE for none.
+	 * Of the places for Goal -- a place's tag or a lot's use -- the nearest within MaxDistance of From the person of Number may
+	 * have: one that is a point someone uses (a seat, a rail leant on) reserved for them in the world's interaction until
+	 * FreePlace lets it go, nobody else's -- what they held before let go; any other place -- a stop, a park -- everyone's.
+	 * INDEX_NONE for none.
 	 */
 	int32 TakePlace(FName Goal, const FVector& From, FDreamCityRandom& Random, double MaxDistance, int32 Number);
 	void FreePlace(int32 Place, int32 Number);
 
-	/** Who holds a place, by their Number; INDEX_NONE for nobody. */
-	int32 HolderOf(int32 Place) const
-	{
-		const int32* Holder = HeldPlaces.Find(Place);
-		return Holder ? *Holder : INDEX_NONE;
-	}
+	/** Who of the crowd holds a place that is a point someone uses, by their Number; INDEX_NONE for nobody of it. */
+	int32 HolderOf(int32 Place) const;
+
+	/** Whether the person of Number still holds a place they were given that is a point someone uses -- not put off it, nor
+	 *  the point lost; true of any other place. */
+	bool StillHolds(int32 Place, int32 Number) const;
+
+	/** The point someone uses a place is (FDreamCityPlace::Item), in the world's interaction; an invalid one for any other. */
+	FDreamCitySpotRef SpotOfPlace(int32 Place) const;
+
+	/** Who the person of Number is to the world's interaction: someone of the cast by their name, else someone of the crowd. */
+	FDreamCitySpotUser UserOf(uint32 Number) const;
 
 	/**
 	 * Where someone at Rule.Agent's location gets on Rule.Line -- none for any -- and where they get off, To or drawn from Random:
@@ -620,8 +629,30 @@ private:
 	/** Hands someone come to where their Board rule sends them to the trains or the traffic; true where they are taken. */
 	bool BoardByRule(const FDreamCityPerson& Person, const FDreamCityBoardRule& Rule, const FTrip& Trip);
 
-	/** The places held by Use, by place: who holds each, by Number. */
-	TMap<int32, int32> HeldPlaces;
+	/** Reserves for the person of Number the point someone uses a place is, they WalkSeconds from it -- or, bUse, takes it into
+	 *  use: false where they may not. True of any other place, and where the world has no interaction. */
+	bool HoldPlace(int32 Place, uint32 Number, double WalkSeconds, bool bUse);
+
+	/** Lets go what the person of Number holds of the world's points. */
+	void LetGoOf(uint32 Number);
+
+	/** Of Candidates, one Places::Choose draws that User may have -- one that is no point someone uses, or one free for them;
+	 *  INDEX_NONE for none. */
+	int32 ChooseFree(TConstArrayView<int32> Candidates, const FDreamCitySpotUser& User, const FVector& From, FDreamCityRandom& Random, double MinDistance,
+		double MaxDistance, int32 Nearest) const;
+
+	/** Those gone from the walkways let go of what they held; the reservations of those on their way to a point put off, and
+	 *  those who lost theirs said in OutLost. Before each step's trips. */
+	void TendHolding(TSet<uint32>& OutLost);
+
+	/** What each holds of the world's points, by Number: the point, and as whom they took it. */
+	struct FHeldSpot
+	{
+		FDreamCitySpotRef Spot;
+		FDreamCitySpotUser User;
+		int32 Place = INDEX_NONE;
+	};
+	TMap<uint32, FHeldSpot> Holding;
 
 
 	/** The bus or tram stop a place is (FDreamCityLineStop::Id); none for any other. */

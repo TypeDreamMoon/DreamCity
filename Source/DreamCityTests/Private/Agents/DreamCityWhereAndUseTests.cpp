@@ -9,6 +9,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
+#include "DreamCityKit.h"
 #include "DreamCityLayout.h"
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPlaces.h"
@@ -122,7 +123,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityUseAndBoardTest, "DreamCity.Agents.Be
 
 bool FDreamCityUseAndBoardTest::RunTest(const FString& Parameters)
 {
-	const TStrongObjectPtr<UDreamCityData> Data(Bake(*this));
+	const TStrongObjectPtr<UDreamCityData> Data(Bake(*this, /*bLibrary*/ true));
 	if (!TestEqual(TEXT("the bus line"), Data->Traffic.Lines.Num(), 1))
 	{
 		return false;
@@ -145,21 +146,39 @@ bool FDreamCityUseAndBoardTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	// Two at the same spot each hold the nearest stop free of the other; let go, it is the next one's.
+	// Two at the same spot each hold the nearest seat free of the other -- held in the world's interaction; let go, it is the
+	// next one's.
 	const FVector At = Data->Traffic.Lines[0].Stops[1].Waiting;
+	const FDreamCityPlaces& Places = *Crowd->GetPlaces();
+	int32 Nearest = INDEX_NONE;
+	for (const int32 Seat : Places.WithTag(DreamCity::Interaction::Seat))
+	{
+		if (Places.GetPlaces()[Seat].WalkEdge != INDEX_NONE && (Nearest == INDEX_NONE || FVector::Dist(Places.GetPlaces()[Seat].Location, At) < FVector::Dist(Places.GetPlaces()[Nearest].Location, At)))
+		{
+			Nearest = Seat;
+		}
+	}
 	FDreamCityRandom Random(7);
-	const int32 First = Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 1);
-	const int32 Second = Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 2);
-	TestTrue(TEXT("each a stop"), First != INDEX_NONE && Second != INDEX_NONE);
+	const int32 First = Crowd->TakePlace(DreamCity::Interaction::Seat, At, Random, 100000.0, 1);
+	const int32 Second = Crowd->TakePlace(DreamCity::Interaction::Seat, At, Random, 100000.0, 2);
+	TestTrue(TEXT("each a seat"), First != INDEX_NONE && Second != INDEX_NONE);
 	TestNotEqual(TEXT("not the same one"), First, Second);
-	TestTrue(TEXT("the first the nearest"), First != INDEX_NONE && FVector::Dist(Crowd->GetPlaces()->GetPlaces()[First].Location, At) < 100.0);
+	TestEqual(TEXT("the first the nearest"), First, Nearest);
 	TestEqual(TEXT("held by the first"), Crowd->HolderOf(First), 1);
-	TestEqual(TEXT("the same again for the one who holds it"), Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 1), First);
+	TestTrue(TEXT("held in the world's interaction"), Crowd->SpotOfPlace(First).IsValid() && Crowd->StillHolds(First, 1) && !Crowd->StillHolds(First, 2));
+	TestEqual(TEXT("the same again for the one who holds it"), Crowd->TakePlace(DreamCity::Interaction::Seat, At, Random, 100000.0, 1), First);
 	Crowd->FreePlace(First, 2);
 	TestEqual(TEXT("let go only by who holds it"), Crowd->HolderOf(First), 1);
 	Crowd->FreePlace(First, 1);
 	TestEqual(TEXT("let go"), Crowd->HolderOf(First), INDEX_NONE);
-	TestEqual(TEXT("the next one's"), Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 3), First);
+	TestEqual(TEXT("the next one's"), Crowd->TakePlace(DreamCity::Interaction::Seat, At, Random, 100000.0, 3), First);
+
+	// A stop, no point someone uses, is everyone's: the nearest for both, held by nobody.
+	const int32 StopFirst = Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 4);
+	const int32 StopSecond = Crowd->TakePlace(DreamCity::PointTags::Stop, At, Random, 100000.0, 5);
+	TestTrue(TEXT("the nearest stop"), StopFirst != INDEX_NONE && FVector::Dist(Places.GetPlaces()[StopFirst].Location, At) < 100.0);
+	TestEqual(TEXT("the same stop for both"), StopSecond, StopFirst);
+	TestEqual(TEXT("held by nobody"), Crowd->HolderOf(StopFirst), INDEX_NONE);
 
 	// Getting on: at the nearest stop of the line, off at the one named; at one drawn where none is; no line of a name, nowhere.
 	FDreamCityBoardRule Rule;
@@ -170,7 +189,7 @@ bool FDreamCityUseAndBoardTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("by road, the bus line"), Rule.bByRoad && Rule.Along == 0);
 	TestEqual(TEXT("on at the nearest stop"), Rule.From, 1);
 	TestEqual(TEXT("off at the one named"), Rule.Off, Data->Traffic.Lines[0].Stops.IndexOfByPredicate([](const FDreamCityLineStop& Stop) { return Stop.Name == TEXT("Northside"); }));
-	TestTrue(TEXT("walking to where people wait for it"), Rule.Place == First);
+	TestTrue(TEXT("walking to where people wait for it"), Rule.Place == StopFirst);
 	FDreamCityBoardRule Anywhere;
 	Anywhere.Agent = Rule.Agent;
 	Anywhere.Line = TEXT("Loop");
