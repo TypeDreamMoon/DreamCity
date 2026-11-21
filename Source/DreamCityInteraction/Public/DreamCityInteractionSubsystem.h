@@ -4,15 +4,19 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityOccupancy.h"
+#include "DreamCityPieceStates.h"
 #include "DreamCitySpots.h"
 #include "DreamCitySpotUser.h"
 #include "GameplayTagContainer.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "UObject/ObjectKey.h"
 #include "DreamCityInteractionSubsystem.generated.h"
 
 class UDreamCityData;
 class UDreamCitySpotComponent;
 class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UStaticMesh;
 struct FDreamCityDrawnCell;
 struct FDreamCityInteractionTemplate;
 struct FHitResult;
@@ -177,6 +181,41 @@ public:
 		return DrawnCells.Num();
 	}
 
+	/** How a piece of City stands now where it differs from how it was baked; null where it does not. And all of City's that
+	 *  differ; null for a city none of whose do. */
+	const FDreamCityPieceState* PieceStateOf(const UDreamCityData& City, const FDreamCityId& Piece) const;
+	const FDreamCityPieceStates* PieceStatesOf(const UDreamCityData& City) const;
+
+	/**
+	 * Sets how a piece of City stands -- moved, knocked over, bent, hidden, drawn with another mesh -- or, There and not
+	 * replaced, puts it back as it was baked: its original instance hidden or shown again where its cell is drawn now, and as
+	 * its cell is drawn later; what draws it moved or changed made, moved or taken away. What the interaction's reactions do,
+	 * and a save gives back.
+	 */
+	void SetPieceState(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& State);
+
+	/**
+	 * Hides any piece of City, by its instance's identity -- drawn nowhere, nothing to hit -- or draws Mesh made of Materials
+	 * in its place, the original's custom data and all (Materials empty, the mesh's own); either until Owner restores what it
+	 * owns (RestoreOwned), the piece is restored, or a new round begins. False, and said (DCI1011), where City has no such
+	 * piece, or draws it as the triangles of a bend or a cut. What another part of a game -- a shop's room, its window --
+	 * changes a city's pieces by (Interaction.md, Pieces changed).
+	 */
+	bool HidePiece(const UDreamCityData& City, const FDreamCityId& Piece, FName Owner);
+	bool ReskinPiece(const UDreamCityData& City, const FDreamCityId& Piece, UStaticMesh* Mesh, TConstArrayView<UMaterialInterface*> Materials, FName Owner);
+
+	/** Puts a piece of City back as it was baked, however it was changed; false where it stood so already. */
+	bool RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece);
+
+	/** Puts back every piece Owner hid or drew another in place of, of every city; how many. */
+	int32 RestoreOwned(FName Owner);
+
+	/** How many pieces are drawn moved or changed, of every city. */
+	int32 NumMovedDrawn() const
+	{
+		return MovedAt.Num();
+	}
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -252,4 +291,36 @@ private:
 
 	/** Where in a drawn cell a piece is: its group and instance; false where it is not in it. */
 	bool FindIn(FDrawnCell& Cell, const FDreamCityId& Piece, int32& OutGroup, int32& OutInstance);
+
+	/** Each city's pieces that differ from how they were baked. */
+	struct FCityPieces
+	{
+		TWeakObjectPtr<const UDreamCityData> City;
+		FDreamCityPieceStates States;
+	};
+	TMap<TObjectKey<UDreamCityData>, FCityPieces> Pieces;
+
+	/** A piece's state shown where it is drawn now: its original instance hidden or put back, what it was baked as and drawn
+	 *  with learnt from it once. State null, put back. */
+	void ApplyToOriginal(const UDreamCityData& City, const FDreamCityId& Piece, FDreamCityPieceState* State, const FDreamCityPieceState* Was);
+	void ApplyToCell(FDrawnCell& Cell);
+
+	/** Whether City has a piece of that identity drawn as an instance, drawn now or not; said once where it has not. */
+	bool HasInstance(const UDreamCityData& City, const FDreamCityId& Piece) const;
+
+	/** What draws the pieces moved or changed of every city: an instanced mesh per mesh, materials and number of custom
+	 *  floats, on an actor of the interaction's own, each with its pieces in the order of its instances. */
+	using FPieceKey = TPair<TObjectKey<UDreamCityData>, FDreamCityId>;
+	struct FMovedGroup
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Component;
+		TArray<FPieceKey> Pieces;
+	};
+	TMap<FString, FMovedGroup> MovedGroups;
+	TMap<FPieceKey, FString> MovedAt;
+	TWeakObjectPtr<AActor> MovedHolder;
+
+	/** A piece drawn as its state says, moved or changed -- made, moved or taken away -- or drawn there no more. */
+	void DrawMoved(const FPieceKey& Key, const FDreamCityPieceState& State);
+	void UndrawMoved(const FPieceKey& Key);
 };

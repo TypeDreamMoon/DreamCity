@@ -1,0 +1,393 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// How a world's cities' pieces stand where they differ from how they were baked: each city's states, shown on its cells as
+// they are drawn -- the original instance hidden -- and what draws a piece moved or changed, on an actor of the
+// interaction's own.
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityData.h"
+#include "DreamCityInteractionSubsystem.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Materials/MaterialInterface.h"
+
+namespace DreamCityInteractionPiecesPrivate
+{
+	/** An instance's transform that draws nothing and has no body (Interaction.md: how a piece is hidden). */
+	FTransform Nothing(const FTransform& At)
+	{
+		return FTransform(At.GetRotation(), At.GetLocation(), FVector::ZeroVector);
+	}
+
+	/** What draws a piece moved or changed is grouped by: its mesh, its materials and how many custom floats it has. */
+	FString GroupOf(const FDreamCityPieceState& State)
+	{
+		FString Key = State.Mesh.ToSoftObjectPath().ToString();
+		for (const TSoftObjectPtr<UMaterialInterface>& Material : State.Materials)
+		{
+			Key += TEXT('|');
+			Key += Material.ToSoftObjectPath().ToString();
+		}
+		Key += FString::Printf(TEXT("#%d"), State.CustomData.Num());
+		return Key;
+	}
+}
+
+const FDreamCityPieceState* UDreamCityInteractionSubsystem::PieceStateOf(const UDreamCityData& City, const FDreamCityId& Piece) const
+{
+	const FCityPieces* Of = Pieces.Find(TObjectKey<UDreamCityData>(&City));
+	return Of ? Of->States.Find(Piece) : nullptr;
+}
+
+const FDreamCityPieceStates* UDreamCityInteractionSubsystem::PieceStatesOf(const UDreamCityData& City) const
+{
+	const FCityPieces* Of = Pieces.Find(TObjectKey<UDreamCityData>(&City));
+	return Of ? &Of->States : nullptr;
+}
+
+void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& State)
+{
+	check(IsInGameThread());
+	const TObjectKey<UDreamCityData> Key(&City);
+	FCityPieces& Of = Pieces.FindOrAdd(Key);
+	Of.City = &City;
+	FDreamCityPieceState Was;
+	const bool bWas = Of.States.Find(Piece) != nullptr;
+	if (bWas)
+	{
+		Was = *Of.States.Find(Piece);
+	}
+	if (!State.HidesOriginal() && State.Off == 0)
+	{
+		// As it was baked: its state let go of, the original shown again.
+		if (!bWas)
+		{
+			return;
+		}
+		Of.States.Remove(Piece);
+		UndrawMoved({ Key, Piece });
+		ApplyToOriginal(City, Piece, nullptr, &Was);
+		return;
+	}
+	FDreamCityPieceState Made = State;
+	Made.ChangedAt = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	// What it was learnt to be baked as and drawn with, kept.
+	if (bWas && !Made.bBakedKnown && Was.bBakedKnown)
+	{
+		Made.Baked = Was.Baked;
+		Made.bBakedKnown = true;
+	}
+	if (bWas && Made.CustomData.IsEmpty())
+	{
+		Made.CustomData = Was.CustomData;
+	}
+	if (bWas && Made.Mesh.IsNull() && !Made.bReplaced)
+	{
+		Made.Mesh = Was.Mesh;
+		Made.Materials = Was.Materials;
+	}
+	FDreamCityPieceState& Kept = Of.States.Set(Piece, Made);
+	ApplyToOriginal(City, Piece, &Kept, bWas ? &Was : nullptr);
+	if (Kept.IsDrawnElsewhere())
+	{
+		DrawMoved({ Key, Piece }, Kept);
+	}
+	else
+	{
+		UndrawMoved({ Key, Piece });
+	}
+}
+
+void UDreamCityInteractionSubsystem::ApplyToOriginal(const UDreamCityData& City, const FDreamCityId& Piece, FDreamCityPieceState* State, const FDreamCityPieceState* Was)
+{
+	using namespace DreamCityInteractionPiecesPrivate;
+	UInstancedStaticMeshComponent* Component = nullptr;
+	int32 Instance = INDEX_NONE;
+	if (!FindDrawn(City, Piece, Component, Instance) || Instance >= Component->GetInstanceCount())
+	{
+		return;
+	}
+	if (!State || !State->HidesOriginal())
+	{
+		// Put back where it was baked: as the hidden instance was before it was hidden.
+		const FDreamCityPieceState* Known = State && State->bBakedKnown ? State : Was && Was->bBakedKnown ? Was : nullptr;
+		if (Known)
+		{
+			Component->UpdateInstanceTransform(Instance, Known->Baked, /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+		}
+		return;
+	}
+	FTransform Drawn;
+	Component->GetInstanceTransform(Instance, Drawn, /*bWorldSpace*/ true);
+	if (!State->bBakedKnown && !Drawn.GetScale3D().IsNearlyZero())
+	{
+		State->Baked = Drawn;
+		State->bBakedKnown = true;
+	}
+	// Drawn as the city drew it, wherever it is drawn now.
+	if (State->CustomData.IsEmpty() && Component->NumCustomDataFloats > 0)
+	{
+		const int32 Floats = Component->NumCustomDataFloats;
+		State->CustomData = TArray<float>(Component->PerInstanceSMCustomData.GetData() + Instance * Floats, Floats);
+	}
+	if (State->Mesh.IsNull() && !State->bReplaced)
+	{
+		State->Mesh = Component->GetStaticMesh();
+		State->Materials.Reset();
+		for (int32 Slot = 0; Slot < Component->GetNumMaterials(); ++Slot)
+		{
+			State->Materials.Add(Component->GetMaterial(Slot));
+		}
+	}
+	if (!Drawn.GetScale3D().IsNearlyZero())
+	{
+		Component->UpdateInstanceTransform(Instance, Nothing(Drawn), /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+	}
+}
+
+void UDreamCityInteractionSubsystem::ApplyToCell(FDrawnCell& Cell)
+{
+	const UDreamCityData* City = Cell.City.Get();
+	FCityPieces* Of = City ? Pieces.Find(TObjectKey<UDreamCityData>(City)) : nullptr;
+	if (!Of || Of->States.Num() == 0)
+	{
+		return;
+	}
+	const FBox Near = Cell.Bounds.ExpandBy(100.0);
+	TArray<FDreamCityId> Here;
+	for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of->States.GetStates())
+	{
+		// Where it was baked is known once it was found drawn: only those that may be in this cell looked for in it.
+		if (Each.Value.HidesOriginal() && (!Each.Value.bBakedKnown || Near.IsInsideOrOn(Each.Value.Baked.GetLocation())))
+		{
+			Here.Add(Each.Key);
+		}
+	}
+	for (const FDreamCityId& Piece : Here)
+	{
+		int32 Group = INDEX_NONE;
+		int32 Instance = INDEX_NONE;
+		if (!FindIn(Cell, Piece, Group, Instance))
+		{
+			continue;
+		}
+		FDreamCityPieceState* State = Of->States.FindToLearn(Piece);
+		const bool bLearnt = !State->bBakedKnown;
+		ApplyToOriginal(*City, Piece, State, nullptr);
+		// Changed in place, unseen until now: drawn so once what it was baked as is known.
+		if (bLearnt && State->IsDrawnElsewhere())
+		{
+			DrawMoved({ TObjectKey<UDreamCityData>(City), Piece }, *State);
+		}
+	}
+}
+
+bool UDreamCityInteractionSubsystem::HasInstance(const UDreamCityData& City, const FDreamCityId& Piece) const
+{
+	if (City.FindMadePiece(Piece))
+	{
+		return false;
+	}
+	for (const TArray<FDreamCityInstanceGroup>* Groups : { &City.Instances, &City.StreetPieces })
+	{
+		for (const FDreamCityInstanceGroup& Group : *Groups)
+		{
+			if (Group.Instances.Contains(Piece))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool UDreamCityInteractionSubsystem::HidePiece(const UDreamCityData& City, const FDreamCityId& Piece, const FName Owner)
+{
+	UInstancedStaticMeshComponent* Component = nullptr;
+	int32 Instance = INDEX_NONE;
+	if (!FindDrawn(City, Piece, Component, Instance) && !HasInstance(City, Piece))
+	{
+		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1011: %s has no piece %s drawn as an instance to hide"), *City.City, *Piece.ToString());
+		return false;
+	}
+	FDreamCityPieceState State;
+	if (const FDreamCityPieceState* Was = PieceStateOf(City, Piece))
+	{
+		State = *Was;
+	}
+	State.Where = EDreamCityPieceWhere::Hidden;
+	State.Restore = EDreamCityPieceRestore::Owner;
+	State.Owner = Owner;
+	SetPieceState(City, Piece, State);
+	return true;
+}
+
+bool UDreamCityInteractionSubsystem::ReskinPiece(const UDreamCityData& City, const FDreamCityId& Piece, UStaticMesh* Mesh, const TConstArrayView<UMaterialInterface*> Materials,
+	const FName Owner)
+{
+	UInstancedStaticMeshComponent* Component = nullptr;
+	int32 Instance = INDEX_NONE;
+	if (!Mesh || (!FindDrawn(City, Piece, Component, Instance) && !HasInstance(City, Piece)))
+	{
+		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1011: %s has no piece %s drawn as an instance to draw %s in place of"), *City.City, *Piece.ToString(),
+			Mesh ? *Mesh->GetPathName() : TEXT("no mesh"));
+		return false;
+	}
+	FDreamCityPieceState State;
+	if (const FDreamCityPieceState* Was = PieceStateOf(City, Piece))
+	{
+		State = *Was;
+	}
+	if (State.Where == EDreamCityPieceWhere::Hidden)
+	{
+		State.Where = EDreamCityPieceWhere::There;
+	}
+	State.bReplaced = true;
+	State.Mesh = Mesh;
+	State.Materials.Reset();
+	for (UMaterialInterface* Material : Materials)
+	{
+		State.Materials.Add(Material);
+	}
+	State.Restore = EDreamCityPieceRestore::Owner;
+	State.Owner = Owner;
+	SetPieceState(City, Piece, State);
+	return true;
+}
+
+bool UDreamCityInteractionSubsystem::RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece)
+{
+	if (!PieceStateOf(City, Piece))
+	{
+		return false;
+	}
+	SetPieceState(City, Piece, FDreamCityPieceState());
+	return true;
+}
+
+int32 UDreamCityInteractionSubsystem::RestoreOwned(const FName Owner)
+{
+	TArray<TPair<const UDreamCityData*, FDreamCityId>> Owned;
+	for (const TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
+	{
+		const UDreamCityData* City = Of.Value.City.Get();
+		if (!City)
+		{
+			continue;
+		}
+		for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
+		{
+			if (Each.Value.Owner == Owner && Each.Value.Restore == EDreamCityPieceRestore::Owner)
+			{
+				Owned.Emplace(City, Each.Key);
+			}
+		}
+	}
+	for (const TPair<const UDreamCityData*, FDreamCityId>& Each : Owned)
+	{
+		RestorePiece(*Each.Key, Each.Value);
+	}
+	return Owned.Num();
+}
+
+void UDreamCityInteractionSubsystem::DrawMoved(const FPieceKey& Key, const FDreamCityPieceState& State)
+{
+	using namespace DreamCityInteractionPiecesPrivate;
+	UStaticMesh* Mesh = State.Mesh.LoadSynchronous();
+	const bool bPlaced = State.Where == EDreamCityPieceWhere::Moved || State.bBakedKnown;
+	if (!Mesh || !bPlaced || !GetWorld())
+	{
+		// Changed in place where it was baked, not drawn yet: once its cell is.
+		UndrawMoved(Key);
+		return;
+	}
+	const FTransform Where = State.Where == EDreamCityPieceWhere::Moved ? State.Transform : State.Baked;
+	const FString GroupKey = GroupOf(State);
+	if (const FString* Was = MovedAt.Find(Key); Was && *Was != GroupKey)
+	{
+		UndrawMoved(Key);
+	}
+	FMovedGroup& Group = MovedGroups.FindOrAdd(GroupKey);
+	UInstancedStaticMeshComponent* Component = Group.Component.Get();
+	if (!Component)
+	{
+		AActor* Holder = MovedHolder.Get();
+		if (!Holder)
+		{
+			FActorSpawnParameters Params;
+			Params.ObjectFlags |= RF_Transient;
+			Params.Name = MakeUniqueObjectName(GetWorld(), AActor::StaticClass(), TEXT("DreamCityMovedPieces"));
+			Holder = GetWorld()->SpawnActor<AActor>(Params);
+			Holder->SetRootComponent(NewObject<USceneComponent>(Holder, TEXT("Root")));
+			Holder->GetRootComponent()->RegisterComponent();
+			MovedHolder = Holder;
+		}
+		Component = NewObject<UInstancedStaticMeshComponent>(Holder, NAME_None, RF_Transient);
+		Component->SetStaticMesh(Mesh);
+		for (int32 Slot = 0; Slot < State.Materials.Num(); ++Slot)
+		{
+			if (UMaterialInterface* Material = State.Materials[Slot].LoadSynchronous())
+			{
+				Component->SetMaterial(Slot, Material);
+			}
+		}
+		Component->SetMobility(EComponentMobility::Movable);
+		Component->SetCanEverAffectNavigation(false);
+		Component->SetNotifyRigidBodyCollision(true);
+		Component->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		Component->SetNumCustomDataFloats(State.CustomData.Num());
+		Component->SetupAttachment(Holder->GetRootComponent());
+		Component->RegisterComponent();
+		Group.Component = Component;
+		Group.Pieces.Reset();
+	}
+	int32 Instance = Group.Pieces.IndexOfByKey(Key);
+	if (Instance == INDEX_NONE)
+	{
+		Instance = Component->AddInstance(Where, /*bWorldSpace*/ true);
+		Group.Pieces.Add(Key);
+		MovedAt.Add(Key, GroupKey);
+	}
+	else
+	{
+		Component->UpdateInstanceTransform(Instance, Where, /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+	}
+	if (!State.CustomData.IsEmpty())
+	{
+		Component->SetCustomData(Instance, State.CustomData, /*bMarkRenderStateDirty*/ true);
+	}
+}
+
+void UDreamCityInteractionSubsystem::UndrawMoved(const FPieceKey& Key)
+{
+	FString GroupKey;
+	if (!MovedAt.RemoveAndCopyValue(Key, GroupKey))
+	{
+		return;
+	}
+	FMovedGroup* Group = MovedGroups.Find(GroupKey);
+	UInstancedStaticMeshComponent* Component = Group ? Group->Component.Get() : nullptr;
+	const int32 Instance = Group ? Group->Pieces.IndexOfByKey(Key) : INDEX_NONE;
+	if (!Component || Instance == INDEX_NONE)
+	{
+		return;
+	}
+	// The last drawn in its place, so that no other's number changes but the last's.
+	const int32 Last = Group->Pieces.Num() - 1;
+	if (Instance != Last)
+	{
+		FTransform Moved;
+		Component->GetInstanceTransform(Last, Moved, /*bWorldSpace*/ true);
+		Component->UpdateInstanceTransform(Instance, Moved, /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+		const int32 Floats = Component->NumCustomDataFloats;
+		if (Floats > 0)
+		{
+			const TArray<float> Data(Component->PerInstanceSMCustomData.GetData() + Last * Floats, Floats);
+			Component->SetCustomData(Instance, Data, /*bMarkRenderStateDirty*/ true);
+		}
+		Group->Pieces[Instance] = Group->Pieces[Last];
+	}
+	Component->RemoveInstance(Last);
+	Group->Pieces.RemoveAt(Last);
+}

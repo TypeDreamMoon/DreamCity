@@ -60,6 +60,10 @@ void UDreamCityInteractionSubsystem::Deinitialize()
 	ComponentCellBySource.Reset();
 	DrawnCells.Reset();
 	DrawnGroups.Reset();
+	Pieces.Reset();
+	MovedGroups.Reset();
+	MovedAt.Reset();
+	MovedHolder.Reset();
 	Super::Deinitialize();
 }
 

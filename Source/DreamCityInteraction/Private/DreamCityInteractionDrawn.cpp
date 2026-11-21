@@ -33,8 +33,12 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 		}
 		DrawnGroups.Add(Group.Component, { Key, Drawn.Groups.Num() });
 		Drawn.Groups.Add({ Group.Component, Group.Pieces, Group.bMoves });
+		// Its instances just added: its bounds as they are now, not as it last said.
+		Group.Component->UpdateBounds();
 		Drawn.Bounds += Group.Component->Bounds.GetBox();
 	}
+	// What of it stands other than as it was baked, so again.
+	ApplyToCell(Drawn);
 }
 
 void UDreamCityInteractionSubsystem::CellGone(const UObject& Owner, const FIntPoint& Cell)
@@ -59,10 +63,10 @@ bool UDreamCityInteractionSubsystem::FindIn(FDrawnCell& Cell, const FDreamCityId
 		Cell.bIndexed = true;
 		for (int32 Group = 0; Group < Cell.Groups.Num(); ++Group)
 		{
-			const TArray<FDreamCityId>& Pieces = *Cell.Groups[Group].Pieces;
-			for (int32 Instance = 0; Instance < Pieces.Num(); ++Instance)
+			const TArray<FDreamCityId>& Ids = *Cell.Groups[Group].Pieces;
+			for (int32 Instance = 0; Instance < Ids.Num(); ++Instance)
 			{
-				Cell.Index.Add(Pieces[Instance], FIntPoint(Group, Instance));
+				Cell.Index.Add(Ids[Instance], FIntPoint(Group, Instance));
 			}
 		}
 	}
@@ -98,6 +102,22 @@ bool UDreamCityInteractionSubsystem::ResolveHit(const FHitResult& Hit, const UDr
 	OutCity = nullptr;
 	OutPiece = FDreamCityId();
 	const UInstancedStaticMeshComponent* Component = Cast<UInstancedStaticMeshComponent>(Hit.GetComponent());
+	// A piece moved or changed, drawn by the interaction itself.
+	for (const TPair<FString, FMovedGroup>& Moved : MovedGroups)
+	{
+		if (Component && Moved.Value.Component.Get() == Component && Moved.Value.Pieces.IsValidIndex(Hit.Item))
+		{
+			const FPieceKey& Key = Moved.Value.Pieces[Hit.Item];
+			const FCityPieces* Of = Pieces.Find(Key.Key);
+			OutCity = Of ? Of->City.Get() : nullptr;
+			OutPiece = Key.Value;
+			if (bOutMoves)
+			{
+				*bOutMoves = true;
+			}
+			return OutCity != nullptr;
+		}
+	}
 	const TPair<FDrawnKey, int32>* Where = Component ? DrawnGroups.Find(Component) : nullptr;
 	const FDrawnCell* Cell = Where ? DrawnCells.Find(Where->Key) : nullptr;
 	if (!Cell || !Cell->Groups.IsValidIndex(Where->Value) || !Cell->City.IsValid())
