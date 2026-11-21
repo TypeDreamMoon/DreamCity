@@ -120,7 +120,8 @@ bicycles whose convex shapes fill too little of their boxes.
 - **A piece hidden.** A piece hidden, drawn with another mesh or moved has the shapes that are its alone put off with it, and
   on again as it is put back (`DreamCity::Collision::SetPieceCollision`, what the interaction calls through
   `DreamCity::Drawn::SetPieceCollision`). A panel in a box made of several cannot be: its wall stays. A piece the game hides
-  that must go with its collision says `Collision = Own` -- a shop's front glass a room changes.
+  that must go with its collision says `Collision = Apart` -- a shop's front a room opens -- its shapes then never made one
+  with another's, nor left out within one.
 - **Moved by hand.** A cell played in the editor whose merged pieces were moved by hand since it was baked has their
   collision where the bake left them until the edits are adopted and the city baked again (`DCF1002`).
 

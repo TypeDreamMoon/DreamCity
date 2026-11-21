@@ -18,6 +18,7 @@ namespace DreamCityCollisionKitTests
     Glass   { Size = (200cm, 250cm, 5cm); Collision = Own; }
     AirCon  { Size = (80cm, 60cm, 30cm); Collision = None; }
     Balcony { Size = (300cm, 110cm, 120cm); }
+    Front   { Size = (500cm, 500cm, 20cm); Collision = Apart; }
     pack Unit { place AirCon { At = (0, 0, 0); } place Balcony { At = (0, 100cm, 0); } }
 }
 )DCK");
@@ -36,7 +37,7 @@ bool FDreamCityCollisionKitReadTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FDreamCityKit* Kit = Result.Find(TEXT("@test/kits/Said"));
-	if (!TestNotNull(TEXT("the kit"), Kit) || !TestEqual(TEXT("its slots and its pack"), Kit->Slots.Num(), 5))
+	if (!TestNotNull(TEXT("the kit"), Kit) || !TestEqual(TEXT("its slots and its pack"), Kit->Slots.Num(), 6))
 	{
 		return false;
 	}
@@ -44,7 +45,8 @@ bool FDreamCityCollisionKitReadTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("glass with a body of its own"), Kit->Slots[1].Collision == EDreamCityCollision::Own);
 	TestTrue(TEXT("an air conditioner colliding with nothing"), Kit->Slots[2].Collision == EDreamCityCollision::None);
 	TestTrue(TEXT("a balcony that says nothing"), Kit->Slots[3].Collision == EDreamCityCollision::Unsaid);
-	TestTrue(TEXT("a pack says nothing of its own: its pieces collide as their slots say"), Kit->Slots[4].Collision == EDreamCityCollision::Unsaid);
+	TestTrue(TEXT("a shop's front merged and kept apart"), Kit->Slots[4].Collision == EDreamCityCollision::Apart);
+	TestTrue(TEXT("a pack says nothing of its own: its pieces collide as their slots say"), Kit->Slots[5].Collision == EDreamCityCollision::Unsaid);
 	return true;
 }
 
@@ -65,6 +67,7 @@ bool FDreamCityCollisionKitProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("pack P { place B { At = (0, 0, 0); } Collision = None; }"), DreamCity::DckCodes::PackCollision, EDreamCityDiagnosticSeverity::Warning, EDreamCityCollision::Unsaid },
 		{ TEXT("A { Size = (1m, 1m, 1m); Collision = Merged; react { Knock = Tip; } }"), DreamCity::DckCodes::MovingMerged, EDreamCityDiagnosticSeverity::Warning, EDreamCityCollision::Merged },
 		{ TEXT("A { Size = (1m, 1m, 1m); Collision = Merged; carry { } }"), DreamCity::DckCodes::MovingMerged, EDreamCityDiagnosticSeverity::Warning, EDreamCityCollision::Merged },
+		{ TEXT("A { Size = (1m, 1m, 1m); Collision = Apart; react { Knock = Fly; } }"), DreamCity::DckCodes::MovingMerged, EDreamCityDiagnosticSeverity::Warning, EDreamCityCollision::Apart },
 		{ TEXT("A { Size = (1m, 1m, 1m); Collision = Merged; door { } }"), DreamCity::DckCodes::MovingMerged, EDreamCityDiagnosticSeverity::Warning, EDreamCityCollision::Merged },
 		{ TEXT("A { Size = (1m, 1m, 1cm); Decal = true; Collision = Own; }"), DreamCity::DckCodes::DecalCollides, EDreamCityDiagnosticSeverity::Warning, EDreamCityCollision::Own },
 		{ TEXT("A { Size = (1m, 1m, 1m); Collision = Solid; }"), DreamCity::DckCodes::WrongArgument, EDreamCityDiagnosticSeverity::Error, EDreamCityCollision::Unsaid },

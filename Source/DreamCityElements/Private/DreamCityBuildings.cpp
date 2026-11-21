@@ -213,7 +213,8 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 	}
 	if (Collision != EDreamCityCollision::Unsaid)
 	{
-		Key += Collision == EDreamCityCollision::Own ? TEXT("|own") : Collision == EDreamCityCollision::Merged ? TEXT("|merged") : TEXT("|nocollision");
+		Key += Collision == EDreamCityCollision::Own ? TEXT("|own") : Collision == EDreamCityCollision::Merged ? TEXT("|merged")
+			: Collision == EDreamCityCollision::Apart ? TEXT("|apart") : TEXT("|nocollision");
 	}
 	int32* Found = GroupOf.Find(Key);
 	if (!Found)

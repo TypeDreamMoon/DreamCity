@@ -37,9 +37,9 @@ namespace DreamCityCollisionMergeTests
 			return Piece;
 		}
 
-		FDreamCityMergeGroup Of(const FDreamCityMeshShapes& Mesh) const
+		FDreamCityMergeGroup Of(const FDreamCityMeshShapes& Mesh, const bool bApart = false) const
 		{
-			return { &Mesh, Transforms, Pieces, Lots };
+			return { &Mesh, Transforms, Pieces, Lots, bApart };
 		}
 	};
 
@@ -245,6 +245,49 @@ bool FDreamCityCollisionBodiesTest::RunTest(const FString& Parameters)
 		const FVector Size = FTransform(Box.Rotation).TransformVector(FVector(Box.X, Box.Y, Box.Z)).GetAbs();
 		TestTrue(TEXT("two metres by one by one"), Size.Equals(FVector(200.0, 100.0, 100.0), 0.01));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCollisionApartTest, "DreamCity.Collision.Merge.PiecesKeptApartAreNeitherMadeOneNorLeftOut",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCollisionApartTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityCollisionMergeTests;
+	using namespace DreamCity::Collision;
+	const FDreamCityMeshShapes Wall = Panel();
+	FKAggregateGeom Frame;
+	FKBoxElem Box(100.0f, 10.0f, 150.0f);
+	Box.Center = FVector(0.0, 0.0, 75.0);
+	Frame.BoxElems.Add(Box);
+	const FDreamCityMeshShapes Window = ShapesOf(Frame, false, nullptr);
+
+	// Two shop fronts side by side, kept apart: two boxes, each its own piece's alone.
+	FPieces Fronts;
+	Fronts.Add(FTransform(FVector(0.0)));
+	Fronts.Add(FTransform(FVector(400.0, 0.0, 0.0)));
+	const FDreamCityMergeGroup Apart[] = { Fronts.Of(Wall, /*bApart=*/true) };
+	const TArray<FDreamCityLotBody> Two = MergeLots(Apart, FTransform::Identity);
+	if (TestEqual(TEXT("one body"), Two.Num(), 1) && TestEqual(TEXT("of two boxes, not made one"), Two[0].Shapes.BoxElems.Num(), 2))
+	{
+		TestTrue(TEXT("each standing for its piece alone"), Two[0].Table.First == TArray<int32>{ 0, 1, 2 });
+	}
+
+	// A window in a front kept apart is not left out within it, nor a window kept apart within a wall: hidden, neither takes the
+	// other's collision with it.
+	FPieces Front;
+	Front.Add(FTransform(FVector(0.0)));
+	FPieces Inside;
+	Inside.Add(FTransform(FVector(0.0, 0.0, 100.0)));
+	const FDreamCityMergeGroup FrontAndWindow[] = { Front.Of(Wall, /*bApart=*/true), Inside.Of(Window) };
+	TestEqual(TEXT("a window in a front kept apart is kept"), MergeLots(FrontAndWindow, FTransform::Identity)[0].Shapes.BoxElems.Num(), 2);
+	const FDreamCityMergeGroup WallAndPane[] = { Front.Of(Wall), Inside.Of(Window, /*bApart=*/true) };
+	TestEqual(TEXT("a pane kept apart in a wall is kept"), MergeLots(WallAndPane, FTransform::Identity)[0].Shapes.BoxElems.Num(), 2);
+	const FDreamCityMergeGroup Plain[] = { Front.Of(Wall), Inside.Of(Window) };
+	TestEqual(TEXT("as against a window in a wall, left out"), MergeLots(Plain, FTransform::Identity)[0].Shapes.BoxElems.Num(), 1);
+
+	TestTrue(TEXT("a front kept apart is merged all the same"), IsMerged(EDreamCityCollision::Apart) && AsMergeable(EDreamCityCollision::Apart, EDreamCityMergeable::Yes) == EDreamCityCollision::Apart);
+	TestTrue(TEXT("and keeps its own where its mesh cannot be merged"), AsMergeable(EDreamCityCollision::Apart, EDreamCityMergeable::Hollow) == EDreamCityCollision::Own);
 	return true;
 }
 

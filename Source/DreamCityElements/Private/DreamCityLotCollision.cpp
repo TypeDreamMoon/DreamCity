@@ -234,7 +234,7 @@ namespace DreamCity::Collision
 	EDreamCityCollision FinalModeOf(const FDreamCityInstanceGroup& Group, const bool bMoves, const UStaticMesh* Mesh, FMeshShapesCache& Cache)
 	{
 		const EDreamCityCollision Mode = ModeOf(Group, bMoves);
-		if (Mode != EDreamCityCollision::Merged)
+		if (!IsMerged(Mode))
 		{
 			return Mode;
 		}
@@ -243,7 +243,7 @@ namespace DreamCity::Collision
 
 	void ApplyMode(UPrimitiveComponent& Component, const EDreamCityCollision Mode)
 	{
-		if (Mode == EDreamCityCollision::Merged || Mode == EDreamCityCollision::None)
+		if (IsMerged(Mode) || Mode == EDreamCityCollision::None)
 		{
 			Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		}
@@ -257,11 +257,11 @@ namespace DreamCity::Collision
 		{
 			const FDreamCityInstanceGroup* Group = Groups[Index];
 			const UStaticMesh* Mesh = Meshes.IsValidIndex(Index) ? Meshes[Index] : nullptr;
-			if (!Group || !Mesh || !Modes.IsValidIndex(Index) || Modes[Index] != EDreamCityCollision::Merged)
+			if (!Group || !Mesh || !Modes.IsValidIndex(Index) || !IsMerged(Modes[Index]))
 			{
 				continue;
 			}
-			Merged.Add({ &Cache.Of(*Mesh, Group->Materials), Group->Transforms, Group->Instances, Group->Lots });
+			Merged.Add({ &Cache.Of(*Mesh, Group->Materials), Group->Transforms, Group->Instances, Group->Lots, Modes[Index] == EDreamCityCollision::Apart });
 		}
 		return Merged.IsEmpty() ? TArray<FDreamCityLotBody>() : MergeLots(Merged, CellToWorld.Inverse());
 	}

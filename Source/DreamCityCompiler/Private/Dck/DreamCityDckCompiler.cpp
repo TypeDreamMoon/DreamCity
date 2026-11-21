@@ -1196,7 +1196,7 @@ namespace DreamCity::Dck
 					Warning(Codes::DecalCollides, Said->ValuePos, FString::Printf(TEXT("slot %s is a decal, and nothing collides with a decal"), *Slot.Name.ToString()));
 				}
 				const FDreamCityKitInteraction& Use = Slot.Interaction;
-				if (Slot.Collision == EDreamCityCollision::Merged && (Use.React.bSaid || Use.Carry.bSaid || Use.Door.bSaid))
+				if ((Slot.Collision == EDreamCityCollision::Merged || Slot.Collision == EDreamCityCollision::Apart) && (Use.React.bSaid || Use.Carry.bSaid || Use.Door.bSaid))
 				{
 					Warning(Codes::MovingMerged, Said->ValuePos, FString::Printf(TEXT("slot %s moves -- it reacts, is carried or is a door -- so it keeps a body of its own and is not merged"),
 						*Slot.Name.ToString()));
@@ -1292,8 +1292,8 @@ namespace DreamCity::Dck
 					else if (Name == TEXT("Collision"))
 					{
 						// In the order EDreamCityCollision has them, after Unsaid.
-						const int32 Collision = ReadChoice(Statement, { TEXT("Own"), TEXT("Merged"), TEXT("None") },
-							TEXT("Collision, how the piece collides: a body of its own, merged into its lot's or none,"));
+						const int32 Collision = ReadChoice(Statement, { TEXT("Own"), TEXT("Merged"), TEXT("None"), TEXT("Apart") },
+							TEXT("Collision, how the piece collides: a body of its own, merged into its lot's, none, or merged and kept apart,"));
 						Slot.Collision = Collision == INDEX_NONE ? EDreamCityCollision::Unsaid : static_cast<EDreamCityCollision>(Collision + 1);
 					}
 					else if (Name == TEXT("Tags"))

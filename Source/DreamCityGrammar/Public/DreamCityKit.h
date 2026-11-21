@@ -28,6 +28,9 @@ enum class EDreamCityCollision : uint8
 	Merged,
 	/** Nothing collides with it: what nobody stands on or bumps into. */
 	None,
+	/** Merged as Merged is, but its shapes never made one with another piece's nor left out within one: what is hidden or
+	 *  changed alone -- a shop's front a room opens -- has its collision go with it, in its lot's body still. */
+	Apart,
 };
 
 /**

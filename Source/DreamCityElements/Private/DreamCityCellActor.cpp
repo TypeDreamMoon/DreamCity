@@ -4,6 +4,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DreamCityCollision.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawnCells.h"
 #include "DreamCityLog.h"
@@ -38,7 +39,7 @@ uint64 ADreamCityCellActor::MergedFingerprint() const
 	{
 		for (const FDreamCityCellPieces& Each : *Groups)
 		{
-			if (Each.Collision != EDreamCityCollision::Merged || !Each.Component)
+			if (!DreamCity::Collision::IsMerged(Each.Collision) || !Each.Component)
 			{
 				continue;
 			}

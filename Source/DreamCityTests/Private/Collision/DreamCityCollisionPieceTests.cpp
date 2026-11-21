@@ -88,6 +88,24 @@ bool FDreamCityCollisionPieceTest::RunTest(const FString& Parameters)
 	World.Tick(0.02f);
 	TestTrue(TEXT("the wall there still"), Across(World.Get(), FVector(0.0, 0.0, 100.0)).bBlockingHit);
 	TestFalse(TEXT("a piece of no lot's body is not found"), DreamCity::Drawn::SetPieceCollision(*City, FDreamCityId(EDreamCityIdKind::Instance, 99), false));
+
+	// The same two panels kept apart (Collision = Apart), shop fronts a room opens, a lot further on: a box each, one put off alone,
+	// its neighbour there still.
+	TArray<FTransform> FrontsAt = { FTransform(FVector(0.0, 3000.0, 0.0)), FTransform(FVector(400.0, 3000.0, 0.0)) };
+	TArray<FDreamCityId> FrontPieces = { FDreamCityId(EDreamCityIdKind::Instance, 11), FDreamCityId(EDreamCityIdKind::Instance, 12) };
+	const FDreamCityId Other(EDreamCityIdKind::Lot, 2);
+	TArray<FDreamCityId> FrontLots = { Other, Other };
+	const FDreamCityMergeGroup Fronts[] = { { &Walls, FrontsAt, FrontPieces, FrontLots, /*bApart=*/true } };
+	TArray<TObjectPtr<UDreamCityLotCollisionComponent>> Kept;
+	DreamCity::Collision::SetLotCollision(*Cell, Root, Kept, DreamCity::Collision::MergeLots(Fronts, FTransform::Identity), City->GetOutermost()->GetFName());
+	World.Tick(0.02f);
+	TestTrue(TEXT("a front kept apart put off alone"), DreamCity::Drawn::SetPieceCollision(*City, FrontPieces[0], false));
+	World.Tick(0.02f);
+	TestFalse(TEXT("nothing there to hit where it stood"), Across(World.Get(), FVector(0.0, 3000.0, 100.0)).bBlockingHit);
+	TestTrue(TEXT("its neighbour there still"), Across(World.Get(), FVector(400.0, 3000.0, 100.0)).bBlockingHit);
+	TestTrue(TEXT("put back"), DreamCity::Drawn::SetPieceCollision(*City, FrontPieces[0], true));
+	World.Tick(0.02f);
+	TestTrue(TEXT("there again"), Across(World.Get(), FVector(0.0, 3000.0, 100.0)).bBlockingHit);
 	return true;
 }
 

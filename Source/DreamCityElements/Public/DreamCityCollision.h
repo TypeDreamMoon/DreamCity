@@ -83,6 +83,8 @@ struct FDreamCityMergeGroup
 	TConstArrayView<FTransform> Transforms;
 	TConstArrayView<FDreamCityId> Pieces;
 	TConstArrayView<FDreamCityId> Lots;
+	/** Its pieces' shapes kept apart (EDreamCityCollision::Apart): never made one with another's, nor left out within one. */
+	bool bApart = false;
 };
 
 namespace DreamCity::Collision
@@ -112,6 +114,12 @@ namespace DreamCity::Collision
 	 * road's, the sub-edge it keeps as its lot. Never Unsaid.
 	 */
 	DREAMCITYELEMENTS_API EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, bool bMoves);
+
+	/** Whether pieces of Mode go into their lot's bodies: merged, or merged apart. */
+	inline bool IsMerged(const EDreamCityCollision Mode)
+	{
+		return Mode == EDreamCityCollision::Merged || Mode == EDreamCityCollision::Apart;
+	}
 
 	/** Mode as it can be for a mesh of Mergeable: a piece to be merged whose mesh cannot be keeps a body of its own, or, with
 	 *  nothing to collide with, collides with nothing. */

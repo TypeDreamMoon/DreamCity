@@ -99,6 +99,7 @@ namespace DreamCityCollisionPrivate
 		int32 Lot = INDEX_NONE;
 		int32 Material = INDEX_NONE;
 		bool bGone = false;
+		bool bApart = false;
 		TArray<FPart> Parts;
 
 		FVector Center() const
@@ -327,14 +328,14 @@ namespace DreamCity::Collision
 
 	EDreamCityCollision AsMergeable(const EDreamCityCollision Mode, const EDreamCityMergeable Mergeable)
 	{
-		if (Mode != EDreamCityCollision::Merged)
+		if (!IsMerged(Mode))
 		{
 			return Mode;
 		}
 		switch (Mergeable)
 		{
 		case EDreamCityMergeable::Yes:
-			return EDreamCityCollision::Merged;
+			return Mode;
 		case EDreamCityMergeable::Nothing:
 			return EDreamCityCollision::None;
 		default:
@@ -420,10 +421,12 @@ namespace DreamCity::Collision
 				const FTransform Piecewise = Group.Transforms[Index] * ToLocal;
 				const FVector Scale = Piecewise.GetScale3D();
 				const double ScaleBy = Scale.GetAbs().GetMax();
-				const auto Add = [&Shapes, LotOf, Material](FShape&& Shape)
+				const bool bApart = Group.bApart;
+				const auto Add = [&Shapes, LotOf, Material, bApart](FShape&& Shape)
 				{
 					Shape.Lot = LotOf;
 					Shape.Material = Material;
+					Shape.bApart = bApart;
 					Shapes.Add(MoveTemp(Shape));
 				};
 				for (const FKSphereElem& Sphere : Geometry.SphereElems)
@@ -494,10 +497,12 @@ namespace DreamCity::Collision
 		for (const TPair<int32, int32>& Key : SetOrder)
 		{
 			const TArray<int32>& Set = Sets[Key];
+			// A piece kept apart is neither made one with another nor left out within one, nor does it leave another out: hidden,
+			// it takes nothing of the others with it.
 			TArray<int32> Boxes;
 			for (const int32 Index : Set)
 			{
-				if (Shapes[Index].Kind == EKind::Box)
+				if (Shapes[Index].Kind == EKind::Box && !Shapes[Index].bApart)
 				{
 					Boxes.Add(Index);
 				}

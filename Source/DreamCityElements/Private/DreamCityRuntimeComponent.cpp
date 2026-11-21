@@ -704,10 +704,10 @@ void UDreamCityRuntimeComponent::TellDrawn()
 		{
 			for (const FDreamCityCellPieces& Pieces : *Groups)
 			{
-				const UStaticMesh* Mesh = Pieces.Collision == EDreamCityCollision::Merged ? MeshFor(Pieces.Mesh) : nullptr;
+				const UStaticMesh* Mesh = DreamCity::Collision::IsMerged(Pieces.Collision) ? MeshFor(Pieces.Mesh) : nullptr;
 				if (Mesh)
 				{
-					Merging.Add({ &CollisionShapes.Of(*Mesh, Pieces.Materials), Pieces.Baked, Pieces.Instances, Pieces.Lots });
+					Merging.Add({ &CollisionShapes.Of(*Mesh, Pieces.Materials), Pieces.Baked, Pieces.Instances, Pieces.Lots, Pieces.Collision == EDreamCityCollision::Apart });
 				}
 			}
 		}

@@ -39,7 +39,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Scalable` | `true` lets the piece stretch or shrink to fill what a fit leaves over: a grammar symbol sized from the slot is Scalable by default (below) |
 | `Tileable`, `Mirrorable` | `true` says the piece tiles a surface, or may be placed mirrored: kept on the slot for tools, which the grammar does not read |
 | `Decal` | `true` says the piece is a decal on the ground -- a flat piece in a decal material, oil or a puddle: nothing collides with it and it casts no shadow, and it is tagged `decal` too (below) |
-| `Collision` | `Own`, `Merged` or `None`: how the piece collides -- a body of its own, its mesh's simple shapes merged into its lot's body, or nothing; unsaid, as where it stands says (How a piece collides, below) |
+| `Collision` | `Own`, `Merged`, `Apart` or `None`: how the piece collides -- a body of its own, its mesh's simple shapes merged into its lot's body, merged but kept apart from its neighbours', or nothing; unsaid, as where it stands says (How a piece collides, below) |
 | `Tags` | a word or a list of them, `Tags = ("window", "glass")`, kept on the slot for tools; what a piece of the slot is when the city settles its dressing, with what its rule's `Tags` add (`Grammar.md`, Settling); `tree` says it is a tree, its leaves falling from it in their season: the bake marks where every piece of the slot's meshes stands -- a point tagged `tree` at its root, its crown's width and height its `Size` -- of the kind another of its tags names, `Deciduous`, `Gold`, `Evergreen` or `Grass` (`Environment.md`, The season it is drawn in), `Deciduous` if none does (`DreamCity.Streets.Trees.TheBakeMarksWhereEachTreeStands`) |
 
 `Size = auto` and `Pivot = auto` read the mesh's bounds turned into the scope's axes, so a mesh modelled lying down
@@ -283,14 +283,17 @@ stand alone keeps a body of its own (`Runtime.md`, A lot's collision). A slot sa
 
 ```text
 Wall    { Mesh = "/Game/Kit/SM_Wall";    Collision = Merged; }
-Glass   { Mesh = "/Game/Kit/SM_Glass";   Collision = Own; }
+Front   { Mesh = "/Game/Kit/SM_Front";   Collision = Apart; }
+Statue  { Mesh = "/Game/Kit/SM_Statue";  Collision = Own; }
 AirCon  { Mesh = "/Game/Kit/SM_AirCon";  Collision = None; }
 ```
 
-- `Own`: a body of its own, as every piece once had. For what is hidden or changed alone -- a shop's front glass a room
-  changes as it opens -- and what must collide just as its mesh does.
+- `Own`: a body of its own, as every piece once had. For what must collide just as its mesh does, in triangles.
 - `Merged`: its mesh's simple shapes -- boxes, spheres, capsules, a convex shape as its box -- moved into its lot's body, or
-  its stretch of road's.
+  its stretch of road's, where they may be made one with its neighbours' -- a wall's panels one box.
+- `Apart`: merged as `Merged` is, but its shapes are never made one with another piece's, nor left out within one, nor leave
+  another's out: for what is hidden or changed alone -- a shop's front a room opens to the street -- whose collision then goes
+  with it, in its lot's body still.
 - `None`: nothing collides with it -- what nobody stands on or bumps into, an air conditioner high on a wall, a vent.
 
 A slot that says nothing (`EDreamCityCollision::Unsaid`, `FDreamCityKitSlot::Collision`) collides as where it stands says
@@ -308,10 +311,11 @@ as its triangles do, with no simple shapes (`DCK8006`), and one whose convex sha
 (`DCK8007`) -- a wall with a door open through it, say, whose box would shut the door. A mesh with no simple shapes that does
 not collide as its triangles do either gives nothing to merge, and collides with nothing.
 
-`Collision` is a slot's alone, not a season's (`DCK2008`), and one of the three words, anything else being a wrong kind of
+`Collision` is a slot's alone, not a season's (`DCK2008`), and one of the four words, anything else being a wrong kind of
 value (`DCK2006`). A pack collides as its pieces do, each as its own slot says, so a pack's `Collision` is left unread
-(`DCK2350`); a piece that moves said to be `Merged` keeps a body of its own (`DCK2351`); and a decal said to collide collides
-with nothing still (`DCK2352`). The three are warnings.
+(`DCK2350`); a piece that moves said to be `Merged` or `Apart` keeps a body of its own (`DCK2351`); and a decal said to collide
+collides with nothing still (`DCK2352`). The three are warnings. The library's shop fronts -- the tower's ground-floor bay, the
+medieval shop, the Kyoto shoji -- are `Apart`.
 
 ## How a piece is used
 
