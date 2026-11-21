@@ -37,6 +37,7 @@ The plugin's own behaviours are written so, in its `DTree/` folder, built into i
 | `Behaviours/Examples/ST_CarefulPedestrian` | someone asked at every crossing, stepping onto a road only with `Spare` seconds to spare |
 | `Behaviours/Examples/ST_CatchingUpTrain` | a train asked at every station, passing it by while it is more than `Late` seconds behind its timetable |
 | `Behaviours/Examples/ST_Commuter` | someone with a day: in the morning by whatever line stops nearest them (`Board`), in the evening home through their door, between now and then a seat of their own for `Sit` seconds (`Use`), slower by the shops (`LotUse`) |
+| `Behaviours/Examples/ST_BenchSitter` | someone who likes a sit: early in the day on a seat under a shelter (`Use` with `Tags`), by day on any seat but a bench someone lies on (`Spot Kind`), reading what they hold (`Held Spot`); written as text alone, a round trip of the corpus with no asset built of it |
 | `Behaviours/Examples/ST_Driver` | a driver whose temper its parameters set -- `Speed`, `Headway`, `Politeness`, `Patience` before it sounds its horn near the players -- slower and further back by the shops: a hurried one on one type, a careful one on another |
 
 Each of them is also a round trip, kept in the plugin's `Tests/Corpus/`: built and decompiled, it is the text kept for it there
@@ -181,7 +182,9 @@ A person's:
 | Stagger, Fall, Limp, Get Up | task | a step of how they react to a hit, for `Duration` (their own, at 0), pushed by `Push` or by what last hit them. Near the players |
 | Play Animation | task | they stand and play `Animation`, looping or not, for `Duration`. Near the players |
 | Go To | rule and task | they go to one of the nearest few places for `Goal` -- a lot's use or a place's tag -- or the way into the lot whose story is `Story`, by the shortest way, and stand there; `bEnter`, they go in and are gone. Done as they come; `Place` the place chosen |
-| Use | rule and task | they take a place for themselves -- of those for `Goal`, a seat, a stop, a lot's use, the nearest within `MaxDistance` nobody else holds by Use -- go to it and stand there; it is theirs until the state is left or they go. `bThere` once they have come; it fails where none is free |
+| Use | rule and task | they take a place for themselves -- of those for `Goal` with every one of `Tags`, a seat, a stop, a lot's use, the nearest within `MaxDistance` they may have -- go to it and are there; one that is a point someone uses is held for them in the world's interaction until the state is left or they go, nobody else's, and they sit, lean or lie on it (`Crowd.md`, At a point someone uses); any other place is everyone's. `bThere` once they have come; it fails where none is free, and where they are put off one |
+| Spot Kind | condition | they hold a point someone uses of `Kind` -- any where none -- on their way to it, or, `bThere`, at it |
+| Held Spot | evaluator | `bHolds`, `Kind`, `Location`, `bInUse`, `bThere`, `Tags` of the point they hold |
 | Board | rule and task | they go by `Line` -- a rail line's or a bus or tram line's name; none for whatever stops nearest them -- from the nearest way up to one of its stations or the nearest of its stops, to `To`, a station or stop of it by name, or one drawn for them: they walk there, and as they come are handed to the trains or to what stands at the stop, leaving the crowd; at the other end they are back, going on. It fails where no such line has a station or stop they can walk to |
 | Answer Way, Answer Cross, Answer Hit, Answer Dodge | answer | |
 | Walkway | evaluator | `Edge`, `Kind`, `Place`, `ToEnd` |

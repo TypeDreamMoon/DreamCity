@@ -2,6 +2,7 @@
 
 #include "DreamCityInteractionSubsystem.h"
 
+#include "DreamCityAgentsStats.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
 #include "DreamCityActor.h"
@@ -67,7 +68,9 @@ TStatId UDreamCityInteractionSubsystem::GetStatId() const
 
 void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityInteraction);
 	Super::Tick(DeltaTime);
+	INC_DWORD_STAT_BY(STAT_DreamCitySpotsHeld, Occupancy.Num());
 	// Cities gone, and what was held of them; reservations run out.
 	TArray<int32> Gone;
 	for (const TPair<int32, FCitySource>& Each : Cities)
@@ -214,6 +217,7 @@ bool UDreamCityInteractionSubsystem::CanUse(const FDreamCitySpotUser& User, cons
 
 void UDreamCityInteractionSubsystem::FindSpots(const FDreamCitySpotSearch& Search, TArray<FDreamCityFoundSpot>& Out)
 {
+	DREAMCITY_SCOPE(STAT_DreamCityInteractionFind);
 	check(IsInGameThread());
 	TArray<FDreamCityFoundSpot> Found;
 	FDreamCitySpotQuery Query = Search.Query;

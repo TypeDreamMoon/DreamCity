@@ -113,7 +113,8 @@ again round the players, as at the start; one taken before what it gave back is 
 ## What they cost
 
 `stat DreamCity` shows what a world's traffic, crowd and trains cost a frame -- their steps, their actors near the players, their
-drawing, their behaviours and trips -- and how many vehicles, people, passengers and behaviours there are; under Unreal Insights
+drawing, their behaviours and trips, and the world's interaction holding and finding the points someone uses -- and how many
+vehicles, people, passengers, behaviours and points held there are; under Unreal Insights
 each is a CPU scope of the same name (`DreamCityAgentsStats.h`). Recording, the Visual Logger draws the way each near the players
 goes (`LogDreamCityAgents`). A traffic works out every vehicle's speed on every core, each from where everything was at the
 step's start, the same on any number of them; a crowd every person's speed and side so too, then what they are let do at the

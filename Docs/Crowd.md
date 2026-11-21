@@ -178,14 +178,17 @@ game's own characters.
 
 Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is
 hidden and kept for the next. A person is drawn between where they were a step ago and where they are. Each instance
-has two custom data floats -- how far its person has walked, cm, and how fast they walk, cm/s -- for a material that
-animates the mesh in step with them.
+has three custom data floats -- how far its person has walked, cm; how fast they walk, cm/s, 0 sitting, leaning or lying;
+and how they are: 0 walking or standing, 1 sitting, 2 leaning, 3 lying, 4 to 6 and 8 on kept for other ways of being --
+for a material that animates the mesh in step with them. Someone sitting, leaning or lying is drawn at their point, its
+reference the instance's origin; a material that says it has fewer pose frames than that (its scalar `Poses`) has the mesh
+made to look so: a little lower sat, stood before what it leans on, laid flat lying.
 
 **A walk baked for far off.** A type's `Body` walking by its `WalkAnimation` is made such a mesh and material by baking
 it (`DreamCity::Crowd::BakeWalk`, `DreamCityWalkBake.h`), in the editor or by
 
     -run=DreamCityBakeWalk -Body=/Game/.../SKM_Body -Walk=/Game/.../Walk [-Idle=/Game/.../Idle] -Out=/Game/Crowd/Walks
-        [-Name=] [-Frames=24] [-LOD=] [-Speed=150] [-Facing=-90]
+        [-Sit=/Game/.../Sit] [-Lean=/Game/.../Lean] [-Lie=/Game/.../Lie] [-Name=] [-Frames=24] [-LOD=] [-Speed=150] [-Facing=-90]
 
 which writes, under `Out`, `SM_<Name>` -- the body as it was made, of its fewest vertices unless `LOD` says, turned to
 face +X, each vertex numbered in its second texture coordinates -- `T_<Name>`, each vertex's offset from there at each of
@@ -194,7 +197,37 @@ however the walk moves it on; and `MI_<Name>`, an instance of `/DreamCity/Materi
 between two frames, by how far its person has walked over the walk's stride, and as standing below a shuffle. The stride is
 how far the walk's root moves over it, where it does; else its length at `Speed`, a Dream City Person's
 `WalkAnimationSpeed`. `SM_<Name>` is the type's `Mesh`. Far off it is drawn in one colour, the instance's `Colour`, with the
-normals it was made with; a game wanting more makes its own material read the walk's texture the same way.
+normals it was made with; a game wanting more makes its own material read the walk's texture the same way. `Sit`, `Lean`
+and `Lie` -- each the first frame of its animation, its root at the point's reference, as a type's `Poses` are -- are a
+frame each after standing, as far as the last given, one not given standing's; the master draws one as the instance's third
+float says, and `Poses` says how many there are. Its parameters' names -- `Offsets`, `Width`, `Height`, `Rows`, `Frames`,
+`Stride`, `Poses` -- are what another tool's far materials share (DreamVEd's): not to be changed without telling it.
+
+## At a point someone uses
+
+A trip of the crowd's own whose goal is a point someone uses -- a seat, a rail leant on -- and `Person.Use` hold it in the
+world's interaction (`Interaction.md`): reserved as they set out, renewed on their way, in use as they come, let go as they
+leave or are gone; someone of the cast as the cast they are. Put off it on their way -- a player before them, its piece
+knocked over -- a trip of the crowd's goes elsewhere and `Person.Use` fails. A place that is no such point -- a stop, a
+park, a door -- is everyone's: two may go to one.
+
+Come to the point they hold, someone leaves the walkway where they stand for its way in nearest them, on the ground --
+half its room and a step out, the way it is come to from -- settles onto it in a second and is there as its kind is:
+sitting, leaning, lying, standing at a point to stand at or use. At it they are moved by none of the walkway's and are in
+nobody's way, and they are stood still -- for `StuckTime` taking them away unseen -- only from when they are there. The point
+no longer theirs, they get up and walk back to where they left the walkway; run off it from a car, or knocked off it, they
+are at it no more.
+
+Someone come to wait at a stop sits on the nearest seat under a shelter they may have within 8 m (`sheltered`), else stands
+at the nearest point to stand at, else stands where they wait as ever; as one comes with room they get up, walk back and get
+on.
+
+Near the players a person at a point is put as their type's `Poses` say -- for each kind of point, a `Loop` of how they are
+there, its root at the point's reference and facing +X, and where given `Enter`, sitting down, and `Leave`, getting up; the
+crowd's own `Poses` for a type with none -- played over what they play standing (`IDreamCityCrowdPerson::SetCrowdPose`), their
+feet at the point. With none for a kind they stand by it, where they would step onto it, holding it all the same, said once
+(`DCI1007`). Someone sat far off becomes an actor sat, and back: what they hold is theirs throughout. A population's `Poses`,
+its people's, are read by their names as its other properties are: a kind, a loop, sitting down and getting up.
 
 ## Not yet
 

@@ -335,7 +335,8 @@ Times are written in `s` or `min`, masses in `kg`, speeds in `m/s` or `km/h` (`S
 so `4m/lot.width` still divides.
 
 The bake keeps every piece of such a slot where it is drawn (`Runtime.md`, What the asset keeps), and what a grammar marks for
-someone to use with it (`Grammar.md`, Points).
+someone to use with it (`Grammar.md`, Points). Who holds which of the points as the game runs -- the players, the city's
+people, a game's characters -- is the world's interaction's (`Interaction.md`).
 
 ## The kit editor
 
