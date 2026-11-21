@@ -664,6 +664,7 @@ as the symbol of its kind, and a kind it has no symbol for is left bare.
 | `Courtyard` | land the lots of a block shut in, or a court a building closes round |
 | `Spare` | a block's land along a street no lot took, or a lot nothing is built on |
 | `Door`, `Drive` | the ground a door's or a garage's way out takes, from the building to its street or a landing before it |
+| `GapYard` | a gap between lots too small or too narrow for a lot or a yard, the buildings' blind walls either side, X along its longest edge |
 
 ```text
 // The yards of a street of houses: grass before them, a hedge along the street, a fence along each lot's line where

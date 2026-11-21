@@ -99,7 +99,7 @@ namespace DreamCity::Dcg
 				{
 					if (!DreamCity::YardStarts::All().ContainsByPredicate([this](const FName& Kind) { return FindSymbol(Kind.ToString()) != INDEX_NONE; }))
 					{
-						Error(Codes::NoStartSymbol, GrammarAst.Pos, FString::Printf(TEXT("yard grammar %s has a rule for no kind of ground: it starts each as FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door or Drive"),
+						Error(Codes::NoStartSymbol, GrammarAst.Pos, FString::Printf(TEXT("yard grammar %s has a rule for no kind of ground: it starts each as FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door, Drive or GapYard"),
 							*GrammarAst.Name));
 					}
 					return;

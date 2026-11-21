@@ -286,10 +286,13 @@ namespace DreamCity::YardStarts
 	inline const FName Spare = TEXT("Spare");
 	inline const FName Door = TEXT("Door");
 	inline const FName Drive = TEXT("Drive");
+	/** A gap between lots': GapYard, not Gap, a name the library's yards give a part of a side yard, so that no piece of one is
+	 *  named anew. */
+	inline const FName Gap = TEXT("GapYard");
 
 	inline TConstArrayView<FName> All()
 	{
-		static const FName Names[] = { FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door, Drive };
+		static const FName Names[] = { FrontYard, SideYard, BackYard, CornerYard, Courtyard, Spare, Door, Drive, Gap };
 		return Names;
 	}
 }

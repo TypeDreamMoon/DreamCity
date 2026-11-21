@@ -518,6 +518,8 @@ namespace DreamCity::Yards
 			return YardStarts::Door;
 		case EDreamCityYardKind::Drive:
 			return YardStarts::Drive;
+		case EDreamCityYardKind::Gap:
+			return YardStarts::Gap;
 		}
 		return NAME_None;
 	}
@@ -666,11 +668,13 @@ namespace DreamCity::Yards
 			}
 		});
 
-		// The land of each block laid no lot holds, less any lot -- one reshaped by hand may reach into it.
+		// The land of each block laid no lot holds, less any lot -- one reshaped by hand may reach into it; each piece a gap where
+		// most of it lies on a gap between lots.
 		struct FOpen
 		{
 			FDreamCityId Block;
 			TArray<FVector2D> Ring;
+			bool bGap = false;
 		};
 		TArray<FDreamCityId> OpenBlocks;
 		Blocks.GetKeys(OpenBlocks);
@@ -685,9 +689,14 @@ namespace DreamCity::Yards
 				return;
 			}
 			TArray<FPolygon> Land;
+			TArray<FPolygon> Gaps;
 			for (const FDreamCityOpenLand* Open : Block->Open)
 			{
 				Land.Add(DreamCityGeometry::RingPolygon(Open->Ring));
+				if (Open->Why == EDreamCityOpenLandWhy::Gap)
+				{
+					Gaps.Add(Land.Last());
+				}
 			}
 			TArray<FPolygon> Taken;
 			for (const int32 Lot : Block->Lots)
@@ -696,7 +705,13 @@ namespace DreamCity::Yards
 			}
 			for (TArray<FVector2D>& Ring : DreamCityYardsPrivate::Grounds(Taken.IsEmpty() ? Land : DreamCityGeometry::Difference(Land, Taken)))
 			{
-				OpenOf[At].Add({ OpenBlocks[At], MoveTemp(Ring) });
+				bool bGap = false;
+				if (!Gaps.IsEmpty())
+				{
+					const TArray<FPolygon> Piece = { DreamCityGeometry::RingPolygon(Ring) };
+					bGap = DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection(Piece, Gaps)) * 2.0 >= DreamCityGeometry::PolygonsArea(Piece);
+				}
+				OpenOf[At].Add({ OpenBlocks[At], MoveTemp(Ring), bGap });
 			}
 		});
 
@@ -891,14 +906,20 @@ namespace DreamCity::Yards
 					}
 				}
 			}
-			TArray<TArray<FVector2D>> Rings;
+			// Each piece, and whether it is a gap's.
+			TArray<TPair<TArray<FVector2D>, bool>> Rings;
 			for (const FOpen& Open : OpenOf[At])
 			{
-				Rings.Append(Taken.IsEmpty() ? TArray<TArray<FVector2D>>{ Open.Ring } : DreamCityYardsPrivate::Grounds(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Open.Ring) }, Taken)));
+				for (TArray<FVector2D>& Ring : Taken.IsEmpty() ? TArray<TArray<FVector2D>>{ Open.Ring } : DreamCityYardsPrivate::Grounds(DreamCityGeometry::Difference({ DreamCityGeometry::RingPolygon(Open.Ring) }, Taken)))
+				{
+					Rings.Add({ MoveTemp(Ring), Open.bGap });
+				}
 			}
 			constexpr double Quantum = 100.0;
-			Rings.Sort([](const TArray<FVector2D>& A, const TArray<FVector2D>& B)
+			Rings.Sort([](const TPair<TArray<FVector2D>, bool>& PA, const TPair<TArray<FVector2D>, bool>& PB)
 			{
+				const TArray<FVector2D>& A = PA.Key;
+				const TArray<FVector2D>& B = PB.Key;
 				const FVector2D CA = DreamCityGeometry::Centroid(A);
 				const FVector2D CB = DreamCityGeometry::Centroid(B);
 				const int64 AX = FMath::RoundToInt64(CA.X / Quantum);
@@ -935,8 +956,9 @@ namespace DreamCity::Yards
 				Yard.Id = Made.Id;
 				Yard.Block = OpenBlocks[At];
 				Yard.Grammar = Blocks.FindRef(OpenBlocks[At]);
-				Yard.Kind = EDreamCityYardKind::Courtyard;
-				Yard.Polygon = MoveTemp(Rings[Piece]);
+				// A gap's piece is one; the rest are courtyards or spare land once it is known whether they face a street.
+				Yard.Kind = Rings[Piece].Value ? EDreamCityYardKind::Gap : EDreamCityYardKind::Courtyard;
+				Yard.Polygon = MoveTemp(Rings[Piece].Key);
 				Yard.BaseZ = BaseZ;
 			}
 		});
@@ -980,7 +1002,10 @@ namespace DreamCity::Yards
 		}
 		const auto IsWay = [](const FDreamCityYard& Yard) { return Yard.Kind == EDreamCityYardKind::Door || Yard.Kind == EDreamCityYardKind::Drive; };
 		const auto WayTag = [](const FDreamCityYard& Yard) { return Yard.Kind == EDreamCityYardKind::Drive ? Tags::Drive : Tags::Path; };
-		const auto OpenTag = [](const FDreamCityYard& Yard) { return Yard.Kind == EDreamCityYardKind::Spare ? Tags::Spare : Tags::Courtyard; };
+		const auto OpenTag = [](const FDreamCityYard& Yard)
+		{
+			return Yard.Kind == EDreamCityYardKind::Spare ? Tags::Spare : Yard.Kind == EDreamCityYardKind::Gap ? Tags::Gap : Tags::Courtyard;
+		};
 
 		// Open land's kind waits on its edges: whether any faces a street. So it is labelled first, then the rest, which read it.
 		// Each is labelled against the others as they were cut, its parted ring kept apart until every one is labelled.
@@ -1225,6 +1250,10 @@ namespace DreamCity::Yards
 		ParallelFor(OpenFirst.Num(), [&](const int32 At) { Label(OpenFirst[At]); });
 		for (const int32 Index : OpenFirst)
 		{
+			if (Yards[Index].Kind == EDreamCityYardKind::Gap)
+			{
+				continue;
+			}
 			const bool bStreet = Labels[Index].ContainsByPredicate([](const FLabel& Each) { return Each.Category == EDreamCityEdgeCategory::Front; });
 			Yards[Index].Kind = bStreet ? EDreamCityYardKind::Spare : EDreamCityYardKind::Courtyard;
 		}
@@ -1277,7 +1306,7 @@ namespace DreamCity::Yards
 			{
 				Start = LongestRun([](const FLabel& Each) { return Each.Category == EDreamCityEdgeCategory::Back; });
 			}
-			else if (Yard.Kind != EDreamCityYardKind::Courtyard)
+			else if (Yard.Kind != EDreamCityYardKind::Courtyard && Yard.Kind != EDreamCityYardKind::Gap)
 			{
 				Start = LongestRun([](const FLabel& Each) { return Each.Category == EDreamCityEdgeCategory::Front; });
 				if (Start == INDEX_NONE)

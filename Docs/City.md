@@ -941,7 +941,11 @@ and one built on without a mass on its ground is its grammar's, all of it.
 The land of a block no lot holds (`FDreamCityLayout::OpenLand`) -- what `Inner = Courtyard` leaves, a scrap no lot took --
 is laid out too, where the block says a `Yard` -- a zone's over its centroid, else its district's (`FDreamCityOpenLand::Yard`)
 -- less the landings on it: a **courtyard** where it
-faces no street, shut in by the lots round it, **spare** land where it does.
+faces no street, shut in by the lots round it, **spare** land where it does, and a **gap** where it is a gap between lots
+too small or too narrow for either (`EDreamCityOpenLandWhy::Gap`; Layout.md, Lots), the buildings either side building
+their blind walls along it -- a piece of it most of which lies on one. A yard grammar dresses a gap from `GapYard`, and one
+with no `GapYard` leaves it bare; the library's lays gravel in it, and in one 80 cm across and 4 m long an air conditioner
+every few metres along one wall (`DreamCity.Library.Medieval.AGapBetweenLotsIsDressedAsAGap`).
 
 Every yard, way and piece of open land knows what lies across each of its edges, its edge parted where that changes, as a
 lot's edges do (`FDreamCityYard::Edges`): its category, what is across (`Neighbor`) and tags (`DreamCity::YardEdgeTags`).
@@ -954,7 +958,7 @@ lot's edges do (`FDreamCityYard::Edges`): its category, what is across (`Neighbo
 | a lot beside it: its building, a yard of it, a way of it | `Side` | `lot` and `building`, `yard`, `path` or `drive` | the lot |
 | another yard of the same lot | `Side` | `seam` | that yard |
 | a way of the same lot | `Side` | `path`, or `drive` | the way |
-| the block's courtyard or spare land | `Side` | `courtyard` or `spare` | it |
+| the block's courtyard, spare land or gap | `Side` | `courtyard`, `spare` or `gap` | it |
 | the city's edge, a town wall | `Side` | `boundary`, `wall` | none |
 
 On a line two lots share, one side builds what stands on it -- a fence, a hedge -- and its edge says `own`: the side whose
@@ -963,7 +967,7 @@ smaller identity, as a shared wall's owner is; a lot's yard against a block's op
 on its lot's line where it does not own it -- `Line when edge.lot && !edge.own -> nil` -- stands one fence, not two.
 
 Each starts at its outer edge, its scope's X along it (`Grammar.md`): the longest run of it along a street or open public
-ground; else along its lot's line; a courtyard at its longest edge; a way at its building, X across the way and Y out from
+ground; else along its lot's line; a courtyard and a gap at its longest edge; a way at its building, X across the way and Y out from
 the door. Its identity is its lot's and its place there, not its shape: `H(Lot, lot, "yard", cell, k)` for a lot's yard, by
 the cell it lies in -- 0 before the building, counted round counter-clockwise, 8 the building's own -- and its order there;
 `H(Lot, lot, "yard", "whole")` for a lot built on nowhere; `H(Lot, point, "way")` for a way, by the point its building's
