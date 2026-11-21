@@ -87,7 +87,7 @@ namespace DreamCityShortStepTests
 	const FCity Cities[] = {
 		{ TEXT("the test town"), 10 },
 		{ TEXT("@dreamcity/cities/Island"), 7 },
-		{ TEXT("@dreamcity/cities/Medieval"), 100 },
+		{ TEXT("@dreamcity/cities/Medieval"), 99 },
 		{ TEXT("@dreamcity/cities/Night"), 0 },
 		{ TEXT("@dreamcity/cities/Wards"), 0 },
 	};

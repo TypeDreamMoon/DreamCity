@@ -38,8 +38,8 @@ namespace DreamCityOpenLandBetweenLotsTests
 	/** The library's cities. Lower a ceiling when a city leaves fewer. Of the medieval town's hairlines one is what is left of a
 	 *  tip cut across between two lots once the lots are cut, and one no lot beside it takes without a worse shape. */
 	const FCity Cities[] = {
-		{ TEXT("@dreamcity/cities/Island"), 6, 0 },
-		{ TEXT("@dreamcity/cities/Medieval"), 16, 2 },
+		{ TEXT("@dreamcity/cities/Island"), 5, 0 },
+		{ TEXT("@dreamcity/cities/Medieval"), 13, 2 },
 		{ TEXT("@dreamcity/cities/Night"), 0, 0 },
 		{ TEXT("@dreamcity/cities/Wards"), 0, 0 },
 	};

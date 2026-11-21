@@ -299,7 +299,9 @@ cuts meet at one point, and leave no short wall between two corners where three 
 frontage or draw changes. It is not turned where that would make a corner either side of it there sharper than `MinCorner`
 (or than the cut as drawn makes), make this lot or the next one thinner while it is within a metre of `MinWidth`, or take a
 lot away or make one, of the two: lots are counted along their street, and one more or less would name every lot after it
-otherwise. Where another street lies across less than two lots deep and the
+otherwise. A cut that would land sharper than `MinCorner` -- leaving a tip that tidying cuts off across and leaves open
+between the lots -- turns, by the same rules, to land at `MinCorner`, or onto such a corner where the corners it makes there
+are no sharper than `MinCorner`, whichever turns it less; one it cannot turn so far is left to tidying. Where another street lies across less than two lots deep and the
 land between is unclaimed, a lot takes half of it, so lots on opposite streets meet back to back; land backing
 onto the boundary or open ground is taken whole. What no frontage reaches, less its arms narrower than `MinWidth`
 -- such as the strip a building drawn by hand leaves between its front and the street -- which stay open ground,

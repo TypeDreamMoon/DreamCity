@@ -783,19 +783,16 @@ namespace DreamCityLotsPrivate
 	 * turned cut reaches before anything else of that land, within its depth, by no more than MaxTurn (radians), and where the
 	 * corners it makes there either side of it are no sharper than MinCorner, or than the drawn cut's: the nearest such corner,
 	 * else the angle as drawn. A cut that reaches its depth on land no one has claimed lands on nothing.
+	 *
+	 * And a cut that would land sharper than MinCorner -- leaving a tip that tidying cuts off across and leaves open between the
+	 * lots -- turns to land at MinCorner, or onto such a corner where the corners it makes there are no sharper than MinCorner,
+	 * whichever turns it less, by no more than MaxTurn: else it is left to tidying.
 	 */
 	double LandOnCorner(const FRun& Run, const double S, const double Angle, const double Depth, const TArray<FPolygon>& Available, const double Notch,
 		const double MaxTurn, const double MinCorner)
 	{
 		const FVector2D From = Run.PointAt(S);
 		const FVector2D Normal = Run.Inward(Run.SegmentAt(S));
-		const FVector2D Direction = Rotate(Normal, Angle);
-		const double Reach = RayDistance(From + Direction * ProbeInset, Direction, Available) + ProbeInset;
-		if (Notch <= 0.0 || Reach >= Depth - MatchTolerance)
-		{
-			return Angle;
-		}
-		const FVector2D Landing = From + Direction * Reach;
 		const auto Degrees = [](const FVector2D& A, const FVector2D& B)
 		{
 			return FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector2D::DotProduct(A.GetSafeNormal(), B.GetSafeNormal()), -1.0, 1.0)));
@@ -811,32 +808,61 @@ namespace DreamCityLotsPrivate
 				}
 			}
 		};
-		// How sharp the corners are that the cut as drawn makes where it lands: the lots either side of it there.
-		double DrawnSharpest = 90.0;
-		EachRing([&](const TArray<FVector2D>& Ring)
+		// Where a cut leaning by an angle lands, short of its depth, and how sharp the corners are it makes there -- the lots either
+		// side of it -- with the edge it lands on; false where it reaches its depth first.
+		const auto LandAt = [&](const double Lean, FVector2D& OutLanding, double& OutSharpest, FVector2D& OutAlong)
 		{
-			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			const FVector2D Direction = Rotate(Normal, Lean);
+			const double Reach = RayDistance(From + Direction * ProbeInset, Direction, Available) + ProbeInset;
+			if (Reach >= Depth - MatchTolerance)
 			{
-				double T = 0;
-				const FVector2D& A = Ring[Index];
-				const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
-				if (DreamCityGeometry::DistanceToSegment(Landing, A, B, T) < MatchTolerance)
-				{
-					const double Across = Degrees(Direction, B - A);
-					DrawnSharpest = FMath::Min(DrawnSharpest, FMath::Min(Across, 180.0 - Across));
-				}
+				return false;
 			}
-		});
-		double Nearest = Notch;
+			OutLanding = From + Direction * Reach;
+			OutSharpest = 90.0;
+			EachRing([&](const TArray<FVector2D>& Ring)
+			{
+				for (int32 Index = 0; Index < Ring.Num(); ++Index)
+				{
+					double T = 0;
+					const FVector2D& A = Ring[Index];
+					const FVector2D& B = Ring[(Index + 1) % Ring.Num()];
+					if (DreamCityGeometry::DistanceToSegment(OutLanding, A, B, T) < MatchTolerance)
+					{
+						const double Across = Degrees(Direction, B - A);
+						if (FMath::Min(Across, 180.0 - Across) < OutSharpest)
+						{
+							OutSharpest = FMath::Min(Across, 180.0 - Across);
+							OutAlong = (B - A).GetSafeNormal();
+						}
+					}
+				}
+			});
+			return true;
+		};
+		FVector2D Landing = FVector2D::ZeroVector;
+		FVector2D Along = FVector2D::ZeroVector;
+		double DrawnSharpest = 90.0;
+		if (!LandAt(Angle, Landing, DrawnSharpest, Along))
+		{
+			return Angle;
+		}
+		const bool bSharp = MinCorner > 0.0 && DrawnSharpest < MinCorner;
+		if (Notch <= 0.0 && !bSharp)
+		{
+			return Angle;
+		}
+		// Onto a corner: the nearest; for a sharp landing, the one that turns the cut least and cures it.
+		double Best = bSharp ? MaxTurn : Notch;
 		double Lean = Angle;
 		EachRing([&](const TArray<FVector2D>& Ring)
 		{
 			const int32 Count = Ring.Num();
-			for (int32 Index = 0; Index < Count; ++Index)
+			for (int32 Index = 0; Index < Count && Notch > 0.0; ++Index)
 			{
 				const FVector2D& Corner = Ring[Index];
 				const double Distance = FVector2D::Distance(Corner, Landing);
-				if (Distance >= Nearest)
+				if (Distance >= Notch)
 				{
 					continue;
 				}
@@ -851,15 +877,32 @@ namespace DreamCityLotsPrivate
 				const double Length = FVector2D::Distance(From, Corner);
 				// The corners the turned cut makes there, either side of it, no sharper than MinCorner or than the drawn cut's.
 				const double Sharpest = FMath::Min(Degrees(From - Corner, Before - Corner), Degrees(From - Corner, After - Corner));
-				if (FMath::Abs(Turned - Angle) > MaxTurn || Length > Depth + MatchTolerance || Sharpest < FMath::Min(MinCorner, DrawnSharpest)
+				const double Measure = bSharp ? FMath::Abs(Turned - Angle) : Distance;
+				if (Measure >= Best || FMath::Abs(Turned - Angle) > MaxTurn || Length > Depth + MatchTolerance
+					|| Sharpest < (bSharp ? MinCorner : FMath::Min(MinCorner, DrawnSharpest))
 					|| RayDistance(From + Onto * ProbeInset, Onto, Available) + ProbeInset < Length - MatchTolerance)
 				{
 					continue;
 				}
-				Nearest = Distance;
+				Best = Measure;
 				Lean = Turned;
 			}
 		});
+		if (bSharp)
+		{
+			// Or turned away from the edge it lands on until it meets that at MinCorner, where that turns it less.
+			const FVector2D Direction = Rotate(Normal, Angle);
+			const FVector2D Nearer = FVector2D::DotProduct(Direction, Along) > 0.0 ? Along : -Along;
+			const double Turn = FMath::DegreesToRadians(MinCorner - DrawnSharpest) * (FVector2D::CrossProduct(Nearer, Direction) > 0.0 ? 1.0 : -1.0);
+			FVector2D Then = FVector2D::ZeroVector;
+			FVector2D ThenAlong = FVector2D::ZeroVector;
+			double ThenSharpest = 90.0;
+			const bool bLands = LandAt(Angle + Turn, Then, ThenSharpest, ThenAlong);
+			if (FMath::Abs(Turn) < (Lean != Angle ? FMath::Abs(Lean - Angle) : MaxTurn + UE_DOUBLE_SMALL_NUMBER) && (!bLands || ThenSharpest >= MinCorner - 0.01))
+			{
+				Lean = Angle + Turn;
+			}
+		}
 		return Lean;
 	}
 
