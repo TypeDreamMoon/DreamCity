@@ -277,8 +277,9 @@ level's -- is never lit. The function and the masters are made from the same cod
 
 A city of a few thousand buildings lays close on a million pieces, and a body of their own each is more than the physics
 takes in as the city streams: a cell coming in stalls the game while every piece of it is added. So the pieces of a lot that
-stand still -- its walls, windows, balconies, shop fronts -- give their meshes' simple shapes to one body of the lot's, and
-only what must stand alone keeps a body of its own (`Runtime.md`, A lot's collision). A slot says which its pieces are:
+stand still -- its walls, windows, balconies, shop fronts -- give their meshes' simple shapes to one body of the lot's, what
+the street profiles place that stands still -- trees, posts, railings, drains -- to its stretch of road's, and only what must
+stand alone keeps a body of its own (`Runtime.md`, A lot's collision). A slot says which its pieces are:
 
 ```text
 Wall    { Mesh = "/Game/Kit/SM_Wall";    Collision = Merged; }
@@ -288,7 +289,8 @@ AirCon  { Mesh = "/Game/Kit/SM_AirCon";  Collision = None; }
 
 - `Own`: a body of its own, as every piece once had. For what is hidden or changed alone -- a shop's front glass a room
   changes as it opens -- and what must collide just as its mesh does.
-- `Merged`: its mesh's simple shapes -- boxes, spheres, capsules, a convex shape as its box -- moved into its lot's body.
+- `Merged`: its mesh's simple shapes -- boxes, spheres, capsules, a convex shape as its box -- moved into its lot's body, or
+  its stretch of road's.
 - `None`: nothing collides with it -- what nobody stands on or bumps into, an air conditioner high on a wall, a vent.
 
 A slot that says nothing (`EDreamCityCollision::Unsaid`, `FDreamCityKitSlot::Collision`) collides as where it stands says
@@ -297,9 +299,9 @@ A slot that says nothing (`EDreamCityCollision::Unsaid`, `FDreamCityKitSlot::Col
 1. a decal: `None`;
 2. a piece that moves -- one that reacts, is carried or is a door (How a piece is used, below): `Own`, whatever its slot says;
 3. what its slot says;
-4. what the street profiles place: `Own`;
-5. a piece drawn by day or by night alone (`Grammar.md`, Terminals: Shown): `Own`;
-6. any other piece of a lot: `Merged`.
+4. a piece drawn by day or by night alone (`Grammar.md`, Terminals: Shown): `Own`;
+5. any other: `Merged` -- a lot's piece into its lot's bodies, what the street profiles place into its stretch of road's (the
+   sub-edge it keeps as its lot). A street's piece that is to be knocked flying says how in a `react` block, and so keeps its own.
 
 A piece to be merged that cannot be keeps a body of its own, said once for its mesh as the city is baked: a mesh that collides
 as its triangles do, with no simple shapes (`DCK8006`), and one whose convex shape fills too little of its box to stand as one

@@ -15,27 +15,29 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCollisionModeTest, "DreamCity.Collisi
 bool FDreamCityCollisionModeTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamCity::Collision;
+	// A lot's piece and a street's alike: merged into its lot's bodies, or its stretch of road's.
 	FDreamCityInstanceGroup Plain;
-	TestTrue(TEXT("a lot's piece is merged"), ModeOf(Plain, false, false) == EDreamCityCollision::Merged);
-	TestTrue(TEXT("what the streets place has its own"), ModeOf(Plain, true, false) == EDreamCityCollision::Own);
-	TestTrue(TEXT("a piece that moves has its own"), ModeOf(Plain, false, true) == EDreamCityCollision::Own);
+	TestTrue(TEXT("a piece that stands still is merged"), ModeOf(Plain, false) == EDreamCityCollision::Merged);
+	TestTrue(TEXT("a piece that moves has its own"), ModeOf(Plain, true) == EDreamCityCollision::Own);
 
 	FDreamCityInstanceGroup Night;
 	Night.Shown = EDreamCityShown::Night;
-	TestTrue(TEXT("one drawn by night alone has its own"), ModeOf(Night, false, false) == EDreamCityCollision::Own);
+	TestTrue(TEXT("one drawn by night alone has its own"), ModeOf(Night, false) == EDreamCityCollision::Own);
 
 	FDreamCityInstanceGroup Said;
 	Said.Collision = EDreamCityCollision::None;
-	TestTrue(TEXT("what its slot says, over a lot's"), ModeOf(Said, false, false) == EDreamCityCollision::None);
-	TestTrue(TEXT("and over the streets'"), ModeOf(Said, true, false) == EDreamCityCollision::None);
+	TestTrue(TEXT("what its slot says"), ModeOf(Said, false) == EDreamCityCollision::None);
+	Said.Collision = EDreamCityCollision::Own;
+	TestTrue(TEXT("its own, as its slot says"), ModeOf(Said, false) == EDreamCityCollision::Own);
 	Said.Collision = EDreamCityCollision::Merged;
-	TestTrue(TEXT("a piece that moves has its own whatever its slot says"), ModeOf(Said, false, true) == EDreamCityCollision::Own);
-	TestTrue(TEXT("a street's piece its slot says is merged, merged"), ModeOf(Said, true, false) == EDreamCityCollision::Merged);
+	TestTrue(TEXT("a piece that moves has its own whatever its slot says"), ModeOf(Said, true) == EDreamCityCollision::Own);
+	Said.Shown = EDreamCityShown::Day;
+	TestTrue(TEXT("one drawn by day alone its slot says is merged, merged"), ModeOf(Said, false) == EDreamCityCollision::Merged);
 
 	FDreamCityInstanceGroup Decal;
 	Decal.bDecal = true;
 	Decal.Collision = EDreamCityCollision::Own;
-	TestTrue(TEXT("nothing collides with a decal, whatever its slot says"), ModeOf(Decal, false, true) == EDreamCityCollision::None);
+	TestTrue(TEXT("nothing collides with a decal, whatever its slot says"), ModeOf(Decal, true) == EDreamCityCollision::None);
 
 	TestTrue(TEXT("a mesh that can be merged is"), AsMergeable(EDreamCityCollision::Merged, EDreamCityMergeable::Yes) == EDreamCityCollision::Merged);
 	TestTrue(TEXT("one of triangles keeps its own"), AsMergeable(EDreamCityCollision::Merged, EDreamCityMergeable::Triangles) == EDreamCityCollision::Own);

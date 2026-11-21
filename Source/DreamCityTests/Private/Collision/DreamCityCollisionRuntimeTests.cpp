@@ -1,8 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A city grown at run time keeps its lots' collision as a baked one does (Runtime.md, A lot's collision): each grown cell's still
-// pieces merged into bodies of their lots', their instanced meshes colliding with nothing, what the streets place with bodies
-// of their own; and a cell's bodies gone with it.
+// pieces merged into bodies of their lots' and their stretches of road's, their instanced meshes colliding with nothing; and a
+// cell's bodies gone with it.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityLotCollision.h"
@@ -62,19 +62,17 @@ bool FDreamCityCollisionRuntimeTest::RunTest(const FString& Parameters)
 	for (const TPair<FIntPoint, FDreamCityRuntimeCell>& Cell : Runtime->GetCells())
 	{
 		int32 Here = 0;
-		for (const FDreamCityCellPieces& Pieces : Cell.Value.Pieces)
+		for (const TArray<FDreamCityCellPieces>* Groups : { &Cell.Value.Pieces, &Cell.Value.StreetPieces })
 		{
-			if (Pieces.Collision == EDreamCityCollision::Merged)
+			for (const FDreamCityCellPieces& Pieces : *Groups)
 			{
-				Here += Pieces.Instances.Num();
-				Wrong += Pieces.Component && Pieces.Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision ? 1 : 0;
+				if (Pieces.Collision == EDreamCityCollision::Merged)
+				{
+					Here += Pieces.Instances.Num();
+					Wrong += Pieces.Component && Pieces.Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision ? 1 : 0;
+				}
+				Wrong += Pieces.Collision == EDreamCityCollision::Unsaid ? 1 : 0;
 			}
-			Wrong += Pieces.Collision == EDreamCityCollision::Unsaid ? 1 : 0;
-		}
-		for (const FDreamCityCellPieces& Pieces : Cell.Value.StreetPieces)
-		{
-			// What the streets place keeps bodies of its own, unless its slot says otherwise.
-			Wrong += Pieces.Collision == EDreamCityCollision::Merged ? 1 : 0;
 		}
 		int32 Stood = 0;
 		for (const TObjectPtr<UDreamCityLotCollisionComponent>& Lot : Cell.Value.LotCollision)

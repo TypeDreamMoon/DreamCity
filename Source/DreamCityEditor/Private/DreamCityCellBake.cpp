@@ -618,14 +618,14 @@ namespace DreamCityCellBakePrivate
 	}
 
 	/** How each of Groups collides (DreamCity::Collision::FinalModeOf), and its mesh. */
-	void ModesOf(TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves, const bool bStreet, DreamCity::Collision::FMeshShapesCache& Cache,
+	void ModesOf(TConstArrayView<FDreamCityInstanceGroup> Groups, TConstArrayView<bool> Moves, DreamCity::Collision::FMeshShapesCache& Cache,
 		TArray<EDreamCityCollision>& OutModes, TArray<const UStaticMesh*>& OutMeshes)
 	{
 		for (int32 Index = 0; Index < Groups.Num(); ++Index)
 		{
 			const UStaticMesh* Mesh = MeshOf(Groups[Index]);
 			OutMeshes.Add(Mesh);
-			OutModes.Add(DreamCity::Collision::FinalModeOf(Groups[Index], bStreet, Moves.IsValidIndex(Index) && Moves[Index], Mesh, Cache));
+			OutModes.Add(DreamCity::Collision::FinalModeOf(Groups[Index], Moves.IsValidIndex(Index) && Moves[Index], Mesh, Cache));
 		}
 	}
 
@@ -772,8 +772,8 @@ namespace DreamCityEditor
 			TArray<EDreamCityCollision> LotModes;
 			TArray<EDreamCityCollision> StreetModes;
 			TArray<const UStaticMesh*> Meshes;
-			ModesOf(Lots, LotsMove, false, Shapes, LotModes, Meshes);
-			ModesOf(Streets, StreetsMove, true, Shapes, StreetModes, Meshes);
+			ModesOf(Lots, LotsMove, Shapes, LotModes, Meshes);
+			ModesOf(Streets, StreetsMove, Shapes, StreetModes, Meshes);
 			TArray<const FDreamCityInstanceGroup*> Merging;
 			for (const FDreamCityInstanceGroup& Group : Lots)
 			{

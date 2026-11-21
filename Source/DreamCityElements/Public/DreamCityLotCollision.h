@@ -82,7 +82,7 @@ namespace DreamCity::Collision
 	};
 
 	/** How a group of pieces collides, as ModeOf says and its mesh allows (AsMergeable). */
-	DREAMCITYELEMENTS_API EDreamCityCollision FinalModeOf(const FDreamCityInstanceGroup& Group, bool bStreet, bool bMoves, const UStaticMesh* Mesh, FMeshShapesCache& Cache);
+	DREAMCITYELEMENTS_API EDreamCityCollision FinalModeOf(const FDreamCityInstanceGroup& Group, bool bMoves, const UStaticMesh* Mesh, FMeshShapesCache& Cache);
 
 	/** Draws an instanced mesh of pieces as Mode says they collide: merged or none, with nothing colliding with it; its own, as it
 	 *  is. */

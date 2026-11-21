@@ -94,8 +94,11 @@ nodes, which give points, still give such a piece on its chord.
 A city of a few thousand buildings lays close on a million pieces. Each with a body of its own, a cell streaming in stalls
 the game: the physics takes in every new body as it steps, on one thread, tens of milliseconds a cell, the game waiting on it.
 So the pieces of a lot that stand still give their meshes' simple shapes to bodies of the lot's own, a few for the lot where
-it had hundreds, and only what must stand alone keeps a body of its own -- how each piece collides as its slot says, or as
-where it stands says (`Kits.md`, How a piece collides).
+it had hundreds; what the street profiles place that stands still gives them to its stretch of road's, the sub-edge it keeps as
+its lot; and only what must stand alone keeps a body of its own -- how each piece collides as its slot says, or as where it
+stands says (`Kits.md`, How a piece collides). Below, a lot is either. A city of three million pieces, each a body, is so some
+35 thousand bodies of its lots' and roads' -- two million shapes -- and 23 thousand pieces of their own: street lights and
+bicycles whose convex shapes fill too little of their boxes.
 
 - **Each shape where its piece stands.** A merged piece's mesh gives its spheres, boxes and capsules, and a convex shape as its
   box where it fills enough of it (`DreamCity::Collision::ShapesOf`), each moved to where the piece stands; stretched unevenly,

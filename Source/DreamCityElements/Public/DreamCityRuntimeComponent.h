@@ -253,7 +253,7 @@ private:
 	UInstancedStaticMeshComponent* NewPieces(const FDreamCityInstanceGroup& Group, bool bMoves, EDreamCityCollision Mode);
 
 	/** How a group of pieces it draws collides (DreamCity::Collision::FinalModeOf). */
-	EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, bool bStreet, bool bMoves);
+	EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, bool bMoves);
 
 	/** What of each mesh its cells' merged collision reads, once. */
 	DreamCity::Collision::FMeshShapesCache CollisionShapes;

@@ -530,9 +530,9 @@ UDynamicMeshComponent* UDreamCityRuntimeComponent::NewProxy(const FIntPoint& Cel
 	return Component;
 }
 
-EDreamCityCollision UDreamCityRuntimeComponent::ModeOf(const FDreamCityInstanceGroup& Group, const bool bStreet, const bool bMoves)
+EDreamCityCollision UDreamCityRuntimeComponent::ModeOf(const FDreamCityInstanceGroup& Group, const bool bMoves)
 {
-	return DreamCity::Collision::FinalModeOf(Group, bStreet, bMoves, MeshFor(Group.Mesh), CollisionShapes);
+	return DreamCity::Collision::FinalModeOf(Group, bMoves, MeshFor(Group.Mesh), CollisionShapes);
 }
 
 UInstancedStaticMeshComponent* UDreamCityRuntimeComponent::NewPieces(const FDreamCityInstanceGroup& Group, const bool bMoves, const EDreamCityCollision Mode)
@@ -791,7 +791,7 @@ bool UDreamCityRuntimeComponent::DrawStreets(FDreamCityRuntimeCell& Cell)
 		Pieces.bDecal = Group.bDecal;
 		Pieces.Shown = Group.Shown;
 		Pieces.bMoves = bMoves;
-		Pieces.Collision = ModeOf(Group, /*bStreet=*/true, bMoves);
+		Pieces.Collision = ModeOf(Group, bMoves);
 		Pieces.Component = NewPieces(Group, bMoves, Pieces.Collision);
 		if (Pieces.Component)
 		{
@@ -894,7 +894,7 @@ void UDreamCityRuntimeComponent::Place(TArray<TPair<FIntPoint, FDreamCityBuildin
 		{
 			const FDreamCityInstanceGroup& Group = Made.Key;
 			const bool bMoves = Made.Value;
-			const EDreamCityCollision Mode = ModeOf(Group, /*bStreet=*/false, bMoves);
+			const EDreamCityCollision Mode = ModeOf(Group, bMoves);
 			FDreamCityCellPieces* Pieces = Cell.Pieces.FindByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Each)
 			{
 				return Each.Mesh == Group.Mesh && Each.Materials == Group.Materials && Each.bDecal == Group.bDecal && Each.Shown == Group.Shown && Each.bMoves == bMoves

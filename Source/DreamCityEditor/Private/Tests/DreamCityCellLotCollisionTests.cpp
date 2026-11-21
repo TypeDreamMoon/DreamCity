@@ -1,9 +1,9 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A baked cell's lots' collision (Runtime.md, A lot's collision): the pieces of a lot that stand still merged into bodies of the
-// lot's own, their instanced meshes colliding with nothing; what the streets place, and a piece whose slot says so, with
-// bodies of their own; each piece found again by a hit on its lot's body; and a cell baked again as it was left alone, or
-// for its pieces colliding otherwise now.
+// lot's own, and what the streets place into its stretch of road's, their instanced meshes colliding with nothing; a piece
+// whose slot says so with a body of its own; each piece found again by a hit on its lot's body; and a cell baked again as it
+// was left alone, or for its pieces colliding otherwise now.
 
 #include "DreamCityCellActor.h"
 #include "DreamCityCellBake.h"
@@ -111,7 +111,7 @@ bool FDreamCityCellLotCollisionTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
-	TestEqual(TEXT("one body of lot 1's"), First.LotBodies, 1);
+	TestEqual(TEXT("a body of lot 1's and one of the post's stretch of road"), First.LotBodies, 2);
 	const FDreamCityCellPieces* Walls = GroupOf(Cell->Pieces, FDreamCityId(EDreamCityIdKind::Instance, 1));
 	const FDreamCityCellPieces* Owned = GroupOf(Cell->Pieces, FDreamCityId(EDreamCityIdKind::Instance, 10));
 	const FDreamCityCellPieces* Posts = GroupOf(Cell->StreetPieces, FDreamCityId(EDreamCityIdKind::Instance, 20));
@@ -122,8 +122,10 @@ bool FDreamCityCellLotCollisionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the wall merged, drawn colliding with nothing"), Walls->Collision == EDreamCityCollision::Merged
 		&& Walls->Component->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
 	TestTrue(TEXT("the box its own, as its slot says"), Owned->Collision == EDreamCityCollision::Own && Owned->Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision);
-	TestTrue(TEXT("the post its own, the streets'"), Posts->Collision == EDreamCityCollision::Own && Posts->Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision);
-	if (TestEqual(TEXT("one component of the lot's collision"), Cell->LotCollision.Num(), 1) && TestNotNull(TEXT("there"), Cell->LotCollision[0].Get()))
+	TestTrue(TEXT("the post merged into its stretch of road's, colliding with nothing"), Posts->Collision == EDreamCityCollision::Merged
+		&& Posts->Component->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	if (TestEqual(TEXT("a component a body"), Cell->LotCollision.Num(), 2) && TestNotNull(TEXT("there"), Cell->LotCollision[0].Get())
+		&& TestNotNull(TEXT("and there"), Cell->LotCollision[1].Get()))
 	{
 		const UDreamCityLotCollisionComponent& Lot = *Cell->LotCollision[0];
 		TestTrue(TEXT("of the city"), Lot.City == FName(*Data->GetOutermost()->GetName()));
@@ -146,7 +148,7 @@ bool FDreamCityCellLotCollisionTest::RunTest(const FString& Parameters)
 	Data->Instances[0].Collision = EDreamCityCollision::Own;
 	const FDreamCityBakeResult Again = Bake();
 	TestEqual(TEXT("baked again for its pieces colliding otherwise"), Again.Unchanged, 0);
-	TestEqual(TEXT("no lot's body"), Cell->LotCollision.Num(), 0);
+	TestTrue(TEXT("the road's body alone left"), Cell->LotCollision.Num() == 1 && Cell->LotCollision[0] && Cell->LotCollision[0]->Table.Lot == FDreamCityId(EDreamCityIdKind::Edge, 1));
 	Walls = GroupOf(Cell->Pieces, FDreamCityId(EDreamCityIdKind::Instance, 1));
 	TestTrue(TEXT("the wall its own"), Walls && Walls->Collision == EDreamCityCollision::Own && Walls->Component->GetCollisionEnabled() != ECollisionEnabled::NoCollision);
 	return true;

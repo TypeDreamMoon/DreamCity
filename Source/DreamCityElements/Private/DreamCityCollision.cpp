@@ -304,7 +304,7 @@ namespace DreamCity::Collision
 {
 	using namespace DreamCityCollisionPrivate;
 
-	EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, const bool bStreet, const bool bMoves)
+	EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, const bool bMoves)
 	{
 		if (Group.bDecal)
 		{
@@ -318,7 +318,7 @@ namespace DreamCity::Collision
 		{
 			return Group.Collision;
 		}
-		if (bStreet || Group.Shown != EDreamCityShown::Always)
+		if (Group.Shown != EDreamCityShown::Always)
 		{
 			return EDreamCityCollision::Own;
 		}

@@ -231,9 +231,9 @@ namespace DreamCity::Collision
 		return Read.Add(Key, MoveTemp(Shapes));
 	}
 
-	EDreamCityCollision FinalModeOf(const FDreamCityInstanceGroup& Group, const bool bStreet, const bool bMoves, const UStaticMesh* Mesh, FMeshShapesCache& Cache)
+	EDreamCityCollision FinalModeOf(const FDreamCityInstanceGroup& Group, const bool bMoves, const UStaticMesh* Mesh, FMeshShapesCache& Cache)
 	{
-		const EDreamCityCollision Mode = ModeOf(Group, bStreet, bMoves);
+		const EDreamCityCollision Mode = ModeOf(Group, bMoves);
 		if (Mode != EDreamCityCollision::Merged)
 		{
 			return Mode;

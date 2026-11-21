@@ -106,10 +106,11 @@ namespace DreamCity::Collision
 
 	/**
 	 * How a group's pieces collide, the first of these that holds (Kits.md, How a piece collides): a decal's, none; a piece
-	 * that moves (bMoves: it reacts, is carried or is a door), its own; what its slots say; what the street profiles place
-	 * (bStreet), its own; a piece drawn by day or by night alone, its own; any other piece of a lot, merged. Never Unsaid.
+	 * that moves (bMoves: it reacts, is carried or is a door), its own; what its slots say; a piece drawn by day or by night
+	 * alone, its own; any other, merged -- a lot's into its lot's bodies, what the street profiles place into its stretch of
+	 * road's, the sub-edge it keeps as its lot. Never Unsaid.
 	 */
-	DREAMCITYELEMENTS_API EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, bool bStreet, bool bMoves);
+	DREAMCITYELEMENTS_API EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, bool bMoves);
 
 	/** Mode as it can be for a mesh of Mergeable: a piece to be merged whose mesh cannot be keeps a body of its own, or, with
 	 *  nothing to collide with, collides with nothing. */

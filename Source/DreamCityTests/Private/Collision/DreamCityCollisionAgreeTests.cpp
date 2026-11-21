@@ -52,9 +52,18 @@ bool FDreamCityCollisionAgreeTest::RunTest(const FString& Parameters)
 	UStaticMesh* const Cube = LoadObject<UStaticMesh>(nullptr, DreamCity::BoxMesh);
 	TArray<FDrawnGroup> Groups;
 	FBox Bounds(ForceInit);
-	for (const FDreamCityInstanceGroup& Group : Town.Data->Instances)
+	TArray<const FDreamCityInstanceGroup*> Still;
+	for (const TArray<FDreamCityInstanceGroup>* Of : { &Town.Data->Instances, &Town.Data->StreetPieces })
 	{
-		if (DreamCity::Collision::ModeOf(Group, false, false) != EDreamCityCollision::Merged || Group.Transforms.IsEmpty())
+		for (const FDreamCityInstanceGroup& Group : *Of)
+		{
+			Still.Add(&Group);
+		}
+	}
+	for (const FDreamCityInstanceGroup* Each : Still)
+	{
+		const FDreamCityInstanceGroup& Group = *Each;
+		if (DreamCity::Collision::ModeOf(Group, false) != EDreamCityCollision::Merged || Group.Transforms.IsEmpty())
 		{
 			continue;
 		}
