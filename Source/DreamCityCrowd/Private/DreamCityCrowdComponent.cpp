@@ -1809,11 +1809,12 @@ void UDreamCityCrowdComponent::TendBlocks()
 	TArray<FDreamCityWalkBlock> Blocks;
 	for (const FDreamCityBlocker& Blocker : Blockers)
 	{
-		const bool bAlongX = Blocker.HalfSize.X >= Blocker.HalfSize.Y;
-		const double Long = bAlongX ? Blocker.HalfSize.X : Blocker.HalfSize.Y;
-		const double Wide = FMath::Max(bAlongX ? Blocker.HalfSize.Y : Blocker.HalfSize.X, 10.0);
-		const FVector Along = Blocker.Where.TransformVectorNoScale(bAlongX ? FVector::ForwardVector : FVector::RightVector);
-		const FVector Foot = Blocker.Where.GetLocation() - FVector(0.0, 0.0, Blocker.HalfSize.Z);
+		// A row of discs along where it lies on the ground, as wide as it lies.
+		const FDreamCityBlockerFootprint Footprint = DreamCity::Agents::FootprintOf(Blocker);
+		const double Wide = FMath::Max(Footprint.HalfWide, 10.0);
+		const double Long = FMath::Max(Footprint.HalfLong, Wide);
+		const FVector& Along = Footprint.Along;
+		const FVector Foot(Footprint.Middle.X, Footprint.Middle.Y, Footprint.FootZ);
 		const int32 Count = FMath::Max(1, FMath::RoundToInt32(Long / Wide));
 		for (int32 Index = 0; Index < Count; ++Index)
 		{

@@ -1487,16 +1487,16 @@ const TArray<FDreamCityObstacle>& UDreamCityTrafficComponent::BlockerObstacles(c
 	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
 	for (const FDreamCityBlocker& Blocker : Blockers)
 	{
-		// Along its length every metre, each lane it lies across once: as long as it lies along that lane, from where it
-		// begins on it.
-		const FVector Long = Blocker.Where.TransformVectorNoScale(Blocker.HalfSize.X >= Blocker.HalfSize.Y ? FVector::ForwardVector : FVector::RightVector);
-		const double Half = FMath::Max(Blocker.HalfSize.X, Blocker.HalfSize.Y);
-		const double Across = FMath::Min(Blocker.HalfSize.X, Blocker.HalfSize.Y);
+		// Along its length on the ground every metre, each lane it lies across once: as long as it lies along that lane, from
+		// where it begins on it.
+		const FDreamCityBlockerFootprint Footprint = DreamCity::Agents::FootprintOf(Blocker);
+		const double Half = Footprint.HalfLong;
+		const double Across = Footprint.HalfWide;
 		TMap<int32, FVector2D> Spans;
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Half * 2.0 / 100.0));
 		for (int32 Step = 0; Step <= Steps; ++Step)
 		{
-			const FVector At = Blocker.Where.GetLocation() + Long * (-Half + 2.0 * Half * Step / Steps);
+			const FVector At = Footprint.Middle + Footprint.Along * (-Half + 2.0 * Half * Step / Steps);
 			const FDreamCityTrackPoint Found = Graph.FindNearest(At, InALane, /*bLanesOnly*/ true);
 			// On the lane, not beside it: within half a lane of its middle, as wide as it lies.
 			if (!Found.IsValid() || FVector::Dist2D(At, Graph.PointAt(Found.Track, Found.Distance)) > 180.0 + Across)

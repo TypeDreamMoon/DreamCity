@@ -216,6 +216,37 @@ bool DreamCity::Agents::IsSeen(const FVector& Point, const double Radius, const 
 	return false;
 }
 
+FDreamCityBlockerFootprint DreamCity::Agents::FootprintOf(const FDreamCityBlocker& Blocker)
+{
+	// Each half axis as it lies, and how much of it runs across the ground.
+	const FQuat Turn = Blocker.Where.GetRotation();
+	const FVector Half = Blocker.HalfSize.GetAbs();
+	const FVector Axes[3] = { Turn.GetAxisX() * Half.X, Turn.GetAxisY() * Half.Y, Turn.GetAxisZ() * Half.Z };
+	int32 Longest = 0;
+	for (int32 Axis = 1; Axis < 3; ++Axis)
+	{
+		if (FVector2D(Axes[Axis]).SizeSquared() > FVector2D(Axes[Longest]).SizeSquared())
+		{
+			Longest = Axis;
+		}
+	}
+	FDreamCityBlockerFootprint Footprint;
+	Footprint.Middle = Blocker.Where.GetLocation();
+	const FVector Flat(Axes[Longest].X, Axes[Longest].Y, 0.0);
+	Footprint.Along = Flat.IsNearlyZero() ? Turn.GetAxisX().GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector) : Flat.GetSafeNormal();
+	const FVector Across(-Footprint.Along.Y, Footprint.Along.X, 0.0);
+	// The box's shadow straight down: as long and as wide as its axes reach each way between them.
+	double Down = 0.0;
+	for (const FVector& Axis : Axes)
+	{
+		Footprint.HalfLong += FMath::Abs(FVector::DotProduct(Axis, Footprint.Along));
+		Footprint.HalfWide += FMath::Abs(FVector::DotProduct(Axis, Across));
+		Down += FMath::Abs(Axis.Z);
+	}
+	Footprint.FootZ = Footprint.Middle.Z - Down;
+	return Footprint;
+}
+
 void DreamCity::Agents::AssignTiers(const TConstArrayView<double> Distances, const TConstArrayView<FDreamCityTierRule> Rules, const TConstArrayView<uint8> Forced, TArray<uint8>& InOutTiers)
 {
 	const int32 Num = Distances.Num();

@@ -103,6 +103,21 @@ bool FDreamCityAgentsBlockersTest::RunTest(const FString& Parameters)
 	Agents->SetBlockers(Holder, {});
 	Traffic->TickComponent(0.1f, LEVELTICK_All, nullptr);
 	TestFalse(TEXT("taken away, in the way no more"), Covers());
+
+	// A lamp 8 m tall knocked over, lying along what was its height: its middle 2.5 m beside the lane, its head across it.
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Along).GetSafeNormal();
+	FDreamCityBlocker Lamp;
+	Lamp.Where = FTransform(FRotator(0.0, Along.Rotation().Yaw, 90.0), At + Side * 250.0 + FVector(0.0, 0.0, 15.0));
+	Lamp.HalfSize = FVector(15.0, 60.0, 400.0);
+	const FDreamCityBlockerFootprint Footprint = DreamCity::Agents::FootprintOf(Lamp);
+	TestTrue(TEXT("a lamp knocked over lies across the ground along what was its height"), FMath::Abs(FVector::DotProduct(Footprint.Along, Side)) > 0.99);
+	TestEqual(TEXT("as long on the ground as it was tall"), Footprint.HalfLong, 400.0, 1.0);
+	TestEqual(TEXT("as wide on the ground as it was deep"), Footprint.HalfWide, 15.0, 1.0);
+	TestEqual(TEXT("its foot as low as its arm reaches down"), Footprint.FootZ, At.Z + 15.0 - 60.0, 1.0);
+	Agents->SetBlockers(Holder, { Lamp });
+	Traffic->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("a lamp lying across the lane, its middle beside it, in its way"), Covers());
+	Agents->SetBlockers(Holder, {});
 	return true;
 }
 

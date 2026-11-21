@@ -108,7 +108,7 @@ their way over a road away from its crossings, only on the lanes they have still
 
 What stands in the way on a walkway, still -- what the world's agents say does (`Agents.md`, In the way), a bench knocked over
 onto the walk -- is kept round as someone standing there is (`FDreamCityCrowdSim::SetBlocks`, each blocker a row of discs along
-its length): out of the line they keep to whichever side there is room, nearer their own, and slowed short of it while it is
+its length on the ground, `DreamCity::Agents::FootprintOf`): out of the line they keep to whichever side there is room, nearer their own, and slowed short of it while it is
 in their way.
 
 The same seed, players and traffic make the same people: everything is done in slot order, from one random stream. How

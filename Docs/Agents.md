@@ -165,7 +165,9 @@ city's pieces ready by before something hits them (`Interaction.md`, Knocked ove
 stands in the way where it should not -- the world's interaction, its pieces knocked over or moved -- as boxes
 (`FDreamCityBlocker`: its middle and the way it is turned, half its size), and `GetBlockers` all of them, with a count of
 their changes (`GetBlockersRevision`): a traffic keeps short of one that lies across its lanes, a crowd's people keep round one
-on their walkways. A source gone, what it said goes with it.
+on their walkways. Both take where it lies on the ground as `DreamCity::Agents::FootprintOf` says, however it is turned: the
+box's shadow straight down, along the axis that runs furthest across the ground -- a lamp knocked over lies along what was
+its height. A source gone, what it said goes with it.
 
 ## What happens
 

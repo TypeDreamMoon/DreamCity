@@ -91,6 +91,20 @@ struct FDreamCityBlocker
 	FVector HalfSize = FVector::ZeroVector;
 };
 
+/**
+ * Where a blocker lies on the ground, seen from above, however it is turned -- a lamp knocked over lies along what was its
+ * height: its middle, the way it is longest across the ground, half as long that way and half as wide across it, cm, and
+ * the height of the lowest it reaches.
+ */
+struct FDreamCityBlockerFootprint
+{
+	FVector Middle = FVector::ZeroVector;
+	FVector Along = FVector::ForwardVector;
+	double HalfLong = 0.0;
+	double HalfWide = 0.0;
+	double FootZ = 0.0;
+};
+
 /** A city's graphs for agents to move along, as its asset is at one revision. */
 struct FDreamCityAgentGraphs
 {
@@ -133,6 +147,9 @@ namespace DreamCity::Agents
 	 * the thing's size. Nothing in between is looked for: a thing behind a building is taken as seen.
 	 */
 	DREAMCITYAGENTS_API bool IsSeen(const FVector& Point, double Radius, TConstArrayView<FDreamCityViewer> Viewers, double MaxDistance);
+
+	/** Where a blocker lies on the ground: the box's three axes as they lie, the longest across the ground the way along. */
+	DREAMCITYAGENTS_API FDreamCityBlockerFootprint FootprintOf(const FDreamCityBlocker& Blocker);
 
 	/**
 	 * The tier of each agent, from its distance to the nearest viewer: Rules[0] is tier 1, the next tier 2, and so on up; tier
