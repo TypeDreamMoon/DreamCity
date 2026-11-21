@@ -13,6 +13,7 @@
 #include "DreamCityTestPoses.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -51,6 +52,32 @@ void ADreamCityTestPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 {
 	Super::SetupPlayerInputComponent(Input);
 	Input->BindKey(EKeys::E, IE_Pressed, this, &ADreamCityTestPlayer::ToggleSit);
+	Input->BindKey(EKeys::F, IE_Pressed, this, &ADreamCityTestPlayer::KickAhead);
+}
+
+void ADreamCityTestPlayer::KickAhead()
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	if (!Interaction || bSat)
+	{
+		return;
+	}
+	// Before its feet, knee high, a metre and a half on.
+	const FVector Forward = GetActorForwardVector();
+	const FVector Knee = GetActorLocation() - FVector(0.0, 0.0, GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 0.5);
+	FHitResult Hit;
+	FCollisionQueryParams Params(TEXT("DreamCityKick"), false, this);
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Knee, Knee + Forward * 150.0, ECC_WorldStatic, Params))
+	{
+		return;
+	}
+	const UDreamCityData* City = nullptr;
+	FDreamCityId Piece;
+	if (Interaction->ResolveHit(Hit, City, Piece) && City)
+	{
+		const bool bKicked = Interaction->Kick(*City, Piece, Forward * 700.0 + FVector(0.0, 0.0, 150.0), this);
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s kicks %s: %s"), *GetName(), *Piece.ToString(), bKicked ? TEXT("it goes") : TEXT("it does not move"));
+	}
 }
 
 void ADreamCityTestPlayer::ToggleSit()
@@ -149,7 +176,8 @@ bool UDreamCityTestSitDemo::ShouldCreateSubsystem(UObject* Outer) const
 	const UWorld* World = Cast<UWorld>(Outer);
 	FString Places;
 	return Super::ShouldCreateSubsystem(Outer) && World && World->IsGameWorld()
-		&& (FParse::Param(FCommandLine::Get(), TEXT("DreamCityPoses")) || FParse::Value(FCommandLine::Get(), TEXT("DreamCitySitDemo="), Places));
+		&& (FParse::Param(FCommandLine::Get(), TEXT("DreamCityPoses")) || FParse::Value(FCommandLine::Get(), TEXT("DreamCitySitDemo="), Places)
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityKnock="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityKick="), Places));
 }
 
 TStatId UDreamCityTestSitDemo::GetStatId() const
@@ -233,6 +261,73 @@ void UDreamCityTestSitDemo::OnWorldBeginPlay(UWorld& InWorld)
 	UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %d placeholder players, %d poses made by code"), Players.Num(), Poses.Num());
 }
 
+void UDreamCityTestSitDemo::TendThrows()
+{
+	float At = 3.0f;
+	FParse::Value(FCommandLine::Get(), TEXT("DreamCityThrowAt="), At);
+	if (bThrown || Waited < At)
+	{
+		return;
+	}
+	bThrown = true;
+	UWorld* World = GetWorld();
+	const auto Each = [](const TCHAR* Switch, TFunctionRef<void(const TArray<double>&)> Do)
+	{
+		FString Value;
+		if (!FParse::Value(FCommandLine::Get(), Switch, Value, /*bShouldStopOnSeparator*/ false))
+		{
+			return;
+		}
+		TArray<FString> Entries;
+		Value.ParseIntoArray(Entries, TEXT(";"));
+		for (const FString& Entry : Entries)
+		{
+			TArray<FString> Words;
+			Entry.ParseIntoArray(Words, TEXT(","));
+			TArray<double> Numbers;
+			for (const FString& Word : Words)
+			{
+				Numbers.Add(FCString::Atod(*Word));
+			}
+			if (Numbers.Num() >= 6)
+			{
+				Do(Numbers);
+			}
+		}
+	};
+	// A box the size of a small car, thrown.
+	Each(TEXT("DreamCityKnock="), [World](const TArray<double>& Numbers)
+	{
+		AStaticMeshActor* Box = World->SpawnActor<AStaticMeshActor>(FVector(Numbers[0], Numbers[1], Numbers[2]), FVector(Numbers[3], Numbers[4], 0.0).Rotation());
+		if (!Box)
+		{
+			return;
+		}
+		UStaticMeshComponent* Mesh = Box->GetStaticMeshComponent();
+		Mesh->SetMobility(EComponentMobility::Movable);
+		Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Box->SetActorScale3D(FVector(3.8, 1.7, 1.2));
+		Mesh->SetSimulatePhysics(true);
+		Mesh->SetMassOverrideInKg(NAME_None, float(Numbers.IsValidIndex(6) ? Numbers[6] : 1200.0), true);
+		Mesh->SetNotifyRigidBodyCollision(true);
+		Mesh->SetPhysicsLinearVelocity(FVector(Numbers[3], Numbers[4], Numbers[5]));
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: a box thrown from %s at %s"), *Box->GetActorLocation().ToString(), *FVector(Numbers[3], Numbers[4], Numbers[5]).ToString());
+	});
+	// The piece there kicked.
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	Each(TEXT("DreamCityKick="), [World, Interaction](const TArray<double>& Numbers)
+	{
+		const FVector At(Numbers[0], Numbers[1], Numbers[2]);
+		FHitResult Hit;
+		const UDreamCityData* City = nullptr;
+		FDreamCityId Piece;
+		const bool bFound = Interaction && World->LineTraceSingleByChannel(Hit, At + FVector(0.0, 0.0, 300.0), At - FVector(0.0, 0.0, 100.0), ECC_WorldStatic)
+			&& Interaction->ResolveHit(Hit, City, Piece) && City;
+		const bool bKicked = bFound && Interaction->Kick(*City, Piece, FVector(Numbers[3], Numbers[4], Numbers[5]));
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: kick at %s: %s"), *At.ToString(), !bFound ? TEXT("no piece there") : bKicked ? TEXT("it goes") : TEXT("it does not move"));
+	});
+}
+
 void UDreamCityTestSitDemo::TendCrowds()
 {
 	using namespace DreamCityTestPlayerPrivate;
@@ -300,6 +395,7 @@ void UDreamCityTestSitDemo::Tick(const float DeltaTime)
 	Super::Tick(DeltaTime);
 	TendCrowds();
 	Waited += DeltaTime;
+	TendThrows();
 	if (bSat || Players.IsEmpty() || Waited < 2.0)
 	{
 		return;

@@ -34,6 +34,9 @@ public:
 
 	void ToggleSit();
 
+	/** Kicks what is before its feet, a city's piece that moves (UDreamCityInteractionSubsystem::Kick): F. */
+	void KickAhead();
+
 	bool IsSat() const
 	{
 		return bSat;
@@ -96,6 +99,12 @@ private:
 	 *  -DreamCityStops=<weight>), and one kind of person, a baked walk's mesh far off and the mannequin near
 	 *  (-DreamCityCrowdBody=<static mesh>). */
 	void TendCrowds();
+
+	/** What the switches throw and kick, once, ThrowAt seconds in: -DreamCityKnock=x,y,z,vx,vy,vz[,kg];... a box the size of a
+	 *  small car, 1200 kg where it says none, thrown from there at that speed -- what a car does to what it hits, without one;
+	 *  -DreamCityKick=x,y,z,vx,vy,vz;... the piece under x,y,z kicked going at that speed. */
+	void TendThrows();
+	bool bThrown = false;
 
 	double Waited = 0.0;
 	bool bSat = false;
