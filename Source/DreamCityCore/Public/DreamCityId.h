@@ -60,10 +60,11 @@ struct DREAMCITYCORE_API FDreamCityId
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	/** Kept by a game's save too, wherever an identity is: what a save finds its things by. */
+	UPROPERTY(SaveGame)
 	uint64 Value = 0;
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	EDreamCityIdKind Kind = EDreamCityIdKind::None;
 
 	FDreamCityId() = default;
