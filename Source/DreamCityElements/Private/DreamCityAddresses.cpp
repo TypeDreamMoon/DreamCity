@@ -3,6 +3,7 @@
 #include "DreamCityAddresses.h"
 
 #include "DreamCityConnections.h"
+#include "DreamCityData.h"
 #include "DreamCityLayout.h"
 #include "DreamCityNamedStreets.h"
 
@@ -411,5 +412,107 @@ namespace DreamCity::Addresses
 			}
 			OutCrowded->Sort([](const FCrowded& A, const FCrowded& B) { return A.Street < B.Street; });
 		}
+	}
+}
+
+namespace DreamCityAddressesPrivate
+{
+	/** Where Street, Number and Sub fall among the addresses, as they are sorted. */
+	bool Before(const FDreamCityAddress& Address, const int32 Street, const int32 Number, const int32 Sub)
+	{
+		return Address.Street != Street ? Address.Street < Street : (Address.Number != Number ? Address.Number < Number : Address.Sub < Sub);
+	}
+
+	int32 LowerBound(const TConstArrayView<FDreamCityAddress> Addresses, const int32 Street, const int32 Number, const int32 Sub)
+	{
+		int32 Low = 0;
+		int32 High = Addresses.Num();
+		while (Low < High)
+		{
+			const int32 Middle = Low + (High - Low) / 2;
+			if (Before(Addresses[Middle], Street, Number, Sub))
+			{
+				Low = Middle + 1;
+			}
+			else
+			{
+				High = Middle;
+			}
+		}
+		return Low;
+	}
+}
+
+namespace DreamCity::Address
+{
+	using namespace DreamCityAddressesPrivate;
+
+	const FDreamCityAddress* AddressOf(const UDreamCityData& City, const int32 Lot)
+	{
+		const int32 Index = City.Lots.IsValidIndex(Lot) ? City.Lots[Lot].Address : INDEX_NONE;
+		return City.Addresses.IsValidIndex(Index) ? &City.Addresses[Index] : nullptr;
+	}
+
+	int32 StreetOf(const UDreamCityData& City, const int32 Lot)
+	{
+		const FDreamCityAddress* Address = AddressOf(City, Lot);
+		return Address && City.Streets.IsValidIndex(Address->Street) ? Address->Street : INDEX_NONE;
+	}
+
+	int32 FindStreet(const UDreamCityData& City, const FString& Name)
+	{
+		const int32* Found = Name.IsEmpty() ? nullptr : City.StreetsByName().Find(Name);
+		return Found ? *Found : INDEX_NONE;
+	}
+
+	int32 FindAddress(const UDreamCityData& City, const int32 Street, const int32 Number, const int32 Sub)
+	{
+		const int32 Index = LowerBound(City.Addresses, Street, Number, Sub);
+		const bool bFound = City.Addresses.IsValidIndex(Index) && City.Addresses[Index].Street == Street && City.Addresses[Index].Number == Number
+			&& City.Addresses[Index].Sub == Sub;
+		return bFound ? Index : INDEX_NONE;
+	}
+
+	int32 DoorOf(const UDreamCityData& City, const int32 Address)
+	{
+		const int32 Door = City.Addresses.IsValidIndex(Address) ? City.Addresses[Address].Connection : INDEX_NONE;
+		return City.Connections.IsValidIndex(Door) ? Door : INDEX_NONE;
+	}
+
+	TArray<int32> AddressesAlong(const UDreamCityData& City, const int32 Street, const int32 FromNumber, const int32 ToNumber)
+	{
+		TArray<int32> Out;
+		for (int32 Index = LowerBound(City.Addresses, Street, FromNumber, 0); Index < City.Addresses.Num(); ++Index)
+		{
+			const FDreamCityAddress& Address = City.Addresses[Index];
+			if (Address.Street != Street || Address.Number > ToNumber)
+			{
+				break;
+			}
+			Out.Add(Index);
+		}
+		return Out;
+	}
+
+	FText StreetName(const UDreamCityData& City, const int32 Street)
+	{
+		return City.Streets.IsValidIndex(Street) ? FText::FromString(City.Streets[Street].Name) : FText::GetEmpty();
+	}
+
+	FText FormatAddress(const UDreamCityData& City, const int32 Address)
+	{
+		if (!City.Addresses.IsValidIndex(Address) || !City.Streets.IsValidIndex(City.Addresses[Address].Street))
+		{
+			return FText::GetEmpty();
+		}
+		const FDreamCityAddress& Each = City.Addresses[Address];
+		const FDreamCityNamedStreet& Street = City.Streets[Each.Street];
+		FString Number = FString::FromInt(Each.Number);
+		if (Each.Sub > 0)
+		{
+			Number = Street.Numbering.Sub.Replace(TEXT("{n}"), *Number, ESearchCase::CaseSensitive).Replace(TEXT("{sub}"), *FString::FromInt(Each.Sub), ESearchCase::CaseSensitive);
+		}
+		// The number first, then the street: a street's name is the city's own words, and nothing in it is filled.
+		return FText::FromString(Street.Numbering.Format.Replace(TEXT("{n}"), *Number, ESearchCase::CaseSensitive).Replace(TEXT("{street}"), *Street.Name, ESearchCase::CaseSensitive));
 	}
 }

@@ -10,6 +10,7 @@ struct FDreamCityLayout;
 struct FDreamCityNamedStreet;
 struct FDreamCityNetwork;
 struct FDreamCityNumbering;
+class UDreamCityData;
 
 // The addresses of a city's doors (City.md, Addresses): a street and a number, by how far along the street the door is. A
 // street runs from where it starts (FDreamCityNamedStreet::Start); a door s along it on its odd side is numbered
@@ -103,4 +104,40 @@ namespace DreamCity::Addresses
 	 * more go into OutCrowded, the most crowded of each street.
 	 */
 	DREAMCITYELEMENTS_API void Number(FDreamCityLayout& Layout, TArray<FCrowded>* OutCrowded = nullptr);
+}
+
+/**
+ * A baked city's addresses asked after (City.md, Addresses): a lot's street and address, a street by its name, an address by
+ * its street and number, the door it is, and the addresses along a street. A lot is an index into the city's Lots, a street
+ * into its Streets, an address into its Addresses, a door into its Connections; none is INDEX_NONE, or null. A city made
+ * before addresses has none to give. Game thread only: a street's name is looked up in a table the city builds once each time
+ * it is baked or read.
+ */
+namespace DreamCity::Address
+{
+	/** The street a lot's address is on. */
+	DREAMCITYELEMENTS_API int32 StreetOf(const UDreamCityData& City, int32 Lot);
+
+	/** A lot's address: its main door's, else its first door's that has one, else its own. */
+	DREAMCITYELEMENTS_API const FDreamCityAddress* AddressOf(const UDreamCityData& City, int32 Lot);
+
+	/** The street of Name, as the city's own words write it; of two of one name, the one of the smaller identity. */
+	DREAMCITYELEMENTS_API int32 FindStreet(const UDreamCityData& City, const FString& Name);
+
+	/** The address of Number on Street, Sub the number shared (0 for the first door with it). */
+	DREAMCITYELEMENTS_API int32 FindAddress(const UDreamCityData& City, int32 Street, int32 Number, int32 Sub = 0);
+
+	/** The door an address is; none for a lot's own. Its point (FDreamCityConnection::Source) is what finds the piece of the
+	 *  door, where it has one. */
+	DREAMCITYELEMENTS_API int32 DoorOf(const UDreamCityData& City, int32 Address);
+
+	/** The addresses on Street numbered FromNumber to ToNumber, both of them included, in order of number and sub. */
+	DREAMCITYELEMENTS_API TArray<int32> AddressesAlong(const UDreamCityData& City, int32 Street, int32 FromNumber, int32 ToNumber);
+
+	/** A street's name, as the city's own words write it; empty for none. */
+	DREAMCITYELEMENTS_API FText StreetName(const UDreamCityData& City, int32 Street);
+
+	/** An address written as its street's numbering writes it, its Format with {street} and {n}, a number shared its Sub with
+	 *  {n} and {sub}: "12 Main Road", "12-1 Main Road". Empty for none. */
+	DREAMCITYELEMENTS_API FText FormatAddress(const UDreamCityData& City, int32 Address);
 }

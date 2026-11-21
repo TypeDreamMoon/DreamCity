@@ -1762,6 +1762,25 @@ const FDreamCityStreetDoors* UDreamCityData::DoorsAlong(const FDreamCityId& Road
 	return DreamCity::Doors::Along(StreetDoors, Road, bRight);
 }
 
+const TMap<FString, int32>& UDreamCityData::StreetsByName() const
+{
+	// Again after a bake or a read: each bumps the revision, or brings another count of streets.
+	if (StreetNamesRevision != Revision || StreetNamesCount != Streets.Num())
+	{
+		StreetNames.Reset();
+		for (int32 Index = 0; Index < Streets.Num(); ++Index)
+		{
+			if (!Streets[Index].Name.IsEmpty() && !StreetNames.Contains(Streets[Index].Name))
+			{
+				StreetNames.Add(Streets[Index].Name, Index);
+			}
+		}
+		StreetNamesRevision = Revision;
+		StreetNamesCount = Streets.Num();
+	}
+	return StreetNames;
+}
+
 FDreamCityEnvironmentSample UDreamCityData::SampleEnvironment(const FVector Location) const
 {
 	return Environment.Sample(FVector2D(Location));
@@ -2345,8 +2364,9 @@ TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionToGrow() const
 void UDreamCityData::PostEditUndo()
 {
 	Super::PostEditUndo();
-	// An undo can restore an earlier expansion with a revision a later copy was made at.
+	// An undo can restore an earlier expansion with a revision a later copy was made at; and earlier streets.
 	ExpansionSnapshot.Reset();
+	StreetNamesRevision = INDEX_NONE;
 }
 #endif
 
@@ -2432,6 +2452,7 @@ void UDreamCityData::PostLoad()
 {
 	Super::PostLoad();
 	ExpansionSnapshot.Reset();
+	StreetNamesRevision = INDEX_NONE;
 	// A package read with no linker of its own -- as a packaged game reads them -- says what made it in MadeAt.
 	NoteRead(GetLinker() ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : DreamCityDataVersion::Latest);
 	// Older assets predate RuntimeAssets. Loading them for cooking must expose their resources too.

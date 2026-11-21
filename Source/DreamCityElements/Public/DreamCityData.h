@@ -841,6 +841,10 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityAddress> Addresses;
 
+	/** Its named streets by name, an index into Streets each -- of two of one name, the smaller identity's -- made the first
+	 *  time it is asked after each bake or read. Game thread only. */
+	const TMap<FString, int32>& StreetsByName() const;
+
 	/** The ground round the buildings as the bake laid it (DreamCityYards.h): each lot's yards and ways out, and the courtyards
 	 *  and spare land of its blocks, where their districts dress them, by identity. */
 	UPROPERTY()
@@ -1044,6 +1048,11 @@ private:
 
 	mutable TSharedPtr<const FDreamCityExpansion> ExpansionSnapshot;
 	mutable int32 ExpansionSnapshotRevision = INDEX_NONE;
+
+	/** StreetsByName, and the revision and the count of streets it was made at. */
+	mutable TMap<FString, int32> StreetNames;
+	mutable int32 StreetNamesRevision = INDEX_NONE;
+	mutable int32 StreetNamesCount = INDEX_NONE;
 
 	/** The revision it was read at: another, it has been baked since, and holds what this build makes (MadeVersion). */
 	int32 ReadRevision = INDEX_NONE;
