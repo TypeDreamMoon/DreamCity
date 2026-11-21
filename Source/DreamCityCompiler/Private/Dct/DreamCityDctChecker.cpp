@@ -2684,7 +2684,7 @@ namespace DreamCity::Dct
 					const FDctStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EDctStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a station holds Line, At and Near, not %s"), *Describe(Statement)));
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a station holds Line, At, Near and Title, not %s"), *Describe(Statement)));
 						continue;
 					}
 					if (!Once(Given, Statement))
@@ -2746,9 +2746,20 @@ namespace DreamCity::Dct
 							Station.Near = FVector2D(Point);
 						}
 					}
+					else if (Name == TEXT("Title"))
+					{
+						if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::String && !ExprAt(Statement.Value).Text.IsEmpty())
+						{
+							Station.Title = ExprAt(Statement.Value).Text;
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a station's Title is what it is called, as in Title = \"East Gate\";"));
+						}
+					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a station has no %s; it takes Line, At and Near"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a station has no %s; it takes Line, At, Near and Title"), *Name));
 					}
 				}
 				if (!Given.Contains(TEXT("Line")))

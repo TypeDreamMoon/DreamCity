@@ -1091,6 +1091,10 @@ struct FDreamCityNameTable
 	FString StopCross;
 	FString StopAlong;
 
+	/** How a rail station the city gives no title is called, with {district} -- the title of the district it stands in, else
+	 *  {street} -- and {street}, the named street nearest it. Empty: such stations keep their names. */
+	FString StopStation;
+
 	/** How a street of Class is named; null where the table says nothing of the class. */
 	const FString* FormatOf(const FName Class) const
 	{

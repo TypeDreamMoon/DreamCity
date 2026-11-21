@@ -2900,7 +2900,8 @@ namespace DreamCity::Dcg
 				}
 			}
 
-			/** Stops { Cross = "{street}{cross}口"; Along = "{street}站"; }: how a stop the city gives no title is called. */
+			/** Stops { Cross = "{street}{cross}口"; Along = "{street}站"; Station = "{district}站"; }: how a stop or a station the city
+			 *  gives no title is called. */
 			void Stops(const FStatement& Block, FDreamCityNameTable& Out)
 			{
 				TSet<FString> Seen;
@@ -2929,9 +2930,18 @@ namespace DreamCity::Dcg
 							Out.StopAlong = Format;
 						}
 					}
+					else if (Each.Kind == EStatement::Property && Each.Name == TEXT("Station"))
+					{
+						static const TCHAR* const Known[] = { TEXT("district"), TEXT("street") };
+						const FString Format = Text(Each, TEXT("how a rail station is called"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.StopStation = Format;
+						}
+					}
 					else
 					{
-						Unknown(Each, TEXT("Stops"), TEXT("Cross and Along"));
+						Unknown(Each, TEXT("Stops"), TEXT("Cross, Along and Station"));
 					}
 				}
 			}

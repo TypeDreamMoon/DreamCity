@@ -546,6 +546,9 @@ struct FDreamCityStationDefinition
 	bool bNear = false;
 	FVector2D Near = FVector2D::ZeroVector;
 
+	/** What it is called, as "东站"; empty for what its names table calls it, else its name. */
+	FString Title;
+
 	FDreamCitySourcePosition Position;
 };
 

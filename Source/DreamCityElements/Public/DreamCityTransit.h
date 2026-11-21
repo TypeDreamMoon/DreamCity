@@ -98,6 +98,11 @@ struct DREAMCITYELEMENTS_API FDreamCityStation
 	/** How far along its line's middle from its start, cm. */
 	UPROPERTY()
 	float Along = 0.0f;
+
+	/** What it is called: the .dct's title for it, else as the names table of the city says (DreamCity::StreetNames::NameStops),
+	 *  else its name. */
+	UPROPERTY()
+	FString Title;
 };
 
 /** Where a road on the ground crosses a rail line on the ground: a level crossing. */

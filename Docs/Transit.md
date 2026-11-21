@@ -52,7 +52,9 @@ measured from as a road's is -- `dist(Loop)`, `near(Loop, 200m)`, `follow(Loop)`
 a road, a class or an area of the same name is an error (`DCT2002`).
 
 A **station** is `station Name { Line = L; At = ...; }` or `{ Line = L; Near = (x, y); }`, one of the two: `At` a share of
-its line from its start (`25%`) or a distance along it (`50m`), `Near` the point of the line nearest a point.
+its line from its start (`25%`) or a distance along it (`50m`), `Near` the point of the line nearest a point. `Title` is what it
+is called (`FDreamCityStation::Title`), as `Title = "East Gate";`; one with none is called as the city's names table says
+(City.md, Streets and names), else by its name.
 
 ## Laid out
 

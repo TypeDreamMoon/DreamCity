@@ -11,6 +11,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityNamedStreets.h"
 #include "DreamCityProject.h"
+#include "DreamCityTransit.h"
 
 namespace DreamCityStreetNamesPrivate
 {
@@ -34,6 +35,35 @@ namespace DreamCityStreetNamesPrivate
 	}
 
 	/** The k-th stem a street tries, of Count. */
+	bool Inside(const TArray<FVector2D>& Ring, const FVector2D& Point)
+	{
+		bool bInside = false;
+		for (int32 Index = 0, Last = Ring.Num() - 1; Index < Ring.Num(); Last = Index++)
+		{
+			const FVector2D& A = Ring[Index];
+			const FVector2D& B = Ring[Last];
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < (B.X - A.X) * (Point.Y - A.Y) / (B.Y - A.Y) + A.X)
+			{
+				bInside = !bInside;
+			}
+		}
+		return bInside;
+	}
+
+	/** How far a point is from a polyline, in plan. */
+	double DistanceTo(const TArray<FVector>& Points, const bool bClosed, const FVector2D& Point)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		const int32 Segments = bClosed ? Points.Num() : Points.Num() - 1;
+		for (int32 Index = 0; Index < Segments; ++Index)
+		{
+			const FVector2D A(Points[Index]);
+			const FVector2D B(Points[(Index + 1) % Points.Num()]);
+			Nearest = FMath::Min(Nearest, FVector2D::Distance(Point, FMath::ClosestPointOnSegment2D(Point, A, B)));
+		}
+		return Nearest;
+	}
+
 	int32 Draw(const FDreamCityId& Street, const int32 Try, const int32 Count)
 	{
 		const uint64 Value = FDreamCityIdBuilder(EDreamCityIdKind::Seed).Id(Street).Text(TEXT("name")).Int(Try).Build().Value;
@@ -445,6 +475,77 @@ namespace DreamCity::StreetNames
 				}
 				Stop.Title = Format.Replace(TEXT("{street}"), *Streets[Street].Name, ESearchCase::CaseSensitive)
 					.Replace(TEXT("{cross}"), Cross != INDEX_NONE ? *Streets[Cross].Name : TEXT(""), ESearchCase::CaseSensitive);
+			}
+		}
+
+		// Each rail station the city gives no title, as the table of the district it stands in says, else the city's: by the title of
+		// that district, else by the named street nearest it.
+		TMap<FDreamCityId, const FDreamCityDistrictRules*> Districts;
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			Districts.Add(DreamCity::DistrictId(Layout.City, District.Name), &District);
+		}
+		for (FDreamCityStation& Station : Layout.Transit.Stations)
+		{
+			const FDreamCityStationDefinition* Given = City.Definition.Stations.FindByPredicate([&Station](const FDreamCityStationDefinition& Each) { return Each.Name == Station.Name; });
+			if (!Given || !Given->Title.IsEmpty() || !Layout.Transit.Lines.IsValidIndex(Station.Line))
+			{
+				continue;
+			}
+			const FVector2D At(DreamCity::Transit::PointAt(Layout.Transit.Lines[Station.Line], Station.Along));
+			// The district of the lot it stands over, else of the lot whose middle is nearest.
+			const FDreamCityLot* Under = nullptr;
+			double Nearest = TNumericLimits<double>::Max();
+			for (const FDreamCityLot& Lot : Layout.Lots)
+			{
+				if (Lot.Polygon.IsEmpty())
+				{
+					continue;
+				}
+				FVector2D Middle = FVector2D::ZeroVector;
+				for (const FVector2D& Point : Lot.Polygon)
+				{
+					Middle += Point / Lot.Polygon.Num();
+				}
+				const double Distance = DreamCityStreetNamesPrivate::Inside(Lot.Polygon, At) ? 0.0 : FVector2D::Distance(At, Middle);
+				if (Distance < Nearest)
+				{
+					Nearest = Distance;
+					Under = &Lot;
+				}
+			}
+			const FDreamCityDistrictRules* const* District = Under ? Districts.Find(Under->District) : nullptr;
+			const FName TableName = District && !(*District)->Names.IsNone() ? (*District)->Names : City.Definition.Names;
+			const FDreamCityGrammarIR* Table = TableName.IsNone() ? nullptr : City.Grammars.Find(TableName);
+			if (!Table || !Table->bNames || Table->Names.StopStation.IsEmpty())
+			{
+				continue;
+			}
+			// The named street nearest it.
+			int32 Street = INDEX_NONE;
+			double Closest = TNumericLimits<double>::Max();
+			for (int32 Parent = 0; Parent < Network.ParentEdges.Num(); ++Parent)
+			{
+				const int32 Of = StreetOfParent[Parent];
+				if (!Named(Of) || Network.ParentEdges[Parent].Points.Num() < 2)
+				{
+					continue;
+				}
+				const double Distance = DreamCityStreetNamesPrivate::DistanceTo(Network.ParentEdges[Parent].Points, Network.ParentEdges[Parent].bClosed, At);
+				if (Distance < Closest - 1.0 || (FMath::Abs(Distance - Closest) <= 1.0 && Street != INDEX_NONE && Streets[Of].Id < Streets[Street].Id))
+				{
+					Closest = Distance;
+					Street = Of;
+				}
+			}
+			const FString StreetName = Street != INDEX_NONE ? Streets[Street].Name : FString();
+			const FString DistrictName = District && !(*District)->Title.IsEmpty() ? (*District)->Title : StreetName;
+			const bool bFills = (!Table->Names.StopStation.Contains(TEXT("{district}")) || !DistrictName.IsEmpty())
+				&& (!Table->Names.StopStation.Contains(TEXT("{street}")) || !StreetName.IsEmpty());
+			if (bFills)
+			{
+				Station.Title = Table->Names.StopStation.Replace(TEXT("{district}"), *DistrictName, ESearchCase::CaseSensitive)
+					.Replace(TEXT("{street}"), *StreetName, ESearchCase::CaseSensitive);
 			}
 		}
 	}

@@ -692,4 +692,84 @@ city Square(Seed = 12)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesStationsTest, "DreamCity.NamedStreets.Names.ARailStationTheCityGivesNoTitleIsCalledByItsDistrictElseItsStreet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesStationsTest::RunTest(const FString& Parameters)
+{
+	// A raised line across a square of avenues, two stations on it: one the city titles, one it does not. Stops { Station } calls
+	// the one it does not by the title of the district it stands in, else by the named street nearest it.
+	const auto Square = [](const TCHAR* DistrictTitle, const TCHAR* Stops)
+	{
+		DreamCityTests::FFileTable Files;
+		Files.Texts.Add(TEXT("Cities/Rails.dct"), FString::Printf(TEXT(R"DCT(import "@dreamcity/grammars/Names.dcg";
+
+city Rails(Seed = 12)
+{
+    Names = Square;
+    Boundary = rect(Size = (330m, 330m), Center = (100m, 100m));
+    network {
+        South = line((-70m, 0m), (270m, 0m), Class = Avenue);
+        North = line((-70m, 200m), (270m, 200m), Class = Avenue);
+        West = line((0m, -70m), (0m, 270m), Class = Avenue);
+        East = line((200m, -70m), (200m, 270m), Class = Avenue);
+        class Avenue { Width = 14m; Sidewalk = 4m; Lanes = (1, 1); Crossing = 3m; }
+        transit {
+            class Light { Tracks = 2; Spacing = 3.6m; Width = 8m; Platform = 40m; PlatformWidth = 3m; Through = true; }
+            Rail = line((-70m, 100m, 12m), (270m, 100m, 12m), Class = Light, Level = 1);
+            station Middle { Line = Rail; Near = (100m, 100m); }
+            station Far { Line = Rail; Near = (240m, 100m); Title = "East End"; }
+        }
+    }
+    district Market {
+        %s
+        Fill = none;
+        Lots = subdivide(Frontage = 12m .. 18m, MaxDepth = 20m);
+    }
+}
+)DCT"), DistrictTitle));
+		Files.Texts.Add(TEXT("Lib/grammars/Names.dcg"), FString::Printf(TEXT(R"DCG(names Square
+{
+    Stems = { "Ash", "Birch", "Cedar", "Elm" };
+    Formats { Avenue = "{stem} Avenue"; }
+    %s
+}
+)DCG"), Stops));
+		FNamed Out;
+		Out.City = DreamCity::Project::CompileCity(TEXT("Cities/Rails.dct"), DreamCityTests::SmallSources(Files));
+		if (!Out.City.HasErrors())
+		{
+			Out.Built = DreamCity::Project::BuildCity(Out.City);
+		}
+		return Out;
+	};
+	const auto TitleOf = [](const FNamed& Named, const TCHAR* Station)
+	{
+		const FDreamCityStation* Found = Named.Built.Layout.Transit.Stations.FindByPredicate([Station](const FDreamCityStation& Each) { return Each.Name == Station; });
+		return Found ? Found->Title : FString(TEXT("(no station)"));
+	};
+
+	const FNamed Titled = Square(TEXT("Title = \"Market\";"), TEXT("Stops { Station = \"{district} Station\"; }"));
+	if (!TestFalse(TEXT("the square compiles"), Titled.City.HasErrors()))
+	{
+		return false;
+	}
+	TestEqual(TEXT("a station the city does not title is called by the title of its district"), TitleOf(Titled, TEXT("Middle")), FString(TEXT("Market Station")));
+	TestEqual(TEXT("one it titles keeps its title"), TitleOf(Titled, TEXT("Far")), FString(TEXT("East End")));
+
+	TSet<FString> Names;
+	const FNamed Untitled = Square(TEXT(""), TEXT("Stops { Station = \"{district} Station\"; }"));
+	for (const FDreamCityNamedStreet& Street : Untitled.Built.Layout.NamedStreets)
+	{
+		Names.Add(Street.Name);
+	}
+	const FString ByStreet = TitleOf(Untitled, TEXT("Middle"));
+	TestTrue(FString::Printf(TEXT("its district untitled, by the named street nearest it (%s)"), *ByStreet),
+		ByStreet.EndsWith(TEXT(" Station")) && Names.Contains(ByStreet.LeftChop(8)));
+
+	const FNamed Silent = Square(TEXT("Title = \"Market\";"), TEXT(""));
+	TestEqual(TEXT("a table saying nothing of stations leaves it its name"), TitleOf(Silent, TEXT("Middle")), FString(TEXT("Middle")));
+	return true;
+}
+
 #endif

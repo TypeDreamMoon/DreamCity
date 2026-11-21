@@ -26,5 +26,6 @@ names Example
     Stops {
         Cross = "{street}{cross}口";
         Along = "{street}站";
+        Station = "{district}站";
     }
 }

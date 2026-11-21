@@ -539,6 +539,7 @@ namespace DreamCity
 			FDreamCityStation& Station = Transit.Stations.AddDefaulted_GetRef();
 			Station.Id = Transit::StationId(City, Drawn.Name);
 			Station.Name = Drawn.Name;
+			Station.Title = Drawn.Title.IsEmpty() ? Drawn.Name.ToString() : Drawn.Title;
 			Station.Line = LineIndex;
 			const double Length = Transit::LengthOf(Line);
 			double Asked = 0.0;
