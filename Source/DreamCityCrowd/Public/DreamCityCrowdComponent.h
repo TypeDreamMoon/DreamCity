@@ -645,6 +645,17 @@ private:
 	 *  those who lost theirs said in OutLost. Before each step's trips. */
 	void TendHolding(TSet<uint32>& OutLost);
 
+	/** Someone come to a point someone uses they hold, off the walkway onto it: walking to its way in on the ground nearest
+	 *  them, then sitting, leaning or lying there, as its kind is. False where it is no such point, or not theirs. */
+	bool SitAt(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, int32 Place);
+
+	/** Those at a point no longer theirs -- let go, put off it, it lost -- up and back to the walkway. After each step's trips
+	 *  and cast. */
+	void TendSeated();
+
+	/** Who is at which point, off the walkway, by Number. */
+	TMap<uint32, FDreamCitySpotRef> Seated;
+
 	/** What each holds of the world's points, by Number: the point, and as whom they took it. */
 	struct FHeldSpot
 	{

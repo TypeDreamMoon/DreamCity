@@ -768,7 +768,7 @@ void FDreamCityCrowdSim::Locate()
 	Slots.Reserve(People.Num());
 	People.ForEach([&Slots](const int32 Slot, const FDreamCityPerson& Person)
 	{
-		if (!Person.bExternal)
+		if (!Person.bExternal && Person.AtSpot.Stage == EDreamCityAtSpot::None)
 		{
 			Slots.Add(Slot);
 		}
@@ -1113,7 +1113,7 @@ void FDreamCityCrowdSim::WorkOutMoves()
 	Slots.Reserve(People.Num());
 	People.ForEach([&Slots](const int32 Slot, const FDreamCityPerson& Person)
 	{
-		if (!Person.bExternal)
+		if (!Person.bExternal && Person.AtSpot.Stage == EDreamCityAtSpot::None)
 		{
 			Slots.Add(Slot);
 		}
@@ -1254,10 +1254,165 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 			Enter(Person, Person.NextEdge, Node, 0.0);
 		}
 	}
+	StepAtSpots(DeltaSeconds);
 	Time += DeltaSeconds;
 
 	Despawn(Viewers);
 	Spawn(Viewers, Settings.SpawnsPerStep, false);
+}
+
+void FDreamCityCrowdSim::StepAtSpots(const double DeltaSeconds)
+{
+	People.ForEach([this, DeltaSeconds](const int32 Slot, const FDreamCityPerson& Each)
+	{
+		FDreamCityPerson& Person = People[Slot];
+		FDreamCityPersonAtSpot& At = Person.AtSpot;
+		if (At.Stage == EDreamCityAtSpot::None || Person.bExternal)
+		{
+			return;
+		}
+		At.Was = AtSpotTransform(Person);
+		Person.Previous = Person.Place;
+		At.Time += DeltaSeconds;
+		const FVector Off = LocationOf(Person.Place);
+		const double Walk = FVector::Dist2D(Off, At.Way) / FMath::Max(Person.Pace, 10.0);
+		const bool bWalking = At.Stage == EDreamCityAtSpot::Going || At.Stage == EDreamCityAtSpot::Leaving;
+		Person.Speed = bWalking ? Person.Pace : 0.0;
+		Person.Walked += bWalking ? Person.Pace * DeltaSeconds : 0.0;
+		// Stood still only from when they are there.
+		Person.Standing = At.Stage == EDreamCityAtSpot::There ? Person.Standing + DeltaSeconds : 0.0;
+		switch (At.Stage)
+		{
+		case EDreamCityAtSpot::Going:
+			if (At.Time >= Walk)
+			{
+				At.Stage = EDreamCityAtSpot::Settling;
+				At.Time = 0.0;
+			}
+			break;
+		case EDreamCityAtSpot::Settling:
+			if (At.Time >= SettleTime)
+			{
+				At.Stage = EDreamCityAtSpot::There;
+				At.Time = 0.0;
+			}
+			break;
+		case EDreamCityAtSpot::Rising:
+			if (At.Time >= SettleTime)
+			{
+				At.Stage = EDreamCityAtSpot::Leaving;
+				At.Time = 0.0;
+			}
+			break;
+		case EDreamCityAtSpot::Leaving:
+			if (At.Time >= Walk)
+			{
+				// Back on the walkway where they left it, walking on as they are told.
+				At = FDreamCityPersonAtSpot();
+				Person.Speed = 0.0;
+			}
+			break;
+		default:
+			break;
+		}
+	});
+}
+
+bool FDreamCityCrowdSim::SitDown(const FDreamCityAgentHandle& Person, const FTransform& Point, const FVector& Way, const uint8 Pose, const bool bThere)
+{
+	Settle();
+	FDreamCityPerson* Found = People.Find(Person);
+	if (!Found || Found->bExternal)
+	{
+		return false;
+	}
+	FDreamCityPersonAtSpot& At = Found->AtSpot;
+	At.Was = At.Stage == EDreamCityAtSpot::None ? TransformOf(Person.Index, 1.0) : AtSpotTransform(*Found);
+	At.Point = Point;
+	At.Way = Way;
+	At.Pose = Pose;
+	At.Time = 0.0;
+	At.Stage = bThere ? EDreamCityAtSpot::There : EDreamCityAtSpot::Going;
+	if (bThere)
+	{
+		At.Was = Point;
+	}
+	Found->Speed = 0.0;
+	Found->Standing = 0.0;
+	return true;
+}
+
+bool FDreamCityCrowdSim::GetUp(const FDreamCityAgentHandle& Person)
+{
+	Settle();
+	FDreamCityPerson* Found = People.Find(Person);
+	if (!Found || Found->AtSpot.Stage == EDreamCityAtSpot::None)
+	{
+		return false;
+	}
+	FDreamCityPersonAtSpot& At = Found->AtSpot;
+	switch (At.Stage)
+	{
+	case EDreamCityAtSpot::Going:
+	{
+		// Turned back on their way to it: as far back as they had come.
+		const double Walk = FVector::Dist2D(LocationOf(Found->Place), At.Way) / FMath::Max(Found->Pace, 10.0);
+		At.Stage = EDreamCityAtSpot::Leaving;
+		At.Time = FMath::Max(Walk - At.Time, 0.0);
+		break;
+	}
+	case EDreamCityAtSpot::Settling:
+		At.Stage = EDreamCityAtSpot::Rising;
+		At.Time = FMath::Max(SettleTime - At.Time, 0.0);
+		break;
+	case EDreamCityAtSpot::There:
+		At.Stage = EDreamCityAtSpot::Rising;
+		At.Time = 0.0;
+		break;
+	default:
+		break;
+	}
+	Found->Standing = 0.0;
+	return true;
+}
+
+FTransform FDreamCityCrowdSim::AtSpotTransform(const FDreamCityPerson& Person) const
+{
+	const FDreamCityPersonAtSpot& At = Person.AtSpot;
+	const FVector Off = LocationOf(Person.Place);
+	const FVector Way(At.Way.X, At.Way.Y, At.Way.Z);
+	const auto Facing = [](const FVector& From, const FVector& To, const FQuat& Else)
+	{
+		const FVector Ahead = (To - From).GetSafeNormal2D();
+		return Ahead.IsNearlyZero() ? Else : FRotationMatrix::MakeFromX(Ahead).ToQuat();
+	};
+	const double Walk = FMath::Max(FVector::Dist2D(Off, Way) / FMath::Max(Person.Pace, 10.0), UE_DOUBLE_SMALL_NUMBER);
+	// Facing what they sit on, lean on or lie on as they come to it; as the point faces once on it.
+	const FQuat Towards = Facing(Way, At.Point.GetLocation(), At.Point.GetRotation());
+	switch (At.Stage)
+	{
+	case EDreamCityAtSpot::Going:
+	{
+		const double Share = FMath::Clamp(At.Time / Walk, 0.0, 1.0);
+		return FTransform(Facing(Off, Way, Towards), FMath::Lerp(Off, Way, Share));
+	}
+	case EDreamCityAtSpot::Settling:
+	case EDreamCityAtSpot::Rising:
+	{
+		const double Into = FMath::Clamp(At.Time / SettleTime, 0.0, 1.0);
+		const double Share = At.Stage == EDreamCityAtSpot::Settling ? Into : 1.0 - Into;
+		return FTransform(FQuat::Slerp(Towards, At.Point.GetRotation(), Share), FMath::Lerp(Way, At.Point.GetLocation(), Share));
+	}
+	case EDreamCityAtSpot::There:
+		return FTransform(At.Point.GetRotation(), At.Point.GetLocation());
+	case EDreamCityAtSpot::Leaving:
+	{
+		const double Share = FMath::Clamp(At.Time / Walk, 0.0, 1.0);
+		return FTransform(Facing(Way, Off, Towards), FMath::Lerp(Way, Off, Share));
+	}
+	default:
+		return FTransform(FQuat::Identity, Off);
+	}
 }
 
 void FDreamCityCrowdSim::Populate(const TConstArrayView<FDreamCityViewer> Viewers)
@@ -1381,6 +1536,17 @@ FVector FDreamCityCrowdSim::LocationOf(const FDreamCityPersonPlace& Place, FVect
 FTransform FDreamCityCrowdSim::TransformOf(const int32 Slot, const double Alpha) const
 {
 	const FDreamCityPerson& Person = People[Slot];
+	if (Person.AtSpot.Stage != EDreamCityAtSpot::None)
+	{
+		const FTransform Now = AtSpotTransform(Person);
+		if (Alpha >= 1.0)
+		{
+			return Now;
+		}
+		FTransform Between;
+		Between.Blend(Person.AtSpot.Was, Now, float(FMath::Clamp(Alpha, 0.0, 1.0)));
+		return Between;
+	}
 	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
 	const auto Stand = [this](const FDreamCityPersonPlace& Place)
 	{
@@ -1565,6 +1731,8 @@ uint32 FDreamCityCrowdSim::Digest() const
 		Hash = HashCombine(Hash, GetTypeHash(Person.NextEdge));
 		Hash = HashCombine(Hash, GetTypeHash(Person.Jaywalk));
 		Hash = HashCombine(Hash, GetTypeHash(Person.Kind));
+		Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(Person.AtSpot.Stage)));
+		Hash = HashCombine(Hash, GetTypeHash(Person.AtSpot.Pose));
 	});
 	return Hash;
 }
@@ -1583,7 +1751,7 @@ uint32 FDreamCityCrowdSim::Signature() const
 namespace DreamCityCrowdSimPrivate
 {
 	/** What a save of the crowd is: as people are written changes, so does this. */
-	constexpr int32 SavedVersion = 1;
+	constexpr int32 SavedVersion = 2;
 
 	void SerializePlace(FArchive& Ar, FDreamCityPersonPlace& Place)
 	{
@@ -1600,6 +1768,14 @@ namespace DreamCityCrowdSimPrivate
 		FDreamCityPersonOrders& Orders = Person.Orders;
 		Ar << Orders.PaceFactor << Orders.bStand << Orders.TurnBack << Orders.JaywalkShare << Orders.JaywalkGap << Orders.JaywalkMaxLanes;
 		Ar << Person.TurnedBack << Person.GoalEdge << Person.GoalDistance << Person.Route << Person.bArrived << Person.bKept;
+		FDreamCityPersonAtSpot& At = Person.AtSpot;
+		uint8 Stage = static_cast<uint8>(At.Stage);
+		Ar << Stage << At.Point << At.Way << At.Pose << At.Time;
+		At.Stage = static_cast<EDreamCityAtSpot>(FMath::Min<uint8>(Stage, static_cast<uint8>(EDreamCityAtSpot::Leaving)));
+		if (Ar.IsLoading())
+		{
+			At.Was = At.Point;
+		}
 	}
 }
 

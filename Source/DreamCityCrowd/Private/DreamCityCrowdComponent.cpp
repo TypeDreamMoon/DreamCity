@@ -367,6 +367,7 @@ void UDreamCityCrowdComponent::Discard()
 	Lanes.Reset();
 	Places.Reset();
 	TripsByNumber.Reset();
+	Seated.Reset();
 	NextToSend = 0;
 	CastStates.Reset();
 	CastNumbers.Reset();
@@ -575,6 +576,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Think(Viewers);
 		TendTrips();
 		TendCast();
+		TendSeated();
 		// Those near the players on the same steps, so that what they do is the same whatever the frame rate.
 		if (bActors)
 		{
@@ -1908,10 +1910,13 @@ void UDreamCityCrowdComponent::TendCast()
 			CastNumbers.Remove(State.Number);
 			Sim->Remove(Handle);
 		}
-		else if (Person->bArrived && !Holding.Contains(State.Number) && SpotOfPlace(State.Target).IsValid())
+		else if (Person->bArrived && !Seated.Contains(State.Number) && SpotOfPlace(State.Target).IsValid())
 		{
-			// Come to the point of their day: in use, theirs -- where nobody sits on it.
-			HoldPlace(State.Target, State.Number, 0.0, true);
+			// Come to the point of their day: in use, theirs -- where nobody sits on it -- and on it.
+			if (HoldPlace(State.Target, State.Number, 0.0, true))
+			{
+				SitAt(Handle, *Person, State.Target);
+			}
 		}
 	}
 }
@@ -2322,6 +2327,87 @@ void UDreamCityCrowdComponent::TendHolding(TSet<uint32>& OutLost)
 			const FDreamCityPerson& Person = *Crowd.Find(Crowd.HandleOf(*Slot));
 			const double Far = FVector::Dist(Sim->LocationOf(Person.Place), Places->GetPlaces()[Held.Place].Location);
 			Interaction->Renew(Held.Spot, Held.User, Far / FMath::Max(Person.Pace, 50.0));
+		}
+	}
+}
+
+bool UDreamCityCrowdComponent::SitAt(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const int32 Place)
+{
+	const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+	UDreamCityInteractionSubsystem* Interaction = Spot.IsValid() ? UDreamCityInteractionSubsystem::Get(this) : nullptr;
+	FDreamCityFoundSpot Found;
+	if (!Interaction || !Sim || !Interaction->Resolve(Spot, Found))
+	{
+		return false;
+	}
+	// Its way in nearest them, on the ground where they stand: out from it by half its room and a step.
+	const FVector Here = Sim->LocationOf(Person.Place);
+	const FDreamCitySpot& At = Found.Spot;
+	const FVector Point = At.Transform.GetLocation();
+	const double Out = (At.Kind == DreamCity::Interaction::Lie ? 25.0 : At.Width * 0.5) + 45.0;
+	FVector Way(Point.X, Point.Y, Here.Z);
+	double Best = TNumericLimits<double>::Max();
+	for (const FVector& Side : At.Enter)
+	{
+		const FVector Each = FVector(Point.X, Point.Y, Here.Z) + Side.GetSafeNormal2D() * Out;
+		if (const double Far = FVector::DistSquared2D(Each, Here); Far < Best)
+		{
+			Best = Far;
+			Way = Each;
+		}
+	}
+	const uint8 Pose = At.Kind == DreamCity::Interaction::Seat ? 1 : At.Kind == DreamCity::Interaction::Lean ? 2 : At.Kind == DreamCity::Interaction::Lie ? 3 : 0;
+	if (!Sim->SitDown(Handle, FTransform(At.Transform.GetRotation(), Point), Way, Pose))
+	{
+		return false;
+	}
+	Seated.Add(Person.Number, Spot);
+	return true;
+}
+
+void UDreamCityCrowdComponent::TendSeated()
+{
+	if (!Sim || (Seated.IsEmpty() && Holding.IsEmpty()))
+	{
+		return;
+	}
+	TArray<FDreamCityAgentHandle> Rising;
+	TSet<uint32> Here;
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
+		const FDreamCitySpotRef* At = Seated.Find(Person.Number);
+		if (Stage == EDreamCityAtSpot::None)
+		{
+			return;
+		}
+		Here.Add(Person.Number);
+		if (Stage == EDreamCityAtSpot::Rising || Stage == EDreamCityAtSpot::Leaving)
+		{
+			return;
+		}
+		// At a point no longer theirs: up.
+		const FHeldSpot* Held = Holding.Find(Person.Number);
+		if (!At || !Held || Held->Spot != *At || !StillHolds(Held->Place, int32(Person.Number)))
+		{
+			Rising.Add(Crowd.HandleOf(Slot));
+		}
+	});
+	for (const FDreamCityAgentHandle& Handle : Rising)
+	{
+		if (const FDreamCityPerson* Person = Crowd.Find(Handle))
+		{
+			Seated.Remove(Person->Number);
+		}
+		Sim->GetUp(Handle);
+	}
+	// Those back on the walkway, or gone, at none.
+	for (auto It = Seated.CreateIterator(); It; ++It)
+	{
+		if (!Here.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
 		}
 	}
 }
@@ -2750,6 +2836,10 @@ void UDreamCityCrowdComponent::TendTrips()
 					TripsByNumber.Remove(Number);
 				}
 				break;
+			}
+			if (Person->AtSpot.Stage == EDreamCityAtSpot::None && !Seated.Contains(Number) && StillHolds(Trip.Place, int32(Number)) && SpotOfPlace(Trip.Place).IsValid())
+			{
+				SitAt(Handle, *Person, Trip.Place);
 			}
 			if (Trip.bByBehaviour)
 			{

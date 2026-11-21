@@ -193,4 +193,70 @@ bool FDreamCityInteractCrowdSameTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdSitTest, "DreamCity.Interact.Crowd.PeopleSitOnTheSeatsTheyHoldAndGetUpAsTheyGo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractCrowdSitTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	DreamCityTests::FPhysicsWorld World;
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
+	AActor* Holder = World.Get().SpawnActor<AActor>();
+	UDreamCityCrowdComponent* Crowd = MakeCrowd(*Holder, *Data, 4);
+	const auto Tick = [&](const int32 Frames)
+	{
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			World.Tick(0.1f);
+			Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		}
+	};
+	// Someone sat: at their seat's point, facing as it does, sitting, the seat in use by them.
+	int32 Sitting = INDEX_NONE;
+	for (int32 Tries = 0; Tries < 12 && Sitting == INDEX_NONE; ++Tries)
+	{
+		Tick(100);
+		Crowd->GetSim()->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			if (Sitting == INDEX_NONE && Person.AtSpot.Stage == EDreamCityAtSpot::There && Person.AtSpot.Pose == 1)
+			{
+				Sitting = Slot;
+			}
+		});
+	}
+	if (!TestTrue(TEXT("someone sits"), Sitting != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityPerson Sat = Crowd->GetSim()->GetPeople()[Sitting];
+	const FTransform Drawn = Crowd->GetSim()->TransformOf(Sitting, 1.0);
+	TestTrue(TEXT("on the point"), Drawn.GetLocation().Equals(Sat.AtSpot.Point.GetLocation(), 0.5));
+	TestTrue(TEXT("facing as it does"), Drawn.GetRotation().AngularDistance(Sat.AtSpot.Point.GetRotation()) < 0.01);
+	TestTrue(TEXT("sitting, as drawn"), FDreamCityCrowdSim::PoseOf(Sat) == 1);
+	TestTrue(TEXT("stood still only from when they sat"), Sat.Standing <= 10.05);
+	FDreamCitySpotRef Seat;
+	Interaction->GetOccupancy().ForEach([&](const FDreamCitySpotRef& Spot, const FDreamCityOccupant& Each)
+	{
+		if (Each.User == FDreamCitySpotUser::OfPerson(Crowd, int32(Sat.Number)))
+		{
+			Seat = Spot;
+		}
+	});
+	TestTrue(TEXT("their seat in use by them"), Seat.IsValid() && Interaction->StateOf(Seat) == EDreamCitySpotState::Used);
+	FDreamCityFoundSpot Found;
+	TestTrue(TEXT("the point they sit at that seat's"), Interaction->Resolve(Seat, Found) && Found.Spot.Transform.GetLocation().Equals(Sat.AtSpot.Point.GetLocation(), 0.5));
+
+	// The bench knocked over: they get up, back to the walkway, the seat nobody's.
+	Interaction->SetPieceOff(*Data, Seat.Item, 1, true);
+	Tick(40);
+	const FDreamCityPerson* After = Crowd->GetSim()->GetPeople().Find(Crowd->GetSim()->GetPeople().HandleOf(Sitting));
+	TestTrue(TEXT("up and off it"), After && After->Number == Sat.Number && (After->AtSpot.Stage == EDreamCityAtSpot::None || !After->AtSpot.Point.GetLocation().Equals(Sat.AtSpot.Point.GetLocation(), 1.0)));
+	TestTrue(TEXT("holding nothing of it"), Interaction->FindHolder(Seat) == nullptr);
+	return true;
+}
+
 #endif

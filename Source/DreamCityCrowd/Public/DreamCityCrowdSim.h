@@ -132,6 +132,36 @@ struct FDreamCityPersonPlace
 	double Side = 0.0;
 };
 
+/** Where someone is with a point someone uses, off the walkway (FDreamCityCrowdSim::SitDown): on their way to it from where
+ *  they left the walkway, settling onto it, there, getting up, or on their way back; None, on the walkway. */
+enum class EDreamCityAtSpot : uint8
+{
+	None,
+	Going,
+	Settling,
+	There,
+	Rising,
+	Leaving,
+};
+
+/** Someone at a point someone uses: the point, where they step onto it from, how they are there, and how far into it. */
+struct FDreamCityPersonAtSpot
+{
+	EDreamCityAtSpot Stage = EDreamCityAtSpot::None;
+
+	/** Where they are there -- the point's reference, X the way they face, for someone lying the way their head is -- and the
+	 *  way onto it, on the ground. */
+	FTransform Point;
+	FVector Way = FVector::ZeroVector;
+
+	/** How they are there, as drawn far off: 1 sitting, 2 leaning, 3 lying; 0 standing. */
+	uint8 Pose = 0;
+
+	/** Seconds into the stage; and where they stood a step ago, for drawing between. */
+	double Time = 0.0;
+	FTransform Was;
+};
+
 /** One person of the crowd. */
 struct FDreamCityPerson
 {
@@ -189,6 +219,9 @@ struct FDreamCityPerson
 
 	/** Kept, however far from every viewer and however long they stand: someone of a story. */
 	bool bKept = false;
+
+	/** At a point someone uses, off the walkway: none of the walkway's to move, nor in anyone's way there. */
+	FDreamCityPersonAtSpot AtSpot;
 };
 
 /**
@@ -269,6 +302,21 @@ public:
 	/** Sends someone nowhere in particular: they walk on as they choose. */
 	bool ClearGoal(const FDreamCityAgentHandle& Person);
 
+	/** How long someone takes to sit down, lean or lie at a point, and to get up from it, s. */
+	static constexpr double SettleTime = 1.0;
+
+	/**
+	 * Takes someone off the walkway where they stand to a point someone uses: a straight walk to Way, the way onto it on the
+	 * ground, then SettleTime onto Point, there as Pose says -- 1 sitting, 2 leaning, 3 lying, 0 standing -- until GetUp. At
+	 * it they are moved by none of the walkway's, in nobody's way, and stood still only from when they are there. bThere puts
+	 * them there at once: someone come to the crowd as they were at it. False for someone gone, or told from outside.
+	 */
+	bool SitDown(const FDreamCityAgentHandle& Person, const FTransform& Point, const FVector& Way, uint8 Pose, bool bThere = false);
+
+	/** Gets someone up from the point they are at and back to where they left the walkway, walking on from there as they are
+	 *  told; at once, one only on their way to it. False for someone at none. */
+	bool GetUp(const FDreamCityAgentHandle& Person);
+
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
 
@@ -320,8 +368,20 @@ public:
 	/** Where a place is, on the ground: its edge's middle there, Side to its right; and the way someone there walks. */
 	FVector LocationOf(const FDreamCityPersonPlace& Place, FVector* OutFacing = nullptr) const;
 
-	/** Where a person stands Alpha of the way from where they were a step ago to where they are, and the way they face. */
+	/** Where a person stands Alpha of the way from where they were a step ago to where they are, and the way they face; at a
+	 *  point someone uses, where they are with it. */
 	FTransform TransformOf(int32 Slot, double Alpha) const;
+
+	/** Where someone at a point someone uses is with it now, its stage as far as it has gone. */
+	FTransform AtSpotTransform(const FDreamCityPerson& Person) const;
+
+	/** Of those at a point someone uses, how they are there: 1 sitting, 2 leaning, 3 lying, from when they are settled on it
+	 *  until they rise; 0 otherwise. */
+	static uint8 PoseOf(const FDreamCityPerson& Person)
+	{
+		return Person.AtSpot.Stage == EDreamCityAtSpot::There || Person.AtSpot.Stage == EDreamCityAtSpot::Settling || Person.AtSpot.Stage == EDreamCityAtSpot::Rising
+			? Person.AtSpot.Pose : 0;
+	}
 
 	/** Seconds simulated. */
 	double GetTime() const
@@ -413,6 +473,9 @@ private:
 
 	/** Waits for a step begun ahead and drops it: what is about to be told the crowd changes where everyone is. */
 	void Settle();
+
+	/** Those at a point someone uses, a step on with it. */
+	void StepAtSpots(double DeltaSeconds);
 
 	void Despawn(TConstArrayView<FDreamCityViewer> Viewers);
 	void Spawn(TConstArrayView<FDreamCityViewer> Viewers, int32 Most, bool bSeenToo);
