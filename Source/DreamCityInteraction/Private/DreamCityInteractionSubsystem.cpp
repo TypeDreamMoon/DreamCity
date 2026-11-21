@@ -70,6 +70,11 @@ void UDreamCityInteractionSubsystem::Deinitialize()
 	Promoted.Reset();
 	Pool.Reset();
 	ItemsOf.Reset();
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+	{
+		Agents->OnAgentEvent.Remove(Hearing);
+	}
+	Hearing.Reset();
 	Super::Deinitialize();
 }
 
@@ -90,6 +95,13 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	{
 		ReadyClock = 0.0;
 		TendReady();
+	}
+	// Those changed and unseen long enough put back.
+	RestoreClock += DeltaTime;
+	if (RestoreClock >= RestoreEvery)
+	{
+		RestoreClock = 0.0;
+		TendRestore();
 	}
 	// Cities gone, and what was held of them; reservations run out.
 	TArray<int32> Gone;

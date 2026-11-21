@@ -1,0 +1,257 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// A world's cities' pieces put back as they were baked: once unseen long enough, as a new round begins, by their owner, the
+// oldest as too many are changed; what a save keeps of them and takes back; and the areas that change as they do.
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityAgentEvents.h"
+#include "DreamCityAgentsSubsystem.h"
+#include "DreamCityData.h"
+#include "DreamCityInteraction.h"
+#include "DreamCityInteractionSubsystem.h"
+#include "DreamCityPieceActor.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+
+void UDreamCityInteractionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	// A new round begun: everything as at the start.
+	if (UDreamCityAgentsSubsystem* Agents = Collection.InitializeDependency<UDreamCityAgentsSubsystem>())
+	{
+		Hearing = Agents->OnAgentEvent.AddWeakLambda(this, [this](const FDreamCityAgentEvent& Event)
+		{
+			if (Event.Tag == DreamCity::Tags::RoundReset)
+			{
+				RestoreAll();
+			}
+		});
+	}
+}
+
+void UDreamCityInteractionSubsystem::RestoreAll()
+{
+	TArray<FPieceKey> Bodies;
+	Promoted.GetKeys(Bodies);
+	for (const FPieceKey& Key : Bodies)
+	{
+		Demote(Key, false);
+	}
+	TArray<TPair<const UDreamCityData*, FDreamCityId>> All;
+	for (const TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
+	{
+		if (const UDreamCityData* City = Of.Value.City.Get())
+		{
+			for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
+			{
+				All.Emplace(City, Each.Key);
+			}
+		}
+	}
+	for (const TPair<const UDreamCityData*, FDreamCityId>& Each : All)
+	{
+		RestorePiece(*Each.Key, Each.Value);
+	}
+}
+
+FBox UDreamCityInteractionSubsystem::BoxOf(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState* State)
+{
+	if (State && State->Where == EDreamCityPieceWhere::Hidden)
+	{
+		return FBox(ForceInit);
+	}
+	const UStaticMesh* Mesh = State ? State->Mesh.Get() : nullptr;
+	FTransform Where;
+	bool bWhere = false;
+	if (State && State->Where == EDreamCityPieceWhere::Moved)
+	{
+		Where = State->Transform;
+		bWhere = true;
+	}
+	else if (State && State->bBakedKnown)
+	{
+		Where = State->Baked;
+		bWhere = true;
+	}
+	// As it was baked, from what draws it.
+	UInstancedStaticMeshComponent* Component = nullptr;
+	int32 Instance = INDEX_NONE;
+	if ((!Mesh || !bWhere) && FindDrawn(City, Piece, Component, Instance))
+	{
+		Mesh = Mesh ? Mesh : Component->GetStaticMesh();
+		if (!bWhere)
+		{
+			Component->GetInstanceTransform(Instance, Where, /*bWorldSpace*/ true);
+			bWhere = !Where.GetScale3D().IsNearlyZero();
+		}
+	}
+	if (Mesh && bWhere)
+	{
+		return Mesh->GetBoundingBox().TransformBy(Where);
+	}
+	const int32 Item = ItemOf(City, Piece);
+	return Item != INDEX_NONE ? DreamCity::Interaction::WorldBox(City.Interaction, Item) : FBox(ForceInit);
+}
+
+void UDreamCityInteractionSubsystem::TendRestore()
+{
+	UWorld* World = GetWorld();
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!World || !Agents)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	const TArray<FDreamCityViewer>& Viewers = Agents->GetViewers();
+	// Seen, or near anyone, where it is or where it was: not yet.
+	const auto Watched = [&Viewers](const FVector& At)
+	{
+		return DreamCity::Agents::IsSeen(At, 300.0, Viewers, TNumericLimits<double>::Max()) || DreamCity::Agents::NearestViewer(At, Viewers) < UnseenFrom;
+	};
+	TArray<TPair<const UDreamCityData*, FDreamCityId>> Due;
+	for (TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
+	{
+		const UDreamCityData* City = Of.Value.City.Get();
+		if (!City)
+		{
+			continue;
+		}
+		TArray<FDreamCityId> Ids;
+		Of.Value.States.GetStates().GetKeys(Ids);
+		for (const FDreamCityId& Piece : Ids)
+		{
+			FDreamCityPieceState* State = Of.Value.States.FindToLearn(Piece);
+			if (State->Restore != EDreamCityPieceRestore::Unseen)
+			{
+				continue;
+			}
+			const int32 Item = ItemOf(*City, Piece);
+			const FVector Was = State->bBakedKnown ? State->Baked.GetLocation() : Item != INDEX_NONE ? FVector(City->Interaction.Items.Locations[Item]) : State->Transform.GetLocation();
+			const FVector Is = State->Where == EDreamCityPieceWhere::Moved ? State->Transform.GetLocation() : Was;
+			if (Watched(Is) || Watched(Was))
+			{
+				State->SeenAt = Now;
+				continue;
+			}
+			if (Now - FMath::Max(State->ChangedAt, State->SeenAt) >= State->RestoreAfter)
+			{
+				Due.Emplace(City, Piece);
+			}
+		}
+	}
+	for (const TPair<const UDreamCityData*, FDreamCityId>& Each : Due)
+	{
+		RestorePiece(*Each.Key, Each.Value);
+	}
+}
+
+void UDreamCityInteractionSubsystem::CapturePieces(const UDreamCityData& City, TArray<FDreamCityPieceStateSaved>& Out) const
+{
+	Out.Reset();
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	const TObjectKey<UDreamCityData> Key(&City);
+	if (const FCityPieces* Of = Pieces.Find(Key))
+	{
+		for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of->States.GetStates())
+		{
+			Out.Add({ Each.Key, Each.Value, Now - Each.Value.ChangedAt, Now - FMath::Max(Each.Value.ChangedAt, Each.Value.SeenAt) });
+		}
+	}
+	// One going as the save is taken: moved to where it is now.
+	for (const TPair<FPieceKey, FPromoted>& Each : Promoted)
+	{
+		const ADreamCityPieceActor* Actor = Each.Value.Actor.Get();
+		if (Each.Key.Key != Key || !Actor || !Actor->IsLoose())
+		{
+			continue;
+		}
+		FDreamCityPieceStateSaved* Saved = Out.FindByPredicate([&Each](const FDreamCityPieceStateSaved& Kept) { return Kept.Piece == Each.Key.Value; });
+		if (!Saved)
+		{
+			Saved = &Out.AddDefaulted_GetRef();
+			Saved->Piece = Each.Key.Value;
+		}
+		FDreamCityPieceState& State = Saved->State;
+		if (Each.Value.bFromOriginal && !State.bBakedKnown)
+		{
+			State.Baked = Each.Value.From;
+			State.bBakedKnown = true;
+		}
+		State.Where = EDreamCityPieceWhere::Moved;
+		State.Transform = Actor->PieceTransform();
+		State.Mesh = Each.Value.Mesh;
+		State.Materials = Each.Value.Materials;
+		State.CustomData = Each.Value.CustomData;
+		State.Off |= Actor->LeanDegrees() > 30.0 ? DreamCity::Interaction::PieceOff::Knocked : 0u;
+		if (State.Owner.IsNone())
+		{
+			State.Restore = EDreamCityPieceRestore::Unseen;
+		}
+		Saved->Age = 0.0;
+		Saved->Unseen = 0.0;
+	}
+	Out.Sort([](const FDreamCityPieceStateSaved& A, const FDreamCityPieceStateSaved& B) { return A.Piece < B.Piece; });
+}
+
+void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, const TConstArrayView<FDreamCityPieceStateSaved> Saved)
+{
+	UWorld* World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	const TObjectKey<UDreamCityData> Key(&City);
+	// What has a body now put away; what stands otherwise and the save has not, put back.
+	TArray<FPieceKey> Bodies;
+	Promoted.GetKeys(Bodies);
+	for (const FPieceKey& Each : Bodies)
+	{
+		if (Each.Key == Key)
+		{
+			Demote(Each, false);
+		}
+	}
+	TSet<FDreamCityId> Kept;
+	for (const FDreamCityPieceStateSaved& Each : Saved)
+	{
+		Kept.Add(Each.Piece);
+	}
+	TArray<FDreamCityId> Changed;
+	if (const FCityPieces* Of = Pieces.Find(Key))
+	{
+		Of->States.GetStates().GetKeys(Changed);
+	}
+	for (const FDreamCityId& Piece : Changed)
+	{
+		if (!Kept.Contains(Piece))
+		{
+			RestorePiece(City, Piece);
+		}
+	}
+	TArray<FString> Missing;
+	for (const FDreamCityPieceStateSaved& Each : Saved)
+	{
+		UInstancedStaticMeshComponent* Component = nullptr;
+		int32 Instance = INDEX_NONE;
+		if (!FindDrawn(City, Each.Piece, Component, Instance) && !HasInstance(City, Each.Piece))
+		{
+			Missing.Add(FString::Printf(TEXT("%s (%s%s)"), *Each.Piece.ToString(), *UEnum::GetValueAsString(Each.State.Where), Each.State.bReplaced ? TEXT(", drawn with another mesh") : TEXT("")));
+			continue;
+		}
+		SetPieceState(City, Each.Piece, Each.State);
+		if (FCityPieces* Of = Pieces.Find(Key))
+		{
+			if (FDreamCityPieceState* State = Of->States.FindToLearn(Each.Piece))
+			{
+				State->ChangedAt = Now - Each.Age;
+				State->SeenAt = Now - Each.Unseen;
+			}
+		}
+	}
+	for (const FString& Piece : Missing)
+	{
+		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1008: %s has no piece %s a save had changed: let go"), *City.City, *Piece);
+	}
+	if (!Missing.IsEmpty())
+	{
+		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1008: %s let go of %d of the %d pieces a save had changed (baked again since?)"), *City.City, Missing.Num(), Saved.Num());
+	}
+}

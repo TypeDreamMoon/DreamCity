@@ -6,6 +6,7 @@
 #include "Components/ActorComponent.h"
 #include "DreamCityAgentsState.h"
 #include "DreamCityId.h"
+#include "DreamCityPieceStates.h"
 #include "DreamCitySpotUser.h"
 #include "DreamCityInteractionComponent.generated.h"
 
@@ -50,6 +51,10 @@ struct DREAMCITYINTERACTION_API FDreamCityInteractionSaved
 
 	UPROPERTY(SaveGame)
 	TArray<FDreamCityHeldSpotSaved> Held;
+
+	/** How its pieces stand where they differ from how they were baked (Interaction.md, Pieces changed). */
+	UPROPERTY(SaveGame)
+	TArray<FDreamCityPieceStateSaved> Pieces;
 };
 
 /**
@@ -74,6 +79,16 @@ public:
 
 	virtual FInstancedStruct CaptureAgents() const override;
 	virtual void RestoreAgents(const FInstancedStruct& State) override;
+
+	/**
+	 * What it keeps over a save, written to Ar or read back from it, bound to no save game of a game's: what a game keeps of a
+	 * city's state in a save of its own (Interaction.md, Over a save). False where what Ar holds is none of it. And the
+	 * changes of its city's pieces after the numbered change Serial -- what a game sends on to others -- with the number of
+	 * the latest.
+	 */
+	bool SaveState(FArchive& Ar) const;
+	bool LoadState(FArchive& Ar);
+	uint64 ChangesSince(uint64 Serial, TArray<TPair<FDreamCityId, FDreamCityPieceState>>& OutChanged, TArray<FDreamCityId>& OutPutBack) const;
 
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;

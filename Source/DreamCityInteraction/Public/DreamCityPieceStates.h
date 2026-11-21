@@ -58,46 +58,46 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	EDreamCityPieceWhere Where = EDreamCityPieceWhere::There;
 
 	/** Where it is, moved; and where it was baked, once it was found drawn. */
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	FTransform Transform;
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	FTransform Baked;
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	bool bBakedKnown = false;
 
 	/** What draws it moved or changed: its mesh and materials -- its own, its bent mesh, or another's in its place -- and its
 	 *  instance's custom data, as the city drew it. */
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	TSoftObjectPtr<UStaticMesh> Mesh;
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	TArray<TSoftObjectPtr<UMaterialInterface>> Materials;
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	TArray<float> CustomData;
 
 	/** Drawn with another mesh in its place, where it stands or moved: bent, or so a game or a city line chose. */
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	bool bReplaced = false;
 
 	/** What its points are put off for (DreamCity::Interaction::PieceOff). */
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	uint32 Off = 0;
 
 	/** When it is put back, and who put it as it is for Owner restores. */
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	EDreamCityPieceRestore Restore = EDreamCityPieceRestore::Default;
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	double RestoreAfter = 600.0;
 
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	FName Owner;
 
 	/** On the world's clock: when it last changed, and when it was last seen -- by any player -- so far as the interaction
@@ -106,7 +106,7 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 	double SeenAt = 0.0;
 
 	/** Its change's number, counting each change of its city's pieces (FDreamCityPieceStates::ChangedSince). */
-	UPROPERTY()
+	UPROPERTY(SaveGame)
 	uint64 Serial = 0;
 
 	/** Whether it is drawn other than where and as it was baked. */
@@ -120,6 +120,25 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 	{
 		return Where != EDreamCityPieceWhere::There || bReplaced;
 	}
+};
+
+/** A piece's state as a save keeps it: by its identity, and how long ago it changed and was last seen, s. */
+USTRUCT()
+struct DREAMCITYINTERACTION_API FDreamCityPieceStateSaved
+{
+	GENERATED_BODY()
+
+	UPROPERTY(SaveGame)
+	FDreamCityId Piece;
+
+	UPROPERTY(SaveGame)
+	FDreamCityPieceState State;
+
+	UPROPERTY(SaveGame)
+	double Age = 0.0;
+
+	UPROPERTY(SaveGame)
+	double Unseen = 0.0;
 };
 
 /**

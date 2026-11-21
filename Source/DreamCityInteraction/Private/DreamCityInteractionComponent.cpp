@@ -7,6 +7,7 @@
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 
 UDreamCityData* UDreamCityInteractionComponent::SourceCity() const
 {
@@ -72,7 +73,52 @@ FInstancedStruct UDreamCityInteractionComponent::CaptureAgents() const
 	{
 		return A.Piece != B.Piece ? A.Piece < B.Piece : A.Point < B.Point;
 	});
+	Interaction->CapturePieces(*Data, Saved.Pieces);
 	return FInstancedStruct::Make(Saved);
+}
+
+bool UDreamCityInteractionComponent::SaveState(FArchive& Ar) const
+{
+	FInstancedStruct Kept = CaptureAgents();
+	FDreamCityInteractionSaved* Saved = Kept.GetMutablePtr<FDreamCityInteractionSaved>();
+	if (!Saved)
+	{
+		return false;
+	}
+	// Its meshes and materials by their names, whatever archive a game writes with.
+	FObjectAndNameAsStringProxyArchive Names(Ar, /*bInLoadIfFindFails*/ true);
+	Names.ArIsSaveGame = true;
+	FDreamCityInteractionSaved::StaticStruct()->SerializeItem(Names, Saved, nullptr);
+	return !Ar.IsError();
+}
+
+bool UDreamCityInteractionComponent::LoadState(FArchive& Ar)
+{
+	FDreamCityInteractionSaved Saved;
+	FObjectAndNameAsStringProxyArchive Names(Ar, /*bInLoadIfFindFails*/ true);
+	Names.ArIsSaveGame = true;
+	FDreamCityInteractionSaved::StaticStruct()->SerializeItem(Names, &Saved, nullptr);
+	if (Ar.IsError())
+	{
+		return false;
+	}
+	RestoreAgents(FInstancedStruct::Make(Saved));
+	return true;
+}
+
+uint64 UDreamCityInteractionComponent::ChangesSince(const uint64 Serial, TArray<TPair<FDreamCityId, FDreamCityPieceState>>& OutChanged, TArray<FDreamCityId>& OutPutBack) const
+{
+	OutChanged.Reset();
+	OutPutBack.Reset();
+	const UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const UDreamCityData* Data = SourceCity();
+	const FDreamCityPieceStates* States = Interaction && Data ? Interaction->PieceStatesOf(*Data) : nullptr;
+	if (!States)
+	{
+		return 0;
+	}
+	States->ChangedSince(Serial, OutChanged, OutPutBack);
+	return States->GetSerial();
 }
 
 void UDreamCityInteractionComponent::RestoreAgents(const FInstancedStruct& State)
@@ -84,6 +130,9 @@ void UDreamCityInteractionComponent::RestoreAgents(const FInstancedStruct& State
 		return;
 	}
 	const int32 Source = Interaction->AddCity(*Data);
+	// How its pieces stood, first: what is held of them is of the pieces as they stand.
+	const FDreamCityInteractionSaved* Pieces = State.GetPtr<FDreamCityInteractionSaved>();
+	Interaction->RestorePieces(*Data, Pieces ? TConstArrayView<FDreamCityPieceStateSaved>(Pieces->Pieces) : TConstArrayView<FDreamCityPieceStateSaved>());
 	// What is held of the city now gives way to what the save held: by those it keeps, and by a crowd's people, the crowds
 	// being made again as their save is taken back.
 	Interaction->ReleaseIf([Source](const FDreamCitySpotRef& Spot, const FDreamCitySpotUser& User)

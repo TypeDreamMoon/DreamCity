@@ -211,6 +211,23 @@ public:
 	/** Puts back every piece Owner hid or drew another in place of, of every city; how many. */
 	int32 RestoreOwned(FName Owner);
 
+	/** Puts back every piece of every city, its body put away: as a new round begins. */
+	void RestoreAll();
+
+	/** What of City's pieces stands other than baked, for a save -- one set going, where it is now; and taken back: those the
+	 *  save has as it had them, what City draws no instance of now said (DCI1008) and let go, the rest put back. */
+	void CapturePieces(const UDreamCityData& City, TArray<FDreamCityPieceStateSaved>& Out) const;
+	void RestorePieces(const UDreamCityData& City, TConstArrayView<FDreamCityPieceStateSaved> Saved);
+
+	/** Told as a piece of a city stands other than it did, the box it stood in before and the box it stands in now -- either
+	 *  empty where it stood or stands nowhere: what the navigation is made again round. */
+	TMulticastDelegate<void(const UDreamCityData& City, const FBox& Before, const FBox& After)> OnAreaChanged;
+
+	/** How often what is put back once unseen is looked at, s; and how far off the players must all be, besides seeing neither
+	 *  where it is nor where it was, cm. */
+	static constexpr double RestoreEvery = 1.0;
+	static constexpr double UnseenFrom = 6000.0;
+
 	/** How many pieces are drawn moved or changed, of every city. */
 	int32 NumMovedDrawn() const
 	{
@@ -352,6 +369,20 @@ private:
 
 	/** An item's own lights (its Links that are lights) put off at the city's night, or on again; whether it has any. */
 	bool SetLightsOff(const UDreamCityData& City, int32 Item, bool bOff);
+
+	/** Those changed long enough ago, seen by nobody since and far from everyone, put back as their Restore says; and each's
+	 *  last seen kept. */
+	void TendRestore();
+	double RestoreClock = 0.0;
+	double SaidFull = -1.0e9;
+
+	/** The box a piece stands in as State has it, or as it was baked where State is null; empty where it stands nowhere. */
+	FBox BoxOf(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState* State);
+
+	/** A new round begun among the agents: everything put back. */
+	FDelegateHandle Hearing;
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	/** An item's points as its piece stands now: moved and upright, where it was moved to. */
 	void MoveSpots(const UDreamCityData& City, int32 Item, TArray<FDreamCitySpot>& Spots) const;

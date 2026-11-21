@@ -62,6 +62,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		Was = *Of.States.Find(Piece);
 	}
+	const FBox Before = BoxOf(City, Piece, bWas ? &Was : nullptr);
 	if (!State.HidesOriginal() && State.Off == 0)
 	{
 		// As it was baked: its state let go of, the original shown again.
@@ -77,6 +78,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		{
 			TellBlockers();
 		}
+		OnAreaChanged.Broadcast(City, Before, BoxOf(City, Piece, nullptr));
 		return;
 	}
 	FDreamCityPieceState Made = State;
@@ -112,6 +114,26 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	}
 	// A lamp moved, bent or hidden shines no more.
 	SetLightsOff(City, ItemOf(City, Piece), Kept.HidesOriginal());
+	OnAreaChanged.Broadcast(City, Before, BoxOf(City, Piece, &Kept));
+	// Too many changed: the one changed longest ago and seen by nobody lately put back, none its owner's.
+	if (Of.States.Num() > FDreamCityPieceStates::Capacity)
+	{
+		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+		const FDreamCityId Oldest = Of.States.Oldest([Now](const FDreamCityId&, const FDreamCityPieceState& Each)
+		{
+			return Each.Restore != EDreamCityPieceRestore::Owner && Now - Each.SeenAt > 5.0;
+		});
+		if (Oldest.IsValid())
+		{
+			if (Now - SaidFull >= 10.0)
+			{
+				SaidFull = Now;
+				UE_LOG(LogDreamCityInteraction, Display, TEXT("DCI1009: %s has %d pieces changed, as many as are kept: the oldest put back as they were"), *City.City,
+					FDreamCityPieceStates::Capacity);
+			}
+			RestorePiece(City, Oldest);
+		}
+	}
 }
 
 bool UDreamCityInteractionSubsystem::SetLightsOff(const UDreamCityData& City, const int32 Item, const bool bOff)
