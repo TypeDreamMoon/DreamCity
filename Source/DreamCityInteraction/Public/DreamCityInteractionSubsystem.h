@@ -193,6 +193,34 @@ public:
 	static constexpr double ShopOpens = 10.0;
 	static constexpr double ShopCloses = 22.0;
 
+	/**
+	 * Opens a door of City for User coming from Side, By the actor they are where they are one -- none of it blocks the door --
+	 * as its door block says: swung away from them, or out or in as it says it swings; slid towards its start; a curtain gone
+	 * through, not moved. Not where its lock does not let them through: Refused told, with why and which layer said so --
+	 * unless bForce, which opens it whatever its lock says, this once. Opened told as it begins to open; it stands open as it is
+	 * kept, its cell drawn again and over a save, and shuts of itself its Close seconds after it is open, nobody in its way.
+	 * False, and said (DCI1013), for no door.
+	 */
+	bool OpenDoor(const UDreamCityData& City, int32 Item, const FDreamCitySpotUser& User, EDreamCityDoorSide Side, bool bForce = false, AActor* By = nullptr);
+
+	/** Shuts a door of City, swung or slid back: Closed told as it is shut. False where it stands shut. */
+	bool CloseDoor(const UDreamCityData& City, int32 Item, const FDreamCitySpotUser& User = FDreamCitySpotUser(), AActor* By = nullptr);
+
+	/** How far a door of City stands open now: 0 shut, towards 1 swung out of its face or slid, towards -1 swung into it. */
+	float DoorOpenOf(const UDreamCityData& City, int32 Item) const;
+
+	/** Whether a door of City is swinging or sliding now. */
+	bool IsDoorMoving(const UDreamCityData& City, int32 Item) const;
+
+	/** Where a door of City is drawn standing Open open (DoorOpenOf): turned on its hinge, up through it, or slid along its face;
+	 *  false where it is no door, or its block says too little of where its hinge is. */
+	bool DoorTransformAt(const UDreamCityData& City, int32 Item, float Open, FTransform& Out) const;
+
+	/** How many doors swing or slide at once at most -- the rest are put open or shut at once (DCI1014) -- and how long one
+	 *  with someone in its way waits before it tries again, s. */
+	static constexpr int32 MaxMovingDoors = 8;
+	static constexpr double DoorWaits = 0.5;
+
 	/** Now, on the clock a user's reservations run out by. */
 	double NowFor(const FDreamCitySpotUser& User) const;
 	static EDreamCitySpotClock ClockOf(const FDreamCitySpotUser& User);
@@ -357,6 +385,48 @@ private:
 	/** A door told changed (OnDoorAccessChanged) as its state goes from Was to Is: its lock set or let go, or it open where it
 	 *  was shut or shut where it was open. */
 	void TellDoorChanged(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState& Was, const FDreamCityPieceState& Is);
+
+	/** Whether anyone -- a player's pawn, someone of a crowd near the players -- stands where a door of City would be drawn at
+	 *  Where, but By. */
+	bool IsDoorBlocked(const UDreamCityData& City, int32 Item, const FTransform& Where, const AActor* By) const;
+
+	/** The doors swinging or sliding: of what piece, from how open to how open, how far between, who moves it, and until when it
+	 *  waits for someone in its way; and those open, when each shuts of itself. */
+	struct FMovingDoor
+	{
+		TWeakObjectPtr<const UDreamCityData> City;
+		int32 Item = INDEX_NONE;
+		FDreamCityId Piece;
+		float From = 0.0f;
+		float To = 0.0f;
+		double Done = 0.0;
+		FDreamCitySpotUser By;
+		TWeakObjectPtr<AActor> ByActor;
+		double WaitUntil = 0.0;
+	};
+	TArray<FMovingDoor> MovingDoors;
+	TMap<TPair<TObjectKey<UDreamCityData>, FDreamCityId>, double> ShutsAt;
+	double SaidDoorsFull = -1.0e9;
+
+	/** Sets a door of City moving from where it stands to To, drawn apart from its cell as it moves; put there at once where too
+	 *  many move. */
+	void MoveDoor(const UDreamCityData& City, int32 Item, float To, const FDreamCitySpotUser& By, AActor* ByActor);
+
+	/** A door come to where it was moving: open, kept so and set to shut of itself; or shut, drawn by its cell again. */
+	void DoorMoved(const UDreamCityData& City, int32 Item, float Open);
+
+	/** Those moving moved on a step, those waiting tried again; those open long enough shut. */
+	void TendDoors(float DeltaTime);
+
+	/** A door of City drawn where it is moving through: its instance apart from its cell moved, how it stands said so. */
+	void DrawDoorAt(const UDreamCityData& City, const FDreamCityId& Piece, const FTransform& Where, float Open);
+
+	/** Tells a door's event among the agents'. */
+	void TellDoor(const FGameplayTag& Tag, const FDreamCityDoorQuery& Query, const FDreamCitySpotUser& User, EDreamCityDoorSide Side, bool bForced,
+		EDreamCityDoorAccess Access, EDreamCityDoorLayer SaidBy, AActor* By);
+
+	/** A door's door block (FDreamCityKitDoor) by its item; null for none. */
+	const FDreamCityKitDoor* DoorBlockOf(const UDreamCityData& City, int32 Item) const;
 
 	/** What a found point is made from: a city's spot, or a component's. */
 	void FillFound(const FDreamCitySpotRef& Ref, const UDreamCityData* City, UDreamCitySpotComponent* Component, FDreamCitySpot&& Spot, const FVector& From,

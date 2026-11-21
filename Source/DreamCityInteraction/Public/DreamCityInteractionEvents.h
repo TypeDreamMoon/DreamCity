@@ -43,6 +43,12 @@ namespace DreamCity::Tags
 
 	/** A piece bent by what hit it, drawn with its bent mesh where it stands. */
 	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PieceBent);
+
+	/** A door beginning to open -- a curtain gone through -- Location the door, Actor who opened it where they are an actor,
+	 *  Payload an FDreamCityDoorEvent; shut; and kept shut to whoever would have opened it, its lock saying no, with why. */
+	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DoorOpened);
+	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DoorClosed);
+	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DoorRefused);
 }
 
 /** What the events of a city's pieces say (DreamCity.Event.Piece.*). */

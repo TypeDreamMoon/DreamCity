@@ -200,11 +200,13 @@ void UDreamCityInteractionSubsystem::TellBlockers()
 	TArray<FDreamCityBlocker> Blockers;
 	for (const TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
 	{
+		const UDreamCityData* City = Of.Value.City.Get();
 		for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
 		{
 			const FDreamCityPieceState& State = Each.Value;
 			const UStaticMesh* Mesh = State.Where == EDreamCityPieceWhere::Moved ? State.Mesh.Get() : nullptr;
-			if (!Mesh)
+			// A door open is no more in the way than one shut: people come and go through them all day.
+			if (!Mesh || (City && IsDoor(*City, ItemOf(*City, Each.Key))))
 			{
 				continue;
 			}
@@ -323,7 +325,8 @@ void UDreamCityInteractionSubsystem::MoveSpots(const UDreamCityData& City, const
 {
 	const FDreamCityInteractionItems& Items = City.Interaction.Items;
 	const FDreamCityPieceState* State = Items.Pieces.IsValidIndex(Item) ? PieceStateOf(City, Items.Pieces[Item]) : nullptr;
-	if (!State || State->Where != EDreamCityPieceWhere::Moved
+	// A door's ways through stay where its doorway is, however it stands open.
+	if (!State || State->Where != EDreamCityPieceWhere::Moved || IsDoor(City, Item)
 		|| (State->Off & (DreamCity::Interaction::PieceOff::Knocked | DreamCity::Interaction::PieceOff::Bent)))
 	{
 		return;
