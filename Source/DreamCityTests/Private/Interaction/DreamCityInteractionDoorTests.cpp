@@ -9,6 +9,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityDoorFixture.h"
+#include "DreamCityDrawnCells.h"
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "Engine/World.h"
@@ -221,6 +222,10 @@ bool FDreamCityInteractDoorKindsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a curtain gone through"), Town.Interaction->OpenDoor(*Data, Curtains[0], Player, EDreamCityDoorSide::Outside));
 	TestTrue(TEXT("told opened, nothing moved, nothing kept"), Town.CountOf(DreamCity::Tags::DoorOpened) == 1 && !Town.Interaction->IsDoorMoving(*Data, Curtains[0])
 		&& !Town.Interaction->PieceStateOf(*Data, Data->Interaction.Items.Pieces[Curtains[0]]));
+	// Never moving, it is drawn with what stands still -- in the way and in the navigation -- as a door that opens is not.
+	const TSet<FDreamCityId> Moving = DreamCity::Drawn::MovingPieces(Data->Interaction);
+	TestTrue(TEXT("a curtain drawn with what stands still, a sliding door with what moves"), !Moving.Contains(Data->Interaction.Items.Pieces[Curtains[0]])
+		&& Moving.Contains(Data->Interaction.Items.Pieces[Slider]));
 
 	// A home's gate kept shut to the player: refused, with why and who said so; forced, opened out as it swings, told forced.
 	Town.Told.Reset();

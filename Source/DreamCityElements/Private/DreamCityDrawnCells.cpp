@@ -109,7 +109,16 @@ namespace DreamCity::Drawn
 		const FDreamCityInteractionItems& Items = Data.Items;
 		for (int32 Item = 0; Item < Items.Num(); ++Item)
 		{
-			if (Items.Flags.IsValidIndex(Item) && (Items.Flags[Item] & (Reacts | Carried | Door)) && !(Items.Flags[Item] & Marked))
+			if (!Items.Flags.IsValidIndex(Item) || (Items.Flags[Item] & Marked))
+			{
+				continue;
+			}
+			// A door moves as it opens -- but one gone through that does not move, a curtain, a shop's front of glass, stands
+			// as still as a wall, in the way and in the navigation.
+			const int32 Template = Items.Templates.IsValidIndex(Item) ? Items.Templates[Item] : INDEX_NONE;
+			const bool bStillDoor = Data.Templates.IsValidIndex(Template) && Data.Templates[Template].Interaction.Door.bSaid
+				&& Data.Templates[Template].Interaction.Door.Kind == EDreamCityDoorOpening::Pass;
+			if ((Items.Flags[Item] & (Reacts | Carried)) || ((Items.Flags[Item] & Door) && !bStillDoor))
 			{
 				Out.Add(Items.Pieces[Item]);
 			}

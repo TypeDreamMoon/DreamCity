@@ -50,7 +50,8 @@ namespace DreamCity::Drawn
 	DREAMCITYELEMENTS_API void GroupsOf(TConstArrayView<FDreamCityCellPieces> Pieces, TConstArrayView<FDreamCityCellPieces> StreetPieces,
 		TArray<FDreamCityDrawnGroup>& Out);
 
-	/** The pieces of a city that move -- its items that react, are carried or are doors -- by identity. */
+	/** The pieces of a city that move -- its items that react, are carried or are doors, but for a door gone through that does
+	 *  not move (Kind = Pass) -- by identity. */
 	DREAMCITYELEMENTS_API TSet<FDreamCityId> MovingPieces(const FDreamCityInteractionData& Data);
 
 	/** Group's pieces Moving holds, apart from the rest, each with what it has: OutStill and OutMoving keep Group's mesh,
