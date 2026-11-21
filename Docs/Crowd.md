@@ -36,6 +36,8 @@ with people round the players at once, and keep them as they move.
 | `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
 | `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
+| `MinUseStay`, `MaxUseStay` | how long someone stays at a point of the kind use -- a machine, a bin (3 s, 8 s) |
+| `PassUseTags`, `PassUseChance`, `PassUseReach` | someone on a trip of the crowd's own uses a free point of the kind use with one of these tags within this of them on their way, with this chance each time they are looked at, every couple of seconds -- then goes on where they were going (none, 0, 4 m) |
 | `LineWait` | how long someone come to a bus or tram stop waits for one before going on on foot (15 min: [Transit.md](Transit.md#buses-and-trams)) |
 | `DensityRules` | how many people come where and when, and of what types (`Agents.md`, Where and when) |
 | `Characters` | the people of a story the crowd keeps, always somewhere (`Agents.md`, The people the city knows) |
@@ -214,7 +216,13 @@ A trip of the crowd's own whose goal is a point someone uses -- a seat, a rail l
 world's interaction (`Interaction.md`): reserved as they set out, renewed on their way, in use as they come, let go as they
 leave or are gone; someone of the cast as the cast they are. Put off it on their way -- a player before them, its piece
 knocked over -- a trip of the crowd's goes elsewhere and `Person.Use` fails. A place that is no such point -- a stop, a
-park, a door -- is everyone's: two may go to one.
+park, a door -- is everyone's: two may go to one. A door's own ways through are no place to go to: a lot is gone into at its
+door point.
+
+Come to a way in with a door to it (`Interaction.md`, Doors), someone goes in through it. Near the players they open it for
+real, from outside, and go in once it is open; far off they go in as its lock lets them. Kept out by its lock -- a shop shut at
+night -- a trip of the crowd's own goes somewhere else, and one of a behaviour's stays there, as its behaviour has them. A
+home's door the crowd's own trips go in at as ever: who lives where is for the city's days to say.
 
 The points of what is put in a level by hand (`UDreamCitySpotComponent`) within 10 m of the walkways (`SpotReach`) are
 places of the crowd's too, numbered after the city's (`FindPlace`), tagged their kind and their points' tags: its trips,

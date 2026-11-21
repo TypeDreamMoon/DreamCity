@@ -331,7 +331,9 @@ drawn apart from the rest, movable and no part of the navigation. One bent onto 
 `End` of the slot's X, opening `Out` of its face, `In` or either way, `Both`, as far as `Angle` (95deg); one that slides,
 `Kind = Slide`, or a curtain gone through that does not move, `Kind = Pass` -- neither of which has a hinge to say (`DCK2307`);
 taking `Time` to open or close (0.8s) and closing of itself after `Close` (6s; 0 for never). Its two ways through are points of
-its own, a use either side of it. What a door opens into is what its lot's door point says (`City.md`, Ways out). A door is not
+its own, a use either side of it, tagged `door` -- the first in front of its face, outside -- found as any other point is.
+Opened (`Interaction.md`, Doors) it swings away from whoever opens it where it swings `Both`, its hinge up through the slot's
+start or end at the middle of its depth; a sliding door slides towards its start, as wide as it is. What a door opens into is what its lot's door point says (`City.md`, Ways out). A door is not
 carried (`DCK2306`). Each block is said once (`DCK2002`), each of its values once (`DCK2007`).
 
 Times are written in `s` or `min`, masses in `kg`, speeds in `m/s` or `km/h` (`Speed = 25km/h`); a speed's slash is its unit's,

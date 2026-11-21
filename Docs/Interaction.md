@@ -48,6 +48,7 @@ piece or the component:
 | `DreamCity.Event.Spot.Freed` | someone let go of a point (`Why` Released), or their reservation ran out (Expired) |
 | `DreamCity.Event.Spot.Bumped` | someone's reservation taken by someone before them: told of the one put off |
 | `DreamCity.Event.Spot.Lost` | a point gone from under whoever held it: its piece put off, its city baked again, its component gone |
+| `DreamCity.Event.Spot.Used` | a point of the kind use taken into use, after Taken: with its tags, its lot and its shop's brand (Used, below) |
 
 To code, `OnSpotLost` tells whoever no longer holds a point but for letting it go themselves.
 
@@ -102,6 +103,50 @@ The crowd holds the points its people go to in the same table (`Crowd.md`, At a 
 crowd's own trips reserve a seat as they set out, use it as they come, sit on it off the walkway, and let it go as they leave;
 someone waiting at a stop sits under its shelter. Far off they are drawn sat at the point, near the players by their type's
 poses, and the seat is theirs throughout, being held by who they are, not by what draws them.
+
+## Used
+
+As someone takes a point of the kind use into use -- a machine, a cash point, a bin, a door's way through -- the world's
+interaction tells `DreamCity.Event.Spot.Used` after `Spot.Taken`, its `FDreamCitySpotEvent` saying besides the point's own
+tags, the tag its `Event` names, the lot its piece stands on, what that lot is for and its shop's brand; and tells it again
+under the tag its `Event` names, for a game to hear its own. An `Event` that names no registered tag is said once
+(`DCI1012`). What using it does is the game's.
+
+A game keeps flags of its own of any piece with how it stands -- a switch on or off, a machine sold out -- by
+`SetPieceFlags(City, Piece, Flags, Mask)` and `GetPieceFlags`: kept over a save, and put back as a new round begins where
+nothing else of the piece says when. They mean nothing to the city.
+
+## Doors
+
+A door (`Kits.md`, door) opens for someone by `OpenDoor(City, Item, User, Side, bForce, By)` as its block says: swung on its
+hinge away from whoever opens it -- out of its face, or into it -- or out or in alone as it says it swings; slid towards its
+start, as wide as it is; a curtain gone through, not moved. Its side is the side of its face (`Outside`) or the other
+(`Inside`): a door's first way through is in front of its face (`DoorSideOf`). While it moves, its instance apart from its
+cell is moved a step a frame, eight at most at once -- the rest put where they go at once (`DCI1014`) -- and it stops while
+anyone (a pawn, someone of a crowd near the players) stands where it would be but `By`, trying again half a second later. It
+stands open as how its piece stands: open as its cell is drawn again and over a save, shut of itself its `Close` seconds after,
+or by `CloseDoor`; in nobody's way meanwhile, its ways through staying in its doorway. `DoorOpenOf` says how far it stands open
+(towards 1 out of its face or slid, towards -1 into it), `DoorTransformAt` where it is drawn so. `DreamCity.Event.Door.Opened`
+is told as it begins to open, `.Closed` as it is shut, with an `FDreamCityDoorEvent`: its piece and item, the point of the way
+out it opens, the way out (`UDreamCityData::Connections`), its lot, what it opens into, who and from which side, whether
+forced.
+
+What it lets through (`IsDoorLocked(City, Item, User, Side, OutSaidBy)`, `EDreamCityDoorAccess`: `Open`, `Locked`,
+`NotReady`) is asked of each layer in turn (`EDreamCityDoorLayer`), the first that says anything having its way:
+
+1. what a game set for that door alone, `SetDoorAccess(City, Item, Access, Owner)` -- kept with how it stands, put back with
+   its owner (`RestoreOwned`) or as a new round begins;
+2. the interiors' rule, and 3. the shops' rule, each an `IDreamCityDoorRule` registered with `SetDoorRule`: given the door, who
+   would go through, from which side and the hour of the city's clock (`FDreamCityDoorQuery`), it says, or says nothing;
+4. the interaction's own: a shop's door open from outside from ten to ten (`ShopOpens`, `ShopCloses`), a home's to those who
+   live there as their crowd says (`IDreamCityResidents`) and to a game's characters and a story's people but not the
+   players, any other open; every door from inside.
+
+Kept shut, `Door.Refused` is told, with why and which layer said so. `bForce` opens a door whatever its lock says, this once.
+As what a door lets through may change, or it comes open or shut, `OnDoorAccessChanged` tells its items -- none, every door of
+the city -- for the navigation to mark its doorways again; a rule whose answers change tells it by `DoorRulesChanged`, of
+every door or of the doors of some ways out. All of it on the game thread. A player's interactor opens the door before them
+(Interact), or shuts it; a crowd's people near the players open a door for real as they go in through it (`Crowd.md`).
 
 ## Pieces changed
 
@@ -169,13 +214,16 @@ the changes after a numbered one and what was put back since -- what a game send
 `DreamCity.Interact.Report` says how many pieces are moved, hidden, drawn with another mesh, drawn moved or changed and with a
 body; under `DreamCity.Interact.Debug` those near the view are drawn as their boxes -- moved a muted blue, hidden grey, bent or
 drawn with another mesh a muted red, with a body amber. `stat DreamCity` counts them, and what making them ready and putting
-them back costs.
+them back costs. A door is drawn so while it stands open; its ways through as off while it lets nobody in particular through
+from outside. `stat DreamCity` counts the doors moving.
 
-The test host's placeholder player kicks what is before its feet, F; `-DreamCityKnock=x,y,z,vx,vy,vz[,kg]` throws a box the
+The test host's placeholder player opens or shuts the door before them, E, and kicks what is before its feet, F; `-DreamCityKnock=x,y,z,vx,vy,vz[,kg]` throws a box the
 size of a small car from there at that speed, and `-DreamCityKick=x,y,z,vx,vy,vz` kicks the piece that reacts nearest
 x,y,z, within 3 m, once, `-DreamCityThrowAt=` seconds in: for a shot tour to see them hit. Its log says what each box hits
 -- the piece of a city, or that it is none -- and how the first piece it hit stands 8 s later; `-DreamCityWatch=x,y,z` says
 the points within 2.5 m of there and their state as it throws and every 2 s after, for 10 s.
+`-DreamCityOpenDoor=x,y,z[,inside][,force]` opens the door nearest there, within 3 m, as the first player, and
+`-DreamCityHour=<h>` holds the city's clock at that hour from the start.
 
 ## Diagnostics
 
@@ -190,9 +238,12 @@ the points within 2.5 m of there and their state as it throws and every 2 s afte
 | `DCI1009` | display | a city has as many pieces changed as are kept: the oldest seen by nobody lately put back |
 | `DCI1010` | display | as many pieces have a body of their own as may: one more is not given one now |
 | `DCI1011` | warning | a piece to hide, draw with another mesh or set going is none the city draws as an instance |
+| `DCI1012` | warning | a point's `Event` names no registered gameplay tag: used is told without it, said once each |
+| `DCI1013` | warning | a door to open, shut or ask the lock of is none: the item is no door |
+| `DCI1014` | display | as many doors move as may at once: one more is put where it goes at once |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet
 
-- Carrying, and opening doors -- the pieces' `carry` and `door`; a point's `Event` told as it is used; `Break`.
+- Carrying -- the pieces' `carry`; `Break`; a door knocked open.
 - A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance: no item of the table, it does not move.
