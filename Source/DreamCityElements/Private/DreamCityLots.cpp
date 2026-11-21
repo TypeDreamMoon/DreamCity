@@ -318,6 +318,10 @@ namespace DreamCityLotsPrivate
 		bool bInsideLeft = true;
 		double StartParam = 0;
 
+		/** The corner the land makes at the run's first and last point, degrees: 180 where it makes none. */
+		double StartCorner = 180.0;
+		double EndCorner = 180.0;
+
 		double Length() const
 		{
 			return Arc.IsEmpty() ? 0.0 : Arc.Last();
@@ -392,7 +396,17 @@ namespace DreamCityLotsPrivate
 		{
 			Algo::Reverse(Run.Points);
 			Run.bInsideLeft = false;
+			Swap(Run.StartCorner, Run.EndCorner);
 		}
+	}
+
+	/** The corner land makes at B, between A before it and C after it, degrees: under 180 where it juts out. */
+	double CornerOfLand(const FVector2D& A, const FVector2D& B, const FVector2D& C, const bool bInsideLeft)
+	{
+		const FVector2D In = (B - A).GetSafeNormal();
+		const FVector2D Out = (C - B).GetSafeNormal();
+		const double Turn = FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(In, Out), FVector2D::DotProduct(In, Out)));
+		return bInsideLeft ? 180.0 - Turn : 180.0 + Turn;
 	}
 
 	void MeasureRun(FRun& Run, const FDreamCityNetwork& Network)
@@ -432,6 +446,10 @@ namespace DreamCityLotsPrivate
 			Piece.Parent = Run.Parent;
 			Piece.ParentId = Run.ParentId;
 			Piece.bInsideLeft = Run.bInsideLeft;
+			Piece.StartCorner = PieceStart == 0 ? Run.StartCorner
+				: CornerOfLand(Run.Points[PieceStart - 1], Run.Points[PieceStart], Run.Points[PieceStart + 1], Run.bInsideLeft);
+			Piece.EndCorner = Vertex == Run.Points.Num() - 1 ? Run.EndCorner
+				: CornerOfLand(Run.Points[Vertex - 1], Run.Points[Vertex], Run.Points[Vertex + 1], Run.bInsideLeft);
 			for (int32 Index = PieceStart; Index <= Vertex; ++Index)
 			{
 				Piece.Points.Add(Run.Points[Index]);
@@ -529,11 +547,14 @@ namespace DreamCityLotsPrivate
 			return;
 		}
 		TArray<int32> Owner;
+		TArray<double> Corner;
 		Owner.SetNum(Count);
+		Corner.SetNum(Count);
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			const int32 Street = StreetAlong(Ring[Index], Ring[(Index + 1) % Count], Streets);
 			Owner[Index] = Street != INDEX_NONE && Streets[Street].bFrontage ? Streets[Street].Parent : INDEX_NONE;
+			Corner[Index] = CornerOfLand(Ring[(Index + Count - 1) % Count], Ring[Index], Ring[(Index + 1) % Count], /*bInsideLeft=*/true);
 		}
 
 		int32 Start = INDEX_NONE;
@@ -593,11 +614,13 @@ namespace DreamCityLotsPrivate
 			Run.Parent = Owner[Index];
 			Run.ParentId = Network.ParentEdges[Run.Parent].Id;
 			Run.Points.Add(Ring[Index]);
+			Run.StartCorner = Corner[Index];
 			while (Offset < Count && Owner[(Start + Offset) % Count] == Run.Parent)
 			{
 				Run.Points.Add(Ring[(Start + Offset + 1) % Count]);
 				++Offset;
 			}
+			Run.EndCorner = Corner[(Start + Offset) % Count];
 			AddRun(MoveTemp(Run), Network, OutRuns);
 		}
 	}
@@ -780,6 +803,105 @@ namespace DreamCityLotsPrivate
 			}
 		}
 		return Nearest;
+	}
+
+	/** How deep the land is behind a run's frontage at S, square to it: none where it is thinner than ProbeInset. */
+	double DepthBehind(const FRun& Run, const double S, const TArray<FPolygon>& Land)
+	{
+		const FVector2D Inward = Run.Inward(Run.SegmentAt(S));
+		const FVector2D From = Run.PointAt(S) + Inward * ProbeInset;
+		if (!Land.ContainsByPredicate([&From](const FPolygon& Piece) { return DreamCityGeometry::PointInPolygon(From, Piece); }))
+		{
+			return 0.0;
+		}
+		const double Hit = RayDistance(From, Inward, Land);
+		return Hit == TNumericLimits<double>::Max() ? Hit : Hit + ProbeInset;
+	}
+
+	/** Frontage is looked along for where the land behind it grows thin this far apart, cm... */
+	constexpr double ThinStep = 50.0;
+
+	/** ...and where it does, found to within ThinStep halved this many times. */
+	constexpr int32 ThinHalvings = 6;
+
+	/**
+	 * A stretch of a run drawn in at either end to where the land behind it is MinWidth deep, where it grows thinner on to that
+	 * end: a street opposite coming within MinWidth of the frontage, or a tip of the land sharper than MinCorner. A lot run on
+	 * there ends in a tail too thin to build on, and its depth, taken in the middle of its frontage, is taken where the street
+	 * opposite is near. Within a corner of the land MinCorner or wider the land is thin by the corner alone: the corner lot
+	 * takes it. A stretch with no land MinWidth deep behind it anywhere is left as it is. Says which ends it drew in.
+	 */
+	TPair<double, double> DrawnIn(const FRun& Run, const TPair<double, double>& Stretch, const TArray<FPolygon>& Land, const double MinWidth,
+		const double MinCorner, bool& bOutStart, bool& bOutEnd)
+	{
+		bOutStart = false;
+		bOutEnd = false;
+		if (MinWidth <= 0.0)
+		{
+			return Stretch;
+		}
+		// How far from a run's end its corner keeps the land thinner than MinWidth, where it is a corner and no tip -- and ProbeInset
+		// more at any such end: the land is looked at from that far inside the frontage, on the corner's other edge where it is square.
+		const auto CornerReach = [MinWidth, MinCorner](const double Corner)
+		{
+			if (Corner < MinCorner)
+			{
+				return -1.0;
+			}
+			return (Corner < 90.0 ? MinWidth / FMath::Tan(FMath::DegreesToRadians(FMath::Max(Corner, 1.0))) : 0.0) + ProbeInset + StretchSlack;
+		};
+		const double StartReach = CornerReach(Run.StartCorner);
+		const double EndReach = CornerReach(Run.EndCorner);
+		const auto Deep = [&](const double S)
+		{
+			return S <= StartReach || S >= Run.Length() - EndReach || DepthBehind(Run, S, Land) >= MinWidth - MatchTolerance;
+		};
+		// The first deep point from From towards To, found to within ThinStep halved ThinHalvings times; To where there is none.
+		const auto FirstDeep = [&](const double From, const double To)
+		{
+			const double Way = To >= From ? 1.0 : -1.0;
+			double Thin = From;
+			double At = From;
+			while (Way * (To - At) > 0.0)
+			{
+				At = Way > 0.0 ? FMath::Min(At + ThinStep, To) : FMath::Max(At - ThinStep, To);
+				if (Deep(At))
+				{
+					for (int32 Halving = 0; Halving < ThinHalvings; ++Halving)
+					{
+						const double Middle = (Thin + At) * 0.5;
+						if (Deep(Middle))
+						{
+							At = Middle;
+						}
+						else
+						{
+							Thin = Middle;
+						}
+					}
+					return At;
+				}
+				Thin = At;
+			}
+			return To;
+		};
+		TPair<double, double> Out = Stretch;
+		if (!Deep(Out.Key))
+		{
+			const double First = FirstDeep(Out.Key, Out.Value);
+			if (First >= Out.Value && !Deep(Out.Value))
+			{
+				return Stretch;
+			}
+			Out.Key = First;
+			bOutStart = true;
+		}
+		if (!Deep(Out.Value))
+		{
+			Out.Value = FirstDeep(Out.Value, Out.Key);
+			bOutEnd = true;
+		}
+		return Out;
 	}
 
 	/**
@@ -1798,8 +1920,11 @@ namespace DreamCityLotsPrivate
 			{
 				continue;
 			}
-			for (const TPair<double, double>& Stretch : Unclaimed(Run, Available))
+			for (const TPair<double, double>& Free : Unclaimed(Run, Available))
 			{
+				bool bDrawnInStart = false;
+				bool bDrawnInEnd = false;
+				const TPair<double, double> Stretch = DrawnIn(Run, Free, Buildable, Rules.MinWidth, Rules.MinCorner, bDrawnInStart, bDrawnInEnd);
 				if (Stretch.Value - Stretch.Key < ShortestLot)
 				{
 					continue;
@@ -1819,9 +1944,10 @@ namespace DreamCityLotsPrivate
 						E = Stretch.Value;
 					}
 					// The cut between two lots leans by the angle the later one drew; the stretch's own ends stand
-					// square and reach a little past it, so no sliver is left beside land claimed before.
-					const double CellStart = bFirst ? FMath::Max(0.0, S - Margin) : S;
-					const double CellEnd = bLast ? FMath::Min(Run.Length(), E + Margin) : E;
+					// square and reach a little past it, so no sliver is left beside land claimed before -- save an end
+					// drawn in where the land grew thin, which stands where it was drawn in.
+					const double CellStart = bFirst && !bDrawnInStart ? FMath::Max(0.0, S - Margin) : S;
+					const double CellEnd = bLast && !bDrawnInEnd ? FMath::Min(Run.Length(), E + Margin) : E;
 					const double AngleStart = bFirst ? 0.0 : Turned.Get(Draw.Angle);
 					const double DrawnEnd = bLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules).Angle;
 					const double CellDepth = DepthOf(Run, S, E, Available);
@@ -1852,7 +1978,7 @@ namespace DreamCityLotsPrivate
 								const FLotDraw Next = DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 1, false).Id, Rules);
 								const double NextEnd = Stretch.Value - (E + Next.Width) < ShortestLot ? Stretch.Value : E + Next.Width;
 								const bool bNextLast = NextEnd >= Stretch.Value;
-								const double NextCellEnd = bNextLast ? FMath::Min(Run.Length(), NextEnd + Margin) : NextEnd;
+								const double NextCellEnd = bNextLast && !bDrawnInEnd ? FMath::Min(Run.Length(), NextEnd + Margin) : NextEnd;
 								const double NextAngle = bNextLast ? 0.0 : DrawLot(DreamCityIds::FrontageLot(Block.Id, Run.ParentId, Slot + 2, false).Id, Rules).Angle;
 								const TArray<FPolygon> AfterDrawn = DreamCityGeometry::Difference(Available, { Drawn });
 								const TArray<FPolygon> AfterTurning = DreamCityGeometry::Difference(Available, { Turning });

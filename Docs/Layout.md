@@ -290,7 +290,14 @@ Every block may have rules of its own: `SubdivideBlocks` and `BuildLayout` take 
 chooses by district.
 
 Each lot draws its frontage, wide roll and cut angle, in that order, from a stream seeded by its own identity
-alone, so neither the city seed nor any other lot moves it. A stretch's last lot takes what is left when less
+alone, so neither the city seed nor any other lot moves it. A stretch runs only as far as the land behind it is
+`MinWidth` deep: where the land grows thinner on to an end of it -- a street opposite coming within `MinWidth` of the
+frontage, as a loop lane's turn can, or a tip of the land sharper than `MinCorner` -- that end is drawn in to where the land
+is still that deep, and the lot there ends square on it; within a corner of the land `MinCorner` or wider the land is thin
+by the corner alone, and the corner lot takes it. A lot run on into such land ends in a tail no building fills, and its
+depth, taken in the middle of its frontage, is taken where the street opposite is near
+(`DreamCity.Lots.ALotRunsAlongItsStreetOnlyWhereTheLandBehindItIsDeepEnoughToBuildOn`). A stretch with no land that deep
+behind it anywhere is cut as it is. A stretch's last lot takes what is left when less
 than half a minimum frontage would remain. A cut between two lots that would land, short of its depth, on land a lot
 already took -- or on the buildable land's edge -- within `Notch` of a corner of it that turns by 5 degrees or more, is
 turned onto that corner, by 15 degrees at most and where it reaches that corner before anything else of that land: the two
