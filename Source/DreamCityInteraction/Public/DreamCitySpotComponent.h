@@ -40,8 +40,8 @@ struct DREAMCITYINTERACTION_API FDreamCitySpotPoint
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (Units = "cm", ClampMin = "0"))
 	float Length = 0.0f;
 
-	/** Where a hand touches it in using it. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	/** Where a hand touches it in using it. Named apart for scripts, which would call it as Touch is. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ScriptName = "HasTouch"))
 	bool bTouch = false;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (EditCondition = "bTouch"))
