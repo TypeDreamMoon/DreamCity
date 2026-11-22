@@ -6,6 +6,7 @@
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityGrammarCodes.h"
+#include "DreamCityLoc.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -109,6 +110,57 @@ bool FDreamCityNamesTableWrongTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a stem given twice"), Count(Twice.Diagnostics, NamesStemTwice), 1);
 	TestTrue(TEXT("as a warning"), Twice.Diagnostics.Num() == 1 && Twice.Diagnostics[0].Severity == EDreamCityDiagnosticSeverity::Warning);
 	TestTrue(TEXT("the table keeps it once"), !Twice.Grammars.IsEmpty() && Twice.Grammars[0].Names.Stems == TArray<FString>({ TEXT("A"), TEXT("B") }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNamesTableLocTest, "DreamCity.Loc.ANamesTablesStemsAndFormatsAreWrittenForDreamLoc",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNamesTableLocTest::RunTest(const FString& Parameters)
+{
+	// A street named from a table is its stem in its class's format: what a localization translates are those parts, by keys
+	// of the table and the stem or the class, so a city laid otherwise, its streets named again, needs nothing translated anew.
+	const FDreamCityDcgResult Read = DreamCity::Dcg::Compile(TEXT(R"DCG(
+names Harbour
+{
+    Stems = { "Qingshi", "Yingqiao" };
+    Formats { Local = "{stem} Street"; Lane = "{parent} Lane {n}"; }
+    Numbers { Format = "{n} {street}"; }
+    Stops { Cross = "{street} & {cross}"; Station = "{district} Station"; }
+}
+)DCG"), TEXT("Harbour.dcg"));
+	if (!TestEqual(TEXT("one table"), Read.Grammars.Num(), 1))
+	{
+		return false;
+	}
+	const FDreamCityGrammarIR* Table = &Read.Grammars[0];
+	const TArray<DreamCity::Loc::FEntry> Entries = DreamCity::Loc::EntriesOf(MakeArrayView(&Table, 1));
+	TMap<FString, const DreamCity::Loc::FEntry*> ByKey;
+	for (const DreamCity::Loc::FEntry& Entry : Entries)
+	{
+		ByKey.Add(Entry.Key, &Entry);
+	}
+	const auto Is = [&ByKey](const TCHAR* Key, const TCHAR* Source, const TCHAR* Kind)
+	{
+		const DreamCity::Loc::FEntry* const* Found = ByKey.Find(Key);
+		return Found && (*Found)->Source == Source && (*Found)->Kind == Kind;
+	};
+	TestTrue(TEXT("each stem, by the table and the stem"), Is(TEXT("names.Harbour.stem.Qingshi"), TEXT("Qingshi"), TEXT("street-stem"))
+		&& Is(TEXT("names.Harbour.stem.Yingqiao"), TEXT("Yingqiao"), TEXT("street-stem")));
+	TestTrue(TEXT("each class's format, by the table and the class"), Is(TEXT("names.Harbour.format.Local"), TEXT("{stem} Street"), TEXT("street-format"))
+		&& Is(TEXT("names.Harbour.format.Lane"), TEXT("{parent} Lane {n}"), TEXT("street-format")));
+	TestTrue(TEXT("how its doors are addressed, and a number shared"), Is(TEXT("names.Harbour.number"), TEXT("{n} {street}"), TEXT("street-format"))
+		&& Is(TEXT("names.Harbour.sub"), TEXT("{n}-{sub}"), TEXT("street-format")));
+	TestTrue(TEXT("how its stops and stations are called, where it says"), Is(TEXT("names.Harbour.stop.cross"), TEXT("{street} & {cross}"), TEXT("place-format"))
+		&& Is(TEXT("names.Harbour.stop.station"), TEXT("{district} Station"), TEXT("place-format")) && !ByKey.Contains(TEXT("names.Harbour.stop.along")));
+	TestEqual(TEXT("and nothing else: no name whole"), Entries.Num(), 8);
+	const DreamCity::Loc::FEntry* const* Stem = ByKey.Find(TEXT("names.Harbour.stem.Qingshi"));
+	TestTrue(TEXT("a stem says which classes it names"), Stem && (*Stem)->Context.ContainsByPredicate([](const TPair<FString, FString>& Each)
+	{
+		return Each.Key == TEXT("classes") && Each.Value == TEXT("Local, Lane");
+	}));
+	const FString List = DreamCity::Loc::ListOf(TEXT("Library/grammars/Harbour.dcg"), /*bPlugin=*/true, Entries);
+	TestTrue(TEXT("in the file's list, of its namespace"), List.Contains(TEXT("\"namespace\": \"DCity/Harbour\"")) && List.Contains(TEXT("\"key\": \"names.Harbour.stem.Qingshi\"")));
 	return true;
 }
 

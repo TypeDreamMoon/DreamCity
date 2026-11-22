@@ -26,10 +26,14 @@ namespace DreamCity::Loc
 	};
 
 	/**
-	 * The strings of Tables -- the tables of one file -- in order: each brand of a brands table, "brand.<table>.<brand>", its
-	 * Word, of the kind brand; each text of each ad of an adverts table that writes lines of its own, "<table>.<ad's key>.<text>"
-	 * (DreamCity::Adverts::KeyOf), its lines one string apart at each "\n", of the kind ad, with its brand, its picture's shape,
-	 * its box and whether it is upright.
+	 * The strings of Tables -- the tables of one file -- in order: of a names table, each stem, "names.<table>.stem.<stem>", of the
+	 * kind street-stem, each class's format, "names.<table>.format.<class>", and its doors' address and shared number,
+	 * "names.<table>.number" and ".sub", of the kind street-format, and how its stops and stations are called,
+	 * "names.<table>.stop.cross", ".stop.along" and ".stop.station", of the kind place-format, each with what it fills -- a street
+	 * named from the table is its parts, translated each, never a name whole; each brand of a brands table,
+	 * "brand.<table>.<brand>", its Word, of the kind brand; each text of each ad of an adverts table that writes lines of its own,
+	 * "<table>.<ad's key>.<text>" (DreamCity::Adverts::KeyOf), its lines one string apart at each "\n", of the kind ad, with its
+	 * brand, its picture's shape, its box and whether it is upright.
 	 */
 	DREAMCITYCOMPILER_API TArray<FEntry> EntriesOf(TConstArrayView<const FDreamCityGrammarIR*> Tables);
 
@@ -45,6 +49,7 @@ namespace DreamCity::Loc
 	 */
 	DREAMCITYCOMPILER_API bool WriteList(const FString& SourceFile, TConstArrayView<const FDreamCityGrammarIR*> Tables, bool* bOutWritten = nullptr);
 
-	/** Writes the list of each file a compiled city imported that holds a brands or adverts table; how many it wrote anew. */
+	/** Writes the list of each file a compiled city imported that holds a brands, adverts or names table; how many it wrote
+	 *  anew. */
 	DREAMCITYCOMPILER_API int32 WriteLists(const FDreamCityCompiledCity& City);
 }

@@ -70,6 +70,55 @@ namespace DreamCity::Loc
 				continue;
 			}
 			const FString Name = Table->Name.ToString();
+			if (Table->bNames)
+			{
+				// A street named from the table is its stem in its class's format: the parts are translated, never a name whole.
+				const FDreamCityNameTable& Names = Table->Names;
+				TArray<FString> Classes;
+				for (const TPair<FName, FString>& Format : Names.Formats)
+				{
+					Classes.Add(Format.Key.ToString());
+				}
+				for (const FString& Stem : Names.Stems)
+				{
+					FEntry& Entry = Out.AddDefaulted_GetRef();
+					Entry.Key = FString::Printf(TEXT("names.%s.stem.%s"), *Name, *Stem);
+					Entry.Source = Stem;
+					Entry.At = FString::Printf(TEXT("%s/Stems/%s"), *Name, *Stem);
+					Entry.Kind = TEXT("street-stem");
+					Entry.Context.Emplace(TEXT("table"), Name);
+					Entry.Context.Emplace(TEXT("classes"), FString::Join(Classes, TEXT(", ")));
+				}
+				const auto AddFormat = [&Out, &Name](const FString& Key, const FString& At, const FString& Source, const TCHAR* Kind, const TCHAR* Fills)
+				{
+					FEntry& Entry = Out.AddDefaulted_GetRef();
+					Entry.Key = FString::Printf(TEXT("names.%s.%s"), *Name, *Key);
+					Entry.Source = Source;
+					Entry.At = FString::Printf(TEXT("%s/%s"), *Name, *At);
+					Entry.Kind = Kind;
+					Entry.Context.Emplace(TEXT("table"), Name);
+					Entry.Context.Emplace(TEXT("fills"), Fills);
+				};
+				for (const TPair<FName, FString>& Format : Names.Formats)
+				{
+					AddFormat(FString::Printf(TEXT("format.%s"), *Format.Key.ToString()), FString::Printf(TEXT("Formats/%s"), *Format.Key.ToString()), Format.Value,
+						TEXT("street-format"), TEXT("{stem} a stem, {parent} the street it branches off, {n} its number along that one, {seq} a sequence number"));
+				}
+				AddFormat(TEXT("number"), TEXT("Numbers/Format"), Names.NumberFormat, TEXT("street-format"), TEXT("{street} the street's name, {n} the door's number"));
+				AddFormat(TEXT("sub"), TEXT("Numbers/Sub"), Names.SubFormat, TEXT("street-format"), TEXT("{n} the number shared, {sub} which of the doors sharing it"));
+				if (!Names.StopCross.IsEmpty())
+				{
+					AddFormat(TEXT("stop.cross"), TEXT("Stops/Cross"), Names.StopCross, TEXT("place-format"), TEXT("{street} the stop's street, {cross} the street crossing it"));
+				}
+				if (!Names.StopAlong.IsEmpty())
+				{
+					AddFormat(TEXT("stop.along"), TEXT("Stops/Along"), Names.StopAlong, TEXT("place-format"), TEXT("{street} the stop's street"));
+				}
+				if (!Names.StopStation.IsEmpty())
+				{
+					AddFormat(TEXT("stop.station"), TEXT("Stops/Station"), Names.StopStation, TEXT("place-format"), TEXT("{district} the station's district, {street} the street nearest it"));
+				}
+			}
 			if (Table->bBrands)
 			{
 				for (const FDreamCityBrand& Brand : Table->Brands)
@@ -191,7 +240,7 @@ namespace DreamCity::Loc
 		TArray<FString> Files;
 		for (const TPair<FName, FDreamCityGrammarIR>& Each : City.Grammars)
 		{
-			if ((Each.Value.bBrands || Each.Value.bAdverts) && !Each.Value.SourceFile.IsEmpty())
+			if ((Each.Value.bBrands || Each.Value.bAdverts || Each.Value.bNames) && !Each.Value.SourceFile.IsEmpty())
 			{
 				if (!ByFile.Contains(Each.Value.SourceFile))
 				{
