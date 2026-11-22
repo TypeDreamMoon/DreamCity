@@ -45,7 +45,9 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     L00_Lobby -> point("door")
     // The lobby door's number on a plate beside it, as its street numbers its doors (City.md, Addresses).
     L00_Plate -> point("number", Size = (50cm, 25cm), Offset = (120cm, 240cm, 35cm))
-    L00_Sign when lot.shops > 0 -> point("sign", Size = (min(scope.size.x - 2m, 9m), 60cm), Offset = (0, 435cm, 23cm))
+    // Its letters stand 4 cm out of the fascia where the lot raises its signs -- where it advertises at Showcase, or its district
+    // or city says (City.md, Raised signs) -- and lie flat on it anywhere else.
+    L00_Sign when lot.shops > 0 -> point("sign", Size = (min(scope.size.x - 2m, 9m), 60cm), Offset = (0, 435cm, 23cm), Raised = 4cm)
     L00_Sign -> nil
     L01(Size = 420cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L01_FC][L01_LC]"
     L01 when scope.size.x < 5.7m -> split(X) "[L01_FC][L01_W1]+[L01_LC]"
