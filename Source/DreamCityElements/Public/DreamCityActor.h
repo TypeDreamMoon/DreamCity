@@ -202,6 +202,15 @@ public:
 	/** What BuildFarCells does; the editor module sets it. */
 	static TFunction<void(ADreamCityActor&)> FarCellsHandler;
 
+	/** Sets this partitioned map for the baked city's navigation and builds it, a chunk a cell, only where its cells changed
+	 *  since the last build (Navigation.md, Building it): the map is saved first, the navigation built in a process of its
+	 *  own, and the map loaded again after. */
+	UFUNCTION(CallInEditor, Category = "Dream City|Navigation")
+	void BuildNavigation();
+
+	/** What BuildNavigation does; the editor module sets it. */
+	static TFunction<void(ADreamCityActor&)> NavigationHandler;
+
 	/** Lets the small roads its overrides keep go -- kept as they were by a DreamCity that kept them, their blocks never filled
 	 *  again -- where whatever else is selected in the level stands, the box of it in plan, or, with nothing else selected,
 	 *  everywhere: those blocks are filled again, round a kept road that crosses the box's edge, and the city's roads are moved

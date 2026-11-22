@@ -88,7 +88,16 @@ void ADreamCityActor::FindSeams()
 }
 
 TFunction<void(ADreamCityActor&)> ADreamCityActor::FarCellsHandler;
+TFunction<void(ADreamCityActor&)> ADreamCityActor::NavigationHandler;
 TFunction<void(ADreamCityActor&)> ADreamCityActor::LetGoRoadsHandler;
+
+void ADreamCityActor::BuildNavigation()
+{
+	if (NavigationHandler)
+	{
+		NavigationHandler(*this);
+	}
+}
 
 void ADreamCityActor::LetKeptSmallRoadsGo()
 {
