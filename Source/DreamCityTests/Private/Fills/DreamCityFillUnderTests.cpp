@@ -58,8 +58,8 @@ namespace DreamCityFillUnderTests
 	}
 }
 
-using namespace DreamCityFillUnderTests;
-
+namespace DreamCityFillUnderTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillUnderTest, "DreamCity.Fills.Overheads.AGridsStreetsCrossUnderARaisedRoadButNoneRunsAlongIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -206,6 +206,7 @@ bool FDreamCityGridSquareTest::RunTest(const FString& Parameters)
 	int32 Turned = 0;
 	TestTrue(TEXT("a turn the city gives is the grid's own"), Slanting(TEXT(", Turn = 30deg"), Turned) > 0.5);
 	return true;
+}
 }
 
 #endif
