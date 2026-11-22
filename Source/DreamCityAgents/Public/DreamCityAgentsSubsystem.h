@@ -186,6 +186,11 @@ public:
 	void AddAgents(UActorComponent* Agents);
 	void RemoveAgents(UActorComponent* Agents);
 
+	/** Something else of the world's that keeps what it has over a save as the agents do (IDreamCityAgentsSaved) -- the city's
+	 *  shops as a game set them -- by the key it gives, from its registration until its unregistration. */
+	void AddSaved(UObject* Saved);
+	void RemoveSaved(UObject* Saved);
+
 	/** The first agents of type T that Where takes; null when none does. */
 	template <typename T>
 	T* FindAgents(TFunctionRef<bool(const T&)> Where) const
@@ -279,6 +284,10 @@ private:
 
 	/** What the last save taken back kept of agents not in the world as it was: for them as they come. */
 	TArray<FDreamCityAgentsPart> Unclaimed;
+
+	/** What else keeps something over a save (AddSaved); and every one that does now, the agents first. */
+	TArray<TWeakObjectPtr<UObject>> OtherSaved;
+	TArray<UObject*> SavedNow() const;
 
 	/** What moves fast and what stands in the way, by source. */
 	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityMover>> Movers;
