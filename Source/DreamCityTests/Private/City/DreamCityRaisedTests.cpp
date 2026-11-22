@@ -4,8 +4,11 @@
 // edge -- each shape's rings moved in vertex for vertex, step by step along a quarter round, and a shape whose stroke is too
 // thin for the bevel left flat rather than crossed.
 
+#include "Addresses/DreamCityAddressFixture.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
+#include "DreamCityDcgCompiler.h"
+#include "DreamCityGrammarCodes.h"
 #include "DreamCityLettering.h"
 #include "DreamCityProject.h"
 #include "DreamCityRaised.h"
@@ -263,6 +266,83 @@ bool FDreamCityRaisedMeshTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a unit deep, within its cell's box"), FMath::IsNearlyEqual(Raised2.Bounds.Max.Y, 1.0f) && Raised2.Bounds.Min.Y == 0.0f && Raised2.Bounds.Max.X <= 256.0f
 		&& Raised2.Bounds.Min.X >= -256.0f && Raised2.Bounds.Max.Z <= 64.0f && Raised2.Bounds.Min.Z >= -64.0f);
 	AddInfo(FString::Printf(TEXT("Boulangerie raised: %d vertices, %d triangles"), Raised2.Vertices, Raised2.Triangles));
+	return true;
+}
+
+	/** A grammar of one sign written as Sign says, compiled: its diagnostics' codes, and the sign's terminal. */
+	TArray<FString> SignCodes(const TCHAR* Sign, FDreamCityGrammarTerminal* OutTerminal = nullptr)
+	{
+		const FDreamCityDcgResult Result = DreamCity::Dcg::Compile(FString::Printf(TEXT("grammar G(Kit = \"@dreamcity/kits/Doors\") { Lot -> %s }"), Sign), TEXT("G.dcg"));
+		TArray<FString> Codes;
+		for (const FDreamCityDiagnostic& Each : Result.Diagnostics)
+		{
+			Codes.Add(Each.Code);
+		}
+		for (const FDreamCityGrammarIR& Grammar : Result.Grammars)
+		{
+			for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+			{
+				if (OutTerminal && Rule.Terminal.Kind == EDreamCityTerminalKind::Point)
+				{
+					*OutTerminal = Rule.Terminal;
+				}
+			}
+		}
+		return Codes;
+	}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedGrammarTest, "DreamCity.Signs.Raised.ASignSaysHowFarItsLettersStandOutAndACityOrDistrictWhereTheyDo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRaisedGrammarTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::GrammarCodes;
+	// A sign's letters raised, and their bevel: in the grammar as written; a quarter of how far they stand, in two steps, unless
+	// it says.
+	FDreamCityGrammarTerminal Terminal;
+	TestTrue(TEXT("Raised and Bevel read"), SignCodes(TEXT("point(\"sign\", Size = (3m, 60cm), Raised = 4cm, Bevel = (1cm, 3))"), &Terminal).IsEmpty());
+	TestTrue(TEXT("as written"), Terminal.Raised == 4.0f && Terminal.Bevel == 1.0f && Terminal.BevelSteps == 3);
+	TestTrue(TEXT("Raised alone"), SignCodes(TEXT("point(\"sign\", Size = (3m, 60cm), Raised = 50mm)"), &Terminal).IsEmpty() && Terminal.Raised == 5.0f && Terminal.Bevel < 0.0f
+		&& Terminal.BevelSteps == 2);
+	TestTrue(TEXT("a sign of neither, flat"), SignCodes(TEXT("point(\"sign\", Size = (3m, 60cm))"), &Terminal).IsEmpty() && Terminal.Raised == 0.0f);
+
+	// What is wrong of them, said.
+	TestTrue(TEXT("Raised on a point that writes no words"), SignCodes(TEXT("point(\"door\", Raised = 4cm)")).Contains(RaisedNotOnSign));
+	TestTrue(TEXT("a Bevel with no Raised"), SignCodes(TEXT("point(\"sign\", Size = (3m, 60cm), Bevel = 1cm)")).Contains(RaisedNotOnSign));
+	TestTrue(TEXT("Raised too far"), SignCodes(TEXT("point(\"sign\", Size = (3m, 60cm), Raised = 40cm)")).Contains(RaisedOutOfRange));
+	TestTrue(TEXT("Raised no length"), SignCodes(TEXT("point(\"sign\", Size = (3m, 60cm), Raised = 4)")).Contains(RaisedOutOfRange));
+	TestTrue(TEXT("a Bevel of too many steps"), SignCodes(TEXT("point(\"sign\", Size = (3m, 60cm), Raised = 4cm, Bevel = (1cm, 5))")).Contains(RaisedOutOfRange));
+	TestTrue(TEXT("a Bevel wider than the letters stand"), SignCodes(TEXT("point(\"sign\", Size = (3m, 60cm), Raised = 4cm, Bevel = 5cm)")).Contains(BevelTooDeep));
+
+	// Where a lot raises its signs: at Showcase, whatever is said; else as its district says, else as the city does.
+	FDreamCityLot Lot;
+	Lot.District = FDreamCityId(EDreamCityIdKind::City, 42);
+	FDreamCitySignWords City;
+	City.bRaisedSaid = true;
+	City.bRaised = true;
+	FDreamCitySignWords District;
+	District.District = Lot.District;
+	TestFalse(TEXT("nothing said, none"), DreamCity::RaisesSigns({}, Lot));
+	TestTrue(TEXT("the city's"), DreamCity::RaisesSigns({ City }, Lot));
+	TestTrue(TEXT("a district saying nothing, the city's"), DreamCity::RaisesSigns({ City, District }, Lot));
+	District.bRaisedSaid = true;
+	TestFalse(TEXT("a district saying not, none"), DreamCity::RaisesSigns({ City, District }, Lot));
+	Lot.Values.Add(DreamCity::LotValues::Advertising, 3.0);
+	TestTrue(TEXT("at Showcase, whatever is said"), DreamCity::RaisesSigns({ City, District }, Lot));
+	Lot.Values.Add(DreamCity::LotValues::Advertising, 2.0);
+	TestFalse(TEXT("at General, as said"), DreamCity::RaisesSigns({ City, District }, Lot));
+
+	// A city saying so: its sign words say it; one that does not says nothing, as a city made before; a wrong value, said.
+	const DreamCityTests::Addresses::FNumbered Says = DreamCityTests::Addresses::Build(*this, DreamCityTests::Addresses::Files(TEXT(""), TEXT(""),
+		TEXT("subdivide(Frontage = 18m .. 22m, MaxDepth = 25m)"), TEXT("Doors"), TEXT("Names = Plain;"), TEXT("RaisedSigns = true;")));
+	const TArray<FDreamCitySignWords> Raised = DreamCity::Project::SignWordsOf(Says.City, Says.Built.Layout);
+	TestTrue(TEXT("a city raising its signs says so"), Raised.Num() == 1 && Raised[0].bRaisedSaid && Raised[0].bRaised && !Raised[0].District.IsValid());
+	const DreamCityTests::Addresses::FNumbered Plain = DreamCityTests::Addresses::Build(*this, DreamCityTests::Addresses::Files(TEXT("")));
+	TestTrue(TEXT("one that does not says nothing"), DreamCity::Project::SignWordsOf(Plain.City, Plain.Built.Layout).IsEmpty());
+	const FDreamCityCompiledCity Wrong = DreamCity::Project::CompileCity(DreamCityTests::Addresses::CityFile,
+		DreamCityTests::SmallSources(DreamCityTests::Addresses::Files(TEXT(""), TEXT(""), TEXT("subdivide(Frontage = 18m .. 22m, MaxDepth = 25m)"), TEXT("Doors"), TEXT("Names = Plain;"),
+			TEXT("RaisedSigns = 3;"))));
+	TestTrue(TEXT("RaisedSigns of no truth said"), Wrong.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Message.Contains(TEXT("RaisedSigns")); }));
 	return true;
 }
 

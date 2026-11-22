@@ -438,6 +438,17 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	UPROPERTY()
 	FVector2f AdShape = FVector2f::ZeroVector;
 
+	/** Point, a sign's (Raised = 4cm, Bevel = (1cm, 2)): how far out of its face its letters stand where its lot raises its signs,
+	 *  cm, 0 for flat; how far in their front's edge is bevelled, cm, -1 for a quarter of how far they stand; in how many steps. */
+	UPROPERTY()
+	float Raised = 0.0f;
+
+	UPROPERTY()
+	float Bevel = -1.0f;
+
+	UPROPERTY()
+	int32 BevelSteps = 2;
+
 	/** Point, one someone uses (a seat, a lean, a lie, a use or a stand; Kits.md, Interaction): the sides it is come to from,
 	 *  three expressions each along the scope's axes; empty for its kind's own. */
 	UPROPERTY()

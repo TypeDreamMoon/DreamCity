@@ -219,6 +219,10 @@ struct FDreamCityDistrictRules
 	/** The colour those signs' words are given, sRGB, for a material that paints them in it (SignInk); none takes the city's. */
 	TOptional<FColor> SignInk;
 
+	/** Whether its signs' letters stand out of their faces where a rule says how far (RaisedSigns; City.md, Raised signs),
+	 *  whatever its lots advertise; none takes the city's. */
+	TOptional<bool> RaisedSigns;
+
 	/** What its shops sell, by weight (Shops = { Cafe: 3, Florist: 1 }): each of its lots on a street has a shop on its
 	 *  ground floor, of a brand of the city's (Brands) that sells what it draws. Empty, only a lot for Shop has one, selling
 	 *  anything. */
@@ -666,6 +670,10 @@ struct FDreamCityDefinition
 	 *  SignInk): the default face and none unless it says. */
 	FString SignFont;
 	TOptional<FColor> SignInk;
+
+	/** Whether its signs' letters stand out of their faces where a rule says how far, where a district says nothing of its own,
+	 *  whatever its lots advertise (RaisedSigns; City.md, Raised signs); a lot that advertises at Showcase raises them anyway. */
+	bool bRaisedSigns = false;
 
 	/** How finely the meshes of its cells build their distance fields (DistanceFields). */
 	EDreamCityDistanceFields DistanceFields = EDreamCityDistanceFields::Full;

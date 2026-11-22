@@ -2229,6 +2229,18 @@ TOptional<FColor> DreamCity::SignInkFor(const TConstArrayView<FDreamCitySignWord
 	return Own && Own->bInk ? TOptional<FColor>(Own->Ink) : City && City->bInk ? TOptional<FColor>(City->Ink) : TOptional<FColor>();
 }
 
+bool DreamCity::RaisesSigns(const TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot)
+{
+	// Showcase, as the city's field Advertising gives it the lot (City.md, Adverts): 3.
+	if (Lot.Values.FindRef(DreamCity::LotValues::Advertising) >= 3.0)
+	{
+		return true;
+	}
+	const FDreamCitySignWords* Own = Lot.District.IsValid() ? SignWords.FindByPredicate([&Lot](const FDreamCitySignWords& Each) { return Each.District == Lot.District; }) : nullptr;
+	const FDreamCitySignWords* City = SignWords.FindByPredicate([](const FDreamCitySignWords& Each) { return !Each.District.IsValid(); });
+	return Own && Own->bRaisedSaid ? Own->bRaised : City && City->bRaised;
+}
+
 TConstArrayView<FString> FDreamCityExpansion::WordsFor(const FDreamCityLot& Lot) const
 {
 	return DreamCity::SignWordsFor(SignWords, Lot);

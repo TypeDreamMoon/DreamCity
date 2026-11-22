@@ -400,6 +400,14 @@ struct DREAMCITYELEMENTS_API FDreamCitySignWords
 
 	UPROPERTY()
 	FColor Ink = FColor::White;
+
+	/** Whether it says whether its signs' letters stand out where a rule says how far (RaisedSigns), and what it says. The
+	 *  city's always says. */
+	UPROPERTY()
+	bool bRaisedSaid = false;
+
+	UPROPERTY()
+	bool bRaised = false;
 };
 
 namespace DreamCity
@@ -413,6 +421,10 @@ namespace DreamCity
 
 	/** The colour those signs' words are given: its district's where SignInk gives one, else the city's, else none. */
 	DREAMCITYELEMENTS_API TOptional<FColor> SignInkFor(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
+
+	/** Whether a lot's signs stand their letters out where a rule says how far (City.md, Raised signs): it advertises at
+	 *  Showcase (lot.advertising), or its district says so (RaisedSigns), else the city does. */
+	DREAMCITYELEMENTS_API bool RaisesSigns(TConstArrayView<FDreamCitySignWords> SignWords, const FDreamCityLot& Lot);
 }
 
 /**

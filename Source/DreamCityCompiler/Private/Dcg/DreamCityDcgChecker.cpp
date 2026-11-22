@@ -1606,7 +1606,7 @@ namespace DreamCity::Dcg
 					static const TCHAR* const PointArgs[] = { TEXT("Tags"), TEXT("Place"), TEXT("Offset"), TEXT("Facing"), TEXT("Size"), TEXT("Word"), TEXT("Material"),
 						TEXT("Footprint"), TEXT("Stage"), TEXT("Slide"), TEXT("Limit"), TEXT("Rank"), TEXT("Ad"), TEXT("Lit"), TEXT("Takes"),
 						TEXT("Shine"), TEXT("Cone"), TEXT("Reach"), TEXT("Bright"), TEXT("Source"), TEXT("Shape"),
-						TEXT("Enter"), TEXT("Every"), TEXT("Width"), TEXT("Length"), TEXT("Touch"), TEXT("Users"), TEXT("Event"), TEXT("Anim") };
+						TEXT("Enter"), TEXT("Every"), TEXT("Width"), TEXT("Length"), TEXT("Touch"), TEXT("Users"), TEXT("Event"), TEXT("Anim"), TEXT("Raised"), TEXT("Bevel") };
 					if (!Bind(Call, PointArgs, Bound))
 					{
 						return;
@@ -1815,6 +1815,65 @@ namespace DreamCity::Dcg
 						if (ReadString(Arg(TEXT("Material")), TEXT("Material"), Material))
 						{
 							Terminal.Material = FName(Material);
+						}
+					}
+					// A sign's raised letters (Grammar.md, Signs): how far out of its face they stand, a plain length; their bevel, a
+					// plain length, or one and its steps.
+					const FAstArg* RaisedArg = Arg(TEXT("Raised"));
+					const FAstArg* BevelArg = Arg(TEXT("Bevel"));
+					if (RaisedArg || BevelArg)
+					{
+						const auto PlainLength = [](const FAstExpr& Expr, double& OutCm)
+						{
+							if (Expr.Kind != EAstExpr::Number || (Expr.Unit != EUnit::Meter && Expr.Unit != EUnit::Centimeter && Expr.Unit != EUnit::Millimeter))
+							{
+								return false;
+							}
+							OutCm = Expr.Number * (Expr.Unit == EUnit::Meter ? 100.0 : Expr.Unit == EUnit::Millimeter ? 0.1 : 1.0);
+							return true;
+						};
+						const FAstExpr* RaisedExpr = RaisedArg && !RaisedArg->bBraced && File.Exprs.IsValidIndex(RaisedArg->Expr) ? &ExprAt(RaisedArg->Expr) : nullptr;
+						const FAstExpr* BevelExpr = BevelArg && !BevelArg->bBraced && File.Exprs.IsValidIndex(BevelArg->Expr) ? &ExprAt(BevelArg->Expr) : nullptr;
+						double Raised = 0.0;
+						if (!Terminal.Tags.Contains(DreamCity::Grammar::SignTag))
+						{
+							Error(Codes::RaisedNotOnSign, (RaisedArg ? RaisedArg : BevelArg)->Pos, TEXT("Raised stands a sign's letters out of its face; only a point(\"sign\") writes any"));
+						}
+						else if (!RaisedArg)
+						{
+							Error(Codes::RaisedNotOnSign, BevelArg->Pos, TEXT("Bevel rounds raised letters' front edge over: say how far they stand out too, as in Raised = 4cm"));
+						}
+						else if (!RaisedExpr || !PlainLength(*RaisedExpr, Raised) || Raised < 0.5 || Raised > 30.0)
+						{
+							Error(Codes::RaisedOutOfRange, RaisedArg->Pos, TEXT("Raised is how far a sign's letters stand out of its face, a length from 0.5cm to 30cm, as in Raised = 4cm"));
+						}
+						else
+						{
+							Terminal.Raised = static_cast<float>(Raised);
+							if (BevelArg)
+							{
+								// A length, or a length and how many steps round it takes.
+								const bool bPair = BevelExpr && BevelExpr->Kind == EAstExpr::Tuple && BevelExpr->Children.Num() == 2;
+								const FAstExpr* Width = bPair ? &ExprAt(BevelExpr->Children[0]) : BevelExpr;
+								const FAstExpr* Steps = bPair ? &ExprAt(BevelExpr->Children[1]) : nullptr;
+								double Bevel = 0.0;
+								const bool bWidth = Width && PlainLength(*Width, Bevel) && Bevel > 0.0;
+								const bool bSteps = !Steps || (Steps->Kind == EAstExpr::Number && Steps->Unit == EUnit::None && Steps->Number >= 1.0 && Steps->Number <= 4.0
+									&& FMath::IsNearlyEqual(Steps->Number, FMath::RoundToDouble(Steps->Number)));
+								if (!bWidth || !bSteps)
+								{
+									Error(Codes::RaisedOutOfRange, BevelArg->Pos, TEXT("Bevel is how far in raised letters' front edge is rounded over, a length, and, if it says, in how many steps from 1 to 4, as in Bevel = (1cm, 2)"));
+								}
+								else if (Bevel > Raised)
+								{
+									Error(Codes::BevelTooDeep, BevelArg->Pos, FString::Printf(TEXT("a Bevel of %gcm is wider than the letters stand out, %gcm: it rounds over no more than they stand"), Bevel, Raised));
+								}
+								else
+								{
+									Terminal.Bevel = static_cast<float>(Bevel);
+									Terminal.BevelSteps = Steps ? FMath::RoundToInt32(Steps->Number) : 2;
+								}
+							}
 						}
 					}
 					// How a light shines: down in its cone or all round, how far, how bright, from how big a source; what it does not

@@ -3670,6 +3670,9 @@ namespace DreamCityGrammarVMPrivate
 					Point.Lit = Terminal.Lit;
 					Point.Light = Light;
 					Point.AdShape = Terminal.AdShape;
+					Point.Raised = Terminal.Raised;
+					Point.Bevel = Terminal.Bevel;
+					Point.BevelSteps = Terminal.BevelSteps;
 					for (const FVector& Side : Sides)
 					{
 						FVector Flat(Side.X, Side.Y, 0.0);

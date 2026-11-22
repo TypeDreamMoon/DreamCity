@@ -204,6 +204,17 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarPoint
 	UPROPERTY()
 	FVector2f AdShape = FVector2f::ZeroVector;
 
+	/** A sign's raised letters as its rule said (Raised, Bevel): how far out of its face they stand, cm, 0 for flat; how far in
+	 *  their front's edge is bevelled, cm, -1 for a quarter of that; in how many steps (DreamCity::Raised). */
+	UPROPERTY()
+	float Raised = 0.0f;
+
+	UPROPERTY()
+	float Bevel = -1.0f;
+
+	UPROPERTY()
+	int32 BevelSteps = 2;
+
 	/** A point someone uses (Kits.md, Interaction) -- its tags name a seat, a lean, a lie, a use or a stand -- as its rule said:
 	 *  the sides it is come to from, world space and level (empty for its kind's own); how much room it takes across and how
 	 *  long someone lying there lies, cm (0 for its kind's own); where a hand touches, world space, where bTouch; who may use

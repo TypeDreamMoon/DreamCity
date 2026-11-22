@@ -2695,10 +2695,10 @@ namespace DreamCity::Project
 	TArray<FDreamCitySignWords> SignWordsOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout)
 	{
 		TArray<FDreamCitySignWords> SignWords;
-		// The city's, and each district's that says any of its signs' words, face or colour.
-		const auto Add = [&SignWords](const FDreamCityId& District, const TArray<FString>& Words, const FString& Font, const TOptional<FColor>& Ink)
+		// The city's, and each district's that says any of its signs' words, face or colour, or whether they are raised.
+		const auto Add = [&SignWords](const FDreamCityId& District, const TArray<FString>& Words, const FString& Font, const TOptional<FColor>& Ink, const TOptional<bool>& Raised)
 		{
-			if (Words.IsEmpty() && Font.IsEmpty() && !Ink.IsSet())
+			if (Words.IsEmpty() && Font.IsEmpty() && !Ink.IsSet() && !Raised.IsSet())
 			{
 				return;
 			}
@@ -2708,11 +2708,15 @@ namespace DreamCity::Project
 			Each.Font = Font;
 			Each.bInk = Ink.IsSet();
 			Each.Ink = Ink.Get(FColor::White);
+			Each.bRaisedSaid = Raised.IsSet();
+			Each.bRaised = Raised.Get(false);
 		};
-		Add(FDreamCityId(), City.Definition.SignWords, City.Definition.SignFont, City.Definition.SignInk);
+		// The city says only where it raises them: one that does not reads as a city made before.
+		Add(FDreamCityId(), City.Definition.SignWords, City.Definition.SignFont, City.Definition.SignInk,
+			City.Definition.bRaisedSigns ? TOptional<bool>(true) : TOptional<bool>());
 		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
 		{
-			Add(DreamCity::DistrictId(Layout.City, District.Name), District.SignWords, District.SignFont, District.SignInk);
+			Add(DreamCity::DistrictId(Layout.City, District.Name), District.SignWords, District.SignFont, District.SignInk, District.RaisedSigns);
 		}
 		return SignWords;
 	}

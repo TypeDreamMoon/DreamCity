@@ -85,4 +85,12 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const NamesStemTwice = TEXT("DCG5092");
 	/** A names table's Numbers saying Odd or Step wrongly. */
 	inline const TCHAR* const NamesNumbersWrong = TEXT("DCG5093");
+
+	// Raised signs (Grammar.md, Signs; City.md, Raised signs).
+	/** Raised or Bevel on a point that writes no words -- anything but a point("sign") -- or a Bevel with no Raised. */
+	inline const TCHAR* const RaisedNotOnSign = TEXT("DCG5094");
+	/** Raised other than a length from 0.5 cm to 30 cm, or a Bevel other than a length more than none, with from 1 to 4 steps. */
+	inline const TCHAR* const RaisedOutOfRange = TEXT("DCG5095");
+	/** A Bevel wider than its letters are raised. */
+	inline const TCHAR* const BevelTooDeep = TEXT("DCG5096");
 }

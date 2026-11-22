@@ -333,6 +333,17 @@ namespace DreamCity::Dct
 				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("SignInk is the colour signs of no brand are given, as \"#RRGGBB\", as in SignInk = \"#3F3A36\""));
 			}
 
+			/** RaisedSigns = true: signs' letters stand out of their faces where a rule says how far (City.md, Raised signs). */
+			void ReadRaisedSigns(const FDctStatement& Statement, TOptional<bool>& Out)
+			{
+				if (!Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) && ExprAt(Statement.Value).Kind == EAstExpr::Bool)
+				{
+					Out = ExprAt(Statement.Value).bBool;
+					return;
+				}
+				Error(Codes::WrongArgument, Statement.ValuePos, TEXT("RaisedSigns is true, signs' letters standing out of their faces where a rule says how far (Raised), or false"));
+			}
+
 			/** The value's call, as in Fill = grid(...); null if it is something else. */
 			const FAstCall* CallOf(const FDctStatement& Statement) const
 			{
@@ -652,7 +663,7 @@ namespace DreamCity::Dct
 							TEXT("Piers"), TEXT("Clearance"), TEXT("Through"), TEXT("Priority"), TEXT("Access"), TEXT("Speed"), TEXT("Control"), TEXT("BusLane"), TEXT("Foot"),
 							TEXT("Profile"), TEXT("Corners"), TEXT("Gores"), TEXT("Where"), TEXT("Fill"), TEXT("Lots"), TEXT("Height"), TEXT("Setback"), TEXT("Coverage"), TEXT("Skybridges"),
 							TEXT("Spans"), TEXT("Grammar"), TEXT("Use"), TEXT("Reserve"), TEXT("Party"), TEXT("Weight"), TEXT("CentreLine"), TEXT("LaneLine"), TEXT("EdgeLine"), TEXT("BikeLane"), TEXT("Diamonds"), TEXT("JunctionPaving"), TEXT("Channelize"), TEXT("Tactile"), TEXT("Humps"),
-							TEXT("Directions"), TEXT("NoParking"), TEXT("KeepClear"), TEXT("CornerPosts"), TEXT("SignWords"), TEXT("SignFont"), TEXT("SignInk"), TEXT("Title"), TEXT("Names") };
+							TEXT("Directions"), TEXT("NoParking"), TEXT("KeepClear"), TEXT("CornerPosts"), TEXT("SignWords"), TEXT("SignFont"), TEXT("SignInk"), TEXT("RaisedSigns"), TEXT("Title"), TEXT("Names") };
 						if (Algo::FindByPredicate(Taken, [&Statement](const TCHAR* Name) { return Statement.Name == Name; }))
 						{
 							Error(Codes::DuplicateName, Statement.NamePos, FString::Printf(TEXT("a field cannot be called %s: a road class or a district has a value of that name"), *Statement.Name));
@@ -1064,6 +1075,12 @@ namespace DreamCity::Dct
 						{
 							ReadSignInk(Statement, City->SignInk);
 						}
+						else if (Statement.Name == TEXT("RaisedSigns"))
+						{
+							TOptional<bool> Raised;
+							ReadRaisedSigns(Statement, Raised);
+							City->bRaisedSigns = Raised.Get(false);
+						}
 						else if (Statement.Name == TEXT("DistanceFields"))
 						{
 							// How finely its cells' meshes build their distance fields: a bake of a large city spends most of its time on them.
@@ -1079,7 +1096,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Names, AddressFrom, Preset, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, RaisedSigns, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Names, AddressFrom, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 
@@ -5319,6 +5336,10 @@ namespace DreamCity::Dct
 					{
 						ReadSignInk(Statement, Rules.SignInk);
 					}
+					else if (Name == TEXT("RaisedSigns"))
+					{
+						ReadRaisedSigns(Statement, Rules.RaisedSigns);
+					}
 					else if (Name == TEXT("Names"))
 					{
 						const FString Word = WordOf(Statement);
@@ -5379,7 +5400,7 @@ namespace DreamCity::Dct
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, SignFont, SignInk, Shops, Title, Names, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a %s has no %s; it takes Where, Fill, Infill, Lots, Height, Setback, Coverage, Skybridges, Spans, Grammar, Use, Yard, SignWords, SignFont, SignInk, RaisedSigns, Shops, Title, Names, Reserve%s, Party and the city's fields"), *Block.Keyword, *Name,
 							bPatch ? TEXT(", Weight") : TEXT("")));
 					}
 				}
