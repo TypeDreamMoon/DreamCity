@@ -87,9 +87,10 @@ namespace DreamCityAddressDataTests
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityTests::Addresses;
-using namespace DreamCityAddressDataTests;
+namespace DreamCityAddressDataTests
+{
+	using namespace DreamCityTests;
+	using namespace DreamCityTests::Addresses;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAddressDataTest, "DreamCity.Addresses.Data.TheBakeKeepsTheStreetsAndAddressesAndTheyReadBackAsWritten",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -155,6 +156,7 @@ bool FDreamCityAddressOlderTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("made at 49, it does not"), Data->LackingSince(49).Contains(TEXT("its streets and its doors' addresses")));
 	TestTrue(TEXT("this build makes 49 or later"), UDreamCityData::LatestVersion() >= 49);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

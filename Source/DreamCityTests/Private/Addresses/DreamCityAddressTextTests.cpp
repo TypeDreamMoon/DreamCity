@@ -16,8 +16,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-using namespace DreamCityTests::Addresses;
+namespace DreamCityAddressTextTests
+{
+	using namespace DreamCityTests;
+	using namespace DreamCityTests::Addresses;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAddressTextTest, "DreamCity.Addresses.Text.AStreetsNameAndAnAddressAreWrittenInTheGamesLanguage",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -84,6 +86,7 @@ bool FDreamCityAddressTextTest::RunTest(const FString& Parameters)
 	UDreamCityData* Empty = NewObject<UDreamCityData>();
 	TestFalse(TEXT("nor one of no streets"), Empty->LackingSince(52).Contains(Lacking));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

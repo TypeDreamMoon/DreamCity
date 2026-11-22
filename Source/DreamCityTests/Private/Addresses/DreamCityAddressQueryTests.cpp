@@ -13,8 +13,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-using namespace DreamCityTests::Addresses;
+namespace DreamCityAddressQueryTests
+{
+	using namespace DreamCityTests;
+	using namespace DreamCityTests::Addresses;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAddressQueryTest, "DreamCity.Addresses.Query.EachAddressIsFoundByItsLotItsStreetAndItsNumber",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -114,6 +116,7 @@ bool FDreamCityAddressQueryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no address, no door, none along"), DreamCity::Address::FindAddress(*City, 0, 1) == INDEX_NONE && DreamCity::Address::DoorOf(*City, 0) == INDEX_NONE
 		&& DreamCity::Address::AddressesAlong(*City, 0, 0, 100).IsEmpty());
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

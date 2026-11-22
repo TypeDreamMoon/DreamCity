@@ -12,8 +12,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-using namespace DreamCityTests::Addresses;
+namespace DreamCityAddressFromTests
+{
+	using namespace DreamCityTests;
+	using namespace DreamCityTests::Addresses;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAddressFromTest, "DreamCity.Addresses.From.ACityNumbersItsStreetsFromWhereItSays",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -99,6 +101,7 @@ bool FDreamCityAddressFromWrongTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a district's is said"), Said(TEXT("AddressFrom = (0m, 0m);"), true), 1);
 	TestEqual(TEXT("a point of two lengths is not"), Said(TEXT("AddressFrom = (-30m, 12m);"), false), 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

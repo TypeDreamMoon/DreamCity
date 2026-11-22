@@ -16,8 +16,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-using namespace DreamCityTests::Addresses;
+namespace DreamCityAddressTests
+{
+	using namespace DreamCityTests;
+	using namespace DreamCityTests::Addresses;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAddressDistanceTest, "DreamCity.Addresses.Numbers.ADoorIsNumberedByHowFarAlongItsStreetItIsOddOnOneSideEvenOnTheOther",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -398,6 +400,7 @@ bool FDreamCityAddressCrowdedTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("and nothing said of a step the doors fit"), Said(Narrow.Built.Diagnostics).Num(), 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
