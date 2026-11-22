@@ -408,10 +408,15 @@ gives the kind a material as it does any other (`surfaces { Viaduct = "/Game/Cit
   down it, changing every half minute, dim by day and glowing at night.
 - **A way on foot**, a class that says `Foot = true` -- a walkway, a stair, a bridge across a street -- is lighter: its
   slab 60 cm deep, a junction where only such ways meet too, and its piers slender columns 40 cm square up to the slab,
-  with no cap (`FootDeckThickness`, `FootColumn`).
+  with no cap (`FootDeckThickness`, `FootColumn`). Such a column keeps off only the line people walk under it, 60 cm either
+  side, not the whole sidewalk; where that line runs under its deck's middle -- a walkway over a sidewalk -- it stands
+  flush with one of the deck's edges instead, to the sidewalk's side.
 - **Over a road.** What a deck passes over is left as it is, the roads and the ground round them. No pier stands on
   the lanes of a road under the deck -- a ground road's carriageway less its median and the faces of its junctions, and
-  a raised road on a lower layer whole -- nor within half a metre of them: the deck is walked every 50 cm for where a
+  a raised road on a lower layer whole -- nor on the ways people walk there, its sidewalks, the corners round its
+  junctions and its crossings, each as wide as the walkway says (at least 60 cm either side of its line) -- nor within
+  half a metre of any of them, so no walkway runs through a column and a pier over a street stands just past its
+  sidewalk, on the ground the lots keep open under the deck: the deck is walked every 50 cm for where a
   column may stand, and spans each stretch it may not. A pier stands each side of such a stretch, at its edge; between
   two that lie nearer than half the spacing, one stands in the middle of the clear ground between, where its column
   fits, and none where it does not; along the rest the piers stand evenly, the spacing apart at most. A median wide

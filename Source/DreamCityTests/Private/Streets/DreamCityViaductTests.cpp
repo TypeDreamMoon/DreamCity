@@ -160,12 +160,14 @@ bool FDreamCityPiersLanesTest::RunTest(const FString& Parameters)
 				bSpans || Xs[Index] - Xs[Index - 1] <= 3000.0 + 1.0);
 		}
 	};
+	// Its sidewalks, 2 m each side of the carriageway, are walked: a pier stands off them too, just past the street line.
 	const FDreamCityRoad Street = MakeRoad(TEXT("Street"), { FVector2D(135, -100), FVector2D(135, 100) }, 8.0, 2.0);
 	const TArray<double> OverStreet = PierXs(RunLayout(*this, RailInput({ Street, Rail }), /*bAllowErrors=*/true));
 	Clear(OverStreet, 13500.0, 400.0, TEXT("the street's carriageway"));
+	Clear(OverStreet, 13500.0, 600.0, TEXT("the street's sidewalks"));
 	Spaced(OverStreet, 13500.0, 13500.0, TEXT("over a street"));
-	TestTrue(TEXT("one stands each side of the street, by its carriageway"), OverStreet.ContainsByPredicate([](const double X) { return X < 13500.0 && X > 13500.0 - 800.0; })
-		&& OverStreet.ContainsByPredicate([](const double X) { return X > 13500.0 && X < 13500.0 + 800.0; }));
+	TestTrue(TEXT("one stands each side of the street, just past its sidewalk"), OverStreet.ContainsByPredicate([](const double X) { return X < 13500.0 && X > 13500.0 - 1000.0; })
+		&& OverStreet.ContainsByPredicate([](const double X) { return X > 13500.0 && X < 13500.0 + 1000.0; }));
 
 	// An avenue 120 m wide: the deck spans it, a pier at each side.
 	const FDreamCityRoad Avenue = MakeRoad(TEXT("Avenue"), { FVector2D(135, -100), FVector2D(135, 100) }, 120.0, 2.0);
@@ -183,6 +185,82 @@ bool FDreamCityPiersLanesTest::RunTest(const FString& Parameters)
 	Clear(OverTwo, 14500.0, 400.0, TEXT("the east street"));
 	TestEqual(TEXT("one pier between the two"), OverTwo.FilterByPredicate([](const double X) { return X > 13400.0 && X < 14100.0; }).Num(), 1);
 	Spaced(OverTwo, 13000.0, 14500.0, TEXT("over two streets"));
+	return true;
+}
+}
+
+namespace DreamCityViaductTests
+{
+	using namespace DreamCityTests;
+
+	/** How far a point lies from a line in plan, cm. */
+	double DistanceToLine(const FVector2D& Point, TConstArrayView<FVector> Line)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D B(Line[Index + 1]);
+			const FVector2D AB = B - A;
+			const double T = AB.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / AB.SizeSquared(), 0.0, 1.0) : 0.0;
+			Best = FMath::Min(Best, FVector2D::Distance(Point, A + AB * T));
+		}
+		return Best;
+	}
+
+	/** Every pier of Layout -- its raised roads', its decks' -- against every way people walk on the ground under them: a
+	 *  road's pier stands off the walkway's whole width, its column's narrowest half clear of it; a way on foot's slender
+	 *  column off its line, 60 cm either side. */
+	void ExpectWalkwaysClear(FAutomationTestBase& Test, const FDreamCityLayout& Layout, const TCHAR* What, int32& OutPiers)
+	{
+		TMap<FDreamCityId, int32> LayerOf;
+		for (const FDreamCitySubEdge& Sub : Layout.Network.SubEdges)
+		{
+			LayerOf.Add(Sub.Id, Sub.Layer);
+		}
+		TArray<FDreamCityPier> Piers = DreamCity::PlacePiers(Layout);
+		Piers.Append(DreamCity::PlaceDeckColumns(Layout));
+		OutPiers += Piers.Num();
+		for (const FDreamCityPier& Pier : Piers)
+		{
+			// A column is 150 cm across at the narrowest, a way on foot's 40 cm square.
+			const double Half = Pier.bFoot ? 20.0 : 75.0;
+			for (const FDreamCityWalkway& Walk : Layout.Traffic.Walkways)
+			{
+				const int32* Layer = LayerOf.Find(Walk.SubEdge);
+				const bool bOnFoot = Walk.Kind == EDreamCityWalkwayKind::Sidewalk || Walk.Kind == EDreamCityWalkwayKind::Corner || Walk.Kind == EDreamCityWalkwayKind::Crossing;
+				if (!bOnFoot || !Layer || *Layer != 0 || Walk.Points.Num() < 2)
+				{
+					continue;
+				}
+				const double Distance = DistanceToLine(FVector2D(Pier.Foot), Walk.Points);
+				const double Kept = Pier.bFoot ? 60.0 : FMath::Max(Walk.Width * 0.5, 60.0);
+				Test.TestTrue(FString::Printf(TEXT("%s: the pier at %s stands off the %s %s (%.0f cm from its line, %.0f wide)"), What, *FVector2D(Pier.Foot).ToString(),
+					*StaticEnum<EDreamCityWalkwayKind>()->GetNameStringByValue(static_cast<int64>(Walk.Kind)), *Walk.Id.ToString(), Distance, Walk.Width),
+					Distance >= Kept + Half - 1.0);
+			}
+		}
+	}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPiersWalkwaysTest, "DreamCity.Streets.Viaduct.NoWayPeopleWalkRunsThroughAPier",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPiersWalkwaysTest::RunTest(const FString& Parameters)
+{
+	// A rail 300 m long, 12 m up, over: a street with 2 m sidewalks; a street joining it under the deck's edge, its corners
+	// near the piers; an avenue; and a junction of four streets right under the deck, its corners and crossings round it.
+	const FDreamCityRoad Rail = RailRoad(TEXT("Rail"), { FVector(0, 0, 12), FVector(300, 0, 12) }, 1);
+	const FDreamCityRoad Street = MakeRoad(TEXT("Street"), { FVector2D(135, -100), FVector2D(135, 100) }, 8.0, 2.0);
+	const FDreamCityRoad Joining = MakeRoad(TEXT("Joining"), { FVector2D(135, -12), FVector2D(220, -12) }, 8.0, 3.0);
+	const FDreamCityRoad Avenue = MakeRoad(TEXT("Avenue"), { FVector2D(60, -100), FVector2D(60, 100) }, 20.0, 4.0);
+	const FDreamCityRoad NorthSouth = MakeRoad(TEXT("NorthSouth"), { FVector2D(240, -100), FVector2D(240, 100) }, 8.0, 2.0);
+	const FDreamCityRoad EastWest = MakeRoad(TEXT("EastWest"), { FVector2D(200, 2), FVector2D(290, 2) }, 8.0, 2.0);
+	int32 Piers = 0;
+	ExpectWalkwaysClear(*this, RunLayout(*this, RailInput({ Street, Rail }), /*bAllowErrors=*/true), TEXT("over a street"), Piers);
+	ExpectWalkwaysClear(*this, RunLayout(*this, RailInput({ Street, Joining, Rail }), /*bAllowErrors=*/true), TEXT("over a street and one joining it"), Piers);
+	ExpectWalkwaysClear(*this, RunLayout(*this, RailInput({ Avenue, Rail }), /*bAllowErrors=*/true), TEXT("over an avenue"), Piers);
+	ExpectWalkwaysClear(*this, RunLayout(*this, RailInput({ NorthSouth, EastWest, Rail }), /*bAllowErrors=*/true), TEXT("over a junction"), Piers);
+	TestTrue(FString::Printf(TEXT("piers were placed (%d)"), Piers), Piers > 12);
 	return true;
 }
 

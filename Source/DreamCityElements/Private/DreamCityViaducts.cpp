@@ -72,6 +72,15 @@ namespace DreamCityViaductsPrivate
 	/** A pier whose footprint is covered more than this by lanes stands on them. */
 	constexpr double LaneShare = 0.1;
 
+	/** How far either side of its line a way people walk keeps a column off however narrow it says it is, cm: a person's
+	 *  width and a little. A road's pier keeps off the way's whole width; a way on foot's slender column only this. */
+	constexpr double WalkwayHalfLeast = 60.0;
+
+	/** A column whose footprint, grown by WalkwayClearance, is covered more than this by a way people walk stands on it:
+	 *  next to nothing, so that only a sliver of rounding is let by. */
+	constexpr double WalkedShare = 0.01;
+	constexpr double WalkwayClearance = 20.0;
+
 	/** Rows closer than this are one, cm. */
 	constexpr double SameRow = 1e-3;
 
@@ -164,9 +173,10 @@ namespace DreamCityViaductsPrivate
 		return { Centre - Along - Over, Centre + Along - Over, Centre + Along + Over, Centre - Along + Over };
 	}
 
-	/** The lanes of the roads near a raised one on the ground and on the layers below Below, and the faces of the
-	 *  junctions there: where a pier is kept off. A median is no lane. bWhole takes each road whole, street line to street
-	 *  line, median and sidewalks with it: what a fill may not stand on. */
+	/** The lanes of the roads near a raised one on the ground and on the layers below Below, the faces of the junctions
+	 *  there and the ways people walk along and across them: where a pier is kept off. A median is no lane. bWhole takes
+	 *  each road whole, street line to street line, median and sidewalks with it, and no walkway: what a fill may not stand
+	 *  on. */
 	class FLanes
 	{
 	public:
@@ -246,39 +256,100 @@ namespace DreamCityViaductsPrivate
 					Add(DreamCityGeometry::Union({ DreamCityGeometry::RingPolygon(Junction.Polygon) }));
 				}
 			}
+			// And, taking the lanes alone, the ways people walk there -- a road's sidewalks, the corners round its junctions, its
+			// crossings: each as wide as it is (FDreamCityWalkway::Width), what a road's pier keeps off; and its line alone,
+			// WalkwayHalfLeast either side, what a way on foot's slender column keeps off. A fill, taking roads whole, has
+			// their sidewalks already.
+			if (bWhole)
+			{
+				return;
+			}
+			TMap<FDreamCityId, int32> LayerOf;
+			for (const FDreamCitySubEdge& Sub : Network.SubEdges)
+			{
+				LayerOf.Add(Sub.Id, Sub.Layer);
+			}
+			for (const FDreamCityWalkway& Walk : Layout.Traffic.Walkways)
+			{
+				const bool bOnFoot = Walk.Kind == EDreamCityWalkwayKind::Sidewalk || Walk.Kind == EDreamCityWalkwayKind::Corner || Walk.Kind == EDreamCityWalkwayKind::Crossing;
+				const int32* Layer = LayerOf.Find(Walk.SubEdge);
+				if (!bOnFoot || Walk.Points.Num() < 2 || !Layer || !Under(*Layer))
+				{
+					continue;
+				}
+				const double Half = FMath::Max(Walk.Width * 0.5, WalkwayHalfLeast);
+				TArray<FVector2D> Line;
+				FBox2D Box(ForceInit);
+				for (const FVector& Point : Walk.Points)
+				{
+					Line.Add(FVector2D(Point));
+					Box += FVector2D(Point);
+				}
+				if (Reach.Intersect(Box.ExpandBy(Half)))
+				{
+					OnWalks.Add(DreamCityGeometry::Buffer(Line, /*bClosed=*/false, Half));
+					OnWalkLines.Add(DreamCityGeometry::Buffer(Line, /*bClosed=*/false, WalkwayHalfLeast));
+				}
+			}
 		}
 
 		/** Whether lanes cover more of the footprint than a pier may stand on. */
 		bool Covers(const FPolygon& Footprint) const
 		{
-			if (Polygons.IsEmpty())
-			{
-				return false;
-			}
-			const FBox2D Box = DreamCityGeometry::PolygonBounds(Footprint);
-			double Covered = 0;
-			for (int32 Index = 0; Index < Polygons.Num(); ++Index)
-			{
-				if (Bounds[Index].Intersect(Box))
-				{
-					Covered += DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, { Polygons[Index] }));
-				}
-			}
-			return Covered > DreamCityGeometry::PolygonArea(Footprint) * LaneShare;
+			return OnLanes.Covers(Footprint, LaneShare);
+		}
+
+		/** Whether a column's footprint stands on a way people walk: a road's pier on any of its width, a way on foot's on its
+		 *  line. */
+		bool Walked(const FPolygon& Footprint, const bool bFoot) const
+		{
+			return (bFoot ? OnWalkLines : OnWalks).Covers(Footprint, WalkedShare);
 		}
 
 	private:
+		/** Polygons, and the bounds of each. */
+		struct FKeptOff
+		{
+			TArray<FPolygon> Polygons;
+			TArray<FBox2D> Bounds;
+
+			void Add(TConstArrayView<FPolygon> Added)
+			{
+				for (const FPolygon& Polygon : Added)
+				{
+					Polygons.Add(Polygon);
+					Bounds.Add(DreamCityGeometry::PolygonBounds(Polygon));
+				}
+			}
+
+			/** Whether they cover more than Share of the footprint. */
+			bool Covers(const FPolygon& Footprint, const double Share) const
+			{
+				if (Polygons.IsEmpty())
+				{
+					return false;
+				}
+				const FBox2D Box = DreamCityGeometry::PolygonBounds(Footprint);
+				double Covered = 0;
+				for (int32 Index = 0; Index < Polygons.Num(); ++Index)
+				{
+					if (Bounds[Index].Intersect(Box))
+					{
+						Covered += DreamCityGeometry::PolygonsArea(DreamCityGeometry::Intersection({ Footprint }, { Polygons[Index] }));
+					}
+				}
+				return Covered > DreamCityGeometry::PolygonArea(Footprint) * Share;
+			}
+		};
+
 		void Add(TConstArrayView<FPolygon> Added)
 		{
-			for (const FPolygon& Polygon : Added)
-			{
-				Polygons.Add(Polygon);
-				Bounds.Add(DreamCityGeometry::PolygonBounds(Polygon));
-			}
+			OnLanes.Add(Added);
 		}
 
-		TArray<FPolygon> Polygons;
-		TArray<FBox2D> Bounds;
+		FKeptOff OnLanes;
+		FKeptOff OnWalks;
+		FKeptOff OnWalkLines;
 	};
 
 	/** The height of the ground drawn at a point: the land of the block it lies in, else the ground road nearest it, else 0. */
@@ -730,8 +801,8 @@ namespace DreamCityViaductsPrivate
 	}
 
 	/**
-	 * Piers along a deck: never on the lanes of a road under it -- on the ground, or raised below Below -- which the deck
-	 * spans, and elsewhere Spacing apart at most, evenly. Where nothing is under it they stand half a span in from its ends,
+	 * Piers along a deck: never on the lanes of a road under it -- on the ground, or raised below Below -- nor on the ways
+	 * people walk along and across it, which the deck spans, and elsewhere Spacing apart at most, evenly. Where nothing is under it they stand half a span in from its ends,
 	 * as the piers of the deck it carries on from do; over a road, one stands each side of its lanes, clear of them; and
 	 * between two roads too near for a pier each side, one in the middle, where its column fits.
 	 */
@@ -755,16 +826,35 @@ namespace DreamCityViaductsPrivate
 			Reach += FVector2D(Point);
 		}
 		const FLanes Lanes(Layout, Reach.ExpandBy(ColumnMost + PierMargin + 1000.0), /*bWhole=*/ false, Below);
-		// Whether a column standing at a station along the deck keeps its margin off the lanes under it.
-		const auto Clear = [&Lanes, &Deck, bFoot](const double At)
+		// Where across the deck a column standing at a station along it may stand: under its middle and, a way on foot's
+		// slender column with no cap to centre, flush with either edge too -- so that one over a sidewalk stands to its side,
+		// off the line people walk under it. The first of them that keeps its margin off the lanes under it, and its body
+		// off the ways people walk there; unset where none does.
+		const auto ColumnAt = [&Lanes, &Deck, bFoot](const double At) -> TOptional<FVector2D>
 		{
 			FVector2D Along = FVector2D::ZeroVector;
 			double Width = 0;
 			const FVector Centre = Deck.At(At, Along, Width);
 			const double Across = bFoot ? DreamCity::FootColumn : FMath::Clamp(Width * ColumnShare, ColumnLeast, ColumnMost);
 			const double Length = bFoot ? DreamCity::FootColumn : ColumnLength;
-			return !Lanes.Covers(DreamCityGeometry::RingPolygon(Rectangle(FVector2D(Centre), Along, Length + 2.0 * PierMargin, Across + 2.0 * PierMargin)));
+			const FVector2D Side(-Along.Y, Along.X);
+			const double Edge = bFoot ? FMath::Max(0.0, (Width - Across) * 0.5) : 0.0;
+			for (const double Offset : { 0.0, Edge, -Edge })
+			{
+				const FVector2D Here = FVector2D(Centre) + Side * Offset;
+				if (!Lanes.Covers(DreamCityGeometry::RingPolygon(Rectangle(Here, Along, Length + 2.0 * PierMargin, Across + 2.0 * PierMargin)))
+					&& !Lanes.Walked(DreamCityGeometry::RingPolygon(Rectangle(Here, Along, Length + 2.0 * WalkwayClearance, Across + 2.0 * WalkwayClearance)), bFoot))
+				{
+					return Here;
+				}
+				if (Edge <= 0.0)
+				{
+					break;
+				}
+			}
+			return {};
 		};
+		const auto Clear = [&ColumnAt](const double At) { return ColumnAt(At).IsSet(); };
 		// The deck walked, PierStep at a time: the runs of stations a column may stand at, first to last.
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length / PierStep));
 		const double Step = Length / Steps;
@@ -827,9 +917,11 @@ namespace DreamCityViaductsPrivate
 			FVector2D Along = FVector2D::ZeroVector;
 			double Width = 0;
 			const FVector Centre = Deck.At(FMath::Clamp(Station, 0.0, Length), Along, Width);
+			// Where across the deck it may stand; under its middle where nowhere is clear, as between two runs.
+			const FVector2D Stands = ColumnAt(FMath::Clamp(Station, 0.0, Length)).Get(FVector2D(Centre));
 			FDreamCityPier Made;
 			Made.SubEdge = Of;
-			Made.Foot = FVector(Centre.X, Centre.Y, Ground->At(FVector2D(Centre)));
+			Made.Foot = FVector(Stands.X, Stands.Y, Ground->At(Stands));
 			Made.Top = Centre.Z - DreamCity::DeckThicknessOf(bFoot);
 			Made.Along = Along;
 			Made.DeckWidth = Width;
@@ -1039,7 +1131,8 @@ namespace DreamCity
 				{
 					const FVector2D At(Bounds.Min.X + Size.X * (Column + 0.5) / Columns, Bounds.Min.Y + Size.Y * (Row + 0.5) / Rows);
 					if (!Within.ContainsByPredicate([&At](const FPolygon& Piece) { return DreamCityGeometry::PointInPolygon(At, Piece); })
-						|| Lanes.Covers(DreamCityGeometry::RingPolygon(Rectangle(At, FVector2D(1.0, 0.0), DeckColumn, DeckColumn))))
+						|| Lanes.Covers(DreamCityGeometry::RingPolygon(Rectangle(At, FVector2D(1.0, 0.0), DeckColumn, DeckColumn)))
+						|| Lanes.Walked(DreamCityGeometry::RingPolygon(Rectangle(At, FVector2D(1.0, 0.0), DeckColumn + 2.0 * WalkwayClearance, DeckColumn + 2.0 * WalkwayClearance)), /*bFoot=*/false))
 					{
 						continue;
 					}
