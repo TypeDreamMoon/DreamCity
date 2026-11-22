@@ -925,6 +925,9 @@ private:
 	bool CarriesLook(int32 Kind) const;
 	void ApplyLook(AActor& Actor, int32 Kind, const DreamCity::Traffic::FDreamCityVehicleLook& Look) const;
 
+	/** A body the traffic lets go of, none taking it, its hazard lights on: both turn signals, over the look it had. */
+	void ShowHazards(AActor& Actor, int32 Kind) const;
+
 	/** Each slot's actor: the vehicle it is for, by number, and what it is. */
 	struct FNear
 	{

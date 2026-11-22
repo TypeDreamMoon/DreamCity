@@ -861,6 +861,7 @@ bool UDreamCityTrafficComponent::SerializeMoving(FArchive& Ar)
 		FLoose& Let = Loose.AddDefaulted_GetRef();
 		Let.Actor = Actor;
 		Let.Kind = Body.Key;
+		ShowHazards(*Actor, Body.Key);
 	}
 	return true;
 }
@@ -1110,6 +1111,10 @@ void UDreamCityTrafficComponent::Unpark(const int32 Spot, const bool bTaken)
 	Let.Actor = Actor;
 	Let.Kind = Car.Kind;
 	Let.bTaken = bTaken;
+	if (!bTaken)
+	{
+		ShowHazards(*Actor, Car.Kind);
+	}
 }
 
 int32 UDreamCityTrafficComponent::NumParked() const
@@ -1404,6 +1409,7 @@ void UDreamCityTrafficComponent::Lose(const int32 Slot)
 			Stop.Brake = 1.0f;
 			Vehicle->SetDriveInputs(Stop);
 		}
+		ShowHazards(*Actor, Body.Kind);
 	}
 	Sim->Remove(Handle);
 	Body = FNear();
@@ -1967,6 +1973,10 @@ void UDreamCityTrafficComponent::ReleaseVehicle(AActor* Vehicle)
 			{
 				Given->SetTaken(false);
 			}
+			if (Vehicle)
+			{
+				ShowHazards(*Vehicle, Body.Kind);
+			}
 		}
 	}
 }
@@ -2137,6 +2147,17 @@ void UDreamCityTrafficComponent::ApplyLook(AActor& Actor, const int32 Kind, cons
 	if (CarriesLook(Kind))
 	{
 		DreamCity::Traffic::ApplyVehicleLook(Actor, Look);
+	}
+}
+
+void UDreamCityTrafficComponent::ShowHazards(AActor& Actor, const int32 Kind) const
+{
+	using namespace DreamCity::Traffic;
+	if (CarriesLook(Kind))
+	{
+		FDreamCityVehicleLook Look = VehicleLookOn(Actor);
+		Look.Flags |= VehicleFlags::TurnLeft | VehicleFlags::TurnRight;
+		ApplyVehicleLook(Actor, Look);
 	}
 }
 
