@@ -1,0 +1,403 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The shops' rooms near the player as the city runs (City.md, Rooms; UDreamCityInteriorComponent): a room grown and drawn as a
+// viewer comes within 30 m of its door, kept to 45 m and let go past it, at most so many at once, a few pieces a frame, the same
+// every time; its doors not ready while it is made; its coming and going told; its shop's front made clear and put back; a
+// light and its seats while it is shown; and every room let go as a new round begins.
+
+#include "Algo/Count.h"
+#include "Components/PointLightComponent.h"
+#include "DreamCityActor.h"
+#include "DreamCityAgentEvents.h"
+#include "DreamCityAgentsSubsystem.h"
+#include "DreamCityData.h"
+#include "DreamCityFurnishing.h"
+#include "DreamCityInteractionEvents.h"
+#include "DreamCityInteractionSubsystem.h"
+#include "DreamCityInteriorComponent.h"
+#include "DreamCityInteriorsSubsystem.h"
+#include "DreamCityProject.h"
+#include "DreamCityRoomDrawing.h"
+#include "DreamCityRoomEvents.h"
+#include "DreamCitySpotComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
+#include "Misc/AutomationTest.h"
+#include "StructUtils/InstancedStruct.h"
+#include "UObject/StrongObjectPtr.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityInteriorRuntimeTests
+{
+	/** The library's island baked, once a run: its rooms, its lots, its ways out and what grows them. */
+	UDreamCityData* Island(FAutomationTestBase& Test)
+	{
+		static TStrongObjectPtr<UDreamCityData> Baked;
+		if (Baked)
+		{
+			return Baked.Get();
+		}
+		FString File;
+		FDreamCityPackages::Default().Resolve(TEXT("@dreamcity/cities/Island"), TEXT(".dct"), File);
+		FDreamCityProjectSources Sources;
+		Sources.Meshes = &DreamCity::Project::AssetMeshes();
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(File, Sources);
+		if (City.HasErrors())
+		{
+			Test.AddError(TEXT("the island does not compile"));
+			return nullptr;
+		}
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		UDreamCityData* Data = NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient);
+		DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return true; });
+		Baked.Reset(Data);
+		return Data;
+	}
+
+	/** A room of the island furnished by Grammar, with a way out and seats or tills: its index. */
+	int32 RoomOf(const UDreamCityData& Data, const FName Grammar)
+	{
+		for (int32 Room = 0; Room < Data.Rooms.Num(); ++Room)
+		{
+			if (Data.Rooms[Room].Grammar == Grammar && !Data.Rooms[Room].Doors.IsEmpty() && Data.Connections.IsValidIndex(Data.Rooms[Room].Doors[0]))
+			{
+				return Room;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/** A point on the ground Distance from a room's main door, away from the room. */
+	FVector Away(const UDreamCityData& Data, const int32 Room, const double Distance)
+	{
+		const FDreamCityConnection& Door = Data.Connections[Data.Rooms[Room].Doors[0]];
+		const FVector2D Out = FVector2D(Door.Facing).GetSafeNormal();
+		return Door.From + FVector(Out * Distance, 0.0);
+	}
+
+	/** A world of the island's city actor, drawn, and a room component on it, begun. */
+	struct FRoomWorld
+	{
+		DreamCityTests::FPhysicsWorld World;
+		ADreamCityActor* Actor = nullptr;
+		UDreamCityInteriorComponent* Rooms = nullptr;
+
+		explicit FRoomWorld(UDreamCityData& Data, const bool bDraw = false)
+		{
+			Actor = World.Get().SpawnActor<ADreamCityActor>();
+			Actor->City = &Data;
+			if (bDraw)
+			{
+				Actor->Redraw();
+			}
+			Rooms = NewObject<UDreamCityInteriorComponent>(Actor);
+			Rooms->City = &Data;
+			Rooms->RegisterComponent();
+			Rooms->Start();
+		}
+
+		/** Looks from At, then grows and lays what that wants, to the end. */
+		void SettleAt(const FVector& At)
+		{
+			Rooms->SetViewPoints({ At });
+			Rooms->Update();
+			for (int32 Frame = 0; Frame < 10000 && !Rooms->IsSettled(); ++Frame)
+			{
+				Rooms->WaitForGrowth();
+				Rooms->Step();
+			}
+		}
+	};
+}
+
+namespace DreamCityInteriorRuntimeTests
+{
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorStreamTest, "DreamCity.Interior.Runtime.ARoomComesWithin30mOfItsDoorAndGoesPast45m",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorStreamTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	const int32 Room = Data ? RoomOf(*Data, TEXT("Cafe")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a cafe of the island's"), Room != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data);
+	UDreamCityInteriorComponent& Rooms = *World.Rooms;
+	Rooms.PiecesPerFrame = 10;
+
+	// Far off: nothing.
+	World.SettleAt(Away(*Data, Room, 6000.0));
+	TestEqual(TEXT("nothing drawn 60 m off"), Rooms.StageOf(Room), EDreamCityRoomStage::None);
+
+	// 20 m off: wanted, grown, its pieces laid ten a frame, then shown -- as Grow furnishes it.
+	Rooms.SetViewPoints({ Away(*Data, Room, 2000.0) });
+	Rooms.Update();
+	TestEqual(TEXT("wanted 20 m off, growing"), Rooms.StageOf(Room), EDreamCityRoomStage::Growing);
+	Rooms.WaitForGrowth();
+	Rooms.Step();
+	const UDreamCityRoomDrawing* Drawing = Rooms.DrawingOf(Room);
+	TestTrue(TEXT("its first frame lays ten pieces at most"), Drawing && Drawing->LaidCount() <= 10 && Drawing->LaidCount() > 0);
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("then shown"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
+	const FDreamCityRoom& Of = Data->Rooms[Room];
+	const FDreamCityLot* Shop = Data->Lots.FindByPredicate([&Of](const FDreamCityLot& Lot) { return Lot.Id == Of.Shop.Lot; });
+	const FDreamCityFurnishing Furnished = DreamCity::Rooms::Grow(Of, *Shop, Data->Expansion);
+	Drawing = Rooms.DrawingOf(Room);
+	TestTrue(*FString::Printf(TEXT("every piece Grow furnishes it with laid (%d of %d)"), Drawing ? Drawing->LaidCount() : 0, Furnished.Pieces.Num()),
+		Drawing && Drawing->LaidCount() == Furnished.Pieces.Num() && Drawing->PendingCount() == 0);
+	const TArray<FBox> First = Drawing ? Drawing->PieceBoxes() : TArray<FBox>();
+
+	// Kept to 45 m, let go past it; not wanted again till within 30 m; then the same again.
+	World.SettleAt(Away(*Data, Room, 4000.0));
+	TestEqual(TEXT("kept 40 m off"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
+	// Its neighbours come and go by their own doors: what was shown and is not now is what was let go, each once.
+	const TArray<int32> Kept = Rooms.RoomsAt(EDreamCityRoomStage::Shown);
+	const int32 Before = Rooms.NumReleased();
+	World.SettleAt(Away(*Data, Room, 5000.0));
+	TestEqual(TEXT("let go 50 m off"), Rooms.StageOf(Room), EDreamCityRoomStage::None);
+	const TArray<int32> Still = Rooms.RoomsAt(EDreamCityRoomStage::Shown);
+	const int32 Gone = Algo::CountIf(Kept, [&Still](const int32 Each) { return !Still.Contains(Each); });
+	TestEqual(TEXT("each let go once"), Rooms.NumReleased() - Before, Gone);
+	World.SettleAt(Away(*Data, Room, 4000.0));
+	TestEqual(TEXT("not wanted again 40 m off"), Rooms.StageOf(Room), EDreamCityRoomStage::None);
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	Drawing = Rooms.DrawingOf(Room);
+	TestTrue(TEXT("drawn again within 30 m, piece for piece where it was"), Drawing && Drawing->PieceBoxes() == First);
+
+	// At most MaxRooms at once, the nearest.
+	Rooms.EnterRadius = 1.0e7f;
+	Rooms.LeaveRadius = 1.0e7f;
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("four rooms at most"), Rooms.RoomsAt(EDreamCityRoomStage::Shown).Num(), FMath::Min(4, Data->Rooms.Num()));
+	TestTrue(TEXT("the nearest among them"), Rooms.StageOf(Room) == EDreamCityRoomStage::Shown);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorDoorsTest, "DreamCity.Interior.Runtime.ARoomsDoorsAreNotReadyWhileItIsMade",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorDoorsTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	const int32 Room = Data ? RoomOf(*Data, TEXT("Cafe")) : INDEX_NONE;
+	const int32 Other = Data ? RoomOf(*Data, TEXT("Convenience")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a cafe and a convenience store of the island's"), Room != INDEX_NONE && Other != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data);
+	UDreamCityInteriorComponent& Rooms = *World.Rooms;
+	UDreamCityInteriorsSubsystem* Interiors = UDreamCityInteriorsSubsystem::Get(&World.World.Get());
+	const auto Ask = [&](const int32 Of)
+	{
+		FDreamCityDoorQuery Query;
+		Query.City = Data;
+		Query.Connection = Data->Rooms[Of].Doors[0];
+		return Interiors ? Interiors->AccessOf(Query) : Rooms.AccessOf(Query);
+	};
+	TestNotNull(TEXT("the world's interiors"), Interiors);
+
+	World.SettleAt(Away(*Data, Room, 6000.0));
+	TestFalse(TEXT("a door of a room not wanted: nothing said"), Ask(Room).IsSet());
+	Rooms.SetViewPoints({ Away(*Data, Room, 2000.0) });
+	Rooms.Update();
+	TestTrue(TEXT("a room wanted and not shown: not ready"), Ask(Room) == TOptional<EDreamCityDoorAccess>(EDreamCityDoorAccess::NotReady));
+	TestFalse(TEXT("another, far off: nothing said"), Ask(Other).IsSet());
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestFalse(TEXT("shown: nothing said"), Ask(Room).IsSet());
+
+	// A door asked of while not ready, or broken open, grows its room however far it is.
+	TestTrue(TEXT("a far room asked for"), Rooms.AskFor(Data->Rooms[Other].Doors[0]));
+	TestEqual(TEXT("growing however far"), Rooms.StageOf(Other), EDreamCityRoomStage::Growing);
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("and shown"), Rooms.StageOf(Other), EDreamCityRoomStage::Shown);
+	World.SettleAt(Away(*Data, Room, 1.0e6));
+	TestEqual(TEXT("let go once it is far and shown"), Rooms.StageOf(Other), EDreamCityRoomStage::None);
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.World.Get()))
+	{
+		FDreamCityDoorEvent Broken;
+		Broken.City = Data;
+		Broken.Connection = Data->Rooms[Other].Doors[0];
+		Broken.bForced = true;
+		FDreamCityAgentEvent Event;
+		Event.Tag = DreamCity::Tags::DoorOpened;
+		Event.Payload = FInstancedStruct::Make(Broken);
+		Agents->Tell(Event);
+		TestEqual(TEXT("its door broken open: growing"), Rooms.StageOf(Other), EDreamCityRoomStage::Growing);
+	}
+	TestFalse(TEXT("no room of a way out there is not"), Rooms.AskFor(Data->Connections.Num() + 5));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorToldTest, "DreamCity.Interior.Runtime.ARoomsComingAndGoingIsTold",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorToldTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	const int32 Room = Data ? RoomOf(*Data, TEXT("Cafe")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a cafe of the island's"), Room != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data);
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.World.Get());
+	if (!TestNotNull(TEXT("the world's agents"), Agents))
+	{
+		return false;
+	}
+	TArray<TPair<FGameplayTag, FDreamCityRoomEvent>> Told;
+	// Its neighbours are told of too, by their own doors: the cafe's alone heard here.
+	const FDreamCityRoom& Of = Data->Rooms[Room];
+	const FDelegateHandle Hearing = Agents->OnAgentEvent.AddLambda([&Told, &Of](const FDreamCityAgentEvent& Event)
+	{
+		const FDreamCityRoomEvent* Said = Event.Payload.GetPtr<FDreamCityRoomEvent>();
+		if (Said && Said->Room == Of.Id)
+		{
+			Told.Emplace(Event.Tag, *Said);
+		}
+	});
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	World.SettleAt(Away(*Data, Room, 1.0e6));
+	Agents->OnAgentEvent.Remove(Hearing);
+
+	if (TestEqual(TEXT("shown and gone, told once each"), Told.Num(), 2))
+	{
+		TestTrue(TEXT("shown first, then gone"), Told[0].Key == DreamCity::Tags::RoomShown && Told[1].Key == DreamCity::Tags::RoomGone);
+		const FDreamCityRoomEvent& Said = Told[0].Value;
+		TestTrue(TEXT("its city, room, lot, floor and doors"), Said.City == Data && Said.Room == Of.Id && Said.Lot == Of.Shop.Lot && Said.Polygon == Of.Polygon
+			&& Said.Base == Of.Base && Said.Height == Of.Height && Said.Doors == Of.Doors);
+		bool bBetween = !Said.Blocking.IsEmpty();
+		bool bConvex = true;
+		for (const FDreamCityRoomBlock& Block : Said.Blocking)
+		{
+			bBetween &= Block.MinZ >= Of.Base + 2.0 - 1e-6 && Block.MaxZ <= Of.Base + 210.0 + 1e-6 && Block.MaxZ > Block.MinZ;
+			bConvex &= Block.Points.Num() >= 3;
+			for (int32 Index = 0; bConvex && Index < Block.Points.Num(); ++Index)
+			{
+				const FVector2D& A = Block.Points[Index];
+				const FVector2D& B = Block.Points[(Index + 1) % Block.Points.Num()];
+				const FVector2D& C = Block.Points[(Index + 2) % Block.Points.Num()];
+				bConvex &= FVector2D::CrossProduct(B - A, C - B) > 0.0;
+			}
+		}
+		TestTrue(*FString::Printf(TEXT("what stands in it in someone's way, the part 2 cm to 2.1 m over its floor (%d blocks)"), Said.Blocking.Num()), bBetween);
+		TestTrue(TEXT("each a convex outline, counter-clockwise, as its piece is turned"), bConvex);
+		TestTrue(TEXT("gone, the same room"), Told[1].Value.Room == Of.Id);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorShownTest, "DreamCity.Interior.Runtime.AShownRoomHasItsFrontClearALightAndItsSeats",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorShownTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	const int32 Room = Data ? RoomOf(*Data, TEXT("Cafe")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a cafe of the island's"), Room != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data, /*bDraw*/ true);
+	UDreamCityInteriorComponent& Rooms = *World.Rooms;
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.World.Get());
+	if (!TestNotNull(TEXT("the world's interaction"), Interaction))
+	{
+		return false;
+	}
+	const FName Owner = DreamCity::Interiors::OwnerOf(Data->Rooms[Room].Id);
+	World.SettleAt(Away(*Data, Room, 2000.0));
+
+	// Its shop's front's glass clear, as the room's.
+	const TArray<FDreamCityId> Glass = Rooms.GlassOf(Room);
+	TestTrue(*FString::Printf(TEXT("its shop's front's glass made clear (%d pieces, %d missed)"), Glass.Num(), Rooms.NumGlassMissed()), !Glass.IsEmpty() && Rooms.NumGlassMissed() == 0);
+	bool bOwned = true;
+	for (const FDreamCityId& Piece : Glass)
+	{
+		const FDreamCityPieceState* State = Interaction->PieceStateOf(*Data, Piece);
+		bOwned &= State && State->Owner == Owner;
+	}
+	TestTrue(TEXT("each as the room's"), bOwned);
+
+	// A light at its lamp, and its seats and tills among the world's points.
+	const UPointLightComponent* Light = Rooms.LightOf(Room);
+	TestTrue(TEXT("a light in it"), Light && Light->IsRegistered());
+	const TArray<const UDreamCitySpotComponent*> Spots = Rooms.SpotsOf(Room);
+	bool bIn = !Spots.IsEmpty();
+	for (const UDreamCitySpotComponent* Spot : Spots)
+	{
+		bIn &= Spot->GetSource() != 0 && !Spot->Points.IsEmpty();
+	}
+	TestTrue(*FString::Printf(TEXT("its seats and tills among the world's points (%d)"), Spots.Num()), bIn);
+
+	// Someone sat in it: kept for them however far the player goes, let go once they stand up.
+	if (!Spots.IsEmpty())
+	{
+		const FDreamCitySpotRef Seat(Spots[0]->GetSource(), 0, 0);
+		const FDreamCitySpotUser Anna = FDreamCitySpotUser::OfPerson(GetTransientPackage(), 1);
+		TestTrue(TEXT("sat on"), Interaction->Reserve(Seat, Anna, 10.0) && Interaction->Occupy(Seat, Anna));
+		World.SettleAt(Away(*Data, Room, 1.0e6));
+		TestEqual(TEXT("kept while someone sits in it"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
+		Interaction->Release(Seat, Anna);
+	}
+
+	// Let go: all of it undone.
+	World.SettleAt(Away(*Data, Room, 1.0e6));
+	bool bBack = true;
+	for (const FDreamCityId& Piece : Glass)
+	{
+		bBack &= Interaction->PieceStateOf(*Data, Piece) == nullptr;
+	}
+	TestTrue(TEXT("its shop's front as it was"), bBack);
+	TestTrue(TEXT("no light, no points"), Rooms.LightOf(Room) == nullptr && Rooms.SpotsOf(Room).IsEmpty());
+
+	// What a save kept of a room drawn then is put back as a room component begins.
+	if (!Glass.IsEmpty())
+	{
+		UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		TestTrue(TEXT("a piece changed as a room's"), Cube && Interaction->ReskinPiece(*Data, Glass[0], Cube, {}, Owner));
+		UDreamCityInteriorComponent* Again = NewObject<UDreamCityInteriorComponent>(World.Actor);
+		Again->City = Data;
+		Again->RegisterComponent();
+		Again->Start();
+		TestNull(TEXT("put back as a room component begins"), Interaction->PieceStateOf(*Data, Glass[0]));
+		Again->DestroyComponent();
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorRoundTest, "DreamCity.Interior.Runtime.ANewRoundLetsEveryRoomGo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorRoundTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	const int32 Room = Data ? RoomOf(*Data, TEXT("Cafe")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a cafe of the island's"), Room != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data);
+	UDreamCityInteriorComponent& Rooms = *World.Rooms;
+	Rooms.EnterRadius = 1.0e7f;
+	Rooms.LeaveRadius = 1.0e7f;
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestTrue(TEXT("rooms shown"), !Rooms.RoomsAt(EDreamCityRoomStage::Shown).IsEmpty());
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.World.Get());
+	if (TestNotNull(TEXT("the world's agents"), Agents))
+	{
+		FDreamCityAgentEvent Event;
+		Event.Tag = DreamCity::Tags::RoundReset;
+		Agents->Tell(Event);
+		TestTrue(TEXT("every room let go"), Rooms.RoomsAt(EDreamCityRoomStage::Shown).IsEmpty() && Rooms.RoomsAt(EDreamCityRoomStage::Growing).IsEmpty());
+	}
+	return true;
+}
+}
+
+#endif

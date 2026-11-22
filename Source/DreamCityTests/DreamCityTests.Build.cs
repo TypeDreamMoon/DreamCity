@@ -44,6 +44,7 @@ public class DreamCityTests : ModuleRules
 			"Niagara",
 			"DreamCityAgents",
 			"DreamCityInteraction",
+			"DreamCityInteriors",
 			"DreamCityTraffic",
 			"DreamCityTrafficChaos",
 			"DreamCityCrowd",
