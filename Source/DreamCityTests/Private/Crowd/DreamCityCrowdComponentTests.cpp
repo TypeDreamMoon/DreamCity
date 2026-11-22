@@ -17,11 +17,13 @@
 #include "DreamCityPerson.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityVehicleSim.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Fixtures/DreamCityAgentFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "StateTree.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -669,6 +671,81 @@ bool FDreamCityCrowdComponentCarefulTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("their behaviours are asked at the crossings, and answer"), Answered > 0);
 	TestTrue(FString::Printf(TEXT("they cross: %d times, let over at lights %d times"), Crossed, LetOver), Crossed > 0 && LetOver > 0);
 	TestEqual(TEXT("and never let over at lights with less to spare than they want"), Short, 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentStretchedBoundsTest, "DreamCity.Crowd.Component.AFarMeshWhoseBoundsAreStretchedStillStandsOnItsFeet",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdComponentStretchedBoundsTest::RunTest(const FString& Parameters)
+{
+	// A far mesh's bounds stretched 175 cm every way, as a baked walk's are for its poses to be drawn wherever they reach: a
+	// metre cube all the same, stood on its feet -- its middle half a metre up -- and taking half a metre's room.
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("the engine's cube"), Cube))
+	{
+		return true;
+	}
+	const FVector WasPositive = Cube->GetPositiveBoundsExtension();
+	const FVector WasNegative = Cube->GetNegativeBoundsExtension();
+	ON_SCOPE_EXIT
+	{
+		Cube->SetPositiveBoundsExtension(WasPositive);
+		Cube->SetNegativeBoundsExtension(WasNegative);
+		Cube->CalculateExtendedBounds();
+	};
+	// Stretched as an asset loaded so is: its extended bounds worked out again, as they are as it loads.
+	Cube->SetPositiveBoundsExtension(FVector(175.0));
+	Cube->SetNegativeBoundsExtension(FVector(175.0));
+	Cube->CalculateExtendedBounds();
+	if (!TestEqual(TEXT("its bounds stretched"), Cube->GetBoundingBox().Min.Z, -225.0, 0.5))
+	{
+		return true;
+	}
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
+	DreamCityTests::FPhysicsWorld World;
+	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ false);
+	UDreamCityCrowdComponent* Crowd = Streets.Crowd;
+	Crowd->bActors = false;
+	FDreamCityPersonType Type;
+	Type.Mesh = Cube;
+	Crowd->People = { Type };
+	Crowd->Restart();
+	Tick(World, Streets, 60);
+	const FDreamCityCrowdSim* Sim = Crowd->GetSim();
+	if (!TestTrue(TEXT("the crowd is made, of the cube"), Sim && Sim->GetKinds().Num() == 1 && !Crowd->GetMeshes().IsEmpty()))
+	{
+		return true;
+	}
+	TestEqual(TEXT("taking half a metre's room"), Sim->GetKinds()[0].Radius, 50.0, 0.5);
+	// Each drawn half a metre over where the crowd has its nearest person.
+	UInstancedStaticMeshComponent* Mesh = Crowd->GetMeshes()[0];
+	int32 Showing = 0;
+	int32 Off = 0;
+	for (int32 Index = 0; Index < Mesh->GetInstanceCount(); ++Index)
+	{
+		FTransform Instance;
+		Mesh->GetInstanceTransform(Index, Instance, true);
+		if (Instance.GetScale3D().X <= 0.001 * 2.0)
+		{
+			continue;
+		}
+		++Showing;
+		double Nearest = TNumericLimits<double>::Max();
+		double Ground = 0.0;
+		Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson&)
+		{
+			const FVector At = Sim->TransformOf(Slot, 1.0).GetLocation();
+			if (const double Distance = FVector::Dist2D(At, Instance.GetLocation()); Distance < Nearest)
+			{
+				Nearest = Distance;
+				Ground = At.Z;
+			}
+		});
+		Off += FMath::Abs(Instance.GetLocation().Z - (Ground + 50.0)) > 2.0 ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("people drawn: %d"), Showing), Showing > 0);
+	TestEqual(TEXT("each stood on its feet, not lifted by its stretched bounds"), Off, 0);
 	return true;
 }
 }

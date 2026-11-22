@@ -37,6 +37,14 @@
 
 namespace DreamCityCrowdComponentPrivate
 {
+	/** A mesh's box as it was built: its bounds less what they are stretched by to be drawn wherever its vertices go -- a baked
+	 *  walk's, its poses reaching beyond it -- which is what its person stands on and takes room by. */
+	FBox BuiltBox(const UStaticMesh& Mesh)
+	{
+		const FBox Box = Mesh.GetBoundingBox();
+		return FBox(Box.Min + Mesh.GetNegativeBoundsExtension(), Box.Max - Mesh.GetPositiveBoundsExtension());
+	}
+
 	/** What the crowd's own part of a save is: as it is written changes, so does this. */
 	constexpr int32 MovingVersion = 1;
 
@@ -424,7 +432,8 @@ bool UDreamCityCrowdComponent::Prepare()
 	}
 	StandPoints = TArray<int32>(Places->WithTag(DreamCity::Interaction::Stand));
 
-	// The kinds, each stood on its feet by its mesh's bounds, as wide as it is the room it takes; a figure when none is named.
+	// The kinds, each stood on its feet by its mesh's bounds as built, as wide as it is the room it takes; a figure when none is
+	// named.
 	TArray<FDreamCityPersonKind> Kinds;
 	Types = PersonTypes();
 	for (int32 TypeIndex = 0; TypeIndex < Types.Num(); ++TypeIndex)
@@ -435,7 +444,7 @@ bool UDreamCityCrowdComponent::Prepare()
 			continue;
 		}
 		KindTypes.Add(TypeIndex);
-		const FBox Box = Type.Mesh->GetBoundingBox();
+		const FBox Box = BuiltBox(*Type.Mesh);
 		FDreamCityPersonKind& Kind = Kinds.AddDefaulted_GetRef();
 		Kind.Radius = FMath::Clamp(FMath::Max(Box.GetSize().X, Box.GetSize().Y) * 0.5, 15.0, 60.0);
 		Kind.Weight = Type.Weight;
