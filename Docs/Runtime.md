@@ -473,6 +473,38 @@ a `UDreamCityInteractorComponent` to a player, which binds no input and plays no
 animation plays what it says; and, with rules of its own, gives the interaction `SetPolicy` for who may use what,
 `SetDoorRule` a layer of the doors' locks, `SetHomeRule` who lives behind a home's door (`Interaction.md`).
 
+## The shops' rooms
+
+A shop's room (City.md, Rooms) is furnished only near a player, by the world's interiors (`DreamCityInteriors`): as a world
+begins play, each city actor whose city has rooms is given a `UDreamCityInteriorComponent`, and the interiors answer for
+the interior layer of the doors' locks (`EDreamCityDoorLayer::Interior`). Every quarter of a second the component finds
+where the players see from and wants the rooms whose main door is within 30 m of one (`EnterRadius`), at most four, the
+nearest (`MaxRooms`), keeping each it has to 45 m (`LeaveRadius`) so a room on the edge does not come and go
+(`DreamCity.Interior.Runtime.ARoomComesWithin30mOfItsDoorAndGoesPast45m`). A room wanted is grown on a worker thread
+(`DreamCity::Rooms::Grow`) and, with it, its shop's building, for the pieces of its shop's front before the room; one grown
+room a frame is taken in -- its surfaces drawn, an instanced mesh for each mesh and materials of its pieces
+(`UDreamCityRoomDrawing`), each piece a body of its own -- its pieces laid 80 a frame (`PiecesPerFrame`), about half a
+millisecond of the game thread, and once laid it is shown, one room a frame:
+
+- its shop's front's glass made clear: each window of its shop's before the room drawn again with its glass slots in
+  `MI_ShopGlassClear`, as the room's (`ReskinPiece`, owner `Room.<its identity>`), put back as the room goes, as a new
+  round begins, and as a room component begins where a save kept it (`DreamCity.Interior.Runtime.AShownRoomHasItsFrontClearALightAndItsSeats`);
+- a point light at its lamp nearest its middle, a shop front's light and colour as the night has them (By night), a
+  `DayLight` of that (0.15) by day, casting no shadow;
+- what is sat on and used in it -- chairs, stools, counters, tills, shelves -- among the world's points, a point component
+  a piece (`UDreamCitySpotComponent`), so the crowd and the players may sit and use them;
+- its coming told among the agents' events, `DreamCity.Event.Room.Shown`, with `FDreamCityRoomEvent`: its city, room, lot,
+  floor, height, doors and what stands in it in someone's way -- each piece's turned outline on the ground, convex, and
+  the part of it 2 cm to 2.1 m over its floor (`FDreamCityRoomBlock`) -- for a navigation mesh to cut; and its going,
+  `DreamCity.Event.Room.Gone` (`DreamCity.Interior.Runtime.ARoomsComingAndGoingIsTold`).
+
+While a room wanted is not shown yet, its doors let nobody through (`NotReady`); the interiors say nothing of any other
+door, so the city's people far off walk into shops as before. A door refused as not ready, or broken open, has its room
+grown first however far it is (`DreamCity.Interior.Runtime.ARoomsDoorsAreNotReadyWhileItIsMade`). A room no longer wanted
+is let go at once, all of it undone and its going told -- but not while someone holds a point of its, whom it waits for;
+a new round lets every room go (`DreamCity.Interior.Runtime.ANewRoundLetsEveryRoomGo`). A room no room grammar of its
+city's furnishes stays empty, said once. Its furniture stands where it grew: none of it is moved by the interaction yet.
+
 ## Not yet
 
 - Far cells are made whole, every cell, and a bake empties them all: one lot changed is every cell made again.
