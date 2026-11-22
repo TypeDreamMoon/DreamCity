@@ -133,10 +133,9 @@ namespace DreamCityBakeSource
 		return Key;
 	}
 
-	using namespace DreamCityBakeSourcePrivate;
-
 	FScope::FScope()
 	{
+		using namespace DreamCityBakeSourcePrivate;
 		Outer = Active;
 		Meshes = new FMeshes();
 		Active = static_cast<FMeshes*>(Meshes);
@@ -144,6 +143,7 @@ namespace DreamCityBakeSource
 
 	FScope::~FScope()
 	{
+		using namespace DreamCityBakeSourcePrivate;
 		Active = static_cast<FMeshes*>(Outer);
 		delete static_cast<FMeshes*>(Meshes);
 	}
@@ -190,6 +190,7 @@ namespace DreamCityBakeSource
 
 	bool Read(const FDreamCityPlacedPiece& Piece, const FTransform& Placed, const TFunctionRef<void(const FDreamCitySurfaceLayout&, const FPlacedTriangle&)> Visit)
 	{
+		using namespace DreamCityBakeSourcePrivate;
 		if (Piece.Mesh.IsEmpty())
 		{
 			return false;
