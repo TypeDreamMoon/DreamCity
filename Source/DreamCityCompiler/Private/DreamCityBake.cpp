@@ -129,11 +129,13 @@ namespace DreamCityBakePrivate
 		Data.Reset();
 		FDreamCityInteractionItems& Items = Data.Items;
 
-		// What each piece that is used is a piece of: its kit and slot, by identity.
+		// What each piece that is used is a piece of: its kit and slot, by identity; and what the grammar placing it tagged it
+		// with besides its slot's tags, its points' too.
 		struct FUsedPiece
 		{
 			const FDreamCityKit* Kit = nullptr;
 			int32 Slot = INDEX_NONE;
+			TArray<FString> Tags;
 		};
 		TMap<FDreamCityId, FUsedPiece> Used;
 		// Pieces that move bent onto a curve, by their kits' slots: drawn as triangles, they cannot move (DCG5082).
@@ -144,6 +146,14 @@ namespace DreamCityBakePrivate
 			{
 				return;
 			}
+			TMap<FDreamCityId, const FDreamCityGrammarSettle*> Tagged;
+			for (const FDreamCityGrammarSettle& Settle : Output.Settles)
+			{
+				if (!Settle.bPoint && !Settle.Tags.IsEmpty())
+				{
+					Tagged.Add(Settle.Of, &Settle);
+				}
+			}
 			for (const FDreamCityGrammarInstance& Instance : Output.Instances)
 			{
 				const int32 Slot = Instance.Slot.IsNone() ? INDEX_NONE : Kit->FindSlot(Instance.Slot);
@@ -151,7 +161,14 @@ namespace DreamCityBakePrivate
 				{
 					continue;
 				}
-				Used.Add(Instance.Instance, FUsedPiece{ Kit, Slot });
+				FUsedPiece& Piece = Used.Add(Instance.Instance, FUsedPiece{ Kit, Slot });
+				if (const FDreamCityGrammarSettle* const* Said = Tagged.Find(Instance.Instance))
+				{
+					for (const FName Tag : (*Said)->Tags)
+					{
+						Piece.Tags.AddUnique(Tag.ToString());
+					}
+				}
 				const FDreamCityKitInteraction& Its = Kit->Slots[Slot].Interaction;
 				if (Instance.Deform != INDEX_NONE && (Its.React.bSaid || Its.Carry.bSaid || Its.Door.bSaid))
 				{
@@ -201,11 +218,23 @@ namespace DreamCityBakePrivate
 					}
 					const FDreamCityKitSlot& Slot = Piece->Kit->Slots[Piece->Slot];
 					const bool bBox = Group.Mesh.IsEmpty();
-					const FString Key = FString::Printf(TEXT("%s|%s|%d"), *Piece->Kit->Name, *Slot.Name.ToString(), bBox ? 1 : 0);
+					// Of one slot, a template each for the tags its pieces were placed with and when they are drawn.
+					const FString Key = FString::Printf(TEXT("%s|%s|%d|%d|%s"), *Piece->Kit->Name, *Slot.Name.ToString(), bBox ? 1 : 0, static_cast<int32>(Group.Shown),
+						*FString::Join(Piece->Tags, TEXT(",")));
 					int32* Template = TemplateAt.Find(Key);
 					if (!Template)
 					{
-						Template = &TemplateAt.Add(Key, Data.Templates.Add(DreamCity::Interaction::TemplateOf(*Piece->Kit, Slot, bBox)));
+						FDreamCityInteractionTemplate Made = DreamCity::Interaction::TemplateOf(*Piece->Kit, Slot, bBox);
+						Made.Tags = Piece->Tags;
+						Made.Shown = Group.Shown;
+						for (FDreamCityKitPoint& Point : Made.Interaction.Points)
+						{
+							for (const FString& Tag : Made.Tags)
+							{
+								Point.Tags.AddUnique(Tag);
+							}
+						}
+						Template = &TemplateAt.Add(Key, Data.Templates.Add(MoveTemp(Made)));
 					}
 					Add(Group.Instances[Index], Group.Transforms[Index], *Template, FlagsOf(Slot.Interaction), Group.Lots.IsValidIndex(Index) ? Group.Lots[Index] : FDreamCityId());
 				}

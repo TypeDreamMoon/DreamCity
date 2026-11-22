@@ -35,6 +35,9 @@ namespace DreamCity::Interaction::PieceOff
 	inline constexpr uint32 Bent = 1u << 1;
 	/** Taken from where it stood: carried, or put away. */
 	inline constexpr uint32 Taken = 1u << 2;
+	/** Not drawn at this hour: set out by day alone and night has fallen, or the other way about (FDreamCityInteractionTemplate::
+	 *  Shown). Its points' alone, as the hour says; never a piece's state. */
+	inline constexpr uint32 Unshown = 1u << 7;
 	/** The first bit a game may use for reasons of its own. */
 	inline constexpr uint32 FirstOfGames = 1u << 8;
 }

@@ -209,28 +209,42 @@ void FDreamCityOccupancy::Expire(const double CityNow, const double WorldNow, TA
 
 void FDreamCityOccupancy::SetOff(const int32 Source, const int32 Item, const uint32 Reason, const bool bOff, TArray<FDreamCitySpotLost>& OutLost)
 {
-	const TPair<int32, int32> Key(Source, Item);
+	SetOff(Source, MakeArrayView(&Item, 1), Reason, bOff, OutLost);
+}
+
+void FDreamCityOccupancy::SetOff(const int32 Source, const TConstArrayView<int32> Items, const uint32 Reason, const bool bOff, TArray<FDreamCitySpotLost>& OutLost)
+{
 	if (!bOff)
 	{
-		if (uint32* Reasons = Off.Find(Key))
+		for (const int32 Item : Items)
 		{
-			*Reasons &= ~Reason;
-			if (*Reasons == 0)
+			const TPair<int32, int32> Key(Source, Item);
+			if (uint32* Reasons = Off.Find(Key))
 			{
-				Off.Remove(Key);
+				*Reasons &= ~Reason;
+				if (*Reasons == 0)
+				{
+					Off.Remove(Key);
+				}
 			}
 		}
 		return;
 	}
-	if (Reason == 0)
+	if (Reason == 0 || Items.IsEmpty())
 	{
 		return;
 	}
-	Off.FindOrAdd(Key) |= Reason;
+	TSet<int32> Now;
+	Now.Reserve(Items.Num());
+	for (const int32 Item : Items)
+	{
+		Off.FindOrAdd(TPair<int32, int32>(Source, Item)) |= Reason;
+		Now.Add(Item);
+	}
 	TArray<FDreamCitySpotRef> Out;
 	for (const TPair<FDreamCitySpotRef, FDreamCityOccupant>& Each : Held)
 	{
-		if (Each.Key.Source == Source && Each.Key.Item == Item)
+		if (Each.Key.Source == Source && Now.Contains(Each.Key.Item))
 		{
 			Out.Add(Each.Key);
 		}

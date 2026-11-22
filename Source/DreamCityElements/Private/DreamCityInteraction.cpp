@@ -327,6 +327,24 @@ namespace DreamCity::Interaction
 		return ItemOf;
 	}
 
+	const FDreamCityInteractionTemplate* SlotTemplate(const FDreamCityInteractionData& Data, const FString& Kit, const FName Slot)
+	{
+		const FDreamCityInteractionTemplate* First = nullptr;
+		for (const FDreamCityInteractionTemplate& Each : Data.Templates)
+		{
+			if (Each.Slot != Slot || (!Kit.IsEmpty() && Each.Kit != Kit) || Each.Interaction.Points.IsEmpty())
+			{
+				continue;
+			}
+			if (Each.Tags.IsEmpty() && Each.Shown == EDreamCityShown::Always)
+			{
+				return &Each;
+			}
+			First = First ? First : &Each;
+		}
+		return First;
+	}
+
 	TArray<FDreamCityCellItem> CellItems(const TMap<FDreamCityId, int32>& ItemOf, const TConstArrayView<FDreamCityCellPieces> Pieces,
 		const TConstArrayView<FDreamCityCellPieces> StreetPieces)
 	{

@@ -421,7 +421,20 @@ private:
 	{
 		TWeakObjectPtr<const UDreamCityData> City;
 		int32 Revision = INDEX_NONE;
+
+		/** Its items drawn by day or by night alone (FDreamCityInteractionTemplate::Shown), once looked for: their points put
+		 *  off while they are not drawn, and on again as they are; and whether it was night as they last were. */
+		TArray<int32> TimedItems;
+		bool bTimedFound = false;
+		bool bTimedNight = false;
 	};
+
+	/** Whether it is night as what the world sets out by day and packs away by night says (UDreamCityShownSubsystem). */
+	bool IsNightNow() const;
+
+	/** Puts the points of a city's pieces drawn by day or night alone off while they are not drawn, and on as they are:
+	 *  whoever held one put out, told (Spot.Lost). As a city's points come in, and as the night falls and lifts. */
+	void TendTimed(int32 Source, FCitySource& City);
 
 	/** A source's city, at its revision still; null where it is gone or baked again -- what was held of it then lost. */
 	const UDreamCityData* LiveCity(int32 Source);

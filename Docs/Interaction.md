@@ -66,6 +66,16 @@ and those of them sat on a point get up and go on (`Crowd.md`, At a point someon
 longer has is said and let go (`DCI1003`). Without it, the city's points are held all the same -- its people sit on its
 benches -- only nothing of them is kept.
 
+**Tagged where placed, and drawn by day.** A piece's points have the tags its slot's points say and, besides, those the
+grammar placing it gave it: `mesh(Kit.Bench, Tags = "view")`, a bench looking out over a square; `Tags = "shade"`, a cafe's
+chairs under its parasol. They are found by them as by their own (`FindSpots`, `Query.Tags`), each way one slot's pieces were
+tagged a kind of piece of its own (`FDreamCityInteractionTemplate::Tags`); a point component naming the slot takes it as its
+slot says. A piece drawn by day alone or by night alone (`Shown`) has its points off while it is not drawn: a cafe's chairs set
+out by day are nobody's at night -- whoever sat on one put out as night falls (`UDreamCityShownSubsystem`), told
+(`DreamCity.Event.Spot.Lost`) -- and free again as day comes. The library's: a cafe's table, four chairs about it, `cafe`, and
+`shade` under its parasol before a shop (`Life.dcg`); a square's benches, `view` (`MarketSquare`, `WornSquare`); a yard's
+bench beside its tree, `shade`; a stop's shelter's seats, `sheltered`.
+
 ## Hand-placed: point components
 
 `UDreamCitySpotComponent`, on any actor, gives what is put in a level by hand points of its own: `Points`, each written as a

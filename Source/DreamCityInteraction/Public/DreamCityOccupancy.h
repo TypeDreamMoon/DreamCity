@@ -117,6 +117,9 @@ public:
 	 */
 	void SetOff(int32 Source, int32 Item, uint32 Reason, bool bOff, TArray<FDreamCitySpotLost>& OutLost);
 
+	/** As SetOff, of many of a source's pieces at once: those put out told in the order of their points. */
+	void SetOff(int32 Source, TConstArrayView<int32> Items, uint32 Reason, bool bOff, TArray<FDreamCitySpotLost>& OutLost);
+
 	/** The reasons a piece is off for; 0 for on. */
 	uint32 OffReasons(int32 Source, int32 Item) const;
 

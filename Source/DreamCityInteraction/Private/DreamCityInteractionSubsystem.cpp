@@ -8,6 +8,7 @@
 #include "DreamCityData.h"
 #include "DreamCityActor.h"
 #include "DreamCityInteractionEvents.h"
+#include "DreamCityNight.h"
 #include "DreamCitySpotComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -100,6 +101,25 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	TendCarried();
 	TendPromoted(DeltaTime);
 	TendDoors(DeltaTime);
+	// What is set out by day alone or night alone, its points off and on as the night falls and lifts: of each city whose points
+	// were last put so by the other. By source, whoever is told one is put out free to bring in another city as they look again.
+	const bool bNight = IsNightNow();
+	TArray<int32> Sources;
+	for (const TPair<int32, FCitySource>& Each : Cities)
+	{
+		if (!Each.Value.TimedItems.IsEmpty() && Each.Value.bTimedNight != bNight)
+		{
+			Sources.Add(Each.Key);
+		}
+	}
+	Sources.Sort();
+	for (const int32 Source : Sources)
+	{
+		if (FCitySource* City = Cities.Find(Source))
+		{
+			TendTimed(Source, *City);
+		}
+	}
 	ReadyClock += DeltaTime;
 	if (ReadyClock >= ReadyEvery)
 	{
@@ -194,6 +214,8 @@ int32 UDreamCityInteractionSubsystem::AddCity(const UDreamCityData& City)
 			TArray<FDreamCitySpotLost> Lost;
 			Occupancy.RemoveSource(Source, Lost);
 			TellLost(Lost);
+			Each.Value.bTimedFound = false;
+			TendTimed(Source, Each.Value);
 		}
 		return Source;
 	}
@@ -201,7 +223,63 @@ int32 UDreamCityInteractionSubsystem::AddCity(const UDreamCityData& City)
 	FCitySource& Made = Cities.Add(Source);
 	Made.City = &City;
 	Made.Revision = City.Revision;
+	TendTimed(Source, Made);
 	return Source;
+}
+
+bool UDreamCityInteractionSubsystem::IsNightNow() const
+{
+	const UWorld* World = GetWorld();
+	const UDreamCityShownSubsystem* Shown = World ? World->GetSubsystem<UDreamCityShownSubsystem>() : nullptr;
+	return Shown && Shown->IsNight();
+}
+
+void UDreamCityInteractionSubsystem::TendTimed(const int32 Source, FCitySource& City)
+{
+	const UDreamCityData* Data = City.City.Get();
+	if (!Data)
+	{
+		return;
+	}
+	const FDreamCityInteractionData& Used = Data->Interaction;
+	if (!City.bTimedFound)
+	{
+		City.bTimedFound = true;
+		City.TimedItems.Reset();
+		TBitArray<> Timed(false, Used.Templates.Num());
+		bool bAny = false;
+		for (int32 Template = 0; Template < Used.Templates.Num(); ++Template)
+		{
+			if (Used.Templates[Template].Shown != EDreamCityShown::Always && !Used.Templates[Template].Interaction.Points.IsEmpty())
+			{
+				Timed[Template] = true;
+				bAny = true;
+			}
+		}
+		for (int32 Item = 0; bAny && Item < Used.Items.Num(); ++Item)
+		{
+			if (Timed.IsValidIndex(Used.Items.Templates[Item]) && Timed[Used.Items.Templates[Item]])
+			{
+				City.TimedItems.Add(Item);
+			}
+		}
+	}
+	if (City.TimedItems.IsEmpty())
+	{
+		return;
+	}
+	const bool bNight = IsNightNow();
+	City.bTimedNight = bNight;
+	TArray<int32> Off;
+	TArray<int32> On;
+	for (const int32 Item : City.TimedItems)
+	{
+		(DreamCity::Interaction::IsShown(Used.Templates[Used.Items.Templates[Item]].Shown, bNight) ? On : Off).Add(Item);
+	}
+	TArray<FDreamCitySpotLost> Lost;
+	Occupancy.SetOff(Source, On, DreamCity::Interaction::PieceOff::Unshown, false, Lost);
+	Occupancy.SetOff(Source, Off, DreamCity::Interaction::PieceOff::Unshown, true, Lost);
+	TellLost(Lost);
 }
 
 const UDreamCityData* UDreamCityInteractionSubsystem::CityOf(const int32 Source) const
@@ -730,10 +808,7 @@ const FDreamCityInteractionTemplate* UDreamCityInteractionSubsystem::FindKitSlot
 {
 	const auto Of = [&Kit, Slot](const UDreamCityData* City) -> const FDreamCityInteractionTemplate*
 	{
-		return City ? City->Interaction.Templates.FindByPredicate([&Kit, Slot](const FDreamCityInteractionTemplate& Each)
-		{
-			return Each.Slot == Slot && (Kit.IsEmpty() || Each.Kit == Kit) && !Each.Interaction.Points.IsEmpty();
-		}) : nullptr;
+		return City ? DreamCity::Interaction::SlotTemplate(City->Interaction, Kit, Slot) : nullptr;
 	};
 	TArray<int32> Sources;
 	Cities.GetKeys(Sources);

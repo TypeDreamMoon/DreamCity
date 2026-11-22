@@ -140,10 +140,7 @@ namespace DreamCitySpotComponentPrivate
 		for (TActorIterator<ADreamCityActor> It(World); It; ++It)
 		{
 			const UDreamCityData* City = It->City.Get();
-			if (const FDreamCityInteractionTemplate* Found = City ? City->Interaction.Templates.FindByPredicate([&Kit, Slot](const FDreamCityInteractionTemplate& Each)
-				{
-					return Each.Slot == Slot && (Kit.IsEmpty() || Each.Kit == Kit) && !Each.Interaction.Points.IsEmpty();
-				}) : nullptr)
+			if (const FDreamCityInteractionTemplate* Found = City ? DreamCity::Interaction::SlotTemplate(City->Interaction, Kit, Slot) : nullptr)
 			{
 				return Found;
 			}

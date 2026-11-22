@@ -48,13 +48,14 @@ namespace DreamCityTests::Interaction
 )DCG");
 
 	/** The test town so dressed, baked; null, said, where it does not compile. Its kit's meshes are none a test has: with
-	 *  bBoxes, its bench, lamp and post are drawn as their boxes, as what a test draws must be. */
-	inline UDreamCityData* BakeUsedTown(FAutomationTestBase& Test, const bool bBoxes = false)
+	 *  bBoxes, its bench, lamp and post are drawn as their boxes, as what a test draws must be. Dressed by the profile Used of
+	 *  Dressing where given, Profiles where not. */
+	inline UDreamCityData* BakeUsedTown(FAutomationTestBase& Test, const bool bBoxes = false, const TCHAR* const Dressing = nullptr)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::DressedFiles();
 		FString& Text = Files.Texts[TEXT("Cities/Small.dct")];
 		Text = Text.Replace(TEXT("Profile = Walks;"), TEXT("Profile = Used;"));
-		Files.Texts[TEXT("Lib/grammars/Streets.dcg")] = Profiles;
+		Files.Texts[TEXT("Lib/grammars/Streets.dcg")] = Dressing ? Dressing : Profiles;
 		FString Pieces = Kit;
 		if (bBoxes)
 		{

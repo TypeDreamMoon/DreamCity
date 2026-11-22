@@ -33,6 +33,16 @@ struct DREAMCITYELEMENTS_API FDreamCityInteractionTemplate
 	/** Its slot's box in that frame: what Every lays a point along, and what a piece's own lights and signs stand in. */
 	UPROPERTY()
 	FBox Box = FBox(ForceInit);
+
+	/** What the grammar that placed its pieces tagged them with besides their slot's tags, as in mesh(Kit.Bench, Tags = "view"):
+	 *  every one of its points has them too. Pieces of one slot tagged otherwise are of templates of their own. */
+	UPROPERTY()
+	TArray<FString> Tags;
+
+	/** When its pieces are drawn (FDreamCityInstanceGroup::Shown): their points are off while they are not -- a cafe's chairs
+	 *  set out by day are sat on by day alone. */
+	UPROPERTY()
+	EDreamCityShown Shown = EDreamCityShown::Always;
 };
 
 /** What one item is: flags of FDreamCityInteractionItems::Flags. */
@@ -260,4 +270,15 @@ namespace DreamCity::Interaction
 	 *  before it -- what a door's connection (FDreamCityConnection::Source) finds its door by -- a lamp by its light; of two
 	 *  items one point is the own of, the first. */
 	DREAMCITYELEMENTS_API TMap<FDreamCityId, int32> ItemsByLink(const FDreamCityInteractionData& Data);
+
+	/** A kit's slot as a city keeps it, with points -- a point component's that names it: as its slot says, not tagged by a
+	 *  grammar nor drawn by day or night alone, where the city has such pieces of it; else the first of it. Of any kit where
+	 *  Kit is empty; null for none. */
+	DREAMCITYELEMENTS_API const FDreamCityInteractionTemplate* SlotTemplate(const FDreamCityInteractionData& Data, const FString& Kit, FName Slot);
+
+	/** Whether pieces drawn as Shown says are drawn now, by night or by day. */
+	inline bool IsShown(const EDreamCityShown Shown, const bool bNight)
+	{
+		return Shown == EDreamCityShown::Always || (Shown == EDreamCityShown::Night) == bNight;
+	}
 }
