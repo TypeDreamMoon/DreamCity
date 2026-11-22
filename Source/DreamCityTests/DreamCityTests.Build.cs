@@ -49,6 +49,7 @@ public class DreamCityTests : ModuleRules
 			"DreamCityTraffic",
 			"DreamCityTrafficChaos",
 			"DreamCityCrowd",
+			"DreamCityLife",
 			"ChaosVehicles",
 			// Whether a world's physics step is running (DreamCityTestStepCar.h).
 			"PhysicsCore",
