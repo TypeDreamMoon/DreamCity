@@ -90,7 +90,8 @@ namespace DreamCityJunctionTests
 	const double FilletPiece = 600.0 * 600.0 - UE_DOUBLE_PI * 600.0 * 600.0 / 4.0;
 }
 
-using namespace DreamCityJunctionTests;
+namespace DreamCityJunctionTests
+{
 using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionCrossTest, "DreamCity.Junctions.ACrossFollowsItsKerbsAndRoundsEachCorner",
@@ -597,6 +598,7 @@ bool FDreamCityJunctionMergeTaperTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("a street is no taper"), Y.bMerge);
 	TestTrue(TEXT("but an acute approach"), HasIssue(Y, EDreamCityJunctionIssue::AcuteApproach));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
