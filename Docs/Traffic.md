@@ -35,7 +35,7 @@ round the players at once, and keep it as they move.
 | `TurnSpeed`, `UTurnSpeed` | how fast vehicles take a turn through a junction, and turn back at a dead end (25.2 km/h, 10.8 km/h) |
 | `Acceleration`, `ComfortableBraking`, `MaxBraking` | how fast a vehicle speeds up with nothing in its way, how hard it brakes when it means to, and at most (2 m/s², 3 m/s², 9 m/s²) |
 | `MinGap`, `Headway`, `SpeedSpread` | the gap kept standing behind the vehicle ahead and the time kept behind it moving; how much faster or slower than the limit drivers like to go (2 m, 1.4 s, 10%) |
-| `bChangeLanes`, `LaneChangeTime`, `ChangeCooldown`, `ChangeGain`, `Politeness`, `SafeBraking`, `KerbBias`, `NoChangeBeforeEnd` | lane changes, below (on, 3 s, 5 s, 0.2 m/s², 0.3, 4 m/s², 0.3 m/s², 30 m) |
+| `bChangeLanes`, `LaneChangeTime`, `ChangeCooldown`, `SignalLead`, `ChangeGain`, `Politeness`, `SafeBraking`, `KerbBias`, `NoChangeBeforeEnd` | lane changes, below (on, 3 s, 5 s, 1 s, 0.2 m/s², 0.3, 4 m/s², 0.3 m/s², 30 m) |
 | `HitTime`, `SideReach` | how long a vehicle hit by something moving stays a body; a player this near a vehicle's side has it made one (10 s, 3 m) |
 | `SteerLookAhead`, `MinSteerLookAhead`, `ThrottleResponse`, `ThrottleBuildUp` | how a body drives itself along its lane: the point it steers for, ahead in time but no nearer than a distance, and how its throttle answers how far off its speed it is and for how long (0.6 s, 4.5 m, 0.003, 0.001) |
 | `UnparkSpeed` | what comes up against a parked car faster than this makes it a body (1 m/s) |
@@ -70,7 +70,8 @@ junctions as the way goes, moving over to the lane beside where it says -- waiti
 than go on without, and asking as much of the car it pulls in ahead of as that car can brake -- and never otherwise; a tram
 never moves over at all. Each stops with its front where its stop is, as at a stop line (`bStopAtGoal`), stands there
 `StopDwell`, and goes on to the next, the last's to the first. They are never taken away however far from the players or
-however long they stand (`bStay`); one that is gone -- knocked out of the traffic -- comes again at the stop it last stood at,
+however long they stand (`bStay`) -- the traffic's own orders (`FDreamCityTrafficOrders`, `SetTrafficOrders`), which a
+behaviour telling a vehicle how to drive (`SetOrders`, Behaviour.md's Drive) leaves as they are; one that is gone -- knocked out of the traffic -- comes again at the stop it last stood at,
 where no player sees it. They run no behaviour and go on no trip; `GetLineVehicles` lists them, by line, with the stop each
 last stood at, how long it still stands there and who rides it. Someone of a crowd waiting at a stop gets on what stands
 there with room (`Board`), to another stop of its line drawn for them, and is handed back to their crowd there as the vehicle
@@ -148,9 +149,11 @@ in a game. Each step:
 - **Moving over.** On a road with lanes beside each other going the same way, a vehicle moves over where it would speed
   up more in the next lane -- past something slow or standing in its own -- counting a share of what it costs the vehicle
   it pulls in ahead of, which need never brake hard for it; and leans to the lane by the kerb, going back to it once
-  there is nothing to pass. Only into room, never within 30 m of a lane's end, and not again for five seconds. It eases
-  across over three seconds, heading over as it goes, and is still half in the lane it left for the first half of it, so
-  that nothing behind there closes up on it.
+  there is nothing to pass. Only into room, never within 30 m of a lane's end, and not again for five seconds. It signals
+  first, `SignalLead`, and moves over then only where it still has room and still means to, else gives up; one whose way
+  moves over -- a line's bus, one sent along a way (`SetWay`) -- signals as soon as its way says and moves over at the first
+  room. It eases across over three seconds, signalling all the way, heading over as it goes, and is still half in the lane
+  it left for the first half of it, so that nothing behind there closes up on it.
 - **Coming and going.** A vehicle driving off the end of a lane through the boundary is gone; so is one beyond
   `DespawnRadius` of every player, or stood still a minute, where none sees it. New ones come, two a step at most, onto
   lanes round the players, where none sees them, never within `MinSpawnDistance`, with room on the lane. When the
@@ -311,8 +314,23 @@ has its spot's however often it is streamed in, and one that takes up a lane aga
 
 **Lights.** A vehicle on the roads has its position lights on, front and rear, and its headlights on at night -- once the
 city's night switches what is set out by night (`UDreamCityShownSubsystem`, a Night of 0.6, off again at 0.4), all of the
-traffic's at once; a parked car has none on. The brake lights, turn signals, reversing and extra lamps have their bits, for
-a game's own vehicles to set; the traffic lights none of them.
+traffic's at once; a parked car has none on. The traffic lights the rest as each vehicle drives (`FDreamCityVehicle::Lamps`,
+worked out at the end of every step):
+- its brake lights as it slows by more than 0.8 m/s², and while it goes slower than 0.3 m/s; off again once it slows by
+  less than 0.3 m/s² and goes faster, and has had them on 0.4 s, so that a touch of the brakes still shows;
+- its turn signal for the way it turns at the junction ahead, where the lane it is on has another way on -- and always as it
+  turns back: from 35 m before the stop line, or the lane's end where there is none, or 3 s at the speed it goes where that
+  is further; through the junction; and 3 m into the lane after. Turning back is a left turn where traffic keeps to the
+  right, a right one where it keeps to the left;
+- its signal for the lane beside it moves over to, over the way it turns ahead: before it moves over and until it is across
+  (Moving over, above);
+- both turn signals, its hazard lights, while the traffic has let go of its body: knocked off its way, a parked car knocked
+  loose, put back by a save, or given back by a player -- until it takes up a lane again.
+
+The reversing and extra lamps have their bits for a game's own vehicles to set; the traffic lights neither. Only a vehicle
+whose lamps changed is written again -- its instance's look sent with the others that changed, its actor given its look
+again -- and each vehicle's turn signals blink in a phase of their own, from its `Random`. The gameplay debugger's DreamCity
+category says which lamps the vehicle it looks at has on, and `stat DreamCity` counts the looks written for their lamps.
 
 **The vehicle function.** `MF_DreamCityVehicle` (`/DreamCity/Materials`, made with the kits) reads a vehicle's look for its
 materials: each float an instance's custom data, and where the vehicle is no instance the custom primitive data of the same
@@ -329,7 +347,7 @@ light's colour times how brightly it shines, and `LampBaseColor`, its lens unlit
 | headlight | white, `HeadlightIntensity` with the headlights on; `PositionIntensity` with the front position lights alone | clear |
 | front position lamp | white, with the front position lights; a face of it turned to the vehicle's side -- its normal's Y in the vehicle's own frame 0.7 or more either way, within 45° of facing straight out -- a side marker, amber | clear; a side marker's amber |
 | tail lamp | red, `TailIntensity` with the rear position lights; `BrakeIntensity` braking | red |
-| turn signal, left or right | amber, on for the first half of every 0.7 s while its signal is on | amber |
+| turn signal, left or right | amber, on for the first half of every 0.7 s while its signal is on, `Random` of the way into it | amber |
 | reversing lamp | white, reversing | clear |
 | extra lamp | `ExtraColour`, with the extra lamp on: every extra lamp of a vehicle in its one colour | clear, times `ExtraColour` |
 | a lamp's housing | never | dark |
@@ -509,5 +527,4 @@ game's own traffic lights mark their lenses the same way and name their own lamp
 ## Not yet
 
 - Riders are not drawn aboard a bus or tram.
-- A vehicle's brake lights, turn signals and reversing lamps are not lit: the traffic keeps no braking, turning or
-  reversing to light them by.
+- A vehicle's reversing lamps are not lit: the traffic never reverses.

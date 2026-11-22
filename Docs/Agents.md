@@ -109,7 +109,8 @@ the traffic's vehicles are that frame, given back by a save or not.
 What a save does not keep: behaviours start again from their beginning, and what was an actor near the players is made one
 again -- someone knocked down is back on their feet, a car driven as a body back on its lane; a car a player took is the
 game's to keep. A save written for other roads, walkways, places or lines -- the city baked again since -- makes what moves
-again round the players, as at the start; one taken before what it gave back is made is the one given.
+again round the players, as at the start; so does a traffic's save written before its vehicles kept their lamps and
+signals, the traffic's vehicles filling the lanes again; one taken before what it gave back is made is the one given.
 
 ## What they cost
 
