@@ -392,6 +392,15 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			return 1;
 		}
 	}
+	// And its raised words' meshes, those it made.
+	for (const FDreamCityRaisedWord& Word : Data->Expansion.RaisedWords)
+	{
+		UObject* Mesh = Word.Mesh.IsEmpty() ? nullptr : FindObject<UObject>(nullptr, *(Word.Mesh + TEXT(".") + FPackageName::GetShortName(Word.Mesh)));
+		if (Mesh && Mesh->GetOutermost()->IsDirty() && !SaveAsset(*Mesh))
+		{
+			return 1;
+		}
+	}
 	for (const TArray<FDreamCityWordMaterial>* Materials : { &Data->Expansion.WordMaterials, &Data->Expansion.PlateMaterials })
 	{
 		for (const FDreamCityWordMaterial& Each : *Materials)

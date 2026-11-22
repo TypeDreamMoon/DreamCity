@@ -7,6 +7,7 @@
 #include "DreamCityGeometry.h"
 #include "DreamCityLettering.h"
 #include "DreamCityWords.h"
+#include "Hash/CityHash.h"
 
 namespace DreamCityRaisedPrivate
 {
@@ -417,5 +418,40 @@ namespace DreamCity::Raised
 			return false;
 		}
 		return Extrude(Shapes, Box, Look.BevelEm * Em, Look.Steps, Look.BevelDepth, Out);
+	}
+
+	FLook LookOf(const FDreamCityRaisedWord& Word)
+	{
+		FLook Look;
+		Look.BevelEm = Word.BevelEm;
+		Look.Steps = Word.Steps;
+		Look.BevelDepth = Word.BevelDepth;
+		return Look;
+	}
+
+	uint64 Fingerprint(const FDreamCityRaisedWord& Word, const FDreamCityShapedLine* Line)
+	{
+		const FString Said = FString::Printf(TEXT("%d|%s|%s|%d|%g|%d|%g"), Drawer, *Word.Text, *Word.Font, Word.bUpright ? 1 : 0, Word.BevelEm, Word.Steps, Word.BevelDepth);
+		const FTCHARToUTF8 Utf8(*Said);
+		uint64 Hash = CityHash64(Utf8.Get(), Utf8.Length());
+		const uint64 Face = Words::FaceFingerprint(Word.Font);
+		Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Face), sizeof(Face), Hash);
+		// What the default face writes of what the word's own lacks, too.
+		const uint64 Default = Words::FaceFingerprint(Lettering::DefaultFont());
+		Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Default), sizeof(Default), Hash);
+		return Line && !Word.bUpright ? Words::LineFingerprint(*Line, Hash) : Hash;
+	}
+
+	FString MeshPathOf(const FString& City, const uint64 Print)
+	{
+		return FString::Printf(TEXT("%s%s%016llx"), *City, MeshInfix, Print);
+	}
+
+	const FDreamCityRaisedWord* Find(const TConstArrayView<FDreamCityRaisedWord> Words, const FString& Text, const FString& Font, const bool bUpright, const FLook& Look)
+	{
+		return Words.FindByPredicate([&](const FDreamCityRaisedWord& Word)
+		{
+			return Word.bUpright == bUpright && Word.Text.Equals(Text, ESearchCase::CaseSensitive) && Word.Font.Equals(Font, ESearchCase::CaseSensitive) && LookOf(Word) == Look;
+		});
 	}
 }

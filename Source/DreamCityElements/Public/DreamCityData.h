@@ -18,6 +18,7 @@
 #include "DreamCityNamedStreets.h"
 #include "DreamCityNightLight.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityRaised.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityTransit.h"
@@ -496,6 +497,11 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	 *  (DreamCity::Words::PlateMaterialsOf), sorted. Empty for a city of none, or baked into no package of its own. */
 	UPROPERTY()
 	TArray<FDreamCityWordMaterial> PlateMaterials;
+
+	/** Its raised words (DreamCity::Raised; City.md, Raised signs), each with the mesh beside the city it is made into: what a
+	 *  raised sign stands its letters up with, near, over its quad. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityRaisedWord> RaisedWords;
 
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */

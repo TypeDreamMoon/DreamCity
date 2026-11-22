@@ -409,6 +409,16 @@ namespace DreamCity::Project
 	 *  are (KeepWordMaterials), each reading its atlas of plates as its WordsAtlas. Editor only. */
 	DREAMCITYCOMPILER_API int32 KeepPlateMaterials(UDreamCityData& Data);
 
+	/**
+	 * A city's raised words' meshes beside its asset (DreamCity::Raised), each at the path its fingerprint names
+	 * (DreamCity::Raised::MeshPathOf) -- a word along a line made by its line among Shaped where it has one -- each word's Mesh
+	 * set to it: made, in Material, where it is not there yet, its package left dirty for whoever saves the city's; left as it is
+	 * where it is. A word whose face cannot be read, or that draws nothing, has none; so has every word of an asset in no package
+	 * of its own. How many it made. The ones the city no longer uses are DreamCityEditor's to take away (DropUnusedWords).
+	 * Editor only.
+	 */
+	DREAMCITYCOMPILER_API int32 KeepRaisedWords(UDreamCityData& Data, TArray<FDreamCityRaisedWord>& Words, TConstArrayView<FDreamCityShapedLine> Shaped, const FString& Material);
+
 	/** The overrides asset at a package path: the one saved there, or a new, empty one. */
 	DREAMCITYCOMPILER_API UDreamCityOverrides* LoadOrCreateOverrides(const FString& Path);
 }

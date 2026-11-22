@@ -872,4 +872,14 @@ namespace DreamCity::Words
 		}
 		return Hash;
 	}
+
+	uint64 FaceFingerprint(const FString& Face)
+	{
+		return DreamCityWordsPrivate::FaceHash(Face);
+	}
+
+	uint64 LineFingerprint(const FDreamCityShapedLine& Line, const uint64 Hash)
+	{
+		return DreamCityWordsPrivate::Print(Line, Hash);
+	}
 }

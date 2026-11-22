@@ -309,6 +309,12 @@ namespace DreamCity::Words
 	 *  again. */
 	DREAMCITYELEMENTS_API uint64 Fingerprint(TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
 
+	/** A face's file as it is now: its bytes' hash, as Fingerprint takes it. */
+	DREAMCITYELEMENTS_API uint64 FaceFingerprint(const FString& Face);
+
+	/** Hash on, with a line as the engine shaped it, as Fingerprint takes it: its glyphs, where each stands, and its advance. */
+	DREAMCITYELEMENTS_API uint64 LineFingerprint(const FDreamCityShapedLine& Line, uint64 Hash);
+
 	// A city's door plates (DreamCity::Addresses::PlatesOf) are as many words as it has doors, each its own: no atlas of
 	// words holds them. They are written from an atlas of their characters instead, apart from its words', each drawn once, in
 	// the default face, in a cell of its own: a plate a quad of each character's cell, side by side as the pen moves along it.

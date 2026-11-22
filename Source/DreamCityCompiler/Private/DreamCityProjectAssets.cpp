@@ -443,4 +443,110 @@ namespace DreamCity::Project
 		return 0;
 #endif
 	}
+
+#if WITH_EDITOR
+	/** A raised word's mesh written into a static mesh asset at Path, as it was made, in Material: its normals, colours and texture
+	 *  coordinates as they are, tangents built from them; no collision, no distance field, no Nanite. Its package left dirty. */
+	static UStaticMesh* WriteRaised(const FString& Path, const FDreamCitySurfaceMesh& Surface, const FString& Material)
+	{
+		const FString Name = FPackageName::GetShortName(Path);
+		UPackage* Package = CreatePackage(*Path);
+		Package->FullyLoad();
+		UStaticMesh* Mesh = NewObject<UStaticMesh>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
+		FMeshDescription Description;
+		FStaticMeshAttributes Attributes(Description);
+		Attributes.Register();
+		TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+		TVertexInstanceAttributesRef<FVector4f> Colours = Attributes.GetVertexInstanceColors();
+		const FName Slot(TEXT("Letters"));
+		const FPolygonGroupID Group = Description.CreatePolygonGroup();
+		Attributes.GetPolygonGroupMaterialSlotNames()[Group] = Slot;
+		TArray<FVertexID> Vertices;
+		Vertices.Reserve(Surface.Positions.Num());
+		for (const FVector3f& Position : Surface.Positions)
+		{
+			const FVertexID Vertex = Description.CreateVertex();
+			Positions[Vertex] = Position;
+			Vertices.Add(Vertex);
+		}
+		for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+		{
+			// Wound (b - a) x (c - a) out; a static mesh, left-handed, takes (c - a) x (b - a).
+			const int32 Corners[3] = { Surface.Indices[Index], Surface.Indices[Index + 2], Surface.Indices[Index + 1] };
+			TArray<FVertexInstanceID, TFixedAllocator<3>> Instances;
+			for (const int32 Corner : Corners)
+			{
+				const FVertexInstanceID Instance = Description.CreateVertexInstance(Vertices[Corner]);
+				Normals[Instance] = Surface.Normals[Corner];
+				UVs.Set(Instance, 0, Surface.UVs[Corner]);
+				Colours[Instance] = FVector4f(FLinearColor(Surface.Colors[Corner]));
+				Instances.Add(Instance);
+			}
+			Description.CreateTriangle(Group, Instances);
+		}
+		Mesh->SetNumSourceModels(1);
+		FMeshBuildSettings& Build = Mesh->GetSourceModel(0).BuildSettings;
+		Build.bRecomputeNormals = false;
+		Build.bRecomputeTangents = true;
+		Build.bUseMikkTSpace = true;
+		Build.bGenerateLightmapUVs = false;
+		Build.DistanceFieldResolutionScale = 0.0f;
+		TArray<FStaticMaterial> Slots;
+		Slots.Emplace(LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet), Slot, Slot);
+		Mesh->SetStaticMaterials(Slots);
+		Mesh->CreateMeshDescription(0, MoveTemp(Description));
+		UStaticMesh::FCommitMeshDescriptionParams Commit;
+		Commit.bMarkPackageDirty = false;
+		Commit.bUseHashAsGuid = true;
+		Mesh->CommitMeshDescription(0, Commit);
+		FMeshNaniteSettings Nanite = Mesh->GetNaniteSettings();
+		Nanite.bEnabled = false;
+		Mesh->SetNaniteSettings(Nanite);
+		Mesh->PostEditChange();
+		Mesh->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(Mesh);
+		return Mesh;
+	}
+#endif
+
+	int32 KeepRaisedWords(UDreamCityData& Data, TArray<FDreamCityRaisedWord>& Words, const TConstArrayView<FDreamCityShapedLine> Shaped, const FString& Material)
+	{
+		int32 Made = 0;
+#if WITH_EDITOR
+		const UPackage* Owner = Data.GetOutermost();
+		const bool bOwned = Owner && Owner != GetTransientPackage();
+		const double Started = FPlatformTime::Seconds();
+		for (FDreamCityRaisedWord& Word : Words)
+		{
+			Word.Mesh.Reset();
+			if (!bOwned)
+			{
+				continue;
+			}
+			// Made from the same word, look, line and faces: the mesh there already.
+			const FDreamCityShapedLine* Line = DreamCity::Words::FindShaped(Shaped, Word.Text, Word.Font);
+			const FString Path = DreamCity::Raised::MeshPathOf(Owner->GetName(), DreamCity::Raised::Fingerprint(Word, Line));
+			const FString Name = FPackageName::GetShortName(Path);
+			if (FindObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + Name)) || FPackageName::DoesPackageExist(Path))
+			{
+				Word.Mesh = Path;
+				continue;
+			}
+			FDreamCitySurfaceMesh Surface;
+			if (DreamCity::Raised::MakeWord(Word.Text, Word.Font, Word.bUpright, Line, DreamCity::Raised::LookOf(Word), Surface))
+			{
+				WriteRaised(Path, Surface, Material);
+				Word.Mesh = Path;
+				++Made;
+			}
+		}
+		if (Made > 0)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("Made %d of the %d raised words of %s, in %.2f s"), Made, Words.Num(), *Owner->GetName(), FPlatformTime::Seconds() - Started);
+		}
+#endif
+		return Made;
+	}
 }

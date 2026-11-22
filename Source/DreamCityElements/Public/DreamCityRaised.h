@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityRaised.generated.h"
 
 struct FDreamCityShapedLine;
 struct FDreamCitySurfaceMesh;
@@ -10,6 +11,36 @@ struct FDreamCitySurfaceMesh;
 // Raised signs (Grammar.md, Signs; City.md, Raised signs): a sign's word near enough to be seen as letters standing out from
 // its face -- extruded from the word's filled glyphs (DreamCity::Lettering::ShapeSignFilled), their front's edge rounded
 // over -- where far off it is the flat quad of its atlas's cell as ever, in the same place.
+
+/** A raised word of a city's: what it writes, in what face, along a line or upright, its bevel (DreamCity::Raised::FLook) --
+ *  what its mesh is made from -- and the mesh asset beside the city it is made into, "<city>_Raised_<its fingerprint>"
+ *  (DreamCity::Raised::MeshPathOf), a package path; empty until it is kept there. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityRaisedWord
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString Text;
+
+	UPROPERTY()
+	FString Font;
+
+	UPROPERTY()
+	bool bUpright = false;
+
+	UPROPERTY()
+	float BevelEm = 0.0f;
+
+	UPROPERTY()
+	int32 Steps = 0;
+
+	UPROPERTY()
+	float BevelDepth = 0.0f;
+
+	UPROPERTY()
+	FString Mesh;
+};
 
 namespace DreamCity::Raised
 {
@@ -51,9 +82,9 @@ namespace DreamCity::Raised
 	 *  the bevel takes. What its mesh is drawn from, with its word, face and way. */
 	struct FLook
 	{
-		double BevelEm = 0.02;
+		float BevelEm = 0.02f;
 		int32 Steps = 2;
-		double BevelDepth = 0.25;
+		float BevelDepth = 0.25f;
 
 		bool operator==(const FLook& Other) const
 		{
@@ -81,4 +112,23 @@ namespace DreamCity::Raised
 	 * Look's share of the em the box writes it at. False where the face cannot be read or nothing is drawn.
 	 */
 	DREAMCITYELEMENTS_API bool MakeWord(const FString& Text, const FString& Font, bool bUpright, const FDreamCityShapedLine* Line, const FLook& Look, FDreamCitySurfaceMesh& Out);
+
+	/** A raised word's look, as it keeps it. */
+	DREAMCITYELEMENTS_API FLook LookOf(const FDreamCityRaisedWord& Word);
+
+	/** What makes a raised word's mesh: a word kept beside its city whose drawer, look, line or face's file changed is made
+	 *  again, under another name. 1: extruded and bevelled, smooth round curves. */
+	inline constexpr int32 Drawer = 1;
+
+	/** What a raised word's mesh is made from: its word, face, way and look, its face's file as it is now, Drawer, and its line
+	 *  as the engine shaped it where it is written by one. */
+	DREAMCITYELEMENTS_API uint64 Fingerprint(const FDreamCityRaisedWord& Word, const FDreamCityShapedLine* Line);
+
+	/** Where a raised word made as Fingerprint says lies beside a city's asset at the package City: "<City>_Raised_<the
+	 *  fingerprint, sixteen hexadecimal digits>". */
+	inline const TCHAR* const MeshInfix = TEXT("_Raised_");
+	DREAMCITYELEMENTS_API FString MeshPathOf(const FString& City, uint64 Print);
+
+	/** The raised word among Words that writes Text in Font, that way, with Look; none where there is none. */
+	DREAMCITYELEMENTS_API const FDreamCityRaisedWord* Find(TConstArrayView<FDreamCityRaisedWord> Words, const FString& Text, const FString& Font, bool bUpright, const FLook& Look);
 }

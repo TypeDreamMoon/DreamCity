@@ -23,10 +23,14 @@ namespace DreamCityEditor
 			return Dropped;
 		}
 		const FString City = Owner->GetName();
-		// Its words' atlas and children, and its plates'.
-		const FString Atlases[] = { City + TEXT("_Words"), City + DreamCity::Words::PlatesSuffix };
+		// Its words' atlas and children, its plates', and its raised words' meshes ("<city>_Raised_<fingerprint>").
+		const FString Atlases[] = { City + TEXT("_Words"), City + DreamCity::Words::PlatesSuffix, City + TEXT("_Raised") };
 		// What it uses now.
 		TSet<FString> Used;
+		for (const FDreamCityRaisedWord& Word : Data.Expansion.RaisedWords)
+		{
+			Used.Add(Word.Mesh);
+		}
 		for (const TArray<FDreamCityWordMaterial>* Materials : { &Data.Expansion.WordMaterials, &Data.Expansion.PlateMaterials })
 		{
 			for (const FDreamCityWordMaterial& Each : *Materials)

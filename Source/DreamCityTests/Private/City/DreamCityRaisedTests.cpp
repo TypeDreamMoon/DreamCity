@@ -4,10 +4,17 @@
 // edge -- each shape's rings moved in vertex for vertex, step by step along a quarter round, and a shape whose stroke is too
 // thin for the bevel left flat rather than crossed.
 
+#include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityLettering.h"
+#include "DreamCityProject.h"
 #include "DreamCityRaised.h"
+#include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
+#include "UObject/Package.h"
+#include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -258,6 +265,61 @@ bool FDreamCityRaisedMeshTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("Boulangerie raised: %d vertices, %d triangles"), Raised2.Vertices, Raised2.Triangles));
 	return true;
 }
+
+#if WITH_EDITOR
+	FDreamCityRaisedWord RaisedWord(const TCHAR* Text, const float BevelEm = 0.02f)
+	{
+		FDreamCityRaisedWord Word;
+		Word.Text = Text;
+		Word.Font = DreamCity::Lettering::DefaultFont();
+		Word.BevelEm = BevelEm;
+		Word.Steps = 2;
+		Word.BevelDepth = 0.25f;
+		return Word;
+	}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedKeptTest, "DreamCity.Signs.Raised.ACitysRaisedWordsAreMadeOnceBesideItAndAgainOnlyWhenTheyChange",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRaisedKeptTest::RunTest(const FString& Parameters)
+{
+	const FString Path = TEXT("/Temp/DreamCityRaised/City_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UDreamCityData* Data = NewObject<UDreamCityData>(CreatePackage(*Path), *FPackageName::GetShortName(Path), RF_Public | RF_Standalone);
+	const TStrongObjectPtr<UDreamCityData> Held(Data);
+
+	// Two words, each made into a mesh beside the city, named for what it is made from: its triangles the word's, raised.
+	TArray<FDreamCityRaisedWord> Words = { RaisedWord(TEXT("Boulangerie")), RaisedWord(TEXT("Cafe")) };
+	TestEqual(TEXT("both made"), DreamCity::Project::KeepRaisedWords(*Data, Words, {}, DreamCity::SignLettersMaterial), 2);
+	bool bBeside = true;
+	for (const FDreamCityRaisedWord& Word : Words)
+	{
+		bBeside &= Word.Mesh == DreamCity::Raised::MeshPathOf(Path, DreamCity::Raised::Fingerprint(Word, nullptr));
+		const UStaticMesh* Mesh = FindObject<UStaticMesh>(nullptr, *(Word.Mesh + TEXT(".") + FPackageName::GetShortName(Word.Mesh)));
+		FDreamCitySurfaceMesh Made;
+		DreamCity::Raised::MakeWord(Word.Text, Word.Font, Word.bUpright, nullptr, DreamCity::Raised::LookOf(Word), Made);
+		const FMeshDescription* Description = Mesh ? Mesh->GetMeshDescription(0) : nullptr;
+		bBeside &= Description && Description->Triangles().Num() == Made.Indices.Num() / 3 && Mesh->GetOutermost()->IsDirty() && !Mesh->GetNaniteSettings().bEnabled
+			&& Mesh->GetStaticMaterials().Num() == 1;
+	}
+	TestTrue(TEXT("each a mesh beside the city, named for what it is made from, of the word's triangles"), bBeside && Words[0].Mesh != Words[1].Mesh);
+
+	// The same again: as they are. One of another look: made again, under another name.
+	const FString Before = Words[0].Mesh;
+	TestEqual(TEXT("the same words, none made again"), DreamCity::Project::KeepRaisedWords(*Data, Words, {}, DreamCity::SignLettersMaterial), 0);
+	TestEqual(TEXT("and named as they were"), Words[0].Mesh, Before);
+	Words[0].BevelEm = 0.03f;
+	TestEqual(TEXT("a word of another bevel, made again"), DreamCity::Project::KeepRaisedWords(*Data, Words, {}, DreamCity::SignLettersMaterial), 1);
+	TestTrue(TEXT("under another name"), Words[0].Mesh != Before && !Words[0].Mesh.IsEmpty());
+	TestTrue(TEXT("found by what it writes and how"), DreamCity::Raised::Find(Words, TEXT("Cafe"), DreamCity::Lettering::DefaultFont(), false, DreamCity::Raised::FLook()) == &Words[1]
+		&& !DreamCity::Raised::Find(Words, TEXT("Cafe"), DreamCity::Lettering::DefaultFont(), true, DreamCity::Raised::FLook()));
+
+	// An asset of no package of its own: none.
+	const TStrongObjectPtr<UDreamCityData> Loose(NewObject<UDreamCityData>());
+	TArray<FDreamCityRaisedWord> LooseWords = { RaisedWord(TEXT("Cafe")) };
+	TestTrue(TEXT("an asset in no package of its own, none"), DreamCity::Project::KeepRaisedWords(*Loose, LooseWords, {}, DreamCity::SignLettersMaterial) == 0 && LooseWords[0].Mesh.IsEmpty());
+	return true;
+}
+#endif
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
