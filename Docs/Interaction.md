@@ -173,7 +173,11 @@ Any piece -- not only one that is used -- is hidden, or drawn with another mesh 
 put back by itself or with all its owner changed (`HidePiece`, `ReskinPiece`, `RestorePiece`, `RestoreOwned`, an owner a
 name, kept over a save): a shop's room hiding its window, say. A piece the city draws no instance of -- drawn as the triangles
 of a bend or a cut -- is none to change (`DCI1011`). Each change is told as the box the piece stood in and the box it stands in
-now, either empty where it stood or stands nowhere (`OnAreaChanged`): what the navigation is made again round.
+now, either empty where it stood or stands nowhere (`OnAreaChanged`): what the navigation is made again round -- but for a
+door's, whose opening and lock are told as its access (`OnDoorAccessChanged`). What of the pieces that move stands in the
+way within a box now -- those that react or may be carried, no door: where they were baked, as baked or bent there, and
+those moved where they are now; none carried, going, put away or hidden -- is listed by `ForEachObstacle`, each piece once
+with the box it stands in: what the navigation's obstacles are made of round what `OnAreaChanged` says.
 
 A piece whose collision is merged into its lot's body (`Runtime.md`, A lot's collision) has the shapes that are its alone put
 off as it is hidden, changed or moved, and on again as it is put back -- said as whether its original is shown changes, and

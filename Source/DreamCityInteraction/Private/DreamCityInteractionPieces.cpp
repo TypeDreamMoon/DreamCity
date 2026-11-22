@@ -11,6 +11,7 @@
 #include "DreamCityDrawnCells.h"
 #include "DreamCityNight.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "DreamCityPieceActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -87,7 +88,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		{
 			TellBlockers();
 		}
-		if (const FBox After = BoxOf(City, Piece, nullptr); After != Before)
+		if (const FBox After = BoxOf(City, Piece, nullptr); After != Before && !IsDoor(City, ItemOf(City, Piece)))
 		{
 			OnAreaChanged.Broadcast(City, Before, After);
 		}
@@ -132,8 +133,8 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	{
 		DreamCity::Drawn::SetPieceCollision(City, Piece, !Kept.HidesOriginal());
 	}
-	// Where it stands told only as that changes: not for a game's flags, nor a door's lock.
-	if (const FBox After = BoxOf(City, Piece, &Kept); After != Before)
+	// Where it stands told only as that changes: not for a game's flags, nor a door -- its opening and lock told as its access.
+	if (const FBox After = BoxOf(City, Piece, &Kept); After != Before && !IsDoor(City, ItemOf(City, Piece)))
 	{
 		OnAreaChanged.Broadcast(City, Before, After);
 	}
@@ -156,6 +157,67 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 			}
 			RestorePiece(City, Oldest);
 		}
+	}
+}
+
+void UDreamCityInteractionSubsystem::ForEachObstacle(const UDreamCityData& City, const FBox& Where, const TFunctionRef<void(const FDreamCityId& Piece, const FBox& Box)> Do)
+{
+	check(IsInGameThread());
+	using namespace DreamCity::Interaction::ItemFlags;
+	if (!Where.IsValid)
+	{
+		return;
+	}
+	const FDreamCityInteractionItems& Items = City.Interaction.Items;
+	const TObjectKey<UDreamCityData> Key(&City);
+	const auto Moves = [&Items](const int32 Item)
+	{
+		return Items.Flags.IsValidIndex(Item) && (Items.Flags[Item] & (Reacts | Carried)) && !(Items.Flags[Item] & (Door | Marked));
+	};
+	// At rest: neither carried nor going.
+	const auto Settled = [this, &Key](const FDreamCityId& Piece)
+	{
+		const FPromoted* Body = Promoted.Find(FPieceKey(Key, Piece));
+		return !Body || (!Body->bHeld && (!Body->Actor.IsValid() || !Body->Actor->IsLoose()));
+	};
+	TArray<TPair<FDreamCityId, FBox>> Found;
+	// Where they were baked, by the cells they stand in -- far enough round for a lamp's arm -- as baked, or bent there.
+	TArray<int32> Near;
+	DreamCity::Interaction::FindItems(City.Interaction, Where.GetCenter(), Where.GetExtent().Size2D() + 500.0, Where.GetExtent().Z + 500.0, Where.GetExtent().Z + 500.0, Moves, 0,
+		Near);
+	for (const int32 Item : Near)
+	{
+		const FDreamCityId& Piece = Items.Pieces[Item];
+		const FDreamCityPieceState* State = PieceStateOf(City, Piece);
+		if ((State && State->Where != EDreamCityPieceWhere::There) || !Settled(Piece))
+		{
+			continue;
+		}
+		const FBox Box = State && State->bReplaced ? BoxOf(City, Piece, State) : DreamCity::Interaction::WorldBox(City.Interaction, Item);
+		if (Box.IsValid && Box.Intersect(Where))
+		{
+			Found.Emplace(Piece, Box);
+		}
+	}
+	// Moved, by their states: where they are now.
+	if (const FCityPieces* Of = Pieces.Find(Key))
+	{
+		for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of->States.GetStates())
+		{
+			if (Each.Value.Where != EDreamCityPieceWhere::Moved || !Settled(Each.Key) || !Moves(ItemOf(City, Each.Key)))
+			{
+				continue;
+			}
+			const FBox Box = BoxOf(City, Each.Key, &Each.Value);
+			if (Box.IsValid && Box.Intersect(Where))
+			{
+				Found.Emplace(Each.Key, Box);
+			}
+		}
+	}
+	for (const TPair<FDreamCityId, FBox>& Each : Found)
+	{
+		Do(Each.Key, Each.Value);
 	}
 }
 

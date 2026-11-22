@@ -306,8 +306,18 @@ public:
 	void RestorePieces(const UDreamCityData& City, TConstArrayView<FDreamCityPieceStateSaved> Saved);
 
 	/** Told as a piece of a city stands other than it did, the box it stood in before and the box it stands in now -- either
-	 *  empty where it stood or stands nowhere: what the navigation is made again round. */
+	 *  empty where it stood or stands nowhere: what the navigation is made again round. Not a door's: its opening and lock are
+	 *  told by OnDoorAccessChanged. */
 	TMulticastDelegate<void(const UDreamCityData& City, const FBox& Before, const FBox& After)> OnAreaChanged;
+
+	/**
+	 * What of City's pieces that move stands in the way within Where now, each piece once and the box it stands in, in the
+	 * world: of those that react or may be carried -- no door, nothing a grammar marked -- one where it was baked, as it was
+	 * baked or drawn there with another mesh, its body made ready or not; one moved -- knocked over and come to rest, put down,
+	 * thrown and come to rest, placed -- where it is now. Not one carried, going, put away or hidden. What the navigation's
+	 * obstacles are made of, round what OnAreaChanged says. Do changes no piece. Game thread.
+	 */
+	void ForEachObstacle(const UDreamCityData& City, const FBox& Where, TFunctionRef<void(const FDreamCityId& Piece, const FBox& Box)> Do);
 
 	/** How often what is put back once unseen is looked at, s; and how far off the players must all be, besides seeing neither
 	 *  where it is nor where it was, cm. */

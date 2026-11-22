@@ -5,7 +5,7 @@
 // where it is set; a crate carried puts whoever sat on it off, and is not thrown; a cone thrown lies where it comes to rest; a
 // piece put away is placed again anywhere; one carried by someone gone is put down where it is; one put down elsewhere stays
 // there as cells come and go; a new round puts back what is carried, a save keeping it put down; and a carton taken from
-// under another lets it fall.
+// under another lets it fall; and what stands in the way is listed where it is now, nothing carried, going or put away.
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -418,6 +418,59 @@ bool FDreamCityInteractCarryStackTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("come to rest lower down, drawn there"), State && State->Where == EDreamCityPieceWhere::Moved && State->Transform.GetLocation().Z < Baked.GetLocation().Z - 30.0);
 	TestTrue(TEXT("kept there until a new round"), State && State->Restore == EDreamCityPieceRestore::Round);
 	TestTrue(TEXT("the lower carried still, the only body"), Town.Interaction->IsCarried(*Data, Items.Pieces[Low]) && Town.Interaction->NumPromoted() == 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractObstacleTest, "DreamCity.Interact.Carry.WhatStandsInTheWayIsListedWhereItIsNow",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractObstacleTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
+	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
+	const TArray<int32> Posts = Data ? ItemsOf(*Data, TEXT("Post")) : TArray<int32>();
+	const TArray<int32> Cones = Data ? ItemsOf(*Data, TEXT("Cone")) : TArray<int32>();
+	if (!TestTrue(TEXT("a carton, a post and a cone of the town's"), !Cartons.IsEmpty() && !Posts.IsEmpty() && !Cones.IsEmpty()))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+	const FDreamCityId Carton = Items.Pieces[Cartons[0]];
+	const FTransform Baked = Items.TransformOf(Cartons[0]);
+	// What is listed round a place, by piece.
+	const auto Listed = [&](const FVector& At)
+	{
+		TMap<FDreamCityId, FBox> Out;
+		Town.Interaction->ForEachObstacle(*Data, FBox::BuildAABB(At, FVector(150.0)), [&Out](const FDreamCityId& Piece, const FBox& Box) { Out.Add(Piece, Box); });
+		return Out;
+	};
+	TestTrue(TEXT("the carton where it was baked, as big as its box"), Listed(Baked.GetLocation()).Contains(Carton)
+		&& Listed(Baked.GetLocation())[Carton].Equals(DreamCity::Interaction::WorldBox(Data->Interaction, Cartons[0]), 0.1));
+	TestFalse(TEXT("not a post, which neither reacts nor is carried"), Listed(FVector(Items.Locations[Posts[0]])).Contains(Items.Pieces[Posts[0]]));
+
+	// Carried: in the way nowhere; put down elsewhere, there and not where it was.
+	USceneComponent* Hand = MakeHand(Town.World.Get(), Baked.GetLocation() + FVector(0.0, 0.0, 150.0));
+	TestTrue(TEXT("carried"), Town.Interaction->Carry(*Data, Carton, FDreamCitySpotUser::OfPlayer(0), Hand));
+	TestFalse(TEXT("carried, in the way nowhere"), Listed(Baked.GetLocation()).Contains(Carton) || Listed(Hand->GetComponentLocation()).Contains(Carton));
+	const FTransform Down(Baked.GetRotation(), Baked.GetLocation() + FVector(0.0, 400.0, 0.0));
+	TestTrue(TEXT("put down"), Town.Interaction->Drop(*Data, Carton, Down));
+	TestTrue(TEXT("put down, in the way where it was put"), Listed(Down.GetLocation()).Contains(Carton) && !Listed(Baked.GetLocation()).Contains(Carton));
+
+	// Thrown: in the way nowhere as it goes; come to rest, where it lies.
+	const FDreamCityId Cone = Items.Pieces[Cones[0]];
+	USceneComponent* Other = MakeHand(Town.World.Get(), FVector(Items.Locations[Cones[0]]) + FVector(0.0, 0.0, 150.0));
+	TestTrue(TEXT("a cone carried"), Town.Interaction->Carry(*Data, Cone, FDreamCitySpotUser::OfPlayer(1), Other));
+	TestTrue(TEXT("thrown"), Town.Interaction->Throw(*Data, Cone, FVector(0.0, 300.0, 300.0)));
+	const ADreamCityPieceActor* Going = Town.Interaction->FindPromoted(*Data, Cone);
+	TestFalse(TEXT("going, in the way nowhere"), Going && Listed(Going->GetActorLocation()).Contains(Cone));
+	Town.Tick(8.0);
+	const FDreamCityPieceState* State = Town.Interaction->PieceStateOf(*Data, Cone);
+	TestTrue(TEXT("come to rest, in the way where it lies"), State && State->Where == EDreamCityPieceWhere::Moved && Listed(State->Transform.GetLocation()).Contains(Cone));
+
+	// Put away: in the way nowhere.
+	TestTrue(TEXT("put away"), Town.Interaction->Stow(*Data, Carton));
+	TestFalse(TEXT("put away, in the way nowhere"), Listed(Down.GetLocation()).Contains(Carton) || Listed(Baked.GetLocation()).Contains(Carton));
 	return true;
 }
 

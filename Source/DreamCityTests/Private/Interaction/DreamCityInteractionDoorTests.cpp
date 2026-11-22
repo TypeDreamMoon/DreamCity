@@ -109,9 +109,13 @@ bool FDreamCityInteractDoorSwingTest::RunTest(const FString& Parameters)
 	const int32 Shop = Shops[0];
 	int32 Changed = 0;
 	const FDelegateHandle Hearing = Town.Interaction->OnDoorAccessChanged.AddLambda([&Changed](const UDreamCityData*, TConstArrayView<int32>) { ++Changed; });
+	// No area of the ground changes as a door opens and shuts: it is told by its access.
+	int32 Areas = 0;
+	const FDelegateHandle AreaHearing = Town.Interaction->OnAreaChanged.AddLambda([&Areas](const UDreamCityData&, const FBox&, const FBox&) { ++Areas; });
 	ON_SCOPE_EXIT
 	{
 		Town.Interaction->OnDoorAccessChanged.Remove(Hearing);
+		Town.Interaction->OnAreaChanged.Remove(AreaHearing);
 	};
 
 	// Opened from outside: told as it begins, swung away -- into its face -- its own instance hidden, told open once open.
@@ -139,6 +143,7 @@ bool FDreamCityInteractDoorSwingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("told shut"), Town.CountOf(DreamCity::Tags::DoorClosed), 1);
 	TestTrue(TEXT("drawn by its cell again, nothing of it kept"), !Town.IsOriginalHidden(*Data, Shop) && !Town.Interaction->PieceStateOf(*Data, Data->Interaction.Items.Pieces[Shop]));
 	TestEqual(TEXT("told shut once shut"), Changed, 2);
+	TestEqual(TEXT("no area of the ground told changed as it opened and shut"), Areas, 0);
 
 	// Someone in its way, from inside it swings out: it stops, and goes on once they are gone.
 	FTransform Halfway;
