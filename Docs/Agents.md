@@ -99,7 +99,8 @@ never taken away however far the players go (`FindCastMember`).
 keep in a save game of its own: the clock -- its time, how fast it runs, whether it stands or holds the hour -- the round, and,
 by each component's path in the world, what each keeps (`IDreamCityAgentsSaved`): a traffic its parked cars, taken or parked; a
 crowd where its cast are; trains how late each runs; a city's interaction component the points held of its city and its
-pieces as they stand, a point component the points it holds (`Interaction.md`, Over a save). And what moves, written as it is: a traffic's vehicles on the roads,
+pieces as they stand, a point component the points it holds (`Interaction.md`, Over a save); and, by a key of its own, what else of the world
+keeps something (`AddSaved`): its shops those a game set open or shut (`Life.md`). And what moves, written as it is: a traffic's vehicles on the roads,
 where each is going, the buses and trams and who rides them, the cars knocked loose where they lie; a crowd's people, the cast
 and the residents among them; the people on the trains' stairs, platforms and cars. `RestoreState` takes it back: the clock at
 once, each traffic, crowd and trains made again for it as it next ticks, and what moved going on from where it was -- where
@@ -150,6 +151,20 @@ It is the world's city clock (`IDreamCityClock`, `DreamCityNight.h`), the one a 
 night): where a level's sun says the hour -- when it is first seen and whenever it moves -- or a city's night is set to an
 hour of its own, the clock is set to it, and between, the night goes by the clock; so the windows are lit, and the agents
 move, by one hour.
+
+A game with a time of its own -- a day and weather system -- gives it as the city's: `SetTimeSource` takes an object that
+implements `IDreamCityTimeSource` (`DreamCityTimeSource.h`; Blueprint too), asked each frame for the hour, the day, whether it
+runs and how hard it rains, and for a count it moves on whenever its time jumps -- slept through, skipped, loaded. While it
+is set the clock follows it: `SetHourOfDay`, `HoldHourOfDay` and a level's sun no longer set the hour, and the night goes by
+the source, not the sun (`IDreamCityClock::IsClockDriven`). An hour that is none, not 0 up to 24, is said and not taken
+(`DCL1002`); a source set over another is said (`DCL1001`). `GetRain` passes on its rain, 0 where there is no source.
+
+The time jumps where the source says so, or where the hour is set a quarter of an hour or more from where it ran
+(`GetTimeJump`: its count, how many hours, and whether to deal again). A traffic and a crowd then deal again what no player
+sees -- who is out and where, which cars are parked -- for the new hour, a few a step, never taking from before a player's
+eyes, when the jump was `CatchUpHours` or more (**Dream City Agents**, half an hour), or the source asked for it; and
+`RedealCity(bEvenSeen)` asks for it whatever the jump, even before a player's eyes where `bEvenSeen`
+(`DreamCity.Life.Time.TheCityClockFollowsAGamesTimeSource`, `DreamCity.Life.Time.AJumpDealsAgainWhatNoPlayerSees`).
 
 ## Finding one another
 

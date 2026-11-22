@@ -1443,6 +1443,54 @@ them, for a project to mark its grammars (`DCT4009`, an info; `DreamCity.Interio
 The library's towers, machiya and medieval houses mark theirs, so the island's tower shops have rooms of their ground floor
 4.1 m high. How a room is furnished, lit and shown near a player as the game runs is Runtime.md's (The shops' rooms).
 
+### Life
+
+A city says how it lives through its day in a `life` block, once, over the library's day (`Life.md`, The library's day):
+
+```
+life {
+    Hours = { Cafe: 8 .. 20, Noodles: (11 .. 14, 17 .. 22), Bar: 18 .. 2 };
+    Parking = { Home: (40%, 85%), Shop: (80%, 25%) };
+    routine Worker {
+        Share = 45%;
+        Jitter = 40min;
+        commute(7 .. 9, Office, Station);
+        work(9 .. 12);
+        lunch(12 .. 13, Cafe, Restaurant, Seats = "cafe");
+        work(13 .. 17.5);
+        commute(17.5 .. 19.5, Home);
+        night(19.5 .. 22, Bar, Share = 15%);
+        home(19.5 .. 7);
+    }
+    routine Staff { Share = 10%; staff(Before = 45min, After = 20min); }
+}
+```
+
+`Hours` gives the hours each category's shops keep: a span of hours, `7 .. 21`, or two, `(11 .. 14, 17 .. 22)`; one that
+shuts after midnight `18 .. 2`; half past is `.5`. `Parking` gives how full the parking beside each use's lots is by day and
+by night. A `routine` is a kind of person's day: how many of those living in the city keep it (`Share`), how far each strays
+from its hours (`Jitter`, up to two hours), and its stretches -- `home`, `commute`, `work`, `lunch`, `errand`, `leisure`,
+`night` and `wander` -- each its hours, where to (uses or categories by name), the seats it sits at (`Seats`), and, where
+only some of them do it, their `Share`; or `staff(...)`, a shop's staff, who keep their shop's hours. Each replaces the
+library's of the same name. A district takes its own hours, and its own shares of the routines:
+
+```
+district Old {
+    Hours = { Cafe: 9 .. 18 };
+    Routines = { Worker: 30%, Idler: 30% };
+}
+```
+
+What it cannot say: hours that are none, or more than two spans (`DCT3001`); what the block or a routine does not take
+(`DCT3000`); a category's hours, a use's parking or a routine given twice -- the later taken (`DCT3008`, a warning); parking
+not of two shares (`DCT3010`); a jitter over two hours (`DCT3007`, a warning, brought within); no such activity, or a stretch
+with no hours first (`DCT3005`); a day with hours nothing covers or two whole stretches at once (`DCT3004`, a warning); the
+routines' shares, with the library's, not the whole (`DCT3003`, a warning, each taken as its part); a staff routine with
+stretches of its own, which go unused (`DCT3011`, a warning); a district sharing a routine neither the city nor the library
+has (`DCT3009`); and, as it is built, hours the city gives a category none of its brands sells (`DCT3002`, a warning)
+(`DreamCity.Life.Shops.ALifeBlockWrittenWrongIsSaidSo`). The bake keeps the city's life over the library's
+(`UDreamCityData::Life`) and each shop's hours (`UDreamCityData::Shops`), data version 58.
+
 ### Adverts
 
 A city shows advertisements -- a poster in a shelter's lightbox, on a wall or a column, a billboard -- where its grammars and
