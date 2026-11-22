@@ -18,11 +18,12 @@ kit "@dreamcity/kits/Street"
               Winter { Mesh = "/DreamCity/Kits/Street/SM_TreeBare"; } }
     Bollard { Mesh = "/DreamCity/Kits/Street/SM_Bollard"; Size = (24cm, 24cm, 100cm);   Pivot = (12cm, 12cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bollard"; }
     // Sat on along its seat, its middle 46 cm up and 38 cm in from its back, facing the road: three seats a bench, more
-    // on one stretched longer; or lain on, the whole of it. Knocked over by what drives into it.
+    // on one stretched longer; or lain on, the whole of it. Broken in two by what drives into it, its halves flung.
     Bench   { Mesh = "/DreamCity/Kits/Street/SM_Bench";   Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bench";
               point Seat { At = (38cm, 90cm, 46cm); Facing = X; Every = 60cm; Along = Y; }
               point Lie  { At = (38cm, 90cm, 46cm); Facing = Y; Length = 170cm; Enter = X; Blocks = Seat; }
-              react { Knock = Tip; Mass = 45kg; Speed = 25km/h; } }
+              react { Knock = Break; Mass = 45kg; Speed = 25km/h;
+                      Pieces = ("/DreamCity/Kits/Street/SM_Bench_Half1", "/DreamCity/Kits/Street/SM_Bench_Half2"); } }
     Kerb    { Mesh = "/DreamCity/Kits/Street/SM_Kerb";    Size = (30cm, 100cm, 12cm);   Pivot = (15cm, 0, 0);      Up = Y; Tags = "kerb"; }
     // Used from in front, the buttons by its slot at the right of its front.
     Vending { Mesh = "/DreamCity/Kits/Street/SM_Vending"; Size = (77cm, 100cm, 183cm);  Pivot = (38.5cm, 50cm, 0); Up = Y; Tags = "vending";
@@ -59,22 +60,29 @@ kit "@dreamcity/kits/Street"
 
     // A bus or tram stop: its sign, a round plate on a pole, its faces 1 cm either side of the pole's axis along Y and their
     // middles 2.45 m up -- where a profile marks them with point("title"), the bake writes the line's title -- a timetable
-    // below it; and a shelter, its back on the street line and open to the road, a bench along its back.
+    // below it; and a shelter, its back on the street line and open to the road, a bench along its back -- its glass broken
+    // out of it by what drives into it, the panes flung, whoever waits on its bench put out.
     BusSign    { Mesh = "/DreamCity/Kits/Street/SM_BusSign";    Size = (50cm, 60cm, 270cm);   Pivot = (25cm, 30cm, 0);  Up = Y; Material = Paint; Tags = "stop"; }
     BusShelter { Mesh = "/DreamCity/Kits/Street/SM_BusShelter"; Size = (150cm, 400cm, 260cm); Pivot = (75cm, 200cm, 0); Up = Y; Material = Paint; Tags = "shelter";
                  // Its bench's four seats, facing the road, out of the rain.
                  point Seat { At = (38cm, 95cm, 46cm);  Facing = X; Tags = "sheltered"; }
                  point Seat { At = (38cm, 165cm, 46cm); Facing = X; Tags = "sheltered"; }
                  point Seat { At = (38cm, 235cm, 46cm); Facing = X; Tags = "sheltered"; }
-                 point Seat { At = (38cm, 305cm, 46cm); Facing = X; Tags = "sheltered"; } }
+                 point Seat { At = (38cm, 305cm, 46cm); Facing = X; Tags = "sheltered"; }
+                 react { Knock = Break; Mass = 40kg; Speed = 30km/h; Broken = "/DreamCity/Kits/Street/SM_BusShelter_Broken";
+                         Pieces = ("/DreamCity/Kits/Street/SM_BusShelter_Glass1", "/DreamCity/Kits/Street/SM_BusShelter_Glass2",
+                                   "/DreamCity/Kits/Street/SM_BusShelter_Glass3", "/DreamCity/Kits/Street/SM_BusShelter_Glass4"); } }
     // A poster column, its four faces each a 4-sheet poster's, marked point("ad") 58 cm out and 142.5 cm up.
     AdColumn { Mesh = "/DreamCity/Kits/Street/SM_AdColumn"; Size = (120cm, 120cm, 300cm); Pivot = (60cm, 60cm, 0); Up = Y; Material = Paint; Tags = "column"; }
 
     // A guard rail along a kerb: its span, 1 m along Y, and the post at either end of one; a litter bin; and litter scattered
     // over a metre of the ground.
-    // Leant on from the walk, its top rail at the small of a back.
+    // Leant on from the walk, its top rail at the small of a back; broken by what drives into it, its sill and the stubs of
+    // its bars left, its top rail flung in three.
     Rail     { Mesh = "/DreamCity/Kits/Street/SM_Rail";     Size = (10cm, 100cm, 90cm); Pivot = (5cm, 0, 0);     Up = Y; Material = Paint; Tags = "rail";
-               point Lean { At = (-5cm, 50cm, 90cm); Facing = -X; Every = 70cm; Along = Y; } }
+               point Lean { At = (-5cm, 50cm, 90cm); Facing = -X; Every = 70cm; Along = Y; }
+               react { Knock = Break; Mass = 20kg; Speed = 30km/h; Broken = "/DreamCity/Kits/Street/SM_Rail_Broken";
+                       Pieces = ("/DreamCity/Kits/Street/SM_Rail_Piece1", "/DreamCity/Kits/Street/SM_Rail_Piece2", "/DreamCity/Kits/Street/SM_Rail_Piece3"); } }
     RailPost { Mesh = "/DreamCity/Kits/Street/SM_RailPost"; Size = (10cm, 10cm, 95cm);  Pivot = (5cm, 5cm, 0);   Up = Y; Material = Paint; Tags = "rail"; }
     // Something dropped into it from the walk side; kicked over, or sent flying by what drives into it.
     Bin      { Mesh = "/DreamCity/Kits/Street/SM_Bin";      Size = (50cm, 50cm, 90cm);  Pivot = (25cm, 25cm, 0); Up = Y; Materials = ("", Paint); Tags = "bin";

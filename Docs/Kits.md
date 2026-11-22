@@ -764,7 +764,9 @@ stays connected however often the library's are made again
   along +X, 1.6 m from its post, and the bench faces +X: on the right sidewalk, whose X runs towards the carriageway,
   they face the road as they are, and on the left one mirrored. Their paint is the palette `Paint`, charcoal or dark
   green, drawn once per road. The vending machine stands with its back on the street line, X = 0, and its front to the
-  road; its cabinet, its first material slot, is the ceramic a kit recolours.
+  road; its cabinet, its first material slot, is the ceramic a kit recolours. Driven into, the bench breaks in two across
+  its middle (`react`, `Break`): `SM_Bench_Half1` and `SM_Bench_Half2`, each its frame and its slats to the break, flung,
+  nothing of it left standing.
 - The street kit's traffic lights, `SignalStart` and `SignalEnd`, stand at a corner's start and end as a corner profile
   has its axes (X from the street line to the kerb, Y along it): a post, an arm reaching 4 m along +X over the
   carriageway, and a head of three dark lenses across its end, facing -Y and +Y -- back at the traffic coming in by
@@ -809,7 +811,9 @@ stays connected however often the library's are made again
   bake writes the line's stops; and `BusShelter`, four posts under a roof 1.5 m deep and 4 m long, its back on the street
   line, X = 0, glazed in `Pane` along the first two-thirds of its back and part of the way out at its first end, a bench along the
   back facing the road, and two lit advertisements in aluminium frames, `Lightbox` on both faces: along the last third of
-  its back, facing the road and the street line, and across its last end, facing out along the street and in.
+  its back, facing the road and the street line, and across its last end, facing out along the street and in. Driven into,
+  its glass breaks out of it: `SM_BusShelter_Broken`, the shelter as it was but its glass, stands where it stood, and its
+  four panes -- `SM_BusShelter_Glass1` to `3` its back's, `4` its end's -- are flung.
 - Its poster column, `AdColumn`, for a shop street: a dark plinth, a square shaft 1.12 m across and a cap, 3 m high, its
   pivot at its foot's middle, and on each of its four faces an aluminium frame 2 cm proud of it, 1.08 m wide and 1.65 m high
   from 60 cm up, where a 4-sheet poster (1.016 m by 1.524 m) shows: a profile marks each face `point("ad")`, 58 cm out from
@@ -823,7 +827,8 @@ stays connected however often the library's are made again
   up.
 - Its guard rail along a kerb, in two pieces so a profile can stop it at a post: `Rail`, a span 1 m along Y -- a sill on the
   ground, a rail along its top 90 cm up and upright bars between, meant to be laid with `Fit = Deform` round a bend -- and
-  `RailPost`, a post 10 cm square with a pale cap; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
+  `RailPost`, a post 10 cm square with a pale cap -- a span driven into breaks, `SM_Rail_Broken`, its sill and the stubs
+  of its bars, left, and its top rail flung in three with the bars under each, `SM_Rail_Piece1` to `3`; a litter bin, `Bin`, a drum 50 cm across on a short foot; and `Litter`,
   sheets of paper, a few cans on their sides and a crushed carton scattered over a metre square, none more than 6 cm high.
 - What stands in a gore (`Grammar.md`, Gore profiles): `Cushion`, a crash cushion 80 cm wide and 4.5 m long along Y,
   its face to the traffic at Y = 0 -- a dark panel with amber stripes leaning out from its middle -- and its back against
