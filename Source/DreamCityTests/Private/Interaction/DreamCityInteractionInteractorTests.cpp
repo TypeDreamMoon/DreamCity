@@ -21,6 +21,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace DreamCityInteractionInteractorTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractInteractorTest, "DreamCity.Interact.Interactor.APlayerSitsWhereTheyFaceAndIsToldWhenItGoes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -267,6 +269,7 @@ bool FDreamCityInteractInteractorCarryTest::RunTest(const FString& Parameters)
 	State = Town.Interaction->PieceStateOf(*Data, Piece);
 	TestTrue(TEXT("come to rest, drawn where it lies"), State && State->Where == EDreamCityPieceWhere::Moved && Town.Interaction->NumPromoted() == 0);
 	return true;
+}
 }
 
 #endif

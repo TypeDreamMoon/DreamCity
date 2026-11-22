@@ -89,12 +89,13 @@ namespace DreamCityInteractionDoorTests
 	}
 }
 
+namespace DreamCityInteractionDoorTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractDoorSwingTest, "DreamCity.Interact.Doors.ADoorSwingsAwayStaysOpenAndShutsOfItself",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityInteractDoorSwingTest::RunTest(const FString& Parameters)
 {
-	using namespace DreamCityInteractionDoorTests;
 	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
 	if (!Data)
 	{
@@ -189,7 +190,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractDoorKindsTest, "DreamCity.Int
 
 bool FDreamCityInteractDoorKindsTest::RunTest(const FString& Parameters)
 {
-	using namespace DreamCityInteractionDoorTests;
 	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
 	if (!Data)
 	{
@@ -253,6 +253,7 @@ bool FDreamCityInteractDoorKindsTest::RunTest(const FString& Parameters)
 	Town.Agents->GetBlockers(Blockers);
 	TestEqual(TEXT("no door told as in the way"), Blockers.Num(), 0);
 	return true;
+}
 }
 
 #endif

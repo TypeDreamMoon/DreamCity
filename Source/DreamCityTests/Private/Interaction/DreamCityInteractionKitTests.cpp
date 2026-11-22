@@ -58,12 +58,13 @@ namespace DreamCityInteractionKitTests
 )DCK");
 }
 
+namespace DreamCityInteractionKitTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKitReadTest, "DreamCity.Interact.Kit.HowASlotIsUsedIsReadAsWritten",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityInteractKitReadTest::RunTest(const FString& Parameters)
 {
-	using namespace DreamCityInteractionKitTests;
 	const FDreamCityDckResult Result = DreamCity::Dck::Compile(Used);
 	if (!TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0))
 	{
@@ -151,7 +152,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKitProblemsTest, "DreamCity.I
 
 bool FDreamCityInteractKitProblemsTest::RunTest(const FString& Parameters)
 {
-	using namespace DreamCityInteractionKitTests;
 	struct FProblem
 	{
 		const TCHAR* Slot;
@@ -217,7 +217,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKitEditTest, "DreamCity.Inter
 
 bool FDreamCityInteractKitEditTest::RunTest(const FString& Parameters)
 {
-	using namespace DreamCityInteractionKitTests;
 	const FString Source(Used);
 	const auto Blocks = [](const FString& Text)
 	{
@@ -288,6 +287,7 @@ bool FDreamCityInteractKitLifeCarryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a cone knocked over, sent flying"), Cone->Interaction.React.bSaid && Cone->Interaction.React.Kick == EDreamCityPieceReaction::Tip
 		&& Cone->Interaction.React.Knock == EDreamCityPieceReaction::Fly);
 	return true;
+}
 }
 
 #endif
