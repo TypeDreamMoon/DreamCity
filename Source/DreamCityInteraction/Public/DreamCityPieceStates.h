@@ -4,19 +4,25 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
+#include "DreamCitySpotUser.h"
 #include "UObject/SoftObjectPtr.h"
 #include "DreamCityPieceStates.generated.h"
 
 class UMaterialInterface;
 class UStaticMesh;
 
-/** Where a piece of a city is, as it differs from where it was baked: there still, moved, or hidden -- drawn nowhere. */
+/** Where a piece of a city is, as it differs from where it was baked: there still, moved, hidden -- drawn nowhere -- carried by
+ *  someone, or put away. */
 UENUM()
 enum class EDreamCityPieceWhere : uint8
 {
 	There,
 	Moved,
 	Hidden,
+	/** In someone's hands: drawn by a body of its own that goes with them (UDreamCityInteractionSubsystem::Carry). */
+	Held,
+	/** Put away, into a game's keeping: drawn nowhere until it is placed in the world again (UDreamCityInteractionSubsystem::Stow). */
+	Stowed,
 };
 
 /** Why a piece is moved or changed, the city's own: what its points are put off for (UDreamCityInteractionSubsystem::
@@ -27,6 +33,8 @@ namespace DreamCity::Interaction::PieceOff
 	inline constexpr uint32 Knocked = 1u << 0;
 	/** Bent, by something that hit it. */
 	inline constexpr uint32 Bent = 1u << 1;
+	/** Taken from where it stood: carried, or put away. */
+	inline constexpr uint32 Taken = 1u << 2;
 	/** The first bit a game may use for reasons of its own. */
 	inline constexpr uint32 FirstOfGames = 1u << 8;
 }
@@ -99,6 +107,10 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceState
 
 	UPROPERTY(SaveGame)
 	FName Owner;
+
+	/** Who carries it, held. Not saved: a save keeps a piece carried as put down where it was (Interaction.md, Carrying). */
+	UPROPERTY()
+	FDreamCitySpotUser Holder;
 
 	/** A door's: how far it stands open, a part of the way its door block says -- above 0 swung out of its face or slid, below
 	 *  0 swung into it -- drawn at Transform; 0, shut. */

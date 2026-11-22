@@ -57,6 +57,11 @@ void UDreamCityInteractionSubsystem::DrawPieces() const
 		for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of.Value.States.GetStates())
 		{
 			const FDreamCityPieceState& State = Each.Value;
+			// Carried, drawn with the bodies below; put away, nowhere.
+			if (State.Where == EDreamCityPieceWhere::Held || State.Where == EDreamCityPieceWhere::Stowed)
+			{
+				continue;
+			}
 			const FTransform& Where = State.Where == EDreamCityPieceWhere::Moved ? State.Transform : State.Baked;
 			const UStaticMesh* Mesh = State.Mesh.Get();
 			if (!Mesh || !Near(Where.GetLocation()))
@@ -109,7 +114,8 @@ void UDreamCityInteractionSubsystem::RestoreAll()
 
 FBox UDreamCityInteractionSubsystem::BoxOf(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState* State)
 {
-	if (State && State->Where == EDreamCityPieceWhere::Hidden)
+	// Hidden, carried or put away: in the way nowhere -- one carried goes with whoever carries it, no part of the ground.
+	if (State && (State->Where == EDreamCityPieceWhere::Hidden || State->Where == EDreamCityPieceWhere::Held || State->Where == EDreamCityPieceWhere::Stowed))
 	{
 		return FBox(ForceInit);
 	}
