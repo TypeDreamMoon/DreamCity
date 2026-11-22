@@ -346,3 +346,5 @@ gives it back at once, a save and a load. What the doors, the points used and th
 - What stands on a piece carried off and does not react stays where it stood, in the air: a kit's pieces stacked on one
   another that may be carried should all react.
 - A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance: no item of the table, it does not move.
+- No point is a Smart Object: an adapter that makes those near the players ones, a plugin of its own, is measured before it is
+  made or not.

@@ -121,7 +121,8 @@ bicycles whose convex shapes fill too little of their boxes.
   on again as it is put back (`DreamCity::Collision::SetPieceCollision`, what the interaction calls through
   `DreamCity::Drawn::SetPieceCollision`). A panel in a box made of several cannot be: its wall stays. A piece the game hides
   that must go with its collision says `Collision = Apart` -- a shop's front a room opens -- its shapes then never made one
-  with another's, nor left out within one.
+  with another's, nor left out within one. A piece that moves -- knocked over, carried, broken -- keeps a body of its own
+  whatever its `Collision` says (`Kits.md`, `DCK2351`).
 - **Moved by hand.** A cell played in the editor whose merged pieces were moved by hand since it was baked has their
   collision where the bake left them until the edits are adopted and the city baked again (`DCF1002`).
 
@@ -226,7 +227,10 @@ step per lot.
 ## Grown around the player
 
 `UDreamCityRuntimeComponent` grows a baked city cell by cell. Add it to the city actor (its `City` is then the actor's)
-or to any actor with `City` set; in a game, a city actor with one draws no preview.
+or to any actor with `City` set; in a game, a city actor with one draws no preview. In a world being played each cell it
+grows is told drawn to the world's interaction once its pieces are placed (`DreamCity::Drawn::TellDrawn`), and gone as it
+is dropped: its pieces are used, knocked over and carried as a baked cell's are (`Interaction.md`). A far cell's proxy is
+none of that.
 The asset and streaming sources use world coordinates. Generated components keep those coordinates even when their
 owning actor or the runtime component is translated, rotated or scaled; moving the holder does not relocate the city.
 
@@ -457,7 +461,17 @@ and lifting once it is down to 0.4 (about 18:01 at dusk), so a dusk lingering be
 world with no night component stays day. A baked cell hands over its meshes as it is loaded or streamed
 in, and takes them back as it goes; a cell a city grown at run time drops is hidden for good. In PCG each piece says
 `DC/Shown`, 0 always, 1 by day, 2 by night, for a spawner to show as the time of day does
-(`DreamCity.Life.Night.ByNightWhatIsPackedAwayShowsAndByDayAsItWas`).
+(`DreamCity.Life.Night.ByNightWhatIsPackedAwayShowsAndByDayAsItWas`). The points someone uses of such a piece go off and
+on with it (`Interaction.md`, A city's).
+
+## The interaction
+
+The world's interaction, `UDreamCityInteractionSubsystem`, is made with every world and asks nothing of a game to work: the
+cells drawn tell it their pieces, the city's people use its points, what drives into a piece knocks it over. A game adds a
+`UDreamCityInteractionComponent` to a city actor where the city's points held and pieces changed are to be kept over a save;
+a `UDreamCityInteractorComponent` to a player, which binds no input and plays nothing -- the game's input calls it, and its
+animation plays what it says; and, with rules of its own, gives the interaction `SetPolicy` for who may use what,
+`SetDoorRule` a layer of the doors' locks, `SetHomeRule` who lives behind a home's door (`Interaction.md`).
 
 ## Not yet
 

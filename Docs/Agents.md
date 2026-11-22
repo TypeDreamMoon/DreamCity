@@ -35,7 +35,7 @@ the rule's answer is the one taken; where none does, the game's policy's, or the
 
 `FDreamCityPlaces` (`DreamCityPlaces.h`), made with the city's graphs (`GraphsOf`), is where people and vehicles go: each
 point of the asset (`Runtime.md`, What the asset keeps) as a place -- but those whose tags `DreamCity::Places::NotPlaces`
-lists, a rail along a kerb, a signal head and a lamp, a street's or one over a shop's front, which are no place to go to
+lists, a rail along a kerb, a signal head, a lamp -- a street's or one over a shop's front -- a screen and an advert, which are no place to go to
 (`DreamCity.Agents.Places.ALampOverAShopOrAStreetIsNoPlaceToGoTo`) --
 and every point someone uses of how its pieces are used (`UDreamCityData::Interaction`; Kits.md, How a piece is used) -- a
 bench's seats, a ledge's, a shelter's, a machine's -- tagged its kind and its own tags, at the point, its item and which of the
@@ -98,7 +98,8 @@ never taken away however far the players go (`FindCastMember`).
 `CaptureState` on the city's agents gives what a world's city agents keep over a save (`FDreamCityAgentsState`), for a game to
 keep in a save game of its own: the clock -- its time, how fast it runs, whether it stands or holds the hour -- the round, and,
 by each component's path in the world, what each keeps (`IDreamCityAgentsSaved`): a traffic its parked cars, taken or parked; a
-crowd where its cast are; trains how late each runs. And what moves, written as it is: a traffic's vehicles on the roads,
+crowd where its cast are; trains how late each runs; a city's interaction component the points held of its city and its
+pieces as they stand, a point component the points it holds (`Interaction.md`, Over a save). And what moves, written as it is: a traffic's vehicles on the roads,
 where each is going, the buses and trams and who rides them, the cars knocked loose where they lie; a crowd's people, the cast
 and the residents among them; the people on the trains' stairs, platforms and cars. `RestoreState` takes it back: the clock at
 once, each traffic, crowd and trains made again for it as it next ticks, and what moved going on from where it was -- where
@@ -139,7 +140,7 @@ traffic or crowd made later starts where it is, so its lights are where they wou
 | `SetPaused` | it stands, and the agents keep where they are; what is in the physics scene is the physics scene's |
 | `GetHourOfDay`, `SetHourOfDay` | the hour it is, running from where it is set at a day every `DayLength` |
 | `HoldHourOfDay`, `ReleaseHourOfDay` | the hour stands -- the agents run on, the day does not -- and runs on again |
-| `ResetRound`, `GetRound` | the clock back at 0 and the hour at the start, every traffic, crowd and trains of the world made afresh as they tick next -- vehicles taken, parked cars knocked away, people down, all as at the start |
+| `ResetRound`, `GetRound` | the clock back at 0 and the hour at the start, every traffic, crowd and trains of the world made afresh as they tick next -- vehicles taken, parked cars knocked away, people down, all as at the start; and the world's interaction every piece back as it was baked, every point let go (`Interaction.md`, Put back) |
 
 How it starts is the project's: **Project Settings → Plugins → Dream City Agents** (`UDreamCityAgentsSettings`): the hour
 a round begins at, how long a day lasts on the clock, whether the hour is held and at what, how fast the clock runs.
@@ -167,7 +168,10 @@ stands in the way where it should not -- the world's interaction, its pieces kno
 their changes (`GetBlockersRevision`): a traffic keeps short of one that lies across its lanes, a crowd's people keep round one
 on their walkways. Both take where it lies on the ground as `DreamCity::Agents::FootprintOf` says, however it is turned: the
 box's shadow straight down, along the axis that runs furthest across the ground -- a lamp knocked over lies along what was
-its height. A source gone, what it said goes with it.
+its height. A source gone, what it said goes with it. What a navigation is made again by, the world's interaction tells as
+well: `OnAreaChanged` the box a piece stood in and the box it stands in now, as it is moved, knocked over or broken;
+`OnDoorAccessChanged` the doors opened, shut or locked; and `ForEachObstacle` what of a city stands in the way within a box
+now (`Interaction.md`).
 
 ## What happens
 
@@ -186,6 +190,9 @@ more. `OnEvent` (Blueprint) and `OnAgentEvent` (code) hear every one as it happe
 | `DreamCity.Event.Round.Reset` | a new round |
 | `DreamCity.Event.Vehicle.Honk` | a vehicle near the players sounding its horn, as its behaviour says |
 | `DreamCity.Event.Person.Fled` | someone running from something, as their behaviour says: `Location` what from |
+
+The world's interaction tells its own among them -- a point used and lost, `DreamCity.Event.Spot.*`; a piece knocked,
+taken, moved or broken, `.Piece.*`; a door opened, shut or keeping someone out, `.Door.*` (`Interaction.md`).
 
 Matching a parent tag hears everything below it: `DreamCity.Event.Person.Hit` every hit, `DreamCity.Event` everything.
 The questions agents' behaviours are asked, `DreamCity.Decide.*`, are sent to the behaviour alone, and never told.
