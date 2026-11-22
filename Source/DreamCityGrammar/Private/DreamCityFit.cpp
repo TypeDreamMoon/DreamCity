@@ -577,10 +577,9 @@ namespace DreamCityFitPrivate
 
 namespace DreamCity::Fit
 {
-	using namespace DreamCityFitPrivate;
-
 	bool Parse(const FStringView Text, FDreamCityFitString& Out, FString& OutError, int32& OutErrorOffset)
 	{
+		using namespace DreamCityFitPrivate;
 		Out = FDreamCityFitString();
 		Out.Text = FString(Text);
 		FTempNode Root;
@@ -599,6 +598,7 @@ namespace DreamCity::Fit
 
 	double MinimumLength(const FDreamCityFitString& Pattern, const TArrayView<const FDreamCityFitSymbol> Symbols)
 	{
+		using namespace DreamCityFitPrivate;
 		if (Pattern.Nodes.IsEmpty())
 		{
 			return 0;
@@ -610,6 +610,7 @@ namespace DreamCity::Fit
 	FDreamCityFitResult Solve(const FDreamCityFitString& Pattern, const TArrayView<const FDreamCityFitSymbol> Symbols, const double Length,
 		const EDreamCityFitMode Mode, FDreamCityRandom& Random)
 	{
+		using namespace DreamCityFitPrivate;
 		FDreamCityFitResult Result;
 		if (!SymbolsAreValid(Pattern, Symbols) || !FMath::IsFinite(Length))
 		{
@@ -741,6 +742,7 @@ namespace DreamCity::Fit
 
 	FDreamCityTileResult Tile(const double Length, const double Piece)
 	{
+		using namespace DreamCityFitPrivate;
 		FDreamCityTileResult Result;
 		if (!(Length > Epsilon) || !(Piece > Epsilon))
 		{

@@ -426,8 +426,6 @@ namespace DreamCityPolygonPrivate
 
 namespace DreamCity::Polygon
 {
-	using namespace DreamCityPolygonPrivate;
-
 	double SignedArea(const TArrayView<const FVector2D> Points)
 	{
 		double Sum = 0;
@@ -474,6 +472,7 @@ namespace DreamCity::Polygon
 
 	bool IsConvex(const TArrayView<const FVector2D> Points, const double Tolerance)
 	{
+		using namespace DreamCityPolygonPrivate;
 		const int32 Count = Points.Num();
 		if (Count < 3)
 		{
@@ -501,6 +500,7 @@ namespace DreamCity::Polygon
 
 	bool IsSimple(const TArrayView<const FVector2D> Points)
 	{
+		using namespace DreamCityPolygonPrivate;
 		const int32 Count = Points.Num();
 		for (int32 First = 0; First < Count; ++First)
 		{
@@ -614,6 +614,7 @@ namespace DreamCity::Polygon
 
 	TArray<TArray<FVector2D>> InsideBox(const TArrayView<const FVector2D> Points, const FBox2D& Box)
 	{
+		using namespace DreamCityPolygonPrivate;
 		TArray<TArray<FVector2D>> Out;
 		if (Points.Num() < 3 || !Box.bIsValid)
 		{
@@ -641,6 +642,7 @@ namespace DreamCity::Polygon
 
 	void ClipHalfPlane(FDreamCityTrackedPolygon& Polygon, const FVector2D& Normal, const double Offset, const int32 CutTag)
 	{
+		using namespace DreamCityPolygonPrivate;
 		const int32 Count = Polygon.Num();
 		if (Count == 0)
 		{
@@ -690,6 +692,7 @@ namespace DreamCity::Polygon
 
 	bool Offset(const FDreamCityTrackedPolygon& In, const TArrayView<const double> Inward, FDreamCityTrackedPolygon& Out)
 	{
+		using namespace DreamCityPolygonPrivate;
 		const int32 Count = In.Num();
 		if (Count < 3 || Inward.Num() != Count)
 		{
@@ -864,6 +867,7 @@ namespace DreamCity::Polygon
 
 	void Clean(FDreamCityTrackedPolygon& Polygon, const double Tolerance)
 	{
+		using namespace DreamCityPolygonPrivate;
 		bool bChanged = true;
 		while (bChanged && Polygon.Num() >= 2)
 		{
