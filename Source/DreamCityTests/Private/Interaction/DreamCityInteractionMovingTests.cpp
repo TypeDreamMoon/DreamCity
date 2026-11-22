@@ -135,6 +135,39 @@ bool FDreamCityInteractKnockTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKnockedBackTest, "DreamCity.Interact.Moving.ABenchKnockedOverAndPutBackHasItsSeatsAgain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractKnockedBackTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Bench = Data ? FirstOf(*Data, TEXT("Bench")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a bench of the town's"), Bench != INDEX_NONE))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Bench];
+	const FDreamCitySpotRef Seat = Town.Interaction->RefOf(*Data, Bench, 0);
+	Town.Interaction->Knock(*Data, Piece, FVector(0.0, 1000.0, 0.0));
+	Town.Tick(8.0);
+	const FDreamCityPieceState* State = Town.Interaction->PieceStateOf(*Data, Piece);
+	if (!TestTrue(TEXT("fallen where it lies, its seats off"), State && (State->Off & DreamCity::Interaction::PieceOff::Knocked)
+		&& Town.Interaction->StateOf(Seat) == EDreamCitySpotState::Off))
+	{
+		return false;
+	}
+	// Put back -- as the city tidies it away unseen, or a game says -- its seats are there to sit on again; and a save that had
+	// it fallen puts them off again.
+	TArray<FDreamCityPieceStateSaved> Saved;
+	Town.Interaction->CapturePieces(*Data, Saved);
+	TestTrue(TEXT("put back"), Town.Interaction->RestorePiece(*Data, Piece));
+	TestEqual(TEXT("its seats free again"), Town.Interaction->StateOf(Seat), EDreamCitySpotState::Free);
+	Town.Interaction->RestorePieces(*Data, Saved);
+	TestEqual(TEXT("fallen again as the save had it, its seats off"), Town.Interaction->StateOf(Seat), EDreamCitySpotState::Off);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractFollowTest, "DreamCity.Interact.Moving.ABenchMovedUprightHasItsSeatsWhereItIs",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

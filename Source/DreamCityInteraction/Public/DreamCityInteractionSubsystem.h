@@ -527,6 +527,10 @@ private:
 	/** An item's own lights (its Links that are lights) put off at the city's night, or on again; whether it has any. */
 	bool SetLightsOff(const UDreamCityData& City, int32 Item, bool bOff);
 
+	/** A piece's points put off, or on again, as the city's own reasons its state gives (PieceOff, below a game's) change from
+	 *  Was to Is: what a piece put back, or taken back from a save, has its points as its state says by. */
+	void TellOff(const UDreamCityData& City, const FDreamCityId& Piece, uint32 Was, uint32 Is);
+
 	/** Those changed long enough ago, seen by nobody since and far from everyone, put back as their Restore says; and each's
 	 *  last seen kept. */
 	void TendRestore();

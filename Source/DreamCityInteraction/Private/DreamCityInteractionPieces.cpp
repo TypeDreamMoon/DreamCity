@@ -78,6 +78,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		UndrawMoved({ Key, Piece });
 		ApplyToOriginal(City, Piece, nullptr, &Was);
 		SetLightsOff(City, ItemOf(City, Piece), false);
+		TellOff(City, Piece, Was.Off, 0u);
 		if (bWasHidden)
 		{
 			DreamCity::Drawn::SetPieceCollision(City, Piece, true);
@@ -126,6 +127,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 	}
 	// A lamp moved, bent or hidden shines no more; a piece of a lot's merged collision is there to hit no more either.
 	SetLightsOff(City, ItemOf(City, Piece), Kept.HidesOriginal());
+	TellOff(City, Piece, bWas ? Was.Off : 0u, Kept.Off);
 	if (Kept.HidesOriginal() != bWasHidden)
 	{
 		DreamCity::Drawn::SetPieceCollision(City, Piece, !Kept.HidesOriginal());
@@ -153,6 +155,25 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 					FDreamCityPieceStates::Capacity);
 			}
 			RestorePiece(City, Oldest);
+		}
+	}
+}
+
+void UDreamCityInteractionSubsystem::TellOff(const UDreamCityData& City, const FDreamCityId& Piece, const uint32 Was, const uint32 Is)
+{
+	// The city's own reasons alone: a game says its own.
+	const uint32 Mine = DreamCity::Interaction::PieceOff::FirstOfGames - 1u;
+	const uint32 Changed = (Was ^ Is) & Mine;
+	const int32 Item = Changed ? ItemOf(City, Piece) : INDEX_NONE;
+	if (Item == INDEX_NONE)
+	{
+		return;
+	}
+	for (uint32 Bit = 1u; Bit & Mine; Bit <<= 1)
+	{
+		if (Changed & Bit)
+		{
+			SetPieceOff(City, Item, Bit, (Is & Bit) != 0u);
 		}
 	}
 }
