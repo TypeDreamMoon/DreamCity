@@ -133,7 +133,9 @@ A way is found through them by one of two filters, picked by `DreamCity::Navigat
   through a locked door as through one that opens.
 
 Asked with no filter at all, a locked door costs `UDreamCityNavAreaDoorLocked::LockedCost` a centimetre: it is gone through
-only where there is no other way. An AI controller lent one of a city's people takes its filter by the same rule (its
+only where there is no other way. The public's filter is not made the mesh's default: the engine's navigation data has no
+setting for the filter it searches by unasked -- its default is made as the game runs from each area's own costs -- and
+changing it from code would change every search of the world, a game's own included. An AI controller lent one of a city's people takes its filter by the same rule (its
 `DefaultNavigationFilterClass`, or a MoveTo's filter).
 
 ## What moves
