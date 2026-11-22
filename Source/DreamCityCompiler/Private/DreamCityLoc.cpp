@@ -202,6 +202,7 @@ namespace DreamCity::Loc
 	 *  else as the project's. */
 	static bool ListPlace(const FString& SourceFile, FString& OutSource, bool& bOutPlugin, FString& OutPath)
 	{
+		using namespace DreamCityLocPrivate;
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
 		const auto Place = [&](const FString& Given)
 		{
