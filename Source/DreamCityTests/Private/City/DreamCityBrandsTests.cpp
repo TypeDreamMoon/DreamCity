@@ -216,6 +216,62 @@ bool FDreamCityBrandsNeighboursTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBrandsCategoryTest, "DreamCity.Signs.Brands.AShopSellsWhatItsBrandSellsOrWhatItDrew",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBrandsCategoryTest::RunTest(const FString& Parameters)
+{
+	// Cafes of two brands and bookshops of one that is no chain, so standing once along a road: most bookshops have no brand.
+	TArray<FDreamCityBrand> Brands;
+	for (const TPair<const TCHAR*, const TCHAR*>& Each : { TPair<const TCHAR*, const TCHAR*>(TEXT("A"), TEXT("Cafe")), { TEXT("B"), TEXT("Cafe") }, { TEXT("Z"), TEXT("Books") } })
+	{
+		FDreamCityBrand& Brand = Brands.AddDefaulted_GetRef();
+		Brand.Name = Each.Key;
+		Brand.Word = Each.Key;
+		Brand.Category = Each.Value;
+		Brand.bChain = Brand.Category == TEXT("Cafe");
+	}
+	const TArray<TPair<FName, double>> Sells = { { TEXT("Cafe"), 1.0 }, { TEXT("Books"), 1.0 } };
+	const auto ShopsOf = [&Sells](const FDreamCityLot&) { return &Sells; };
+	TArray<FDreamCityLot> Lots = StreetLots(4, 10);
+	DreamCity::Brands::Assign(Lots, Brands, ShopsOf, nullptr);
+
+	// A shop of a brand sells what its brand sells; one of none sells what it drew -- the draw its brand would have been chosen
+	// by, so a branded shop's lot without its brand still sells the same.
+	int32 Branded = 0;
+	int32 Unbranded = 0;
+	int32 Wrong = 0;
+	for (const FDreamCityLot& Lot : Lots)
+	{
+		const FName Category = DreamCity::Brands::CategoryOf(Lot, Brands, ShopsOf);
+		if (const FDreamCityBrand* Brand = DreamCity::Brands::BrandOf(Lot, Brands))
+		{
+			++Branded;
+			Wrong += Category != Brand->Category ? 1 : 0;
+			FDreamCityLot Without = Lot;
+			Without.Values.Remove(DreamCity::LotValues::Brand);
+			Wrong += DreamCity::Brands::CategoryOf(Without, Brands, ShopsOf) != Brand->Category ? 1 : 0;
+		}
+		else
+		{
+			++Unbranded;
+			Wrong += Category != TEXT("Books") ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("shops of brands (%d) and of none (%d)"), Branded, Unbranded), Branded > 0 && Unbranded > 0);
+	TestEqual(TEXT("each sells what its brand sells or what it drew"), Wrong, 0);
+
+	// A lot of no shops sells nothing; a shop whose district says nothing draws from all the brands sell.
+	TArray<FDreamCityLot> Quiet = StreetLots(1, 2);
+	Quiet[1].Use = DreamCity::Windows::ShopUse;
+	DreamCity::Brands::Assign(Quiet, Brands, [](const FDreamCityLot&) { return nullptr; }, nullptr);
+	const auto Nothing = [](const FDreamCityLot&) -> const TArray<TPair<FName, double>>* { return nullptr; };
+	TestTrue(TEXT("no shops, nothing sold"), DreamCity::Brands::CategoryOf(Quiet[0], Brands, Nothing).IsNone());
+	const FName Drawn = DreamCity::Brands::CategoryOf(Quiet[1], Brands, Nothing);
+	TestTrue(*FString::Printf(TEXT("a shop of a quiet district sells what a brand sells (%s)"), *Drawn.ToString()), Drawn == TEXT("Cafe") || Drawn == TEXT("Books"));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBrandsChainTest, "DreamCity.Signs.Brands.AChainStandsNoMoreTimesThanItsLimit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

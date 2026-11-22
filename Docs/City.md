@@ -1369,6 +1369,11 @@ chain with no limit as often as it likes. A shop no brand is left for has none, 
 any sign is. A change to one shop changes no more than the shop after it, and only where it took the brand that one would
 have (`DreamCity.Signs.Brands.NeighboursAlongAStreetNeverShareABrand`, `DreamCity.Signs.Brands.AChainStandsNoMoreTimesThanItsLimit`).
 
+What a shop sells is its brand's category, or, where no brand was left for it, what it drew, the same draw
+(`DreamCity::Brands::CategoryOf`; `DreamCity.Signs.Brands.AShopSellsWhatItsBrandSellsOrWhatItDrew`): what its hours and its
+room (Rooms, below) go by. A shop is kept by its lot and which of the lot's shops it is (`FDreamCityShopId`, `DreamCityShop.h`)
+-- a lot has one, its 0th -- never by an index into a city's lists, which a bake again may number otherwise.
+
 A shop's lot says so to its grammar before its building grows: `lot.shops` 1, `lot.brand` its brand -- 1 for the table's
 first, 0 for none -- and `lot.sign_band`, how high over its ground its side of the street's signs stand, 3 to 4.5 m in
 10 cm steps, H(the side's identity), the same along the side, for its grammar to mark its signs on
