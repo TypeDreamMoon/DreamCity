@@ -10,6 +10,7 @@
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
 #include "DreamCityDoorLocks.h"
+#include "DreamCityOccupancy.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRiders.h"
 #include "DreamCitySpotUser.h"
@@ -23,6 +24,7 @@ class APawn;
 class FDreamCityRandom;
 class FDreamCityLaneGraph;
 class UDreamCityData;
+class UDreamCityInteractionSubsystem;
 class UDreamCityTrafficComponent;
 struct FDreamCityObstacle;
 enum class EDreamCityWalkPlace : uint8;
@@ -736,6 +738,12 @@ private:
 	/** Those at a point no longer theirs -- let go, put off it, it lost -- up and back to the walkway. After each step's trips
 	 *  and cast. */
 	void TendSeated();
+
+	/** Someone of the crowd whose point is lost from under them -- its piece knocked over, taken, packed away -- on their feet
+	 *  at once, not got up from it (FDreamCityCrowdSim::GetUp, bAtOnce): as the world's interaction tells it. */
+	void HearSpotLost(const FDreamCitySpotLost& Lost);
+	FDelegateHandle SpotLostHearing;
+	TWeakObjectPtr<UDreamCityInteractionSubsystem> SpotLostFrom;
 
 	/** Who is at which point, off the walkway, by Number: the point, and its kind. */
 	struct FSeat

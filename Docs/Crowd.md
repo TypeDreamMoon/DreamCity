@@ -234,7 +234,9 @@ Come to the point they hold, someone leaves the walkway where they stand for its
 half its room and a step out, the way it is come to from -- settles onto it in a second and is there as its kind is:
 sitting, leaning, lying, standing at a point to stand at or use. At it they are moved by none of the walkway's and are in
 nobody's way, and they are stood still -- for `StuckTime` taking them away unseen -- only from when they are there. The point
-no longer theirs, they get up and walk back to where they left the walkway; run off it from a car, or knocked off it, they
+no longer theirs, they get up and walk back to where they left the walkway; lost from under them -- its piece knocked over,
+carried off, packed away at night -- they are on their feet at once, as the world's interaction tells it (`OnSpotLost`), where
+they stepped onto it, drawn so near and far from that step, and walk back from there; run off it from a car, or knocked off it, they
 are at it no more. Over a save a crowd keeps that someone was at a point, not the point: what its people held is not kept
 (`Interaction.md`), so, a save taken back, those who were sat get up, walk back to the walkway and go on, and the point is
 anyone's again.

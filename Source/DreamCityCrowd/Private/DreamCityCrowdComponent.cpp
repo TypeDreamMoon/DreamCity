@@ -1389,6 +1389,12 @@ void UDreamCityCrowdComponent::OnUnregister()
 		Agents->OnAgentEvent.Remove(Hearing);
 	}
 	Hearing.Reset();
+	if (UDreamCityInteractionSubsystem* Interaction = SpotLostFrom.Get())
+	{
+		Interaction->OnSpotLost.Remove(SpotLostHearing);
+	}
+	SpotLostHearing.Reset();
+	SpotLostFrom.Reset();
 	Discard();
 	Super::OnUnregister();
 }
@@ -2697,12 +2703,48 @@ bool UDreamCityCrowdComponent::SitAt(const FDreamCityAgentHandle& Handle, const 
 	return true;
 }
 
+void UDreamCityCrowdComponent::HearSpotLost(const FDreamCitySpotLost& Lost)
+{
+	if (!Sim || Lost.Why != EDreamCitySpotLoss::Lost || Lost.User.Kind != EDreamCitySpotUserKind::Person || Lost.User.Object.Get() != this)
+	{
+		return;
+	}
+	const uint32 Number = uint32(Lost.User.Number);
+	const FSeat* At = Seated.Find(Number);
+	if (!At || At->Spot != Lost.Spot)
+	{
+		return;
+	}
+	FDreamCityAgentHandle Handle;
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+	Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		Handle = !Handle.IsValid() && Person.Number == Number ? Crowd.HandleOf(Slot) : Handle;
+	});
+	if (!Handle.IsValid())
+	{
+		return;
+	}
+	// What they held let go as the next step's trips find it so; up now.
+	Seated.Remove(Number);
+	Sim->GetUp(Handle, /*bAtOnce*/ true);
+}
+
 void UDreamCityCrowdComponent::TendSeated()
 {
 	// Everyone looked at, whoever is held or not: a save taken back has people at points and nothing of theirs held.
 	if (!Sim)
 	{
 		return;
+	}
+	// Told as a point is lost from under someone, to be on their feet at once.
+	if (!SpotLostHearing.IsValid())
+	{
+		if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
+		{
+			SpotLostHearing = Interaction->OnSpotLost.AddUObject(this, &UDreamCityCrowdComponent::HearSpotLost);
+			SpotLostFrom = Interaction;
+		}
 	}
 	TArray<FDreamCityAgentHandle> Rising;
 	TSet<uint32> Here;

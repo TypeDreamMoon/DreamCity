@@ -429,8 +429,13 @@ bool FDreamCityInteractCrowdSitTest::RunTest(const FString& Parameters)
 	FDreamCityFoundSpot Found;
 	TestTrue(TEXT("the point they sit at that seat's"), Interaction->Resolve(Seat, Found) && Found.Spot.Transform.GetLocation().Equals(Sat.AtSpot.Point.GetLocation(), 0.5));
 
-	// The bench knocked over: they get up, back to the walkway, the seat nobody's.
+	// The bench knocked over: on their feet at once, where they stepped onto it -- drawn standing from this frame, near and far
+	// -- then back to the walkway, the seat nobody's.
 	Interaction->SetPieceOff(*Data, Seat.Item, 1, true);
+	const FDreamCityPerson& Now = Crowd->GetSim()->GetPeople()[Sitting];
+	TestTrue(TEXT("on their feet at once"), Now.AtSpot.Stage == EDreamCityAtSpot::Leaving && FDreamCityCrowdSim::PoseOf(Now) == 0);
+	TestTrue(TEXT("where they stepped onto it"), Crowd->GetSim()->TransformOf(Sitting, 1.0).GetLocation().Equals(Now.AtSpot.Way, 1.0)
+		&& Crowd->GetSim()->TransformOf(Sitting, 0.0).GetLocation().Equals(Now.AtSpot.Way, 1.0));
 	Tick(40);
 	const FDreamCityPerson* After = Crowd->GetSim()->GetPeople().Find(Crowd->GetSim()->GetPeople().HandleOf(Sitting));
 	TestTrue(TEXT("up and off it"), After && After->Number == Sat.Number && (After->AtSpot.Stage == EDreamCityAtSpot::None || !After->AtSpot.Point.GetLocation().Equals(Sat.AtSpot.Point.GetLocation(), 1.0)));

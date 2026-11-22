@@ -1408,7 +1408,7 @@ bool FDreamCityCrowdSim::SitDown(const FDreamCityAgentHandle& Person, const FTra
 	return true;
 }
 
-bool FDreamCityCrowdSim::GetUp(const FDreamCityAgentHandle& Person)
+bool FDreamCityCrowdSim::GetUp(const FDreamCityAgentHandle& Person, const bool bAtOnce)
 {
 	Settle();
 	FDreamCityPerson* Found = People.Find(Person);
@@ -1417,6 +1417,16 @@ bool FDreamCityCrowdSim::GetUp(const FDreamCityAgentHandle& Person)
 		return false;
 	}
 	FDreamCityPersonAtSpot& At = Found->AtSpot;
+	if (bAtOnce && (At.Stage == EDreamCityAtSpot::Settling || At.Stage == EDreamCityAtSpot::There || At.Stage == EDreamCityAtSpot::Rising))
+	{
+		// Standing where they stepped onto it, drawn so from this step on, not got up from it.
+		At.Stage = EDreamCityAtSpot::Leaving;
+		At.Time = 0.0;
+		At.Was = AtSpotTransform(*Found);
+		Found->Previous = Found->Place;
+		Found->Standing = 0.0;
+		return true;
+	}
 	switch (At.Stage)
 	{
 	case EDreamCityAtSpot::Going:

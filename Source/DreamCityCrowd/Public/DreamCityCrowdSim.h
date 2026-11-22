@@ -326,8 +326,9 @@ public:
 	bool SitDown(const FDreamCityAgentHandle& Person, const FTransform& Point, const FVector& Way, uint8 Pose, bool bThere = false);
 
 	/** Gets someone up from the point they are at and back to where they left the walkway, walking on from there as they are
-	 *  told; at once, one only on their way to it. False for someone at none. */
-	bool GetUp(const FDreamCityAgentHandle& Person);
+	 *  told; at once, one only on their way to it. bAtOnce, what they were at gone from under them -- knocked over, taken,
+	 *  packed away: on their feet this step where they stepped onto it, walking back from there. False for someone at none. */
+	bool GetUp(const FDreamCityAgentHandle& Person, bool bAtOnce = false);
 
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
