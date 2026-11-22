@@ -392,8 +392,8 @@ namespace DreamCityNightLightTests
 	}
 }
 
-using namespace DreamCityNightLightTests;
-
+namespace DreamCityNightLightTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightLightShareTest, "DreamCity.Night.Light.AtNightTheShopsAndWindowsOutshineTheStreetLights",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -489,6 +489,7 @@ bool FDreamCityNightLightWholeTownTest::RunTest(const FString& Parameters)
 			FMath::Min(Night.ShopLightsWithin(), Town->NightLight.ShopLights));
 	}
 	return true;
+}
 }
 
 #endif

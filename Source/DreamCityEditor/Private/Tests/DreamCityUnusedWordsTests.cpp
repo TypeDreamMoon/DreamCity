@@ -98,8 +98,8 @@ city Small(Seed = 3)
 	}
 }
 
-using namespace DreamCityUnusedWordsTests;
-
+namespace DreamCityUnusedWordsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityUnusedWordsTest, "DreamCity.Editor.Words.ACityBakedAgainWithOtherWordsKeepsBesideItOnlyWhatItUses",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -154,6 +154,7 @@ bool FDreamCityUnusedWordsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("its atlas and its child taken away (%s)"), *FString::Join(Rest, TEXT(", "))), Rest == TArray<FString>({ City + TEXT("_Words"), White })
 		&& !Beside(City + TEXT("_Words")) && !Beside(White));
 	return true;
+}
 }
 
 #endif

@@ -299,8 +299,8 @@ namespace DreamCityVehicleImportTests
 	}
 }
 
-using namespace DreamCityVehicleImportTests;
-
+namespace DreamCityVehicleImportTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleToolPhysicsTest, "DreamCity.Editor.Vehicles.ATestCarsPhysicsAssetIsItsBodyAndItsPartsHeldAtTheirHinges",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -1070,6 +1070,7 @@ bool FDreamCityVehicleToolBadCarTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("nothing made of it, nor its mesh given a physics asset"), bNothing);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

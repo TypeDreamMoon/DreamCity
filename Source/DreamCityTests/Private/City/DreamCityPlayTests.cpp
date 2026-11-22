@@ -85,8 +85,8 @@ namespace DreamCityPlayTests
 	}
 }
 
-using namespace DreamCityPlayTests;
-
+namespace DreamCityPlayTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlayOpenTest, "DreamCity.Play.AnOpenRuleKeepsItsLotsFromGrowingButLeavesAHandsLot",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -280,6 +280,7 @@ bool FDreamCityPlaySaidTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("lower"), Right.City.Rules[2].Play == EDreamCityPlay::Lower && Right.City.Rules[2].Height == 120.0 && Right.City.Rules[2].Of.Num() == 2);
 	}
 	return true;
+}
 }
 
 #endif

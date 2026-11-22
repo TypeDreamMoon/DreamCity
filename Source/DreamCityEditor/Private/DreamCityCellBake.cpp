@@ -674,10 +674,9 @@ namespace DreamCityCellBakePrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityCellBakePrivate;
-
 	void BakeCells(UWorld& World, UDreamCityData& Data, const FDreamCityBakeOptions& Options, FDreamCityBakeResult& Result)
 	{
+		using namespace DreamCityCellBakePrivate;
 		const FString CityPath = Data.GetOutermost()->GetName();
 		// A city can be baked into several maps with different local mesh origins: each map writes its own meshes.
 		const FString MeshRoot = MeshRootOf(CityPath, *World.GetOutermost());
@@ -853,11 +852,13 @@ namespace DreamCityEditor
 {
 	void ShutdownCellBake()
 	{
+		using namespace DreamCityCellBakePrivate;
 		DreamCityCellBakePrivate::FPendingMeshPackages::Get().StopListening();
 	}
 
 	bool IsListeningForUndo()
 	{
+		using namespace DreamCityCellBakePrivate;
 		return DreamCityCellBakePrivate::FPendingMeshPackages::Get().IsListening();
 	}
 

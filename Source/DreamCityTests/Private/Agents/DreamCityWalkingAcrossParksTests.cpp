@@ -74,8 +74,8 @@ namespace DreamCityWalkingAcrossParksTests
 	}
 }
 
-using namespace DreamCityWalkingAcrossParksTests;
-
+namespace DreamCityWalkingAcrossParksTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWalkingAcrossParksGraphTest, "DreamCity.Agents.Graph.WaysAcrossAParkRunFromTheCornersOfItsSidewalksToItsMiddle",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -191,6 +191,7 @@ bool FDreamCityWalkingAcrossParksCrowdTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("people walking about go into the parks: %d times"), Often), Often > 10);
 	TestEqual(TEXT("told never to, they keep to the streets"), Count(0.0), 0);
 	return true;
+}
 }
 
 #endif

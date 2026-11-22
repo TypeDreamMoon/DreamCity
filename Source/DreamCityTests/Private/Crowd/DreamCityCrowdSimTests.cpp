@@ -119,8 +119,8 @@ namespace DreamCityCrowdSimTests
 	};
 }
 
-using namespace DreamCityCrowdSimTests;
-
+namespace DreamCityCrowdSimTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimWalkTest, "DreamCity.Crowd.Sim.PeopleWalkTheWalkwaysKeepToTheirSideAndNeverWalkIntoEachOther",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -501,6 +501,7 @@ bool FDreamCityCrowdSimLetOutTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("the line going over after it (%d of %d)"), WentOver, Line), WentOver >= Line / 2);
 	return true;
 }
+}
 
 namespace DreamCityCrowdSimTests
 {
@@ -560,6 +561,8 @@ namespace DreamCityCrowdSimTests
 	}
 }
 
+namespace DreamCityCrowdSimTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimComingOffTest, "DreamCity.Crowd.Sim.SomeoneComingOffACrossingGoesBeforeThoseWaitingToGoOnIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -1059,6 +1062,7 @@ bool FDreamCityCrowdSimExternalTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and walk on from there"), Found && Found->Place.Edge == Sidewalk && Found->Place.Distance > 2500.0 + 100.0);
 	return true;
 }
+}
 
 namespace DreamCityCrowdSimTests
 {
@@ -1095,6 +1099,8 @@ namespace DreamCityCrowdSimTests
 	};
 }
 
+namespace DreamCityCrowdSimTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimPolicyTest, "DreamCity.Crowd.Sim.APolicyChoosesWhichWayPeopleGoAndWhetherTheyCross",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -1346,6 +1352,7 @@ bool FDreamCityCrowdSimJaywalkGoalTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("round by a crossing, never straight over"), Jaywalks == 0 && Crossings > 0);
 	TestTrue(FString::Printf(TEXT("and later: %.1f s against %.1f s"), Round, Over), Round > Over + 10.0);
 	return true;
+}
 }
 
 #endif

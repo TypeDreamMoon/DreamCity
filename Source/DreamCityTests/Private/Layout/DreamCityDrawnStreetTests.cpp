@@ -92,8 +92,8 @@ city Drawn(Seed = 4)
 	}
 }
 
-using namespace DreamCityDrawnStreetTests;
-
+namespace DreamCityDrawnStreetTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDrawnFromFillsTest, "DreamCity.Layout.DrawnStreets.SmallRoadsDrawnFromTheFillsLeaveTheCityAsItWas",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -281,6 +281,7 @@ bool FDreamCityDrawnMovedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("one road holds its identity"), Holding, 1);
 	TestFalse(TEXT("and the fill keeps none of it"), Again.Filled.ContainsByPredicate([Straight](const FDreamCityKeptStreet& Each) { return Each.Id == Straight->Id; }));
 	return true;
+}
 }
 
 #endif

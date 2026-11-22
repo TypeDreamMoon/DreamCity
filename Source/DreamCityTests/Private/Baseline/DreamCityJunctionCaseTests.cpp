@@ -11,7 +11,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
+namespace DreamCityJunctionCaseTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FDreamCityJunctionCaseTest, "DreamCity.Baseline.Cases",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -61,6 +63,7 @@ bool FDreamCityJunctionCaseTest::RunTest(const FString& Parameters)
 
 	CheckAgainstGolden(*this, ToBaselineInput(*Case).Name, Result, 0.01);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -67,8 +67,8 @@ namespace DreamCityNightHourTests
 #endif
 }
 
-using namespace DreamCityNightHourTests;
-
+namespace DreamCityNightHourTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightHourTest, "DreamCity.Night.ItIsAsDarkAsTheSunStandsLowAtTheHour",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -377,5 +377,6 @@ bool FDreamCityNightMastersTest::RunTest(const FString& Parameters)
 }
 
 #endif
+}
 
 #endif

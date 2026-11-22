@@ -236,8 +236,8 @@ namespace DreamCityCastTests
 	}
 }
 
-using namespace DreamCityCastTests;
-
+namespace DreamCityCastTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityResidentsTest, "DreamCity.Crowd.Cast.SomeoneComeAlongAHomeIsOneOfItsResidents",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -443,6 +443,7 @@ bool FDreamCityNearBodiesTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("vehicles were bodies: %d at most"), First.Bodies), First.Bodies > 0);
 	TestEqual(TEXT("every second, the same as the run before"), Second.Digests, First.Digests);
 	return true;
+}
 }
 
 #endif

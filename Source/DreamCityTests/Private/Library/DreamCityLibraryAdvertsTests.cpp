@@ -215,8 +215,8 @@ city Posted(Seed = 31)
 	}
 }
 
-using namespace DreamCityLibraryAdvertsTests;
-
+namespace DreamCityLibraryAdvertsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryAdvertsTest, "DreamCity.Library.Adverts.TowersStreetsAndSheltersAdvertiseAsTheirCityLetsThem",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -299,6 +299,7 @@ bool FDreamCityLibraryAdvertsTest::RunTest(const FString& Parameters)
 		return Each.Code == DreamCity::DctCodes::AdvertsNotFound || Each.Code == DreamCity::DctCodes::AdvertOfNoBrand;
 	}));
 	return true;
+}
 }
 
 #endif

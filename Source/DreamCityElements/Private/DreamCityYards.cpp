@@ -496,8 +496,6 @@ namespace DreamCityYardsPrivate
 
 namespace DreamCity::Yards
 {
-	using namespace DreamCityYardsPrivate;
-
 	FName StartOf(const EDreamCityYardKind Kind)
 	{
 		switch (Kind)
@@ -539,6 +537,7 @@ namespace DreamCity::Yards
 	TArray<FDreamCityYard> Lay(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityYardLot> Lots, const TMap<FDreamCityId, FName>& Blocks,
 		TArray<FDreamCityIdentityRecord>* OutIdentities)
 	{
+		using namespace DreamCityYardsPrivate;
 		TArray<FDreamCityYard> Yards;
 		const int32 LotCount = FMath::Min(Lots.Num(), Layout.Lots.Num());
 
@@ -1354,6 +1353,7 @@ namespace DreamCity::Yards
 	TArray<FDreamCityDressedStreet> Dress(const FDreamCityLayout& Layout, const TFunctionRef<const FDreamCityGrammarIR*(FName Grammar)> GrammarOf,
 		const TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
 	{
+		using namespace DreamCityYardsPrivate;
 		static const FDreamCityKit NoKit;
 		TArray<FDreamCityDressedStreet> Out;
 		if (Layout.Yards.IsEmpty())

@@ -150,8 +150,8 @@ namespace DreamCityGoreTests
 	}
 }
 
-using namespace DreamCityGoreTests;
-
+namespace DreamCityGoreTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGoreShapeTest, "DreamCity.Streets.Gores.ARampPartsFromItsFreewayAtAGoreOutToItsNose",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -409,6 +409,7 @@ bool FDreamCityShortGoreDressTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("its cushion, with no posts before it"), Cushions, 1);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

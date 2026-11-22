@@ -35,10 +35,9 @@ namespace DreamCityReevaluationPrivate
 
 namespace DreamCity::Reevaluation
 {
-	using namespace DreamCityReevaluationPrivate;
-
 	TFunction<void(ADreamCityActor&)> SetHandler(TFunction<void(ADreamCityActor&)> InHandler)
 	{
+		using namespace DreamCityReevaluationPrivate;
 		TFunction<void(ADreamCityActor&)> Before = MoveTemp(Handler);
 		Handler = MoveTemp(InHandler);
 		return Before;
@@ -59,6 +58,7 @@ namespace DreamCity::Reevaluation
 
 	void MarkDirty(ADreamCityActor& City)
 	{
+		using namespace DreamCityReevaluationPrivate;
 		Dirty.AddUnique(&City);
 		Listen();
 	}
@@ -99,6 +99,7 @@ namespace DreamCity::Reevaluation
 
 	TFunction<void(ADreamCityActor&)> SetUnfollowedHandler(TFunction<void(ADreamCityActor&)> Told)
 	{
+		using namespace DreamCityReevaluationPrivate;
 		TFunction<void(ADreamCityActor&)> Previous = MoveTemp(UnfollowedHandler);
 		UnfollowedHandler = MoveTemp(Told);
 		return Previous;
@@ -114,11 +115,13 @@ namespace DreamCity::Reevaluation
 
 	int32 NumDirty()
 	{
+		using namespace DreamCityReevaluationPrivate;
 		return Dirty.Num();
 	}
 
 	int32 Flush()
 	{
+		using namespace DreamCityReevaluationPrivate;
 		const TArray<TWeakObjectPtr<ADreamCityActor>> Marked = MoveTemp(Dirty);
 		Dirty.Reset();
 		int32 Made = 0;

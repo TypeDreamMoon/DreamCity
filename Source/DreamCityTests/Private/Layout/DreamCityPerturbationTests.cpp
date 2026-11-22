@@ -261,8 +261,8 @@ namespace DreamCityPerturbationTests
 	}
 }
 
-using namespace DreamCityPerturbationTests;
-
+namespace DreamCityPerturbationTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPerturbedLayoutTest, "DreamCity.Layout.Perturbation.ANudgedInputKeepsTheTopologyAndEveryIdentity",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -345,6 +345,7 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("a tenth of a millimetre: few lots come or go (%.1f of %d on average)"), double(Total) / Ways, Built.Layout.Lots.Num()),
 		Total * 100 <= Built.Layout.Lots.Num() * 3 * Ways);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

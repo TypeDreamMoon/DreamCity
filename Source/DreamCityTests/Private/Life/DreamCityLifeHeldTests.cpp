@@ -137,8 +137,8 @@ city Held(Seed = 9)
 	}
 }
 
-using namespace DreamCityLifeHeldTests;
-
+namespace DreamCityLifeHeldTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHeldTest, "DreamCity.Life.Occupy.EachShopHoldsGroundBesideItsDoorAndNoTwoOverlap",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -270,6 +270,7 @@ bool FDreamCityHeldTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("2 m deep on the main street (%.1f cm)"), Deepest[0]), FMath::IsNearlyEqual(Deepest[0], 200.0, 2.0));
 	TestTrue(FString::Printf(TEXT("56 cm on the side street (%.1f cm)"), Deepest[1]), FMath::IsNearlyEqual(Deepest[1], 56.0, 2.0));
 	return true;
+}
 }
 
 #endif

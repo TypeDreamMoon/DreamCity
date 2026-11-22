@@ -51,8 +51,8 @@ city Shifted(Seed = 4)
 )DCT");
 }
 
-using namespace DreamCityLifeNightTests;
-
+namespace DreamCityLifeNightTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightTest, "DreamCity.Life.Night.ByNightWhatIsPackedAwayShowsAndByDayAsItWas",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -174,6 +174,7 @@ bool FDreamCityNightTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and its day sets out again"), Shown().Num() == Day.Num());
 	}
 	return true;
+}
 }
 
 #endif

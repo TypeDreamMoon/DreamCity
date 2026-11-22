@@ -268,10 +268,9 @@ namespace DreamCityPlotClaimsPrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityPlotClaimsPrivate;
-
 	FDreamCityId LotAt(const UDreamCityData& Data, const FVector2D& Point, const double Reach)
 	{
+		using namespace DreamCityPlotClaimsPrivate;
 		FDreamCityId Nearest;
 		double Best = Reach;
 		for (const FDreamCityLot& Lot : Data.Lots)
@@ -296,6 +295,7 @@ namespace DreamCityEditor
 
 	bool CanClaim(const ADreamCityActor& City, const FDreamCityId& Lot)
 	{
+		using namespace DreamCityPlotClaimsPrivate;
 		const int32 Index = City.City ? City.City->FindLot(Lot) : INDEX_NONE;
 		UWorld* World = City.GetWorld();
 		if (Index == INDEX_NONE || !World)
@@ -309,6 +309,7 @@ namespace DreamCityEditor
 
 	ADreamCityPlotActor* ClaimLot(ADreamCityActor& City, const FDreamCityId& Lot)
 	{
+		using namespace DreamCityPlotClaimsPrivate;
 		UWorld* World = City.GetWorld();
 		if (!World || !CanClaim(City, Lot))
 		{
@@ -350,6 +351,7 @@ namespace DreamCityEditor
 
 	ADreamCityPlotActor* ReshapeLot(ADreamCityActor& City, const FDreamCityId& Lot)
 	{
+		using namespace DreamCityPlotClaimsPrivate;
 		UWorld* World = City.GetWorld();
 		if (!World || !CanClaim(City, Lot))
 		{
@@ -493,6 +495,7 @@ namespace DreamCityEditor
 
 	bool Unclaim(ADreamCityPlotActor& Plot)
 	{
+		using namespace DreamCityPlotClaimsPrivate;
 		UWorld* World = Plot.GetWorld();
 		if (!World || !Plot.IsClaimed())
 		{
@@ -507,6 +510,7 @@ namespace DreamCityEditor
 
 	bool RegisterPlotClaims()
 	{
+		using namespace DreamCityPlotClaimsPrivate;
 		if (bRegistered)
 		{
 			return false;
@@ -527,6 +531,7 @@ namespace DreamCityEditor
 
 	void UnregisterPlotClaims()
 	{
+		using namespace DreamCityPlotClaimsPrivate;
 		if (!bRegistered)
 		{
 			return;

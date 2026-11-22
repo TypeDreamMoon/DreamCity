@@ -37,8 +37,8 @@ namespace DreamCityUnderpassTests
 )DCT");
 }
 
-using namespace DreamCityUnderpassTests;
-
+namespace DreamCityUnderpassTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityUnderpassTest, "DreamCity.Layout.Levels.AFillLaysNoStreetUnderARaisedRoadTooLowToPassUnder",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -78,6 +78,7 @@ bool FDreamCityUnderpassTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no street under it where it is low"), Low, 0);
 	TestTrue(FString::Printf(TEXT("streets under it where it is high (%d)"), High), High >= 2);
 	return true;
+}
 }
 
 #endif

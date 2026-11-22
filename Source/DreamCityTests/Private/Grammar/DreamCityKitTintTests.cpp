@@ -16,10 +16,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityKitTintTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	struct FTintProblem
 	{
 		const TCHAR* Source;
@@ -75,7 +75,9 @@ grammar Row
 	}
 }
 
-using namespace DreamCityKitTintTests;
+namespace DreamCityKitTintTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKitColoursWrittenTest, "DreamCity.Grammar.Tint.ColoursAreWrittenInTheKit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -349,6 +351,7 @@ bool FDreamCityTintCustomDataTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("five floats an instance once one has grime"), Component->NumCustomDataFloats, 5);
 	TestTrue(TEXT("its grime and rise in 3 and 4, and the tints the others had kept"), Component->PerInstanceSMCustomData == WithGrime);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -127,8 +127,8 @@ namespace DreamCityWordsTests
 	}
 }
 
-using namespace DreamCityWordsTests;
-
+namespace DreamCityWordsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsDrawTest, "DreamCity.Words.AnAtlasDrawsEachWordsDistanceFromItsOutlineWhereItsTrianglesDrawIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -704,6 +704,7 @@ bool FDreamCityWordsGoneTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("no atlas: its words triangles (%d quads, %d triangles)"), None.X, None.Y), None.X == 0 && None.Y == Loaded.X);
 	TestTrue(TEXT("its own expansion as it was"), !Data->GetExpansionSnapshot()->Words.IsEmpty());
 	return true;
+}
 }
 
 #endif

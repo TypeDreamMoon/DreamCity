@@ -181,12 +181,11 @@ namespace DreamCityGroundDressingPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCityGroundDressingPrivate;
-
 	FDreamCityDressedStreet DressGround(const FDreamCityLayout& Layout, const FDreamCityFittedGround& Fitted, const FDreamCityLot& Lot, FDreamCityDressingGround Ground,
 		const int32 Block, const bool bFollow, const EDreamCityDressingSource Source, const FDreamCityGrammarIR& Grammar, const FDreamCityKit& Kit,
 		const FDreamCityExpandOptions& Options)
 	{
+		using namespace DreamCityGroundDressingPrivate;
 		FDreamCityDressedStreet Dressed;
 		Dressed.Source = Source;
 		Dressed.Lot = Lot.Id;
@@ -294,6 +293,7 @@ namespace DreamCity
 	TArray<FDreamCityDressedStreet> DressOpenGround(const FDreamCityLayout& Layout, const FDreamCityDefinition& City, TFunctionRef<const FDreamCityGrammarIR*(FName Grammar)> GrammarOf,
 		TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options, int32* OutCount)
 	{
+		using namespace DreamCityGroundDressingPrivate;
 		static const FDreamCityKit NoKit;
 		TArray<FDreamCityDressedStreet> Out;
 		if (OutCount)

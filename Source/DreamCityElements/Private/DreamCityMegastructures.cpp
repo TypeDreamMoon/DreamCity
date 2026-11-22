@@ -35,10 +35,9 @@ namespace DreamCityMegastructuresPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCityMegastructuresPrivate;
-
 	bool MakeMegastructure(const FDreamCityMegastructureSpec& Spec, FDreamCityMegastructurePlan& OutPlan, FString& OutError)
 	{
+		using namespace DreamCityMegastructuresPrivate;
 		OutPlan = FDreamCityMegastructurePlan();
 		TArray<FVector2D> Ring = Spec.Footprint;
 		if (Ring.Num() < 3 || FMath::Abs(DreamCityGeometry::SignedArea(Ring)) < 1.0)

@@ -9,10 +9,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityLayoutSubdivideTests
 {
+	using namespace DreamCityTests;
+
 	TSet<FDreamCityId> FrontageLots(const FDreamCityLayout& Layout)
 	{
 		TSet<FDreamCityId> Ids;
@@ -52,7 +52,9 @@ namespace DreamCityLayoutSubdivideTests
 	}
 }
 
-using namespace DreamCityLayoutSubdivideTests;
+namespace DreamCityLayoutSubdivideTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySubdivideInnerTest, "DreamCity.Layout.Subdivide.InnerLandIsLotsACourtyardOrTheFrontageLotsOwn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -162,6 +164,7 @@ bool FDreamCitySubdivideFlagTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the same land in lots"), FMath::IsNearlyEqual(TotalArea(After), TotalArea(Before), TotalArea(Before) * 0.001));
 	DrawLayout(*this, TEXT("Subdivide_Flag"), After);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

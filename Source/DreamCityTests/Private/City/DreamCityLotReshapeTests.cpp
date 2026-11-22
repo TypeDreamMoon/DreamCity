@@ -68,8 +68,8 @@ namespace DreamCityLotReshapeTests
 	}
 }
 
-using namespace DreamCityLotReshapeTests;
-
+namespace DreamCityLotReshapeTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotReshapeTest, "DreamCity.City.Overrides.AReshapedLotIsGrownOnItsOutlineAndItsNeighbourGivesWay",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -159,6 +159,7 @@ bool FDreamCityLotReshapeTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("the two apart"), Overlap, 0);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

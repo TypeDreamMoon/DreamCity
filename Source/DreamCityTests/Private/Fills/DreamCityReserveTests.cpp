@@ -55,8 +55,8 @@ namespace DreamCityReserveTests
 	}
 }
 
-using namespace DreamCityReserveTests;
-
+namespace DreamCityReserveTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityReserveCountTest, "DreamCity.Reserve.OneOfAKindGoesToTheBestBlockATieToTheSmallerIdentity",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -160,6 +160,7 @@ bool FDreamCityReserveOvershootTest::RunTest(const FString& Parameters)
 	const TArray<FName> Least = ReserveBlocks(Large, { Share(TEXT("Plaza"), 0.08) }, 1337);
 	TestTrue(TEXT("each too big: the smallest"), Least[1] == FName(TEXT("Plaza")) && Least[0].IsNone() && Least[2].IsNone());
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

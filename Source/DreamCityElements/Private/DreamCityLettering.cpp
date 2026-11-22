@@ -1042,10 +1042,9 @@ namespace DreamCityLetteringPrivate
 
 namespace DreamCity::Lettering
 {
-	using namespace DreamCityLetteringPrivate;
-
 	FString DefaultFont()
 	{
+		using namespace DreamCityLetteringPrivate;
 		return DefaultFace();
 	}
 
@@ -1070,6 +1069,7 @@ namespace DreamCity::Lettering
 
 	bool CanRead(const FString& Face)
 	{
+		using namespace DreamCityLetteringPrivate;
 		FScopeLock Lock(&FontsLock);
 		return FontOf(Face) != nullptr;
 	}
@@ -1102,6 +1102,7 @@ namespace DreamCity::Lettering
 
 	FString UprightFormsRefused(const FString& Text, const FString& Face)
 	{
+		using namespace DreamCityLetteringPrivate;
 		FString Out;
 		FScopeLock Lock(&FontsLock);
 		FFont* Font = FontOf(Face);
@@ -1118,6 +1119,7 @@ namespace DreamCity::Lettering
 
 	FString MissingOf(const FString& Text, const FString& Face)
 	{
+		using namespace DreamCityLetteringPrivate;
 		FString Out;
 		FScopeLock Lock(&FontsLock);
 		const FFont* Font = FontOf(Face);
@@ -1134,6 +1136,7 @@ namespace DreamCity::Lettering
 
 	TArray<FDreamCityShapedLine> ShapeWithEngine(const TConstArrayView<TPair<FString, FString>> Lines)
 	{
+		using namespace DreamCityLetteringPrivate;
 		TArray<FDreamCityShapedLine> Out;
 #if WITH_EDITOR
 		if (!IsInGameThread() || Lines.IsEmpty())
@@ -1177,6 +1180,7 @@ namespace DreamCity::Lettering
 
 	bool Shape(const FString& Text, const FString& FontFile, const double Height, const double Width, TArray<FVector2D>& OutCorners, FString* OutMissing, const bool bCoarse)
 	{
+		using namespace DreamCityLetteringPrivate;
 		OutCorners.Reset();
 		return Layout(Text, FontFile, Height, Width, bCoarse ? EDetail::Coarse : EDetail::Fine, OutMissing, {}, [&OutCorners](const FGlyph& Glyph, const FPlace& Place)
 		{
@@ -1190,6 +1194,7 @@ namespace DreamCity::Lettering
 	bool ShapeSign(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<FVector2D>& OutCorners, FString* OutMissing,
 		const FDreamCityShapedLine* Shaped)
 	{
+		using namespace DreamCityLetteringPrivate;
 		OutCorners.Reset();
 		return LayoutSign(Text, FontFile, Width, Height, EDetail::Coarse, OutMissing, [&OutCorners](const FGlyph& Glyph, const FPlace& Place)
 		{
@@ -1203,6 +1208,7 @@ namespace DreamCity::Lettering
 	bool ShapeSignOutline(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<TArray<FVector2D>>& OutRings, FString* OutMissing,
 		const FDreamCityShapedLine* Shaped)
 	{
+		using namespace DreamCityLetteringPrivate;
 		OutRings.Reset();
 		return LayoutSign(Text, FontFile, Width, Height, EDetail::Outline, OutMissing, [&OutRings](const FGlyph& Glyph, const FPlace& Place)
 		{
@@ -1220,6 +1226,7 @@ namespace DreamCity::Lettering
 
 	bool Fills(const TConstArrayView<TArray<FVector2D>> Rings, const FVector2D& At)
 	{
+		using namespace DreamCityLetteringPrivate;
 		int32 Winding = 0;
 		for (const TArray<FVector2D>& Ring : Rings)
 		{
@@ -1240,11 +1247,13 @@ namespace DreamCity::Lettering
 
 	bool SignUpright(const FString& Text, const double Width, const double Height)
 	{
+		using namespace DreamCityLetteringPrivate;
 		return Width > 0.0 && Height >= Width * 1.5 && CodesOf(Text.TrimStartAndEnd()).Num() > 1;
 	}
 
 	int32 CharactersOf(const FString& Text)
 	{
+		using namespace DreamCityLetteringPrivate;
 		return CodesOf(Text).Num();
 	}
 
@@ -1262,6 +1271,7 @@ namespace DreamCity::Lettering
 
 	double AdvanceOf(const FString& Text, const FString& Face, const FDreamCityShapedLine* Shaped)
 	{
+		using namespace DreamCityLetteringPrivate;
 		const FString Line = Text.TrimStartAndEnd();
 		FScopeLock Lock(&FontsLock);
 		FFont* Font = FontOf(Face);
@@ -1284,6 +1294,7 @@ namespace DreamCity::Lettering
 
 	FString FaceFor(const FString& Text, const FString& FontFile)
 	{
+		using namespace DreamCityLetteringPrivate;
 		const FString Default = DefaultFont();
 		if (FontFile == Default || IsFileFace(FontFile))
 		{

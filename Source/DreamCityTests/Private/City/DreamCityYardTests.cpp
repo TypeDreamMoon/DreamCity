@@ -243,8 +243,8 @@ city Yarded(Seed = 5)
 	}
 }
 
-using namespace DreamCityYardTests;
-
+namespace DreamCityYardTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsPartitionTest, "DreamCity.Yards.Cut.ALotIsItsBuildingsGroundItsWaysAndItsYardsWithNothingLeftOver",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FDreamCityYardsPartitionTest::RunTest(const FString& Parameters)
@@ -745,6 +745,7 @@ bool FDreamCityYardsCompileTest::RunTest(const FString& Parameters)
 		TEXT("grammar Gardens(Kit = \"@dreamcity/kits/Box\", Yard = true, MinFrontage = 3m)\n{\n    FrontYard -> nil\n}\n"))).Contains(TEXT("DCG2006")));
 	return true;
 }
+}
 
 namespace DreamCityYardTests
 {
@@ -804,6 +805,8 @@ namespace DreamCityYardTests
 	}
 }
 
+namespace DreamCityYardTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsDressTest, "DreamCity.Yards.Dress.WhatAYardPlacesStandsOnItsLotsYardsAndNowhereElse",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FDreamCityYardsDressTest::RunTest(const FString& Parameters)
@@ -897,6 +900,7 @@ bool FDreamCityYardsBakeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("their lawns drawn with the streets' pieces"), Grass && Grass->Kind == EDreamCitySurfaceKind::StreetPiece && !Grass->Indices.IsEmpty());
 	return true;
 }
+}
 
 namespace DreamCityYardTests
 {
@@ -947,6 +951,8 @@ namespace DreamCityYardTests
 	}
 }
 
+namespace DreamCityYardTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsZoneTest, "DreamCity.Yards.Zones.AZoneSaysTheYardOfTheLotsAndTheBlockLandItCoversInTheDistrictsPlace",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FDreamCityYardsZoneTest::RunTest(const FString& Parameters)
@@ -1054,6 +1060,7 @@ bool FDreamCityYardsWrongZoneTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and the city is laid out as with none"), DreamCity::Project::BuildCity(City).Layout.Yards.Num(), Plain.Layout.Yards.Num());
 	return true;
 }
+}
 
 namespace DreamCityYardTests
 {
@@ -1084,6 +1091,8 @@ grammar Hall(Kit = "@dreamcity/kits/Box")
 	}
 }
 
+namespace DreamCityYardTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityYardsLandmarkTest, "DreamCity.Yards.Landmarks.ALandmarksYardsAreTheGroundOfItsFootprintItsBuildingLeaves",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FDreamCityYardsLandmarkTest::RunTest(const FString& Parameters)
@@ -1240,6 +1249,7 @@ bool FDreamCityYardsIslandTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("they are dressed"), Dressed >= Homes.Num() && Polygons >= Homes.Num());
 	TestEqual(TEXT("and the library's yards have nothing to say of them"), Said, 0);
 	return true;
+}
 }
 
 #endif

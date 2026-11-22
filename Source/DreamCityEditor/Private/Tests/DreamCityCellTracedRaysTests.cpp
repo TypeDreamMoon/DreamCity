@@ -123,8 +123,8 @@ namespace DreamCityCellTracedRaysTests
 	}
 }
 
-using namespace DreamCityCellTracedRaysTests;
-
+namespace DreamCityCellTracedRaysTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCellWordsTest, "DreamCity.Editor.Cells.WordsTakeNoPartInDistanceFieldsOrTracedRays",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -204,6 +204,7 @@ bool FDreamCityCellDecalsTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("section %d, %s, %s"), Section, *Name, Decals[Section] ? TEXT("casts no shadow") : TEXT("casts its shadow")), Info.bCastShadow, !Decals[Section]);
 	}
 	return !HasAnyErrors();
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -12,10 +12,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityLotTidyTests
 {
+	using namespace DreamCityTests;
+
 	using DreamCityLotTidy::FLot;
 	using DreamCityLotTidy::FRules;
 
@@ -65,7 +65,9 @@ namespace DreamCityLotTidyTests
 	const auto EveryEdgeIsStreet = [](const FVector2D&, const FVector2D&) { return true; };
 }
 
-using namespace DreamCityLotTidyTests;
+namespace DreamCityLotTidyTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotTidyStepTest, "DreamCity.Lots.Tidy.AStepBetweenTwoLotsIsFoldedAwayForBoth",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -377,6 +379,7 @@ bool FDreamCityLotTidyTipBetweenLotsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the east lot is as it was"), After[2], Before[2], 1.0);
 	TestEqual(TEXT("so the three still tile the land they tiled: none goes to open ground between them"), After[0] + After[1] + After[2], Before[0] + Before[1] + Before[2], 1.0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

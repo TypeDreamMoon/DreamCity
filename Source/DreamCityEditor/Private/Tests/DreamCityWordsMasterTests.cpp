@@ -51,8 +51,8 @@ namespace DreamCityWordsMasterTests
 	}
 }
 
-using namespace DreamCityWordsMasterTests;
-
+namespace DreamCityWordsMasterTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWordsMasterTest, "DreamCity.Editor.KitMeshes.TheLettersMasterMasksASignsQuadByItsWordsGlyphs",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -150,6 +150,7 @@ bool FDreamCityWordsMasterTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the ads' master reads its words at its fourth to sixth coordinates"), Calls(*Ads, Words, AdChannels) && AdChannels.Contains(3) && AdChannels.Contains(4)
 		&& AdChannels.Contains(5) && AtlasOf(*Ads) == None);
 	return true;
+}
 }
 
 #endif

@@ -91,8 +91,8 @@ city Kept(Seed = 4)
 	}
 }
 
-using namespace DreamCityKeptStreetTests;
-
+namespace DreamCityKeptStreetTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeptStreetsTest, "DreamCity.Layout.KeptStreets.KeptBlocksMeetTheirRoadsAsTheyMove",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -214,6 +214,7 @@ bool FDreamCityKeptToTheBitTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("nothing said"), Said.Num(), 0);
 	return true;
 }
+}
 
 namespace DreamCityKeptStreetTests
 {
@@ -297,6 +298,8 @@ city Exact(Seed = 7)
 	}
 }
 
+namespace DreamCityKeptStreetTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKeptEverywhereTest, "DreamCity.Layout.KeptStreets.KeptOrDrawnWhereNothingMovedTheCityIsTheSameToTheBit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -412,6 +415,7 @@ bool FDreamCityKeptFrozenTest::RunTest(const FString& Parameters)
 	DreamCity::Kept::Replan(Released.KeptStreets, Released.KeptAreas, FBox2D(FVector2D(-1e9), FVector2D(1e9)));
 	TestEqual(TEXT("let go: nothing told"), Told(Released).Num(), 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -81,8 +81,8 @@ namespace DreamCityJunctionMergeTests
 	}
 }
 
-using namespace DreamCityJunctionMergeTests;
-
+namespace DreamCityJunctionMergeTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMergeCascadeTest, "DreamCity.Junctions.Merging.NearBranchesBecomeOneCrossButNotAStar",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -384,6 +384,7 @@ bool FDreamCityMergeStraightOntoEachOtherTest::RunTest(const FString& Parameters
 	TestTrue(TEXT("the pair not merged is said: two of its roads would leave together (DCT5207)"),
 		Layout.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5207") && Diagnostic.Message.Contains(TEXT("leave almost together")); }));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

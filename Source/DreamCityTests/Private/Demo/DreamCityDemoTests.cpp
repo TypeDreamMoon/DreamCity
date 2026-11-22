@@ -45,8 +45,8 @@ namespace DreamCityDemoTests
 	}
 }
 
-using namespace DreamCityDemoTests;
-
+namespace DreamCityDemoTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDemoIslandTest, "DreamCity.Demo.AnIslandTownFromItsDefinitionToItsBuildings",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -214,6 +214,7 @@ bool FDreamCityDemoIslandTest::RunTest(const FString& Parameters)
 	Layers.Add(Ridges);
 	TestTrue(TEXT("drawn"), WriteSvg(DrawingPath(TEXT("Demo_Island")), Layers, 1800.0, 1500.0));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

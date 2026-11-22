@@ -190,8 +190,8 @@ namespace DreamCityLinesTests
 	}
 }
 
-using namespace DreamCityLinesTests;
-
+namespace DreamCityLinesTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLinesRoundTest, "DreamCity.Traffic.Lines.StopByStopAndRoundAgain",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -1283,6 +1283,7 @@ bool FDreamCityLinesRoundTheBlockTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the lanes' rectangle as the classes lay them: 155 m by 91.5 m"), Rectangle, 2.0 * (15500.0 + 9150.0), 10.0);
 	TestTrue(TEXT("the round that, less what its four corners round off"), Round <= Rectangle && Round >= Rectangle - 4.0 * (2.0 - UE_DOUBLE_HALF_PI) * 1500.0);
 	return true;
+}
 }
 
 #endif

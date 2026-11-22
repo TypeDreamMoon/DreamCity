@@ -47,8 +47,8 @@ namespace DreamCityGroupTests
 	}
 }
 
-using namespace DreamCityGroupTests;
-
+namespace DreamCityGroupTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGroupTest, "DreamCity.Grammar.Groups.ARuleReadsItsOwnGroupsSymbolsFirst",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -80,6 +80,7 @@ bool FDreamCityGroupTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a const in a group"), Fails(TEXT("grammar G\n{\n    Lot -> nil\n    L01 {\n        const W = 2m;\n        Pane -> nil\n    }\n}\n")));
 	TestFalse(TEXT("groups in groups"), Fails(TEXT("grammar G\n{\n    Lot -> A\n    A -> B\n    A {\n        B -> C\n        B {\n            C -> nil\n        }\n    }\n}\n")));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

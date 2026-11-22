@@ -336,8 +336,6 @@ void FDreamCityBuildingTarget::Append(const TConstArrayView<FDreamCitySurfaceMes
 
 namespace DreamCity
 {
-	using namespace DreamCityBuildingsPrivate;
-
 	FString FirstMaterialOf(const FString& Mesh)
 	{
 		const UStaticMesh* Loaded = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(Mesh), nullptr, LOAD_NoWarn | LOAD_Quiet);
@@ -353,6 +351,7 @@ namespace DreamCity
 	bool PlacePiece(const FDreamCityGrammarInstance& Instance, const FDreamCityKit* Kit, const FDreamCityInstanceOverride* Override, TFunctionRef<bool(const FString&)> MeshExists,
 		FString& OutMesh, FTransform& OutTransform, const FDreamCityGrammarDeform* Deform, FTransform* OutStraight)
 	{
+		using namespace DreamCityBuildingsPrivate;
 		if (Override && Override->bHidden)
 		{
 			return false;

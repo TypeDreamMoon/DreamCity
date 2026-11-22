@@ -140,16 +140,16 @@ namespace DreamCityIdentityToolsPrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityIdentityToolsPrivate;
-
 	void RegisterIdentityTools()
 	{
+		using namespace DreamCityIdentityToolsPrivate;
 		Issued = UDreamCitySourceRegistry::OnIssued.AddStatic(&OnIssued);
 		MenusStarted = UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateStatic(&ExtendContextMenu));
 	}
 
 	void UnregisterIdentityTools()
 	{
+		using namespace DreamCityIdentityToolsPrivate;
 		UDreamCitySourceRegistry::OnIssued.Remove(Issued);
 		FTSTicker::GetCoreTicker().RemoveTicker(Telling);
 		Copies.Reset();

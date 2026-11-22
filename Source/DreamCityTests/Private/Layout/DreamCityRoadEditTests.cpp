@@ -301,8 +301,8 @@ city Edited(Seed = 4)
 	}
 }
 
-using namespace DreamCityRoadEditTests;
-
+namespace DreamCityRoadEditTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadEditJunctionTest, "DreamCity.Layout.RoadEdits.AJunctionMovedStandsWhereItWasPutAndEveryIdentityStays",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -975,6 +975,7 @@ bool FDreamCityRoadEditNeighboursTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("both: the patches lay the streets they laid"), Patched(Both) == Patched(Plain));
 	TestTrue(TEXT("both: nothing said of either edit"), Quiet(*this, Both));
 	return true;
+}
 }
 
 #endif

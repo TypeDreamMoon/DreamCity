@@ -77,8 +77,9 @@ profile Rails(Kit = "@dreamcity/kits/Garage")
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityConnectionTests;
+namespace DreamCityConnectionTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityConnectionTest, "DreamCity.Streets.Connections.WaysOutMeetTheStreetsTheyFace",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -511,6 +512,7 @@ bool FDreamCityConnectionCornerTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("on its own street line"), FromLine(FVector2D(Middle.StreetLine), StreetLineOf(Middle)) < 1.0);
 	TestTrue(TEXT("a metre off"), FMath::IsNearlyEqual(FVector2D::Distance(FVector2D(Middle.From), FVector2D(Middle.StreetLine)), 100.0, 1.0));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -158,8 +158,6 @@ void UDreamCityRoadsText::PostEditUndo()
 
 namespace DreamCityEditor::Roads
 {
-	using namespace DreamCityRoadsEditingPrivate;
-
 	bool Read(const FString& Text, const UDreamCityData& Data, FIndex& Out)
 	{
 		Out = FIndex();
@@ -190,6 +188,7 @@ namespace DreamCityEditor::Roads
 
 	bool Read(const ADreamCityActor& City, FIndex& Out)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		Out = FIndex();
 		if (!City.City)
 		{
@@ -299,6 +298,7 @@ namespace DreamCityEditor::Roads
 	/** A new edit of a road as kept: where its middle stands, the way it runs, the fill that laid it. */
 	bool StartEdit(const FIndex& Index, const FDreamCityId& Road, FDreamCityRoadEdit& Out)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		const int32* Kept = Index.Laid.Find(Road);
 		if (!Kept || !Index.Data.IsValid() || !Index.Data->FilledStreets.IsValidIndex(*Kept))
 		{
@@ -314,6 +314,7 @@ namespace DreamCityEditor::Roads
 
 	bool BentRoad(const FIndex& Index, const FDreamCityId& Road, const int32 Bend, const FVector2D& To, FDreamCityRoadEdit& Out, FString& OutWhy)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		const int32* Kept = Index.Laid.Find(Road);
 		if (!Kept || !Index.Data.IsValid() || !Index.Data->FilledStreets.IsValidIndex(*Kept))
 		{
@@ -395,6 +396,7 @@ namespace DreamCityEditor::Roads
 
 	TArray<FVector2D> BendPoints(const FIndex& Index, const FDreamCityRoadEdit& Edit)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		TArray<FVector2D> Out;
 		const int32* Kept = Index.Laid.Find(Edit.Road);
 		if (!Kept || !Index.Data.IsValid() || !Index.Data->FilledStreets.IsValidIndex(*Kept))
@@ -414,6 +416,7 @@ namespace DreamCityEditor::Roads
 
 	FDreamCityDctEdit MovedLineJunction(const FIndex& Index, const int32 Node, const FVector2D& To)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		FDreamCityDctEdit Edit;
 		Edit.Text = Index.Text;
 		const FDreamCityNetwork& Network = Index.Data->Network;
@@ -487,12 +490,14 @@ namespace DreamCityEditor::Roads
 
 	FString NoteOf(const FIndex& Index, const FDreamCityJunctionEdit& Edit)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		// \u8DEF\u53E3\uFF0C\u539F\u5728: "a junction, where it stood: ...".
 		return FString::Printf(TEXT("\u8DEF\u53E3\uFF0C\u539F\u5728 %s"), *Metres(Edit.Near));
 	}
 
 	FString NoteOf(const FIndex& Index, const FDreamCityRoadEdit& Edit)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		const int32* Kept = Index.Laid.Find(Edit.Road);
 		const FDreamCityKeptStreet* Street = Kept && Index.Data.IsValid() && Index.Data->FilledStreets.IsValidIndex(*Kept) ? &Index.Data->FilledStreets[*Kept] : nullptr;
 		// "<class> \u7C7B\u7684\u8DEF\uFF08<fill>\uFF09\uFF0C\u4ECE <from> \u5230 <to>": a road of its class (its fill), from ... to ...;
@@ -543,6 +548,7 @@ namespace DreamCityEditor::Roads
 
 	bool IsStale(const ADreamCityActor& City, FString* OutWhy)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		if (!City.City)
 		{
 			return false;
@@ -624,6 +630,7 @@ namespace DreamCityEditor::Roads
 
 	bool Write(ADreamCityActor& City, const FString& Read, const FString& NewText, const FText& What, FString& OutWhy, bool* bOutStale)
 	{
+		using namespace DreamCityRoadsEditingPrivate;
 		if (bOutStale)
 		{
 			*bOutStale = false;

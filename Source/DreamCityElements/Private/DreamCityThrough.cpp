@@ -69,8 +69,6 @@ namespace DreamCityThroughPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCityThroughPrivate;
-
 	TArray<FDreamCityThroughWay> ThroughWays(const FDreamCityNetwork& Network, const TMap<FName, double>& Clearances, const FDreamCityTransit& Transit)
 	{
 		TArray<FDreamCityThroughWay> Ways;
@@ -104,6 +102,7 @@ namespace DreamCity
 
 	void BuildThrough(TArray<FDreamCityLot>& Lots, const TConstArrayView<FDreamCityThroughWay> Ways, TArray<FDreamCityIdentityRecord>& Identities, const bool bRecord)
 	{
+		using namespace DreamCityThroughPrivate;
 		const auto IndexOf = [&Lots](const FDreamCityId& Id)
 		{
 			const int32 Index = Algo::LowerBound(Lots, Id, [](const FDreamCityLot& Lot, const FDreamCityId& Value) { return Lot.Id < Value; });

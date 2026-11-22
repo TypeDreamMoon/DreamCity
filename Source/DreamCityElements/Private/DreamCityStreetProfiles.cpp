@@ -224,10 +224,9 @@ bool FDreamCityDressingGround::Holds(const FVector2D& Point) const
 
 namespace DreamCity
 {
-	using namespace DreamCityStreetProfilesPrivate;
-
 	bool StreetPiece(const FDreamCityLayout& Layout, const int32 SubEdge, const FDreamCityRoadClass& Class, const bool bReverse, FDreamCityStreetPiece& OutPiece)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		const FDreamCityNetwork& Network = Layout.Network;
 		if (!Network.SubEdges.IsValidIndex(SubEdge) || !Layout.Streets.Roads.IsValidIndex(SubEdge))
 		{
@@ -356,6 +355,7 @@ namespace DreamCity
 
 	FDreamCityGrammarOutput DressStreet(const FDreamCityStreetPiece& Piece, const FDreamCityGrammarIR& Profile, const FDreamCityKit& Kit, const FDreamCityExpandOptions& Options)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		FDreamCityGrammarOutput Output = Grammar::ExpandProfile(Piece.Section, Profile, Kit, Options);
 		BendOnto(Piece, Output);
 		return Output;
@@ -364,6 +364,7 @@ namespace DreamCity
 	TArray<FDreamCityDressedStreet> DressStreets(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes,
 		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		static const FDreamCityKit NoKit;
 
 		// What dresses each road, found here, so the roads can be dressed on any thread.
@@ -411,6 +412,7 @@ namespace DreamCity
 	TArray<FDreamCityDressedStreet> DressSkybridges(const FDreamCityLayout& Layout, TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf,
 		TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		static const FDreamCityKit NoKit;
 		TArray<FDreamCityDressedStreet> Dressed;
 		for (int32 Index = 0; Index < Layout.Skybridges.Num(); ++Index)
@@ -463,6 +465,7 @@ namespace DreamCity
 
 	bool StopPiece(const FDreamCityLayout& Layout, const int32 LineIndex, const int32 StopIndex, const bool bKeepRight, FDreamCityStreetPiece& OutPiece)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		const FDreamCityNetwork& Network = Layout.Network;
 		const FDreamCityTraffic& Traffic = Layout.Traffic;
 		if (!Traffic.Lines.IsValidIndex(LineIndex) || !Traffic.Lines[LineIndex].Stops.IsValidIndex(StopIndex))
@@ -586,6 +589,7 @@ namespace DreamCity
 	TArray<FDreamCityDressedStreet> DressStops(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityLineDefinition> Routes, const bool bKeepRight,
 		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		static const FDreamCityKit NoKit;
 		TArray<FDreamCityDressedStreet> Dressed;
 		for (int32 LineIndex = 0; LineIndex < Layout.Traffic.Lines.Num(); ++LineIndex)
@@ -628,6 +632,7 @@ namespace DreamCity
 
 	FDreamCityJunctionRules JunctionRulesOf(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		const FDreamCityNetwork& Network = Layout.Network;
 		TArray<FDreamCityLaneRule> Lanes;
 		Lanes.SetNum(Layout.Traffic.Lanes.Num());
@@ -647,6 +652,7 @@ namespace DreamCity
 
 	TArray<FDreamCityCornerPiece> CornerPieces(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes, const FDreamCityJunctionRules& Rules)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		const TMap<int32, TArray<int32>>& Signalled = Rules.Signalled;
 		const FDreamCityNetwork& Network = Layout.Network;
 		const FDreamCityStreets& Streets = Layout.Streets;
@@ -849,6 +855,7 @@ namespace DreamCity
 	TArray<FDreamCityDressedStreet> DressCorners(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes,
 		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		static const FDreamCityKit NoKit;
 		const FDreamCityNetwork& Network = Layout.Network;
 
@@ -926,6 +933,7 @@ namespace DreamCity
 
 	TArray<FDreamCityGorePiece> GorePieces(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		const FDreamCityNetwork& Network = Layout.Network;
 		const auto RankOf = [&Network, &Classes](const int32 SubEdge)
 		{
@@ -980,6 +988,7 @@ namespace DreamCity
 	TArray<FDreamCityDressedStreet> DressGores(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityRoadClass> Classes,
 		TFunctionRef<const FDreamCityGrammarIR*(FName Profile)> ProfileOf, TFunctionRef<const FDreamCityKit*(const FString& Kit)> KitOf, const FDreamCityExpandOptions& Options)
 	{
+		using namespace DreamCityStreetProfilesPrivate;
 		static const FDreamCityKit NoKit;
 		const FDreamCityNetwork& Network = Layout.Network;
 

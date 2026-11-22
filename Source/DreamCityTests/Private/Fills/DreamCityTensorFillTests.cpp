@@ -117,8 +117,8 @@ namespace DreamCityTensorFillTests
 	}
 }
 
-using namespace DreamCityTensorFillTests;
-
+namespace DreamCityTensorFillTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTensorCurvedTest, "DreamCity.Fills.Tensor.StreetsRunAlongAndAcrossCurvedRoadsAndStayInTheBlock",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -334,6 +334,7 @@ bool FDreamCityTensorRoundTest::RunTest(const FString& Parameters)
 	Wavy.Add(FVector2D(-4000, 22000));
 	DrawTensor(*this, TEXT("Fill_TensorWavy"), Wavy, {}, FillTensor(TensorFrame(Wavy, (Wavy[1] - Wavy[0]).GetSafeNormal()), Settings));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

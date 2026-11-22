@@ -98,15 +98,15 @@ namespace DreamCityVehicleLookPrivate
 
 namespace DreamCity::Traffic
 {
-	using namespace DreamCityVehicleLookPrivate;
-
 	int32 LampBandOf(const int32 Red)
 	{
+		using namespace DreamCityVehicleLookPrivate;
 		return FMath::Clamp(Red / 32, 0, 7);
 	}
 
 	FLinearColor LampGlow(const int32 Red, const uint32 Flags, const double Seconds, const FLampIntensities& Intensities, const FLinearColor& ExtraColour, const bool bSideways)
 	{
+		using namespace DreamCityVehicleLookPrivate;
 		const FLamp& Lamp = Lamps[LampBandOf(Red)];
 		const bool bBlinkOn = !Lamp.bBlinks || FMath::Frac(Seconds / BlinkSeconds) < 0.5;
 		const float Brightness = (Flags & Lamp.Full) != 0u && bBlinkOn ? Intensities.*Lamp.FullIntensity
@@ -117,6 +117,7 @@ namespace DreamCity::Traffic
 
 	FLinearColor LampLens(const int32 Red, const FLinearColor& Clear, const FLinearColor& ExtraColour, const bool bSideways)
 	{
+		using namespace DreamCityVehicleLookPrivate;
 		const FLamp& Lamp = Lamps[LampBandOf(Red)];
 		if (Lamp.bSideMarker && bSideways)
 		{
@@ -137,6 +138,7 @@ namespace DreamCity::Traffic
 
 	FString LampGlowCode()
 	{
+		using namespace DreamCityVehicleLookPrivate;
 		// As LampGlow, row by row of the same table: the flags a whole number, its bits as LampGlow reads them.
 		FString Code = FString(BandCode) + TEXT("uint Bits = uint(max(Flags, 0.0) + 0.5);\nfloat3 Glow = 0;\n");
 		for (int32 Band = 1; Band < 8; ++Band)
@@ -153,6 +155,7 @@ namespace DreamCity::Traffic
 
 	FString LampLensCode()
 	{
+		using namespace DreamCityVehicleLookPrivate;
 		FString Code = FString(BandCode) + FString::Printf(TEXT("float3 Lens = %s;\n"), *Float3(DarkLens));
 		for (int32 Band = 1; Band < 8; ++Band)
 		{
@@ -167,6 +170,7 @@ namespace DreamCity::Traffic
 
 	TArray<TPair<FName, float>> LampIntensityInputs(const FLampIntensities& Of)
 	{
+		using namespace DreamCityVehicleLookPrivate;
 		TArray<TPair<FName, float>> Inputs;
 		for (const TPair<const TCHAR*, float FLampIntensities::*>& Each : IntensityInputs)
 		{

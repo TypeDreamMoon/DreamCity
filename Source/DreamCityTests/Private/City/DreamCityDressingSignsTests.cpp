@@ -147,8 +147,8 @@ city Signed(Seed = 11)
 	}
 }
 
-using namespace DreamCityDressingSignsTests;
-
+namespace DreamCityDressingSignsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDressingSignsTest, "DreamCity.Signs.Dressing.AStreetsAndAYardsSignsAreWrittenAsTheirLotsOrTheirDistrictsAndAreNoPlace",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -312,6 +312,7 @@ bool FDreamCityDressingSignsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("every other's, which look level, stand level (%d of %d)"), StandingLevel, Upright), Upright > 2 && StandingLevel == Upright);
 	TestEqual(FString::Printf(TEXT("and their words lie on them (at worst %.3f cm off; %s)"), Worst, *First), Lying, Leaning);
 	return true;
+}
 }
 
 #endif

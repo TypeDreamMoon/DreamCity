@@ -39,8 +39,8 @@ namespace DreamCityCrossingTests
 	}
 }
 
-using namespace DreamCityCrossingTests;
-
+namespace DreamCityCrossingTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityZebraTest, "DreamCity.Streets.Crossing.ACrossingIsBarsAboveItsCarriagewayOnAHill",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -105,6 +105,7 @@ bool FDreamCityZebraTest::RunTest(const FString& Parameters)
 	TestEqual(FString::Printf(TEXT("and above it everywhere (least %.2f cm)"), Lowest), Under, 0);
 	TestTrue(FString::Printf(TEXT("by the paint's lift (least %.2f cm)"), Lowest), FMath::IsNearlyEqual(Lowest, DreamCity::RoadPaint::Lift, 0.1));
 	return true;
+}
 }
 
 #endif

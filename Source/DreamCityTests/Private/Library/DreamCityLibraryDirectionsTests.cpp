@@ -30,8 +30,8 @@ city LibraryWays(Seed = 1)
 )DCT");
 }
 
-using namespace DreamCityLibraryDirectionsTests;
-
+namespace DreamCityLibraryDirectionsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryDirectionsTest, "DreamCity.Library.ADirectionSignsWaysAreDrawnOnItsPlate",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -107,6 +107,7 @@ bool FDreamCityLibraryDirectionsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("the ways drawn on the plate at %s: %d corners on its face, %d off it"), *Plate.Middle.ToString(), On, Off), On > 0 && Off == 0);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

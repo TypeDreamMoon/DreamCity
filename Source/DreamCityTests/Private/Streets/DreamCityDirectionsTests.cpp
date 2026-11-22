@@ -73,8 +73,8 @@ city Ways(Seed = 1)
 	}
 }
 
-using namespace DreamCityDirectionsTests;
-
+namespace DreamCityDirectionsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDirectionsWaysTest, "DreamCity.Streets.Directions.ASignShowsWhichWayLeadsWhere",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -160,6 +160,7 @@ bool FDreamCityDirectionsWaysTest::RunTest(const FString& Parameters)
 	const DreamCityTests::FFileTable Plain = WaysFiles(TEXT(""));
 	TestTrue(TEXT("none unless the class says"), LetteringOf(DreamCity::Project::CompileCity(TEXT("Cities/Ways.dct"), DreamCityTests::SmallSources(Plain))).IsEmpty());
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -95,8 +95,8 @@ namespace DreamCityDensityTests
 	}
 }
 
-using namespace DreamCityDensityTests;
-
+namespace DreamCityDensityTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDensityRulesTest, "DreamCity.Agents.Density.RulesMakeEachWayBusierOrQuieterByWhatItRunsAlongAndTheHour",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -202,6 +202,7 @@ bool FDreamCityDensityNightTest::RunTest(const FString& Parameters)
 	});
 	TestEqual(TEXT("a type a rule weighs nothing never comes"), FirstType, 0);
 	return true;
+}
 }
 
 #endif

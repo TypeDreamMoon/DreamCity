@@ -83,8 +83,8 @@ namespace DreamCityRoadPaintTests
 	}
 }
 
-using namespace DreamCityRoadPaintTests;
-
+namespace DreamCityRoadPaintTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadPaintDrapeTest, "DreamCity.Streets.Paint.PaintIsLaidOnTheTrianglesUnderIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -251,6 +251,7 @@ bool FDreamCityRoadPaintSquaresTest::RunTest(const FString& Parameters)
 	DreamCity::RoadPaint::Lay(MovedAlone);
 	TestEqual(TEXT("as laid with no cache"), DreamCity::SurfacesFingerprint(Moved), DreamCity::SurfacesFingerprint(MovedAlone));
 	return true;
+}
 }
 
 #endif

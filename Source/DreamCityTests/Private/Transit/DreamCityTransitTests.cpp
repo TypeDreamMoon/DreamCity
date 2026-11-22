@@ -94,8 +94,8 @@ namespace DreamCityTransitTests
 	}
 }
 
-using namespace DreamCityTransitTests;
-
+namespace DreamCityTransitTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTransitDefinitionTest, "DreamCity.Transit.ALinesClassesAndStationsCompileToTheDefinition",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -342,6 +342,7 @@ bool FDreamCityTransitMovedTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the others where they were"), StationNamed(After.Layout.Transit, TEXT("West"))->Along == StationNamed(Before.Layout.Transit, TEXT("West"))->Along);
 	TestTrue(TEXT("a station the city no longer has is said"), Says(After.Diagnostics, TEXT("DCT6004")));
 	return true;
+}
 }
 
 #endif

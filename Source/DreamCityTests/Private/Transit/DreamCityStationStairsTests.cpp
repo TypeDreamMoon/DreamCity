@@ -51,8 +51,8 @@ namespace DreamCityStationStairsTests
 	}
 }
 
-using namespace DreamCityStationStairsTests;
-
+namespace DreamCityStationStairsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStationStairsTest, "DreamCity.Transit.Stairs.ARaisedStationsStairsComeDownToAStreet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -374,6 +374,7 @@ bool FDreamCityUndergroundEntrancesTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("the way in on side %d is its platform"), Side), Access != INDEX_NONE && Places.GetPlaces()[Access].bOnPlatform);
 	}
 	return true;
+}
 }
 
 #endif

@@ -50,8 +50,8 @@ namespace DreamCityTurnArrowTests
 	}
 }
 
-using namespace DreamCityTurnArrowTests;
-
+namespace DreamCityTurnArrowTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTurnArrowLanesTest, "DreamCity.Streets.Arrows.EachLaneComingInSaysWhichWaysItGoesOn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -230,6 +230,7 @@ bool FDreamCityTurnArrowShortTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("arrows on the long pieces"), Arrows.Num() >= 4);
 	TestEqual(TEXT("none with its tail or tip on a crossing"), OnCrossing, 0);
 	return true;
+}
 }
 
 #endif

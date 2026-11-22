@@ -121,8 +121,8 @@ city Wired(Seed = 8)
 	}
 }
 
-using namespace DreamCityWireTests;
-
+namespace DreamCityWireTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWiresHangTest, "DreamCity.Streets.Wires.WiresRunFromPoleToPoleAndRoundEachCorner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -212,6 +212,7 @@ bool FDreamCityWiresBakeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("hung high"), High, Cables->Positions.Num());
 	TestFalse(TEXT("no place kept where a wire hangs"), Data->Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Wire); }));
 	return true;
+}
 }
 
 #endif

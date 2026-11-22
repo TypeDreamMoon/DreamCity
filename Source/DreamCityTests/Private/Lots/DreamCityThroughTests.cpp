@@ -106,8 +106,8 @@ city Through(Seed = 9)
 	}
 }
 
-using namespace DreamCityThroughTests;
-
+namespace DreamCityThroughTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityThroughPiecesTest, "DreamCity.Lots.Through.TheBuildingsAWayPassesThroughStandBesideItUnderItAndOverIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -487,6 +487,7 @@ bool FDreamCityThroughWrongTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("refused: %s"), Wrong), DreamCity::Dct::Compile(FString(Spanned).Replace(Asked, Wrong)).HasErrors());
 	}
 	return true;
+}
 }
 
 #endif

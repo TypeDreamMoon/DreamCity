@@ -118,8 +118,8 @@ namespace DreamCityTrafficTests
 	}
 }
 
-using namespace DreamCityTrafficTests;
-
+namespace DreamCityTrafficTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficLanesTest, "DreamCity.Streets.Traffic.ALaneLiesWhereTheMarkingsDivideItsRoad",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -532,6 +532,7 @@ bool FDreamCityTrafficBakedTest::RunTest(const FString& Parameters)
 		&& Data->Traffic.Movements.Num() == Built.Layout.Traffic.Movements.Num() && Data->Traffic.Walkways.Num() == Built.Layout.Traffic.Walkways.Num()
 		&& Data->Traffic.Lanes.Num() > 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

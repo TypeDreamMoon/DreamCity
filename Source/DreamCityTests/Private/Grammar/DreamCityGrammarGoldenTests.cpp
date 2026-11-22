@@ -87,8 +87,8 @@ namespace DreamCityGrammarGoldenTests
 	}
 }
 
-using namespace DreamCityGrammarGoldenTests;
-
+namespace DreamCityGrammarGoldenTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKyotoGoldenTest, "DreamCity.Grammar.Golden.KyotoOnHandMadeLotsMatchesItsGoldens",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -201,6 +201,7 @@ bool FDreamCityOperatorsGoldenTest::RunTest(const FString& Parameters)
 	}
 
 	return CheckAll(*this, TEXT("Operators.dcg"), TEXT("Operators"), Kit, OperatorsLots());
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

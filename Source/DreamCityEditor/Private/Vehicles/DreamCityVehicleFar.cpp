@@ -183,10 +183,9 @@ namespace DreamCityVehicleFarPrivate
 
 namespace DreamCity::Vehicles
 {
-	using namespace DreamCityVehicleFarPrivate;
-
 	UStaticMesh* MakeFar(const USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FDreamCityDiagnostic>& Diagnostics)
 	{
+		using namespace DreamCityVehicleFarPrivate;
 		const TArray<FSkeletalMaterial>& Materials = Mesh.GetMaterials();
 		FMeshDescription Description = Describe(Mesh);
 		const int32 Lamps = Materials.IndexOfByPredicate([](const FSkeletalMaterial& Material) { return Material.MaterialSlotName == TEXT("Lamps"); });

@@ -13,10 +13,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityScatterTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	/** Leaves and stones strewn over the lot, as densely as lot.density says, leaves lot.leaves to a stone. */
 	const TCHAR* const Strewn = TEXT(R"DCG(
 grammar Strewn
@@ -129,7 +129,9 @@ grammar Settled
 	}
 }
 
-using namespace DreamCityScatterTests;
+namespace DreamCityScatterTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityScatterSpacingTest, "DreamCity.Grammar.Scatter.EachPlaceIsSpacingFromTheRestAndMarginInsideItsScope",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -446,6 +448,7 @@ bool FDreamCityScatterUnstrewnTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("not by a spacing that would try millions of places"), HasDiagnostic(Output.Diagnostics, DreamCity::GrammarCodes::TooManyRepeats));
 	TestEqual(TEXT("and nothing strewn"), Output.Instances.Num(), 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

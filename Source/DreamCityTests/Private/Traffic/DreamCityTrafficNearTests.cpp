@@ -81,8 +81,8 @@ namespace DreamCityTrafficNearTests
 	}
 }
 
-using namespace DreamCityTrafficNearTests;
-
+namespace DreamCityTrafficNearTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficNearTiersTest, "DreamCity.Traffic.Near.NearThePlayersVehiclesAreActorsAndNearerStillBodies",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -284,6 +284,7 @@ bool FDreamCityTrafficNearStepTest::RunTest(const FString& Parameters)
 	// A Chaos vehicle's physics made again as the physics thread drives it is the engine's vehicle code reading what is gone.
 	TestEqual(FString::Printf(TEXT("none of them while the physics step may be running (the last in %s)"), *UEnum::GetValueAsString(Group)), InStep, 0);
 	return true;
+}
 }
 
 #endif

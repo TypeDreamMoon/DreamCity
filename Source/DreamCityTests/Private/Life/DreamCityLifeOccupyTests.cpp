@@ -66,8 +66,8 @@ profile Cafes
 	}
 }
 
-using namespace DreamCityLifeOccupyTests;
-
+namespace DreamCityLifeOccupyTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOccupyTest, "DreamCity.Life.Occupy.AScopeHoldsItsOwnGroundAndAShopEitherSideOfItsDoor",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -158,6 +158,7 @@ bool FDreamCityOccupyTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("a face holds no ground"), Out.Territories.IsEmpty() && DreamCityTests::Grammar::HasDiagnostic(Out.Diagnostics, DreamCity::GrammarCodes::OccupyNotLevel));
 	}
 	return true;
+}
 }
 
 #endif

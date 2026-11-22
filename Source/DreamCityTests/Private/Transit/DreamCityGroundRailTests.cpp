@@ -91,8 +91,8 @@ city Rise(Seed = 32)
 	}
 }
 
-using namespace DreamCityGroundRailTests;
-
+namespace DreamCityGroundRailTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGroundRailTest, "DreamCity.Transit.Ground.ALineOnTheGroundCrossesItsRoadsAtLevelCrossings",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -487,6 +487,7 @@ bool FDreamCityPortalTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("no ground over its cutting"), Covers(FVector2D(-6000.0, 4000.0)));
 	TestTrue(TEXT("ground over its tunnel"), Covers(FVector2D(-6000.0, -2000.0)));
 	return true;
+}
 }
 
 #endif

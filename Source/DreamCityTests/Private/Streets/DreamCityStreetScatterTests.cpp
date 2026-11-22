@@ -12,10 +12,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityStreetScatterTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	/** Leaves all over the right sidewalk, and on the carriageway only within a metre of a kerb. */
 	const TCHAR* const Strewn = TEXT(R"DCG(
 profile Strewn(Kit = "@test/kits/Strewn")
@@ -76,7 +76,9 @@ profile Strewn(Kit = "@test/kits/Strewn")
 	}
 }
 
-using namespace DreamCityStreetScatterTests;
+namespace DreamCityStreetScatterTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetScatterBentTest, "DreamCity.Streets.Scatter.WhatAProfileStrewsIsBentOntoItsRoadAndStandsOnItsSidewalk",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -196,6 +198,7 @@ bool FDreamCityStreetScatterPiecesTest::RunTest(const FString& Parameters)
 		Half.Instances.Num() > 100 && Half.Instances.Num() == Along.Num());
 	TestEqual(TEXT("each leaf of it where the whole road has one"), Astray, 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

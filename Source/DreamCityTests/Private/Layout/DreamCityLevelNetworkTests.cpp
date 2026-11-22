@@ -86,8 +86,9 @@ namespace DreamCityLevelNetworkTests
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityLevelNetworkTests;
+namespace DreamCityLevelNetworkTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLevelsOverTest, "DreamCity.Layout.Levels.ARoadOverAnotherAlongOrAcrossMeetsNothingOfIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -337,6 +338,7 @@ bool FDreamCityLevelsJoinNearerTest::RunTest(const FString& Parameters)
 		MakeRoad3D(TEXT("R"), { FVector(-120, 0, -1), FVector(-60, -30, 4), FVector(0, -60, 7) }, 8.0, 0.0, 2) });
 	TestNull(TEXT("a raised road ending on a sunken one at its height joins nothing"), NodeNear(Across.Network, FVector2D(-120, 0), -1));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

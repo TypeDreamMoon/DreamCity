@@ -58,10 +58,9 @@ namespace DreamCityLocPrivate
 
 namespace DreamCity::Loc
 {
-	using namespace DreamCityLocPrivate;
-
 	TArray<FEntry> EntriesOf(const TConstArrayView<const FDreamCityGrammarIR*> Tables)
 	{
+		using namespace DreamCityLocPrivate;
 		TArray<FEntry> Out;
 		for (const FDreamCityGrammarIR* Table : Tables)
 		{
@@ -113,6 +112,7 @@ namespace DreamCity::Loc
 
 	FString ListOf(const FString& Source, const bool bPlugin, const TConstArrayView<FEntry> Entries)
 	{
+		using namespace DreamCityLocPrivate;
 		FString Out = TEXT("{\n  \"version\": 1,\n  \"provider\": \"DreamCity\",\n");
 		Out += FString::Printf(TEXT("  \"source\": \"%s\",\n"), *Escaped(Source));
 		if (bPlugin)
@@ -141,6 +141,7 @@ namespace DreamCity::Loc
 
 	bool WriteList(const FString& SourceFile, const TConstArrayView<const FDreamCityGrammarIR*> Tables, bool* bOutWritten)
 	{
+		using namespace DreamCityLocPrivate;
 		if (bOutWritten)
 		{
 			*bOutWritten = false;

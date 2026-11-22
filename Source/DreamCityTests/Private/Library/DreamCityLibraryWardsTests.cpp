@@ -208,8 +208,8 @@ namespace DreamCityLibraryWardsTests
 	};
 }
 
-using namespace DreamCityLibraryWardsTests;
-
+namespace DreamCityLibraryWardsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryWardsTest, "DreamCity.Library.Wards.AWardLetGoIsStrewnAndGrimyAndAKeptOneLiesClean",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -484,6 +484,7 @@ bool FDreamCityLibraryWardsFrontsTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("the audit finds nothing of the wards hidden"), Audit.Hidden.Num(), 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

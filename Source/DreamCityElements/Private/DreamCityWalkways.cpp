@@ -18,10 +18,9 @@ namespace DreamCityWalkwaysPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCityWalkwaysPrivate;
-
 	bool MakeWalkways(const TConstArrayView<FVector> Street, const FDreamCityWalkwaySpec& Spec, TArray<FDreamCityWalkwayLine>& OutLines, FString& OutError)
 	{
+		using namespace DreamCityWalkwaysPrivate;
 		OutLines.Reset();
 		if (Spec.WalkwayWidth + Spec.StairWidth + WalkwayStairFromKerb > Spec.Sidewalk + 1.0)
 		{

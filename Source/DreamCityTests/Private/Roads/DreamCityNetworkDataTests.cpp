@@ -85,8 +85,8 @@ namespace DreamCityNetworkDataTests
 	}
 }
 
-using namespace DreamCityNetworkDataTests;
-
+namespace DreamCityNetworkDataTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNetworkDataRoundTripTest, "DreamCity.Roads.Cluster.ANetworkLeavesForPCGExAndComesBackFieldForField",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -195,6 +195,7 @@ bool FDreamCityNetworkDataCellsTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -545,10 +545,9 @@ namespace DreamCityBinarySchemaPrivate
 
 namespace DreamCity::BinarySchema
 {
-	using namespace DreamCityBinarySchemaPrivate;
-
 	void Write(const UScriptStruct& Struct, const void* Value, TArray<uint8>& OutBytes, TArray<FString>& OutNames, TArray<FString>& OutSchema)
 	{
+		using namespace DreamCityBinarySchemaPrivate;
 		OutBytes.Reset();
 		FWriter Writer(OutBytes);
 		Struct.SerializeBin(Writer, const_cast<void*>(Value));
@@ -558,6 +557,7 @@ namespace DreamCity::BinarySchema
 
 	TArray<FString> SchemaOf(const UScriptStruct& Struct)
 	{
+		using namespace DreamCityBinarySchemaPrivate;
 		TArray<uint8> Bytes;
 		FWriter Writer(Bytes);
 		return Describe(Struct, Writer);
@@ -565,6 +565,7 @@ namespace DreamCity::BinarySchema
 
 	bool Read(const UScriptStruct& Struct, void* Value, const TArray<uint8>& Bytes, const TArray<FString>& Names, const TArray<FString>& Schema)
 	{
+		using namespace DreamCityBinarySchemaPrivate;
 		TArray<FName> NameTable;
 		NameTable.Reserve(Names.Num());
 		for (const FString& Name : Names)

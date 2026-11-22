@@ -33,8 +33,8 @@ namespace DreamCityLeaningFaceTests
 	}
 }
 
-using namespace DreamCityLeaningFaceTests;
-
+namespace DreamCityLeaningFaceTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeaningFaceTest, "DreamCity.Grammar.Signs.ASignsOrAnAdsFaceThatLeansKeepsItsLeanAndItsWordsLieOnIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -123,6 +123,7 @@ bool FDreamCityLeaningFaceTest::RunTest(const FString& Parameters)
 	DreamCity::Lettering::Stand(Quad, FVector(5.0, 6.0, 7.0), FVector(0.3, 0.9, 0.0), 0.5, Level1, Unused, false);
 	TestTrue(TEXT("a level face as ever"), Level0 == Level1);
 	return true;
+}
 }
 
 #endif

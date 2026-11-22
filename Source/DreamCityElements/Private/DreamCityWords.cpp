@@ -311,10 +311,9 @@ namespace DreamCityWordsPrivate
 
 namespace DreamCity::Words
 {
-	using namespace DreamCityWordsPrivate;
-
 	const FDreamCityShapedLine* FindShaped(const TConstArrayView<FDreamCityShapedLine> Shaped, const FString& Text, const FString& Font)
 	{
+		using namespace DreamCityWordsPrivate;
 		if (Shaped.IsEmpty())
 		{
 			return nullptr;
@@ -364,6 +363,7 @@ namespace DreamCity::Words
 
 	TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, const TConstArrayView<FDreamCityWordMaterial> Wanted)
 	{
+		using namespace DreamCityWordsPrivate;
 		TArray<FDreamCityWordMaterial> Out;
 		if (City.IsEmpty())
 		{
@@ -402,6 +402,7 @@ namespace DreamCity::Words
 
 	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, const float Bold)
 	{
+		using namespace DreamCityWordsPrivate;
 		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material, Bold](const FDreamCityWordMaterial& Each) { return Each.Material == Material && Each.Bolden == Bold; });
 		return Found ? Found->Words : Material;
 	}
@@ -503,6 +504,7 @@ namespace DreamCity::Words
 
 	FAtlas Lay(const TConstArrayView<FWord> Words, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
+		using namespace DreamCityWordsPrivate;
 		// Each word once, along a line first, each sorted; those whose face cannot be read left out.
 		TArray<FWord> Order;
 		TMap<FWord, TPair<FVector2f, float>> Extents;
@@ -601,6 +603,7 @@ namespace DreamCity::Words
 
 	void Draw(FAtlas& Atlas)
 	{
+		using namespace DreamCityWordsPrivate;
 		Atlas.Texels.Reset();
 		Atlas.Texels.SetNumZeroed(Atlas.Width * Atlas.Height);
 		// Each word's outline again, then each cell drawn apart from the others, into its own texels: the same whatever runs them.
@@ -626,6 +629,7 @@ namespace DreamCity::Words
 
 	FAtlas MakeAtlas(const TConstArrayView<FWord> Words, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
+		using namespace DreamCityWordsPrivate;
 		FAtlas Out = Lay(Words, Shaped);
 		Draw(Out);
 		return Out;
@@ -633,6 +637,7 @@ namespace DreamCity::Words
 
 	double ScaleOf(const FDreamCityWordCell& Cell, const TConstArrayView<FVector2D> Glyphs)
 	{
+		using namespace DreamCityWordsPrivate;
 		FBox2D Bounds(ForceInit);
 		for (const FVector2D& Corner : Glyphs)
 		{
@@ -656,6 +661,7 @@ namespace DreamCity::Words
 
 	uint64 Fingerprint(const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped)
 	{
+		using namespace DreamCityWordsPrivate;
 		uint64 Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Drawer), sizeof(Drawer), static_cast<uint64>(Long * 31 + Short * 7 + Spread * 3 + Fine));
 		// The default face too, which writes what a word's own face lacks.
 		TSet<FString> Faces;

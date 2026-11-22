@@ -173,11 +173,10 @@ TArray<FVector> FDreamCityTraffic::PathOf(const FDreamCityMovement& Movement, co
 
 namespace DreamCity
 {
-	using namespace DreamCityTrafficPrivate;
-
 	FDreamCityTrafficResult BuildTraffic(const FDreamCityNetwork& Network, const FDreamCityStreets& Streets, const bool bKeepRight, const TConstArrayView<FName> Controlled,
 		const TConstArrayView<FDreamCityDeck> Decks, const TConstArrayView<FDreamCityLift> Lifts)
 	{
+		using namespace DreamCityTrafficPrivate;
 		FDreamCityTrafficResult Result;
 		FDreamCityTraffic& Out = Result.Traffic;
 		const int32 NumEdges = Network.SubEdges.Num();
@@ -1191,6 +1190,7 @@ namespace DreamCity
 	TMap<int32, EDreamCityControl> ResolveJunctionControls(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityJunctionControl> Controls,
 		TArray<FDreamCityDiagnostic>& OutDiagnostics)
 	{
+		using namespace DreamCityTrafficPrivate;
 		TMap<int32, EDreamCityControl> Out;
 		for (const FDreamCityJunctionControl& Control : Controls)
 		{

@@ -699,10 +699,9 @@ namespace DreamCityPanelPrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityPanelPrivate;
-
 	void RegisterPanel()
 	{
+		using namespace DreamCityPanelPrivate;
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(PanelTabName, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
 		{
 			return SNew(SDockTab).TabRole(ETabRole::NomadTab)[SNew(SDreamCityPanel)];
@@ -714,6 +713,7 @@ namespace DreamCityEditor
 
 	void UnregisterPanel()
 	{
+		using namespace DreamCityPanelPrivate;
 		if (FSlateApplication::IsInitialized())
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(PanelTabName);
@@ -722,6 +722,7 @@ namespace DreamCityEditor
 
 	void OpenPanel()
 	{
+		using namespace DreamCityPanelPrivate;
 		FGlobalTabmanager::Get()->TryInvokeTab(PanelTabName);
 	}
 }

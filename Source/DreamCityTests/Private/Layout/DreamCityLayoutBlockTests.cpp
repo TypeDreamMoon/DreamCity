@@ -12,10 +12,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityLayoutBlockTests
 {
+	using namespace DreamCityTests;
+
 	struct FBlocks
 	{
 		FDreamCityNetworkResult Network;
@@ -48,7 +48,9 @@ namespace DreamCityLayoutBlockTests
 	}
 }
 
-using namespace DreamCityLayoutBlockTests;
+namespace DreamCityLayoutBlockTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutTownBlocksTest, "DreamCity.Layout.Blocks.TheTownHasSixBlocksNamedByTheirFourStreets",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -197,6 +199,7 @@ bool FDreamCityLayoutTiedBlocksTest::RunTest(const FString& Parameters)
 	const FDreamCityIdentityRecord* Record = Result.Blocks.Identities.FindByPredicate([&ByX](const FDreamCityIdentityRecord& Candidate) { return Candidate.Id == ByX[0]->Id; });
 	TestTrue(TEXT("and each lens is recorded as position-anchored"), Record && Record->bPositionAnchored);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

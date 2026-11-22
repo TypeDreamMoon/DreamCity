@@ -126,8 +126,8 @@ namespace DreamCityWallTests
 	}
 }
 
-using namespace DreamCityWallTests;
-
+namespace DreamCityWallTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWallGatesTest, "DreamCity.City.Walls.RoadsLeaveTheTownOnlyThroughItsGates",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -579,4 +579,6 @@ bool FDreamCityWallGateJunctionTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

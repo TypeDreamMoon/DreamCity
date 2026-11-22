@@ -9,10 +9,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityDeformCurveTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	/** How far a point is from the line through a point along a direction, in plan. */
 	double FromLine(const FVector& Point, const FVector& On, const FVector& Direction)
 	{
@@ -34,7 +34,9 @@ namespace DreamCityDeformCurveTests
 	}
 }
 
-using namespace DreamCityDeformCurveTests;
+namespace DreamCityDeformCurveTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeformCurveTest, "DreamCity.Grammar.Deform.ACurveMapsSpaceContinuouslyAndKeepsTheOffsetAcrossIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -229,6 +231,7 @@ bool FDreamCityDeformFrameTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("its normal is square to the triangle bent"), FMath::Abs(FVector::DotProduct(Face, Offset[0].Normal)) > 1.0 - 1e-9);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

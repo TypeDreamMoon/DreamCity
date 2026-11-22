@@ -25,8 +25,8 @@ namespace DreamCityNoiseTests
 	}
 }
 
-using namespace DreamCityNoiseTests;
-
+namespace DreamCityNoiseTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNoiseRangeTest, "DreamCity.Core.Noise.SpansZeroToOneAndAveragesAHalf",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -114,6 +114,7 @@ bool FDreamCityNoisePinnedTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("at %s: %.17g"), *Each.Key.ToString(), Value), FMath::IsNearlyEqual(Value, Each.Value, 1e-12));
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

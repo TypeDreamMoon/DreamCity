@@ -228,10 +228,9 @@ namespace DreamCityRoofPrivate
 
 namespace DreamCity::Roof
 {
-	using namespace DreamCityRoofPrivate;
-
 	FDreamCityRoofResult Solve(const TArrayView<const FVector2D> Polygon, const TArrayView<const FDreamCityRoofEdge> Edges)
 	{
+		using namespace DreamCityRoofPrivate;
 		FDreamCityRoofResult Result;
 		const int32 Count = Polygon.Num();
 		if (Count < 3 || Edges.Num() != Count || DreamCity::Polygon::SignedArea(Polygon) <= 1e-6)
@@ -425,6 +424,7 @@ namespace DreamCity::Roof
 
 	double HeightAt(const TArrayView<const FVector2D> Polygon, const TArrayView<const FDreamCityRoofEdge> Edges, const FVector2D& Point)
 	{
+		using namespace DreamCityRoofPrivate;
 		const int32 Count = Polygon.Num();
 		double Height = TNumericLimits<double>::Max();
 		bool bAny = false;

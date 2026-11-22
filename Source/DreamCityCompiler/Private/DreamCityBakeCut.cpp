@@ -88,10 +88,9 @@ namespace DreamCityBakeCutPrivate
 
 namespace DreamCity::Project
 {
-	using namespace DreamCityBakeCutPrivate;
-
 	bool CutPiece(const FDreamCityPlacedPiece& Piece, FDreamCityBuildingTarget& Target)
 	{
+		using namespace DreamCityBakeCutPrivate;
 		if (Piece.Clip.Num() < 3 || Piece.Mesh.IsEmpty())
 		{
 			return false;

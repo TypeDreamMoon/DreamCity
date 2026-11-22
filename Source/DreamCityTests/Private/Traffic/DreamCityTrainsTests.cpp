@@ -64,8 +64,8 @@ namespace DreamCityTrainsTests
 	}
 }
 
-using namespace DreamCityTrainsTests;
-
+namespace DreamCityTrainsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrainsTimetableTest, "DreamCity.Traffic.Trains.TrainsGoByTheirTimetableAndStandAtEveryStation",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -478,6 +478,7 @@ bool FDreamCityTrainsCatchingUpTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("late, they pass the stations by: %.0f s at stations, against %.0f s on time"), Passing, Stopping),
 		Stopping > 50.0 && Passing < Stopping * 0.1);
 	return true;
+}
 }
 
 #endif

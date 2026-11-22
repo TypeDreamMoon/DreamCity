@@ -163,8 +163,8 @@ namespace DreamCityFillObstacleTests
 	}
 }
 
-using namespace DreamCityFillObstacleTests;
-
+namespace DreamCityFillObstacleTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFillObstacleTest, "DreamCity.Fills.Obstacles.AFillLaysNoRoadIntoAHoleOrAcrossAnObstacle",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -564,6 +564,7 @@ bool FDreamCityFillBesideTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("told nothing of their reach, every road as given"), bAsGiven);
 	return true;
+}
 }
 
 #endif

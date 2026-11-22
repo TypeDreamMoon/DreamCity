@@ -46,8 +46,8 @@ namespace DreamCityDckTests
 	};
 }
 
-using namespace DreamCityDckTests;
-
+namespace DreamCityDckTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDckKyotoTest, "DreamCity.Grammar.Dck.TheKyotoKitWrittenAsTextIsTheKyotoKit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -309,6 +309,7 @@ bool FDreamCityDckScalableSlotTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a Scalable slot fills it, without being listed"), PreviewScalable.Result.Status == EDreamCityFitStatus::Filled && PreviewScalable.Result.Pieces.Num() == 5
 		&& FMath::IsNearlyEqual(PreviewScalable.Result.Pieces[1].Scale, 276.0 / 273.0, 1e-9));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

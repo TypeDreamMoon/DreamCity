@@ -96,8 +96,8 @@ namespace DreamCityJunctionControlTests
 	}
 }
 
-using namespace DreamCityJunctionControlTests;
-
+namespace DreamCityJunctionControlTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionRulesTest, "DreamCity.Traffic.JunctionControl.HowEachJunctionIsRun",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -350,7 +350,7 @@ bool FDreamCityJunctionControlSimTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("never two on ways that cross"), Clashes, 0);
 	return true;
 }
-
+}
 
 namespace DreamCityJunctionControlTests
 {
@@ -375,6 +375,8 @@ namespace DreamCityJunctionControlTests
 )DCK");
 }
 
+namespace DreamCityJunctionControlTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStopSignWordTest, "DreamCity.Traffic.JunctionControl.AStopSignSaysTheCitysStopWord",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -520,6 +522,7 @@ bool FDreamCityLibraryStopSignTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("facing the way the plate does"), Facing, Triangles);
 	return true;
 }
+}
 
 namespace DreamCityJunctionControlTests
 {
@@ -660,6 +663,8 @@ namespace DreamCityJunctionControlTests
 	}
 }
 
+namespace DreamCityJunctionControlTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGiveWayCircleTest, "DreamCity.Traffic.JunctionControl.ThreeWithAsMuchWayAsEachOtherNeverWaitRoundForEachOther",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -754,6 +759,7 @@ bool FDreamCityGiveWayRoadTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("all three through within 30 s"), Through, 3);
 	TestEqual(TEXT("never two on ways that cross"), Clashes, 0);
 	return true;
+}
 }
 
 #endif

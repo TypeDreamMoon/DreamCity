@@ -450,11 +450,10 @@ namespace DreamCityInterchangesPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCityInterchangesPrivate;
-
 	bool MakeInterchange(const TConstArrayView<FVector> Over, const TConstArrayView<FVector> Under, const FDreamCityInterchangeSpec& Spec,
 		TArray<FDreamCityRampLine>& OutRamps, FString& OutError)
 	{
+		using namespace DreamCityInterchangesPrivate;
 		OutRamps.Reset();
 		FOnLine AtOver;
 		FOnLine AtUnder;

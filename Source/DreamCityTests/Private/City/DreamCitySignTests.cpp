@@ -66,8 +66,8 @@ namespace DreamCitySignTests
 	}
 }
 
-using namespace DreamCitySignTests;
-
+namespace DreamCitySignTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignShapeTest, "DreamCity.Grammar.Signs.ASignsWordsFillItsFace",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -200,6 +200,7 @@ bool FDreamCitySignUprightFormsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("a letter upright as it stands, taller than wide (%s)"), *B.ToString()), B.bIsValid && B.GetSize().Y > B.GetSize().X);
 	return true;
 }
+}
 
 namespace DreamCitySignTests
 {
@@ -282,6 +283,8 @@ namespace DreamCitySignTests
 	}
 }
 
+namespace DreamCitySignTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignFillTest, "DreamCity.Grammar.Signs.ASignsTrianglesFillItsGlyphsAsTheirFaceDoesThoughTheirContoursOverlap",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -616,6 +619,7 @@ bool FDreamCitySignShapedTest::RunTest(const FString& Parameters)
 	}
 	IConsoleManager::Get().CallAllConsoleVariableSinks();
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

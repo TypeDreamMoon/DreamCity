@@ -24,7 +24,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
+namespace DreamCityCityLotsTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotsInBoundsTest, "DreamCity.Runtime.Lots.EachLotIsInOneCellOfAGrid",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -176,6 +178,7 @@ bool FDreamCityBuildingsGraphTest::RunTest(const FString& Parameters)
 		&& Packer->AttributeSelectors[2].GetAttributeName() == DreamCity::PieceAttributes::Rise
 		&& Packer->AttributeSelectors[3].GetAttributeName() == DreamCity::PieceAttributes::Light);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

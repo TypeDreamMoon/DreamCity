@@ -218,8 +218,8 @@ namespace DreamCityRoadsModeTests
 	}
 }
 
-using namespace DreamCityRoadsModeTests;
-
+namespace DreamCityRoadsModeTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadsWriteTest, "DreamCity.Editor.RoadEdits.AJunctionDraggedIsWrittenAsItsEditAndUndoneAsOneStep",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -754,6 +754,7 @@ bool FDreamCityRoadsHitProxiesTest::RunTest(const FString& Parameters)
 	Proxies.Forget();
 	TestEqual(TEXT("the mode entered again"), Seen(Viewport), 12);
 	return true;
+}
 }
 
 #endif
