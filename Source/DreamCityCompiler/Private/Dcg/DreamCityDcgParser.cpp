@@ -19,8 +19,8 @@ namespace DreamCity::Dcg
 
 	namespace
 	{
-		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof"), TEXT("fillet") };
-		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("scatter"), TEXT("occupy"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("walk"), TEXT("interior"), TEXT("geoscript") };
+		const TCHAR* const Operators[] = { TEXT("setback"), TEXT("extrude"), TEXT("offset"), TEXT("translate"), TEXT("size"), TEXT("taper"), TEXT("rotate"), TEXT("roof"), TEXT("fillet"), TEXT("keep") };
+		const TCHAR* const Tails[] = { TEXT("split"), TEXT("comp"), TEXT("scatter"), TEXT("occupy"), TEXT("lining"), TEXT("mesh"), TEXT("poly"), TEXT("point"), TEXT("walk"), TEXT("interior"), TEXT("geoscript") };
 		/** A switch, and the words of its cases. */
 		const TCHAR* const SwitchWords[] = { TEXT("switch"), TEXT("case"), TEXT("else") };
 		/** What a case of a switch with a subject may compare it by; a case with none compares it by ==. */
@@ -609,14 +609,17 @@ namespace DreamCity::Dcg
 									return false;
 								}
 							}
-							else if (Name == TEXT("scatter") || Name == TEXT("occupy"))
+							else if (Name == TEXT("scatter") || Name == TEXT("occupy") || Name == TEXT("lining"))
 							{
-								// The one symbol it strews, or that grows on the ground held, qualified by its groups as a successor may be.
+								// The one symbol it strews, that grows on the ground held, or on each piece of a room's wall its holes leave,
+								// qualified by its groups as a successor may be.
 								const bool bScatter = Name == TEXT("scatter");
-								Rule.Tail = bScatter ? EAstTail::Scatter : EAstTail::Occupy;
+								const bool bLining = Name == TEXT("lining");
+								Rule.Tail = bScatter ? EAstTail::Scatter : bLining ? EAstTail::Lining : EAstTail::Occupy;
 								if (Peek().Kind != ETokenKind::Identifier || IsBodyKeyword(Peek().Text) || IsWord(Peek(), TEXT("nil")) || IsWord(Peek(), TEXT("const")))
 								{
 									Error(Peek(), Codes::Expected, bScatter ? FString::Printf(TEXT("expected the symbol to strew after scatter(...), found %s"), *Describe(Peek()))
+										: bLining ? FString::Printf(TEXT("expected the symbol to line the wall with after lining(...), found %s"), *Describe(Peek()))
 										: FString::Printf(TEXT("expected the symbol to grow on the ground held after occupy(...), found %s"), *Describe(Peek())));
 									return false;
 								}

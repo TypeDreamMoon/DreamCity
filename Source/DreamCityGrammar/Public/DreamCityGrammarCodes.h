@@ -101,4 +101,13 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const InteriorOutOfRange = TEXT("DCG5098");
 	/** A second room of one kind on one lot's building: the first is kept (warning). */
 	inline const TCHAR* const InteriorTwice = TEXT("DCG5099");
+	// Room grammars (Grammar.md, Room grammars).
+	/** room.* read in a grammar that furnishes no room (error). */
+	inline const TCHAR* const RoomValueOutside = TEXT("DCG5100");
+	/** A room grammar with no Room to start from: no room is furnished by it (error). */
+	inline const TCHAR* const RoomNoStart = TEXT("DCG5101");
+	/** lining or keep in a grammar that furnishes no room (error). */
+	inline const TCHAR* const RoomOnlyOutside = TEXT("DCG5102");
+	/** keep's Door or Aisle other than a length up to 5 m (error written, clamped and said read). */
+	inline const TCHAR* const KeepOutOfRange = TEXT("DCG5103");
 }

@@ -551,5 +551,9 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	UPROPERTY()
 	int32 ScopeCount = 0;
 
+	/** A room's: how many pieces its keep kept off the ground before its doors and its aisle. */
+	UPROPERTY()
+	int32 KeptOff = 0;
+
 	bool HasErrors() const;
 };

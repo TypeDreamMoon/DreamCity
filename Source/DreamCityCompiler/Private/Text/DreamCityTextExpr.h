@@ -60,6 +60,8 @@ namespace DreamCity::Text
 		bool bGore = false;
 		/** Yard grammars: yard.*. */
 		bool bYard = false;
+		/** Room grammars: room.*. */
+		bool bRoom = false;
 		/** Grammars: scope.*. */
 		bool bScope = false;
 		/** Grammars: Kit.*. */

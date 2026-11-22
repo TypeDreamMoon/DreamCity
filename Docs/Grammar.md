@@ -118,6 +118,8 @@ local Z:
 | `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source, Shape, Enter, Every, Width, Length, Touch, Users, Event, Anim)` | any | marks a place people go to: a door, a stop (Points below); or one someone uses, a seat, a lean, a lie, a use or a stand (Points someone uses, below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
 | `interior(Kind, Height, Wall)` | level footprint, level face (a mass's bottom), mass (its base) | keeps the scope's polygon as the floor of a room of `Kind` -- a shop's -- for the city to cut and furnish; nothing is drawn (Interiors below) |
+| `keep(Door, Aisle)` | any, in a room grammar | keeps the ground before the room's doors and an aisle from its main door to its middle clear of what is laid under the scope (Room grammars below) |
+| `lining(Window, Door, Staff) Symbol` | a wall's face, in a room grammar | the wall less its holes, as upright pieces of `Symbol`'s set back to meet its facade; each hole growing the symbol its kind names (Room grammars below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
 setbacks and splits. Edges a split cuts count as Side.
@@ -741,6 +743,75 @@ and one with none of the symbols above is an error (DCG2050). A district names o
 lots are built with (`DCT2095`). Its scopes hang off the yard, scope id = H(Scope, yard, path), scope seed = H(seed, yard's
 seed, path).
 
+## Room grammars
+
+A grammar whose header says `Room = true` furnishes a shop's room instead of building on a lot (`City.md`, Rooms): its
+walls lined, its floor and its ceiling, its lamps, what stands in it. It has no `Lot`: the room starts as `Room`, a level
+footprint of its floor inside its walls, X along the wall its main door is in and Y into the room, standing at the floor;
+one with no `Room` is an error (DCG5101). Its edges are its walls -- `Front` one its shop's glass or doors stand on, `Back`
+the cut behind it, `Side` the rest -- each a face of its own round any bend, and `comp(Faces)` of the room's mass gives each
+wall, its floor (`Bottom`) and its ceiling (`Top`) looking into the room: a wall's face X along it, Y up it and Z out of it
+into the room, so what is laid against a wall stands in the room from its back on the wall. Its first `Front` face is its
+main door's wall's.
+
+```text
+// A room lined round its glass and doors, its staff door in its back wall's hole, its floor tiled, shelves along its sides,
+// and nothing laid before its doors or in an aisle from its main door to its middle.
+grammar Shop(Kit = "@dreamcity/kits/Interior", Room = true)
+{
+    Room     -> keep(Aisle = 1.2m) Shell
+    Shell    -> extrude(room.height) comp(Faces) { Front: Lined  Back: Back  Side: Side  Bottom: Floor }
+    Lined    -> lining() Panel
+    Back     -> lining(Staff = Door) Panel
+    Side     -> Lined Shelves
+    Shelves  -> split(X) "[End][Shelf]*[End]"
+    End(Size = 1m, Scalable) -> nil
+    Shelf(Size = Kit.Shelf.Size.x) -> mesh(Kit.Shelf, Fit = None)
+    Panel    -> mesh(Kit.WallPanel, Fit = Stretch)
+    Door     -> mesh(Kit.StaffDoor, Fit = Stretch)
+    Floor    -> mesh(Kit.Floor, Fit = Tile)
+}
+```
+
+It reads `lot.*` of its shop's lot and `room.*` of the room; `room.*` is a room grammar's alone (DCG5100):
+
+| | |
+| --- | --- |
+| `room.height` | how high it is, cm |
+| `room.width` | how long its front is, its front walls together |
+| `room.depth` | how deep it runs from its main door's wall as it starts, along Y |
+| `room.door_x` | how far its main door's middle stands along its wall, on that wall's face: its X on the first `Front` face |
+| `room.door_width` | how wide its main door's hole is |
+| `room.doors` | how many doors of its shop open into it |
+| `room.back` | how long its longest back wall is; 0 where it has none, a shop glazed all round |
+
+**lining(Window, Door, Staff) Symbol** lines a wall of the room round the holes in it -- its shop's windows' glass and doors,
+its staff door -- that the bake measured (`City.md`, Rooms): the face less its holes as upright strips side by side, cut where
+a hole begins or ends along the wall and each strip cut round the holes in it, strips of the same cuts one, each piece a
+scope of `Symbol`'s, set back 2 cm behind the wall's line, as far as a front wall stands in from its facade, so a lining 2 cm
+thick meets the facade's back and no gap shows beside the glass. Each hole grows the symbol its kind names, as far back --
+`Staff = Door` a staff door's leaf in its hole -- and a hole whose kind names none is left open. A face that is no wall of
+the room -- its floor, its ceiling -- or a wall with no holes is lined whole, `DreamCity.Interior.Grammar.ALiningCoversItsWallButItsHolesAndEachHoleGrowsWhatItNames`.
+
+**keep(Door, Aisle)** keeps ground of the room clear of what is laid under the scope: before each door of it -- its shop's,
+and its staff door -- `Door` deep (1.4 m where it says not) and the door's hole and 30 cm to either side of it wide; and an
+aisle `Aisle` wide (90 cm) from its main door to its floor's middle, as it is walked -- straight in as deep as the middle,
+then across to it; besides what a keep above it keeps. A piece whose box
+reaches more than a centimetre into that ground, past the room's walls or into a piece laid under a keep before it is not
+laid -- moved nowhere, the rest keeping their identities -- unless it lies wholly below 2 cm over the floor, as a rug does, or
+wholly above 2.1 m, as a lamp does; what the lining lays and its holes grow is the wall's and is laid. So nothing a keep lays
+overlaps, and what is laid first stands: what a rule lays against the walls before what it lays on the floor keeps the
+floor's off it. How many were kept off the room says (`FDreamCityGrammarOutput::KeptOff`). Either a
+plain length of nothing to 5 m, or it is an error (DCG5103), and one read out of that is made what it can be
+(`DreamCity.Interior.Grammar.KeepKeepsTheGroundBeforeItsDoorsAndItsAisleClear`). `lining` and `keep` are a room grammar's
+alone (DCG5102), a room grammar is no yard grammar and takes no `MinFrontage` (DCG2006), and one given a lot -- or a grammar
+of lots given a room -- grows nothing, said (DCG5001; `DreamCity.Interior.Grammar.WhatIsWrongWithARoomGrammarIsSaid`).
+
+Its scopes hang off the room, scope id = H(Scope, room, path), scope seed = H(its seed, path), its seed H(room, "room"): a room is
+furnished the same, to the bit, whatever else of the city there is or changes, and wherever its outline starts
+(`DreamCity::Rooms::Furnish`, `DreamCityFurnishing.h`;
+`DreamCity.Interior.Grammar.ARoomGrammarStartsFromItsRoomItsFacesLookingIntoIt`).
+
 ## Street profiles
 
 A `profile` block dresses roads as a grammar builds on lots: the same rules, operators, fitter and terminals, compiled
@@ -1331,6 +1402,8 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5082 | a piece of a slot that moves bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item of the interaction (warning; `Interaction.md`) |
 | | | DCG5094 / 5095 / 5096 | `Raised` or `Bevel` on a point but a sign, or a `Bevel` with no `Raised` / either out of its range / a `Bevel` wider than `Raised` |
 | | | DCG5097 / 5098 / 5099 | `interior()` on a scope that is not level, no room kept (warning) / its kind no word, or a `Height` or `Wall` out of its range (error written, warning read) / a second room of a kind on one building, the first kept (warning) |
+| | | DCG5100 / 5101 | `room.*` in a grammar that furnishes no room / a room grammar with no `Room` (errors) |
+| | | DCG5102 / 5103 | `lining` or `keep` in a grammar that furnishes no room / `keep`'s `Door` or `Aisle` not a length of nothing to 5 m (errors) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing

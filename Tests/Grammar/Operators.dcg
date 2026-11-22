@@ -51,3 +51,14 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     // Its ground floor a shop's room, a storey high (interior).
     Shopfloor -> interior("shop", Height = Storey, Wall = 20cm)
 }
+
+// What a room grammar alone says (Grammar.md, Room grammars), which a grammar of lots may not: keep, and lining with what its
+// holes grow.
+grammar OperatorsRoom(Kit = "@test/kits/Operators", Room = true)
+{
+    Room    -> keep(Door = 1.2m, Aisle = 1m) extrude(room.height) Walls
+    Walls   -> comp(Faces) { Front: Front }
+    Front   -> lining(Staff = Opening) Panel
+    Panel   -> mesh(Kit.Wall, Fit = Stretch)
+    Opening -> nil
+}

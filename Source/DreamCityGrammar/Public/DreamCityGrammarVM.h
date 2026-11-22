@@ -73,10 +73,46 @@ namespace DreamCity
 	inline constexpr double VistaNear = 800.0;
 }
 
+/** What a hole in a room's wall is for: a window's glass, a door of its shop, or its staff's door -- what lining(Window, Door,
+ *  Staff) grows in it; keep keeps the ground before a door of either kind clear. */
+enum class EDreamCityGrammarHoleKind : uint8
+{
+	Window,
+	Door,
+	Staff,
+};
+
+/** A hole in a wall of a room a room grammar furnishes: on which edge of its floor, how far along it from the edge's start and
+ *  how high over the floor, cm; and what it is for. */
+struct FDreamCityGrammarHole
+{
+	int32 Edge = INDEX_NONE;
+	FVector2D Along = FVector2D::ZeroVector;
+	FVector2D Rise = FVector2D::ZeroVector;
+	EDreamCityGrammarHoleKind Kind = EDreamCityGrammarHoleKind::Window;
+};
+
+/** The room a room grammar furnishes (FDreamCityGrammarIR::bRoom), its floor the lot's footprint: its identity, which what is
+ *  laid in it hangs off instead of a building's; the holes in its walls, which lining leaves open, and per wall -- each edge of
+ *  the footprint -- how far behind it its lining lies, cm: as far as a front wall's facade stands behind it;
+ *  its main door's middle at its front, world, and the way into the room from it; and its floor's middle. */
+struct FDreamCityGrammarRoomSpace
+{
+	FDreamCityId Id;
+	TArray<FDreamCityGrammarHole> Holes;
+	TArray<double> Behind;
+	FVector2D Door = FVector2D::ZeroVector;
+	FVector2D Inward = FVector2D::ZeroVector;
+	FVector2D Middle = FVector2D::ZeroVector;
+};
+
 struct FDreamCityExpandOptions
 {
 	/** The symbol the lot starts as; none means the grammar's own start symbol (Lot). */
 	FName Start;
+
+	/** The room a room grammar furnishes, its lot the room's floor; none for any other. Not owned. */
+	const FDreamCityGrammarRoomSpace* Room = nullptr;
 
 	/** Fill FDreamCityGrammarInstance::Path and FDreamCityGrammarPolygon::Path. */
 	bool bRecordPaths = false;
@@ -103,7 +139,8 @@ struct FDreamCityExpandOptions
 	 *  DreamCity::NearReach. Not owned. */
 	const IDreamCityNodes* Nodes = nullptr;
 
-	/** For a yard grammar: the yard's values, its yard.<name> by DreamCity::YardValues. Not owned. */
+	/** For a yard grammar: the yard's values, its yard.<name> by DreamCity::YardValues; for a room grammar, the room's, its
+	 *  room.<name> by DreamCity::RoomValues. Not owned. */
 	const TMap<FName, double>* Values = nullptr;
 };
 
@@ -273,6 +310,30 @@ namespace DreamCity::YardValues
 
 	/** A way's: 1 where it meets a street, else 0. */
 	inline const FName Connected = TEXT("connected");
+}
+
+/** What a room grammar reads of the shop's room it furnishes, as room.<name>: centimetres for lengths. */
+namespace DreamCity::RoomValues
+{
+	/** How high it is. */
+	inline const FName Height = TEXT("height");
+
+	/** How long its front is, all its front walls together, and how deep it runs from its front to its back wall. */
+	inline const FName Width = TEXT("width");
+	inline const FName Depth = TEXT("depth");
+
+	/** How far its main door's middle stands along the wall it is in, from the wall's left end seen from inside: its X on the
+	 *  face of that wall, the first Front face, as comp(Faces) gives it. */
+	inline const FName DoorX = TEXT("door_x");
+
+	/** How wide its main door's hole is. */
+	inline const FName DoorWidth = TEXT("door_width");
+
+	/** How many doors of its shop open into it. */
+	inline const FName Doors = TEXT("doors");
+
+	/** How long its longest back wall is; 0 where it has none -- a shop glazed all round. */
+	inline const FName Back = TEXT("back");
 }
 
 /** The symbols a yard grammar's yards start as, one for each kind of ground: a yard without its symbol is not dressed. */

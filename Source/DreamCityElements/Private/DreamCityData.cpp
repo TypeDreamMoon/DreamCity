@@ -1752,9 +1752,9 @@ namespace DreamCityDataVersion
 		/** Its shops' rooms (UDreamCityData::Rooms; City.md, Rooms). The number is a placeholder until the asset's versions are
 		 *  ordered as the branches merge. */
 		Rooms = 56,
-		/** Its shops' rooms' walls, which of them are the shops' fronts, and the holes in them -- glass, doors, staff doors
-		 *  (FDreamCityRoom::Walls, Holes; City.md, Rooms). The number is a placeholder until the asset's versions are ordered as
-		 *  the branches merge. */
+		/** Its shops' rooms' walls, which of them are the shops' fronts, and the holes in them -- glass, doors, staff doors -- and
+		 *  the room grammar each is furnished with (FDreamCityRoom::Walls, Holes, Grammar; City.md, Rooms). The number is a
+		 *  placeholder until the asset's versions are ordered as the branches merge. */
 		RoomFronts = 57,
 
 		Latest = RoomFronts,

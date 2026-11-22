@@ -104,6 +104,16 @@ namespace DreamCity::Dcg
 					}
 					return;
 				}
+				// A room grammar starts its room as Room.
+				if (Out.bRoom)
+				{
+					Out.Start = FindSymbol(TEXT("Room"));
+					if (Out.Start == INDEX_NONE)
+					{
+						Error(Codes::RoomNoStart, GrammarAst.Pos, FString::Printf(TEXT("room grammar %s has no rule for Room, the symbol a room starts as"), *GrammarAst.Name));
+					}
+					return;
+				}
 				Out.Start = FindSymbol(Out.bProfile ? TEXT("Section") : TEXT("Lot"));
 				if (Out.Start == INDEX_NONE)
 				{
@@ -264,7 +274,7 @@ namespace DreamCity::Dcg
 					return Emit(EDreamCityExprOp::Vista);
 				}
 				else if (Expr.Text == TEXT("lot") || Expr.Text == TEXT("scope") || Expr.Text == TEXT("edge") || Expr.Text == TEXT("Kit") || Expr.Text == TEXT("road") || Expr.Text == TEXT("corner")
-					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("dist") || Expr.Text == TEXT("season"))
+					|| Expr.Text == TEXT("gore") || Expr.Text == TEXT("field") || Expr.Text == TEXT("yard") || Expr.Text == TEXT("room") || Expr.Text == TEXT("dist") || Expr.Text == TEXT("season"))
 				{
 					Error(Codes::UnknownName, Expr.Pos, FString::Printf(TEXT("%s needs a member, as in lot.height, road.width, corner.legs, gore.length, yard.depth, dist.Front, season.Autumn or scope.size.x"), *Expr.Text));
 				}
@@ -279,6 +289,7 @@ namespace DreamCity::Dcg
 			{
 				return IR && IR->bCorner ? TEXT("corner, field, season, near, dist, scope and Kit") : IR && IR->bGore ? TEXT("gore, field, season, near, dist, scope and Kit")
 					: IR && IR->bProfile ? TEXT("road, field, season, near, dist, scope and Kit") : IR && IR->bYard ? TEXT("yard, lot, field, season, near, dist, scope, edge and Kit")
+					: IR && IR->bRoom ? TEXT("room, lot, field, season, near, dist, scope, edge and Kit")
 					: TEXT("lot, field, season, near, dist, scope, edge and Kit");
 			}
 
@@ -450,6 +461,32 @@ namespace DreamCity::Dcg
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : Has(Areas) ? EDim::Area : EDim::Scalar;
+					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
+					IR->Expressions[Node].Name = FName(Parts[1]);
+					return Node;
+				}
+
+				// A room's values, read as a yard's are, in a grammar that furnishes one.
+				if (Root.Equals(TEXT("room"), ESearchCase::CaseSensitive))
+				{
+					if (!Allowed.bRoom)
+					{
+						Error(Codes::RoomValueOutside, Pos, FString::Printf(TEXT("%s: room.* is a room grammar's, Room = true"), *Joined));
+						return INDEX_NONE;
+					}
+					using namespace DreamCity::RoomValues;
+					const FName Lengths[] = { Height, Width, Depth, DoorX, DoorWidth, Back };
+					const FName Counts[] = { Doors };
+					const auto Has = [&Parts](const TConstArrayView<FName> Names)
+					{
+						return Names.ContainsByPredicate([&Parts](const FName& Each) { return Each.ToString().Equals(Parts[1], ESearchCase::CaseSensitive); });
+					};
+					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Counts)))
+					{
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a room has height, width, depth, door_x, door_width, doors and back"), *Joined));
+						return INDEX_NONE;
+					}
+					Dim = Has(Lengths) ? EDim::Length : EDim::Scalar;
 					const int32 Node = Emit(EDreamCityExprOp::RoadValue);
 					IR->Expressions[Node].Name = FName(Parts[1]);
 					return Node;
@@ -713,7 +750,7 @@ namespace DreamCity::Dcg
 				}
 				const FAstCall& Call = File.Calls[GrammarAst.Header];
 				TArray<const FAstArg*> Bound;
-				Bind(Call, { TEXT("Kit"), TEXT("Modulus"), TEXT("Palette"), TEXT("MinFrontage"), TEXT("Yard") }, Bound);
+				Bind(Call, { TEXT("Kit"), TEXT("Modulus"), TEXT("Palette"), TEXT("MinFrontage"), TEXT("Yard"), TEXT("Room") }, Bound);
 				if (Bound[0])
 				{
 					ReadString(Bound[0], TEXT("Kit"), IR->Kit);
@@ -725,13 +762,13 @@ namespace DreamCity::Dcg
 				}
 				FAllowed Plain;
 				Plain.Where = TEXT("in the grammar's header, which takes plain values");
-				for (const int32 Slot : { 1, 3, 4 })
+				for (const int32 Slot : { 1, 3, 4, 5 })
 				{
 					if (!Bound[Slot])
 					{
 						continue;
 					}
-					const int32 Node = ReadValue(Bound[Slot], Plain, Slot == 4 ? EDim::Bool : EDim::Length, Slot == 1 ? TEXT("Modulus") : Slot == 3 ? TEXT("MinFrontage") : TEXT("Yard"));
+					const int32 Node = ReadValue(Bound[Slot], Plain, Slot >= 4 ? EDim::Bool : EDim::Length, Slot == 1 ? TEXT("Modulus") : Slot == 3 ? TEXT("MinFrontage") : Slot == 4 ? TEXT("Yard") : TEXT("Room"));
 					double Value = 0;
 					if (Node != INDEX_NONE && !FoldConstant(Node, Value))
 					{
@@ -740,6 +777,10 @@ namespace DreamCity::Dcg
 					if (Slot == 4)
 					{
 						IR->bYard = Value != 0;
+					}
+					else if (Slot == 5)
+					{
+						IR->bRoom = Value != 0;
 					}
 					else
 					{
@@ -750,6 +791,11 @@ namespace DreamCity::Dcg
 				if (IR->bYard && Bound[3])
 				{
 					Error(Codes::WrongArgument, Bound[3]->Pos, TEXT("a yard grammar dresses the ground round buildings, and has no MinFrontage"));
+				}
+				// A room is no lot, nor a yard.
+				if (IR->bRoom && (IR->bYard || Bound[3]))
+				{
+					Error(Codes::WrongArgument, Bound[5]->Pos, TEXT("a room grammar furnishes a shop's room: it is no yard grammar, and has no MinFrontage"));
 				}
 			}
 
@@ -827,6 +873,7 @@ namespace DreamCity::Dcg
 				Allowed.bCorner = IR->bCorner;
 				Allowed.bGore = IR->bGore;
 				Allowed.bYard = IR->bYard;
+				Allowed.bRoom = IR->bRoom;
 				Allowed.bRandom = true;
 				Allowed.bKit = true;
 				Allowed.Consts = MAX_int32;
@@ -834,7 +881,8 @@ namespace DreamCity::Dcg
 					: IR->bGore ? TEXT("in a gore profile, which dresses a gore where roads part and reads gore.* instead")
 					: IR->bProfile ? TEXT("in a profile, which dresses a road and reads road.* instead")
 					: IR->bYard ? TEXT("in a yard grammar, which dresses the ground round buildings and reads yard.* and lot.*")
-					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's, gore.* a gore profile's, yard.* a yard grammar's");
+					: IR->bRoom ? TEXT("in a room grammar, which furnishes a shop's room and reads room.* and its shop's lot.*")
+					: TEXT("in a grammar: road.* is a street profile's, corner.* a corner profile's, gore.* a gore profile's, yard.* a yard grammar's, room.* a room grammar's");
 				return Allowed;
 			}
 
@@ -946,6 +994,9 @@ namespace DreamCity::Dcg
 				case EAstTail::Occupy:
 					CompileOccupy(Ast, RuleIndex);
 					break;
+				case EAstTail::Lining:
+					CompileLining(Ast, RuleIndex);
+					break;
 				case EAstTail::Terminal:
 					CompileTerminal(Ast, RuleIndex);
 					break;
@@ -970,6 +1021,36 @@ namespace DreamCity::Dcg
 					for (int32 Slot = 0; Slot < 3; ++Slot)
 					{
 						Op.Args.Add(ReadValue(Bound[Slot], Allowed, EDim::Length, Slot == 0 ? TEXT("Street") : Slot == 1 ? TEXT("Sides") : TEXT("Rear")));
+					}
+					return true;
+				}
+				// keep(Door, Aisle): a room's ground kept clear before its doors and from its main door to its middle.
+				if (Name == TEXT("keep"))
+				{
+					Op.Kind = EDreamCityOpKind::Keep;
+					if (!Bind(Call, { TEXT("Door"), TEXT("Aisle") }, Bound))
+					{
+						return false;
+					}
+					if (!IR->bRoom)
+					{
+						Error(Codes::RoomOnlyOutside, Call.Pos, TEXT("keep keeps a room's ground clear before its doors: it is for a grammar that furnishes a room, Room = true"));
+						return false;
+					}
+					for (int32 Slot = 0; Slot < 2; ++Slot)
+					{
+						const FAstArg* Given = Bound[Slot];
+						const TCHAR* const What = Slot == 0 ? TEXT("Door") : TEXT("Aisle");
+						const int32 Node = Given ? ReadValue(Given, Allowed, EDim::Length, What) : INDEX_NONE;
+						// A plain value out of what keep keeps: said, and what keep keeps unsaid kept instead.
+						double Cm = 0.0;
+						if (Node != INDEX_NONE && FoldConstant(Node, Cm) && (Cm < 0.0 || Cm > DreamCity::GrammarIR::KeepMost))
+						{
+							Error(Codes::KeepOutOfRange, Given->Pos, FString::Printf(TEXT("keep's %s is how much it keeps clear, a length from nothing up to 5m"), What));
+							Op.Args.Add(INDEX_NONE);
+							continue;
+						}
+						Op.Args.Add(Node);
 					}
 					return true;
 				}
@@ -1325,6 +1406,56 @@ namespace DreamCity::Dcg
 					return;
 				}
 				Rule.Successors.AddDefaulted_GetRef().Symbol = Symbol;
+			}
+
+			/** lining(Window = A, Door = B, Staff = C) Symbol: in a room grammar, Symbol on each piece of a wall of the room its holes
+			 *  leave, and the symbol named for each kind of hole in each hole of it: Successors[0] the lining's, then the holes',
+			 *  INDEX_NONE where none is named. */
+			void CompileLining(const FAstRule& Ast, const int32 RuleIndex)
+			{
+				const FAstCall& Call = File.Calls[Ast.TailCall];
+				FDreamCityGrammarRule& Rule = IR->Rules[RuleIndex];
+				Rule.Tail = EDreamCityRuleTail::Lining;
+				TArray<const FAstArg*> Bound;
+				const TCHAR* const Kinds[] = { TEXT("Window"), TEXT("Door"), TEXT("Staff") };
+				Bind(Call, Kinds, Bound);
+				if (!IR->bRoom)
+				{
+					Error(Codes::RoomOnlyOutside, Call.Pos, TEXT("lining lines a room's walls round their holes: it is for a grammar that furnishes a room, Room = true"));
+				}
+				if (Ast.Successors.Num() != 1)
+				{
+					return;
+				}
+				const FAstItem& Lined = Ast.Successors[0];
+				const int32 Symbol = ResolveSymbol(Lined.Name);
+				if (Symbol == INDEX_NONE)
+				{
+					Error(Codes::UnknownSymbol, Lined.Pos, FString::Printf(TEXT("%s has no rule"), *Lined.Name));
+					return;
+				}
+				Rule.Successors.AddDefaulted_GetRef().Symbol = Symbol;
+				for (int32 Kind = 0; Kind < UE_ARRAY_COUNT(Kinds); ++Kind)
+				{
+					int32& InHole = Rule.Successors.AddDefaulted_GetRef().Symbol;
+					InHole = INDEX_NONE;
+					const FAstArg* Given = Bound.IsValidIndex(Kind) ? Bound[Kind] : nullptr;
+					if (!Given)
+					{
+						continue;
+					}
+					const FAstExpr* Expr = !Given->bBraced && File.Exprs.IsValidIndex(Given->Expr) ? &ExprAt(Given->Expr) : nullptr;
+					if (!Expr || Expr->Kind != EAstExpr::Name)
+					{
+						Error(Codes::WrongArgument, Given->Pos, FString::Printf(TEXT("lining's %s names the symbol each hole of that kind grows: a symbol's name"), Kinds[Kind]));
+						continue;
+					}
+					InHole = ResolveSymbol(Expr->Text);
+					if (InHole == INDEX_NONE)
+					{
+						Error(Codes::UnknownSymbol, Given->Pos, FString::Printf(TEXT("%s has no rule"), *Expr->Text));
+					}
+				}
 			}
 
 			void CompileSplit(const FAstRule& Ast, const int32 RuleIndex)

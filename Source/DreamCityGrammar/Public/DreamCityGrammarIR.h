@@ -35,6 +35,20 @@ namespace DreamCity::GrammarIR
 	inline constexpr double LowestRoom = 200.0;
 	inline constexpr double HighestRoom = 1000.0;
 	inline constexpr double ThickestWall = 100.0;
+
+	/** What keep keeps clear where it says not, cm: before each door of a room, and the aisle from its main door to its
+	 *  middle; and the most it may say. */
+	inline constexpr double KeepDoor = 140.0;
+	inline constexpr double KeepAisle = 90.0;
+	inline constexpr double KeepMost = 500.0;
+
+	/** How much wider than its door's hole the ground before a door keep keeps is, to either side; what a piece lying wholly
+	 *  below the first over the floor -- a rug -- or wholly above the second -- a lamp -- does not keep off; and how far into
+	 *  kept ground a piece may reach before it is kept off it, cm. */
+	inline constexpr double KeepBeside = 30.0;
+	inline constexpr double KeepFloor = 2.0;
+	inline constexpr double KeepHeight = 210.0;
+	inline constexpr double KeepSlack = 1.0;
 }
 
 /** What a face of a mass is, for comp(Faces): the footprint edge categories, plus a mass's top and bottom; and on a
@@ -82,6 +96,9 @@ enum class EDreamCityOpKind : uint8
 	Roof,
 	/** Args: Radius. Rounds each convex corner of a footprint or a mass to an arc, each half of it its edge's. */
 	Fillet,
+	/** Args: Door, Aisle. In a room grammar: keeps clear, of every piece laid under it, the ground before each door of the
+	 *  room Door deep and an aisle Aisle wide from its main door to its middle; and keeps each within the room's walls. */
+	Keep,
 };
 
 /** An operator applied to the scope before the rule's successors run. */
@@ -523,6 +540,8 @@ enum class EDreamCityRuleTail : uint8
 	Scatter,
 	/** The one successor on ground an occupant holds: the scope's, or a street's either side of its doors. */
 	Occupy,
+	/** The one successor on each piece of a room's wall no hole in it leaves open: its lining. */
+	Lining,
 };
 
 /** Whose ground occupy holds (Grammar.md, Occupying). */
@@ -1207,6 +1226,12 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarIR
 	 *  well as lot.*; no district's setbacks or coverage shape its scope. */
 	UPROPERTY()
 	bool bYard = false;
+
+	/** A grammar that furnishes a shop's room instead of building on a lot (Room = true): the room starts as Room, a level
+	 *  scope of its floor whose edges are its walls -- Front, Back, Side -- and reads room.* as well as its shop's lot.*;
+	 *  lining and keep are its own. */
+	UPROPERTY()
+	bool bRoom = false;
 
 	/** The kit the grammar is written against, as the header names it. Expansion takes the kit itself as input. */
 	UPROPERTY()

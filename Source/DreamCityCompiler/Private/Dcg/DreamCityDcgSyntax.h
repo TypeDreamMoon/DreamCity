@@ -39,6 +39,7 @@ namespace DreamCity::Dcg
 		Nil,
 		Scatter,
 		Occupy,
+		Lining,
 	};
 
 	struct FAstAttr

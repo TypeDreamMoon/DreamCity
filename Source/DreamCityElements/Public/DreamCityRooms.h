@@ -110,9 +110,10 @@ struct DREAMCITYELEMENTS_API FDreamCityRoom
 	UPROPERTY()
 	bool bFallback = false;
 
-	/** Which of the city's interiors furnishes it; none for one its category chooses. */
+	/** The room grammar that furnishes it (Grammar.md, Room grammars): the city's named as what its shop sells, else its
+	 *  GenericShop; none where it has neither. */
 	UPROPERTY()
-	int32 Interior = INDEX_NONE;
+	FName Grammar;
 };
 
 namespace DreamCity::Rooms
