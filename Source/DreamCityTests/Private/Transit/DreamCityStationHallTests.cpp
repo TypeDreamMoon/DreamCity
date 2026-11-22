@@ -54,8 +54,8 @@ namespace DreamCityStationHallTests
 	}
 }
 
-using namespace DreamCityStationHallTests;
-
+namespace DreamCityStationHallTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStationHallTest, "DreamCity.Transit.Halls.ARaisedStationStandsOverAHallClearOfTheStreetUnderIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -118,6 +118,7 @@ bool FDreamCityStationHallWordsTest::RunTest(const FString& Parameters)
 	const FDreamCityCompiledCity City = Compile(false);
 	TestTrue(TEXT("a hall no import holds"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Message.Contains(TEXT("no import holds grammar Hall")); }));
 	return true;
+}
 }
 
 #endif

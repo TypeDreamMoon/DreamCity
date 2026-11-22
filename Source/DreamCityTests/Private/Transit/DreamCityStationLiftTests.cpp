@@ -117,8 +117,8 @@ namespace DreamCityStationLiftTests
 	}
 }
 
-using namespace DreamCityStationLiftTests;
-
+namespace DreamCityStationLiftTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedLiftTest, "DreamCity.Transit.Lifts.ARaisedStationHasALiftBesideEachStairUpFromTheSidewalk",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -291,6 +291,7 @@ bool FDreamCityStationLiftWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a lift that is not true or false"), Says(Base.Replace(TEXT("Lift = true;"), TEXT("Lift = 2;")), TEXT("Lift is true")));
 	TestTrue(TEXT("a lift with no stairs to stand beside"), Says(Base.Replace(TEXT("Stairs = StationStair; Escalator = StationEscalator; "), TEXT("")), TEXT("a lift stands beside a station's stairs")));
 	return true;
+}
 }
 
 #endif
