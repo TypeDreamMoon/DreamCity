@@ -30,8 +30,8 @@ namespace DreamCityNamesTableTests
 	}
 }
 
-using namespace DreamCityNamesTableTests;
-
+namespace DreamCityNamesTableTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNamesTableReadTest, "DreamCity.Grammar.Names.ATableIsReadAsItIsWritten",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -162,6 +162,7 @@ names Harbour
 	const FString List = DreamCity::Loc::ListOf(TEXT("Library/grammars/Harbour.dcg"), /*bPlugin=*/true, Entries);
 	TestTrue(TEXT("in the file's list, of its namespace"), List.Contains(TEXT("\"namespace\": \"DCity/Harbour\"")) && List.Contains(TEXT("\"key\": \"names.Harbour.stem.Qingshi\"")));
 	return true;
+}
 }
 
 #endif
