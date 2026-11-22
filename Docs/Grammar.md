@@ -141,8 +141,9 @@ front of a wall, and would sink into a bent one, or into a polygon, there; it is
 face's outward axis, by as much as the edges stand out of its chord over what it fills of its box -- the most under a
 window centred in a bay that spans a joint, and only as much as where it is for a piece narrower than its box. The edges
 lie outside every chord, so that clears a wall of chords too. Nothing moves on the inside of a turn, where the edges lie
-behind the chord, nor along a stretch that runs straight, and a scope that is not bent is what it was to the bit. A mass
-under such a face (one extruded from it) is bent with it, and its own comp gives a face per edge.
+behind the chord, nor along a stretch that runs straight, and a scope that is not bent is what it was to the bit. A point
+goes onto the bend where it stands, whatever its scope's box (Points, below). A mass under such a face (one extruded from
+it) is bent with it, and its own comp gives a face per edge.
 
 Wall modules usually stand out of the face they are laid on, and two that meet at a convex corner then leave a notch
 there as deep as they stand out. `comp(Faces, Wrap = 20cm)` carries every side face on past its end by that much where
@@ -294,7 +295,13 @@ road leaning still, and what is written or shown there lies on the face: a board
 up looking down at the street; one that looks all but straight up or down stands level as before, and so does a face that
 looks level however its scope is bent or settled
 (`DreamCity.Grammar.Signs.ASignsOrAnAdsFaceThatLeansKeepsItsLeanAndItsWordsLieOnIt`). In a bent scope
-it goes onto the bend as a piece at its own size does. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` -- and
+it goes onto the bend where it stands, not where its scope's box does: one as wide as its `Size` -- a sign's, an ad's or a
+screen's face, a plate -- on the chord between where the edges are at its two ends, moved out of the building by as much as
+they stand out of that chord between them, and one of no width -- a door, a light -- onto the edge under it. So a sign over
+the middle of a long front round a bend lies on the fascia under it, not on the chord of the whole front, turned from it
+and moved out of it (`DreamCity.Grammar.Deform.APointRoundABendStandsWhereItIsOnTheFront`). On the inside of a turn a wall
+laid on its chord stands in front of the edges by as much as the chord does, a few centimetres over a module's width, and
+a point of no width there as far behind it. Its tags are words; `door`, `drive`, `entry`, `seat` and `stop` -- and
 with a door, `shop` or `home`, what it opens into whatever its lot is for (`City.md`, Ways out) -- the
 city reads itself (`FDreamCityPoint`, `DreamCityData.h`) -- a `door` and a garage's `drive` met to the street they face
 (`City.md`, Ways out) -- a profile's `signal`, `wire`, `light`, `name`, `word`, `title`, `timetable` and `barrier` too, a `sign`, a building's or its dressing's, a building's `light` over a shop's front, a corner's `directions`, and anything's `screen`, a screen's face as big as its `Size`, kept with it for a game to draw a live picture over (`Runtime.md`, What the asset keeps)

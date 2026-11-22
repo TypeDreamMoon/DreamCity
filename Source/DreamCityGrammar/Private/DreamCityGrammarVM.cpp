@@ -157,7 +157,8 @@ namespace DreamCityGrammarVMPrivate
 	 * Fit = Deform), a polygon cut where the edges meet and each part laid on its own edge. Everything under such a
 	 * face is placed in its straightened space first. A piece that fills its box is the wall, and stays on its chord; one
 	 * at its own size is decor in front of it, moved out of the building by as much as the edges stand out of that chord
-	 * over what it fills (Outside), so that a wall bent along them, or a polygon, does not cover it.
+	 * over what it fills (Outside), so that a wall bent along them, or a polygon, does not cover it. A point goes on where
+	 * it stands, whatever the box of its scope: on the chord across its own width, cleared so, or onto the edge under it.
 	 */
 	struct FBend
 	{
@@ -258,6 +259,20 @@ namespace DreamCityGrammarVMPrivate
 				}
 			}
 			return Most > Flush ? Most : 0.0;
+		}
+
+		/** What lies from U0 to U1 along the straightened face, laid on the chord between where the edges are there and moved
+		 *  out of the building by as much as they stand out of it over A to B (Outside): decor in front of a wall. From U to U,
+		 *  the edge U lies along. */
+		FTransform OntoChordClear(const double U0, const double U1, const double A, const double B) const
+		{
+			FTransform Onto = OntoChord(U0, U1);
+			const double Out = Outside(U0, U1, A, B);
+			if (Out > 0.0)
+			{
+				Onto.AddToTranslation(Onto.GetRotation().RotateVector(Base.Z) * Out);
+			}
+			return Onto;
 		}
 
 		/** A point of the straightened space, laid on the edge it lies along. */
@@ -3204,10 +3219,9 @@ namespace DreamCityGrammarVMPrivate
 				From = FMath::Min(From, Along);
 				To = FMath::Max(To, Along);
 			}
-			FTransform Onto = Bend->OntoChord(From, To);
 			if (!bClears)
 			{
-				return Onto;
+				return Bend->OntoChord(From, To);
 			}
 			double PieceFrom = From;
 			double PieceTo = To;
@@ -3225,12 +3239,7 @@ namespace DreamCityGrammarVMPrivate
 				PieceFrom = FMath::Clamp(Least, From, To);
 				PieceTo = FMath::Clamp(Most, From, To);
 			}
-			const double Out = Bend->Outside(From, To, PieceFrom, PieceTo);
-			if (Out > 0.0)
-			{
-				Onto.AddToTranslation(Onto.GetRotation().RotateVector(Bend->Base.Z) * Out);
-			}
-			return Onto;
+			return Bend->OntoChordClear(From, To, PieceFrom, PieceTo);
 		}
 
 		/**
@@ -3617,10 +3626,18 @@ namespace DreamCityGrammarVMPrivate
 						Sides.Add(Target.Frame.Direction(Enter));
 					}
 					TOptional<FTransform> Onto;
-					if (Scope.Geo.Bend)
+					if (const FBend* Bend = Scope.Geo.Bend.Get())
 					{
-						const FTransform Placed(Target.Frame.Rotation(), Where);
-						Onto = OntoBend(Scope, Target.Frame, FVector::ZeroVector, Target.Size, Placed, nullptr, true);
+						// Onto the bend where it stands, not on the chord of its scope's box, which a long face's bend turns and
+						// moves out from the edges it holds: as wide as its Size -- a sign's, an ad's, a screen's face -- on the chord
+						// between where the edges are at its two ends, moved out by as much as they stand out of it there; of no
+						// width -- a door, a light -- onto the edge under it.
+						const FVector Up = Bend->Base.Y;
+						FVector Sideways = FVector::CrossProduct(Up, Forward - Up * FVector::DotProduct(Forward, Up));
+						const double Half = Sideways.Normalize() ? 0.5 * Size.X : 0.0;
+						const double A = Bend->AlongOf(Where - Sideways * Half);
+						const double B = Bend->AlongOf(Where + Sideways * Half);
+						Onto = Bend->OntoChordClear(FMath::Min(A, B), FMath::Max(A, B), FMath::Min(A, B), FMath::Max(A, B));
 						Where = Onto->TransformPosition(Where);
 						Forward = Onto->TransformVectorNoScale(Forward);
 						Hand = Onto->TransformPosition(Hand);

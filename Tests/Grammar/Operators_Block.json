@@ -1023,7 +1023,7 @@
     {"kind": "hip", "a": [3059.8612, -1834.4845, 1495.4176], "b": [3096.9285, -1818.2964, 1512.9770]}
   ],
   "points": [
-    {"path": "Lot/Footing[held]/Mass/Facade[front.0]/Ground[0]/Door[1]/Entrance/point[0]", "tags": "door", "instance": "DC:instance:b32a52c38b47339c", "t": [3195.0673, -1833.5886, 0.0000], "x": [0.3340, -0.9426, 0.0000]}
+    {"path": "Lot/Footing[held]/Mass/Facade[front.0]/Ground[0]/Door[1]/Entrance/point[0]", "tags": "door", "instance": "DC:instance:b32a52c38b47339c", "t": [3195.0032, -1833.2486, 0.0000], "x": [0.3420, -0.9397, 0.0000]}
   ],
   "diagnostics": [
     {"code": "DCG5020", "severity": "warning", "line": 13, "column": 15, "count": 1, "message": "\"[Ground][Floor]*[Attic]\" has no Scalable symbol and leaves 180.0 cm unfilled (first at Lot/Footing[held]/Mass/Facade[front.0])"}
