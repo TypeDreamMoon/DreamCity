@@ -5,6 +5,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
+#include "DreamCityActor.h"
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
@@ -14,6 +15,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 
 void UDreamCityInteractionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -98,13 +100,24 @@ void UDreamCityInteractionSubsystem::DrawDoors(UWorld& World, const TConstArrayV
 	const FColor NotReadyColour(170, 150, 100);
 	TSet<TPair<const UDreamCityData*, int32>> Drawn;
 	TArray<int32> Near;
+	// Every city of the world -- its city actors' -- whether or not its points have come in yet, and those whose have.
+	TArray<const UDreamCityData*> Of;
+	for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
+	{
+		if (const UDreamCityData* City = It->City.Get())
+		{
+			Of.AddUnique(City);
+		}
+	}
 	for (const TPair<int32, FCitySource>& Source : Cities)
 	{
-		const UDreamCityData* City = Source.Value.City.Get();
-		if (!City)
+		if (const UDreamCityData* City = Source.Value.City.Get())
 		{
-			continue;
+			Of.AddUnique(City);
 		}
+	}
+	for (const UDreamCityData* City : Of)
+	{
 		for (const FDreamCityViewer& Viewer : Viewers)
 		{
 			Near.Reset();
@@ -123,7 +136,7 @@ void UDreamCityInteractionSubsystem::DrawDoors(UWorld& World, const TConstArrayV
 				const FBox& Box = City->Interaction.Templates[City->Interaction.Items.Templates[Item]].Box;
 				const FVector Middle = Box.IsValid ? Box.GetCenter() : FVector::ZeroVector;
 				// The middle of its leaf as it opens, each way it may, a little over its foot: the sweep it takes.
-				const double Foot = Shut.GetLocation().Z + 15.0;
+				const double Foot = DreamCity::Interaction::WorldBox(City->Interaction, Item).Min.Z + 15.0;
 				const auto LeafAt = [&](const float Open)
 				{
 					FTransform At = Shut;
