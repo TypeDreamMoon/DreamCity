@@ -6,11 +6,13 @@
 
 struct FDreamCityCompiledCity;
 struct FDreamCityGrammarIR;
+struct FDreamCityLayout;
 
-// What a city writes for a localization to take up (City.md, Localization): each brands table's brands' words and each adverts
-// table's ads' texts, a file's in an extraction list of its own beside the project's other sources -- the list DreamLoc reads
-// (its design, 7.1, Extraction lists) -- by keys that stand whatever else of the file changes. Only taken up: the words a city
-// is baked with are its sources' own.
+// What a city writes for a localization to take up (City.md, Localization): each brands table's brands' words, each adverts
+// table's ads' texts and each names table's stems and formats, a file's in an extraction list of its own beside the project's
+// other sources -- the list DreamLoc reads (its design, 7.1, Extraction lists) -- by keys that stand whatever else of the file
+// changes; and a city's own words, its streets' names and its places' titles, in its .dct's list. Only taken up: the words a
+// city is baked with are its sources' own.
 
 namespace DreamCity::Loc
 {
@@ -23,6 +25,16 @@ namespace DreamCity::Loc
 		FString At;
 		FString Kind;
 		TArray<TPair<FString, FString>> Context;
+
+		/** The key it had before, where the city knows it was renamed: a localization takes the old key's translations over. */
+		FString RenamedFrom;
+
+		/** Its context's value of Name; empty for none. */
+		FString ContextOf(const TCHAR* Name) const
+		{
+			const TPair<FString, FString>* Found = Context.FindByPredicate([Name](const TPair<FString, FString>& Each) { return Each.Key == Name; });
+			return Found ? Found->Value : FString();
+		}
 	};
 
 	/**
@@ -52,4 +64,23 @@ namespace DreamCity::Loc
 	/** Writes the list of each file a compiled city imported that holds a brands, adverts or names table; how many it wrote
 	 *  anew. */
 	DREAMCITYCOMPILER_API int32 WriteLists(const FDreamCityCompiledCity& City);
+
+	/**
+	 * The strings of a city's own file, its Layout built: each street it names in its own words -- its streets block's Name, a road
+	 * drawn by hand's Title -- "street.<the street's identity>", of the kind street, with its class, its anchor edge and whether it
+	 * is drawn by hand; each district's, landmark's, line's, stop's and station's Title, "district.<name>", "landmark.<name>",
+	 * "line.<line>", "stop.<line>.<stop>", "station.<name>", of the kind place. A street named from a names table is not here:
+	 * its parts are in the table's list. Previous is the city's list as it was written before (ReadList): a street whose key was
+	 * not there, one of whose edges a street was known by there that is gone, is said renamed from that one's key; and a key
+	 * said renamed there, still here, still is.
+	 */
+	DREAMCITYCOMPILER_API TArray<FEntry> CityEntriesOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout,
+		TConstArrayView<FEntry> Previous = TConstArrayView<FEntry>());
+
+	/** The entries of a list as ListOf writes it: key, text, place, kind, context and the key renamed from. */
+	DREAMCITYCOMPILER_API TArray<FEntry> ReadList(const FString& List);
+
+	/** Writes the list of a city's own .dct (CityEntriesOf), against the one written before, beside the project's sources as
+	 *  WriteList writes a .dcg's, unless it says the same -- bOutWritten says whether it wrote; no list for a city of no strings. */
+	DREAMCITYCOMPILER_API bool WriteCityList(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout, bool* bOutWritten = nullptr);
 }

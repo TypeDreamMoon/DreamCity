@@ -4,11 +4,16 @@
 
 #include "DreamCityAdverts.h"
 #include "DreamCityGrammarIR.h"
+#include "DreamCityLayout.h"
 #include "DreamCityLog.h"
+#include "DreamCityNamedStreets.h"
 #include "DreamCityProject.h"
+#include "Dom/JsonObject.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
 
 namespace DreamCityLocPrivate
 {
@@ -182,40 +187,47 @@ namespace DreamCity::Loc
 				}
 				Out += FString::Printf(TEXT(", \"context\": { %s }"), *FString::Join(Pairs, TEXT(", ")));
 			}
+			if (!Entry.RenamedFrom.IsEmpty())
+			{
+				Out += FString::Printf(TEXT(", \"renamedFrom\": \"%s\""), *Escaped(Entry.RenamedFrom));
+			}
 			Out += Index + 1 < Entries.Num() ? TEXT(" },\n") : TEXT(" }\n");
 		}
 		Out += TEXT("  ]\n}\n");
 		return Out;
 	}
 
-	bool WriteList(const FString& SourceFile, const TConstArrayView<const FDreamCityGrammarIR*> Tables, bool* bOutWritten)
+	/** Where SourceFile's list goes: its path under the plugin or the project, whether the plugin's, and the list's own path;
+	 *  false where it is under neither. A relative path is taken as it reads from the engine, as the project's own directory is,
+	 *  else as the project's. */
+	static bool ListPlace(const FString& SourceFile, FString& OutSource, bool& bOutPlugin, FString& OutPath)
 	{
-		if (bOutWritten)
-		{
-			*bOutWritten = false;
-		}
-		const TArray<FEntry> Entries = EntriesOf(Tables);
-		if (Entries.IsEmpty())
-		{
-			return true;
-		}
-		// The plugin's own first: it may stand inside the project.
-		FString Full = FPaths::ConvertRelativePathToFull(SourceFile);
-		FPaths::NormalizeFilename(Full);
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
-		FString Source = Plugin ? Under(Full, Plugin->GetBaseDir()) : FString();
-		const bool bPlugin = !Source.IsEmpty();
-		const FString Root = bPlugin ? Plugin->GetBaseDir() : FPaths::ProjectDir();
-		if (!bPlugin)
+		const auto Place = [&](const FString& Given)
 		{
-			Source = Under(Full, FPaths::ProjectDir());
-		}
-		if (Source.IsEmpty())
+			// The plugin's own first: it may stand inside the project.
+			FString Full = FPaths::ConvertRelativePathToFull(Given);
+			FPaths::NormalizeFilename(Full);
+			OutSource = Plugin ? Under(Full, Plugin->GetBaseDir()) : FString();
+			bOutPlugin = !OutSource.IsEmpty();
+			if (!bOutPlugin)
+			{
+				OutSource = Under(Full, FPaths::ProjectDir());
+			}
+			return !OutSource.IsEmpty();
+		};
+		if (!Place(SourceFile) && !(FPaths::IsRelative(SourceFile) && Place(FPaths::Combine(FPaths::ProjectDir(), SourceFile))))
 		{
 			return false;
 		}
+		OutPath = FPaths::Combine(bOutPlugin ? Plugin->GetBaseDir() : FPaths::ProjectDir(), TEXT("Intermediate/DLoc/extract/DreamCity"), OutSource + TEXT(".json"));
+		return true;
+	}
+
+	/** Entries written as SourceFile's list, unless it says the same already. */
+	static bool WriteEntries(const FString& Source, const bool bPlugin, const FString& Path, const TConstArrayView<FEntry> Entries, bool* bOutWritten)
+	{
 		const FString List = ListOf(Source, bPlugin, Entries);
-		const FString Path = FPaths::Combine(Root, TEXT("Intermediate/DLoc/extract/DreamCity"), Source + TEXT(".json"));
 		FString Before;
 		if (FFileHelper::LoadFileToString(Before, *Path) && Before == List)
 		{
@@ -231,6 +243,23 @@ namespace DreamCity::Loc
 			*bOutWritten = true;
 		}
 		return true;
+	}
+
+	bool WriteList(const FString& SourceFile, const TConstArrayView<const FDreamCityGrammarIR*> Tables, bool* bOutWritten)
+	{
+		if (bOutWritten)
+		{
+			*bOutWritten = false;
+		}
+		const TArray<FEntry> Entries = EntriesOf(Tables);
+		if (Entries.IsEmpty())
+		{
+			return true;
+		}
+		FString Source;
+		bool bPlugin = false;
+		FString Path;
+		return ListPlace(SourceFile, Source, bPlugin, Path) && WriteEntries(Source, bPlugin, Path, Entries, bOutWritten);
 	}
 
 	int32 WriteLists(const FDreamCityCompiledCity& City)
@@ -260,5 +289,167 @@ namespace DreamCity::Loc
 			Written += bWritten ? 1 : 0;
 		}
 		return Written;
+	}
+
+	TArray<FEntry> CityEntriesOf(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout, const TConstArrayView<FEntry> Previous)
+	{
+		TArray<FEntry> Out;
+		const FDreamCityDefinition& Definition = City.Definition;
+		const FDreamCityNetwork& Network = Layout.Network;
+		// The streets it names in its own words, by their identities.
+		for (const FDreamCityNamedStreet& Street : Layout.NamedStreets)
+		{
+			// Pinned by its stem, a street is still its table's.
+			const bool bOwn = Street.NameSource == EDreamCityStreetNameSource::Written || (Street.NameSource == EDreamCityStreetNameSource::Pinned && Street.Table.IsNone());
+			if (Street.Name.IsEmpty() || !bOwn)
+			{
+				continue;
+			}
+			FEntry& Entry = Out.AddDefaulted_GetRef();
+			Entry.Key = FString::Printf(TEXT("street.%s"), *Street.Id.ToString());
+			Entry.Source = Street.Name;
+			Entry.At = FString::Printf(TEXT("streets/%s"), *Street.Id.ToString());
+			Entry.Kind = TEXT("street");
+			Entry.Context.Emplace(TEXT("class"), Street.Class.ToString());
+			Entry.Context.Emplace(TEXT("anchor"), Street.Anchor.ToString());
+			Entry.Context.Emplace(TEXT("drawn"), Street.bDrawn ? TEXT("true") : TEXT("false"));
+		}
+		// A street known by another key before: the one it was known by one of its edges as, gone now; and one said renamed
+		// before, still renamed.
+		TSet<FString> Keys;
+		for (const FEntry& Entry : Out)
+		{
+			Keys.Add(Entry.Key);
+		}
+		TMap<FString, const FEntry*> Was;
+		TMap<FString, FString> KeyOfAnchor;
+		for (const FEntry& Before : Previous)
+		{
+			Was.Add(Before.Key, &Before);
+			const FString Anchor = Before.ContextOf(TEXT("anchor"));
+			if (Before.Kind == TEXT("street") && !Anchor.IsEmpty() && !Keys.Contains(Before.Key))
+			{
+				KeyOfAnchor.Add(Anchor, Before.Key);
+			}
+		}
+		for (int32 Index = 0; Index < Out.Num(); ++Index)
+		{
+			FEntry& Entry = Out[Index];
+			if (const FEntry* const* Same = Was.Find(Entry.Key))
+			{
+				Entry.RenamedFrom = (*Same)->RenamedFrom;
+				continue;
+			}
+			const FDreamCityNamedStreet* Street = Layout.NamedStreets.FindByPredicate([&Entry](const FDreamCityNamedStreet& Each)
+			{
+				return Entry.Key.EndsWith(Each.Id.ToString());
+			});
+			for (const int32 Parent : Street ? Street->Parents : TArray<int32>())
+			{
+				const FString* Old = Network.ParentEdges.IsValidIndex(Parent) ? KeyOfAnchor.Find(Network.ParentEdges[Parent].Id.ToString()) : nullptr;
+				if (Old)
+				{
+					Entry.RenamedFrom = *Old;
+					KeyOfAnchor.Remove(Network.ParentEdges[Parent].Id.ToString());
+					break;
+				}
+			}
+		}
+		// Its places' titles.
+		const auto AddPlace = [&Out](const FString& Key, const FString& Title, const TCHAR* What)
+		{
+			if (Title.IsEmpty())
+			{
+				return;
+			}
+			FEntry& Entry = Out.AddDefaulted_GetRef();
+			Entry.Key = Key;
+			Entry.Source = Title;
+			Entry.At = Key.Replace(TEXT("."), TEXT("/"));
+			Entry.Kind = TEXT("place");
+			Entry.Context.Emplace(TEXT("what"), What);
+		};
+		for (const FDreamCityDistrictRules& District : Definition.Districts)
+		{
+			AddPlace(FString::Printf(TEXT("district.%s"), *District.Name.ToString()), District.Title, TEXT("a district, as direction signs call it"));
+		}
+		for (const FDreamCityLandmark& Landmark : Definition.Landmarks)
+		{
+			AddPlace(FString::Printf(TEXT("landmark.%s"), *Landmark.Name.ToString()), Landmark.Title, TEXT("a landmark, as direction signs call it"));
+		}
+		for (const FDreamCityLineDefinition& Line : Definition.Routes)
+		{
+			AddPlace(FString::Printf(TEXT("line.%s"), *Line.Name.ToString()), Line.Title, Line.bTram ? TEXT("a tram line, as its stops and trams show it") : TEXT("a bus line, as its stops and buses show it"));
+			for (const FDreamCityLineStopDefinition& Stop : Line.Stops)
+			{
+				AddPlace(FString::Printf(TEXT("stop.%s.%s"), *Line.Name.ToString(), *Stop.Name.ToString()), Stop.Title, TEXT("a stop, as its line's timetables call it"));
+			}
+		}
+		for (const FDreamCityStationDefinition& Station : Definition.Stations)
+		{
+			AddPlace(FString::Printf(TEXT("station.%s"), *Station.Name.ToString()), Station.Title, TEXT("a rail station"));
+		}
+		return Out;
+	}
+
+	TArray<FEntry> ReadList(const FString& List)
+	{
+		TArray<FEntry> Out;
+		TSharedPtr<FJsonObject> Root;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(List), Root) || !Root.IsValid())
+		{
+			return Out;
+		}
+		const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+		if (!Root->TryGetArrayField(TEXT("entries"), Entries))
+		{
+			return Out;
+		}
+		for (const TSharedPtr<FJsonValue>& Value : *Entries)
+		{
+			const TSharedPtr<FJsonObject>* Object = nullptr;
+			if (!Value.IsValid() || !Value->TryGetObject(Object))
+			{
+				continue;
+			}
+			FEntry& Entry = Out.AddDefaulted_GetRef();
+			(*Object)->TryGetStringField(TEXT("key"), Entry.Key);
+			(*Object)->TryGetStringField(TEXT("src"), Entry.Source);
+			(*Object)->TryGetStringField(TEXT("at"), Entry.At);
+			(*Object)->TryGetStringField(TEXT("kind"), Entry.Kind);
+			(*Object)->TryGetStringField(TEXT("renamedFrom"), Entry.RenamedFrom);
+			const TSharedPtr<FJsonObject>* Context = nullptr;
+			if ((*Object)->TryGetObjectField(TEXT("context"), Context))
+			{
+				for (const TPair<FString, TSharedPtr<FJsonValue>>& Each : (*Context)->Values)
+				{
+					FString Text;
+					if (Each.Value.IsValid() && Each.Value->TryGetString(Text))
+					{
+						Entry.Context.Emplace(Each.Key, Text);
+					}
+				}
+			}
+		}
+		return Out;
+	}
+
+	bool WriteCityList(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout, bool* bOutWritten)
+	{
+		if (bOutWritten)
+		{
+			*bOutWritten = false;
+		}
+		FString Source;
+		bool bPlugin = false;
+		FString Path;
+		if (!ListPlace(City.File, Source, bPlugin, Path))
+		{
+			return false;
+		}
+		FString Before;
+		const TArray<FEntry> Previous = FFileHelper::LoadFileToString(Before, *Path) ? ReadList(Before) : TArray<FEntry>();
+		const TArray<FEntry> Entries = CityEntriesOf(City, Layout, Previous);
+		return Entries.IsEmpty() || WriteEntries(Source, bPlugin, Path, Entries, bOutWritten);
 	}
 }

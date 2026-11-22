@@ -1492,10 +1492,12 @@ namespace DreamCity::Project
 		// its words are drawn in, reading it.
 		KeepWordAtlas(Out, Built.Words);
 		KeepWordMaterials(Out);
-		// And, baked into a package of its own, the words of its brands and its ads' texts written for a localization.
+		// And, baked into a package of its own, the words of its brands, its ads' texts and its names tables written for a
+		// localization; and its own words, its streets' names and its places' titles.
 		if (Owner && Owner != GetTransientPackage())
 		{
 			DreamCity::Loc::WriteLists(City);
+			DreamCity::Loc::WriteCityList(City, Layout);
 		}
 		Out.Expansion.Sort();
 		// A city that drops what no one can see (DropHidden): what the audit finds shut in a building or sunk under the ground

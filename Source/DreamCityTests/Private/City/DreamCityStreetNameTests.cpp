@@ -11,11 +11,14 @@
 #include "DreamCityDctPatch.h"
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLoc.h"
 #include "DreamCityNamedStreets.h"
 #include "DreamCityProject.h"
 #include "DreamCityStreetNames.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -790,6 +793,70 @@ bool FDreamCityStreetNamesMadeBeforeTest::RunTest(const FString& Parameters)
 	Rails->Transit.Stations.AddDefaulted();
 	TestTrue(TEXT("and one with a station made at 50 lacks them too"), Rails->LackingSince(50).Contains(Lacking));
 	TestTrue(TEXT("this build makes 51 or later"), UDreamCityData::LatestVersion() >= 51);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesLocTest, "DreamCity.Loc.ACitysOwnWordsAreWrittenForDreamLocByKeysThatStand",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStreetNamesLocTest::RunTest(const FString& Parameters)
+{
+	// A city's own words are its streets' names it writes itself -- a road drawn by hand's Title, its streets block's Name -- and
+	// its places' titles, each by a key of what it names: a street's identity, a district's name. Its streets named from a table
+	// are their table's parts, not here. A street whose identity changed is said renamed from the key it was known by, found by
+	// an edge of its own.
+	const FNamed Named = Build(Titled(Files(TEXT("Names = Town;"), TEXT("Title = \"Old Town\";")), TEXT("High Street")));
+	if (!TestFalse(TEXT("the town compiles"), Named.City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityLayout& Layout = Named.Built.Layout;
+	const FDreamCityNamedStreet* High = Drawn(Layout);
+	if (!TestNotNull(TEXT("its road drawn by hand"), High))
+	{
+		return false;
+	}
+	const TArray<DreamCity::Loc::FEntry> Entries = DreamCity::Loc::CityEntriesOf(Named.City, Layout);
+	const DreamCity::Loc::FEntry* Street = Entries.FindByPredicate([](const DreamCity::Loc::FEntry& Each) { return Each.Kind == TEXT("street"); });
+	TestTrue(TEXT("the road drawn by hand, by its street's identity, its anchor said"), Street && Street->Key == TEXT("street.") + High->Id.ToString()
+		&& Street->Source == TEXT("High Street") && Street->ContextOf(TEXT("anchor")) == High->Anchor.ToString() && Street->ContextOf(TEXT("drawn")) == TEXT("true"));
+	TestEqual(TEXT("one street: those named from the table are its parts"), Entries.FilterByPredicate([](const DreamCity::Loc::FEntry& Each) { return Each.Kind == TEXT("street"); }).Num(), 1);
+	TestTrue(TEXT("and its district's title, by its name"), Entries.ContainsByPredicate([](const DreamCity::Loc::FEntry& Each)
+	{
+		return Each.Key == TEXT("district.All") && Each.Source == TEXT("Old Town") && Each.Kind == TEXT("place");
+	}));
+
+	// Known before by another key, one of its edges that street's anchor: renamed from it. Said renamed before, still so.
+	const FString EdgeId = Layout.Network.ParentEdges.IsValidIndex(High->Parents[0]) ? Layout.Network.ParentEdges[High->Parents[0]].Id.ToString() : FString();
+	DreamCity::Loc::FEntry Before;
+	Before.Key = TEXT("street.DC:street:0000000000000001");
+	Before.Source = TEXT("High Street");
+	Before.Kind = TEXT("street");
+	Before.Context.Emplace(TEXT("anchor"), EdgeId);
+	const TArray<DreamCity::Loc::FEntry> Renamed = DreamCity::Loc::CityEntriesOf(Named.City, Layout, MakeArrayView(&Before, 1));
+	const DreamCity::Loc::FEntry* Now = Renamed.FindByPredicate([](const DreamCity::Loc::FEntry& Each) { return Each.Kind == TEXT("street"); });
+	TestTrue(TEXT("renamed from the key it had"), Now && Now->RenamedFrom == Before.Key);
+	const FString List = DreamCity::Loc::ListOf(TEXT("Cities/Small.dct"), /*bPlugin=*/false, Renamed);
+	TestTrue(TEXT("which the list says"), List.Contains(FString::Printf(TEXT("\"renamedFrom\": \"%s\""), *Before.Key)) && List.Contains(TEXT("\"namespace\": \"DCity/Small\"")));
+	const TArray<DreamCity::Loc::FEntry> Read = DreamCity::Loc::ReadList(List);
+	TestTrue(TEXT("and reads back"), Read.Num() == Renamed.Num() && Read.ContainsByPredicate([&Before](const DreamCity::Loc::FEntry& Each)
+	{
+		return Each.RenamedFrom == Before.Key && !Each.ContextOf(TEXT("anchor")).IsEmpty();
+	}));
+	const TArray<DreamCity::Loc::FEntry> Again = DreamCity::Loc::CityEntriesOf(Named.City, Layout, Read);
+	const DreamCity::Loc::FEntry* Still = Again.FindByPredicate([](const DreamCity::Loc::FEntry& Each) { return Each.Kind == TEXT("street"); });
+	TestTrue(TEXT("and written again, still renamed"), Still && Still->RenamedFrom == Before.Key);
+	const TArray<DreamCity::Loc::FEntry> Fresh = DreamCity::Loc::CityEntriesOf(Named.City, Layout, Entries);
+	TestTrue(TEXT("one never renamed is not"), !Fresh.ContainsByPredicate([](const DreamCity::Loc::FEntry& Each) { return !Each.RenamedFrom.IsEmpty(); }));
+
+	// Written beside the project's sources, its .dct's path under the project, once while it says the same.
+	const FString Path = FPaths::Combine(FPaths::ProjectDir(), TEXT("Intermediate/DLoc/extract/DreamCity"), Named.City.File + TEXT(".json"));
+	IFileManager::Get().Delete(*Path);
+	bool bFirst = false;
+	bool bSecond = true;
+	TestTrue(TEXT("the city's list written"), DreamCity::Loc::WriteCityList(Named.City, Layout, &bFirst) && bFirst && FPaths::FileExists(Path));
+	TestTrue(TEXT("and not again"), DreamCity::Loc::WriteCityList(Named.City, Layout, &bSecond) && !bSecond);
+	IFileManager::Get().Delete(*Path);
 	return true;
 }
 

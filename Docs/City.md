@@ -1589,7 +1589,14 @@ names table ([Streets and names](#streets-and-names)), the parts its streets are
 `street-format`; how it calls stops and stations, `names.<table>.stop.cross`, `.stop.along` and `.stop.station`, of the kind
 `place-format` -- each with what it fills, so a translator writes `{stem} Street` as the language would
 (`DreamCity.Loc.ANamesTablesStemsAndFormatsAreWrittenForDreamLoc`). A city laid otherwise, its streets named again, needs nothing
-translated anew: a thousand streets named from thirty stems and three formats are thirty-three strings. A .dcg's list is `Intermediate/DLoc/extract/DreamCity/<its path>.json` of the project, its namespace `DCity/<its base name>` --
+translated anew: a thousand streets named from thirty stems and three formats are thirty-three strings. A city's own words are
+in its .dct's list, written when it is baked into a package of its own (its streets are known once it is laid out): each street
+it names itself -- its `streets` block's `Name`, a road drawn by hand's `Title` -- `street.<the street's identity>`, of the kind
+`street`, with its class, its anchor edge and whether it is drawn by hand; each district's, landmark's, line's, stop's and
+station's `Title`, `district.<name>`, `landmark.<name>`, `line.<line>`, `stop.<line>.<stop>`, `station.<name>`, of the kind
+`place`. A street's key is its identity, which moves when its anchor does: a street whose key the list written before has not,
+one of whose edges a street gone since was known by there, is said renamed from that one's key (`renamedFrom`), so its
+translations follow it (`DreamCity.Loc.ACitysOwnWordsAreWrittenForDreamLocByKeysThatStand`). A .dcg's list is `Intermediate/DLoc/extract/DreamCity/<its path>.json` of the project, its namespace `DCity/<its base name>` --
 of the plugin's own `Library`, the plugin's, and saying `"root": "Plugin.DreamCity"` -- written when a city that imports it is
 baked into a package of its own, and only where it says something else; `-run=DreamCityLocExtract` writes the lists of every
 .dcg of the project's `DCity` and the plugin's `Library` at once. The keys stand: a text has a name, and two ads of a brand with
