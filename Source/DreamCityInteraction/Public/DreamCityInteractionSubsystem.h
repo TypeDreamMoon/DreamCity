@@ -365,6 +365,10 @@ public:
 	/** How many pieces flung from pieces broken there are now: with bodies of their own, or drawn where they lie. */
 	int32 NumFragments() const;
 
+	/** Where each of the pieces flung from a piece broken is now: its body where it has one, else drawn where it came to rest.
+	 *  None where it is not broken, or what flew from it is gone. */
+	void FragmentsOf(const UDreamCityData& City, const FDreamCityId& Piece, TArray<FTransform>& Out) const;
+
 	/** At most so many pieces have a body of their own at once; what is made ready is looked at so often, s; one loose and at
 	 *  rest so long, with nothing fast near, is drawn where it lies, s. */
 	static constexpr int32 MaxPromoted = 64;

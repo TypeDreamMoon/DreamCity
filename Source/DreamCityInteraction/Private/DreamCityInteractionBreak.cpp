@@ -7,6 +7,7 @@
 
 #include "DreamCityInteractionSubsystem.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
@@ -17,6 +18,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
+#if WITH_EDITOR
+#include "StaticMeshCompiler.h"
+#endif
 
 namespace DreamCityInteractionBreakPrivate
 {
@@ -114,10 +118,24 @@ int32 UDreamCityInteractionSubsystem::Fling(const UDreamCityData& City, const FD
 	FDreamCityRandom Spread(DreamCity::SeedFor(Piece.Value, TEXT("fling")));
 	const double Mass = Kit.Mass > 0.0 ? Kit.Mass / Kit.Fragments.Num() : 0.0;
 	const FVector Came = Velocity.IsNearlyZero() ? FVector(0.0, 0.0, 100.0) : Velocity;
-	int32 Flung = 0;
+	// Its pieces' meshes, loaded, and in the editor built: one still being built has its body made again once it is, and
+	// what it was sent off at is lost -- it would fall where it stood.
+	TArray<UStaticMesh*> Meshes;
 	for (int32 Index = 0; Index < FMath::Min(Kit.Fragments.Num(), 6); ++Index)
 	{
-		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Kit.Fragments[Index], nullptr, LOAD_NoWarn | LOAD_Quiet);
+		Meshes.Add(LoadObject<UStaticMesh>(nullptr, *Kit.Fragments[Index], nullptr, LOAD_NoWarn | LOAD_Quiet));
+	}
+#if WITH_EDITOR
+	TArray<UStaticMesh*> Building = Meshes.FilterByPredicate([](const UStaticMesh* Each) { return Each && Each->IsCompiling(); });
+	if (!Building.IsEmpty())
+	{
+		FStaticMeshCompilingManager::Get().FinishCompilation(Building);
+	}
+#endif
+	int32 Flung = 0;
+	for (int32 Index = 0; Index < Meshes.Num(); ++Index)
+	{
+		UStaticMesh* Mesh = Meshes[Index];
 		const double Turn = Spread.Range(-35.0, 35.0);
 		const double Pace = Spread.Range(0.45, 0.75);
 		const double Up = Spread.Range(80.0, 260.0);
@@ -165,6 +183,34 @@ void UDreamCityInteractionSubsystem::ClearFragments(const FPieceKey& Owner)
 			Promoted.Remove(Key);
 		}
 		UndrawMoved(Key);
+	}
+}
+
+void UDreamCityInteractionSubsystem::FragmentsOf(const UDreamCityData& City, const FDreamCityId& Piece, TArray<FTransform>& Out) const
+{
+	Out.Reset();
+	const TArray<FPieceKey>* Keys = Fragments.Find(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece));
+	if (!Keys)
+	{
+		return;
+	}
+	for (const FPieceKey& Key : *Keys)
+	{
+		if (const FPromoted* Body = Promoted.Find(Key); Body && Body->Actor.IsValid())
+		{
+			Out.Add(Body->Actor->PieceTransform());
+		}
+		else if (const FString* GroupKey = MovedAt.Find(Key))
+		{
+			const FMovedGroup* Group = MovedGroups.Find(*GroupKey);
+			const UInstancedStaticMeshComponent* Component = Group ? Group->Component.Get() : nullptr;
+			const int32 Instance = Group ? Group->Pieces.IndexOfByKey(Key) : INDEX_NONE;
+			FTransform At;
+			if (Component && Instance != INDEX_NONE && Component->GetInstanceTransform(Instance, At, /*bWorldSpace*/ true))
+			{
+				Out.Add(At);
+			}
+		}
 	}
 }
 

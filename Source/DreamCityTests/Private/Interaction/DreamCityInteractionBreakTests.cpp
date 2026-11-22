@@ -157,6 +157,47 @@ namespace DreamCityInteractionBreakTests
 		return true;
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractBreakFlingTest, "DreamCity.Interact.Break.WhatFliesFromAPieceBrokenGoesTheWayItWasHit",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityInteractBreakFlingTest::RunTest(const FString& Parameters)
+	{
+		// The street kit's own: a rail's span broken, its sill left, its top rail in three lengths -- none of them overlapping
+		// another, as a kit's pieces are modelled -- flung by what goes at 10 m/s along +Y.
+		FString Kit = DreamCityTests::Interaction::Kit;
+		Kit.ReplaceInline(TEXT("react { Knock = Tip; Mass = 45kg; }"), TEXT("react { Knock = Break; Mass = 20kg; Broken = \"/DreamCity/Kits/Street/SM_Rail_Broken\"; ")
+			TEXT("Pieces = (\"/DreamCity/Kits/Street/SM_Rail_Piece1\", \"/DreamCity/Kits/Street/SM_Rail_Piece2\", \"/DreamCity/Kits/Street/SM_Rail_Piece3\"); }"));
+		const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true, nullptr, *Kit));
+		const int32 Bench = Data ? FirstOf(*Data, TEXT("Bench")) : INDEX_NONE;
+		if (!TestTrue(TEXT("a piece of the town's that breaks as a rail does"), Bench != INDEX_NONE))
+		{
+			return false;
+		}
+		FTown Town(*Data);
+		const FDreamCityId Piece = Data->Interaction.Items.Pieces[Bench];
+		const FVector Stood = Data->Interaction.Items.TransformOf(Bench).GetLocation();
+		TestTrue(TEXT("broken at 10 m/s"), Town.Interaction->Knock(*Data, Piece, FVector(0.0, 1000.0, 0.0)));
+		Town.Tick(0.5);
+		TArray<FTransform> Flying;
+		Town.Interaction->FragmentsOf(*Data, Piece, Flying);
+		int32 Gone = 0;
+		for (const FTransform& Each : Flying)
+		{
+			Gone += Each.GetLocation().Y - Stood.Y > 50.0 ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("half a second on, each of the three half a metre or more the way it was hit: %d of %d"), Gone, Flying.Num()), Flying.Num() == 3 && Gone == 3);
+		// Come to rest: drawn where they lie, not where it stood.
+		Town.Tick(8.0);
+		Town.Interaction->FragmentsOf(*Data, Piece, Flying);
+		int32 Away = 0;
+		for (const FTransform& Each : Flying)
+		{
+			Away += FVector::Dist2D(Each.GetLocation(), Stood) > 50.0 ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("drawn where they came to rest, away from where it stood: %d of %d"), Away, Flying.Num()), Flying.Num() == 3 && Away == 3);
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractBreakSaveTest, "DreamCity.Interact.Break.OverASaveWhatIsLeftIsKeptAndWhatFlewIsNot",
 		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
