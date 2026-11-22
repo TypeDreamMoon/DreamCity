@@ -708,7 +708,8 @@ private:
 
 	/** The pieces a piece broken breaks into, each a body of its own made where it stood and sent the way it was hit, spread as
 	 *  its identity says; how many. As many as bodies may be had (DCI1017). */
-	int32 Fling(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, const FDreamCityKitReact& Kit, const FTransform& Stood, const FVector& Velocity);
+	int32 Fling(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, const FDreamCityKitReact& Kit, const FTransform& Stood, const FVector& Velocity,
+		const class UInstancedStaticMeshComponent* Drawn, TConstArrayView<float> Paint);
 
 	/** The pieces flung from a piece broken, gone: as it is put back. */
 	void ClearFragments(const FPieceKey& Owner);
