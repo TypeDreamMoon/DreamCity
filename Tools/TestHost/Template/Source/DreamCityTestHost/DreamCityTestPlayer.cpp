@@ -58,6 +58,13 @@ void ADreamCityTestPlayer::SetupPlayerInputComponent(UInputComponent* Input)
 	Super::SetupPlayerInputComponent(Input);
 	Input->BindKey(EKeys::E, IE_Pressed, this, &ADreamCityTestPlayer::ToggleSit);
 	Input->BindKey(EKeys::F, IE_Pressed, this, &ADreamCityTestPlayer::KickAhead);
+	Input->BindKey(EKeys::T, IE_Pressed, this, &ADreamCityTestPlayer::ThrowCarried);
+}
+
+void ADreamCityTestPlayer::ThrowCarried()
+{
+	const bool bThrown = Interactor->ThrowCarried();
+	UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s throws %s"), *GetName(), bThrown ? TEXT("what it carries") : TEXT("nothing"));
 }
 
 void ADreamCityTestPlayer::KickAhead()
@@ -87,6 +94,24 @@ void ADreamCityTestPlayer::KickAhead()
 
 void ADreamCityTestPlayer::ToggleSit()
 {
+	// Carrying: put down before it. A piece to pick up before it, nearer than any point: picked up.
+	FDreamCityPieceFocus Piece;
+	if (Interactor->GetCarried(Piece))
+	{
+		Interactor->PutDown();
+		return;
+	}
+	if (!bSat)
+	{
+		Interactor->LookForFocus();
+		FDreamCitySpotFocus Spot;
+		const double ToPiece = Interactor->GetPieceFocus(Piece) ? FVector::Dist2D(Piece.Transform.GetLocation(), GetActorLocation()) : TNumericLimits<double>::Max();
+		const double ToSpot = Interactor->GetFocus(Spot) ? FVector::Dist2D(Spot.Point.GetLocation(), GetActorLocation()) : TNumericLimits<double>::Max();
+		if (ToPiece < ToSpot && Interactor->PickUp())
+		{
+			return;
+		}
+	}
 	if (bSat)
 	{
 		Stand();
@@ -195,7 +220,8 @@ bool UDreamCityTestSitDemo::ShouldCreateSubsystem(UObject* Outer) const
 		&& (FParse::Param(FCommandLine::Get(), TEXT("DreamCityPoses")) || FParse::Value(FCommandLine::Get(), TEXT("DreamCitySitDemo="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityKnock="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityKick="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityOpenDoor="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Places)
-			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityStand="), Places));
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityStand="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityCarry="), Places)
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCitySaveLoad="), Places));
 }
 
 TStatId UDreamCityTestSitDemo::GetStatId() const
@@ -236,6 +262,11 @@ void UDreamCityTestSitDemo::OnWorldBeginPlay(UWorld& InWorld)
 					*UEnum::GetValueAsString(Door->Kind), *Event.Location.ToString(), *Door->User.ToString(), *UEnum::GetValueAsString(Door->Side), Agents->GetHourOfDay(),
 					Door->bForced ? TEXT(", forced") : TEXT(""),
 					Event.Tag == DreamCity::Tags::DoorRefused ? *FString::Printf(TEXT(", %s by the %s layer"), *UEnum::GetValueAsString(Door->Access), *UEnum::GetValueAsString(Door->SaidBy)) : TEXT(""));
+			}
+			else if (const FDreamCityPieceEvent* Piece = Event.Payload.GetPtr<FDreamCityPieceEvent>(); Piece && (Event.Tag == DreamCity::Tags::PieceTaken || Event.Tag == DreamCity::Tags::PieceMoved))
+			{
+				UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s: piece %s at %s by %s%s"), *Event.Tag.ToString(), *Piece->Piece.ToString(), *Event.Location.ToString(),
+					*Piece->Holder.ToString(), Piece->bStowed ? TEXT(", put away") : TEXT(""));
 			}
 			else if (Event.Tag == DreamCity::Tags::SpotUsed)
 			{
@@ -482,6 +513,83 @@ void UDreamCityTestSitDemo::TendThrows()
 	});
 }
 
+void UDreamCityTestSitDemo::TendCarry()
+{
+	ADreamCityTestPlayer* Player = Players.IsEmpty() ? nullptr : Players[0].Get();
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	UWorld* World = GetWorld();
+	// A switch's numbers, once its time -- its last number -- has come.
+	const auto Due = [this](const TCHAR* Switch, const int32 Least, TArray<double>& Numbers)
+	{
+		FString Value;
+		TArray<FString> Parts;
+		if (CarryDone.Contains(Switch) || !FParse::Value(FCommandLine::Get(), Switch, Value, /*bShouldStopOnSeparator*/ false) || Value.ParseIntoArray(Parts, TEXT(",")) < Least)
+		{
+			return false;
+		}
+		Numbers.Reset();
+		for (const FString& Part : Parts)
+		{
+			Numbers.Add(FCString::Atod(*Part));
+		}
+		if (Waited < Numbers.Last())
+		{
+			return false;
+		}
+		CarryDone.Add(Switch);
+		return true;
+	};
+	// The ground under a place, else the place.
+	const auto GroundAt = [World, Player](const FVector& At)
+	{
+		FHitResult Hit;
+		FCollisionQueryParams Params(TEXT("DreamCityCarryDemo"), false, Player);
+		return World && World->LineTraceSingleByChannel(Hit, At + FVector(0.0, 0.0, 200.0), At - FVector(0.0, 0.0, 500.0), ECC_WorldStatic, Params) ? FVector(Hit.ImpactPoint) : At;
+	};
+	TArray<double> Numbers;
+	if (Player && Interaction && Due(TEXT("DreamCityCarry="), 4, Numbers))
+	{
+		const FVector At(Numbers[0], Numbers[1], Numbers[2]);
+		TArray<UDreamCityInteractionSubsystem::FCarriable> Found;
+		Interaction->FindCarriable(At, 300.0, 300.0, 300.0, Found);
+		bool bPicked = false;
+		if (!Found.IsEmpty())
+		{
+			// Beside it, 80 cm off on the side the player was, facing it.
+			const FVector Piece = Found[0].Transform.GetLocation();
+			const FVector Away = (Player->GetActorLocation() - Piece).GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+			Player->PutFeet(FTransform(FRotationMatrix::MakeFromX(-Away).Rotator(), GroundAt(Piece + Away * 80.0)));
+			Player->Interactor->LookForFocus();
+			bPicked = Player->Interactor->PickUp();
+		}
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s picks up near %s: %s"), *Player->GetName(), *At.ToString(), Found.IsEmpty() ? TEXT("nothing to carry there")
+			: bPicked ? *FString::Printf(TEXT("the piece at %s"), *Found[0].Transform.GetLocation().ToString()) : TEXT("it is not taken"));
+	}
+	if (Player && Due(TEXT("DreamCityCarryTo="), 5, Numbers))
+	{
+		Player->PutFeet(FTransform(FRotator(0.0, Numbers[3], 0.0), GroundAt(FVector(Numbers[0], Numbers[1], Numbers[2]))));
+		FDreamCityPieceFocus Carried;
+		Player->Interactor->GetCarried(Carried);
+		const bool bDown = Player->Interactor->PutDown();
+		const FDreamCityPieceState* State = bDown && Interaction ? Interaction->PieceStateOf(*Carried.City, Carried.Piece) : nullptr;
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s puts down what it carries: %s"), *Player->GetName(), State ? *FString::Printf(TEXT("at %s"), *State->Transform.GetLocation().ToString())
+			: TEXT("nothing put down"));
+	}
+	if (Player && Due(TEXT("DreamCityThrowCarried="), 1, Numbers))
+	{
+		Player->ThrowCarried();
+	}
+	if (Due(TEXT("DreamCitySaveLoad="), 1, Numbers))
+	{
+		if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
+		{
+			const FDreamCityAgentsState Saved = Agents->CaptureState();
+			Agents->RestoreState(Saved);
+			UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: saved and loaded again, %d parts; %s"), Saved.Parts.Num(), Interaction ? *Interaction->Report() : TEXT("no interaction"));
+		}
+	}
+}
+
 void UDreamCityTestSitDemo::BoxHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
 	if (++BoxHits > 8 || !HitComponent)
@@ -586,6 +694,7 @@ void UDreamCityTestSitDemo::Tick(const float DeltaTime)
 		Agents->HoldHourOfDay(Hour);
 	}
 	TendThrows();
+	TendCarry();
 	if (bSat || Players.IsEmpty() || Waited < 2.0)
 	{
 		return;

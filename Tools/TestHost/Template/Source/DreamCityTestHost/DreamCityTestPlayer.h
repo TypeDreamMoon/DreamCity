@@ -16,8 +16,9 @@ struct FDreamCityPersonPose;
 /**
  * The host's placeholder of what a game does with what a player sits on (UDreamCityInteractorComponent): a mannequin that,
  * told to (E, possessed; Sit, not), takes the seat, rail or bench before it -- stepping to where it is come to from and
- * 0.3 s onto it, by the host's poses made by code (DreamCityTestPoses.h) -- and gets up again. To see that it is where it
- * should be, not to look like anyone sitting.
+ * 0.3 s onto it, by the host's poses made by code (DreamCityTestPoses.h) -- and gets up again. With a piece that may be
+ * carried before it nearer than any point, E picks it up into the interactor's hold, and again puts it down before it;
+ * T throws what it carries. To see that it is where it should be, not to look like anyone sitting.
  */
 UCLASS()
 class ADreamCityTestPlayer : public ACharacter
@@ -38,6 +39,12 @@ public:
 	/** Kicks what is before its feet, a city's piece that moves (UDreamCityInteractionSubsystem::Kick): F. */
 	void KickAhead();
 
+	/** Throws what it carries ahead (UDreamCityInteractorComponent::ThrowCarried): T. */
+	void ThrowCarried();
+
+	/** Its feet put there, turned so, its capsule over them. */
+	void PutFeet(const FTransform& Feet);
+
 	bool IsSat() const
 	{
 		return bSat;
@@ -52,7 +59,6 @@ public:
 private:
 	/** Moved over 0.3 s from From to To, its feet there; and what it plays there. */
 	void MoveTo(const FTransform& Feet, UAnimSequence* Play);
-	void PutFeet(const FTransform& Feet);
 
 	FTransform From;
 	FTransform To;
@@ -110,6 +116,14 @@ private:
 	 *  it hit stands 8 s later, and with -DreamCityWatch=x,y,z the points within 2.5 m of there and their state as it throws
 	 *  and every 2 s after for 10 s. -DreamCityHour=<h> holds the city's clock at that hour from the start. */
 	void TendThrows();
+
+	/** What the first placeholder player carries, as the switches say, each once, so many seconds in: -DreamCityCarry=x,y,z,s --
+	 *  stood beside the piece that may be carried nearest there, within 3 m, facing it, it picks it up;
+	 *  -DreamCityCarryTo=x,y,z,yaw,s -- its feet there, turned so, it puts what it carries down before it;
+	 *  -DreamCityThrowCarried=s -- it throws what it carries; -DreamCitySaveLoad=s -- the agents' state taken and given back
+	 *  at once, a save and a load. Said in the log, with what the pieces' carrying tells. */
+	void TendCarry();
+	TSet<FString> CarryDone;
 	bool bThrown = false;
 
 	/** What a box thrown hits, said, the first few times: what it hit, the piece of a city that is, and how fast it came. */
