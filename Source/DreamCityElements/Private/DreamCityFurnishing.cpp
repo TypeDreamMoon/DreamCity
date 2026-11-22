@@ -29,8 +29,8 @@ namespace DreamCity::Rooms
 			if (Hole.Kind == EDreamCityRoomOpening::Door && Room.Polygon.IsValidIndex(Hole.Wall))
 			{
 				First = Hole.Wall;
-				DoorAlong = (Hole.Along.X + Hole.Along.Y) * 0.5;
-				DoorWidth = Hole.Along.Y - Hole.Along.X;
+				DoorAlong = (double(Hole.Along.X) + double(Hole.Along.Y)) * 0.5;
+				DoorWidth = double(Hole.Along.Y) - double(Hole.Along.X);
 				break;
 			}
 		}
@@ -84,8 +84,8 @@ namespace DreamCity::Rooms
 			}
 			FDreamCityGrammarHole& Into = Out.Space.Holes.AddDefaulted_GetRef();
 			Into.Edge = (Hole.Wall - First + Count) % Count;
-			Into.Along = Hole.Along;
-			Into.Rise = Hole.Rise;
+			Into.Along = FVector2D(Hole.Along);
+			Into.Rise = FVector2D(Hole.Rise);
 			Into.Kind = Hole.Kind == EDreamCityRoomOpening::Door ? EDreamCityGrammarHoleKind::Door
 				: Hole.Kind == EDreamCityRoomOpening::Staff ? EDreamCityGrammarHoleKind::Staff : EDreamCityGrammarHoleKind::Window;
 		}

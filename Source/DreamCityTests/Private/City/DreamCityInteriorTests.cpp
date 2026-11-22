@@ -204,10 +204,10 @@ bool FDreamCityInteriorDepthTest::RunTest(const FString& Parameters)
 		const FDreamCityRoomHole* Door = Room.Holes.FindByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Door; });
 		const FDreamCityRoomHole* Staff = Room.Holes.FindByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Staff; });
 		TestTrue(TEXT("a hole for its door in its front, a metre wide where its way says no wider, 2.4 m high, round its foot"),
-			Door && Room.Walls[Door->Wall] == EDreamCityRoomWall::Front && FMath::IsNearlyEqual(Door->Along.Y - Door->Along.X, 100.0, 0.01)
-			&& FMath::IsNearlyEqual(Door->Rise.Y, DreamCity::Rooms::DoorHoleHeight, 0.01) && FMath::IsNearlyEqual(Door->Along.X + 50.0, 600.0 - 25.0, 0.5));
+			Door && Room.Walls[Door->Wall] == EDreamCityRoomWall::Front && FMath::IsNearlyEqual(double(Door->Along.Y) - double(Door->Along.X), 100.0, 0.01)
+			&& FMath::IsNearlyEqual(double(Door->Rise.Y), DreamCity::Rooms::DoorHoleHeight, 0.01) && FMath::IsNearlyEqual(double(Door->Along.X) + 50.0, 600.0 - 25.0, 0.5));
 		TestTrue(TEXT("and one for its staff door in its back"), Staff && Room.Walls[Staff->Wall] == EDreamCityRoomWall::Back
-			&& FMath::IsNearlyEqual(Staff->Along.Y - Staff->Along.X, DreamCity::Rooms::StaffDoorWidth, 0.01) && FMath::IsNearlyEqual(Staff->Rise.Y, DreamCity::Rooms::StaffDoorHeight, 0.01));
+			&& FMath::IsNearlyEqual(double(Staff->Along.Y) - double(Staff->Along.X), DreamCity::Rooms::StaffDoorWidth, 0.01) && FMath::IsNearlyEqual(double(Staff->Rise.Y), DreamCity::Rooms::StaffDoorHeight, 0.01));
 		TestTrue(TEXT("as high as its grammar says, at its foot"), FMath::IsNearlyEqual(Room.Height, 400.0) && FMath::IsNearlyEqual(Room.Base, Deep.BaseZ));
 	}
 	TestTrue(TEXT("a bookshop shallower than a grocer"), DreamCity::Rooms::DepthRange(TEXT("Books")).Y < DreamCity::Rooms::DepthRange(TEXT("Grocer")).Y
@@ -287,10 +287,10 @@ bool FDreamCityInteriorHolesTest::RunTest(const FString& Parameters)
 		int32 Wrong = 0;
 		for (const FDreamCityRoomHole& Hole : Windows)
 		{
-			const double From = Hole.Along.X + 25.0;
+			const double From = double(Hole.Along.X) + 25.0;
 			const int32 Bay = FMath::RoundToInt32((From - 25.0) / 300.0);
-			Wrong += Room.Walls[Hole.Wall] != EDreamCityRoomWall::Front || !FMath::IsNearlyEqual(From, 300.0 * Bay + 25.0, 0.5) || !FMath::IsNearlyEqual(Hole.Along.Y - Hole.Along.X, 250.0, 0.5)
-				|| !FMath::IsNearlyEqual(Hole.Rise.X, 70.0, 0.5) || !FMath::IsNearlyEqual(Hole.Rise.Y, 280.0, 0.5) ? 1 : 0;
+			Wrong += Room.Walls[Hole.Wall] != EDreamCityRoomWall::Front || !FMath::IsNearlyEqual(From, 300.0 * Bay + 25.0, 0.5) || !FMath::IsNearlyEqual(double(Hole.Along.Y) - double(Hole.Along.X), 250.0, 0.5)
+				|| !FMath::IsNearlyEqual(double(Hole.Rise.X), 70.0, 0.5) || !FMath::IsNearlyEqual(double(Hole.Rise.Y), 280.0, 0.5) ? 1 : 0;
 		}
 		TestEqual(TEXT("each where its glass is, as wide and as high"), Wrong, 0);
 	}
@@ -301,7 +301,7 @@ bool FDreamCityInteriorHolesTest::RunTest(const FString& Parameters)
 	if (TestTrue(TEXT("has a room, its panes measured no glass"), DreamCity::Rooms::Cut(Lot, Out, &Kit, Connections, AllOf(Connections), TEXT("Cafe"), Room)))
 	{
 		const FDreamCityRoomHole* Whole = Room.Holes.FindByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Window; });
-		TestTrue(TEXT("its whole pane a hole, from its foot to its top"), Whole && FMath::IsNearlyEqual(Whole->Rise.X, 0.0, 0.5) && FMath::IsNearlyEqual(Whole->Rise.Y, 300.0, 0.5));
+		TestTrue(TEXT("its whole pane a hole, from its foot to its top"), Whole && FMath::IsNearlyEqual(double(Whole->Rise.X), 0.0, 0.5) && FMath::IsNearlyEqual(double(Whole->Rise.Y), 300.0, 0.5));
 	}
 	return true;
 }

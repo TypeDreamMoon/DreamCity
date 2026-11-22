@@ -32,7 +32,8 @@ enum class EDreamCityRoomOpening : uint8
 };
 
 /** A hole in a wall of a room, which its lining leaves open: on which wall -- the edge of its Polygon from that corner to the
- *  next -- how far along it from that corner and how high over its floor it runs, cm. */
+ *  next -- how far along it from that corner and how high over its floor it runs, cm, kept to a float's precision: a city
+ *  keeps thousands of them. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityRoomHole
 {
@@ -45,10 +46,10 @@ struct DREAMCITYELEMENTS_API FDreamCityRoomHole
 	EDreamCityRoomOpening Kind = EDreamCityRoomOpening::Window;
 
 	UPROPERTY()
-	FVector2D Along = FVector2D::ZeroVector;
+	FVector2f Along = FVector2f::ZeroVector;
 
 	UPROPERTY()
-	FVector2D Rise = FVector2D::ZeroVector;
+	FVector2f Rise = FVector2f::ZeroVector;
 };
 
 // A shop's room (City.md, Rooms): the front of its ground floor, cut from what its building's grammar marked with interior() --

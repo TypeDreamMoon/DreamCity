@@ -38,8 +38,8 @@ namespace DreamCityFurnishingTests
 			FDreamCityRoomHole& Out = Room.Holes.AddDefaulted_GetRef();
 			Out.Wall = Wall;
 			Out.Kind = Kind;
-			Out.Along = Along;
-			Out.Rise = Rise;
+			Out.Along = FVector2f(Along);
+			Out.Rise = FVector2f(Rise);
 		};
 		Hole(0, EDreamCityRoomOpening::Window, FVector2D(50, 250), FVector2D(40, 300));
 		Hole(0, EDreamCityRoomOpening::Door, FVector2D(350, 450), FVector2D(0, 240));
@@ -187,8 +187,8 @@ namespace DreamCityFurnishingTests
 			const FVector2D Start = Polygon[Hole.Edge];
 			const FVector2D Way = (Polygon[(Hole.Edge + 1) % Polygon.Num()] - Start).GetSafeNormal();
 			const FVector2D In(-Way.Y, Way.X);
-			const FVector2D From = Start + Way * (Hole.Along.X - DreamCity::GrammarIR::KeepBeside);
-			const FVector2D To = Start + Way * (Hole.Along.Y + DreamCity::GrammarIR::KeepBeside);
+			const FVector2D From = Start + Way * (double(Hole.Along.X) - DreamCity::GrammarIR::KeepBeside);
+			const FVector2D To = Start + Way * (double(Hole.Along.Y) + DreamCity::GrammarIR::KeepBeside);
 			Zones.Add({ From, To, To + In * Door, From + In * Door });
 		}
 		const FVector2D In = Floor.Space.Inward.GetSafeNormal();
@@ -398,7 +398,7 @@ bool FDreamCityFurnishingLiningTest::RunTest(const FString& Parameters)
 		{
 			if (Hole.Wall == Wall)
 			{
-				Holes.Add(FBox2D(FVector2D(Hole.Along.X, Hole.Rise.X), FVector2D(Hole.Along.Y, Hole.Rise.Y)));
+				Holes.Add(FBox2D(FVector2D(double(Hole.Along.X), double(Hole.Rise.X)), FVector2D(double(Hole.Along.Y), double(Hole.Rise.Y))));
 			}
 		}
 		double Covered = 0.0;
@@ -824,8 +824,8 @@ bool FDreamCityFurnishingLibraryTest::RunTest(const FString& Parameters)
 					Depth = FVector2D(FMath::Min(Depth.X, Inward), FMath::Max(Depth.Y, Inward));
 				}
 				const bool bOnWall = Depth.X > -DreamCity::Rooms::FrontInset - 0.5 && Depth.Y < 0.5;
-				const double Across = FMath::Min(Face.Max.X, Hole.Along.Y) - FMath::Max(Face.Min.X, Hole.Along.X);
-				const double Up = FMath::Min(Face.Max.Y, Hole.Rise.Y) - FMath::Max(Face.Min.Y, Hole.Rise.X);
+				const double Across = FMath::Min(Face.Max.X, double(Hole.Along.Y)) - FMath::Max(Face.Min.X, double(Hole.Along.X));
+				const double Up = FMath::Min(Face.Max.Y, double(Hole.Rise.Y)) - FMath::Max(Face.Min.Y, double(Hole.Rise.X));
 				if (bOnWall && Across > 0.5 && Up > 0.5)
 				{
 					Faults.Add(FString::Printf(TEXT("%s: a lining over a hole of wall %d"), *Name, Hole.Wall));

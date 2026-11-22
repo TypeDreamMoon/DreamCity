@@ -296,8 +296,8 @@ namespace DreamCity::Rooms
 				FDreamCityRoomHole& Hole = Out.Holes.AddDefaulted_GetRef();
 				Hole.Wall = Edge;
 				Hole.Kind = Kind;
-				Hole.Along = FVector2D(From, To);
-				Hole.Rise = FVector2D(Low, High);
+				Hole.Along = FVector2f(FVector2D(From, To));
+				Hole.Rise = FVector2f(FVector2D(Low, High));
 			}
 		};
 		for (int32 Edge = 0; Edge < Inside.Num(); ++Edge)
