@@ -246,6 +246,11 @@ private:
 	TArray<int32> WalkShops;
 	FDreamCityCrowdLevels Levels;
 
+	/** The hours of the shops onto each side of a street (DreamCity::Life::HoursCode), and per walk edge its side's, or
+	 *  INDEX_NONE where the city's shops have no door onto it. */
+	TArray<TArray<uint32>> SideHours;
+	TArray<int32> WalkSides;
+
 	/** The ways up to the stations, by station and side. */
 	TMap<TPair<int32, int32>, int32> Accesses;
 

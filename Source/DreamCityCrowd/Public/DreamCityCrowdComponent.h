@@ -17,6 +17,7 @@
 #include "DreamCitySpotUser.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
+#include "Tasks/Task.h"
 #include "DreamCityCrowdComponent.generated.h"
 
 struct FDreamCityBoardRule;
@@ -891,6 +892,11 @@ private:
 
 	/** What the density rules make of the ways, as the hour last had them: which rules held. */
 	TArray<int32> DensityHeld;
+
+	/** The hour the density was last worked out for, and its working out ahead as the shops open and shut. */
+	double DensityHour = -1.0;
+	UE::Tasks::TTask<FDreamCityDensity> DensityTask;
+	bool bDensityTask = false;
 	bool bDensityMade = false;
 
 	/** The density rules that hold now, told to the crowd as they change. */

@@ -405,6 +405,13 @@ void UDreamCityCrowdComponent::Discard()
 	CastNumbers.Reset();
 	DensityHeld.Reset();
 	bDensityMade = false;
+	// A density worked out ahead for the crowd as it was is for none now.
+	if (bDensityTask)
+	{
+		DensityTask.Wait();
+		bDensityTask = false;
+	}
+	DensityHour = -1.0;
 	ResidentsByNumber.Reset();
 	ResidentsOut.Reset();
 	TripSteps = 0;
@@ -1977,17 +1984,40 @@ void UDreamCityCrowdComponent::TendDensity()
 			Held.Add(Index);
 		}
 	}
-	if (bDensityMade && Held == DensityHeld)
-	{
-		return;
-	}
-	DensityHeld = MoveTemp(Held);
-	bDensityMade = true;
 	TArray<double> Weights;
 	for (const FDreamCityPersonKind& Kind : Sim->GetKinds())
 	{
 		Weights.Add(Kind.Weight);
 	}
+	// Worked out ahead as the shops open and shut, ten minutes of the day at a time, off the game thread: taken as it is done.
+	if (bDensityTask && DensityTask.IsCompleted())
+	{
+		bDensityTask = false;
+		if (Held == DensityHeld)
+		{
+			Sim->SetDensity(DensityTask.GetResult());
+		}
+	}
+	double Since = Hour - DensityHour;
+	Since = Since < 0.0 ? Since + 24.0 : Since;
+	if (bDensityMade && Held == DensityHeld)
+	{
+		if (!bDensityTask && Since >= 1.0 / 6.0)
+		{
+			DensityHour = Hour;
+			bDensityTask = true;
+			DensityTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[Places = Places, Rules = DensityRules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City)]
+				{
+					return Places->Density(Rules, Hour, false, Weights, Types, City);
+				});
+		}
+		return;
+	}
+	// Another set of rules holds: at once.
+	DensityHeld = MoveTemp(Held);
+	bDensityMade = true;
+	DensityHour = Hour;
 	Sim->SetDensity(Places->Density(DensityRules, Hour, false, Weights, KindTypes, DreamCity::CityId(Data->City)));
 }
 

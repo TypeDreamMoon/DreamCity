@@ -58,4 +58,8 @@ namespace DreamCity::CrowdLevels
 
 	/** What is left at Hour of the crowd of a sidewalk with Shops doors into shops on it: all of it where there are none. */
 	DREAMCITYELEMENTS_API double AtHour(const FDreamCityCrowdLevels& Levels, int32 Shops, double Hour);
+
+	/** The same of a sidewalk whose shops keep Hours (DreamCity::Life::HoursCode), one each: as many of them as are open at Hour
+	 *  keep their share of it. */
+	DREAMCITYELEMENTS_API double AtHour(const FDreamCityCrowdLevels& Levels, TConstArrayView<uint32> Hours, double Hour);
 }

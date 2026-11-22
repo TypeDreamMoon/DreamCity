@@ -322,6 +322,33 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 	}
 	WalkBases.Init(1.0f, Edges.Num());
 	WalkShops.Init(0, Edges.Num());
+	// The hours of the shops onto each side of each street, by the doors into them.
+	TMap<TPair<FDreamCityId, bool>, int32> Sides;
+	SideHours.Reset();
+	for (const FDreamCityShop& Shop : DreamCity::Life::ShopsOf(City))
+	{
+		TSet<int32> Onto;
+		for (const int32 Door : Shop.Doors)
+		{
+			if (!City.Connections.IsValidIndex(Door))
+			{
+				continue;
+			}
+			const FDreamCityConnection& Connection = City.Connections[Door];
+			int32& Side = Sides.FindOrAdd({ Connection.Road, Connection.bRight }, INDEX_NONE);
+			if (Side == INDEX_NONE)
+			{
+				Side = SideHours.AddDefaulted();
+			}
+			bool bAlready = false;
+			Onto.Add(Side, &bAlready);
+			if (!bAlready)
+			{
+				SideHours[Side].Add(Shop.Hours);
+			}
+		}
+	}
+	WalkSides.Init(INDEX_NONE, Edges.Num());
 	for (int32 Edge = 0; Edge < Edges.Num(); ++Edge)
 	{
 		const int32 Walkway = Edges[Edge].Walkway;
@@ -336,8 +363,10 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 		const int32 Piece = City.Network.FindSubEdge(Road);
 		const FDreamCityStreetDoors* Doors = nullptr;
 		const bool* Known = City.Lots.IsValidIndex(WalkLots[Edge]) ? SideOfLot.Find({ City.Lots[WalkLots[Edge]].Id, Road }) : nullptr;
+		bool bRight = false;
 		if (Known)
 		{
+			bRight = *Known;
 			Doors = City.DoorsAlong(Road, *Known);
 		}
 		else if (Piece != INDEX_NONE && City.Network.SubEdges[Piece].Points.Num() >= 2)
@@ -356,9 +385,11 @@ FDreamCityPlaces::FDreamCityPlaces(const UDreamCityData& City, const FDreamCityW
 			}
 			const FVector2D Way = FVector2D(Line[At + 1] - Line[At]);
 			const FVector2D Out = FVector2D(Middle - Line[At]);
-			Doors = City.DoorsAlong(Road, Way.X * Out.Y - Way.Y * Out.X > 0.0);
+			bRight = Way.X * Out.Y - Way.Y * Out.X > 0.0;
+			Doors = City.DoorsAlong(Road, bRight);
 		}
 		WalkShops[Edge] = Doors ? Doors->Shop : 0;
+		WalkSides[Edge] = Sides.FindRef({ Road, bRight }, INDEX_NONE);
 		WalkBases[Edge] = static_cast<float>(DreamCity::CrowdLevels::Base(Levels, LanesOf.FindRef(Road), Doors ? Doors->Per100m(Doors->Shop) : 0.0,
 			Doors ? Doors->Per100m(Doors->Home) : 0.0, Nearest(Stations, Middle), Nearest(Crossings, Middle)));
 	}
@@ -533,7 +564,10 @@ FDreamCityDensity FDreamCityPlaces::Density(const TConstArrayView<FDreamCityDens
 	Out.Scale.Init(1.0f, Lots.Num());
 	for (int32 Way = 0; !bLanes && Way < Lots.Num() && Way < WalkBases.Num(); ++Way)
 	{
-		Out.Scale[Way] = static_cast<float>(WalkBases[Way] * DreamCity::CrowdLevels::AtHour(Levels, WalkShops[Way], Hour));
+		// As many of its shops as are open by their hours; a side the city's shops have no door onto, by the shops' fronts' table.
+		const int32 Side = WalkSides.IsValidIndex(Way) ? WalkSides[Way] : INDEX_NONE;
+		Out.Scale[Way] = static_cast<float>(WalkBases[Way] * (SideHours.IsValidIndex(Side) ? DreamCity::CrowdLevels::AtHour(Levels, SideHours[Side], Hour)
+			: DreamCity::CrowdLevels::AtHour(Levels, WalkShops[Way], Hour)));
 	}
 	Out.Sets.Init(INDEX_NONE, Lots.Num());
 	TMap<uint32, int32> SetOf;
