@@ -6,6 +6,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DreamCityActor.h"
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
@@ -15,6 +16,7 @@
 #include "DreamCityPieceActor.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Actor.h"
 #include "StructUtils/InstancedStruct.h"
 
@@ -290,6 +292,110 @@ FTransform UDreamCityInteractionSubsystem::DownWhereItIs(const UDreamCityData& C
 	}
 	const FDreamCityPieceState* State = PieceStateOf(City, Piece);
 	return State && State->Where == EDreamCityPieceWhere::Moved ? State->Transform : State && State->bBakedKnown ? State->Baked : FTransform::Identity;
+}
+
+void UDreamCityInteractionSubsystem::FindCarriable(const FVector& Location, const double Radius, const double Below, const double Above, TArray<FCarriable>& Out)
+{
+	check(IsInGameThread());
+	Out.Reset();
+	// Every city of the world, its pieces in whatever asks after them first.
+	if (const UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ADreamCityActor> It(World); It; ++It)
+		{
+			if (const UDreamCityData* City = It->City.Get())
+			{
+				AddCity(*City);
+			}
+		}
+	}
+	// On the ground: neither carried nor going.
+	const auto Still = [this](const UDreamCityData& City, const FDreamCityId& Piece)
+	{
+		const FPromoted* Body = Promoted.Find(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece));
+		return !Body || (!Body->bHeld && (!Body->Actor.IsValid() || !Body->Actor->IsLoose()));
+	};
+	const auto Near = [&Location, Radius, Below, Above](const FVector& At)
+	{
+		return FVector::Dist2D(At, Location) <= Radius && At.Z >= Location.Z - Below && At.Z <= Location.Z + Above;
+	};
+	TArray<int32> Sources;
+	Cities.GetKeys(Sources);
+	Sources.Sort();
+	for (const int32 Source : Sources)
+	{
+		const UDreamCityData* City = LiveCity(Source);
+		if (!City)
+		{
+			continue;
+		}
+		const FDreamCityInteractionItems& Items = City->Interaction.Items;
+		// Those where they were baked, by the cells they stand in; those moved, by their states.
+		TArray<int32> Found;
+		DreamCity::Interaction::FindItems(City->Interaction, Location, Radius, Below, Above,
+			[&Items](const int32 Item) { return (Items.Flags[Item] & DreamCity::Interaction::ItemFlags::Carried) != 0; }, 0, Found);
+		for (const int32 Item : Found)
+		{
+			const FDreamCityPieceState* State = PieceStateOf(*City, Items.Pieces[Item]);
+			if ((!State || State->Where == EDreamCityPieceWhere::There) && Still(*City, Items.Pieces[Item]))
+			{
+				Out.Add({ City, Item, Items.Pieces[Item], Items.TransformOf(Item) });
+			}
+		}
+		if (const FCityPieces* Of = Pieces.Find(TObjectKey<UDreamCityData>(City)))
+		{
+			for (const TPair<FDreamCityId, FDreamCityPieceState>& Each : Of->States.GetStates())
+			{
+				if (Each.Value.Where != EDreamCityPieceWhere::Moved || !Near(Each.Value.Transform.GetLocation()) || !Still(*City, Each.Key))
+				{
+					continue;
+				}
+				const int32 Item = ItemOf(*City, Each.Key);
+				if (Items.Flags.IsValidIndex(Item) && (Items.Flags[Item] & DreamCity::Interaction::ItemFlags::Carried))
+				{
+					Out.Add({ City, Item, Each.Key, Each.Value.Transform });
+				}
+			}
+		}
+	}
+	Out.Sort([&Location](const FCarriable& A, const FCarriable& B)
+	{
+		return FVector::DistSquared2D(A.Transform.GetLocation(), Location) < FVector::DistSquared2D(B.Transform.GetLocation(), Location);
+	});
+}
+
+FTransform UDreamCityInteractionSubsystem::DownAt(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Location, const double Yaw, const AActor* Ignore)
+{
+	// As big as it is now -- its body, where it was moved, as it was baked -- its foot the bottom of its box.
+	const FPromoted* Body = Promoted.Find(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece));
+	const ADreamCityPieceActor* Actor = Body ? Body->Actor.Get() : nullptr;
+	const int32 Item = ItemOf(City, Piece);
+	const FDreamCityPieceState* State = PieceStateOf(City, Piece);
+	const FVector Scale = Actor ? Actor->PieceTransform().GetScale3D() : State && State->Where == EDreamCityPieceWhere::Moved ? State->Transform.GetScale3D()
+		: Item != INDEX_NONE ? City.Interaction.Items.TransformOf(Item).GetScale3D() : FVector::OneVector;
+	double Foot = 0.0;
+	if (const UStaticMesh* Mesh = Actor && Actor->Body ? Actor->Body->GetStaticMesh() : nullptr)
+	{
+		Foot = Mesh->GetBoundingBox().Min.Z;
+	}
+	else if (const FDreamCityInteractionItems& Items = City.Interaction.Items; Items.Templates.IsValidIndex(Item) && City.Interaction.Templates.IsValidIndex(Items.Templates[Item]))
+	{
+		const FBox& Box = City.Interaction.Templates[Items.Templates[Item]].Box;
+		Foot = Box.IsValid ? Box.Min.Z : 0.0;
+	}
+	FVector At = Location;
+	const UWorld* World = GetWorld();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DreamCityPutDown), false, Actor);
+	if (Ignore)
+	{
+		Params.AddIgnoredActor(Ignore);
+	}
+	FHitResult Hit;
+	if (World && World->LineTraceSingleByChannel(Hit, Location + FVector(0.0, 0.0, 100.0), Location - FVector(0.0, 0.0, 1000.0), ECC_WorldStatic, Params))
+	{
+		At.Z = Hit.ImpactPoint.Z;
+	}
+	return FTransform(FRotator(0.0, Yaw, 0.0).Quaternion(), FVector(At.X, At.Y, At.Z - Foot * Scale.Z), Scale);
 }
 
 FTransform UDreamCityInteractionSubsystem::DownWhere(const ADreamCityPieceActor& Actor, const AActor* Ignore) const

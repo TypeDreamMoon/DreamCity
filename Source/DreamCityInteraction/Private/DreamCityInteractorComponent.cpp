@@ -3,6 +3,8 @@
 #include "DreamCityInteractorComponent.h"
 
 #include "Components/CapsuleComponent.h"
+#include "Components/SceneComponent.h"
+#include "DreamCityData.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/Pawn.h"
@@ -20,6 +22,7 @@ void UDreamCityInteractorComponent::OnRegister()
 	if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
 	{
 		Hearing = Interaction->OnSpotLost.AddUObject(this, &UDreamCityInteractorComponent::HearLost);
+		HearingCarry = Interaction->OnCarryLost.AddUObject(this, &UDreamCityInteractorComponent::HearCarryLost);
 	}
 }
 
@@ -28,14 +31,27 @@ void UDreamCityInteractorComponent::OnUnregister()
 	if (UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this))
 	{
 		Interaction->OnSpotLost.Remove(Hearing);
+		Interaction->OnCarryLost.Remove(HearingCarry);
 		if (Held.IsValid())
 		{
 			Interaction->Release(Held.Spot, GetUser());
 		}
+		// What they carry put down where it is: nobody carries it now.
+		if (Carried.IsValid())
+		{
+			Interaction->Drop(*Carried.City, Carried.Piece, Interaction->DownWhereItIs(*Carried.City, Carried.Piece), GetOwner());
+		}
+	}
+	if (USceneComponent* Own = OwnHand.Get())
+	{
+		Own->DestroyComponent();
 	}
 	Hearing.Reset();
+	HearingCarry.Reset();
 	Held = FDreamCitySpotFocus();
 	Focus = FDreamCitySpotFocus();
+	PieceFocus = FDreamCityPieceFocus();
+	Carried = FDreamCityPieceFocus();
 	Super::OnUnregister();
 }
 
@@ -93,6 +109,17 @@ bool UDreamCityInteractorComponent::Describe(const FDreamCityFoundSpot& Spot, co
 	return true;
 }
 
+FVector UDreamCityInteractorComponent::FeetOf() const
+{
+	const AActor* Owner = GetOwner();
+	FVector Feet = Owner ? Owner->GetActorLocation() : FVector::ZeroVector;
+	if (const UCapsuleComponent* Capsule = Owner ? Cast<UCapsuleComponent>(Owner->GetRootComponent()) : nullptr)
+	{
+		Feet.Z -= Capsule->GetScaledCapsuleHalfHeight();
+	}
+	return Feet;
+}
+
 void UDreamCityInteractorComponent::LookForFocus()
 {
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
@@ -101,12 +128,7 @@ void UDreamCityInteractorComponent::LookForFocus()
 	Focus = FDreamCitySpotFocus();
 	if (Interaction && Owner)
 	{
-		// Where they stand: the foot of their capsule, else where the actor is.
-		FVector Feet = Owner->GetActorLocation();
-		if (const UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Owner->GetRootComponent()))
-		{
-			Feet.Z -= Capsule->GetScaledCapsuleHalfHeight();
-		}
+		const FVector Feet = FeetOf();
 		const FVector Ahead = Owner->GetActorForwardVector().GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
 		FDreamCitySpotSearch Search;
 		Search.User = GetUser();
@@ -142,12 +164,161 @@ void UDreamCityInteractorComponent::LookForFocus()
 	{
 		OnFocusChanged.Broadcast(Focus.IsValid(), Focus);
 	}
+	if (Owner)
+	{
+		LookForPiece(FeetOf(), Owner->GetActorForwardVector().GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector));
+	}
+}
+
+void UDreamCityInteractorComponent::LookForPiece(const FVector& Feet, const FVector& Ahead)
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const FDreamCityPieceFocus Was = PieceFocus;
+	PieceFocus = FDreamCityPieceFocus();
+	// Carrying, nothing else picked up.
+	if (Interaction && !Carried.IsValid())
+	{
+		TArray<UDreamCityInteractionSubsystem::FCarriable> Found;
+		Interaction->FindCarriable(Feet, Reach, 100.0, 250.0, Found);
+		const double Widest = FMath::Cos(FMath::DegreesToRadians(double(HalfAngle)));
+		for (const UDreamCityInteractionSubsystem::FCarriable& Each : Found)
+		{
+			// The nearest in front of them: the list is nearest first.
+			const FVector To = Each.Transform.GetLocation() - Feet;
+			if (To.Size2D() < 1.0 || FVector::DotProduct(To.GetSafeNormal2D(), Ahead) >= Widest)
+			{
+				const FDreamCityKitCarry* Carry = Interaction->CarryOf(*Each.City, Each.Item);
+				PieceFocus.City = Each.City;
+				PieceFocus.Piece = Each.Piece;
+				PieceFocus.Item = Each.Item;
+				PieceFocus.Hands = Carry ? Carry->Hands : 1;
+				PieceFocus.Transform = Each.Transform;
+				break;
+			}
+		}
+	}
+	if (PieceFocus.City != Was.City || PieceFocus.Piece != Was.Piece)
+	{
+		OnPieceFocusChanged.Broadcast(PieceFocus.IsValid(), PieceFocus);
+	}
+}
+
+void UDreamCityInteractorComponent::SetHoldAt(USceneComponent* Component, const FName Socket)
+{
+	Hand = Component;
+	HandSocket = Component ? Socket : NAME_None;
+}
+
+bool UDreamCityInteractorComponent::GetPieceFocus(FDreamCityPieceFocus& OutFocus) const
+{
+	OutFocus = PieceFocus;
+	return PieceFocus.IsValid();
+}
+
+bool UDreamCityInteractorComponent::GetCarried(FDreamCityPieceFocus& OutCarried) const
+{
+	OutCarried = Carried;
+	return Carried.IsValid();
+}
+
+USceneComponent* UDreamCityInteractorComponent::HandToHold()
+{
+	if (USceneComponent* Named = Hand.Get())
+	{
+		return Named;
+	}
+	AActor* Owner = GetOwner();
+	if (!Owner || !Owner->GetRootComponent())
+	{
+		return nullptr;
+	}
+	if (!OwnHand.IsValid())
+	{
+		USceneComponent* Made = NewObject<USceneComponent>(Owner, MakeUniqueObjectName(Owner, USceneComponent::StaticClass(), TEXT("DreamCityHoldAt")), RF_Transient);
+		Made->SetupAttachment(Owner->GetRootComponent());
+		Made->RegisterComponent();
+		OwnHand = Made;
+	}
+	// HoldAt from their feet, in their frame.
+	const FVector Root = Owner->GetActorLocation();
+	OwnHand->SetRelativeLocation(HoldAt - FVector(0.0, 0.0, Root.Z - FeetOf().Z));
+	return OwnHand.Get();
+}
+
+bool UDreamCityInteractorComponent::PickUp()
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	if (!Interaction || Carried.IsValid() || !PieceFocus.IsValid())
+	{
+		return false;
+	}
+	if (!Interaction->Carry(*PieceFocus.City, PieceFocus.Piece, GetUser(), HandToHold(), Hand.IsValid() ? HandSocket : NAME_None, GetOwner()))
+	{
+		return false;
+	}
+	Carried = PieceFocus;
+	PieceFocus = FDreamCityPieceFocus();
+	OnPieceFocusChanged.Broadcast(false, PieceFocus);
+	OnPickedUp.Broadcast(Carried);
+	return true;
+}
+
+bool UDreamCityInteractorComponent::PutDown()
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	const AActor* Owner = GetOwner();
+	if (!Interaction || !Owner || !Carried.IsValid())
+	{
+		return false;
+	}
+	const FVector Ahead = Owner->GetActorForwardVector().GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+	const FTransform Where = Interaction->DownAt(*Carried.City, Carried.Piece, FeetOf() + Ahead * PutDownAhead, Owner->GetActorRotation().Yaw, Owner);
+	if (!Interaction->Drop(*Carried.City, Carried.Piece, Where, GetOwner()))
+	{
+		return false;
+	}
+	const FDreamCityPieceFocus Was = Carried;
+	Carried = FDreamCityPieceFocus();
+	OnPutDown.Broadcast(Was);
+	return true;
+}
+
+bool UDreamCityInteractorComponent::ThrowCarried()
+{
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	AActor* Owner = GetOwner();
+	if (!Interaction || !Owner || !Carried.IsValid())
+	{
+		return false;
+	}
+	const FVector Ahead = Owner->GetActorForwardVector().GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
+	const FVector Velocity = Ahead * ThrowSpeed + FVector(0.0, 0.0, ThrowSpeed * 0.4) + Owner->GetVelocity();
+	if (!Interaction->Throw(*Carried.City, Carried.Piece, Velocity, Owner))
+	{
+		return false;
+	}
+	const FDreamCityPieceFocus Was = Carried;
+	Carried = FDreamCityPieceFocus();
+	OnPutDown.Broadcast(Was);
+	return true;
+}
+
+void UDreamCityInteractorComponent::HearCarryLost(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCitySpotUser& Holder)
+{
+	if (!Carried.IsValid() || Carried.City != &City || Carried.Piece != Piece)
+	{
+		return;
+	}
+	const FDreamCityPieceFocus Was = Carried;
+	Carried = FDreamCityPieceFocus();
+	OnCarryLost.Broadcast(Was);
 }
 
 bool UDreamCityInteractorComponent::Interact(FTransform& OutEntry, FTransform& OutPoint)
 {
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
-	if (!Interaction || !Focus.IsValid())
+	// Carrying something in both hands, nothing else used.
+	if (!Interaction || !Focus.IsValid() || (Carried.IsValid() && Carried.Hands >= 2))
 	{
 		return false;
 	}

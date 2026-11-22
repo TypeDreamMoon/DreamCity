@@ -379,6 +379,24 @@ public:
 	/** What a piece is carried as, from its kit's carry block -- its grip in its own frame; null where it may not be. */
 	const FDreamCityKitCarry* CarryOf(const UDreamCityData& City, int32 Item) const;
 
+	/** A piece that may be carried, on the ground now: of which city, which item and piece, and where it stands -- moved, or
+	 *  where it was baked. */
+	struct FCarriable
+	{
+		const UDreamCityData* City = nullptr;
+		int32 Item = INDEX_NONE;
+		FDreamCityId Piece;
+		FTransform Transform;
+	};
+
+	/** The pieces of every city of the world that may be carried and are on the ground now -- none carried, going, put away or
+	 *  hidden -- within Radius of Location across the ground, from Below it to Above it: nearest first. */
+	void FindCarriable(const FVector& Location, double Radius, double Below, double Above, TArray<FCarriable>& Out);
+
+	/** Where a piece would stand put down at Location, turned Yaw about its up: upright, its foot on what is below Location --
+	 *  neither Ignore nor its own body hit -- at Location's height where nothing is. */
+	FTransform DownAt(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Location, double Yaw, const AActor* Ignore = nullptr);
+
 	/** Told as a piece carried is taken from whoever carries it otherwise than by their putting it down, throwing it or putting
 	 *  it away: put back as baked, a new round, a save taken back, or whoever carried it gone -- put down where it was. */
 	TMulticastDelegate<void(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCitySpotUser& Holder)> OnCarryLost;

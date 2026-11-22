@@ -1,15 +1,18 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // What a player is before: the seat in front of them, from their side, none behind -- of a city whose points nothing else has
-// brought in yet; reserved for them as they interact, in use as they sit, and told gone as its bench is knocked over.
+// brought in yet; reserved for them as they interact, in use as they sit, and told gone as its bench is knocked over. What
+// they may carry in front of them, picked up, put down before them and thrown.
 
 #include "Components/SceneComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityCarryFixture.h"
 #include "DreamCityDoorFixture.h"
 #include "DreamCityInteractionFixture.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityInteractorComponent.h"
+#include "DreamCityPieceActor.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "GameFramework/Actor.h"
@@ -180,6 +183,89 @@ bool FDreamCityInteractInteractorDoorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the gate in focus"), Interactor->GetFocus(Focus) && Focus.Spot.Item == Gates[0]);
 	TestFalse(TEXT("kept shut to them"), Interactor->Interact(Entry, Point));
 	TestEqual(TEXT("shut still"), Interaction->DoorOpenOf(*Data, Gates[0]), 0.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractInteractorCarryTest, "DreamCity.Interact.Interactor.APlayerPicksUpWhatIsBeforeThemPutsItDownAndThrowsIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractInteractorCarryTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests::Carry;
+	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
+	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
+	if (!TestTrue(TEXT("a carton of the town's"), !Cartons.IsEmpty()))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+	const int32 Carton = Cartons[0];
+	const FDreamCityId Piece = Items.Pieces[Carton];
+	const FVector Middle = Items.TransformOf(Carton).GetLocation();
+	// The row the things of the walk stand in, and across it: the player a metre to the side of the carton, on the ground it
+	// stands on, facing it.
+	int32 Next = INDEX_NONE;
+	for (int32 Item = 0; Item < Items.Num(); ++Item)
+	{
+		if (Item != Carton && (Next == INDEX_NONE || FVector::DistSquared2D(FVector(Items.Locations[Item]), Middle) < FVector::DistSquared2D(FVector(Items.Locations[Next]), Middle)))
+		{
+			Next = Item;
+		}
+	}
+	const FVector Along = (FVector(Items.Locations[Next]) - Middle).GetSafeNormal2D();
+	const FVector Side = FVector::CrossProduct(Along, FVector::UpVector).GetSafeNormal();
+	const FVector Ground = Middle - FVector(0.0, 0.0, 20.0);
+	AActor* Player = Town.World.Get().SpawnActor<AActor>();
+	USceneComponent* Root = NewObject<USceneComponent>(Player, TEXT("Root"));
+	Player->SetRootComponent(Root);
+	Root->RegisterComponent();
+	Player->SetActorLocationAndRotation(Ground + Side * 100.0, FRotationMatrix::MakeFromX(-Side).Rotator());
+	UDreamCityInteractorComponent* Interactor = NewObject<UDreamCityInteractorComponent>(Player, TEXT("Interactor"));
+	Interactor->RegisterComponent();
+
+	// The carton in focus, carried in both hands; none turned away.
+	Interactor->LookForFocus();
+	FDreamCityPieceFocus Focus;
+	TestTrue(TEXT("the carton before them in focus, in both hands"), Interactor->GetPieceFocus(Focus) && Focus.Piece == Piece && Focus.Hands == 2);
+	Player->SetActorRotation(FRotationMatrix::MakeFromX(Side).Rotator());
+	Interactor->LookForFocus();
+	TestFalse(TEXT("none behind"), Interactor->GetPieceFocus(Focus));
+	Player->SetActorRotation(FRotationMatrix::MakeFromX(-Side).Rotator());
+	Interactor->LookForFocus();
+
+	// Picked up: held in front of them, a metre up; nothing else used with both hands full.
+	TestTrue(TEXT("picked up"), Interactor->PickUp());
+	FDreamCityPieceFocus Carried;
+	TestTrue(TEXT("carried by the player"), Interactor->GetCarried(Carried) && Carried.Piece == Piece && Town.Interaction->IsCarried(*Data, Piece));
+	const ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, Piece);
+	const FVector Held = Ground + Side * 100.0 - Side * 45.0 + FVector(0.0, 0.0, 100.0);
+	TestTrue(TEXT("held in front of them, a metre up"), Body && FVector::Dist(Body->GetActorLocation(), Held) < 1.0);
+	FTransform Entry;
+	FTransform Point;
+	TestFalse(TEXT("both hands full, nothing else used"), Interactor->Interact(Entry, Point));
+
+	// Put down before them on the ground, turned as they face.
+	TestTrue(TEXT("put down"), Interactor->PutDown());
+	const FDreamCityPieceState* State = Town.Interaction->PieceStateOf(*Data, Piece);
+	const FVector Before = Ground + Side * 100.0 - Side * 60.0;
+	TestTrue(TEXT("on the ground before them"), State && State->Where == EDreamCityPieceWhere::Moved && FVector::Dist2D(State->Transform.GetLocation(), Before) < 1.0
+		&& FMath::Abs(State->Transform.GetLocation().Z - Middle.Z) < 3.0);
+	TestTrue(TEXT("turned as they face"), State && FMath::IsNearlyEqual(FRotator::NormalizeAxis(State->Transform.Rotator().Yaw - Player->GetActorRotation().Yaw), 0.0, 0.5));
+	TestFalse(TEXT("carrying nothing"), Interactor->GetCarried(Carried));
+
+	// Where it was put, in focus again; picked up and thrown ahead, it comes to rest where it falls.
+	Interactor->LookForFocus();
+	TestTrue(TEXT("in focus where it was put"), Interactor->GetPieceFocus(Focus) && Focus.Piece == Piece);
+	TestTrue(TEXT("picked up again"), Interactor->PickUp());
+	const ADreamCityPieceActor* Thrown = Town.Interaction->FindPromoted(*Data, Piece);
+	const FVector From = Thrown ? Thrown->GetActorLocation() : FVector::ZeroVector;
+	TestTrue(TEXT("thrown"), Interactor->ThrowCarried() && !Town.Interaction->IsCarried(*Data, Piece));
+	Town.Tick(0.1);
+	TestTrue(TEXT("flying ahead of them"), Thrown && FVector::DotProduct(Thrown->GetActorLocation() - From, -Side) > 30.0);
+	Town.Tick(8.0);
+	State = Town.Interaction->PieceStateOf(*Data, Piece);
+	TestTrue(TEXT("come to rest, drawn where it lies"), State && State->Where == EDreamCityPieceWhere::Moved && Town.Interaction->NumPromoted() == 0);
 	return true;
 }
 
