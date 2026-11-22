@@ -13,6 +13,7 @@
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
+#include "DreamCityNavigation.h"
 #include "DreamCityPerson.h"
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPopulation.h"
@@ -1206,7 +1207,8 @@ bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, T
 	}
 	UWorld* World = GetWorld();
 	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	const UNavigationPath* Path = Navigation ? Navigation->FindPathToLocationSynchronously(World, From, To) : nullptr;
+	// As the public walks: through no locked door (Navigation.md, Doors).
+	const UNavigationPath* Path = Navigation ? Navigation->FindPathToLocationSynchronously(World, From, To, nullptr, DreamCity::Navigation::FilterFor(false)) : nullptr;
 	if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
 	{
 		return false;

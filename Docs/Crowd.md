@@ -176,8 +176,10 @@ bare skeleton dressed by other meshes, the body is then moved and not drawn, its
 A baked city marks the navigation mesh its world builds over it (`Navigation.md`): each cell its roads, walked at ten times
 the cost, its crossings over them, walked as the sidewalks are, what is no way at all -- roofs, a building's floors over
 its ground floor, railways' tracks -- and its lifts, so that a way found over the city keeps to its sidewalks, crossings,
-plazas and parks unless the road is far the shorter. The crowd finds its ways back over that mesh, and so can a game's own
-characters.
+plazas and parks unless the road is far the shorter. As the game runs, what moves is marked over it too -- the pieces in
+the way where they stand, each doorway by what its door lets through (`Navigation.md`, What moves). The crowd finds its
+ways back over that mesh as the public walks, through no locked door (`DreamCity::Navigation::FilterFor(false)`), and so
+can a game's own characters, by the filter that suits them.
 
 ## Drawing
 
