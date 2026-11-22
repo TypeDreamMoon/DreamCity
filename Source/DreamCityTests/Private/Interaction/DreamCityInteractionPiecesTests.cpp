@@ -62,8 +62,8 @@ namespace DreamCityInteractionPiecesTests
 	}
 }
 
-using namespace DreamCityInteractionPiecesTests;
-
+namespace DreamCityInteractionPiecesTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractPieceStatesTest, "DreamCity.Interact.Pieces.TheTableNumbersEachChange",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -245,6 +245,7 @@ bool FDreamCityInteractPieceReskinTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the original there again"), IsHidden(*Interaction, *Data, Post));
 	TestEqual(TEXT("nothing drawn of it"), Interaction->NumMovedDrawn(), 0);
 	return true;
+}
 }
 
 #endif

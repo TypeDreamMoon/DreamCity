@@ -86,8 +86,8 @@ namespace DreamCityInteractionRestoreTests
 	};
 }
 
-using namespace DreamCityInteractionRestoreTests;
-
+namespace DreamCityInteractionRestoreTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractUnseenTest, "DreamCity.Interact.Restore.AKnockedPieceIsPutBackOnceNobodyHasSeenIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -239,6 +239,7 @@ bool FDreamCityInteractAreaTest::RunTest(const FString& Parameters)
 	Town.Interaction->SetPieceFlags(*Data, Town.BenchPiece, 0x1u);
 	TestEqual(TEXT("a game's flag set: where it stands is the same, not told"), Told.Num(), 3);
 	return true;
+}
 }
 
 #endif

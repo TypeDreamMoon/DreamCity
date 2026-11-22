@@ -19,8 +19,8 @@ namespace DreamCityInteractionOccupancyTests
 	const TArray<FDreamCitySpotRef> Seats = { Seat0, Seat1, Seat2 };
 }
 
-using namespace DreamCityInteractionOccupancyTests;
-
+namespace DreamCityInteractionOccupancyTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractOccupancyTest, "DreamCity.Interact.Occupancy.ReservedUsedLetGoAndRunOut",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -165,6 +165,7 @@ bool FDreamCityInteractOccupancyOffTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("what changed"), Table.ChangedSince(Before) == TArray<FDreamCitySpotRef>{ Seat0, Seat1 });
 	TestTrue(TEXT("nothing since now"), Table.ChangedSince(Table.GetChange()).IsEmpty());
 	return true;
+}
 }
 
 #endif

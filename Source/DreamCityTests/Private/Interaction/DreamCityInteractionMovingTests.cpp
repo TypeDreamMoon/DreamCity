@@ -98,8 +98,8 @@ namespace DreamCityInteractionMovingTests
 	};
 }
 
-using namespace DreamCityInteractionMovingTests;
-
+namespace DreamCityInteractionMovingTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKnockTest, "DreamCity.Interact.Moving.ABenchKnockedOverLiesWhereItFalls",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -317,6 +317,7 @@ bool FDreamCityInteractLampTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("put back"), Town.Interaction->RestorePiece(*Data, Piece));
 	TestFalse(TEXT("lit again"), Night->IsPointOff(Light));
 	return true;
+}
 }
 
 #endif

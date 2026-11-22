@@ -78,8 +78,8 @@ namespace DreamCityInteractionDrawnTests
 	}
 }
 
-using namespace DreamCityInteractionDrawnTests;
-
+namespace DreamCityInteractionDrawnTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractDrawnPreviewTest, "DreamCity.Interact.Drawn.APreviewTellsWhereItDrawsEachPiece",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -179,6 +179,7 @@ bool FDreamCityInteractDrawnGrownTest::RunTest(const FString& Parameters)
 	Runtime->Update();
 	TestEqual(TEXT("its cells gone as they are dropped"), Interaction->NumDrawnCells(), 0);
 	return true;
+}
 }
 
 #endif

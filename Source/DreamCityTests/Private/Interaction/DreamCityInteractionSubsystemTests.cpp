@@ -28,8 +28,8 @@ namespace DreamCityInteractionSubsystemTests
 	};
 }
 
-using namespace DreamCityInteractionSubsystemTests;
-
+namespace DreamCityInteractionSubsystemTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractSubsystemTest, "DreamCity.Interact.Subsystem.FindReserveUseAndTell",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -159,6 +159,7 @@ bool FDreamCityInteractSubsystemTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("what was held lost"), Interaction->GetOccupancy().Num() == 0 && Told.Last(0) == DreamCity::Tags::SpotLost);
 	Agents->OnAgentEvent.Remove(Hearing);
 	return true;
+}
 }
 
 #endif

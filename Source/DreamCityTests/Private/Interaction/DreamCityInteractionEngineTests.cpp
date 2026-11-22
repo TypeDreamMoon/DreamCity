@@ -49,8 +49,8 @@ namespace DreamCityInteractionEngineTests
 	}
 }
 
-using namespace DreamCityInteractionEngineTests;
-
+namespace DreamCityInteractionEngineTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractEngineHideTest, "DreamCity.Interact.Engine.AnInstanceScaledToNothingLosesItsBodyAndGetsItBack",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -143,6 +143,7 @@ bool FDreamCityInteractEngineBodyTest::RunTest(const FString& Parameters)
 	const bool bHit = World.Get().LineTraceSingleByChannel(Hit, FVector(300.0, -500.0, 50.0), FVector(300.0, 500.0, 50.0), ECC_WorldStatic);
 	TestTrue(TEXT("the body in the way, not its drawing nor the original"), bHit && Hit.GetComponent() == Body);
 	return true;
+}
 }
 
 #endif

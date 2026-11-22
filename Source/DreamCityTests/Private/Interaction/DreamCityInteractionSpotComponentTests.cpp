@@ -47,8 +47,8 @@ namespace DreamCityInteractionSpotComponentTests
 	}
 }
 
-using namespace DreamCityInteractionSpotComponentTests;
-
+namespace DreamCityInteractionSpotComponentTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractSpotComponentTest, "DreamCity.Interact.Spots.HandPlacedPointsAreFoundAndGoWhereTheyGo",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -205,6 +205,7 @@ bool FDreamCityInteractSpotSaveTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("the twin not kept"), Twin->IsKept());
 	TestTrue(TEXT("the first still"), Again->IsKept());
 	return true;
+}
 }
 
 #endif

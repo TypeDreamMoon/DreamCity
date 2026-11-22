@@ -74,8 +74,8 @@ namespace DreamCityInteractionCrowdTests
 	}
 }
 
-using namespace DreamCityInteractionCrowdTests;
-
+namespace DreamCityInteractionCrowdTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdTest, "DreamCity.Interact.Crowd.PeopleHoldTheSeatsTheyGoTo",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -504,6 +504,7 @@ bool FDreamCityInteractCrowdSatOverASaveTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("up and back on the walkway"), StageOf(Sitter) == EDreamCityAtSpot::None || StageOf(Sitter) == EDreamCityAtSpot::Leaving);
 	return true;
 }
+}
 
 namespace DreamCityInteractionCrowdTests
 {
@@ -630,6 +631,8 @@ namespace DreamCityInteractionCrowdTests
 	};
 }
 
+namespace DreamCityInteractionCrowdTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdHandPlacedTest, "DreamCity.Interact.Crowd.PeopleSitOnABenchPutDownByHand",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -697,6 +700,7 @@ bool FDreamCityInteractCrowdHandPlacedGoneTest::RunTest(const FString& Parameter
 	TestEqual(TEXT("nothing of the bench taken away held"), Town.HeldOf(true), 0);
 	TestTrue(TEXT("they at it no more"), Town.AtSpot(Sitter) == EDreamCityAtSpot::None || Town.AtSpot(Sitter) == EDreamCityAtSpot::Leaving);
 	return true;
+}
 }
 
 #endif

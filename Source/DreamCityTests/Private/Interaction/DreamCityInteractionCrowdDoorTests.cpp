@@ -55,8 +55,8 @@ namespace DreamCityInteractionCrowdDoorTests
 	}
 }
 
-using namespace DreamCityInteractionCrowdDoorTests;
-
+namespace DreamCityInteractionCrowdDoorTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdUseTest, "DreamCity.Interact.Crowd.ADoorIsNoPlaceToGoAndAMachineIsUsedAMoment",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -227,6 +227,7 @@ bool FDreamCityInteractCrowdDoorTest::RunTest(const FString& Parameters)
 	const TOptional<int32> ByNight = Run(23.0f, DreamCity::Tags::DoorRefused, TEXT("at night, someone is kept out of a shop"));
 	TestTrue(TEXT("and stays out, to go somewhere else"), ByNight.IsSet() && ByNight.GetValue() == 1);
 	return true;
+}
 }
 
 #endif
