@@ -17,6 +17,8 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+namespace DreamCityInteractionCarryTests
+{
 using namespace DreamCityTests::Carry;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractStowedStateTest, "DreamCity.Interact.Carry.APiecePutAwayIsDrawnNowhereItsPointsOff",
@@ -472,6 +474,8 @@ bool FDreamCityInteractObstacleTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("put away"), Town.Interaction->Stow(*Data, Carton));
 	TestFalse(TEXT("put away, in the way nowhere"), Listed(Down.GetLocation()).Contains(Carton) || Listed(Baked.GetLocation()).Contains(Carton));
 	return true;
+}
+
 }
 
 #endif
