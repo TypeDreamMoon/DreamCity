@@ -20,6 +20,7 @@
 #include "DreamCityRoomDrawing.h"
 #include "DreamCityRoomEvents.h"
 #include "DreamCitySpotComponent.h"
+#include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -217,6 +218,7 @@ void UDreamCityInteriorComponent::Start()
 		return;
 	}
 	bStarted = true;
+	StartPreload();
 	if (UDreamCityInteriorsSubsystem* Interiors = UDreamCityInteriorsSubsystem::Get(this))
 	{
 		Interiors->Add(*this);
@@ -232,6 +234,100 @@ void UDreamCityInteriorComponent::Start()
 		{
 			Interaction->RestoreOwned(DreamCity::Interiors::OwnerOf(Room.Id));
 		}
+	}
+}
+
+void UDreamCityInteriorComponent::StartPreload()
+{
+	// Every mesh and material of the kits its rooms' grammars are written against, what those grammars name by path, and the
+	// clear glass -- those there: a missing one is not asked for, so loading says nothing of it.
+	Preloading.Reset();
+	const auto Add = [this](const FString& Path)
+	{
+		if (!Path.StartsWith(TEXT("/")))
+		{
+			return;
+		}
+		const FString Object = DreamCity::MeshObjectPath(Path);
+		if (FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(Object)))
+		{
+			Preloading.AddUnique(FSoftObjectPath(Object));
+		}
+	};
+	TSet<FName> Grammars;
+	for (int32 Room = 0; Room < City->Rooms.Num(); ++Room)
+	{
+		if (Furnishable[Room])
+		{
+			Grammars.Add(City->Rooms[Room].Grammar);
+		}
+	}
+	TSet<FString> Kits;
+	for (const FName Name : Grammars)
+	{
+		const FDreamCityGrammarIR* Grammar = City->Expansion.FindGrammar(Name);
+		if (!Grammar)
+		{
+			continue;
+		}
+		Kits.Add(Grammar->Kit);
+		for (const FDreamCityGrammarRule& Rule : Grammar->Rules)
+		{
+			if (Rule.Tail == EDreamCityRuleTail::Terminal)
+			{
+				Add(Rule.Terminal.Asset);
+				Add(Rule.Terminal.Material.ToString());
+			}
+		}
+	}
+	for (const FString& Name : Kits)
+	{
+		const FDreamCityKit* Kit = City->Expansion.FindKit(Name);
+		if (!Kit)
+		{
+			continue;
+		}
+		for (const FDreamCityKitSlot& Slot : Kit->Slots)
+		{
+			Add(Slot.Mesh);
+			for (const FString& Material : Slot.Materials)
+			{
+				Add(Material);
+			}
+		}
+		for (const FDreamCityKitPalette& Palette : Kit->Palettes)
+		{
+			for (const FString& Material : Palette.Materials)
+			{
+				Add(Material);
+			}
+		}
+	}
+	Add(DreamCity::Interiors::ShopGlassMaterial);
+	if (!Preloading.IsEmpty() && UAssetManager::IsInitialized())
+	{
+		Preload = UAssetManager::GetStreamableManager().RequestAsyncLoad(Preloading);
+	}
+}
+
+bool UDreamCityInteriorComponent::IsPreloaded() const
+{
+	return !Preload.IsValid() || Preload->HasLoadCompleted();
+}
+
+void UDreamCityInteriorComponent::WaitForPreload()
+{
+	if (Preload.IsValid())
+	{
+		Preload->WaitUntilComplete();
+	}
+}
+
+void UDreamCityInteriorComponent::CountCold(const FString& Path)
+{
+	if (Path.StartsWith(TEXT("/")) && !FSoftObjectPath(DreamCity::MeshObjectPath(Path)).ResolveObject())
+	{
+		++ColdLoads;
 	}
 }
 
@@ -261,6 +357,12 @@ void UDreamCityInteriorComponent::OnUnregister()
 			Interiors->Remove(*this);
 		}
 		bStarted = false;
+	}
+	// What it asked for let go of: kept in memory by nothing else of its, unloaded as the engine collects.
+	if (Preload.IsValid())
+	{
+		Preload->ReleaseHandle();
+		Preload.Reset();
 	}
 	Super::OnUnregister();
 }
@@ -611,6 +713,7 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 
 	// Its shop's front's glass made clear, each piece's glass slots alone, as the room's.
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+	CountCold(DreamCity::Interiors::ShopGlassMaterial);
 	UMaterialInterface* Clear = LoadMaterial(DreamCity::Interiors::ShopGlassMaterial);
 	if (!Clear && At.Grown && !At.Grown->Glass.IsEmpty())
 	{
@@ -824,6 +927,17 @@ void UDreamCityInteriorComponent::Step()
 			{
 				UE_LOG(LogDreamCity, Warning, TEXT("%s: %s"), *City->Rooms[Room].Id.ToString(), *Said.ToString());
 			}
+		}
+		// What it is drawn with, loaded by now unless the game has outrun what was asked for as it started.
+		TSet<FString> Used;
+		for (const FDreamCityPlacedPiece& Piece : At.Grown->Furnished->Pieces)
+		{
+			Used.Add(Piece.Mesh);
+			Used.Append(Piece.Materials);
+		}
+		for (const FString& Path : Used)
+		{
+			CountCold(Path);
 		}
 		UDreamCityRoomDrawing* Drawing = NewObject<UDreamCityRoomDrawing>(Actor, NAME_None, RF_Transient);
 		Drawing->SetupAttachment(Actor->GetRootComponent());

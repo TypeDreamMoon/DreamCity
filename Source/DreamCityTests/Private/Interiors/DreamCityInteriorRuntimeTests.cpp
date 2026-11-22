@@ -371,6 +371,60 @@ bool FDreamCityInteriorShownTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorPreloadTest, "DreamCity.Interior.Runtime.WhatARoomIsDrawnWithIsOnItsWayAsItStarts",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorPreloadTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	const int32 Room = Data ? RoomOf(*Data, TEXT("Cafe")) : INDEX_NONE;
+	const int32 Other = Data ? RoomOf(*Data, TEXT("Convenience")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a cafe and a convenience store of the island's"), Room != INDEX_NONE && Other != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data);
+	UDreamCityInteriorComponent& Rooms = *World.Rooms;
+
+	// Asked for as it starts: every mesh and material a room of its is drawn with, and the clear glass.
+	const TArray<FSoftObjectPath>& Asked = Rooms.PreloadPaths();
+	const auto IsAsked = [&Asked](const FString& Path)
+	{
+		return !Path.StartsWith(TEXT("/")) || Asked.Contains(FSoftObjectPath(DreamCity::MeshObjectPath(Path)));
+	};
+	TArray<FString> Missing;
+	for (const int32 Each : { Room, Other })
+	{
+		const FDreamCityRoom& Of = Data->Rooms[Each];
+		const FDreamCityLot* Shop = Data->Lots.FindByPredicate([&Of](const FDreamCityLot& Lot) { return Lot.Id == Of.Shop.Lot; });
+		const FDreamCityFurnishing Furnished = DreamCity::Rooms::Grow(Of, *Shop, Data->Expansion);
+		for (const FDreamCityPlacedPiece& Piece : Furnished.Pieces)
+		{
+			if (!IsAsked(Piece.Mesh))
+			{
+				Missing.AddUnique(Piece.Mesh);
+			}
+			for (const FString& Material : Piece.Materials)
+			{
+				if (!IsAsked(Material))
+				{
+					Missing.AddUnique(Material);
+				}
+			}
+		}
+	}
+	TestTrue(*FString::Printf(TEXT("what its rooms are drawn with asked for as it starts (%d asked; not: %s)"), Asked.Num(), *FString::Join(Missing, TEXT(", "))), Missing.IsEmpty());
+	TestTrue(TEXT("and the clear glass"), IsAsked(DreamCity::Interiors::ShopGlassMaterial));
+
+	// Once it has come: a room shown loads nothing on the game thread.
+	Rooms.WaitForPreload();
+	TestTrue(TEXT("loaded"), Rooms.IsPreloaded());
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("shown"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
+	TestEqual(TEXT("nothing loaded on the game thread as it is shown"), Rooms.NumColdLoads(), 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorRoundTest, "DreamCity.Interior.Runtime.ANewRoundLetsEveryRoomGo",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

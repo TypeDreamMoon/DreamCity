@@ -6,6 +6,7 @@
 #include "Components/ActorComponent.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityId.h"
+#include "Engine/StreamableManager.h"
 #include "Tasks/Task.h"
 #include "DreamCityInteriorComponent.generated.h"
 
@@ -103,6 +104,25 @@ public:
 	/** Blocks until what is growing has grown, and takes it in: for a test. */
 	void WaitForGrowth();
 
+	/** What its rooms are drawn with -- the meshes and materials of the kits its city's room grammars are written against,
+	 *  and the clear glass of a shop's front -- asked for as it starts, loaded off the game thread, so the first room shown
+	 *  does not stop the game to load them; what is not there by then is loaded where it is wanted. */
+	const TArray<FSoftObjectPath>& PreloadPaths() const
+	{
+		return Preloading;
+	}
+
+	bool IsPreloaded() const;
+
+	/** Blocks until what it asked for as it started is loaded: for a test. */
+	void WaitForPreload();
+
+	/** How many meshes and materials a room shown has had to load on the game thread, not loaded by then. */
+	int32 NumColdLoads() const
+	{
+		return ColdLoads;
+	}
+
 	/** Its room of a way out (an index into UDreamCityData::Rooms), and where each room is in being drawn. */
 	int32 RoomOfConnection(int32 Connection) const;
 	EDreamCityRoomStage StageOf(int32 Room) const;
@@ -196,4 +216,10 @@ private:
 	int32 Shown = 0;
 	int32 Released = 0;
 	int32 GlassMissed = 0;
+	int32 ColdLoads = 0;
+	TArray<FSoftObjectPath> Preloading;
+	TSharedPtr<FStreamableHandle> Preload;
+
+	void StartPreload();
+	void CountCold(const FString& Path);
 };

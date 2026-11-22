@@ -477,7 +477,10 @@ animation plays what it says; and, with rules of its own, gives the interaction 
 
 A shop's room (City.md, Rooms) is furnished only near a player, by the world's interiors (`DreamCityInteriors`): as a world
 begins play, each city actor whose city has rooms is given a `UDreamCityInteriorComponent`, and the interiors answer for
-the interior layer of the doors' locks (`EDreamCityDoorLayer::Interior`). Every quarter of a second the component finds
+the interior layer of the doors' locks (`EDreamCityDoorLayer::Interior`). As it starts the component asks for every mesh
+and material of the kits its city's room grammars are written against, and the clear glass, loaded off the game thread, so
+the first room shown does not stop the game to load them (`DreamCity.Interior.Runtime.WhatARoomIsDrawnWithIsOnItsWayAsItStarts`).
+Every quarter of a second the component finds
 where the players see from and wants the rooms whose main door is within 30 m of one (`EnterRadius`), at most four, the
 nearest (`MaxRooms`), keeping each it has to 45 m (`LeaveRadius`) so a room on the edge does not come and go
 (`DreamCity.Interior.Runtime.ARoomComesWithin30mOfItsDoorAndGoesPast45m`). A room wanted is grown on a worker thread
