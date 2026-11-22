@@ -255,8 +255,8 @@ namespace DreamCityBehaviourTests
 	}
 }
 
-using namespace DreamCityBehaviourTests;
-
+namespace DreamCityBehaviourTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehaviourRulesTest, "DreamCity.Behaviour.Traffic.RulesTurnAndDriveEveryVehicleWithNoRunToAsk",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -337,6 +337,7 @@ bool FDreamCityBehaviourAskTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and none is left with a question"), Asking, 0);
 	return true;
 }
+}
 
 namespace DreamCityBehaviourTests
 {
@@ -397,6 +398,8 @@ namespace DreamCityBehaviourTests
 	}
 }
 
+namespace DreamCityBehaviourTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBehaviourCrowdTest, "DreamCity.Behaviour.Crowd.PeopleToldNeverToCrossNeverStepOntoARoad",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -877,6 +880,7 @@ bool FDreamCityBehaviourChecksTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a task that needs the actor where there may be none still compiles"), Far.bCompiled);
 	TestTrue(TEXT("with a warning, DCT0004"), Codes(Far).Contains(TEXT("DCT0004")));
 	return true;
+}
 }
 
 #endif

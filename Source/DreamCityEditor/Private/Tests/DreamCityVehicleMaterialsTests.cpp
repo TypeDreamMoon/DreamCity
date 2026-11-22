@@ -101,8 +101,8 @@ namespace DreamCityVehicleMaterialsTests
 	}
 }
 
-using namespace DreamCityVehicleMaterialsTests;
-
+namespace DreamCityVehicleMaterialsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleFunctionTest, "DreamCity.Editor.KitMeshes.TheVehicleFunctionReadsALookAndDrawsPaintLampsAndGlass",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -400,6 +400,7 @@ bool FDreamCityVehicleImportTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("its lamps every band"), Bands, 0xFFu);
 	TestEqual(TEXT("each red its band's middle, as Blender wrote it"), Furthest, 0);
 	return !HasAnyErrors();
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -102,8 +102,8 @@ namespace DreamCityWeatheredTests
 	}
 }
 
-using namespace DreamCityWeatheredTests;
-
+namespace DreamCityWeatheredTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWeatheredPropTest, "DreamCity.Editor.Weathered.AMeshsSlotsAreHookedUpToTheSeasonAndTheWeather",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -262,6 +262,7 @@ bool FDreamCityWeatheredMenuTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: Dream City > Hook Up Season and Weather"), Name), bOffered);
 	}
 	return !HasAnyErrors();
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -40,8 +40,8 @@ namespace DreamCityPackActorsTests
 	}
 }
 
-using namespace DreamCityPackActorsTests;
-
+namespace DreamCityPackActorsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPackActorsTest, "DreamCity.Editor.Pack.ActorsSavedAsAPackComeBackWhereTheyStood",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -127,6 +127,7 @@ bool FDreamCityPackActorsTest::RunTest(const FString& Parameters)
 		&& Placed[1]->GetStaticMeshComponent()->GetRelativeRotation() == Hand[1]->GetStaticMeshComponent()->GetRelativeRotation()
 		&& Placed[2]->GetStaticMeshComponent()->GetRelativeRotation() == Hand[2]->GetStaticMeshComponent()->GetRelativeRotation());
 	return true;
+}
 }
 
 #endif
