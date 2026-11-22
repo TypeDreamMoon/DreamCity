@@ -409,6 +409,9 @@ private:
 	TArray<FDreamCityId> LightIds;
 	TArray<FDreamCityId> ShopIds;
 	TSet<FDreamCityId> OffPoints;
+
+	/** The lot each of ShopFronts lights the front of: its shop gives it light only while open (DreamCity::Life::IsOpen). */
+	TArray<FDreamCityId> ShopLots;
 	int32 Shown = 0;
 	int32 ShopsShown = 0;
 	int32 ShadowsShown = 0;

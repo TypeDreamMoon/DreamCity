@@ -510,6 +510,7 @@ void UDreamCityNightComponent::ReadLights()
 	ShopLooks.Reset();
 	LightIds.Reset();
 	ShopIds.Reset();
+	ShopLots.Reset();
 	for (const FDreamCityPoint& Point : Data ? Data->Points : TArray<FDreamCityPoint>())
 	{
 		// A street profile's on no lot, a building's over its shop's front; each shining as its point said.
@@ -518,6 +519,10 @@ void UDreamCityNightComponent::ReadLights()
 			(Point.Lot.IsValid() ? ShopFronts : Lights).Add(Point.Location);
 			(Point.Lot.IsValid() ? ShopLooks : LightLooks).Add(Point.Light);
 			(Point.Lot.IsValid() ? ShopIds : LightIds).Add(Point.Id);
+			if (Point.Lot.IsValid())
+			{
+				ShopLots.Add(Point.Lot);
+			}
 		}
 	}
 }
@@ -663,7 +668,27 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 		constexpr double Behind = 1000.0;
 		const FVector From = CitySpace.InverseTransformPosition(View);
 		const FVector Along = CitySpace.InverseTransformVectorNoScale(Facing);
-		NearShops = DreamCity::Night::Nearest(ShopFronts, From, FMath::Min(Glow.ShopLights, MaxNow), ReachNow, Along, Behind, &ShopsNear);
+		// The fronts of shops open, or held open by a room a player is still in: a shop shut gives its light to the street.
+		const UDreamCityData* Data = LightsOf.Get();
+		const IDreamCityShopStates* States = DreamCity::Life::ShopStatesOf(World);
+		TArray<FVector> OpenFronts;
+		TArray<int32> OpenIndices;
+		OpenFronts.Reserve(ShopFronts.Num());
+		OpenIndices.Reserve(ShopFronts.Num());
+		for (int32 Index = 0; Index < ShopFronts.Num(); ++Index)
+		{
+			const FDreamCityShop* Shop = Data && ShopLots.IsValidIndex(Index) ? DreamCity::Life::ShopOf(*Data, ShopLots[Index]) : nullptr;
+			if (!Shop || DreamCity::Life::IsOpen(World, *Data, Shop->Shop, Hour) || (States && States->IsHeldOpen(Shop->Shop)))
+			{
+				OpenFronts.Add(ShopFronts[Index]);
+				OpenIndices.Add(Index);
+			}
+		}
+		NearShops = DreamCity::Night::Nearest(OpenFronts, From, FMath::Min(Glow.ShopLights, MaxNow), ReachNow, Along, Behind, &ShopsNear);
+		for (int32& Index : NearShops)
+		{
+			Index = OpenIndices[Index];
+		}
 		Near = DreamCity::Night::Nearest(Lights, From, MaxNow - NearShops.Num(), ReachNow, Along, Behind, &StreetsNear);
 		// None at a light put off: its lamp knocked over.
 		if (!OffPoints.IsEmpty())
