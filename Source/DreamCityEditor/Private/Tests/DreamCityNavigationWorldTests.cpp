@@ -92,6 +92,7 @@ namespace DreamCityNavigationWorldTests
 			TestEqual(TEXT("voxels of 20 cm"), Resolution.CellSize, Navigation::VoxelSize);
 			TestEqual(TEXT("10 cm high"), Resolution.CellHeight, Navigation::VoxelHeight);
 		}
+		TestEqual(TEXT("a search opening enough nodes for a way across a few blocks"), Mesh.DefaultMaxSearchNodes, Navigation::SearchNodes);
 		TestFalse(TEXT("the mesh loaded with the whole world"), Mesh.GetIsSpatiallyLoaded());
 
 		const FBox Expected(City->Bounds.Min - FVector(Navigation::Margin, Navigation::Margin, Navigation::Below),

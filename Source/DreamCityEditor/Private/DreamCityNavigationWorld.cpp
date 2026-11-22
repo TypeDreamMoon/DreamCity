@@ -62,6 +62,8 @@ namespace DreamCityEditor::Navigation
 			Resolution.CellSize = VoxelSize;
 			Resolution.CellHeight = VoxelHeight;
 		}
+		Mesh->DefaultMaxSearchNodes = SearchNodes;
+		Mesh->RecreateDefaultFilter();
 		Mesh->SetIsSpatiallyLoaded(false);
 		Mesh->MarkPackageDirty();
 

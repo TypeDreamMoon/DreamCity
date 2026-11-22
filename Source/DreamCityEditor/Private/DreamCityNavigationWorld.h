@@ -17,6 +17,12 @@ namespace DreamCityEditor::Navigation
 	inline constexpr float VoxelSize = 20.0f;
 	inline constexpr float VoxelHeight = 10.0f;
 
+	/** How many nodes a search for a way may open before it gives up and gives a partial way: eight times the engine's 2048.
+	 *  A road costs ten times a sidewalk, so the search's guess of what is left -- the straight distance -- is far under
+	 *  what it will cost, and it opens nearly every node round the way; with the engine's 2048 a third to a half of the ways
+	 *  between a city's sidewalks a couple of hundred metres apart came back partial, all but one in twenty whole with this. */
+	inline constexpr float SearchNodes = 16384.0f;
+
 	/** How far its bounds reach past the city's own: round it, below its lowest ground and above its highest roof, cm. */
 	inline constexpr double Margin = 2000.0;
 	inline constexpr double Below = 3000.0;
