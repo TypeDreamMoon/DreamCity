@@ -178,8 +178,14 @@ the cost, its crossings over them, walked as the sidewalks are, what is no way a
 its ground floor, railways' tracks -- and its lifts, so that a way found over the city keeps to its sidewalks, crossings,
 plazas and parks unless the road is far the shorter. As the game runs, what moves is marked over it too -- the pieces in
 the way where they stand, each doorway by what its door lets through (`Navigation.md`, What moves). The crowd finds its
-ways back over that mesh as the public walks, through no locked door (`DreamCity::Navigation::FilterFor(false)`), and so
-can a game's own characters, by the filter that suits them.
+ways back over that mesh as the public walks, through no locked door, and so can a game's own characters, by the filter
+that suits them -- with two budgets (`DreamCity::Navigation::FilterFor`):
+
+- **The crowd's**: its ways are short, back to a walkway no further than `WayBackReach`, so its searches open no more than
+  `CrowdSearchNodes` (4096) -- a search for where it cannot reach opens every node it may, on the game thread, some 0.8 ms
+  at this. With no way found, the crowd does as it does without a mesh: walks straight back from no further than 30 m, or
+  stays where it is.
+- **A game's own characters'**: the mesh's whole, 65535 nodes (`Navigation.md`, The map), their ways as long as they go.
 
 ## Drawing
 

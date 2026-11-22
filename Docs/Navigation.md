@@ -35,7 +35,9 @@ once the city is baked into it (`DreamCityEditor::Navigation::Furnish`):
     for where it cannot reach, though, opens every polygon it can reach, up to the nodes it may, before it gives up and
     gives the partial way: about 0.19 ms a thousand polygons. On Xindu, built in memory a square kilometre of its centre
     at a time, the largest piece of the mesh that joins was some 55000 polygons, such a search 10.6 ms at most; at the
-    limit it would be some 12--13 ms. No long way there -- 300 m to 2 km -- was cut short by the nodes.
+    limit it would be some 12--13 ms. No long way there -- 300 m to 2 km -- was cut short by the nodes. So the crowd, whose
+    ways are short and found on the game thread, asks with a budget of its own, 4096 nodes (`Crowd.md`, Navigation); a
+    game's own characters ask with the whole.
 - **Bounds over the whole city**: a navigation bounds volume over the city's bounds, 20 m round it, 30 m below its lowest
   ground and 50 m above its highest roof.
 - **A chunk a cell**: the world's navigation data in chunks of the bake's cell size (`AWorldSettings::

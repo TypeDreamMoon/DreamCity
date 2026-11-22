@@ -1207,8 +1207,8 @@ bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, T
 	}
 	UWorld* World = GetWorld();
 	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-	// As the public walks: through no locked door (Navigation.md, Doors).
-	const UNavigationPath* Path = Navigation ? Navigation->FindPathToLocationSynchronously(World, From, To, nullptr, DreamCity::Navigation::FilterFor(false)) : nullptr;
+	// As the public walks: through no locked door (Navigation.md, Doors); a short search, of the crowd's own budget.
+	const UNavigationPath* Path = Navigation ? Navigation->FindPathToLocationSynchronously(World, From, To, nullptr, DreamCity::Navigation::FilterFor(false, /*bCrowd*/ true)) : nullptr;
 	if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
 	{
 		return false;

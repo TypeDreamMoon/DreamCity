@@ -6,7 +6,10 @@
 
 #include "DreamCityNavigation.h"
 
+#include "Engine/World.h"
+#include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Misc/AutomationTest.h"
+#include "NavMesh/RecastNavMesh.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -45,6 +48,40 @@ namespace DreamCityNavDoorsTests
 			TestTrue(TEXT("a keyholder: a moment to open it, as any door"), Keyholder->bOverrideEnteringCost
 				&& FMath::IsNearlyEqual(Keyholder->EnteringCostOverride, Door.GetFixedAreaEnteringCost()));
 		}
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNavCrowdBudgetTest, "DreamCity.Navigation.Filters.TheCrowdsSearchesOpenFewNodesAGamesCharactersTheMeshsAll",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityNavCrowdBudgetTest::RunTest(const FString& Parameters)
+	{
+		using namespace DreamCity::Navigation;
+		TestTrue(TEXT("the crowd's public filter, the public's"), FilterFor(false, true) == UDreamCityNavFilterCrowdPublic::StaticClass()
+			&& UDreamCityNavFilterCrowdPublic::StaticClass()->IsChildOf(UDreamCityNavFilterPublic::StaticClass()));
+		TestTrue(TEXT("the crowd's keyholder filter, a keyholder's"), FilterFor(true, true) == UDreamCityNavFilterCrowdKeyholder::StaticClass()
+			&& UDreamCityNavFilterCrowdKeyholder::StaticClass()->IsChildOf(UDreamCityNavFilterKeyholder::StaticClass()));
+
+		// A mesh that lets a search open what a city's does: each filter as a search over it is made with.
+		DreamCityTests::FPhysicsWorld World;
+		FActorSpawnParameters Spawn;
+		Spawn.ObjectFlags = RF_Transient;
+		ARecastNavMesh* Mesh = World.Get().SpawnActor<ARecastNavMesh>(Spawn);
+		if (!TestNotNull(TEXT("a navigation mesh"), Mesh))
+		{
+			return false;
+		}
+		Mesh->DefaultMaxSearchNodes = 65535.0f;
+		Mesh->RecreateDefaultFilter();
+		const auto NodesOf = [Mesh](const TSubclassOf<UNavigationQueryFilter> Class)
+		{
+			const FSharedConstNavQueryFilter Filter = UNavigationQueryFilter::GetQueryFilter(*Mesh, nullptr, Class);
+			return Filter.IsValid() ? static_cast<int32>(Filter->GetMaxSearchNodes()) : -1;
+		};
+		TestEqual(TEXT("the crowd, as the public"), NodesOf(FilterFor(false, true)), CrowdSearchNodes);
+		TestEqual(TEXT("the crowd, with keys"), NodesOf(FilterFor(true, true)), CrowdSearchNodes);
+		TestEqual(TEXT("a game's character, as the public: the mesh's all"), NodesOf(FilterFor(false)), 65535);
+		TestEqual(TEXT("a game's character, with keys: the mesh's all"), NodesOf(FilterFor(true)), 65535);
 		return true;
 	}
 }

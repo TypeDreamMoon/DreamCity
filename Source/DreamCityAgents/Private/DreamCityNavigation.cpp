@@ -60,10 +60,27 @@ UDreamCityNavFilterKeyholder::UDreamCityNavFilterKeyholder()
 	Locked.EnteringCostOverride = DreamCityNavigationPrivate::DoorOpening;
 }
 
+void UDreamCityNavFilterCrowdPublic::InitializeFilter(const ANavigationData& NavData, const UObject* Querier, FNavigationQueryFilter& Filter) const
+{
+	Super::InitializeFilter(NavData, Querier, Filter);
+	Filter.SetMaxSearchNodes(DreamCity::Navigation::CrowdSearchNodes);
+}
+
+void UDreamCityNavFilterCrowdKeyholder::InitializeFilter(const ANavigationData& NavData, const UObject* Querier, FNavigationQueryFilter& Filter) const
+{
+	Super::InitializeFilter(NavData, Querier, Filter);
+	Filter.SetMaxSearchNodes(DreamCity::Navigation::CrowdSearchNodes);
+}
+
 namespace DreamCity::Navigation
 {
-	TSubclassOf<UNavigationQueryFilter> FilterFor(const bool bKeyholder)
+	TSubclassOf<UNavigationQueryFilter> FilterFor(const bool bKeyholder, const bool bCrowd)
 	{
+		if (bCrowd)
+		{
+			return bKeyholder ? TSubclassOf<UNavigationQueryFilter>(UDreamCityNavFilterCrowdKeyholder::StaticClass())
+				: TSubclassOf<UNavigationQueryFilter>(UDreamCityNavFilterCrowdPublic::StaticClass());
+		}
 		return bKeyholder ? TSubclassOf<UNavigationQueryFilter>(UDreamCityNavFilterKeyholder::StaticClass())
 			: TSubclassOf<UNavigationQueryFilter>(UDreamCityNavFilterPublic::StaticClass());
 	}

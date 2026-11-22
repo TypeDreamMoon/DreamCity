@@ -92,7 +92,36 @@ public:
 
 namespace DreamCity::Navigation
 {
+	/** How many nodes a search of the crowd's may open: its ways are short -- back to a walkway, no further than its reach
+	 *  -- and a search for where it cannot reach opens every node it may, on the game thread: some 0.8 ms at this, where a
+	 *  game's own characters' searches may open the mesh's whole (SearchNodes, Navigation.md). */
+	inline constexpr int32 CrowdSearchNodes = 4096;
+}
+
+/** The public's filter as the crowd asks with it: no more than CrowdSearchNodes opened. */
+UCLASS()
+class DREAMCITYAGENTS_API UDreamCityNavFilterCrowdPublic : public UDreamCityNavFilterPublic
+{
+	GENERATED_BODY()
+
+public:
+	virtual void InitializeFilter(const ANavigationData& NavData, const UObject* Querier, FNavigationQueryFilter& Filter) const override;
+};
+
+/** A keyholder's filter as the crowd asks with it: no more than CrowdSearchNodes opened. */
+UCLASS()
+class DREAMCITYAGENTS_API UDreamCityNavFilterCrowdKeyholder : public UDreamCityNavFilterKeyholder
+{
+	GENERATED_BODY()
+
+public:
+	virtual void InitializeFilter(const ANavigationData& NavData, const UObject* Querier, FNavigationQueryFilter& Filter) const override;
+};
+
+namespace DreamCity::Navigation
+{
 	/** The filter to find a way with: a keyholder's, or the public's. What everything that asks the navigation for a city's
-	 *  people picks by -- the crowd, an AI controller lent one of them, a MoveTo. */
-	DREAMCITYAGENTS_API TSubclassOf<UNavigationQueryFilter> FilterFor(bool bKeyholder);
+	 *  people picks by -- an AI controller lent one of them, a MoveTo; and, bCrowd, the crowd's own short searches, which
+	 *  open no more than CrowdSearchNodes. */
+	DREAMCITYAGENTS_API TSubclassOf<UNavigationQueryFilter> FilterFor(bool bKeyholder, bool bCrowd = false);
 }
