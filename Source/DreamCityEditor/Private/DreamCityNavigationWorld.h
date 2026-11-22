@@ -17,12 +17,13 @@ namespace DreamCityEditor::Navigation
 	inline constexpr float VoxelSize = 20.0f;
 	inline constexpr float VoxelHeight = 10.0f;
 
-	/** How many nodes a search for a way may open before it gives up and gives a partial way: thirty-two times the engine's
-	 *  2048. A way from somewhere closed in -- inside a cloverleaf -- to across an arterial goes far round, and its search
+	/** How many nodes a search for a way may open before it gives up and gives a partial way: as many as Detour can tell
+	 *  apart, its nodes' indices being 16 bits and the last of them its null (DetourNode.h) -- no more without changing the
+	 *  engine. A way from somewhere closed in -- inside a cloverleaf -- to across an arterial goes far round, and its search
 	 *  opens nearly every polygon loaded: on HillPort some 24000, one such way in seven partial at 16384, none at this. It
-	 *  costs about 4.4 MB of nodes a search pool, and a search for where it cannot reach opens them all before it gives up,
-	 *  some 7 ms on HillPort (Navigation.md, The map). */
-	inline constexpr float SearchNodes = 65536.0f;
+	 *  costs about 4.4 MB of nodes a search pool, and a search for where it cannot reach opens every polygon it can reach
+	 *  before it gives up (Navigation.md, The map). */
+	inline constexpr float SearchNodes = 65535.0f;
 
 	/** How far its bounds reach past the city's own: round it, below its lowest ground and above its highest roof, cm. */
 	inline constexpr double Margin = 2000.0;
