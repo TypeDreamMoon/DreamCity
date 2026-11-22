@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // The host's poses made by code put a mannequin where the city's points say someone is: sat, the pelvis on the seat and the
-// feet on the ground below it; lying, the head the way the point faces; and each made a sequence to play.
+// feet on the ground below it; lying, the head the way the point faces; carrying, its hands where what it carries is held;
+// and each made a sequence to play.
 
 #include "CoreMinimal.h"
 
@@ -48,8 +49,23 @@ bool FDreamCityHostPosesTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("the head ahead, level (%s)"), *Head.ToString()), Head.Y > 40.0 && FMath::Abs(Head.Z - At(Lying, TEXT("pelvis")).Z) < 25.0);
 	TestTrue(TEXT("the feet behind"), At(Lying, TEXT("foot_l")).Y < -40.0);
 	TestFalse(TEXT("none for another kind"), DreamCityTestPoses::PoseOf(*Skeleton, TEXT("use"), Lying));
+	// Carrying in both hands: each hand ahead, either side of where the player holds it, a carton's width apart, as high.
+	TArray<FTransform> Carrying;
+	TestTrue(TEXT("a pose for carrying in both hands"), DreamCityTestPoses::PoseOf(*Skeleton, TEXT("carry"), Carrying));
+	const FVector Left = At(Carrying, TEXT("hand_l"));
+	const FVector Right = At(Carrying, TEXT("hand_r"));
+	const FVector Held(0.0, DreamCityTestPoses::HoldAt.X, DreamCityTestPoses::HoldAt.Z);
+	TestTrue(FString::Printf(TEXT("the hands ahead, where it is held (%s, %s)"), *Left.ToString(), *Right.ToString()), FMath::Min(Left.Y, Right.Y) > 25.0
+		&& FMath::Abs(Left.Z - Held.Z) < 15.0 && FMath::Abs(Right.Z - Held.Z) < 15.0);
+	TestTrue(TEXT("either side of it, a carton's width apart"), Left.X * Right.X < 0.0 && FMath::IsNearlyEqual(FMath::Abs(Left.X - Right.X), 54.0, 16.0));
+	// In one hand: the right hand before the hip, the left as it hangs.
+	TArray<FTransform> Holding;
+	TestTrue(TEXT("a pose for carrying in one hand"), DreamCityTestPoses::PoseOf(*Skeleton, TEXT("hold"), Holding));
+	const FVector Hand = At(Holding, TEXT("hand_r"));
+	TestTrue(FString::Printf(TEXT("the right hand before the hip (%s)"), *Hand.ToString()), Hand.Y > 12.0 && Hand.Z > 70.0 && Hand.Z < 105.0);
+	TestTrue(TEXT("the left as it hangs"), At(Holding, TEXT("hand_l")).Equals(At(Reference.GetRefBonePose(), TEXT("hand_l")), 0.5));
 	// Each a sequence to play.
-	for (const TCHAR* Kind : { TEXT("seat"), TEXT("lean"), TEXT("lie") })
+	for (const TCHAR* Kind : { TEXT("seat"), TEXT("lean"), TEXT("lie"), TEXT("carry"), TEXT("hold") })
 	{
 		const UAnimSequence* Made = DreamCityTestPoses::Make(*Skeleton, Kind, GetTransientPackage());
 		TestTrue(FString::Printf(TEXT("%s made a sequence of the skeleton"), Kind), Made && Made->GetSkeleton() == Skeleton && Made->GetPlayLength() > 0.0f);

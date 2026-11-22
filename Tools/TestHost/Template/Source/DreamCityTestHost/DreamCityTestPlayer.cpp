@@ -34,8 +34,9 @@ namespace DreamCityTestPlayerPrivate
 	const TCHAR* const IdlePath = TEXT("/Game/Characters/Mannequins/Anims/Unarmed/MM_Idle.MM_Idle");
 	const TCHAR* const WalkPath = TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Walk/MF_Unarmed_Walk_Fwd.MF_Unarmed_Walk_Fwd");
 
-	/** The kinds of point the host has poses for. */
+	/** The kinds of point the host has poses for; and its poses of carrying, in both hands and in one. */
 	const FName Kinds[] = { TEXT("seat"), TEXT("lean"), TEXT("lie") };
+	const FName CarryKinds[] = { TEXT("carry"), TEXT("hold") };
 
 	/** Seconds onto what it takes, or off it. */
 	constexpr double MoveTime = 0.3;
@@ -52,6 +53,48 @@ ADreamCityTestPlayer::ADreamCityTestPlayer()
 	}
 	// The mannequin made facing +Y, its feet at the foot of the capsule.
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.0, 0.0, -GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight()), FRotator(0.0, -90.0, 0.0));
+	// What it carries in both hands held where its pose of carrying has its hands.
+	Interactor->HoldAt = DreamCityTestPoses::HoldAt;
+}
+
+void ADreamCityTestPlayer::BeginPlay()
+{
+	Super::BeginPlay();
+	Interactor->OnPutDown.AddDynamic(this, &ADreamCityTestPlayer::HearLetGo);
+	Interactor->OnCarryLost.AddDynamic(this, &ADreamCityTestPlayer::HearLetGo);
+}
+
+bool ADreamCityTestPlayer::PickUpBefore()
+{
+	FDreamCityPieceFocus Piece;
+	Interactor->LookForFocus();
+	if (bSat || !Interactor->GetPieceFocus(Piece))
+	{
+		return false;
+	}
+	// In one hand, at the hand; in both, at the interactor's own hold before the chest.
+	const bool bOneHand = Piece.Hands <= 1 && GetMesh()->DoesSocketExist(DreamCityTestPoses::HoldHand);
+	Interactor->SetHoldAt(bOneHand ? GetMesh() : nullptr, bOneHand ? DreamCityTestPoses::HoldHand : NAME_None);
+	if (!Interactor->PickUp())
+	{
+		Interactor->SetHoldAt(nullptr);
+		return false;
+	}
+	if (UAnimSequence* Holding = UDreamCityTestSitDemo::PoseFor(this, bOneHand ? FName(TEXT("hold")) : FName(TEXT("carry"))))
+	{
+		GetMesh()->PlayAnimation(Holding, true);
+	}
+	return true;
+}
+
+void ADreamCityTestPlayer::HearLetGo(const FDreamCityPieceFocus& Piece)
+{
+	using namespace DreamCityTestPlayerPrivate;
+	Interactor->SetHoldAt(nullptr);
+	if (!bSat)
+	{
+		GetMesh()->PlayAnimation(LoadObject<UAnimSequence>(nullptr, IdlePath), true);
+	}
 }
 
 void ADreamCityTestPlayer::SetupPlayerInputComponent(UInputComponent* Input)
@@ -108,7 +151,7 @@ void ADreamCityTestPlayer::ToggleSit()
 		FDreamCitySpotFocus Spot;
 		const double ToPiece = Interactor->GetPieceFocus(Piece) ? FVector::Dist2D(Piece.Transform.GetLocation(), GetActorLocation()) : TNumericLimits<double>::Max();
 		const double ToSpot = Interactor->GetFocus(Spot) ? FVector::Dist2D(Spot.Point.GetLocation(), GetActorLocation()) : TNumericLimits<double>::Max();
-		if (ToPiece < ToSpot && Interactor->PickUp())
+		if (ToPiece < ToSpot && PickUpBefore())
 		{
 			return;
 		}
@@ -304,11 +347,14 @@ void UDreamCityTestSitDemo::OnWorldBeginPlay(UWorld& InWorld)
 	// The host's poses, for every crowd whose people have none of a kind of point.
 	if (USkeleton* Skeleton = LoadObject<USkeleton>(nullptr, DreamCityTestPoses::SkeletonPath))
 	{
-		for (const FName Kind : Kinds)
+		for (const TConstArrayView<FName> Of : { TConstArrayView<FName>(Kinds), TConstArrayView<FName>(CarryKinds) })
 		{
-			if (UAnimSequence* Made = DreamCityTestPoses::Make(*Skeleton, Kind, this))
+			for (const FName Kind : Of)
 			{
-				Poses.Add(Made);
+				if (UAnimSequence* Made = DreamCityTestPoses::Make(*Skeleton, Kind, this))
+				{
+					Poses.Add(Made);
+				}
 			}
 		}
 	}
@@ -574,8 +620,7 @@ void UDreamCityTestSitDemo::TendCarry()
 			const FVector Piece = Found[0].Transform.GetLocation();
 			const FVector Away = (Player->GetActorLocation() - Piece).GetSafeNormal2D(UE_DOUBLE_SMALL_NUMBER, FVector::ForwardVector);
 			Player->PutFeet(FTransform(FRotationMatrix::MakeFromX(-Away).Rotator(), GroundAt(Piece + Away * 80.0)));
-			Player->Interactor->LookForFocus();
-			bPicked = Player->Interactor->PickUp();
+			bPicked = Player->PickUpBefore();
 		}
 		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s picks up near %s: %s"), *Player->GetName(), *At.ToString(), Found.IsEmpty() ? TEXT("nothing to carry there")
 			: bPicked ? *FString::Printf(TEXT("the piece at %s"), *Found[0].Transform.GetLocation().ToString()) : TEXT("it is not taken"));

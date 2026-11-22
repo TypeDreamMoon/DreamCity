@@ -45,6 +45,17 @@ bool DreamCityTestPoses::PoseOf(const USkeleton& Skeleton, const FName Kind, TAr
 		const int32 Bone = Reference.FindBoneIndex(FName(Name));
 		return Bone == INDEX_NONE ? FVector::ZeroVector : Component()[Bone].GetLocation();
 	};
+	// A limb's bone turned so that it points from where it is towards a place, its next bone -- Child -- the way it points now.
+	const auto Aim = [&](const TCHAR* Name, const TCHAR* Child, const FVector& Towards)
+	{
+		const FVector From = Where(Name);
+		const FVector Now = (Where(Child) - From).GetSafeNormal();
+		const FVector Then = (Towards - From).GetSafeNormal();
+		if (!Now.IsNearlyZero() && !Then.IsNearlyZero())
+		{
+			Pose(Name, FQuat::FindBetweenNormals(Now, Then));
+		}
+	};
 	// The mannequin is made facing +Y, X across it: a turn about X pitches a limb forward or back.
 	const FQuat Forward(FVector::XAxisVector, UE_DOUBLE_HALF_PI);
 	const FQuat Back(FVector::XAxisVector, -UE_DOUBLE_HALF_PI);
@@ -67,6 +78,31 @@ bool DreamCityTestPoses::PoseOf(const USkeleton& Skeleton, const FName Kind, TAr
 	{
 		// On the back, the head the way the point faces, the middle at the point a body's thickness up.
 		Pose(TEXT("pelvis"), FQuat(FVector::ZAxisVector, UE_DOUBLE_PI) * Forward, FVector(0.0, 0.0, 12.0) - Where(TEXT("pelvis")));
+	}
+	else if (Kind == TEXT("carry"))
+	{
+		// Both hands either side of what is held before the chest, a carton's half width off its middle: each arm reaching
+		// to it, the elbow a little down and out on the way.
+		for (const TCHAR* const Side : { TEXT("l"), TEXT("r") })
+		{
+			const FString Upper = FString::Printf(TEXT("upperarm_%s"), Side);
+			const FString Lower = FString::Printf(TEXT("lowerarm_%s"), Side);
+			const FString Hand = FString::Printf(TEXT("hand_%s"), Side);
+			const double Across = FMath::Sign(Where(*Hand).X);
+			const FVector Hold(Across * 27.0, HoldAt.X, HoldAt.Z);
+			const FVector Shoulder = Where(*Upper);
+			Aim(*Upper, *Lower, FMath::Lerp(Shoulder, Hold, 0.5) + FVector(Across * 8.0, 0.0, -10.0));
+			Aim(*Lower, *Hand, Hold);
+		}
+	}
+	else if (Kind == TEXT("hold"))
+	{
+		// In the right hand at the side, the hand a little before the hip, the elbow bent.
+		const double Across = FMath::Sign(Where(TEXT("hand_r")).X);
+		const FVector Hand(Across * 24.0, 22.0, 88.0);
+		const FVector Shoulder = Where(TEXT("upperarm_r"));
+		Aim(TEXT("upperarm_r"), TEXT("lowerarm_r"), FMath::Lerp(Shoulder, Hand, 0.5) + FVector(Across * 4.0, -8.0, 0.0));
+		Aim(TEXT("lowerarm_r"), TEXT("hand_r"), Hand);
 	}
 	else
 	{

@@ -18,7 +18,9 @@ struct FDreamCityPersonPose;
  * told to (E, possessed; Sit, not), takes the seat, rail or bench before it -- stepping to where it is come to from and
  * 0.3 s onto it, by the host's poses made by code (DreamCityTestPoses.h) -- and gets up again. With a piece that may be
  * carried before it nearer than any point, E picks it up into the interactor's hold, and again puts it down before it;
- * T throws what it carries. To see that it is where it should be, not to look like anyone sitting.
+ * T throws what it carries. Carrying, it is posed so by the host's poses: in both hands before its chest, where its
+ * interactor holds it; in one hand at its side, held at the hand itself. To see that it is where it should be, not to look
+ * like anyone sitting.
  */
 UCLASS()
 class ADreamCityTestPlayer : public ACharacter
@@ -30,6 +32,10 @@ public:
 
 	/** Takes what is before it, if anything is; false where nothing is, or it is not to be had. */
 	bool Sit();
+
+	/** Picks up the piece before it that may be carried, posed and holding it as its hands are -- both, or one; false where
+	 *  there is none, or it is not to be had. */
+	bool PickUpBefore();
 
 	/** Gets up from what it holds. */
 	void Stand();
@@ -55,8 +61,12 @@ public:
 
 	virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void BeginPlay() override;
 
 private:
+	/** What it carried put down, thrown or taken from it: stood as it stands, its hands free. */
+	UFUNCTION()
+	void HearLetGo(const FDreamCityPieceFocus& Piece);
 	/** Moved over 0.3 s from From to To, its feet there; and what it plays there. */
 	void MoveTo(const FTransform& Feet, UAnimSequence* Play);
 
