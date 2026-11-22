@@ -440,9 +440,8 @@ namespace DreamCity::Navigation
 		using namespace DreamCityNavMarksPrivate;
 		FDreamCityCellNavigation Out;
 
-		// Its roads, its crossings over them, its railways' tracks.
+		// Its roads, its railways' tracks.
 		TArray<FVector> Roads;
-		TArray<FVector> Crossings;
 		TArray<FVector> Railways;
 		for (const FDreamCitySurfaceMesh& Surface : Cell.Surfaces)
 		{
@@ -450,18 +449,44 @@ namespace DreamCity::Navigation
 			{
 				CornersOf(Surface, Roads);
 			}
-			else if (Surface.Kind == EDreamCitySurfaceKind::Crossing)
-			{
-				CornersOf(Surface, Crossings);
-			}
 			else if (IsRailway(Surface.Kind))
 			{
 				CornersOf(Surface, Railways);
 			}
 		}
 		AddPieces(Roads, Reach, Reach, Out.Of(EDreamCityNavMarkKind::Road));
-		AddPieces(Crossings, Reach, Reach, Out.Of(EDreamCityNavMarkKind::Crossing));
 		AddPieces(Railways, Reach, Reach, Out.Of(EDreamCityNavMarkKind::Closed));
+
+		// Its crossings over them, each whole, in the cell its middle is in: its walkway's line from one sidewalk to the
+		// other, as wide as it is, a mark each straight piece of it -- not its painted bars, between which the road would
+		// stay and the crossing be cut into a row of slivers.
+		for (const FDreamCityWalkway& Walkway : City.Traffic.Walkways)
+		{
+			if (Walkway.Kind != EDreamCityWalkwayKind::Crossing || Walkway.Points.Num() < 2 || Walkway.Width <= 0.0f)
+			{
+				continue;
+			}
+			const FVector Middle = (Walkway.Points[0] + Walkway.Points.Last()) * 0.5;
+			if (Middle.X < Rect.Min.X || Middle.X >= Rect.Max.X || Middle.Y < Rect.Min.Y || Middle.Y >= Rect.Max.Y)
+			{
+				continue;
+			}
+			for (int32 Index = 0; Index + 1 < Walkway.Points.Num(); ++Index)
+			{
+				const FVector& A = Walkway.Points[Index];
+				const FVector& B = Walkway.Points[Index + 1];
+				const FVector2D Along = FVector2D(B - A).GetSafeNormal();
+				if (Along.IsNearlyZero())
+				{
+					continue;
+				}
+				const FVector2D Side = FVector2D(-Along.Y, Along.X) * (Walkway.Width * 0.5);
+				FDreamCityNavMark& Mark = Out.Of(EDreamCityNavMarkKind::Crossing).AddDefaulted_GetRef();
+				Mark.Points = { FVector2D(A) - Side, FVector2D(B) - Side, FVector2D(B) + Side, FVector2D(A) + Side };
+				Mark.MinZ = FMath::Min(A.Z, B.Z) - Reach;
+				Mark.MaxZ = FMath::Max(A.Z, B.Z) + Reach;
+			}
+		}
 
 		// Each lot with bodies here closed over its ground floor to over its top, but round a way that goes over it.
 		TMap<FDreamCityId, double> TopOf;

@@ -170,9 +170,21 @@ namespace DreamCityNavMarksTests
 		const FBox2D Rect(FVector2D(0.0), FVector2D(12800.0));
 		FDreamCityCell Cell;
 
-		// A road along the cell's south, a crossing over it, a railway's track beside it.
+		// A road along the cell's south, a crossing over it -- its walkway 4 m wide from sidewalk to sidewalk, its bars painted
+		// with gaps between them -- one whose middle is in the next cell, and a railway's track beside it.
 		Cell.Surfaces.Add(SurfaceOf(EDreamCitySurfaceKind::Carriageway, Strip(8, 800.0, 0.0)));
-		Cell.Surfaces.Add(SurfaceOf(EDreamCitySurfaceKind::Crossing, Moved(Strip(1, 400.0, 0.0), FVector(1200.0, 100.0, 2.0))));
+		for (int32 Bar = 0; Bar < 5; ++Bar)
+		{
+			Cell.Surfaces.Add(SurfaceOf(EDreamCitySurfaceKind::Crossing, Moved(Strip(1, 50.0, 0.0), FVector(1200.0 + Bar * 80.0, 100.0, 2.0))));
+		}
+		FDreamCityWalkway& Over = City->Traffic.Walkways.AddDefaulted_GetRef();
+		Over.Kind = EDreamCityWalkwayKind::Crossing;
+		Over.Width = 400.0f;
+		Over.Points = { FVector(1400, -100, 15), FVector(1400, 900, 15) };
+		FDreamCityWalkway& OverNext = City->Traffic.Walkways.AddDefaulted_GetRef();
+		OverNext.Kind = EDreamCityWalkwayKind::Crossing;
+		OverNext.Width = 400.0f;
+		OverNext.Points = { FVector(13400, -100, 15), FVector(13400, 900, 15) };
 		Cell.Surfaces.Add(SurfaceOf(EDreamCitySurfaceKind::Trackbed, Moved(Strip(4, 800.0, 0.0), FVector(0.0, 1000.0, 0.0))));
 		// A lot to the north, built ten metres high, a deck over it at 6 m.
 		FDreamCityLot& Lot = City->Lots.AddDefaulted_GetRef();
@@ -199,7 +211,13 @@ namespace DreamCityNavMarksTests
 		{
 			TestTrue(TEXT("reaching a metre over and under it"), FMath::IsNearlyEqual(Roads[0].MinZ, -Reach) && FMath::IsNearlyEqual(Roads[0].MaxZ, Reach));
 		}
-		TestEqual(TEXT("the crossing one mark"), Marks.Of(EDreamCityNavMarkKind::Crossing).Num(), 1);
+		const TArray<FDreamCityNavMark>& Crossings = Marks.Of(EDreamCityNavMarkKind::Crossing);
+		if (TestEqual(TEXT("the crossing one mark, not one a bar, and the next cell's none"), Crossings.Num(), 1))
+		{
+			const FBox2D Box(Crossings[0].Points);
+			TestTrue(TEXT("whole: sidewalk to sidewalk, 4 m wide"), Box.Min.Equals(FVector2D(1200.0, -100.0), 0.5) && Box.Max.Equals(FVector2D(1600.0, 900.0), 0.5));
+			TestTrue(TEXT("a metre over and under its line"), FMath::IsNearlyEqual(Crossings[0].MinZ, 15.0 - Reach) && FMath::IsNearlyEqual(Crossings[0].MaxZ, 15.0 + Reach));
+		}
 
 		// Closed: the track, and the lot from 2.5 m to 6 m less a metre, and from 6 m and 2.5 m to 10 m and 3 m.
 		int32 Tracks = 0;

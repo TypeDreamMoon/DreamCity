@@ -86,7 +86,9 @@ marks. A cell baked before its marks were made has none until it is baked again 
 
 - **Roads** -- carriageways, bus and bike lanes, coloured paving: `UDreamCityNavAreaRoad`, walked at ten times the cost.
 - **Crossings**: `UDreamCityNavAreaCrossing`, walked as the sidewalks are, marked over what the roads marked and nothing
-  else.
+  else. Each is marked whole, in the cell its middle is in: its walkway's line from one sidewalk to the other, as wide as
+  the walkway is, a mark each straight piece of it -- not its painted bars, between which the road would stay at ten times
+  the cost and the crossing be cut into a row of slivers that a search has to open one by one.
 - **Closed**, the engine's null area -- no way at all:
   - railways' tracks, their trackbeds and rails;
   - each lot with merged bodies in the cell (`Runtime.md`, A lot's collision), the part of it in the cell from 2.5 m over
