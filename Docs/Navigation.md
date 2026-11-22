@@ -104,7 +104,8 @@ every mark of its elements as it is made.
     what is closed from 1 m under it (`UnderWay`) to 2.5 m over it (`OverWay`).
 - **Lifts**: each lift of the city's walkways, a link from one end to the other in the cell its middle is in, of
   `UDreamCityNavAreaLift` -- as far as it goes, and the walk graph's wait to get in. Stairs and escalators are geometry, and
-  joined as it is.
+  joined as it is. A lift whose end is on no floor of the mesh built, as its link finds it, links nothing, and the build
+  says so (`DCF1007`).
 
 Each mark is a convex piece of what it marks (`DreamCity::Navigation::ConvexPieces`): neighbouring triangles that share an
 edge are merged, the longest edges first, while what they make stays convex and rises no more than a metre across itself

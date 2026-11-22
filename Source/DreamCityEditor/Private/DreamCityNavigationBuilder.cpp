@@ -9,6 +9,7 @@
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
 #include "DreamCityNavigationWorld.h"
+#include "DreamCityNavMarks.h"
 #include "EditorBuildUtils.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -397,6 +398,8 @@ bool UDreamCityNavigationBuilder::RunInternal(UWorld* World, const FCellInfo& In
 	}
 	int32 Built = 0;
 	int32 Empty = 0;
+	int32 Unlinked = 0;
+	FVector FirstUnlinked = FVector::ZeroVector;
 	for (const TPair<FIntPoint, TArray<FIntPoint>>& Square : Squares)
 	{
 		FBox Load(ForceInit);
@@ -416,6 +419,37 @@ bool UDreamCityNavigationBuilder::RunInternal(UWorld* World, const FCellInfo& In
 		Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
 		Navigation->SetBuildBounds(Load);
 		FNavigationSystem::Build(*World);
+
+		// Each lift's ends on what was built, as its link finds them (DCF1007): a lift whose end is on no floor of the mesh
+		// links nothing. Each lift once, in the square of the chunk its one end is in.
+		if (const ANavigationData* Floors = Navigation->GetDefaultNavDataInstance(FNavigationSystem::DontCreate))
+		{
+			const FNavigationLink Snap;
+			const FVector Extent(Snap.SnapRadius, Snap.SnapRadius, Snap.SnapHeight);
+			const TSet<FIntPoint> Here(Square.Value);
+			for (TActorIterator<ADreamCityCellActor> It(World); It; ++It)
+			{
+				for (const UDreamCityCellNavComponent* Component : It->Navigation)
+				{
+					for (int32 Each = 0; Component && Each < Component->Links.Num(); ++Each)
+					{
+						const FDreamCityNavLink& Link = Component->Links[Each];
+						if (!Here.Contains(ChunkAt(FVector2D(Link.Left), GridSize)))
+						{
+							continue;
+						}
+						for (const FVector& End : { Link.Left, Link.Right })
+						{
+							FNavLocation On;
+							if (!Floors->ProjectPoint(End, On, Extent) && Unlinked++ == 0)
+							{
+								FirstUnlinked = End;
+							}
+						}
+					}
+				}
+			}
+		}
 
 		TMap<FIntPoint, ANavigationDataChunkActor*> Actors;
 		for (TActorIterator<ANavigationDataChunkActor> It(World); It; ++It)
@@ -488,6 +522,11 @@ bool UDreamCityNavigationBuilder::RunInternal(UWorld* World, const FCellInfo& In
 	{
 		UE_LOG(LogDreamCity, Error, TEXT("The navigation's chunks no city holds could not be deleted"));
 		return false;
+	}
+	if (Unlinked > 0)
+	{
+		UE_LOG(LogDreamCity, Warning, TEXT("DCF1007: %d ends of the lifts of %s are on no floor of its navigation, the first at %s: those lifts link nothing"),
+			Unlinked, *World->GetPackage()->GetName(), *FirstUnlinked.ToCompactString());
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Navigation of %s built: %d chunks built, %d of them empty and gone, %d unchanged, %d let go of, in %.1f s"),
 		*World->GetPackage()->GetName(), Built, Empty, Wanted.Num() - Build.Num(), LetGo.Num(), FPlatformTime::Seconds() - Started);
