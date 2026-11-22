@@ -38,15 +38,15 @@ namespace DreamCityPackActorsPrivate
 
 namespace DreamCityEditor::Packs
 {
-	using namespace DreamCityPackActorsPrivate;
-
 	FName TagOf(const FString& Kit, const FString& Pack)
 	{
+		using namespace DreamCityPackActorsPrivate;
 		return FName(*FString::Printf(TEXT("%s%s/%s"), TagPrefix, *Kit, *Pack));
 	}
 
 	bool PackOf(const AActor& Actor, FString& OutKit, FString& OutPack)
 	{
+		using namespace DreamCityPackActorsPrivate;
 		for (const FName Tag : Actor.Tags)
 		{
 			const FString Text = Tag.ToString();
@@ -84,6 +84,7 @@ namespace DreamCityEditor::Packs
 
 	TArray<FDreamCityKitPackMember> PiecesOf(const TConstArrayView<const AStaticMeshActor*> Actors, const FDreamCityKit& Kit, const FVector& Origin)
 	{
+		using namespace DreamCityPackActorsPrivate;
 		TArray<FDreamCityKitPackMember> Out;
 		for (const AStaticMeshActor* Actor : Actors)
 		{

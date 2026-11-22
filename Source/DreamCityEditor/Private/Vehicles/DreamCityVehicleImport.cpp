@@ -331,8 +331,6 @@ namespace DreamCityVehicleImportPrivate
 
 namespace DreamCity::Vehicles
 {
-	using namespace DreamCityVehicleImportPrivate;
-
 	void AddDiagnostic(TArray<FDreamCityDiagnostic>& Diagnostics, const TCHAR* Code, const EDreamCityDiagnosticSeverity Severity, const FString& Message, const UObject* About)
 	{
 		FDreamCityDiagnostic& Diagnostic = Diagnostics.AddDefaulted_GetRef();
@@ -381,6 +379,7 @@ namespace DreamCity::Vehicles
 
 	bool ClassOf(const FString& Name, EVehicleClass& Out)
 	{
+		using namespace DreamCityVehicleImportPrivate;
 		for (int32 Index = 0; Index < static_cast<int32>(UE_ARRAY_COUNT(ClassSizes)); ++Index)
 		{
 			if (Name.Equals(ClassSizes[Index].Name, ESearchCase::IgnoreCase))
@@ -394,6 +393,7 @@ namespace DreamCity::Vehicles
 
 	FKindOfSize KindOfSize(const FShape& Shape, const FOptions& Options)
 	{
+		using namespace DreamCityVehicleImportPrivate;
 		FKindOfSize Out;
 		const bool bBusSized = Shape.IsBusSized();
 		const TOptional<EVehicleClass>& Class = Options.Class;
@@ -425,6 +425,7 @@ namespace DreamCity::Vehicles
 
 	void CheckSize(const FShape& Shape, const TOptional<EVehicleClass>& Class, TArray<FDreamCityDiagnostic>& Diagnostics, const UObject* About)
 	{
+		using namespace DreamCityVehicleImportPrivate;
 		// A road vehicle's size, whatever its kind: out of it, its units are most likely wrong.
 		const FVector Size = Shape.Bounds.IsValid ? Shape.Bounds.GetSize() : FVector::ZeroVector;
 		if (!RoadLength.Holds(Size.X) || !RoadWidth.Holds(Size.Y) || !RoadHeight.Holds(Size.Z))
@@ -466,6 +467,7 @@ namespace DreamCity::Vehicles
 
 	bool Read(const USkeletalMesh& Mesh, FShape& Out, TArray<FDreamCityDiagnostic>& Diagnostics, const TOptional<EVehicleClass>& Class)
 	{
+		using namespace DreamCityVehicleImportPrivate;
 		Out = FShape();
 		const FString MeshName = Mesh.GetName();
 		Out.Name = MeshName.StartsWith(TEXT("SK_Veh_")) ? MeshName.RightChop(7) : MeshName;
@@ -832,6 +834,7 @@ namespace DreamCity::Vehicles
 
 	USkeletalMesh* Import(const FString& Fbx, const FString& Folder, TArray<UObject*>& Imported, TArray<FDreamCityDiagnostic>& Diagnostics)
 	{
+		using namespace DreamCityVehicleImportPrivate;
 		if (!FPaths::FileExists(Fbx))
 		{
 			AddDiagnostic(Diagnostics, Codes::NoMesh, EDreamCityDiagnosticSeverity::Error, FString::Printf(TEXT("there is no file %s"), *Fbx), nullptr);
@@ -897,6 +900,7 @@ namespace DreamCity::Vehicles
 
 	UMaterialInstanceConstant* MakePaint(USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FString>& Lines, TArray<FDreamCityDiagnostic>& Diagnostics)
 	{
+		using namespace DreamCityVehicleImportPrivate;
 		namespace Traffic = DreamCity::Traffic;
 		UMaterial* Master = MasterAt(Traffic::VehiclePaintMasterPath);
 		FSkeletalMaterial* Slot = SlotNamed(Mesh, TEXT("Paint"));
@@ -937,6 +941,7 @@ namespace DreamCity::Vehicles
 
 	UMaterialInstanceConstant* MakeLamps(USkeletalMesh& Mesh, const FShape& Shape, const FOptions& Options, TArray<FString>& Lines)
 	{
+		using namespace DreamCityVehicleImportPrivate;
 		namespace Traffic = DreamCity::Traffic;
 		UMaterial* Master = MasterAt(Traffic::VehicleLampsMasterPath);
 		FSkeletalMaterial* Slot = SlotNamed(Mesh, TEXT("Lamps"));
@@ -997,6 +1002,7 @@ namespace DreamCity::Vehicles
 
 	bool Make(USkeletalMesh& Mesh, const FOptions& Options, FMade& Out, TArray<FDreamCityDiagnostic>& Diagnostics)
 	{
+		using namespace DreamCityVehicleImportPrivate;
 		Out = FMade();
 		FShape Shape;
 		if (!Read(Mesh, Shape, Diagnostics, Options.Class))

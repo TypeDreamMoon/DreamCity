@@ -16,10 +16,9 @@ namespace DreamCityZoneWatchPrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityZoneWatchPrivate;
-
 	int32 ZoneChanged(const ADreamCityZoneActor& Zone, const bool bInteractive)
 	{
+		using namespace DreamCityZoneWatchPrivate;
 		for (auto It = LastServed.CreateIterator(); It; ++It)
 		{
 			if (!It.Key().ResolveObjectPtr())

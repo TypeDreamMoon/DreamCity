@@ -17,10 +17,9 @@ namespace DreamCityPlotWatchPrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityPlotWatchPrivate;
-
 	int32 PlotChanged(const ADreamCityPlotActor& Plot, const bool bInteractive)
 	{
+		using namespace DreamCityPlotWatchPrivate;
 		Plot.RefreshDrawing();
 		// A plot claiming a lot is no landmark: the city does not read it, it follows the city -- but for one reshaping its lot,
 		// whose footprint, let go of, is the lot's outline in the city's overrides.
