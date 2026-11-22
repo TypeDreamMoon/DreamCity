@@ -20,27 +20,44 @@ namespace DreamCityEditor::Navigation
 		uint64 Fingerprint = 0;
 	};
 
-	/** What a navigation mesh builds its tiles by -- its generation settings, and how it is made again at run time -- and
-	 *  the bounds it is built within, as one number. */
-	uint64 SettingsFingerprint(const ARecastNavMesh& Mesh, TConstArrayView<FBox> Bounds);
+	/** What a navigation mesh shapes its tiles by -- its voxels, tiles and agent, how its regions and polygons are made, what
+	 *  it filters, and how it is made again at run time -- as one number; not how fast it builds, nor its bounds, nor what it
+	 *  works out from these, which an editor and a builder each set its own way. */
+	uint64 SettingsFingerprint(const ARecastNavMesh& Mesh);
 
 	/** The chunk of a grid of GridSize, cm, a point in plan stands in. */
 	FIntPoint ChunkAt(const FVector2D& Point, double GridSize);
 
 	/**
-	 * Each chunk of a city's navigation that holds a cell -- the cell's actor stands in it -- and its fingerprint: Settings,
-	 * and each cell in it and in the eight chunks round it, where it stands and its own fingerprint. So a cell changed changes
-	 * its own chunk's and its eight neighbours', whose tiles reach into its geometry, and no other's.
+	 * Each chunk of a city's navigation that holds a cell -- the cell's actor stands in it -- and its fingerprint: each cell in
+	 * it and in the eight chunks round it, where it stands and its own fingerprint. So a cell changed changes its own chunk's
+	 * and its eight neighbours', whose tiles reach into its geometry, and no other's.
 	 */
-	TMap<FIntPoint, uint64> ChunkFingerprints(TConstArrayView<FCellRecord> Cells, double GridSize, uint64 Settings);
+	TMap<FIntPoint, uint64> ChunkFingerprints(TConstArrayView<FCellRecord> Cells, double GridSize);
 
 	/** The tag a chunk actor keeps its fingerprint in; and the fingerprint a chunk actor's tags keep, unset where none does. */
 	FName ChunkTag(uint64 Fingerprint);
 	TOptional<uint64> ChunkFingerprintOf(TConstArrayView<FName> Tags);
 
-	/** How many of World's navigation chunks a build would build again or let go of -- older than the cells they hold, of
-	 *  another mesh's settings, missing, or holding no cell -- read from the cells as they are in memory where loaded, from
-	 *  their descriptors where not, and from the chunk actors' descriptors; 0 where World is not set for a city's navigation. */
+	/** The tag a chunk actor keeps the settings it was built by in (SettingsFingerprint); and those a chunk actor's tags keep. */
+	FName SettingsTag(uint64 Settings);
+	TOptional<uint64> SettingsOf(TConstArrayView<FName> Tags);
+
+	/** What a chunk actor was built from: its chunk's fingerprint then, and the mesh's settings. */
+	struct FChunkBuilt
+	{
+		uint64 Fingerprint = 0;
+		uint64 Settings = 0;
+	};
+
+	/** The chunks of Wanted to build: those of no actor yet, of another fingerprint, or built by other Settings than these where
+	 *  they are given; all of them with bAll. */
+	TArray<FIntPoint> ChunksToBuild(const TMap<FIntPoint, uint64>& Wanted, const TMap<FIntPoint, FChunkBuilt>& Had, TOptional<uint64> Settings, bool bAll);
+
+	/** How many of World's navigation chunks a build would build again or let go of for its cells -- older than the cells they
+	 *  hold, missing, or holding no cell -- read from the cells as they are in memory where loaded, from their descriptors where
+	 *  not, and from the chunk actors' descriptors; 0 where World is not set for a city's navigation. The mesh's settings are
+	 *  not weighed: only a navigation system sets them as a build has them. */
 	int32 StaleChunks(UWorld& World);
 
 	/** From the editor (the city actor's Build Navigation): Actor's map set for its city's navigation (Furnish), saved, and

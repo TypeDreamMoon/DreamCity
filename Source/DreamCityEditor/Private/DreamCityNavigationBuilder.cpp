@@ -40,8 +40,9 @@
 
 namespace DreamCityNavigationBuilderPrivate
 {
-	/** What a chunk actor's tag of its fingerprint starts with. */
+	/** What a chunk actor's tag of its fingerprint starts with, and its tag of the settings it was built by. */
 	const TCHAR* const TagPrefix = TEXT("DreamCityNavigation_");
+	const TCHAR* const SettingsTagPrefix = TEXT("DreamCitySettings_");
 
 	/** How a chunk's fingerprint is made: made otherwise, every chunk is built again. */
 	constexpr uint32 FingerprintFormat = 1;
@@ -71,45 +72,51 @@ namespace DreamCityNavigationBuilderPrivate
 		return Text.Len() == 16 ? FCString::Strtoui64(*Text, nullptr, 16) : 0;
 	}
 
-	/** What a build of a map's navigation finds: the chunks its cities' cells want and their fingerprints, the chunk actors'
-	 *  fingerprints, and the chunk actors that go. */
+	/** A tag of Prefix and sixteen hexadecimal digits, and the number the first such of Tags keeps. */
+	FName TagOf(const TCHAR* const Prefix, const uint64 Value)
+	{
+		return FName(*FString::Printf(TEXT("%s%016llx"), Prefix, Value));
+	}
+
+	TOptional<uint64> TaggedOf(const TConstArrayView<FName> Tags, const TCHAR* const Prefix)
+	{
+		for (const FName& Tag : Tags)
+		{
+			const FString Text = Tag.ToString();
+			if (Text.StartsWith(Prefix))
+			{
+				return FromHex(Text.RightChop(FCString::Strlen(Prefix)));
+			}
+		}
+		return {};
+	}
+
+	/** What a build of a map's navigation finds: the chunks its cities' cells want and their fingerprints, each chunk actor's
+	 *  fingerprint and settings, and the chunk actors that go. */
 	struct FChunkPlan
 	{
 		int32 Cells = 0;
 		TMap<FIntPoint, uint64> Wanted;
-		TMap<FIntPoint, uint64> Had;
+		TMap<FIntPoint, DreamCityEditor::Navigation::FChunkBuilt> Had;
 		TArray<FGuid> LetGo;
-
-		/** The chunks wanted whose actor is missing or of another fingerprint; all of them with bAll. */
-		TArray<FIntPoint> ToBuild(const bool bAll) const
-		{
-			TArray<FIntPoint> Out;
-			for (const TPair<FIntPoint, uint64>& Chunk : Wanted)
-			{
-				const uint64* Before = Had.Find(Chunk.Key);
-				if (bAll || !Before || *Before != Chunk.Value)
-				{
-					Out.Add(Chunk.Key);
-				}
-			}
-			return Out;
-		}
 	};
 
-	/** The generation settings of Mesh and the bounds of World's navigation, as one number. */
-	uint64 MapSettings(UWorld& World, const ARecastNavMesh& Mesh)
-	{
-		TArray<FBox> Bounds;
-		for (TActorIterator<ANavMeshBoundsVolume> It(&World); It; ++It)
-		{
-			Bounds.Add(It->GetComponentsBoundingBox(true));
-		}
-		return DreamCityEditor::Navigation::SettingsFingerprint(Mesh, Bounds);
-	}
+	/** The settings of a Recast navigation mesh that shape its tiles, by name: its voxels and tiles, its agent, how its regions
+	 *  and polygons are made and what is filtered. What only says how fast or how much at once it builds, and what is worked out
+	 *  from these, is not among them: an editor and a builder set those each its own way. A name the engine has not is passed
+	 *  over. */
+	const TCHAR* const TileShapingSettings[] = {
+		TEXT("NavMeshResolutionParams"), TEXT("TileSizeUU"), TEXT("NavMeshOriginOffset"),
+		TEXT("AgentRadius"), TEXT("AgentHeight"), TEXT("AgentMaxSlope"),
+		TEXT("MinRegionArea"), TEXT("MergeRegionSize"), TEXT("MaxSimplificationError"), TEXT("SimplificationElevationRatio"),
+		TEXT("LedgeSlopeFilterMode"), TEXT("RegionPartitioning"), TEXT("LayerPartitioning"), TEXT("RegionChunkSplits"), TEXT("LayerChunkSplits"),
+		TEXT("bSortNavigationAreasByCost"), TEXT("bGenerateNavLinks"), TEXT("NavLinkJumpConfigs"), TEXT("bPerformVoxelFiltering"),
+		TEXT("bMarkLowHeightAreas"), TEXT("bUseExtraTopCellWhenMarkingAreas"), TEXT("bFilterLowSpanSequences"), TEXT("bFilterLowSpanFromTileCache"),
+	};
 
 	/** What Partition's descriptors say of its cells and chunks, nothing loaded; with bAsLoaded, a cell loaded as it is in
 	 *  memory, since a bake changed it. */
-	FChunkPlan PlanOf(UWorldPartition& Partition, const double GridSize, const uint64 Settings, const bool bAsLoaded)
+	FChunkPlan PlanOf(UWorldPartition& Partition, const double GridSize, const bool bAsLoaded)
 	{
 		using namespace DreamCityEditor::Navigation;
 		FChunkPlan Plan;
@@ -127,7 +134,7 @@ namespace DreamCityNavigationBuilderPrivate
 			return true;
 		});
 		Plan.Cells = Cells.Num();
-		Plan.Wanted = ChunkFingerprints(Cells, GridSize, Settings);
+		Plan.Wanted = ChunkFingerprints(Cells, GridSize);
 		FWorldPartitionHelpers::ForEachActorDescInstance<ANavigationDataChunkActor>(&Partition, [&Plan, GridSize](const FWorldPartitionActorDescInstance* Desc)
 		{
 			const FIntPoint Chunk = ChunkAt(FVector2D(Desc->GetActorTransform().GetLocation()), GridSize);
@@ -137,7 +144,7 @@ namespace DreamCityNavigationBuilderPrivate
 				Plan.LetGo.Add(Desc->GetGuid());
 				return true;
 			}
-			Plan.Had.Add(Chunk, ChunkFingerprintOf(Desc->GetTags()).Get(0));
+			Plan.Had.Add(Chunk, { ChunkFingerprintOf(Desc->GetTags()).Get(0), SettingsOf(Desc->GetTags()).Get(0) });
 			return true;
 		});
 		return Plan;
@@ -195,32 +202,23 @@ namespace DreamCityNavigationBuilderPrivate
 
 namespace DreamCityEditor::Navigation
 {
-	uint64 SettingsFingerprint(const ARecastNavMesh& Mesh, const TConstArrayView<FBox> Bounds)
+	uint64 SettingsFingerprint(const ARecastNavMesh& Mesh)
 	{
 		using namespace DreamCityNavigationBuilderPrivate;
 		FXxHash64Builder Hash;
 		Hash.Update(&FingerprintFormat, sizeof(FingerprintFormat));
-		// Every setting the mesh shows under Generation: its tiles, voxels, agent, regions and polygons.
-		for (TFieldIterator<FProperty> It(Mesh.GetClass()); It; ++It)
+		for (const TCHAR* const Name : TileShapingSettings)
 		{
-			if (!It->GetMetaData(TEXT("Category")).StartsWith(TEXT("Generation")))
+			if (const FProperty* Property = Mesh.GetClass()->FindPropertyByName(Name))
 			{
-				continue;
+				FString Value = FString(Name) + TEXT("=");
+				Property->ExportTextItem_InContainer(Value, &Mesh, nullptr, nullptr, PPF_None);
+				Hash.Update(*Value, Value.Len() * sizeof(TCHAR));
 			}
-			FString Value = It->GetName() + TEXT("=");
-			It->ExportTextItem_InContainer(Value, &Mesh, nullptr, nullptr, PPF_None);
-			Hash.Update(*Value, Value.Len() * sizeof(TCHAR));
 		}
 		// Made again at run time or not: the tiles kept with their cached layers, or without.
 		const uint8 Generation = static_cast<uint8>(Mesh.GetRuntimeGenerationMode());
 		Hash.Update(&Generation, sizeof(Generation));
-		TArray<FBox> Sorted(Bounds);
-		Sorted.Sort([](const FBox& A, const FBox& B) { return A.Min.X != B.Min.X ? A.Min.X < B.Min.X : A.Min.Y < B.Min.Y; });
-		for (const FBox& Box : Sorted)
-		{
-			Hash.Update(&Box.Min, sizeof(Box.Min));
-			Hash.Update(&Box.Max, sizeof(Box.Max));
-		}
 		return Hash.Finalize().Hash;
 	}
 
@@ -229,7 +227,7 @@ namespace DreamCityEditor::Navigation
 		return FIntPoint(FMath::FloorToInt32(Point.X / GridSize), FMath::FloorToInt32(Point.Y / GridSize));
 	}
 
-	TMap<FIntPoint, uint64> ChunkFingerprints(const TConstArrayView<FCellRecord> Cells, const double GridSize, const uint64 Settings)
+	TMap<FIntPoint, uint64> ChunkFingerprints(const TConstArrayView<FCellRecord> Cells, const double GridSize)
 	{
 		using namespace DreamCityNavigationBuilderPrivate;
 		TMap<FIntPoint, TArray<const FCellRecord*>> ByChunk;
@@ -246,7 +244,6 @@ namespace DreamCityEditor::Navigation
 		{
 			FXxHash64Builder Hash;
 			Hash.Update(&FingerprintFormat, sizeof(FingerprintFormat));
-			Hash.Update(&Settings, sizeof(Settings));
 			for (int32 Y = -1; Y <= 1; ++Y)
 			{
 				for (int32 X = -1; X <= 1; ++X)
@@ -269,35 +266,51 @@ namespace DreamCityEditor::Navigation
 
 	FName ChunkTag(const uint64 Fingerprint)
 	{
-		return FName(*FString::Printf(TEXT("%s%016llx"), DreamCityNavigationBuilderPrivate::TagPrefix, Fingerprint));
+		return DreamCityNavigationBuilderPrivate::TagOf(DreamCityNavigationBuilderPrivate::TagPrefix, Fingerprint);
 	}
 
 	TOptional<uint64> ChunkFingerprintOf(const TConstArrayView<FName> Tags)
 	{
-		using namespace DreamCityNavigationBuilderPrivate;
-		for (const FName& Tag : Tags)
+		return DreamCityNavigationBuilderPrivate::TaggedOf(Tags, DreamCityNavigationBuilderPrivate::TagPrefix);
+	}
+
+	FName SettingsTag(const uint64 Settings)
+	{
+		return DreamCityNavigationBuilderPrivate::TagOf(DreamCityNavigationBuilderPrivate::SettingsTagPrefix, Settings);
+	}
+
+	TOptional<uint64> SettingsOf(const TConstArrayView<FName> Tags)
+	{
+		return DreamCityNavigationBuilderPrivate::TaggedOf(Tags, DreamCityNavigationBuilderPrivate::SettingsTagPrefix);
+	}
+
+	TArray<FIntPoint> ChunksToBuild(const TMap<FIntPoint, uint64>& Wanted, const TMap<FIntPoint, FChunkBuilt>& Had, const TOptional<uint64> Settings, const bool bAll)
+	{
+		TArray<FIntPoint> Out;
+		for (const TPair<FIntPoint, uint64>& Chunk : Wanted)
 		{
-			const FString Text = Tag.ToString();
-			if (Text.StartsWith(TagPrefix))
+			const FChunkBuilt* Before = Had.Find(Chunk.Key);
+			if (bAll || !Before || Before->Fingerprint != Chunk.Value || (Settings.IsSet() && Before->Settings != Settings.GetValue()))
 			{
-				return FromHex(Text.RightChop(FCString::Strlen(TagPrefix)));
+				Out.Add(Chunk.Key);
 			}
 		}
-		return {};
+		return Out;
 	}
 
 	int32 StaleChunks(UWorld& World)
 	{
 		using namespace DreamCityNavigationBuilderPrivate;
 		UWorldPartition* Partition = World.GetWorldPartition();
-		const ARecastNavMesh* Mesh = PartitionedMesh(World);
 		const double GridSize = World.GetWorldSettings()->NavigationDataChunkGridSize;
-		if (!Partition || !Mesh || GridSize < 1.0)
+		if (!Partition || !PartitionedMesh(World) || GridSize < 1.0)
 		{
 			return 0;
 		}
-		const FChunkPlan Plan = PlanOf(*Partition, GridSize, MapSettings(World, *Mesh), /*bAsLoaded=*/true);
-		return Plan.ToBuild(/*bAll=*/false).Num() + Plan.LetGo.Num();
+		// The cells as they are now against what each chunk was built from; not the settings, which only a navigation system
+		// sets as a build has them.
+		const FChunkPlan Plan = PlanOf(*Partition, GridSize, /*bAsLoaded=*/true);
+		return ChunksToBuild(Plan.Wanted, Plan.Had, {}, /*bAll=*/false).Num() + Plan.LetGo.Num();
 	}
 
 	void BuildFromEditor(ADreamCityActor& Actor)
@@ -354,13 +367,15 @@ bool UDreamCityNavigationBuilder::RunInternal(UWorld* World, const FCellInfo& In
 	const double Overlap = FNavigationSystem::GetWorldPartitionNavigationDataBuilderOverlap(*World);
 
 	// Each city's cells and each chunk actor there is, from their descriptors, nothing loaded.
-	const FChunkPlan Plan = PlanOf(*Partition, GridSize, MapSettings(*World, *Mesh), /*bAsLoaded=*/false);
+	// Its settings as the navigation system has set them: an editor's, not set by one, may differ.
+	const uint64 Settings = SettingsFingerprint(*Mesh);
+	const FChunkPlan Plan = PlanOf(*Partition, GridSize, /*bAsLoaded=*/false);
 	const TMap<FIntPoint, uint64>& Wanted = Plan.Wanted;
 	const TArray<FGuid>& LetGo = Plan.LetGo;
 	const bool bAll = HasParam(TEXT("All"));
-	const TArray<FIntPoint> Build = Plan.ToBuild(bAll);
-	UE_LOG(LogDreamCity, Display, TEXT("Navigation of %s: %d chunks of %d cells, %d to build%s, %d to let go of; chunks %.0f cm, built %.0f cm round"),
-		*World->GetPackage()->GetName(), Wanted.Num(), Plan.Cells, Build.Num(), bAll ? TEXT(" (all)") : TEXT(""), LetGo.Num(), GridSize, Overlap);
+	const TArray<FIntPoint> Build = ChunksToBuild(Wanted, Plan.Had, Settings, bAll);
+	UE_LOG(LogDreamCity, Display, TEXT("Navigation of %s: %d chunks of %d cells, %d to build%s, %d to let go of; chunks %.0f cm, built %.0f cm round, settings %016llx"),
+		*World->GetPackage()->GetName(), Wanted.Num(), Plan.Cells, Build.Num(), bAll ? TEXT(" (all)") : TEXT(""), LetGo.Num(), GridSize, Overlap, Settings);
 
 	// What is built, a square of chunks at a time -- as many across as the map's builder loads (NavigationDataBuilderLoadingCellSize) --
 	// with only those of its chunks to build, and what stands within the overlap round them, loaded: from the lowest of the
@@ -440,8 +455,9 @@ bool UDreamCityNavigationBuilder::RunInternal(UWorld* World, const FCellInfo& In
 				continue;
 			}
 			Actor->SetDataChunkActorBounds(FBox(FVector(Query.Min.X, Query.Min.Y, Tiles.Min.Z), FVector(Query.Max.X, Query.Max.Y, Tiles.Max.Z)).ExpandBy(FVector(0.0, 0.0, 1.0)));
-			Actor->Tags.RemoveAll([](const FName& Tag) { return Tag.ToString().StartsWith(TagPrefix); });
+			Actor->Tags.RemoveAll([](const FName& Tag) { return Tag.ToString().StartsWith(TagPrefix) || Tag.ToString().StartsWith(SettingsTagPrefix); });
 			Actor->Tags.Add(ChunkTag(Wanted[Chunk]));
+			Actor->Tags.Add(SettingsTag(Settings));
 			Actor->MarkPackageDirty();
 			++Built;
 		}

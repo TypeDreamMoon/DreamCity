@@ -85,7 +85,7 @@ namespace DreamCityNavigationBuilderTests
 	{
 		namespace Navigation = DreamCityEditor::Navigation;
 		TArray<Navigation::FCellRecord> Cells = CellsOf(5, 5);
-		const TMap<FIntPoint, uint64> First = Navigation::ChunkFingerprints(Cells, Grid, 7);
+		const TMap<FIntPoint, uint64> First = Navigation::ChunkFingerprints(Cells, Grid);
 		TestEqual(TEXT("a chunk for each cell"), First.Num(), 25);
 		TestTrue(TEXT("the chunk a cell's actor stands in"), First.Contains(FIntPoint(0, 0)) && First.Contains(FIntPoint(4, 4)) && !First.Contains(FIntPoint(5, 5)));
 		TestTrue(TEXT("a chunk at a cell's middle is the cell's"), Navigation::ChunkAt(FVector2D(-0.5 * Grid, 2.5 * Grid), Grid) == FIntPoint(-1, 2));
@@ -93,11 +93,11 @@ namespace DreamCityNavigationBuilderTests
 		// The same cells, in another order: the same fingerprints.
 		TArray<Navigation::FCellRecord> Shuffled = Cells;
 		Algo::Reverse(Shuffled);
-		TestTrue(TEXT("the same cells in another order, the same fingerprints"), Changed(First, Navigation::ChunkFingerprints(Shuffled, Grid, 7)).IsEmpty());
+		TestTrue(TEXT("the same cells in another order, the same fingerprints"), Changed(First, Navigation::ChunkFingerprints(Shuffled, Grid)).IsEmpty());
 
 		// A cell in the middle changed: its chunk and the eight round it, no other.
 		Cells[2 * 5 + 2].Fingerprint = 1;
-		const TSet<FIntPoint> Middle = Changed(First, Navigation::ChunkFingerprints(Cells, Grid, 7));
+		const TSet<FIntPoint> Middle = Changed(First, Navigation::ChunkFingerprints(Cells, Grid));
 		TestEqual(TEXT("a cell in the middle changed: nine chunks"), Middle.Num(), 9);
 		bool bRound = true;
 		for (const FIntPoint& Chunk : Middle)
@@ -109,18 +109,31 @@ namespace DreamCityNavigationBuilderTests
 
 		// A cell in a corner: its chunk and the three beside it.
 		Cells[0].Fingerprint = 2;
-		TestEqual(TEXT("a cell in a corner changed: four chunks"), Changed(First, Navigation::ChunkFingerprints(Cells, Grid, 7)).Num(), 4);
+		TestEqual(TEXT("a cell in a corner changed: four chunks"), Changed(First, Navigation::ChunkFingerprints(Cells, Grid)).Num(), 4);
 		Cells[0].Fingerprint = 1000;
 
 		// A cell gone: its neighbours built again, and no chunk of its own.
 		TArray<Navigation::FCellRecord> Fewer = Cells;
 		Fewer.RemoveAt(4 * 5 + 4);
-		const TMap<FIntPoint, uint64> Shrunk = Navigation::ChunkFingerprints(Fewer, Grid, 7);
+		const TMap<FIntPoint, uint64> Shrunk = Navigation::ChunkFingerprints(Fewer, Grid);
 		TestTrue(TEXT("a cell gone: no chunk of its own"), !Shrunk.Contains(FIntPoint(4, 4)));
 		TestEqual(TEXT("its three neighbours built again"), Changed(First, Shrunk).Num(), 3);
 
-		// The mesh built otherwise: every chunk.
-		TestEqual(TEXT("other settings: every chunk"), Changed(First, Navigation::ChunkFingerprints(Cells, Grid, 8)).Num(), 25);
+		// Which to build: a chunk of no actor, of another fingerprint, or built by other settings; or, settings not given -- as a
+		// compile without a navigation system weighs them -- only for its cells.
+		TMap<FIntPoint, Navigation::FChunkBuilt> Had;
+		for (const TPair<FIntPoint, uint64>& Chunk : First)
+		{
+			Had.Add(Chunk.Key, { Chunk.Value, 7 });
+		}
+		TestEqual(TEXT("as built: none to build"), Navigation::ChunksToBuild(First, Had, 7, false).Num(), 0);
+		TestEqual(TEXT("all, asked: every chunk"), Navigation::ChunksToBuild(First, Had, 7, true).Num(), 25);
+		TestEqual(TEXT("other settings: every chunk"), Navigation::ChunksToBuild(First, Had, 8, false).Num(), 25);
+		TestEqual(TEXT("settings not weighed: none"), Navigation::ChunksToBuild(First, Had, {}, false).Num(), 0);
+		Had.Remove(FIntPoint(3, 3));
+		Had[FIntPoint(1, 1)].Fingerprint ^= 1;
+		const TArray<FIntPoint> Two = Navigation::ChunksToBuild(First, Had, {}, false);
+		TestTrue(TEXT("one of no actor and one of another fingerprint"), Two.Num() == 2 && Two.Contains(FIntPoint(3, 3)) && Two.Contains(FIntPoint(1, 1)));
 
 		// A chunk actor's tag gives its fingerprint back, whatever its digits.
 		for (const uint64 Fingerprint : { First[FIntPoint(1, 1)], uint64(1), uint64(0x1234567890123456), uint64(0xffffffffffffffff) })
@@ -130,10 +143,12 @@ namespace DreamCityNavigationBuilderTests
 			TestTrue(*FString::Printf(TEXT("the tag of %016llx gives it back"), Fingerprint), Back.IsSet() && Back.GetValue() == Fingerprint);
 		}
 		TestFalse(TEXT("no tag of a fingerprint: none"), Navigation::ChunkFingerprintOf({ FName(TEXT("Other")) }).IsSet());
+		const TArray<FName> Both = { Navigation::ChunkTag(5), Navigation::SettingsTag(0x00c0ffee00000009) };
+		TestTrue(TEXT("a chunk's settings beside its fingerprint, each given back"), Navigation::ChunkFingerprintOf(Both).Get(0) == 5 && Navigation::SettingsOf(Both).Get(0) == 0x00c0ffee00000009);
 		return true;
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNavigationSettingsTest, "DreamCity.Navigation.Build.TheMeshsGenerationSettingsAndBoundsAreInEveryChunk",
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNavigationSettingsTest, "DreamCity.Navigation.Build.TheSettingsThatShapeTheMeshsTilesAreInEveryChunk",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 	bool FDreamCityNavigationSettingsTest::RunTest(const FString& Parameters)
@@ -145,22 +160,25 @@ namespace DreamCityNavigationBuilderTests
 		{
 			return false;
 		}
-		const TArray<FBox> Bounds = { FBox(FVector(-1000.0), FVector(1000.0)) };
-		const uint64 First = Navigation::SettingsFingerprint(*Mesh, Bounds);
-		TestEqual(TEXT("the same settings, the same number"), Navigation::SettingsFingerprint(*Mesh, Bounds), First);
+		const uint64 First = Navigation::SettingsFingerprint(*Mesh);
+		TestEqual(TEXT("the same settings, the same number"), Navigation::SettingsFingerprint(*Mesh), First);
 
+		// What does not shape its tiles: how it is drawn, how much it builds at once, what it works out.
 		Mesh->bDrawPolyEdges = !Mesh->bDrawPolyEdges;
-		TestEqual(TEXT("how it is drawn: the same"), Navigation::SettingsFingerprint(*Mesh, Bounds), First);
+		Mesh->MaxSimultaneousTileGenerationJobsCount += 3;
+		Mesh->PolyRefSaltBits += 1;
+		TestEqual(TEXT("how it is drawn or how fast it builds: the same"), Navigation::SettingsFingerprint(*Mesh), First);
 
 		Mesh->TileSizeUU *= 2.0f;
-		TestNotEqual(TEXT("its tiles: another"), Navigation::SettingsFingerprint(*Mesh, Bounds), First);
+		TestNotEqual(TEXT("its tiles: another"), Navigation::SettingsFingerprint(*Mesh), First);
 		Mesh->TileSizeUU *= 0.5f;
 		Mesh->AgentRadius += 5.0f;
-		TestNotEqual(TEXT("its agent: another"), Navigation::SettingsFingerprint(*Mesh, Bounds), First);
+		TestNotEqual(TEXT("its agent: another"), Navigation::SettingsFingerprint(*Mesh), First);
 		Mesh->AgentRadius -= 5.0f;
-		TestEqual(TEXT("as it was: the same"), Navigation::SettingsFingerprint(*Mesh, Bounds), First);
-
-		TestNotEqual(TEXT("its bounds: another"), Navigation::SettingsFingerprint(*Mesh, { FBox(FVector(-1000.0), FVector(2000.0)) }), First);
+		Mesh->NavMeshResolutionParams[0].CellSize += 5.0f;
+		TestNotEqual(TEXT("its voxels: another"), Navigation::SettingsFingerprint(*Mesh), First);
+		Mesh->NavMeshResolutionParams[0].CellSize -= 5.0f;
+		TestEqual(TEXT("as it was: the same"), Navigation::SettingsFingerprint(*Mesh), First);
 		return true;
 	}
 
