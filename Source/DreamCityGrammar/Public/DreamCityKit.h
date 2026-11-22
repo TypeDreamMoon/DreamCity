@@ -253,9 +253,18 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitReact
 	UPROPERTY()
 	FString Bent;
 
-	/** The pieces a piece that breaks breaks into: a geometry collection's path. */
+	/** What a piece that breaks breaks into, given as a geometry collection's path: for what breaks a geometry collection --
+	 *  none of DreamCity's own -- to break it so. */
 	UPROPERTY()
 	FString Pieces;
+
+	/** The mesh a piece that breaks is drawn with once broken, where it stood -- what is left of it; none where nothing is. */
+	UPROPERTY()
+	FString Broken;
+
+	/** The pieces a piece that breaks breaks into, given as static meshes, flung from where it stood: six at most. */
+	UPROPERTY()
+	TArray<FString> Fragments;
 
 	UPROPERTY()
 	EDreamCityRestore Restore = EDreamCityRestore::Default;

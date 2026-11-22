@@ -40,7 +40,7 @@ namespace DreamCity::DckCodes
 	inline const TCHAR* const PointsOverlap = TEXT("DCK2303");
 	/** A piece that bends with no Bent mesh to be drawn with once bent. */
 	inline const TCHAR* const BendsToNothing = TEXT("DCK2304");
-	/** A piece that breaks with no Pieces to break into. */
+	/** A piece that breaks with nothing left of it and nothing to break into: neither Broken nor Pieces. */
 	inline const TCHAR* const BreaksToNothing = TEXT("DCK2305");
 	/** A slot that is a door and is carried too. */
 	inline const TCHAR* const CarriedDoor = TEXT("DCK2306");
@@ -48,6 +48,13 @@ namespace DreamCity::DckCodes
 	inline const TCHAR* const DoorDoesNotSwing = TEXT("DCK2307");
 	/** A pack saying how it is used: its pieces are used as their own slots say. */
 	inline const TCHAR* const PackInteraction = TEXT("DCK2308");
+	/** A Broken mesh that is not there, or no mesh, where the assets can be read. */
+	inline const TCHAR* const BrokenNotFound = TEXT("DCK2309");
+	/** More than six static meshes for a piece to break into. */
+	inline const TCHAR* const TooManyFragments = TEXT("DCK2310");
+	/** A door that reacts otherwise than Fixed or Break -- it tips, flies, slides or bends: a door hangs on its hinge, and breaks
+	 *  open or does nothing. */
+	inline const TCHAR* const DoorReacts = TEXT("DCK2311");
 
 	// How a piece collides (Kits.md, Collision).
 	/** A pack saying how it collides: its pieces collide as their own slots say. A warning. */

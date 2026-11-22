@@ -710,6 +710,43 @@ namespace DreamCity::Dck
 				return true;
 			}
 
+			/** What a piece that breaks breaks into: static meshes, as in Pieces = ("/Game/Kit/SM_Rail_A", "/Game/Kit/SM_Rail_B"); or
+			 *  one path -- a static mesh where the assets say it is one, else a geometry collection's. */
+			void ReadPieces(const FStatement& Statement, FDreamCityKitReact& React)
+			{
+				const TCHAR* const Usage = TEXT("Pieces is what the piece breaks into: static meshes, as in Pieces = (\"/Game/Kit/SM_Rail_A\", \"/Game/Kit/SM_Rail_B\"), or a geometry collection's path, as in Pieces = \"/Game/Kit/GC_Shelter\"");
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				if (Value && Value->Kind == EAstExpr::Tuple)
+				{
+					for (const int32 Child : Value->Children)
+					{
+						const FAstExpr& Each = ExprAt(Child);
+						if (Each.Kind != EAstExpr::String || !Each.Text.StartsWith(TEXT("/")))
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, Usage);
+							React.Fragments.Reset();
+							return;
+						}
+						React.Fragments.Add(Each.Text);
+					}
+					return;
+				}
+				FString Path;
+				if (!ReadPath(Statement, Usage, Path))
+				{
+					return;
+				}
+				FBox Bounds;
+				if (Meshes && Meshes->Bounds(Path, Bounds))
+				{
+					React.Fragments.Add(Path);
+				}
+				else
+				{
+					React.Pieces = Path;
+				}
+			}
+
 			/** A string that is an asset's path. */
 			bool ReadPath(const FStatement& Statement, const TCHAR* Usage, FString& Out)
 			{
@@ -790,7 +827,7 @@ namespace DreamCity::Dck
 				}
 				if (ReactOf)
 				{
-					CompileReact(*ReactOf, Slot, Out.React);
+					CompileReact(*ReactOf, Slot, Out.React, DoorOf != nullptr);
 				}
 				if (CarryOf)
 				{
@@ -803,6 +840,15 @@ namespace DreamCity::Dck
 				if (CarryOf && DoorOf)
 				{
 					Error(Codes::CarriedDoor, CarryOf->Pos, FString::Printf(TEXT("slot %s is a door, which is not carried: give it a door block or a carry block, not both"), *Slot.Name.ToString()));
+				}
+				// A door hangs on its hinge: broken open, or nothing.
+				const auto Hangs = [](const EDreamCityPieceReaction Reaction)
+				{
+					return Reaction == EDreamCityPieceReaction::Unsaid || Reaction == EDreamCityPieceReaction::Fixed || Reaction == EDreamCityPieceReaction::Break;
+				};
+				if (ReactOf && DoorOf && (!Hangs(Out.React.Knock) || !Hangs(Out.React.Kick)))
+				{
+					Error(Codes::DoorReacts, ReactOf->Pos, FString::Printf(TEXT("slot %s is a door, which breaks open or does nothing when hit: its react says Fixed or Break"), *Slot.Name.ToString()));
 				}
 			}
 
@@ -957,18 +1003,19 @@ namespace DreamCity::Dck
 			}
 
 			/** react { Knock = Tip; Kick = Fixed; Mass = 45kg; Speed = 25km/h; Bent = "..."; Pieces = "..."; Restore = Unseen(10min); } */
-			void CompileReact(const FStatement& Block, const FDreamCityKitSlot& Slot, FDreamCityKitReact& React)
+			void CompileReact(const FStatement& Block, const FDreamCityKitSlot& Slot, FDreamCityKitReact& React, const bool bDoor)
 			{
 				React.bSaid = true;
 				TSet<FString> Given;
 				const FStatement* BentOf = nullptr;
 				const FStatement* PiecesOf = nullptr;
+				const FStatement* BrokenOf = nullptr;
 				for (const int32 Child : Block.Children)
 				{
 					const FStatement& Statement = StatementAt(Child);
 					if (Statement.Kind != EStatement::Property)
 					{
-						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a react block takes Knock, Kick, Mass, Speed, Bent, Pieces and Restore"));
+						Error(Codes::UnknownArgument, Statement.Pos, TEXT("a react block takes Knock, Kick, Mass, Speed, Bent, Broken, Pieces and Restore"));
 						continue;
 					}
 					if (!FirstTime(Statement, Given))
@@ -996,10 +1043,15 @@ namespace DreamCity::Dck
 						BentOf = &Statement;
 						ReadPath(Statement, TEXT("Bent is the mesh the piece is drawn with once bent, its path, as in Bent = \"/Game/Kit/SM_Rail_Bent\""), React.Bent);
 					}
+					else if (Name == TEXT("Broken"))
+					{
+						BrokenOf = &Statement;
+						ReadPath(Statement, TEXT("Broken is the mesh the piece is drawn with once broken, what is left of it, its path, as in Broken = \"/Game/Kit/SM_Rail_Posts\""), React.Broken);
+					}
 					else if (Name == TEXT("Pieces"))
 					{
 						PiecesOf = &Statement;
-						ReadPath(Statement, TEXT("Pieces is the geometry collection the piece breaks into, its path, as in Pieces = \"/Game/Kit/GC_Shelter\""), React.Pieces);
+						ReadPieces(Statement, React);
 					}
 					else if (Name == TEXT("Restore"))
 					{
@@ -1026,7 +1078,7 @@ namespace DreamCity::Dck
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a react block has no %s; it takes Knock, Kick, Mass, Speed, Bent, Pieces and Restore"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a react block has no %s; it takes Knock, Kick, Mass, Speed, Bent, Broken, Pieces and Restore"), *Name));
 					}
 				}
 				const bool bBends = React.Knock == EDreamCityPieceReaction::Bend || React.Kick == EDreamCityPieceReaction::Bend;
@@ -1035,9 +1087,27 @@ namespace DreamCity::Dck
 				{
 					Error(Codes::BendsToNothing, Block.Pos, FString::Printf(TEXT("slot %s bends, and has no mesh to be drawn with once bent: give Bent, as in Bent = \"/Game/Kit/SM_Rail_Bent\""), *Slot.Name.ToString()));
 				}
-				if (bBreaks && !PiecesOf)
+				// A door broken open is left in its doorway: nothing more is said of it.
+				if (bBreaks && !PiecesOf && !BrokenOf && !bDoor)
 				{
-					Error(Codes::BreaksToNothing, Block.Pos, FString::Printf(TEXT("slot %s breaks, and has nothing to break into: give Pieces, as in Pieces = \"/Game/Kit/GC_Shelter\""), *Slot.Name.ToString()));
+					Error(Codes::BreaksToNothing, Block.Pos, FString::Printf(TEXT("slot %s breaks, and nothing is left of it nor has it anything to break into: give Broken, what is left, or Pieces, what flies, as in Pieces = (\"/Game/Kit/SM_Rail_A\", \"/Game/Kit/SM_Rail_B\")"), *Slot.Name.ToString()));
+				}
+				if (React.Fragments.Num() > 6 && PiecesOf)
+				{
+					Error(Codes::TooManyFragments, PiecesOf->ValuePos, FString::Printf(TEXT("slot %s breaks into %d pieces, more than the six a piece may"), *Slot.Name.ToString(), React.Fragments.Num()));
+				}
+				FBox BrokenBounds;
+				if (Meshes && BrokenOf && !React.Broken.IsEmpty() && !Meshes->Bounds(React.Broken, BrokenBounds))
+				{
+					Error(Codes::BrokenNotFound, BrokenOf->ValuePos, FString::Printf(TEXT("slot %s's Broken mesh %s is not there, or is no mesh"), *Slot.Name.ToString(), *React.Broken));
+				}
+				for (const FString& Fragment : React.Fragments)
+				{
+					FBox FragmentBounds;
+					if (Meshes && PiecesOf && !Meshes->Bounds(Fragment, FragmentBounds))
+					{
+						Error(Codes::ReactAssetNotFound, PiecesOf->ValuePos, FString::Printf(TEXT("slot %s's piece %s to break into is not there"), *Slot.Name.ToString(), *Fragment));
+					}
 				}
 				FBox Ignored;
 				if (Meshes && BentOf && !React.Bent.IsEmpty() && !Meshes->Bounds(React.Bent, Ignored))

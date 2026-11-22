@@ -362,8 +362,12 @@ A slot has as many as it is used at.
 
 **react { ... }** is what the piece does when something hits it (`Knock`, a vehicle or anything fast) or kicks or pushes it
 (`Kick`, someone on foot): `Fixed`, `Tip`, `Fly`, `Slide`, `Bend` -- drawn with its `Bent` mesh once bent (`DCK2304` without one)
--- or `Break` -- into its `Pieces`, a geometry collection's path (`DCK2305` without them); a `Bent` or `Pieces` not there is
-`DCK8004`, where assets can be read. `Mass` is how heavy it is, `Speed` how fast what comes at it must be to move it, and
+-- or `Break`: drawn with its `Broken` mesh where it stood, what is left of it, and its `Pieces` flung from there --
+static meshes, `Pieces = ("/Game/Kit/SM_Rail_A", "/Game/Kit/SM_Rail_B")`, six at most (`DCK2310`), or one path that is a
+mesh; one that is a geometry collection's, `Pieces = "/Game/Kit/GC_Shelter"`, is for what breaks a geometry collection to
+break it so, none of DreamCity's own. Neither `Broken` nor `Pieces` is `DCK2305`; a `Broken` not there, or no mesh,
+`DCK2309`; a `Bent` or a piece not there `DCK8004`, where assets can be read. A door reacts `Fixed` or `Break`, broken
+open (`DCK2311` otherwise). `Mass` is how heavy it is, `Speed` how fast what comes at it must be to move it, and
 `Restore` when it is put back as it was: `Never`, `Round` -- a load, or the city's round begun again -- or `Unseen(10min)`, once
 nobody has seen it so long; by default a piece knocked over, bent or broken is put back once unseen ten minutes, and one moved
 or carried off stays as it is until the next round. As the game runs a piece so said is set going by the world's
@@ -936,10 +940,12 @@ stays connected however often the library's are made again
 | DCK2002 | slot, pack, category, palette or colour declared twice | DCK8002 | no mesh at the path |
 | DCK2003 | unknown name, slot or palette | DCK8003 | no material at the path |
 | DCK2004 | unknown property or statement | DCK2008 | a slot's season saying what places the piece, not only how it is drawn |
-| DCK2301 | a point more than a metre outside its slot's box (warning) | DCK2305 | a piece that breaks with no Pieces |
+| DCK2301 | a point more than a metre outside its slot's box (warning) | DCK2305 | a piece that breaks with neither Broken nor Pieces |
 | DCK2302 | Blocks naming a kind no other point of the piece is | DCK2306 | a door that is carried |
 | DCK2303 | points laid closer than they are wide (warning) | DCK2307 | a door that does not swing saying how it swings |
 | DCK2304 | a piece that bends with no Bent mesh | DCK2308 | a pack saying how it is used |
 | DCK8004 | no Bent mesh or Pieces at the path | DCK2350 | a pack saying how it collides (warning) |
 | DCK2351 | a piece that moves said to be merged (warning) | DCK2352 | a decal said to collide (warning) |
+| DCK2309 | a Broken mesh not there, or no mesh | DCK2310 | more than six pieces to break into |
+| DCK2311 | a door that reacts otherwise than Fixed or Break | | |
 | DCK8006 | a piece to be merged whose mesh has no simple shapes: its own body (info) | DCK8007 | a piece to be merged whose convex shape fills too little of its box: its own body (info) |

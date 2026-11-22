@@ -179,6 +179,11 @@ bool FDreamCityInteractKitProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("A { Size = (1m, 1m, 1m); react { Restore = Unseen(10m); } }"), DreamCity::DckCodes::Dimension, EDreamCityDiagnosticSeverity::Error },
 		{ TEXT("A { Size = (1m, 1m, 1m); react { Knock = Bend; Bent = \"/Game/Kit/SM_Gone\"; } }"), DreamCity::DckCodes::ReactAssetNotFound, EDreamCityDiagnosticSeverity::Error },
 		{ TEXT("A { Size = (1m, 1m, 1m); react { Knock = Break; Pieces = \"/Game/Kit/GC_Gone\"; } }"), DreamCity::DckCodes::ReactAssetNotFound, EDreamCityDiagnosticSeverity::Error },
+		{ TEXT("A { Size = (1m, 1m, 1m); react { Knock = Break; Broken = \"/Game/Kit/SM_Gone\"; } }"), DreamCity::DckCodes::BrokenNotFound, EDreamCityDiagnosticSeverity::Error },
+		{ TEXT("A { Size = (1m, 1m, 1m); react { Knock = Break; Pieces = (\"/Game/Kit/SM_B\", \"/Game/Kit/SM_Gone\"); } }"), DreamCity::DckCodes::ReactAssetNotFound, EDreamCityDiagnosticSeverity::Error },
+		{ TEXT("A { Size = (1m, 1m, 1m); react { Knock = Break; Pieces = (\"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\"); } }"),
+			DreamCity::DckCodes::TooManyFragments, EDreamCityDiagnosticSeverity::Error },
+		{ TEXT("A { Size = (1m, 1m, 1m); door { } react { Knock = Tip; } }"), DreamCity::DckCodes::DoorReacts, EDreamCityDiagnosticSeverity::Error },
 	};
 	FAssets Assets;
 	Assets.Boxes.Add(TEXT("/Game/Kit/SM_B"), FBox(FVector(-10.0), FVector(10.0)));
@@ -255,6 +260,47 @@ bool FDreamCityInteractKitEditTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("its bench's points as they were"), Result.Kits[0].Slots[0].Interaction.Points.Num(), 2);
 		TestTrue(TEXT("its bin as carried as it was"), Result.Kits[0].Slots[1].Interaction.Carry.bSaid);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKitBreakTest, "DreamCity.Interact.Kit.APieceThatBreaksSaysWhatIsLeftOfItAndWhatFlies",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractKitBreakTest::RunTest(const FString& Parameters)
+{
+	// A rail that breaks: its posts left where it stood, three lengths of it flung; a shelter that breaks into a geometry
+	// collection, for what breaks one to break it so; one that leaves what is left alone; a door broken open.
+	FAssets Assets;
+	for (const TCHAR* Mesh : { TEXT("/Game/Kit/SM_Rail"), TEXT("/Game/Kit/SM_Posts"), TEXT("/Game/Kit/SM_A"), TEXT("/Game/Kit/SM_B"), TEXT("/Game/Kit/SM_C") })
+	{
+		Assets.Boxes.Add(Mesh, FBox(FVector(-10.0), FVector(10.0)));
+	}
+	Assets.Others.Add(TEXT("/Game/Kit/GC_Shelter"));
+	const FDreamCityDckResult Result = DreamCity::Dck::Compile(TEXT(R"DCK(kit "@test/kits/Break"
+{
+    Rail    { Mesh = "/Game/Kit/SM_Rail"; react { Knock = Break; Broken = "/Game/Kit/SM_Posts"; Pieces = ("/Game/Kit/SM_A", "/Game/Kit/SM_B", "/Game/Kit/SM_C"); } }
+    Shelter { Size = (3m, 2m, 1m); react { Knock = Break; Pieces = "/Game/Kit/GC_Shelter"; } }
+    Sign    { Size = (1m, 2m, 10cm); react { Knock = Break; Broken = "/Game/Kit/SM_Posts"; } }
+    Single  { Size = (1m, 1m, 1m); react { Knock = Break; Pieces = "/Game/Kit/SM_A"; } }
+    Gate    { Size = (1m, 2m, 10cm); door { } react { Knock = Break; Kick = Fixed; Speed = 20km/h; } }
+}
+)DCK"), &Assets);
+	if (!TestFalse(TEXT("breaking read"), Result.HasErrors()) || !TestEqual(TEXT("its slots"), Result.Kits.IsEmpty() ? 0 : Result.Kits[0].Slots.Num(), 5))
+	{
+		AddInfo(DreamCityTests::Grammar::DescribeDiagnostics(Result.Diagnostics));
+		return false;
+	}
+	const auto Of = [&Result](const TCHAR* Name) -> const FDreamCityKitReact&
+	{
+		return Result.Kits[0].Slots.FindByPredicate([Name](const FDreamCityKitSlot& Slot) { return Slot.Name == Name; })->Interaction.React;
+	};
+	TestTrue(TEXT("a rail: its posts left, three lengths flung"), Of(TEXT("Rail")).Broken == TEXT("/Game/Kit/SM_Posts")
+		&& Of(TEXT("Rail")).Fragments == TArray<FString>{ TEXT("/Game/Kit/SM_A"), TEXT("/Game/Kit/SM_B"), TEXT("/Game/Kit/SM_C") } && Of(TEXT("Rail")).Pieces.IsEmpty());
+	TestTrue(TEXT("a shelter: a geometry collection, none of it flung by DreamCity"), Of(TEXT("Shelter")).Pieces == TEXT("/Game/Kit/GC_Shelter") && Of(TEXT("Shelter")).Fragments.IsEmpty()
+		&& Of(TEXT("Shelter")).Broken.IsEmpty());
+	TestTrue(TEXT("a sign: what is left alone"), Of(TEXT("Sign")).Broken == TEXT("/Game/Kit/SM_Posts") && Of(TEXT("Sign")).Fragments.IsEmpty());
+	TestTrue(TEXT("one path that is a mesh: one piece flung"), Of(TEXT("Single")).Fragments == TArray<FString>{ TEXT("/Game/Kit/SM_A") } && Of(TEXT("Single")).Pieces.IsEmpty());
+	TestTrue(TEXT("a door broken open"), Of(TEXT("Gate")).Knock == EDreamCityPieceReaction::Break && Of(TEXT("Gate")).Kick == EDreamCityPieceReaction::Fixed);
 	return true;
 }
 
