@@ -1668,7 +1668,8 @@ void UDreamCityTrafficComponent::UpdateTiers(const TConstArrayView<FDreamCityVie
 			Body.Kind = Vehicle.Kind;
 			Body.Mode = EDreamCityVehicleMode::Stored;
 			Actor->SetActorTransform(AsTraffic->GetTrafficOffset() * Place, false, nullptr, ETeleportType::TeleportPhysics);
-			ApplyLook(*Actor, Vehicle.Kind, LookOf(Vehicle.Number, Vehicle.Kind));
+			ApplyLook(*Actor, Vehicle.Kind, LookOf(Vehicle.Number, Vehicle.Kind, Vehicle.Lamps));
+			Body.Lamps = Vehicle.Lamps;
 		}
 		if (Body.Mode != Wanted)
 		{
@@ -1806,7 +1807,8 @@ void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewe
 		{
 			PaintKept.Add(Rejoined.Number, DreamCity::Traffic::VehicleLookOn(*Actor));
 		}
-		ApplyLook(*Actor, Body.Kind, LookOf(Rejoined.Number, Body.Kind));
+		Rejoined.Lamps = Sim->GetVehicles()[Handle.Index].Lamps;
+		ApplyLook(*Actor, Body.Kind, LookOf(Rejoined.Number, Body.Kind, Rejoined.Lamps));
 		Loose.RemoveAt(Index);
 	}
 }
@@ -2010,7 +2012,7 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 		{
 			if (Instance.Instance != INDEX_NONE)
 			{
-				SetLook(Instance.Kind, Instance.Instance, LookOf(Instance.Number, Instance.Kind));
+				SetLook(Instance.Kind, Instance.Instance, LookOf(Instance.Number, Instance.Kind, Instance.Lamps));
 			}
 		}
 	}
@@ -2039,7 +2041,18 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 			Instance.Number = Vehicle.Number;
 			Instance.Kind = Vehicle.Kind;
 			Instance.Instance = Spare[Vehicle.Kind].IsEmpty() ? Placed[Vehicle.Kind].Add(Hidden) : Spare[Vehicle.Kind].Pop(EAllowShrinking::No);
-			SetLook(Instance.Kind, Instance.Instance, LookOf(Vehicle.Number, Vehicle.Kind));
+			Instance.Lamps = Vehicle.Lamps;
+			SetLook(Instance.Kind, Instance.Instance, LookOf(Vehicle.Number, Vehicle.Kind, Vehicle.Lamps));
+		}
+		else if (Instance.Lamps != Vehicle.Lamps)
+		{
+			// Its lamps changed: those of its look alone, sent with the looks that changed.
+			Instance.Lamps = Vehicle.Lamps;
+			if (CarriesLook(Instance.Kind) && Looks[Instance.Kind].IsValidIndex(Instance.Instance))
+			{
+				Looks[Instance.Kind][Instance.Instance].Flags = LookOf(Vehicle.Number, Vehicle.Kind, Vehicle.Lamps).Flags;
+				++LampWrites;
+			}
 		}
 		Placed[Instance.Kind][Instance.Instance] = MeshPlacements[Instance.Kind] * Sim->TransformOf(Slot, Alpha);
 	});
@@ -2109,16 +2122,24 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 			Mesh->MarkRenderStateDirty();
 		}
 	}
-	// The traffic's actors, their headlights on or off with the night.
-	if (bHeadlightsChanged)
+	// The traffic's actors: their headlights on or off with the night, all of them; their lamps as they drive, each whose lamps
+	// changed.
+	const bool bAll = bHeadlightsChanged;
+	bHeadlightsChanged = false;
+	for (int32 Slot = 0; Slot < Near.Num(); ++Slot)
 	{
-		bHeadlightsChanged = false;
-		for (const FNear& Body : Near)
+		FNear& Body = Near[Slot];
+		AActor* Actor = Body.Actor.Get();
+		if (!Actor)
 		{
-			if (AActor* Actor = Body.Actor.Get())
-			{
-				ApplyLook(*Actor, Body.Kind, LookOf(Body.Number, Body.Kind));
-			}
+			continue;
+		}
+		const uint16 Lamps = Traffic.IsAlive(Slot) && Traffic[Slot].Number == Body.Number ? Traffic[Slot].Lamps : Body.Lamps;
+		if (bAll || Lamps != Body.Lamps)
+		{
+			LampWrites += !bAll && CarriesLook(Body.Kind) ? 1 : 0;
+			Body.Lamps = Lamps;
+			ApplyLook(*Actor, Body.Kind, LookOf(Body.Number, Body.Kind, Lamps));
 		}
 	}
 }
@@ -2161,7 +2182,7 @@ void UDreamCityTrafficComponent::ShowHazards(AActor& Actor, const int32 Kind) co
 	}
 }
 
-DreamCity::Traffic::FDreamCityVehicleLook UDreamCityTrafficComponent::LookOf(const uint32 Number, const int32 Kind) const
+DreamCity::Traffic::FDreamCityVehicleLook UDreamCityTrafficComponent::LookOf(const uint32 Number, const int32 Kind, const uint16 Lamps) const
 {
 	using namespace DreamCity::Traffic;
 	FDreamCityVehicleLook Look;
@@ -2177,8 +2198,11 @@ DreamCity::Traffic::FDreamCityVehicleLook UDreamCityTrafficComponent::LookOf(con
 	{
 		Look = PaintFor(DreamCity::SeedFor(PaintSeed, *FString::Printf(TEXT("%u"), Number)), KindPalettes[Kind], KindLiveries[Kind]);
 	}
-	// Its paint as it was given; its lights the traffic's: the position lights on, the headlights with the night.
-	Look.Flags = (Look.Flags & VehicleFlags::Painted) | VehicleFlags::FrontPosition | VehicleFlags::RearPosition | (bHeadlights ? VehicleFlags::Headlights : 0u);
+	// Its paint as it was given; its lights the traffic's: the position lights on, the headlights with the night, the brake
+	// lights and turn signals as it drives.
+	constexpr uint32 Driven = VehicleFlags::Brake | VehicleFlags::TurnLeft | VehicleFlags::TurnRight | VehicleFlags::Reversing;
+	Look.Flags = (Look.Flags & VehicleFlags::Painted) | VehicleFlags::FrontPosition | VehicleFlags::RearPosition | (bHeadlights ? VehicleFlags::Headlights : 0u)
+		| (uint32(Lamps) & Driven);
 	return Look;
 }
 
@@ -2189,7 +2213,7 @@ DreamCity::Traffic::FDreamCityVehicleLook UDreamCityTrafficComponent::GetVehicle
 		return DreamCity::Traffic::FDreamCityVehicleLook();
 	}
 	const FDreamCityVehicle& Vehicle = Sim->GetVehicles()[Slot];
-	return LookOf(Vehicle.Number, Vehicle.Kind);
+	return LookOf(Vehicle.Number, Vehicle.Kind, Vehicle.Lamps);
 }
 
 DreamCity::Traffic::FDreamCityVehicleLook UDreamCityTrafficComponent::GetParkedLook(const int32 Spot) const

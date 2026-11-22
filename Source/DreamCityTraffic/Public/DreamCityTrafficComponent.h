@@ -491,8 +491,13 @@ public:
 	bool IsParked(int32 Spot) const;
 
 	/** The look a vehicle is drawn with (DreamCityVehicleLook.h): its paint from its identity -- a palette's, or its livery --
-	 *  its position lights on and its headlights with the night; none where none lives, or of a kind that carries none. */
+	 *  its position lights on and its headlights with the night, its brake lights and turn signals as the traffic has them on
+	 *  (FDreamCityVehicle::Lamps); none where none lives, or of a kind that carries none. */
 	DreamCity::Traffic::FDreamCityVehicleLook GetVehicleLook(int32 Slot) const;
+
+	/** How many times a vehicle's look was written again for its lamps alone -- an instance's or an actor's, only when they
+	 *  changed. */
+	int32 GetLampWrites() const { return LampWrites; }
 
 	/** The look the car parked in a spot is drawn with: its paint from its spot, no light on; none where none stands, or of a
 	 *  kind that carries none. */
@@ -874,6 +879,9 @@ private:
 		uint32 Number = MAX_uint32;
 		int32 Kind = INDEX_NONE;
 		int32 Instance = INDEX_NONE;
+
+		/** The lamps its instance was last given. */
+		uint16 Lamps = 0;
 	};
 	TArray<FDrawn> Drawn;
 
@@ -918,8 +926,11 @@ private:
 	/** Turns the headlights on or off with the night; true when it did. */
 	bool TendHeadlights();
 
-	/** The look of the traffic's vehicle Number, of Kind: none where its kind carries none. */
-	DreamCity::Traffic::FDreamCityVehicleLook LookOf(uint32 Number, int32 Kind) const;
+	/** The look of the traffic's vehicle Number, of Kind, its Lamps (FDreamCityVehicle::Lamps) on: none where its kind carries none. */
+	DreamCity::Traffic::FDreamCityVehicleLook LookOf(uint32 Number, int32 Kind, uint16 Lamps = 0) const;
+
+	/** How many times a vehicle's look was written again for its lamps alone: an instance's or an actor's whose lamps changed. */
+	int32 LampWrites = 0;
 
 	/** Whether vehicles of Kind carry the look (EDreamCityVehicleLookRule); and an actor of Kind given Look, where they do. */
 	bool CarriesLook(int32 Kind) const;
@@ -940,6 +951,9 @@ private:
 		double ForcedUntil = -1.0;
 
 		FDreamCityPID Speed;
+
+		/** The lamps its actor was last given. */
+		uint16 Lamps = 0;
 	};
 	TArray<FNear> Near;
 
