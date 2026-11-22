@@ -37,8 +37,8 @@ public class DreamCityTestHost : ModuleRules
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine" });
 		// The smoke run: DreamCityElements, RenderCore and RHI for the frame's times, Json for its report. The tour and the
 		// commandlets: the traffic, the crowd and the agents, their navigation, Chaos's vehicles and Niagara's systems for
-		// what the tour tells of them, the asset registry and the meshes' descriptions; the grammar's output for the rooms it furnishes.
-		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityCore", "DreamCityGrammar", "DreamCityElements", "DreamCityTraffic", "DreamCityCrowd", "DreamCityAgents", "DreamCityInteraction", "NavigationSystem", "AssetRegistry", "RenderCore", "RHI", "Json", "MeshDescription", "StaticMeshDescription", "ChaosVehicles", "Niagara", "InputCore" });
+		// what the tour tells of them, the asset registry and the meshes' descriptions; the interiors for the rooms it shows.
+		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityCore", "DreamCityGrammar", "DreamCityElements", "DreamCityTraffic", "DreamCityCrowd", "DreamCityAgents", "DreamCityInteraction", "DreamCityInteriors", "NavigationSystem", "AssetRegistry", "RenderCore", "RHI", "Json", "MeshDescription", "StaticMeshDescription", "ChaosVehicles", "Niagara", "InputCore" });
 
 		// The play-in-editor test: the editor that plays, and the behaviour trees it compiles; the commandlet that imports a
 		// modelled kit's meshes: the asset tools, and DreamCity's editor for the boxes its pieces collide with; the ones that

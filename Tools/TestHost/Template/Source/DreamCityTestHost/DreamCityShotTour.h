@@ -31,9 +31,9 @@ class UStaticMeshComponent;
  * from the start, saving every frame to <name>_m<frame>.png in place of the one picture: for what a renderer carries from
  * frame to frame -- a smear, noise -- as the view moves.
  *
- * -DreamCityShotRooms=<cm> furnishes the rooms of the shops within that of a place the tour goes, as each grows near the
- * player (DreamCity::Rooms::Grow), their pieces stood in the world before the first picture, and their floors and ceilings --
- * a game's surfaces -- each a thin slab as big as it is.
+ * -DreamCityShotRooms=<cm> shows the rooms of the shops whose door is within that of a place the tour goes, as the city's
+ * room component (UDreamCityInteriorComponent) shows one near a player -- furnished, its shop's front made clear, a light in
+ * it, its seats -- every place looked from at once and every such room laid before the first picture.
  *
  * -DreamCityShotSpawn=<mesh>@<X>,<Y>,<Z>,<Yaw>;... stands a static or skeletal mesh at each place before the first picture:
  * for a mesh of a pack to be seen in a city's light and weather without a map of its own.

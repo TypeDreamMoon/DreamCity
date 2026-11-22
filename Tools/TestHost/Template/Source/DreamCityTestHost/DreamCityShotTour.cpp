@@ -9,7 +9,8 @@
 #include "Components/SkyLightComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
-#include "DreamCityFurnishing.h"
+#include "DreamCityInteriorComponent.h"
+#include "DreamCityRoomDrawing.h"
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityLeaves.h"
 #include "DreamCityWeather.h"
@@ -460,97 +461,51 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 		}
 	}
 
-	// The rooms of the shops near the places the tour goes, furnished as a room grows near the player: -DreamCityShotRooms=<cm>.
+	// The rooms of the shops near the places the tour goes, as the city's room component grows and lays them near a player --
+	// their shop's front made clear, a light in each, their seats -- every place the tour goes looked from at once, and each
+	// room within that of its door laid before the first picture: -DreamCityShotRooms=<cm>.
 	double RoomsWithin = 0.0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotRooms="), RoomsWithin) && RoomsWithin > 0.0)
 	{
+		TArray<FVector> Places;
+		for (const FShot& Shot : Shots)
+		{
+			Places.Add(Shot.Location);
+		}
 		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
 		{
-			const UDreamCityData* Data = It->City;
-			if (!Data)
+			if (!It->City || It->City->Rooms.IsEmpty())
 			{
 				continue;
 			}
-			TMap<FDreamCityId, const FDreamCityLot*> Lots;
-			for (const FDreamCityLot& Lot : Data->Lots)
+			UDreamCityInteriorComponent* Rooms = It->FindComponentByClass<UDreamCityInteriorComponent>();
+			if (!Rooms)
 			{
-				Lots.Add(Lot.Id, &Lot);
+				Rooms = NewObject<UDreamCityInteriorComponent>(*It, NAME_None, RF_Transient);
+				Rooms->City = It->City;
+				Rooms->RegisterComponent();
 			}
-			int32 Rooms = 0;
-			for (const FDreamCityRoom& Room : Data->Rooms)
+			Rooms->Start();
+			Rooms->EnterRadius = static_cast<float>(RoomsWithin);
+			Rooms->LeaveRadius = static_cast<float>(RoomsWithin) * 1.5f;
+			Rooms->MaxRooms = It->City->Rooms.Num();
+			Rooms->PiecesPerFrame = MAX_int32;
+			Rooms->SetViewPoints(Places);
+			Rooms->Update();
+			for (int32 Frame = 0; Frame < 100000 && !Rooms->IsSettled(); ++Frame)
 			{
-				FVector2D Middle = FVector2D::ZeroVector;
-				for (const FVector2D& Point : Room.Polygon)
-				{
-					Middle += Point / FMath::Max(Room.Polygon.Num(), 1);
-				}
-				const bool bNear = Shots.ContainsByPredicate([&](const FShot& Shot) { return FVector2D::Distance(FVector2D(Shot.Location), Middle) <= RoomsWithin; });
-				const FDreamCityLot* const* Shop = Lots.Find(Room.Shop.Lot);
-				if (!bNear || !Shop)
-				{
-					continue;
-				}
-				const FDreamCityFurnishing Furnished = DreamCity::Rooms::Grow(Room, **Shop, Data->Expansion);
-				int32 Laid = 0;
-				for (const FDreamCityPlacedPiece& Piece : Furnished.Pieces)
-				{
-					const FString Object = Piece.Mesh.Contains(TEXT(".")) ? Piece.Mesh : Piece.Mesh + TEXT(".") + FPackageName::GetShortName(Piece.Mesh);
-					UStaticMesh* Mesh = Piece.Mesh.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Object);
-					if (!Mesh)
-					{
-						continue;
-					}
-					AStaticMeshActor* Actor = World.SpawnActor<AStaticMeshActor>(Piece.Transform.GetLocation(), Piece.Transform.Rotator(), Spawn);
-					UStaticMeshComponent* Component = Actor->GetStaticMeshComponent();
-					Component->SetMobility(EComponentMobility::Movable);
-					Component->SetStaticMesh(Mesh);
-					Actor->SetActorScale3D(Piece.Transform.GetScale3D());
-					for (int32 Slot = 0; Slot < Piece.Materials.Num(); ++Slot)
-					{
-						const FString& Named = Piece.Materials[Slot];
-						UMaterialInterface* Material = Named.IsEmpty() ? nullptr
-							: LoadObject<UMaterialInterface>(nullptr, *(Named.Contains(TEXT(".")) ? Named : Named + TEXT(".") + FPackageName::GetShortName(Named)));
-						if (Material)
-						{
-							Component->SetMaterial(Slot, Material);
-						}
-					}
-					++Laid;
-				}
-				// Its floor and its ceiling, a game's surfaces: each a slab a centimetre thick behind it, as big as it is along its own axes.
-				UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-				for (const FDreamCityGrammarPolygon& Polygon : Furnished.Polygons)
-				{
-					if (!Cube || Polygon.Points.Num() < 3)
-					{
-						continue;
-					}
-					const FVector U = Polygon.UAxis.GetSafeNormal();
-					const FVector V = Polygon.VAxis.GetSafeNormal();
-					const FVector N = Polygon.Normal.GetSafeNormal();
-					FBox2D Extent(ForceInit);
-					for (const FVector& Point : Polygon.Points)
-					{
-						Extent += FVector2D(Point | U, Point | V);
-					}
-					const FVector2D Middle2D = Extent.GetCenter();
-					const FVector Centre = U * Middle2D.X + V * Middle2D.Y + N * ((Polygon.Points[0] | N) - 0.5);
-					AStaticMeshActor* Actor = World.SpawnActor<AStaticMeshActor>(Centre, FMatrix(U, V, N, FVector::ZeroVector).Rotator(), Spawn);
-					UStaticMeshComponent* Component = Actor->GetStaticMeshComponent();
-					Component->SetMobility(EComponentMobility::Movable);
-					Component->SetStaticMesh(Cube);
-					Actor->SetActorScale3D(FVector(Extent.GetSize().X / 100.0, Extent.GetSize().Y / 100.0, 0.01));
-					const FString Named = Polygon.Material.ToString();
-					if (UMaterialInterface* Material = Named.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *(Named.Contains(TEXT(".")) ? Named : Named + TEXT(".") + FPackageName::GetShortName(Named))))
-					{
-						Component->SetMaterial(0, Material);
-					}
-				}
-				++Rooms;
-				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: room %s (%s) furnished by %s, %d pieces laid, %d surfaces, %d kept off"), *Room.Id.ToString(),
-					*Room.Category.ToString(), *Room.Grammar.ToString(), Laid, Furnished.Polygons.Num(), Furnished.KeptOff);
+				Rooms->WaitForGrowth();
+				Rooms->Step();
 			}
-			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %d rooms furnished"), Rooms);
+			for (const int32 Room : Rooms->RoomsAt(EDreamCityRoomStage::Shown))
+			{
+				const FDreamCityRoom& Of = It->City->Rooms[Room];
+				const UDreamCityRoomDrawing* Drawing = Rooms->DrawingOf(Room);
+				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: room %s (%s) furnished by %s, %d pieces laid, %d panes made clear, %d seats and tills, %s"),
+					*Of.Id.ToString(), *Of.Category.ToString(), *Of.Grammar.ToString(), Drawing ? Drawing->LaidCount() : 0, Rooms->GlassOf(Room).Num(),
+					Rooms->SpotsOf(Room).Num(), Rooms->LightOf(Room) ? TEXT("lit") : TEXT("unlit"));
+			}
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %d rooms furnished, %d panes missed"), Rooms->NumShown(), Rooms->NumGlassMissed());
 		}
 	}
 
