@@ -18,6 +18,7 @@ class UDreamCityData;
 class UDreamCitySpotComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
+class USceneComponent;
 class UStaticMesh;
 struct FDreamCityDrawnCell;
 struct FDreamCityInteractionTemplate;
@@ -344,6 +345,44 @@ public:
 	static constexpr double ReadyEvery = 0.25;
 	static constexpr double RestFor = 2.0;
 
+	/**
+	 * Carrying (Interaction.md, Carrying). A piece of City its kit says may be carried (carry { }) -- where it was baked or
+	 * moved, not going, carried or put away -- taken up into Hand by User: a body of its own goes with Hand, its grip at
+	 * Socket, in nobody's way and pushing nothing; its original hidden, its points off; what stood on it, where it reacts, let
+	 * fall. Kept so until a new round, as a piece moved is. Told among the agents' events (DreamCity.Event.Piece.Taken). False,
+	 * said (DCI1015), where it may not be; false where no body is to be had (DCI1010) or it is drawn nowhere now.
+	 */
+	bool Carry(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCitySpotUser& User, USceneComponent* Hand, FName Socket = NAME_None, AActor* By = nullptr);
+
+	/** A piece carried put down at Where -- on the ground, as the game finds it -- drawn there, moved, its points with it
+	 *  (DreamCity.Event.Piece.Moved). False, said (DCI1015), where nobody carries it. */
+	bool Drop(const UDreamCityData& City, const FDreamCityId& Piece, const FTransform& Where, AActor* By = nullptr);
+
+	/** A piece carried thrown, going at Velocity, cm/s, where its carry says it may be (Throw): let go to fly, and drawn where it
+	 *  comes to rest, as a piece knocked over is (DreamCity.Event.Piece.Moved as it does). False, said (DCI1015), otherwise. */
+	bool Throw(const UDreamCityData& City, const FDreamCityId& Piece, const FVector& Velocity, AActor* By = nullptr);
+
+	/** A piece carried, or one that may be standing where it is, put away into a game's keeping: drawn nowhere, its points off,
+	 *  until it is placed (DreamCity.Event.Piece.Taken, put away). The game keeps which piece of which city it has. */
+	bool Stow(const UDreamCityData& City, const FDreamCityId& Piece, AActor* By = nullptr);
+
+	/** A piece put away placed in the world again at Where, anywhere (DreamCity.Event.Piece.Moved). */
+	bool Place(const UDreamCityData& City, const FDreamCityId& Piece, const FTransform& Where, AActor* By = nullptr);
+
+	/** Whether a piece is carried now, and by whom; what someone carries, of every city. */
+	bool IsCarried(const UDreamCityData& City, const FDreamCityId& Piece, FDreamCitySpotUser* OutHolder = nullptr) const;
+	void CarriedBy(const FDreamCitySpotUser& User, TArray<TPair<const UDreamCityData*, FDreamCityId>>& Out) const;
+
+	/** Where a piece carried, or going, would lie put down where it is now: upright, turned as it faces, on what is below it. */
+	FTransform DownWhereItIs(const UDreamCityData& City, const FDreamCityId& Piece) const;
+
+	/** What a piece is carried as, from its kit's carry block -- its grip in its own frame; null where it may not be. */
+	const FDreamCityKitCarry* CarryOf(const UDreamCityData& City, int32 Item) const;
+
+	/** Told as a piece carried is taken from whoever carries it otherwise than by their putting it down, throwing it or putting
+	 *  it away: put back as baked, a new round, a save taken back, or whoever carried it gone -- put down where it was. */
+	TMulticastDelegate<void(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCitySpotUser& Holder)> OnCarryLost;
+
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
@@ -572,6 +611,13 @@ private:
 		double WantedAt = 0.0;
 		bool bKicked = false;
 		EDreamCityPieceReaction Reaction = EDreamCityPieceReaction::Unsaid;
+		/** Carried now: by whom, in what and at which socket of it. Carried once -- thrown since -- kept where it comes to rest
+		 *  until a new round, told moved as it does. */
+		bool bHeld = false;
+		FDreamCitySpotUser Holder;
+		TWeakObjectPtr<USceneComponent> Hand;
+		FName Socket;
+		bool bCarried = false;
 	};
 	TMap<FPieceKey, FPromoted> Promoted;
 	UPROPERTY(Transient)
@@ -608,4 +654,18 @@ private:
 
 	void TellPiece(const FGameplayTag& Tag, const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FVector& Velocity,
 		EDreamCityPieceReaction Reaction, const FVector& Location);
+
+	/** A piece with a body of its own put down at Where: drawn there, moved, kept until a new round, its body put away; told. */
+	void PutDown(const FPieceKey& Key, const FTransform& Where, AActor* By);
+
+	/** Those carried whose holder is gone put down where they are. Each frame. */
+	void TendCarried();
+
+	/** Where a body would lie put down where it is: upright, turned as it faces, its foot on what is below it -- Ignore, and
+	 *  the body, not hit. */
+	FTransform DownWhere(const class ADreamCityPieceActor& Actor, const AActor* Ignore) const;
+
+	/** Tells a piece carried, put away or placed among the agents' events (Taken, Moved). */
+	void TellCarried(const FGameplayTag& Tag, const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FDreamCitySpotUser& Holder,
+		bool bStowed, const FVector& Location);
 };

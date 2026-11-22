@@ -144,7 +144,7 @@ void UDreamCityInteractionSubsystem::SetPieceState(const UDreamCityData& City, c
 		const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 		const FDreamCityId Oldest = Of.States.Oldest([Now](const FDreamCityId&, const FDreamCityPieceState& Each)
 		{
-			return Each.Restore != EDreamCityPieceRestore::Owner && Now - Each.SeenAt > 5.0;
+			return Each.Restore != EDreamCityPieceRestore::Owner && Each.Where != EDreamCityPieceWhere::Held && Now - Each.SeenAt > 5.0;
 		});
 		if (Oldest.IsValid())
 		{
@@ -482,7 +482,19 @@ bool UDreamCityInteractionSubsystem::RestorePiece(const UDreamCityData& City, co
 	{
 		return false;
 	}
+	// One with a body of its own -- carried, going -- put away first: what is carried taken from whoever carries it, told.
+	const FPieceKey Key(TObjectKey<UDreamCityData>(&City), Piece);
+	FDreamCitySpotUser Holder;
+	if (const FPromoted* Body = Promoted.Find(Key))
+	{
+		Holder = Body->bHeld ? Body->Holder : FDreamCitySpotUser();
+		Demote(Key, false);
+	}
 	SetPieceState(City, Piece, FDreamCityPieceState());
+	if (Holder.IsValid())
+	{
+		OnCarryLost.Broadcast(City, Piece, Holder);
+	}
 	return true;
 }
 

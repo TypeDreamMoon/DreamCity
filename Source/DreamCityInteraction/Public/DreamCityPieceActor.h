@@ -46,6 +46,20 @@ public:
 	/** Put away: drawn nowhere, nothing to hit, ready to take up another. */
 	void PutAway();
 
+	/**
+	 * Held in Hand: going with it, Grip -- a point in the piece's own frame -- at Socket, turned to Hand as it is now. Still, in
+	 * nobody's way and pushing nothing -- no pawn, body or vehicle blocked by it -- but there to be looked at. Taken up first.
+	 */
+	void Hold(USceneComponent* Hand, FName Socket, const FVector& Grip);
+
+	/** Out of the hand where it is now, in the way again as a piece taken up is. */
+	void LetGoOfHand();
+
+	bool IsHeld() const
+	{
+		return bHeld;
+	}
+
 	bool IsTakenUp() const
 	{
 		return bTakenUp;
@@ -80,4 +94,5 @@ private:
 
 	bool bTakenUp = false;
 	bool bLoose = false;
+	bool bHeld = false;
 };

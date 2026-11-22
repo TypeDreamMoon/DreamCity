@@ -230,11 +230,23 @@ void UDreamCityInteractionSubsystem::Demote(const FPieceKey& Key, const bool bMo
 			break;
 		}
 	}
+	// Thrown: kept where it lies until a new round, as a piece moved is.
+	if (Was.bCarried && State.Owner.IsNone())
+	{
+		State.Restore = EDreamCityPieceRestore::Round;
+	}
+	State.Off &= ~DreamCity::Interaction::PieceOff::Taken;
+	State.Holder = FDreamCitySpotUser();
+	const FVector Rested = Actor->GetActorLocation();
 	Actor->PutAway();
 	SetPieceState(*City, Key.Value, State);
 	if (Was.Item != INDEX_NONE && !bFallen)
 	{
 		SetPieceOff(*City, Was.Item, DreamCity::Interaction::PieceOff::Knocked, false);
+	}
+	if (Was.bCarried)
+	{
+		TellCarried(DreamCity::Tags::PieceMoved, *City, Key.Value, Was.Item, nullptr, FDreamCitySpotUser(), false, Rested);
 	}
 }
 
@@ -267,6 +279,11 @@ bool UDreamCityInteractionSubsystem::SetGoing(const UDreamCityData& City, const 
 	const int32 Item = ItemOf(City, Piece);
 	const FDreamCityKitReact* Kit = ReactOf(City, Item);
 	if (!Kit || Item == INDEX_NONE)
+	{
+		return false;
+	}
+	// In someone's hands: it goes as they do.
+	if (const FPromoted* Body = Promoted.Find(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece)); Body && Body->bHeld)
 	{
 		return false;
 	}
@@ -469,12 +486,12 @@ void UDreamCityInteractionSubsystem::TendReady()
 			Promote(**City, Each.Key.Value);
 		}
 	}
-	// Those made ready and wanted no more for a second, put back as they were.
+	// Those made ready and wanted no more for a second, put back as they were: none carried.
 	TArray<FPieceKey> Unwanted;
 	for (const TPair<FPieceKey, FPromoted>& Each : Promoted)
 	{
 		const ADreamCityPieceActor* Actor = Each.Value.Actor.Get();
-		if (Actor && !Actor->IsLoose() && Now - Each.Value.WantedAt > 1.0)
+		if (Actor && !Actor->IsLoose() && !Each.Value.bHeld && Now - Each.Value.WantedAt > 1.0)
 		{
 			Unwanted.Add(Each.Key);
 		}

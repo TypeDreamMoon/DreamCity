@@ -4,6 +4,7 @@
 // oldest as too many are changed; what a save keeps of them and takes back; and the areas that change as they do.
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/SceneComponent.h"
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
@@ -89,12 +90,26 @@ void UDreamCityInteractionSubsystem::DrawPieces() const
 
 void UDreamCityInteractionSubsystem::RestoreAll()
 {
+	// Those carried taken from whoever carries them, told once all is as it was.
+	TArray<TTuple<const UDreamCityData*, FDreamCityId, FDreamCitySpotUser>> Lost;
 	TArray<FPieceKey> Bodies;
 	Promoted.GetKeys(Bodies);
 	for (const FPieceKey& Key : Bodies)
 	{
+		const FPromoted& Body = Promoted.FindChecked(Key);
+		if (Body.bHeld && Body.City.IsValid())
+		{
+			Lost.Emplace(Body.City.Get(), Key.Value, Body.Holder);
+		}
 		Demote(Key, false);
 	}
+	ON_SCOPE_EXIT
+	{
+		for (const TTuple<const UDreamCityData*, FDreamCityId, FDreamCitySpotUser>& Each : Lost)
+		{
+			OnCarryLost.Broadcast(*Each.Get<0>(), Each.Get<1>(), Each.Get<2>());
+		}
+	};
 	TArray<TPair<const UDreamCityData*, FDreamCityId>> All;
 	for (const TPair<TObjectKey<UDreamCityData>, FCityPieces>& Of : Pieces)
 	{
@@ -217,11 +232,12 @@ void UDreamCityInteractionSubsystem::CapturePieces(const UDreamCityData& City, T
 			Out.Add({ Each.Key, Each.Value, Now - Each.Value.ChangedAt, Now - FMath::Max(Each.Value.ChangedAt, Each.Value.SeenAt) });
 		}
 	}
-	// One going as the save is taken: moved to where it is now.
+	// One going as the save is taken: moved to where it is now. One carried: put down where it is, nobody carrying it as the
+	// save is taken back.
 	for (const TPair<FPieceKey, FPromoted>& Each : Promoted)
 	{
 		const ADreamCityPieceActor* Actor = Each.Value.Actor.Get();
-		if (Each.Key.Key != Key || !Actor || !Actor->IsLoose())
+		if (Each.Key.Key != Key || !Actor || (!Actor->IsLoose() && !Each.Value.bHeld))
 		{
 			continue;
 		}
@@ -238,14 +254,16 @@ void UDreamCityInteractionSubsystem::CapturePieces(const UDreamCityData& City, T
 			State.bBakedKnown = true;
 		}
 		State.Where = EDreamCityPieceWhere::Moved;
-		State.Transform = Actor->PieceTransform();
+		State.Transform = Each.Value.bHeld ? DownWhere(*Actor, Each.Value.Hand.IsValid() ? Each.Value.Hand->GetOwner() : nullptr) : Actor->PieceTransform();
 		State.Mesh = Each.Value.Mesh;
 		State.Materials = Each.Value.Materials;
 		State.CustomData = Each.Value.CustomData;
-		State.Off |= Actor->LeanDegrees() > 30.0 ? DreamCity::Interaction::PieceOff::Knocked : 0u;
+		State.Holder = FDreamCitySpotUser();
+		State.Off &= ~DreamCity::Interaction::PieceOff::Taken;
+		State.Off |= !Each.Value.bHeld && Actor->LeanDegrees() > 30.0 ? DreamCity::Interaction::PieceOff::Knocked : 0u;
 		if (State.Owner.IsNone())
 		{
-			State.Restore = EDreamCityPieceRestore::Unseen;
+			State.Restore = Each.Value.bCarried ? EDreamCityPieceRestore::Round : EDreamCityPieceRestore::Unseen;
 		}
 		Saved->Age = 0.0;
 		Saved->Unseen = 0.0;
@@ -258,16 +276,29 @@ void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, c
 	UWorld* World = GetWorld();
 	const double Now = World ? World->GetTimeSeconds() : 0.0;
 	const TObjectKey<UDreamCityData> Key(&City);
-	// What has a body now put away; what stands otherwise and the save has not, put back.
+	// What has a body now put away -- what is carried taken from whoever carries it, told -- and what stands otherwise and the
+	// save has not, put back.
+	TArray<TPair<FDreamCityId, FDreamCitySpotUser>> Lost;
 	TArray<FPieceKey> Bodies;
 	Promoted.GetKeys(Bodies);
 	for (const FPieceKey& Each : Bodies)
 	{
 		if (Each.Key == Key)
 		{
+			if (const FPromoted& Body = Promoted.FindChecked(Each); Body.bHeld)
+			{
+				Lost.Emplace(Each.Value, Body.Holder);
+			}
 			Demote(Each, false);
 		}
 	}
+	ON_SCOPE_EXIT
+	{
+		for (const TPair<FDreamCityId, FDreamCitySpotUser>& Each : Lost)
+		{
+			OnCarryLost.Broadcast(City, Each.Key, Each.Value);
+		}
+	};
 	TSet<FDreamCityId> Kept;
 	for (const FDreamCityPieceStateSaved& Each : Saved)
 	{

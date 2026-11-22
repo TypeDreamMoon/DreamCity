@@ -21,7 +21,7 @@
 namespace DreamCityTests::Carry
 {
 	/** A carton in both hands, pushed along or sent flying; a crate sat on, carried and never thrown; a cone in one hand by its
-	 *  top, knocked flying; a post, only seen. Boxes all, as what a test draws must be. */
+	 *  top, knocked flying; a post leant on, never carried. Boxes all, as what a test draws must be. */
 	inline const TCHAR* const Kit = TEXT(R"DCK(kit "@dreamcity/kits/Street"
 {
     Carton { Size = (50cm, 50cm, 40cm); Pivot = (25cm, 25cm, 0);
@@ -33,7 +33,8 @@ namespace DreamCityTests::Carry
     Cone   { Size = (40cm, 40cm, 70cm); Pivot = (20cm, 20cm, 0);
              carry { Hands = 1; Mass = 3kg; Grip = (20cm, 20cm, 65cm); }
              react { Knock = Fly; Kick = Tip; Mass = 3kg; Speed = 1.5m/s; } }
-    Post   { Size = (30cm, 30cm, 100cm); }
+    Post   { Size = (30cm, 30cm, 100cm);
+             point Lean { At = (-5cm, 15cm, 90cm); Facing = -X; } }
 }
 )DCK");
 
@@ -119,6 +120,32 @@ namespace DreamCityTests::Carry
 		return false;
 	}
 
+	/** City's cartons that stand alone, none on or under another. */
+	inline TArray<int32> LoneCartons(const UDreamCityData& City)
+	{
+		const FDreamCityInteractionItems& Items = City.Interaction.Items;
+		const TArray<int32> Cartons = ItemsOf(City, TEXT("Carton"));
+		return Cartons.FilterByPredicate([&](const int32 Carton)
+		{
+			return !Cartons.ContainsByPredicate([&](const int32 Other)
+			{
+				const FVector3f Apart = Items.Locations[Other] - Items.Locations[Carton];
+				return Other != Carton && FVector2f(Apart.X, Apart.Y).Size() < 1.0f;
+			});
+		});
+	}
+
+	/** Something to carry in: an actor of World whose root is a hand, at At. */
+	inline USceneComponent* MakeHand(UWorld& World, const FVector& At)
+	{
+		AActor* Holder = World.SpawnActor<AActor>();
+		USceneComponent* Hand = NewObject<USceneComponent>(Holder, TEXT("Hand"));
+		Holder->SetRootComponent(Hand);
+		Hand->RegisterComponent();
+		Holder->SetActorLocation(At);
+		return Hand;
+	}
+
 	/** A world with the town drawn by a preview, its pieces as boxes on a floor, and what is told among its agents' events. */
 	struct FTown
 	{
@@ -126,7 +153,9 @@ namespace DreamCityTests::Carry
 		UDreamCityInteractionSubsystem* Interaction = nullptr;
 		UDreamCityAgentsSubsystem* Agents = nullptr;
 		ADreamCityActor* CityActor = nullptr;
+		/** The pieces' events told, and of each whether it said the piece was put away. */
 		TArray<FGameplayTag> Told;
+		TArray<bool> PutAway;
 		FDelegateHandle Hearing;
 
 		explicit FTown(UDreamCityData& Data)
@@ -140,9 +169,10 @@ namespace DreamCityTests::Carry
 			{
 				Hearing = Agents->OnAgentEvent.AddLambda([this](const FDreamCityAgentEvent& Event)
 				{
-					if (Event.Payload.GetPtr<FDreamCityPieceEvent>())
+					if (const FDreamCityPieceEvent* Piece = Event.Payload.GetPtr<FDreamCityPieceEvent>())
 					{
 						Told.Add(Event.Tag);
+						PutAway.Add(Piece->bStowed);
 					}
 				});
 			}

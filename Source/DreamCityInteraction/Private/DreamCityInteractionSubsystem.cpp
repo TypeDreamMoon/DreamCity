@@ -23,6 +23,8 @@ namespace DreamCity::Tags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceKnocked, "DreamCity.Event.Piece.Knocked", "A piece of a Dream City hit hard enough to move, and set going.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceKicked, "DreamCity.Event.Piece.Kicked", "A piece of a Dream City kicked or pushed by someone on foot.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceBent, "DreamCity.Event.Piece.Bent", "A piece of a Dream City bent by what hit it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceTaken, "DreamCity.Event.Piece.Taken", "A piece of a Dream City taken up to be carried, or put away.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PieceMoved, "DreamCity.Event.Piece.Moved", "A piece of a Dream City put down, come to rest thrown, or placed again.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DoorOpened, "DreamCity.Event.Door.Opened", "A door of a Dream City beginning to open, or a curtain gone through.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DoorClosed, "DreamCity.Event.Door.Closed", "A door of a Dream City shut.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DoorRefused, "DreamCity.Event.Door.Refused", "A door of a Dream City kept shut to whoever would have opened it, its lock saying no.");
@@ -93,7 +95,9 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	DREAMCITY_SCOPE(STAT_DreamCityInteraction);
 	Super::Tick(DeltaTime);
 	INC_DWORD_STAT_BY(STAT_DreamCitySpotsHeld, Occupancy.Num());
-	// The pieces that move: those at rest drawn where they lie, those ahead of something fast made ready; the doors swinging.
+	// The pieces that move: those carried by someone gone put down, those at rest drawn where they lie, those ahead of something
+	// fast made ready; the doors swinging.
+	TendCarried();
 	TendPromoted(DeltaTime);
 	TendDoors(DeltaTime);
 	ReadyClock += DeltaTime;

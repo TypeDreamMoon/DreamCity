@@ -122,8 +122,40 @@ void ADreamCityPieceActor::TendFoot()
 	}
 }
 
+void ADreamCityPieceActor::Hold(USceneComponent* Hand, const FName Socket, const FVector& Grip)
+{
+	if (!bTakenUp || !Hand)
+	{
+		return;
+	}
+	Body->SetSimulatePhysics(false);
+	Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Body->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+	Body->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+	Body->SetCollisionResponseToChannel(ECC_Vehicle, ECR_Ignore);
+	// Turned to the hand as it is now, its grip at the socket.
+	FTransform Relative = GetActorTransform().GetRelativeTransform(Hand->GetSocketTransform(Socket));
+	Relative.SetLocation(-Relative.GetRotation().RotateVector(Relative.GetScale3D() * Grip));
+	AttachToComponent(Hand, FAttachmentTransformRules::KeepWorldTransform, Socket);
+	Body->SetRelativeTransform(Relative, false, nullptr, ETeleportType::TeleportPhysics);
+	bHeld = true;
+}
+
+void ADreamCityPieceActor::LetGoOfHand()
+{
+	if (!bHeld)
+	{
+		return;
+	}
+	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
+	Body->SetCollisionResponseToAllChannels(ECR_Block);
+	Body->SetCollisionEnabled(bTakenUp ? ECollisionEnabled::QueryAndPhysics : ECollisionEnabled::NoCollision);
+	bHeld = false;
+}
+
 void ADreamCityPieceActor::PutAway()
 {
+	LetGoOfHand();
 	if (Foot)
 	{
 		Foot->BreakConstraint();
