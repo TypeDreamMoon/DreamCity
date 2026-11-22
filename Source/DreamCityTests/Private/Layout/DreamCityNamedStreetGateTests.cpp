@@ -90,8 +90,8 @@ namespace DreamCityNamedStreetGateTests
 	};
 }
 
-using namespace DreamCityNamedStreetGateTests;
-
+namespace DreamCityNamedStreetGateTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNamedStreetGateTest, "DreamCity.NamedStreets.ChainingChangesNoIdentityOfTheLayout",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -129,6 +129,7 @@ bool FDreamCityNamedStreetGateTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s cuts every lot as it was"), Case.Name), Now.Outlines, Case.Was.Outlines);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

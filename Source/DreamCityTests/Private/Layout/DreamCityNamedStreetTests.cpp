@@ -12,10 +12,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityNamedStreetTests
 {
+	using namespace DreamCityTests;
+
 	/** A road as a fill lays it: no source of its own, its parent edge named for the test. */
 	FDreamCityRoad FillRoad(const FStringView Name, const TConstArrayView<FVector2D> PointsInMetres, const FName Class = TEXT("Local"))
 	{
@@ -53,7 +53,9 @@ namespace DreamCityNamedStreetTests
 	}
 }
 
-using namespace DreamCityNamedStreetTests;
+namespace DreamCityNamedStreetTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNamedStreetsGridTest, "DreamCity.NamedStreets.AFillsLineRunsOnAcrossTheRoadItCrossesAsOneStreet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -181,6 +183,7 @@ bool FDreamCityNamedStreetsKeptTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("and the dead end is one more"), Now.Num(), Was.Num() + 1);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
