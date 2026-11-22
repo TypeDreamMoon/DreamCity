@@ -33,7 +33,7 @@ enum class EDreamCityRoomStage : uint8
  * broke open first -- keeping each it has until it is beyond LeaveRadius, so one on the edge does not come and go. A room
  * wanted is grown on a worker thread as its city's asset keeps it (DreamCity::Rooms::Grow), one grown room a frame taken in and
  * its pieces laid PiecesPerFrame a frame (UDreamCityRoomDrawing); once laid it is shown, one a frame: its shop's front's glass
- * made clear (DreamCity::Interiors::
+ * made clear, GlassPerFrame panes a frame (DreamCity::Interiors::
  * ShopGlassMaterial, owned by the room in the world's interaction), a light at its lamp nearest its middle -- as bright as the
  * night says a shop's front is, DayLight of that by day -- what is sat on and used in it among the world's points, and its
  * coming told (DreamCity.Event.Room.Shown). One no longer wanted is let go at once, all of that undone and its going told --
@@ -68,6 +68,11 @@ public:
 	/** How many pieces it lays a frame, at most: some 5 to 6 microseconds of the game thread each, so 80 near half a millisecond. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rooms", meta = (ClampMin = 1))
 	int32 PiecesPerFrame = 80;
+
+	/** How many panes of shown rooms' shops' fronts it makes clear a frame, at most: some 0.1 ms of the game thread each, more
+	 *  for the first of a mesh and its materials. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rooms", meta = (ClampMin = 1))
+	int32 GlassPerFrame = 4;
 
 	/** How often it looks where the players are, s. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rooms", meta = (ClampMin = 0, Units = "s"))
@@ -182,12 +187,16 @@ private:
 		TWeakObjectPtr<UPointLightComponent> Light;
 		TArray<TWeakObjectPtr<UDreamCitySpotComponent>> Spots;
 		TArray<FDreamCityId> Glass;
+		/** Of its shop's front's panes (FGrown::Glass), the next to make clear once shown. */
+		int32 GlassNext = 0;
 	};
 
 	/** Readies what it looks rooms up by, once its city is set. */
 	bool Prepare();
 	void Begin(int32 Room);
 	void Show(int32 Room, FRoomAt& At);
+	/** Makes up to Budget more of a shown room's panes clear; how many it took up. */
+	int32 ClearGlass(int32 Room, FRoomAt& At, int32 Budget);
 	void Release(int32 Room);
 	void Tell(int32 Room, bool bShown) const;
 	void DoorsChanged(int32 Room);

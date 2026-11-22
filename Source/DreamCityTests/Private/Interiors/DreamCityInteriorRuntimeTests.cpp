@@ -311,6 +311,18 @@ bool FDreamCityInteriorShownTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FName Owner = DreamCity::Interiors::OwnerOf(Data->Rooms[Room].Id);
+
+	// Its panes made clear a few a frame, from the frame it is shown.
+	Rooms.GlassPerFrame = 2;
+	Rooms.SetViewPoints({ Away(*Data, Room, 2000.0) });
+	Rooms.Update();
+	for (int32 Frame = 0; Frame < 1000 && Rooms.StageOf(Room) != EDreamCityRoomStage::Shown; ++Frame)
+	{
+		Rooms.WaitForGrowth();
+		Rooms.Step();
+	}
+	TestTrue(*FString::Printf(TEXT("two panes made clear the frame it is shown (%d)"), Rooms.GlassOf(Room).Num()), Rooms.GlassOf(Room).Num() <= 2);
+	TestFalse(TEXT("the rest still to come"), Rooms.IsSettled());
 	World.SettleAt(Away(*Data, Room, 2000.0));
 
 	// Its shop's front's glass clear, as the room's.

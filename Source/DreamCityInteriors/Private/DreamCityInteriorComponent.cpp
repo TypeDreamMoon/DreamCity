@@ -701,28 +701,21 @@ void UDreamCityInteriorComponent::ReleaseAll()
 	Changed.Reset();
 }
 
-void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
+int32 UDreamCityInteriorComponent::ClearGlass(const int32 Room, FRoomAt& At, const int32 Budget)
 {
 	using namespace DreamCityInteriorComponentPrivate;
-	At.Stage = EDreamCityRoomStage::Shown;
-	At.bAsked = false;
-	++Shown;
-	const FDreamCityRoom& Of = City->Rooms[Room];
-	const FName Owner = DreamCity::Interiors::OwnerOf(Of.Id);
-	AActor* Actor = GetOwner();
-
-	// Its shop's front's glass made clear, each piece's glass slots alone, as the room's.
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
-	CountCold(DreamCity::Interiors::ShopGlassMaterial);
 	UMaterialInterface* Clear = LoadMaterial(DreamCity::Interiors::ShopGlassMaterial);
-	if (!Clear && At.Grown && !At.Grown->Glass.IsEmpty())
+	if (!Interaction || !Clear || !At.Grown || At.Stage != EDreamCityRoomStage::Shown)
 	{
-		// No clear glass to give it: every pane left as it was, and said so.
-		UE_LOG(LogDreamCity, Warning, TEXT("%s is missing; a room's shop front is left as it was."), DreamCity::Interiors::ShopGlassMaterial);
-		GlassMissed += At.Grown->Glass.Num();
+		return 0;
 	}
-	for (int32 Index = 0; Interaction && Clear && At.Grown && Index < At.Grown->Glass.Num(); ++Index)
+	// Each piece's glass slots alone, as the room's.
+	const FName Owner = DreamCity::Interiors::OwnerOf(City->Rooms[Room].Id);
+	int32 Taken = 0;
+	for (; Taken < Budget && At.GlassNext < At.Grown->Glass.Num(); ++At.GlassNext)
 	{
+		const int32 Index = At.GlassNext;
 		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *DreamCity::MeshObjectPath(At.Grown->GlassMeshes[Index]), nullptr, LOAD_NoWarn | LOAD_Quiet);
 		if (!Mesh)
 		{
@@ -745,6 +738,7 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 		{
 			continue;
 		}
+		++Taken;
 		if (Interaction->ReskinPiece(*City, At.Grown->Glass[Index], Mesh, Materials, Owner))
 		{
 			At.Glass.Add(At.Grown->Glass[Index]);
@@ -753,6 +747,28 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 		{
 			++GlassMissed;
 		}
+	}
+	return Taken;
+}
+
+void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
+{
+	using namespace DreamCityInteriorComponentPrivate;
+	At.Stage = EDreamCityRoomStage::Shown;
+	At.bAsked = false;
+	++Shown;
+	const FDreamCityRoom& Of = City->Rooms[Room];
+	AActor* Actor = GetOwner();
+
+	// Its shop's front's glass made clear a few panes a frame from now (ClearGlass) -- none where there is no clear glass to give
+	// it, and said so.
+	At.GlassNext = 0;
+	CountCold(DreamCity::Interiors::ShopGlassMaterial);
+	if (At.Grown && !At.Grown->Glass.IsEmpty() && !LoadMaterial(DreamCity::Interiors::ShopGlassMaterial))
+	{
+		UE_LOG(LogDreamCity, Warning, TEXT("%s is missing; a room's shop front is left as it was."), DreamCity::Interiors::ShopGlassMaterial);
+		GlassMissed += At.Grown->Glass.Num();
+		At.GlassNext = At.Grown->Glass.Num();
 	}
 
 	// A light at its lamp nearest its middle.
@@ -970,6 +986,20 @@ void UDreamCityInteriorComponent::Step()
 		}
 	}
 
+	// Its shops' fronts' panes made clear a few a frame, those asked for first.
+	int32 Panes = GlassPerFrame;
+	for (const int32 Room : Held)
+	{
+		if (Panes <= 0)
+		{
+			break;
+		}
+		if (FRoomAt* At = Rooms.Find(Room))
+		{
+			Panes -= ClearGlass(Room, *At, Panes);
+		}
+	}
+
 	// Its lights as bright as the hour has them.
 	const float Bright = LightNow();
 	for (TPair<int32, FRoomAt>& Each : Rooms)
@@ -997,7 +1027,9 @@ bool UDreamCityInteriorComponent::IsSettled() const
 {
 	for (const TPair<int32, FRoomAt>& Each : Rooms)
 	{
-		if (Each.Value.Stage == EDreamCityRoomStage::Growing || Each.Value.Stage == EDreamCityRoomStage::Placing)
+		const FRoomAt& At = Each.Value;
+		if (At.Stage == EDreamCityRoomStage::Growing || At.Stage == EDreamCityRoomStage::Placing
+			|| (At.Stage == EDreamCityRoomStage::Shown && At.Grown && At.GlassNext < At.Grown->Glass.Num()))
 		{
 			return false;
 		}

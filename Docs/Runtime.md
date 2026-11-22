@@ -489,8 +489,9 @@ room a frame is taken in -- its surfaces drawn, an instanced mesh for each mesh 
 (`UDreamCityRoomDrawing`), each piece a body of its own -- its pieces laid 80 a frame (`PiecesPerFrame`), about half a
 millisecond of the game thread, and once laid it is shown, one room a frame:
 
-- its shop's front's glass made clear: each window of its shop's before the room drawn again with its glass slots in
-  `MI_ShopGlassClear`, as the room's (`ReskinPiece`, owner `Room.<its identity>`), put back as the room goes, as a new
+- its shop's front's glass made clear, four panes a frame (`GlassPerFrame`): each window of its shop's before the room
+  drawn again with its glass slots in `MI_ShopGlassClear`, as the room's (`ReskinPiece`, owner `Room.<its identity>`),
+  about a tenth of a millisecond a pane, put back as the room goes, as a new
   round begins, and as a room component begins where a save kept it (`DreamCity.Interior.Runtime.AShownRoomHasItsFrontClearALightAndItsSeats`);
 - a point light at its lamp nearest its middle, a shop front's light and colour as the night has them (By night), a
   `DayLight` of that (0.15) by day, casting no shadow;
