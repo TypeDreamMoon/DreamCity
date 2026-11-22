@@ -156,16 +156,16 @@ bool FDreamCityLibraryIslandMeshesTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestFalse(TEXT("the island compiles"), City.HasErrors());
-	TestEqual(TEXT("with its four kits"), City.Kits.Num(), 4);
+	TestEqual(TEXT("with its five kits"), City.Kits.Num(), 5);
 
-	// Every slot has its mesh -- but the yard kit's boxes, which stand in for meshes not yet made -- and every material the
-	// grammars' polygons name is there.
+	// Every slot has its mesh -- but the yard kit's boxes, which stand in for meshes not yet made, and a pack, which lays slots
+	// of their own -- and every material the grammars' polygons name is there.
 	for (const TPair<FString, FDreamCityKit>& Kit : City.Kits)
 	{
 		for (const FDreamCityKitSlot& Slot : Kit.Value.Slots)
 		{
 			TestTrue(*FString::Printf(TEXT("%s.%s has a mesh"), *Kit.Key, *Slot.Name.ToString()),
-				Slot.Mesh.IsEmpty() ? Kit.Key == TEXT("@dreamcity/kits/Yard") : LoadMesh(Slot.Mesh) != nullptr);
+				Slot.Mesh.IsEmpty() ? Kit.Key == TEXT("@dreamcity/kits/Yard") || Slot.IsPack() : LoadMesh(Slot.Mesh) != nullptr);
 		}
 	}
 	for (const TPair<FName, FDreamCityGrammarIR>& Grammar : City.Grammars)
