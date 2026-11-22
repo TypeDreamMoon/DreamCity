@@ -127,6 +127,7 @@ bool UDreamCityInteractionSubsystem::Carry(const UDreamCityData& City, const FDr
 		State.Restore = EDreamCityPieceRestore::Round;
 	}
 	SetPieceState(City, Piece, State);
+	LetFallWhatStandsOn(City, Item);
 	TellCarried(DreamCity::Tags::PieceTaken, City, Piece, Item, By, User, false, Actor->GetActorLocation());
 	return true;
 }
@@ -228,6 +229,10 @@ bool UDreamCityInteractionSubsystem::Stow(const UDreamCityData& City, const FDre
 	}
 	const FVector At = Body.Actor.IsValid() ? Body.Actor->GetActorLocation() : FVector(City.Interaction.Items.Locations[Item]);
 	SetPieceState(City, Piece, State);
+	if (!Body.bHeld)
+	{
+		LetFallWhatStandsOn(City, Item);
+	}
 	TellCarried(DreamCity::Tags::PieceTaken, City, Piece, Item, By, Body.Holder, true, At);
 	return true;
 }
@@ -391,6 +396,49 @@ void UDreamCityInteractionSubsystem::TendCarried()
 		if (City)
 		{
 			OnCarryLost.Broadcast(*City, Key.Value, Holder);
+		}
+	}
+}
+
+void UDreamCityInteractionSubsystem::LetFallWhatStandsOn(const UDreamCityData& City, const int32 Item)
+{
+	// What stands on it -- its foot on its top, over it -- left in the air: those that react let go to fall, a body each.
+	const FBox Under = DreamCity::Interaction::WorldBox(City.Interaction, Item);
+	if (!Under.IsValid)
+	{
+		return;
+	}
+	const FDreamCityInteractionItems& Items = City.Interaction.Items;
+	TArray<int32> Near;
+	DreamCity::Interaction::FindItems(City.Interaction, Under.GetCenter(), Under.GetExtent().Size2D() + 100.0, Under.GetExtent().Z + 50.0, Under.GetExtent().Z + 300.0,
+		[&Items, Item](const int32 Each) { return Each != Item && (Items.Flags[Each] & DreamCity::Interaction::ItemFlags::Reacts); }, 0, Near);
+	for (const int32 Above : Near)
+	{
+		const FDreamCityId& Piece = Items.Pieces[Above];
+		const FDreamCityPieceState* State = PieceStateOf(City, Piece);
+		if (State && State->HidesOriginal())
+		{
+			continue;
+		}
+		const FBox Over = DreamCity::Interaction::WorldBox(City.Interaction, Above);
+		const bool bOnTop = Over.IsValid && FMath::Abs(Over.Min.Z - Under.Max.Z) < 5.0 && Over.Min.X < Under.Max.X && Over.Max.X > Under.Min.X && Over.Min.Y < Under.Max.Y
+			&& Over.Max.Y > Under.Min.Y;
+		if (!bOnTop)
+		{
+			continue;
+		}
+		if (ADreamCityPieceActor* Actor = Promote(City, Piece); Actor && !Actor->IsLoose())
+		{
+			FPromoted& Made = Promoted.FindChecked(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece));
+			if (Made.bHeld)
+			{
+				continue;
+			}
+			// Kept where it comes to rest until a new round, as what it stood on is: put back unseen, it would stand on nothing.
+			Made.Reaction = EDreamCityPieceReaction::Fly;
+			Made.bKeep = true;
+			Actor->LetGo(EDreamCityPieceReaction::Fly, FVector::ZeroVector);
+			SetPieceOff(City, Above, DreamCity::Interaction::PieceOff::Knocked, true);
 		}
 	}
 }

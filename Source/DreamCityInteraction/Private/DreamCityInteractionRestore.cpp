@@ -263,7 +263,7 @@ void UDreamCityInteractionSubsystem::CapturePieces(const UDreamCityData& City, T
 		State.Off |= !Each.Value.bHeld && Actor->LeanDegrees() > 30.0 ? DreamCity::Interaction::PieceOff::Knocked : 0u;
 		if (State.Owner.IsNone())
 		{
-			State.Restore = Each.Value.bCarried ? EDreamCityPieceRestore::Round : EDreamCityPieceRestore::Unseen;
+			State.Restore = Each.Value.bCarried || Each.Value.bKeep ? EDreamCityPieceRestore::Round : EDreamCityPieceRestore::Unseen;
 		}
 		Saved->Age = 0.0;
 		Saved->Unseen = 0.0;

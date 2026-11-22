@@ -4,7 +4,8 @@
 // it so; put back, it is there again with its points. A carton carried goes with the hand, held by its grip, and is put down
 // where it is set; a crate carried puts whoever sat on it off, and is not thrown; a cone thrown lies where it comes to rest; a
 // piece put away is placed again anywhere; one carried by someone gone is put down where it is; one put down elsewhere stays
-// there as cells come and go; and a new round puts back what is carried, a save keeping it put down.
+// there as cells come and go; a new round puts back what is carried, a save keeping it put down; and a carton taken from
+// under another lets it fall.
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -389,6 +390,34 @@ bool FDreamCityInteractCarryRestoreTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("taken back put down, out of the hand"), State && State->Where == EDreamCityPieceWhere::Moved && !Town.Interaction->IsCarried(*Data, Piece)
 		&& Town.Interaction->NumPromoted() == 0 && Town.Interaction->NumMovedDrawn() == 1);
 	TestEqual(TEXT("whoever carried it told again"), Lost, 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCarryStackTest, "DreamCity.Interact.Carry.ACartonTakenFromUnderAnotherLetsItFall",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractCarryStackTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
+	int32 Low = INDEX_NONE;
+	int32 High = INDEX_NONE;
+	if (!Data || !TestTrue(TEXT("two cartons of the town's, one on the other"), StackOf(*Data, Low, High)))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+	const FTransform Baked = Items.TransformOf(High);
+	USceneComponent* Hand = MakeHand(Town.World.Get(), Items.TransformOf(Low).GetLocation() + FVector(0.0, 0.0, 200.0));
+	// The lower taken up: the one on it let go, falling; come to rest where the lower stood, kept there until a new round.
+	TestTrue(TEXT("the lower carried"), Town.Interaction->Carry(*Data, Items.Pieces[Low], FDreamCitySpotUser::OfPlayer(0), Hand));
+	ADreamCityPieceActor* Falling = Town.Interaction->FindPromoted(*Data, Items.Pieces[High]);
+	TestTrue(TEXT("the one on it let go"), Falling && Falling->IsLoose());
+	Town.Tick(6.0);
+	const FDreamCityPieceState* State = Town.Interaction->PieceStateOf(*Data, Items.Pieces[High]);
+	TestTrue(TEXT("come to rest lower down, drawn there"), State && State->Where == EDreamCityPieceWhere::Moved && State->Transform.GetLocation().Z < Baked.GetLocation().Z - 30.0);
+	TestTrue(TEXT("kept there until a new round"), State && State->Restore == EDreamCityPieceRestore::Round);
+	TestTrue(TEXT("the lower carried still, the only body"), Town.Interaction->IsCarried(*Data, Items.Pieces[Low]) && Town.Interaction->NumPromoted() == 1);
 	return true;
 }
 

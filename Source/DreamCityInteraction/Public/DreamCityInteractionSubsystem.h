@@ -611,13 +611,14 @@ private:
 		double WantedAt = 0.0;
 		bool bKicked = false;
 		EDreamCityPieceReaction Reaction = EDreamCityPieceReaction::Unsaid;
-		/** Carried now: by whom, in what and at which socket of it. Carried once -- thrown since -- kept where it comes to rest
-		 *  until a new round, told moved as it does. */
+		/** Carried now: by whom, in what and at which socket of it. Carried once -- thrown since -- told moved as it comes to
+		 *  rest; carried, or let fall as what it stood on was taken, kept where it comes to rest until a new round. */
 		bool bHeld = false;
 		FDreamCitySpotUser Holder;
 		TWeakObjectPtr<USceneComponent> Hand;
 		FName Socket;
 		bool bCarried = false;
+		bool bKeep = false;
 	};
 	TMap<FPieceKey, FPromoted> Promoted;
 	UPROPERTY(Transient)
@@ -664,6 +665,9 @@ private:
 	/** Where a body would lie put down where it is: upright, turned as it faces, its foot on what is below it -- Ignore, and
 	 *  the body, not hit. */
 	FTransform DownWhere(const class ADreamCityPieceActor& Actor, const AActor* Ignore) const;
+
+	/** What stands on an item -- its foot on the item's top, over it -- that reacts, let go to fall as the item is taken away. */
+	void LetFallWhatStandsOn(const UDreamCityData& City, int32 Item);
 
 	/** Tells a piece carried, put away or placed among the agents' events (Taken, Moved). */
 	void TellCarried(const FGameplayTag& Tag, const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FDreamCitySpotUser& Holder,

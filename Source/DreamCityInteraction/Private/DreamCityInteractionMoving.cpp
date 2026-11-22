@@ -230,8 +230,8 @@ void UDreamCityInteractionSubsystem::Demote(const FPieceKey& Key, const bool bMo
 			break;
 		}
 	}
-	// Thrown: kept where it lies until a new round, as a piece moved is.
-	if (Was.bCarried && State.Owner.IsNone())
+	// Thrown, or let fall as what it stood on was taken: kept where it lies until a new round, as a piece moved is.
+	if ((Was.bCarried || Was.bKeep) && State.Owner.IsNone())
 	{
 		State.Restore = EDreamCityPieceRestore::Round;
 	}
