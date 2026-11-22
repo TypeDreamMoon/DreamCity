@@ -812,6 +812,18 @@ furnished the same, to the bit, whatever else of the city there is or changes, a
 (`DreamCity::Rooms::Furnish`, `DreamCityFurnishing.h`;
 `DreamCity.Interior.Grammar.ARoomGrammarStartsFromItsRoomItsFacesLookingIntoIt`).
 
+The library's room grammars (`@dreamcity/grammars/Interiors.dcg`, over `@dreamcity/kits/Interior`) are a `Cafe` -- its
+counter along its back wall from 1.5 m in from the start of the face, clear of its staff door towards the end, or in a shop
+glazed all round beside its main door; a bar with stools along the main door's wall's glass, tables for four in a band along
+each side, its middle open -- a `Convenience` store -- its register against its main door's wall beside the door, fridges
+along its back, shelves along its sides, rows of shelving square to its front with 1.2 m aisles -- and a `GenericShop` -- its
+register along its back wall, or beside its main door, shelves along its sides, racks and display tables in a band along
+each side. Each lines its walls and tiles its floor and its ceiling, drawn as a surface each, hangs a lamp every 3.6 m or so
+marked `point("light")` 65 cm under the ceiling, hangs its staff door, and keeps its doors and a 1.2 m aisle clear; its floor
+is laid out set in from every wall, and what a wall or a ceiling is too short for is left out. Every room of the island is furnished by one, nothing of it overlapping, past its walls or before its doors, its till
+reached from its main door by someone 90 cm across on a 10 cm grid
+(`DreamCity.Interior.Library.EveryRoomOfTheIslandIsFurnishedClearOfItsDoorsAndOfItself`).
+
 ## Street profiles
 
 A `profile` block dresses roads as a grammar builds on lots: the same rules, operators, fitter and terminals, compiled

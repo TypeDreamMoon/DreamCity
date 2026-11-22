@@ -2,13 +2,18 @@
 
 // A shop's room furnished (Grammar.md, Room grammars; City.md, Rooms): a room grammar starts from the room, reads room.*, its
 // faces looking into it; lining lines its walls round their holes, each hole growing what it names; keep keeps the ground
-// before its doors and its aisle clear; what is wrong with one is said.
+// before its doors and its aisle clear; what is wrong with one is said. And the library's: every room of the island furnished,
+// nothing overlapping, nothing past its walls, the ground before its doors clear, its till reached from its main door, the same
+// to the bit however often and whatever else is furnished, its linings round its holes; how long each room takes and how many
+// pieces it is.
 
 #include "DreamCityDcgCompiler.h"
 #include "DreamCityFurnishing.h"
 #include "DreamCityGrammarCodes.h"
 #include "DreamCityPolygon.h"
+#include "DreamCityProject.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -534,6 +539,347 @@ bool FDreamCityFurnishingSaidTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a room grammar that is a yard's too"), CodesOf(TEXT("grammar G(Kit = \"@test/kits/Furnish\", Room = true, Yard = true)\n{\n    Room -> nil\n}\n")).Contains(WrongArgument));
 	const TArray<FString> Good = CodesOf(Room(TEXT("Room -> keep(Door = 1.2m, Aisle = 1m) A\n    A -> nil")));
 	TestTrue(*FString::Printf(TEXT("a good one says nothing (%s)"), *FString::Join(Good, TEXT(", "))), Good.IsEmpty());
+	return true;
+}
+}
+
+namespace DreamCityFurnishingTests
+{
+	/** What of a room's pieces is its furniture: not its walls' lining, its floor, its ceiling, its lamps or its staff door. */
+	bool IsFurniture(const FName Slot)
+	{
+		static const FName Shell[] = { TEXT("WallPanel"), TEXT("FrontLining"), TEXT("Floor"), TEXT("Ceiling"), TEXT("Pendant"), TEXT("StaffDoor") };
+		for (const FName& Each : Shell)
+		{
+			if (Slot == Each)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** On a 10 cm grid over its floor, whether someone 90 cm across walks from just inside its main door to within Reach of Goal:
+	 *  a cell walked on is in the room 45 cm from its walls and from what stands on its floor. */
+	bool Walks(const TArray<FVector2D>& Polygon, const TArray<TArray<FVector2D>>& Obstacles, const FVector2D& From, const FVector2D& Goal, const double Reach)
+	{
+		constexpr double Step = 10.0;
+		constexpr double Half = 45.0;
+		FBox2D Bounds(ForceInit);
+		for (const FVector2D& Point : Polygon)
+		{
+			Bounds += Point;
+		}
+		const int32 Columns = FMath::CeilToInt32(Bounds.GetSize().X / Step) + 1;
+		const int32 Rows = FMath::CeilToInt32(Bounds.GetSize().Y / Step) + 1;
+		const auto At = [&](const int32 Column, const int32 Row) { return Bounds.Min + FVector2D(Column * Step, Row * Step); };
+		TArray<uint8> Free;
+		Free.Init(0, Columns * Rows);
+		for (int32 Row = 0; Row < Rows; ++Row)
+		{
+			for (int32 Column = 0; Column < Columns; ++Column)
+			{
+				const FVector2D Point = At(Column, Row);
+				bool bFree = DreamCity::Polygon::Contains(Polygon, Point) && DistanceToOutline(Polygon, Point) >= Half;
+				for (int32 Index = 0; bFree && Index < Obstacles.Num(); ++Index)
+				{
+					bFree = !Near(Obstacles[Index], Point, Half);
+				}
+				Free[Row * Columns + Column] = bFree ? 1 : 0;
+			}
+		}
+		// Start where it is free nearest From.
+		int32 Start = INDEX_NONE;
+		double Best = 60.0;
+		for (int32 Cell = 0; Cell < Free.Num(); ++Cell)
+		{
+			const double Distance = FVector2D::Distance(At(Cell % Columns, Cell / Columns), From);
+			if (Free[Cell] && Distance < Best)
+			{
+				Best = Distance;
+				Start = Cell;
+			}
+		}
+		if (Start == INDEX_NONE)
+		{
+			return false;
+		}
+		TArray<int32> Queue = { Start };
+		Free[Start] = 2;
+		for (int32 Head = 0; Head < Queue.Num(); ++Head)
+		{
+			const int32 Column = Queue[Head] % Columns;
+			const int32 Row = Queue[Head] / Columns;
+			if (FVector2D::Distance(At(Column, Row), Goal) <= Reach)
+			{
+				return true;
+			}
+			for (const FIntPoint Next : { FIntPoint(1, 0), FIntPoint(-1, 0), FIntPoint(0, 1), FIntPoint(0, -1) })
+			{
+				const int32 C = Column + Next.X;
+				const int32 R = Row + Next.Y;
+				if (C >= 0 && R >= 0 && C < Columns && R < Rows && Free[R * Columns + C] == 1)
+				{
+					Free[R * Columns + C] = 2;
+					Queue.Add(R * Columns + C);
+				}
+			}
+		}
+		return false;
+	}
+}
+
+namespace DreamCityFurnishingTests
+{
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFurnishingLibraryTest, "DreamCity.Interior.Library.EveryRoomOfTheIslandIsFurnishedClearOfItsDoorsAndOfItself",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityFurnishingLibraryTest::RunTest(const FString& Parameters)
+{
+	FString File;
+	FDreamCityPackages::Default().Resolve(TEXT("@dreamcity/cities/Island"), TEXT(".dct"), File);
+	FDreamCityProjectSources Sources;
+	Sources.Meshes = &DreamCity::Project::AssetMeshes();
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(File, Sources);
+	if (!TestFalse(TEXT("the island compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	if (!TestTrue(TEXT("its shops have rooms"), Built.Rooms.Num() > 20))
+	{
+		return false;
+	}
+	TMap<FDreamCityId, const FDreamCityLot*> Lots;
+	for (const FDreamCityLot& Lot : Built.Layout.Lots)
+	{
+		Lots.Add(Lot.Id, &Lot);
+	}
+
+	TMap<FName, int32> ByGrammar;
+	int32 Furnished = 0;
+	int32 WithoutTill = 0;
+	int32 Pieces = 0;
+	int32 MostPieces = 0;
+	int32 FewestPieces = MAX_int32;
+	int32 KeptOff = 0;
+	double Seconds = 0.0;
+	double Longest = 0.0;
+	TArray<FString> Faults;
+	TArray<FDreamCityGrammarOutput> Outputs;
+	for (const FDreamCityRoom& Room : Built.Rooms)
+	{
+		const FString Name = Room.Id.ToString();
+		const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Room.Grammar);
+		const FDreamCityLot* const* Shop = Lots.Find(Room.Shop.Lot);
+		if (!Grammar || !Grammar->bRoom || !Shop)
+		{
+			Faults.Add(FString::Printf(TEXT("%s (%s) has no room grammar or no lot"), *Name, *Room.Category.ToString()));
+			Outputs.AddDefaulted();
+			continue;
+		}
+		ByGrammar.FindOrAdd(Room.Grammar)++;
+		const FDreamCityKit* Kit = City.Kits.Find(Grammar->Kit);
+		if (!Kit)
+		{
+			Faults.Add(FString::Printf(TEXT("%s: no kit %s"), *Name, *Grammar->Kit));
+			Outputs.AddDefaulted();
+			continue;
+		}
+		const double Started = FPlatformTime::Seconds();
+		FDreamCityGrammarOutput Out = DreamCity::Rooms::Furnish(Room, **Shop, *Grammar, *Kit);
+		const double Took = FPlatformTime::Seconds() - Started;
+		Seconds += Took;
+		Longest = FMath::Max(Longest, Took);
+		++Furnished;
+		Pieces += Out.Instances.Num();
+		MostPieces = FMath::Max(MostPieces, Out.Instances.Num());
+		FewestPieces = FMath::Min(FewestPieces, Out.Instances.Num());
+		KeptOff += Out.KeptOff;
+		for (const FDreamCityDiagnostic& Diagnostic : Out.Diagnostics)
+		{
+			if (Diagnostic.Severity != EDreamCityDiagnosticSeverity::Info)
+			{
+				Faults.Add(FString::Printf(TEXT("%s (%s): %s"), *Name, *Room.Grammar.ToString(), *Diagnostic.ToString()));
+			}
+		}
+
+		const FDreamCityRoomFloor Floor = DreamCity::Rooms::FloorOf(Room, **Shop);
+		const TArray<TArray<FVector2D>> Zones = KeptOf(Floor, DreamCity::GrammarIR::KeepDoor, 0.0);
+		TArray<TArray<FVector2D>> Obstacles;
+		TArray<FVector2D> Tills;
+		TArray<FVector2D> Room2D = Room.Polygon;
+		for (int32 Index = 0; Index < Out.Instances.Num(); ++Index)
+		{
+			const FDreamCityGrammarInstance& Instance = Out.Instances[Index];
+			const int32 SlotIndex = Kit->FindSlot(Instance.Slot);
+			if (SlotIndex == INDEX_NONE || !IsFurniture(Instance.Slot))
+			{
+				continue;
+			}
+			const FDreamCityKitSlot& Slot = Kit->Slots[SlotIndex];
+			const FPrint Print = PrintOf(Instance.Transform, Slot.Size, Slot.Pivot);
+			const TArray<FVector2D> Hull = HullOf(Print);
+			// Within its walls.
+			for (const FVector2D& Point : Hull)
+			{
+				if (!DreamCity::Polygon::Contains(Room2D, Point) && DistanceToOutline(Room2D, Point) > 1.0)
+				{
+					Faults.Add(FString::Printf(TEXT("%s: %s reaches past its walls at %s"), *Name, *Instance.Slot.ToString(), *Point.ToString()));
+					break;
+				}
+			}
+			// Off the ground before its doors.
+			for (int32 Zone = 0; Zone < Zones.Num(); ++Zone)
+			{
+				if (Print.Low < Room.Base + DreamCity::GrammarIR::KeepHeight && Print.High > Room.Base + DreamCity::GrammarIR::KeepFloor && Overlap(Hull, Zones[Zone]) > 1.0)
+				{
+					Faults.Add(FString::Printf(TEXT("%s: %s before a door"), *Name, *Instance.Slot.ToString()));
+				}
+			}
+			// Clear of every other piece of it.
+			for (int32 Other = Index + 1; Other < Out.Instances.Num(); ++Other)
+			{
+				const FDreamCityGrammarInstance& With = Out.Instances[Other];
+				const int32 WithIndex = Kit->FindSlot(With.Slot);
+				if (WithIndex == INDEX_NONE || !IsFurniture(With.Slot))
+				{
+					continue;
+				}
+				const FDreamCityKitSlot& WithSlot = Kit->Slots[WithIndex];
+				const FPrint WithPrint = PrintOf(With.Transform, WithSlot.Size, WithSlot.Pivot);
+				if (FMath::Min(Print.High, WithPrint.High) - FMath::Max(Print.Low, WithPrint.Low) > 1.0 && Overlap(Hull, HullOf(WithPrint)) > 1.0)
+				{
+					Faults.Add(FString::Printf(TEXT("%s: %s and %s overlap"), *Name, *Instance.Slot.ToString(), *With.Slot.ToString()));
+				}
+			}
+			if (Print.Low < Room.Base + DreamCity::GrammarIR::KeepHeight && Print.High > Room.Base + DreamCity::GrammarIR::KeepFloor)
+			{
+				Obstacles.Add(Hull);
+			}
+			// Where its till is used from.
+			if (Instance.Slot == TEXT("Counter") || Instance.Slot == TEXT("Register"))
+			{
+				for (const FDreamCityKitPoint& Point : Slot.Interaction.Points)
+				{
+					if (Point.Kind == TEXT("Use"))
+					{
+						Tills.Add(FVector2D(Instance.Transform.TransformPosition(Point.At - Slot.Pivot)));
+					}
+				}
+			}
+		}
+		// Its till reached from its main door, on foot 90 cm across.
+		if (Tills.IsEmpty())
+		{
+			++WithoutTill;
+			FString Walls;
+			for (int32 Wall = 0; Wall < Room.Polygon.Num(); ++Wall)
+			{
+				const TCHAR* Kind = Room.Walls.IsValidIndex(Wall) ? (Room.Walls[Wall] == EDreamCityRoomWall::Front ? TEXT("F") : Room.Walls[Wall] == EDreamCityRoomWall::Back ? TEXT("B") : TEXT("S")) : TEXT("?");
+				Walls += FString::Printf(TEXT(" %s%.0f"), Kind, FVector2D::Distance(Room.Polygon[Wall], Room.Polygon[(Wall + 1) % Room.Polygon.Num()]));
+			}
+			int32 OnMain = 0;
+			for (const FDreamCityGrammarHole& Hole : Floor.Space.Holes)
+			{
+				OnMain += Hole.Edge == 0 && Hole.Kind != EDreamCityGrammarHoleKind::Window ? 1 : 0;
+			}
+			AddInfo(FString::Printf(TEXT("%s (%s, %.0f cm of front, %.0f cm deep, %d kept off; walls%s; its main door's wall %.0f cm, the door %.0f cm wide at %.0f, %d doors in it): no till"),
+				*Name, *Room.Grammar.ToString(), Floor.Values.FindRef(DreamCity::RoomValues::Width), Floor.Values.FindRef(DreamCity::RoomValues::Depth), Out.KeptOff, *Walls,
+				FVector2D::Distance(Floor.Lot.Polygon[0], Floor.Lot.Polygon[1]), Floor.Values.FindRef(DreamCity::RoomValues::DoorWidth), Floor.Values.FindRef(DreamCity::RoomValues::DoorX), OnMain));
+		}
+		else
+		{
+			bool bReached = false;
+			for (const FVector2D& Till : Tills)
+			{
+				bReached |= Walks(Room2D, Obstacles, Floor.Space.Door + Floor.Space.Inward * 60.0, Till, 60.0);
+			}
+			if (!bReached)
+			{
+				Faults.Add(FString::Printf(TEXT("%s (%s): its till is not reached from its main door"), *Name, *Room.Grammar.ToString()));
+			}
+		}
+
+		// Its linings round its holes: no piece of one over a hole of its wall.
+		for (const FDreamCityGrammarInstance& Instance : Out.Instances)
+		{
+			if (Instance.Slot != TEXT("WallPanel") && Instance.Slot != TEXT("FrontLining"))
+			{
+				continue;
+			}
+			const FDreamCityKitSlot& Slot = Kit->Slots[Kit->FindSlot(Instance.Slot)];
+			const FPrint Print = PrintOf(Instance.Transform, Slot.Size, Slot.Pivot);
+			for (const FDreamCityRoomHole& Hole : Room.Holes)
+			{
+				const FVector2D Start = Room.Polygon[Hole.Wall];
+				const FVector2D Way = (Room.Polygon[(Hole.Wall + 1) % Room.Polygon.Num()] - Start).GetSafeNormal();
+				const FVector2D In(-Way.Y, Way.X);
+				FBox2D Face(ForceInit);
+				FVector2D Depth(TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest());
+				for (const FVector& Corner : Print.Corners)
+				{
+					Face += FVector2D(FVector2D(Corner) - Start | Way, Corner.Z - Room.Base);
+					const double Inward = FVector2D(Corner) - Start | In;
+					Depth = FVector2D(FMath::Min(Depth.X, Inward), FMath::Max(Depth.Y, Inward));
+				}
+				const bool bOnWall = Depth.X > -DreamCity::Rooms::FrontInset - 0.5 && Depth.Y < 0.5;
+				const double Across = FMath::Min(Face.Max.X, Hole.Along.Y) - FMath::Max(Face.Min.X, Hole.Along.X);
+				const double Up = FMath::Min(Face.Max.Y, Hole.Rise.Y) - FMath::Max(Face.Min.Y, Hole.Rise.X);
+				if (bOnWall && Across > 0.5 && Up > 0.5)
+				{
+					Faults.Add(FString::Printf(TEXT("%s: a lining over a hole of wall %d"), *Name, Hole.Wall));
+				}
+			}
+		}
+		Outputs.Add(MoveTemp(Out));
+	}
+
+	// The same to the bit furnished again after all the others, and with every other shop's lot changed.
+	for (int32 Index = 0; Index < Built.Rooms.Num(); Index += FMath::Max(1, Built.Rooms.Num() / 7))
+	{
+		const FDreamCityRoom& Room = Built.Rooms[Index];
+		const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Room.Grammar);
+		const FDreamCityLot* const* Shop = Lots.Find(Room.Shop.Lot);
+		const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
+		if (!Grammar || !Shop || !Kit)
+		{
+			continue;
+		}
+		for (const FDreamCityRoom& Other : Built.Rooms)
+		{
+			const FDreamCityLot* const* OtherShop = Lots.Find(Other.Shop.Lot);
+			if (&Other != &Room && OtherShop && City.Grammars.Contains(Other.Grammar))
+			{
+				FDreamCityLot Changed = **OtherShop;
+				Changed.Values.FindOrAdd(TEXT("height")) += 100.0;
+				Changed.Seed ^= 0x9E3779B97F4A7C15ull;
+				DreamCity::Rooms::Furnish(Other, Changed, City.Grammars[Other.Grammar], *Kit);
+			}
+		}
+		FString Difference;
+		TestTrue(FString::Printf(TEXT("%s furnished again the same, whatever else is"), *Room.Id.ToString()),
+			DreamCityTests::Grammar::AreBitIdentical(Outputs[Index], DreamCity::Rooms::Furnish(Room, **Shop, *Grammar, *Kit), Difference));
+		if (!Difference.IsEmpty())
+		{
+			AddInfo(Difference);
+		}
+	}
+
+	for (const FString& Fault : Faults)
+	{
+		AddError(Fault);
+	}
+	TestTrue(TEXT("every room furnished"), Furnished == Built.Rooms.Num());
+	FString Grammars;
+	for (const TPair<FName, int32>& Each : ByGrammar)
+	{
+		Grammars += FString::Printf(TEXT(" %s %d"), *Each.Key.ToString(), Each.Value);
+	}
+	TestTrue(TEXT("by each of the library's room grammars"), ByGrammar.Contains(TEXT("Cafe")) && ByGrammar.Contains(TEXT("Convenience")) && ByGrammar.Contains(TEXT("GenericShop")));
+	AddInfo(FString::Printf(TEXT("ROOMFURNISH Island: %d rooms (%s), %d pieces, %d to %d a room, %.0f on average; %.3f ms a room on average, %.3f ms at most; %d pieces kept off; %d without a till"),
+		Furnished, *Grammars.TrimStart(), Pieces, FewestPieces, MostPieces, Furnished ? double(Pieces) / Furnished : 0.0, Furnished ? Seconds * 1000.0 / Furnished : 0.0,
+		Longest * 1000.0, KeptOff, WithoutTill));
 	return true;
 }
 }

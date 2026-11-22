@@ -2276,6 +2276,16 @@ namespace DreamCity::Project
 					{
 						Guessed.Add(Lot.Id);
 					}
+					// Furnished by the city's room grammar of what its shop sells, else its GenericShop.
+					for (const FName Name : { Category, DreamCity::Rooms::GenericShop })
+					{
+						const FDreamCityGrammarIR* Furnishing = Name.IsNone() ? nullptr : City.Grammars.Find(Name);
+						if (Furnishing && Furnishing->bRoom)
+						{
+							Room.Grammar = Name;
+							break;
+						}
+					}
 					Out.Rooms.Add(MoveTemp(Room));
 				}
 			}

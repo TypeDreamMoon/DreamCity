@@ -136,6 +136,9 @@ namespace DreamCity::Rooms
 	/** H(Room, Lot, which of its shops). */
 	DREAMCITYELEMENTS_API FDreamCityId RoomId(const FDreamCityId& Lot, int32 Index);
 
+	/** The room grammar a room of a shop selling Category is furnished with when its city says none: the one Category names,
+	 *  else GenericShop. */
+	inline const FName GenericShop(TEXT("GenericShop"));
 
 	/** How deep a shop's front room is by what it sells, the least and the most, cm: a cafe, bakery, noodle shop or bar 8 to
 	 *  12 m; a convenience store, grocer or pharmacy 10 to 15 m; a bookshop or florist 6 to 10 m; anything else 8 to 12 m. */

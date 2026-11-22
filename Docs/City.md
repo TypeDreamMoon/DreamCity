@@ -1426,11 +1426,17 @@ piece -- and each of its doors, 2.4 m high and as wide as its way, its main door
 behind its walls' lines, it meets a front's facade, and its holes the facade's glass and doors
 (`DreamCity.Interior.Rooms.ARoomLeavesItsShopsGlassAndDoorsOpen`).
 
+The bake furnishes each room with a room grammar of the city's (`Grammar.md`, Room grammars): the one named as what its shop
+sells -- `Cafe`, `Convenience` -- else its `GenericShop`, none where it has neither (`FDreamCityRoom::Grammar`); the
+library's are `@dreamcity/grammars/Interiors.dcg`, which the island imports. What a room is furnished with is grown when
+someone comes near, not baked: `DreamCity::Rooms::Grow` furnishes it from what the asset keeps, any thread, the same to the
+bit as often as it is grown, from the room and its shop's lot alone (`DreamCityFurnishing.h`).
+
 A room is H(Room, its lot, which of its shops), so the same while its lot is, whatever else of the city changes, and is cut
 from its lot's building and ways out alone (`DreamCity.Interior.Rooms.ARoomIsItsLotsAndTheBakeKeepsIt`). The asset keeps
 its outline inside its walls, its floor's height and its own, its doors as indices into the city's ways out, its staff
-door, what its shop sells, its walls and their holes (`UDreamCityData::Rooms`, `FDreamCityRoom`), data versions 56 and 57;
-not its furniture, which grows
+door, what its shop sells, its walls and their holes and its room grammar (`UDreamCityData::Rooms`, `FDreamCityRoom`), data
+versions 56 and 57; not its furniture, which grows
 near the player (`DreamCity.Interior.Rooms.AShopsRoomIsCutAsDeepAsWhatItSells`,
 `DreamCity.Interior.Rooms.AMarkedRoomIsItsFloorInsideItsWalls`). Shops whose grammars mark no room are said once, counting
 them, for a project to mark its grammars (`DCT4009`, an info; `DreamCity.Interior.Rooms.AShopWhoseGrammarMarksNoRoomIsGuessedAndSaid`).
