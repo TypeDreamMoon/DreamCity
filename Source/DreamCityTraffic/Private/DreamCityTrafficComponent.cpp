@@ -25,6 +25,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "Misc/ScopeExit.h"
 #include "VisualLogger/VisualLogger.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -644,6 +645,24 @@ bool UDreamCityTrafficComponent::DescribeAgent(const AActor& Actor, TArray<FStri
 	}
 	OutLines.Add(FString::Printf(TEXT("{white}Vehicle {yellow}%u{white}, kind %d, %.0f km/h, %s"), Vehicle->Number, Vehicle->Kind, Vehicle->Speed * 0.036,
 		*UEnum::GetDisplayValueAsText(Found->Mode).ToString()));
+	// Its lamps the traffic has on, and why its signal is: moving over, or about to, or the way it turns ahead.
+	{
+		namespace Bit = DreamCity::Traffic::VehicleFlags;
+		TArray<FString> Lit;
+		if ((Vehicle->Lamps & Bit::Brake) != 0u)
+		{
+			Lit.Add(TEXT("brake lights"));
+		}
+		const bool bLeft = (Vehicle->Lamps & Bit::TurnLeft) != 0u;
+		const bool bRight = (Vehicle->Lamps & Bit::TurnRight) != 0u;
+		if (bLeft || bRight)
+		{
+			const TCHAR* Way = bLeft && bRight ? TEXT("hazard lights") : bLeft ? TEXT("left signal") : TEXT("right signal");
+			const TCHAR* Why = Vehicle->Signal == 0 ? TEXT(", turning ahead") : Vehicle->ChangeLeft > 0.0 ? TEXT(", moving over") : TEXT(", about to move over");
+			Lit.Add(FString::Printf(TEXT("%s%s"), Way, Why));
+		}
+		OutLines.Add(FString::Printf(TEXT("{white}Lamps: {yellow}%s"), Lit.IsEmpty() ? TEXT("none but its position lights") : *FString::Join(Lit, TEXT(", "))));
+	}
 	const FTrip* Trip = TripsByNumber.Find(Vehicle->Number);
 	if (Trip && Places && Places->GetPlaces().IsValidIndex(Trip->Place))
 	{
@@ -1988,6 +2007,11 @@ void UDreamCityTrafficComponent::Draw(const double Alpha)
 	DREAMCITY_SCOPE(STAT_DreamCityTrafficDraw);
 	using namespace DreamCityTrafficComponentPrivate;
 	const TDreamCityAgentPool<FDreamCityVehicle>& Traffic = Sim->GetVehicles();
+	const int32 LampWritesBefore = LampWrites;
+	ON_SCOPE_EXIT
+	{
+		INC_DWORD_STAT_BY(STAT_DreamCityLampWrites, LampWrites - LampWritesBefore);
+	};
 	if (Drawn.Num() < Traffic.Slots())
 	{
 		Drawn.SetNum(Traffic.Slots());

@@ -33,6 +33,7 @@ DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Points held"), STAT_DreamCitySpotsHeld, 
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Pieces changed"), STAT_DreamCityPiecesChanged, STATGROUP_DreamCity, DREAMCITYAGENTS_API);
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Pieces with a body"), STAT_DreamCityPiecesPromoted, STATGROUP_DreamCity, DREAMCITYAGENTS_API);
 DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Doors moving"), STAT_DreamCityDoorsMoving, STATGROUP_DreamCity, DREAMCITYAGENTS_API);
+DECLARE_DWORD_COUNTER_STAT_EXTERN(TEXT("Vehicles' lamps written"), STAT_DreamCityLampWrites, STATGROUP_DreamCity, DREAMCITYAGENTS_API);
 
 /** The Visual Logger's category for the city's agents: the ways those near the players go, as they go. */
 DREAMCITYAGENTS_API DECLARE_LOG_CATEGORY_EXTERN(LogDreamCityAgents, Log, All);
