@@ -77,8 +77,8 @@ namespace DreamCityPassengersTests
 	}
 }
 
-using namespace DreamCityPassengersTests;
-
+namespace DreamCityPassengersTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStationAccessTest, "DreamCity.Agents.Places.EveryStationHasAWayUpFromTheStreetOnEachSide",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -184,6 +184,7 @@ bool FDreamCityPassengersTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("and get off at their stations and come down: %d"), Down), Down > 0);
 	TestFalse(TEXT("a station of no line with trains takes nobody"), Trains->Board(Crowd, 0, NAME_None, 0, 0));
 	return true;
+}
 }
 
 #endif

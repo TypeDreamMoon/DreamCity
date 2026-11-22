@@ -89,8 +89,8 @@ namespace DreamCityBusLaneTests
 	}
 }
 
-using namespace DreamCityBusLaneTests;
-
+namespace DreamCityBusLaneTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBusLanesTest, "DreamCity.Traffic.BusLanes.TheLaneByTheKerbIsForBuses",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -294,6 +294,7 @@ bool FDreamCityBusLanesCarsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("cars moved over (%d)"), Changes), Changes > 0);
 	TestEqual(TEXT("never a car on a bus lane"), OnBusLanes, 0);
 	return true;
+}
 }
 
 #endif

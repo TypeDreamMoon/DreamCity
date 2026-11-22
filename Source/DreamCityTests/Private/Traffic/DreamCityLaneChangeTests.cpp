@@ -53,8 +53,8 @@ namespace DreamCityLaneChangeTests
 	}
 }
 
-using namespace DreamCityLaneChangeTests;
-
+namespace DreamCityLaneChangeTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLaneChangePassTest, "DreamCity.Traffic.Lanes.AVehicleHeldUpInItsLaneMovesOverAndPasses",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -166,6 +166,7 @@ bool FDreamCityLaneChangeBusyTest::RunTest(const FString& Parameters)
 	int32 Ignored = 0;
 	TestEqual(TEXT("the same seed makes the same changes"), Run(5, Ignored, Ignored, Ignored, Ignored, Ignored), First);
 	return true;
+}
 }
 
 #endif

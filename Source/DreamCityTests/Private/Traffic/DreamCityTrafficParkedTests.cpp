@@ -76,8 +76,8 @@ namespace DreamCityTrafficParkedTests
 	}
 }
 
-using namespace DreamCityTrafficParkedTests;
-
+namespace DreamCityTrafficParkedTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficParkedTest, "DreamCity.Traffic.Parked.CarsStandInTheirSpotsAndNearThePlayersAreActors",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -184,6 +184,7 @@ bool FDreamCityTrafficParkedTouchTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a body, the player's"), Mine->GetMode() == EDreamCityVehicleMode::Physics && Traffic->FindVehicleNear(Mine->GetActorLocation(), 100.0) != Mine);
 	TestFalse(TEXT("its spot empty"), Traffic->IsParked(Kept));
 	return true;
+}
 }
 
 #endif
