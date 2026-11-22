@@ -62,7 +62,8 @@ grammar Yards(Kit = "@dreamcity/kits/Yard", Yard = true)
     Grove      -> nil
     Spot(Size = 6m, Scalable) -> SpotTree SpotBench
     SpotTree   -> mesh(Kit.Tree, Fit = Center)
-    SpotBench  -> mesh(Kit.Bench, Fit = None, Place = 0)
+    // Beside its tree, in its shade.
+    SpotBench  -> mesh(Kit.Bench, Fit = None, Place = 0, Tags = "shade")
     Play(Size = 6m) when scope.inradius > 2.1m -> mesh(Kit.Play, Fit = Center)
     Play       -> nil
 

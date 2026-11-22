@@ -19,8 +19,12 @@ kit "@dreamcity/kits/Life"
               react { Knock = Fly; Kick = Tip; Mass = 12kg; Speed = 1.5m/s; } }
     LightColumn { Mesh = "/DreamCity/Kits/Street/SM_LightColumn"; Size = (30cm, 30cm, 340cm); Pivot = (15cm, 15cm, 0); Up = Y; Tags = "lamp"; }
 
-    // Set out by day, packed away by night.
-    CafeSet        { Size = (160cm, 240cm, 110cm); Pivot = (80cm, 120cm, 0); Material = "/DreamCity/Kits/Materials/MI_Wood"; Tags = "cafe"; }
+    // Set out by day, packed away by night: four chairs about the table, two at each end facing it, sat on from beside them.
+    CafeSet        { Size = (160cm, 240cm, 110cm); Pivot = (80cm, 120cm, 0); Material = "/DreamCity/Kits/Materials/MI_Wood"; Tags = "cafe";
+                     point Seat { At = (45cm, 35cm, 45cm);   Facing = Y;  Enter = (-X, -Y); Tags = "cafe"; }
+                     point Seat { At = (115cm, 35cm, 45cm);  Facing = Y;  Enter = (X, -Y);  Tags = "cafe"; }
+                     point Seat { At = (45cm, 205cm, 45cm);  Facing = -Y; Enter = (-X, Y);  Tags = "cafe"; }
+                     point Seat { At = (115cm, 205cm, 45cm); Facing = -Y; Enter = (X, Y);   Tags = "cafe"; } }
     CafeSetStacked { Size = (70cm, 140cm, 150cm);  Pivot = (35cm, 70cm, 0);  Material = "/DreamCity/Kits/Materials/MI_Wood"; Tags = "cafe"; }
     Parasol        { Size = (240cm, 240cm, 240cm); Pivot = (120cm, 120cm, 0); Material = "/DreamCity/Kits/Materials/MI_Noren"; Tags = "parasol"; }
     CartStall      { Size = (110cm, 220cm, 210cm); Pivot = (55cm, 110cm, 0); Material = "/DreamCity/Kits/Materials/MI_PaintGreen"; Tags = "cart"; }

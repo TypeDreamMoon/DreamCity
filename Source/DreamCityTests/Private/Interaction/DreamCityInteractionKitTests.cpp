@@ -4,6 +4,7 @@
 // written in the units they are written in; what is wrong with them said where it is; and a kit's other cells edited round
 // them without a character of them changed; and the library's cartons and cones carried.
 
+#include "DreamCityDcgCompiler.h"
 #include "DreamCityDckCompiler.h"
 #include "DreamCityDckPatch.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
@@ -286,6 +287,80 @@ bool FDreamCityInteractKitLifeCarryTest::RunTest(const FString& Parameters)
 		&& Cone->Interaction.Carry.Grip == FVector(20.0, 20.0, 65.0));
 	TestTrue(TEXT("a cone knocked over, sent flying"), Cone->Interaction.React.bSaid && Cone->Interaction.React.Kick == EDreamCityPieceReaction::Tip
 		&& Cone->Interaction.React.Knock == EDreamCityPieceReaction::Fly);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKitLifeSeatsTest, "DreamCity.Interact.Kit.TheLibrarysCafeTablesAreSatAtAndItsSeatsTaggedWhereTheyStand",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractKitLifeSeatsTest::RunTest(const FString& Parameters)
+{
+	// A cafe's table set out by day is sat at, four chairs about it, each a cafe's; packed away by night it is not. Where the
+	// library's grammars place a seat, they say what it is: a cafe's under its parasol in the shade, a square's bench looking
+	// out over it, a yard's beside its tree in the shade.
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+	const auto Read = [this, &Plugin](const TCHAR* const Folder, const TCHAR* const File, FString& Out)
+	{
+		return TestTrue(FString::Printf(TEXT("the library's %s"), File), Plugin.IsValid() && FFileHelper::LoadFileToString(Out, *FPaths::Combine(Plugin->GetBaseDir(), TEXT("Library"), Folder, File)));
+	};
+	FString Text;
+	if (!Read(TEXT("kits"), TEXT("Life.dck"), Text))
+	{
+		return false;
+	}
+	const FDreamCityDckResult Result = DreamCity::Dck::Compile(Text);
+	const FDreamCityKit* Kit = Result.Kits.IsEmpty() ? nullptr : &Result.Kits[0];
+	const FDreamCityKitSlot* Set = Kit ? Kit->Slots.FindByPredicate([](const FDreamCityKitSlot& Slot) { return Slot.Name == TEXT("CafeSet"); }) : nullptr;
+	const FDreamCityKitSlot* Stacked = Kit ? Kit->Slots.FindByPredicate([](const FDreamCityKitSlot& Slot) { return Slot.Name == TEXT("CafeSetStacked"); }) : nullptr;
+	if (!TestTrue(TEXT("its cafe's table, set out and packed away"), Set && Stacked))
+	{
+		return false;
+	}
+	const TArray<FDreamCityKitPoint>& Seats = Set->Interaction.Points;
+	TestEqual(TEXT("four chairs"), Seats.Num(), 4);
+	int32 Facing = 0;
+	for (const FDreamCityKitPoint& Seat : Seats)
+	{
+		TestTrue(TEXT("a cafe's seat, as high as a chair"), Seat.Kind == DreamCity::Interaction::Seat && Seat.Tags.Contains(TEXT("cafe")) && FMath::IsNearlyEqual(Seat.At.Z, 45.0));
+		// Facing the table in the middle of the set.
+		Facing += FVector::DotProduct(Seat.Facing, FVector(0.5 * Set->Size.X, 0.5 * Set->Size.Y, Seat.At.Z) - Seat.At) > 0.0 ? 1 : 0;
+	}
+	TestEqual(TEXT("each facing the table"), Facing, Seats.Num());
+	TestTrue(TEXT("packed away, sat at by nobody"), Stacked->Interaction.Points.IsEmpty());
+
+	// What each grammar says of the seats it places, by the slots it places.
+	const auto TagsOf = [this, &Read](const TCHAR* const File, const FName Slot, TArray<TArray<FName>>& Out)
+	{
+		FString Source;
+		if (!Read(TEXT("grammars"), File, Source))
+		{
+			return;
+		}
+		for (const FDreamCityGrammarIR& Grammar : DreamCity::Dcg::Compile(Source, File).Grammars)
+		{
+			for (const FDreamCityGrammarRule& Rule : Grammar.Rules)
+			{
+				if (Rule.Terminal.Kind == EDreamCityTerminalKind::Mesh && Rule.Terminal.Slot == Slot)
+				{
+					Out.Add(Rule.Terminal.Tags);
+				}
+			}
+		}
+	};
+	const FName Shade(TEXT("shade"));
+	const FName View(TEXT("view"));
+	TArray<TArray<FName>> Cafes;
+	TagsOf(TEXT("Life.dcg"), TEXT("CafeSet"), Cafes);
+	TestTrue(TEXT("a cafe's table under its parasol, in the shade"), !Cafes.IsEmpty() && !Cafes.ContainsByPredicate([&Shade](const TArray<FName>& Tags) { return !Tags.Contains(Shade); }));
+	for (const TCHAR* const Squares : { TEXT("Life.dcg"), TEXT("Wards.dcg") })
+	{
+		TArray<TArray<FName>> Benches;
+		TagsOf(Squares, TEXT("Bench"), Benches);
+		TestTrue(FString::Printf(TEXT("a square's bench of %s looking out over it"), Squares), Benches.ContainsByPredicate([&View](const TArray<FName>& Tags) { return Tags.Contains(View); }));
+	}
+	TArray<TArray<FName>> Yards;
+	TagsOf(TEXT("Yards.dcg"), TEXT("Bench"), Yards);
+	TestTrue(TEXT("a yard's bench beside its tree, in the shade"), Yards.ContainsByPredicate([&Shade](const TArray<FName>& Tags) { return Tags.Contains(Shade); }));
 	return true;
 }
 }

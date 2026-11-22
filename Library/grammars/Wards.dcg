@@ -198,7 +198,8 @@ grammar WornSquare(Kit = "@dreamcity/kits/Street")
     Planted -> offset(-4m) scatter(Spacing = 9m, Margin = 1m) Planting
     Planting -> { Tree: 2, Seat: 1 }
     Tree -> mesh(Kit.Tree, Fit = Center, Grime = 0)
-    Seat -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center)
+    // A bench of the square looks out over it.
+    Seat -> rotate(Z, floor(0 .. 4) * 90deg) mesh(Kit.Bench, Fit = Center, Tags = "view")
 
     Ground -> Dropped Spilt
     Dropped -> scatter(Spacing = 40cm, Density = 0.45 * (1 - field.Upkeep) + 0.3 * season.Autumn, Margin = 50cm) Litter
