@@ -1734,6 +1734,10 @@ namespace DreamCity::Dcg
 					{
 						Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("a sign says how big its face is: %s"), SizeUsage));
 					}
+					else if (Terminal.Tags.Contains(DreamCity::Grammar::NumberTag))
+					{
+						Error(Codes::MissingArgument, Call.Pos, FString::Printf(TEXT("a number plate says how big it is: %s"), SizeUsage));
+					}
 					else if (Terminal.Tags.Contains(DreamCity::Grammar::AdTag))
 					{
 						Error(Codes::MissingArgument, Call.Pos, TEXT("an ad says how big its face is: Size is how wide and how high its picture is, its middle at the point, as in Size = (1.2m, 1.8m)"));
@@ -2958,7 +2962,7 @@ namespace DreamCity::Dcg
 					}
 					if (Each.Kind != EStatement::Property)
 					{
-						Unknown(Each, TEXT("Numbers"), TEXT("Format, Sub, Odd and Step"));
+						Unknown(Each, TEXT("Numbers"), TEXT("Format, Sub, Plate, Odd and Step"));
 					}
 					else if (Each.Name == TEXT("Format"))
 					{
@@ -2976,6 +2980,15 @@ namespace DreamCity::Dcg
 						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
 						{
 							Out.SubFormat = Format;
+						}
+					}
+					else if (Each.Name == TEXT("Plate"))
+					{
+						static const TCHAR* const Known[] = { TEXT("n") };
+						const FString Format = Text(Each, TEXT("what the plate by a door says"));
+						if (!Format.IsEmpty() && Placeholders(Format, Each.ValuePos, Known))
+						{
+							Out.PlateFormat = Format;
 						}
 					}
 					else if (Each.Name == TEXT("Odd"))
@@ -3008,7 +3021,7 @@ namespace DreamCity::Dcg
 					}
 					else
 					{
-						Unknown(Each, TEXT("Numbers"), TEXT("Format, Sub, Odd and Step"));
+						Unknown(Each, TEXT("Numbers"), TEXT("Format, Sub, Plate, Odd and Step"));
 					}
 				}
 			}

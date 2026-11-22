@@ -398,8 +398,9 @@ each class: `{stem}` a stem, `{parent}` the name of the street it branches off a
 where a sequence number goes once the stems run out. A street of a class it gives no format for, or one `Skip` lists, has no
 name. `Numbers` says how the doors along a street are numbered (City.md, Addresses): `Format`, a door's address, of
 `{street}` and `{n}`; `Sub`, a second door's of one number, of `{n}` and `{sub}`; `Odd`, the side the odd numbers are on,
-looking along the street from where it starts, `Left` or `Right`; and `Step`, how far along it one pair of numbers runs --
-`{street}{n}`, `{n}-{sub}`, `Left` and 10 m unless it says. `Stops` says how a bus or tram stop the city gives no title is
+looking along the street from where it starts, `Left` or `Right`; `Step`, how far along it one pair of numbers runs; and
+`Plate`, what the plate by a door says ([Door plates](#door-plates)), of `{n}`, its number -- a number shared as `Sub` writes
+it -- `{street}{n}`, `{n}-{sub}`, `Left`, 10 m and `{n}` unless it says. `Stops` says how a bus or tram stop the city gives no title is
 called (City.md, Streets and names): `Cross`, by the street it stands on and one crossing it near it, of `{street}` and
 `{cross}`; `Along`, along its street alone, of `{street}`; a table with neither leaves such stops their names. `Station` says
 how a rail station the city gives no title is called, of `{district}`, the title of the district it stands in -- else the
@@ -1168,6 +1169,31 @@ A sign's words are read from across a street, and there are many of them: each c
 pieces than a name plate's -- within a fortieth of the em of it, three at most (`DreamCity::Lettering::Shape`, Coarse). Each
 word is drawn once into its city's atlas of words, and a sign is a quad of its cell, as big as the word is written on it
 (`City.md`, The atlas of words); only a word the atlas has no room for is written as triangles.
+
+### Door plates
+
+A building's grammar marks a door's number plate with `point("number", Size = (w, h))`, near the door's own `point("door")`:
+the number of the building's door nearest it, within 3 m, is written there as a sign of no brand is -- as big as the face
+holds, half a centimetre in front of it, facing the way the point faces, in `MI_NeonWhite` or its `Material` and the colour
+its district gives signs, `SignInk` -- but always in the engine's default face, whatever face the district's signs are in. It
+says the number as its street's names table writes a plate (`Numbers { Plate = "No. {n}"; }`, above): the number alone
+unless the table says, a number shared as `Sub` writes it, 12-1 (`DreamCity.Addresses.ADoorsPlateSaysItsNumberAsItsStreetsTableWritesAPlate`).
+A plate near no door with an address says nothing; one of no `Size` is an error (`DCG2005`). A plate is no place to
+go to: the bake keeps no point there. The library's medieval houses have one beside the door at eye height, the towers one
+beside the lobby door, the Kyoto houses one on the post beside the noren:
+
+```text
+    Door(Size = Kit.Door.Size.x) -> DoorLeaf Way DoorPlate
+    Way                          -> point("door")
+    DoorPlate                    -> point("number", Size = (36cm, 18cm), Offset = (78cm, 175cm, 12cm))
+```
+
+A city has as many plates as doors, each its own words, which no atlas of words holds. So they are written from an atlas of
+their characters instead (City.md, The atlas of plates): along a line, each character of the plate but a space a quad of its
+cell, side by side as the pen moves along it, at the em a sign writes the whole line at
+(`DreamCity.Addresses.Plates.APlateIsWrittenACharacterAtATimeFromItsCitysAtlasOfPlates`). A plate with a character the atlas
+has no room for, an upright plate -- on a face half again as high as it is wide -- and every plate of a city with no atlas of
+plates are written as triangles.
 
 ### Direction signs
 

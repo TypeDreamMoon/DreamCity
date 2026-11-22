@@ -6,6 +6,7 @@
 #include "DreamCityId.h"
 #include "DreamCityAddresses.generated.h"
 
+struct FDreamCityConnection;
 struct FDreamCityLayout;
 struct FDreamCityNamedStreet;
 struct FDreamCityNetwork;
@@ -63,8 +64,33 @@ struct DREAMCITYELEMENTS_API FDreamCityAddress
 	double Along = 0;
 };
 
+/** What the plate by a door says (point("number"); DreamCity::Addresses::PlatesOf), by the door's point. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityDoorPlate
+{
+	GENERATED_BODY()
+
+	/** The door's point (FDreamCityConnection::Source): the instance a grammar's point("door") made. */
+	UPROPERTY()
+	FDreamCityId Door;
+
+	UPROPERTY()
+	FString Text;
+};
+
 namespace DreamCity::Addresses
 {
+	/** What the plate by a door of Address says: its number -- a number shared as Numbering's Sub writes it -- as its Plate
+	 *  writes it. */
+	DREAMCITYELEMENTS_API FString PlateOf(const FDreamCityAddress& Address, const FDreamCityNumbering& Numbering);
+
+	/** The plate of each door that has an address of its own, sorted by its point: a layout's, or a city's. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityDoorPlate> PlatesOf(TConstArrayView<FDreamCityConnection> Connections, TConstArrayView<FDreamCityAddress> Addresses,
+		TConstArrayView<FDreamCityNamedStreet> Streets);
+
+	/** The plate of the door at Door among Plates (sorted, as PlatesOf gives them); null for none. */
+	DREAMCITYELEMENTS_API const FDreamCityDoorPlate* FindPlate(TConstArrayView<FDreamCityDoorPlate> Plates, const FDreamCityId& Door);
+
 	/** Where a point is to a street: how far along it from where it starts, cm, how far off it, the street's way there, and on
 	 *  which side, looking along it. */
 	struct FStreetPlace

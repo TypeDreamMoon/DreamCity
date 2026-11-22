@@ -678,6 +678,9 @@ bool FDreamCityWordsGoneTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	// Its signs' words alone: its door plates, which an atlas of their own writes (City.md, The atlas of plates), aside.
+	Data->Expansion.Plates.Reset();
+	++Data->Revision;
 	// A lot of the island's with a sign, grown by what Data grows by now: how many of its signs' words are quads, how many not.
 	const auto Grown = [&Data]()
 	{

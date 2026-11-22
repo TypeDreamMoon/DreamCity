@@ -26,9 +26,11 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     Upper(Size = Storey, Scalable) -> translate(0, 0, 25cm) split(X) "{PanelWindow: 2, Panel: 1}+"
 
     // A doorway is the house's way out (City.md, Ways out): its door, and where a person steps out of it.
-    Door(Size = Kit.Door.Size.x)       -> DoorLeaf Way
+    Door(Size = Kit.Door.Size.x)       -> DoorLeaf Way DoorPlate
     DoorLeaf                           -> mesh(Kit.Door)
     Way                                -> point("door")
+    // Its number on a plate beside it at eye height, as its street numbers its doors (City.md, Addresses).
+    DoorPlate                          -> point("number", Size = (36cm, 18cm), Offset = (78cm, 175cm, 12cm))
     GroundWall(Size = auto, Scalable)  -> mesh(Kit.GroundWall)
     // A shop front with a lantern over it at night (Runtime.md, By night), and where the lot has shops their sign over it,
     // along its side of the street's band, in front of the jettied storey above (City.md, Shops and brands).

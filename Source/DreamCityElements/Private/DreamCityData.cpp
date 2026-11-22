@@ -1741,8 +1741,12 @@ namespace DreamCityDataVersion
 		 *  Localization): what DreamCity::Address::StreetName writes in the game's language. The number is a placeholder until
 		 *  the asset's versions are ordered as the branches merge. */
 		StreetText = 53,
+		/** Its door plates written from an atlas of their characters of its own (FDreamCityExpansion::PlateGlyphs,
+		 *  UDreamCityData::PlateAtlas; Grammar.md, Door plates). The number is a placeholder until the asset's versions are
+		 *  ordered as the branches merge. */
+		Plates = 54,
 
-		Latest = StreetText,
+		Latest = Plates,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1980,6 +1984,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Nothing is lacking before MergedCollision: a kit that says how its pieces collide is a source changed since the bake.
 		// Every city with streets names them in the game's language now, where they are translated.
 		{ Version::StreetText, !Streets.IsEmpty(), TEXT("its streets' names in the game's language") },
+		// Nothing is lacking before Plates: a grammar that marks a door's plate is a source changed since the bake.
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2348,6 +2353,11 @@ void UDreamCityData::RebuildRuntimeAssets()
 	{
 		Assets.Add(WordAtlas.ToSoftObjectPath());
 	}
+	// And its plates' quads their characters.
+	if (!PlateAtlas.IsNull())
+	{
+		Assets.Add(PlateAtlas.ToSoftObjectPath());
+	}
 	// What its leaves are drawn with, falling from its trees and lying on its ground; none for a city with neither.
 	if (!GroundLeaves.IsEmpty() || Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Tree); }))
 	{
@@ -2375,14 +2385,24 @@ TSharedRef<const FDreamCityExpansion> UDreamCityData::GetExpansionToGrow() const
 {
 	check(IsInGameThread());
 	const TSharedRef<const FDreamCityExpansion> Snapshot = GetExpansionSnapshot();
-	if (Snapshot->Words.IsEmpty() || (!WordAtlas.IsNull() && WordAtlas.LoadSynchronous()))
+	const bool bWords = Snapshot->Words.IsEmpty() || (!WordAtlas.IsNull() && WordAtlas.LoadSynchronous());
+	const bool bPlates = Snapshot->PlateGlyphs.IsEmpty() || (!PlateAtlas.IsNull() && PlateAtlas.LoadSynchronous());
+	if (bWords && bPlates)
 	{
 		return Snapshot;
 	}
-	// No atlas to read the words from: every one written as triangles, in the material it was given.
+	// No atlas to read the words, or the plates, from: every one written as triangles, in the material it was given.
 	const TSharedRef<FDreamCityExpansion> Triangles = MakeShared<FDreamCityExpansion>(*Snapshot);
-	Triangles->Words.Reset();
-	Triangles->WordMaterials.Reset();
+	if (!bWords)
+	{
+		Triangles->Words.Reset();
+		Triangles->WordMaterials.Reset();
+	}
+	if (!bPlates)
+	{
+		Triangles->PlateGlyphs.Reset();
+		Triangles->PlateMaterials.Reset();
+	}
 	return Triangles;
 }
 

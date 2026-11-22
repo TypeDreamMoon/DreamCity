@@ -48,6 +48,10 @@ struct DREAMCITYELEMENTS_API FDreamCityNumbering
 	UPROPERTY()
 	FString Sub = TEXT("{n}-{sub}");
 
+	/** What the plate by a door says, with {n} in it: the number alone unless its table says (point("number")). */
+	UPROPERTY()
+	FString Plate = TEXT("{n}");
+
 	/** The namespace its table's formats are in for a localization, "DCity/<the table's file's base name>" (City.md,
 	 *  Localization); empty for the defaults, and in a city made before. */
 	UPROPERTY()

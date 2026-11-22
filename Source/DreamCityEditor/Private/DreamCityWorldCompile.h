@@ -45,9 +45,10 @@ namespace DreamCityEditor
 	bool SaveAll(const FString& Root = FString());
 
 	/**
-	 * Takes away what a city's bake kept beside its asset for its words and no longer uses: its own children of materials
-	 * ("<city>_Words_...") its table of them (FDreamCityExpansion::WordMaterials) no longer names, and its atlas
-	 * ("<city>_Words") where it keeps none -- each only where nothing else refers to it, loaded or on disk; the city's own
+	 * Takes away what a city's bake kept beside its asset for its words and its plates and no longer uses: its own children of
+	 * materials ("<city>_Words_...", "<city>_Plates_...") its tables of them (FDreamCityExpansion::WordMaterials,
+	 * PlateMaterials) no longer name, and its atlases ("<city>_Words", "<city>_Plates") where it keeps none -- each only where
+	 * nothing else refers to it, loaded or on disk; the city's own
 	 * asset, whose references are as it is now, does not count. The paths of those taken away, sorted.
 	 */
 	TArray<FString> DropUnusedWords(UDreamCityData& Data);

@@ -384,16 +384,23 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	// And its atlas of words beside it, where the bake drew it again, and its own children of the materials its words are
 	// drawn in; what it no longer uses of them taken away, where nothing else refers to it.
-	if (UTexture2D* Atlas = Data->WordAtlas.Get(); Atlas && Atlas->GetOutermost()->IsDirty() && !SaveAsset(*Atlas))
+	// And its atlas of plates and theirs.
+	for (const TSoftObjectPtr<UTexture2D>* Kept : { &Data->WordAtlas, &Data->PlateAtlas })
 	{
-		return 1;
-	}
-	for (const FDreamCityWordMaterial& Each : Data->Expansion.WordMaterials)
-	{
-		UObject* Child = FindObject<UObject>(nullptr, *(Each.Words + TEXT(".") + FPackageName::GetShortName(Each.Words)));
-		if (Child && Child->GetOutermost()->IsDirty() && !SaveAsset(*Child))
+		if (UTexture2D* Atlas = Kept->Get(); Atlas && Atlas->GetOutermost()->IsDirty() && !SaveAsset(*Atlas))
 		{
 			return 1;
+		}
+	}
+	for (const TArray<FDreamCityWordMaterial>* Materials : { &Data->Expansion.WordMaterials, &Data->Expansion.PlateMaterials })
+	{
+		for (const FDreamCityWordMaterial& Each : *Materials)
+		{
+			UObject* Child = FindObject<UObject>(nullptr, *(Each.Words + TEXT(".") + FPackageName::GetShortName(Each.Words)));
+			if (Child && Child->GetOutermost()->IsDirty() && !SaveAsset(*Child))
+			{
+				return 1;
+			}
 		}
 	}
 	DreamCityEditor::DropUnusedWords(*Data);

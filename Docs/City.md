@@ -1350,7 +1350,9 @@ a lot's street and address (`StreetOf`, `AddressOf`), a street by its name (`Fin
 sub (`FindAddress`), the door it is (`DoorOf`, a connection, whose point finds the door's piece), the addresses along a street
 between two numbers (`AddressesAlong`), and a street's name and an address written as its street's `Numbers` write them
 (`StreetName`, `FormatAddress`): `Format = "{n} {street}";` writes 12 Main Road, `Sub = "{n}-{sub}";` 12-1 Main Road
-(`DreamCity.Addresses.Query.EachAddressIsFoundByItsLotItsStreetAndItsNumber`). The names are the city's own words.
+(`DreamCity.Addresses.Query.EachAddressIsFoundByItsLotItsStreetAndItsNumber`). The names are the city's own words. A
+building's grammar may put a plate by a door, which says the door's number as its street's `Numbers` write a plate
+(Grammar.md, [Door plates](Grammar.md#door-plates); [The atlas of plates](#the-atlas-of-plates)).
 
 ### Shops and brands
 
@@ -1577,6 +1579,27 @@ written, never where it lies on a machine (`FontFileOf`): a word's cell, a shape
   `DreamCity.Words.ADenseWordIsDrawnLessBold`).
 A city of no file face writes as it did, to the bit. Data version 47.
 
+#### The atlas of plates
+
+A city's door plates (Grammar.md, [Door plates](Grammar.md#door-plates)) are as many words as it has doors, each its own:
+they would crowd its signs' words out of its atlas of words. Every character they write along a line is drawn once instead,
+into an atlas of its own (`DreamCity::Words::LayPlates`, `DreamCityWords.h`; `FDreamCityBuiltCity::Plates`): each in the
+engine's default face, in a cell of 128 by 128 texels, as `ShapeSign` writes it alone there -- the middle of its advance and
+of the face's ascent and descent the cell's -- drawn from its outline as a word's cell is; a space has no cell, only its
+advance. They are sorted, the digits first, eight cells a row of an atlas 1024 wide, as high as holds them in steps of two,
+1024 at most: 64 characters, where a city's plates write some fifteen. A plate's characters are laid side by side by their
+own advances at the em a sign writes the whole line at, each a quad of its cell (`DreamCity::Words::PlateQuads`), every
+corner of a plate its one light. The characters 64 has no room for are said once, at the city's `Names` (`DCT4008`, a
+warning), and the plates with them written as triangles
+(`DreamCity.Addresses.Plates.AnAtlasOfPlatesHoldsSixtyFourCharactersAndSaysTheRest`). Plates are drawn in the city's own
+child of their material, `<asset>_Plates_<material>`, reading the atlas, `<asset>_Plates`, both kept beside its asset as its
+words' are -- drawn again only where what it is drawn from changed, taken away once the city uses them no longer
+(`UDreamCityData::PlateAtlas`, `FDreamCityExpansion::PlateGlyphs`, `PlateMaterials`). A lot grown at run time writes its
+plates from the same characters as the bake, to the bit; where the atlas is gone, or the city was baked into no package of
+its own, as triangles
+(`DreamCity.Addresses.Plates.ACitysAtlasOfPlatesIsKeptBesideItAndItsPlatesGrowAsTheBakeWroteThem`). A city of no plates
+writes as it did, to the bit; none is drawn where `DreamCity.WordAtlas` is false. Data version 54.
+
 #### Localization
 
 A city's words a localization translates are listed for one to take up, in the list DreamLoc reads (its design, Extraction
@@ -1792,6 +1815,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2104 | words of the city's signs and ads its atlas of words has no room for, written as triangles, said once naming them (warning; project build) |
 | | | DCT2105 | a preset of the city's own, imported from anywhere but the library, hides the library's of its name: `Preset` takes the city's own (info; project compile) |
 | | | DCT2106 | words of the city's signs and ads in a font file that cannot be written: a character the face lacks, no room in the atlas, an upright word too long for a cell; said once naming each (error; project build) |
+| | | DCT4008 | characters of the city's door plates its atlas of plates has no room for, the plates with them written as triangles, said once at its `Names` naming them (warning; project build) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

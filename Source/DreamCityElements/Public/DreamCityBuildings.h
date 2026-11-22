@@ -264,6 +264,16 @@ namespace DreamCity
 		TOptional<FColor> Ink;
 	};
 
+	/** How a city's door plates are written (Grammar.md, Door plates): what the plate by each door says
+	 *  (DreamCity::Addresses::PlatesOf), and, where the city has an atlas of plates (DreamCity::Words::LayPlates), its
+	 *  characters and the city's own children of the materials plates are drawn in that read it -- none where it has none. */
+	struct FDreamCityPlates
+	{
+		TConstArrayView<FDreamCityDoorPlate> Plates;
+		TConstArrayView<FDreamCityPlateGlyph> Glyphs;
+		TConstArrayView<FDreamCityWordMaterial> Materials;
+	};
+
 	/**
 	 * The words on a lot's signs: at each point its grammar marked "sign" (DreamCity::Grammar::SignTag), SignWord of Words for
 	 * the point's Word, written on a face as big as its Size, upright, facing its way (DreamCity::Lettering::StandSign), in its
@@ -275,16 +285,29 @@ namespace DreamCity
 	 * A word along a line is written by its line among Shaped where it has one, as the engine shaped it
 	 * (DreamCity::Lettering::ShapeWithEngine). A sign of no brand is written in Style's face and given its ink where it has
 	 * them.
+	 *
+	 * And at each point marked "number" (DreamCity::Grammar::NumberTag) and not "sign", the plate of the door of the lot's own
+	 * nearest it within NumberReach -- its point among Points marked "door" -- as Plates has it, written as a sign of no brand
+	 * is, in the default face, in its Material or SignLettersMaterial, and Style's ink: a plate near no door with an address has
+	 * none. Along a line, where its material has a child among Plates' materials and every character of it a glyph among their
+	 * glyphs, a quad of each character's cell but a space's, side by side as the pen moves along it (DreamCity::Words::PlateQuads),
+	 * in the child; else, upright as well, as triangles.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityLetters> LetterSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
 		TConstArrayView<FDreamCityBrand> Brands, FString* OutMissing = nullptr, TConstArrayView<FDreamCityWordCell> Cells = TConstArrayView<FDreamCityWordCell>(),
-		TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>(), const FDreamCitySignStyle& Style = FDreamCitySignStyle());
+		TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>(), const FDreamCitySignStyle& Style = FDreamCitySignStyle(),
+		const FDreamCityPlates& Plates = FDreamCityPlates());
 
 	/** The words LetterSigns writes on a lot's signs, each in its face and along a line or upright as the sign writes it, added
-	 *  to Out: what its city's atlas of words is drawn of; and, to OutMaterials, each with what it is drawn in. */
+	 *  to Out: what its city's atlas of words is drawn of; and, to OutMaterials, each with what it is drawn in. Its plates are
+	 *  none of them (PlateTextsOf). */
 	DREAMCITYELEMENTS_API void SignWordsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
 		TConstArrayView<FDreamCityBrand> Brands, TArray<DreamCity::Words::FWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutMaterials = nullptr,
 		const FDreamCitySignStyle& Style = FDreamCitySignStyle());
+
+	/** What LetterSigns writes along a line on a building's plates, by Plates, each plate's text and what it is drawn in,
+	 *  added to Out once each: what its city's atlas of plates is drawn of (DreamCity::Words::LayPlates). */
+	DREAMCITYELEMENTS_API void PlateTextsOf(TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FDreamCityDoorPlate> Plates, TArray<TPair<FString, FString>>& Out);
 
 	/**
 	 * The lot a sign of the city's dressing is written as a sign of (Grammar.md, Signs): one a street's, a corner's or a stop's

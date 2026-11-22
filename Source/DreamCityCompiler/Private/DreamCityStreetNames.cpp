@@ -222,6 +222,7 @@ namespace DreamCity::StreetNames
 				Street.Numbering.Table = TableName;
 				Street.Numbering.Format = Table->NumberFormat;
 				Street.Numbering.Sub = Table->SubFormat;
+				Street.Numbering.Plate = Table->PlateFormat;
 				const FDreamCityGrammarIR* Holding = City.Grammars.Find(TableName);
 				Street.Numbering.TextSpace = Holding ? SpaceOf(Holding->SourceFile) : FString();
 				Street.Numbering.bOddLeft = Table->bOddLeft;

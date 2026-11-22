@@ -139,6 +139,13 @@ namespace DreamCity::Lettering
 	/** How many characters Text is: code points, a pair of surrogates one. */
 	DREAMCITYELEMENTS_API int32 CharactersOf(const FString& Text);
 
+	/** Text's characters, each a string of its own -- a pair of surrogates one -- in order, spaces and all. */
+	DREAMCITYELEMENTS_API TArray<FString> CharactersIn(const FString& Text);
+
+	/** How far one character moves the pen along a line in a face, ems, as AdvanceOf counts it: its glyph's own advance, a
+	 *  space's too, half an em for one the face lacks. 0 where the face cannot be read or Character is not one character. */
+	DREAMCITYELEMENTS_API double CharacterAdvance(const FString& Character, const FString& Face);
+
 	/** The face a brand's word is written in: FontFile, or, where it has none of the characters of Text but its spaces --
 	 *  Chinese, Japanese -- the default face, which writes every script. FontFile where it has some -- ShapeSign writes the
 	 *  rest in the default face -- or cannot be read; and a file face (IsFileFace) always, without reading it. */

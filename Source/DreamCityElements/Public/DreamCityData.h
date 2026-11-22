@@ -481,6 +481,22 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FDreamCityShapedLine> Shaped;
 
+	/** What the plate by each door that has an address says (point("number"); DreamCity::Addresses::PlatesOf), sorted by the
+	 *  door's point. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityDoorPlate> Plates;
+
+	/** The characters of its atlas of plates (DreamCity::Words::LayPlates), in the default face, sorted: what its plates along a
+	 *  line are written with, a quad of each character's cell. A plate with a character not here -- the atlas had no room for
+	 *  it -- is written as triangles. Empty for none. */
+	UPROPERTY()
+	TArray<FDreamCityPlateGlyph> PlateGlyphs;
+
+	/** The materials its plates are drawn in from that atlas, each with the city's own child of it that reads it
+	 *  (DreamCity::Words::PlateMaterialsOf), sorted. Empty for a city of none, or baked into no package of its own. */
+	UPROPERTY()
+	TArray<FDreamCityWordMaterial> PlateMaterials;
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;
@@ -889,6 +905,15 @@ public:
 	UPROPERTY()
 	uint64 WordAtlasFingerprint = 0;
 
+	/** Its atlas of plates (DreamCity::Words::LayPlates; FDreamCityExpansion::PlateGlyphs), saved beside it as its atlas of
+	 *  words is, "<city>_Plates": what its plates' quads read their characters from. None where it was baked with none. */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TSoftObjectPtr<UTexture2D> PlateAtlas;
+
+	/** What its atlas of plates was drawn from (DreamCity::Words::PlateFingerprint). */
+	UPROPERTY()
+	uint64 PlateAtlasFingerprint = 0;
+
 	/** Resources runtime drawing may load. Kept as real soft references outside the bulk data so the cooker follows
 	 *  them even when no baked cell actor references their meshes or materials. */
 	UPROPERTY()
@@ -1011,7 +1036,8 @@ public:
 	 * What its lots grow by, where they grow again from it -- at run time, in a level's PCG, into far cells: its expansion as
 	 * it is (GetExpansionSnapshot), or, where its words are laid in an atlas but its WordAtlas is none or does not load, a
 	 * copy of it with no atlas's cells nor its own materials for them, so every word is written as triangles in the
-	 * material it was given (City.md, The atlas of words). Game thread only.
+	 * material it was given (City.md, The atlas of words); and the same of its plates where its PlateAtlas is none or does
+	 * not load (City.md, The atlas of plates). Game thread only.
 	 */
 	TSharedRef<const FDreamCityExpansion> GetExpansionToGrow() const;
 

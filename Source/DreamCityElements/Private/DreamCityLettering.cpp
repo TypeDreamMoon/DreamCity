@@ -1292,6 +1292,34 @@ namespace DreamCity::Lettering
 		return Pen / Font->Em();
 	}
 
+	TArray<FString> CharactersIn(const FString& Text)
+	{
+		TArray<FString> Out;
+		for (int32 Index = 0; Index < Text.Len(); ++Index)
+		{
+			const uint32 Char = static_cast<uint32>(Text[Index]);
+			const bool bPair = Char >= 0xD800 && Char <= 0xDBFF && Index + 1 < Text.Len() && static_cast<uint32>(Text[Index + 1]) >= 0xDC00
+				&& static_cast<uint32>(Text[Index + 1]) <= 0xDFFF;
+			Out.Add(Text.Mid(Index, bPair ? 2 : 1));
+			Index += bPair ? 1 : 0;
+		}
+		return Out;
+	}
+
+	double CharacterAdvance(const FString& Character, const FString& Face)
+	{
+		using namespace DreamCityLetteringPrivate;
+		const TArray<uint32> Codes = CodesOf(Character);
+		FScopeLock Lock(&FontsLock);
+		FFont* Font = Codes.Num() == 1 ? FontOf(Face) : nullptr;
+		if (!Font)
+		{
+			return 0.0;
+		}
+		const FGlyph* Glyph = Font->Glyph(Codes[0], EDetail::Coarse, /*bUpright=*/false);
+		return (Glyph ? Glyph->Advance : Font->Em() * 0.5) / Font->Em();
+	}
+
 	FString FaceFor(const FString& Text, const FString& FontFile)
 	{
 		using namespace DreamCityLetteringPrivate;

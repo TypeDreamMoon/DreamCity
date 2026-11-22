@@ -43,6 +43,14 @@ grammar Blind(Kit = "@dreamcity/kits/Doors")
     Lot   -> setback(5m, 1m, 1m) extrude(6m)
 }
 
+grammar Plated(Kit = "@dreamcity/kits/Doors")
+{
+    Lot   -> setback(5m, 1m, 1m) extrude(6m) comp(Faces) { Front: Front }
+    Front -> Way Plate
+    Way   -> point("door", Place = 0.5)
+    Plate -> point("number", Size = (40cm, 20cm), Place = 0.5, Offset = (0, 180cm, 5cm))
+}
+
 names Plain
 {
     Stems = { "Main", "Cross" };

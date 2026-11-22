@@ -45,6 +45,20 @@ namespace DreamCityProjectWords
 		TEXT("Lay out a city's signs' and ads' words in its atlas of words (City.md, The atlas of words); false writes them all as triangles, as a city baked before atlases."));
 	TAutoConsoleVariable<bool> CVarShapeWords(TEXT("DreamCity.ShapeWords"), true,
 		TEXT("Shape a city's signs' and ads' words along a line as the engine writes text (City.md, The atlas of words): kerned, a ligature's characters one glyph; false writes them by their glyphs' own advances, as a city baked before."));
+
+	/** Whether Material reads its words from an atlas (DreamCity::Words::AtlasParameter), as Known remembers: one that does not,
+	 *  a project's own, would draw a quad of a cell whole. A material not found is taken to. */
+	bool ReadsAtlas(const FString& Material, TMap<FString, bool>& Known)
+	{
+		if (const bool* Found = Known.Find(Material))
+		{
+			return *Found;
+		}
+		const UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		UTexture* Atlas = nullptr;
+		const bool bReads = !Loaded || Loaded->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
+		return Known.Add(Material, bReads);
+	}
 }
 
 namespace DreamCityProjectPrivate
@@ -2659,6 +2673,22 @@ namespace DreamCity::Project
 			Bad.Message = FString::Printf(TEXT("%d of the city's words in a font file cannot be written: a file face's words are drawn from the atlas alone, every character of them its own: %s"),
 				Unwritten.Num(), *FString::Join(Unwritten, TEXT(", ")));
 		}
+
+		// The characters its door plates write, each drawn once in its atlas of plates; those it has no room for said once, at
+		// its Names, the plates with them written as triangles.
+		Out.Plates = LayPlates(City, Out, &Out.PlateMaterials);
+		if (!Out.Plates.Left.IsEmpty())
+		{
+			FDreamCityDiagnostic& Left = Out.Diagnostics.AddDefaulted_GetRef();
+			Left.Code = DreamCity::DctCodes::PlatesLeft;
+			Left.Severity = EDreamCityDiagnosticSeverity::Warning;
+			Left.File = City.File;
+			Left.Line = City.Definition.NamesPosition.Line;
+			Left.Column = City.Definition.NamesPosition.Column;
+			Left.Count = Out.Plates.Left.Num();
+			Left.Message = FString::Printf(TEXT("the city's atlas of plates holds %d characters; the door plates with any of %d more are written as triangles: %s"),
+				DreamCity::Words::MostPlateGlyphs, Out.Plates.Left.Num(), *FString::Join(Out.Plates.Left, TEXT(" ")));
+		}
 		return Out;
 	}
 
@@ -2746,20 +2776,9 @@ namespace DreamCity::Project
 			DreamCity::DressingSignWordsOf(Built.Layout, Street, SignWords, Brands, SignsWords, &Signs[Index]);
 			DreamCity::Adverts::WordsOf(Street.Output.Points, nullptr, Tables, Brands, Each[Index], &Pictures[Index], &Texts[Index]);
 		});
-		// A sign's word only where its material reads words from an atlas (DreamCity::Words::AtlasParameter): one that does
-		// not, a project's own, would draw its quad whole. A material not found is taken to.
+		// A sign's word only where its material reads words from an atlas.
 		TMap<FString, bool> Reads;
-		const auto ReadsWords = [&Reads](const FString& Material)
-		{
-			if (const bool* Known = Reads.Find(Material))
-			{
-				return *Known;
-			}
-			const UMaterialInterface* Loaded = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
-			UTexture* Atlas = nullptr;
-			const bool bReads = !Loaded || Loaded->GetTextureParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::AtlasParameter), Atlas);
-			return Reads.Add(Material, bReads);
-		};
+		const auto ReadsWords = [&Reads](const FString& Material) { return DreamCityProjectWords::ReadsAtlas(Material, Reads); };
 		// Every word along a line its signs and ads write, once each, shaped here, on the game thread, as the engine writes text:
 		// those the atlas lays and those written as triangles alike, sorted, so the bake writes the same whatever runs it.
 		TArray<FDreamCityShapedLine> Shaped;
@@ -2849,6 +2868,53 @@ namespace DreamCity::Project
 				Made.Bolden = Material.Value;
 			}
 			OutMaterials->Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
+		}
+		return Laid;
+	}
+
+	DreamCity::Words::FPlateAtlas LayPlates(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)
+	{
+		if (OutMaterials)
+		{
+			OutMaterials->Reset();
+		}
+		if (!DreamCityProjectWords::CVarWordAtlas.GetValueOnAnyThread())
+		{
+			return DreamCity::Words::FPlateAtlas();
+		}
+		// What the plate by each door says, and what each building's plates write, each lot's apart, then in order.
+		const TArray<FDreamCityDoorPlate> Plates = DreamCity::Addresses::PlatesOf(Built.Layout.Connections, Built.Layout.Addresses, Built.Layout.NamedStreets);
+		if (Plates.IsEmpty())
+		{
+			return DreamCity::Words::FPlateAtlas();
+		}
+		const int32 Lots = FMath::Min(Built.Buildings.Num(), Built.Layout.Lots.Num());
+		TArray<TArray<TPair<FString, FString>>> Each;
+		Each.SetNum(Lots);
+		ParallelFor(Lots, [&Built, &Plates, &Each](const int32 Index)
+		{
+			DreamCity::PlateTextsOf(Built.Buildings[Index].Points, Plates, Each[Index]);
+		});
+		// Those drawn in a material that reads an atlas.
+		TMap<FString, bool> Reads;
+		TArray<FString> Texts;
+		TSet<FString> Materials;
+		for (const TArray<TPair<FString, FString>>& Lot : Each)
+		{
+			for (const TPair<FString, FString>& Plate : Lot)
+			{
+				if (DreamCityProjectWords::ReadsAtlas(Plate.Value, Reads))
+				{
+					Texts.Add(Plate.Key);
+					Materials.Add(Plate.Value);
+				}
+			}
+		}
+		DreamCity::Words::FPlateAtlas Laid = DreamCity::Words::LayPlates(Texts);
+		if (OutMaterials && Laid.Glyphs.ContainsByPredicate([](const FDreamCityPlateGlyph& Glyph) { return Glyph.Size.X > 0.0f; }))
+		{
+			*OutMaterials = Materials.Array();
+			OutMaterials->Sort();
 		}
 		return Laid;
 	}

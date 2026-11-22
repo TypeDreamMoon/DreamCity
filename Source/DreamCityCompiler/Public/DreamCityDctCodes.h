@@ -118,4 +118,7 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const NumbersCrowded = TEXT("DCT4006");
 	/** AddressFrom given as anything but a point of two lengths, or in a district: the city's alone (City.md, Addresses). */
 	inline const TCHAR* const AddressFromWrong = TEXT("DCT4007");
+	/** Characters of the city's door plates its atlas of plates has no room for (DreamCity::Words::MostPlateGlyphs): the plates
+	 *  with them are written as triangles. Said once, naming them (warning). */
+	inline const TCHAR* const PlatesLeft = TEXT("DCT4008");
 }

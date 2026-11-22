@@ -307,6 +307,36 @@ namespace DreamCityWordsPrivate
 		Known.Add(Full, { Stamp, Hash });
 		return Hash;
 	}
+
+	/** A city's own children of Materials, each "<City><Infix><its name>" beside the city's asset -- "_2", "_3" after a name an
+	 *  earlier one took -- sorted by material. None for a city of no package. */
+	TArray<FDreamCityWordMaterial> ChildrenOf(const FString& City, const TCHAR* Infix, const TConstArrayView<FString> Materials)
+	{
+		TArray<FDreamCityWordMaterial> Out;
+		if (City.IsEmpty())
+		{
+			return Out;
+		}
+		TArray<FString> Sorted(Materials);
+		Sorted.Sort();
+		TSet<FString> Taken;
+		for (const FString& Material : Sorted)
+		{
+			if (Material.IsEmpty() || Out.ContainsByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; }))
+			{
+				continue;
+			}
+			const FString Base = City + Infix + FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(Material));
+			FString Child = Base;
+			for (int32 Next = 2; Taken.Contains(Child); ++Next)
+			{
+				Child = FString::Printf(TEXT("%s_%d"), *Base, Next);
+			}
+			Taken.Add(Child);
+			Out.Add({ Material, Child });
+		}
+		return Out;
+	}
 }
 
 namespace DreamCity::Words
@@ -335,30 +365,12 @@ namespace DreamCity::Words
 
 	TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, const TConstArrayView<FString> Materials)
 	{
-		TArray<FDreamCityWordMaterial> Out;
-		if (City.IsEmpty())
-		{
-			return Out;
-		}
-		TArray<FString> Sorted(Materials);
-		Sorted.Sort();
-		TSet<FString> Taken;
-		for (const FString& Material : Sorted)
-		{
-			if (Material.IsEmpty() || Out.ContainsByPredicate([&Material](const FDreamCityWordMaterial& Each) { return Each.Material == Material; }))
-			{
-				continue;
-			}
-			const FString Base = City + TEXT("_Words_") + FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(Material));
-			FString Child = Base;
-			for (int32 Next = 2; Taken.Contains(Child); ++Next)
-			{
-				Child = FString::Printf(TEXT("%s_%d"), *Base, Next);
-			}
-			Taken.Add(Child);
-			Out.Add({ Material, Child });
-		}
-		return Out;
+		return DreamCityWordsPrivate::ChildrenOf(City, TEXT("_Words_"), Materials);
+	}
+
+	TArray<FDreamCityWordMaterial> PlateMaterialsOf(const FString& City, const TConstArrayView<FString> Materials)
+	{
+		return DreamCityWordsPrivate::ChildrenOf(City, *(FString(PlatesSuffix) + TEXT("_")), Materials);
 	}
 
 	TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, const TConstArrayView<FDreamCityWordMaterial> Wanted)
@@ -691,6 +703,171 @@ namespace DreamCity::Words
 		for (const FString& Face : Sorted)
 		{
 			const uint64 Bytes = FaceHash(Face);
+			Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Bytes), sizeof(Bytes), Hash);
+		}
+		return Hash;
+	}
+
+	FPlateAtlas LayPlates(const TConstArrayView<FString> Texts)
+	{
+		const FString Face = Lettering::DefaultFont();
+		// Each character once, sorted as their units run: the digits, then the letters, then the rest.
+		TSet<FString> Seen;
+		TArray<FString> Characters;
+		for (const FString& Text : Texts)
+		{
+			for (const FString& Character : Lettering::CharactersIn(Text.TrimStartAndEnd()))
+			{
+				if (!Seen.Contains(Character))
+				{
+					Seen.Add(Character);
+					Characters.Add(Character);
+				}
+			}
+		}
+		Characters.Sort([](const FString& A, const FString& B) { return A.Compare(B, ESearchCase::CaseSensitive) < 0; });
+
+		FPlateAtlas Out;
+		Out.Width = PlateWidth;
+		int32 Cells = 0;
+		for (const FString& Character : Characters)
+		{
+			const double Advance = Lettering::CharacterAdvance(Character, Face);
+			if (Advance <= 0.0)
+			{
+				continue;
+			}
+			const bool bSpace = FChar::IsWhitespace(Character[0]);
+			if (!bSpace && Cells == MostPlateGlyphs)
+			{
+				Out.Left.Add(Character);
+				continue;
+			}
+			FDreamCityPlateGlyph& Glyph = Out.Glyphs.AddDefaulted_GetRef();
+			Glyph.Character = Character;
+			Glyph.Advance = static_cast<float>(Advance);
+			Glyph.Em = static_cast<float>(Lettering::SignEm(/*bUpright=*/false, 1, Advance, PlateCell, PlateCell));
+			Cells += bSpace ? 0 : 1;
+		}
+		// As high as holds them, in rows of cells from the top.
+		const int32 Columns = PlateWidth / PlateCell;
+		Out.Height = FMath::Clamp(static_cast<int32>(FMath::RoundUpToPowerOfTwo(static_cast<uint32>(FMath::DivideAndRoundUp(FMath::Max(Cells, 1), Columns) * PlateCell))),
+			PlateCell, MostPlateHeight);
+		int32 Next = 0;
+		for (FDreamCityPlateGlyph& Glyph : Out.Glyphs)
+		{
+			if (FChar::IsWhitespace(Glyph.Character[0]))
+			{
+				continue;
+			}
+			const FIntPoint Corner((Next % Columns) * PlateCell, (Next / Columns) * PlateCell);
+			Glyph.Origin = FVector2f(static_cast<float>(Corner.X) / Out.Width, static_cast<float>(Corner.Y) / Out.Height);
+			Glyph.Size = FVector2f(static_cast<float>(PlateCell) / Out.Width, static_cast<float>(PlateCell) / Out.Height);
+			++Next;
+		}
+		return Out;
+	}
+
+	void Draw(FPlateAtlas& Atlas)
+	{
+		Atlas.Texels.Reset();
+		Atlas.Texels.SetNumZeroed(Atlas.Width * Atlas.Height);
+		// Each character's outline, then each cell drawn apart from the others, as an atlas of words's.
+		const FString Face = Lettering::DefaultFont();
+		TArray<const FDreamCityPlateGlyph*> Drawn;
+		TArray<TArray<TArray<FVector2D>>> Shapes;
+		for (const FDreamCityPlateGlyph& Glyph : Atlas.Glyphs)
+		{
+			if (Glyph.Size.X > 0.0f && Glyph.Size.Y > 0.0f)
+			{
+				Drawn.Add(&Glyph);
+				Lettering::ShapeSignOutline(Glyph.Character, Face, PlateCell, PlateCell, Shapes.AddDefaulted_GetRef());
+			}
+		}
+		ParallelFor(Drawn.Num(), [&Atlas, &Drawn, &Shapes](const int32 Index)
+		{
+			const FIntPoint Corner(FMath::RoundToInt32(Drawn[Index]->Origin.X * Atlas.Width), FMath::RoundToInt32(Drawn[Index]->Origin.Y * Atlas.Height));
+			const TArray<uint8> Texels = DreamCityWordsPrivate::DrawCell(Shapes[Index], PlateCell, PlateCell);
+			for (int32 Y = 0; Y < PlateCell; ++Y)
+			{
+				FMemory::Memcpy(Atlas.Texels.GetData() + (Corner.Y + Y) * Atlas.Width + Corner.X, Texels.GetData() + Y * PlateCell, PlateCell);
+			}
+		});
+	}
+
+	const FDreamCityPlateGlyph* FindGlyph(const TConstArrayView<FDreamCityPlateGlyph> Glyphs, const FString& Character)
+	{
+		return Glyphs.FindByPredicate([&Character](const FDreamCityPlateGlyph& Glyph) { return Glyph.Character.Equals(Character, ESearchCase::CaseSensitive); });
+	}
+
+	bool PlateQuads(const FString& Text, const TConstArrayView<FDreamCityPlateGlyph> Glyphs, const FVector2D& Face, TArray<FPlateQuad>& Out)
+	{
+		Out.Reset();
+		if (Glyphs.IsEmpty())
+		{
+			return false;
+		}
+		TArray<const FDreamCityPlateGlyph*> Line;
+		double Advance = 0.0;
+		for (const FString& Character : Lettering::CharactersIn(Text.TrimStartAndEnd()))
+		{
+			const FDreamCityPlateGlyph* Glyph = FindGlyph(Glyphs, Character);
+			if (!Glyph)
+			{
+				return false;
+			}
+			Line.Add(Glyph);
+			Advance += Glyph->Advance;
+		}
+		if (Line.IsEmpty() || Advance <= 0.0)
+		{
+			return false;
+		}
+		// The em ShapeSign writes the line at, the pen from the left of the line, which is about the face's middle.
+		const double Em = Lettering::SignEm(/*bUpright=*/false, Line.Num(), Advance, Face.X, Face.Y);
+		const FVector2D Half = 0.5 * Face;
+		double Pen = -0.5 * Advance * Em;
+		for (const FDreamCityPlateGlyph* Glyph : Line)
+		{
+			const double Middle = Pen + 0.5 * Glyph->Advance * Em;
+			Pen += Glyph->Advance * Em;
+			if (Glyph->Size.X <= 0.0f || Glyph->Size.Y <= 0.0f || Glyph->Em <= 0.0f)
+			{
+				continue;
+			}
+			FPlateQuad& Quad = Out.AddDefaulted_GetRef();
+			Quad.Glyph = Glyph;
+			Quad.Scale = Em / Glyph->Em;
+			Quad.Middle = FVector2D(Middle, 0.0);
+			const double Side = 0.5 * PlateCell * Quad.Scale;
+			Quad.Low = FVector2D(FMath::Max(-Half.X, Middle - Side), FMath::Max(-Half.Y, -Side));
+			Quad.High = FVector2D(FMath::Min(Half.X, Middle + Side), FMath::Min(Half.Y, Side));
+			if (Quad.Low.X >= Quad.High.X || Quad.Low.Y >= Quad.High.Y)
+			{
+				Out.Pop();
+			}
+		}
+		return !Out.IsEmpty();
+	}
+
+	FVector2f PlateLocalAt(const FPlateQuad& Quad, const FVector2D& At)
+	{
+		const double Side = PlateCell * Quad.Scale;
+		return Side > 0.0 ? FVector2f(static_cast<float>((At.X - Quad.Middle.X) / Side + 0.5), static_cast<float>(0.5 - (At.Y - Quad.Middle.Y) / Side)) : FVector2f(-1.0f, -1.0f);
+	}
+
+	uint64 PlateFingerprint(const TConstArrayView<FDreamCityPlateGlyph> Glyphs)
+	{
+		uint64 Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&PlateDrawer), sizeof(PlateDrawer), static_cast<uint64>(PlateCell * 31 + PlateWidth * 7 + Spread * 3 + Fine));
+		for (const FDreamCityPlateGlyph& Glyph : Glyphs)
+		{
+			const FString Line = FString::Printf(TEXT("%s|%g|%g|%g,%g|%g,%g"), *Glyph.Character, Glyph.Advance, Glyph.Em, Glyph.Origin.X, Glyph.Origin.Y, Glyph.Size.X, Glyph.Size.Y);
+			const FTCHARToUTF8 Utf8(*Line);
+			Hash = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), Hash);
+		}
+		if (!Glyphs.IsEmpty())
+		{
+			const uint64 Bytes = DreamCityWordsPrivate::FaceHash(Lettering::DefaultFont());
 			Hash = CityHash64WithSeed(reinterpret_cast<const char*>(&Bytes), sizeof(Bytes), Hash);
 		}
 		return Hash;

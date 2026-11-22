@@ -115,6 +115,32 @@ struct DREAMCITYELEMENTS_API FDreamCityShapedLine
 	float Advance = 0.0f;
 };
 
+/** A character of a city's atlas of plates (DreamCity::Words::LayPlates), in the default face: how far it moves the pen, ems
+ *  (DreamCity::Lettering::CharacterAdvance); its em in its cell, texels, as ShapeSign writes it alone on a face PlateCell
+ *  square, the middle of its advance and of the face's ascent and descent at the cell's; and where its cell lies in the atlas,
+ *  its top-left corner and its size as fractions of the atlas -- none for a space, which moves the pen and is drawn nowhere. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityPlateGlyph
+{
+	GENERATED_BODY()
+
+	/** The character, a pair of surrogates one. */
+	UPROPERTY()
+	FString Character;
+
+	UPROPERTY()
+	float Advance = 0.0f;
+
+	UPROPERTY()
+	float Em = 0.0f;
+
+	UPROPERTY()
+	FVector2f Origin = FVector2f::ZeroVector;
+
+	UPROPERTY()
+	FVector2f Size = FVector2f::ZeroVector;
+};
+
 namespace DreamCity::Words
 {
 	/** Text shaped in Font among Shaped, or none. */
@@ -282,4 +308,77 @@ namespace DreamCity::Words
 	 *  lines among Shaped its words along a line are written by -- a city's atlas whose fingerprint has changed is drawn
 	 *  again. */
 	DREAMCITYELEMENTS_API uint64 Fingerprint(TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped = TConstArrayView<FDreamCityShapedLine>());
+
+	// A city's door plates (DreamCity::Addresses::PlatesOf) are as many words as it has doors, each its own: no atlas of
+	// words holds them. They are written from an atlas of their characters instead, apart from its words', each drawn once, in
+	// the default face, in a cell of its own: a plate a quad of each character's cell, side by side as the pen moves along it.
+
+	/** A cell of the atlas of plates, texels square; its width, texels; and the highest it grows, holding MostPlateGlyphs. */
+	inline constexpr int32 PlateCell = 128;
+	inline constexpr int32 PlateWidth = 1024;
+	inline constexpr int32 MostPlateHeight = 1024;
+	inline constexpr int32 MostPlateGlyphs = (PlateWidth / PlateCell) * (MostPlateHeight / PlateCell);
+
+	/** What draws an atlas of plates: a city's whose fingerprint was taken by another is drawn again. */
+	inline constexpr int32 PlateDrawer = 1;
+
+	/** What a city's own child of a material its plates are drawn in is called: "<City>_Plates_<its name>". */
+	inline const TCHAR* const PlatesSuffix = TEXT("_Plates");
+
+	/** A city's atlas of plates: its texels, as an atlas of words's; its characters, sorted, those with a cell and the spaces;
+	 *  and the characters it had no room for, in order. */
+	struct DREAMCITYELEMENTS_API FPlateAtlas
+	{
+		int32 Width = 0;
+		int32 Height = 0;
+		TArray<uint8> Texels;
+		TArray<FDreamCityPlateGlyph> Glyphs;
+		TArray<FString> Left;
+	};
+
+	/**
+	 * Lays out the characters of Texts, trimmed, each once, sorted: a space with no cell; every other in a cell of its own, in
+	 * order, on a grid PlateWidth wide, rows from the top, as high as holds them -- PlateCell at least, a power of two, and
+	 * MostPlateHeight at most: what that has no room for is Left. A character the default face cannot be read for is left out.
+	 * Its texels not yet drawn.
+	 */
+	DREAMCITYELEMENTS_API FPlateAtlas LayPlates(TConstArrayView<FString> Texts);
+
+	/** Draws the texels of an atlas of plates LayPlates laid out: each character in its cell as ShapeSign writes it alone, from
+	 *  its outline, as an atlas of words's are drawn. */
+	DREAMCITYELEMENTS_API void Draw(FPlateAtlas& Atlas);
+
+	/** The glyph of Character among Glyphs, or none. */
+	DREAMCITYELEMENTS_API const FDreamCityPlateGlyph* FindGlyph(TConstArrayView<FDreamCityPlateGlyph> Glyphs, const FString& Character);
+
+	/** A character of a plate on its face: its glyph; how big the face writes its cell, cm a texel; the middle of its cell, on
+	 *  the face, its middle at the origin, Y up; and the part of the cell the face shows, from Low to High. */
+	struct FPlateQuad
+	{
+		const FDreamCityPlateGlyph* Glyph = nullptr;
+		double Scale = 0.0;
+		FVector2D Middle = FVector2D::ZeroVector;
+		FVector2D Low = FVector2D::ZeroVector;
+		FVector2D High = FVector2D::ZeroVector;
+	};
+
+	/**
+	 * Text, trimmed, written on a face Face wide and high from Glyphs alone, along a line, as ShapeSign writes it in the default
+	 * face: at the em it writes it at (DreamCity::Lettering::SignEm), each character's middle where the pen stands half its
+	 * advance on, the line's middle at the face's -- each character but a space a quad of its cell, cut to the face. False where
+	 * a character of it has no glyph among them, or it has none at all.
+	 */
+	DREAMCITYELEMENTS_API bool PlateQuads(const FString& Text, TConstArrayView<FDreamCityPlateGlyph> Glyphs, const FVector2D& Face, TArray<FPlateQuad>& Out);
+
+	/** Where a point of a face falls in a quad's cell, 0 to 1 across it from the left and down it from the top. */
+	DREAMCITYELEMENTS_API FVector2f PlateLocalAt(const FPlateQuad& Quad, const FVector2D& At);
+
+	/** What an atlas of plates is drawn from: its characters and their cells, the default face's file as it is now, PlateDrawer
+	 *  and the cells' sides. */
+	DREAMCITYELEMENTS_API uint64 PlateFingerprint(TConstArrayView<FDreamCityPlateGlyph> Glyphs);
+
+	/** The city's own children of Materials its plates are drawn in, each "<City>_Plates_<its name>" beside the city's asset --
+	 *  "_2", "_3" after a name an earlier one took -- sorted by material, reading its atlas of plates. None for a city of no
+	 *  package. */
+	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> PlateMaterialsOf(const FString& City, TConstArrayView<FString> Materials);
 }

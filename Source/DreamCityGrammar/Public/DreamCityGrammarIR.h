@@ -1077,6 +1077,10 @@ struct FDreamCityNameTable
 	FString NumberFormat = TEXT("{street}{n}");
 	FString SubFormat = TEXT("{n}-{sub}");
 
+	/** What the plate by a door says, with {n} in it -- its number, a number shared as SubFormat writes it: the number alone
+	 *  unless it says, its street's name on the street's own plates. */
+	FString PlateFormat = TEXT("{n}");
+
 	/** The odd numbers are on the left, looking along a street from where it starts; else on its right. */
 	bool bOddLeft = true;
 

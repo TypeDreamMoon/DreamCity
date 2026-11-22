@@ -317,7 +317,8 @@ namespace DreamCityBakePrivate
 	}
 
 	uint64 LotFingerprint(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides,
-		const TConstArrayView<FString> Words, const DreamCity::FDreamCitySignStyle& Style, const FDreamCityBrand* Brand, const uint64 Adverts, const uint64 WordAtlas)
+		const TConstArrayView<FString> Words, const DreamCity::FDreamCitySignStyle& Style, const FDreamCityBrand* Brand, const uint64 Adverts, const uint64 WordAtlas,
+		const TConstArrayView<FDreamCityDoorPlate> Plates, const uint64 PlateAtlas)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
@@ -390,6 +391,37 @@ namespace DreamCityBakePrivate
 			}
 			// Where its city's atlas of words draws its words.
 			Fingerprint.Put(WordAtlas);
+		}
+		// Its doors' plates and what each says, where it has any: a building of none reads as it did.
+		int32 Numbers = 0;
+		for (const FDreamCityGrammarPoint& Point : Building.Points)
+		{
+			if (Point.Tags.Contains(DreamCity::Grammar::NumberTag))
+			{
+				++Numbers;
+			}
+		}
+		if (Numbers > 0)
+		{
+			Fingerprint.Put(Numbers);
+			for (const FDreamCityGrammarPoint& Point : Building.Points)
+			{
+				if (Point.Tags.Contains(DreamCity::Grammar::NumberTag))
+				{
+					Fingerprint.Put(Point.Transform);
+					Fingerprint.Put(Point.Size);
+					Fingerprint.Put(Point.Material);
+				}
+				else if (Point.Tags.Contains(DreamCity::PointTags::Door))
+				{
+					const FDreamCityDoorPlate* Plate = DreamCity::Addresses::FindPlate(Plates, Point.Instance);
+					Fingerprint.Put(Point.Transform);
+					Fingerprint.Put(Plate ? Plate->Text : FString());
+				}
+			}
+			// In the default face, in the colour its district gives signs of no brand, from its city's atlas of plates.
+			Fingerprint.Put(Style.Ink.IsSet() ? static_cast<int32>(Style.Ink.GetValue().ToPackedARGB()) : 0);
+			Fingerprint.Put(PlateAtlas);
 		}
 		Fingerprint.Put(Building.Polygons.Num());
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
@@ -546,13 +578,13 @@ namespace DreamCityBakePrivate
 		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
 		const DreamCity::FDreamCitySignStyle& Style, const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts,
 		const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped, const TConstArrayView<FDreamCityWordMaterial> WordMaterials,
-		FString& OutMissing, TArray<FString>* MadeOf = nullptr)
+		const DreamCity::FDreamCityPlates& Plates, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
 			Target.AddPolygon(Polygon);
 		}
-		TArray<FDreamCityLetters> Letters = DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells, Shaped, Style);
+		TArray<FDreamCityLetters> Letters = DreamCity::LetterSigns(Lot, Building.Points, Words, Brands, &OutMissing, Cells, Shaped, Style, Plates);
 		TArray<FDreamCityAdvert> Pictures = DreamCity::Adverts::AdvertSigns(Lot, Building.Points, Adverts, Brands, &OutMissing, Cells, Shaped);
 		DreamCity::UseWordMaterials(Letters, Pictures, WordMaterials);
 		Target.AddLetters(Letters);
@@ -959,6 +991,8 @@ namespace DreamCity::Project
 		// The pictures its faces show: its adverts tables', in the order it names them, those of its own brands table alone.
 		const TArray<FDreamCityAdverts> AdvertTables = AdvertsOf(City, Brands);
 		const uint64 AdvertsPrint = AdvertsFingerprint(AdvertTables, Brands);
+		// What the plate by each door with an address says.
+		TArray<FDreamCityDoorPlate> Plates = DreamCity::Addresses::PlatesOf(Layout.Connections, Layout.Addresses, Layout.NamedStreets);
 		// The words the signs are written with: the city's, and each district's that gives its own.
 		TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Layout);
 		const auto WordsOf = [&SignWords](const FDreamCityLot& Lot) { return DreamCity::SignWordsFor(SignWords, Lot); };
@@ -997,6 +1031,18 @@ namespace DreamCity::Project
 			const FTCHARToUTF8 Utf8(*(Each.Material + TEXT('|') + Each.Words));
 			WordsPrint = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), WordsPrint);
 		}
+		// Its plates' characters in their atlas, and the city's own children of what they are drawn in, which read it: none for
+		// an asset in no package of its own, its plates written as triangles.
+		const TArray<FDreamCityWordMaterial> PlateMaterials = !Owner || Owner == GetTransientPackage() ? TArray<FDreamCityWordMaterial>()
+			: DreamCity::Words::PlateMaterialsOf(Owner->GetName(), Built.PlateMaterials);
+		const TConstArrayView<FDreamCityPlateGlyph> PlateGlyphs = PlateMaterials.IsEmpty() ? TConstArrayView<FDreamCityPlateGlyph>() : TConstArrayView<FDreamCityPlateGlyph>(Built.Plates.Glyphs);
+		uint64 PlatesPrint = PlateGlyphs.IsEmpty() ? 0 : DreamCity::Words::PlateFingerprint(PlateGlyphs);
+		for (const FDreamCityWordMaterial& Each : PlateMaterials)
+		{
+			const FTCHARToUTF8 Utf8(*(Each.Material + TEXT('|') + Each.Words));
+			PlatesPrint = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), PlatesPrint);
+		}
+		const DreamCity::FDreamCityPlates PlatesOfCity{ Plates, PlateGlyphs, PlateMaterials };
 		FString SignsMissing;
 		// The lots of a city baked again and again mostly come out as they did: what baking each one reads is boiled down
 		// to a fingerprint, and a lot with the fingerprint it had is taken as it was.
@@ -1012,11 +1058,11 @@ namespace DreamCity::Project
 				}
 			}
 			Fingerprints.SetNumUninitialized(Count);
-			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &StyleOf, &Brands, AdvertsPrint, WordsPrint](const int32 Index)
+			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &StyleOf, &Brands, &Plates, AdvertsPrint, WordsPrint, PlatesPrint](const int32 Index)
 			{
 				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
 				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]),
-					StyleOf(Layout.Lots[Index]), DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands), AdvertsPrint, WordsPrint);
+					StyleOf(Layout.Lots[Index]), DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands), AdvertsPrint, WordsPrint, Plates, PlatesPrint);
 			});
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -1025,7 +1071,8 @@ namespace DreamCity::Project
 			FDreamCityBuildingTarget& Target = TargetOf[Index] == INDEX_NONE ? Whole : Apart[TargetOf[Index]];
 			if (!Baked)
 			{
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, SignsMissing);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, PlatesOfCity,
+					SignsMissing);
 				continue;
 			}
 
@@ -1051,7 +1098,8 @@ namespace DreamCity::Project
 				Asking = &Made.Meshes;
 				AskedBy = Index;
 				TArray<FString> MadeOf;
-				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, SignsMissing, &MadeOf);
+				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, PlatesOfCity,
+					SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -1087,8 +1135,8 @@ namespace DreamCity::Project
 			for (int32 Marking = 0; Marking < Built.Buildings[Index].Points.Num(); ++Marking)
 			{
 				const FDreamCityGrammarPoint& Marked = Built.Buildings[Index].Points[Marking];
-				// A sign's face is no place to go to: words are written on it.
-				if (Marked.Tags.Contains(DreamCity::Grammar::SignTag))
+				// A sign's face is no place to go to: words are written on it; nor is a door's number plate.
+				if (Marked.Tags.Contains(DreamCity::Grammar::SignTag) || Marked.Tags.Contains(DreamCity::Grammar::NumberTag))
 				{
 					continue;
 				}
@@ -1487,10 +1535,15 @@ namespace DreamCity::Project
 		Out.Expansion.Words = Built.Words.Cells;
 		Out.Expansion.WordMaterials = WordMaterials;
 		Out.Expansion.Shaped = Built.Words.Shaped;
+		Out.Expansion.Plates = Plates;
+		Out.Expansion.PlateGlyphs = TArray<FDreamCityPlateGlyph>(PlateGlyphs);
+		Out.Expansion.PlateMaterials = PlateMaterials;
 		// Its atlas of words beside it, drawn again where what it is drawn of changed, and its own children of the materials
-		// its words are drawn in, reading it.
+		// its words are drawn in, reading it; and its atlas of plates and theirs.
 		KeepWordAtlas(Out, Built.Words);
 		KeepWordMaterials(Out);
+		KeepPlateAtlas(Out, PlateGlyphs.IsEmpty() ? DreamCity::Words::FPlateAtlas() : Built.Plates);
+		KeepPlateMaterials(Out);
 		// And, baked into a package of its own, the words of its brands, its ads' texts and its names tables written for a
 		// localization; and its own words, its streets' names and its places' titles.
 		if (Owner && Owner != GetTransientPackage())

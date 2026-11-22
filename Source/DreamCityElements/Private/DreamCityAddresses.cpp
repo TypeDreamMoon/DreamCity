@@ -2,6 +2,7 @@
 
 #include "DreamCityAddresses.h"
 
+#include "Algo/BinarySearch.h"
 #include "DreamCityConnections.h"
 #include "DreamCityData.h"
 #include "DreamCityLayout.h"
@@ -74,6 +75,37 @@ namespace DreamCityAddressesPrivate
 
 namespace DreamCity::Addresses
 {
+	FString PlateOf(const FDreamCityAddress& Address, const FDreamCityNumbering& Numbering)
+	{
+		FString Number = FString::FromInt(Address.Number);
+		if (Address.Sub > 0)
+		{
+			Number = Numbering.Sub.Replace(TEXT("{n}"), *Number, ESearchCase::CaseSensitive).Replace(TEXT("{sub}"), *FString::FromInt(Address.Sub), ESearchCase::CaseSensitive);
+		}
+		return Numbering.Plate.Replace(TEXT("{n}"), *Number, ESearchCase::CaseSensitive);
+	}
+
+	TArray<FDreamCityDoorPlate> PlatesOf(const TConstArrayView<FDreamCityConnection> Connections, const TConstArrayView<FDreamCityAddress> Addresses,
+		const TConstArrayView<FDreamCityNamedStreet> Streets)
+	{
+		TArray<FDreamCityDoorPlate> Out;
+		for (const FDreamCityAddress& Address : Addresses)
+		{
+			if (Connections.IsValidIndex(Address.Connection) && Streets.IsValidIndex(Address.Street) && Connections[Address.Connection].Source.IsValid())
+			{
+				Out.Add({ Connections[Address.Connection].Source, PlateOf(Address, Streets[Address.Street].Numbering) });
+			}
+		}
+		Out.Sort([](const FDreamCityDoorPlate& A, const FDreamCityDoorPlate& B) { return A.Door < B.Door; });
+		return Out;
+	}
+
+	const FDreamCityDoorPlate* FindPlate(const TConstArrayView<FDreamCityDoorPlate> Plates, const FDreamCityId& Door)
+	{
+		const int32 At = Algo::LowerBoundBy(Plates, Door, &FDreamCityDoorPlate::Door);
+		return Plates.IsValidIndex(At) && Plates[At].Door == Door ? &Plates[At] : nullptr;
+	}
+
 	TArray<FVector2D> LineOf(const FDreamCityNetwork& Network, const FDreamCityNamedStreet& Street)
 	{
 		using namespace DreamCityAddressesPrivate;

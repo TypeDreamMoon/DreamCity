@@ -258,22 +258,21 @@ namespace DreamCity::Project
 		return NewObject<UDreamCityData>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
 	}
 
-	UTexture2D* KeepWordAtlas(UDreamCityData& Data, const DreamCity::Words::FAtlas& Laid)
-	{
 #if WITH_EDITOR
-		if (Laid.Cells.IsEmpty())
-		{
-			Data.WordAtlas.Reset();
-			Data.WordAtlasFingerprint = 0;
-			return nullptr;
-		}
+	/**
+	 * An atlas of distances beside a city's asset, "<asset><Suffix>", Width by Height: drawn again where Print is not Kept, the
+	 * print it was drawn from, or it is not there or not of that size or keeping; left as it is where it is. Its package left
+	 * dirty for whoever saves the city's; none for an asset in no package of its own.
+	 */
+	static UTexture2D* KeepAtlas(const UDreamCityData& Data, const TCHAR* Suffix, const int32 Width, const int32 Height, const uint64 Print, const uint64 Kept,
+		TFunctionRef<TArray<uint8>()> Draw, const TCHAR* What, const int32 Count)
+	{
 		const UPackage* Owner = Data.GetOutermost();
 		if (!Owner || Owner == GetTransientPackage())
 		{
 			return nullptr;
 		}
-		const uint64 Print = DreamCity::Words::Fingerprint(Laid.Cells, Laid.Shaped);
-		const FString Path = Owner->GetName() + TEXT("_Words");
+		const FString Path = Owner->GetName() + Suffix;
 		const FString Name = FPackageName::GetShortName(Path);
 		UTexture2D* Atlas = FindObject<UTexture2D>(nullptr, *(Path + TEXT(".") + Name));
 		if (!Atlas && FPackageName::DoesPackageExist(Path))
@@ -288,14 +287,13 @@ namespace DreamCity::Project
 			Atlas = NewObject<UTexture2D>(Package, *Name, RF_Public | RF_Standalone | RF_Transactional);
 		}
 		// Drawn from the same words, faces and drawer, and there: as it is.
-		if (bNew || Print != Data.WordAtlasFingerprint || Atlas->Source.GetSizeX() != Laid.Width || Atlas->Source.GetSizeY() != Laid.Height
+		if (bNew || Print != Kept || Atlas->Source.GetSizeX() != Width || Atlas->Source.GetSizeY() != Height
 			|| Atlas->CompressionSettings != (DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale))
 		{
 			const double Started = FPlatformTime::Seconds();
-			DreamCity::Words::FAtlas Drawn = Laid;
-			DreamCity::Words::Draw(Drawn);
+			const TArray<uint8> Texels = Draw();
 			Atlas->PreEditChange(nullptr);
-			Atlas->Source.Init(Drawn.Width, Drawn.Height, 1, 1, TSF_G8, Drawn.Texels.GetData());
+			Atlas->Source.Init(Width, Height, 1, 1, TSF_G8, Texels.GetData());
 			// One channel of distance, read as it is.
 			Atlas->SRGB = false;
 			Atlas->CompressionSettings = DreamCity::Words::bAtlasBC4 ? TC_Alpha : TC_Grayscale;
@@ -309,25 +307,17 @@ namespace DreamCity::Project
 			{
 				FAssetRegistryModule::AssetCreated(Atlas);
 			}
-			UE_LOG(LogDreamCity, Display, TEXT("Drew %d words into %s, %d by %d, in %.2f s"), Drawn.Cells.Num(), *Path, Drawn.Width, Drawn.Height, FPlatformTime::Seconds() - Started);
-		}
-		if (Data.WordAtlas.Get() != Atlas || Data.WordAtlasFingerprint != Print)
-		{
-			Data.WordAtlas = Atlas;
-			Data.WordAtlasFingerprint = Print;
+			UE_LOG(LogDreamCity, Display, TEXT("Drew %d %s into %s, %d by %d, in %.2f s"), Count, What, *Path, Width, Height, FPlatformTime::Seconds() - Started);
 		}
 		return Atlas;
-#else
-		return nullptr;
-#endif
 	}
 
-	int32 KeepWordMaterials(UDreamCityData& Data)
+	/** A city's own children of Materials, each reading Atlas as its WordsAtlas: made, set again or left as KeepWordMaterials
+	 *  says; how many it made or set again. */
+	static int32 KeepChildren(const UDreamCityData& Data, const TConstArrayView<FDreamCityWordMaterial> Materials, UTexture2D* Atlas, const TCHAR* What)
 	{
 		int32 Kept = 0;
-#if WITH_EDITOR
-		UTexture2D* Atlas = Data.WordAtlas.Get();
-		for (const FDreamCityWordMaterial& Each : Data.Expansion.WordMaterials)
+		for (const FDreamCityWordMaterial& Each : Materials)
 		{
 			UMaterialInterface* Parent = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Each.Material), nullptr, LOAD_NoWarn | LOAD_Quiet);
 			if (!Parent)
@@ -376,9 +366,81 @@ namespace DreamCity::Project
 		}
 		if (Kept > 0)
 		{
-			UE_LOG(LogDreamCity, Display, TEXT("Made or set again %d of the %d materials %s draws its words in"), Kept, Data.Expansion.WordMaterials.Num(), *Data.GetOutermost()->GetName());
+			UE_LOG(LogDreamCity, Display, TEXT("Made or set again %d of the %d materials %s draws its %s in"), Kept, Materials.Num(), *Data.GetOutermost()->GetName(), What);
 		}
-#endif
 		return Kept;
+	}
+#endif
+
+	UTexture2D* KeepWordAtlas(UDreamCityData& Data, const DreamCity::Words::FAtlas& Laid)
+	{
+#if WITH_EDITOR
+		if (Laid.Cells.IsEmpty())
+		{
+			Data.WordAtlas.Reset();
+			Data.WordAtlasFingerprint = 0;
+			return nullptr;
+		}
+		const uint64 Print = DreamCity::Words::Fingerprint(Laid.Cells, Laid.Shaped);
+		UTexture2D* Atlas = KeepAtlas(Data, TEXT("_Words"), Laid.Width, Laid.Height, Print, Data.WordAtlasFingerprint, [&Laid]()
+		{
+			DreamCity::Words::FAtlas Drawn = Laid;
+			DreamCity::Words::Draw(Drawn);
+			return MoveTemp(Drawn.Texels);
+		}, TEXT("words"), Laid.Cells.Num());
+		if (Atlas && (Data.WordAtlas.Get() != Atlas || Data.WordAtlasFingerprint != Print))
+		{
+			Data.WordAtlas = Atlas;
+			Data.WordAtlasFingerprint = Print;
+		}
+		return Atlas;
+#else
+		return nullptr;
+#endif
+	}
+
+	int32 KeepWordMaterials(UDreamCityData& Data)
+	{
+#if WITH_EDITOR
+		return KeepChildren(Data, Data.Expansion.WordMaterials, Data.WordAtlas.Get(), TEXT("words"));
+#else
+		return 0;
+#endif
+	}
+
+	UTexture2D* KeepPlateAtlas(UDreamCityData& Data, const DreamCity::Words::FPlateAtlas& Laid)
+	{
+#if WITH_EDITOR
+		if (!Laid.Glyphs.ContainsByPredicate([](const FDreamCityPlateGlyph& Glyph) { return Glyph.Size.X > 0.0f; }))
+		{
+			Data.PlateAtlas.Reset();
+			Data.PlateAtlasFingerprint = 0;
+			return nullptr;
+		}
+		const uint64 Print = DreamCity::Words::PlateFingerprint(Laid.Glyphs);
+		UTexture2D* Atlas = KeepAtlas(Data, DreamCity::Words::PlatesSuffix, Laid.Width, Laid.Height, Print, Data.PlateAtlasFingerprint, [&Laid]()
+		{
+			DreamCity::Words::FPlateAtlas Drawn = Laid;
+			DreamCity::Words::Draw(Drawn);
+			return MoveTemp(Drawn.Texels);
+		}, TEXT("characters of plates"), Laid.Glyphs.Num());
+		if (Atlas && (Data.PlateAtlas.Get() != Atlas || Data.PlateAtlasFingerprint != Print))
+		{
+			Data.PlateAtlas = Atlas;
+			Data.PlateAtlasFingerprint = Print;
+		}
+		return Atlas;
+#else
+		return nullptr;
+#endif
+	}
+
+	int32 KeepPlateMaterials(UDreamCityData& Data)
+	{
+#if WITH_EDITOR
+		return KeepChildren(Data, Data.Expansion.PlateMaterials, Data.PlateAtlas.Get(), TEXT("plates"));
+#else
+		return 0;
+#endif
 	}
 }

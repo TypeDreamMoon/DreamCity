@@ -120,6 +120,14 @@ namespace DreamCity::Grammar
 	 *  (DreamCity::Directions), for the traffic coming in by the road the point stands nearer the end of. */
 	inline const FName DirectionsTag(TEXT("directions"));
 
+	/** The point a rule marks a door's number plate with: the number of the door of its building nearest it, within NumberReach,
+	 *  is written there as its street's numbering writes a plate, as big as its Size (DreamCity::LetterSigns), and it is no place
+	 *  to go to. */
+	inline const FName NumberTag(TEXT("number"));
+
+	/** How near a door a number plate is that door's, cm. */
+	inline constexpr double NumberReach = 300.0;
+
 	/** The point a rule marks an advertisement's face with: a picture of the city's adverts tables is shown there, as big as its
 	 *  Size, its brand's words written over it (DreamCity::Adverts), and it is no place to go to. */
 	inline const FName AdTag(TEXT("ad"));
