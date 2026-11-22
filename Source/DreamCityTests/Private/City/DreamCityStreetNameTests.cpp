@@ -130,8 +130,8 @@ preset Named
 	}
 }
 
-using namespace DreamCityStreetNameTests;
-
+namespace DreamCityStreetNameTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetNamesFillTest, "DreamCity.NamedStreets.Names.AFormatIsFilledWithItsStemParentNumberAndSequence",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -858,6 +858,7 @@ bool FDreamCityStreetNamesLocTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and not again"), DreamCity::Loc::WriteCityList(Named.City, Layout, &bSecond) && !bSecond);
 	IFileManager::Get().Delete(*Path);
 	return true;
+}
 }
 
 #endif
