@@ -199,8 +199,6 @@ void UDreamCityLotCollisionComponent::OnUnregister()
 
 namespace DreamCity::Collision
 {
-	using namespace DreamCityLotCollisionPrivate;
-
 	const FDreamCityMeshShapes& FMeshShapesCache::Of(const UStaticMesh& Mesh, const TConstArrayView<FString> Materials)
 	{
 		const FString First = Materials.IsEmpty() ? FString() : Materials[0];
@@ -357,6 +355,7 @@ namespace DreamCity::Collision
 
 	bool SetPieceCollision(const UDreamCityData& City, const FDreamCityId& Piece, const bool bOn)
 	{
+		using namespace DreamCityLotCollisionPrivate;
 		TArray<TWeakObjectPtr<UDreamCityLotCollisionComponent>> Of;
 		Registered().MultiFind(City.GetOutermost()->GetFName(), Of);
 		// In the worlds being played, not an editor's: a piece's shapes may be in more than one of its lot's bodies.

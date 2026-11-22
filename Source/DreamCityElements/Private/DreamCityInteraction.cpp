@@ -39,8 +39,6 @@ bool FDreamCityInteractionItems::Identical(const FDreamCityInteractionItems* Oth
 
 namespace DreamCity::Interaction
 {
-	using namespace DreamCityInteractionPrivate;
-
 	FDreamCityInteractionTemplate TemplateOf(const FDreamCityKit& Kit, const FDreamCityKitSlot& Slot, const bool bBox)
 	{
 		FDreamCityInteractionTemplate Template;
@@ -112,6 +110,7 @@ namespace DreamCity::Interaction
 
 	void SpotsOf(const FDreamCityInteractionData& Data, const int32 Item, TArray<FDreamCitySpot>& Out)
 	{
+		using namespace DreamCityInteractionPrivate;
 		const FDreamCityInteractionItems& Items = Data.Items;
 		if (!Items.Templates.IsValidIndex(Item) || !Data.Templates.IsValidIndex(Items.Templates[Item]))
 		{
@@ -182,6 +181,7 @@ namespace DreamCity::Interaction
 
 	void ItemsIn(const FDreamCityInteractionData& Data, const FBox2D& Area, TArray<int32>& Out)
 	{
+		using namespace DreamCityInteractionPrivate;
 		const FDreamCityInteractionItems& Items = Data.Items;
 		if (Items.Cells.IsEmpty() || !Area.bIsValid || Items.CellSize <= 0.0)
 		{
@@ -359,6 +359,7 @@ namespace DreamCity::Interaction
 
 	void SortIntoCells(FDreamCityInteractionItems& Items)
 	{
+		using namespace DreamCityInteractionPrivate;
 		const int32 Count = Items.Num();
 		TArray<FIntPoint> CellOfItem;
 		CellOfItem.SetNumUninitialized(Count);

@@ -74,10 +74,9 @@ namespace DreamCityAddressesPrivate
 
 namespace DreamCity::Addresses
 {
-	using namespace DreamCityAddressesPrivate;
-
 	TArray<FVector2D> LineOf(const FDreamCityNetwork& Network, const FDreamCityNamedStreet& Street)
 	{
+		using namespace DreamCityAddressesPrivate;
 		TArray<FVector2D> Line;
 		for (int32 Index = 0; Index < Street.Parents.Num() && Index < Street.Forward.Num(); ++Index)
 		{
@@ -132,6 +131,7 @@ namespace DreamCity::Addresses
 
 	void Number(FDreamCityLayout& Layout, TArray<FCrowded>* OutCrowded)
 	{
+		using namespace DreamCityAddressesPrivate;
 		Layout.Addresses.Reset();
 		for (FDreamCityLot& Lot : Layout.Lots)
 		{
@@ -445,10 +445,9 @@ namespace DreamCityAddressesPrivate
 
 namespace DreamCity::Address
 {
-	using namespace DreamCityAddressesPrivate;
-
 	const FDreamCityAddress* AddressOf(const UDreamCityData& City, const int32 Lot)
 	{
+		using namespace DreamCityAddressesPrivate;
 		const int32 Index = City.Lots.IsValidIndex(Lot) ? City.Lots[Lot].Address : INDEX_NONE;
 		return City.Addresses.IsValidIndex(Index) ? &City.Addresses[Index] : nullptr;
 	}
@@ -467,6 +466,7 @@ namespace DreamCity::Address
 
 	int32 FindAddress(const UDreamCityData& City, const int32 Street, const int32 Number, const int32 Sub)
 	{
+		using namespace DreamCityAddressesPrivate;
 		const int32 Index = LowerBound(City.Addresses, Street, Number, Sub);
 		const bool bFound = City.Addresses.IsValidIndex(Index) && City.Addresses[Index].Street == Street && City.Addresses[Index].Number == Number
 			&& City.Addresses[Index].Sub == Sub;
@@ -475,12 +475,14 @@ namespace DreamCity::Address
 
 	int32 DoorOf(const UDreamCityData& City, const int32 Address)
 	{
+		using namespace DreamCityAddressesPrivate;
 		const int32 Door = City.Addresses.IsValidIndex(Address) ? City.Addresses[Address].Connection : INDEX_NONE;
 		return City.Connections.IsValidIndex(Door) ? Door : INDEX_NONE;
 	}
 
 	TArray<int32> AddressesAlong(const UDreamCityData& City, const int32 Street, const int32 FromNumber, const int32 ToNumber)
 	{
+		using namespace DreamCityAddressesPrivate;
 		TArray<int32> Out;
 		for (int32 Index = LowerBound(City.Addresses, Street, FromNumber, 0); Index < City.Addresses.Num(); ++Index)
 		{
@@ -539,6 +541,7 @@ namespace DreamCity::Address
 
 	FText FormatAddress(const UDreamCityData& City, const int32 Address)
 	{
+		using namespace DreamCityAddressesPrivate;
 		if (!City.Addresses.IsValidIndex(Address) || !City.Streets.IsValidIndex(City.Addresses[Address].Street))
 		{
 			return FText::GetEmpty();

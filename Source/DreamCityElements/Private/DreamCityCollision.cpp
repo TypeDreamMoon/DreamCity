@@ -303,10 +303,9 @@ namespace DreamCityCollisionPrivate
 
 namespace DreamCity::Collision
 {
-	using namespace DreamCityCollisionPrivate;
-
 	EDreamCityCollision ModeOf(const FDreamCityInstanceGroup& Group, const bool bMoves)
 	{
+		using namespace DreamCityCollisionPrivate;
 		if (Group.bDecal)
 		{
 			return EDreamCityCollision::None;
@@ -345,6 +344,7 @@ namespace DreamCity::Collision
 
 	FDreamCityMeshShapes ShapesOf(const FKAggregateGeom& Geometry, const bool bTriangles, UPhysicalMaterial* Material)
 	{
+		using namespace DreamCityCollisionPrivate;
 		FDreamCityMeshShapes Out;
 		Out.Material = Material;
 		if (bTriangles)
@@ -399,6 +399,7 @@ namespace DreamCity::Collision
 
 	TArray<FDreamCityLotBody> MergeLots(const TConstArrayView<FDreamCityMergeGroup> Groups, const FTransform& ToLocal)
 	{
+		using namespace DreamCityCollisionPrivate;
 		// Every shape of every piece, where the piece stands; each lot and material told by the order it first comes in.
 		TArray<FShape> Shapes;
 		TArray<FDreamCityId> LotOrder;
@@ -604,6 +605,7 @@ namespace DreamCity::Collision
 
 	FDreamCityId PieceAt(const FKAggregateGeom& Shapes, const FDreamCityLotShapes& Table, const int32 Shape, const FVector& Where)
 	{
+		using namespace DreamCityCollisionPrivate;
 		if (Shape < 0 || Shape >= Table.Num() || Shape >= Shapes.GetElementCount())
 		{
 			return FDreamCityId();
