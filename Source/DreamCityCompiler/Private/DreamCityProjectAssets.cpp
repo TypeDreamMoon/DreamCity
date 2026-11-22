@@ -78,8 +78,6 @@ namespace DreamCityProjectAssetsPrivate
 
 namespace DreamCity::Project
 {
-	using namespace DreamCityProjectAssetsPrivate;
-
 	FString ResolveCity(const FString& City, const FDreamCityPackages& Packages)
 	{
 		FString File;
@@ -139,12 +137,14 @@ namespace DreamCity::Project
 
 	const IDreamCityDckMeshes& AssetMeshes()
 	{
+		using namespace DreamCityProjectAssetsPrivate;
 		static const FAssetMeshes Meshes;
 		return Meshes;
 	}
 
 	bool MeshExists(const FString& Path)
 	{
+		using namespace DreamCityProjectAssetsPrivate;
 		return LoadMesh(Path) != nullptr;
 	}
 

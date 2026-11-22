@@ -202,8 +202,8 @@ namespace DreamCityVehicleLookTests
 	}
 }
 
-using namespace DreamCityVehicleLookTests;
-
+namespace DreamCityVehicleLookTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleLookFloatsTest, "DreamCity.Traffic.Look.ALookIsSevenFloatsAndBack",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -676,6 +676,7 @@ bool FDreamCityVehicleAutoLookTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("vehicles of the painted box left to itself given a look (%d)"), Lit), Lit > 0);
 	TestEqual(TEXT("and only they"), Wrong, 0);
 	return !HasAnyErrors();
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -55,8 +55,8 @@ city Curved(Seed = 2)
 	}
 }
 
-using namespace DreamCityDeformProjectTests;
-
+namespace DreamCityDeformProjectTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeformProjectTest, "DreamCity.City.Project.APieceBentAlongAStreetIsBakedAsSurfaceOfItsOwnKind",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -116,6 +116,7 @@ bool FDreamCityDeformProjectTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("it is no building"), Data->Surfaces.FilterByPredicate([](const FDreamCitySurfaceMesh& Surface) { return Surface.Kind == EDreamCitySurfaceKind::Building; }).Num(), 0);
 	TestTrue(TEXT("and no kind of street surface a city's material is given for"), DreamCity::SurfaceMaterialPath(Data->Surfaces.Last()) == TEXT("/Game/Test/M_Kerb"));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

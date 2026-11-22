@@ -48,8 +48,8 @@ city Gather(Seed = 12)
 )DCT");
 }
 
-using namespace DreamCityLibrarySettleTests;
-
+namespace DreamCityLibrarySettleTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryGatherTest, "DreamCity.Library.Settle.BinsAndBenchesGatherByStopsAndCrossings",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -123,6 +123,7 @@ bool FDreamCityLibraryIslandSettledTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif

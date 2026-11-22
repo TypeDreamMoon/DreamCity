@@ -151,8 +151,6 @@ namespace DreamCityLevelWatchPrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityLevelWatchPrivate;
-
 	int32 LevelActorChanged(const AActor& Actor, const FString& OldPath, const bool bInteractive)
 	{
 		const UWorld* World = Actor.GetWorld();
@@ -179,6 +177,7 @@ namespace DreamCityEditor
 
 	void BindEngineWatch()
 	{
+		using namespace DreamCityLevelWatchPrivate;
 		if (!bWatching || !GEngine || Moving.IsValid())
 		{
 			return;
@@ -229,6 +228,7 @@ namespace DreamCityEditor
 
 	bool RegisterLevelWatch()
 	{
+		using namespace DreamCityLevelWatchPrivate;
 		if (bWatching)
 		{
 			return false;
@@ -321,6 +321,7 @@ namespace DreamCityEditor
 
 	void UnregisterLevelWatch()
 	{
+		using namespace DreamCityLevelWatchPrivate;
 		if (!bWatching)
 		{
 			return;

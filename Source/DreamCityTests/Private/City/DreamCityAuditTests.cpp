@@ -103,8 +103,8 @@ namespace DreamCityAuditTests
 	}
 }
 
-using namespace DreamCityAuditTests;
-
+namespace DreamCityAuditTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAuditCountsTest, "DreamCity.Audit.WhatACityHoldsIsCountedAsTheBakeHoldsIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -299,6 +299,7 @@ bool FDreamCityAuditDropTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("its lots grown again lay none of it (%d of %d)"), Laid, Grown), Grown > 0 && Laid == 0);
 	return true;
+}
 }
 
 #endif

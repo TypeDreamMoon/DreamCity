@@ -758,11 +758,10 @@ namespace DreamCityBakePrivate
 
 namespace DreamCity::Project
 {
-	using namespace DreamCityBakePrivate;
-
 	void Bake(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, UDreamCityData& Out, TFunctionRef<bool(const FString&)> MeshExists, const UDreamCityOverrides* Overrides,
 		FDreamCityBuildCache* Cache)
 	{
+		using namespace DreamCityBakePrivate;
 		FDreamCityBakeCache* Baked = Cache ? &Cache->Baked : nullptr;
 		// How long each part of the bake took, said once it is done.
 		double Lapped = FPlatformTime::Seconds();

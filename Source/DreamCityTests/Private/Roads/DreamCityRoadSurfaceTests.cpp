@@ -133,7 +133,8 @@ namespace DreamCityRoadSurfaceTests
 	};
 }
 
-using namespace DreamCityRoadSurfaceTests;
+namespace DreamCityRoadSurfaceTests
+{
 using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoadStraightTest, "DreamCity.Roads.AStraightRoadJoinsItsJunctionsVertexForVertex",
@@ -336,6 +337,7 @@ bool FDreamCityRoadDrawingTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("drawn"), WriteSvg(DrawingPath(TEXT("Road_Block")), { Sidewalks, Asphalt, Crossings, Paint, Stops, Kerbs }, 900.0, 600.0));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

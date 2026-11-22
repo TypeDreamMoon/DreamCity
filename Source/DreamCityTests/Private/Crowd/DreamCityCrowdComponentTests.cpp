@@ -135,8 +135,8 @@ namespace DreamCityCrowdComponentTests
 	}
 }
 
-using namespace DreamCityCrowdComponentTests;
-
+namespace DreamCityCrowdComponentTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdComponentTiersTest, "DreamCity.Crowd.Component.NearTheViewerPeopleAreActorsAndFarOffInstances",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -670,6 +670,7 @@ bool FDreamCityCrowdComponentCarefulTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("they cross: %d times, let over at lights %d times"), Crossed, LetOver), Crossed > 0 && LetOver > 0);
 	TestEqual(TEXT("and never let over at lights with less to spare than they want"), Short, 0);
 	return true;
+}
 }
 
 #endif

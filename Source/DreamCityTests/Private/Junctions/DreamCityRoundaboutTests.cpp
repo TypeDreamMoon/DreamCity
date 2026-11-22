@@ -96,8 +96,8 @@ namespace DreamCityRoundaboutTests
 	}
 }
 
-using namespace DreamCityRoundaboutTests;
-
+namespace DreamCityRoundaboutTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoundaboutRingTest, "DreamCity.Junctions.Roundabouts.AJunctionBecomesARingRoundAnIsland",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -443,6 +443,7 @@ bool FDreamCityRoundaboutWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no room for an island"), Says(Built(Base.Replace(TEXT("Radius = 20m;"), TEXT("Radius = 10m; Class = Wide;")).Replace(TEXT("class Street {"),
 		TEXT("class Wide { Width = 16m; Sidewalk = 3m; Lanes = (2, 2); }\n        class Street {"))), TEXT("DCT5505"), TEXT("leaves its island")));
 	return true;
+}
 }
 
 #endif

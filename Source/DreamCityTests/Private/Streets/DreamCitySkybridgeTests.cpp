@@ -84,8 +84,8 @@ namespace DreamCitySkybridgeTests
 	}
 }
 
-using namespace DreamCitySkybridgeTests;
-
+namespace DreamCitySkybridgeTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySkybridgePlaceTest, "DreamCity.Streets.Skybridges.BuildingsFacingAcrossAStreetAreBridged",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -339,6 +339,7 @@ bool FDreamCitySkybridgeWrongTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("Skybridges = %s is refused"), Wrong), Make(*this, TEXT("30m"), Wrong, City, Built, true));
 	}
 	return true;
+}
 }
 
 #endif

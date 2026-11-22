@@ -123,8 +123,8 @@ profile Marks(Kit = "@dreamcity/kits/Garage")
 	}
 }
 
-using namespace DreamCityStreetDoorsTests;
-
+namespace DreamCityStreetDoorsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetDoorsCountTest, "DreamCity.Streets.Doors.EachSideOfAStreetCountsTheDoorsMetToIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -253,6 +253,7 @@ bool FDreamCityStreetDoorsProfileTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("and is marked as homes' (%d)"), HomesSouth), HomesSouth >= 1);
 	TestEqual(TEXT("which the shops' side is not"), HomesNorth, 0);
 	return true;
+}
 }
 
 #endif

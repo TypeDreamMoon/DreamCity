@@ -43,8 +43,8 @@ namespace DreamCityScatterPatternTests
 	}
 }
 
-using namespace DreamCityScatterPatternTests;
-
+namespace DreamCityScatterPatternTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityScatterPatternTest, "DreamCity.Grammar.Scatter.ThePatternKeepsItsSpacingAndThinsInOrder",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -122,6 +122,7 @@ bool FDreamCityScatterPatternTest::RunTest(const FString& Parameters)
 	TArray<FPlace> Over;
 	TestFalse(TEXT("too many places are none"), DreamCity::Scatter::Places(Bounds, 40.0, 7, 1000, Over) || !Over.IsEmpty());
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -752,10 +752,9 @@ namespace DreamCityRoadEditsPrivate
 
 namespace DreamCity::RoadEdits
 {
-	using namespace DreamCityRoadEditsPrivate;
-
 	bool Bend(const TConstArrayView<FVector2D> Points, const bool bClosed, const TConstArrayView<FDreamCityRoadBend> Bends, TArray<FVector2D>& OutPoints, FString& OutWhy)
 	{
+		using namespace DreamCityRoadEditsPrivate;
 		const int32 Num = Points.Num();
 		if (Num < (bClosed ? 3 : 2))
 		{
@@ -860,6 +859,7 @@ namespace DreamCity::RoadEdits
 	void ApplyRoads(const FDreamCityRoadEdits& Edits, const int32 Pass, const FDreamCityFillFrame& Frame, TArray<FDreamCityFillRoad>& Roads, FDreamCityRoadEditsReport& Report,
 		const bool bRemoves)
 	{
+		using namespace DreamCityRoadEditsPrivate;
 		if (Edits.Roads.IsEmpty())
 		{
 			return;
@@ -924,6 +924,7 @@ namespace DreamCity::RoadEdits
 
 	void SayUnmet(const FDreamCityRoadEdits& Edits, FDreamCityRoadEditsReport& Report)
 	{
+		using namespace DreamCityRoadEditsPrivate;
 		if (Report.Roads.Num() != Edits.Roads.Num())
 		{
 			Report.Roads.Init(EState::Unmet, Edits.Roads.Num());
@@ -943,12 +944,14 @@ namespace DreamCity::RoadEdits
 
 	int32 MoveJunctions(FDreamCityNetwork& Network, const FDreamCityRoadEdits& Edits, TSet<FDreamCityId>& Done, const bool bLast, TArray<FDreamCityDiagnostic>* Said)
 	{
+		using namespace DreamCityRoadEditsPrivate;
 		TSet<int32> Parents;
 		return Move(Network, Edits, Said, bLast, Done, Parents);
 	}
 
 	int32 MoveJunctionsAndRoads(FDreamCityNetwork& Network, FDreamCityRoadEdits& Edits, TArray<FDreamCityRoad>& Roads, TArray<FDreamCityDiagnostic>& Said)
 	{
+		using namespace DreamCityRoadEditsPrivate;
 		TSet<FDreamCityId> Done;
 		TSet<int32> Parents;
 		const int32 Count = Move(Network, Edits, &Said, /*bFollow=*/false, Done, Parents);

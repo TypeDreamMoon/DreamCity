@@ -1137,8 +1137,6 @@ bool FDreamCityCompiledCity::HasErrors() const
 
 namespace DreamCity::Project
 {
-	using namespace DreamCityProjectPrivate;
-
 	FString Fingerprint(const FStringView Text)
 	{
 		const FTCHARToUTF8 Utf8(Text.GetData(), Text.Len());
@@ -1147,6 +1145,7 @@ namespace DreamCity::Project
 
 	TArray<FDreamCitySourceChange> ChangedSources(const TMap<FString, FString>& Compiled, const FDreamCityProjectSources& Sources)
 	{
+		using namespace DreamCityProjectPrivate;
 		const FDiskFiles Disk;
 		const IDreamCityTextFiles& Files = Sources.Files ? *Sources.Files : static_cast<const IDreamCityTextFiles&>(Disk);
 		TArray<FDreamCitySourceChange> Out;
@@ -1174,6 +1173,7 @@ namespace DreamCity::Project
 
 	FDreamCityCompiledCity CompileCity(const FString& File, const FDreamCityProjectSources& Sources)
 	{
+		using namespace DreamCityProjectPrivate;
 		using namespace DreamCity::DctCodes;
 		const FDiskFiles Disk;
 		const IDreamCityTextFiles& Files = Sources.Files ? *Sources.Files : static_cast<const IDreamCityTextFiles&>(Disk);
@@ -1745,6 +1745,7 @@ namespace DreamCity::Project
 	FDreamCityBuiltCity BuildCity(const FDreamCityCompiledCity& City, FDreamCityPCGRunner* Runner, const IDreamCityGround* Ground, const UDreamCityOverrides* Overrides, const bool bOffline,
 		FDreamCityBuildCache* Cache)
 	{
+		using namespace DreamCityProjectPrivate;
 		using namespace DreamCity::DctCodes;
 		FDreamCityBuiltCity Out;
 		Out.bOffline = bOffline;

@@ -73,8 +73,8 @@ namespace DreamCityEnvelopeTests
 	}
 }
 
-using namespace DreamCityEnvelopeTests;
-
+namespace DreamCityEnvelopeTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityEnvelopeZoningTest, "DreamCity.City.Zoning.ADistrictsSetbackAndCoverageAreAskedOfEachLot",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -213,6 +213,7 @@ bool FDreamCityEnvelopePlaceTest::RunTest(const FString& Parameters)
 	Box = FootprintOf(ExpandForTest(Deep, Foot, Kit), Built);
 	TestTrue(FString::Printf(TEXT("a building on it is no thinner than 5 m (%s)"), *Box.ToString()), Box.bIsValid && Box.GetSize().GetMin() >= 500.0 - 0.01);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -211,8 +211,8 @@ city Towered(Seed = 7)
 	}
 }
 
-using namespace DreamCityParkTests;
-
+namespace DreamCityParkTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityParkTerracesTest, "DreamCity.City.Parks.AParkOnASlopeIsCutIntoLevelTerracesWithStepsBetween",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -693,6 +693,7 @@ bool FDreamCityOpenLandmarkTest::RunTest(const FString& Parameters)
 		}));
 	}
 	return true;
+}
 }
 
 #endif

@@ -71,8 +71,8 @@ namespace DreamCityLinePaintTests
 	}
 }
 
-using namespace DreamCityLinePaintTests;
-
+namespace DreamCityLinePaintTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCentreLineTest, "DreamCity.Roads.Paint.ACentreLineIsPaintedAsItsClassSays",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -548,6 +548,7 @@ bool FDreamCityPaintWordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a box it does not know"), Says(Compile(TEXT("KeepClear = Box;")), TEXT("KeepClear is Grid")));
 	TestTrue(TEXT("posts that are not true or false"), Says(Compile(TEXT("CornerPosts = 3;")), TEXT("CornerPosts is true")));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

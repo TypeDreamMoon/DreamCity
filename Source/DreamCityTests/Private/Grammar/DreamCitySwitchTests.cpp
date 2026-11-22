@@ -68,8 +68,8 @@ grammar Tall
 	}
 }
 
-using namespace DreamCitySwitchTests;
-
+namespace DreamCitySwitchTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySwitchTest, "DreamCity.Grammar.Switch.ACaseIsTheFirstRuleItsConditionWouldPick",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -107,6 +107,7 @@ bool FDreamCitySwitchTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("it has a case"), Fails(TEXT("grammar G\n{\n    Lot -> switch (lot.area) { }\n}\n")));
 	TestFalse(TEXT("operators before it are every case's"), Fails(TEXT("grammar G\n{\n    Lot -> extrude(3m) switch (lot.area) { case < 5m2: A  else: B }\n    A -> nil\n    B -> nil\n}\n")));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

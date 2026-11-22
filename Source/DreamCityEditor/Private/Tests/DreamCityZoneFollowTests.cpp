@@ -70,8 +70,8 @@ namespace DreamCityZoneFollowTests
 	}
 }
 
-using namespace DreamCityZoneFollowTests;
-
+namespace DreamCityZoneFollowTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityZoneFollowTest, "DreamCity.Editor.LevelEdits.AZoneMarksTheCitiesItBelongsToAndTheyAreMadeOncePerFrame",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -253,6 +253,7 @@ bool FDreamCityZoneRemakeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no lot is Old's again"), LotsIn(*City->City, TEXT("Old")), 0);
 	TestEqual(TEXT("and the city has the lots it had"), City->City->Lots.Num(), Lots);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

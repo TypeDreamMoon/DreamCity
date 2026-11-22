@@ -133,8 +133,8 @@ grammar NoParty
 	}
 }
 
-using namespace DreamCityCompTests;
-
+namespace DreamCityCompTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCompCornerTest, "DreamCity.Grammar.Comp.ACornerLotHasTwoFrontsCountedFromTheAnchor",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -475,6 +475,7 @@ bool FDreamCityCompNoPartyTest::RunTest(const FString& Parameters)
 		&& HasDiagnostic(Other.Diagnostics, DreamCity::GrammarCodes::PartyBuiltTwice));
 	return true;
 }
+}
 
 namespace DreamCityCompTests
 {
@@ -555,6 +556,8 @@ grammar Straight
 	}
 }
 
+namespace DreamCityCompTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCompBendTest, "DreamCity.Grammar.Comp.AFrontRoundABendIsOneFacadeLaidOnTheCurve",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -689,6 +692,7 @@ bool FDreamCityCompBendTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Bend is an angle"), Wrong.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error; }));
 	return true;
 }
+}
 
 namespace DreamCityCompTests
 {
@@ -732,6 +736,8 @@ grammar Wrapped
 	}
 }
 
+namespace DreamCityCompTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCompWrapTest, "DreamCity.Grammar.Comp.WrapCarriesAFacePastAConvexCorner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -763,6 +769,7 @@ bool FDreamCityCompWrapTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("not onto a shared wall, nor a shared wall itself"), WidthsOf(ExpandForTest(Row, Wrapped, FDreamCityKit()), TEXT("face")),
 		TArray<double>{ 820.0, 1000.0, 1020.0 });
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

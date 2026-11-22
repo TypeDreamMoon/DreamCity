@@ -47,8 +47,8 @@ city Under(Seed = 5)
 	}
 }
 
-using namespace DreamCityUndergroundTests;
-
+namespace DreamCityUndergroundTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityUndergroundLinesTest, "DreamCity.Streets.Underground.AWayUnderTheStreetAndStairsDownToIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -262,6 +262,7 @@ bool FDreamCityUndergroundWrongTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("refused: %s"), Wrong), Result.HasErrors());
 	}
 	return true;
+}
 }
 
 #endif

@@ -53,8 +53,8 @@ namespace DreamCityHillJunctionTests
 	}
 }
 
-using namespace DreamCityHillJunctionTests;
-
+namespace DreamCityHillJunctionTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityHillJunctionTest, "DreamCity.City.Ground.AMainRoadCarriesOnAtItsGradeThroughAJunctionOnAHill",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -144,6 +144,7 @@ bool FDreamCityHillJunctionTest::RunTest(const FString& Parameters)
 		AddInfo(FString::Printf(TEXT("a hole at %s"), *Seams.Holes[Index].ToString()));
 	}
 	return true;
+}
 }
 
 #endif

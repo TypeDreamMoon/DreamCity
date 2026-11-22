@@ -16,10 +16,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityLayoutCaseTests
 {
+	using namespace DreamCityTests;
+
 	struct FLayoutCase
 	{
 		FString Name;
@@ -98,7 +98,9 @@ namespace DreamCityLayoutCaseTests
 	}
 }
 
-using namespace DreamCityLayoutCaseTests;
+namespace DreamCityLayoutCaseTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FDreamCityLayoutCaseTest, "DreamCity.Layout.Cases",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -168,6 +170,7 @@ bool FDreamCityLayoutCaseTest::RunTest(const FString& Parameters)
 	DrawLayout(*this, TEXT("Case_") + Case->Name, Layout);
 	CheckLayoutGolden(*this, FString::Printf(TEXT("Layout/Cases/%s"), *Case->Name), Layout);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

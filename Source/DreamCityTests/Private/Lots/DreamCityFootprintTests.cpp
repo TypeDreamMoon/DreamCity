@@ -22,8 +22,8 @@ namespace DreamCityFootprintTests
 	}
 }
 
-using namespace DreamCityFootprintTests;
-
+namespace DreamCityFootprintTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFootprintWidthTest, "DreamCity.Lots.Footprint.TheWidthOfAFootprintIsTheLargestCircleInIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -76,6 +76,7 @@ bool FDreamCityFootprintCornerTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a vertex on a straight edge has 180 degrees"), DreamCity::SharpestCorner({ FVector2D(0, 0), FVector2D(500, 0), FVector2D(1000, 0), FVector2D(1000, 1000), FVector2D(0, 1000) }), 90.0, 0.001);
 	TestEqual(TEXT("a ring with no corners has none to measure"), DreamCity::SharpestCorner({}), 180.0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

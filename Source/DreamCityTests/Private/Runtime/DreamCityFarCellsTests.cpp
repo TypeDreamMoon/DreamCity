@@ -261,8 +261,9 @@ city Paned(Seed = 4)
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityFarCellsTests;
+namespace DreamCityFarCellsTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFarCellsTownTest, "DreamCity.Runtime.Far.FarCellsAreEachCellsBuildingsSimplified",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -413,6 +414,7 @@ bool FDreamCityFarCellsMeshesTest::RunTest(const FString& Parameters)
 	DreamCity::Project::MakeFarCells(*Data, CellSize, 150);
 	CheckSimplified(*this, Whole, Count(*Data), 150);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -105,8 +105,8 @@ namespace DreamCityLotMeshTests
 	}
 }
 
-using namespace DreamCityLotMeshTests;
-
+namespace DreamCityLotMeshTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotMeshBuildTest, "DreamCity.Lots.Mesh.RingsThatMeetToTheRoundingMakeOneBoundary",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -241,6 +241,7 @@ bool FDreamCityLotMeshCityTest::RunTest(const FString& Parameters)
 	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
 	CheckMeeting(*this, TEXT("the island"), Built.Layout.Lots);
 	return true;
+}
 }
 
 #endif

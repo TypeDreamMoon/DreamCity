@@ -45,8 +45,8 @@ namespace DreamCityProfileProjectTests
 	}
 }
 
-using namespace DreamCityProfileProjectTests;
-
+namespace DreamCityProfileProjectTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProfileProjectBuildTest, "DreamCity.City.Project.ARoadClassIsDressedWithTheProfileItsCityImports",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -210,6 +210,7 @@ bool FDreamCityProfileProjectProblemsTest::RunTest(const FString& Parameters)
 		return Diagnostic.Code == Codes::ProfileNotFound && Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error;
 	}));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

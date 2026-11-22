@@ -84,8 +84,8 @@ city Fielded(Seed = 5)
 	}
 }
 
-using namespace DreamCityFieldTests;
-
+namespace DreamCityFieldTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFieldPaintTest, "DreamCity.Streets.Fields.PaintedAmountsAndKindsAreOverWhatTheCityGives",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -263,6 +263,7 @@ bool FDreamCityFieldDressingTest::RunTest(const FString& Parameters)
 		return Street.Output.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCG5052"); });
 	}));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

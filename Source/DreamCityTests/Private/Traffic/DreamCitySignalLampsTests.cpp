@@ -167,8 +167,8 @@ city Lit(Seed = 3)
 	}
 }
 
-using namespace DreamCitySignalLampsTests;
-
+namespace DreamCitySignalLampsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySignalLensesTest, "DreamCity.Traffic.Signals.ACornersTrafficLightStandsOverTheLaneComingInFacingIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -266,6 +266,7 @@ bool FDreamCitySignalLampsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("every head goes through green, yellow and red in a cycle"), AllThree, Heads.Num());
 	}
 	return true;
+}
 }
 
 #endif

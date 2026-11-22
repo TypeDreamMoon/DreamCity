@@ -40,8 +40,8 @@ namespace DreamCityRaisedFillTests
 )DCT");
 }
 
-using namespace DreamCityRaisedFillTests;
-
+namespace DreamCityRaisedFillTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedFillTest, "DreamCity.Streets.Overpass.ALowRaisedRoadStandsOnAFillButOverAStreetOnADeck",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -141,6 +141,7 @@ bool FDreamCityRaisedFillTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("an underside over the street"), UndersideOverStreet > 0);
 	}
 	return true;
+}
 }
 
 #endif

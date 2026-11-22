@@ -47,8 +47,8 @@ namespace DreamCityAgentGraphTests
 	}
 }
 
-using namespace DreamCityAgentGraphTests;
-
+namespace DreamCityAgentGraphTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAgentGraphTracksTest, "DreamCity.Agents.Graph.EveryLaneAndMovementIsATrackJoinedAsTrafficRuns",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -478,6 +478,7 @@ bool FDreamCityAgentGraphCacheTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a new bake makes them again"), Next.IsValid() && Next.Lanes != First.Lanes);
 	TestTrue(TEXT("while the old ones held stay as they were"), First.Lanes->GetTracks().Num() == Next.Lanes->GetTracks().Num());
 	return true;
+}
 }
 
 #endif

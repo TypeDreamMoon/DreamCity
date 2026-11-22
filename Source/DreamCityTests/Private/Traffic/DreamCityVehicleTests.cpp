@@ -60,8 +60,8 @@ namespace DreamCityVehicleTests
 	}
 }
 
-using namespace DreamCityVehicleTests;
-
+namespace DreamCityVehicleTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleDriveTest, "DreamCity.Traffic.Vehicle.ABodyDrivenAlongAWayStaysOnItOnItsWheels",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -107,6 +107,7 @@ bool FDreamCityVehicleDriveTest::RunTest(const FString& Parameters)
 	Car->SetTrafficMode(EDreamCityVehicleMode::Stored, FVector::ZeroVector);
 	TestTrue(TEXT("put away, it is hidden and collides with nothing"), Car->IsHidden() && !Car->GetActorEnableCollision() && !Car->Body->IsSimulatingPhysics());
 	return true;
+}
 }
 
 #endif

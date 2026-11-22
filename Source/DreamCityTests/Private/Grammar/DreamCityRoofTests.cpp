@@ -247,8 +247,8 @@ namespace DreamCityRoofTests
 	}
 }
 
-using namespace DreamCityRoofTests;
-
+namespace DreamCityRoofTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRoofHipTest, "DreamCity.Grammar.Roof.ARectangleHipsWithARidgeAndFourFacets",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -892,6 +892,7 @@ bool FDreamCityRoofRealLotsTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: no point roofed twice"), *What), Twice, 0);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

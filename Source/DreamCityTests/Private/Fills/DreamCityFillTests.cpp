@@ -92,8 +92,9 @@ namespace DreamCityFillTests
 	}
 }
 
-using namespace DreamCityFillTests;
-using namespace DreamCityTests;
+namespace DreamCityFillTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGridPlacesTest, "DreamCity.Fills.AGridLaysItsStreetsAtItsSpacingAndNotAlongTheBlocksRoads",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -274,9 +275,12 @@ bool FDreamCityGridAlleyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("jittered, each still runs between the streets either side"), bMidway && Jittered.Alleys.Num() == 12);
 	return true;
 }
+}
 
 namespace DreamCityFillTests
 {
+	using namespace DreamCityTests;
+
 	/** How far a point is from the nearest segment of the polylines, or of the closed outline. */
 	double FromLines(const FVector2D& Point, const TArray<FVector2D>& Outline, const TArray<FDreamCityFillRoad>& Roads, const FDreamCityFillRoad* Except)
 	{
@@ -295,6 +299,10 @@ namespace DreamCityFillTests
 		return Best;
 	}
 }
+
+namespace DreamCityFillTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFieldsTest, "DreamCity.Fills.FieldsCutTheBlockUntilEveryFieldIsItsSize",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -1095,6 +1103,7 @@ bool FDreamCityFillHeldAxisTest::RunTest(const FString& Parameters)
 	TestTrue(*FString::Printf(TEXT("the axis (%.4f, %.4f) toward its next junction (%.4f, %.4f)"), Frame.Axis.X, Frame.Axis.Y, Chord.X, Chord.Y),
 		FVector2D::DotProduct(Frame.Axis, Chord) > FMath::Cos(FMath::DegreesToRadians(0.5)));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -50,8 +50,8 @@ namespace DreamCityCityPerfTests
 	};
 }
 
-using namespace DreamCityCityPerfTests;
-
+namespace DreamCityCityPerfTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityXinduPerfTest, "CityPerf.Xindu.WhatTheCityAgentsCostAFrame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -258,6 +258,7 @@ bool FDreamCityXinduDeadEndsTest::RunTest(const FString& Parameters)
 	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Report), true);
 	FFileHelper::SaveStringArrayToFile(Lines, *Report, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	return true;
+}
 }
 
 #endif

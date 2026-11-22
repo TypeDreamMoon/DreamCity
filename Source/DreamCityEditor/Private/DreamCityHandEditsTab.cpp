@@ -237,10 +237,9 @@ namespace DreamCityHandEditsTabPrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityHandEditsTabPrivate;
-
 	void RegisterHandEditsTab()
 	{
+		using namespace DreamCityHandEditsTabPrivate;
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabName, FOnSpawnTab::CreateLambda([](const FSpawnTabArgs&)
 		{
 			return SNew(SDockTab).TabRole(ETabRole::NomadTab)[SNew(SHandEdits)];
@@ -252,6 +251,7 @@ namespace DreamCityEditor
 
 	void UnregisterHandEditsTab()
 	{
+		using namespace DreamCityHandEditsTabPrivate;
 		if (FSlateApplication::IsInitialized())
 		{
 			FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(TabName);
@@ -260,6 +260,7 @@ namespace DreamCityEditor
 
 	void OpenHandEdits()
 	{
+		using namespace DreamCityHandEditsTabPrivate;
 		FGlobalTabmanager::Get()->TryInvokeTab(TabName);
 	}
 }

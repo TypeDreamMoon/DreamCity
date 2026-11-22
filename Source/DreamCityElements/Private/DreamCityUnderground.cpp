@@ -20,10 +20,9 @@ namespace DreamCityUndergroundPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCityUndergroundPrivate;
-
 	bool MakeUnderground(const TConstArrayView<FVector> Street, const FDreamCityUndergroundSpec& Spec, TArray<FDreamCityUndergroundLine>& OutLines, FString& OutError)
 	{
+		using namespace DreamCityUndergroundPrivate;
 		OutLines.Reset();
 		const FDreamCityWalkedLine Walked(Street);
 		if (Walked.Points.Num() < 2)

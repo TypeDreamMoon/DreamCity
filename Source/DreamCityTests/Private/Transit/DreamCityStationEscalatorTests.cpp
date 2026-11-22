@@ -85,8 +85,8 @@ namespace DreamCityStationEscalatorTests
 	}
 }
 
-using namespace DreamCityStationEscalatorTests;
-
+namespace DreamCityStationEscalatorTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStationEscalatorTest, "DreamCity.Transit.Escalators.AnEscalatorStandsBesideEachStairAndCarriesPeopleUpIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -410,6 +410,7 @@ bool FDreamCityUndergroundEscalatorTest::RunTest(const FString& Parameters)
 			Climb.ContainsByPredicate([&Walks](const int32 Edge) { return Walks.GetEdges()[Edge].Kind == EDreamCityWalkwayKind::Escalator; }));
 	}
 	return true;
+}
 }
 
 #endif

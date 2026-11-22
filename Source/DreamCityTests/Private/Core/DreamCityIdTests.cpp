@@ -33,8 +33,8 @@ namespace DreamCityIdTests
 	}
 }
 
-using namespace DreamCityIdTests;
-
+namespace DreamCityIdTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityIdBytesTest, "DreamCity.Core.Ids.TheBytesHashedAreTheDocumentedOnes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -274,6 +274,7 @@ bool FDreamCityRandomTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

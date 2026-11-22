@@ -44,8 +44,8 @@ namespace DreamCityDrivingTests
 	}
 }
 
-using namespace DreamCityDrivingTests;
-
+namespace DreamCityDrivingTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDrivingInputsTest, "DreamCity.Traffic.Driving.TheWheelsTurnTowardsTheWayAndTheSpeedIsHeld",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -128,6 +128,7 @@ bool FDreamCityDrivingBendTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("having come round the bend"), (bRight ? Location.Y : -Location.Y) > 2000.0);
 	}
 	return true;
+}
 }
 
 #endif

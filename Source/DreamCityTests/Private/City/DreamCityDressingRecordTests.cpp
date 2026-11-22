@@ -14,7 +14,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
+namespace DreamCityDressingRecordTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStraightKeptTest, "DreamCity.Streets.Profile.WhatAProfilePlacedKeepsWhereItStoodBeforeItWasBent",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -92,6 +94,7 @@ bool FDreamCityGroundRingsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("as many pieces"), Dressed.Output.Instances.Num(), 7);
 	TestEqual(TEXT("what was said for settling those left out goes with them"), Dressed.Output.Settles.Num(), 14);
 	return true;
+}
 }
 
 #endif

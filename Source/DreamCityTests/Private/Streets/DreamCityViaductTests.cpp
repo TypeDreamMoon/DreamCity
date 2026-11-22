@@ -53,8 +53,9 @@ namespace DreamCityViaductTests
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityViaductTests;
+namespace DreamCityViaductTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPiersSpacingTest, "DreamCity.Streets.Viaduct.PiersStandEvenlyAtMostASpacingApartUnderTheDeck",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -112,9 +113,12 @@ bool FDreamCityPiersSpacingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a road on the ground has none, whatever its height"), DreamCity::PlacePiers(Ground).Num(), 0);
 	return true;
 }
+}
 
 namespace DreamCityViaductTests
 {
+	using namespace DreamCityTests;
+
 	/** The piers' feet along the rail, x in cm, in order. */
 	TArray<double> PierXs(const FDreamCityLayout& Layout)
 	{
@@ -127,6 +131,10 @@ namespace DreamCityViaductTests
 		return Xs;
 	}
 }
+
+namespace DreamCityViaductTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPiersLanesTest, "DreamCity.Streets.Viaduct.APierNeverStandsOnTheLanesOfARoadUnderTheDeck",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -422,6 +430,7 @@ bool FDreamCityPiersDctTest::RunTest(const FString& Parameters)
 		return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && Diagnostic.Message.Contains(TEXT("PierLights"));
 	}));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

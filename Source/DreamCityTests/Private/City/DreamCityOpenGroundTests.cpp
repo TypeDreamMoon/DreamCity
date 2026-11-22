@@ -107,8 +107,8 @@ namespace DreamCityOpenGroundTests
 	}
 }
 
-using namespace DreamCityOpenGroundTests;
-
+namespace DreamCityOpenGroundTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLandmarkGroundLotsTest, "DreamCity.City.OpenGround.LotsFaceTheGroundRoundALandmark",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -341,6 +341,7 @@ bool FDreamCityOpenGroundSurfacesTest::RunTest(const FString& Parameters)
 	const FDreamCityLayout Temples = DreamCity::BuildCity(Built);
 	TestTrue(TEXT("a temple stands on the ground"), Temples.Plazas.IsEmpty() && Temples.Parks.IsEmpty());
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

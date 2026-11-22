@@ -159,8 +159,8 @@ namespace DreamCityChaosVehicleTests
 	}
 }
 
-using namespace DreamCityChaosVehicleTests;
-
+namespace DreamCityChaosVehicleTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChaosVehicleDriveTest, "DreamCity.Traffic.Chaos.AWheeledVehicleIsDrivenAlongItsWayWithNoController",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -431,6 +431,7 @@ bool FDreamCityChaosVehicleStepTest::RunTest(const FString& Parameters)
 	// And destroyed.
 	Ask(true, TG_DuringPhysics, [Vehicle] { Vehicle->Destroy(); });
 	return true;
+}
 }
 
 #endif

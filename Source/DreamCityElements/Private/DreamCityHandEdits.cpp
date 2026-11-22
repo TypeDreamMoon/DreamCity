@@ -455,10 +455,9 @@ namespace DreamCityHandEditsPrivate
 
 namespace DreamCity::HandEdits
 {
-	using namespace DreamCityHandEditsPrivate;
-
 	TArray<FDreamCityHandEdit> Find(UWorld& World, const FString& CityPath, const double Tolerance)
 	{
+		using namespace DreamCityHandEditsPrivate;
 		TArray<FDreamCityHandEdit> Edits;
 		for (TActorIterator<ADreamCityCellActor> It(&World); It; ++It)
 		{
@@ -528,6 +527,7 @@ namespace DreamCity::HandEdits
 
 	int32 Adopt(const TConstArrayView<FDreamCityHandEdit> Edits, UDreamCityOverrides& Overrides)
 	{
+		using namespace DreamCityHandEditsPrivate;
 		Overrides.Modify();
 		int32 Kept = 0;
 		for (const FDreamCityHandEdit& Edit : Edits)
@@ -561,6 +561,7 @@ namespace DreamCity::HandEdits
 
 	void Revert(const TConstArrayView<FDreamCityHandEdit> Edits)
 	{
+		using namespace DreamCityHandEditsPrivate;
 		ApplySelection(Edits, false);
 	}
 

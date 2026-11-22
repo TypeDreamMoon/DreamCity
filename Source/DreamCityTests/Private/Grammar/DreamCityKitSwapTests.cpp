@@ -8,10 +8,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityKitSwapTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	/** The tower kit with every slot 30% wider along the face. */
 	FDreamCityKit WiderKit()
 	{
@@ -55,6 +55,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKitSwapTest, "DreamCity.Grammar.Kit.A
 bool FDreamCityKitSwapTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamCityKitSwapTests;
+	using namespace DreamCityTests::Grammar;
 	FString Source;
 	if (!LoadSource(*this, TEXT("NY_Tower.dcg"), Source))
 	{

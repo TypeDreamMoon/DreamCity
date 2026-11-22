@@ -134,8 +134,8 @@ grammar Plain { Lot -> nil }
 )DCG");
 }
 
-using namespace DreamCityDcgParserTests;
-
+namespace DreamCityDcgParserTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDcgExamplesTest, "DreamCity.Grammar.Parser.TheKyotoAndNYTowerExamplesCompile",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -314,6 +314,7 @@ bool FDreamCityDcgInvalidCorpusTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

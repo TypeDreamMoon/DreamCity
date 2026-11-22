@@ -168,8 +168,6 @@ FDreamCityWaysOutReading::FDreamCityWaysOutReading(const FDreamCityLayout& InLay
 
 namespace DreamCity::Directions
 {
-	using namespace DreamCityDirectionsPrivate;
-
 	FDreamCityDirections WaysOut(const FDreamCityLayout& Layout, const int32 Node, const int32 Arriving, const TMap<FDreamCityId, FString>& Titles)
 	{
 		return WaysOut(FDreamCityWaysOutReading(Layout, Titles), Node, Arriving);
@@ -177,6 +175,7 @@ namespace DreamCity::Directions
 
 	FDreamCityDirections WaysOut(const FDreamCityWaysOutReading& Reading, const int32 Node, const int32 Arriving)
 	{
+		using namespace DreamCityDirectionsPrivate;
 		FDreamCityDirections Out;
 		const FDreamCityLayout& Layout = Reading.Layout;
 		const TMap<FDreamCityId, FString>& Titles = Reading.Titles;
@@ -376,6 +375,7 @@ namespace DreamCity::Directions
 
 	bool ShapeSign(const FDreamCityDirections& Ways, const double Width, const double Height, const FString& FontFile, TArray<FVector2D>& OutCorners, FString* OutMissing)
 	{
+		using namespace DreamCityDirectionsPrivate;
 		OutCorners.Reset();
 		if (Ways.IsEmpty() || Width <= 0.0 || Height <= 0.0)
 		{

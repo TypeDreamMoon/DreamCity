@@ -137,8 +137,8 @@ namespace DreamCityCityTests
 	}
 }
 
-using namespace DreamCityCityTests;
-
+namespace DreamCityCityTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityZoningTest, "DreamCity.City.LotsTakeTheirDistrictsHeightGrammarAndReservation",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -564,6 +564,7 @@ bool FDreamCityBoundaryCutTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the road never inside is said (DCT5304)"), City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCT5304"); }));
 	return true;
 }
+}
 
 namespace DreamCityCityTests
 {
@@ -599,6 +600,8 @@ namespace DreamCityCityTests
 	}
 }
 
+namespace DreamCityCityTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRiverTest, "DreamCity.City.ARiverKeepsTheCityOffItsWaterAndBanks",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -780,6 +783,7 @@ bool FDreamCityAlleyLotsTest::RunTest(const FString& Parameters)
 	DrawLayout(*this, TEXT("City_Alleys"), City);
 	return true;
 }
+}
 
 namespace DreamCityCityTests
 {
@@ -798,6 +802,8 @@ namespace DreamCityCityTests
 )DCT");
 }
 
+namespace DreamCityCityTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFieldLotsTest, "DreamCity.City.EachFieldIsALotOfFarmland",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -906,6 +912,7 @@ bool FDreamCityHoleZoningTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("each lot in its own district"), Misplaced, 0);
 	return true;
 }
+}
 
 namespace DreamCityCityTests
 {
@@ -958,6 +965,8 @@ namespace DreamCityCityTests
 	}
 }
 
+namespace DreamCityCityTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPatchWeightTest, "DreamCity.City.APatchIsChosenByItsWeight",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -1004,6 +1013,7 @@ bool FDreamCityPatchWeightTest::RunTest(const FString& Parameters)
 		return Diagnostic.Code == DreamCity::DctCodes::UnknownArgument && Diagnostic.Line == 2;
 	}));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

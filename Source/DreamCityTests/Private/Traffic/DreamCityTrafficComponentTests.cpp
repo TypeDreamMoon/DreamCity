@@ -28,8 +28,8 @@ namespace DreamCityTrafficComponentTests
 	}
 }
 
-using namespace DreamCityTrafficComponentTests;
-
+namespace DreamCityTrafficComponentTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrafficComponentDrawTest, "DreamCity.Traffic.Component.EveryVehicleIsDrawnOnItsLaneTheWayItDrives",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -237,5 +237,6 @@ bool FDreamCityTrafficComponentTuneTest::RunTest(const FString& Parameters)
 	return true;
 }
 #endif
+}
 
 #endif

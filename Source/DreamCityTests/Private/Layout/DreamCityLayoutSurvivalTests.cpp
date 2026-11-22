@@ -10,10 +10,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityLayoutSurvivalTests
 {
+	using namespace DreamCityTests;
+
 	bool AllOf(const TArray<FDreamCityId>& Ids, TFunctionRef<bool(const FDreamCityId&)> Predicate)
 	{
 		for (const FDreamCityId& Id : Ids)
@@ -44,7 +44,9 @@ namespace DreamCityLayoutSurvivalTests
 	}
 }
 
-using namespace DreamCityLayoutSurvivalTests;
+namespace DreamCityLayoutSurvivalTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySurvivalDragTest, "DreamCity.Layout.Survival.DraggingAControlPointKeepsEveryIdentity",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -432,6 +434,7 @@ bool FDreamCitySurvivalViaductTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no lot stands under the viaduct"), Under, 0);
 	TestTrue(FString::Printf(TEXT("the lots it crossed were cut back (%d)"), Cut), Cut >= 3);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -59,10 +59,9 @@ namespace DreamCityVehicleBuildPrivate
 
 namespace DreamCity::Vehicles
 {
-	using namespace DreamCityVehicleBuildPrivate;
-
 	UPhysicsAsset* MakePhysics(USkeletalMesh& Mesh, const FShape& Shape, const float Mass)
 	{
+		using namespace DreamCityVehicleBuildPrivate;
 		const FString Name = TEXT("PA_Veh_") + Shape.Name;
 		UPackage* Package = PackageBeside(Mesh, Name);
 		UPhysicsAsset* Asset = Existing<UPhysicsAsset>(*Package, Name);
@@ -168,6 +167,7 @@ namespace DreamCity::Vehicles
 
 	TArray<UBlueprint*> MakeWheels(const USkeletalMesh& Mesh, const FShape& Shape, const EDrive Drive, const float Mass)
 	{
+		using namespace DreamCityVehicleBuildPrivate;
 		// Each wheel's spring as stiff, and its brakes as strong, as a car's wheel's are for the load it carries: a lorry stands
 		// as high on its wheels as a car, and stops as soon.
 		const double Load = LoadOf(Mass, Shape.Wheels.Num());
@@ -217,6 +217,7 @@ namespace DreamCity::Vehicles
 
 	UBlueprint* MakeVehicle(USkeletalMesh& Mesh, const FShape& Shape, UPhysicsAsset& Physics, const TArray<UBlueprint*>& Wheels, const float Mass, const EDrive Drive)
 	{
+		using namespace DreamCityVehicleBuildPrivate;
 		UBlueprint* Blueprint = BlueprintBeside(Mesh, TEXT("BP_Veh_") + Shape.Name, ADreamCityChaosVehicle::StaticClass());
 		ADreamCityChaosVehicle* Vehicle = Blueprint ? Cast<ADreamCityChaosVehicle>(Blueprint->GeneratedClass->GetDefaultObject()) : nullptr;
 		UChaosWheeledVehicleMovementComponent* Movement = Vehicle ? Cast<UChaosWheeledVehicleMovementComponent>(Vehicle->GetVehicleMovementComponent()) : nullptr;

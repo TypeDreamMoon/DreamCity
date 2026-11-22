@@ -159,8 +159,8 @@ city Cornered(Seed = 4)
 	}
 }
 
-using namespace DreamCityCornerProfileTests;
-
+namespace DreamCityCornerProfileTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCornerPiecesTest, "DreamCity.Streets.Corners.EachCornerRunsAlongItsKerbAndReadsItsJunction",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -366,6 +366,7 @@ bool FDreamCityCornerNamesTest::RunTest(const FString& Parameters)
 	const FDreamCityRoadClass* Avenue = Classes.City.Classes.FindByPredicate([](const FDreamCityRoadClass& Class) { return Class.Name == TEXT("Avenue"); });
 	TestTrue(TEXT("read"), Avenue && Avenue->Corners == FName(TEXT("Posts")) && Avenue->Profile == FName(TEXT("Plain")));
 	return true;
+}
 }
 
 #endif

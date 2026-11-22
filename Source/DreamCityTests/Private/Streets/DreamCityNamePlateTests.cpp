@@ -97,8 +97,8 @@ city Named(Seed = 6)
 	}
 }
 
-using namespace DreamCityNamePlateTests;
-
+namespace DreamCityNamePlateTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLetteringShapeTest, "DreamCity.Streets.NamePlates.WordsAreTheirGlyphsFilledCentredAndFitted",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -294,6 +294,7 @@ bool FDreamCityNamePlateWrongTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("as it is"), DreamCity::Dct::Compile(TownWith(MainLine)).HasErrors());
 	TestFalse(TEXT("a rect road takes one"), DreamCity::Dct::Compile(TownWith(TEXT("Main = rect(Size = (100m, 80m), Class = Avenue, Title = \"Ring\");"))).HasErrors());
 	return true;
+}
 }
 
 #endif

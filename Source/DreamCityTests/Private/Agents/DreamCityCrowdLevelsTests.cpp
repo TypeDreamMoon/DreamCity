@@ -75,8 +75,8 @@ namespace DreamCityCrowdLevelsTests
 	}
 }
 
-using namespace DreamCityCrowdLevelsTests;
-
+namespace DreamCityCrowdLevelsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdLevelsClassTest, "DreamCity.Crowd.Density.AStreetOfAHigherClassIsBusier",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -155,6 +155,7 @@ bool FDreamCityCrowdLevelsStationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and a crossing, a little"), Base(Levels, 2, 0.0, 0.0, Far, 0.0), 1.0 + Levels.Crossing, 1e-6);
 	TestEqual(TEXT("none past its"), Base(Levels, 2, 0.0, 0.0, Far, CrossingReach), 1.0);
 	return true;
+}
 }
 
 #endif

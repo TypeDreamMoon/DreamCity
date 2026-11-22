@@ -95,8 +95,8 @@ namespace DreamCityAdvertsTests
 	}
 }
 
-using namespace DreamCityAdvertsTests;
-
+namespace DreamCityAdvertsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdvertsTableTest, "DreamCity.Adverts.ATableIsReadAndItsMistakesSaid",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -502,6 +502,7 @@ bool FDreamCityAdvertsBakeTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("grown again, the bake's (%s)"), Each == Data.Get() ? TEXT("an atlas") : TEXT("none")), DreamCityTests::SameSurfaces(Surfaces, Baked));
 	}
 	return true;
+}
 }
 
 #endif

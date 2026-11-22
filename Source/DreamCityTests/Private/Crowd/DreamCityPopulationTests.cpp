@@ -40,8 +40,8 @@ namespace DreamCityPopulationTests
 	}
 }
 
-using namespace DreamCityPopulationTests;
-
+namespace DreamCityPopulationTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPopulationReadTest, "DreamCity.Crowd.Population.AVariantWithAFarMeshIsATypeUnlessOverItsPlatformsBudget",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -172,6 +172,7 @@ bool FDreamCityPopulationUnmovingTest::RunTest(const FString& Parameters)
 		return Kind.Body == Boneless.Get() || Kind.Body == Springy.Get() || Kind.Name == FName(TEXT("town_04"));
 	}));
 	return true;
+}
 }
 
 #endif

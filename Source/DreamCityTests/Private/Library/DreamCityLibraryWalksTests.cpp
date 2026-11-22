@@ -30,8 +30,8 @@ namespace DreamCityLibraryWalksTests
 	};
 }
 
-using namespace DreamCityLibraryWalksTests;
-
+namespace DreamCityLibraryWalksTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryWalksTest, "DreamCity.Library.Walks.NothingStandsInTheWalksOfTheLibrarysCities",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -67,6 +67,7 @@ bool FDreamCityLibraryWalksTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: no walk narrower than it asks"), Package), Narrow, 0);
 	}
 	return true;
+}
 }
 
 #endif

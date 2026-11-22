@@ -11,7 +11,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
+namespace DreamCityLayoutDeterminismTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutTenRunsTest, "DreamCity.Layout.Determinism.TenRunsAgreeToTheBitIdentitiesIncluded",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -59,6 +61,7 @@ bool FDreamCityLayoutTransientWorldTest::RunTest(const FString& Parameters)
 	const FString B = LayoutToJson(Editor, 0);
 	TestTrue(FString::Printf(TEXT("the same layout to the bit %s"), *FirstDifference(A, B)), A == B);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -80,8 +80,8 @@ namespace DreamCityOutskirtsTests
 	}
 }
 
-using namespace DreamCityOutskirtsTests;
-
+namespace DreamCityOutskirtsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOutskirtsTest, "DreamCity.City.Outskirts.AWorldOfItsOwnDrawsItsGroundPastItsEdge",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -128,6 +128,7 @@ bool FDreamCityOutskirtsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("set into a level, no ground past its edge"), Covers(SurfaceOf(*Set, EDreamCitySurfaceKind::Ground), FVector2D(-25000.0, 5000.0)));
 	TestTrue(TEXT("and nothing across its streets"), SurfaceOf(*Set, EDreamCitySurfaceKind::Viaduct) == nullptr);
 	return true;
+}
 }
 
 #endif

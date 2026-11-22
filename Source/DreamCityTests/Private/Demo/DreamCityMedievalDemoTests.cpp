@@ -53,8 +53,8 @@ namespace DreamCityMedievalDemoTests
 	}
 }
 
-using namespace DreamCityMedievalDemoTests;
-
+namespace DreamCityMedievalDemoTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMedievalDemoTest, "DreamCity.Demo.AWalledMarketTownFromItsDefinitionToItsBuildings",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -272,6 +272,7 @@ bool FDreamCityMedievalDemoTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("drawn"), WriteSvg(DrawingPath(TEXT("Demo_Medieval")), Layers, 1800.0, 1500.0));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

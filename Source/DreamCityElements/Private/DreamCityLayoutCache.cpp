@@ -251,7 +251,7 @@ FDreamCityNetworkResult FDreamCityLayoutCache::RoadNetwork(const TConstArrayView
 {
 	using namespace DreamCityLayoutCachePrivate;
 
-	FKey Key;
+	DreamCityLayoutCachePrivate::FKey Key;
 	PutRoads(Key, Roads);
 	PutNetworkSettings(Key, Settings);
 	const uint64 Hash = HashOf(Key.Bytes);
@@ -280,7 +280,7 @@ TArray<uint8> FDreamCityLayoutCache::LayoutKey(const FDreamCityLayoutInput& Inpu
 {
 	using namespace DreamCityLayoutCachePrivate;
 
-	FKey Key;
+	DreamCityLayoutCachePrivate::FKey Key;
 	PutRoads(Key, Input.Roads);
 	FDreamCityNetworkSettings Network;
 	Network.FuseTolerance = Input.FuseTolerance;

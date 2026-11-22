@@ -114,8 +114,8 @@ namespace DreamCityKerbTests
 	}
 }
 
-using namespace DreamCityKerbTests;
-
+namespace DreamCityKerbTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKerbStandsTest, "DreamCity.Streets.Kerb.SidewalksAndBlocksStandAKerbAboveTheirRoads",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -304,6 +304,7 @@ bool FDreamCityKerbGuttersTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a pair at or above 0 says nothing"), DreamCity::KerbUV::DistanceOf(FVector2f(0.0f, 0.0f)) < 0.0f && DreamCity::KerbUV::DistanceOf(FVector2f(0.3f, 0.7f)) < 0.0f);
 	TestEqual(TEXT("and one written says how far"), DreamCity::KerbUV::DistanceOf(DreamCity::KerbUV::Of(45.0, 600.0)), 45.0f, 0.001f);
 	return true;
+}
 }
 
 #endif

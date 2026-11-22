@@ -172,8 +172,6 @@ namespace DreamCityWeatheringPrivate
 
 namespace DreamCity::Weathering
 {
-	using namespace DreamCityWeatheringPrivate;
-
 	FWeatherer::FWeatherer(const FString& InOut)
 		: Out(InOut)
 	{
@@ -181,6 +179,7 @@ namespace DreamCity::Weathering
 
 	bool FWeatherer::LoadFunctions(const bool bSeason)
 	{
+		using namespace DreamCityWeatheringPrivate;
 		Weather = LoadObject<UMaterialFunction>(nullptr, WeatherPath);
 		if (!Weather)
 		{
@@ -220,6 +219,7 @@ namespace DreamCity::Weathering
 
 	UMaterial* FWeatherer::CopyRoot(UMaterial& Root, const ECopy Kind)
 	{
+		using namespace DreamCityWeatheringPrivate;
 		if (Root.bUseMaterialAttributes)
 		{
 			UE_LOG(LogDreamCity, Error, TEXT("%s draws by material attributes: not copied"), *Root.GetPathName());
@@ -335,6 +335,7 @@ namespace DreamCity::Weathering
 
 	UMaterialInterface* FWeatherer::Copy(UMaterialInterface* Material, const ECopy Kind)
 	{
+		using namespace DreamCityWeatheringPrivate;
 		if (!Material)
 		{
 			return nullptr;
@@ -413,6 +414,7 @@ namespace DreamCity::Weathering
 
 	bool TakesWeather(const UMaterialInterface* Material)
 	{
+		using namespace DreamCityWeatheringPrivate;
 		const UMaterial* Root = Material ? Material->GetMaterial() : nullptr;
 		if (!Root)
 		{
@@ -453,6 +455,7 @@ namespace DreamCity::Weathering
 
 	FPropResult HookUp(const TConstArrayView<UObject*> Meshes, const FPropOptions& Options)
 	{
+		using namespace DreamCityWeatheringPrivate;
 		FPropResult Result;
 		FWeatherer Weatherer(Options.Out);
 		bool bLoaded = false;

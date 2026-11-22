@@ -75,8 +75,8 @@ namespace DreamCityGrowCacheTests
 	};
 }
 
-using namespace DreamCityGrowCacheTests;
-
+namespace DreamCityGrowCacheTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGrowCacheLibraryTest, "DreamCity.City.GrowCache.ACityBuiltAgainTakesWhatItCanAndComesOutTheSame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -210,6 +210,7 @@ bool FDreamCityGrowCacheFieldsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the fields of a lot"), CountFields(FDreamCityLot::StaticStruct()), 19);
 	TestEqual(TEXT("the fields of an edge of a lot"), CountFields(FDreamCityLotEdge::StaticStruct()), 8);
 	return true;
+}
 }
 
 #endif

@@ -50,8 +50,8 @@ namespace DreamCityPersonTests
 	}
 }
 
-using namespace DreamCityPersonTests;
-
+namespace DreamCityPersonTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPersonThrownTest, "DreamCity.Crowd.Person.ThrownTheyGoLimpAndGetUpWhereTheyStop",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -95,6 +95,7 @@ bool FDreamCityPersonThrownTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("back on its capsule"), Person->Body->GetAttachParent() == Person->Capsule);
 	TestTrue(TEXT("which players bump into again"), Person->Capsule->GetCollisionEnabled() == ECollisionEnabled::QueryOnly);
 	return true;
+}
 }
 
 #endif

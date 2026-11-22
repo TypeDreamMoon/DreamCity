@@ -45,8 +45,8 @@ city Over(Seed = 6)
 	const TCHAR* const Walkway = TEXT("walkway Upper { Over = Avenue; Class = Deck; Stairs = Stair; Height = 6m; Entrances = 60m; Crossings = 90m; }");
 }
 
-using namespace DreamCityWalkwayTests;
-
+namespace DreamCityWalkwayTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWalkwayLinesTest, "DreamCity.Streets.Walkways.WalkwaysOverBothSidewalksStairsDownAndBridgesAcross",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -329,6 +329,7 @@ bool FDreamCityWalkwayWrongTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("refused: %s"), Wrong), Result.HasErrors());
 	}
 	return true;
+}
 }
 
 #endif

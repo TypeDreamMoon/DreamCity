@@ -132,8 +132,6 @@ namespace DreamCityWorldCompilePrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityWorldCompilePrivate;
-
 	ADreamCityActor& PlaceCity(UWorld& World, UDreamCityData& Data, const FString& City)
 	{
 		ADreamCityActor* Found = nullptr;
@@ -360,11 +358,13 @@ namespace DreamCityEditor
 
 	const FDreamCityCompileRecord* LastCompile(const ADreamCityActor& Actor)
 	{
+		using namespace DreamCityWorldCompilePrivate;
 		return Records.Find(&Actor);
 	}
 
 	TArray<FName> DistrictsFor(const ADreamCityZoneActor& Zone)
 	{
+		using namespace DreamCityWorldCompilePrivate;
 		TArray<FName> Districts;
 		UWorld* World = Zone.GetWorld();
 		if (!World)
@@ -387,11 +387,13 @@ namespace DreamCityEditor
 
 	FOnDreamCityCompiled& OnCityCompiled()
 	{
+		using namespace DreamCityWorldCompilePrivate;
 		return Compiled;
 	}
 
 	bool CompileActor(ADreamCityActor& Actor, const bool bQuiet)
 	{
+		using namespace DreamCityWorldCompilePrivate;
 		FMessageLog Log(TEXT("DreamCity"));
 		if (Actor.Source.IsEmpty())
 		{

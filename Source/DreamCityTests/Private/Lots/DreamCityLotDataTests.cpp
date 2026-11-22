@@ -70,8 +70,8 @@ namespace DreamCityLotDataTests
 	}
 }
 
-using namespace DreamCityLotDataTests;
-
+namespace DreamCityLotDataTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotDataRoundTripTest, "DreamCity.Lots.ALotLeavesForPCGAndComesBackFieldForField",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -167,6 +167,7 @@ bool FDreamCityLotDataEngineNodeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the same lot"), Back.Id == Lot.Id && Back.Seed == Lot.Seed && Back.Grammar == Lot.Grammar);
 	TestTrue(FString::Printf(TEXT("smaller (%.0f < %.0f)"), FootprintArea(Back.Polygon), FootprintArea(Lot.Polygon)), FootprintArea(Back.Polygon) < FootprintArea(Lot.Polygon) - 100000.0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

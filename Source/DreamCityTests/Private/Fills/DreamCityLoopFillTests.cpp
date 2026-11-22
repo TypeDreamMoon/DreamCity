@@ -63,8 +63,8 @@ namespace DreamCityLoopFillTests
 	}
 }
 
-using namespace DreamCityLoopFillTests;
-
+namespace DreamCityLoopFillTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLoopFillTest, "DreamCity.Fills.Loop.ALaneInAULeavesTheQuietestRoadAndComesBackToIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -413,6 +413,7 @@ city Homes(Seed = 11)
 	TestTrue(TEXT("the lanes have legs on the locals"), Legs > 0);
 	TestEqual(*FString::Printf(TEXT("each keeps a straight of %.0f m between them"), Straight / 100.0), Short, 0);
 	return true;
+}
 }
 
 #endif

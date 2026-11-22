@@ -342,8 +342,8 @@ namespace DreamCityPerturbationTests
 	}
 }
 
-using namespace DreamCityPerturbationTests;
-
+namespace DreamCityPerturbationTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPerturbedLayoutTest, "DreamCity.Layout.Perturbation.ANudgedInputKeepsTheTopologyAndEveryIdentity",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -457,6 +457,7 @@ bool FDreamCityPerturbedCityTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("a tenth of a millimetre: the addresses kept keep their numbers (%.1f of %.0f renumbered on average)"), double(Renumbered) / Ways,
 		double(Numbered) / Ways), Renumbered * 100 <= Numbered * 1);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

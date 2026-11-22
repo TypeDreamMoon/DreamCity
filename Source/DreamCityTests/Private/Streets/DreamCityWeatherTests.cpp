@@ -50,8 +50,8 @@ namespace DreamCityWeatherTests
 	}
 }
 
-using namespace DreamCityWeatherTests;
-
+namespace DreamCityWeatherTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWeatherCollectionTest, "DreamCity.Weather.TheCollectionHoldsTheWeatherDryAndClearUnlessSet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -221,6 +221,7 @@ bool FDreamCityWeatherMastersTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a puddle spreads"), ScalarOf(TEXT("/DreamCity/Kits/Materials/MI_Puddle"), TEXT("Pool")), 1.0f);
 	TestEqual(TEXT("oil does not"), ScalarOf(TEXT("/DreamCity/Kits/Materials/MI_Stain"), TEXT("Pool")), 0.0f);
 	return true;
+}
 }
 
 #endif

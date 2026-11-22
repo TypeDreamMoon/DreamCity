@@ -61,8 +61,8 @@ namespace DreamCityStreetsTests
 	}
 }
 
-using namespace DreamCityStreetsTests;
-
+namespace DreamCityStreetsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetsLotsTest, "DreamCity.Streets.NoLotLiesOnAStreet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -211,6 +211,7 @@ bool FDreamCityStreetsDrawingTest::RunTest(const FString& Parameters)
 		DrawLayout(*this, TEXT("Streets_Shore"), RunLayout(*this, Shore, /*bAllowErrors=*/true));
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

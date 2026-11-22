@@ -93,8 +93,8 @@ namespace DreamCityWhereAndUseTests
 	}
 }
 
-using namespace DreamCityWhereAndUseTests;
-
+namespace DreamCityWhereAndUseTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWhereIsTest, "DreamCity.Agents.Behaviour.WhereAnAgentIs",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -364,6 +364,7 @@ bool FDreamCityCommuterTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif

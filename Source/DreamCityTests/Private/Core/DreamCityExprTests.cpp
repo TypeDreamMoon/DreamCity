@@ -40,8 +40,8 @@ namespace DreamCityExprTests
 	};
 }
 
-using namespace DreamCityExprTests;
-
+namespace DreamCityExprTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityExprTest, "DreamCity.Core.Expressions.EvaluateAlikeAndAskTheirHostForNamesAndDraws",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -81,6 +81,7 @@ bool FDreamCityExprTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and reported"), Host.Divisions, 1);
 	TestEqual(TEXT("no expression is 0"), DreamCity::Evaluate(Nodes, INDEX_NONE, Host), 0.0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

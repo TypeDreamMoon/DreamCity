@@ -64,8 +64,8 @@ namespace DreamCityTunnelTests
 	}
 }
 
-using namespace DreamCityTunnelTests;
-
+namespace DreamCityTunnelTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTunnelTest, "DreamCity.Streets.Tunnel.ASunkenRoadIsOpenBetweenWallsWhereShallowAndCoveredWhereDeep",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -248,6 +248,7 @@ bool FDreamCityHillTunnelTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the land over its middle"), Covers(*Land, FVector2D(0.0, 0.0)) && Covers(*Land, FVector2D(10000.0, 0.0)));
 	TestFalse(TEXT("and open where it comes out"), Covers(*Land, FVector2D(18000.0, 0.0)));
 	return true;
+}
 }
 
 #endif

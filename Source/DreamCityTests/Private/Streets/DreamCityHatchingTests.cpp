@@ -168,8 +168,8 @@ namespace DreamCityHatchingTests
 	}
 }
 
-using namespace DreamCityHatchingTests;
-
+namespace DreamCityHatchingTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityChannelsTest, "DreamCity.Streets.Hatching.WhatNoTrafficCrossesOfAJunctionIsHatched",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -391,6 +391,7 @@ bool FDreamCityKeepClearTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("the box and what is hatched apart"), Over, 0);
 	}
 	return true;
+}
 }
 
 #endif

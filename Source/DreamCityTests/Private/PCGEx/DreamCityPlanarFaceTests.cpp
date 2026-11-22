@@ -144,8 +144,8 @@ namespace DreamCityPlanarFaceTests
 	}
 }
 
-using namespace DreamCityPlanarFaceTests;
-
+namespace DreamCityPlanarFaceTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFacesOfAGridTest, "DreamCity.PCGEx.PlanarFaces.AGridGivesOneFacePerBlockAndTheOutside",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -328,6 +328,7 @@ bool FDreamCityFacesAreRepeatableTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

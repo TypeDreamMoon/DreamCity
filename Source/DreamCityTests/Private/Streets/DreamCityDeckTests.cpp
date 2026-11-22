@@ -69,8 +69,8 @@ namespace DreamCityDeckTests
 )DCT");
 }
 
-using namespace DreamCityDeckTests;
-
+namespace DreamCityDeckTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeckTest, "DreamCity.Streets.Deck.ADeckIsAFloorOnColumnsWalkedRoundAndReachedByStairs",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -204,6 +204,7 @@ bool FDreamCityDeckTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("without %s it is said"), Bad), Said.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error; }));
 	}
 	return true;
+}
 }
 
 #endif

@@ -107,8 +107,8 @@ namespace DreamCityFreewayTests
 	}
 }
 
-using namespace DreamCityFreewayTests;
-
+namespace DreamCityFreewayTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFreewayMovementsTest, "DreamCity.Traffic.Freeway.RampsLeaveAndJoinOnTheKerbsSideOnly",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -290,6 +290,7 @@ bool FDreamCityFreewayBakeTest::RunTest(const FString& Parameters)
 		return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && Diagnostic.Message.Contains(TEXT("Access"));
 	}));
 	return true;
+}
 }
 
 #endif

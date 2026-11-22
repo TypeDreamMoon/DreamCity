@@ -79,8 +79,8 @@ preset Plain
 	}
 }
 
-using namespace DreamCityPresetTests;
-
+namespace DreamCityPresetTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPresetHandTest, "DreamCity.Preset.ACityThatTakesAPresetIsTheCityThatWritesItByHand",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -327,6 +327,7 @@ bool FDreamCityPresetLibraryTest::RunTest(const FString& Parameters)
 			Declares(TEXT("Advertising"), Each.Advertising));
 	}
 	return true;
+}
 }
 
 #endif

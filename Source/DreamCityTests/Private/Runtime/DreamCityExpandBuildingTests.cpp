@@ -18,7 +18,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
+namespace DreamCityExpandBuildingTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityExpandBuildingNodeTest, "DreamCity.Runtime.Expand.TheExpandBuildingNodeGrowsLotsAsTheBakeDid",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -128,6 +130,7 @@ bool FDreamCityExpandBuildingNodeTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

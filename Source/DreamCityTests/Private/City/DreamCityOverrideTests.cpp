@@ -78,8 +78,8 @@ namespace DreamCityOverrideTests
 	};
 }
 
-using namespace DreamCityOverrideTests;
-
+namespace DreamCityOverrideTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOverridesApplyTest, "DreamCity.City.Overrides.HandsChangeALotAndItsPieces",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -172,6 +172,7 @@ bool FDreamCityOverridesApplyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("both kept"), Overrides->Lots.Num() + Overrides->Instances.Num(), 2 + 3 + 2);
 	return true;
 }
+}
 
 namespace DreamCityOverrideTests
 {
@@ -196,6 +197,8 @@ namespace DreamCityOverrideTests
 	}
 }
 
+namespace DreamCityOverrideTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityOverridesFollowTest, "DreamCity.City.Overrides.AnOverrideWhoseLotIsGoneFollowsALotLikeItWhereItStood",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -524,6 +527,7 @@ bool FDreamCitySurvivalReportTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("lots lost with their blocks"), Crossed.LostTo(EDreamCityOverrideLoss::BlockGone) > 0);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

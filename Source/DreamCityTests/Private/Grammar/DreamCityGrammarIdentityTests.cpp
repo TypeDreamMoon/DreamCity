@@ -43,8 +43,8 @@ grammar Recipe
 	}
 }
 
-using namespace DreamCityGrammarIdentityTests;
-
+namespace DreamCityGrammarIdentityTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGrammarTenRunsTest, "DreamCity.Grammar.Identity.TenRunsOnManyThreadsAgreeToTheBit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -294,6 +294,7 @@ bool FDreamCityGrammarSeedTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("another seed changes some picks (%d of 6 lots)"), PicksChanged), PicksChanged > 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

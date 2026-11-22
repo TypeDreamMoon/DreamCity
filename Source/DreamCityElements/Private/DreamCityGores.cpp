@@ -196,10 +196,9 @@ double FDreamCityGore::HeightAt(const FVector2D& Point) const
 
 namespace DreamCity
 {
-	using namespace DreamCityGoresPrivate;
-
 	TArray<FDreamCityGore> Gores(const FDreamCityLayout& Layout)
 	{
+		using namespace DreamCityGoresPrivate;
 		const FDreamCityNetwork& Network = Layout.Network;
 		const FDreamCityStreets& Streets = Layout.Streets;
 		TArray<FDreamCityGore> Out;

@@ -68,10 +68,9 @@ namespace DreamCitySkybridgesPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCitySkybridgesPrivate;
-
 	TArray<FDreamCityLotsAcross> LotsAcross(const FDreamCityLayout& Layout, const TFunctionRef<double(const FDreamCityLot&)> WidthOf)
 	{
+		using namespace DreamCitySkybridgesPrivate;
 		// The lots that ask, and their fronts, by the squares they lie in.
 		TArray<double> Widths;
 		TArray<FFront> Fronts;

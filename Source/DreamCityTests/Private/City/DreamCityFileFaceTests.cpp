@@ -125,8 +125,8 @@ namespace DreamCityFileFaceTests
 	}
 }
 
-using namespace DreamCityFileFaceTests;
-
+namespace DreamCityFileFaceTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFileFaceReadTest, "DreamCity.Signs.Brands.AFaceMayBeAFileOfTheProjects",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -467,6 +467,7 @@ bool FDreamCityFileFaceAtlasTest::RunTest(const FString& Parameters)
 	const FAtlas Tall = Lay({ Seventeen });
 	TestTrue(TEXT("seventeen upright left"), Tall.Cells.IsEmpty() && Tall.Left.Num() == 1 && Tall.Left[0] == Seventeen);
 	return true;
+}
 }
 
 #endif

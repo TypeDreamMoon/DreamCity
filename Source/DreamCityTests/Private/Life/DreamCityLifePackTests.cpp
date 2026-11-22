@@ -45,8 +45,8 @@ grammar Cafe
 )DCG");
 }
 
-using namespace DreamCityLifePackTests;
-
+namespace DreamCityLifePackTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPackTest, "DreamCity.Kits.Pack.APackReadsAsWrittenAndPlacesToTheBit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -212,6 +212,7 @@ bool FDreamCityPackTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif

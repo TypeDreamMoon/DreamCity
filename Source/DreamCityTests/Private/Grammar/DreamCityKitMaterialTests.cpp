@@ -12,10 +12,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityKitMaterialTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	/** No meshes; the materials there are. */
 	class FMaterialTable final : public IDreamCityDckMeshes
 	{
@@ -74,7 +74,9 @@ grammar Shop
 	}
 }
 
-using namespace DreamCityKitMaterialTests;
+namespace DreamCityKitMaterialTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKitMaterialsWrittenTest, "DreamCity.Grammar.Kit.MaterialsAndPalettesAreWrittenInTheKit",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -357,6 +359,7 @@ bool FDreamCityCutPieceTest::RunTest(const FString& Parameters)
 	Piece.Clip.Reset();
 	TestFalse(TEXT("no clip, no cut"), DreamCity::Project::CutPiece(Piece, Target));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

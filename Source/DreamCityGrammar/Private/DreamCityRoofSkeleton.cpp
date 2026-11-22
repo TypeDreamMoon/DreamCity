@@ -821,10 +821,9 @@ namespace DreamCityRoofSkeletonPrivate
 
 namespace DreamCity::Roof
 {
-	using namespace DreamCityRoofSkeletonPrivate;
-
 	FDreamCityRoofResult SolveBySkeleton(const TArrayView<const FVector2D> Polygon, const TArrayView<const FDreamCityRoofEdge> RoofEdges)
 	{
+		using namespace DreamCityRoofSkeletonPrivate;
 		FDreamCityRoofResult Result;
 		const int32 Count = Polygon.Num();
 		if (Count < 3 || RoofEdges.Num() != Count || DreamCity::Polygon::SignedArea(Polygon) <= 1e-6)

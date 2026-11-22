@@ -40,8 +40,8 @@ city Mega(Seed = 12)
 	const TCHAR* const Hive = TEXT("megastructure Hive { Footprint = rect(Size = (100m, 106m), Center = (0m, 0m)); Podium = 15m; Arch = 7m; Grammar = Box; Towers = towers(Count = 2, Size = 20m..24m, Height = 40m); Stairs = Stair; Entrances = 40m; }");
 }
 
-using namespace DreamCityMegastructureTests;
-
+namespace DreamCityMegastructureTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMegastructureTest, "DreamCity.Lots.Megastructure.ABuildingAcrossBlocksTheStreetThroughItItsRoofADeckItsTowersOnIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -334,6 +334,7 @@ bool FDreamCityMegastructureWrongTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("refused: %s"), Wrong), DreamCity::Dct::Compile(FString(Town).Replace(Hive, Wrong)).HasErrors());
 	}
 	return true;
+}
 }
 
 #endif

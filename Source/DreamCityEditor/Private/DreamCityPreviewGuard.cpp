@@ -54,10 +54,9 @@ namespace DreamCityPreviewGuardPrivate
 
 namespace DreamCityEditor
 {
-	using namespace DreamCityPreviewGuardPrivate;
-
 	bool RegisterPreviewGuard()
 	{
+		using namespace DreamCityPreviewGuardPrivate;
 		if (Changed.IsValid())
 		{
 			return false;
@@ -68,6 +67,7 @@ namespace DreamCityEditor
 
 	void UnregisterPreviewGuard()
 	{
+		using namespace DreamCityPreviewGuardPrivate;
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Remove(Changed);
 		Changed.Reset();
 	}

@@ -121,8 +121,8 @@ grammar Ground
 	}
 }
 
-using namespace DreamCityLifeVistaTests;
-
+namespace DreamCityLifeVistaTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVistaTest, "DreamCity.Life.Vista.TheEndOfAStreetIsSeenAndItsSidesAreNot",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -205,6 +205,7 @@ bool FDreamCityVistaGroundTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("a building's grammar reading near.* is said, a warning, and the plaza's not (%s)"), *FString::Join(Told, TEXT(" | "))),
 		Told.Num() == 1 && Told[0].StartsWith(TEXT("Reads ")));
 	return true;
+}
 }
 
 #endif

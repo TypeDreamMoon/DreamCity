@@ -233,8 +233,8 @@ city KerbStops(Seed = 5)
 	}
 }
 
-using namespace DreamCityLibraryStopsTests;
-
+namespace DreamCityLibraryStopsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryStopsLampsTest, "DreamCity.Library.Stops.AShelterStandsBetweenTheStreetsLampsUnderEitherTable",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -353,6 +353,7 @@ bool FDreamCityLibraryStopsKerbTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s between lamps: every other lamp standing as with no stops"), Case.Gap), With.Lamps + With.Taken, Without.Lamps);
 	}
 	return true;
+}
 }
 
 #endif

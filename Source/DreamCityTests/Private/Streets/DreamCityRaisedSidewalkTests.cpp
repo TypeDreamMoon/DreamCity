@@ -28,8 +28,9 @@ namespace DreamCityRaisedSidewalkTests
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityRaisedSidewalkTests;
+namespace DreamCityRaisedSidewalkTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRailNoSidewalkTest, "DreamCity.Streets.Viaduct.ARaisedRoadWithoutSidewalksBakesNoSidewalkNorCrossing",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -74,6 +75,7 @@ bool FDreamCityRailNoSidewalkTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("no crossing is drawn up the ramp"), HighestCrossing > 300.0);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

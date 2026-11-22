@@ -197,8 +197,8 @@ city Demo_Circular1km(Seed = 1337)
 	};
 }
 
-using namespace DreamCityDctTests;
-
+namespace DreamCityDctTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctTwinTest, "DreamCity.City.Dct.TheTwinTownsWrittenAsTextAreTheTwinTowns",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -501,6 +501,7 @@ city Forms(Seed = 2)
 	TestTrue(TEXT("JunctionSpacing"), Steps[6].Op == EDreamCityPipelineOp::JunctionSpacing && Steps[6].MinSpacing == 2000.0);
 	return true;
 }
+}
 
 namespace DreamCityDctTests
 {
@@ -522,6 +523,8 @@ city Fit(Seed = 1)
 	}
 }
 
+namespace DreamCityDctTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctJunctionRoomTest, "DreamCity.City.Dct.JunctionRoomBecomesWhatItSays",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -884,6 +887,7 @@ bool FDreamCityDctProblemsTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s's severity in: %s (%s)"), Problem.Code, *Source, *Found->Message), Found->Severity, Problem.Severity);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

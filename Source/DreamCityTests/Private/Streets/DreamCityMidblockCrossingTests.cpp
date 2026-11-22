@@ -77,8 +77,8 @@ namespace DreamCityMidblockCrossingTests
 	}
 }
 
-using namespace DreamCityMidblockCrossingTests;
-
+namespace DreamCityMidblockCrossingTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMidblockCrossingsTest, "DreamCity.Streets.Midblock.ARoadIsCrossedEverySoFarBetweenItsJunctions",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -312,6 +312,7 @@ bool FDreamCitySlantCrossingTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(FString::Printf(TEXT("every corner of the %d of the bars on the carriageway"), Crossing->Positions.Num()), Off, 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

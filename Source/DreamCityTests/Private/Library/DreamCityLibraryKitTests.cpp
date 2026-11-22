@@ -56,8 +56,8 @@ namespace DreamCityLibraryKitTests
 	}
 }
 
-using namespace DreamCityLibraryKitTests;
-
+namespace DreamCityLibraryKitTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryKitMeshesTest, "DreamCity.Library.KitsCompileAgainstTheirMeshes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -350,6 +350,7 @@ bool FDreamCityLibraryMedievalGrammarsTest::RunTest(const FString& Parameters)
 			Output.Instances.Num() >= Case.Pieces && Output.Diagnostics.IsEmpty());
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

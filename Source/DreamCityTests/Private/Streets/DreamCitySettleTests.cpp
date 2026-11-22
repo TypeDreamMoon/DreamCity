@@ -272,8 +272,8 @@ city Settled(Seed = 12)
 	}
 }
 
-using namespace DreamCitySettleTests;
-
+namespace DreamCitySettleTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleTableTest, "DreamCity.Grammar.Settle.ATableIsReadAsItIsWritten",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -1157,6 +1157,7 @@ bool FDreamCitySettleTerritoryTest::RunTest(const FString& Parameters)
 	Open.Settle(&Rules);
 	TestTrue(TEXT("with no Territory zone a stranger stands"), Open.Find(Again) != nullptr);
 	return true;
+}
 }
 
 #endif

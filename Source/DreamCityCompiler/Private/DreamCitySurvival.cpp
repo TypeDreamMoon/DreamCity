@@ -90,10 +90,9 @@ FString FDreamCitySurvival::ToString() const
 
 namespace DreamCity::Project
 {
-	using namespace DreamCitySurvivalPrivate;
-
 	FDreamCitySurvival Survival(const UDreamCityData& Before, const FDreamCityBuiltCity& After, const UDreamCityOverrides* Overrides)
 	{
+		using namespace DreamCitySurvivalPrivate;
 		const FDreamCityLayout& Layout = After.Layout;
 		FDreamCitySurvival Out;
 		const TSet<FDreamCityId> Blocks = IdsOf(Layout.Blocks);

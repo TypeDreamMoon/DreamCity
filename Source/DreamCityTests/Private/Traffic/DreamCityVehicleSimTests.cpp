@@ -55,8 +55,8 @@ namespace DreamCityVehicleSimTests
 	}
 }
 
-using namespace DreamCityVehicleSimTests;
-
+namespace DreamCityVehicleSimTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimTurnSpeedTest, "DreamCity.Traffic.Sim.ATurnIsTakenNoFasterThanItsTightestBendAllows",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -621,6 +621,7 @@ bool FDreamCityVehicleSimEdgeTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("and has driven off the edge of the city"), Sim.GetVehicles().IsAlive(Vehicle));
 	return true;
 }
+}
 
 namespace DreamCityVehicleSimTests
 {
@@ -657,6 +658,8 @@ namespace DreamCityVehicleSimTests
 	}
 }
 
+namespace DreamCityVehicleSimTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVehicleSimPolicyTest, "DreamCity.Traffic.Sim.APolicyChoosesWhichWayVehiclesTurn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -686,6 +689,7 @@ bool FDreamCityVehicleSimPolicyTest::RunTest(const FString& Parameters)
 	const TPair<int32, int32> Own = TakingTheLastWay(Sim);
 	TestTrue(FString::Printf(TEXT("its own again: %d of %d take the last way"), Own.Value, Own.Key), Own.Key > 5 && Own.Value < Own.Key);
 	return true;
+}
 }
 
 #endif

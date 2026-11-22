@@ -115,8 +115,8 @@ namespace DreamCityZoneTests
 	}
 }
 
-using namespace DreamCityZoneTests;
-
+namespace DreamCityZoneTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityZoneDistrictTest, "DreamCity.City.Zones.AZoneSetsTheDistrictAndFillOfTheBlocksItCovers",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -611,6 +611,7 @@ bool FDreamCityZoneCacheTest::RunTest(const FString& Parameters)
 	Build(Edited);
 	TestTrue(FString::Printf(TEXT("a district: the streets are laid again (%d)"), Layouts.LayoutsMade), Layouts.LayoutsMade > 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

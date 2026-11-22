@@ -37,8 +37,8 @@ namespace DreamCityFootTests
 )DCT");
 }
 
-using namespace DreamCityFootTests;
-
+namespace DreamCityFootTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFootTest, "DreamCity.Streets.Foot.AFootbridgeIsWalkedAcrossAndSteppedOntoTheSidewalks",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -147,6 +147,7 @@ bool FDreamCityFootTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("its stairs have sides (%d faces)"), Sides), Sides >= 20);
 	}
 	return true;
+}
 }
 
 #endif

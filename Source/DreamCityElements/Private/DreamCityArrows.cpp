@@ -158,10 +158,9 @@ namespace DreamCityArrowsPrivate
 
 namespace DreamCity::Arrows
 {
-	using namespace DreamCityArrowsPrivate;
-
 	TArray<TArray<FVector2D>> Glyph(const bool bStraight, const bool bLeft, const bool bRight, const double Squeeze)
 	{
+		using namespace DreamCityArrowsPrivate;
 		TArray<TArray<FVector2D>> Rings;
 		const double Neck = Length - HeadLength;
 		// Turning only, the shaft ends where the turns leave it; going straight on too, it runs on to the head.
@@ -187,6 +186,7 @@ namespace DreamCity::Arrows
 
 	TArray<FDreamCityTurnArrow> TurnArrows(const FDreamCityLayout& Layout)
 	{
+		using namespace DreamCityArrowsPrivate;
 		const FDreamCityTraffic& Traffic = Layout.Traffic;
 		const FDreamCityStreets& Streets = Layout.Streets;
 		TArray<FDreamCityTurnArrow> Out;
@@ -231,6 +231,7 @@ namespace DreamCity::Arrows
 
 	FVector OnLane(const FDreamCityLane& Lane, const double Along, const double Across)
 	{
+		using namespace DreamCityArrowsPrivate;
 		FVector2D Ahead;
 		const FVector Middle = PointOn(Lane.Points, Along, Ahead);
 		// On the right of the way on, in the world's axes: +Y is to the right of +X.
@@ -239,6 +240,7 @@ namespace DreamCity::Arrows
 
 	FVector OnCarriageway(const FDreamCityLayout& Layout, const FDreamCityLane& Lane, const double Along, const double Across)
 	{
+		using namespace DreamCityArrowsPrivate;
 		FVector Point = OnLane(Lane, Along, Across);
 		const int32 SubEdge = Layout.Network.FindSubEdge(Lane.SubEdge);
 		double Z = 0.0;
@@ -252,6 +254,7 @@ namespace DreamCity::Arrows
 	/** How far back from its stop line the arrows on each lane reach, cm. */
 	static TMap<int32, double> ArrowsBackOf(const FDreamCityLayout& Layout)
 	{
+		using namespace DreamCityArrowsPrivate;
 		using namespace DreamCityArrowsPrivate;
 		TMap<int32, double> ArrowsBack;
 		for (const FDreamCityTurnArrow& Arrow : TurnArrows(Layout))
@@ -312,6 +315,7 @@ namespace DreamCity::Arrows
 	void AddStopWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const TConstArrayView<int32> Lanes, const FString& Word, const FString& Font)
 	{
 		using namespace DreamCityArrowsPrivate;
+		using namespace DreamCityArrowsPrivate;
 		const TMap<int32, double> ArrowsBack = ArrowsBackOf(Layout);
 		for (const int32 Index : Lanes)
 		{
@@ -338,6 +342,7 @@ namespace DreamCity::Arrows
 
 	void AddBusWords(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout, const FString& Word, const FString& Font)
 	{
+		using namespace DreamCityArrowsPrivate;
 		using namespace DreamCityArrowsPrivate;
 		const TMap<int32, double> ArrowsBack = ArrowsBackOf(Layout);
 		for (int32 Index = 0; Index < Layout.Traffic.Lanes.Num(); ++Index)
