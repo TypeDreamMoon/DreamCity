@@ -67,6 +67,9 @@ private:
 	/** What it carried put down, thrown or taken from it: stood as it stands, its hands free. */
 	UFUNCTION()
 	void HearLetGo(const FDreamCityPieceFocus& Piece);
+	/** What it sat on lost to it -- its piece knocked over or broken: stood up at once where it came on to it from. */
+	UFUNCTION()
+	void HearLost(const FDreamCitySpotFocus& Held, EDreamCitySpotLoss Why);
 	/** Moved over 0.3 s from From to To, its feet there; and what it plays there. */
 	void MoveTo(const FTransform& Feet, UAnimSequence* Play);
 

@@ -63,6 +63,18 @@ void ADreamCityTestPlayer::BeginPlay()
 	Super::BeginPlay();
 	Interactor->OnPutDown.AddDynamic(this, &ADreamCityTestPlayer::HearLetGo);
 	Interactor->OnCarryLost.AddDynamic(this, &ADreamCityTestPlayer::HearLetGo);
+	Interactor->OnLost.AddDynamic(this, &ADreamCityTestPlayer::HearLost);
+}
+
+void ADreamCityTestPlayer::HearLost(const FDreamCitySpotFocus& Held, const EDreamCitySpotLoss Why)
+{
+	using namespace DreamCityTestPlayerPrivate;
+	// Put off what it sat on -- the piece knocked over or broken under it: on its feet at once, where it came on to it from.
+	if (bSat)
+	{
+		bSat = false;
+		MoveTo(Held.Entry, LoadObject<UAnimSequence>(nullptr, IdlePath));
+	}
 }
 
 bool ADreamCityTestPlayer::PickUpBefore()
