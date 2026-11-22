@@ -541,12 +541,27 @@ uint32 UDreamCityInteractionSubsystem::GetPieceFlags(const UDreamCityData& City,
 
 bool UDreamCityInteractionSubsystem::RestorePiece(const UDreamCityData& City, const FDreamCityId& Piece)
 {
+	const FPieceKey Key(TObjectKey<UDreamCityData>(&City), Piece);
 	if (!PieceStateOf(City, Piece))
 	{
-		return false;
+		// Going still -- knocked, not come to rest, nothing of it kept yet: its body put away, it stands where it was baked,
+		// nothing of it off for being knocked over, a lamp's light lit again.
+		const FPromoted* Body = Promoted.Find(Key);
+		const ADreamCityPieceActor* Actor = Body ? Body->Actor.Get() : nullptr;
+		if (!Actor || !Actor->IsLoose() || Body->FragmentOf.IsValid())
+		{
+			return false;
+		}
+		const int32 Item = Body->Item;
+		Demote(Key, false);
+		if (Item != INDEX_NONE)
+		{
+			SetPieceOff(City, Item, DreamCity::Interaction::PieceOff::Knocked, false);
+			SetLightsOff(City, Item, false);
+		}
+		return true;
 	}
 	// One with a body of its own -- carried, going -- put away first: what is carried taken from whoever carries it, told.
-	const FPieceKey Key(TObjectKey<UDreamCityData>(&City), Piece);
 	FDreamCitySpotUser Holder;
 	if (const FPromoted* Body = Promoted.Find(Key))
 	{

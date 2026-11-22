@@ -346,9 +346,50 @@ bool FDreamCityInteractLampTest::RunTest(const FString& Parameters)
 	{
 		Town.Tick(1.0);
 	}
-	TestTrue(TEXT("out still where it lies"), Night->IsPointOff(Light) && Town.Interaction->PieceStateOf(*Data, Piece));
+	// Come to rest, or going still: out either way.
+	TestTrue(TEXT("out still where it lies"), Night->IsPointOff(Light));
 	TestTrue(TEXT("put back"), Town.Interaction->RestorePiece(*Data, Piece));
 	TestFalse(TEXT("lit again"), Night->IsPointOff(Light));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractLampGoingTest, "DreamCity.Interact.Moving.ALampPutBackAsItFallsIsLitAgain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractLampGoingTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Lamp = Data ? FirstOf(*Data, TEXT("Lamp")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a lamp of the town's"), Lamp != INDEX_NONE))
+	{
+		return false;
+	}
+	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+	FDreamCityId Light;
+	for (int32 Link = Items.FirstLinks[Lamp]; Items.FirstLinks[Lamp] != INDEX_NONE && Link < Items.FirstLinks[Lamp] + Items.LinkCounts[Lamp]; ++Link)
+	{
+		const FDreamCityPoint* Point = Data->Points.FindByPredicate([&](const FDreamCityPoint& Each) { return Each.Id == Items.Links[Link]; });
+		Light = Point && Point->HasTag(DreamCity::PointTags::Light) ? Point->Id : Light;
+	}
+	if (!TestTrue(TEXT("its light"), Light.IsValid()))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	UDreamCityNightComponent* Night = Town.CityActor->Night;
+	const FDreamCityId Piece = Items.Pieces[Lamp];
+	// Knocked, and a moment on, falling still: nothing of it kept yet, its light out.
+	TestTrue(TEXT("knocked at 15 m/s"), Town.Interaction->Knock(*Data, Piece, FVector(0.0, 1500.0, 0.0)));
+	Town.Tick(0.2);
+	TestTrue(TEXT("going still"), Town.Interaction->NumPromoted() == 1 && !Town.Interaction->PieceStateOf(*Data, Piece));
+	TestTrue(TEXT("out as it goes"), Night->IsPointOff(Light));
+	// Put back as it falls: no body of its own, standing where it was baked, lit, and no more off for it to be sat at or used.
+	TestTrue(TEXT("put back as it falls"), Town.Interaction->RestorePiece(*Data, Piece));
+	TestEqual(TEXT("no body of its own"), Town.Interaction->NumPromoted(), 0);
+	TestFalse(TEXT("its original shown"), Town.IsHidden(*Data, Piece));
+	TestFalse(TEXT("lit again"), Night->IsPointOff(Light));
+	Town.Tick(1.0);
+	TestTrue(TEXT("and stays so"), Town.Interaction->NumPromoted() == 0 && !Town.Interaction->PieceStateOf(*Data, Piece) && !Night->IsPointOff(Light));
 	return true;
 }
 }
