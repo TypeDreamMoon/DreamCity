@@ -10,10 +10,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCitySettleTermsTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	const TCHAR* const Said = TEXT(R"DCG(
 grammar Row
 {
@@ -59,7 +59,9 @@ grammar Row
 	}
 }
 
-using namespace DreamCitySettleTermsTests;
+namespace DreamCitySettleTermsTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleTermsTest, "DreamCity.Grammar.Settle.WhatATerminalSaysForSettlingIsKeptWithWhatItLays",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -167,6 +169,7 @@ bool FDreamCitySettleTermsTest::RunTest(const FString& Parameters)
 	const TArray<FDreamCityDiagnostic> Angle = DreamCity::Dcg::Compile(TEXT("grammar G\n{\n    Lot -> mesh(Kit.Panel, Slide = 30deg)\n}"), TEXT("G.dcg"), &Kit).Diagnostics;
 	TestTrue(TEXT("a Slide is a length"), Angle.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Severity == EDreamCityDiagnosticSeverity::Error && Each.Line == 3; }));
 	return true;
+}
 }
 
 #endif

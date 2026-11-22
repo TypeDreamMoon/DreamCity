@@ -9,10 +9,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityDeformTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	/** A lot fronting a street that curves round 40 degrees of a 25 m circle, drawn as six edges, 15 m deep. */
 	FDreamCityLot CurvedLot(TArray<FVector2D>& OutFront)
 	{
@@ -314,7 +314,9 @@ namespace DreamCityDeformTests
 	}
 }
 
-using namespace DreamCityDeformTests;
+namespace DreamCityDeformTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeformStraightTest, "DreamCity.Grammar.Deform.InAStraightScopeDeformIsStretch",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -688,6 +690,7 @@ bool FDreamCityDeformWindowTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

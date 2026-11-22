@@ -43,8 +43,8 @@ grammar Round
 	}
 }
 
-using namespace DreamCityFilletTests;
-
+namespace DreamCityFilletTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFilletTest, "DreamCity.Grammar.Fillet.RoundedCornersBendAFaceRoundEachHalf",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -106,6 +106,7 @@ bool FDreamCityFilletTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("a stadium's area (%.0f, %.0f cm2)"), Area(Disc->Points), Stadium), FMath::Abs(Area(Disc->Points) - Stadium) < Stadium * 0.005);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

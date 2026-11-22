@@ -93,8 +93,8 @@ namespace DreamCityFitTests
 	}
 }
 
-using namespace DreamCityFitTests;
-
+namespace DreamCityFitTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFitConstructsTest, "DreamCity.Grammar.Fit.EachConstructPlacesWhatItSays",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -470,6 +470,7 @@ bool FDreamCityFitParseTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("its first weight"), Pattern.Nodes[Choice.FirstChild].Weight, 2.5);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

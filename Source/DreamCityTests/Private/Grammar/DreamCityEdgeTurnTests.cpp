@@ -31,8 +31,8 @@ namespace DreamCityEdgeTurnTests
 	}
 }
 
-using namespace DreamCityEdgeTurnTests;
-
+namespace DreamCityEdgeTurnTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityEdgeTurnTest, "DreamCity.Grammar.Comp.AFaceReadsHowItsOutlineTurnsWhereItBeginsAndEnds",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -57,6 +57,7 @@ bool FDreamCityEdgeTurnTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a rectangle's corners all outside"), Count(Box, TEXT("outside")), 4);
 	TestEqual(TEXT("none inside"), Count(Box, TEXT("inside")) + Count(Box, TEXT("before_inside")), 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

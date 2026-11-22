@@ -16,10 +16,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityWearTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	const TCHAR* const Worn = TEXT(R"DCG(
 grammar Worn
 {
@@ -124,7 +124,9 @@ profile Measured(Kit = "@test/kits/Worn")
 	}
 }
 
-using namespace DreamCityWearTests;
+namespace DreamCityWearTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWearLotTest, "DreamCity.Grammar.Grime.APieceIsAsGrimyAsItsRuleSaysElseAsItsLotIsLetGo",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -258,6 +260,7 @@ bool FDreamCityWearGroundTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("with no fields to read, none is"), HasDiagnostic(Unread.Output.Diagnostics, DreamCity::GrammarCodes::MissingField)
 		&& Unread.Output.Instances[0].Grime == 0.0f);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

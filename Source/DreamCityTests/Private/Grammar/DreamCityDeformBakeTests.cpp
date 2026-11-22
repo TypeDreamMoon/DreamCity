@@ -13,10 +13,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests::Grammar;
-
 namespace DreamCityDeformBakeTests
 {
+	using namespace DreamCityTests::Grammar;
+
 	/** How a mesh is bent: placed in the space the curve measures, and the curve. */
 	TSharedPtr<const FDreamCityPlacedBend> BendOf(const FTransform& Straight, const FDreamCityDeformCurve& Curve)
 	{
@@ -57,7 +57,9 @@ namespace DreamCityDeformBakeTests
 	}
 }
 
-using namespace DreamCityDeformBakeTests;
+namespace DreamCityDeformBakeTests
+{
+	using namespace DreamCityTests::Grammar;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeformBakeTest, "DreamCity.Grammar.Deform.ABakedPieceIsTheTrianglesOfItsMeshBentAlongTheCurve",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -381,6 +383,7 @@ bool FDreamCityDeformHandsTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("nor does one placed without the table"), NoTable[0].Bend.IsValid());
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

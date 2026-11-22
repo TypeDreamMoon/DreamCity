@@ -187,8 +187,8 @@ namespace DreamCitySgdProfileTests
 	}
 }
 
-using namespace DreamCitySgdProfileTests;
-
+namespace DreamCitySgdProfileTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySgdSidewalkTest, "DreamCity.Grammar.Sgd.ASidewalksCrossSectionDressesEachSidewalk",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -380,6 +380,7 @@ bool FDreamCitySgdCitySampleStreetsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("no narrower than City Sample says"), Profile.Contains(TEXT("MinWidth = 841cm")));
 	}
 	return true;
+}
 }
 
 #endif

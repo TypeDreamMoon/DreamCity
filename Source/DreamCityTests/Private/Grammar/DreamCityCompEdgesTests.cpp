@@ -69,8 +69,8 @@ grammar Tapered
 	}
 }
 
-using namespace DreamCityCompEdgesTests;
-
+namespace DreamCityCompEdgesTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCompEdgesTest, "DreamCity.Grammar.Comp.EdgesAreLinesAlongAFootprintAndRoundAMassTop",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -146,6 +146,7 @@ bool FDreamCityCompEdgesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no Bend"), DreamCity::Dcg::Compile(TEXT("grammar G\n{\n    Lot -> comp(Edges, Bend = 10deg) { Front: A }\n    A -> nil\n}\n"), TEXT("G.dcg")).HasErrors());
 	TestTrue(TEXT("no Top"), DreamCity::Dcg::Compile(TEXT("grammar G\n{\n    Lot -> comp(Edges) { Top: A }\n    A -> nil\n}\n"), TEXT("G.dcg")).HasErrors());
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

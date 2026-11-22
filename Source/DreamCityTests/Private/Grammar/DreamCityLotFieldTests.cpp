@@ -86,8 +86,8 @@ namespace DreamCityLotFieldTests
 	}
 }
 
-using namespace DreamCityLotFieldTests;
-
+namespace DreamCityLotFieldTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotFieldSourcesTest, "DreamCity.Grammar.Fields.ABuildingReadsAFieldAsItsLotHasIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -315,6 +315,7 @@ bool FDreamCityLotAdvertisingTest::RunTest(const FString& Parameters)
 		TestEqual(FString::Printf(TEXT("%s: and nothing said"), bField ? TEXT("the field") : TEXT("no field")), Said, 0);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

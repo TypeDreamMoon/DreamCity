@@ -204,8 +204,8 @@ grammar Marks
 	}
 }
 
-using namespace DreamCityGrammarVMTests;
-
+namespace DreamCityGrammarVMTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVMSetbackTest, "DreamCity.Grammar.VM.SetbackMovesEachEdgeByItsCategoryAndTags",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -853,6 +853,7 @@ bool FDreamCityVMOutlineTest::RunTest(const FString& Parameters)
 	const FDreamCityGrammarOutput Box = ExpandForTest(MakeRectLot(TEXT("Box"), FVector2D(0, 0), 0, 1000, 600, 900), Plant, Kit);
 	TestEqual(TEXT("a rectangle keeps them all"), Box.Instances.Num(), 15);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
