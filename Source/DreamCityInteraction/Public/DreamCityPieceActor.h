@@ -39,9 +39,10 @@ public:
 
 	/**
 	 * Lets it go as Reaction says, set going at Velocity, cm/s: Fly free; Tip falling over about its foot, which holds until it
-	 * leans past 60 degrees; Slide along the ground upright, turning only about its up. Any other, nothing.
+	 * leans past 60 degrees; Slide along the ground upright, turning only about its up. Any other, nothing. bDebris, slowed as
+	 * it goes and rolls, as what is broken off a thing is: come to rest soon, whatever its shape.
 	 */
-	void LetGo(EDreamCityPieceReaction Reaction, const FVector& Velocity);
+	void LetGo(EDreamCityPieceReaction Reaction, const FVector& Velocity, bool bDebris = false);
 
 	/** Put away: drawn nowhere, nothing to hit, ready to take up another. */
 	void PutAway();

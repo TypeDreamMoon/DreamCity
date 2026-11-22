@@ -44,6 +44,10 @@ namespace DreamCity::Tags
 	/** A piece bent by what hit it, drawn with its bent mesh where it stands. */
 	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PieceBent);
 
+	/** A piece broken by what hit it: what is left of it drawn where it stood, or nothing, and its pieces flung
+	 *  (FDreamCityPieceEvent::Flung). */
+	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PieceBroken);
+
 	/** A piece taken up from where it stood -- carried, Location where it is taken up, Actor who took it where they are an actor
 	 *  -- or put away into a game's keeping (FDreamCityPieceEvent::bStowed); and one put down, come to rest thrown, or placed
 	 *  again, Location where it is now. */
@@ -89,6 +93,10 @@ struct DREAMCITYINTERACTION_API FDreamCityPieceEvent
 
 	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
 	bool bStowed = false;
+
+	/** Broken: how many of the pieces it breaks into were flung. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	int32 Flung = 0;
 };
 
 /** What the events of the points say (DreamCity.Event.Spot.*). */

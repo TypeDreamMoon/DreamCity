@@ -228,6 +228,19 @@ are lights -- put off at its city's night, and glows no more; on again as it is 
 SetPointOff`). A piece moved stands in the way where it lies, the box of its mesh, told the world's agents
 (`SetBlockers`): a traffic keeps short of one on a lane, a crowd keeps round one on a walkway (`Agents.md`, In the way).
 
+## Broken
+
+A piece whose react says `Break` (`Kits.md`), hit fast enough, breaks: drawn with its `Broken` mesh where it stood -- what is
+left of it, drawn apart as a piece bent is -- or put away where it gives none; its points off, whoever was at them put out
+(`Spot.Lost`), its lights out. Its `Pieces`, static meshes modelled about its origin -- together they are it as it stood -- are
+each given a body of their own where it stood and flung the way it was hit, spread as its identity says, the same each time;
+from the same 64 bodies the pieces knocked over have, those there are none for not flung (`DCI1017`). Come to rest, each is
+drawn where it lies, nobody's piece: in nobody's way, no part of the navigation, kept by no save. Broken once it breaks no
+more; put back -- unseen ten minutes by default, as its `Restore` says, a new round, a save taken back -- it is whole again and
+what flew from it is gone. A save keeps what is left of it, not what flew. Told `DreamCity.Event.Piece.Broken`, with how many
+of its pieces were flung (`FDreamCityPieceEvent::Flung`). A piece that breaks into a geometry collection, which nothing of
+DreamCity's breaks, is put away whole, said once of each (`DCI1018`).
+
 ## Carrying
 
 A piece its kit says may be carried (`carry`, `Kits.md`) -- where it was baked or moved, not going, carried, put away or hidden
@@ -315,11 +328,13 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1014` | display | as many doors move as may at once: one more is put where it goes at once |
 | `DCI1015` | warning | a piece to carry, put down, throw, put away or place may not be: its kit says no carry, someone carries it already or nobody does, it is going still, it is put away or not, or its carry says it is not thrown |
 | `DCI1016` | log | whoever carried a piece is gone: it is put down where it was |
+| `DCI1017` | log | a piece broken, no body left for one of its pieces to fling: those fewer flung |
+| `DCI1018` | warning | a piece breaks into a geometry collection, which nothing here breaks: put away whole, said once of each |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet
 
-- `Break`; a door knocked open.
+- A piece that breaks into a geometry collection is put away whole: breaking one is for a plugin of its own.
 - What stands on a piece carried off and does not react stays where it stood, in the air: a kit's pieces stacked on one
   another that may be carried should all react.
 - A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance: no item of the table, it does not move.

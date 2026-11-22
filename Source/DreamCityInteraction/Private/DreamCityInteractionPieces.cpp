@@ -552,6 +552,8 @@ bool UDreamCityInteractionSubsystem::RestorePiece(const UDreamCityData& City, co
 		Holder = Body->bHeld ? Body->Holder : FDreamCitySpotUser();
 		Demote(Key, false);
 	}
+	// What was flung from it as it broke, gone.
+	ClearFragments(Key);
 	SetPieceState(City, Piece, FDreamCityPieceState());
 	if (Holder.IsValid())
 	{

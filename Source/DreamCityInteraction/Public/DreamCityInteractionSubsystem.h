@@ -362,6 +362,9 @@ public:
 	}
 	class ADreamCityPieceActor* FindPromoted(const UDreamCityData& City, const FDreamCityId& Piece) const;
 
+	/** How many pieces flung from pieces broken there are now: with bodies of their own, or drawn where they lie. */
+	int32 NumFragments() const;
+
 	/** At most so many pieces have a body of their own at once; what is made ready is looked at so often, s; one loose and at
 	 *  rest so long, with nothing fast near, is drawn where it lies, s. */
 	static constexpr int32 MaxPromoted = 64;
@@ -679,12 +682,36 @@ private:
 		FName Socket;
 		bool bCarried = false;
 		bool bKeep = false;
+		/** A piece flung from the piece of this identity broken (Fling): drawn where it comes to rest as nobody's piece, and gone
+		 *  as that one is put back. */
+		FDreamCityId FragmentOf;
 	};
 	TMap<FPieceKey, FPromoted> Promoted;
+
+	/** Of each piece broken, the pieces flung from it: with bodies of their own, or drawn where they came to rest (DrawMoved). */
+	TMap<FPieceKey, TArray<FPieceKey>> Fragments;
+
+	/** The geometry collections pieces break into that nothing here breaks, said once each (DCI1018). */
+	TSet<FString> SaidNoBreaker;
 
 	/** A body from the pool, or one more while there are fewer than may be, taken up as Made says -- its mesh, where it is --
 	 *  and kept under Key; null where the pool is full (DCI1010) or no body can be made. */
 	class ADreamCityPieceActor* TakeBody(const FPieceKey& Key, FPromoted&& Made, UStaticMesh& Mesh, double Mass);
+
+	/** A piece broken as its react says (Kits.md, react: Break): what is left of it drawn where it stood, or it put away, its
+	 *  points off, its lights out, its pieces flung, told. False for one broken already. */
+	bool BreakPiece(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, const FDreamCityKitReact& Kit, const FVector& Velocity, AActor* By);
+
+	/** The pieces a piece broken breaks into, each a body of its own made where it stood and sent the way it was hit, spread as
+	 *  its identity says; how many. As many as bodies may be had (DCI1017). */
+	int32 Fling(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, const FDreamCityKitReact& Kit, const FTransform& Stood, const FVector& Velocity);
+
+	/** The pieces flung from a piece broken, gone: as it is put back. */
+	void ClearFragments(const FPieceKey& Owner);
+
+	/** Told broken (DreamCity.Event.Piece.Broken), with how many of its pieces were flung. */
+	void TellBroken(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FVector& Velocity, int32 Flung, const FVector& Location);
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class ADreamCityPieceActor>> Pool;
 	double ReadyClock = 0.0;

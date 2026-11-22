@@ -188,6 +188,25 @@ void UDreamCityInteractionSubsystem::Demote(const FPieceKey& Key, const bool bMo
 		}
 		return;
 	}
+	// A piece flung from one broken: drawn where it came to rest, nobody's piece, kept no more than the one it came from.
+	if (Was.FragmentOf.IsValid())
+	{
+		if (Actor && bMoved)
+		{
+			FDreamCityPieceState Lies;
+			Lies.Where = EDreamCityPieceWhere::Moved;
+			Lies.Transform = Actor->PieceTransform();
+			Lies.Mesh = Was.Mesh;
+			Lies.Materials = Was.Materials;
+			Actor->PutAway();
+			DrawMoved(Key, Lies);
+		}
+		else if (Actor)
+		{
+			Actor->PutAway();
+		}
+		return;
+	}
 	if (!bMoved || !Actor)
 	{
 		// Made ready and let be: drawn as it was before.
@@ -337,6 +356,8 @@ bool UDreamCityInteractionSubsystem::SetGoing(const UDreamCityData& City, const 
 		TellPiece(bKick ? DreamCity::Tags::PieceKicked : DreamCity::Tags::PieceKnocked, City, Piece, Item, By, Velocity, Reaction, Actor->GetActorLocation());
 		return true;
 	}
+	case EDreamCityPieceReaction::Break:
+		return BreakPiece(City, Piece, Item, *Kit, Velocity, By);
 	case EDreamCityPieceReaction::Bend:
 	{
 		UStaticMesh* Bent = Kit->Bent.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Kit->Bent, nullptr, LOAD_NoWarn | LOAD_Quiet);

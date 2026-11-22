@@ -49,23 +49,23 @@ namespace DreamCityTests::Interaction
 
 	/** The test town so dressed, baked; null, said, where it does not compile. Its kit's meshes are none a test has: with
 	 *  bBoxes, its bench, lamp and post are drawn as their boxes, as what a test draws must be. Dressed by the profile Used of
-	 *  Dressing where given, Profiles where not. */
-	inline UDreamCityData* BakeUsedTown(FAutomationTestBase& Test, const bool bBoxes = false, const TCHAR* const Dressing = nullptr)
+	 *  Dressing where given, Profiles where not; of the kit Pieces where given, Kit where not. */
+	inline UDreamCityData* BakeUsedTown(FAutomationTestBase& Test, const bool bBoxes = false, const TCHAR* const Dressing = nullptr, const TCHAR* const Pieces = nullptr)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::DressedFiles();
 		FString& Text = Files.Texts[TEXT("Cities/Small.dct")];
 		Text = Text.Replace(TEXT("Profile = Walks;"), TEXT("Profile = Used;"));
 		Files.Texts[TEXT("Lib/grammars/Streets.dcg")] = Dressing ? Dressing : Profiles;
-		FString Pieces = Kit;
+		FString KitText = Pieces ? Pieces : Kit;
 		if (bBoxes)
 		{
 			for (const TCHAR* Mesh : { TEXT("Mesh = \"/Game/Street/SM_Bench\"; "), TEXT("Mesh = \"/Game/Street/SM_Lamp\"; "), TEXT("Mesh = \"/Game/Street/SM_Post\"; "),
 				TEXT("Pivot = (35cm, 90cm, 0); Up = Y; "), TEXT("Pivot = (20cm, 20cm, 0); Up = Y; ") })
 			{
-				Pieces.ReplaceInline(Mesh, TEXT(""));
+				KitText.ReplaceInline(Mesh, TEXT(""));
 			}
 		}
-		Files.Texts[TEXT("Lib/kits/Street.dck")] = Pieces;
+		Files.Texts[TEXT("Lib/kits/Street.dck")] = KitText;
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{

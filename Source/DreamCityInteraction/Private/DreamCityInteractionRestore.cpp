@@ -326,11 +326,11 @@ void UDreamCityInteractionSubsystem::CapturePieces(const UDreamCityData& City, T
 		}
 	}
 	// One going as the save is taken: moved to where it is now. One carried: put down where it is, nobody carrying it as the
-	// save is taken back.
+	// save is taken back. What flies from one broken is nobody's piece, kept by no save.
 	for (const TPair<FPieceKey, FPromoted>& Each : Promoted)
 	{
 		const ADreamCityPieceActor* Actor = Each.Value.Actor.Get();
-		if (Each.Key.Key != Key || !Actor || (!Actor->IsLoose() && !Each.Value.bHeld))
+		if (Each.Key.Key != Key || !Actor || Each.Value.FragmentOf.IsValid() || (!Actor->IsLoose() && !Each.Value.bHeld))
 		{
 			continue;
 		}
@@ -392,6 +392,16 @@ void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, c
 			OnCarryLost.Broadcast(City, Each.Key, Each.Value);
 		}
 	};
+	// What was flung from what broke is kept by no save: gone, the pieces broken left as the save has them.
+	TArray<FPieceKey> Broken;
+	Fragments.GetKeys(Broken);
+	for (const FPieceKey& Each : Broken)
+	{
+		if (Each.Key == Key)
+		{
+			ClearFragments(Each);
+		}
+	}
 	TSet<FDreamCityId> Kept;
 	for (const FDreamCityPieceStateSaved& Each : Saved)
 	{

@@ -59,7 +59,7 @@ void ADreamCityPieceActor::TakeUp(UStaticMesh* Mesh, const TConstArrayView<UMate
 	bTakenUp = true;
 }
 
-void ADreamCityPieceActor::LetGo(const EDreamCityPieceReaction Reaction, const FVector& Velocity)
+void ADreamCityPieceActor::LetGo(const EDreamCityPieceReaction Reaction, const FVector& Velocity, const bool bDebris)
 {
 	if (!bTakenUp)
 	{
@@ -83,6 +83,9 @@ void ADreamCityPieceActor::LetGo(const EDreamCityPieceReaction Reaction, const F
 		return;
 	}
 	bLoose = true;
+	// A body's own damping otherwise: a round piece broken off would roll on and on, never at rest.
+	Body->SetLinearDamping(bDebris ? 0.8f : 0.01f);
+	Body->SetAngularDamping(bDebris ? 5.0f : 0.0f);
 	Body->SetSimulatePhysics(true);
 	Body->SetPhysicsLinearVelocity(Reaction == EDreamCityPieceReaction::Slide ? FVector(Velocity.X, Velocity.Y, 0.0) : Velocity);
 	if (Reaction == EDreamCityPieceReaction::Tip)
