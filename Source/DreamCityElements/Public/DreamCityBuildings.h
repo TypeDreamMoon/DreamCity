@@ -63,6 +63,10 @@ struct FDreamCityPlacedPiece
 	/** Of a piece laid with Fit = Deform where its scope is bent, with a mesh: how the mesh is bent. Null for every other
 	 *  piece, which costs a pointer. */
 	TSharedPtr<const FDreamCityPlacedBend> Bend;
+
+	/** How near it is drawn, cm -- a raised sign's letters (DreamCity::RaiseSigns) -- its group gathered apart and fading out
+	 *  towards it; 0 for any distance. */
+	float CullDistance = 0.0f;
 };
 
 /** The words written on one sign: triangles, three corners each, wound out, world space, and their flat corners as texture
@@ -208,7 +212,7 @@ struct DREAMCITYELEMENTS_API FDreamCityBuildingTarget
 
 private:
 	FDreamCitySurfaceMesh& SurfaceFor(const FString& Material, const FDreamCitySurfaceLayout& Layout = FDreamCitySurfaceLayout(), bool bLetters = false);
-	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown, EDreamCityCollision Collision);
+	FDreamCityInstanceGroup& GroupFor(const FString& Mesh, TConstArrayView<FString> Materials, bool bDecal, EDreamCityShown Shown, EDreamCityCollision Collision, float CullDistance = 0.0f);
 
 	TMap<FString, int32> SurfaceOf;
 	TMap<FString, int32> GroupOf;
@@ -308,6 +312,39 @@ namespace DreamCity
 	/** What LetterSigns writes along a line on a building's plates, by Plates, each plate's text and what it is drawn in,
 	 *  added to Out once each: what its city's atlas of plates is drawn of (DreamCity::Words::LayPlates). */
 	DREAMCITYELEMENTS_API void PlateTextsOf(TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FDreamCityDoorPlate> Plates, TArray<TPair<FString, FString>>& Out);
+
+	/** How near a raised sign's letters are drawn, cm, and over how much of that they fade out towards it (City.md, Raised
+	 *  signs): beyond, its quad of its atlas's cell alone; within, its letters, the quad fading out as they fade in. */
+	inline constexpr float RaisedNear = 4000.0f;
+	inline constexpr float RaisedFade = 500.0f;
+
+	/** What raised letters are drawn in: lit from within at night, painted by day, in their sign's colour, the front brightest
+	 *  (Kits.md). */
+	inline const TCHAR* const RaisedLettersMaterial = TEXT("/DreamCity/Kits/Materials/MI_RaisedNeon");
+
+	/**
+	 * The raised letters of a lot's signs, where it raises them (bRaises; DreamCity::RaisesSigns): at each sign LetterSigns
+	 * writes that says how far its letters stand out (Raised) and whose word its city's atlas of words has a cell for, the mesh
+	 * of its raised word among RaisedWords -- its word, face, way and look (RaisedLookOf) -- standing on its face as the quad
+	 * stands, X to the reader's right, Z up the face, as big as the quad's word, Raised deep out of the face; tinted its sign's
+	 * colour -- lit at night as a piece that is no window is -- colliding with nothing, drawn RaisedNear at most. A sign of a word with no
+	 * mesh there has none.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityPlacedPiece> RaiseSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
+		TConstArrayView<FDreamCityBrand> Brands, TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped, const FDreamCitySignStyle& Style,
+		bool bRaises, TConstArrayView<FDreamCityRaisedWord> RaisedWords);
+
+	/** The raised words RaiseSigns stands a lot's signs' letters up with, each its word, face, way and look -- no mesh yet --
+	 *  added to Out once each: what its city's raised words are made of. */
+	DREAMCITYELEMENTS_API void RaisedWordsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
+		TConstArrayView<FDreamCityBrand> Brands, TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped, const FDreamCitySignStyle& Style,
+		bool bRaises, TArray<FDreamCityRaisedWord>& Out);
+
+	/** A raised sign's look on a face Face wide and high, its word Cell of its atlas, Advance ems along its line: its bevel Bevel
+	 *  cm in -- a quarter of Raised where that is below none -- as a share of the em the face writes the word at, to the nearest
+	 *  half percent and a half percent at least; of its depth, to the nearest twentieth, from one to twenty; in Steps steps.
+	 *  Looks so rounded are shared by the signs of a word of near sizes, and so are their meshes. */
+	DREAMCITYELEMENTS_API DreamCity::Raised::FLook RaisedLookOf(const FDreamCityWordCell& Cell, double Advance, const FVector2D& Face, float Raised, float Bevel, int32 Steps);
 
 	/**
 	 * The lot a sign of the city's dressing is written as a sign of (Grammar.md, Signs): one a street's, a corner's or a stop's

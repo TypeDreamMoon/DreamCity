@@ -2674,6 +2674,9 @@ namespace DreamCity::Project
 				Unwritten.Num(), *FString::Join(Unwritten, TEXT(", ")));
 		}
 
+		// Its raised signs' words, each of its look once: made into meshes beside the city when it is baked.
+		Out.RaisedWords = LayRaised(City, Out);
+
 		// The characters its door plates write, each drawn once in its atlas of plates; those it has no room for said once, at
 		// its Names, the plates with them written as triangles.
 		Out.Plates = LayPlates(City, Out, &Out.PlateMaterials);
@@ -2874,6 +2877,56 @@ namespace DreamCity::Project
 			OutMaterials->Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
 		}
 		return Laid;
+	}
+
+	TArray<FDreamCityRaisedWord> LayRaised(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built)
+	{
+		TArray<FDreamCityRaisedWord> Out;
+		if (Built.Words.Cells.IsEmpty())
+		{
+			return Out;
+		}
+		const TArray<FDreamCityBrand> Brands = BrandsOf(City);
+		const TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Built.Layout);
+		// Each lot's apart, then all in order.
+		const int32 Lots = FMath::Min(Built.Buildings.Num(), Built.Layout.Lots.Num());
+		TArray<TArray<FDreamCityRaisedWord>> Each;
+		Each.SetNum(Lots);
+		ParallelFor(Lots, [&Built, &Brands, &SignWords, &Each](const int32 Index)
+		{
+			const FDreamCityLot& Lot = Built.Layout.Lots[Index];
+			DreamCity::RaisedWordsOf(Lot, Built.Buildings[Index].Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, Built.Words.Cells, Built.Words.Shaped,
+				DreamCity::FDreamCitySignStyle{ DreamCity::SignFontFor(SignWords, Lot), {} }, DreamCity::RaisesSigns(SignWords, Lot), Each[Index]);
+		});
+		for (const TArray<FDreamCityRaisedWord>& Lot : Each)
+		{
+			for (const FDreamCityRaisedWord& Word : Lot)
+			{
+				if (!DreamCity::Raised::Find(Out, Word.Text, Word.Font, Word.bUpright, DreamCity::Raised::LookOf(Word)))
+				{
+					Out.Add(Word);
+				}
+			}
+		}
+		Out.Sort([](const FDreamCityRaisedWord& A, const FDreamCityRaisedWord& B)
+		{
+			const int32 ByText = A.Text.Compare(B.Text, ESearchCase::CaseSensitive);
+			if (ByText != 0)
+			{
+				return ByText < 0;
+			}
+			const int32 ByFont = A.Font.Compare(B.Font, ESearchCase::CaseSensitive);
+			if (ByFont != 0)
+			{
+				return ByFont < 0;
+			}
+			if (A.bUpright != B.bUpright)
+			{
+				return !A.bUpright;
+			}
+			return A.BevelEm != B.BevelEm ? A.BevelEm < B.BevelEm : A.Steps != B.Steps ? A.Steps < B.Steps : A.BevelDepth < B.BevelDepth;
+		});
+		return Out;
 	}
 
 	DreamCity::Words::FPlateAtlas LayPlates(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials)

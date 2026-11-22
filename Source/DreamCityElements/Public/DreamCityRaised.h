@@ -99,8 +99,8 @@ namespace DreamCity::Raised
 	 * front, flat, facing out, is drawn within its bevel's last step (Bevel; BevelWidth in the shapes' units, in Steps steps),
 	 * the bevel rounding it over down to BevelDepth of the depth below the front, and its sides run from there back to the
 	 * face, straight, each edge's normal its own; a shape the bevel does not hold has a sharp front edge and sides all the
-	 * way up. There is no back: the letters stand on the face. Every vertex's normal is given, and its colour's red how much
-	 * it faces out of the face: 255 at the front, 0 on a side, the bevel between; its texture coordinates where it stands in
+	 * way up. There is no back: the letters stand on the face. Every vertex's normal is given, its colour white -- a kit's
+	 * material multiplies by it -- and its texture coordinates where it stands in
 	 * the box, 0 to 1 across it from the left and down it from the top. False, adding nothing, where no shape is drawn.
 	 */
 	DREAMCITYELEMENTS_API bool Extrude(TConstArrayView<TArray<TArray<FVector2D>>> Shapes, const FVector2D& Box, double BevelWidth, int32 Steps, double BevelDepth,

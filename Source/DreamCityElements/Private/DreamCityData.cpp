@@ -1745,8 +1745,12 @@ namespace DreamCityDataVersion
 		 *  UDreamCityData::PlateAtlas; Grammar.md, Door plates). The number is a placeholder until the asset's versions are
 		 *  ordered as the branches merge. */
 		Plates = 54,
+		/** Raised signs: how near an instance group's pieces are drawn (FDreamCityInstanceGroup::CullDistance), and the city's
+		 *  raised words (FDreamCityExpansion::RaisedWords; City.md, Raised signs). The number is a placeholder until the asset's
+		 *  versions are ordered as the branches merge. */
+		Raised = 55,
 
-		Latest = Plates,
+		Latest = Raised,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1985,6 +1989,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Every city with streets names them in the game's language now, where they are translated.
 		{ Version::StreetText, !Streets.IsEmpty(), TEXT("its streets' names in the game's language") },
 		// Nothing is lacking before Plates: a grammar that marks a door's plate is a source changed since the bake.
+		// Nor before Raised: a grammar that raises a sign's letters is too.
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2129,6 +2134,10 @@ bool FDreamCityInstanceGroup::Serialize(FArchive& Ar)
 	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::MergedCollision)
 	{
 		Ar << Collision;
+	}
+	if (Ar.CustomVer(DreamCityDataVersion::Guid) >= DreamCityDataVersion::Raised)
+	{
+		Ar << CullDistance;
 	}
 	return true;
 }
@@ -2369,6 +2378,15 @@ void UDreamCityData::RebuildRuntimeAssets()
 	if (!PlateAtlas.IsNull())
 	{
 		Assets.Add(PlateAtlas.ToSoftObjectPath());
+	}
+	// And its raised signs their letters, and what they are drawn in.
+	for (const FDreamCityRaisedWord& Word : Expansion.RaisedWords)
+	{
+		Add(Word.Mesh);
+	}
+	if (!Expansion.RaisedWords.IsEmpty())
+	{
+		Add(DreamCity::RaisedLettersMaterial);
 	}
 	// What its leaves are drawn with, falling from its trees and lying on its ground; none for a city with neither.
 	if (!GroundLeaves.IsEmpty() || Points.ContainsByPredicate([](const FDreamCityPoint& Point) { return Point.HasTag(DreamCity::PointTags::Tree); }))
@@ -2662,6 +2680,7 @@ TArray<FDreamCityCell> UDreamCityData::SplitIntoCells(const double CellSize) con
 			Added.bDecal = Group.bDecal;
 			Added.Shown = Group.Shown;
 			Added.Collision = Group.Collision;
+			Added.CullDistance = Group.CullDistance;
 			for (const int32 Index : *Here)
 			{
 				Added.Transforms.Add(Group.Transforms[Index]);
@@ -2828,6 +2847,17 @@ namespace DreamCity
 		}
 		Component.SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Component.SetCastShadow(false);
+	}
+
+	void ApplyCullDistance(UInstancedStaticMeshComponent& Component, const float CullDistance)
+	{
+		if (CullDistance <= 0.0f)
+		{
+			return;
+		}
+		// Faded out as an instance's distance runs from start to end: its material reads how far (PerInstanceFadeAmount).
+		Component.SetCullDistances(FMath::RoundToInt32(FMath::Max(CullDistance - DreamCity::RaisedFade, 0.0f)), FMath::RoundToInt32(CullDistance));
+		Component.bEnableAutoLODGeneration = false;
 	}
 
 	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown)

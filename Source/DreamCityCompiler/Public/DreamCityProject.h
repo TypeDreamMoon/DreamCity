@@ -151,6 +151,10 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	 *  plates. Empty where it has none. */
 	TArray<FString> PlateMaterials;
 
+	/** The raised words its lots' raised signs stand their letters up with (DreamCity::RaisedWordsOf), each word, face, way and
+	 *  look once, sorted: what the bake makes into meshes beside the city (KeepRaisedWords). No mesh yet. */
+	TArray<FDreamCityRaisedWord> RaisedWords;
+
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
 	 *  grammar or a profile, however many lots or roads met it: Count counts every time, Ids names every lot and road. */
@@ -302,6 +306,10 @@ namespace DreamCity::Project
 	 *  what those plates are drawn in, where it has any characters. None where the city lays no words in atlases
 	 *  (DreamCity.WordAtlas). */
 	DREAMCITYCOMPILER_API DreamCity::Words::FPlateAtlas LayPlates(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built, TArray<FString>* OutMaterials = nullptr);
+
+	/** The raised words a built city's lots' raised signs stand their letters up with (DreamCity::RaisedWordsOf, by the words its
+	 *  atlas of words laid, Built.Words), each once, sorted by word, face, way and look. */
+	DREAMCITYCOMPILER_API TArray<FDreamCityRaisedWord> LayRaised(const FDreamCityCompiledCity& City, const FDreamCityBuiltCity& Built);
 
 	/**
 	 * Fills a city's asset from the compiled and built city: its layout, its streets and the grammars' polygons as

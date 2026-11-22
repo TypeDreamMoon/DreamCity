@@ -347,7 +347,7 @@ namespace DreamCityBakePrivate
 
 	uint64 LotFingerprint(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const uint64 Kit, const TMap<FDreamCityId, const FDreamCityInstanceOverride*>& InstanceOverrides,
 		const TConstArrayView<FString> Words, const DreamCity::FDreamCitySignStyle& Style, const FDreamCityBrand* Brand, const uint64 Adverts, const uint64 WordAtlas,
-		const TConstArrayView<FDreamCityDoorPlate> Plates, const uint64 PlateAtlas)
+		const TConstArrayView<FDreamCityDoorPlate> Plates, const uint64 PlateAtlas, const bool bRaises, const uint64 Raised)
 	{
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Reserve(Building.Instances.Num() * 160 + Building.Polygons.Num() * 160);
@@ -420,6 +420,25 @@ namespace DreamCityBakePrivate
 			}
 			// Where its city's atlas of words draws its words.
 			Fingerprint.Put(WordAtlas);
+			// How far its signs' letters stand out where any says, whether it raises them, and its city's raised words: a
+			// building of no raised sign reads as it did.
+			int32 RaisedSigns = 0;
+			for (const FDreamCityGrammarPoint& Point : Building.Points)
+			{
+				if (Point.Tags.Contains(DreamCity::Grammar::SignTag) && Point.Raised > 0.0f)
+				{
+					++RaisedSigns;
+					Fingerprint.Put(Point.Raised);
+					Fingerprint.Put(Point.Bevel);
+					Fingerprint.Put(Point.BevelSteps);
+				}
+			}
+			if (RaisedSigns > 0)
+			{
+				Fingerprint.Put(RaisedSigns);
+				Fingerprint.Put(bRaises ? 1 : 0);
+				Fingerprint.Put(Raised);
+			}
 		}
 		// Its doors' plates and what each says, where it has any: a building of none reads as it did.
 		int32 Numbers = 0;
@@ -607,7 +626,8 @@ namespace DreamCityBakePrivate
 		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
 		const DreamCity::FDreamCitySignStyle& Style, const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts,
 		const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped, const TConstArrayView<FDreamCityWordMaterial> WordMaterials,
-		const DreamCity::FDreamCityPlates& Plates, FString& OutMissing, TArray<FString>* MadeOf = nullptr)
+		const DreamCity::FDreamCityPlates& Plates, const TConstArrayView<FDreamCityRaisedWord> RaisedWords, const bool bRaises, FString& OutMissing,
+		TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
 		{
@@ -644,6 +664,11 @@ namespace DreamCityBakePrivate
 				}
 				continue;
 			}
+			Target.AddPiece(Piece, Lot.Id);
+		}
+		// And its signs' raised letters, after its pieces, as a lot grown again gathers them (DreamCity::GrowBuilding).
+		for (const FDreamCityPlacedPiece& Piece : DreamCity::RaiseSigns(Lot, Building.Points, Words, Brands, Cells, Shaped, Style, bRaises, RaisedWords))
+		{
 			Target.AddPiece(Piece, Lot.Id);
 		}
 	}
@@ -1072,6 +1097,17 @@ namespace DreamCity::Project
 			PlatesPrint = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), PlatesPrint);
 		}
 		const DreamCity::FDreamCityPlates PlatesOfCity{ Plates, PlateGlyphs, PlateMaterials };
+		// Its raised words made into meshes beside it -- none for an asset in no package of its own -- those with one what its
+		// raised signs stand their letters up with; and what they are, for the lots that raise their signs.
+		TArray<FDreamCityRaisedWord> RaisedWords = Built.RaisedWords;
+		KeepRaisedWords(Out, RaisedWords, Shaped, DreamCity::RaisedLettersMaterial);
+		RaisedWords.RemoveAll([](const FDreamCityRaisedWord& Word) { return Word.Mesh.IsEmpty(); });
+		uint64 RaisedPrint = 0;
+		for (const FDreamCityRaisedWord& Word : RaisedWords)
+		{
+			const FTCHARToUTF8 Utf8(*FString::Printf(TEXT("%s|%s|%d|%g|%d|%g|%s"), *Word.Text, *Word.Font, Word.bUpright ? 1 : 0, Word.BevelEm, Word.Steps, Word.BevelDepth, *Word.Mesh));
+			RaisedPrint = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), RaisedPrint);
+		}
 		FString SignsMissing;
 		// The lots of a city baked again and again mostly come out as they did: what baking each one reads is boiled down
 		// to a fingerprint, and a lot with the fingerprint it had is taken as it was.
@@ -1087,11 +1123,13 @@ namespace DreamCity::Project
 				}
 			}
 			Fingerprints.SetNumUninitialized(Count);
-			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &StyleOf, &Brands, &Plates, AdvertsPrint, WordsPrint, PlatesPrint](const int32 Index)
+			ParallelFor(Count, [&Built, &Layout, &Kits, &KitFingerprints, &InstanceOverrides, &Fingerprints, &WordsOf, &StyleOf, &Brands, &Plates, &SignWords, AdvertsPrint, WordsPrint,
+				PlatesPrint, RaisedPrint](const int32 Index)
 			{
 				const uint64* Kit = Kits[Index] ? KitFingerprints.Find(Kits[Index]) : nullptr;
 				Fingerprints[Index] = LotFingerprint(Layout.Lots[Index], Built.Buildings[Index], Kit ? *Kit : 0, InstanceOverrides, WordsOf(Layout.Lots[Index]),
-					StyleOf(Layout.Lots[Index]), DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands), AdvertsPrint, WordsPrint, Plates, PlatesPrint);
+					StyleOf(Layout.Lots[Index]), DreamCity::Brands::BrandOf(Layout.Lots[Index], Brands), AdvertsPrint, WordsPrint, Plates, PlatesPrint,
+					DreamCity::RaisesSigns(SignWords, Layout.Lots[Index]), RaisedPrint);
 			});
 		}
 		for (int32 Index = 0; Index < Count; ++Index)
@@ -1101,7 +1139,7 @@ namespace DreamCity::Project
 			if (!Baked)
 			{
 				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, PlatesOfCity,
-					SignsMissing);
+					RaisedWords, DreamCity::RaisesSigns(SignWords, Lot), SignsMissing);
 				continue;
 			}
 
@@ -1128,7 +1166,7 @@ namespace DreamCity::Project
 				AskedBy = Index;
 				TArray<FString> MadeOf;
 				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, PlatesOfCity,
-					SignsMissing, &MadeOf);
+					RaisedWords, DreamCity::RaisesSigns(SignWords, Lot), SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it
@@ -1567,6 +1605,7 @@ namespace DreamCity::Project
 		Out.Expansion.Plates = Plates;
 		Out.Expansion.PlateGlyphs = TArray<FDreamCityPlateGlyph>(PlateGlyphs);
 		Out.Expansion.PlateMaterials = PlateMaterials;
+		Out.Expansion.RaisedWords = RaisedWords;
 		// Its atlas of words beside it, drawn again where what it is drawn of changed, and its own children of the materials
 		// its words are drawn in, reading it; and its atlas of plates and theirs.
 		KeepWordAtlas(Out, Built.Words);

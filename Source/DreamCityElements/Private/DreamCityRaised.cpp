@@ -303,12 +303,12 @@ namespace DreamCity::Raised
 		using namespace DreamCityRaisedPrivate;
 		const int32 Before = Out.Positions.Num();
 		// The shapes' plane is the frame's X and Z; Y runs out of the face.
-		const auto Vertex = [&Out, &Box](const FVector2D& Flat, const double Depth, const FVector3f& Normal, const double Facing)
+		const auto Vertex = [&Out, &Box](const FVector2D& Flat, const double Depth, const FVector3f& Normal)
 		{
 			Out.Positions.Emplace(static_cast<float>(Flat.X), static_cast<float>(Depth), static_cast<float>(Flat.Y));
 			Out.UVs.Emplace(static_cast<float>(Flat.X / Box.X + 0.5), static_cast<float>(0.5 - Flat.Y / Box.Y));
 			Out.Normals.Add(Normal);
-			Out.Colors.Emplace(static_cast<uint8>(FMath::Clamp(FMath::RoundToInt32(Facing * 255.0), 0, 255)), 0, 0, 255);
+			Out.Colors.Add(FColor::White);
 			return Out.Positions.Num() - 1;
 		};
 		const FVector3f Front(0.0f, 1.0f, 0.0f);
@@ -348,10 +348,10 @@ namespace DreamCity::Raised
 				}
 				const FVector2D From = WayAt(Edge, Index, /*bLeaving=*/true);
 				const FVector2D To = WayAt(Edge, Next, /*bLeaving=*/false);
-				const int32 P0 = Vertex(Low[Index], LowDepth, Rounded(From, LowAngle), FMath::Sin(LowAngle));
-				const int32 Q0 = Vertex(Low[Next], LowDepth, Rounded(To, LowAngle), FMath::Sin(LowAngle));
-				const int32 Q1 = Vertex(High[Next], HighDepth, Rounded(To, HighAngle), FMath::Sin(HighAngle));
-				const int32 P1 = Vertex(High[Index], HighDepth, Rounded(From, HighAngle), FMath::Sin(HighAngle));
+				const int32 P0 = Vertex(Low[Index], LowDepth, Rounded(From, LowAngle));
+				const int32 Q0 = Vertex(Low[Next], LowDepth, Rounded(To, LowAngle));
+				const int32 Q1 = Vertex(High[Next], HighDepth, Rounded(To, HighAngle));
+				const int32 P1 = Vertex(High[Index], HighDepth, Rounded(From, HighAngle));
 				Out.Indices.Append({ P0, Q1, Q0, P0, P1, Q1 });
 			}
 		};
@@ -373,7 +373,7 @@ namespace DreamCity::Raised
 			const int32 First = Out.Positions.Num();
 			for (const FVector2D& Point : Points)
 			{
-				Vertex(FVector2D(Point), 1.0, Front, 1.0);
+				Vertex(FVector2D(Point), 1.0, Front);
 			}
 			// Counter-clockwise on the shapes' plane faces down Y: turned to face out of the face.
 			for (const UE::Geometry::FIndex3i& Triangle : Triangles)

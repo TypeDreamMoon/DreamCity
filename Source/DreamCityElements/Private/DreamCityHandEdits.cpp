@@ -313,6 +313,8 @@ namespace DreamCityHandEditsPrivate
 				Split.Pieces.Shown = Old.Shown;
 				Kept.Pieces.Collision = Old.Collision;
 				Split.Pieces.Collision = Old.Collision;
+				Kept.Pieces.CullDistance = Old.CullDistance;
+				Split.Pieces.CullDistance = Old.CullDistance;
 				Split.Pieces.Mesh = bAdopt ? MeshOf(*Old.Component) : Old.Mesh;
 				Split.Pieces.Materials = bAdopt ? TArray<FString>() : Old.Materials;
 				Split.bResetMesh = true;

@@ -590,7 +590,7 @@ namespace DreamCityCellBakePrivate
 			const FDreamCityInstanceGroup& Want = Groups[Index];
 			if (!Have.Component || Have.Mesh != Want.Mesh || Have.Materials != Want.Materials || Have.Instances != Want.Instances
 				|| Have.Lots != Want.Lots || Have.Tints != Want.Tints || Have.Grimes != Want.Grimes || Have.Lights != Want.Lights || Have.bDecal != Want.bDecal
-				|| Have.Shown != Want.Shown
+				|| Have.Shown != Want.Shown || Have.CullDistance != Want.CullDistance
 				|| Have.bMoves != (Moves.IsValidIndex(Index) && Moves[Index])
 				|| Have.Collision != (Modes.IsValidIndex(Index) ? Modes[Index] : EDreamCityCollision::Unsaid)
 				|| Have.Baked.Num() != Want.Transforms.Num()
@@ -649,7 +649,7 @@ namespace DreamCityCellBakePrivate
 			}
 			const int32 Reused = Old.IndexOfByPredicate([&Group, bMoves, Mode](const FDreamCityCellPieces& Pieces)
 			{
-				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown
+				return Pieces.Mesh == Group.Mesh && Pieces.Materials == Group.Materials && Pieces.bDecal == Group.bDecal && Pieces.Shown == Group.Shown && Pieces.CullDistance == Group.CullDistance
 					&& Pieces.bMoves == bMoves && Pieces.Collision == Mode && Pieces.Component;
 			});
 			UInstancedStaticMeshComponent* Component = nullptr;
@@ -679,6 +679,7 @@ namespace DreamCityCellBakePrivate
 			}
 			DreamCity::ApplyMaterials(*Component, Group.Materials);
 			DreamCity::ApplyDecal(*Component, Group.bDecal);
+			DreamCity::ApplyCullDistance(*Component, Group.CullDistance);
 			MarkForInstancing(*Component);
 			Component->AddInstances(Group.Transforms, false, true);
 			DreamCity::ApplyCustomData(*Component, 0, Group.Tints, Group.Grimes, Group.Lights);
@@ -697,6 +698,7 @@ namespace DreamCityCellBakePrivate
 			Added.Shown = Group.Shown;
 			Added.bMoves = bMoves;
 			Added.Collision = Mode;
+			Added.CullDistance = Group.CullDistance;
 		}
 		for (const FDreamCityCellPieces& Unused : Old)
 		{

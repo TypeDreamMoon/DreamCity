@@ -79,6 +79,10 @@ struct DREAMCITYELEMENTS_API FDreamCityCellPieces
 	 *  Unsaid in a cell baked before lots' pieces were merged: bodies of their own. */
 	UPROPERTY()
 	EDreamCityCollision Collision = EDreamCityCollision::Unsaid;
+
+	/** How near its pieces are drawn (FDreamCityInstanceGroup::CullDistance), as they were: 0 for any distance. */
+	UPROPERTY()
+	float CullDistance = 0.0f;
 };
 
 /** One piece of a cell that is used (UDreamCityData::Interaction): its identity, and where the cell draws it -- an instanced

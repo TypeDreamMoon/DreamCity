@@ -63,6 +63,7 @@ namespace DreamCityDrawnCellsPrivate
 		Out.bDecal = Group.bDecal;
 		Out.Shown = Group.Shown;
 		Out.Collision = Group.Collision;
+		Out.CullDistance = Group.CullDistance;
 	}
 }
 

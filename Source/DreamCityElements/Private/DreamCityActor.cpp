@@ -251,6 +251,11 @@ namespace DreamCityActorPrivate
 			Key += TEXT("|collision");
 			Key.AppendInt(static_cast<int32>(Group.Collision));
 		}
+		if (Group.CullDistance > 0.0f)
+		{
+			Key += TEXT("|near");
+			Key.AppendInt(FMath::RoundToInt32(Group.CullDistance));
+		}
 		return Key;
 	}
 
@@ -712,6 +717,7 @@ void ADreamCityActor::DrawPieces(const FDreamCityInstanceGroup& Group, FDreamCit
 		// Its collision comes once the city stops changing; a decal's never.
 		Piece->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		DreamCity::ApplyDecal(*Piece, Group.bDecal);
+		DreamCity::ApplyCullDistance(*Piece, Group.CullDistance);
 		if (bMoves)
 		{
 			DreamCity::Drawn::ApplyMoving(*Piece);

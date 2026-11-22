@@ -13,6 +13,8 @@
 #include "DreamCityProject.h"
 #include "DreamCityRaised.h"
 #include "Engine/StaticMesh.h"
+#include "Fixtures/DreamCityBakedTown.h"
+#include "Fixtures/DreamCityProjectFixture.h"
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
@@ -241,14 +243,14 @@ bool FDreamCityRaisedMeshTest::RunTest(const FString& Parameters)
 	int32 Sides = 0;
 	for (int32 Index = 0; Index < Mesh.Positions.Num(); ++Index)
 	{
-		Front += Mesh.Normals[Index].Equals(FVector3f(0, 1, 0)) && Mesh.Positions[Index].Y == 1.0f && Mesh.Colors[Index].R == 255 ? 1 : 0;
-		Sides += Mesh.Positions[Index].Y == 0.0f && FMath::IsNearlyZero(Mesh.Normals[Index].Y) && Mesh.Colors[Index].R == 0 ? 1 : 0;
+		Front += Mesh.Normals[Index].Equals(FVector3f(0, 1, 0)) && Mesh.Positions[Index].Y == 1.0f && Mesh.Colors[Index] == FColor::White ? 1 : 0;
+		Sides += Mesh.Positions[Index].Y == 0.0f && FMath::IsNearlyZero(Mesh.Normals[Index].Y) && Mesh.Colors[Index] == FColor::White ? 1 : 0;
 	}
 	TestTrue(FString::Printf(TEXT("its sides and bevel, a quad an edge each (%d triangles)"), Raised.Triangles), Raised.Triangles >= 8 * 2 + 8 * 2 * 2 + 8);
 	TestTrue(TEXT("each triangle facing as its corners' normals do"), Raised.bFacing);
 	TestTrue(FString::Printf(TEXT("closed but on the face (%d edges open)"), Raised.Open), Raised.bClosed);
 	TestTrue(TEXT("a unit deep, as wide and high as the square"), Raised.Bounds.Min.Equals(FVector3f(0, 0, 0)) && Raised.Bounds.Max.Equals(FVector3f(10, 1, 10)));
-	TestTrue(FString::Printf(TEXT("its front facing out, red, and its sides' feet facing aside, black (%d, %d)"), Front, Sides), Front >= 8 && Sides == 16);
+	TestTrue(FString::Printf(TEXT("its front facing out and its sides' feet facing aside, all white (%d, %d)"), Front, Sides), Front >= 8 && Sides == 16);
 
 	// One the bevel does not hold: sharp, its sides up to its front, still closed.
 	FDreamCitySurfaceMesh Sharp;
@@ -397,6 +399,130 @@ bool FDreamCityRaisedKeptTest::RunTest(const FString& Parameters)
 	const TStrongObjectPtr<UDreamCityData> Loose(NewObject<UDreamCityData>());
 	TArray<FDreamCityRaisedWord> LooseWords = { RaisedWord(TEXT("Cafe")) };
 	TestTrue(TEXT("an asset in no package of its own, none"), DreamCity::Project::KeepRaisedWords(*Loose, LooseWords, {}, DreamCity::SignLettersMaterial) == 0 && LooseWords[0].Mesh.IsEmpty());
+	return true;
+}
+
+	/** A street of shops: a fascia on each front facing it, its letters raised 4 cm, the city's words on them; Says among its own
+	 *  properties. */
+	const TCHAR* const RaisingCity = TEXT("Cities/Raising.dct");
+
+	DreamCityTests::FFileTable RaisingFiles(const TCHAR* Says)
+	{
+		DreamCityTests::FFileTable Files;
+		Files.Texts.Add(RaisingCity, FString::Printf(TEXT(R"DCT(import "@dreamcity/grammars/Fascia.dcg";
+
+city Raising(Seed = 3)
+{
+    SignWords = ("Cafe", "Bakery");
+    %s
+    Boundary = rect(Size = (200m, 80m), Center = (0m, 0m));
+    network {
+        Main = line((-110m, 0m), (110m, 0m), Class = Road);
+        class Road { Width = 10m; Sidewalk = 3m; }
+    }
+    district All {
+        Fill    = none;
+        Lots    = subdivide(Frontage = 18m .. 22m, MaxDepth = 25m);
+        Grammar = Fascia;
+    }
+}
+)DCT"), Says));
+		Files.Texts.Add(TEXT("Lib/grammars/Fascia.dcg"), TEXT(R"DCG(grammar Fascia(Kit = "@dreamcity/kits/Doors")
+{
+    Lot   -> setback(5m, 1m, 1m) extrude(6m) comp(Faces) { Front: Front }
+    Front -> point("sign", Size = (3m, 60cm), Place = 0.5, Offset = (0, 3m, 5cm), Raised = 4cm)
+}
+)DCG"));
+		Files.Texts.Add(TEXT("Lib/kits/Doors.dck"), TEXT(R"DCK(kit "@dreamcity/kits/Doors"
+{
+    Post { Size = (20cm, 20cm, 100cm); }
+}
+)DCK"));
+		return Files;
+	}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedPlacedTest, "DreamCity.Signs.Raised.ARaisedSignStandsItsWordsMeshOnItsFaceNearAsTheBakeAndAGrownLotDo",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRaisedPlacedTest::RunTest(const FString& Parameters)
+{
+	// A city raising its signs: built, its raised words each of a look, no mesh yet.
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(RaisingCity, DreamCityTests::SmallSources(RaisingFiles(TEXT("RaisedSigns = true;"))));
+	if (!TestFalse(TEXT("it compiles"), City.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	TestTrue(FString::Printf(TEXT("its raised words (%d), each of a look, no mesh yet"), Built.RaisedWords.Num()), !Built.RaisedWords.IsEmpty()
+		&& !Built.RaisedWords.ContainsByPredicate([](const FDreamCityRaisedWord& Word) { return !Word.Mesh.IsEmpty() || Word.BevelEm <= 0.0f || Word.Steps != 2; }));
+	TMap<FDreamCityId, const FDreamCityGrammarPoint*> Signs;
+	for (const FDreamCityGrammarOutput& Building : Built.Buildings)
+	{
+		for (const FDreamCityGrammarPoint& Point : Building.Points)
+		{
+			if (Point.Tags.Contains(DreamCity::Grammar::SignTag) && Point.Raised > 0.0f)
+			{
+				Signs.Add(FDreamCityIdBuilder(EDreamCityIdKind::Instance, Point.Instance).Text(TEXT("raised")).Build(), &Point);
+			}
+		}
+	}
+
+	// Baked beside a package: each a mesh there; its signs' letters in groups of their own, drawn near, colliding with nothing,
+	// tinted; one on each sign, standing on its face as its quad does, as deep as it is raised.
+	const FString Path = TEXT("/Temp/DreamCityRaised/Raising_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	UDreamCityData* Data = NewObject<UDreamCityData>(CreatePackage(*Path), *FPackageName::GetShortName(Path), RF_Public | RF_Standalone);
+	const TStrongObjectPtr<UDreamCityData> Held(Data);
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+	TestTrue(TEXT("each raised word a mesh beside it"), Data->Expansion.RaisedWords.Num() == Built.RaisedWords.Num()
+		&& !Data->Expansion.RaisedWords.ContainsByPredicate([&Path](const FDreamCityRaisedWord& Word) { return !Word.Mesh.StartsWith(Path + DreamCity::Raised::MeshInfix); }));
+	int32 Raised = 0;
+	int32 Placed = 0;
+	bool bNear = true;
+	for (const FDreamCityInstanceGroup& Group : Data->Instances)
+	{
+		if (!Group.Mesh.StartsWith(Path + DreamCity::Raised::MeshInfix))
+		{
+			bNear &= Group.CullDistance == 0.0f;
+			continue;
+		}
+		bNear &= Group.CullDistance == DreamCity::RaisedNear && Group.Collision == EDreamCityCollision::None && Group.Tints.Num() == Group.Transforms.Num()
+			&& Group.Lights.IsEmpty();
+		for (int32 Index = 0; Index < Group.Transforms.Num(); ++Index)
+		{
+			++Raised;
+			const FDreamCityGrammarPoint* const* Sign = Group.Instances.IsValidIndex(Index) ? Signs.Find(Group.Instances[Index]) : nullptr;
+			if (!Sign)
+			{
+				continue;
+			}
+			const FTransform& At = Group.Transforms[Index];
+			const FVector Forward = (*Sign)->Transform.GetUnitAxis(EAxis::X);
+			Placed += At.GetLocation().Equals((*Sign)->Transform.GetLocation(), 0.01) && At.GetUnitAxis(EAxis::Y).Equals(Forward, 1e-4)
+				&& FMath::IsNearlyZero(At.GetUnitAxis(EAxis::X).Z, 1e-4) && FMath::IsNearlyEqual(At.GetScale3D().Y, 4.0, 1e-4) && At.GetScale3D().X > 0.0
+				&& FMath::IsNearlyEqual(At.GetScale3D().X, At.GetScale3D().Z, 1e-6) ? 1 : 0;
+		}
+	}
+	TestTrue(FString::Printf(TEXT("a raised word on each raised sign (%d of %d)"), Raised, Signs.Num()), Raised == Signs.Num() && Raised > 0);
+	TestTrue(FString::Printf(TEXT("each on its sign's face, as deep as it is raised (%d of %d)"), Placed, Raised), Placed == Raised);
+	TestTrue(TEXT("drawn near, colliding with nothing, tinted, no window's light; every other group at any distance"), bNear);
+
+	// Grown again from the asset, lot by lot: the bake's, to the bit.
+	{
+		const TSharedRef<const FDreamCityExpansion> Expansion = Data->GetExpansionToGrow();
+		TArray<FDreamCitySurfaceMesh> Surfaces;
+		TArray<FDreamCityInstanceGroup> Instances;
+		FDreamCityBuildingTarget Whole(Surfaces, Instances);
+		for (const FDreamCityLot& Lot : Data->Lots)
+		{
+			Whole.Add(DreamCity::GrowBuilding(Lot, *Expansion));
+		}
+		TestTrue(TEXT("grown as baked, its raised letters among its pieces"), DreamCityTests::SameGroups(Instances, Data->Instances));
+	}
+
+	// A city that does not raise its signs: none, whatever its rules say.
+	const FDreamCityCompiledCity Flat = DreamCity::Project::CompileCity(RaisingCity, DreamCityTests::SmallSources(RaisingFiles(TEXT(""))));
+	const FDreamCityBuiltCity FlatBuilt = DreamCity::Project::BuildCity(Flat);
+	TestTrue(TEXT("a city that does not raise its signs has no raised words"), FlatBuilt.RaisedWords.IsEmpty());
 	return true;
 }
 #endif

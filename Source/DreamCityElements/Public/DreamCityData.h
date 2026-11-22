@@ -295,6 +295,11 @@ struct DREAMCITYELEMENTS_API FDreamCityInstanceGroup
 	UPROPERTY()
 	EDreamCityCollision Collision = EDreamCityCollision::Unsaid;
 
+	/** How near its pieces are drawn, cm -- a raised sign's letters (DreamCity::RaiseSigns) -- fading out over RaisedFade
+	 *  towards it (DreamCity::ApplyCullDistance); 0 for any distance. Pieces drawn as near apart from those drawn otherwise. */
+	UPROPERTY()
+	float CullDistance = 0.0f;
+
 	UPROPERTY()
 	TArray<FTransform> Transforms;
 
@@ -1166,6 +1171,10 @@ namespace DreamCity
 	/** Draws an instanced mesh as a group's pieces are drawn where it says they are decals: nothing collides with it and it
 	 *  casts no shadow. */
 	DREAMCITYELEMENTS_API void ApplyDecal(UInstancedStaticMeshComponent& Component, bool bDecal);
+
+	/** A group's pieces drawn CullDistance near at most, fading out over the last RaisedFade of it, and kept out of what is drawn
+	 *  for them far off (HLOD); none of it for a CullDistance of none. */
+	DREAMCITYELEMENTS_API void ApplyCullDistance(UInstancedStaticMeshComponent& Component, float CullDistance);
 
 	/** An instanced mesh of pieces drawn by day alone or by night alone: switched with its world's night
 	 *  (UDreamCityShownSubsystem) from now on, as it is now, and kept out of HLODs, which cannot switch. Always: nothing. */
