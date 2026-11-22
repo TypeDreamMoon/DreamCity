@@ -20,8 +20,8 @@ namespace DreamCitySeamTests
 	const TArray<FVector2D> Within = { FVector2D(0.0, 0.0), FVector2D(2000.0, 0.0), FVector2D(2000.0, 1000.0), FVector2D(0.0, 1000.0) };
 }
 
-using namespace DreamCitySeamTests;
-
+namespace DreamCitySeamTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySeamFinderTest, "DreamCity.Streets.Seams.HolesAndStepsWithNothingAcrossThemAreFound",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -80,6 +80,7 @@ bool FDreamCitySeamFinderTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("and only there"), !Seams.Holes.ContainsByPredicate([](const FVector2D& Hole) { return Hole.X < 899.0 || Hole.X > 1001.0; }));
 	}
 	return true;
+}
 }
 
 #endif

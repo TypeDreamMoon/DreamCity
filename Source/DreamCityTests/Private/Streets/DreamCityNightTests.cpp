@@ -79,8 +79,8 @@ namespace DreamCityNightTests
 	}
 }
 
-using namespace DreamCityNightTests;
-
+namespace DreamCityNightTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightSunTest, "DreamCity.Night.ItIsDarkAsTheSunSinksAndTheNearestLightsShine",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -351,6 +351,7 @@ bool FDreamCityNightShadowsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("by default none"), Lights.ContainsByPredicate([](const UPointLightComponent* Light) { return Light->IsVisible() && Light->CastShadows; }));
 	return true;
 }
+}
 
 namespace DreamCityNightTests
 {
@@ -399,6 +400,8 @@ namespace DreamCityNightTests
 	}
 }
 
+namespace DreamCityNightTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNightSpotFluxTest, "DreamCity.Night.Light.ASpotLightSendsOutWhatItsConeLetsThrough",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -878,6 +881,7 @@ bool FDreamCityNightLevelVolumeTest::RunTest(const FString& Parameters)
 	Night.Refresh(View);
 	TestTrue(TEXT("and switched on again: off"), Night.MegaLightsLit() == EDreamCityMegaLights::Overruled && Night.LightsShown() == 2);
 	return true;
+}
 }
 
 #endif

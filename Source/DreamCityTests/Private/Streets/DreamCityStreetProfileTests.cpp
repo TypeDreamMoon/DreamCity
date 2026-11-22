@@ -236,8 +236,8 @@ city Curved(Seed = 2)
 	}
 }
 
-using namespace DreamCityStreetProfileTests;
-
+namespace DreamCityStreetProfileTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetProfileStraightTest, "DreamCity.Streets.Profiles.LampsStandOnTheSidewalksAndNowhereInAJunction",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -594,6 +594,7 @@ city Elevated(Seed = 4)
 	}
 	TestTrue(TEXT("and so is the avenue on the ground"), PiecesOn(Town, TEXT("Avenue")).Num() >= 10);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

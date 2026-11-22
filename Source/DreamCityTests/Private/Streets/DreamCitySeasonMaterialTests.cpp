@@ -140,8 +140,8 @@ namespace DreamCitySeasonMaterialTests
 	}
 }
 
-using namespace DreamCitySeasonMaterialTests;
-
+namespace DreamCitySeasonMaterialTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySeasonCollectionTest, "DreamCity.Season.TheCollectionHoldsTheSeasonSummerAndNoLitterUnlessSet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -449,6 +449,7 @@ bool FDreamCitySeasonMastersTest::RunTest(const FString& Parameters)
 	const UMaterialInterface* Wall = Load<UMaterialInterface>(TEXT("/DreamCity/Kits/Materials/MI_Wall"));
 	TestTrue(TEXT("a wall neither"), SwitchOf(Wall, TEXT("Seasonal")) == TOptional<bool>(false) && SwitchOf(Wall, TEXT("Littered")) == TOptional<bool>(false));
 	return true;
+}
 }
 
 #endif

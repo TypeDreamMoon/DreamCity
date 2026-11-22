@@ -71,8 +71,8 @@ namespace DreamCityMergeDeckTests
 	}
 }
 
-using namespace DreamCityMergeDeckTests;
-
+namespace DreamCityMergeDeckTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMergeDeckTest, "DreamCity.Streets.Merge.ARampMeetsARaisedFreewayLevelAtItsNose",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -270,6 +270,7 @@ bool FDreamCityMergeBendTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("the kerb crossed in places (%d)"), Across), Across > 100);
 	TestTrue(FString::Printf(TEXT("the taper level with the freeway across their kerb (worst %.1f cm at x = %.1f m)"), Worst, WorstX / 100.0), Worst < 1.0);
 	return true;
+}
 }
 
 #endif

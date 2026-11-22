@@ -54,8 +54,8 @@ namespace DreamCityGuideLineTests
 	}
 }
 
-using namespace DreamCityGuideLineTests;
-
+namespace DreamCityGuideLineTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGuideLinesTest, "DreamCity.Streets.Guides.TheLanesTurningAcrossAreLinedThroughTheJunction",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -152,6 +152,7 @@ bool FDreamCityGuideDashesTest::RunTest(const FString& Parameters)
 	const int32 Without = Paint(TEXT("false"));
 	TestTrue(FString::Printf(TEXT("the bake paints them (%d triangles of paint, %d without)"), With, Without), With > Without);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -158,8 +158,8 @@ city Ceilings(Seed = 9)
 	}
 }
 
-using namespace DreamCityCeilingTests;
-
+namespace DreamCityCeilingTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCeilingReachTest, "DreamCity.Streets.Ceilings.WhatStandsUnderACeilingAndReachesIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -260,6 +260,7 @@ bool FDreamCityCeilingStreetsTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("no wire through them"), Through, 0);
 	return true;
+}
 }
 
 #endif

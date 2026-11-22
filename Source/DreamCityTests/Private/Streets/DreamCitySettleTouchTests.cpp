@@ -25,8 +25,8 @@ namespace DreamCitySettleTouchTests
 	}
 }
 
-using namespace DreamCitySettleTouchTests;
-
+namespace DreamCitySettleTouchTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySettleTouchTest, "DreamCity.Settle.WhatOnlyTouchesAZoneOrAWalkTakesNoneOfIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -70,6 +70,7 @@ bool FDreamCitySettleTouchTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("across it, flush with its end: what it stands on of it"), SettleWalkTaken(A, B, Box(FVector2D(130.0, -90.0), FVector2D(200.0, 90.0))), 68.0, 0.01);
 	TestEqual(TEXT("reaching a centimetre into its side: none"), SettleWalkTaken(A, B, Box(FVector2D(199.0, -90.0), FVector2D(260.0, 90.0))), 0.0);
 	return true;
+}
 }
 
 #endif

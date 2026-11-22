@@ -61,8 +61,8 @@ namespace DreamCityJunctionDeckTests
 	}
 }
 
-using namespace DreamCityJunctionDeckTests;
-
+namespace DreamCityJunctionDeckTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityJunctionDeckWallTest, "DreamCity.Streets.Viaduct.ARaisedJunctionHasNoWallAcrossItsFace",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -115,6 +115,7 @@ bool FDreamCityJunctionDeckWallTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("the loops leave the freeways at raised junctions (%d)"), Faces), Faces >= 4);
 	TestEqual(TEXT("nothing of the viaduct stands on a raised junction's face"), Walls, 0);
 	return true;
+}
 }
 
 #endif

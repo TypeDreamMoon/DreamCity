@@ -57,8 +57,8 @@ namespace DreamCityRaisedCornerTests
 
 }
 
-using namespace DreamCityRaisedCornerTests;
-
+namespace DreamCityRaisedCornerTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPartingDecksTest, "DreamCity.Streets.Overpass.RaisedRoadsPartingMeetAtANoseNotRoundACorner",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -94,6 +94,7 @@ bool FDreamCityPartingDecksTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("on the ground the branches part round a street's corner (a kerb %.0f cm long)"), OnTheGround), OnTheGround > 800.0);
 	TestTrue(FString::Printf(TEXT("off it, at a nose (%.0f cm)"), OffIt), OffIt > 0.0 && OffIt < 0.5 * OnTheGround);
 	return true;
+}
 }
 
 #endif
