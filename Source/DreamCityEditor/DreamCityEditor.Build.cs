@@ -50,6 +50,7 @@ public class DreamCityEditor : ModuleRules
 			"PropertyBindingUtils",
 			"DreamCityAgents",
 			"DreamCityInteraction",
+			"DreamCityInteriors",
 			"DreamCityTraffic",
 			"DreamCityCrowd",
 			"Landscape",

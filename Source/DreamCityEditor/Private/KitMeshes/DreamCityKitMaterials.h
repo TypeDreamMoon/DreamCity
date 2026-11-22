@@ -142,6 +142,11 @@ namespace DreamCity::KitMeshes
 	 *  master, which hundreds of them would each sort and draw over (DreamCity::Traffic::VehicleGlassFarMasterPath). */
 	UMaterial* CreateVehicleGlassFarMaster(UObject* Outer, FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather);
 
+	/** A shop's front's glass as its room is shown behind it (DreamCity::Interiors::ShopGlassMaterial): an instance of the
+	 *  vehicle's near glass, a thin pane reflecting as glass does, letting nearly all the light through, no coat over it. The
+	 *  weather on it as on a vehicle's. */
+	UMaterialInstanceConstant* CreateShopGlassInstance(UObject* Outer, FName Name, UMaterialInterface* Glass);
+
 	/** Where any material -- the library's masters, a pack's own -- finds the weather the city is drawn in. */
 	inline constexpr const TCHAR* WeatherFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityWeather");
 

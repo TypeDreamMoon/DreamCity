@@ -3422,6 +3422,18 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
+	UMaterialInstanceConstant* CreateShopGlassInstance(UObject* Outer, const FName Name, UMaterialInterface* Glass)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
+		Instance->SetParentEditorOnly(Glass);
+		// Nearly clear and a touch cool, so a room's light comes through and the pane still reads as glass. A building's piece
+		// carries no vehicle's Random: what is read in its place lets through a little more, which the pane is saturated past.
+		Instance->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(TEXT("GlassTint")), FLinearColor(0.80f, 0.84f, 0.83f));
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(TEXT("GlassOpacity")), 0.0f);
+		Instance->PostEditChange();
+		return Instance;
+	}
+
 	UMaterial* CreateVehicleGlassFarMaster(UObject* Outer, const FName Name, UMaterialFunction* Vehicle, UMaterialFunction* Weather)
 	{
 		UMaterialExpressionMaterialFunctionCall* Call = nullptr;

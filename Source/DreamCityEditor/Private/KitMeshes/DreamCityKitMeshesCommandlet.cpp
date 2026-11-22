@@ -6,6 +6,7 @@
 #include "DreamCityKitSolids.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
+#include "DreamCityRoomEvents.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityWalkBake.h"
 #include "Engine/StaticMesh.h"
@@ -209,7 +210,11 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		Failed += Save(Vehicle) ? 0 : 1;
 		Failed += Save(CreateVehiclePaintMaster(PackageFor(VehiclePaintMasterPath), FName(FPackageName::GetShortName(VehiclePaintMasterPath)), Vehicle, Weather)) ? 0 : 1;
 		Failed += Save(CreateVehicleLampsMaster(PackageFor(VehicleLampsMasterPath), FName(FPackageName::GetShortName(VehicleLampsMasterPath)), Vehicle, Weather)) ? 0 : 1;
-		Failed += Save(CreateVehicleGlassMaster(PackageFor(VehicleGlassMasterPath), FName(FPackageName::GetShortName(VehicleGlassMasterPath)), Vehicle, Weather)) ? 0 : 1;
+		UMaterial* Glass = CreateVehicleGlassMaster(PackageFor(VehicleGlassMasterPath), FName(FPackageName::GetShortName(VehicleGlassMasterPath)), Vehicle, Weather);
+		Failed += Save(Glass) ? 0 : 1;
+		// A shop's front made clear as its room is shown behind it: the same thin pane, letting nearly all through.
+		const FString ShopGlass = DreamCity::Interiors::ShopGlassMaterial;
+		Failed += Save(CreateShopGlassInstance(PackageFor(ShopGlass), FName(FPackageName::GetShortName(ShopGlass)), Glass)) ? 0 : 1;
 		Failed += Save(CreateVehicleGlassFarMaster(PackageFor(VehicleGlassFarMasterPath), FName(FPackageName::GetShortName(VehicleGlassFarMasterPath)), Vehicle, Weather)) ? 0 : 1;
 	}
 	// The ground's decals: oil, grime, a patch, a puddle and a gutter's grime, oil the Stain surface's.
