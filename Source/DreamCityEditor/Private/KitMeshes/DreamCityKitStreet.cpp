@@ -600,6 +600,119 @@ namespace DreamCity::KitMeshes
 			B.Box(FVector(1, 0, 92), FVector(7, 100, 100), ESurface::Shadow, 0);
 		}
 
+		/**
+		 * What is left of a guard rail's span broken (Kits.md, react: Break): its sill, the stubs of its bars bent off 15 cm
+		 * up; and the three lengths of its top rail it breaks into, each with the bars under it -- modelled where they were,
+		 * so together they are the span as it stood.
+		 */
+		void RailBroken(FPieceBuilder& B)
+		{
+			B.Box(FVector(0, 0, 0), FVector(10, 100, 5), ESurface::Paint, 0);
+			for (double Y = 12.5; Y < 100.0; Y += 12.5)
+			{
+				B.Box(FVector(4, Y - 0.75, 5), FVector(6, Y + 0.75, 20), ESurface::Paint, 0);
+			}
+		}
+
+		void RailPiece(FPieceBuilder& B, const double Y0, const double Y1)
+		{
+			B.Box(FVector(0, Y0, 84), FVector(10, Y1, 90), ESurface::Paint, 0);
+			for (double Y = 12.5; Y < 100.0; Y += 12.5)
+			{
+				if (Y > Y0 && Y < Y1)
+				{
+					B.Box(FVector(4, Y - 0.75, 20), FVector(6, Y + 0.75, 84), ESurface::Paint, 0);
+				}
+			}
+		}
+
+		void RailPiece1(FPieceBuilder& B)
+		{
+			RailPiece(B, 0.0, 100.0 / 3.0);
+		}
+
+		void RailPiece2(FPieceBuilder& B)
+		{
+			RailPiece(B, 100.0 / 3.0, 200.0 / 3.0);
+		}
+
+		void RailPiece3(FPieceBuilder& B)
+		{
+			RailPiece(B, 200.0 / 3.0, 100.0);
+		}
+
+		/** A stop's shelter with its glass broken out of it: posts, roof, advertisements and bench as they were; and the four
+		 *  panes it breaks into -- its back's in three, its end's whole -- each where it stood. */
+		void BusShelterBroken(FPieceBuilder& B)
+		{
+			for (const double X0 : { 0.0, 140.0 })
+			{
+				for (const double Y0 : { 0.0, 390.0 })
+				{
+					B.Box(FVector(X0, Y0, 0), FVector(X0 + 10, Y0 + 10, 240), ESurface::Paint);
+				}
+			}
+			B.Box(FVector(0, 0, 240), FVector(150, 400, 260), ESurface::Paint, 0);
+			B.Box(FVector(1, 262, 20), FVector(7, 390, 230), ESurface::Aluminium, 0);
+			B.Box(FVector(0.5, 268, 26), FVector(1, 384, 224), ESurface::Lightbox, 0);
+			B.Box(FVector(7, 268, 26), FVector(7.5, 384, 224), ESurface::Lightbox, 0);
+			B.Box(FVector(10, 392, 20), FVector(104, 398, 230), ESurface::Aluminium, 0);
+			B.Box(FVector(16, 391.5, 26), FVector(98, 392, 224), ESurface::Lightbox, 0);
+			B.Box(FVector(16, 398, 26), FVector(98, 398.5, 224), ESurface::Lightbox, 0);
+			B.Box(FVector(15, 60, 42), FVector(55, 340, 46), ESurface::Wood, 0);
+			for (const double Y0 : { 70.0, 324.0 })
+			{
+				B.Box(FVector(20, Y0, 0), FVector(50, Y0 + 6, 42), ESurface::Paint);
+			}
+		}
+
+		void BusShelterGlass1(FPieceBuilder& B)
+		{
+			B.Box(FVector(3, 10, 20), FVector(5, 94, 230), ESurface::Pane, 0);
+		}
+
+		void BusShelterGlass2(FPieceBuilder& B)
+		{
+			B.Box(FVector(3, 94, 20), FVector(5, 178, 230), ESurface::Pane, 0);
+		}
+
+		void BusShelterGlass3(FPieceBuilder& B)
+		{
+			B.Box(FVector(3, 178, 20), FVector(5, 262, 230), ESurface::Pane, 0);
+		}
+
+		void BusShelterGlass4(FPieceBuilder& B)
+		{
+			B.Box(FVector(10, 3, 20), FVector(100, 5, 230), ESurface::Pane, 0);
+		}
+
+		/** A bench broken in two across its middle: each half its frame, and its slats to the break -- nothing of it left
+		 *  standing. */
+		void BenchHalf(FPieceBuilder& B, const double Y0, const double Y1, const double Frame)
+		{
+			B.Box(FVector(0, Frame, 0), FVector(6, Frame + 6, 80), ESurface::Paint, 0);
+			B.Box(FVector(60, Frame, 0), FVector(64, Frame + 6, 38), ESurface::Paint, 0);
+			B.Box(FVector(6, Frame, 38), FVector(70, Frame + 6, 42), ESurface::Paint, 0);
+			for (const double X0 : { 12.0, 32.0, 52.0 })
+			{
+				B.Box(FVector(X0, Y0, 42), FVector(X0 + 18, Y1, 46), ESurface::Wood, 0);
+			}
+			for (const double Z0 : { 50.0, 66.0 })
+			{
+				B.Box(FVector(6, Y0, Z0), FVector(10, Y1, Z0 + 10), ESurface::Wood, 0);
+			}
+		}
+
+		void BenchHalf1(FPieceBuilder& B)
+		{
+			BenchHalf(B, 0.0, 90.0, 12.0);
+		}
+
+		void BenchHalf2(FPieceBuilder& B)
+		{
+			BenchHalf(B, 90.0, 180.0, 162.0);
+		}
+
 		/** A piece standing on the ground: its Z, out of the section, is up. */
 		FKitPiece StreetPiece(const TCHAR* Slot, const FVector& Size, const FVector& Pivot, void (*Build)(FPieceBuilder&))
 		{
@@ -633,6 +746,8 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("SnowPile"), FVector(40, 120, 25), FVector(20, 60, 0), &StreetMeshes::SnowPile),
 			StreetPiece(TEXT("Bollard"), FVector(24, 24, 100), FVector(12, 12, 0), &StreetMeshes::Bollard),
 			StreetPiece(TEXT("Bench"), FVector(70, 180, 80), FVector(35, 90, 0), &StreetMeshes::Bench),
+			StreetPiece(TEXT("Bench_Half1"), FVector(70, 180, 80), FVector(35, 90, 0), &StreetMeshes::BenchHalf1),
+			StreetPiece(TEXT("Bench_Half2"), FVector(70, 180, 80), FVector(35, 90, 0), &StreetMeshes::BenchHalf2),
 			StreetPiece(TEXT("Kerb"), FVector(30, 100, 12), FVector(15, 0, 0), &StreetMeshes::Kerb),
 			StreetPiece(TEXT("SignalStart"), FVector(420, 40, 606), FVector(20, 20, 0), &StreetMeshes::SignalStart),
 			StreetPiece(TEXT("SignalEnd"), FVector(420, 40, 606), FVector(20, 20, 0), &StreetMeshes::SignalEnd),
@@ -646,8 +761,17 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("YieldEnd"), FVector(60, 9, 240), FVector(30, 4, 0), &StreetMeshes::GiveWayEnd),
 			StreetPiece(TEXT("BusSign"), FVector(50, 60, 270), FVector(25, 30, 0), &StreetMeshes::BusSign),
 			StreetPiece(TEXT("BusShelter"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelter),
+			StreetPiece(TEXT("BusShelter_Broken"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterBroken),
+			StreetPiece(TEXT("BusShelter_Glass1"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass1),
+			StreetPiece(TEXT("BusShelter_Glass2"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass2),
+			StreetPiece(TEXT("BusShelter_Glass3"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass3),
+			StreetPiece(TEXT("BusShelter_Glass4"), FVector(150, 400, 260), FVector(75, 200, 0), &StreetMeshes::BusShelterGlass4),
 			StreetPiece(TEXT("AdColumn"), FVector(120, 120, 300), FVector(60, 60, 0), &StreetMeshes::AdColumn),
 			StreetPiece(TEXT("Rail"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::Rail),
+			StreetPiece(TEXT("Rail_Broken"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::RailBroken),
+			StreetPiece(TEXT("Rail_Piece1"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::RailPiece1),
+			StreetPiece(TEXT("Rail_Piece2"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::RailPiece2),
+			StreetPiece(TEXT("Rail_Piece3"), FVector(10, 100, 90), FVector(5, 0, 0), &StreetMeshes::RailPiece3),
 			StreetPiece(TEXT("RailPost"), FVector(10, 10, 95), FVector(5, 5, 0), &StreetMeshes::RailPost),
 			StreetPiece(TEXT("Bin"), FVector(50, 50, 90), FVector(25, 25, 0), &StreetMeshes::Bin),
 			StreetPiece(TEXT("Litter"), FVector(100, 100, 6), FVector(50, 50, 0), &StreetMeshes::Litter),
