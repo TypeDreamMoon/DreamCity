@@ -30,11 +30,16 @@ kit "@dreamcity/kits/Life"
     LaundryRack    { Size = (60cm, 180cm, 150cm);  Pivot = (30cm, 90cm, 0);  Material = "/DreamCity/Kits/Materials/MI_Metal"; Tags = "laundry"; }
     LaundryCloth   { Size = (6cm, 160cm, 70cm);    Pivot = (3cm, 80cm, 0);   Material = "/DreamCity/Kits/Materials/MI_Ceramic"; Tags = "laundry"; }
 
-    // What tales are told with.
-    Carton   { Size = (50cm, 50cm, 40cm);   Pivot = (25cm, 25cm, 0); Material = "/DreamCity/Kits/Materials/MI_Litter"; }
+    // What tales are told with. A carton is carried in both hands, pushed along the ground or sent flying; a cone carried in
+    // one hand by its top, knocked over or sent flying.
+    Carton   { Size = (50cm, 50cm, 40cm);   Pivot = (25cm, 25cm, 0); Material = "/DreamCity/Kits/Materials/MI_Litter";
+               carry { Hands = 2; Mass = 4kg; }
+               react { Knock = Fly; Kick = Slide; Mass = 4kg; Speed = 1.5m/s; } }
     Sofa     { Size = (90cm, 200cm, 80cm);  Pivot = (45cm, 100cm, 0); Material = "/DreamCity/Kits/Materials/MI_Noren"; }
     Mattress { Size = (25cm, 140cm, 190cm); Pivot = (12.5cm, 70cm, 0); Material = "/DreamCity/Kits/Materials/MI_Plaster"; }
-    Cone     { Size = (40cm, 40cm, 70cm);   Pivot = (20cm, 20cm, 0); Material = "/DreamCity/Kits/Materials/MI_Hazard"; }
+    Cone     { Size = (40cm, 40cm, 70cm);   Pivot = (20cm, 20cm, 0); Material = "/DreamCity/Kits/Materials/MI_Hazard";
+               carry { Hands = 1; Mass = 3kg; Grip = (20cm, 20cm, 65cm); }
+               react { Knock = Fly; Kick = Tip; Mass = 3kg; Speed = 1.5m/s; } }
     Barrier  { Size = (40cm, 150cm, 100cm); Pivot = (20cm, 75cm, 0); Material = "/DreamCity/Kits/Materials/MI_Hazard"; }
     Bouquet  { Size = (30cm, 30cm, 40cm);   Pivot = (15cm, 15cm, 0); Material = "/DreamCity/Kits/Materials/MI_Leaves"; }
     Candle   { Size = (8cm, 8cm, 15cm);     Pivot = (4cm, 4cm, 0); Material = "/DreamCity/Kits/Materials/MI_Ceramic"; }

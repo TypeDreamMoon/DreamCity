@@ -2,12 +2,15 @@
 
 // How a piece is used, as a kit says it (Kits.md, Interaction): a slot's points, its react, carry and door blocks, read as
 // written in the units they are written in; what is wrong with them said where it is; and a kit's other cells edited round
-// them without a character of them changed.
+// them without a character of them changed; and the library's cartons and cones carried.
 
 #include "DreamCityDckCompiler.h"
 #include "DreamCityDckPatch.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -252,6 +255,38 @@ bool FDreamCityInteractKitEditTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("its bench's points as they were"), Result.Kits[0].Slots[0].Interaction.Points.Num(), 2);
 		TestTrue(TEXT("its bin as carried as it was"), Result.Kits[0].Slots[1].Interaction.Carry.bSaid);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractKitLifeCarryTest, "DreamCity.Interact.Kit.TheLibrarysCartonsAndConesAreCarried",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractKitLifeCarryTest::RunTest(const FString& Parameters)
+{
+	// The life kit's cartons and cones, what its tales of a move, an accident and works are told with, are picked up and
+	// knocked about: a carton in both hands, pushed along; a cone in one hand by its top, knocked over or flying.
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+	FString Text;
+	if (!TestTrue(TEXT("the library's life kit"), Plugin.IsValid() && FFileHelper::LoadFileToString(Text, *FPaths::Combine(Plugin->GetBaseDir(), TEXT("Library"), TEXT("kits"), TEXT("Life.dck")))))
+	{
+		return false;
+	}
+	const FDreamCityDckResult Result = DreamCity::Dck::Compile(Text);
+	const FDreamCityKit* Kit = Result.Kits.IsEmpty() ? nullptr : &Result.Kits[0];
+	const FDreamCityKitSlot* Carton = Kit ? Kit->Slots.FindByPredicate([](const FDreamCityKitSlot& Slot) { return Slot.Name == TEXT("Carton"); }) : nullptr;
+	const FDreamCityKitSlot* Cone = Kit ? Kit->Slots.FindByPredicate([](const FDreamCityKitSlot& Slot) { return Slot.Name == TEXT("Cone"); }) : nullptr;
+	if (!TestTrue(TEXT("its carton and cone"), Carton && Cone))
+	{
+		return false;
+	}
+	TestTrue(TEXT("a carton carried in both hands, thrown"), Carton->Interaction.Carry.bSaid && Carton->Interaction.Carry.Hands == 2 && Carton->Interaction.Carry.bThrow
+		&& Carton->Interaction.Carry.Mass == 4.0);
+	TestTrue(TEXT("a carton pushed along, sent flying"), Carton->Interaction.React.bSaid && Carton->Interaction.React.Kick == EDreamCityPieceReaction::Slide
+		&& Carton->Interaction.React.Knock == EDreamCityPieceReaction::Fly);
+	TestTrue(TEXT("a cone carried in one hand by its top"), Cone->Interaction.Carry.bSaid && Cone->Interaction.Carry.Hands == 1 && Cone->Interaction.Carry.bGrip
+		&& Cone->Interaction.Carry.Grip == FVector(20.0, 20.0, 65.0));
+	TestTrue(TEXT("a cone knocked over, sent flying"), Cone->Interaction.React.bSaid && Cone->Interaction.React.Kick == EDreamCityPieceReaction::Tip
+		&& Cone->Interaction.React.Knock == EDreamCityPieceReaction::Fly);
 	return true;
 }
 
