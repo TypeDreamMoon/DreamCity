@@ -42,6 +42,12 @@ class UStaticMeshComponent;
  * on: its brake lights, turn signals, reversing and extra lamps, which the traffic lights none of; and
  * -DreamCityShotPlate=<material> gives its plates -- the slot named Plate of each of its meshes -- that material: a picture
  * that is not the same mirrored, to tell from car_plate_front_* and car_plate_rear_* whether they read the right way round.
+ *
+ * A pose_far_<kind>_* shot -- seat, lean or lie -- is aimed, once someone of the crowd is settled so, at the one nearest
+ * its place, from before them a little to their side (lying, from beside them), every person drawn as from far off; a
+ * pose_near_<kind>_* shot after it frames the same one, if still there, as the actor they are near (-DreamCityCrowdActors);
+ * a pose_distant_<kind>_* one, 70 m off the first clear way round. What the far poses of a population's people are drawn
+ * by, and whether they agree with its near ones.
  */
 UCLASS()
 class UDreamCityShotTour final : public UTickableWorldSubsystem
@@ -95,6 +101,12 @@ private:
 
 	/** A shot named near_*: the camera moved, as it settles, to behind whoever of the crowd is nearest where it stands. */
 	bool bAimed = false;
+
+	/** A shot named pose_far_<kind>_* or pose_near_<kind>_* -- seat, lean, lie: the one of the crowd last framed so, framed
+	 *  again by a pose_near_ shot of the same kind while they are still there. */
+	TWeakObjectPtr<class UDreamCityCrowdComponent> PoseCrowd;
+	int32 PoseSlot = INDEX_NONE;
+	uint8 PoseKind = 0;
 
 	/** A navigation mesh built round the camera, the city marked on it; and a way over it found from Path's first point to
 	 *  its second at each shot, told point by point with the area each is in. */

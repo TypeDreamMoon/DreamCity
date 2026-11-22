@@ -17,6 +17,7 @@
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractorComponent.h"
 #include "DreamCityTestPoses.h"
+#include "Engine/DataAsset.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -265,7 +266,8 @@ bool UDreamCityTestSitDemo::ShouldCreateSubsystem(UObject* Outer) const
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityKnock="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityKick="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityOpenDoor="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityStand="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityCarry="), Places)
-			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCitySaveLoad="), Places) || FParse::Param(FCommandLine::Get(), TEXT("DreamCityTellCells")));
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCitySaveLoad="), Places) || FParse::Param(FCommandLine::Get(), TEXT("DreamCityTellCells"))
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityCrowdPopulation="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityGoals="), Places));
 }
 
 TStatId UDreamCityTestSitDemo::GetStatId() const
@@ -694,6 +696,26 @@ void UDreamCityTestSitDemo::TendCrowds()
 	const bool bShops = FParse::Value(FCommandLine::Get(), TEXT("DreamCityShops="), Shops);
 	FString Far;
 	const bool bBody = FParse::Value(FCommandLine::Get(), TEXT("DreamCityCrowdBody="), Far);
+	// Goals of other kinds -- -DreamCityGoals=lean:6,lie:6, a point's kind or tag and its weight -- at every hour.
+	TArray<TPair<FName, float>> Goals;
+	FString GoalsSaid;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityGoals="), GoalsSaid, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Parts;
+		GoalsSaid.ParseIntoArray(Parts, TEXT(","));
+		for (const FString& Part : Parts)
+		{
+			FString Name;
+			FString Weight;
+			if (Part.Split(TEXT(":"), &Name, &Weight))
+			{
+				Goals.Emplace(FName(*Name.TrimStartAndEnd()), FCString::Atof(*Weight));
+			}
+		}
+	}
+	// A population of people to be made of -- DreamVEd's, a data asset read by its properties' names -- in place of the crowd's.
+	FString PopulationPath;
+	UDataAsset* Population = FParse::Value(FCommandLine::Get(), TEXT("DreamCityCrowdPopulation="), PopulationPath) ? LoadObject<UDataAsset>(nullptr, *PopulationPath) : nullptr;
 	for (TObjectIterator<UDreamCityCrowdComponent> It; It; ++It)
 	{
 		UDreamCityCrowdComponent* Crowd = *It;
@@ -711,12 +733,21 @@ void UDreamCityTestSitDemo::TendCrowds()
 		{
 			Crowd->bActors = true;
 		}
+		// So near a player its people are actors: -DreamCityCrowdActorRadius=1, all of them drawn as from far off.
+		if (float Radius = 0.0f; FParse::Value(FCommandLine::Get(), TEXT("DreamCityCrowdActorRadius="), Radius))
+		{
+			Crowd->ActorRadius = Radius;
+		}
 		// More of them to the seats, the stops and the shops' doors, at every hour, and to those near: to be seen sat, or going in,
 		// within a minute or two.
-		if (bSeats || bStops || bShops)
+		if (bSeats || bStops || bShops || !Goals.IsEmpty())
 		{
 			for (FDreamCityTripHours& Hours : Crowd->Trips)
 			{
+				for (const TPair<FName, float>& Goal : Goals)
+				{
+					Hours.Goals.Add(Goal.Key, Goal.Value);
+				}
 				if (bSeats)
 				{
 					Hours.Goals.Add(TEXT("seat"), Seats);
@@ -746,8 +777,15 @@ void UDreamCityTestSitDemo::TendCrowds()
 			Crowd->Population = nullptr;
 			Crowd->Restart();
 		}
-		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s given %d poses%s%s"), *Crowd->GetPathName(), Crowd->Poses.Num(), bSeats ? TEXT(", seats at every hour") : TEXT(""),
-			bBody ? TEXT(", the mannequin") : TEXT(""));
+		else if (Population)
+		{
+			Crowd->People.Reset();
+			Crowd->Population = Population;
+			Crowd->Restart();
+		}
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s given %d poses%s%s%s%s"), *Crowd->GetPathName(), Crowd->Poses.Num(), bSeats ? TEXT(", seats at every hour") : TEXT(""),
+			Goals.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(", %s at every hour"), *GoalsSaid), bBody ? TEXT(", the mannequin") : TEXT(""),
+			Population && !bBody ? *FString::Printf(TEXT(", the people of %s"), *Population->GetName()) : TEXT(""));
 	}
 }
 

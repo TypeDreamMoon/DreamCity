@@ -112,9 +112,11 @@ private:
 	TSet<TWeakObjectPtr<class UDreamCityCrowdComponent>> Tended;
 
 	/** Each crowd of the world as it comes: the poses; and, as the switches say, its people actors near the players
-	 *  (-DreamCityCrowdActors), more of them to the seats, the stops and the shops' doors near them (-DreamCitySeats=<weight>,
-	 *  -DreamCityStops=<weight>, -DreamCityShops=<weight>), and one kind of person, a baked walk's mesh far off and the mannequin near
-	 *  (-DreamCityCrowdBody=<static mesh>). */
+	 *  (-DreamCityCrowdActors), so near a player they are (-DreamCityCrowdActorRadius=<cm>, 1 for none), more of them to the
+	 *  seats, the stops and the shops' doors near them (-DreamCitySeats=<weight>, -DreamCityStops=<weight>,
+	 *  -DreamCityShops=<weight>) or to points of other kinds or tags (-DreamCityGoals=lean:<weight>,lie:<weight>,...), and one
+	 *  kind of person, a baked walk's mesh far off and the mannequin near (-DreamCityCrowdBody=<static mesh>), or the people
+	 *  of a population (-DreamCityCrowdPopulation=<data asset>, DreamVEd's). */
 	void TendCrowds();
 
 	/** What the switches throw and kick, once, ThrowAt seconds in: -DreamCityKnock=x,y,z,vx,vy,vz[,kg];... a box the size of a

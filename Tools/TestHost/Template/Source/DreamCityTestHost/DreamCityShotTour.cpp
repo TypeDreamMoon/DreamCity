@@ -644,6 +644,97 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			}
 		}
 	}
+	if ((Streamed >= Settle || Waited >= MostWait) && !bAimed && Shots[Current].Name.StartsWith(TEXT("pose_")))
+	{
+		// Someone settled sitting, leaning or lying, nearest where the shot stands, seen from before them a little to their side --
+		// lying, from beside them: drawn as from far off (pose_far_, the crowd's actors only within a centimetre of a player), or as
+		// the actor they are near (pose_near_, the one last framed so if they are still there); or truly far off, 70 m the same way
+		// (pose_distant_, the crowd's actors as it has them).
+		bAimed = true;
+		const FString& Name = Shots[Current].Name;
+		const bool bNear = Name.StartsWith(TEXT("pose_near_"));
+		const bool bDistant = Name.StartsWith(TEXT("pose_distant_"));
+		const uint8 Want = Name.Contains(TEXT("_seat")) ? 1 : Name.Contains(TEXT("_lean")) ? 2 : Name.Contains(TEXT("_lie")) ? 3 : 0;
+		UDreamCityCrowdComponent* Found = nullptr;
+		int32 FoundSlot = INDEX_NONE;
+		double Best = TNumericLimits<double>::Max();
+		for (TObjectIterator<UDreamCityCrowdComponent> It; It; ++It)
+		{
+			const FDreamCityCrowdSim* Sim = It->GetWorld() == World ? It->GetSim() : nullptr;
+			if (!Sim)
+			{
+				continue;
+			}
+			It->ActorRadius = bNear || bDistant ? 5000.0f : 1.0f;
+			Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+			{
+				if (FDreamCityCrowdSim::PoseOf(Person) != Want || Person.AtSpot.Stage != EDreamCityAtSpot::There)
+				{
+					return;
+				}
+				const bool bSame = bNear && PoseKind == Want && PoseCrowd.Get() == *It && PoseSlot == Slot;
+				const double Distance = bSame ? -1.0 : FVector::Dist(Sim->TransformOf(Slot, 1.0).GetLocation(), Shots[Current].Location);
+				if (Distance < Best)
+				{
+					Best = Distance;
+					Found = *It;
+					FoundSlot = Slot;
+				}
+			});
+		}
+		if (!Found && Waited < MostWait)
+		{
+			// Nobody so there yet: look again next frame.
+			bAimed = false;
+			return;
+		}
+		if (Found)
+		{
+			const FDreamCityCrowdSim* Sim = Found->GetSim();
+			const FTransform Them = Sim->TransformOf(FoundSlot, 1.0);
+			FTransform Point;
+			Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+			{
+				if (Slot == FoundSlot)
+				{
+					Point = Person.AtSpot.Point;
+				}
+			});
+			const FVector Ahead = Point.GetRotation().GetForwardVector();
+			const FVector Side = Point.GetRotation().GetRightVector();
+			const FVector At = Them.GetLocation();
+			const FVector Look = At + FVector(0.0, 0.0, Want == 3 ? 40.0 : Want == 1 ? 60.0 : 90.0);
+			const FVector Close = Want == 3 ? At + Side * 320.0 + FVector(0.0, 0.0, 220.0) : At + Ahead.GetSafeNormal2D() * 300.0 + Side * 140.0 + FVector(0.0, 0.0, 130.0);
+			// 70 m off: the first way round from before them, a little above, with nothing in between.
+			FVector From = Close;
+			if (bDistant)
+			{
+				const FVector Before = Ahead.GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
+				FCollisionQueryParams Query(TEXT("DreamCityShotPose"), false);
+				for (int32 Step = 0; Step < 16; ++Step)
+				{
+					const double Turn = (Step % 2 == 0 ? 1.0 : -1.0) * double((Step + 1) / 2) * 22.5;
+					const FVector Way = (Before.RotateAngleAxis(Turn, FVector::UpVector) + FVector(0.0, 0.0, 0.2)).GetSafeNormal();
+					From = Look + Way * 7000.0;
+					FHitResult Hit;
+					if (!World->LineTraceSingleByChannel(Hit, Look + Way * 150.0, From, ECC_Visibility, Query))
+					{
+						break;
+					}
+				}
+			}
+			Camera->SetActorLocationAndRotation(From, (Look - From).Rotation());
+			PoseCrowd = Found;
+			PoseSlot = FoundSlot;
+			PoseKind = Want;
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s at someone %s (slot %d, pose %d%s) at %s, the point at %s facing %s, seen from %s"), *Name,
+				bNear ? TEXT("near") : bDistant ? TEXT("70 m off") : TEXT("as from far off"),
+				FoundSlot, Want, Best < 0.0 ? TEXT(", the one framed before") : TEXT(""), *At.ToString(), *Point.GetLocation().ToString(), *Ahead.ToString(), *From.ToString());
+		}
+		// A moment more for the view to settle -- an actor to come in for one framed near.
+		Streamed = Settle - (bNear ? 2.0 : 0.5);
+		return;
+	}
 	if ((Streamed >= Settle || Waited >= MostWait) && !bAimed && Shots[Current].Name.StartsWith(TEXT("near_")))
 	{
 		// Behind whoever of the crowd is nearest, a little above, looking at them; a moment more for the view to settle.
