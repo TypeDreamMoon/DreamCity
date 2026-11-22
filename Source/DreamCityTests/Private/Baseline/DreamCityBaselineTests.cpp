@@ -60,8 +60,9 @@ namespace DreamCityBaselineTests
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityBaselineTests;
+namespace DreamCityBaselineTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBaselineGridTest, "DreamCity.Baseline.Grid.NineBlocksNineLotsAsTheGoldenHasThem",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -169,6 +170,7 @@ bool FDreamCityBaselineStressRepeatTest::RunTest(const FString& Parameters)
 			FirstDifferentRun, *FirstDifference, SameSetDifferentOrder));
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
