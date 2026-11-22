@@ -111,3 +111,24 @@ and under its surface (`Reach`).
 
 The areas are DreamCityAgents', given to the marks as the module starts (`DreamCity::Navigation::SetAreas`); without it a
 road, a crossing and a lift mark nothing.
+
+## Doors
+
+A door's doorway is marked by what its door lets through now, as the interaction says (`IsDoorLocked`, `DoorOpenOf`):
+
+| The door | Its doorway |
+|---|---|
+| open | nothing |
+| shut, opens to whoever comes (`Open`) | `UDreamCityNavAreaDoor`: walked as the ground, and a moment to open it |
+| shut and locked (`Locked`) | `UDreamCityNavAreaDoorLocked` |
+| not ready yet (`NotReady`) | the engine's null area: no way at all |
+
+A way is found through them by one of two filters, picked by `DreamCity::Navigation::FilterFor(bKeyholder)`:
+
+- **`UDreamCityNavFilterPublic`**, the public's: through no locked door.
+- **`UDreamCityNavFilterKeyholder`**, for whoever has the keys -- a shop's staff, someone let into a lot locked round them:
+  through a locked door as through one that opens.
+
+Asked with no filter at all, a locked door costs `UDreamCityNavAreaDoorLocked::LockedCost` a centimetre: it is gone through
+only where there is no other way. An AI controller lent one of a city's people takes its filter by the same rule (its
+`DefaultNavigationFilterClass`, or a MoveTo's filter).

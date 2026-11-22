@@ -22,3 +22,49 @@ UDreamCityNavAreaLift::UDreamCityNavAreaLift()
 	FixedAreaEnteringCost = static_cast<float>(FDreamCityWalkGraph::LiftWait);
 	DrawColor = FColor(120, 150, 176);
 }
+
+namespace DreamCityNavigationPrivate
+{
+	/** What opening a shut door costs, as far walked, cm: a moment's pause at it. */
+	constexpr float DoorOpening = 100.0f;
+}
+
+UDreamCityNavAreaDoor::UDreamCityNavAreaDoor()
+{
+	DefaultCost = 1.0f;
+	FixedAreaEnteringCost = DreamCityNavigationPrivate::DoorOpening;
+	DrawColor = FColor(176, 150, 110);
+}
+
+UDreamCityNavAreaDoorLocked::UDreamCityNavAreaDoorLocked()
+{
+	DefaultCost = LockedCost;
+	FixedAreaEnteringCost = DreamCityNavigationPrivate::DoorOpening;
+	DrawColor = FColor(150, 70, 60);
+}
+
+UDreamCityNavFilterPublic::UDreamCityNavFilterPublic()
+{
+	FNavigationFilterArea& Locked = Areas.AddDefaulted_GetRef();
+	Locked.AreaClass = UDreamCityNavAreaDoorLocked::StaticClass();
+	Locked.bIsExcluded = true;
+}
+
+UDreamCityNavFilterKeyholder::UDreamCityNavFilterKeyholder()
+{
+	FNavigationFilterArea& Locked = Areas.AddDefaulted_GetRef();
+	Locked.AreaClass = UDreamCityNavAreaDoorLocked::StaticClass();
+	Locked.bOverrideTravelCost = true;
+	Locked.TravelCostOverride = GetDefault<UDreamCityNavAreaDoor>()->DefaultCost;
+	Locked.bOverrideEnteringCost = true;
+	Locked.EnteringCostOverride = DreamCityNavigationPrivate::DoorOpening;
+}
+
+namespace DreamCity::Navigation
+{
+	TSubclassOf<UNavigationQueryFilter> FilterFor(const bool bKeyholder)
+	{
+		return bKeyholder ? TSubclassOf<UNavigationQueryFilter>(UDreamCityNavFilterKeyholder::StaticClass())
+			: TSubclassOf<UNavigationQueryFilter>(UDreamCityNavFilterPublic::StaticClass());
+	}
+}

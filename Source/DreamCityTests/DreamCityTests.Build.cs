@@ -43,6 +43,7 @@ public class DreamCityTests : ModuleRules
 			// The fallen leaves' systems (DreamCityLeavesAssetsTests.cpp).
 			"Niagara",
 			"DreamCityAgents",
+			"NavigationSystem",
 			"DreamCityInteraction",
 			"DreamCityInteriors",
 			"DreamCityTraffic",
