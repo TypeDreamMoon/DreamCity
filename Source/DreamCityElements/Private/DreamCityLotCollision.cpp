@@ -102,6 +102,7 @@ void UDreamCityLotCollisionComponent::SetBody(const FDreamCityLotBody& Made)
 	if (IsRegistered())
 	{
 		RecreatePhysicsState();
+		FindShapesInPlay();
 	}
 }
 
@@ -182,6 +183,17 @@ FBoxSphereBounds UDreamCityLotCollisionComponent::CalcBounds(const FTransform& L
 	return FBoxSphereBounds(Body->AggGeom.CalcAABB(LocalToWorld));
 }
 
+void UDreamCityLotCollisionComponent::FindShapesInPlay() const
+{
+	// Which of its shapes are each piece's found as it comes into a game's world, with its cell: not all its city's lots' at
+	// once, in the frame the first of its pieces is hidden or changed -- every lot of the city is asked whether it has it.
+	const UWorld* World = GetWorld();
+	if (World && World->IsGameWorld())
+	{
+		FindShapes();
+	}
+}
+
 void UDreamCityLotCollisionComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -189,6 +201,7 @@ void UDreamCityLotCollisionComponent::OnRegister()
 	{
 		DreamCityLotCollisionPrivate::Registered().AddUnique(City, this);
 	}
+	FindShapesInPlay();
 }
 
 void UDreamCityLotCollisionComponent::OnUnregister()

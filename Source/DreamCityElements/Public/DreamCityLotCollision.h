@@ -65,6 +65,8 @@ private:
 	mutable bool bShapesOfPiece = false;
 
 	void FindShapes() const;
+	/** FindShapes, in a game's world. */
+	void FindShapesInPlay() const;
 };
 
 namespace DreamCity::Collision
