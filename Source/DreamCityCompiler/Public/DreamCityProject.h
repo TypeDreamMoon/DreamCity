@@ -160,6 +160,11 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	 *  furnished in near the player. */
 	TArray<FDreamCityRoom> Rooms;
 
+	/** Its life, its life block's over the library's, and its shops: a lot each with shops and a door into them, in the order
+	 *  of their lots, with what each sells and when it is open (DreamCityLife.h). */
+	FDreamCityLife Life;
+	TArray<FDreamCityShop> Shops;
+
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
 	 *  grammar or a profile, however many lots or roads met it: Count counts every time, Ids names every lot and road. */

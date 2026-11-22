@@ -2253,6 +2253,34 @@ namespace DreamCity::Project
 				}
 			}
 			const TMap<FDreamCityId, TArray<int32>> DoorsByLot = DreamCity::DoorsByLot(Out.Layout.Network, Out.Layout.Connections);
+			// The city's life over the library's; and the name of each district, for its shops' hours.
+			Out.Life = DreamCity::Life::LibraryDefault();
+			DreamCity::Life::Over(Out.Life, City.Definition.Life);
+			TMap<FDreamCityId, FName> DistrictNames;
+			for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+			{
+				DistrictNames.Add(DreamCity::DistrictId(Out.Layout.City, District.Name), District.Name);
+			}
+			// Hours the city gives a category none of its brands sells: no shop keeps them.
+			if (!Brands.IsEmpty())
+			{
+				TSet<FName> Sold;
+				for (const FDreamCityBrand& Brand : Brands)
+				{
+					Sold.Add(Brand.Category);
+				}
+				for (const FDreamCityOpenHours& Hours : City.Definition.Life.Hours)
+				{
+					if (!Sold.Contains(Hours.Category) && Hours.Category != DreamCity::Life::Retail)
+					{
+						FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+						Said.Code = DreamCity::DctCodes::LifeHoursUnsold;
+						Said.Severity = EDreamCityDiagnosticSeverity::Warning;
+						Said.File = City.File;
+						Said.Message = FString::Printf(TEXT("the life block gives %s its hours, but none of the city's brands sells it: no shop keeps them"), *Hours.Category.ToString());
+					}
+				}
+			}
 			TArray<FDreamCityId> Guessed;
 			for (int32 Index = 0; Index < Out.Layout.Lots.Num() && Index < Out.Buildings.Num(); ++Index)
 			{
@@ -2267,6 +2295,25 @@ namespace DreamCity::Project
 					const TArray<TPair<FName, double>>* const* Found = ShopsOf.Find(Of.District);
 					return Found ? *Found : nullptr;
 				});
+				// Its shop: what it sells, when it is open -- its category's hours in its district, a little late as its seed says
+				// -- and its doors into it, the main door first.
+				FDreamCityShop Shop;
+				Shop.Shop.Lot = Lot.Id;
+				Shop.Seed = DreamCity::Life::ShopSeed(Shop.Shop);
+				Shop.Category = Category;
+				const FDreamCityOpenHours* Hours = DreamCity::Life::HoursOf(Out.Life, Category, DistrictNames.FindRef(Lot.District));
+				Shop.Hours = Hours ? DreamCity::Life::HoursCode(Hours->Spans, DreamCity::Life::LateQuarters(Shop.Seed)) : 0;
+				for (const int32 Door : *Doors)
+				{
+					if (Out.Layout.Connections.IsValidIndex(Door) && Out.Layout.Connections[Door].Door == EDreamCityDoorKind::Shop)
+					{
+						Shop.Doors.Add(Door);
+					}
+				}
+				if (!Shop.Doors.IsEmpty())
+				{
+					Out.Shops.Add(MoveTemp(Shop));
+				}
 				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
 				const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
 				FDreamCityRoom Room;
