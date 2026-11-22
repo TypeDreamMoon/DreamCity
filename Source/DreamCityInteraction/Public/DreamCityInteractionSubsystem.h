@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityAgents.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityKit.h"
 #include "DreamCityOccupancy.h"
@@ -631,6 +632,10 @@ private:
 	/** Under DreamCity.Interact.Debug, the pieces moved or changed and those with a body near the view, as boxes: moved a muted
 	 *  blue, hidden grey, with a body amber, bent or drawn with another mesh a muted red. */
 	void DrawPieces() const;
+
+	/** Under DreamCity.Interact.Debug, the doors near the view: the way each swings or slides open, as far as it does, and
+	 *  where it stands now; and whether it lets nobody in particular in from its street, and which of its rules says so. */
+	void DrawDoors(UWorld& World, TConstArrayView<FDreamCityViewer> Viewers, double Far) const;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 

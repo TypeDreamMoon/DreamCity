@@ -86,6 +86,86 @@ void UDreamCityInteractionSubsystem::DrawPieces() const
 		const FBox Box = Mesh->GetBoundingBox();
 		DrawDebugBox(World, Where.TransformPosition(Box.GetCenter()), Box.GetExtent() * Where.GetScale3D().GetAbs(), Where.GetRotation(), BodyColour, false, -1.0f, SDPG_Foreground, 2.0f);
 	}
+	DrawDoors(*World, Viewers, Far);
+}
+
+void UDreamCityInteractionSubsystem::DrawDoors(UWorld& World, const TConstArrayView<FDreamCityViewer> Viewers, const double Far) const
+{
+	const FColor SweepColour(120, 150, 110);
+	const FColor NowColour(200, 190, 140);
+	const FColor OpenColour(150, 180, 150);
+	const FColor LockedColour(180, 110, 100);
+	const FColor NotReadyColour(170, 150, 100);
+	TSet<TPair<const UDreamCityData*, int32>> Drawn;
+	TArray<int32> Near;
+	for (const TPair<int32, FCitySource>& Source : Cities)
+	{
+		const UDreamCityData* City = Source.Value.City.Get();
+		if (!City)
+		{
+			continue;
+		}
+		for (const FDreamCityViewer& Viewer : Viewers)
+		{
+			Near.Reset();
+			DreamCity::Interaction::FindItems(City->Interaction, Viewer.Location, Far, 2000.0, 2000.0,
+				[City](const int32 Item) { return (City->Interaction.Items.Flags[Item] & DreamCity::Interaction::ItemFlags::Door) != 0; }, 64, Near);
+			for (const int32 Item : Near)
+			{
+				const FDreamCityKitDoor* Door = DoorBlockOf(*City, Item);
+				FTransform Shut;
+				bool bDrawnAlready = false;
+				Drawn.Add(TPair<const UDreamCityData*, int32>(City, Item), &bDrawnAlready);
+				if (bDrawnAlready || !Door || !DoorTransformAt(*City, Item, 0.0f, Shut))
+				{
+					continue;
+				}
+				const FBox& Box = City->Interaction.Templates[City->Interaction.Items.Templates[Item]].Box;
+				const FVector Middle = Box.IsValid ? Box.GetCenter() : FVector::ZeroVector;
+				// The middle of its leaf as it opens, each way it may, a little over its foot: the sweep it takes.
+				const double Foot = Shut.GetLocation().Z + 15.0;
+				const auto LeafAt = [&](const float Open)
+				{
+					FTransform At = Shut;
+					DoorTransformAt(*City, Item, Open, At);
+					const FVector Leaf = At.TransformPosition(Middle);
+					return FVector(Leaf.X, Leaf.Y, Foot);
+				};
+				if (Door->Kind != EDreamCityDoorOpening::Pass)
+				{
+					const bool bOut = Door->Kind == EDreamCityDoorOpening::Slide || Door->Swing != EDreamCityDoorSwing::In;
+					const bool bIn = Door->Kind != EDreamCityDoorOpening::Slide && Door->Swing != EDreamCityDoorSwing::Out;
+					for (const float Way : { 1.0f, -1.0f })
+					{
+						if ((Way > 0.0f && !bOut) || (Way < 0.0f && !bIn))
+						{
+							continue;
+						}
+						FVector Last = LeafAt(0.0f);
+						for (int32 Step = 1; Step <= 12; ++Step)
+						{
+							const FVector Next = LeafAt(Way * Step / 12.0f);
+							DrawDebugLine(&World, Last, Next, SweepColour, false, -1.0f, SDPG_Foreground, 1.0f);
+							Last = Next;
+						}
+					}
+					const float Open = DoorOpenOf(*City, Item);
+					if (Open != 0.0f)
+					{
+						DrawDebugLine(&World, LeafAt(0.0f), LeafAt(Open), NowColour, false, -1.0f, SDPG_Foreground, 2.0f);
+					}
+				}
+				// Whether it lets nobody in particular in from its street, and which of its rules says so.
+				EDreamCityDoorLayer SaidBy = EDreamCityDoorLayer::Default;
+				const EDreamCityDoorAccess Access = IsDoorLocked(*City, Item, FDreamCitySpotUser(), EDreamCityDoorSide::Outside, &SaidBy);
+				const TCHAR* const Layer = SaidBy == EDreamCityDoorLayer::Game ? TEXT("game") : SaidBy == EDreamCityDoorLayer::Interior ? TEXT("interior")
+					: SaidBy == EDreamCityDoorLayer::Shop ? TEXT("shop") : TEXT("default");
+				const TCHAR* const Says = Access == EDreamCityDoorAccess::Open ? TEXT("open") : Access == EDreamCityDoorAccess::Locked ? TEXT("locked") : TEXT("not ready");
+				DrawDebugString(&World, Shut.TransformPosition(Middle) + FVector(0.0, 0.0, 120.0), FString::Printf(TEXT("%s (%s)"), Says, Layer), nullptr,
+					Access == EDreamCityDoorAccess::Open ? OpenColour : Access == EDreamCityDoorAccess::Locked ? LockedColour : NotReadyColour, 0.0f, true, 0.9f);
+			}
+		}
+	}
 }
 
 void UDreamCityInteractionSubsystem::RestoreAll()

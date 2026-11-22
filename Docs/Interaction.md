@@ -284,7 +284,10 @@ The test host's placeholder player opens or shuts the door before them, E, and k
 size of a small car from there at that speed, and `-DreamCityKick=x,y,z,vx,vy,vz` kicks the piece that reacts nearest
 x,y,z, within 3 m, once, `-DreamCityThrowAt=` seconds in: for a shot tour to see them hit. Its log says what each box hits
 -- the piece of a city, or that it is none -- and how the first piece it hit stands 8 s later; `-DreamCityWatch=x,y,z` says
-the points within 2.5 m of there and their state as it throws and every 2 s after, for 10 s.
+the points within 2.5 m of there and their state as it throws and every 2 s after, for 10 s. Under
+`DreamCity.Interact.Debug` each door near the view is drawn with the sweep its leaf takes each way it may open -- or slide --
+and where it stands now, and over it whether it lets nobody in particular in from its street and which of its layers says so:
+`open (default)`, `locked (shop)`, `not ready (interior)`.
 `-DreamCityOpenDoor=x,y,z[,inside][,force]` opens the door nearest there, within 3 m, as the first player;
 `-DreamCityStand=x,y,z,seconds` stands someone there, in the way as a pawn is, for so many seconds; `-DreamCityShops=<weight>`
 sends more of a crowd's people to the shops' doors at every hour; and `-DreamCityHour=<h>` keeps the city's clock at that hour
