@@ -29,7 +29,6 @@
 #include "Materials/MaterialExpressionParticleColor.h"
 #include "Materials/MaterialExpressionParticleRandom.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
-#include "Materials/MaterialExpressionPerInstanceFadeAmount.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -184,17 +183,23 @@ namespace DreamCity::KitMeshes
 			return Call;
 		}
 
-		/** Feeds a custom expression's input named Name from a function call's output named Output. */
-		void FeedFrom(UMaterialExpressionCustom* To, const FName Name, UMaterialExpressionMaterialFunctionCall* Call, const FName Output)
+		/** Which of a function call's outputs is the one named Output; it has one. */
+		int32 OutputOf(const UMaterialExpressionMaterialFunctionCall* Call, const FName Output)
 		{
 			const int32 Index = Call->FunctionOutputs.IndexOfByPredicate([Output](const FFunctionExpressionOutput& Each)
 			{
 				return Each.ExpressionOutput && Each.ExpressionOutput->OutputName == Output;
 			});
 			check(Index != INDEX_NONE);
+			return Index;
+		}
+
+		/** Feeds a custom expression's input named Name from a function call's output named Output. */
+		void FeedFrom(UMaterialExpressionCustom* To, const FName Name, UMaterialExpressionMaterialFunctionCall* Call, const FName Output)
+		{
 			FCustomInput& Added = To->Inputs.AddDefaulted_GetRef();
 			Added.InputName = Name;
-			Added.Input.Connect(Index, Call);
+			Added.Input.Connect(OutputOf(Call, Output), Call);
 		}
 
 		// A roof's tiles, as FRoofLook says them.
@@ -2125,57 +2130,64 @@ namespace DreamCity::KitMeshes
 		// A sign's letters read from its city's atlas of words: its quad's corners where they fall in the word's cell (its first
 		// texture coordinates, in metres as a surface's are, a cell 1 across) and the cell (its second and third), masked where
 		// the glyphs are not, clipped at their edge; whole with no atlas, as their triangles are.
-		// A value dithered across the screen and from frame to frame, kept past 0.5 where it is more than the noise there: a fade
-		// clipped as a masked material is.
-		const auto Dithered = [&Make](UMaterialExpression* Value)
+		// A raised sign's letters near, its quad far, one handing over to the other over WordsNearFade within WordsNear (City.md,
+		// Raised signs): how far into the hand-over a pixel is, 0 nearer than it, 1 past it -- the camera's distance from the pixel,
+		// each the same at the same pixel. A words' master none says the distance of draws its quads at any distance, as far
+		// past it as anything is; the raised letters' master hands over where they are culled, DreamCity::RaisedNear.
+		UMaterialExpression* Shown = nullptr;
+		if (Words || bFades)
 		{
-			UMaterialExpressionCustom* Dither = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
-			Dither->Code = TEXT("return Value - InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) + 0.5;\n");
-			Dither->OutputType = CMOT_Float1;
-			Dither->Description = TEXT("Dithered");
-			Dither->Inputs.Reset();
-			FCustomInput& Input = Dither->Inputs.AddDefaulted_GetRef();
-			Input.InputName = TEXT("Value");
-			Input.Input.Connect(0, Value);
-			return Dither;
-		};
-		if (Words)
-		{
-			// Drawn only farther off than WordsNear, where it says one: a raised sign's quad, dithered away over WordsNearFade within
-			// it as the sign's letters fade in there (City.md, Raised signs). None says: drawn at any distance.
 			UMaterialExpressionDistance* Far = CastChecked<UMaterialExpressionDistance>(Make(UMaterialExpressionDistance::StaticClass()));
 			Connect(Make(UMaterialExpressionCameraPositionWS::StaticClass()), Far, TEXT("A"));
 			Connect(Make(UMaterialExpressionWorldPosition::StaticClass()), Far, TEXT("B"));
 			UMaterialExpressionSubtract* Past = CastChecked<UMaterialExpressionSubtract>(Make(UMaterialExpressionSubtract::StaticClass()));
 			Connect(Far, Past, TEXT("A"));
-			Connect(Scalar(FName(DreamCity::Words::NearParameter), 0.0f), Past, TEXT("B"));
+			Connect(Scalar(FName(DreamCity::Words::NearParameter), Words ? 0.0f : DreamCity::RaisedNear), Past, TEXT("B"));
 			UMaterialExpression* Width = Scalar(FName(DreamCity::Words::NearFadeParameter), DreamCity::RaisedFade);
 			UMaterialExpressionDivide* Ramp = CastChecked<UMaterialExpressionDivide>(Make(UMaterialExpressionDivide::StaticClass()));
 			Connect(Sum(Past, Width), Ramp, TEXT("A"));
 			Connect(Width, Ramp, TEXT("B"));
-			UMaterialExpressionSaturate* Shown = CastChecked<UMaterialExpressionSaturate>(Make(UMaterialExpressionSaturate::StaticClass()));
-			Connect(Ramp, Shown, TEXT("Input"));
+			UMaterialExpressionSaturate* Saturated = CastChecked<UMaterialExpressionSaturate>(Make(UMaterialExpressionSaturate::StaticClass()));
+			Saturated->Input.Connect(0, Ramp);
+			Shown = Saturated;
+		}
+		// That dithered across the screen and from frame to frame, kept past 0.5 -- clipped as a masked material is -- where the
+		// noise there is over 1 less it, the quad, or under 1 less it, the letters: each pixel kept by one of them, so the
+		// hand-over neither thins nor doubles the sign.
+		const auto Dithered = [&Make, Shown](const bool bQuad)
+		{
+			UMaterialExpressionCustom* Dither = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Dither->Code = bQuad ? TEXT("return Value + InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) - 0.5;\n")
+								 : TEXT("return 1.5 - Value - InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8);\n");
+			Dither->OutputType = CMOT_Float1;
+			Dither->Description = bQuad ? TEXT("Dithered quad") : TEXT("Dithered letters");
+			Dither->Inputs.Reset();
+			FCustomInput& Input = Dither->Inputs.AddDefaulted_GetRef();
+			Input.InputName = TEXT("Value");
+			Input.Input.Connect(0, Shown);
+			return Dither;
+		};
+		if (Words)
+		{
+			// Its branches fed as themselves: the editor names them by what they test ("A > B"), not as they are called.
 			UMaterialExpressionIf* Kept = CastChecked<UMaterialExpressionIf>(Make(UMaterialExpressionIf::StaticClass()));
-			Connect(Dithered(Shown), Kept, TEXT("A"));
+			Kept->A.Connect(0, Dithered(/*bQuad=*/true));
 			Kept->ConstB = 0.5f;
 			UMaterialExpressionMaterialFunctionCall* Read = ReadWords(Material, Words, NoWords, 0, 1, 2, 1.0f);
-			UMaterialEditingLibrary::ConnectMaterialExpressions(Read, TEXT("Coverage"), Kept, TEXT("AGreaterThanB"));
-			UMaterialEditingLibrary::ConnectMaterialExpressions(Read, TEXT("Coverage"), Kept, TEXT("AEqualsB"));
+			const int32 Coverage = OutputOf(Read, TEXT("Coverage"));
+			Kept->AGreaterThanB.Connect(Coverage, Read);
+			Kept->AEqualsB.Connect(Coverage, Read);
 			UMaterialExpressionConstant* None = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
 			None->R = 0.0f;
-			Connect(None, Kept, TEXT("ALessThanB"));
+			Kept->ALessThanB.Connect(0, None);
 			UMaterialEditingLibrary::ConnectMaterialProperty(Kept, FString(), MP_OpacityMask);
 			Material->BlendMode = BLEND_Masked;
 			Material->OpacityMaskClipValue = 0.5f;
 		}
 		else if (bFades)
 		{
-			// Faded out as an instance's distance runs between its cull distances (DreamCity::ApplyCullDistance): a raised sign's
-			// letters, near alone.
-			UMaterialExpressionSubtract* Left = CastChecked<UMaterialExpressionSubtract>(Make(UMaterialExpressionSubtract::StaticClass()));
-			Left->ConstA = 1.0f;
-			Connect(Make(UMaterialExpressionPerInstanceFadeAmount::StaticClass()), Left, TEXT("B"));
-			UMaterialEditingLibrary::ConnectMaterialProperty(Dithered(Left), FString(), MP_OpacityMask);
+			// Raised letters, near alone: gone by where their instances are culled (DreamCity::ApplyCullDistance).
+			UMaterialEditingLibrary::ConnectMaterialProperty(Dithered(/*bQuad=*/false), FString(), MP_OpacityMask);
 			Material->BlendMode = BLEND_Masked;
 			Material->OpacityMaskClipValue = 0.5f;
 		}

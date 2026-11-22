@@ -209,12 +209,15 @@ namespace DreamCity::KitMeshes
 
 	/** A sign's letters' master: the master's look and its light at night, made by the same code as it is (CreateMaster), its
 	 *  letters masked where its quad's corners say its word's glyphs are not (CreateWordsFunction, its WordsAtlas): clipped at
-	 *  the glyphs' edge, 0.5 of their distance, solid with no atlas. */
+	 *  the glyphs' edge, 0.5 of their distance, solid with no atlas. Drawn at any distance, or, as an instance's WordsNear says,
+	 *  only far: dithered in pixel by pixel over the WordsNearFade before it, each pixel a raised sign's letters leave there
+	 *  one it keeps (CreateRaisedMaster). */
 	UMaterial* CreateWordsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Words, UTexture* NoWords);
 
 	/** A raised sign's letters' master (City.md, Raised signs): the master's look and its light at night, made by the same code
-	 *  as it is (CreateMaster), lit in its instance's tint where NightTint says; masked, dithered away as its instance fades out
-	 *  towards its cull distance (DreamCity::ApplyCullDistance). */
+	 *  as it is (CreateMaster), lit in its instance's tint where NightTint says; masked, dithered away pixel by pixel over the
+	 *  last RaisedFade before RaisedNear, where its instances are culled (DreamCity::ApplyCullDistance), each pixel the sign's
+	 *  quad keeps there one it leaves (CreateWordsMaster). */
 	constexpr const TCHAR* RaisedMasterPath = TEXT("/DreamCity/Materials/M_DreamCityRaised");
 	UMaterial* CreateRaisedMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season);
 

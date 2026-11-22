@@ -2855,7 +2855,8 @@ namespace DreamCity
 		{
 			return;
 		}
-		// Faded out as an instance's distance runs from start to end: its material reads how far (PerInstanceFadeAmount).
+		// Culled at the end. Over the last RaisedFade its material fades it itself, pixel by pixel, as the quad drawn there far
+		// fades in (City.md, Raised signs); the engine's own fade, from the start, is there for a material that reads it.
 		Component.SetCullDistances(FMath::RoundToInt32(FMath::Max(CullDistance - DreamCity::RaisedFade, 0.0f)), FMath::RoundToInt32(CullDistance));
 		Component.bEnableAutoLODGeneration = false;
 	}

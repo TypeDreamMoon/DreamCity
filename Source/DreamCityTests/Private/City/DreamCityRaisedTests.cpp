@@ -16,6 +16,10 @@
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionIf.h"
+#include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
@@ -541,13 +545,45 @@ bool FDreamCityRaisedPlacedTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** The inputs a master's expressions need and are not fed: a game draws a master with any as the default material. */
+TArray<FString> UnfedInputsOf(const UMaterial& Master)
+{
+	TArray<FString> Unfed;
+	for (UMaterialExpression* Expression : Master.GetExpressions())
+	{
+		// Noise reads the world's position and a filter width of its own where it is fed none, though its inputs do not say so.
+		if (Cast<UMaterialExpressionNoise>(Expression))
+		{
+			continue;
+		}
+		for (int32 Index = 0; Expression && Index < Expression->CountInputs(); ++Index)
+		{
+			const FExpressionInput* Input = Expression->GetInput(Index);
+			if (Input && Expression->IsInputConnectionRequired(Index) && !Input->GetTracedInput().Expression)
+			{
+				Unfed.Add(FString::Printf(TEXT("%s %s"), *Expression->GetName(), *Expression->GetInputName(Index).ToString()));
+			}
+		}
+	}
+	return Unfed;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedMaterialsTest, "DreamCity.Signs.Raised.RaisedLettersFadeOutNearTheirCullDistanceAndTheirQuadsIn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityRaisedMaterialsTest::RunTest(const FString& Parameters)
 {
-	// Raised letters' material: of a master masked, as an instance fading towards its cull distance is; painted and lit in its
-	// instance's tint.
+	// The masters the raised letters and their quads are drawn with, and the kit's they share a tint with, each fed all it needs.
+	for (const TCHAR* Path : { TEXT("/DreamCity/Materials/M_DreamCityRaised"), TEXT("/DreamCity/Materials/M_DreamCityWords"), TEXT("/DreamCity/Materials/M_Surface"),
+			 TEXT("/DreamCity/Materials/M_RoofTiles") })
+	{
+		const UMaterial* Each = LoadObject<UMaterial>(nullptr, *DreamCity::ObjectPathOf(Path));
+		const TArray<FString> Unfed = Each ? UnfedInputsOf(*Each) : TArray<FString>();
+		TestTrue(FString::Printf(TEXT("%s, fed all it needs (unfed: %s)"), Path, *FString::Join(Unfed, TEXT(", "))), Each && Unfed.IsEmpty());
+	}
+
+	// Raised letters' material: of a master masked, as letters handing over to their quads near their cull distance are;
+	// painted and lit in its instance's tint.
 	const UMaterialInterface* Raised = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(DreamCity::RaisedLettersMaterial));
 	const UMaterial* Master = Raised ? Raised->GetMaterial() : nullptr;
 	float Tint = 0.0f;
@@ -560,6 +596,17 @@ bool FDreamCityRaisedMaterialsTest::RunTest(const FString& Parameters)
 	float Fade = -1.0f;
 	TestTrue(TEXT("words at any distance unless an instance says"), Words && Words->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::NearParameter), Near)
 		&& Near == 0.0f && Words->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::NearFadeParameter), Fade) && Fade == DreamCity::RaisedFade);
+
+	// The letters handing over to their quads where their instances are culled, each pixel to one of them: the same distance
+	// into the hand-over, dithered the two ways -- the letters kept where the noise is under 1 less it, the quad where over.
+	TestTrue(TEXT("handing over where its instances are culled"), Raised && Raised->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::NearParameter), Near)
+		&& Near == DreamCity::RaisedNear && Raised->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::NearFadeParameter), Fade) && Fade == DreamCity::RaisedFade);
+	const UMaterialExpressionCustom* Letters = Master ? Cast<UMaterialExpressionCustom>(Master->GetEditorOnlyData()->OpacityMask.Expression) : nullptr;
+	const UMaterial* WordsMaster = Words ? Words->GetMaterial() : nullptr;
+	const UMaterialExpressionIf* Kept = WordsMaster ? Cast<UMaterialExpressionIf>(WordsMaster->GetEditorOnlyData()->OpacityMask.Expression) : nullptr;
+	const UMaterialExpressionCustom* Quad = Kept ? Cast<UMaterialExpressionCustom>(Kept->A.Expression) : nullptr;
+	TestTrue(TEXT("each pixel kept by the letters or the quad"), Letters && Quad && Letters->Code.Contains(TEXT("1.5 - Value - InterleavedGradientNoise"))
+		&& Quad->Code.Contains(TEXT("Value + InterleavedGradientNoise")) && Quad->Code.Contains(TEXT(") - 0.5;")) && Kept->ConstB == 0.5f);
 
 	// A city's own children: one drawing only far beside the one at any distance, found by it; one only far it has none of
 	// falling back on the one at any distance, never on the material.
