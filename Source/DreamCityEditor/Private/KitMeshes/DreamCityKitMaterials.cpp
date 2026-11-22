@@ -3195,7 +3195,9 @@ namespace DreamCity::KitMeshes
 		Red->B = false;
 		Red->A = false;
 		Red->Input.Connect(0, VertexColour);
-		TArray<TPair<FName, UMaterialExpression*>> GlowInputs = { { TEXT("Red"), Red }, { TEXT("Flags"), Flags }, { TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) } };
+		// Seconds and the vehicle's own random: each vehicle's turn signals blink in a phase of their own.
+		TArray<TPair<FName, UMaterialExpression*>> GlowInputs = { { TEXT("Red"), Red }, { TEXT("Flags"), Flags }, { TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Random"), Random } };
 		// Whether the lamp's face turns to the vehicle's side, a side marker's: its normal in the vehicle's own frame -- near by,
 		// its component's; far off, each instance's own -- turned at the vertex and carried to the pixel, its Y either way at
 		// least SideMarkerFacing.

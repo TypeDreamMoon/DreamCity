@@ -104,11 +104,12 @@ namespace DreamCity::Traffic
 		return FMath::Clamp(Red / 32, 0, 7);
 	}
 
-	FLinearColor LampGlow(const int32 Red, const uint32 Flags, const double Seconds, const FLampIntensities& Intensities, const FLinearColor& ExtraColour, const bool bSideways)
+	FLinearColor LampGlow(const int32 Red, const uint32 Flags, const double Seconds, const FLampIntensities& Intensities, const FLinearColor& ExtraColour, const bool bSideways,
+		const double Random)
 	{
 		using namespace DreamCityVehicleLookPrivate;
 		const FLamp& Lamp = Lamps[LampBandOf(Red)];
-		const bool bBlinkOn = !Lamp.bBlinks || FMath::Frac(Seconds / BlinkSeconds) < 0.5;
+		const bool bBlinkOn = !Lamp.bBlinks || FMath::Frac(Seconds / BlinkSeconds + Random) < 0.5;
 		const float Brightness = (Flags & Lamp.Full) != 0u && bBlinkOn ? Intensities.*Lamp.FullIntensity
 			: (Flags & Lamp.Faint) != 0u ? Intensities.*Lamp.FaintIntensity : 0.0f;
 		const FLinearColor Light = Lamp.bSideMarker && bSideways ? AmberLight : Lamp.bExtraColoured ? Lamp.Light * ExtraColour : Lamp.Light;
@@ -144,7 +145,7 @@ namespace DreamCity::Traffic
 		for (int32 Band = 1; Band < 8; ++Band)
 		{
 			const FLamp& Lamp = Lamps[Band];
-			const FString BlinkOn = Lamp.bBlinks ? FString::Printf(TEXT("frac(Seconds / %.6f) < 0.5"), BlinkSeconds) : FString(TEXT("true"));
+			const FString BlinkOn = Lamp.bBlinks ? FString::Printf(TEXT("frac(Seconds / %.6f + Random) < 0.5"), BlinkSeconds) : FString(TEXT("true"));
 			FString Light = Lamp.bExtraColoured ? Float3(Lamp.Light) + TEXT(" * ExtraColour") : Float3(Lamp.Light);
 			Light = Lamp.bSideMarker ? FString::Printf(TEXT("(Sideways > 0.5 ? %s : %s)"), *Float3(AmberLight), *Light) : Light;
 			Code += FString::Printf(TEXT("if (Band == %d)\n{\n\tfloat Brightness = ((Bits & %uu) != 0u && %s) ? %s : ((Bits & %uu) != 0u ? %s : 0.0);\n\tGlow = %s * Brightness;\n}\n"),

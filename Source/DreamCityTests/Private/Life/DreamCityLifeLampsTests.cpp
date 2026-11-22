@@ -8,7 +8,10 @@
 #include "DreamCityVehicleLook.h"
 #include "DreamCityVehicleSim.h"
 #include "Fixtures/DreamCityAgentFixture.h"
+#include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialFunction.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/PackageName.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 
@@ -520,6 +523,57 @@ bool FDreamCityLifeLampsSeedTest::RunTest(const FString& Parameters)
 		Braked > 100 && Turned > 100 && MovedOver > 30);
 	int32 Ignored = 0;
 	TestEqual(TEXT("the same seed lights the same lamps, step by step"), Run(6, Ignored, Ignored, Ignored), First);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeLampsBlinkTest, "DreamCity.Life.Lamps.TurnSignalsBlinkEachInAPhaseOfTheirOwn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeLampsBlinkTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Traffic;
+	const auto Lit = [](const double Seconds, const double Random)
+	{
+		const FLinearColor Glow = LampGlow(LampBand::TurnLeft, Bit::TurnLeft, Seconds, FLampIntensities(), FLinearColor::White, false, Random);
+		return FMath::Max3(Glow.R, Glow.G, Glow.B) > 0.0f;
+	};
+	// Over a few blinks, by the 1/60 s: how often two vehicles' signals are on or off together, and how often one is on.
+	int32 Together = 0;
+	int32 Again = 0;
+	int32 On = 0;
+	constexpr int32 Frames = 60 * 7;
+	for (int32 Frame = 0; Frame < Frames; ++Frame)
+	{
+		const double Seconds = 100.0 + Frame / 60.0;
+		Together += Lit(Seconds, 0.1) == Lit(Seconds, 0.6) ? 1 : 0;
+		Again += Lit(Seconds, 0.35) == Lit(Seconds, 0.35) ? 1 : 0;
+		On += Lit(Seconds, 0.35) ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("a signal is on half the time (%d of %d)"), On, Frames), FMath::Abs(On * 2 - Frames) <= Frames / 20);
+	TestTrue(FString::Printf(TEXT("two vehicles half a blink apart blink by turns (together %d of %d)"), Together, Frames), Together < Frames / 10);
+	TestEqual(TEXT("the same vehicle blinks the same"), Again, Frames);
+	TestTrue(TEXT("a lamp that does not blink shines the same whatever its vehicle's random"),
+		LampGlow(LampBand::Tail, Bit::Brake, 100.0, FLampIntensities(), FLinearColor::White, false, 0.3)
+			== LampGlow(LampBand::Tail, Bit::Brake, 100.0, FLampIntensities(), FLinearColor::White, false, 0.8));
+
+	// The vehicle function blinks the same: its lamp glow the code LampGlow is given as, fed the vehicle's random.
+	const UMaterialFunction* Function = LoadObject<UMaterialFunction>(nullptr, *FString::Printf(TEXT("%s.%s"), VehicleFunctionPath, *FPackageName::GetShortName(VehicleFunctionPath)));
+	if (!TestNotNull(TEXT("the library's vehicle function"), Function))
+	{
+		return true;
+	}
+	const UMaterialExpressionCustom* Glow = nullptr;
+	for (const UMaterialExpression* Expression : Function->GetExpressions())
+	{
+		const UMaterialExpressionCustom* Custom = Cast<UMaterialExpressionCustom>(Expression);
+		Glow = Custom && Custom->Code == LampGlowCode() ? Custom : Glow;
+	}
+	if (!TestNotNull(TEXT("its lamp glow is LampGlow's code"), Glow))
+	{
+		return true;
+	}
+	const FCustomInput* Random = Glow->Inputs.FindByPredicate([](const FCustomInput& Input) { return Input.InputName == TEXT("Random"); });
+	TestTrue(TEXT("fed the vehicle's random"), Random && Random->Input.Expression != nullptr);
 	return true;
 }
 }

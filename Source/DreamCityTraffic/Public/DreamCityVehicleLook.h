@@ -127,11 +127,12 @@ namespace DreamCity::Traffic
 	 * times how brightly (Intensities) -- a headlight at Headlight with Headlights on, at Position with the front position
 	 * lights alone; a position lamp at Position with them, white, amber where its face is bSideways, a side marker's
 	 * (SideMarkerFacing); a tail lamp at Tail with the rear position lights, at Brake braking; a turn signal amber, on for the
-	 * first half of every 0.7 s while it is on; a reversing lamp white while on, an extra one ExtraColour, the vehicle's own --
-	 * a beacon's blue, white unless given; a housing never. The vehicle function gives the same, from LampGlowCode.
+	 * first half of every 0.7 s while it is on, Random (the vehicle's own, 0 to 1) of the way into it, so that no two vehicles
+	 * blink as one; a reversing lamp white while on, an extra one ExtraColour, the vehicle's own -- a beacon's blue, white
+	 * unless given; a housing never. The vehicle function gives the same, from LampGlowCode.
 	 */
 	DREAMCITYTRAFFIC_API FLinearColor LampGlow(int32 Red, uint32 Flags, double Seconds, const FLampIntensities& Intensities = FLampIntensities(),
-		const FLinearColor& ExtraColour = FLinearColor::White, bool bSideways = false);
+		const FLinearColor& ExtraColour = FLinearColor::White, bool bSideways = false, double Random = 0.0);
 
 	/** The colour of a lamp's lens unlit: Clear for a clear one, an extra lamp's Clear times ExtraColour; red for a tail lamp,
 	 *  amber for a turn signal and for a position lamp's face bSideways; a housing dark. */
@@ -139,7 +140,8 @@ namespace DreamCity::Traffic
 		bool bSideways = false);
 
 	/** LampGlow and LampLens as material code, for a Custom node. LampGlowCode's inputs: Red (the vertex colour's, 0 to 1),
-	 *  Flags, Seconds, each of LampIntensityInputs, ExtraColour and Sideways, 1 where the face is a side marker's and else 0;
+	 *  Flags, Seconds, Random (the vehicle's, 0 to 1), each of LampIntensityInputs, ExtraColour and Sideways, 1 where the face
+	 *  is a side marker's and else 0;
 	 *  it returns the glow. LampLensCode's: Red, LampColour, the clear lens's colour, ExtraColour and Sideways; it returns the
 	 *  lens's. */
 	DREAMCITYTRAFFIC_API FString LampGlowCode();
