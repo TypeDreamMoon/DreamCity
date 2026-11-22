@@ -21,6 +21,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -269,6 +272,33 @@ bool FDreamCityBrandsCategoryTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("no shops, nothing sold"), DreamCity::Brands::CategoryOf(Quiet[0], Brands, Nothing).IsNone());
 	const FName Drawn = DreamCity::Brands::CategoryOf(Quiet[1], Brands, Nothing);
 	TestTrue(*FString::Printf(TEXT("a shop of a quiet district sells what a brand sells (%s)"), *Drawn.ToString()), Drawn == TEXT("Cafe") || Drawn == TEXT("Books"));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityShopSavedTest, "DreamCity.Signs.Brands.AShopIsKeptInAGamesSave",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityShopSavedTest::RunTest(const FString& Parameters)
+{
+	// Written as a game writes its save -- what is not SaveGame left out -- and read back: the same shop.
+	FDreamCityShopId Shop;
+	Shop.Lot = FDreamCityId(EDreamCityIdKind::Lot, 0x0123456789abcdefull);
+	Shop.Index = 2;
+	TArray<uint8> Bytes;
+	{
+		FMemoryWriter Writer(Bytes);
+		FObjectAndNameAsStringProxyArchive Names(Writer, /*bInLoadIfFindFails*/ false);
+		Names.ArIsSaveGame = true;
+		FDreamCityShopId::StaticStruct()->SerializeItem(Names, &Shop, nullptr);
+	}
+	FDreamCityShopId Back;
+	{
+		FMemoryReader Reader(Bytes);
+		FObjectAndNameAsStringProxyArchive Names(Reader, /*bInLoadIfFindFails*/ false);
+		Names.ArIsSaveGame = true;
+		FDreamCityShopId::StaticStruct()->SerializeItem(Names, &Back, nullptr);
+	}
+	TestTrue(FString::Printf(TEXT("the same shop read back (%s, %d)"), *Back.Lot.ToString(), Back.Index), Back == Shop);
 	return true;
 }
 
