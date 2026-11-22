@@ -94,8 +94,18 @@ animations follow the city's convention: a loop's root at the point's reference 
 the back where it touches; lying, the body's middle, the head the way the point faces -- facing +X; the point's `Anim` word and
 its height to choose and fit them by.
 
+Of the pieces that may be carried (Carrying, below), the nearest within `Reach` in front of the player, where it stands now --
+moved, or where it was baked -- is in focus too (`GetPieceFocus`, `OnPieceFocusChanged`, `FDreamCityPieceFocus`: its city,
+piece, item, how many hands it takes and where it stands). `PickUp` takes it into the hold: the hand `SetHoldAt` names, a
+component and its socket -- a hand's bone -- else a point of the interactor's own, `HoldAt` from the player's feet, in front of
+them. `PutDown` sets what they carry on the ground `PutDownAhead` before their feet, turned as they face; `ThrowCarried`
+throws it ahead and a little up, `ThrowSpeed` fast and as fast as they go. Carrying something in both hands, nothing else is
+used (`Interact` is false). `OnPickedUp` and `OnPutDown` say each; `OnCarryLost` that what they carried was taken from them
+otherwise. Gone -- its pawn destroyed, the component taken off -- it puts what they carry down where it is.
+
 The test host's placeholder player does so (`Tools/TestHost`, `DreamCityTestPlayer.h`): E, possessed, takes what is before it
--- stepping to where it is come to from and 0.3 s onto it, by poses of the mannequins made by code -- and E gets up again.
+-- stepping to where it is come to from and 0.3 s onto it, by poses of the mannequins made by code -- and E gets up again; a
+piece that may be carried before it, nearer than any point, E picks up and E puts down again; T throws it.
 
 ## A crowd's people
 
@@ -152,7 +162,7 @@ every door or of the doors of some ways out. All of it on the game thread. A pla
 
 How a city's pieces stand where they differ from how they were baked is kept in the world's interaction by their
 identities, a table a city (`FDreamCityPieceStates`), at most 4096 of them, each change numbered: there still but drawn with
-another mesh, moved, or hidden (`FDreamCityPieceState`). A piece so changed has its original instance scaled to nothing where
+another mesh, moved, hidden, carried by someone or put away (`FDreamCityPieceState`). A piece so changed has its original instance scaled to nothing where
 its cell is drawn -- nothing drawn, nothing to hit -- and again as its cell is drawn again or first drawn, a baked cell, a cell
 grown as the game runs and a preview's square alike (`DreamCity::Drawn`, told by each as it draws a cell and as it goes); what
 it was baked as, its mesh, materials and custom data are learnt from it as it is first found drawn. Moved or changed, it is
@@ -199,18 +209,47 @@ are lights -- put off at its city's night, and glows no more; on again as it is 
 SetPointOff`). A piece moved stands in the way where it lies, the box of its mesh, told the world's agents
 (`SetBlockers`): a traffic keeps short of one on a lane, a crowd keeps round one on a walkway (`Agents.md`, In the way).
 
+## Carrying
+
+A piece its kit says may be carried (`carry`, `Kits.md`) -- where it was baked or moved, not going, carried, put away or hidden
+-- is taken up into someone's hand (`Carry(City, Piece, User, Hand, Socket)`): it is given a body of its own, as one knocked
+over is, that goes with the hand, its grip -- its carry's `Grip`, the middle of its box where it says none -- at the socket,
+turned to the hand as it is now. Carried, it is still, in nobody's way and pushing nothing -- no pawn, body or vehicle blocked
+by it -- but there to be looked at; its original hidden, it stands nowhere on the ground (`OnAreaChanged`, its box to none),
+and its points are off, whoever was at them losing them (`Spot.Lost`). What stood on it -- its foot on its top -- and reacts
+is let go to fall, kept where it comes to rest. A body carried is never put back as one made ready and wanted no more, nor
+knocked or kicked out of the hand.
+
+What is carried is put down where it is set (`Drop(City, Piece, Where)`) -- on the ground, as the game finds it -- drawn there
+at once, moved, its points with it; or thrown (`Throw(City, Piece, Velocity)`), where its carry says it may be, let go to fly
+and drawn where it comes to rest as a piece knocked over is. A piece carried, or one standing where it is, is put away
+(`Stow`) into a game's keeping: drawn nowhere, its points off, until it is placed again anywhere (`Place(City, Piece,
+Where)`); the game keeps which piece of which city it has. Whoever carried a piece gone -- the hand or its actor destroyed,
+or let go of -- it is put down where it is (`DCI1016`): upright, turned as it faced, its foot on what is below it
+(`DownWhereItIs`; `DownAt` the same at any place). Each is kept until a new round, as a piece moved is.
+
+What is carried, put away or placed is told among the agents' events: `DreamCity.Event.Piece.Taken` as it is taken up or put
+away (`FDreamCityPieceEvent::bStowed`), with who carries it (`Holder`); `DreamCity.Event.Piece.Moved` as it is put down, comes
+to rest thrown, or is placed. `IsCarried` and `CarriedBy` say who carries what; `FindCarriable` the pieces that may be carried
+on the ground near a place, nearest first, those moved where they are now. A piece carried taken from whoever carries it
+otherwise -- put back, a new round, a save taken back, or its holder gone -- is told by `OnCarryLost`. What may not be carried,
+put down, thrown, put away or placed as asked is said (`DCI1015`), and nothing is done.
+
 ## Put back
 
 A piece changed is put back as its state's `Restore` says: knocked, bent or broken, by default once nobody has seen it for ten
 minutes -- its react's `Restore = Unseen(...)` its own time, `Never` and `Round` as they say -- looked at every second: no
 player sees where it is or where it was, and all are 60 m off or more. An owner's change is put back by its owner alone. As a
 new round begins every piece is put back, its owner's too; and, too many changed, the one changed longest ago and seen by
-nobody lately (`DCI1009`).
+nobody lately, none carried (`DCI1009`). A piece carried, put away, put down, thrown, or fallen as what it stood on was taken,
+is kept until a new round. Put back, a piece's points are on again as its state no longer puts them off; and taken back from a
+save, off again as the state the save kept says.
 
 ## Over a save
 
 A city's interaction component keeps, with what is held of its points, how its pieces stand, by their identities -- one going
-as the save is taken, where it is then. Taken back, they stand as they did; what the city draws no instance of now -- baked
+as the save is taken, where it is then; one carried, put down where it is, nobody carrying it as the save is taken back; one
+put away, put away. Taken back, they stand as they did; what the city draws no instance of now -- baked
 again since -- is said and let go, each and how many (`DCI1008`), and the rest are put back. `SaveState` and `LoadState` write
 it to and read it from a game's own archive, meshes and materials by their names, bound to no save game; `ChangesSince` gives
 the changes after a numbered one and what was put back since -- what a game sends on to others.
@@ -231,7 +270,10 @@ the points within 2.5 m of there and their state as it throws and every 2 s afte
 `-DreamCityOpenDoor=x,y,z[,inside][,force]` opens the door nearest there, within 3 m, as the first player;
 `-DreamCityStand=x,y,z,seconds` stands someone there, in the way as a pawn is, for so many seconds; `-DreamCityShops=<weight>`
 sends more of a crowd's people to the shops' doors at every hour; and `-DreamCityHour=<h>` keeps the city's clock at that hour
-whatever a tour's sun sets it to. What the doors and the points used tell is said in its log.
+whatever a tour's sun sets it to. `-DreamCityCarry=x,y,z,s` has the first placeholder player, stood beside the piece that may
+be carried nearest there, within 3 m, pick it up so many seconds in; `-DreamCityCarryTo=x,y,z,yaw,s` its feet there, turned so,
+put down what it carries before it; `-DreamCityThrowCarried=s` throw it; and `-DreamCitySaveLoad=s` takes the agents' state and
+gives it back at once, a save and a load. What the doors, the points used and the pieces carried tell is said in its log.
 
 ## Diagnostics
 
@@ -249,9 +291,13 @@ whatever a tour's sun sets it to. What the doors and the points used tell is sai
 | `DCI1012` | warning | a point's `Event` names no registered gameplay tag: used is told without it, said once each |
 | `DCI1013` | warning | a door to open, shut or ask the lock of is none: the item is no door |
 | `DCI1014` | display | as many doors move as may at once: one more is put where it goes at once |
+| `DCI1015` | warning | a piece to carry, put down, throw, put away or place may not be: its kit says no carry, someone carries it already or nobody does, it is going still, it is put away or not, or its carry says it is not thrown |
+| `DCI1016` | log | whoever carried a piece is gone: it is put down where it was |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet
 
-- Carrying -- the pieces' `carry`; `Break`; a door knocked open.
+- `Break`; a door knocked open.
+- What stands on a piece carried off and does not react stays where it stood, in the air: a kit's pieces stacked on one
+  another that may be carried should all react.
 - A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance: no item of the table, it does not move.

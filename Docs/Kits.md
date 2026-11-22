@@ -372,7 +372,10 @@ drawn apart from the rest, movable and no part of the navigation. One bent onto 
 (`DCG5082`).
 
 **carry { ... }** is a piece that may be picked up: in `Hands = 1` or `2`, held at `Grip` (its middle where none is given),
-`Mass`, and whether it may be thrown, `Throw` (`true`). **door { ... }** is a door: one that swings on its `Hinge`, `Start` or
+`Mass`, and whether it may be thrown, `Throw` (`true`). As the game runs it is taken up into a hand, put down where it is
+set, thrown, or put away into a game's keeping and placed again, and kept so until a new round (`Interaction.md`,
+Carrying); what stands on it and reacts falls as it is taken away -- pieces stacked to be carried should react. The
+library's life kit's carton and cone are carried. **door { ... }** is a door: one that swings on its `Hinge`, `Start` or
 `End` of the slot's X, opening `Out` of its face, `In` or either way, `Both`, as far as `Angle` (95deg); one that slides,
 `Kind = Slide`, or a curtain gone through that does not move, `Kind = Pass` -- neither of which has a hinge to say (`DCK2307`);
 taking `Time` to open or close (0.8s) and closing of itself after `Close` (6s; 0 for never). Its two ways through are points of
