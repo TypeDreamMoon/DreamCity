@@ -13,10 +13,15 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
+namespace DreamCityScrapShareTests
+{
+	using namespace DreamCityTests;
+}
 
 namespace DreamCityScrapShareTests
 {
+	using namespace DreamCityTests;
+
 	/** Each piece of open land with a lot across every edge: where it lies and how big. */
 	TArray<FString> AmongLots(const FDreamCityLayout& Layout)
 	{
@@ -52,6 +57,10 @@ namespace DreamCityScrapShareTests
 		return FMath::Abs(Twice) * 0.5;
 	}
 }
+
+namespace DreamCityScrapShareTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityScrapShareStripTest, "DreamCity.Lots.AStripLeftBetweenTwoRowsOfLotsGoesToTheLotsBehindWhichItLies",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -93,6 +102,7 @@ bool FDreamCityScrapShareStripTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s is still a rectangle, near enough (%.3f of its bounds)"), *Lot.Id.ToString(), Fill), Fill > 0.9);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
