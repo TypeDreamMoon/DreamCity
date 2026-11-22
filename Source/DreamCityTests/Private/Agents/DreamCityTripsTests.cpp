@@ -106,8 +106,8 @@ namespace DreamCityTripsTests
 	};
 }
 
-using namespace DreamCityTripsTests;
-
+namespace DreamCityTripsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlacesIndexTest, "DreamCity.Agents.Places.EachPlaceIsReachedOnFootAndByRoadAndFoundByWhatItIsFor",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -430,6 +430,7 @@ bool FDreamCityTrafficTripsTest::RunTest(const FString& Parameters)
 	Roads.Run(300.0);
 	TestTrue(FString::Printf(TEXT("and park as they come there: %d parked, %d before"), Roads.Component->NumParked(), ParkedBefore), Roads.Component->NumParked() > ParkedBefore);
 	return true;
+}
 }
 
 #endif
