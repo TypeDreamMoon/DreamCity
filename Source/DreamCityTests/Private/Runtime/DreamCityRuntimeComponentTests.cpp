@@ -82,8 +82,8 @@ namespace DreamCityRuntimeComponentTests
 	}
 }
 
-using namespace DreamCityRuntimeComponentTests;
-
+namespace DreamCityRuntimeComponentTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRuntimeCellsTest, "DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -701,6 +701,7 @@ bool FDreamCityRuntimeWorldSpaceTest::RunTest(const FString& Parameters)
 		CheckGrown();
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -29,8 +29,9 @@ namespace DreamCityGrowBuildingTests
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityGrowBuildingTests;
+namespace DreamCityGrowBuildingTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGrowBuildingTest, "DreamCity.Runtime.Expand.ALotGrowsFromItsCitysAssetAsTheBakeGrewIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -105,6 +106,7 @@ bool FDreamCityGrowBuildingTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a piece whose mesh is not there is a box"), Boxes && Boxes->Transforms.Num() == 1);
 	TestTrue(TEXT("a piece given another mesh has it"), Instances.ContainsByPredicate([](const FDreamCityInstanceGroup& Group) { return Group.Mesh == OtherMesh && Group.Transforms.Num() == 1; }));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

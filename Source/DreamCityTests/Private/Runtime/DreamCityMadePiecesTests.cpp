@@ -61,8 +61,9 @@ city Bent(Seed = 4)
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityMadePiecesTests;
+namespace DreamCityMadePiecesTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMadePiecesTest, "DreamCity.Runtime.Expand.APieceTheBakeBentGrowsBentFromTheAsset",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -193,6 +194,7 @@ bool FDreamCityMadePiecesTintTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("corners of bent panes (%d)"), Corners), Corners > 0);
 	TestEqual(TEXT("each tinted as an instance would be"), Wrong, 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
