@@ -730,9 +730,9 @@ reads and imports `SGD_Sidewalk_A` and `SGD_Road_City` where the plugin is.
 
 ## The library's meshes
 
-The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A`, `@dreamcity/kits/Medieval` and
-`@dreamcity/kits/Street`, name meshes in the plugin's own content, `/DreamCity/Kits/<kit>/SM_<slot>` (`Kyoto` for
-`Kyoto_A`). They are original and modelled in code (`DreamCityEditor`, `Private/KitMeshes`), and made again, with their
+The library's kits, `@dreamcity/kits/Tower`, `@dreamcity/kits/Kyoto_A`, `@dreamcity/kits/Medieval`,
+`@dreamcity/kits/Street` and `@dreamcity/kits/Interior`, name meshes in the plugin's own content,
+`/DreamCity/Kits/<kit>/SM_<slot>` (`Kyoto` for `Kyoto_A`). They are original and modelled in code (`DreamCityEditor`, `Private/KitMeshes`), and made again, with their
 materials, by
 
 ```powershell
@@ -754,6 +754,15 @@ stays connected however often the library's are made again
   and trees, and the street kit's pieces -- are modelled lying down, with `Up = Y`, so their Z is out of the roof or
   up. The tower's parapet is modelled with its back, since `NY_Tower` lays its roof inside the parapet, below the
   coping, and stands the housing, the air handlers and, on most towers, the tank on it.
+- The interior kit furnishes a shop's room (`Grammar.md`, Room grammars): a cafe's counter, a register, shelves, a fridge, a
+  bar along the front's glass and its stools, against a wall, with the default axes -- X along the wall, Y up it, Z out of it
+  into the room, the piece's back on the wall and its pivot the middle of its foot there -- and shelving stocked both sides,
+  tables for two and for four, a chair, a rail of clothes and a display table free on the floor, lying down with `Up = Y`; the
+  room's wall panels and front lining, closed boxes a metre square and 2 cm thick stretched to each piece a lining lays, its
+  staff door stretched to its hole, its floor's and its ceiling's tiles and a lamp hanging 70 cm from the ceiling; and the
+  packs `Set2` and `Set4`, a table with its chairs. Placeholders, low and muted, in the library's materials alone; its counter,
+  register, shelves, fridge and shelving say where they are used from (`Use`) and its counter and register where their
+  staff stand (`Stand`, tagged `staff`), its chairs and stools where they are sat on (`Seat`).
 - The street kit -- a lamp post, a street tree, a bollard, a bench, a kerb stone, a vending machine, a traffic light, a
   street name plate and a stain on the ground -- is modelled as a street
   profile's section has its axes, X across the road, Y along it. Each slot's pivot is where the profile bends the piece

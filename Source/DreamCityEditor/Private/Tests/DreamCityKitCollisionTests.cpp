@@ -64,6 +64,7 @@ bool FDreamCityKitCollisionTest::RunTest(const FString& Parameters)
 	Pieces.Append(KyotoPieces());
 	Pieces.Append(MedievalPieces());
 	Pieces.Append(StreetPieces());
+	Pieces.Append(InteriorPieces());
 	int32 Checked = 0;
 	TArray<FString> Wider;
 	for (const FKitPiece& Piece : Pieces)

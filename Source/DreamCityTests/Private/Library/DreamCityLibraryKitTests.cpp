@@ -64,7 +64,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryKitMeshesTest, "DreamCity.Libr
 bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 {
 	const FAssetMeshes Meshes;
-	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A"), TEXT("@dreamcity/kits/Medieval"), TEXT("@dreamcity/kits/Street") })
+	for (const TCHAR* Package : { TEXT("@dreamcity/kits/Tower"), TEXT("@dreamcity/kits/Kyoto_A"), TEXT("@dreamcity/kits/Medieval"), TEXT("@dreamcity/kits/Street"),
+		TEXT("@dreamcity/kits/Interior") })
 	{
 		FString Source;
 		if (!TestTrue(FString::Printf(TEXT("%s is in the library"), Package), FFileHelper::LoadFileToString(Source, *LibraryFile(Package, TEXT(".dck")))))
@@ -91,6 +92,11 @@ bool FDreamCityLibraryKitMeshesTest::RunTest(const FString& Parameters)
 		}
 		for (const FDreamCityKitSlot& Slot : Kit->Slots)
 		{
+			// A pack lays its pieces, each of a slot of its own: it has no mesh.
+			if (Slot.IsPack())
+			{
+				continue;
+			}
 			const FString What = FString::Printf(TEXT("%s.%s"), Package, *Slot.Name.ToString());
 			const UStaticMesh* Mesh = Slot.Mesh.IsEmpty() ? nullptr : LoadMesh(Slot.Mesh);
 			if (!TestNotNull(*FString::Printf(TEXT("%s has its mesh (%s)"), *What, *Slot.Mesh), Mesh))
