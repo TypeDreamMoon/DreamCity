@@ -20,6 +20,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityRaised.h"
 #include "DreamCityRoadNetwork.h"
+#include "DreamCityRooms.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityTransit.h"
 #include "DreamCityWords.h"
@@ -864,6 +865,11 @@ public:
 	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
 	UPROPERTY()
 	TArray<FDreamCityConnection> Connections;
+
+	/** Its shops' rooms, as the bake cut them (DreamCityRooms.h; City.md, Rooms): their outlines, their doors among Connections
+	 *  and their staff doors, in the order of their lots. Their furniture is not kept: it grows near the player. */
+	UPROPERTY()
+	TArray<FDreamCityRoom> Rooms;
 
 	/** How many doors and driveways open onto each side of each road on the ground, by what the doors open into, as the bake
 	 *  met them (DreamCityDoors.h): sorted by road and side, for DoorsAlong. */

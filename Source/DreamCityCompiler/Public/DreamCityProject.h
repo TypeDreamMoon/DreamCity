@@ -12,6 +12,7 @@
 #include "DreamCityGrowCache.h"
 #include "DreamCityKit.h"
 #include "DreamCityPlay.h"
+#include "DreamCityRooms.h"
 #include "DreamCitySettle.h"
 #include "DreamCityStreetProfiles.h"
 #include "DreamCityWords.h"
@@ -154,6 +155,10 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	/** The raised words its lots' raised signs stand their letters up with (DreamCity::RaisedWordsOf), each word, face, way and
 	 *  look once, sorted: what the bake makes into meshes beside the city (KeepRaisedWords). No mesh yet. */
 	TArray<FDreamCityRaisedWord> RaisedWords;
+
+	/** Its shops' rooms (DreamCity::Rooms::Cut), in the order of their lots: what the bake keeps, for a room's interior to be
+	 *  furnished in near the player. */
+	TArray<FDreamCityRoom> Rooms;
 
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a

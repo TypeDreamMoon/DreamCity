@@ -2238,6 +2238,56 @@ namespace DreamCity::Project
 				Said.Ids.Add(Street.Id);
 			}
 		}
+		// Each shop's room (City.md, Rooms): the front of its ground floor, cut from what its building's grammar marked with
+		// interior() -- or its footprint -- from its main door in, as deep as what it sells has it. Shops whose grammars mark none
+		// said once, counting them.
+		{
+			const FDreamCityGrammarIR* BrandsGrammar = City.Definition.Brands.IsNone() ? nullptr : City.Grammars.Find(City.Definition.Brands);
+			const TConstArrayView<FDreamCityBrand> Brands = BrandsGrammar && BrandsGrammar->bBrands ? TConstArrayView<FDreamCityBrand>(BrandsGrammar->Brands) : TConstArrayView<FDreamCityBrand>();
+			TMap<FDreamCityId, const TArray<TPair<FName, double>>*> ShopsOf;
+			for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+			{
+				if (!District.Shops.IsEmpty())
+				{
+					ShopsOf.Add(DreamCity::DistrictId(Out.Layout.City, District.Name), &District.Shops);
+				}
+			}
+			const TMap<FDreamCityId, TArray<int32>> DoorsByLot = DreamCity::DoorsByLot(Out.Layout.Network, Out.Layout.Connections);
+			TArray<FDreamCityId> Guessed;
+			for (int32 Index = 0; Index < Out.Layout.Lots.Num() && Index < Out.Buildings.Num(); ++Index)
+			{
+				const FDreamCityLot& Lot = Out.Layout.Lots[Index];
+				const TArray<int32>* Doors = DoorsByLot.Find(Lot.Id);
+				if (Lot.Values.FindRef(DreamCity::LotValues::Shops) <= 0.0 || !Doors)
+				{
+					continue;
+				}
+				const FName Category = DreamCity::Brands::CategoryOf(Lot, Brands, [&ShopsOf](const FDreamCityLot& Of)
+				{
+					const TArray<TPair<FName, double>>* const* Found = ShopsOf.Find(Of.District);
+					return Found ? *Found : nullptr;
+				});
+				FDreamCityRoom Room;
+				if (DreamCity::Rooms::Cut(Lot, Out.Buildings[Index], Out.Layout.Connections, *Doors, Category, Room))
+				{
+					if (Room.bFallback)
+					{
+						Guessed.Add(Lot.Id);
+					}
+					Out.Rooms.Add(MoveTemp(Room));
+				}
+			}
+			if (!Guessed.IsEmpty())
+			{
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = DreamCity::DctCodes::RoomsGuessed;
+				Said.Severity = EDreamCityDiagnosticSeverity::Info;
+				Said.File = City.File;
+				Said.Message = FString::Printf(TEXT("%d shops' rooms are cut from their buildings' footprints, %.0f cm high: their grammars mark no room with interior()"),
+					Guessed.Num(), DreamCity::GrammarIR::RoomHeight);
+				Said.Ids = MoveTemp(Guessed);
+			}
+		}
 		// The ground round the buildings where zoning dresses it (DreamCityYards.h): each lot's yards and ways out, with the yard
 		// grammar its district, a zone over it or its landmark names, and each block's land no lot holds, with its block's. A lot
 		// let go of is the hands' now, all of it.

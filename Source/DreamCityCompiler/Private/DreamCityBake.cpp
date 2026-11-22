@@ -909,6 +909,7 @@ namespace DreamCity::Project
 		Out.LevelPaths = City.LevelPaths;
 		Out.LevelFingerprint = City.LevelFingerprint;
 		Out.Connections = Layout.Connections;
+		Out.Rooms = Built.Rooms;
 		Out.StreetDoors = Layout.StreetDoors;
 		Out.Streets = Layout.NamedStreets;
 		Out.Addresses = Layout.Addresses;

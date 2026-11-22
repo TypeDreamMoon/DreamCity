@@ -121,4 +121,7 @@ namespace DreamCity::DctCodes
 	/** Characters of the city's door plates its atlas of plates has no room for (DreamCity::Words::MostPlateGlyphs): the plates
 	 *  with them are written as triangles. Said once, naming them (warning). */
 	inline const TCHAR* const PlatesLeft = TEXT("DCT4008");
+	/** Shops whose buildings' grammars mark no room with interior() (City.md, Rooms): each one's room is cut from its building's
+	 *  footprint, as high as a shop's front. Said once, counting them, for a project to mark its grammars (info). */
+	inline const TCHAR* const RoomsGuessed = TEXT("DCT4009");
 }

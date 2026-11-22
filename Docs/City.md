@@ -1401,6 +1401,28 @@ warning), and the city's shops are of no brand; a table named as a district's, a
 (`DCT2096`). What a district's `Shops` names that no brand of the table sells is said at it (`DCT2097`, a warning), and a
 chain's `Limit` the city's settle table does not declare at its `Brands` (`DCT2094`, a warning), which then holds nothing.
 
+#### Rooms
+
+Each shop has a room: the front of its ground floor, which its interior is furnished in when someone comes near
+(`DreamCity::Rooms`, `DreamCityRooms.h`). The bake cuts it from the floor its building's grammar marks with
+`interior("shop")` (Grammar.md, Interiors) -- or, where its grammar marks none, from its building's first footprint, as high
+as a shop's front, 4.5 m -- from its main door's face in, as deep as what it sells has it: a cafe, a bakery, a noodle shop or a
+bar 8 to 12 m; a convenience store, a grocer or a pharmacy 10 to 15 m; a bookshop or a florist 6 to 10 m; anything else 8 to
+12 m, the depth in its range drawn by the room's identity. A lot shallower than that is its room to its back. Its walls stand
+the grammar's `Wall` in from that (25 cm unless it says), the cut its back wall, with a door in the middle of the longest
+stretch of it for the staff, opening onto nothing; a room its lot was too shallow to cut has that door in its wall deepest
+behind its front. Its main door is its lot's (`DreamCity::MainDoor`), which opens into a shop: no such door, no room; and
+its doors are that one and every other door of its shop on the walls the cut left, in front of its back wall -- a corner
+shop's door round the corner, where the room reaches it.
+
+A room is H(Room, its lot, which of its shops), so the same while its lot is, whatever else of the city changes, and is cut
+from its lot's building and ways out alone (`DreamCity.Interior.Rooms.ARoomIsItsLotsAndTheBakeKeepsIt`). The asset keeps
+its outline inside its walls, its floor's height and its own, its doors as indices into the city's ways out, its staff
+door and what its shop sells (`UDreamCityData::Rooms`, `FDreamCityRoom`), data version 56; not its furniture, which grows
+near the player (`DreamCity.Interior.Rooms.AShopsRoomIsCutAsDeepAsWhatItSells`,
+`DreamCity.Interior.Rooms.AMarkedRoomIsItsFloorInsideItsWalls`). Shops whose grammars mark no room are said once, counting
+them, for a project to mark its grammars (`DCT4009`, an info; `DreamCity.Interior.Rooms.AShopWhoseGrammarMarksNoRoomIsGuessedAndSaid`).
+
 ### Adverts
 
 A city shows advertisements -- a poster in a shelter's lightbox, on a wall or a column, a billboard -- where its grammars and
@@ -1857,6 +1879,7 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT2105 | a preset of the city's own, imported from anywhere but the library, hides the library's of its name: `Preset` takes the city's own (info; project compile) |
 | | | DCT2106 | words of the city's signs and ads in a font file that cannot be written: a character the face lacks, no room in the atlas, an upright word too long for a cell; said once naming each (error; project build) |
 | | | DCT4008 | characters of the city's door plates its atlas of plates has no room for, the plates with them written as triangles, said once at its `Names` naming them (warning; project build) |
+| | | DCT4009 | shops whose buildings' grammars mark no room with `interior()`, each room cut from its building's footprint, said once counting them (info; project build) |
 | DCT2002 | name declared twice | DCT8001 | no spline at the path, or nothing to read splines from |
 | DCT2003 | unknown name, class or area | DCT8002 / 8003 | a package in no root / no such file (project compile) |
 | DCT2004 | unknown property, declaration or argument | DCT8004 | two splines share one identity |

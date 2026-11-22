@@ -1749,8 +1749,11 @@ namespace DreamCityDataVersion
 		 *  raised words (FDreamCityExpansion::RaisedWords; City.md, Raised signs). The number is a placeholder until the asset's
 		 *  versions are ordered as the branches merge. */
 		Raised = 55,
+		/** Its shops' rooms (UDreamCityData::Rooms; City.md, Rooms). The number is a placeholder until the asset's versions are
+		 *  ordered as the branches merge. */
+		Rooms = 56,
 
-		Latest = Raised,
+		Latest = Rooms,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1903,6 +1906,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 	const bool bGroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer == 0; });
 	const bool bUndergroundRail = Transit.Lines.ContainsByPredicate([](const FDreamCityRail& Line) { return Line.Layer < 0; });
 	const bool bBusLines = !Traffic.Lines.IsEmpty();
+	const bool bShops = Lots.ContainsByPredicate([](const FDreamCityLot& Lot) { return Lot.Values.FindRef(DreamCity::LotValues::Shops) > 0.0; });
 	// A grammar that bends or tiles its pieces may have made some of triangles; one that reads the city's fields needs them
 	// on its lots.
 	bool bMadePieces = false;
@@ -1990,6 +1994,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::StreetText, !Streets.IsEmpty(), TEXT("its streets' names in the game's language") },
 		// Nothing is lacking before Plates: a grammar that marks a door's plate is a source changed since the bake.
 		// Nor before Raised: a grammar that raises a sign's letters is too.
+		// Every shop has a room now, whether or not its grammar marks one.
+		{ Version::Rooms, bShops, TEXT("its shops' rooms") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
