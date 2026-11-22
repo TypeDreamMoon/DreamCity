@@ -14,7 +14,7 @@ with people round the players at once, and keep them as they move.
 
 | | |
 | --- | --- |
-| `People` | the kinds of person, each a static mesh, facing +X, standing on the bottom of its bounds, its width the room they take; a weight for how often they come; the actor they are near the players, and the skinned body, physics asset and walk and idle animations a Dream City Person wears for them (below). With none, and no `Population`, plain figures |
+| `People` | the kinds of person, each a static mesh, facing +X, standing on the bottom of its bounds as it was built -- less what they are stretched by to be drawn wherever its frames reach, a baked walk's -- its width the room they take; a weight for how often they come; the actor they are near the players, and the skinned body, physics asset and walk and idle animations a Dream City Person wears for them (below). With none, and no `Population`, plain figures |
 | `Population`, `Platform` | more kinds, after `People`: a population another tool made -- DreamVEd's `DA_<crowd>` -- read by its properties' names (below); a variant over the budget of `Platform` (`PC_High`, `PC_Low`) left out |
 | `MaxPeople`, `Density` | at most this many at once, as many as `Density` asks of the walkways round the players: people to a kilometre of walkway (300, 40), each sidewalk its share of them as its street is (`Agents.md`, Where and when) |
 | `SpawnRadius`, `MinSpawnDistance`, `DespawnRadius`, `ViewDistance` | new people come between `MinSpawnDistance` and `SpawnRadius` of a player where no player sees them, and go beyond `DespawnRadius` of every player where none does; a player sees someone out to `ViewDistance` (150 m, 40 m, 180 m, 200 m) |
@@ -37,6 +37,7 @@ with people round the players at once, and keep them as they move.
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
 | `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
 | `MinUseStay`, `MaxUseStay` | how long someone stays at a point of the kind use -- a machine, a bin (3 s, 8 s) |
+| `bAskHomeDoors` | whether the crowd's own trips to a home's door ask its lock as any other door's: who lives there in, anyone else kept out and sent elsewhere (off: below) |
 | `PassUseTags`, `PassUseChance`, `PassUseReach` | someone on a trip of the crowd's own uses a free point of the kind use with one of these tags within this of them on their way, with this chance each time they are looked at, every couple of seconds -- then goes on where they were going (none, 0, 4 m) |
 | `LineWait` | how long someone come to a bus or tram stop waits for one before going on on foot (15 min: [Transit.md](Transit.md#buses-and-trams)) |
 | `DensityRules` | how many people come where and when, and of what types (`Agents.md`, Where and when) |
@@ -217,7 +218,8 @@ world's interaction (`Interaction.md`): reserved as they set out, renewed on the
 leave or are gone; someone of the cast as the cast they are. Put off it on their way -- a player before them, its piece
 knocked over -- a trip of the crowd's goes elsewhere and `Person.Use` fails. A place that is no such point -- a stop, a
 park, a door -- is everyone's: two may go to one. A door's own ways through are no place to go to: a lot is gone into at its
-door point.
+door point. None of it asks for a city's interaction component, which keeps the points held over a game's save
+(`Interaction.md`, Over a save).
 
 Come to a way in with a door to it (`Interaction.md`, Doors), someone goes in through it. Near the players they open it for
 real, from outside, and once it is open walk through it, off the walkway, to out of sight past it (`DoorWay`) and are gone in,
