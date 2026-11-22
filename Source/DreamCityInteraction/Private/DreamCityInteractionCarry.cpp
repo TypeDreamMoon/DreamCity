@@ -358,9 +358,10 @@ void UDreamCityInteractionSubsystem::FindCarriable(const FVector& Location, cons
 			}
 		}
 	}
+	// Nearest in all three: of two stacked, the lower to someone standing by them.
 	Out.Sort([&Location](const FCarriable& A, const FCarriable& B)
 	{
-		return FVector::DistSquared2D(A.Transform.GetLocation(), Location) < FVector::DistSquared2D(B.Transform.GetLocation(), Location);
+		return FVector::DistSquared(A.Transform.GetLocation(), Location) < FVector::DistSquared(B.Transform.GetLocation(), Location);
 	});
 }
 

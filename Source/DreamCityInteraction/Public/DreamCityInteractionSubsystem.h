@@ -400,7 +400,8 @@ public:
 	};
 
 	/** The pieces of every city of the world that may be carried and are on the ground now -- none carried, going, put away or
-	 *  hidden -- within Radius of Location across the ground, from Below it to Above it: nearest first. */
+	 *  hidden -- within Radius of Location across the ground, from Below it to Above it: nearest first, in all three -- of two
+	 *  stacked, the lower to someone standing by them. */
 	void FindCarriable(const FVector& Location, double Radius, double Below, double Above, TArray<FCarriable>& Out);
 
 	/** Where a piece would stand put down at Location, turned Yaw about its up: upright, its foot on what is below Location --

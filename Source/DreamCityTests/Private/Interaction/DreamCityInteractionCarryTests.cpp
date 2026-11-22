@@ -410,6 +410,10 @@ bool FDreamCityInteractCarryStackTest::RunTest(const FString& Parameters)
 	FTown Town(*Data);
 	const FDreamCityInteractionItems& Items = Data->Interaction.Items;
 	const FTransform Baked = Items.TransformOf(High);
+	// Of the two, the lower nearest to someone standing by them.
+	TArray<UDreamCityInteractionSubsystem::FCarriable> Found;
+	Town.Interaction->FindCarriable(Items.TransformOf(Low).GetLocation() - FVector(0.0, 0.0, 20.0), 150.0, 100.0, 250.0, Found);
+	TestTrue(TEXT("the lower found first"), Found.Num() >= 2 && Found[0].Piece == Items.Pieces[Low]);
 	USceneComponent* Hand = MakeHand(Town.World.Get(), Items.TransformOf(Low).GetLocation() + FVector(0.0, 0.0, 200.0));
 	// The lower taken up: the one on it let go, falling; come to rest where the lower stood, kept there until a new round.
 	TestTrue(TEXT("the lower carried"), Town.Interaction->Carry(*Data, Items.Pieces[Low], FDreamCitySpotUser::OfPlayer(0), Hand));
