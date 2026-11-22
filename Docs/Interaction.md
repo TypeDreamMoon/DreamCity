@@ -192,7 +192,9 @@ now, either empty where it stood or stands nowhere (`OnAreaChanged`): what the n
 door's, whose opening and lock are told as its access (`OnDoorAccessChanged`). What of the pieces that move stands in the
 way within a box now -- those that react or may be carried, no door: where they were baked, as baked or bent there, and
 those moved where they are now; none carried, going, put away or hidden -- is listed by `ForEachObstacle`, each piece once
-with the box it stands in: what the navigation's obstacles are made of round what `OnAreaChanged` says.
+with the box it stands in: what the navigation's obstacles are made of round what `OnAreaChanged` says. Who keeps something
+of each cell drawn -- the navigation does (`Navigation.md`, What moves) -- hears of it as the interaction takes it in, with
+the box its pieces are drawn in, and as it goes (`OnCellDrawn`, `OnCellGone`).
 
 A piece whose collision is merged into its lot's body (`Runtime.md`, A lot's collision) has the shapes that are its alone put
 off as it is hidden, changed or moved, and on again as it is put back -- said as whether its original is shown changes, and

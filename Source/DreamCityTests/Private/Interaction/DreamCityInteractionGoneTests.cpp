@@ -78,9 +78,15 @@ namespace DreamCityInteractionGoneTests
 		{
 			return false;
 		}
+		// Told gone by the key its drawer had, taken while it was there.
+		const FObjectKey DrawerKey(Drawer);
+		TArray<TPair<FObjectKey, FIntPoint>> Told;
+		const FDelegateHandle Hearing = Interaction->OnCellGone.AddLambda([&Told](const FObjectKey Owner, const FIntPoint& Gone) { Told.Emplace(Owner, Gone); });
 		Drawer->Destroy();
 		Tick(World, 0.1);
+		Interaction->OnCellGone.Remove(Hearing);
 		TestEqual(TEXT("its cell forgotten as the interaction ticks"), Interaction->NumDrawnCells(), Drawn - 1);
+		TestTrue(TEXT("told gone once, by its drawer's key"), Told.Num() == 1 && Told[0].Key == DrawerKey && Told[0].Value == FIntPoint(3, 4));
 		return true;
 	}
 }

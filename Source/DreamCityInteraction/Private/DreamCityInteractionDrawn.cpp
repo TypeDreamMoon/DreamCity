@@ -25,6 +25,7 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 	Drawn = FDrawnCell();
 	Drawn.City = Cell.City;
 	Drawn.Owner = Cell.Owner;
+	Drawn.OwnerKey = FObjectKey(Cell.Owner);
 	Drawn.Cell = Cell.Cell;
 	for (const FDreamCityDrawnGroup& Group : Cell.Groups)
 	{
@@ -44,6 +45,7 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 	}
 	// What of it stands other than as it was baked, so again.
 	ApplyToCell(Drawn);
+	OnCellDrawn.Broadcast(Cell, Drawn.Bounds);
 }
 
 void UDreamCityInteractionSubsystem::CellGone(const UObject& Owner, const FIntPoint& Cell)
@@ -63,6 +65,7 @@ void UDreamCityInteractionSubsystem::ForgetCell(const FDrawnKey& Key)
 	{
 		DrawnGroups.Remove(Group.Component.Get());
 	}
+	OnCellGone.Broadcast(Gone.OwnerKey, Gone.Cell);
 }
 
 void UDreamCityInteractionSubsystem::ForgetGoneDrawers()

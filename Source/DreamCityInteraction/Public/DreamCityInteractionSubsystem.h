@@ -258,6 +258,13 @@ public:
 	void CellDrawn(const FDreamCityDrawnCell& Cell);
 	void CellGone(const UObject& Owner, const FIntPoint& Cell);
 
+	/** Told on as a cell is drawn or drawn again, once the interaction has taken it in, with the box its pieces are drawn in;
+	 *  and as it is gone. What code that keeps something of each drawn cell -- the navigation's doorways and obstacles --
+	 *  follows, the drawers' own hooks being the interaction's alone. A cell gone is told by its drawer's key, as its drawer
+	 *  may be gone before it is. */
+	TMulticastDelegate<void(const FDreamCityDrawnCell& Cell, const FBox& Bounds)> OnCellDrawn;
+	TMulticastDelegate<void(FObjectKey Owner, const FIntPoint& Cell)> OnCellGone;
+
 	/** Where a piece of City is drawn now -- any piece, by its instance's identity -- the instanced mesh and which of its
 	 *  instances; false where no cell drawn now draws it, or it is drawn as triangles of a bend or a cut, no instance. */
 	bool FindDrawn(const UDreamCityData& City, const FDreamCityId& Piece, UInstancedStaticMeshComponent*& OutComponent, int32& OutInstance);
@@ -579,6 +586,8 @@ private:
 	{
 		TWeakObjectPtr<const UDreamCityData> City;
 		TWeakObjectPtr<const UObject> Owner;
+		/** Its drawer's key, kept as it was drawn: what it is told gone by, its drawer perhaps gone before it. */
+		FObjectKey OwnerKey;
 		FIntPoint Cell = FIntPoint::ZeroValue;
 		TArray<FDrawnGroup> Groups;
 		FBox Bounds = FBox(ForceInit);
