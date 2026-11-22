@@ -211,7 +211,11 @@ bool FDreamCityInteractCrowdDoorTest::RunTest(const FString& Parameters)
 		const int32 Number = Seen->User.Number;
 		const int32 Door = Seen->Item;
 		const bool bOpens = Looked == DreamCity::Tags::DoorOpened;
-		for (int32 Frame = 0; Frame < 20; ++Frame)
+		// Going in, how far past the door's middle they walk before they are gone: through it, out of sight.
+		FDreamCityDoorWay Way;
+		const bool bWay = Interaction->DoorWay(*Data, Door, Way);
+		double Past = TNumericLimits<double>::Lowest();
+		for (int32 Frame = 0; Frame < 40; ++Frame)
 		{
 			World.Tick(0.1f);
 			Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
@@ -219,6 +223,18 @@ bool FDreamCityInteractCrowdDoorTest::RunTest(const FString& Parameters)
 			{
 				TestTrue(TEXT("the door open for them"), Interaction->DoorOpenOf(*Data, Door) != 0.0f);
 			}
+			Crowd->GetSim()->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+			{
+				if (Person.Number == uint32(Number) && bWay)
+				{
+					Past = FMath::Max(Past, FVector::DotProduct(Crowd->GetSim()->TransformOf(Slot, 1.0).GetLocation() - 0.5 * (Way.Outside + Way.Inside), Way.In));
+				}
+			});
+		}
+		if (bOpens)
+		{
+			TestTrue(TEXT("a door's way through"), bWay && Way.Width > 50.0 && FVector::DotProduct(Way.Inside - Way.Outside, Way.In) > 50.0);
+			TestTrue(FString::Printf(TEXT("walked through it before gone, %.0f cm past its middle"), Past), Past > 90.0 && Past < 140.0);
 		}
 		return IsHere(*Crowd, Number) ? 1 : 0;
 	};

@@ -689,8 +689,10 @@ private:
 	};
 	EDreamCityThroughDoor ThroughDoor(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityPlace& Place, bool bHomeAsTheyWill);
 
-	/** Those whose way in is opening for them, by Number: when they go in, on the world's clock. */
+	/** Those whose way in is opening for them, by Number: when it is open, on the world's clock. And those walking through it
+	 *  open, off the walkway, to be out of sight past it (UDreamCityInteractionSubsystem::DoorWay) and in. */
 	TMap<uint32, double> Entering;
+	TSet<uint32> GoingIn;
 
 	/** Someone walking on a trip of the crowd's own, looked at: a point of the kind use on their way used, as PassUse* says. */
 	void TendPassUse(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, FTrip& Trip);

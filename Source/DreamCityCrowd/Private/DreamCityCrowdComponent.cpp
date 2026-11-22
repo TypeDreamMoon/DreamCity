@@ -2753,7 +2753,8 @@ void UDreamCityCrowdComponent::TendSeated()
 	{
 		const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
 		const FSeat* At = Seated.Find(Person.Number);
-		if (Stage == EDreamCityAtSpot::None)
+		// Walking in through a door, at no point anyone holds.
+		if (Stage == EDreamCityAtSpot::None || GoingIn.Contains(Person.Number))
 		{
 			return;
 		}
@@ -3180,7 +3181,22 @@ UDreamCityCrowdComponent::EDreamCityThroughDoor UDreamCityCrowdComponent::Throug
 		{
 			return EDreamCityThroughDoor::Opening;
 		}
+		// Open: through it and a little past it, out of sight, then in -- the door shutting behind them of itself.
+		if (!GoingIn.Contains(Person.Number))
+		{
+			FDreamCityDoorWay Way;
+			if (Interaction->DoorWay(*Data, Door, Way) && Sim->SitDown(Handle, FTransform(FRotationMatrix::MakeFromX(Way.In).ToQuat(), Way.Beyond), Way.Beyond, /*Pose*/ 0))
+			{
+				GoingIn.Add(Person.Number);
+				return EDreamCityThroughDoor::Opening;
+			}
+		}
+		else if (Person.AtSpot.Stage == EDreamCityAtSpot::Going)
+		{
+			return EDreamCityThroughDoor::Opening;
+		}
 		Entering.Remove(Person.Number);
+		GoingIn.Remove(Person.Number);
 		return EDreamCityThroughDoor::In;
 	}
 	// A home's door: the crowd's own trips go home as they always have -- who lives where is for the city's life to say once
@@ -3308,6 +3324,7 @@ void UDreamCityCrowdComponent::TendTrips()
 		case EDo::Forget:
 			TripsByNumber.Remove(Number);
 			Entering.Remove(Number);
+			GoingIn.Remove(Number);
 			LetGoOf(Number);
 			break;
 		case EDo::PassUse:
@@ -3487,6 +3504,7 @@ void UDreamCityCrowdComponent::TendTrips()
 		{
 			TripsByNumber.Remove(Person->Number);
 			Entering.Remove(Person->Number);
+			GoingIn.Remove(Person->Number);
 			LetGoOf(Person->Number);
 		}
 		Sim->Remove(Handle);

@@ -220,7 +220,8 @@ park, a door -- is everyone's: two may go to one. A door's own ways through are 
 door point.
 
 Come to a way in with a door to it (`Interaction.md`, Doors), someone goes in through it. Near the players they open it for
-real, from outside, and go in once it is open; far off they go in as its lock lets them. Kept out by its lock -- a shop shut at
+real, from outside, and once it is open walk through it, off the walkway, to out of sight past it (`DoorWay`) and are gone in,
+the door shutting behind them of itself; far off they go in as its lock lets them. Kept out by its lock -- a shop shut at
 night -- a trip of the crowd's own goes somewhere else, and one of a behaviour's stays there, as its behaviour has them. A
 home's door the crowd's own trips go in at as ever: who lives where is for the city's days to say.
 
