@@ -273,6 +273,24 @@ public:
 	 *  appears. */
 	void Populate(TConstArrayView<FDreamCityViewer> Viewers);
 
+	/**
+	 * Deals the walkways again, as after a jump of the time: everyone no viewer sees taken away -- not the kept, nor those whose
+	 * place is told from outside -- and the walkways round the viewers filled again where none sees, many a step until they are
+	 * full (IsRedealing). With bEvenSeen everyone else too, and the walkways filled again at once, seen or not.
+	 */
+	void Redeal(TConstArrayView<FDreamCityViewer> Viewers, bool bEvenSeen);
+
+	/** Whether the walkways are still being filled again after Redeal, and for how many steps they have been. */
+	bool IsRedealing() const
+	{
+		return RedealSteps >= 0;
+	}
+
+	int32 GetRedealSteps() const
+	{
+		return RedealSteps;
+	}
+
 	/** A person of Kind at Place, walking off at their pace. An invalid handle when the place is on no edge. */
 	FDreamCityAgentHandle Add(const FDreamCityPersonPlace& Place, int32 Kind = 0);
 
@@ -536,4 +554,7 @@ private:
 	FDreamCityDensity Density;
 	TArray<FVector> GatheredAt;
 	int32 Target = 0;
+
+	/** Steps since Redeal while the walkways are filled again; -1, none. */
+	int32 RedealSteps = -1;
 };

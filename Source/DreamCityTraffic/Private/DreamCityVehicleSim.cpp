@@ -12,6 +12,10 @@ namespace DreamCityVehicleSimPrivate
 	/** A limit for a track with none given: 50 km/h, in cm/s. */
 	constexpr double DefaultLimit = 50.0 / 3.6 * 100.0;
 
+	/** Dealt again (Redeal): how many may come a step, and how many steps on with none coming it gives up. */
+	constexpr int32 RedealSpawnsPerStep = 16;
+	constexpr int32 RedealPatience = 30;
+
 	/** Viewers that moved less than this since the lanes round them were gathered keep them, cm. */
 	constexpr double RegatherDistance = 2000.0;
 
@@ -1422,7 +1426,52 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 	Vehicles.ForEach([this](const int32, FDreamCityVehicle& Vehicle) { LightLamps(Vehicle); });
 
 	Despawn(Viewers);
-	Spawn(Viewers, Settings.SpawnsPerStep, false);
+	// Dealt again: many a step where none sees, until the lanes are full -- or have taken all they will for a while.
+	if (RedealSteps >= 0)
+	{
+		const int32 Before = Vehicles.Num();
+		Spawn(Viewers, RedealSpawnsPerStep, false);
+		++RedealSteps;
+		if (Vehicles.Num() >= Target || (Vehicles.Num() == Before && RedealSteps > RedealPatience))
+		{
+			RedealSteps = -1;
+		}
+	}
+	else
+	{
+		Spawn(Viewers, Settings.SpawnsPerStep, false);
+	}
+}
+
+void FDreamCityVehicleSim::Redeal(const TConstArrayView<FDreamCityViewer> Viewers, const bool bEvenSeen)
+{
+	TArray<FDreamCityAgentHandle> Gone;
+	Vehicles.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	{
+		// Not one whose place is told from outside, nor a line's that stays.
+		if (Vehicle.bExternal || Vehicle.TrafficOrders.bStay)
+		{
+			return;
+		}
+		const double Length = Kinds[Vehicle.Kind].Length;
+		if (bEvenSeen || !DreamCity::Agents::IsSeen(PointBehind(Vehicle.Place, Length * 0.5, nullptr), Length * 0.5, Viewers, Settings.ViewDistance))
+		{
+			Gone.Add(Vehicles.HandleOf(Slot));
+		}
+	});
+	for (const FDreamCityAgentHandle& Handle : Gone)
+	{
+		Vehicles.Remove(Handle);
+	}
+	if (bEvenSeen)
+	{
+		RedealSteps = -1;
+		Populate(Viewers);
+	}
+	else
+	{
+		RedealSteps = 0;
+	}
 }
 
 void FDreamCityVehicleSim::Populate(const TConstArrayView<FDreamCityViewer> Viewers)

@@ -754,6 +754,9 @@ private:
 	/** The round of the city's clock the traffic was made in. */
 	int32 PreparedRound = INDEX_NONE;
 
+	/** The jump of the city's time last caught up with (FDreamCityTimeJump::Serial). */
+	int32 SeenJump = 0;
+
 	/** Tells the city's agents what happened. */
 	void Tell(const FGameplayTag& Tag, AActor* Actor, AActor* Other, double Speed) const;
 

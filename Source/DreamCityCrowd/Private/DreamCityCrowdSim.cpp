@@ -13,6 +13,10 @@ namespace DreamCityCrowdSimPrivate
 	/** Viewers that moved less than this since the walkways round them were gathered keep them, cm. */
 	constexpr double RegatherDistance = 2000.0;
 
+	/** Dealt again (Redeal): how many may come a step, and how many steps on with none coming it gives up. */
+	constexpr int32 RedealSpawnsPerStep = 32;
+	constexpr int32 RedealPatience = 30;
+
 	/** Slower than this is standing, cm/s. */
 	constexpr double StandingSpeed = 5.0;
 
@@ -1324,7 +1328,52 @@ void FDreamCityCrowdSim::Step(const double DeltaSeconds, const TConstArrayView<F
 	Time += DeltaSeconds;
 
 	Despawn(Viewers);
-	Spawn(Viewers, Settings.SpawnsPerStep, false);
+	// Dealt again: many a step where none sees, until the walkways are full -- or have taken all they will for a while.
+	if (RedealSteps >= 0)
+	{
+		const int32 Before = People.Num();
+		Spawn(Viewers, DreamCityCrowdSimPrivate::RedealSpawnsPerStep, false);
+		++RedealSteps;
+		if (People.Num() >= Target || (People.Num() == Before && RedealSteps > DreamCityCrowdSimPrivate::RedealPatience))
+		{
+			RedealSteps = -1;
+		}
+	}
+	else
+	{
+		Spawn(Viewers, Settings.SpawnsPerStep, false);
+	}
+}
+
+void FDreamCityCrowdSim::Redeal(const TConstArrayView<FDreamCityViewer> Viewers, const bool bEvenSeen)
+{
+	// The step begun ahead is for those who were there: settled, it is worked out again for those who are.
+	Settle();
+	TArray<FDreamCityAgentHandle> Gone;
+	People.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		if (Person.bExternal || Person.bKept)
+		{
+			return;
+		}
+		if (bEvenSeen || !DreamCity::Agents::IsSeen(LocationOf(Person.Place), Kinds[Person.Kind].Radius, Viewers, Settings.ViewDistance))
+		{
+			Gone.Add(People.HandleOf(Slot));
+		}
+	});
+	for (const FDreamCityAgentHandle& Handle : Gone)
+	{
+		People.Remove(Handle);
+	}
+	if (bEvenSeen)
+	{
+		RedealSteps = -1;
+		Populate(Viewers);
+	}
+	else
+	{
+		RedealSteps = 0;
+	}
 }
 
 void FDreamCityCrowdSim::StepAtSpots(const double DeltaSeconds)

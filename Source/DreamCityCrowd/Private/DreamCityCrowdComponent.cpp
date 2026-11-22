@@ -2,6 +2,7 @@
 
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityLeaves.h"
+#include "DreamCityAgentsSettings.h"
 #include "DreamCityAgentsStats.h"
 #include "DreamCityCast.h"
 
@@ -511,6 +512,7 @@ bool UDreamCityCrowdComponent::Prepare()
 	{
 		Sim->SetTime(Agents->GetTime());
 		PreparedRound = Agents->GetRound();
+		SeenJump = Agents->GetTimeJump().Serial;
 	}
 	if (HasBehaviours())
 	{
@@ -592,6 +594,20 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	{
 		Sim->Populate(Viewers);
 		bPopulated = true;
+	}
+	// The time jumped far, or the city is dealt again: the people no player sees dealt again for the hour it is now.
+	if (Agents && Agents->GetTimeJump().Serial != SeenJump)
+	{
+		const FDreamCityTimeJump& Jump = Agents->GetTimeJump();
+		SeenJump = Jump.Serial;
+		if (bPopulated && (Jump.bRedeal || Jump.Hours >= GetDefault<UDreamCityAgentsSettings>()->CatchUpHours))
+		{
+			Sim->Redeal(Viewers, Jump.bEvenSeen);
+		}
+	}
+	if (Sim->GetRedealSteps() == 300)
+	{
+		UE_LOG(LogDreamCityAgents, Log, TEXT("DCL1010: %s still deals its walkways again 300 steps after the time jumped"), *GetPathName());
 	}
 
 	// The traffic, where it runs on the same lanes the crowd's crossings know.

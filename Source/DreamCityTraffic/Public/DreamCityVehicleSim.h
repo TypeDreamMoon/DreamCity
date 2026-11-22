@@ -327,6 +327,24 @@ public:
 	/** Fills the lanes round the viewers at once, out to the spawn radius, seen or not: traffic already there as the city appears. */
 	void Populate(TConstArrayView<FDreamCityViewer> Viewers);
 
+	/**
+	 * Deals the lanes again, as after a jump of the time: every vehicle no viewer sees taken away -- not one whose place is told
+	 * from outside, nor a line's that stays -- and the lanes round the viewers filled again where none sees, many a step until
+	 * they are full (IsRedealing). With bEvenSeen every other vehicle too, and the lanes filled again at once, seen or not.
+	 */
+	void Redeal(TConstArrayView<FDreamCityViewer> Viewers, bool bEvenSeen);
+
+	/** Whether the lanes are still being filled again after Redeal, and for how many steps they have been. */
+	bool IsRedealing() const
+	{
+		return RedealSteps >= 0;
+	}
+
+	int32 GetRedealSteps() const
+	{
+		return RedealSteps;
+	}
+
 	/** A vehicle of Kind with its front Distance along Track, at Speed. An invalid handle when the track is not one. */
 	FDreamCityAgentHandle Add(int32 Track, double Distance, double Speed, int32 Kind = 0);
 
@@ -621,4 +639,7 @@ private:
 	FDreamCityDensity Density;
 	TArray<FVector> GatheredAt;
 	int32 Target = 0;
+
+	/** Steps since Redeal while the lanes are filled again; -1, none. */
+	int32 RedealSteps = -1;
 };
