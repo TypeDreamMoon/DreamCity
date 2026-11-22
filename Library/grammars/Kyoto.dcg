@@ -8,7 +8,10 @@ grammar Kyoto(Kit = "@dreamcity/kits/Kyoto_A", Modulus = 91cm)
     // Whole storeys, the nearest number of them to the lot's height and at least the shop and one above it, so the
     // floors fill the facade.
     Lot  -> setback(Street = 0m, Sides = 0.9m, Rear = 2m) extrude(FloorH * max(2, round(lot.height / FloorH))) Mass
-    Mass -> comp(Faces) { Front: Facade  Side: Plaster  Back: Rear  Top: RoofBase }
+    Mass -> comp(Faces) { Front: Facade  Side: Plaster  Back: Rear  Top: RoofBase  Bottom: Room }
+    // Where the lot has shops, the storey of the shop is their room (City.md, Rooms).
+    Room when lot.shops > 0 -> interior("shop", Height = FloorH)
+    Room -> nil
 
     // A front too narrow for a shop's door between its posts is plastered; one too narrow for a shoji beside the
     // door widens the door to meet the posts.

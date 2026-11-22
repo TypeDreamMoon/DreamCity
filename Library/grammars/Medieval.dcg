@@ -14,7 +14,10 @@ grammar Medieval(Kit = "@dreamcity/kits/Medieval")
     const Storey = Kit.Panel.Size.y;
 
     Lot  -> setback(Street = 0m, Sides = 0m, Rear = edge.wall ? 0m : 2m) extrude(lot.height) Mass
-    Mass -> comp(Faces) { Front: Facade  Party: PartyWall  Side: Flank  Back: Rear  Top: RoofBase }
+    Mass -> comp(Faces) { Front: Facade  Party: PartyWall  Side: Flank  Back: Rear  Top: RoofBase  Bottom: Room }
+    // Where the lot has shops, the ground floor is their room (City.md, Rooms).
+    Room when lot.shops > 0 -> interior("shop", Height = Ground)
+    Room -> nil
 
     // A doorway and shop fronts or walls on the ground floor; storeys of framed panels above it, each jettied out. A
     // front too narrow for a doorway and a wall beside it is built as a side is.

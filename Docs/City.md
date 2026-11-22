@@ -1422,6 +1422,8 @@ door and what its shop sells (`UDreamCityData::Rooms`, `FDreamCityRoom`), data v
 near the player (`DreamCity.Interior.Rooms.AShopsRoomIsCutAsDeepAsWhatItSells`,
 `DreamCity.Interior.Rooms.AMarkedRoomIsItsFloorInsideItsWalls`). Shops whose grammars mark no room are said once, counting
 them, for a project to mark its grammars (`DCT4009`, an info; `DreamCity.Interior.Rooms.AShopWhoseGrammarMarksNoRoomIsGuessedAndSaid`).
+The library's towers, machiya and medieval houses mark theirs, so the island's tower shops have rooms of their ground floor
+4.1 m high.
 
 ### Adverts
 

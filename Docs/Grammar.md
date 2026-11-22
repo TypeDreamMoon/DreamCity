@@ -559,6 +559,15 @@ the names they had. A building keeps one room of a kind, its first; a second is 
 a scope that is not level -- a side face, an edge -- is said and not kept (`DCG5097`); a kind that is no word, or a `Height`
 or `Wall` written out of its range, is an error (`DCG5098`), and one read out of it is clamped and said
 (`DreamCity.Interior.Grammar.AnInteriorKeepsALevelScopesPolygonAsAFloor`, `DreamCity.Interior.Grammar.WhatIsWrongWithAnInteriorIsSaid`).
+The library's towers, machiya and medieval houses mark their ground floor so where their lot has shops, a storey high, and
+build every piece as they did (`DreamCity.Interior.Library.MarkingRoomsMovesNothingTheLibraryBuilds`):
+
+```text
+    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat  Bottom: Room }
+    Room when lot.shops > 0 -> interior("shop", Height = 4.1m)
+    Room -> nil
+```
+
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
 a bend of its footprint (`comp(Faces)` above) or the centreline of the road a street profile dresses (Street profiles

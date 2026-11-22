@@ -6,7 +6,10 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     // Every wall below is its ground floor and parapet, 6 m, and storeys of 3.6 m: the tower is the nearest such height
     // to the lot's, so the levels fill its walls and the roof sits on the parapet.
     Lot  -> setback(Street = 1.5m, Sides = 1m) extrude(6m + max(0, round((lot.height - 6m) / 3.6m)) * 3.6m) Mass
-    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat }
+    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofFlat  Bottom: Room }
+    // Where the lot has shops, the ground floor is their room, up to under the fascia (City.md, Rooms).
+    Room when lot.shops > 0 -> interior("shop", Height = 4.1m)
+    Room -> nil
 
     // One slot per level; L06 and L09 repeat to fill the height. A building too low for every level keeps its ground
     // floor and parapet, and a cornice once it is tall enough for one; L06 fills what is left. A wall that starts in the
