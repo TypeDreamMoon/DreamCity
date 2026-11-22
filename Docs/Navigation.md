@@ -135,3 +135,24 @@ A way is found through them by one of two filters, picked by `DreamCity::Navigat
 Asked with no filter at all, a locked door costs `UDreamCityNavAreaDoorLocked::LockedCost` a centimetre: it is gone through
 only where there is no other way. An AI controller lent one of a city's people takes its filter by the same rule (its
 `DefaultNavigationFilterClass`, or a MoveTo's filter).
+
+## What moves
+
+As the game runs, `UDreamCityNavigationSubsystem` (DreamCityInteraction; game and play-in-editor worlds) marks what moves
+over the mesh as it was built, for each cell drawn an element of the navigation an area (`UDreamCityRuntimeNavComponent`:
+nothing, a door's, a locked door's -- the engine orders an element's modifiers by its first one's area alone), on an actor
+of its own made and destroyed with the cell, as the interaction hears of it (`OnCellDrawn`, `OnCellGone`). An element is
+told the navigation again only where its own marks changed, and is no part of it while it marks nothing:
+
+- **The pieces in the way**, where they stand now (`UDreamCityInteractionSubsystem::ForEachObstacle`): each its box, down
+  `ObstacleDown` to reach the ground and `ObstacleGrow` wider round, with the engine's null area; each in every cell whose
+  bounds its middle stands in -- where two cells' bounds overlap, the same nothing twice, which marks no more. Found again
+  in the cells round where the interaction says a piece moved (`OnAreaChanged`).
+- **The doorways** of the swinging and sliding doors the cell draws (Doors, above): from before the door to behind it
+  (`DoorWay`), as wide as it opens, from `DoorwayBelow` under the feet to `DoorwayAbove` over them. A curtain or anything
+  else gone through as it stands (`EDreamCityDoorOpening::Pass`) is the mesh's geometry, and no doorway. Asked again as the
+  interaction says a door changed (`OnDoorAccessChanged`), at most `DoorsPerFrame` doors a frame: those it names first, a
+  whole city's after, so that a few told by name never wait behind thousands told at once.
+
+The mesh is made again only in the tiles whose marks changed. An element of more than `MarksBudget` marks -- each tile it
+reaches looks at every one -- is said, once for its cell (`DCF1006`).

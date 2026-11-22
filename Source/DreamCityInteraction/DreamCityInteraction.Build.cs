@@ -23,6 +23,8 @@ public class DreamCityInteraction : ModuleRules
 			"DreamCityGrammar",
 			"DreamCityElements",
 			"DreamCityAgents",
+			// What moves marked on the navigation as the game runs (DreamCityNavigationRuntime.h).
+			"NavigationSystem",
 		});
 	}
 }
