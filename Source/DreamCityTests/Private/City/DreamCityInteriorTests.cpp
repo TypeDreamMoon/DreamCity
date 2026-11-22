@@ -466,13 +466,19 @@ bool FDreamCityInteriorCountTest::RunTest(const FString& Parameters)
 			}
 		}
 		int64 Kept = 0;
+		int64 Holes = 0;
 		for (const FDreamCityRoom& Room : City->Rooms)
 		{
-			Kept += sizeof(FDreamCityRoom) + Room.Polygon.GetAllocatedSize() + Room.Doors.GetAllocatedSize();
+			Kept += sizeof(FDreamCityRoom) + Room.Polygon.GetAllocatedSize() + Room.Doors.GetAllocatedSize() + Room.Walls.GetAllocatedSize() + Room.Holes.GetAllocatedSize();
+			Holes += Room.Holes.Num();
 		}
-		const int64 Guessed = WithDoor * static_cast<int64>(sizeof(FDreamCityRoom) + sizeof(int32)) + Corners * static_cast<int64>(sizeof(FVector2D));
-		AddInfo(FString::Printf(TEXT("ROOMCOUNT %s: %d lots, %d with shops, %d of them a door into a shop; rooms kept %d, %lld bytes; guessed %lld bytes (%d bytes a room and its outline's corners, %lld of them)"),
-			*Path, City->Lots.Num(), Shops, WithDoor, City->Rooms.Num(), Kept, Guessed, static_cast<int32>(sizeof(FDreamCityRoom)), Corners));
+		// Each wall's kind with each corner, and as many holes as the island's rooms have on average, 15, where the asset has none.
+		const int64 HolesGuessed = Holes > 0 ? Holes : WithDoor * 15;
+		const int64 Guessed = WithDoor * static_cast<int64>(sizeof(FDreamCityRoom) + sizeof(int32)) + Corners * static_cast<int64>(sizeof(FVector2D) + sizeof(EDreamCityRoomWall))
+			+ HolesGuessed * static_cast<int64>(sizeof(FDreamCityRoomHole));
+		AddInfo(FString::Printf(TEXT("ROOMCOUNT %s: %d lots, %d with shops, %d of them a door into a shop; rooms kept %d, %lld bytes, %lld holes; guessed %lld bytes (%d bytes a room, its outline's corners %lld, its holes %lld of %d bytes)"),
+			*Path, City->Lots.Num(), Shops, WithDoor, City->Rooms.Num(), Kept, Holes, Guessed, static_cast<int32>(sizeof(FDreamCityRoom)), Corners, HolesGuessed,
+			static_cast<int32>(sizeof(FDreamCityRoomHole))));
 	}
 	return true;
 }

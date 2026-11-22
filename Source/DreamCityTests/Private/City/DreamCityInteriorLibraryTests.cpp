@@ -178,7 +178,7 @@ bool FDreamCityInteriorLibraryTest::RunTest(const FString& Parameters)
 		int64 Bytes = 0;
 		for (const FDreamCityRoom& Room : With.Rooms)
 		{
-			Bytes += sizeof(FDreamCityRoom) + Room.Polygon.GetAllocatedSize() + Room.Doors.GetAllocatedSize();
+			Bytes += sizeof(FDreamCityRoom) + Room.Polygon.GetAllocatedSize() + Room.Doors.GetAllocatedSize() + Room.Walls.GetAllocatedSize() + Room.Holes.GetAllocatedSize();
 		}
 		AddInfo(FString::Printf(TEXT("ROOMMEASURE %s: %d rooms cut in %.3f ms, %.4f ms each; kept in %lld bytes, %.0f each; its buildings grown in %.2f s marked, %.2f s not"),
 			Name, Cuts, Seconds * 1000.0, Cuts > 0 ? Seconds * 1000.0 / Cuts : 0.0, Bytes, With.Rooms.IsEmpty() ? 0.0 : static_cast<double>(Bytes) / With.Rooms.Num(),
