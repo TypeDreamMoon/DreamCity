@@ -211,8 +211,6 @@ namespace DreamCityNightPrivate
 
 namespace DreamCity::Night
 {
-	using namespace DreamCityNightPrivate;
-
 	double FromSunElevation(const double Elevation)
 	{
 		const double T = FMath::Clamp((SunsetBegins - Elevation) / (SunsetBegins - NightFalls), 0.0, 1.0);
@@ -221,6 +219,7 @@ namespace DreamCity::Night
 
 	double ElevationAt(const double Hour)
 	{
+		using namespace DreamCityNightPrivate;
 		return 90.0 - FMath::Abs(DayHour(Hour) - 12.0) * 15.0;
 	}
 
@@ -237,12 +236,14 @@ namespace DreamCity::Night
 
 	IDreamCityClock* ClockOf(const UWorld* World)
 	{
+		using namespace DreamCityNightPrivate;
 		IDreamCityClock* const* Found = World ? Clocks().Find(World) : nullptr;
 		return Found ? *Found : nullptr;
 	}
 
 	void SetClock(const UWorld* World, IDreamCityClock* Clock)
 	{
+		using namespace DreamCityNightPrivate;
 		if (!World)
 		{
 			return;
@@ -259,17 +260,20 @@ namespace DreamCity::Night
 
 	float WindowShare(const float Use, const double Hour)
 	{
+		using namespace DreamCityNightPrivate;
 		const float At = static_cast<float>(DayHour(Hour));
 		return Use < 1.5f ? AtHour(HomeShare, At) : Use < 2.5f ? AtHour(ShopShare, At) : Use < 3.5f ? AtHour(OfficeShare, At) : AtHour(OtherShare, At);
 	}
 
 	float OvertimeShare(const double Hour)
 	{
+		using namespace DreamCityNightPrivate;
 		return AtHour(Overtime, static_cast<float>(DayHour(Hour)));
 	}
 
 	bool WindowLit(const FVector3f& Light, const float Rise, const double Hour)
 	{
+		using namespace DreamCityNightPrivate;
 		if (Light.X < 0.5f)
 		{
 			return false;
@@ -291,6 +295,7 @@ namespace DreamCity::Night
 
 	FLinearColor WindowColour(const FVector3f& Light)
 	{
+		using namespace DreamCityNightPrivate;
 		if (Light.X < 0.5f)
 		{
 			return FLinearColor::White;
@@ -302,6 +307,7 @@ namespace DreamCity::Night
 
 	FString WindowLitCode()
 	{
+		using namespace DreamCityNightPrivate;
 		// As WindowLit: the same tables, the same hash, in floats and 32-bit integers.
 		FString Code = TEXT("float WindowLit = -1.0;\nif (Light.x >= 0.5)\n{\n");
 		Code += Table(TEXT("Home"), HomeShare);
@@ -336,6 +342,7 @@ namespace DreamCity::Night
 
 	FString WindowColourCode()
 	{
+		using namespace DreamCityNightPrivate;
 		FString Code = TEXT("float3 WindowColour = NightColour;\nif (Light.x >= 0.5)\n{\n");
 		Code += FString::Printf(TEXT("    float3 warm = %s;\n    float3 soft = %s;\n    float3 white = %s;\n    float3 cool = %s;\n"),
 			*Colour(Warm), *Colour(Soft), *Colour(White), *Colour(Cool));
@@ -414,6 +421,7 @@ namespace DreamCity::Night
 
 	FString Report(UWorld& World)
 	{
+		using namespace DreamCityNightPrivate;
 		TArray<FString> Lines;
 		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
 		{
@@ -440,6 +448,7 @@ namespace DreamCity::Night
 
 	bool CanUseMegaLights()
 	{
+		using namespace DreamCityNightPrivate;
 		using namespace DreamCityNightPrivate;
 		if (const int32 Said = CVarMegaLightsSupported.GetValueOnGameThread(); Said >= 0)
 		{

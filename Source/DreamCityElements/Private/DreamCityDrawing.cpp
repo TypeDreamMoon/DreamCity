@@ -89,8 +89,6 @@ namespace DreamCityDrawingPrivate
 
 namespace DreamCityDrawing
 {
-	using namespace DreamCityDrawingPrivate;
-
 	UE::Geometry::FDynamicMesh3 MeshOf(const TConstArrayView<FDreamCitySurfaceMesh> Surfaces)
 	{
 		using namespace UE::Geometry;
@@ -322,6 +320,7 @@ namespace DreamCityDrawing
 
 	UMaterialInterface* MaterialFor(UObject* Outer, const uint8 Kind, const FString& Material)
 	{
+		using namespace DreamCityDrawingPrivate;
 		if (!Material.IsEmpty())
 		{
 			if (UMaterialInterface* Named = LoadObject<UMaterialInterface>(nullptr, *ObjectPathOf(Material), nullptr, LOAD_NoWarn | LOAD_Quiet))

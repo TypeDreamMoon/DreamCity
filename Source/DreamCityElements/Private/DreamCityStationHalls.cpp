@@ -31,11 +31,10 @@ namespace DreamCityStationHallsPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCityStationHallsPrivate;
-
 	TArray<FDreamCityLandmark> StationHalls(const FDreamCityTransit& Transit, const TConstArrayView<FDreamCityRailClass> RailClasses,
 		const TConstArrayView<FDreamCityRoad> Roads, const TConstArrayView<FDreamCityRoadClass> Classes)
 	{
+		using namespace DreamCityStationHallsPrivate;
 		using namespace DreamCity::Transit;
 		TArray<FDreamCityLandmark> Out;
 		for (const FDreamCityStation& Station : Transit.Stations)

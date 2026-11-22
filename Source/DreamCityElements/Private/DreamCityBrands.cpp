@@ -33,10 +33,9 @@ namespace DreamCityBrandsPrivate
 
 namespace DreamCity::Brands
 {
-	using namespace DreamCityBrandsPrivate;
-
 	void Assign(const TArrayView<FDreamCityLot> Lots, const TConstArrayView<FDreamCityBrand> Brands, const FShopsOf ShopsOf, const FDreamCitySettleRules* Settle)
 	{
+		using namespace DreamCityBrandsPrivate;
 		// What all the brands sell, for a shop whose district says nothing.
 		TArray<FName> Everything;
 		for (const FDreamCityBrand& Brand : Brands)

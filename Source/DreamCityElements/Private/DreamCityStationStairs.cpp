@@ -110,8 +110,6 @@ namespace DreamCityStationStairsPrivate
 
 namespace DreamCity
 {
-	using namespace DreamCityStationStairsPrivate;
-
 	FDreamCityId PlatformId(const FDreamCityStation& Station, const int32 Side)
 	{
 		return FDreamCityIdBuilder(EDreamCityIdKind::Lot).Id(Station.Id).Text(TEXT("platform")).Int(Side).Build();
@@ -120,6 +118,7 @@ namespace DreamCity
 	TArray<FDreamCityStationStair> StationStairs(const FDreamCityTransit& Transit, const TConstArrayView<FDreamCityRailClass> RailClasses,
 		const TConstArrayView<FDreamCityRoadClass> Classes, const TConstArrayView<FDreamCityRoad> Roads, const double Kerb)
 	{
+		using namespace DreamCityStationStairsPrivate;
 		using namespace DreamCity::Transit;
 		TArray<FDreamCityStationStair> Out;
 		for (int32 Index = 0; Index < Transit.Stations.Num(); ++Index)
@@ -679,6 +678,7 @@ namespace DreamCity
 
 	TArray<FDreamCityDeck> PlatformDecks(const FDreamCityTransit& Transit, const TConstArrayView<FDreamCityStationStair> Stairs)
 	{
+		using namespace DreamCityStationStairsPrivate;
 		using namespace DreamCity::Transit;
 		TArray<FDreamCityDeck> Out;
 		TSet<TPair<int32, int32>> Made;

@@ -268,8 +268,6 @@ namespace DreamCityLinesPrivate
 
 namespace DreamCity::Lines
 {
-	using namespace DreamCityLinesPrivate;
-
 	FDreamCityId StopId(const FDreamCityId& City, const FName Line, const FName Stop)
 	{
 		return FDreamCityIdBuilder(EDreamCityIdKind::Station, City).Text(TEXT("stop")).Text(Line.ToString()).Text(Stop.ToString()).Build();
@@ -277,6 +275,7 @@ namespace DreamCity::Lines
 
 	void AddTramRails(FDreamCitySurfaceMesh& Mesh, const FDreamCityLayout& Layout)
 	{
+		using namespace DreamCityLinesPrivate;
 		const FDreamCityTraffic& Traffic = Layout.Traffic;
 		TSet<int32> Taken;
 		for (const FDreamCityLine& Line : Traffic.Lines)
@@ -356,6 +355,7 @@ namespace DreamCity::Lines
 	FDreamCityLinesResult PlanLines(const FDreamCityTraffic& Traffic, const FDreamCityNetwork& Network, const FDreamCityStreets& Streets,
 		const TConstArrayView<FDreamCityLineDefinition> Lines, const FDreamCityId& City, const bool bKeepRight)
 	{
+		using namespace DreamCityLinesPrivate;
 		FDreamCityLinesResult Result;
 		if (Lines.IsEmpty())
 		{
