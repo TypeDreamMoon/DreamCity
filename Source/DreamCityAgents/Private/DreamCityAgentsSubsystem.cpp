@@ -4,6 +4,7 @@
 
 #include "Components/ActorComponent.h"
 #include "DreamCityAgentsSettings.h"
+#include "DreamCityAgentsStats.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -13,6 +14,16 @@ namespace DreamCityAgentsSubsystemPrivate
 {
 	/** How many events are kept to look back on. */
 	constexpr int32 RecentEvents = 64;
+
+	/** How far off the hour has to be set, or a time source's hour be from what it was, to be a jump of the time, h. */
+	constexpr double JumpHours = 0.25;
+
+	/** How far apart two hours are, the short way round the clock. */
+	double HoursApart(const double A, const double B)
+	{
+		const double Apart = FMath::Abs(FMath::Fmod(A - B, 24.0));
+		return FMath::Min(Apart, 24.0 - Apart);
+	}
 }
 
 UDreamCityAgentsSubsystem* UDreamCityAgentsSubsystem::Get(const UObject* Context)
@@ -47,8 +58,67 @@ void UDreamCityAgentsSubsystem::Deinitialize()
 
 void UDreamCityAgentsSubsystem::Tick(const float DeltaTime)
 {
+	using namespace DreamCityAgentsSubsystemPrivate;
 	Super::Tick(DeltaTime);
 	Clock.Advance(DeltaTime);
+	// Following a time source: its hour, a jump where it says one or where its hour is far from what the clock came to.
+	if (UObject* Source = TimeSource.Get())
+	{
+		double Hour = IDreamCityTimeSource::Execute_GetHourOfDay(Source);
+		if (!FMath::IsFinite(Hour) || Hour < 0.0 || Hour > 24.0)
+		{
+			UE_LOG(LogDreamCityAgents, Error, TEXT("DCL1002: the time source %s gives the hour %f, outside 0 to 24"), *Source->GetName(), Hour);
+			Hour = FMath::IsFinite(Hour) ? FMath::Clamp(Hour, 0.0, 24.0) : Clock.HourOfDay();
+		}
+		const int32 Serial = IDreamCityTimeSource::Execute_GetJumpSerial(Source);
+		const double Apart = HoursApart(Hour, Clock.HourOfDay());
+		if (Serial != SourceSerial || Apart >= JumpHours)
+		{
+			SourceSerial = Serial;
+			Jumped(Apart);
+		}
+		if (Clock.bHourHeld)
+		{
+			Clock.HeldHour = Hour;
+		}
+		else
+		{
+			Clock.SetHourOfDay(Hour);
+		}
+	}
+}
+
+void UDreamCityAgentsSubsystem::SetTimeSource(UObject* Source)
+{
+	if (Source && !Source->GetClass()->ImplementsInterface(UDreamCityTimeSource::StaticClass()))
+	{
+		Source = nullptr;
+	}
+	if (TimeSource.IsValid() && Source && Source != TimeSource.Get())
+	{
+		UE_LOG(LogDreamCityAgents, Warning, TEXT("DCL1001: the city's clock follows %s now, no longer %s"), *Source->GetName(), *TimeSource->GetName());
+	}
+	TimeSource = Source;
+	SourceSerial = Source ? IDreamCityTimeSource::Execute_GetJumpSerial(Source) : 0;
+}
+
+float UDreamCityAgentsSubsystem::GetRain() const
+{
+	UObject* Source = TimeSource.Get();
+	return Source ? IDreamCityTimeSource::Execute_GetRain(Source) : -1.0f;
+}
+
+void UDreamCityAgentsSubsystem::RedealCity(const bool bEvenSeen)
+{
+	Jumped(0.0, /*bRedeal*/ true, bEvenSeen);
+}
+
+void UDreamCityAgentsSubsystem::Jumped(const double Hours, const bool bRedeal, const bool bEvenSeen)
+{
+	++Jump.Serial;
+	Jump.Hours = Hours;
+	Jump.bRedeal = bRedeal;
+	Jump.bEvenSeen = bEvenSeen;
 }
 
 TStatId UDreamCityAgentsSubsystem::GetStatId() const
@@ -63,6 +133,11 @@ float UDreamCityAgentsSubsystem::GetHourOfDay() const
 
 void UDreamCityAgentsSubsystem::SetHourOfDay(const float Hour)
 {
+	const double Apart = DreamCityAgentsSubsystemPrivate::HoursApart(Hour, Clock.HourOfDay());
+	if (Apart >= DreamCityAgentsSubsystemPrivate::JumpHours)
+	{
+		Jumped(Apart);
+	}
 	if (Clock.bHourHeld)
 	{
 		Clock.HeldHour = Hour;
@@ -75,6 +150,11 @@ void UDreamCityAgentsSubsystem::SetHourOfDay(const float Hour)
 
 void UDreamCityAgentsSubsystem::HoldHourOfDay(const float Hour)
 {
+	const double Apart = DreamCityAgentsSubsystemPrivate::HoursApart(Hour, Clock.HourOfDay());
+	if (Apart >= DreamCityAgentsSubsystemPrivate::JumpHours)
+	{
+		Jumped(Apart);
+	}
 	Clock.bHourHeld = true;
 	Clock.HeldHour = Hour;
 }

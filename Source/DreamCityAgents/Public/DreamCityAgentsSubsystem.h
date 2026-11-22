@@ -9,6 +9,7 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityClock.h"
 #include "DreamCityNight.h"
+#include "DreamCityTimeSource.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCityAgentsSubsystem.generated.h"
 
@@ -46,7 +47,16 @@ public:
 
 	virtual void SetClockHour(const double Hour) override
 	{
-		SetHourOfDay(static_cast<float>(Hour));
+		// Following a time source, the night's hour is the source's: what the night says is not set back on the clock.
+		if (!HasTimeSource())
+		{
+			SetHourOfDay(static_cast<float>(Hour));
+		}
+	}
+
+	virtual bool IsClockDriven() const override
+	{
+		return HasTimeSource();
 	}
 
 	virtual void Tick(float DeltaTime) override;
@@ -79,6 +89,36 @@ public:
 	bool IsHourOfDayHeld() const
 	{
 		return Clock.bHourHeld;
+	}
+
+	/** Has the city's clock follow Source's hour every frame, and the city's night go by it (IDreamCityTimeSource); none,
+	 *  the clock runs on its own again from the hour it is. Source must be one: anything else is taken as none. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void SetTimeSource(UObject* Source);
+
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	bool HasTimeSource() const
+	{
+		return TimeSource.IsValid();
+	}
+
+	/** How it rains, as the time source says: 0 to 1, -1 where it does not say or there is none. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	float GetRain() const;
+
+	/**
+	 * Deals the city's agents again for the hour it is now: every traffic's vehicles and every crowd's people no player sees
+	 * taken away and the city round the players filled again, as after a jump of the time -- and with bEvenSeen those they see
+	 * too, at once: for a night slept through or a scene behind a black screen. The cast, the lines' vehicles and what a
+	 * player took stay.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void RedealCity(bool bEvenSeen = false);
+
+	/** How the city's time last jumped, for its agents to catch up by. */
+	const FDreamCityTimeJump& GetTimeJump() const
+	{
+		return Jump;
 	}
 
 	/** How fast the city's clock runs against the world's: the traffic, the crowd and the trains with it. */
@@ -222,6 +262,16 @@ protected:
 private:
 	FDreamCityClock Clock;
 	int32 Round = 0;
+
+	/** What the clock follows, and the jump serial it said last. */
+	TWeakObjectPtr<UObject> TimeSource;
+	int32 SourceSerial = 0;
+
+	/** How the time last jumped. */
+	FDreamCityTimeJump Jump;
+
+	/** Notes a jump of Hours. */
+	void Jumped(double Hours, bool bRedeal = false, bool bEvenSeen = false);
 	TArray<TWeakObjectPtr<UActorComponent>> Agents;
 	TArray<FDreamCityViewer> Viewers;
 	uint64 ViewersFrame = MAX_uint64;
