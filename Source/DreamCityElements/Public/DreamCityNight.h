@@ -52,6 +52,12 @@ public:
 
 	/** Sets the hour, the clock running on from it: where the level's sun or the city's night says what time it is. */
 	virtual void SetClockHour(double Hour) = 0;
+
+	/** Whether the clock follows a game's time source: then the night goes by the clock, not by the level's sun. */
+	virtual bool IsClockDriven() const
+	{
+		return false;
+	}
 };
 
 namespace DreamCity::Night

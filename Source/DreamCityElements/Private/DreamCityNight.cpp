@@ -572,7 +572,9 @@ void UDreamCityNightComponent::Refresh(const FVector& View, const FVector& Facin
 		Hour = FMath::Min(Held, 24.0f);
 	}
 	const bool bClockFollowed = !bHeld && Clock && bFollowClock;
-	const bool bSun = !bHeld && bFollowSun && FollowSun(bClockFollowed);
+	// A clock a game's time source drives says the hour over the sun: the source sets its sun itself.
+	const bool bDriven = bClockFollowed && Clock->IsClockDriven();
+	const bool bSun = !bHeld && !bDriven && bFollowSun && FollowSun(bClockFollowed);
 	if (!bSun && bClockFollowed)
 	{
 		Hour = static_cast<float>(Clock->GetClockHour());
