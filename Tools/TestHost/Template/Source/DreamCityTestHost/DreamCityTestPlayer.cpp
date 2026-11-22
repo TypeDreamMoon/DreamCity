@@ -264,6 +264,7 @@ bool UDreamCityTestSitDemo::ShouldCreateSubsystem(UObject* Outer) const
 	return Super::ShouldCreateSubsystem(Outer) && World && World->IsGameWorld()
 		&& (FParse::Param(FCommandLine::Get(), TEXT("DreamCityPoses")) || FParse::Value(FCommandLine::Get(), TEXT("DreamCitySitDemo="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityKnock="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityKick="), Places)
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityBreak="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityOpenDoor="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityStand="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityCarry="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCitySaveLoad="), Places) || FParse::Param(FCommandLine::Get(), TEXT("DreamCityTellCells"))
@@ -313,6 +314,11 @@ void UDreamCityTestSitDemo::OnWorldBeginPlay(UWorld& InWorld)
 			{
 				UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s: piece %s at %s by %s%s"), *Event.Tag.ToString(), *Piece->Piece.ToString(), *Event.Location.ToString(),
 					*Piece->Holder.ToString(), Piece->bStowed ? TEXT(", put away") : TEXT(""));
+			}
+			else if (const FDreamCityPieceEvent* Broken = Event.Payload.GetPtr<FDreamCityPieceEvent>(); Broken && Event.Tag == DreamCity::Tags::PieceBroken)
+			{
+				UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: %s: piece %s at %s by %s, %d of its pieces flung"), *Event.Tag.ToString(), *Broken->Piece.ToString(),
+					*Event.Location.ToString(), *GetNameSafe(Broken->By.Get()), Broken->Flung);
 			}
 			else if (Event.Tag == DreamCity::Tags::SpotUsed)
 			{
@@ -520,6 +526,31 @@ void UDreamCityTestSitDemo::TendThrows()
 		const bool bKicked = Interaction && City && Interaction->Kick(*City, City->Interaction.Items.Pieces[Item], FVector(Numbers[3], Numbers[4], Numbers[5]));
 		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: kick near %s: %s"), *At.ToString(), !City ? TEXT("no piece that reacts there")
 			: *FString::Printf(TEXT("the piece at %s %s"), *FVector(City->Interaction.Items.Locations[Item]).ToString(), bKicked ? TEXT("goes") : TEXT("does not move")));
+	});
+	// The piece that reacts nearest there, within 3 m, hit going at that speed: broken, where its react says Break.
+	Each(TEXT("DreamCityBreak="), 6, [World, Interaction](const TArray<double>& Numbers)
+	{
+		const FVector At(Numbers[0], Numbers[1], Numbers[2]);
+		const UDreamCityData* City = nullptr;
+		int32 Item = INDEX_NONE;
+		for (TActorIterator<ADreamCityActor> It(World); It && Item == INDEX_NONE; ++It)
+		{
+			if (const UDreamCityData* Data = It->City.Get())
+			{
+				const FDreamCityInteractionItems& Items = Data->Interaction.Items;
+				TArray<int32> Found;
+				DreamCity::Interaction::FindItems(Data->Interaction, At, 300.0, 300.0, 300.0,
+					[&Items](const int32 Each) { return (Items.Flags[Each] & DreamCity::Interaction::ItemFlags::Reacts) != 0; }, 1, Found);
+				if (!Found.IsEmpty())
+				{
+					City = Data;
+					Item = Found[0];
+				}
+			}
+		}
+		const bool bHit = Interaction && City && Interaction->Knock(*City, City->Interaction.Items.Pieces[Item], FVector(Numbers[3], Numbers[4], Numbers[5]));
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: break near %s: %s"), *At.ToString(), !City ? TEXT("no piece that reacts there")
+			: *FString::Printf(TEXT("the piece at %s %s"), *FVector(City->Interaction.Items.Locations[Item]).ToString(), bHit ? TEXT("is hit") : TEXT("does not move")));
 	});
 	// Someone standing there, as a player's capsule stands in the way, for so many seconds: what a door swinging stops at.
 	Each(TEXT("DreamCityStand="), 4, [this, World](const TArray<double>& Numbers)

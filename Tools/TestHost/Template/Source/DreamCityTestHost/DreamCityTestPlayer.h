@@ -122,6 +122,8 @@ private:
 	/** What the switches throw and kick, once, ThrowAt seconds in: -DreamCityKnock=x,y,z,vx,vy,vz[,kg];... a box the size of a
 	 *  small car, 1200 kg where it says none, thrown from there at that speed -- what a car does to what it hits, without one;
 	 *  -DreamCityKick=x,y,z,vx,vy,vz;... the piece that reacts nearest x,y,z, within 3 m, kicked going at that speed;
+	 *  -DreamCityBreak=x,y,z,vx,vy,vz;... the same hit by what goes at that speed -- broken, where its react says Break, how
+	 *  many of its pieces flung said as it is told broken;
 	 *  -DreamCityOpenDoor=x,y,z[,inside][,force];... the door nearest x,y,z, within 3 m, opened by the first player, from inside
 	 *  where inside is 1, whatever its lock says where force is; -DreamCityStand=x,y,z,seconds;... someone standing there, in
 	 *  the way as a player's capsule is, for so many seconds. And said in the log, besides what the doors and points used tell: what each box hits, how the first piece
