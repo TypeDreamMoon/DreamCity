@@ -14,6 +14,7 @@
 #include "DreamCityGroundLeaves.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityKit.h"
+#include "DreamCityLife.h"
 #include "DreamCityLot.h"
 #include "DreamCityNamedStreets.h"
 #include "DreamCityNightLight.h"
@@ -871,6 +872,20 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityRoom> Rooms;
 
+	/** Its life, as its .dct's life block gave it over the library's (DreamCityLife.h; Life.md): its shops' hours, its people's
+	 *  routines, how full its parking is by the hour. Empty for a city made before shops were (data version Shops), which goes
+	 *  by the library's (DreamCity::Life::LifeOf). */
+	UPROPERTY()
+	FDreamCityLife Life;
+
+	/** Its shops, a lot each that has shops and a door into them, in the order of their lots: what each sells, when it is open,
+	 *  its doors (DreamCityLife.h). Empty for a city made before shops were (DreamCity::Life::ShopsOf makes them up). */
+	UPROPERTY()
+	TArray<FDreamCityShop> Shops;
+
+	/** Its shops by lot and by door, made the first time they are asked after each bake or read. Game thread only. */
+	const FDreamCityShopsIndex& ShopsIndex() const;
+
 	/** How many doors and driveways open onto each side of each road on the ground, by what the doors open into, as the bake
 	 *  met them (DreamCityDoors.h): sorted by road and side, for DoorsAlong. */
 	UPROPERTY()
@@ -1113,6 +1128,9 @@ private:
 	mutable TMap<FString, int32> StreetNames;
 	mutable int32 StreetNamesRevision = INDEX_NONE;
 	mutable int32 StreetNamesCount = INDEX_NONE;
+
+	/** ShopsIndex, as made last. */
+	mutable FDreamCityShopsIndex Shopping;
 
 	/** The revision it was read at: another, it has been baked since, and holds what this build makes (MadeVersion). */
 	int32 ReadRevision = INDEX_NONE;

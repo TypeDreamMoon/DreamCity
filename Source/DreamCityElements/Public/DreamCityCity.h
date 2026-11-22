@@ -8,6 +8,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityCrowdLevels.h"
 #include "DreamCityKeptStreets.h"
+#include "DreamCityLife.h"
 #include "DreamCityNightLight.h"
 #include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
@@ -691,6 +692,9 @@ struct FDreamCityDefinition
 
 	/** How busy its sidewalks are, one to the next (Crowd = crowd(...)). */
 	FDreamCityCrowdLevels Crowd;
+
+	/** Its life as its life block and its districts give it (Life.md): what it has otherwise than the library's. */
+	FDreamCityLife Life;
 
 	/** On ground of its own, a park on a slope is cut into level terraces this far apart in height, cm (ParkTerraces); 0 for
 	 *  none. */
