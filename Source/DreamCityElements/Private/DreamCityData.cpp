@@ -1732,14 +1732,17 @@ namespace DreamCityDataVersion
 		 *  buildings beside them. */
 		TownLots = 50,
 		/** Its streets' names on their plates and ways out, its stops and stations called as its names tables say
-		 *  (City.md, Streets and names; FDreamCityStation::Title). The number is a placeholder until the asset's versions are
-		 *  ordered as the branches merge. */
+		 *  (City.md, Streets and names; FDreamCityStation::Title). */
 		Signs = 51,
 		/** How an instance group's pieces collide where their slots say (FDreamCityInstanceGroup::Collision, Kits.md, How a piece
 		 *  collides). A city made before gathered its pieces whatever its kits say, as where they stand says they collide. */
 		MergedCollision = 52,
+		/** Its streets' names' words as a localization translates them (FDreamCityNamedStreet::TextSpace; City.md,
+		 *  Localization): what DreamCity::Address::StreetName writes in the game's language. The number is a placeholder until
+		 *  the asset's versions are ordered as the branches merge. */
+		StreetText = 53,
 
-		Latest = MergedCollision,
+		Latest = StreetText,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1975,6 +1978,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Every city with a road has streets a names table may name, and every station a name.
 		{ Version::Signs, !Network.ParentEdges.IsEmpty() || !Transit.Stations.IsEmpty(), TEXT("its streets' names on their plates, and its stops and stations called by them") },
 		// Nothing is lacking before MergedCollision: a kit that says how its pieces collide is a source changed since the bake.
+		// Every city with streets names them in the game's language now, where they are translated.
+		{ Version::StreetText, !Streets.IsEmpty(), TEXT("its streets' names in the game's language") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

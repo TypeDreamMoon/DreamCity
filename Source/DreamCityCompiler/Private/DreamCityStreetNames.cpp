@@ -12,6 +12,7 @@
 #include "DreamCityNamedStreets.h"
 #include "DreamCityProject.h"
 #include "DreamCityTransit.h"
+#include "Misc/Paths.h"
 
 namespace DreamCityStreetNamesPrivate
 {
@@ -62,6 +63,12 @@ namespace DreamCityStreetNamesPrivate
 			Nearest = FMath::Min(Nearest, FVector2D::Distance(Point, FMath::ClosestPointOnSegment2D(Point, A, B)));
 		}
 		return Nearest;
+	}
+
+	/** The namespace a file's words are in for a localization, as its extraction list names it (DreamCity::Loc::ListOf). */
+	FString SpaceOf(const FString& File)
+	{
+		return File.IsEmpty() ? FString() : FString::Printf(TEXT("DCity/%s"), *FPaths::GetBaseFilename(File));
 	}
 
 	int32 Draw(const FDreamCityId& Street, const int32 Try, const int32 Count)
@@ -215,6 +222,8 @@ namespace DreamCity::StreetNames
 				Street.Numbering.Table = TableName;
 				Street.Numbering.Format = Table->NumberFormat;
 				Street.Numbering.Sub = Table->SubFormat;
+				const FDreamCityGrammarIR* Holding = City.Grammars.Find(TableName);
+				Street.Numbering.TextSpace = Holding ? SpaceOf(Holding->SourceFile) : FString();
 				Street.Numbering.bOddLeft = Table->bOddLeft;
 				Street.Numbering.Step = Table->Step;
 			}
@@ -229,6 +238,11 @@ namespace DreamCity::StreetNames
 			Street.Table = NAME_None;
 			Street.Stem = INDEX_NONE;
 			Street.Seq = 0;
+			Street.TextSpace.Reset();
+			Street.Format.Reset();
+			Street.StemText.Reset();
+			Street.Branch = INDEX_NONE;
+			Street.BranchNumber = 0;
 			const FDreamCityStreetPin* const* Pin = Pins.Find(Street.Id);
 			if (Pin && !(*Pin)->Name.IsEmpty())
 			{
@@ -240,6 +254,11 @@ namespace DreamCity::StreetNames
 			{
 				Street.Name = Network.ParentEdges[Street.Parents[0]].Title;
 				Street.NameSource = EDreamCityStreetNameSource::Written;
+			}
+			// What the city writes is its own file's to translate.
+			if (!Street.Name.IsEmpty())
+			{
+				Street.TextSpace = SpaceOf(City.File);
 			}
 			if (!Street.Name.IsEmpty())
 			{
@@ -258,7 +277,7 @@ namespace DreamCity::StreetNames
 
 		// Where a street branches off a named one, and its number there, as the doors there are numbered: the first of its ends
 		// that meets one within Branches, of the longest street met there.
-		const auto Branch = [&](const FDreamCityNamedStreet& Street, FString& OutParent, int32& OutNumber)
+		const auto Branch = [&](const FDreamCityNamedStreet& Street, FString& OutParent, int32& OutNumber, int32& OutIndex)
 		{
 			const int32 Self = static_cast<int32>(&Street - Streets.GetData());
 			const TArray<FVector2D>& Line = Lines[Self];
@@ -294,6 +313,7 @@ namespace DreamCity::StreetNames
 					const bool bLeft = FVector2D::CrossProduct(BestWay, Into) > 0.0;
 					OutParent = Best->Name;
 					OutNumber = DreamCity::Addresses::NumberAt(BestAlong, bLeft, Best->Numbering);
+					OutIndex = static_cast<int32>(Best - Streets.GetData());
 					return true;
 				}
 			}
@@ -329,7 +349,8 @@ namespace DreamCity::StreetNames
 				}
 				FString Parent;
 				int32 Number = 0;
-				if (bBranch && !Branch(Street, Parent, Number))
+				int32 BranchIndex = INDEX_NONE;
+				if (bBranch && !Branch(Street, Parent, Number, BranchIndex))
 				{
 					continue;
 				}
@@ -387,6 +408,13 @@ namespace DreamCity::StreetNames
 				Street.Table = TableName;
 				Street.Stem = Stem;
 				Street.Seq = Seq;
+				// Its parts, translated each where it is shown in another language.
+				const FDreamCityGrammarIR* Holding = City.Grammars.Find(TableName);
+				Street.TextSpace = Holding ? SpaceOf(Holding->SourceFile) : FString();
+				Street.Format = *Format;
+				Street.StemText = Stem != INDEX_NONE ? Table->Stems[Stem] : FString();
+				Street.Branch = BranchIndex;
+				Street.BranchNumber = Number;
 				Used.Add(Name);
 			}
 		}

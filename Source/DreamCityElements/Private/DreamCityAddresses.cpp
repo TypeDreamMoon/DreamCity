@@ -494,9 +494,47 @@ namespace DreamCity::Address
 		return Out;
 	}
 
+	/** A street's name as the game's language writes it: StreetName, a street it branches off Depth streets out. */
+	static FText StreetText(const TConstArrayView<FDreamCityNamedStreet> Streets, const int32 Index, const int32 Depth)
+	{
+		if (!Streets.IsValidIndex(Index) || Streets[Index].Name.IsEmpty())
+		{
+			return FText::GetEmpty();
+		}
+		const FDreamCityNamedStreet& Street = Streets[Index];
+		// Made before its words were kept for a localization: its name as it is.
+		if (Street.TextSpace.IsEmpty())
+		{
+			return FText::FromString(Street.Name);
+		}
+		// Its own words, where the city writes its name.
+		if (Street.Format.IsEmpty())
+		{
+			return FText::AsLocalizable_Advanced(Street.TextSpace, FString::Printf(TEXT("street.%s"), *Street.Id.ToString()), Street.Name);
+		}
+		// Else its table's parts, as its name was filled from them (DreamCity::StreetNames::Fill).
+		const FString Table = Street.Table.ToString();
+		const FText Format = FText::AsLocalizable_Advanced(Street.TextSpace, FString::Printf(TEXT("names.%s.format.%s"), *Table, *Street.Class.ToString()), Street.Format);
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("stem"), Street.StemText.IsEmpty() ? FText::GetEmpty()
+			: FText::AsLocalizable_Advanced(Street.TextSpace, FString::Printf(TEXT("names.%s.stem.%s"), *Table, *Street.StemText), Street.StemText));
+		Arguments.Add(TEXT("parent"), Depth < 8 ? StreetText(Streets, Street.Branch, Depth + 1) : FText::GetEmpty());
+		Arguments.Add(TEXT("n"), FText::AsCultureInvariant(FString::FromInt(Street.BranchNumber)));
+		Arguments.Add(TEXT("seq"), Street.Seq > 0 ? FText::AsCultureInvariant(FString::FromInt(Street.Seq)) : FText::GetEmpty());
+		const FText Named = FText::Format(Format, Arguments);
+		if (Street.Seq <= 0 || Street.Format.Contains(TEXT("{seq}"), ESearchCase::CaseSensitive))
+		{
+			return Named;
+		}
+		// A sequence number its format has no place for follows it: after a word of letters, a space.
+		const FString Written = Named.ToString();
+		const bool bSpace = !Written.IsEmpty() && FChar::IsAlnum(Written[Written.Len() - 1]) && Written[Written.Len() - 1] < 0x80;
+		return FText::Format(INVTEXT("{0}{1}{2}"), Named, FText::AsCultureInvariant(bSpace ? TEXT(" ") : TEXT("")), FText::AsCultureInvariant(FString::FromInt(Street.Seq)));
+	}
+
 	FText StreetName(const UDreamCityData& City, const int32 Street)
 	{
-		return City.Streets.IsValidIndex(Street) ? FText::FromString(City.Streets[Street].Name) : FText::GetEmpty();
+		return StreetText(City.Streets, Street, 0);
 	}
 
 	FText FormatAddress(const UDreamCityData& City, const int32 Address)
@@ -507,12 +545,24 @@ namespace DreamCity::Address
 		}
 		const FDreamCityAddress& Each = City.Addresses[Address];
 		const FDreamCityNamedStreet& Street = City.Streets[Each.Street];
-		FString Number = FString::FromInt(Each.Number);
+		const FDreamCityNumbering& Numbering = Street.Numbering;
+		// Its table's formats translated where it has one; the defaults as they are.
+		const auto Localized = [&Numbering](const TCHAR* Key, const FString& Source)
+		{
+			return Numbering.TextSpace.IsEmpty() || Numbering.Table.IsNone() ? FText::AsCultureInvariant(Source)
+				: FText::AsLocalizable_Advanced(Numbering.TextSpace, FString::Printf(TEXT("names.%s.%s"), *Numbering.Table.ToString(), Key), Source);
+		};
+		FText Number = FText::AsCultureInvariant(FString::FromInt(Each.Number));
 		if (Each.Sub > 0)
 		{
-			Number = Street.Numbering.Sub.Replace(TEXT("{n}"), *Number, ESearchCase::CaseSensitive).Replace(TEXT("{sub}"), *FString::FromInt(Each.Sub), ESearchCase::CaseSensitive);
+			FFormatNamedArguments Shared;
+			Shared.Add(TEXT("n"), Number);
+			Shared.Add(TEXT("sub"), FText::AsCultureInvariant(FString::FromInt(Each.Sub)));
+			Number = FText::Format(Localized(TEXT("sub"), Numbering.Sub), Shared);
 		}
-		// The number first, then the street: a street's name is the city's own words, and nothing in it is filled.
-		return FText::FromString(Street.Numbering.Format.Replace(TEXT("{n}"), *Number, ESearchCase::CaseSensitive).Replace(TEXT("{street}"), *Street.Name, ESearchCase::CaseSensitive));
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("n"), Number);
+		Arguments.Add(TEXT("street"), StreetText(City.Streets, Each.Street, 0));
+		return FText::Format(Localized(TEXT("number"), Numbering.Format), Arguments);
 	}
 }

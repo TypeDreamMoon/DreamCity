@@ -134,10 +134,17 @@ namespace DreamCity::Address
 	/** The addresses on Street numbered FromNumber to ToNumber, both of them included, in order of number and sub. */
 	DREAMCITYELEMENTS_API TArray<int32> AddressesAlong(const UDreamCityData& City, int32 Street, int32 FromNumber, int32 ToNumber);
 
-	/** A street's name, as the city's own words write it; empty for none. */
+	/**
+	 * A street's name in the game's language (City.md, Localization): one the city writes, its own words by the key
+	 * "street.<its identity>" in its city's namespace; one a table names, the table's format for its class filled with the
+	 * table's stem, the street it branches off and its number, each by its key in the table's namespace -- as the extraction
+	 * lists key them (DreamCity::Loc), so a translation of those strings writes it. Untranslated, the city's own words; of a city
+	 * made before, its name as it is. Empty for none.
+	 */
 	DREAMCITYELEMENTS_API FText StreetName(const UDreamCityData& City, int32 Street);
 
 	/** An address written as its street's numbering writes it, its Format with {street} and {n}, a number shared its Sub with
-	 *  {n} and {sub}: "12 Main Road", "12-1 Main Road". Empty for none. */
+	 *  {n} and {sub}: "12 Main Road", "12-1 Main Road" -- in the game's language, its table's formats translated as its street's
+	 *  name is (StreetName). Empty for none. */
 	DREAMCITYELEMENTS_API FText FormatAddress(const UDreamCityData& City, int32 Address);
 }

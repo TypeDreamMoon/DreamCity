@@ -1596,7 +1596,15 @@ it names itself -- its `streets` block's `Name`, a road drawn by hand's `Title` 
 station's `Title`, `district.<name>`, `landmark.<name>`, `line.<line>`, `stop.<line>.<stop>`, `station.<name>`, of the kind
 `place`. A street's key is its identity, which moves when its anchor does: a street whose key the list written before has not,
 one of whose edges a street gone since was known by there, is said renamed from that one's key (`renamedFrom`), so its
-translations follow it (`DreamCity.Loc.ACitysOwnWordsAreWrittenForDreamLocByKeysThatStand`). A .dcg's list is `Intermediate/DLoc/extract/DreamCity/<its path>.json` of the project, its namespace `DCity/<its base name>` --
+translations follow it (`DreamCity.Loc.ACitysOwnWordsAreWrittenForDreamLocByKeysThatStand`). At run time a street's name is
+written in the game's language by those keys (`DreamCity::Address::StreetName`): one the city writes, its own words by
+`street.<its identity>` in its file's namespace; one a table names, the table's format for its class filled with the table's
+stem, the street it branches off and its number, each by its key in the table's namespace -- the asset keeps each street's
+parts for that (`FDreamCityNamedStreet::TextSpace`, `Format`, `StemText`, `Branch`, `BranchNumber`; data version 53) -- and an
+address its table's number format filled with it (`FormatAddress`). Untranslated, they are the city's own words; a city made
+before writes its names as they are (`DreamCity.Addresses.Text.AStreetsNameAndAnAddressAreWrittenInTheGamesLanguage`). The
+plates on its streets are not: what is drawn into a mesh is written in the city's own words, whatever the game's language. A
+.dcg's list is `Intermediate/DLoc/extract/DreamCity/<its path>.json` of the project, its namespace `DCity/<its base name>` --
 of the plugin's own `Library`, the plugin's, and saying `"root": "Plugin.DreamCity"` -- written when a city that imports it is
 baked into a package of its own, and only where it says something else; `-run=DreamCityLocExtract` writes the lists of every
 .dcg of the project's `DCity` and the plugin's `Library` at once. The keys stand: a text has a name, and two ads of a brand with

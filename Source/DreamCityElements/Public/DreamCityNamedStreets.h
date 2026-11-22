@@ -48,6 +48,11 @@ struct DREAMCITYELEMENTS_API FDreamCityNumbering
 	UPROPERTY()
 	FString Sub = TEXT("{n}-{sub}");
 
+	/** The namespace its table's formats are in for a localization, "DCity/<the table's file's base name>" (City.md,
+	 *  Localization); empty for the defaults, and in a city made before. */
+	UPROPERTY()
+	FString TextSpace;
+
 	/** The odd numbers are on its left, looking along it from where it starts; else on its right. */
 	UPROPERTY()
 	bool bOddLeft = true;
@@ -117,6 +122,25 @@ struct DREAMCITYELEMENTS_API FDreamCityNamedStreet
 	/** How its doors are numbered, given with its name: a value too. */
 	UPROPERTY()
 	FDreamCityNumbering Numbering;
+
+	/** Its name's words for a localization (City.md, Localization; DreamCity::Address::StreetName): the namespace they are in --
+	 *  its table's file's where a table names it, else its city's file's, "DCity/<the file's base name>"; and, of a name from a
+	 *  table, the format it was filled from, its stem, and the street it branches off and its number along that one (an index
+	 *  into the streets, INDEX_NONE for none). Empty in a city made before. */
+	UPROPERTY()
+	FString TextSpace;
+
+	UPROPERTY()
+	FString Format;
+
+	UPROPERTY()
+	FString StemText;
+
+	UPROPERTY()
+	int32 Branch = INDEX_NONE;
+
+	UPROPERTY()
+	int32 BranchNumber = 0;
 };
 
 namespace DreamCity::NamedStreets
