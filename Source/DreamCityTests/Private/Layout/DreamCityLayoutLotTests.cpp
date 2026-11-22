@@ -13,10 +13,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityLayoutLotTests
 {
+	using namespace DreamCityTests;
+
 	/** Where a point lies along a polyline: the index of the closest segment plus the fraction along it. */
 	double ParamAlong(const TArray<FVector>& Points, const FVector2D& Point)
 	{
@@ -65,7 +65,9 @@ namespace DreamCityLayoutLotTests
 	}
 }
 
-using namespace DreamCityLayoutLotTests;
+namespace DreamCityLayoutLotTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutOrdinalsTest, "DreamCity.Layout.Lots.OrdinalsRunAlongTheStreetInItsDirection",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -447,6 +449,7 @@ bool FDreamCityLayoutBoundaryLotsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("lots back onto the boundary (%d edges)"), Backing), Backing > 10);
 	TestTrue(FString::Printf(TEXT("and reach it, not half way (%d lots)"), Deep), Deep > 10);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

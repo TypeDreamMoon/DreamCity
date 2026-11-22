@@ -171,8 +171,8 @@ namespace DreamCityPipelineTests
 	}
 }
 
-using namespace DreamCityPipelineTests;
-
+namespace DreamCityPipelineTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineLeavesTest, "DreamCity.Layout.Pipeline.RemoveLeavesTakesShortDeadEndsAFillLaid",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -932,6 +932,7 @@ bool FDreamCityPipelineDeterminismTest::RunTest(const FString& Parameters)
 	DrawLayout(*this, TEXT("Layout_Pipeline"), First);
 	return true;
 }
+}
 
 namespace DreamCityFitTests
 {
@@ -1114,7 +1115,9 @@ namespace DreamCityFitTests
 	}
 }
 
-using namespace DreamCityFitTests;
+namespace DreamCityFitTests
+{
+	using namespace DreamCityPipelineTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPipelineJunctionRoomTest, "DreamCity.Layout.Pipeline.JunctionRoomLeavesOutARoadWhereJunctionsThatCannotMergeOverlap",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -1664,6 +1667,7 @@ bool FDreamCityPipelineNarrowerFirstTest::RunTest(const FString& Parameters)
 	DreamCity::RefineNetwork(EvenAfter, OneStep(Step), StreetClasses());
 	TestEqual(TEXT("of one width, the shorter goes"), LaidGone(EvenAfter, Roads), TArray<FString>{ TEXT("Street") });
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

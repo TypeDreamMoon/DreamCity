@@ -63,8 +63,9 @@ namespace DreamCityLayoutNetworkTests
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityLayoutNetworkTests;
+namespace DreamCityLayoutNetworkTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutBendsTest, "DreamCity.Layout.Network.BendsAreGeometryAndOnlyCrossingsAndEndsAreNodes",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -284,6 +285,7 @@ bool FDreamCityLayoutLoneLoopTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the sub-edge runs from the node round to itself"), SubEdge.Id, SubEdgeId(Ring, Node.Id, Node.Id));
 	TestEqual(TEXT("through every corner"), SubEdge.Points.Num(), 5);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

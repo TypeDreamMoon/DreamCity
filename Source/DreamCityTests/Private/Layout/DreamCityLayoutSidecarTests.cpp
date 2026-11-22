@@ -14,7 +14,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
+namespace DreamCityLayoutSidecarTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutSidecarTest, "DreamCity.Layout.Sidecar.EveryIdentityIsRecordedWithARecipeThatNamesIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -104,6 +106,7 @@ bool FDreamCityLayoutSidecarTest::RunTest(const FString& Parameters)
 		: FDreamCityIdBuilder(EDreamCityIdKind::Lot, FDreamCityId(), true).Id(Lot.Face).Id(Lot.FrontageEdge).Int(Lot.Ordinal);
 	TestEqual(TEXT("the recipe of a lot"), ById.FindChecked(Lot.Id)->GetStringField(TEXT("recipe")), Builder.Recipe());
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

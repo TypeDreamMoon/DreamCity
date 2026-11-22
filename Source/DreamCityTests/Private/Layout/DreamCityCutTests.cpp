@@ -49,8 +49,8 @@ namespace DreamCityCutTests
 )DCT");
 }
 
-using namespace DreamCityCutTests;
-
+namespace DreamCityCutTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCutTest, "DreamCity.Layout.Cuts.ACutLeavesNoDeadEndAndNoLaneLeadsNowhere",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -191,6 +191,7 @@ bool FDreamCityCutJoinTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("no lane leads nowhere"), Nowhere, 0);
 	return true;
+}
 }
 
 #endif

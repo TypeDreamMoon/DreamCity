@@ -11,10 +11,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityLayoutOpenGroundTests
 {
+	using namespace DreamCityTests;
+
 	/** A closed ring in centimetres from metres. */
 	TArray<FVector2D> RingOf(const TConstArrayView<FVector2D> Metres)
 	{
@@ -88,7 +88,9 @@ namespace DreamCityLayoutOpenGroundTests
 	}
 }
 
-using namespace DreamCityLayoutOpenGroundTests;
+namespace DreamCityLayoutOpenGroundTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLayoutPlazaLotsTest, "DreamCity.Layout.OpenGround.LotsFaceAPlazaTheyBackOntoAsTheyFaceAStreet",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -311,6 +313,7 @@ bool FDreamCityLayoutOpenAcrossTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("lots front the street (%d tagged, %d on other streets)"), OnStreet, Untagged), OnStreet >= 6 && Untagged > 20);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

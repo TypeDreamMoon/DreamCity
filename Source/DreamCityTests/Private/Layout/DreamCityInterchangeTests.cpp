@@ -214,8 +214,8 @@ namespace DreamCityInterchangeTests
 	}
 }
 
-using namespace DreamCityInterchangeTests;
-
+namespace DreamCityInterchangeTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInterchangeLinesTest, "DreamCity.Layout.Interchange.RampsStartAndEndOnTheRoadsAtTheirHeights",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -707,6 +707,7 @@ bool FDreamCityInterchangeTightLoopsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("eight ramps, a lane each"), RampLanes, 8);
 	TestEqual(TEXT("every ramp's lane is reached and leads on"), Stranded, 0);
 	return true;
+}
 }
 
 #endif
