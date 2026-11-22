@@ -104,6 +104,25 @@ ADreamCityPieceActor* UDreamCityInteractionSubsystem::Promote(const UDreamCityDa
 	{
 		return nullptr;
 	}
+	const FDreamCityKitReact* React = ReactOf(City, Made.Item);
+	const bool bFromOriginal = Made.bFromOriginal;
+	const FTransform From = Made.From;
+	ADreamCityPieceActor* Actor = TakeBody(Key, MoveTemp(Made), *Mesh, React ? React->Mass : 0.0);
+	// What drew it hidden: its original, its instance taken from the interaction's.
+	if (Actor && bFromOriginal)
+	{
+		Original->UpdateInstanceTransform(Instance, FTransform(From.GetRotation(), From.GetLocation(), FVector::ZeroVector), true, true, true);
+	}
+	return Actor;
+}
+
+ADreamCityPieceActor* UDreamCityInteractionSubsystem::TakeBody(const FPieceKey& Key, FPromoted&& Made, UStaticMesh& Mesh, const double Mass)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
 	// A body from the pool, or one more while there are fewer than may be.
 	ADreamCityPieceActor* Actor = nullptr;
 	for (ADreamCityPieceActor* Each : Pool)
@@ -121,7 +140,9 @@ ADreamCityPieceActor* UDreamCityInteractionSubsystem::Promote(const UDreamCityDa
 			if (World->GetTimeSeconds() - SaidPoolFull >= 1.0)
 			{
 				SaidPoolFull = World->GetTimeSeconds();
-				UE_LOG(LogDreamCityInteraction, Display, TEXT("DCI1010: %d pieces have bodies of their own already: %s of %s is not given one now"), MaxPromoted, *Piece.ToString(), *City.City);
+				const UDreamCityData* Of = Made.City.Get();
+				UE_LOG(LogDreamCityInteraction, Display, TEXT("DCI1010: %d pieces have bodies of their own already: %s of %s is not given one now"), MaxPromoted, *Key.Value.ToString(),
+					Of ? *Of->City : TEXT("a city gone"));
 			}
 			return nullptr;
 		}
@@ -141,13 +162,7 @@ ADreamCityPieceActor* UDreamCityInteractionSubsystem::Promote(const UDreamCityDa
 	{
 		Materials.Add(Material.LoadSynchronous());
 	}
-	const FDreamCityKitReact* React = ReactOf(City, Made.Item);
-	Actor->TakeUp(Mesh, Materials, Made.CustomData, Made.From, React ? React->Mass : 0.0);
-	// What drew it hidden: its original, its instance taken from the interaction's.
-	if (Made.bFromOriginal)
-	{
-		Original->UpdateInstanceTransform(Instance, FTransform(Made.From.GetRotation(), Made.From.GetLocation(), FVector::ZeroVector), true, true, true);
-	}
+	Actor->TakeUp(&Mesh, Materials, Made.CustomData, Made.From, Mass);
 	Made.Actor = Actor;
 	Made.WantedAt = World->GetTimeSeconds();
 	Promoted.Add(Key, MoveTemp(Made));

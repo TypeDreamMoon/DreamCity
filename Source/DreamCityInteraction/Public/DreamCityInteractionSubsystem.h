@@ -681,6 +681,10 @@ private:
 		bool bKeep = false;
 	};
 	TMap<FPieceKey, FPromoted> Promoted;
+
+	/** A body from the pool, or one more while there are fewer than may be, taken up as Made says -- its mesh, where it is --
+	 *  and kept under Key; null where the pool is full (DCI1010) or no body can be made. */
+	class ADreamCityPieceActor* TakeBody(const FPieceKey& Key, FPromoted&& Made, UStaticMesh& Mesh, double Mass);
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class ADreamCityPieceActor>> Pool;
 	double ReadyClock = 0.0;
