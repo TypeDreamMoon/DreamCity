@@ -31,8 +31,39 @@ once the city is baked into it (`DreamCityEditor::Navigation::Furnish`):
 A mesh and bounds already in the map are set so, not placed again. None of it is set by the project's configuration, which
 Dream City leaves alone: a map holds its own.
 
-`dcc.ps1 compile -NavMesh` then builds the navigation by the engine's world partition builder
-(`WorldPartitionBuilderCommandlet -Builder=WorldPartitionNavigationDataBuilder`), into chunk actors saved with the map.
+`dcc.ps1 compile -NavMesh` then builds the navigation (Building it, below), into chunk actors saved with the map.
+
+## Building it
+
+Dream City builds a city's navigation a chunk a cell, and only where the city changed (`UDreamCityNavigationBuilder`, a
+world partition builder of its own):
+
+    UnrealEditor-Cmd <project> <map> -run=WorldPartitionBuilderCommandlet -Builder=DreamCityNavigationBuilder [-All]
+
+`dcc.ps1 compile -NavMesh` runs it once the city is baked (`-AllNavigation` passes `-All`), and so does **Build Navigation**
+on the city's actor in the editor: it sets the map up as `-NavMesh` does, saves it, builds in a process of its own and
+loads the map again.
+
+- **A chunk a cell**: each chunk of the map's grid (`NavigationDataChunkGridSize`, the bake's cell size) that a city's cell
+  stands in has a chunk actor (`ANavigationDataChunkActor`), holding the mesh's tiles in the chunk shrunk 1 cm, so that a
+  tile on its edge is one chunk's only. A chunk with no tile in it has none.
+- **What each is built from**: a bake keeps on each cell it writes a fingerprint of what of it the navigation is built from
+  (`ADreamCityCellActor::NavigationFrom`): its surfaces, the pieces that collide and are no part of what moves, each where it
+  stands, and its marks. It is told in the cell's actor descriptor, so the builder reads every cell's without loading the
+  city. A chunk's own fingerprint (`DreamCityEditor::Navigation::ChunkFingerprints`) is of the mesh's generation settings and
+  bounds, and the cells in it and in the eight chunks round it -- whose geometry its tiles reach into -- and is kept in its
+  actor's tags.
+- **Only what changed**: a chunk is built again where its fingerprint changed, or it has no actor yet; a chunk actor where
+  no city's cell stands any more goes. So a road changed builds the chunks of the cells it changed and those round them, and
+  nothing else; another agent or tile size builds every chunk. They are built a square kilometre at a time
+  (`NavigationDataBuilderLoadingCellSize`), only the chunks to build and what stands within the engine's overlap round them
+  loaded.
+- **What it does not see**: what is not a city's cell -- a landscape, an actor placed by hand -- changes no fingerprint, and
+  the builder builds chunks only where a city's cells are. After such a change, `-All` builds every chunk again; for a map
+  that is more than its city, the engine's own builder (`-Builder=WorldPartitionNavigationDataBuilder`) builds the whole of it.
+
+A compile without `-NavMesh` into a map whose navigation is built says how many of its chunks the bake left behind
+(`DCF1005`). A cell baked before it kept its fingerprint is written once more by its next bake, to keep it.
 
 ## What each part is
 

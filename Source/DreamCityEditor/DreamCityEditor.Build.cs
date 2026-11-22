@@ -55,6 +55,7 @@ public class DreamCityEditor : ModuleRules
 			"DreamCityCrowd",
 			"Landscape",
 			"NavigationSystem",
+			"SourceControl",
 			"AssetTools",
 			"Projects",
 			"DreamCityTrafficChaos",

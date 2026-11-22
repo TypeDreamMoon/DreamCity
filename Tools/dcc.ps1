@@ -10,7 +10,7 @@
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
       compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
               -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards, -NavMesh sets
-              up and builds its navigation, a chunk a cell, -FarCells the
+              up and builds its navigation, a chunk a cell where its cells changed (-AllNavigation: all), -FarCells the
               asset's far cells for a city grown at run time (-FarCellSize, cm); -Offline builds and
               bakes it for an offline render: tiled roofs laid tile by tile, those at an edge cut out of their meshes
       status  say whether a city's asset (-City, -Asset) is still what its sources compile to: exit 0 when it is, 2
@@ -93,9 +93,10 @@ param(
     # compile: build the map's HLODs once the city is baked into it.
     [switch] $HLOD,
 
-    # compile: set the map's navigation up for the city (a partitioned navigation mesh, a chunk a cell) and build it
-    # (Docs/Navigation.md).
+    # compile: set the map's navigation up for the city (a partitioned navigation mesh, a chunk a cell) and build it,
+    # only the chunks whose cells changed since the last build (Docs/Navigation.md); -AllNavigation builds every chunk.
     [switch] $NavMesh,
+    [switch] $AllNavigation,
 
     # compile: make the asset's far cells once it is baked, for a city grown at run time (Docs/Runtime.md, Far cells);
     # at FarCellSize (cm) when it is given, else the size they were made at last, else 128 m.
@@ -279,12 +280,14 @@ switch ($Command) {
         # The map the commandlet wrote to, as it works it out.
         $MapPath = if ($Map) { $Map } elseif ($Asset) { "${Asset}_Map" } else { '/Game/DreamCity/{0}_Map' -f [System.IO.Path]::GetFileNameWithoutExtension(($City -split '[\\/]')[-1]) }
         if ($NavMesh) {
-            # Its navigation, by the engine's builder, a chunk a cell as the commandlet set it (Docs/Navigation.md).
-            $Arguments = @($UProject, $MapPath, '-run=WorldPartitionBuilderCommandlet', '-Builder=WorldPartitionNavigationDataBuilder',
+            # Its navigation, by DreamCity's builder: a chunk a cell, only those whose cells changed, or all with
+            # -AllNavigation (Docs/Navigation.md, Building it).
+            $Arguments = @($UProject, $MapPath, '-run=WorldPartitionBuilderCommandlet', '-Builder=DreamCityNavigationBuilder',
                 '-log=DreamCityNavigation.log', '-unattended', '-nopause', '-nosplash', '-nullrhi', '-NoLiveCoding')
+            if ($AllNavigation) { $Arguments += '-All' }
             $Output = & $EditorCommand @Arguments 2>&1
             $Code = $LASTEXITCODE
-            Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogWorldPartitionNavigationDataBuilder: ', 'LogWorldPartitionBuilder: Error', 'Fatal', 'Assertion failed')
+            Write-Filtered @($Output | ForEach-Object { "$_" }) @('LogDreamCity: ', 'LogWorldPartitionBuilder: Error', 'Fatal', 'Assertion failed')
             Write-Output ("navigation exit {0}; log: {1}" -f $Code, (Join-Path $ProjectDirectory 'Saved\Logs\DreamCityNavigation.log'))
             if ($Code -ne 0 -or -not $HLOD) { exit $Code }
         }
