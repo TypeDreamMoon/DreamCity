@@ -29,8 +29,8 @@ namespace DreamCityStreetMaterialTests
 	}
 }
 
-using namespace DreamCityStreetMaterialTests;
-
+namespace DreamCityStreetMaterialTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStreetMaterialsTest, "DreamCity.City.Surfaces.TheCityDrawsItsStreetsWithItsOwnMaterials",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -156,6 +156,7 @@ bool FDreamCityStreetMaterialProblemsTest::RunTest(const FString& Parameters)
 			&& Said->Message.EndsWith(TEXT(" or ") + StaticEnum<EDreamCitySurfaceKind>()->GetNameStringByIndex(StaticEnum<EDreamCitySurfaceKind>()->NumEnums() - 2)) && !Said->Message.Contains(TEXT("Building")) && !Said->Message.Contains(TEXT("StreetPiece")));
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

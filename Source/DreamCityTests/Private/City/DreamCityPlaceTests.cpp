@@ -40,8 +40,8 @@ namespace DreamCityPlaceTests
 	const FBox2D WithinRing(FVector2D(-18800, -9800), FVector2D(-12200, -4200));
 }
 
-using namespace DreamCityPlaceTests;
-
+namespace DreamCityPlaceTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlaceSidesTest, "DreamCity.City.Places.ABlockKnowsItsSideOfALineAndWhetherItIsWithin",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -140,6 +140,7 @@ bool FDreamCityPlaceProblemsTest::RunTest(const FString& Parameters)
 		return Diagnostic.Code == DuplicateName && Diagnostic.Line == 7;
 	}));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

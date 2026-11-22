@@ -43,8 +43,8 @@ namespace DreamCityGroundHeightTests
 )DCT");
 }
 
-using namespace DreamCityGroundHeightTests;
-
+namespace DreamCityGroundHeightTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityGroundHeightTest, "DreamCity.City.Ground.ACityStandsOnTheHeightItsDctGives",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -547,6 +547,7 @@ bool FDreamCityGroundStripsTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("none of the %s far off them (the worst %.1f cm)"), What, Worst.FindRef(What)), Worst.FindRef(What) <= 10.0);
 	}
 	return true;
+}
 }
 
 #endif

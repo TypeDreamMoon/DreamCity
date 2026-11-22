@@ -77,8 +77,8 @@ namespace DreamCitySurfaceAttributesTests
 	}
 }
 
-using namespace DreamCitySurfaceAttributesTests;
-
+namespace DreamCitySurfaceAttributesTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySurfaceAttributesGatherTest, "DreamCity.City.Surfaces.ASurfaceDrawnFromAMeshKeepsWhatTheMeshAuthored",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -243,6 +243,7 @@ bool FDreamCitySurfaceAttributesCellsTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

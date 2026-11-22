@@ -48,8 +48,8 @@ namespace DreamCityDctPatchTests
 	}
 }
 
-using namespace DreamCityDctPatchTests;
-
+namespace DreamCityDctPatchTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDctPatchPointTest, "DreamCity.City.DctPatch.APointOfARoadDrawnInTheTextIsMovedWhereItIsWritten",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -178,6 +178,7 @@ bool FDreamCityDctPatchEditsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("nothing to take out of what has none"), DreamCity::Dct::RemoveEdit(Source, First.Node).Succeeded());
 	TestFalse(TEXT("a road bent nowhere is no edit"), DreamCity::Dct::SetEdit(Source, FDreamCityRoadEdit()).Succeeded());
 	return true;
+}
 }
 
 #endif

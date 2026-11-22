@@ -141,8 +141,8 @@ profile Verge(Kit = "@dreamcity/kits/Leafy")
 	}
 }
 
-using namespace DreamCitySeasonTests;
-
+namespace DreamCitySeasonTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySeasonWrittenTest, "DreamCity.Season.ACitysSeasonIsWrittenReadAndDrawnFor",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -268,6 +268,7 @@ bool FDreamCitySeasonChangesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("each kept with no seasons left to say"), SummerTree->Seasons.IsEmpty() && AutumnTree->Seasons.IsEmpty() && WinterTree->Seasons.IsEmpty());
 	}
 	return true;
+}
 }
 
 #endif

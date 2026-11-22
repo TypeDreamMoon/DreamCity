@@ -95,8 +95,8 @@ grammar DoorBox(Kit = "@dreamcity/kits/Box")
 	}
 }
 
-using namespace DreamCityPlacesTests;
-
+namespace DreamCityPlacesTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPlacesUseTest, "DreamCity.City.Uses.EachLotDrawsWhatItIsForAndAReservationOrALandmarkSaysItsOwn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -331,6 +331,7 @@ bool FDreamCityPlacesBakeTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("the asset keeps what every lot is for"), Uses, Data->Lots.Num());
 	return true;
+}
 }
 
 #endif

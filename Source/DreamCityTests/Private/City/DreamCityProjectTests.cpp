@@ -111,8 +111,8 @@ namespace DreamCityProjectTests
 )DCT");
 }
 
-using namespace DreamCityProjectTests;
-
+namespace DreamCityProjectTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityProjectCompileTest, "DreamCity.City.Project.ACityIsCompiledWithItsGrammarsAndKits",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -697,6 +697,7 @@ bool FDreamCityProjectBulkTest::RunTest(const FString& Parameters)
 	FDreamCityInstanceGroup Unread;
 	TestFalse(TEXT("an older archive is left to the tagged properties"), Unread.Serialize(Before));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

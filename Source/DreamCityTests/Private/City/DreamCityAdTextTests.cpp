@@ -83,8 +83,8 @@ namespace DreamCityAdTextTests
 	}
 }
 
-using namespace DreamCityAdTextTests;
-
+namespace DreamCityAdTextTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityAdTextTableTest, "DreamCity.Adverts.ATextTableIsReadAndItsMistakesSaid",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -419,6 +419,7 @@ bool FDreamCityLocListTest::RunTest(const FString& Parameters)
 	IFileManager::Get().Delete(*Path);
 	TestFalse(TEXT("none for a file under neither"), DreamCity::Loc::WriteList(TEXT("Z:/Elsewhere/Ads.dcg"), Tables));
 	return true;
+}
 }
 
 #endif

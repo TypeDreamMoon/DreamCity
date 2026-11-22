@@ -158,8 +158,8 @@ namespace DreamCityZoningWordsTests
 	}
 }
 
-using namespace DreamCityZoningWordsTests;
-
+namespace DreamCityZoningWordsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFollowGridTest, "DreamCity.City.Zoning.AGridTurnsToFollowARoad",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -313,6 +313,7 @@ bool FDreamCityHighestGroundTest::RunTest(const FString& Parameters)
 	const bool bUnchosen = City.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == TEXT("DCT2020"); });
 	TestFalse(TEXT("no district left unchosen"), bUnchosen);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

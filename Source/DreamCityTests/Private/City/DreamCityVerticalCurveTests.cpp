@@ -33,8 +33,8 @@ namespace DreamCityVerticalCurveTests
 )DCT");
 }
 
-using namespace DreamCityVerticalCurveTests;
-
+namespace DreamCityVerticalCurveTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityVerticalCurveTest, "DreamCity.City.Raised.ARaisedRoadsGradeChangesAreVerticalCurves",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -94,6 +94,7 @@ bool FDreamCityVerticalCurveTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("it climbs at its drawn grade between its curves (%.3f)"), Steepest), FMath::IsNearlyEqual(Steepest, 0.1, 0.005));
 	TestTrue(FString::Printf(TEXT("its grade turns gently (by %.3f at most, at x = %.0f m)"), Turn, TurnAt / 100.0), Turn < 0.02);
 	return true;
+}
 }
 
 #endif

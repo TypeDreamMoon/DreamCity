@@ -129,8 +129,8 @@ city Zoned(Seed = 5)
 	}
 }
 
-using namespace DreamCityLevelZoneTests;
-
+namespace DreamCityLevelZoneTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityZoneActorOutlineTest, "DreamCity.City.Zones.AZoneActorIsTheFlatAreaItsClosedSplineEncloses",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -433,6 +433,7 @@ bool FDreamCityZoneMapCompileTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("with one, the lots of its quarter are (%d of %d)"), InOld(With), Inside), InOld(With) > 0 && InOld(With) == Inside);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR

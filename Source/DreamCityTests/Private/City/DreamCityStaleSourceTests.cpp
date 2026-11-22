@@ -10,7 +10,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
+namespace DreamCityStaleSourceTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStaleSourcesTest, "DreamCity.City.Project.SourcesChangedSinceTheBakeAreFound",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -81,6 +83,7 @@ bool FDreamCityPackageOfTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and resolved back to the same file"), Packages.Resolve(Packages.PackageOf(TEXT("Lib/kits/Box.dck")), TEXT(".dck"), File)
 		&& FPaths::IsSamePath(File, TEXT("Lib/kits/Box.dck")));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

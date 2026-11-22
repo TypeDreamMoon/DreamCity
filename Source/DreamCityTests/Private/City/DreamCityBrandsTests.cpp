@@ -101,8 +101,8 @@ namespace DreamCityBrandsTests
 	}
 }
 
-using namespace DreamCityBrandsTests;
-
+namespace DreamCityBrandsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBrandsTableTest, "DreamCity.Signs.Brands.ATableIsReadAndItsMistakesSaid",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -492,6 +492,7 @@ bool FDreamCityBrandsShapedTest::RunTest(const FString& Parameters)
 	Forgotten.Shaped.Reset();
 	TestFalse(TEXT("grown by no lines, not"), DreamCityTests::SameSurfaces(Grown(Forgotten), Building));
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

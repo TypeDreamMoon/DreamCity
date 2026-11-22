@@ -78,8 +78,8 @@ namespace DreamCityDeadEndTests
 	}
 }
 
-using namespace DreamCityDeadEndTests;
-
+namespace DreamCityDeadEndTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySwallowedDeadEndTest, "DreamCity.City.ADeadEndItsJunctionWouldPaveOverIsNotLaid",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -150,6 +150,7 @@ bool FDreamCitySwallowedDeadEndTest::RunTest(const FString& Parameters)
 	}));
 	DreamCityTests::DrawLayout(*this, TEXT("City_SwallowedDeadEnd"), Cut);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

@@ -123,8 +123,8 @@ namespace DreamCityBakeCacheTests
 	}
 }
 
-using namespace DreamCityBakeCacheTests;
-
+namespace DreamCityBakeCacheTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBakeCacheLibraryTest, "DreamCity.City.BakeCache.ACityBakedAgainTakesWhatItCanAndComesOutTheSame",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -190,7 +190,7 @@ bool FDreamCityBakeCacheHandsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const auto NoMeshes = [](const FString&) { return false; };
-	const auto OtherMesh = [](const FString& Mesh) { return Mesh == TEXT("/Game/Kit/SM_Other"); };
+	const auto IsOtherMesh = [](const FString& Mesh) { return Mesh == TEXT("/Game/Kit/SM_Other"); };
 
 	FBakes Bakes(*this);
 	const FDreamCityBuiltCity Plain = DreamCity::Project::BuildCity(City, nullptr, nullptr, nullptr, false, &Bakes.Cache);
@@ -218,18 +218,18 @@ bool FDreamCityBakeCacheHandsTest::RunTest(const FString& Parameters)
 	Overrides->FindOrAddInstance(Pieces[1].Instance).Offset = FTransform(FVector(0, 0, 100));
 	Overrides->FindOrAddInstance(Pieces[2].Instance).Mesh = TEXT("/Game/Kit/SM_Other");
 	const FDreamCityBuiltCity Handed = DreamCity::Project::BuildCity(City, nullptr, nullptr, Overrides, false, &Bakes.Cache);
-	Bakes.Bake(TEXT("hands added"), City, Handed, OtherMesh, Overrides);
+	Bakes.Bake(TEXT("hands added"), City, Handed, IsOtherMesh, Overrides);
 	TestTrue(TEXT("hands added: the lot let go of is apart"), Bakes.Cached->IsDetached(Free.Id));
 	TestEqual(TEXT("hands added: only the lots they touch are made again"), Bakes.Made(), 2);
 	TestEqual(TEXT("hands added: the rest are taken"), Bakes.Kept(), Count - 2);
 
 	// The same hands again: nothing to make.
-	Bakes.Bake(TEXT("hands unchanged"), City, Handed, OtherMesh, Overrides);
+	Bakes.Bake(TEXT("hands unchanged"), City, Handed, IsOtherMesh, Overrides);
 	TestEqual(TEXT("hands unchanged: every lot is taken"), Bakes.Kept(), Count);
 
 	// A piece's hands change in the bake alone, the lot's building as it was.
 	Overrides->FindOrAddInstance(Pieces[1].Instance).Offset = FTransform(FVector(0, 50, 0));
-	Bakes.Bake(TEXT("a piece moved elsewhere"), City, Handed, OtherMesh, Overrides);
+	Bakes.Bake(TEXT("a piece moved elsewhere"), City, Handed, IsOtherMesh, Overrides);
 	TestEqual(TEXT("a piece moved elsewhere: its lot alone is made again"), Bakes.Made(), 1);
 
 	// The hands taken away.
@@ -429,6 +429,7 @@ bool FDreamCityBakeCacheFieldsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the fields of the curve a piece is bent along"), CountFields(FDreamCityDeformCurve::StaticStruct()), 3);
 	TestEqual(TEXT("the fields of a polygon the grammar made"), CountFields(FDreamCityGrammarPolygon::StaticStruct()), 12);
 	return true;
+}
 }
 
 #endif

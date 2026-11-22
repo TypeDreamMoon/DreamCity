@@ -57,8 +57,8 @@ namespace DreamCityTerraceTests
 	}
 }
 
-using namespace DreamCityTerraceTests;
-
+namespace DreamCityTerraceTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTerraceGapsTest, "DreamCity.City.Ground.TerracesLeaveNothingOpenBetweenThem",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -147,6 +147,7 @@ bool FDreamCityTerraceCopingSidesTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("a coping on the terrace's side (%d) and on the land's (%d)"), Inside, Outside), Inside > 0 && Outside > 0);
 	TestEqual(TEXT("none where the wall changes sides"), Near, 0);
 	return true;
+}
 }
 
 #endif

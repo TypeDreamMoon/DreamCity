@@ -66,8 +66,8 @@ namespace DreamCityEnvironmentTests
 )DCT");
 }
 
-using namespace DreamCityEnvironmentTests;
-
+namespace DreamCityEnvironmentTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityEnvironmentCutTest, "DreamCity.City.Environment.OverATunnelTheGroundIsWhatRunsOverItAndACuttingIsOpened",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -226,4 +226,6 @@ bool FDreamCityEnvironmentPCGTest::RunTest(const FString& Parameters)
 	}
 	return true;
 }
+}
+
 #endif

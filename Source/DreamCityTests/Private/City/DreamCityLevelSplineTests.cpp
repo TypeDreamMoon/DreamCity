@@ -85,8 +85,8 @@ namespace DreamCityLevelSplineTests
 )DCT");
 }
 
-using namespace DreamCityLevelSplineTests;
-
+namespace DreamCityLevelSplineTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLevelSplineReadTest, "DreamCity.City.LevelSplines.TheIslandDrawnInTheLevelIsTheIsland",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -195,6 +195,7 @@ bool FDreamCityLevelSplineIdentityTest::RunTest(const FString& Parameters)
 	Loaded->ClearFlags(RF_WasLoaded);
 	Other->ClearFlags(RF_WasLoaded);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
