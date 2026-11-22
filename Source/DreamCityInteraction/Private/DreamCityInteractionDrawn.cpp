@@ -49,14 +49,35 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 void UDreamCityInteractionSubsystem::CellGone(const UObject& Owner, const FIntPoint& Cell)
 {
 	check(IsInGameThread());
+	ForgetCell(FDrawnKey(&Owner, Cell));
+}
+
+void UDreamCityInteractionSubsystem::ForgetCell(const FDrawnKey& Key)
+{
 	FDrawnCell Gone;
-	if (!DrawnCells.RemoveAndCopyValue(FDrawnKey(&Owner, Cell), Gone))
+	if (!DrawnCells.RemoveAndCopyValue(Key, Gone))
 	{
 		return;
 	}
 	for (const FDrawnGroup& Group : Gone.Groups)
 	{
 		DrawnGroups.Remove(Group.Component.Get());
+	}
+}
+
+void UDreamCityInteractionSubsystem::ForgetGoneDrawers()
+{
+	TArray<FDrawnKey, TInlineAllocator<8>> Gone;
+	for (const TPair<FDrawnKey, FDrawnCell>& Each : DrawnCells)
+	{
+		if (!Each.Value.Owner.IsValid())
+		{
+			Gone.Add(Each.Key);
+		}
+	}
+	for (const FDrawnKey& Key : Gone)
+	{
+		ForgetCell(Key);
 	}
 }
 

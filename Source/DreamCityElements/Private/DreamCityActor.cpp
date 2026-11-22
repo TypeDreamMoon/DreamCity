@@ -505,6 +505,16 @@ void ADreamCityActor::ScheduleSettling()
 	}));
 }
 
+void ADreamCityActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Its cells told gone as its play ends -- destroyed, or its world torn down -- not only as it is cleared or drawn again.
+	for (const TPair<FIntPoint, FDreamCityPreviewCell>& Cell : PreviewCells)
+	{
+		TellGone(Cell.Key);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
 void ADreamCityActor::BeginDestroy()
 {
 	if (Settling.IsValid())

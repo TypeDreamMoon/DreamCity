@@ -591,6 +591,12 @@ private:
 	/** Which drawn cell and group an instanced mesh is, of those drawn now. */
 	TMap<const UInstancedStaticMeshComponent*, TPair<FDrawnKey, int32>> DrawnGroups;
 
+	/** A cell drawn no more: its drawer told it gone, or is gone itself. */
+	void ForgetCell(const FDrawnKey& Key);
+
+	/** The cells of drawers gone without telling them gone -- destroyed with nothing said -- forgotten. */
+	void ForgetGoneDrawers();
+
 	/** Where in a drawn cell a piece is: its group and instance; false where it is not in it. */
 	bool FindIn(FDrawnCell& Cell, const FDreamCityId& Piece, int32& OutGroup, int32& OutInstance);
 
