@@ -1375,9 +1375,11 @@ first, 0 for none -- and `lot.sign_band`, how high over its ground its side of t
 (`DreamCity.Signs.Brands.TheSignsOfAStreetSideShareOneBand`); what it is for is still its `Use`. Its windows lower than
 4.5 m are a shop's fronts (Kits.md, Lit windows), and a door of it opens into a shop unless its point says it opens into a
 home: what a door's point says first, then whether its lot has shops, then what its lot is for (Ways out, above). Its signs
-say its brand's word, in its brand's face and colour (Grammar.md, Signs). The library's towers mark a sign on the fascia
-of each front onto a street, over its middle, its machiya a signboard over each way in and its medieval houses one over each shop, each along the
-band, none higher than 9 m; the island's business district has shops of the library's town brands (`Brands.dcg`).
+say its brand's word, in its brand's face and colour (Grammar.md, Signs). The library's machiya mark a signboard over each
+way in and its medieval houses one over each shop, along the band; its towers a sign over the middle of each front onto a
+street on the fascia its shop fronts' kit pieces have, whatever the band -- its middle 4.35 m over their foot and a
+centimetre out of the fascia, which a band would stand it over or under and the fascia would hide -- none higher than 9 m;
+the island's business district has shops of the library's town brands (`Brands.dcg`), all in towers.
 
 A sign of no brand is written in the face its district gives, `SignFont`, else the city's, else Droid Sans Fallback: one of
 the engine's faces by name, as a brand's `Font`, or a font file of the project's or the plugin's, `SignFont =

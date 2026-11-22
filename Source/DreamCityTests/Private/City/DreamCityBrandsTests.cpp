@@ -291,7 +291,8 @@ bool FDreamCityBrandsBandTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("one band to a side"), Algo::AnyOf(BySide, [](const TPair<uint64, TSet<double>>& Side) { return Side.Value.Num() != 1; }));
 	TestTrue(TEXT("sides of their own"), All.Num() > 1);
 
-	// The island's: every shop of a side on one band, and the library's signs on it, none higher than 9 m.
+	// The island's: every shop of a side on one band; its shops are all in the library's towers, whose signs stand on their
+	// shop fronts' fascia whatever the band -- their middle 4.35 m over their ground -- none higher than 9 m.
 	const FAssetMeshes Meshes;
 	FDreamCityProjectSources Sources;
 	Sources.Meshes = &Meshes;
@@ -308,7 +309,7 @@ bool FDreamCityBrandsBandTest::RunTest(const FString& Parameters)
 	int32 Branded = 0;
 	int32 Signs = 0;
 	int32 TooHigh = 0;
-	int32 OffBand = 0;
+	int32 OffFascia = 0;
 	for (int32 Index = 0; Index < Built.Layout.Lots.Num(); ++Index)
 	{
 		const FDreamCityLot& Lot = Built.Layout.Lots[Index];
@@ -325,16 +326,16 @@ bool FDreamCityBrandsBandTest::RunTest(const FString& Parameters)
 			if (Point.Tags.Contains(DreamCity::Grammar::SignTag))
 			{
 				++Signs;
-				const double Bottom = Point.Transform.GetLocation().Z - Point.Size.Y * 0.5 - Lot.BaseZ;
-				TooHigh += Bottom + Point.Size.Y > 900.0 + 0.5 ? 1 : 0;
-				OffBand += FMath::Abs(Bottom - Band) > 1.0 ? 1 : 0;
+				const double Middle = Point.Transform.GetLocation().Z - Lot.BaseZ;
+				TooHigh += Middle + Point.Size.Y * 0.5 > 900.0 + 0.5 ? 1 : 0;
+				OffFascia += Lot.Grammar != TEXT("NY_Tower") || FMath::Abs(Middle - 435.0) > 1.0 ? 1 : 0;
 			}
 		}
 	}
 	TestTrue(FString::Printf(TEXT("the business district's shops (%d), of brands (%d)"), Shops, Branded), Shops > 20 && Branded * 2 > Shops);
 	TestFalse(TEXT("one band to each side of the island's streets"), Algo::AnyOf(IslandSides, [](const TPair<FString, TSet<double>>& Side) { return Side.Value.Num() != 1; }));
 	TestTrue(FString::Printf(TEXT("their signs (%d)"), Signs), Signs >= Shops);
-	TestEqual(TEXT("on their side's band"), OffBand, 0);
+	TestEqual(TEXT("towers' signs, on their fascia"), OffFascia, 0);
 	TestEqual(TEXT("none higher than 9 m"), TooHigh, 0);
 	return true;
 }

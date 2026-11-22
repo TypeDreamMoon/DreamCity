@@ -31,8 +31,10 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     // the level above the ground floor, or for the wide window of the level that alternates it, leaves it out.
     L00(Size = 480cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L00_FC][L00_LC]"
     // On a front -- onto a street, or open ground -- the shop fronts have the tower's way in, the doors to its lobby, in
-    // their middle (City.md, Ways out); and where the lot has shops, their sign on the fascia over it, along its side of the
-    // street's band, as long as the front leaves room for (City.md, Shops and brands).
+    // their middle (City.md, Ways out); and where the lot has shops, their sign on the fascia over it, as long as the front
+    // leaves room for (City.md, Shops and brands): on the shop fronts' own fascia, which stands 4.1 to 4.6 m up their face
+    // and 22 cm out of it, its middle at 4.35 m and its face a centimetre out of the fascia's -- not along its side of the
+    // street's band, which would stand it over the fascia's mouldings or under it, and sink it in the fascia.
     // A front of no shops, three modules wide or more, where the city lets its buildings advertise (lot.advertising, City.md,
     // Adverts): its first module a wall of two posters, the doors still in the middle.
     L00 when edge.Front && lot.shops == 0 && lot.advertising >= 2 && scope.size.x >= 10.2m -> L00_Posted L00_Lobby L00_Plate
@@ -43,7 +45,7 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     L00_Lobby -> point("door")
     // The lobby door's number on a plate beside it, as its street numbers its doors (City.md, Addresses).
     L00_Plate -> point("number", Size = (50cm, 25cm), Offset = (120cm, 240cm, 35cm))
-    L00_Sign when lot.shops > 0 -> point("sign", Size = (min(scope.size.x - 2m, 9m), 60cm), Offset = (0, lot.sign_band + 30cm, 15cm))
+    L00_Sign when lot.shops > 0 -> point("sign", Size = (min(scope.size.x - 2m, 9m), 60cm), Offset = (0, 435cm, 23cm))
     L00_Sign -> nil
     L01(Size = 420cm) when scope.size.x < 4.2m -> split(X, Fit = Pitch) "[L01_FC][L01_LC]"
     L01 when scope.size.x < 5.7m -> split(X) "[L01_FC][L01_W1]+[L01_LC]"
