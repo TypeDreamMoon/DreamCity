@@ -223,7 +223,8 @@ Come to a way in with a door to it (`Interaction.md`, Doors), someone goes in th
 real, from outside, and once it is open walk through it, off the walkway, to out of sight past it (`DoorWay`) and are gone in,
 the door shutting behind them of itself; far off they go in as its lock lets them. Kept out by its lock -- a shop shut at
 night -- a trip of the crowd's own goes somewhere else, and one of a behaviour's stays there, as its behaviour has them. A
-home's door the crowd's own trips go in at as ever: who lives where is for the city's days to say.
+home's door the crowd's own trips go in at as ever -- who lives where is for the city's days to say -- unless `bAskHomeDoors`:
+then it lets in those who live there, and keeps out the rest as any other door does.
 
 The points of what is put in a level by hand (`UDreamCitySpotComponent`) within 10 m of the walkways (`SpotReach`) are
 places of the crowd's too, numbered after the city's (`FindPlace`), tagged their kind and their points' tags: its trips,

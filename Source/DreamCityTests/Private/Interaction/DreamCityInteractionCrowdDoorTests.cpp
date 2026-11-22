@@ -244,6 +244,57 @@ bool FDreamCityInteractCrowdDoorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and stays out, to go somewhere else"), ByNight.IsSet() && ByNight.GetValue() == 1);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCrowdHomeDoorTest, "DreamCity.Interact.Crowd.AskingHomesDoorsPeopleOpenThemOrAreKeptOutAsAtAnyOther",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractCrowdHomeDoorTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	// How many times someone of the crowd near the players opens a home's door, or is kept out of it, in so many frames.
+	const auto Run = [this, &Data](const bool bAsk, const int32 Frames) -> TOptional<int32>
+	{
+		DreamCityTests::FPhysicsWorld World;
+		UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
+		if (!Agents)
+		{
+			return {};
+		}
+		Agents->HoldHourOfDay(12.0f);
+		int32 Homes = 0;
+		const FDelegateHandle Hearing = Agents->OnAgentEvent.AddLambda([&Homes](const FDreamCityAgentEvent& Event)
+		{
+			const FDreamCityDoorEvent* Door = Event.Payload.GetPtr<FDreamCityDoorEvent>();
+			Homes += Door && (Event.Tag == DreamCity::Tags::DoorOpened || Event.Tag == DreamCity::Tags::DoorRefused) && Door->Kind == EDreamCityDoorKind::Home
+				&& Door->User.Kind == EDreamCitySpotUserKind::Person ? 1 : 0;
+		});
+		ON_SCOPE_EXIT
+		{
+			Agents->OnAgentEvent.Remove(Hearing);
+		};
+		AActor* Holder = World.Get().SpawnActor<AActor>();
+		UDreamCityCrowdComponent* Crowd = MakeCrowd(*Holder, *Data, TEXT("home"), /*bActors*/ true);
+		Crowd->bAskHomeDoors = bAsk;
+		Crowd->RegisterComponent();
+		for (int32 Frame = 0; Frame < Frames && (!bAsk || Homes == 0); ++Frame)
+		{
+			World.Tick(0.1f);
+			Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+		}
+		return Homes;
+	};
+	// As ever: in at a home's door, nothing opened.
+	const TOptional<int32> AsEver = Run(false, 1500);
+	TestTrue(TEXT("as ever, gone in at a home's door with nothing opened"), AsEver.IsSet() && AsEver.GetValue() == 0);
+	// Asking: opened for those who live there, kept shut to the rest, as any other door.
+	const TOptional<int32> Asking = Run(true, 3000);
+	TestTrue(TEXT("asking, a home's door opened for someone or kept shut to them"), Asking.IsSet() && Asking.GetValue() > 0);
+	return true;
+}
 }
 
 #endif

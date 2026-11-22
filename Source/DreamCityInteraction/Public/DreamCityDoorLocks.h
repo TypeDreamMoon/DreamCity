@@ -78,6 +78,18 @@ public:
 	virtual TOptional<EDreamCityDoorAccess> Access(const FDreamCityDoorQuery& Query) const = 0;
 };
 
+/** Who lives where, as the interaction's own rule asks it of a home's door before anyone's crowd (IDreamCityResidents):
+ *  registered with the world's interaction by whoever keeps a city's life. Game thread. */
+class IDreamCityHomeRule
+{
+public:
+	virtual ~IDreamCityHomeRule() = default;
+
+	/** Whether the query's user lives on its lot -- a home's door's, asked of from outside it; unset where it has nothing to say
+	 *  of them, and their crowd is asked. */
+	virtual TOptional<bool> LivesIn(const FDreamCityDoorQuery& Query) const = 0;
+};
+
 UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
 class UDreamCityResidents : public UInterface
 {

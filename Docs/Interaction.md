@@ -163,13 +163,14 @@ What it lets through (`IsDoorLocked(City, Item, User, Side, OutSaidBy)`, `EDream
 2. the interiors' rule, and 3. the shops' rule, each an `IDreamCityDoorRule` registered with `SetDoorRule`: given the door, who
    would go through, from which side and the hour of the city's clock (`FDreamCityDoorQuery`), it says, or says nothing;
 4. the interaction's own: a shop's door open from outside from ten to ten (`ShopOpens`, `ShopCloses`), a home's to those who
-   live there as their crowd says (`IDreamCityResidents`) and to a game's characters and a story's people but not the
-   players, any other open; every door from inside.
+   live there -- as a city's life says first, where it registers who lives where (`SetHomeRule`, `IDreamCityHomeRule`), else
+   as their crowd says (`IDreamCityResidents`) -- and, where neither says, to a game's characters and a story's people but
+   not the players; any other open; every door from inside.
 
 Kept shut, `Door.Refused` is told, with why and which layer said so. `bForce` opens a door whatever its lock says, this once.
 As what a door lets through may change, or it comes open or shut, `OnDoorAccessChanged` tells its items -- none, every door of
 the city -- for the navigation to mark its doorways again; a rule whose answers change tells it by `DoorRulesChanged`, of
-every door or of the doors of some ways out. All of it on the game thread. A player's interactor opens the door before them
+every door or of the doors of some ways out, and finds the door of a way out by `DoorItemOf`. All of it on the game thread. A player's interactor opens the door before them
 (Interact), or shuts it; a crowd's people near the players open a door for real as they go in through it (`Crowd.md`).
 
 ## Pieces changed

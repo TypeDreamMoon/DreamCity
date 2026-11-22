@@ -3199,10 +3199,10 @@ UDreamCityCrowdComponent::EDreamCityThroughDoor UDreamCityCrowdComponent::Throug
 		GoingIn.Remove(Person.Number);
 		return EDreamCityThroughDoor::In;
 	}
-	// A home's door: the crowd's own trips go home as they always have -- who lives where is for the city's life to say once
-	// its days send people home.
+	// A home's door: the crowd's own trips go home as they always have, until the city's life sends its residents each to their
+	// own and has them asked (bAskHomeDoors).
 	FDreamCityDoorQuery Query;
-	if (bHomeAsTheyWill && Interaction->QueryDoor(*Data, Door, Query) && Query.Kind == EDreamCityDoorKind::Home)
+	if (bHomeAsTheyWill && !bAskHomeDoors && Interaction->QueryDoor(*Data, Door, Query) && Query.Kind == EDreamCityDoorKind::Home)
 	{
 		return EDreamCityThroughDoor::In;
 	}

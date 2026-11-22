@@ -173,6 +173,10 @@ public:
 	 *  where none does -- a way out the bake made, or one with no door to it. */
 	int32 DoorOfPoint(const UDreamCityData& City, const FDreamCityId& Point) const;
 
+	/** The door of City that opens a way out of its (UDreamCityData::Connections, by index); INDEX_NONE where none does: what a
+	 *  rule that speaks of ways out -- a shop's, an interior's -- finds the doors of them by. */
+	int32 DoorItemOf(const UDreamCityData& City, int32 Connection) const;
+
 	/** A door of City asked about: its piece, the way out it opens and what that opens into, the hour now; who would go through
 	 *  and from where left as they are. False where the item is no door. */
 	bool QueryDoor(const UDreamCityData& City, int32 Item, FDreamCityDoorQuery& Out) const;
@@ -188,6 +192,10 @@ public:
 	/** The rule of a layer between a game's and the interaction's own -- Interior or Shop -- from now on; none takes it away. Every
 	 *  city's doors told changed. */
 	void SetDoorRule(EDreamCityDoorLayer Layer, TSharedPtr<IDreamCityDoorRule> Rule);
+
+	/** Who lives where, asked by the interaction's own rule of a home's door from outside it before anyone's crowd, from now on;
+	 *  none takes it away. Every city's doors told changed. */
+	void SetHomeRule(TSharedPtr<IDreamCityHomeRule> Rule);
 
 	/** What a door of City lets through, as a game says for it alone -- unset, as its rules say again -- kept with how it stands
 	 *  until Owner restores what it owns (RestoreOwned), or a new round begins. False, and said (DCI1013), for no door. */
@@ -456,8 +464,9 @@ private:
 	/** The Events of points that name no registered tag, said once each (DCI1012). */
 	TSet<FString> SaidEvents;
 
-	/** The rules of the Interior and Shop layers. */
+	/** The rules of the Interior and Shop layers; and who lives where, for a home's. */
 	TSharedPtr<IDreamCityDoorRule> DoorRules[2];
+	TSharedPtr<IDreamCityHomeRule> HomeRule;
 
 	/** Each city's doors as they are first asked after: of each door's item, the point of the way out it opens -- of those its
 	 *  piece links, the nearest -- the way out, its lot and what it opens into; and the door of each way out. */

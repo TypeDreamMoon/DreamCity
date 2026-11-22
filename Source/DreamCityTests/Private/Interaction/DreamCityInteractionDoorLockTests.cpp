@@ -70,6 +70,8 @@ bool FDreamCityInteractDoorLockTest::RunTest(const FString& Parameters)
 		&& Data->Connections.IsValidIndex(Query.Connection) && Data->Connections[Query.Connection].Source == Query.DoorPoint
 		&& Query.Lot == Data->Connections[Query.Connection].Lot && Query.Piece == Data->Interaction.Items.Pieces[Shop]);
 	const int32 ShopWay = Query.Connection;
+	TestEqual(TEXT("found again by the way out it opens"), Interaction->DoorItemOf(*Data, ShopWay), Shop);
+	TestEqual(TEXT("no door of a way out there is not"), Interaction->DoorItemOf(*Data, Data->Connections.Num()), int32(INDEX_NONE));
 	TestTrue(TEXT("a home's gate"), Interaction->QueryDoor(*Data, Home, Query) && Query.Kind == EDreamCityDoorKind::Home);
 	TestTrue(TEXT("a sliding door into something else"), Interaction->QueryDoor(*Data, Sliders[0], Query) && Query.Kind == EDreamCityDoorKind::Other);
 	TestFalse(TEXT("a machine is no door"), Interaction->IsDoor(*Data, Machines[0]) || Interaction->QueryDoor(*Data, Machines[0], Query));
@@ -152,6 +154,86 @@ bool FDreamCityInteractDoorLockTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a machine's lock"), Interaction->IsDoorLocked(*Data, Machines[0], Player), EDreamCityDoorAccess::Locked);
 	TestFalse(TEXT("a machine's lock set"), Interaction->SetDoorAccess(*Data, Machines[0], EDreamCityDoorAccess::Open));
 	return true;
+}
+
+namespace DreamCityInteractionDoorLockTests
+{
+	/** Who lives where, as a city's life says: the seventh of a crowd on one lot, a game's characters nowhere; nothing of anyone
+	 *  else. */
+	class FLives final : public IDreamCityHomeRule
+	{
+	public:
+		explicit FLives(const FDreamCityId& InLot)
+			: Lot(InLot)
+		{
+		}
+
+		virtual TOptional<bool> LivesIn(const FDreamCityDoorQuery& Query) const override
+		{
+			if (Query.User.Kind == EDreamCitySpotUserKind::Person && Query.User.Number == 7)
+			{
+				return Query.Lot == Lot;
+			}
+			return Query.User.Kind == EDreamCitySpotUserKind::Npc ? TOptional<bool>(false) : TOptional<bool>();
+		}
+
+	private:
+		FDreamCityId Lot;
+	};
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractHomeRuleTest, "DreamCity.Interact.Doors.AHomesDoorAsksTheCitysLifeWhoLivesThereBeforeTheirCrowd",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityInteractHomeRuleTest::RunTest(const FString& Parameters)
+	{
+		const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+		if (!Data)
+		{
+			return false;
+		}
+		DreamCityTests::FPhysicsWorld World;
+		UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
+		const TArray<int32> Homes = DreamCityTests::Doors::ItemsOf(*Data, TEXT("Gate"));
+		FDreamCityDoorQuery Query;
+		FDreamCityDoorQuery Other;
+		if (!TestTrue(TEXT("two homes' gates of two lots, the world's interaction"), Interaction && Homes.Num() > 1 && Interaction->QueryDoor(*Data, Homes[0], Query)
+			&& Interaction->QueryDoor(*Data, Homes.Last(), Other) && Query.Kind == EDreamCityDoorKind::Home && Query.Lot.IsValid() && Other.Lot != Query.Lot))
+		{
+			return false;
+		}
+		const int32 Home = Homes[0];
+		int32 Told = 0;
+		const FDelegateHandle Hearing = Interaction->OnDoorAccessChanged.AddLambda([&Told](const UDreamCityData*, TConstArrayView<int32>) { ++Told; });
+		ON_SCOPE_EXIT
+		{
+			Interaction->OnDoorAccessChanged.Remove(Hearing);
+			Interaction->SetHomeRule(nullptr);
+		};
+		// Of a crowd that says nothing of who lives where: nobody of it lets in. A game's characters go where the game has them.
+		const FDreamCitySpotUser Seventh = FDreamCitySpotUser::OfPerson(GetTransientPackage(), 7);
+		const FDreamCitySpotUser Eighth = FDreamCitySpotUser::OfPerson(GetTransientPackage(), 8);
+		const FDreamCitySpotUser Character = FDreamCitySpotUser::OfNpc(TEXT("Guest"));
+		TestEqual(TEXT("before, kept out"), Interaction->IsDoorLocked(*Data, Home, Seventh), EDreamCityDoorAccess::Locked);
+		TestEqual(TEXT("before, a game's character let in"), Interaction->IsDoorLocked(*Data, Home, Character), EDreamCityDoorAccess::Open);
+
+		// The city's life says first: in at their own home, out of another; who it says nothing of asked of their crowd; a game's
+		// character kept out where it says so; out from inside, always; said by the interaction's own rule.
+		Interaction->SetHomeRule(MakeShared<FLives>(Query.Lot));
+		TestEqual(TEXT("every door told changed"), Told, 1);
+		EDreamCityDoorLayer SaidBy = EDreamCityDoorLayer::Game;
+		TestEqual(TEXT("in at their own home"), Interaction->IsDoorLocked(*Data, Home, Seventh, EDreamCityDoorSide::Outside, &SaidBy), EDreamCityDoorAccess::Open);
+		TestTrue(TEXT("as the interaction's own rule says"), SaidBy == EDreamCityDoorLayer::Default);
+		TestEqual(TEXT("out of another's"), Interaction->IsDoorLocked(*Data, Homes.Last(), Seventh), EDreamCityDoorAccess::Locked);
+		TestEqual(TEXT("one it says nothing of, as their crowd says"), Interaction->IsDoorLocked(*Data, Home, Eighth), EDreamCityDoorAccess::Locked);
+		TestEqual(TEXT("a game's character kept out"), Interaction->IsDoorLocked(*Data, Home, Character), EDreamCityDoorAccess::Locked);
+		TestEqual(TEXT("out from inside"), Interaction->IsDoorLocked(*Data, Home, Character, EDreamCityDoorSide::Inside), EDreamCityDoorAccess::Open);
+
+		// Taken away: as before.
+		Interaction->SetHomeRule(nullptr);
+		TestEqual(TEXT("told again"), Told, 2);
+		TestEqual(TEXT("as before"), Interaction->IsDoorLocked(*Data, Home, Seventh), EDreamCityDoorAccess::Locked);
+		return true;
+	}
 }
 
 #endif

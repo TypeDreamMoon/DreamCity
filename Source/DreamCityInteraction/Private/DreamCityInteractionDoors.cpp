@@ -169,6 +169,11 @@ EDreamCityDoorAccess UDreamCityInteractionSubsystem::DefaultDoorAccess(const FDr
 	case EDreamCityDoorKind::Shop:
 		return Query.Hour >= ShopOpens && Query.Hour < ShopCloses ? EDreamCityDoorAccess::Open : EDreamCityDoorAccess::Locked;
 	case EDreamCityDoorKind::Home:
+		// Who lives there as the city's life says, where it says.
+		if (const TOptional<bool> Lives = HomeRule ? HomeRule->LivesIn(Query) : TOptional<bool>(); Lives.IsSet())
+		{
+			return Lives.GetValue() ? EDreamCityDoorAccess::Open : EDreamCityDoorAccess::Locked;
+		}
 		switch (Query.User.Kind)
 		{
 		case EDreamCitySpotUserKind::Person:
@@ -198,6 +203,13 @@ void UDreamCityInteractionSubsystem::SetDoorRule(const EDreamCityDoorLayer Layer
 		return;
 	}
 	DoorRules[Layer == EDreamCityDoorLayer::Interior ? 0 : 1] = MoveTemp(Rule);
+	DoorRulesChanged(nullptr);
+}
+
+void UDreamCityInteractionSubsystem::SetHomeRule(TSharedPtr<IDreamCityHomeRule> Rule)
+{
+	check(IsInGameThread());
+	HomeRule = MoveTemp(Rule);
 	DoorRulesChanged(nullptr);
 }
 
@@ -249,15 +261,20 @@ void UDreamCityInteractionSubsystem::DoorRulesChanged(const UDreamCityData* City
 	OnDoorAccessChanged.Broadcast(City, TConstArrayView<int32>());
 }
 
+int32 UDreamCityInteractionSubsystem::DoorItemOf(const UDreamCityData& City, const int32 Connection) const
+{
+	const int32* Item = DoorsOf(City).ItemOfConnection.Find(Connection);
+	return Item ? *Item : INDEX_NONE;
+}
+
 void UDreamCityInteractionSubsystem::DoorRulesChanged(const UDreamCityData& City, const TConstArrayView<int32> Connections)
 {
-	const FCityDoors& Of = DoorsOf(City);
 	TArray<int32> Items;
 	for (const int32 Connection : Connections)
 	{
-		if (const int32* Item = Of.ItemOfConnection.Find(Connection))
+		if (const int32 Item = DoorItemOf(City, Connection); Item != INDEX_NONE)
 		{
-			Items.AddUnique(*Item);
+			Items.AddUnique(Item);
 		}
 	}
 	if (!Items.IsEmpty())
