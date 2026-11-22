@@ -8,6 +8,7 @@
 #include "DreamCityFarCells.h"
 #include "DreamCityLog.h"
 #include "DreamCityLayout.h"
+#include "DreamCityNavigationBuilder.h"
 #include "DreamCityNavigationWorld.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
@@ -456,6 +457,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		if (FParse::Param(*Params, TEXT("NavMesh")))
 		{
 			DreamCityEditor::Navigation::Furnish(Target, *Data, Options.CellSize);
+		}
+		// Without it, a map whose navigation is built is told where the bake left it behind.
+		else if (const int32 Stale = DreamCityEditor::Navigation::StaleChunks(Target); Stale > 0)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("DCF1005: %d of the navigation's chunks in %s are older than the cells they hold: build its navigation again (dcc.ps1 compile -NavMesh, or Build Navigation on the city's actor)"),
+				Stale, *MapPath);
 		}
 	}
 	// A map never saved has no file to save to yet: written first, by hand, then everything else.
