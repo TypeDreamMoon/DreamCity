@@ -190,6 +190,13 @@ bool FDreamCityIdStringTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("a street is written as one"), Street.ToString(), FString(TEXT("DC:street:0123456789abcdef")));
 	FDreamCityId StreetBack;
 	TestTrue(TEXT("and reads back"), FDreamCityId::Parse(Street.ToString(), StreetBack) && StreetBack == Street);
+
+	// A room, written with its byte: 23.
+	TestEqual(TEXT("a room's kind is byte 23"), static_cast<int32>(EDreamCityIdKind::Room), 23);
+	const FDreamCityId Room(EDreamCityIdKind::Room, 0x0123456789abcdefull);
+	TestEqual(TEXT("a room is written as one"), Room.ToString(), FString(TEXT("DC:room:0123456789abcdef")));
+	FDreamCityId RoomBack;
+	TestTrue(TEXT("and reads back too"), FDreamCityId::Parse(Room.ToString(), RoomBack) && RoomBack == Room);
 	return true;
 }
 

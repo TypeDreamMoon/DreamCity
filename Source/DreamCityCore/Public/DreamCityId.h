@@ -46,6 +46,9 @@ enum class EDreamCityIdKind : uint8
 	// parent edges a name runs along, made from the one it is known by (DreamCityNamedStreets.h). 22 is taken and not used.
 	Street = 21,
 
+	// A shop's room: made from its lot and which of the lot's shops it is (DreamCityRooms.h).
+	Room = 23,
+
 	// An address: a door's, made from its lot and its place among the lot's doors, or a lot's own (DreamCityAddresses.h).
 	Address = 25,
 };
