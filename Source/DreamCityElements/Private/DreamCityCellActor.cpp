@@ -8,6 +8,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDrawnCells.h"
 #include "DreamCityLog.h"
+#include "DreamCityNavMarks.h"
 #include "DreamCityNight.h"
 #include "Engine/World.h"
 #include "Hash/xxhash.h"
@@ -18,6 +19,12 @@
 FName DreamCity::CityActorDescProperty()
 {
 	static const FName Name(TEXT("DreamCityCity"));
+	return Name;
+}
+
+FName DreamCity::NavigationActorDescProperty()
+{
+	static const FName Name(TEXT("DreamCityNavigation"));
 	return Name;
 }
 
@@ -56,6 +63,56 @@ uint64 ADreamCityCellActor::MergedFingerprint() const
 				Hash.Update(&Rotation, sizeof(Rotation));
 				Hash.Update(&Scale, sizeof(Scale));
 			}
+		}
+	}
+	return Hash.Finalize().Hash;
+}
+
+uint64 ADreamCityCellActor::NavigationFingerprint() const
+{
+	FXxHash64Builder Hash;
+	const auto Add = [&Hash](const auto& Value) { Hash.Update(&Value, sizeof(Value)); };
+	const auto AddText = [&Hash](const FString& Text) { Hash.Update(*Text, Text.Len() * sizeof(TCHAR)); Hash.Update(TEXT("|"), sizeof(TCHAR)); };
+	Add(BakedSurfaces);
+	for (const TArray<FDreamCityCellPieces>* Groups : { &Pieces, &StreetPieces })
+	{
+		for (const FDreamCityCellPieces& Each : *Groups)
+		{
+			if (Each.bDecal || Each.bMoves || Each.Collision == EDreamCityCollision::None || !Each.Component)
+			{
+				continue;
+			}
+			AddText(Each.Mesh);
+			Add(Each.Collision);
+			const int32 Count = Each.Component->GetInstanceCount();
+			Add(Count);
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				FTransform Where;
+				Each.Component->GetInstanceTransform(Index, Where, /*bWorldSpace=*/true);
+				Add(Where.GetLocation());
+				Add(Where.GetRotation());
+				Add(Where.GetScale3D());
+			}
+		}
+	}
+	for (const TObjectPtr<UDreamCityCellNavComponent>& Marks : Navigation)
+	{
+		if (!Marks)
+		{
+			continue;
+		}
+		Add(Marks->Kind);
+		for (const FDreamCityNavMark& Mark : Marks->Marks)
+		{
+			Add(Mark.MinZ);
+			Add(Mark.MaxZ);
+			Hash.Update(Mark.Points.GetData(), Mark.Points.Num() * sizeof(FVector2D));
+		}
+		for (const FDreamCityNavLink& Link : Marks->Links)
+		{
+			Add(Link.Left);
+			Add(Link.Right);
 		}
 	}
 	return Hash.Finalize().Hash;
@@ -142,6 +199,10 @@ void ADreamCityCellActor::GetActorDescProperties(FPropertyPairsMap& PropertyPair
 {
 	Super::GetActorDescProperties(PropertyPairsMap);
 	DreamCityCellActorPrivate::AddCity(PropertyPairsMap, City);
+	if (NavigationFrom != 0)
+	{
+		PropertyPairsMap.AddProperty(DreamCity::NavigationActorDescProperty(), FName(*FString::Printf(TEXT("%016llx"), NavigationFrom)));
+	}
 }
 
 void ADreamCityLotActor::GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const

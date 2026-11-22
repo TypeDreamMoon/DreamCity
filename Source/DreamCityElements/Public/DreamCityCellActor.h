@@ -18,6 +18,10 @@ namespace DreamCity
 	/** The actor descriptor property a cell or lot actor names its city's path in, so a partitioned world finds one
 	 *  city's actors without loading every other city's. Descriptors saved before it existed lack it. */
 	DREAMCITYELEMENTS_API FName CityActorDescProperty();
+
+	/** The actor descriptor property a cell actor tells what its city's navigation is built from in
+	 *  (ADreamCityCellActor::NavigationFrom), sixteen hexadecimal digits; a cell that has not kept it lacks it. */
+	DREAMCITYELEMENTS_API FName NavigationActorDescProperty();
 }
 #endif
 
@@ -191,11 +195,22 @@ public:
 	 *  hand since is not where its collision is, until the edit is adopted and the city baked again (DCF1002). */
 	UPROPERTY()
 	uint64 MergedFrom = 0;
+
+	/** What of it its city's navigation is built from (NavigationFingerprint), as a bake last wrote it: told in its descriptor
+	 *  (DreamCity::NavigationActorDescProperty), so that a build of the navigation finds the cells changed since without
+	 *  loading them (Navigation.md, Building it). 0 in a cell not written since it was kept. */
+	UPROPERTY()
+	uint64 NavigationFrom = 0;
 #endif
 
 #if WITH_EDITOR
 	/** Where its merged pieces stand now, their instanced meshes' instances, as one number. */
 	uint64 MergedFingerprint() const;
+
+	/** What of it its city's navigation is built from, as one number: its surfaces as baked; each instanced mesh of its pieces
+	 *  that is part of the navigation -- neither decals, nor what moves, nor what collides with nothing -- its mesh, how it
+	 *  collides and where each instance stands; and its marks on the navigation mesh. */
+	uint64 NavigationFingerprint() const;
 #endif
 };
 

@@ -830,7 +830,9 @@ namespace DreamCityEditor
 				const bool bItems = bPieces && bStreetPieces && Actor->Items == DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 				const bool bLotCollision = DreamCity::Collision::HasLotCollision(Actor->LotCollision, Bodies);
 				const bool bNavigation = DreamCity::Navigation::HasMarks(Actor->Navigation, Navigation);
-				if (bSurfaces && bPieces && bStreetPieces && bItems && bLotCollision && bNavigation && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
+				// A cell that has not yet told what its navigation is built from is written once more, to tell it.
+				if (bSurfaces && bPieces && bStreetPieces && bItems && bLotCollision && bNavigation && Actor->NavigationFrom != 0
+					&& Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
 					&& Actor->GetFolderPath() == Folder && Actor->GetHLODLayer() == Options.HLODLayer
 					&& Actor->bEnableAutoLODGeneration == (Options.HLODLayer != nullptr))
 				{
@@ -879,6 +881,7 @@ namespace DreamCityEditor
 				++Result.FirstNavigation;
 			}
 			DreamCity::Navigation::SetMarks(*Actor, Actor->GetRootComponent(), Actor->Navigation, Navigation);
+			Actor->NavigationFrom = Actor->NavigationFingerprint();
 			Actor->Items = DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 			Actor->MarkPackageDirty();
 			++Result.Cells;
