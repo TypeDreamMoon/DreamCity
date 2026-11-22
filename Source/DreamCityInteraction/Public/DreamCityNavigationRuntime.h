@@ -106,6 +106,10 @@ public:
 	/** How many doors wait to be asked again. */
 	int32 DoorsWaiting() const { return Named.Num() + Whole.Num(); }
 
+	/** Told the box where what it marks changed -- a cell drawn or gone with its part of the navigation, its marks made again
+	 *  -- as it is told the navigation: what a way found or not found there before may no longer be. */
+	TMulticastDelegate<void(const FBox& Where)> OnMarksChanged;
+
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
@@ -141,8 +145,9 @@ private:
 	/** A door's mark now, as the public asks. */
 	EDreamCityDoorwayMark MarkOf(const UDreamCityData& City, int32 Item) const;
 	void FindObstacles(FCell& Cell);
-	/** Its marks made again, each element told the navigation only where its own changed. */
-	void Remark(FCell& Cell);
+	/** Its marks made again, each element told the navigation only where its own changed: the box where they changed, empty
+	 *  where none did. */
+	FBox Remark(FCell& Cell);
 
 	TMap<FCellKey, FCell> Cells;
 	/** The cells each door is in. */

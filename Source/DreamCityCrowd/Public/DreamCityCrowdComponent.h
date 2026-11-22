@@ -10,6 +10,7 @@
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
 #include "DreamCityDoorLocks.h"
+#include "DreamCityNoWays.h"
 #include "DreamCityOccupancy.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRiders.h"
@@ -752,6 +753,12 @@ private:
 	void HearSpotLost(const FDreamCitySpotLost& Lost);
 	FDelegateHandle SpotLostHearing;
 	TWeakObjectPtr<UDreamCityInteractionSubsystem> SpotLostFrom;
+
+	/** The ways back found to be none a moment ago (Crowd.md, Navigation), forgotten round where the navigation's marks change
+	 *  as the world's navigation subsystem tells it, and in time. */
+	mutable FDreamCityNoWays NoWays;
+	mutable FDelegateHandle MarksHearing;
+	mutable TWeakObjectPtr<class UDreamCityNavigationSubsystem> MarksFrom;
 
 	/** Who is at which point, off the walkway, by Number: the point, and its kind. */
 	struct FSeat

@@ -184,7 +184,9 @@ that suits them -- with two budgets (`DreamCity::Navigation::FilterFor`):
 - **The crowd's**: its ways are short, back to a walkway no further than `WayBackReach`, so its searches open no more than
   `CrowdSearchNodes` (4096) -- a search for where it cannot reach opens every node it may, on the game thread, some 0.8 ms
   at this. With no way found, the crowd does as it does without a mesh: walks straight back from no further than 30 m, or
-  stays where it is.
+  stays where it is. And a way not found is kept a few seconds (`FDreamCityNoWays`): from about the same place for about
+  the same place, it is not looked for again until the navigation's marks change near it, within `WayBackReach`
+  (`UDreamCityNavigationSubsystem::OnMarksChanged`), or the seconds are up.
 - **A game's own characters'**: the mesh's whole, 65535 nodes (`Navigation.md`, The map), their ways as long as they go.
 
 ## Drawing

@@ -12,6 +12,7 @@
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityNavigation.h"
 #include "DreamCityNavigationRuntime.h"
+#include "DreamCityNoWays.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Interaction/DreamCityCarryFixture.h"
@@ -250,6 +251,62 @@ bool FDreamCityNavRuntimeObstaclesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("put down"), Town.Interaction->Drop(*Data, Carton, Down));
 	TestTrue(TEXT("put down, marked where it was put"), MarkedAt(Down.GetLocation()) && !MarkedAt(Baked.GetLocation()));
 	TestTrue(TEXT("an element an area"), OneAreaEach(Town.World.Get()));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNavNoWaysTest, "DreamCity.Navigation.NoWays.AWayNotFoundIsKeptAWhileAndForgottenWhereTheNavigationChanges",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNavNoWaysTest::RunTest(const FString& Parameters)
+{
+	// Each in the middle of its square.
+	const FVector From(1250.0, 2250.0, 150.0);
+	const FVector To(9250.0, 2250.0, 150.0);
+	FDreamCityNoWays NoWays;
+	TestFalse(TEXT("nothing known at first"), NoWays.Knows(From, To, 0.0));
+	NoWays.Remember(From, To, 10.0);
+	TestTrue(TEXT("known at once"), NoWays.Knows(From, To, 10.0));
+	TestTrue(TEXT("from about the same place, for about the same place"), NoWays.Knows(From + FVector(20.0, -20.0, 10.0), To + FVector(-20.0, 20.0, 0.0), 11.0));
+	TestFalse(TEXT("not the other way"), NoWays.Knows(To, From, 11.0));
+	TestFalse(TEXT("not from a floor over it"), NoWays.Knows(From + FVector(0.0, 0.0, FDreamCityNoWays::Up * 2.0), To, 11.0));
+	TestFalse(TEXT("forgotten in time"), NoWays.Knows(From, To, 10.0 + FDreamCityNoWays::KeepSeconds + 0.1));
+
+	// The navigation changing far off forgets nothing; changing near either end, forgets it.
+	NoWays.Remember(From, To, 20.0);
+	NoWays.Forget(FBox::BuildAABB(FVector(80000.0, 2000.0, 100.0), FVector(200.0)), 15000.0);
+	TestTrue(TEXT("kept as the navigation changes far off"), NoWays.Knows(From, To, 21.0));
+	NoWays.Forget(FBox::BuildAABB(To + FVector(3000.0, 0.0, 0.0), FVector(200.0)), 15000.0);
+	TestFalse(TEXT("forgotten as it changes near where it went"), NoWays.Knows(From, To, 21.0));
+
+	// In a town: a piece moved as the game runs, its navigation's marks made again, and what was not found round it forgotten.
+	using namespace DreamCityTests::Carry;
+	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
+	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
+	if (!TestTrue(TEXT("a carton of the town's"), !Cartons.IsEmpty()))
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	UDreamCityNavigationSubsystem* Navigation = UDreamCityNavigationSubsystem::Get(&Town.World.Get());
+	if (!TestNotNull(TEXT("the world's navigation"), Navigation))
+	{
+		return false;
+	}
+	const FDreamCityId Carton = Data->Interaction.Items.Pieces[Cartons[0]];
+	const FVector At = FVector(Data->Interaction.Items.Locations[Cartons[0]]);
+	FDreamCityNoWays Near;
+	int32 Told = 0;
+	const FDelegateHandle Hearing = Navigation->OnMarksChanged.AddLambda([&Near, &Told](const FBox& Where)
+	{
+		++Told;
+		Near.Forget(Where, 1000.0);
+	});
+	Near.Remember(At + FVector(300.0, 0.0, 0.0), At + FVector(8000.0, 0.0, 0.0), 0.0);
+	USceneComponent* Hand = MakeHand(Town.World.Get(), At + FVector(0.0, 0.0, 150.0));
+	TestTrue(TEXT("carried"), Town.Interaction->Carry(*Data, Carton, FDreamCitySpotUser::OfPlayer(0), Hand));
+	Navigation->OnMarksChanged.Remove(Hearing);
+	TestTrue(TEXT("told where the marks changed"), Told > 0);
+	TestFalse(TEXT("the way not found near it forgotten"), Near.Knows(At + FVector(300.0, 0.0, 0.0), At + FVector(8000.0, 0.0, 0.0), 0.5));
 	return true;
 }
 }

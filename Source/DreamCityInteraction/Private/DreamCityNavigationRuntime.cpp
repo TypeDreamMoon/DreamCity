@@ -259,6 +259,8 @@ void UDreamCityNavigationSubsystem::CellDrawn(const FDreamCityDrawnCell& Drawn, 
 	{
 		Component->RegisterComponent();
 	}
+	// A cell drawn: its part of the navigation, streamed in with it, may join what was apart.
+	OnMarksChanged.Broadcast(Bounds);
 }
 
 void UDreamCityNavigationSubsystem::CellGone(const FObjectKey Owner, const FIntPoint& Cell)
@@ -288,6 +290,7 @@ void UDreamCityNavigationSubsystem::CellGone(const FObjectKey Owner, const FIntP
 	{
 		Actor->Destroy();
 	}
+	OnMarksChanged.Broadcast(Gone.Bounds);
 }
 
 void UDreamCityNavigationSubsystem::FindObstacles(FCell& Cell)
@@ -310,14 +313,15 @@ void UDreamCityNavigationSubsystem::FindObstacles(FCell& Cell)
 	});
 }
 
-void UDreamCityNavigationSubsystem::Remark(FCell& Cell)
+FBox UDreamCityNavigationSubsystem::Remark(FCell& Cell)
 {
 	using namespace DreamCityNavigationRuntimePrivate;
+	FBox Changed(ForceInit);
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
 	const UDreamCityData* City = Cell.City.Get();
 	if (!Interaction || !City)
 	{
-		return;
+		return Changed;
 	}
 	TArray<FDreamCityRuntimeNavMark> Marks[NumAreas];
 	for (const FBox& Box : Cell.Obstacles)
@@ -347,8 +351,17 @@ void UDreamCityNavigationSubsystem::Remark(FCell& Cell)
 			UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCF1006: a cell of %s marks %d pieces of its navigation with %s as the game runs, more than %d: each tile of it looks at every one as it is made again"),
 				*City->GetName(), Marks[Slot].Num(), *GetNameSafe(Marks[Slot][0].Area.Get()), DreamCity::Navigation::MarksBudget);
 		}
+		// Where it marked, and where it marks now.
+		if (Component->IsNavigationRelevant())
+		{
+			Changed += Component->GetNavigationBounds();
+		}
 		Component->Marks = MoveTemp(Marks[Slot]);
 		Component->UpdateNavigationBounds();
+		if (!Component->Marks.IsEmpty())
+		{
+			Changed += Component->GetNavigationBounds();
+		}
 		// Nothing marked, not an element of the navigation at all; else told it anew.
 		const bool bRelevant = !Component->Marks.IsEmpty();
 		if (Component->IsNavigationRelevant() != bRelevant)
@@ -360,6 +373,7 @@ void UDreamCityNavigationSubsystem::Remark(FCell& Cell)
 			Component->RefreshNavigationModifiers();
 		}
 	}
+	return Changed;
 }
 
 void UDreamCityNavigationSubsystem::AreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After)
@@ -372,7 +386,11 @@ void UDreamCityNavigationSubsystem::AreaChanged(const UDreamCityData& City, cons
 			continue;
 		}
 		FindObstacles(Cell);
-		Remark(Cell);
+		const FBox Changed = Remark(Cell);
+		if (Changed.IsValid)
+		{
+			OnMarksChanged.Broadcast(Changed);
+		}
 	}
 }
 
@@ -434,7 +452,11 @@ void UDreamCityNavigationSubsystem::Tick(float DeltaTime)
 	{
 		if (FCell* Cell = Cells.Find(Key))
 		{
-			Remark(*Cell);
+			const FBox Where = Remark(*Cell);
+			if (Where.IsValid)
+			{
+				OnMarksChanged.Broadcast(Where);
+			}
 		}
 	}
 }

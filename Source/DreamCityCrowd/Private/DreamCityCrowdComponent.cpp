@@ -14,6 +14,7 @@
 #include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNavigation.h"
+#include "DreamCityNavigationRuntime.h"
 #include "DreamCityPerson.h"
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPopulation.h"
@@ -1207,10 +1208,29 @@ bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, T
 	}
 	UWorld* World = GetWorld();
 	UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+	if (!Navigation || !World)
+	{
+		return false;
+	}
+	// No way found from about here to about there a moment ago, and the navigation round it as it was: none still.
+	if (!MarksFrom.IsValid())
+	{
+		if (UDreamCityNavigationSubsystem* Marking = UDreamCityNavigationSubsystem::Get(this))
+		{
+			MarksFrom = Marking;
+			MarksHearing = Marking->OnMarksChanged.AddWeakLambda(this, [this](const FBox& Where) { NoWays.Forget(Where, WayBackReach); });
+		}
+	}
+	const double Now = World->GetTimeSeconds();
+	if (NoWays.Knows(From, To, Now))
+	{
+		return false;
+	}
 	// As the public walks: through no locked door (Navigation.md, Doors); a short search, of the crowd's own budget.
-	const UNavigationPath* Path = Navigation ? Navigation->FindPathToLocationSynchronously(World, From, To, nullptr, DreamCity::Navigation::FilterFor(false, /*bCrowd*/ true)) : nullptr;
+	const UNavigationPath* Path = Navigation->FindPathToLocationSynchronously(World, From, To, nullptr, DreamCity::Navigation::FilterFor(false, /*bCrowd*/ true));
 	if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
 	{
+		NoWays.Remember(From, To, Now);
 		return false;
 	}
 	OutWay = Path->PathPoints;
@@ -1406,6 +1426,13 @@ void UDreamCityCrowdComponent::OnUnregister()
 	}
 	SpotLostHearing.Reset();
 	SpotLostFrom.Reset();
+	if (UDreamCityNavigationSubsystem* Marking = MarksFrom.Get())
+	{
+		Marking->OnMarksChanged.Remove(MarksHearing);
+	}
+	MarksHearing.Reset();
+	MarksFrom.Reset();
+	NoWays = FDreamCityNoWays();
 	Discard();
 	Super::OnUnregister();
 }
