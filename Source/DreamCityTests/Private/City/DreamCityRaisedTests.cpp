@@ -4,6 +4,7 @@
 // edge -- each shape's rings moved in vertex for vertex, step by step along a quarter round, and a shape whose stroke is too
 // thin for the bevel left flat rather than crossed.
 
+#include "DreamCityData.h"
 #include "DreamCityLettering.h"
 #include "DreamCityRaised.h"
 #include "Misc/AutomationTest.h"
@@ -111,6 +112,63 @@ namespace DreamCityRaisedTests
 		return Out;
 	}
 
+	/** What a raised word's mesh is, checked: its triangles; whether each faces as its corners' normals do and they are of unit
+	 *  length; whether it is closed but on the face -- every edge, its corners where they stand, two triangles', but those
+	 *  lying on the face, one's; how many vertices; and its bounds. */
+	struct FMeshChecked
+	{
+		int32 Triangles = 0;
+		int32 Vertices = 0;
+		bool bFacing = true;
+		bool bClosed = true;
+		int32 Open = 0;
+		FBox3f Bounds = FBox3f(ForceInit);
+	};
+
+	FMeshChecked CheckMesh(const FDreamCitySurfaceMesh& Mesh)
+	{
+		FMeshChecked Out;
+		Out.Triangles = Mesh.Indices.Num() / 3;
+		Out.Vertices = Mesh.Positions.Num();
+		Out.bFacing = Mesh.Indices.Num() % 3 == 0 && Mesh.Normals.Num() == Mesh.Positions.Num() && Mesh.Colors.Num() == Mesh.Positions.Num() && Mesh.UVs.Num() == Mesh.Positions.Num();
+		TMap<FVector3f, int32> Welded;
+		const auto Weld = [&Welded, &Mesh](const int32 Vertex) { return Welded.FindOrAdd(Mesh.Positions[Vertex], Welded.Num()); };
+		TMap<TPair<int32, int32>, int32> Edges;
+		for (const FVector3f& Position : Mesh.Positions)
+		{
+			Out.Bounds += Position;
+		}
+		for (int32 Index = 0; Index + 2 < Mesh.Indices.Num(); Index += 3)
+		{
+			const int32 Corner[] = { Mesh.Indices[Index], Mesh.Indices[Index + 1], Mesh.Indices[Index + 2] };
+			const FVector3f A = Mesh.Positions[Corner[0]];
+			const FVector3f Face = FVector3f::CrossProduct(Mesh.Positions[Corner[1]] - A, Mesh.Positions[Corner[2]] - A);
+			for (const int32 Each : Corner)
+			{
+				Out.bFacing &= FMath::IsNearlyEqual(Mesh.Normals[Each].Size(), 1.0f, 1e-3f) && (Face.SizeSquared() < 1e-12f || FVector3f::DotProduct(Face, Mesh.Normals[Each]) > 0.0f);
+			}
+			for (int32 Side = 0; Side < 3; ++Side)
+			{
+				const int32 From = Weld(Corner[Side]);
+				const int32 To = Weld(Corner[(Side + 1) % 3]);
+				Edges.FindOrAdd(TPair<int32, int32>(FMath::Min(From, To), FMath::Max(From, To)))++;
+			}
+		}
+		TArray<FVector3f> Places;
+		Places.SetNum(Welded.Num());
+		for (const TPair<FVector3f, int32>& Each : Welded)
+		{
+			Places[Each.Value] = Each.Key;
+		}
+		for (const TPair<TPair<int32, int32>, int32>& Edge : Edges)
+		{
+			const bool bOnFace = Places[Edge.Key.Key].Y == 0.0f && Places[Edge.Key.Value].Y == 0.0f;
+			Out.bClosed &= bOnFace ? Edge.Value == 1 : Edge.Value == 2;
+			Out.Open += !bOnFace && Edge.Value != 2 ? 1 : 0;
+		}
+		return Out;
+	}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedBevelTest, "DreamCity.Signs.Raised.AWordsBevelStepsInVertexForVertexWhereItsStrokesHoldIt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -154,6 +212,50 @@ bool FDreamCityRaisedBevelTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("dense characters, sound where bevelled (%d shapes, %d bevelled)"), Dense.Shapes, Dense.Bevelled), Dense.bSound && Dense.Shapes > 0);
 	const FChecked Wide = Check(FString(DenseChars).Left(4), 6.0);
 	TestTrue(FString::Printf(TEXT("and with a wide bevel, flat where it does not hold (%d of %d bevelled)"), Wide.Bevelled, Wide.Shapes), Wide.bSound && Wide.Bevelled < Wide.Shapes);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedMeshTest, "DreamCity.Signs.Raised.AWordIsExtrudedClosedButOnTheFaceItsFrontBevelledOver",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRaisedMeshTest::RunTest(const FString& Parameters)
+{
+	// A square with a hole raised: its front a unit out of the face within the bevel's last step, two bands of bevel round its
+	// eight edges, its sides from the face up to the bevel; each triangle facing as its normals do; closed but on the face.
+	const TArray<FVector2D> Square = { { 0, 0 }, { 10, 0 }, { 10, 10 }, { 0, 10 } };
+	const TArray<FVector2D> Hole = { { 3, 3 }, { 3, 7 }, { 7, 7 }, { 7, 3 } };
+	FDreamCitySurfaceMesh Mesh;
+	TestTrue(TEXT("a square with a hole raised"), Extrude({ { Square, Hole } }, FVector2D(20.0, 20.0), 1.0, 2, 0.25, Mesh));
+	const FMeshChecked Raised = CheckMesh(Mesh);
+	int32 Front = 0;
+	int32 Sides = 0;
+	for (int32 Index = 0; Index < Mesh.Positions.Num(); ++Index)
+	{
+		Front += Mesh.Normals[Index].Equals(FVector3f(0, 1, 0)) && Mesh.Positions[Index].Y == 1.0f && Mesh.Colors[Index].R == 255 ? 1 : 0;
+		Sides += Mesh.Positions[Index].Y == 0.0f && FMath::IsNearlyZero(Mesh.Normals[Index].Y) && Mesh.Colors[Index].R == 0 ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("its sides and bevel, a quad an edge each (%d triangles)"), Raised.Triangles), Raised.Triangles >= 8 * 2 + 8 * 2 * 2 + 8);
+	TestTrue(TEXT("each triangle facing as its corners' normals do"), Raised.bFacing);
+	TestTrue(FString::Printf(TEXT("closed but on the face (%d edges open)"), Raised.Open), Raised.bClosed);
+	TestTrue(TEXT("a unit deep, as wide and high as the square"), Raised.Bounds.Min.Equals(FVector3f(0, 0, 0)) && Raised.Bounds.Max.Equals(FVector3f(10, 1, 10)));
+	TestTrue(FString::Printf(TEXT("its front facing out, red, and its sides' feet facing aside, black (%d, %d)"), Front, Sides), Front >= 8 && Sides == 16);
+
+	// One the bevel does not hold: sharp, its sides up to its front, still closed.
+	FDreamCitySurfaceMesh Sharp;
+	const TArray<FVector2D> Thin = { { 0, 0 }, { 10, 0 }, { 10, 1 }, { 0, 1 } };
+	TestTrue(TEXT("a thin stroke raised"), Extrude({ { Thin } }, FVector2D(20.0, 20.0), 1.0, 2, 0.25, Sharp));
+	const FMeshChecked Flat = CheckMesh(Sharp);
+	TestTrue(FString::Printf(TEXT("sharp: its front and four sides (%d triangles), closed"), Flat.Triangles), Flat.Triangles == 2 + 4 * 2 && Flat.bClosed && Flat.bFacing);
+
+	// A word: closed but on the face, every triangle facing as it should, its letters a unit deep within its cell's box.
+	FDreamCitySurfaceMesh Word;
+	TestTrue(TEXT("a word raised"), MakeWord(TEXT("Boulangerie"), DreamCity::Lettering::DefaultFont(), false, nullptr, FLook(), Word));
+	const FMeshChecked Raised2 = CheckMesh(Word);
+	TestTrue(FString::Printf(TEXT("a word closed but on the face, facing as it should (%d triangles, %d vertices, %d edges open)"), Raised2.Triangles, Raised2.Vertices, Raised2.Open),
+		Raised2.bClosed && Raised2.bFacing && Raised2.Triangles > 500);
+	TestTrue(TEXT("a unit deep, within its cell's box"), FMath::IsNearlyEqual(Raised2.Bounds.Max.Y, 1.0f) && Raised2.Bounds.Min.Y == 0.0f && Raised2.Bounds.Max.X <= 256.0f
+		&& Raised2.Bounds.Min.X >= -256.0f && Raised2.Bounds.Max.Z <= 64.0f && Raised2.Bounds.Min.Z >= -64.0f);
+	AddInfo(FString::Printf(TEXT("Boulangerie raised: %d vertices, %d triangles"), Raised2.Vertices, Raised2.Triangles));
 	return true;
 }
 }

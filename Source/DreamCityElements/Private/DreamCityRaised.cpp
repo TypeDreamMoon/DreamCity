@@ -2,7 +2,11 @@
 
 #include "DreamCityRaised.h"
 
+#include "ConstrainedDelaunay2.h"
+#include "DreamCityData.h"
 #include "DreamCityGeometry.h"
+#include "DreamCityLettering.h"
+#include "DreamCityWords.h"
 
 namespace DreamCityRaisedPrivate
 {
@@ -135,6 +139,93 @@ namespace DreamCityRaisedPrivate
 		}
 		return true;
 	}
+
+	/** A ring turning less than this between two edges -- the cosine of 40 degrees -- is smooth there: a curve's corners share
+	 *  their sides' and bevel's vertices, a letter's sharp corners do not. */
+	constexpr double SmoothCos = 0.766;
+
+	/** A vertex of a raised word's mesh, all it keeps: one with another the same as it is one vertex. */
+	struct FVertexKey
+	{
+		FVector3f Position;
+		FVector3f Normal;
+		FVector2f UV;
+		FColor Colour;
+
+		bool operator==(const FVertexKey& Other) const
+		{
+			return Position == Other.Position && Normal == Other.Normal && UV == Other.UV && Colour == Other.Colour;
+		}
+
+		friend uint32 GetTypeHash(const FVertexKey& Key)
+		{
+			return HashCombine(HashCombine(GetTypeHash(Key.Position), GetTypeHash(Key.Normal)), HashCombine(GetTypeHash(Key.UV), GetTypeHash(Key.Colour)));
+		}
+	};
+
+	/** The vertices of Mesh from First on that are the same in all they keep made one, in the order they first come; its
+	 *  triangles from there on pointed at them. */
+	void Weld(FDreamCitySurfaceMesh& Mesh, const int32 First)
+	{
+		TMap<FVertexKey, int32> Seen;
+		TArray<int32> Remap;
+		Remap.SetNum(Mesh.Positions.Num() - First);
+		int32 Kept = First;
+		for (int32 Index = First; Index < Mesh.Positions.Num(); ++Index)
+		{
+			const FVertexKey Key{ Mesh.Positions[Index], Mesh.Normals[Index], Mesh.UVs[Index], Mesh.Colors[Index] };
+			if (const int32* Found = Seen.Find(Key))
+			{
+				Remap[Index - First] = *Found;
+				continue;
+			}
+			Seen.Add(Key, Kept);
+			Remap[Index - First] = Kept;
+			Mesh.Positions[Kept] = Mesh.Positions[Index];
+			Mesh.Normals[Kept] = Mesh.Normals[Index];
+			Mesh.UVs[Kept] = Mesh.UVs[Index];
+			Mesh.Colors[Kept] = Mesh.Colors[Index];
+			++Kept;
+		}
+		for (int32& Index : Mesh.Indices)
+		{
+			if (Index >= First)
+			{
+				Index = Remap[Index - First];
+			}
+		}
+		Mesh.Positions.SetNum(Kept);
+		Mesh.Normals.SetNum(Kept);
+		Mesh.UVs.SetNum(Kept);
+		Mesh.Colors.SetNum(Kept);
+	}
+
+	/** The triangles of a flat shape -- its outer ring counter-clockwise, then its holes clockwise -- each three points of
+	 *  OutPoints, counter-clockwise; none where it cannot be triangulated. */
+	TArray<UE::Geometry::FIndex3i> Triangulate(const TConstArrayView<TArray<FVector2D>> Rings, TArray<FVector2D>& OutPoints)
+	{
+		OutPoints.Reset();
+		if (Rings.IsEmpty())
+		{
+			return {};
+		}
+		UE::Geometry::FGeneralPolygon2d Shape;
+		Shape.SetOuter(UE::Geometry::FPolygon2d(Rings[0]));
+		for (int32 Hole = 1; Hole < Rings.Num(); ++Hole)
+		{
+			Shape.AddHole(UE::Geometry::FPolygon2d(Rings[Hole]), /*bCheckContainment=*/false, /*bCheckOrientation=*/false);
+		}
+		TArray<UE::Geometry::FIndex3i> Triangles = UE::Geometry::ConstrainedDelaunayTriangulateWithVertices<double>(Shape, OutPoints);
+		for (UE::Geometry::FIndex3i& Triangle : Triangles)
+		{
+			const FVector2D A(OutPoints[Triangle.A]);
+			if (FVector2D::CrossProduct(FVector2D(OutPoints[Triangle.B]) - A, FVector2D(OutPoints[Triangle.C]) - A) < 0.0)
+			{
+				Swap(Triangle.B, Triangle.C);
+			}
+		}
+		return Triangles;
+	}
 }
 
 namespace DreamCity::Raised
@@ -203,5 +294,128 @@ namespace DreamCity::Raised
 			}
 		}
 		return Out;
+	}
+
+	bool Extrude(const TConstArrayView<TArray<TArray<FVector2D>>> Shapes, const FVector2D& Box, const double BevelWidth, const int32 Steps, const double BevelDepth,
+		FDreamCitySurfaceMesh& Out)
+	{
+		using namespace DreamCityRaisedPrivate;
+		const int32 Before = Out.Positions.Num();
+		// The shapes' plane is the frame's X and Z; Y runs out of the face.
+		const auto Vertex = [&Out, &Box](const FVector2D& Flat, const double Depth, const FVector3f& Normal, const double Facing)
+		{
+			Out.Positions.Emplace(static_cast<float>(Flat.X), static_cast<float>(Depth), static_cast<float>(Flat.Y));
+			Out.UVs.Emplace(static_cast<float>(Flat.X / Box.X + 0.5), static_cast<float>(0.5 - Flat.Y / Box.Y));
+			Out.Normals.Add(Normal);
+			Out.Colors.Emplace(static_cast<uint8>(FMath::Clamp(FMath::RoundToInt32(Facing * 255.0), 0, 255)), 0, 0, 255);
+			return Out.Positions.Num() - 1;
+		};
+		const FVector3f Front(0.0f, 1.0f, 0.0f);
+		// The way out of an edge, the shape to its left; and the normal a step up the bevel's quarter round of it.
+		const auto Outward = [](const FVector2D& From, const FVector2D& To)
+		{
+			const FVector2D Along = (To - From).GetSafeNormal();
+			return FVector2D(Along.Y, -Along.X);
+		};
+		const auto Rounded = [&Front](const FVector2D& Out2, const double Angle)
+		{
+			return (FVector3f(static_cast<float>(Out2.X), 0.0f, static_cast<float>(Out2.Y)) * static_cast<float>(FMath::Cos(Angle)) + Front * static_cast<float>(FMath::Sin(Angle)))
+				.GetSafeNormal();
+		};
+		// The way out at a corner of a ring for the edge leaving it (bLeaving) or the one coming into it: where the ring turns
+		// gently there, the two edges' ways out between them, so a curve is smooth; where it turns sharply, the edge's own.
+		const auto WayAt = [&Outward](const TArray<FVector2D>& Ring, const int32 Index, const bool bLeaving)
+		{
+			const FVector2D In = Outward(Ring[Neighbour(Ring, Index, -1)], Ring[Index]);
+			const FVector2D On = Outward(Ring[Index], Ring[Neighbour(Ring, Index, 1)]);
+			if (FVector2D::DotProduct(In, On) >= SmoothCos)
+			{
+				return (In + On).GetSafeNormal();
+			}
+			return bLeaving ? On : In;
+		};
+		// A band of quads between two rings, vertex for vertex, the lower one's edges' ways out: low below, high above.
+		const auto Band = [&Out, &Vertex, &WayAt, &Rounded](const TArray<FVector2D>& Edge, const TArray<FVector2D>& Low, const TArray<FVector2D>& High, const double LowDepth,
+			const double HighDepth, const double LowAngle, const double HighAngle)
+		{
+			for (int32 Index = 0; Index < Edge.Num(); ++Index)
+			{
+				const int32 Next = (Index + 1) % Edge.Num();
+				if (Edge[Index].Equals(Edge[Next], UE_DOUBLE_KINDA_SMALL_NUMBER))
+				{
+					continue;
+				}
+				const FVector2D From = WayAt(Edge, Index, /*bLeaving=*/true);
+				const FVector2D To = WayAt(Edge, Next, /*bLeaving=*/false);
+				const int32 P0 = Vertex(Low[Index], LowDepth, Rounded(From, LowAngle), FMath::Sin(LowAngle));
+				const int32 Q0 = Vertex(Low[Next], LowDepth, Rounded(To, LowAngle), FMath::Sin(LowAngle));
+				const int32 Q1 = Vertex(High[Next], HighDepth, Rounded(To, HighAngle), FMath::Sin(HighAngle));
+				const int32 P1 = Vertex(High[Index], HighDepth, Rounded(From, HighAngle), FMath::Sin(HighAngle));
+				Out.Indices.Append({ P0, Q1, Q0, P0, P1, Q1 });
+			}
+		};
+		for (const FBevelledShape& Shape : Bevel(Shapes, BevelWidth, Steps))
+		{
+			// Its front within the bevel's last step; where that will not be triangulated, the shape unbevelled.
+			TArray<FVector2D> Points;
+			bool bBevelled = Shape.IsBevelled();
+			TArray<UE::Geometry::FIndex3i> Triangles = Triangulate(bBevelled ? Shape.Steps.Last() : Shape.Rings, Points);
+			if (Triangles.IsEmpty() && bBevelled)
+			{
+				bBevelled = false;
+				Triangles = Triangulate(Shape.Rings, Points);
+			}
+			if (Triangles.IsEmpty())
+			{
+				continue;
+			}
+			const int32 First = Out.Positions.Num();
+			for (const FVector2D& Point : Points)
+			{
+				Vertex(FVector2D(Point), 1.0, Front, 1.0);
+			}
+			// Counter-clockwise on the shapes' plane faces down Y: turned to face out of the face.
+			for (const UE::Geometry::FIndex3i& Triangle : Triangles)
+			{
+				Out.Indices.Append({ First + Triangle.A, First + Triangle.C, First + Triangle.B });
+			}
+			// Its sides, straight, from the face up to the bevel; and the bevel, a band a step, rounding over to the front.
+			const double Top = bBevelled ? 1.0 - BevelDepth : 1.0;
+			for (const TArray<FVector2D>& Ring : Shape.Rings)
+			{
+				Band(Ring, Ring, Ring, 0.0, Top, 0.0, 0.0);
+			}
+			if (!bBevelled)
+			{
+				continue;
+			}
+			for (int32 Step = 0; Step < Shape.Steps.Num(); ++Step)
+			{
+				const double LowRise = Step == 0 ? 0.0 : Shape.Rises[Step - 1];
+				const double LowAngle = UE_DOUBLE_HALF_PI * Step / Shape.Steps.Num();
+				const double HighAngle = UE_DOUBLE_HALF_PI * (Step + 1) / Shape.Steps.Num();
+				for (int32 Ring = 0; Ring < Shape.Rings.Num(); ++Ring)
+				{
+					Band(Shape.Rings[Ring], Step == 0 ? Shape.Rings[Ring] : Shape.Steps[Step - 1][Ring], Shape.Steps[Step][Ring], Top + BevelDepth * LowRise,
+						Top + BevelDepth * Shape.Rises[Step], LowAngle, HighAngle);
+				}
+			}
+		}
+		Weld(Out, Before);
+		return Out.Positions.Num() > Before;
+	}
+
+	bool MakeWord(const FString& Text, const FString& Font, const bool bUpright, const FDreamCityShapedLine* Line, const FLook& Look, FDreamCitySurfaceMesh& Out)
+	{
+		// The box its cell is, and the em it is written at there, as an atlas of words lays it.
+		const double Advance = Lettering::AdvanceOf(Text, Font, bUpright ? nullptr : Line);
+		const FVector2D Box = Words::CellBox(bUpright, Text, !bUpright && Lettering::IsFileFace(Font) ? Advance : 0.0);
+		const double Em = Lettering::SignEm(bUpright, Lettering::CharactersOf(Text.TrimStartAndEnd()), Advance, Box.X, Box.Y);
+		TArray<TArray<TArray<FVector2D>>> Shapes;
+		if (Em <= 0.0 || !Lettering::ShapeSignFilled(Text, Font, Box.X, Box.Y, Shapes, nullptr, bUpright ? nullptr : Line))
+		{
+			return false;
+		}
+		return Extrude(Shapes, Box, Look.BevelEm * Em, Look.Steps, Look.BevelDepth, Out);
 	}
 }
