@@ -109,6 +109,14 @@ namespace DreamCity::Lettering
 		FString* OutMissing = nullptr, const FDreamCityShapedLine* Shaped = nullptr);
 
 	/**
+	 * The same glyphs, each filled as its font fills it -- wherever its contours wind round a point, however they overlap (the
+	 * non-zero rule) -- as shapes: each an outer ring, counter-clockwise, and then the rings of its holes, clockwise. What a
+	 * raised sign's letters are made of (DreamCity::Raised). False where the font cannot be read.
+	 */
+	DREAMCITYELEMENTS_API bool ShapeSignFilled(const FString& Text, const FString& FontFile, double Width, double Height, TArray<TArray<TArray<FVector2D>>>& OutShapes,
+		FString* OutMissing = nullptr, const FDreamCityShapedLine* Shaped = nullptr);
+
+	/**
 	 * Each line, Text in a font's file, trimmed, along a line as the engine writes it: shaped by Slate's font cache, with
 	 * HarfBuzz -- kerned where the face has a kerning table, a ligature's characters one glyph -- each glyph where it stands,
 	 * in the font's units. Its characters in runs, each of one face: the font's own, or, for those it lacks -- by its own

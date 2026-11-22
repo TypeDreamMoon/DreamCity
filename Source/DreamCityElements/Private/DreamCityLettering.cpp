@@ -1224,6 +1224,58 @@ namespace DreamCity::Lettering
 		}, Shaped);
 	}
 
+	bool ShapeSignFilled(const FString& Text, const FString& FontFile, const double Width, const double Height, TArray<TArray<TArray<FVector2D>>>& OutShapes, FString* OutMissing,
+		const FDreamCityShapedLine* Shaped)
+	{
+		using namespace DreamCityLetteringPrivate;
+		OutShapes.Reset();
+		return LayoutSign(Text, FontFile, Width, Height, EDetail::Outline, OutMissing, [&OutShapes](const FGlyph& Glyph, const FPlace& Place)
+		{
+			TArray<TArray<FVector2D>> Placed;
+			int32 Largest = INDEX_NONE;
+			double Most = 0.0;
+			for (const TArray<FVector2D>& Ring : Glyph.Rings)
+			{
+				TArray<FVector2D>& Each = Placed.AddDefaulted_GetRef();
+				Each.Reserve(Ring.Num());
+				for (const FVector2D& Point : Ring)
+				{
+					Each.Add(Place.At(Point));
+				}
+				const double Area = FMath::Abs(DreamCityGeometry::SignedArea(Each));
+				if (Area > Most)
+				{
+					Most = Area;
+					Largest = Placed.Num() - 1;
+				}
+			}
+			if (Largest == INDEX_NONE)
+			{
+				return;
+			}
+			// The largest contour is an outer one: the way it winds is the way the font fills, should the non-zero union fail.
+			const bool bClockwiseFills = DreamCityGeometry::SignedArea(Placed[Largest]) < 0.0;
+			for (const FPolygon& Shape : Filled(MoveTemp(Placed), bClockwiseFills))
+			{
+				TArray<TArray<FVector2D>>& Out = OutShapes.AddDefaulted_GetRef();
+				const auto Add = [&Out](const UE::Geometry::FPolygon2d& Ring, const bool bCounter)
+				{
+					TArray<FVector2D>& Points = Out.AddDefaulted_GetRef();
+					Points = Ring.GetVertices();
+					if ((DreamCityGeometry::SignedArea(Points) > 0.0) != bCounter)
+					{
+						Algo::Reverse(Points);
+					}
+				};
+				Add(Shape.GetOuter(), /*bCounter=*/true);
+				for (const UE::Geometry::FPolygon2d& Hole : Shape.GetHoles())
+				{
+					Add(Hole, /*bCounter=*/false);
+				}
+			}
+		}, Shaped);
+	}
+
 	bool Fills(const TConstArrayView<TArray<FVector2D>> Rings, const FVector2D& At)
 	{
 		using namespace DreamCityLetteringPrivate;
