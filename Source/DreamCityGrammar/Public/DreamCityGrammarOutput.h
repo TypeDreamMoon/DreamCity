@@ -357,6 +357,43 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarWalk
 	int32 Column = 0;
 };
 
+/** A room an interior() marks on a level scope (Grammar.md, Interiors): the floor its polygon is, how high it is and how thick
+ *  its walls -- what the city cuts a shop's room from (City.md, Rooms). Nothing of it is drawn. */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarRoom
+{
+	GENERATED_BODY()
+
+	/** What it is a room of: "shop". */
+	UPROPERTY()
+	FName Kind;
+
+	/** Its floor's outline, world space, counter-clockwise seen from above; and how high the floor stands. */
+	UPROPERTY()
+	TArray<FVector2D> Polygon;
+
+	UPROPERTY()
+	double Base = 0.0;
+
+	/** How high it is, and how far in from its outline its walls stand, cm. */
+	UPROPERTY()
+	double Height = 0.0;
+
+	UPROPERTY()
+	double Wall = 0.0;
+
+	/** The scope that marked it. */
+	UPROPERTY()
+	FDreamCityId Scope;
+
+	/** Where the interior() that marked it is written, for what is said of it. */
+	UPROPERTY()
+	int32 Line = 0;
+
+	UPROPERTY()
+	int32 Column = 0;
+};
+
 /** One procedural polygon, from poly(...), or a tiling drawn flat or cut at its polygon's edge. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarPolygon
@@ -490,6 +527,10 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	/** The ways walk() marked, to be kept clear. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarWalk> Walks;
+
+	/** The rooms interior() marked, one of a kind: what the city cuts its shops' rooms from. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarRoom> Rooms;
 
 	/** The ground occupy held, each for its occupant. */
 	UPROPERTY()

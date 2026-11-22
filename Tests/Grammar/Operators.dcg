@@ -8,7 +8,7 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
     Lot                 -> offset(-1m) fillet(1m) occupy() Footing
 
     Tower -> taper(Top = 80%) comp(Faces) { Front: Facade  Side: Plain  Back: Plain  Top: Cap  Bottom: Underside }
-    Mass  -> comp(Faces) { Front: Facade  Side: Plain  Back: Back  Top: Hipped }
+    Mass  -> comp(Faces) { Front: Facade  Side: Plain  Back: Back  Top: Hipped  Bottom: Shopfloor }
 
     Facade -> split(Y, Fit = Start) "[Ground][Floor]*[Attic]"
     Ground(Size = Storey) -> split(X) "[Edge][Door][Shop]*[Edge]"
@@ -47,4 +47,7 @@ grammar Operators(Kit = "@test/kits/Operators", Modulus = 60cm)
 
     // The block's ground held as its own (occupy), its building raised on it.
     Footing -> extrude(lot.height) Mass
+
+    // Its ground floor a shop's room, a storey high (interior).
+    Shopfloor -> interior("shop", Height = Storey, Wall = 20cm)
 }

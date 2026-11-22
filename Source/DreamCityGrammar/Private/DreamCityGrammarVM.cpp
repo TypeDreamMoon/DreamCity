@@ -3732,6 +3732,68 @@ namespace DreamCityGrammarVMPrivate
 			}
 		}
 
+		/** interior(Kind, Height, Wall): the polygon of a level scope -- a footprint, a mass's bottom, a level face -- kept as the
+		 *  floor of a room of Kind, Height high, its walls Wall in from its outline (City.md, Rooms); one room of a kind to a
+		 *  building, the first kept. Nothing is drawn, and a street profile's road holds no room. */
+		void LayInterior(const FDreamCityGrammarRule& Rule, FScope& Scope)
+		{
+			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
+			const FGeometry& Geo = Scope.Geo;
+			const bool bLevel = Geo.Shape == EShape::Mass || ((Geo.Shape == EShape::Footprint || Geo.Shape == EShape::Face) && FMath::Abs(Geo.Frame.Z.Z) > 0.7);
+			if (Section || !bLevel || Geo.Polygon.Num() < 3)
+			{
+				Report(Codes::InteriorNotLevel, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("interior() keeps a level scope's polygon as a room's floor, and its scope is no level one: no room is kept (first at %s)"), *Scope.Path));
+				return;
+			}
+			if (Terminal.RoomKind.IsNone())
+			{
+				return;
+			}
+			if (Output.Rooms.ContainsByPredicate([&Terminal](const FDreamCityGrammarRoom& Room) { return Room.Kind == Terminal.RoomKind; }))
+			{
+				Report(Codes::InteriorTwice, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+					FString::Printf(TEXT("a second room of a %s on one building: the first is kept (first at %s)"), *Terminal.RoomKind.ToString(), *Scope.Path));
+				return;
+			}
+			FDreamCityGrammarRoom& Room = Output.Rooms.AddDefaulted_GetRef();
+			Room.Kind = Terminal.RoomKind;
+			Room.Polygon.Reserve(Geo.Polygon.Num());
+			double Base = TNumericLimits<double>::Max();
+			for (const FVector2D& Point : Geo.Polygon)
+			{
+				const FVector Straight = Geo.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0));
+				const FVector World = Geo.Bend ? Geo.Bend->Bent(Straight) : Straight;
+				Room.Polygon.Add(FVector2D(World));
+				Base = FMath::Min(Base, World.Z);
+			}
+			// Seen from above whichever way its scope looks: a mass's bottom looks down.
+			if (DreamCity::Polygon::SignedArea(Room.Polygon) < 0.0)
+			{
+				for (int32 Low = 0, High = Room.Polygon.Num() - 1; Low < High; ++Low, --High)
+				{
+					Swap(Room.Polygon[Low], Room.Polygon[High]);
+				}
+			}
+			// How high and how thick, as written: a value out of what a room can be is made what it can, and said.
+			const auto Length = [&](const int32 Expr, const double Unsaid, const double Low, const double High, const TCHAR* What)
+			{
+				const double Value = Expr == INDEX_NONE ? Unsaid : Eval(Expr, &Scope, EdgeOf(Scope), Rule.TailLine, Rule.TailColumn);
+				if (!(Value >= Low && Value <= High))
+				{
+					Report(Codes::InteriorOutOfRange, EDreamCityDiagnosticSeverity::Warning, Rule.TailLine, Rule.TailColumn,
+						FString::Printf(TEXT("a room's %s runs from %gcm to %gcm, got %g (first at %s): it is clamped"), What, Low, High, Value, *Scope.Path));
+				}
+				return FMath::IsFinite(Value) ? FMath::Clamp(Value, Low, High) : Unsaid;
+			};
+			Room.Base = Base;
+			Room.Height = Length(Terminal.RoomHeight, DreamCity::GrammarIR::RoomHeight, DreamCity::GrammarIR::LowestRoom, DreamCity::GrammarIR::HighestRoom, TEXT("Height"));
+			Room.Wall = Length(Terminal.RoomWall, DreamCity::GrammarIR::RoomWall, 0.0, DreamCity::GrammarIR::ThickestWall, TEXT("Wall"));
+			Room.Scope = DreamCity::Grammar::ScopeId(Scope.Root, Scope.Path);
+			Room.Line = Rule.TailLine;
+			Room.Column = Rule.TailColumn;
+		}
+
 		void LayTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			const FDreamCityGrammarTerminal& Terminal = Rule.Terminal;
@@ -3777,6 +3839,12 @@ namespace DreamCityGrammarVMPrivate
 			if (Terminal.Kind == EDreamCityTerminalKind::Walk)
 			{
 				LayWalk(Rule, Scope);
+				return;
+			}
+
+			if (Terminal.Kind == EDreamCityTerminalKind::Interior)
+			{
+				LayInterior(Rule, Scope);
 				return;
 			}
 

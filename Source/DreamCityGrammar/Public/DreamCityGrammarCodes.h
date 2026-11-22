@@ -93,4 +93,12 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const RaisedOutOfRange = TEXT("DCG5095");
 	/** A Bevel wider than its letters are raised. */
 	inline const TCHAR* const BevelTooDeep = TEXT("DCG5096");
+
+	// Interiors (Grammar.md, Interiors; City.md, Rooms).
+	/** interior() on a scope that is not level -- a side face, a line: no room is kept (warning). */
+	inline const TCHAR* const InteriorNotLevel = TEXT("DCG5097");
+	/** interior() whose kind is no word, or a Height other than a length from 2 m to 10 m, or a Wall other than one up to 1 m. */
+	inline const TCHAR* const InteriorOutOfRange = TEXT("DCG5098");
+	/** A second room of one kind on one lot's building: the first is kept (warning). */
+	inline const TCHAR* const InteriorTwice = TEXT("DCG5099");
 }

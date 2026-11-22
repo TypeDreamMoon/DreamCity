@@ -117,6 +117,7 @@ local Z:
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
 | `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source, Shape, Enter, Every, Width, Length, Touch, Users, Event, Anim)` | any | marks a place people go to: a door, a stop (Points below); or one someone uses, a seat, a lean, a lie, a use or a stand (Points someone uses, below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
+| `interior(Kind, Height, Wall)` | level footprint, level face (a mass's bottom), mass (its base) | keeps the scope's polygon as the floor of a room of `Kind` -- a shop's -- for the city to cut and furnish; nothing is drawn (Interiors below) |
 
 Polygon operations keep, on every edge, the footprint edge it came from, so a face keeps its category through
 setbacks and splits. Edges a split cuts count as Side.
@@ -548,6 +549,16 @@ centimetre into a walk, across it or along it, only touches it and takes none of
 walk stopping where a bench begins (`DreamCity::SettleTouch`; `DreamCity.Settle.WhatOnlyTouchesAZoneOrAWalkTakesNoneOfIt`).
 A city settled by no table checks no walks.
 
+**Interiors.** `interior("shop", Height = 4.1m, Wall = 25cm)` keeps the polygon of a level scope -- a footprint, a mass's
+bottom, which `comp(Faces)` hands on as `Bottom`, or a mass, its base -- as the floor of a room: a shop's, which the city
+cuts the shop's front room from (`City.md`, Rooms). `Kind` is a word, what the room is a room of; `Height` how high it is,
+from 2 m to 10 m, 4.5 m where it says not; `Wall` how far in from the polygon its walls stand, up to 1 m, 25 cm where it
+says not -- each a length, a constant or one read of the lot, `Height = Storey`. Nothing is drawn, and nothing it marks
+moves or names anything else: a `Bottom` entry is a branch of its own, the pieces of the other faces where they were, under
+the names they had. A building keeps one room of a kind, its first; a second is said and left (`DCG5099`, a warning); one on
+a scope that is not level -- a side face, an edge -- is said and not kept (`DCG5097`); a kind that is no word, or a `Height`
+or `Wall` written out of its range, is an error (`DCG5098`), and one read out of it is clamped and said
+(`DreamCity.Interior.Grammar.AnInteriorKeepsALevelScopesPolygonAsAFloor`, `DreamCity.Interior.Grammar.WhatIsWrongWithAnInteriorIsSaid`).
 **Deforming.** `Fit = Deform` fills the box exactly as `Stretch` does, and where its scope is bent it bends the piece's
 mesh itself along the curve there, instead of laying the whole piece on a chord. The curve is the edges of a face round
 a bend of its footprint (`comp(Faces)` above) or the centreline of the road a street profile dresses (Street profiles
@@ -1308,6 +1319,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5072 | two ads of an adverts table with texts known to a localization by one key: of one brand, neither given an `Id` (error) |
 | | | DCG5080 | a point laid `Every` so far along a box shorter than that: none is laid there (warning) |
 | | | DCG5094 / 5095 / 5096 | `Raised` or `Bevel` on a point but a sign, or a `Bevel` with no `Raised` / either out of its range / a `Bevel` wider than `Raised` |
+| | | DCG5097 / 5098 / 5099 | `interior()` on a scope that is not level, no room kept (warning) / its kind no word, or a `Height` or `Wall` out of its range (error written, warning read) / a second room of a kind on one building, the first kept (warning) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing

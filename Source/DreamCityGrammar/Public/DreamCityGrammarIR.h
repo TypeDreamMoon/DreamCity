@@ -27,6 +27,14 @@ namespace DreamCity::GrammarIR
 	/** How wide a walk() is to stay clear at the least where it says not, and how far apart along it it is looked across, cm. */
 	inline constexpr double WalkMin = 120.0;
 	inline constexpr double WalkStep = 50.0;
+
+	/** How high an interior()'s room is and how thick its walls where it says not, cm: as high as a shop's front (a window
+	 *  lower is a shop's, DreamCity::Windows::ShopFront), its walls behind the facade's pieces. And what it may say. */
+	inline constexpr double RoomHeight = 450.0;
+	inline constexpr double RoomWall = 25.0;
+	inline constexpr double LowestRoom = 200.0;
+	inline constexpr double HighestRoom = 1000.0;
+	inline constexpr double ThickestWall = 100.0;
 }
 
 /** What a face of a mass is, for comp(Faces): the footprint edge categories, plus a mass's top and bottom; and on a
@@ -191,6 +199,8 @@ enum class EDreamCityTerminalKind : uint8
 	Point,
 	/** A way along the scope people walk, to be kept clear as the city settles its dressing: nothing is drawn. */
 	Walk,
+	/** A room the level scope's polygon is the floor of -- a shop's -- kept for the city to cut and furnish: nothing is drawn. */
+	Interior,
 };
 
 UENUM()
@@ -482,6 +492,17 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarTerminal
 	/** Walk: an expression, how wide the way is to stay clear at the least; INDEX_NONE for DreamCity::GrammarIR::WalkMin. */
 	UPROPERTY()
 	int32 Min = INDEX_NONE;
+
+	/** Interior: what the room is a room of, a word -- "shop" -- and expressions, how high it is and how thick its walls;
+	 *  INDEX_NONE for DreamCity::GrammarIR::RoomHeight and RoomWall. */
+	UPROPERTY()
+	FName RoomKind;
+
+	UPROPERTY()
+	int32 RoomHeight = INDEX_NONE;
+
+	UPROPERTY()
+	int32 RoomWall = INDEX_NONE;
 };
 
 UENUM()

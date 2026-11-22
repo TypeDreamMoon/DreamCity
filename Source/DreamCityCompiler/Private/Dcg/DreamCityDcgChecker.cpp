@@ -1456,6 +1456,82 @@ namespace DreamCity::Dcg
 					}
 					return;
 				}
+				// A room the scope's polygon is the floor of -- a shop's -- as high as it says, its walls as thick (City.md, Rooms):
+				// a word and two plain lengths, nothing drawn.
+				if (Call.Name == TEXT("interior"))
+				{
+					if (IR->bProfile)
+					{
+						Error(Codes::NotInProfile, Call.Pos, TEXT("a profile dresses pieces of road, which hold no rooms: interior is for grammars"));
+						Rule.Tail = EDreamCityRuleTail::Nil;
+						return;
+					}
+					Terminal.Kind = EDreamCityTerminalKind::Interior;
+					static const TCHAR* const InteriorArgs[] = { TEXT("Kind"), TEXT("Height"), TEXT("Wall") };
+					if (!Bind(Call, InteriorArgs, Bound))
+					{
+						return;
+					}
+					const auto Arg = [&Bound](const TCHAR* Name) { return Bound[SlotOf(InteriorArgs, Name)]; };
+					const auto Plain = [this](const FAstArg* Given, double& OutCm)
+					{
+						const FAstExpr* Expr = !Given->bBraced && File.Exprs.IsValidIndex(Given->Expr) ? &ExprAt(Given->Expr) : nullptr;
+						if (!Expr || Expr->Kind != EAstExpr::Number || (Expr->Unit != EUnit::Meter && Expr->Unit != EUnit::Centimeter && Expr->Unit != EUnit::Millimeter))
+						{
+							return false;
+						}
+						OutCm = Expr->Number * (Expr->Unit == EUnit::Meter ? 100.0 : Expr->Unit == EUnit::Millimeter ? 0.1 : 1.0);
+						return true;
+					};
+					const TCHAR* const KindUsage = TEXT("interior says what the room is a room of in a word, as in interior(\"shop\")");
+					const FAstArg* KindArg = Arg(TEXT("Kind"));
+					const FAstExpr* KindExpr = KindArg && !KindArg->bBraced && File.Exprs.IsValidIndex(KindArg->Expr) ? &ExprAt(KindArg->Expr) : nullptr;
+					bool bWord = KindExpr && KindExpr->Kind == EAstExpr::String && !KindExpr->Text.IsEmpty();
+					if (bWord)
+					{
+						for (const TCHAR Char : KindExpr->Text)
+						{
+							bWord &= FChar::IsAlnum(Char) || Char == TEXT('_');
+						}
+					}
+					if (!KindArg)
+					{
+						Error(Codes::MissingArgument, Call.Pos, KindUsage);
+					}
+					else if (!bWord)
+					{
+						Error(Codes::InteriorOutOfRange, KindArg->Pos, KindUsage);
+					}
+					else
+					{
+						Terminal.RoomKind = FName(KindExpr->Text);
+					}
+					// Lengths, as expressions; one written plain is checked here, any other as the room is kept.
+					double Length = 0.0;
+					if (const FAstArg* Height = Arg(TEXT("Height")))
+					{
+						if (Plain(Height, Length) && (Length < DreamCity::GrammarIR::LowestRoom || Length > DreamCity::GrammarIR::HighestRoom))
+						{
+							Error(Codes::InteriorOutOfRange, Height->Pos, TEXT("a room's Height is how high it is, a length from 2m to 10m, as in Height = 4.5m"));
+						}
+						else
+						{
+							Terminal.RoomHeight = ReadValue(Height, Allowed, EDim::Length, TEXT("Height"));
+						}
+					}
+					if (const FAstArg* Wall = Arg(TEXT("Wall")))
+					{
+						if (Plain(Wall, Length) && (Length < 0.0 || Length > DreamCity::GrammarIR::ThickestWall))
+						{
+							Error(Codes::InteriorOutOfRange, Wall->Pos, TEXT("a room's Wall is how far in from its polygon its walls stand, a length up to 1m, as in Wall = 25cm"));
+						}
+						else
+						{
+							Terminal.RoomWall = ReadValue(Wall, Allowed, EDim::Length, TEXT("Wall"));
+						}
+					}
+					return;
+				}
 
 				// Three expressions along the scope's axes, of Dim: Offset, Facing.
 				const auto ReadAxes = [this, &Allowed](const FAstArg& Arg, const EDim Dim, const TCHAR* Name, const TCHAR* Usage, TArray<int32>& Out)
