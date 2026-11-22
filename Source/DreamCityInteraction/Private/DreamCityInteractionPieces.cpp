@@ -646,12 +646,19 @@ void UDreamCityInteractionSubsystem::DrawMoved(const FPieceKey& Key, const FDrea
 			MovedHolder = Holder;
 		}
 		Component = NewObject<UInstancedStaticMeshComponent>(Holder, NAME_None, RF_Transient);
-		Component->SetStaticMesh(Mesh);
-		for (int32 Slot = 0; Slot < State.Materials.Num(); ++Slot)
+		TArray<UMaterialInterface*, TInlineAllocator<8>> Materials;
+		for (const TSoftObjectPtr<UMaterialInterface>& Each : State.Materials)
 		{
-			if (UMaterialInterface* Material = State.Materials[Slot].LoadSynchronous())
+			Materials.Add(Each.LoadSynchronous());
+		}
+		// Drawn by Nanite only as long as all it is drawn with is opaque or masked: a shop's window glass is not.
+		Component->bDisallowNanite = !DreamCity::Interaction::DrawsWithNanite(Materials);
+		Component->SetStaticMesh(Mesh);
+		for (int32 Slot = 0; Slot < Materials.Num(); ++Slot)
+		{
+			if (Materials[Slot])
 			{
-				Component->SetMaterial(Slot, Material);
+				Component->SetMaterial(Slot, Materials[Slot]);
 			}
 		}
 		Component->SetMobility(EComponentMobility::Movable);

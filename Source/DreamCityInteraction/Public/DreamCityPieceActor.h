@@ -9,6 +9,13 @@
 
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
+
+namespace DreamCity::Interaction
+{
+	/** Whether a mesh drawn with these materials in place of its own may be drawn by Nanite: none of them translucent or
+	 *  otherwise neither opaque nor masked -- what Nanite cannot draw, the engine says so each time. */
+	DREAMCITYINTERACTION_API bool DrawsWithNanite(TConstArrayView<UMaterialInterface*> Materials);
+}
 class UPhysicsConstraintComponent;
 class UStaticMesh;
 class UStaticMeshComponent;

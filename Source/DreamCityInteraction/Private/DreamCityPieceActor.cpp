@@ -5,6 +5,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
 
@@ -28,16 +29,28 @@ ADreamCityPieceActor::ADreamCityPieceActor()
 	Body->OnComponentHit.AddDynamic(this, &ADreamCityPieceActor::BodyHit);
 }
 
+namespace DreamCity::Interaction
+{
+	bool DrawsWithNanite(const TConstArrayView<UMaterialInterface*> Materials)
+	{
+		return !Materials.ContainsByPredicate([](const UMaterialInterface* Each) { return Each && !IsOpaqueOrMaskedBlendMode(*Each); });
+	}
+}
+
 void ADreamCityPieceActor::TakeUp(UStaticMesh* Mesh, const TConstArrayView<UMaterialInterface*> Materials, const TConstArrayView<float> CustomData, const FTransform& Where,
 	const double Mass)
 {
 	PutAway();
 	Body->SetStaticMesh(Mesh);
+	// None of the last piece's materials kept: one with fewer of its own would be drawn with them.
+	Drawn->EmptyOverrideMaterials();
+	Drawn->bDisallowNanite = !DreamCity::Interaction::DrawsWithNanite(Materials);
 	Drawn->SetStaticMesh(Mesh);
 	for (int32 Slot = 0; Slot < Materials.Num(); ++Slot)
 	{
 		Drawn->SetMaterial(Slot, Materials[Slot]);
 	}
+	Drawn->MarkRenderStateDirty();
 	SetActorTransform(Where, false, nullptr, ETeleportType::TeleportPhysics);
 	Drawn->ClearInstances();
 	Drawn->SetNumCustomDataFloats(CustomData.Num());
