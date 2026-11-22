@@ -75,8 +75,8 @@ city Fronted(Seed = 3)
 )DCT");
 }
 
-using namespace DreamCityLifeDoorLotTests;
-
+namespace DreamCityLifeDoorLotTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDoorLotTest, "DreamCity.Life.Occupy.ADoorsGroundReadsTheLotItsDoorLeadsOutOf",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -165,6 +165,7 @@ bool FDreamCityDoorLotTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("along the road, no lot to read"), Says(TEXT("profile P\n{\n    Section -> split(X) \"[Front][Rest]\"\n    Front(Size = 2m) -> occupy(Of = Door) Mark\n    Rest(Size = 1m, Scalable) -> Mark\n    Mark -> point(\"m\", Size = (lot.height, 1m))\n}")));
 	TestTrue(TEXT("on a scope's own ground, no lot either"), Says(TEXT("profile P\n{\n    Section -> occupy() Mark\n    Mark -> point(\"m\", Size = (lot.height, 1m))\n}")));
 	return true;
+}
 }
 
 #endif
