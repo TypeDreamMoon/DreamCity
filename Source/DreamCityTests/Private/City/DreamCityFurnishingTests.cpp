@@ -706,6 +706,14 @@ bool FDreamCityFurnishingLibraryTest::RunTest(const FString& Parameters)
 
 		const FDreamCityRoomFloor Floor = DreamCity::Rooms::FloorOf(Room, **Shop);
 		const TArray<TArray<FVector2D>> Zones = KeptOf(Floor, DreamCity::GrammarIR::KeepDoor, 0.0);
+		// Where to stand to look out of it: in from its main door, its eyes' height over its floor.
+		if (ByGrammar.FindRef(Room.Grammar) <= 2)
+		{
+			const double In = FMath::Min(Floor.Values.FindRef(DreamCity::RoomValues::Depth) * 0.7, 900.0);
+			const FVector2D Stand = Floor.Space.Door + Floor.Space.Inward * In;
+			AddInfo(FString::Printf(TEXT("ROOMSHOT %s %s: stand %.0f %.0f %.0f, the door %.0f %.0f, looking %.1f deg"), *Room.Grammar.ToString(), *Name, Stand.X, Stand.Y,
+				Room.Base + 165.0, Floor.Space.Door.X, Floor.Space.Door.Y, FMath::RadiansToDegrees(FMath::Atan2(-Floor.Space.Inward.Y, -Floor.Space.Inward.X))));
+		}
 		TArray<TArray<FVector2D>> Obstacles;
 		TArray<FVector2D> Tills;
 		TArray<FVector2D> Room2D = Room.Polygon;
