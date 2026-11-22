@@ -86,7 +86,9 @@ A bake marks what each cell holds on the navigation mesh (`DreamCity::Navigation
 keeps the marks with the cell: a component of each kind of mark (`UDreamCityCellNavComponent`,
 `ADreamCityCellActor::Navigation`), an element of the mesh each, so that the mesh sorts no kind among another's and a
 tile sees only the marks of the cells it is in. Built in the editor and marked anew at run time, the mesh reads the same
-marks. A cell baked before its marks were made has none until it is baked again (DCF1004, said once for the bake).
+marks. A cell baked before its marks were made has none until it is baked again (DCF1004, said once for the bake). A kind
+of mark of a cell of more than `MarksBudget` marks is said (DCF1006, once for the bake): each tile of the cell looks at
+every mark of its elements as it is made.
 
 - **Roads** -- carriageways, bus and bike lanes, coloured paving: `UDreamCityNavAreaRoad`, walked at ten times the cost.
 - **Crossings**: `UDreamCityNavAreaCrossing`, walked as the sidewalks are, marked over what the roads marked and nothing

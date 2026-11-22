@@ -109,6 +109,11 @@ public:
 // What a city's cells mark on its navigation mesh, as a bake works it out (Navigation.md, What each part is).
 namespace DreamCity::Navigation
 {
+	/** How many marks one element of a cell's navigation -- one kind of mark of it -- holds before it is said (DCF1006): each
+	 *  tile the element's bounds reach looks at every one of them as it is made. A first guess, to be measured on a large
+	 *  city. */
+	inline constexpr int32 MarksBudget = 1024;
+
 	/** How far over and under a road's surface its mark reaches, cm. */
 	inline constexpr double Reach = 100.0;
 

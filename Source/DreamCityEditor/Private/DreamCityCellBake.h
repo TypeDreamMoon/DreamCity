@@ -46,6 +46,11 @@ struct FDreamCityBakeResult
 	 *  before they marked it, marked now (DCF1004, said once for the bake). */
 	int32 NavMarks = 0;
 	int32 FirstNavigation = 0;
+	/** The elements of the cells' navigation -- a kind of mark of a cell each -- of more marks than the budget, the most of
+	 *  any and the first cell of one (DCF1006, said once for the bake). */
+	int32 OverBudget = 0;
+	int32 MostMarks = 0;
+	FIntPoint FirstOverBudget = FIntPoint::ZeroValue;
 
 	TArray<FWorldPartitionReference> Loaded;
 };

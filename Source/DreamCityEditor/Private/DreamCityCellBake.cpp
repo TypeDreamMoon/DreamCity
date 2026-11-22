@@ -808,6 +808,17 @@ namespace DreamCityEditor
 				FVector2D((Cell.Cell.X + 1) * Options.CellSize, (Cell.Cell.Y + 1) * Options.CellSize));
 			const FDreamCityCellNavigation Navigation = DreamCity::Navigation::MarksOf(Data, Cell, Rect, Bodies, FTransform(Origin));
 			Result.NavMarks += Navigation.Num();
+			for (const TArray<FDreamCityNavMark>& Kind : Navigation.Marks)
+			{
+				if (Kind.Num() > DreamCity::Navigation::MarksBudget)
+				{
+					if (Result.OverBudget++ == 0)
+					{
+						Result.FirstOverBudget = Cell.Cell;
+					}
+					Result.MostMarks = FMath::Max(Result.MostMarks, Kind.Num());
+				}
+			}
 			const FString MeshPath = FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell));
 			const uint64 Fingerprint = SurfacesFingerprintAt(Cell.Surfaces, Origin, Data.DistanceFields);
 			const FString Label = FString::Printf(TEXT("%s_%s"), *Data.City, *CellName(Cell.Cell).RightChop(3));
@@ -896,6 +907,11 @@ namespace DreamCityEditor
 		{
 			UE_LOG(LogDreamCity, Display, TEXT("DCF1004: %d cells of %s were baked before they marked the city's navigation; their marks are made now (%d in all)"),
 				Result.FirstNavigation, *Data.City, Result.NavMarks);
+		}
+		if (Result.OverBudget > 0)
+		{
+			UE_LOG(LogDreamCity, Warning, TEXT("DCF1006: %d elements of the navigation of %s's cells mark more than %d pieces each, as many as %d, the first in cell %s: each tile of a cell looks at every mark of its elements as it is made"),
+				Result.OverBudget, *Data.City, DreamCity::Navigation::MarksBudget, Result.MostMarks, *Result.FirstOverBudget.ToString());
 		}
 
 		// Cells now empty go in memory. EditorDestroyActor keeps the external actor package dirty and tracked by its
