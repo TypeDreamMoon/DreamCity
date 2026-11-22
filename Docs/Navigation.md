@@ -18,18 +18,22 @@ once the city is baked into it (`DreamCityEditor::Navigation::Furnish`):
 - **Tiles of 8 m, voxels of 20 cm** (`DreamCityEditor::Navigation::TileSize`, `VoxelSize`): sixteen tiles to a cell of
   128 m, so no tile lies across two cells' chunks, and a chunk unloaded never takes a row of tiles its neighbour still
   holds. The agent is the engine's default (radius 34 cm, height 144 cm, a step of 35 cm, a slope of 44°).
-- **A search opens up to 16384 nodes** (`SearchNodes`, eight times the engine's 2048): a road costs ten times a sidewalk
-  (What each part is, below), so a search's guess of what is left of a way -- its straight distance -- is far under what
-  it costs, and the search opens nearly every polygon round it. With the engine's 2048, a third to a half of the ways
-  between sidewalks a couple of hundred metres apart came back partial, as if the sidewalks were cut from each other; with
-  16384, every crossing and corner and all but one in twenty of the sidewalks were reached -- those few in front of shops
-  whose tables and stools leave no way to their doors. What it costs:
-  - memory: a search's nodes are about 1.1 MB at 16384 (0.14 MB at 2048; Detour's nodes are 56 bytes with the engine's
-    large world coordinates). The game thread keeps one such pool for all its searches; a search off it, an asynchronous
-    one, allocates its own for as long as it runs.
-  - time: a search for where it cannot reach opens every node it may before it gives up and gives the partial way. On
-    HillPort a search took 0.2--1.0 ms on average and 2.8 ms at the longest. Whether 16384 is enough for a city as large as
-    Xindu, and what its longest searches take, is measured there.
+- **A search opens up to 65536 nodes** (`SearchNodes`, thirty-two times the engine's 2048): a search opens every polygon
+  whose way from the start and straight distance on to the goal together cost less than the way it finds. A road costs
+  ten times a sidewalk (What each part is, below), and a way from somewhere closed in -- the ground inside a cloverleaf,
+  its ramps round it -- to across an arterial goes far round, so such a search opens nearly every polygon loaded. With
+  the engine's 2048, a third to a half of the ways between sidewalks a couple of hundred metres apart came back partial,
+  as if the sidewalks were cut from each other. With 16384, those were reached, but from inside HillPort's cloverleaf one
+  way in seven across Harbour Road still came back partial, its search having opened some 24000 polygons; with 65536
+  every one was reached. Walking a road cheaper does not help: at five or three times a sidewalk, nearly as many came back
+  partial. What it costs:
+  - memory: a search's nodes are about 4.4 MB at 65536 (1.1 MB at 16384, 0.14 MB at 2048; Detour's nodes are 56 bytes with
+    the engine's large world coordinates). The game thread keeps one such pool for all its searches; a search off it, an
+    asynchronous one, allocates its own for as long as it runs.
+  - time: a search opens only the nodes it needs, so most cost as they did -- on HillPort 0.2--1.8 ms on average. A search
+    for where it cannot reach, though, opens every node it may before it gives up and gives the partial way: some 7 ms on
+    HillPort. How long that is on a city as large as Xindu, and whether 65536 is enough for its long ways, is measured
+    there.
 - **Bounds over the whole city**: a navigation bounds volume over the city's bounds, 20 m round it, 30 m below its lowest
   ground and 50 m above its highest roof.
 - **A chunk a cell**: the world's navigation data in chunks of the bake's cell size (`AWorldSettings::

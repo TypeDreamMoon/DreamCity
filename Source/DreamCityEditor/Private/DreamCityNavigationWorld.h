@@ -17,13 +17,12 @@ namespace DreamCityEditor::Navigation
 	inline constexpr float VoxelSize = 20.0f;
 	inline constexpr float VoxelHeight = 10.0f;
 
-	/** How many nodes a search for a way may open before it gives up and gives a partial way: eight times the engine's 2048.
-	 *  A road costs ten times a sidewalk, so the search's guess of what is left -- the straight distance -- is far under
-	 *  what it will cost, and it opens nearly every node round the way; with the engine's 2048 a third to a half of the ways
-	 *  between a city's sidewalks a couple of hundred metres apart came back partial, all but one in twenty whole with this.
-	 *  It costs about 1.1 MB of nodes a search pool, and a search for where it cannot reach opens them all before it gives up
-	 *  (Navigation.md, The map). */
-	inline constexpr float SearchNodes = 16384.0f;
+	/** How many nodes a search for a way may open before it gives up and gives a partial way: thirty-two times the engine's
+	 *  2048. A way from somewhere closed in -- inside a cloverleaf -- to across an arterial goes far round, and its search
+	 *  opens nearly every polygon loaded: on HillPort some 24000, one such way in seven partial at 16384, none at this. It
+	 *  costs about 4.4 MB of nodes a search pool, and a search for where it cannot reach opens them all before it gives up,
+	 *  some 7 ms on HillPort (Navigation.md, The map). */
+	inline constexpr float SearchNodes = 65536.0f;
 
 	/** How far its bounds reach past the city's own: round it, below its lowest ground and above its highest roof, cm. */
 	inline constexpr double Margin = 2000.0;
