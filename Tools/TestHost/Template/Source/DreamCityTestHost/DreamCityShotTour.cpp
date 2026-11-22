@@ -19,7 +19,6 @@
 #include "NiagaraEmitterInstance.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraSystemInstanceController.h"
-#include "DreamCityNavigation.h"
 #include "NavigationData.h"
 #include "NavigationInvokerComponent.h"
 #include "NavigationPath.h"
@@ -291,17 +290,12 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 	}
 	Player->SetViewTarget(Camera);
 
-	// A navigation mesh round the camera, the city marked on it, shown.
+	// A navigation mesh round the camera, shown: the city's cells mark it as they are loaded (Navigation.md).
 	if (bNavMesh)
 	{
 		UNavigationInvokerComponent* Invoker = NewObject<UNavigationInvokerComponent>(Camera, TEXT("ShotNavigation"));
 		Invoker->SetGenerationRadii(8000.0f, 12000.0f);
 		Invoker->RegisterComponent();
-		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
-		{
-			UDreamCityNavigationComponent* Marks = NewObject<UDreamCityNavigationComponent>(*It, TEXT("ShotNavigationMarks"));
-			Marks->RegisterComponent();
-		}
 		Player->ConsoleCommand(TEXT("show Navigation"));
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: a navigation mesh round the camera"));
 	}

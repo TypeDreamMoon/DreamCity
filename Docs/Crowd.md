@@ -173,14 +173,11 @@ bare skeleton dressed by other meshes, the body is then moved and not drawn, its
 
 ## Navigation
 
-A **Dream City Navigation** component (`UDreamCityNavigationComponent`, `DreamCityNavigation.h`) puts a city on the
-navigation mesh a world builds over it -- over its ground, streets and buildings, which the mesh is built on as on any
-collision, where the world's navigation bounds say: it marks each triangle of its carriageways and bus lanes as
-`RoadArea`, `UDreamCityNavAreaRoad` unless it says, walked at ten times the cost, and each of its crossings over them
-as `CrossingArea`, `UDreamCityNavAreaCrossing`, walked as the sidewalks are: a way found over the city keeps to its
-sidewalks, crossings, plazas and parks unless the road is far the shorter. Add it to a city's actor, or set its `City`;
-`Refresh` tells the mesh again of a city baked anew. The crowd finds its ways back over the mesh it marks, and so can a
-game's own characters.
+A baked city marks the navigation mesh its world builds over it (`Navigation.md`): each cell its roads, walked at ten times
+the cost, its crossings over them, walked as the sidewalks are, what is no way at all -- roofs, a building's floors over
+its ground floor, railways' tracks -- and its lifts, so that a way found over the city keeps to its sidewalks, crossings,
+plazas and parks unless the road is far the shorter. The crowd finds its ways back over that mesh, and so can a game's own
+characters.
 
 ## Drawing
 
