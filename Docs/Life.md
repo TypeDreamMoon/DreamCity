@@ -21,7 +21,8 @@ What a city does not say it takes from the library (`DreamCity::Life::LibraryDef
 
 and seven routines, the shares of those living in the city who keep each, coming to the whole: `Worker` 45%, `Student` 10%,
 `Idler` 20%, `Staff` 10% -- who keep their shop's hours, there 45 minutes before it opens and gone 20 minutes after it shuts
--- `Nightowl` 10% and `NightShift` 5%; and `Visitor`, who lives elsewhere, the passers-by. A city's own (`DreamCity::Life::Over`)
+-- `Nightowl` 10% and `NightShift` 5%; and `Visitor`, who lives elsewhere, the passers-by. The design's first table came to 95%; the 5% left went
+to `Idler`, so the homes' lit windows, by default, will go by these shares too. A city's own (`DreamCity::Life::Over`)
 replaces the library's of the same name -- a category's hours, a routine, a use's parking -- and adds the rest; a district's
 hours and shares replace the city's there.
 
