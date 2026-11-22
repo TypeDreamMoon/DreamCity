@@ -90,8 +90,8 @@ city Guarded(Seed = 6)
 	}
 }
 
-using namespace DreamCityLibraryGuardedTests;
-
+namespace DreamCityLibraryGuardedTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryGuardedTest, "DreamCity.Library.Guarded.MoreCrowdAddsBinsAndMovesNoneAndTheRailStopsAtItsOpenings",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -156,6 +156,7 @@ bool FDreamCityLibraryGuardedTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no lamp and no bin in it"), Standing, 0);
 	TestTrue(TEXT("rails elsewhere"), Where(Opened, TEXT("Rail")).Num() > 50);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

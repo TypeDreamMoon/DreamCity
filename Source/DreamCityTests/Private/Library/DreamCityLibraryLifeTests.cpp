@@ -99,8 +99,8 @@ city Lived(Seed = 21)
 	}
 }
 
-using namespace DreamCityLibraryLifeTests;
-
+namespace DreamCityLibraryLifeTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryLifeTest, "DreamCity.Library.Life.ShopsSetOutAndASquareTellsTwoTalesAtMostNoneTwice",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -292,6 +292,7 @@ bool FDreamCityLibraryColumnsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("every column's light kept shining all round"), Kept, Lights);
 	TestTrue(FString::Printf(TEXT("the streets' lamps kept as the night's (%d)"), Streets), Streets > 0);
 	return true;
+}
 }
 
 #endif

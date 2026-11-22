@@ -85,8 +85,8 @@ city LibraryPosts(Seed = 1)
 	}
 }
 
-using namespace DreamCityLibraryCornerPostsTests;
-
+namespace DreamCityLibraryCornerPostsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryCornerPostsTest, "DreamCity.Library.PostsStandAlongTheKerbRoundACornerWhereItsClassSays",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -160,6 +160,7 @@ bool FDreamCityLibraryCornerPostsTest::RunTest(const FString& Parameters)
 	FDreamCityLayout Plain;
 	TestEqual(TEXT("none where no class says CornerPosts"), Posts(*this, TEXT("false"), Plain).Num(), 0);
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

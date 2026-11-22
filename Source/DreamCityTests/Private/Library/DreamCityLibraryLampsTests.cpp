@@ -46,8 +46,8 @@ city LibraryLamps(Seed = 3)
 )DCT");
 }
 
-using namespace DreamCityLibraryLampsTests;
-
+namespace DreamCityLibraryLampsTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryLampsTest, "DreamCity.Library.Lamps.NoStretchOrJunctionOfTheLibrarysStreetsIsLeftDark",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -152,6 +152,7 @@ bool FDreamCityLibraryLampsTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("junctions (%d)"), Numbered.Num()), Numbered.Num() >= 8);
 	TestEqual(TEXT("each junction's corners numbered round it from 0, each once"), Misnumbered, 0);
 	return true;
+}
 }
 
 #endif

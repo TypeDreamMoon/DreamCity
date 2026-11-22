@@ -35,8 +35,8 @@ namespace DreamCityLibraryJunctionTests
 	};
 }
 
-using namespace DreamCityLibraryJunctionTests;
-
+namespace DreamCityLibraryJunctionTests
+{
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLibraryJunctionWarningsTest, "DreamCity.Library.TheCitiesJunctionWarningsOnlyGoDown",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -104,6 +104,7 @@ bool FDreamCityLibraryRoadsOverlapTest::RunTest(const FString& Parameters)
 		}
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
