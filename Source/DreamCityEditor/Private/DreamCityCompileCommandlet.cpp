@@ -8,6 +8,7 @@
 #include "DreamCityFarCells.h"
 #include "DreamCityLog.h"
 #include "DreamCityLayout.h"
+#include "DreamCityNavigationWorld.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
@@ -177,7 +178,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	FString CityArgument;
 	if (!FParse::Value(*Params, TEXT("City="), CityArgument))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-FarCells[=<cm>]] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>] [-At=<x>,<y>], or -Status -All"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityCompile -City=<file.dct | @scope/package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview] [-Offline] [-CellSize=<cm>] [-FarCells[=<cm>]] [-NavMesh] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>] [-At=<x>,<y>], or -Status -All"));
 		return 1;
 	}
 	// -Verify compiles and builds, with the map's splines and ground if it names one, and writes nothing.
@@ -451,6 +452,11 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			return 1;
 		}
 		DreamCityEditor::DropUnusedWords(*Data);
+		// -NavMesh: the map made ready for the city's navigation, its chunks a cell each (Navigation.md).
+		if (FParse::Param(*Params, TEXT("NavMesh")))
+		{
+			DreamCityEditor::Navigation::Furnish(Target, *Data, Options.CellSize);
+		}
 	}
 	// A map never saved has no file to save to yet: written first, by hand, then everything else.
 	bool bSaved = true;

@@ -356,7 +356,9 @@ pwsh -NoProfile -File Tools\dcc.ps1 compile -City @dreamcity/cities/Island
 ```
 
 runs `-run=DreamCityCompile -City=<file or package> [-Asset=/Game/...] [-Map=/Game/...] [-NoMap | -Preview]
-[-CellSize=<cm>] [-FarCells[=<cm>]] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]` headlessly.
+[-CellSize=<cm>] [-FarCells[=<cm>]] [-NavMesh] [-DiscardHandEdits] [-Verify] [-Report=<file.json>] [-Grammar=<name>]` headlessly.
+`-NavMesh` sets the map up for the city's navigation once it is baked -- a partitioned navigation mesh, its bounds over the
+city, its data in chunks a cell each (`Navigation.md`, The map); `dcc.ps1 compile -NavMesh` then builds it.
 `-FarCells` makes the asset's far cells once it is baked, for a city grown at run time to draw far away (`Runtime.md`, Far
 cells): at the size given, else the size they were made at last, else 128 m. `-Grammar`
 grows every lot a grammar builds with the one named instead -- the same lots in another style, for comparing styles --
