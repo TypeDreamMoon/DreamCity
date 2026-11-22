@@ -19,13 +19,12 @@
 
 namespace DreamCityInteractionCarryTests
 {
-using namespace DreamCityTests::Carry;
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractStowedStateTest, "DreamCity.Interact.Carry.APiecePutAwayIsDrawnNowhereItsPointsOff",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FDreamCityInteractStowedStateTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Crates = Data ? ItemsOf(*Data, TEXT("Crate")) : TArray<int32>();
 	if (!TestTrue(TEXT("a crate of the town's"), !Crates.IsEmpty()))
@@ -83,6 +82,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCarryTest, "DreamCity.Interac
 
 bool FDreamCityInteractCarryTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
 	const TArray<int32> Posts = Data ? ItemsOf(*Data, TEXT("Post")) : TArray<int32>();
@@ -150,6 +150,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCarryCrateTest, "DreamCity.In
 
 bool FDreamCityInteractCarryCrateTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Crates = Data ? ItemsOf(*Data, TEXT("Crate")) : TArray<int32>();
 	if (!TestTrue(TEXT("a crate of the town's"), !Crates.IsEmpty()))
@@ -185,6 +186,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractThrowTest, "DreamCity.Interac
 
 bool FDreamCityInteractThrowTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Cones = Data ? ItemsOf(*Data, TEXT("Cone")) : TArray<int32>();
 	if (!TestTrue(TEXT("a cone of the town's"), !Cones.IsEmpty()))
@@ -222,6 +224,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractStowTest, "DreamCity.Interact
 
 bool FDreamCityInteractStowTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
 	if (!TestTrue(TEXT("cartons of the town's"), Cartons.Num() >= 3))
@@ -264,6 +267,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractHolderGoneTest, "DreamCity.In
 
 bool FDreamCityInteractHolderGoneTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
 	if (!TestTrue(TEXT("a carton of the town's"), !Cartons.IsEmpty()))
@@ -293,6 +297,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCarryCellsTest, "DreamCity.In
 
 bool FDreamCityInteractCarryCellsTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
 	if (!TestTrue(TEXT("a carton of the town's"), !Cartons.IsEmpty()))
@@ -358,6 +363,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCarryRestoreTest, "DreamCity.
 
 bool FDreamCityInteractCarryRestoreTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
 	if (!TestTrue(TEXT("a carton of the town's"), !Cartons.IsEmpty()))
@@ -400,6 +406,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractCarryStackTest, "DreamCity.In
 
 bool FDreamCityInteractCarryStackTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	int32 Low = INDEX_NONE;
 	int32 High = INDEX_NONE;
@@ -432,6 +439,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractObstacleTest, "DreamCity.Inte
 
 bool FDreamCityInteractObstacleTest::RunTest(const FString& Parameters)
 {
+	using namespace DreamCityTests::Carry;
 	const TStrongObjectPtr<UDreamCityData> Data(BakeCarryTown(*this));
 	const TArray<int32> Cartons = Data ? LoneCartons(*Data) : TArray<int32>();
 	const TArray<int32> Posts = Data ? ItemsOf(*Data, TEXT("Post")) : TArray<int32>();
