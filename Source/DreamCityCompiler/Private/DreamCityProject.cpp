@@ -2844,7 +2844,7 @@ namespace DreamCity::Project
 		if (OutMaterials)
 		{
 			// Each material, and each less bold a file face's dense words are drawn in it (DreamCity::Words::BoldenOf).
-			TSet<TPair<FString, float>> Materials;
+			TSet<TTuple<FString, float, bool>> Materials;
 			for (int32 Index = 0; Index < Each.Num() && !Laid.Cells.IsEmpty(); ++Index)
 			{
 				for (const TPair<FWord, FString>& Sign : Signs[Index])
@@ -2852,29 +2852,50 @@ namespace DreamCity::Project
 					const FDreamCityWordCell* Cell = ReadsWords(Sign.Value) ? DreamCity::Words::Find(Laid.Cells, Sign.Key) : nullptr;
 					if (Cell)
 					{
-						Materials.Add({ Sign.Value, DreamCity::Words::BoldenOf(*Cell) });
+						Materials.Add({ Sign.Value, DreamCity::Words::BoldenOf(*Cell), false });
 					}
 				}
 				for (const FString& Picture : Pictures[Index])
 				{
-					Materials.Add({ Picture, -1.0f });
+					Materials.Add({ Picture, -1.0f, false });
 				}
 				for (const TPair<FWord, FString>& Text : Texts[Index])
 				{
 					if (const FDreamCityWordCell* Cell = DreamCity::Words::Find(Laid.Cells, Text.Key))
 					{
-						Materials.Add({ Text.Value, DreamCity::Words::BoldenOf(*Cell) });
+						Materials.Add({ Text.Value, DreamCity::Words::BoldenOf(*Cell), false });
+					}
+				}
+				// And a raised sign's quad, drawn only far, its letters standing up near (City.md, Raised signs).
+				const FDreamCityLot* Lot = Index < Lots ? &Built.Layout.Lots[Index] : nullptr;
+				if (Lot && DreamCity::RaisesSigns(SignWords, *Lot))
+				{
+					TArray<FDreamCityRaisedWord> Raised;
+					TArray<TPair<FWord, FString>> RaisedSigns;
+					DreamCity::RaisedWordsOf(*Lot, Built.Buildings[Index].Points, DreamCity::SignWordsFor(SignWords, *Lot), Brands, Laid.Cells, Shaped,
+						DreamCity::FDreamCitySignStyle{ DreamCity::SignFontFor(SignWords, *Lot), {}, true, {} }, Raised, &RaisedSigns);
+					for (const TPair<FWord, FString>& Sign : RaisedSigns)
+					{
+						const FDreamCityWordCell* Cell = ReadsWords(Sign.Value) ? DreamCity::Words::Find(Laid.Cells, Sign.Key) : nullptr;
+						if (Cell)
+						{
+							Materials.Add({ Sign.Value, DreamCity::Words::BoldenOf(*Cell), true });
+						}
 					}
 				}
 			}
 			OutMaterials->Reset();
-			for (const TPair<FString, float>& Material : Materials)
+			for (const TTuple<FString, float, bool>& Material : Materials)
 			{
 				FDreamCityWordMaterial& Made = OutMaterials->AddDefaulted_GetRef();
-				Made.Material = Material.Key;
-				Made.Bolden = Material.Value;
+				Made.Material = Material.Get<0>();
+				Made.Bolden = Material.Get<1>();
+				Made.bNear = Material.Get<2>();
 			}
-			OutMaterials->Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
+			OutMaterials->Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B)
+			{
+				return A.Material != B.Material ? A.Material < B.Material : A.Bolden != B.Bolden ? A.Bolden < B.Bolden : !A.bNear && B.bNear;
+			});
 		}
 		return Laid;
 	}
@@ -2896,7 +2917,7 @@ namespace DreamCity::Project
 		{
 			const FDreamCityLot& Lot = Built.Layout.Lots[Index];
 			DreamCity::RaisedWordsOf(Lot, Built.Buildings[Index].Points, DreamCity::SignWordsFor(SignWords, Lot), Brands, Built.Words.Cells, Built.Words.Shaped,
-				DreamCity::FDreamCitySignStyle{ DreamCity::SignFontFor(SignWords, Lot), {} }, DreamCity::RaisesSigns(SignWords, Lot), Each[Index]);
+				DreamCity::FDreamCitySignStyle{ DreamCity::SignFontFor(SignWords, Lot), {}, DreamCity::RaisesSigns(SignWords, Lot), {} }, Each[Index]);
 		});
 		for (const TArray<FDreamCityRaisedWord>& Lot : Each)
 		{

@@ -2,6 +2,7 @@
 
 #include "KitMeshes/DreamCityKitMeshesCommandlet.h"
 
+#include "DreamCityBuildings.h"
 #include "DreamCityKitSolids.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
@@ -197,6 +198,9 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Words) ? 0 : 1;
 	UMaterial* WordsMaster = CreateWordsMaster(PackageFor(WordsMasterPath), FName(FPackageName::GetShortName(WordsMasterPath)), Parameters, Weather, Words, NoWords);
 	Failed += Save(WordsMaster) ? 0 : 1;
+	// And the master of a raised sign's letters, lit in their instance's tint and faded out near their cull distance.
+	UMaterial* RaisedMaster = CreateRaisedMaster(PackageFor(RaisedMasterPath), FName(FPackageName::GetShortName(RaisedMasterPath)), Parameters, Weather, Season);
+	Failed += Save(RaisedMaster) ? 0 : 1;
 	// How a vehicle is painted and its lamps lit, for a vehicle's own materials; and the masters of its paint, its lamps and its
 	// glass, near and far.
 	{
@@ -286,10 +290,13 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 	// A sign's letters of the letters' master, which reads them from a city's atlas of words; an ad's words written as
 	// triangles, where the atlas has no room for them, of the master.
+	// A raised sign's letters, of their own master.
 	for (const TPair<FString, FSurfaceLook>& Each : SignLooks())
 	{
 		const bool bLetters = !FPackageName::GetShortName(Each.Key).StartsWith(TEXT("MI_AdWords"));
-		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)), bLetters ? WordsMaster : Master, Each.Value);
+		const bool bRaised = Each.Key == DreamCity::RaisedLettersMaterial;
+		UMaterialInstanceConstant* Instance = CreateInstance(PackageFor(Each.Key), FName(FPackageName::GetShortName(Each.Key)),
+			bRaised ? RaisedMaster : bLetters ? WordsMaster : Master, Each.Value);
 		Failed += Save(Instance) ? 0 : 1;
 	}
 	// The streets' paint, decals of the paint master.

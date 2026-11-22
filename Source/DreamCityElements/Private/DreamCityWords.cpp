@@ -384,12 +384,18 @@ namespace DreamCity::Words
 		TArray<FDreamCityWordMaterial> Sorted;
 		for (const FDreamCityWordMaterial& Each : Wanted)
 		{
-			if (!Each.Material.IsEmpty() && !Sorted.ContainsByPredicate([&Each](const FDreamCityWordMaterial& Other) { return Other.Material == Each.Material && Other.Bolden == Each.Bolden; }))
+			if (!Each.Material.IsEmpty() && !Sorted.ContainsByPredicate([&Each](const FDreamCityWordMaterial& Other)
+			{
+				return Other.Material == Each.Material && Other.Bolden == Each.Bolden && Other.bNear == Each.bNear;
+			}))
 			{
 				Sorted.Add(Each);
 			}
 		}
-		Sorted.Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B) { return A.Material != B.Material ? A.Material < B.Material : A.Bolden < B.Bolden; });
+		Sorted.Sort([](const FDreamCityWordMaterial& A, const FDreamCityWordMaterial& B)
+		{
+			return A.Material != B.Material ? A.Material < B.Material : A.Bolden != B.Bolden ? A.Bolden < B.Bolden : !A.bNear && B.bNear;
+		});
 		TSet<FString> Taken;
 		for (const FDreamCityWordMaterial& Each : Sorted)
 		{
@@ -397,6 +403,10 @@ namespace DreamCity::Words
 			if (Each.Bolden >= 0.0f)
 			{
 				Base += FString::Printf(TEXT("_B%d"), FMath::RoundToInt32(Each.Bolden * 1000.0f));
+			}
+			if (Each.bNear)
+			{
+				Base += TEXT("_Near");
 			}
 			FString Child = Base;
 			for (int32 Next = 2; Taken.Contains(Child); ++Next)
@@ -408,15 +418,19 @@ namespace DreamCity::Words
 			Made.Material = Each.Material;
 			Made.Words = Child;
 			Made.Bolden = Each.Bolden;
+			Made.bNear = Each.bNear;
 		}
 		return Out;
 	}
 
-	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, const float Bold)
+	const FString& MaterialFor(const TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, const float Bold, const bool bNear)
 	{
-		using namespace DreamCityWordsPrivate;
-		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material, Bold](const FDreamCityWordMaterial& Each) { return Each.Material == Material && Each.Bolden == Bold; });
-		return Found ? Found->Words : Material;
+		const FDreamCityWordMaterial* Found = Materials.FindByPredicate([&Material, Bold, bNear](const FDreamCityWordMaterial& Each)
+		{
+			return Each.Material == Material && Each.Bolden == Bold && Each.bNear == bNear;
+		});
+		// One only far it has no child for, its child drawing at any distance: never Material, which reads no atlas.
+		return Found ? Found->Words : bNear ? MaterialFor(Materials, Material, Bold, false) : Material;
 	}
 
 	bool CastsNoShadow(const UMaterialInterface* Material)

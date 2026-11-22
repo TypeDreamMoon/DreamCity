@@ -5,26 +5,31 @@
 #include "DreamCityNight.h"
 #include "DreamCityWeather.h"
 #include "DreamCityVehicleLook.h"
+#include "DreamCityBuildings.h"
 #include "DreamCityWords.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
 #include "Materials/MaterialExpressionCollectionParameter.h"
+#include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDesaturation.h"
+#include "Materials/MaterialExpressionDistance.h"
 #include "Materials/MaterialExpressionDivide.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionParticleColor.h"
 #include "Materials/MaterialExpressionParticleRandom.h"
 #include "Materials/MaterialExpressionPerInstanceCustomData.h"
+#include "Materials/MaterialExpressionPerInstanceFadeAmount.h"
 #include "Materials/MaterialExpressionPerInstanceRandom.h"
 #include "Materials/MaterialExpressionSaturate.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -782,7 +787,13 @@ namespace DreamCity::KitMeshes
 		Chalk.Specular = 0.3f;
 		Chalk.Grimy = 0.0f;
 		Chalk.Ink = 0.0f;
+		// And raised letters (City.md, Raised signs): white neon painted and lit in their instance's tint, their sign's colour, as
+		// bright as a brand's.
+		FSurfaceLook Raised = Neon(FColor::White);
+		Raised.NightTint = 1.0f;
+		Raised.NightGlow = 18.0f;
 		return {
+			{ FString(DreamCity::RaisedLettersMaterial), Raised },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonRed"), Neon(FColor(226, 64, 52)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonAmber"), Neon(FColor(240, 164, 56)) },
 			{ TEXT("/DreamCity/Kits/Materials/MI_NeonTeal"), Neon(FColor(58, 198, 186)) },
@@ -1724,7 +1735,7 @@ namespace DreamCity::KitMeshes
 	}
 
 	UMaterial* MakeMaster(UObject* Outer, const FName Name, const bool bRoofTiles, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather,
-		UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr, UMaterialFunction* Season = nullptr)
+		UMaterialFunction* Words = nullptr, UTexture* NoWords = nullptr, UMaterialFunction* Season = nullptr, const bool bFades = false)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
 		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
@@ -2099,10 +2110,11 @@ namespace DreamCity::KitMeshes
 				Added.InputName = Input.Key;
 				Added.Input.Connect(0, Input.Value);
 			}
-			// Tinted by its corners' colour as much as NightTint says: a brand's letters lit in its colour.
+			// Tinted by its corners' colour, and its instance's tint, as much as NightTint says: a brand's letters lit in its colour,
+			// written as triangles or quads, or raised and instanced (City.md, Raised signs). A surface's tint is white.
 			UMaterialExpressionLinearInterpolate* Tinted = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
 			Connect(LitColour, Tinted, TEXT("A"));
-			Connect(Product(LitColour, Make(UMaterialExpressionVertexColor::StaticClass())), Tinted, TEXT("B"));
+			Connect(Product(Product(LitColour, Make(UMaterialExpressionVertexColor::StaticClass())), Tint), Tinted, TEXT("B"));
 			Connect(Scalar(NightTintName, 0.0f), Tinted, TEXT("Alpha"));
 			Glow = Sum(Glow, Product(Product(Product(Tinted, Scalar(NightGlowName, 0.0f)), Lit), Bright));
 		}
@@ -2113,9 +2125,57 @@ namespace DreamCity::KitMeshes
 		// A sign's letters read from its city's atlas of words: its quad's corners where they fall in the word's cell (its first
 		// texture coordinates, in metres as a surface's are, a cell 1 across) and the cell (its second and third), masked where
 		// the glyphs are not, clipped at their edge; whole with no atlas, as their triangles are.
+		// A value dithered across the screen and from frame to frame, kept past 0.5 where it is more than the noise there: a fade
+		// clipped as a masked material is.
+		const auto Dithered = [&Make](UMaterialExpression* Value)
+		{
+			UMaterialExpressionCustom* Dither = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Dither->Code = TEXT("return Value - InterleavedGradientNoise(Parameters.SvPosition.xy, View.StateFrameIndexMod8) + 0.5;\n");
+			Dither->OutputType = CMOT_Float1;
+			Dither->Description = TEXT("Dithered");
+			Dither->Inputs.Reset();
+			FCustomInput& Input = Dither->Inputs.AddDefaulted_GetRef();
+			Input.InputName = TEXT("Value");
+			Input.Input.Connect(0, Value);
+			return Dither;
+		};
 		if (Words)
 		{
-			UMaterialEditingLibrary::ConnectMaterialProperty(ReadWords(Material, Words, NoWords, 0, 1, 2, 1.0f), TEXT("Coverage"), MP_OpacityMask);
+			// Drawn only farther off than WordsNear, where it says one: a raised sign's quad, dithered away over WordsNearFade within
+			// it as the sign's letters fade in there (City.md, Raised signs). None says: drawn at any distance.
+			UMaterialExpressionDistance* Far = CastChecked<UMaterialExpressionDistance>(Make(UMaterialExpressionDistance::StaticClass()));
+			Connect(Make(UMaterialExpressionCameraPositionWS::StaticClass()), Far, TEXT("A"));
+			Connect(Make(UMaterialExpressionWorldPosition::StaticClass()), Far, TEXT("B"));
+			UMaterialExpressionSubtract* Past = CastChecked<UMaterialExpressionSubtract>(Make(UMaterialExpressionSubtract::StaticClass()));
+			Connect(Far, Past, TEXT("A"));
+			Connect(Scalar(FName(DreamCity::Words::NearParameter), 0.0f), Past, TEXT("B"));
+			UMaterialExpression* Width = Scalar(FName(DreamCity::Words::NearFadeParameter), DreamCity::RaisedFade);
+			UMaterialExpressionDivide* Ramp = CastChecked<UMaterialExpressionDivide>(Make(UMaterialExpressionDivide::StaticClass()));
+			Connect(Sum(Past, Width), Ramp, TEXT("A"));
+			Connect(Width, Ramp, TEXT("B"));
+			UMaterialExpressionSaturate* Shown = CastChecked<UMaterialExpressionSaturate>(Make(UMaterialExpressionSaturate::StaticClass()));
+			Connect(Ramp, Shown, TEXT("Input"));
+			UMaterialExpressionIf* Kept = CastChecked<UMaterialExpressionIf>(Make(UMaterialExpressionIf::StaticClass()));
+			Connect(Dithered(Shown), Kept, TEXT("A"));
+			Kept->ConstB = 0.5f;
+			UMaterialExpressionMaterialFunctionCall* Read = ReadWords(Material, Words, NoWords, 0, 1, 2, 1.0f);
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Read, TEXT("Coverage"), Kept, TEXT("AGreaterThanB"));
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Read, TEXT("Coverage"), Kept, TEXT("AEqualsB"));
+			UMaterialExpressionConstant* None = CastChecked<UMaterialExpressionConstant>(Make(UMaterialExpressionConstant::StaticClass()));
+			None->R = 0.0f;
+			Connect(None, Kept, TEXT("ALessThanB"));
+			UMaterialEditingLibrary::ConnectMaterialProperty(Kept, FString(), MP_OpacityMask);
+			Material->BlendMode = BLEND_Masked;
+			Material->OpacityMaskClipValue = 0.5f;
+		}
+		else if (bFades)
+		{
+			// Faded out as an instance's distance runs between its cull distances (DreamCity::ApplyCullDistance): a raised sign's
+			// letters, near alone.
+			UMaterialExpressionSubtract* Left = CastChecked<UMaterialExpressionSubtract>(Make(UMaterialExpressionSubtract::StaticClass()));
+			Left->ConstA = 1.0f;
+			Connect(Make(UMaterialExpressionPerInstanceFadeAmount::StaticClass()), Left, TEXT("B"));
+			UMaterialEditingLibrary::ConnectMaterialProperty(Dithered(Left), FString(), MP_OpacityMask);
 			Material->BlendMode = BLEND_Masked;
 			Material->OpacityMaskClipValue = 0.5f;
 		}
@@ -2934,6 +2994,11 @@ namespace DreamCity::KitMeshes
 	UMaterial* CreateWordsMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Words, UTexture* NoWords)
 	{
 		return MakeMaster(Outer, Name, false, Parameters, Weather, Words, NoWords);
+	}
+
+	UMaterial* CreateRaisedMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season)
+	{
+		return MakeMaster(Outer, Name, false, Parameters, Weather, nullptr, nullptr, Season, /*bFades=*/true);
 	}
 
 	UMaterialInstanceConstant* CreateRoofInstance(UObject* Outer, const FName Name, UMaterialInterface* Master, const FRoofLook& Look)

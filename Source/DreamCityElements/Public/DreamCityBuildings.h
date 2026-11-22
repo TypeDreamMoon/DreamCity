@@ -86,6 +86,9 @@ struct FDreamCityLetters
 	/** How bold a quad's word is drawn where it is drawn less bold than its material draws words
 	 *  (DreamCity::Words::BoldenOf): -1 as its material does. */
 	float Bolden = -1.0f;
+	/** A raised sign's quad: drawn only farther off than its letters stand up near (DreamCity::RaiseSigns), in its city's own
+	 *  child of its material that draws only far (FDreamCityWordMaterial::bNear). */
+	bool bNear = false;
 };
 
 /** The picture an ad's face shows (DreamCity::Adverts): of the city's adverts tables (FDreamCityExpansion::Adverts) the table,
@@ -266,6 +269,11 @@ namespace DreamCity
 	{
 		FString Font;
 		TOptional<FColor> Ink;
+		/** Whether the lot raises its signs' letters where they say how far (DreamCity::RaisesSigns), and its city's raised words,
+		 *  each with its mesh (FDreamCityExpansion::RaisedWords): a raised sign's letters stand up on it near
+		 *  (DreamCity::RaiseSigns), its quad drawn only farther off. */
+		bool bRaises = false;
+		TConstArrayView<FDreamCityRaisedWord> RaisedWords;
 	};
 
 	/** How a city's door plates are written (Grammar.md, Door plates): what the plate by each door says
@@ -323,22 +331,22 @@ namespace DreamCity
 	inline const TCHAR* const RaisedLettersMaterial = TEXT("/DreamCity/Kits/Materials/MI_RaisedNeon");
 
 	/**
-	 * The raised letters of a lot's signs, where it raises them (bRaises; DreamCity::RaisesSigns): at each sign LetterSigns
-	 * writes that says how far its letters stand out (Raised) and whose word its city's atlas of words has a cell for, the mesh
-	 * of its raised word among RaisedWords -- its word, face, way and look (RaisedLookOf) -- standing on its face as the quad
-	 * stands, X to the reader's right, Z up the face, as big as the quad's word, Raised deep out of the face; tinted its sign's
-	 * colour -- lit at night as a piece that is no window is -- colliding with nothing, drawn RaisedNear at most. A sign of a word with no
-	 * mesh there has none.
+	 * The raised letters of a lot's signs, where it raises them (Style's bRaises; DreamCity::RaisesSigns): at each sign
+	 * LetterSigns writes that says how far its letters stand out (Raised) and whose word its city's atlas of words has a cell
+	 * for, the mesh of its raised word among Style's RaisedWords -- its word, face, way and look (RaisedLookOf) -- standing on its
+	 * face as the quad stands, X to the reader's right, Z up the face, as big as the quad's word, Raised deep out of the face;
+	 * tinted its sign's colour -- lit at night as a piece that is no window is -- colliding with nothing, drawn RaisedNear at
+	 * most. A sign of a word with no mesh there has none, and its quad is drawn at any distance.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityPlacedPiece> RaiseSigns(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
-		TConstArrayView<FDreamCityBrand> Brands, TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped, const FDreamCitySignStyle& Style,
-		bool bRaises, TConstArrayView<FDreamCityRaisedWord> RaisedWords);
+		TConstArrayView<FDreamCityBrand> Brands, TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped, const FDreamCitySignStyle& Style);
 
 	/** The raised words RaiseSigns stands a lot's signs' letters up with, each its word, face, way and look -- no mesh yet --
-	 *  added to Out once each: what its city's raised words are made of. */
+	 *  added to Out once each: what its city's raised words are made of; and, in OutSigns, each such sign's word and what its
+	 *  quad is drawn in, once each: the quads its city draws only far. */
 	DREAMCITYELEMENTS_API void RaisedWordsOf(const FDreamCityLot& Lot, TConstArrayView<FDreamCityGrammarPoint> Points, TConstArrayView<FString> Words,
 		TConstArrayView<FDreamCityBrand> Brands, TConstArrayView<FDreamCityWordCell> Cells, TConstArrayView<FDreamCityShapedLine> Shaped, const FDreamCitySignStyle& Style,
-		bool bRaises, TArray<FDreamCityRaisedWord>& Out);
+		TArray<FDreamCityRaisedWord>& Out, TArray<TPair<DreamCity::Words::FWord, FString>>* OutSigns = nullptr);
 
 	/** A raised sign's look on a face Face wide and high, its word Cell of its atlas, Advance ems along its line: its bevel Bevel
 	 *  cm in -- a quarter of Raised where that is below none -- as a share of the em the face writes the word at, to the nearest

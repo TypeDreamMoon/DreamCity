@@ -626,7 +626,7 @@ namespace DreamCityBakePrivate
 		TFunctionRef<bool(const FString&)> Exists, FDreamCityBuildingTarget& Target, TArray<FDreamCityMadePiece>& Made, const TConstArrayView<FString> Words,
 		const DreamCity::FDreamCitySignStyle& Style, const TConstArrayView<FDreamCityBrand> Brands, const TConstArrayView<FDreamCityAdverts> Adverts,
 		const TConstArrayView<FDreamCityWordCell> Cells, const TConstArrayView<FDreamCityShapedLine> Shaped, const TConstArrayView<FDreamCityWordMaterial> WordMaterials,
-		const DreamCity::FDreamCityPlates& Plates, const TConstArrayView<FDreamCityRaisedWord> RaisedWords, const bool bRaises, FString& OutMissing,
+		const DreamCity::FDreamCityPlates& Plates, FString& OutMissing,
 		TArray<FString>* MadeOf = nullptr)
 	{
 		for (const FDreamCityGrammarPolygon& Polygon : Building.Polygons)
@@ -667,7 +667,7 @@ namespace DreamCityBakePrivate
 			Target.AddPiece(Piece, Lot.Id);
 		}
 		// And its signs' raised letters, after its pieces, as a lot grown again gathers them (DreamCity::GrowBuilding).
-		for (const FDreamCityPlacedPiece& Piece : DreamCity::RaiseSigns(Lot, Building.Points, Words, Brands, Cells, Shaped, Style, bRaises, RaisedWords))
+		for (const FDreamCityPlacedPiece& Piece : DreamCity::RaiseSigns(Lot, Building.Points, Words, Brands, Cells, Shaped, Style))
 		{
 			Target.AddPiece(Piece, Lot.Id);
 		}
@@ -1050,13 +1050,6 @@ namespace DreamCity::Project
 		// The words the signs are written with: the city's, and each district's that gives its own.
 		TArray<FDreamCitySignWords> SignWords = SignWordsOf(City, Layout);
 		const auto WordsOf = [&SignWords](const FDreamCityLot& Lot) { return DreamCity::SignWordsFor(SignWords, Lot); };
-		// And the face and the colour they are written in where a district or the city says: none where nothing does.
-		const FString DefaultFace = DreamCity::Lettering::DefaultFont();
-		const auto StyleOf = [&SignWords, &DefaultFace](const FDreamCityLot& Lot)
-		{
-			const FString Font = DreamCity::SignFontFor(SignWords, Lot);
-			return DreamCity::FDreamCitySignStyle{ Font == DefaultFace ? FString() : Font, DreamCity::SignInkFor(SignWords, Lot) };
-		};
 		// The words its signs and ads write that its atlas of words has: written as quads of their cells; and what the atlas is
 		// drawn from, for the lots that write any.
 		const TConstArrayView<FDreamCityWordCell> Cells = Built.Words.Cells;
@@ -1108,6 +1101,15 @@ namespace DreamCity::Project
 			const FTCHARToUTF8 Utf8(*FString::Printf(TEXT("%s|%s|%d|%g|%d|%g|%s"), *Word.Text, *Word.Font, Word.bUpright ? 1 : 0, Word.BevelEm, Word.Steps, Word.BevelDepth, *Word.Mesh));
 			RaisedPrint = CityHash64WithSeed(Utf8.Get(), Utf8.Length(), RaisedPrint);
 		}
+		// And the face and the colour its signs are written in where a district or the city says -- none where nothing does --
+		// and whether they stand their letters up, with what.
+		const FString DefaultFace = DreamCity::Lettering::DefaultFont();
+		const auto StyleOf = [&SignWords, &DefaultFace, &RaisedWords](const FDreamCityLot& Lot)
+		{
+			const FString Font = DreamCity::SignFontFor(SignWords, Lot);
+			return DreamCity::FDreamCitySignStyle{ Font == DefaultFace ? FString() : Font, DreamCity::SignInkFor(SignWords, Lot), DreamCity::RaisesSigns(SignWords, Lot),
+				RaisedWords };
+		};
 		FString SignsMissing;
 		// The lots of a city baked again and again mostly come out as they did: what baking each one reads is boiled down
 		// to a fingerprint, and a lot with the fingerprint it had is taken as it was.
@@ -1139,7 +1141,7 @@ namespace DreamCity::Project
 			if (!Baked)
 			{
 				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Target, Out.MadePieces, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, PlatesOfCity,
-					RaisedWords, DreamCity::RaisesSigns(SignWords, Lot), SignsMissing);
+					SignsMissing);
 				continue;
 			}
 
@@ -1166,7 +1168,7 @@ namespace DreamCity::Project
 				AskedBy = Index;
 				TArray<FString> MadeOf;
 				AddLot(Lot, Built.Buildings[Index], Kits[Index], OverrideOf, Exists, Alone, Made.Made, WordsOf(Lot), StyleOf(Lot), Brands, AdvertTables, Cells, Shaped, WordMaterials, PlatesOfCity,
-					RaisedWords, DreamCity::RaisesSigns(SignWords, Lot), SignsMissing, &MadeOf);
+					SignsMissing, &MadeOf);
 				Asking = nullptr;
 				++Baked->LotsMade;
 				// What it drew of a mesh's triangles depended on what the mesh holds, which no fingerprint of the lot says: it

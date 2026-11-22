@@ -73,6 +73,11 @@ struct DREAMCITYELEMENTS_API FDreamCityWordMaterial
 	 *  set as its BoldenParameter (DreamCity::Words::BoldenOf) -- or -1, as Material does. */
 	UPROPERTY()
 	float Bolden = -1.0f;
+
+	/** Whether the child draws its words only farther off than a raised sign's letters stand near (DreamCity::RaisedNear, set as
+	 *  its NearParameter): a raised sign's quad, fading away near as its letters fade in (City.md, Raised signs). */
+	UPROPERTY()
+	bool bNear = false;
 };
 
 /** A glyph of a line of text as the engine shapes it (DreamCity::Lettering::ShapeWithEngine): its index in the face the line
@@ -166,13 +171,20 @@ namespace DreamCity::Words
 	 *  "_2", "_3" after a name an earlier one took -- sorted by material. None for a city of no package. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, TConstArrayView<FString> Materials);
 
-	/** The same of Wanted, each a material and how bold it draws its words (FDreamCityWordMaterial::Bolden): a child for each,
-	 *  "<City>_Words_<its name>", "_B<Bolden in thousandths>" after it where it draws them less bold. */
+	/** The same of Wanted, each a material, how bold it draws its words (FDreamCityWordMaterial::Bolden) and whether only far
+	 *  (bNear): a child for each, "<City>_Words_<its name>", "_B<Bolden in thousandths>" after it where it draws them less bold,
+	 *  and "_Near" after that where only far. */
 	DREAMCITYELEMENTS_API TArray<FDreamCityWordMaterial> MaterialsOf(const FString& City, TConstArrayView<FDreamCityWordMaterial> Wanted);
 
 	/** What a city draws Material's words in, by its Materials -- as bold as Bold where they are drawn less bold than
-	 *  Material draws them, -1 as it does: its own child of it, or Material where it has none. */
-	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, float Bold = -1.0f);
+	 *  Material draws them, -1 as it does; only far where bNear: its own child of it -- one drawing at any distance where it
+	 *  has none only far -- or Material where it has none at all. */
+	DREAMCITYELEMENTS_API const FString& MaterialFor(TConstArrayView<FDreamCityWordMaterial> Materials, const FString& Material, float Bold = -1.0f, bool bNear = false);
+
+	/** How near a material that reads words draws none -- a raised sign's quad, its letters standing there instead -- cm, 0 for
+	 *  any distance; and over how much of that the words fade in from nothing (City.md, Raised signs). */
+	inline const TCHAR* const NearParameter = TEXT("WordsNear");
+	inline const TCHAR* const NearFadeParameter = TEXT("WordsNearFade");
 
 	/** How a word drawn from its atlas in a material that reads its words less boldly from far is drawn: a file face's
 	 *  (DreamCity::Lettering::IsFileFace) word mostly of Chinese, Japanese or Korean characters -- strokes close together,

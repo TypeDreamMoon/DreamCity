@@ -15,6 +15,8 @@
 #include "Engine/StaticMesh.h"
 #include "Fixtures/DreamCityBakedTown.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "MeshDescription.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/PackageName.h"
@@ -506,6 +508,18 @@ bool FDreamCityRaisedPlacedTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("each on its sign's face, as deep as it is raised (%d of %d)"), Placed, Raised), Placed == Raised);
 	TestTrue(TEXT("drawn near, colliding with nothing, tinted, no window's light; every other group at any distance"), bNear);
 
+	// Its raised signs' quads drawn only far, in the city's own child of their material that says so, as near as the letters
+	// stand.
+	const FDreamCityWordMaterial* Far = Data->Expansion.WordMaterials.FindByPredicate([](const FDreamCityWordMaterial& Each) { return Each.bNear; });
+	const UMaterialInstanceConstant* FarChild = Far ? FindObject<UMaterialInstanceConstant>(nullptr, *(Far->Words + TEXT(".") + FPackageName::GetShortName(Far->Words))) : nullptr;
+	float Near = 0.0f;
+	TestTrue(TEXT("a child of their material drawing only far, as near as the letters stand"), Far && Far->Words.EndsWith(TEXT("_Near")) && FarChild
+		&& FarChild->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::NearParameter), Near, /*bOveriddenOnly=*/true) && Near == DreamCity::RaisedNear);
+	TestTrue(TEXT("their quads drawn in it"), Far && Data->Surfaces.ContainsByPredicate([Far](const FDreamCitySurfaceMesh& Surface)
+	{
+		return Surface.Material == Far->Words && Surface.ExtraUVChannels == 2 && Surface.Positions.Num() > 0;
+	}));
+
 	// Grown again from the asset, lot by lot: the bake's, to the bit.
 	{
 		const TSharedRef<const FDreamCityExpansion> Expansion = Data->GetExpansionToGrow();
@@ -519,10 +533,46 @@ bool FDreamCityRaisedPlacedTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("grown as baked, its raised letters among its pieces"), DreamCityTests::SameGroups(Instances, Data->Instances));
 	}
 
-	// A city that does not raise its signs: none, whatever its rules say.
+	// A city that does not raise its signs: none, whatever its rules say; and its words drawn at any distance.
 	const FDreamCityCompiledCity Flat = DreamCity::Project::CompileCity(RaisingCity, DreamCityTests::SmallSources(RaisingFiles(TEXT(""))));
 	const FDreamCityBuiltCity FlatBuilt = DreamCity::Project::BuildCity(Flat);
 	TestTrue(TEXT("a city that does not raise its signs has no raised words"), FlatBuilt.RaisedWords.IsEmpty());
+	TestFalse(TEXT("nor a material drawing only far"), FlatBuilt.WordMaterials.ContainsByPredicate([](const FDreamCityWordMaterial& Each) { return Each.bNear; }));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityRaisedMaterialsTest, "DreamCity.Signs.Raised.RaisedLettersFadeOutNearTheirCullDistanceAndTheirQuadsIn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityRaisedMaterialsTest::RunTest(const FString& Parameters)
+{
+	// Raised letters' material: of a master masked, as an instance fading towards its cull distance is; painted and lit in its
+	// instance's tint.
+	const UMaterialInterface* Raised = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(DreamCity::RaisedLettersMaterial));
+	const UMaterial* Master = Raised ? Raised->GetMaterial() : nullptr;
+	float Tint = 0.0f;
+	TestTrue(TEXT("raised letters' material, of a masked master"), Master && Master->BlendMode == BLEND_Masked && Master->GetPathName().Contains(TEXT("M_DreamCityRaised")));
+	TestTrue(TEXT("lit in its tint"), Raised && Raised->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightTint")), Tint) && Tint == 1.0f);
+
+	// A sign's words' master draws them at any distance unless an instance says how near it draws none.
+	const UMaterialInterface* Words = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(DreamCity::SignLettersMaterial));
+	float Near = -1.0f;
+	float Fade = -1.0f;
+	TestTrue(TEXT("words at any distance unless an instance says"), Words && Words->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::NearParameter), Near)
+		&& Near == 0.0f && Words->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::NearFadeParameter), Fade) && Fade == DreamCity::RaisedFade);
+
+	// A city's own children: one drawing only far beside the one at any distance, found by it; one only far it has none of
+	// falling back on the one at any distance, never on the material.
+	FDreamCityWordMaterial Plain;
+	Plain.Material = DreamCity::SignLettersMaterial;
+	FDreamCityWordMaterial OnlyFar = Plain;
+	OnlyFar.bNear = true;
+	const TArray<FDreamCityWordMaterial> Children = DreamCity::Words::MaterialsOf(TEXT("/Game/City"), TArray<FDreamCityWordMaterial>({ OnlyFar, Plain }));
+	TestTrue(TEXT("one only far beside the one at any distance"), Children.Num() == 2 && !Children[0].bNear && Children[1].bNear
+		&& Children[0].Words == TEXT("/Game/City_Words_MI_NeonWhite") && Children[1].Words == TEXT("/Game/City_Words_MI_NeonWhite_Near"));
+	TestEqual(TEXT("found by it"), DreamCity::Words::MaterialFor(Children, DreamCity::SignLettersMaterial, -1.0f, true), FString(TEXT("/Game/City_Words_MI_NeonWhite_Near")));
+	TestEqual(TEXT("one only far it has none of, the one at any distance"), DreamCity::Words::MaterialFor(TArray<FDreamCityWordMaterial>({ Children[0] }),
+		DreamCity::SignLettersMaterial, -1.0f, true), FString(TEXT("/Game/City_Words_MI_NeonWhite")));
 	return true;
 }
 #endif

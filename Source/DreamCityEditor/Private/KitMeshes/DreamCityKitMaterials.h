@@ -212,6 +212,12 @@ namespace DreamCity::KitMeshes
 	 *  the glyphs' edge, 0.5 of their distance, solid with no atlas. */
 	UMaterial* CreateWordsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Words, UTexture* NoWords);
 
+	/** A raised sign's letters' master (City.md, Raised signs): the master's look and its light at night, made by the same code
+	 *  as it is (CreateMaster), lit in its instance's tint where NightTint says; masked, dithered away as its instance fades out
+	 *  towards its cull distance (DreamCity::ApplyCullDistance). */
+	constexpr const TCHAR* RaisedMasterPath = TEXT("/DreamCity/Materials/M_DreamCityRaised");
+	UMaterial* CreateRaisedMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Weather, UMaterialFunction* Season);
+
 	/** The master a tiled roof is drawn flat with: the surface's look, and its tiles drawn into it. */
 	constexpr const TCHAR* RoofMasterPath = TEXT("/DreamCity/Materials/M_RoofTiles");
 

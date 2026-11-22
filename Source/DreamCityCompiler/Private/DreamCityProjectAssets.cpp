@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityLevelFingerprint.h"
 #include "DreamCityLog.h"
@@ -345,7 +346,11 @@ namespace DreamCity::Project
 			float Bold = -1.0f;
 			const bool bBold = Child->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::BoldenParameter), Bold, /*bOveriddenOnly=*/true);
 			const bool bBoldAsSaid = Each.Bolden < 0.0f ? !bBold : bBold && Bold == Each.Bolden;
-			if (!bNew && Child->Parent == Parent && bReads && Reads == Atlas && bBoldAsSaid)
+			// And, drawing them only farther off than a raised sign's letters stand near, as near as they stand.
+			float Near = 0.0f;
+			const bool bNearSaid = Child->GetScalarParameterValue(FHashedMaterialParameterInfo(DreamCity::Words::NearParameter), Near, /*bOveriddenOnly=*/true);
+			const bool bNearAsSaid = Each.bNear ? bNearSaid && Near == DreamCity::RaisedNear : !bNearSaid;
+			if (!bNew && Child->Parent == Parent && bReads && Reads == Atlas && bBoldAsSaid && bNearAsSaid)
 			{
 				continue;
 			}
@@ -355,6 +360,11 @@ namespace DreamCity::Project
 			if (Each.Bolden >= 0.0f)
 			{
 				Child->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Words::BoldenParameter), Each.Bolden);
+			}
+			if (Each.bNear)
+			{
+				Child->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Words::NearParameter), DreamCity::RaisedNear);
+				Child->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Words::NearFadeParameter), DreamCity::RaisedFade);
 			}
 			Child->PostEditChange();
 			Child->MarkPackageDirty();
