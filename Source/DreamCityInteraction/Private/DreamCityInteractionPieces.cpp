@@ -10,6 +10,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDrawnCells.h"
 #include "DreamCityNight.h"
+#include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityPieceActor.h"
 #include "Engine/StaticMesh.h"
@@ -552,9 +553,18 @@ bool UDreamCityInteractionSubsystem::RestorePiece(const UDreamCityData& City, co
 		Holder = Body->bHeld ? Body->Holder : FDreamCitySpotUser();
 		Demote(Key, false);
 	}
-	// What was flung from it as it broke, gone.
+	// What was flung from it as it broke, gone; a door broken open shut, told.
 	ClearFragments(Key);
+	const FDreamCityPieceState Was = *PieceStateOf(City, Piece);
+	const int32 Item = (Was.Off & DreamCity::Interaction::PieceOff::Broken) && Was.DoorOpen != 0.0f ? ItemOf(City, Piece) : INDEX_NONE;
 	SetPieceState(City, Piece, FDreamCityPieceState());
+	FDreamCityDoorQuery Query;
+	if (Item != INDEX_NONE && QueryDoor(City, Item, Query))
+	{
+		TellDoor(DreamCity::Tags::DoorClosed, Query, FDreamCitySpotUser(), EDreamCityDoorSide::Outside, false, EDreamCityDoorAccess::Open, EDreamCityDoorLayer::Default, nullptr);
+		const int32 Items[] = { Item };
+		OnDoorAccessChanged.Broadcast(&City, Items);
+	}
 	if (Holder.IsValid())
 	{
 		OnCarryLost.Broadcast(City, Piece, Holder);

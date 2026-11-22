@@ -699,7 +699,7 @@ private:
 	class ADreamCityPieceActor* TakeBody(const FPieceKey& Key, FPromoted&& Made, UStaticMesh& Mesh, double Mass);
 
 	/** A piece broken as its react says (Kits.md, react: Break): what is left of it drawn where it stood, or it put away, its
-	 *  points off, its lights out, its pieces flung, told. False for one broken already. */
+	 *  points off, its lights out, its pieces flung, told; a door broken open. False for one broken already. */
 	bool BreakPiece(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, const FDreamCityKitReact& Kit, const FVector& Velocity, AActor* By);
 
 	/** The pieces a piece broken breaks into, each a body of its own made where it stood and sent the way it was hit, spread as
@@ -708,6 +708,10 @@ private:
 
 	/** The pieces flung from a piece broken, gone: as it is put back. */
 	void ClearFragments(const FPieceKey& Owner);
+
+	/** A door broken open (Kits.md, react: Break on a door): swung open the way it was hit, or slid, and left so whatever its lock
+	 *  says until it is put back -- told opened, forced; its leaf flung where it breaks into pieces. */
+	bool ForceDoor(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, const FDreamCityKitReact& Kit, const FVector& Velocity, AActor* By);
 
 	/** Told broken (DreamCity.Event.Piece.Broken), with how many of its pieces were flung. */
 	void TellBroken(const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FVector& Velocity, int32 Flung, const FVector& Location);

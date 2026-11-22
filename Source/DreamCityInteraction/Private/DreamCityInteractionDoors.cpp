@@ -621,8 +621,9 @@ void UDreamCityInteractionSubsystem::DoorMoved(const UDreamCityData& City, const
 		const int32 Items[] = { Item };
 		OnDoorAccessChanged.Broadcast(&City, Items);
 	}
+	// Shut of itself in time -- not one broken open, left so until it is put back.
 	const FDreamCityKitDoor* Door = DoorBlockOf(City, Item);
-	if (Door && Door->Close > 0.0)
+	if (Door && Door->Close > 0.0 && !(State.Off & DreamCity::Interaction::PieceOff::Broken))
 	{
 		ShutsAt.Add(Key, (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + Door->Close);
 	}

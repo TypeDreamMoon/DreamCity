@@ -45,7 +45,7 @@ namespace DreamCity::Tags
 	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PieceBent);
 
 	/** A piece broken by what hit it: what is left of it drawn where it stood, or nothing, and its pieces flung
-	 *  (FDreamCityPieceEvent::Flung). */
+	 *  (FDreamCityPieceEvent::Flung). A door broken open is told opened, forced (DreamCity.Event.Door.Opened). */
 	DREAMCITYINTERACTION_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PieceBroken);
 
 	/** A piece taken up from where it stood -- carried, Location where it is taken up, Actor who took it where they are an actor

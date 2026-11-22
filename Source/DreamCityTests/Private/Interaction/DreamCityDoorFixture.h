@@ -60,11 +60,11 @@ namespace DreamCityTests::Doors
 )DCG");
 
 	/** The test town so fronted, baked; null, said, where it does not compile. */
-	inline UDreamCityData* BakeDoorTown(FAutomationTestBase& Test)
+	inline UDreamCityData* BakeDoorTown(FAutomationTestBase& Test, const TCHAR* const Pieces = nullptr)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
 		Files.Texts[TEXT("Lib/grammars/Box.dcg")] = Grammar;
-		Files.Texts[TEXT("Lib/kits/Box.dck")] = Kit;
+		Files.Texts[TEXT("Lib/kits/Box.dck")] = Pieces ? Pieces : Kit;
 		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{

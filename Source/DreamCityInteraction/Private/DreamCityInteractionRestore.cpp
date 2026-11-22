@@ -441,7 +441,7 @@ void UDreamCityInteractionSubsystem::RestorePieces(const UDreamCityData& City, c
 		// A door the save had open shuts of itself its time after, as one opened now would.
 		const int32 Item = Each.State.DoorOpen != 0.0f ? ItemOf(City, Each.Piece) : INDEX_NONE;
 		const FDreamCityKitDoor* Door = Item != INDEX_NONE ? DoorBlockOf(City, Item) : nullptr;
-		if (Door && Door->Close > 0.0)
+		if (Door && Door->Close > 0.0 && !(Each.State.Off & DreamCity::Interaction::PieceOff::Broken))
 		{
 			ShutsAt.Add(FPieceKey(Key, Each.Piece), Now + Door->Close);
 		}

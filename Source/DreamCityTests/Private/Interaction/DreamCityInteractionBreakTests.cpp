@@ -3,11 +3,13 @@
 // A city's pieces that break (Kits.md, react: Break), as they are hit: a bench broken is drawn with what is left of it where
 // it stood, its seats put off -- whoever sat on one put out -- told broken, its pieces flung, each a body of its own and then
 // drawn where it lies; broken once, it breaks no more; put back, what flew from it gone. Over a save what is left of it is
-// kept, what flew not. An asset baked before pieces broke so, its piece put away whole, said.
+// kept, what flew not. A door broken open stands open whatever its lock, told opened and forced, and shuts as it is put
+// back. An asset baked before pieces broke so, its piece put away whole, said.
 
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
+#include "DreamCityDoorFixture.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractionFixture.h"
@@ -31,7 +33,7 @@ namespace DreamCityInteractionBreakTests
 		return Text;
 	}
 
-	/** A world with a town drawn by a preview, its pieces as boxes, and the pieces' events told among its agents. */
+	/** A world with a town drawn by a preview, its pieces as boxes, and the pieces' and doors' events told among its agents. */
 	struct FTown
 	{
 		DreamCityTests::FPhysicsWorld World;
@@ -182,6 +184,49 @@ namespace DreamCityInteractionBreakTests
 		TestEqual(TEXT("nothing that flew"), Town.Interaction->NumFragments(), 0);
 		TestEqual(TEXT("what is left alone drawn apart"), Town.Interaction->NumMovedDrawn(), 1);
 		TestEqual(TEXT("its seats off"), Town.Interaction->StateOf(Town.Interaction->RefOf(*Data, Bench, 0)), EDreamCitySpotState::Off);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractForcedDoorTest, "DreamCity.Interact.Break.ADoorBrokenOpenStandsOpenWhateverItsLock",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityInteractForcedDoorTest::RunTest(const FString& Parameters)
+	{
+		FString Kit = DreamCityTests::Doors::Kit;
+		Kit.ReplaceInline(TEXT("door { Hinge = Start; Swing = Both; Close = 2s; Time = 0.5s; } }"), TEXT("door { Hinge = Start; Swing = Both; Close = 2s; Time = 0.5s; } react { Knock = Break; Speed = 10km/h; } }"));
+		Kit.ReplaceInline(TEXT("Noren   { Size = (160cm, 200cm, 6cm); door { Kind = Pass; } }"), TEXT("Noren   { Size = (160cm, 200cm, 6cm); door { Kind = Pass; } react { Knock = Break; } }"));
+		const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this, *Kit));
+		const TArray<int32> Shops = Data ? DreamCityTests::Doors::ItemsOf(*Data, TEXT("Door")) : TArray<int32>();
+		const TArray<int32> Curtains = Data ? DreamCityTests::Doors::ItemsOf(*Data, TEXT("Noren")) : TArray<int32>();
+		if (!TestTrue(TEXT("a shop's door that breaks open, and a curtain"), !Shops.IsEmpty() && !Curtains.IsEmpty()))
+		{
+			return false;
+		}
+		FTown Town(*Data);
+		const int32 Shop = Shops[0];
+		const FDreamCityId Piece = Data->Interaction.Items.Pieces[Shop];
+		FDreamCityDoorWay Way;
+		TestTrue(TEXT("its way through"), Town.Interaction->DoorWay(*Data, Shop, Way));
+		// At night, locked: broken open from its street all the same, told opened and forced, from outside.
+		Town.Agents->SetHourOfDay(23.0f);
+		TestTrue(TEXT("too slow, nothing"), !Town.Interaction->Knock(*Data, Piece, Way.In * 100.0));
+		TestTrue(TEXT("broken open, going in at 5 m/s"), Town.Interaction->Knock(*Data, Piece, Way.In * 500.0));
+		const FDreamCityAgentEvent* Opened = Town.Last(DreamCity::Tags::DoorOpened);
+		const FDreamCityDoorEvent* Said = Opened ? Opened->Payload.GetPtr<FDreamCityDoorEvent>() : nullptr;
+		TestTrue(TEXT("told opened, forced, from outside"), Said && Said->bForced && Said->Item == Shop && Said->Side == EDreamCityDoorSide::Outside);
+		Town.Tick(1.0);
+		TestEqual(TEXT("swung into its face, the way it was hit"), Town.Interaction->DoorOpenOf(*Data, Shop), -1.0f);
+		TestEqual(TEXT("its lock as it was"), Town.Interaction->IsDoorLocked(*Data, Shop), EDreamCityDoorAccess::Locked);
+		Town.Tick(4.0);
+		TestEqual(TEXT("left open, not shut of itself"), Town.Interaction->DoorOpenOf(*Data, Shop), -1.0f);
+		TestFalse(TEXT("broken open once"), Town.Interaction->Knock(*Data, Piece, Way.In * 500.0));
+		// A curtain is gone through: nothing to break open.
+		TestFalse(TEXT("a curtain, nothing"), Town.Interaction->Knock(*Data, Data->Interaction.Items.Pieces[Curtains[0]], FVector(500.0, 0.0, 0.0)));
+		// Put back: shut, told.
+		TestTrue(TEXT("put back"), Town.Interaction->RestorePiece(*Data, Piece));
+		Town.Tick(1.0);
+		TestEqual(TEXT("shut"), Town.Interaction->DoorOpenOf(*Data, Shop), 0.0f);
+		TestTrue(TEXT("told shut"), Town.Last(DreamCity::Tags::DoorClosed) != nullptr);
 		return true;
 	}
 

@@ -2,7 +2,8 @@
 
 // Pieces that break (Kits.md, react: Break; Interaction.md, Broken): what is left of one drawn where it stood, or nothing, its
 // points off and told; the pieces it breaks into flung from there, each a body of its own until it comes to rest, then drawn
-// where it lies until the piece is put back -- none of them kept over a save.
+// where it lies until the piece is put back -- none of them kept over a save. And a door broken open, standing open until
+// it is put back, whatever its lock says.
 
 #include "DreamCityInteractionSubsystem.h"
 
@@ -14,6 +15,7 @@
 #include "DreamCityRandom.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "Materials/MaterialInterface.h"
 
 namespace DreamCityInteractionBreakPrivate
@@ -37,6 +39,10 @@ bool UDreamCityInteractionSubsystem::BreakPiece(const UDreamCityData& City, cons
 	AActor* By)
 {
 	using namespace DreamCityInteractionBreakPrivate;
+	if (IsDoor(City, Item))
+	{
+		return ForceDoor(City, Piece, Item, Kit, Velocity, By);
+	}
 	FDreamCityPieceState State;
 	if (const FDreamCityPieceState* Before = PieceStateOf(City, Piece))
 	{
@@ -170,6 +176,68 @@ int32 UDreamCityInteractionSubsystem::NumFragments() const
 		Count += Each.Value.Num();
 	}
 	return Count;
+}
+
+bool UDreamCityInteractionSubsystem::ForceDoor(const UDreamCityData& City, const FDreamCityId& Piece, const int32 Item, const FDreamCityKitReact& Kit, const FVector& Velocity,
+	AActor* By)
+{
+	using namespace DreamCityInteractionBreakPrivate;
+	const FDreamCityKitDoor* Door = DoorBlockOf(City, Item);
+	FDreamCityDoorQuery Query;
+	if (!Door || Door->Kind == EDreamCityDoorOpening::Pass || !QueryDoor(City, Item, Query))
+	{
+		return false;
+	}
+	FDreamCityPieceState State;
+	if (const FDreamCityPieceState* Before = PieceStateOf(City, Piece))
+	{
+		State = *Before;
+	}
+	if (State.Off & DreamCity::Interaction::PieceOff::Broken)
+	{
+		return false;
+	}
+	// The way it was hit from: from before its face, going in -- swung into it -- or from behind, going out; as it may swing, or
+	// slid.
+	FDreamCityDoorWay Way;
+	const bool bFromOutside = !DoorWay(City, Item, Way) || FVector::DotProduct(Velocity, Way.In) >= 0.0;
+	const float To = Door->Kind == EDreamCityDoorOpening::Slide || Door->Swing == EDreamCityDoorSwing::Out ? 1.0f
+		: Door->Swing == EDreamCityDoorSwing::In ? -1.0f : bFromOutside ? -1.0f : 1.0f;
+	const APawn* Pawn = Cast<APawn>(By);
+	const FDreamCitySpotUser User = Pawn && Pawn->IsPlayerControlled() ? FDreamCitySpotUser::OfPlayer(0) : FDreamCitySpotUser();
+	// Its leaf flung where it gives pieces to break into; swung open where it does not -- open whatever its lock says, and left so.
+	TellDoor(DreamCity::Tags::DoorOpened, Query, User, bFromOutside ? EDreamCityDoorSide::Outside : EDreamCityDoorSide::Inside, /*bForce*/ true, EDreamCityDoorAccess::Open,
+		EDreamCityDoorLayer::Default, By);
+	if (IsDoorLocked(City, Item) == EDreamCityDoorAccess::NotReady)
+	{
+		UE_LOG(LogDreamCityInteraction, Log, TEXT("DCI1019: door %d of %s broken open, what is behind it not ready: it stands open, nobody let through"), Item, *City.City);
+	}
+	// Shut of itself no more, whatever it was going to.
+	ShutsAt.Remove(TPair<TObjectKey<UDreamCityData>, FDreamCityId>(TObjectKey<UDreamCityData>(&City), Piece));
+	if (!Kit.Fragments.IsEmpty())
+	{
+		State.Where = EDreamCityPieceWhere::Hidden;
+		State.DoorOpen = To;
+		State.Off |= DreamCity::Interaction::PieceOff::Broken;
+		if (State.Owner.IsNone())
+		{
+			RestoreAsKit(Kit, State);
+		}
+		SetPieceState(City, Piece, State);
+		SetPieceOff(City, Item, DreamCity::Interaction::PieceOff::Broken, true);
+		Fling(City, Piece, Item, Kit, City.Interaction.Items.TransformOf(Item), Velocity);
+		OnDoorAccessChanged.Broadcast(&City, TArray<int32>{ Item });
+		return true;
+	}
+	State.Off |= DreamCity::Interaction::PieceOff::Broken;
+	if (State.Owner.IsNone())
+	{
+		RestoreAsKit(Kit, State);
+	}
+	SetPieceState(City, Piece, State);
+	SetPieceOff(City, Item, DreamCity::Interaction::PieceOff::Broken, true);
+	MoveDoor(City, Item, To, User, By);
+	return true;
 }
 
 void UDreamCityInteractionSubsystem::TellBroken(const UDreamCityData& City, const FDreamCityId& Piece, const int32 Item, AActor* By, const FVector& Velocity, const int32 Flung,

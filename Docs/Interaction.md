@@ -241,6 +241,13 @@ what flew from it is gone. A save keeps what is left of it, not what flew. Told 
 of its pieces were flung (`FDreamCityPieceEvent::Flung`). A piece that breaks into a geometry collection, which nothing of
 DreamCity's breaks, is put away whole, said once of each (`DCI1018`).
 
+A door whose react says `Break` is broken open, hit fast enough: swung open the way it was hit -- into its face from its
+street, out of it from behind, or as it may swing -- or slid, and left so whatever its lock says until it is put back, its
+points off; told opened and forced (`DreamCity.Event.Door.Opened`, `bForced`, who broke it where they are a player). Its lock
+still says what it said: a crowd and the navigation, who ask its lock, go through it no more than before (`DCI1019` where what
+is behind it is not ready). Given pieces to break into, its leaf is flung and its doorway left open. Put back, it is shut,
+told (`Door.Closed`). A curtain is gone through, and breaks open no more than it shuts.
+
 ## Carrying
 
 A piece its kit says may be carried (`carry`, `Kits.md`) -- where it was baked or moved, not going, carried, put away or hidden
@@ -330,6 +337,7 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1016` | log | whoever carried a piece is gone: it is put down where it was |
 | `DCI1017` | log | a piece broken, no body left for one of its pieces to fling: those fewer flung |
 | `DCI1018` | warning | a piece breaks into a geometry collection, which nothing here breaks: put away whole, said once of each |
+| `DCI1019` | log | a door broken open, what is behind it not ready: it stands open, nobody let through |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet
