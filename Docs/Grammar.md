@@ -1177,6 +1177,27 @@ pieces than a name plate's -- within a fortieth of the em of it, three at most (
 word is drawn once into its city's atlas of words, and a sign is a quad of its cell, as big as the word is written on it
 (`City.md`, The atlas of words); only a word the atlas has no room for is written as triangles.
 
+### Raised letters
+
+A sign says how far its letters stand out of its face with `Raised`, a length from 0.5 to 30 cm, and how far in their front
+edge is rounded over with `Bevel`: a length, or a length and in how many steps from 1 to 4, `Bevel = (1cm, 3)`; a quarter
+of `Raised` in 2 steps unless it says. Where its lot raises its signs -- where it advertises at Showcase, or its district
+or city says (City.md, Raised signs) -- its word is a mesh of its glyphs standing on the sign's face where its flat words
+would lie: its front `Raised` out of the face, its edge rounded over by `Bevel`, its sides back to the face, painted in its brand's colour
+or its district's ink; drawn within 40 m of the camera and its quad, as a flat sign's, beyond, the one handing over to the
+other (`DreamCity.Signs.Raised.ASignSaysHowFarItsLettersStandOutAndACityOrDistrictWhereTheyDo`,
+`DreamCity.Signs.Raised.ARaisedSignStandsItsWordsMeshOnItsFaceNearAsTheBakeAndAGrownLotDo`). Anywhere else its letters lie
+flat on it, as any sign's. `Raised` or `Bevel` on any point but a sign, or a `Bevel` with no `Raised`, is an error
+(`DCG5094`), as is a `Raised` other than a length from 0.5 to 30 cm, or a `Bevel` other than a length with 1 to 4 steps
+(`DCG5095`), or a `Bevel` wider than the letters stand out (`DCG5096`). A fascia whose letters stand 4 cm out, their edge
+rounded over a centimetre in 3 steps:
+
+```text
+    FasciaSign when lot.shops > 0 -> point("sign", Size = (6m, 60cm), Offset = (0, lot.sign_band + 30cm, 23cm), Raised = 4cm, Bevel = (1cm, 3))
+```
+
+The library's towers raise their fascia's sign so, 4 cm.
+
 ### Door plates
 
 A building's grammar marks a door's number plate with `point("number", Size = (w, h))`, near the door's own `point("door")`:
@@ -1286,6 +1307,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
 | | | DCG5072 | two ads of an adverts table with texts known to a localization by one key: of one brand, neither given an `Id` (error) |
 | | | DCG5080 | a point laid `Every` so far along a box shorter than that: none is laid there (warning) |
+| | | DCG5094 / 5095 / 5096 | `Raised` or `Bevel` on a point but a sign, or a `Bevel` with no `Raised` / either out of its range / a `Bevel` wider than `Raised` |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing

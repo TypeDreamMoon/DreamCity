@@ -1602,6 +1602,40 @@ its own, as triangles
 (`DreamCity.Addresses.Plates.ACitysAtlasOfPlatesIsKeptBesideItAndItsPlatesGrowAsTheBakeWroteThem`). A city of no plates
 writes as it did, to the bit; none is drawn where `DreamCity.WordAtlas` is false. Data version 54.
 
+#### Raised signs
+
+A sign whose rule says how far its letters stand out (`Raised`, Grammar.md, [Raised letters](Grammar.md#raised-letters))
+raises them where its lot does: a lot that advertises at Showcase ([Adverts](#adverts)), else where its district says
+`RaisedSigns = true;`, else where the city does -- a district's `RaisedSigns = false;` keeping its lots' letters flat in a city
+that raises them, but for those at Showcase (`DreamCity::RaisesSigns`; `FDreamCitySignWords::bRaised`). Anywhere else its
+letters lie flat, and a city none of whose lots raise any writes as it did, to the bit
+(`DreamCity.Signs.Raised.ASignSaysHowFarItsLettersStandOutAndACityOrDistrictWhereTheyDo`).
+
+A raised word is a mesh of its own (`DreamCity::Raised`, `DreamCityRaised.h`): its glyphs filled as the atlas fills them,
+outer rings round and holes the other way, each ring stepped in by its `Bevel` vertex for vertex where its strokes hold it
+-- a glyph whose strokes are too thin for it, its rings crossing or a hole coming out of its outline, left square at the
+edge (`DreamCity.Signs.Raised.AWordsBevelStepsInVertexForVertexWhereItsStrokesHoldIt`) -- its front within the bevel, the bevel a quarter round over to the face in its steps, its sides back to the face; open at
+the back, which stands on the sign. Its normals are smooth across an edge of less than 40 degrees and its vertices welded
+(`DreamCity.Signs.Raised.AWordIsExtrudedClosedButOnTheFaceItsFrontBevelledOver`). One mesh a word in its face, upright or
+along a line, and its look -- the bevel in ems, its depth for the bevel and its steps -- however big each sign writes it:
+each sign stands it on its face where its flat words would lie, scaled to the em the sign writes at, `Raised` out of it,
+facing the way the point faces. Its meshes are kept beside the city's asset as `<asset>_Raised_<fingerprint>`, of no
+Nanite, collision or distance field: each made once, again only where what it is made from changed, taken away once the city
+uses it no longer (`FDreamCityExpansion::RaisedWords`; `DreamCity.Signs.Raised.ACitysRaisedWordsAreMadeOnceBesideItAndAgainOnlyWhenTheyChange`).
+The bake, the Expand Building node and a lot grown at run time stand them alike, among the building's pieces
+(`DreamCity.Signs.Raised.ARaisedSignStandsItsWordsMeshOnItsFaceNearAsTheBakeAndAGrownLotDo`).
+
+Its letters are drawn in `MI_RaisedNeon`, of a master of its own (`M_DreamCityRaised`), painted and lit at night in its
+instance's tint -- its brand's colour, else its district's `SignInk`, else white -- casting no light of their own and
+colliding with nothing. They are drawn within 40 m of the camera alone (`DreamCity::RaisedNear`), their pieces gathered apart
+from those drawn at any distance (`FDreamCityInstanceGroup::CullDistance`); the sign's quad, as a flat sign's, in the city's
+child of its material that draws only farther off, `<asset>_Words_<material>_Near`. Over the last 5 m (`RaisedFade`) the one
+hands over to the other pixel by pixel: the camera's distance from each pixel, the same to both, dithered the two ways, so each
+pixel is kept by the letters or by the quad, and the sign neither thins nor doubles as the camera crosses it
+(`DreamCity.Signs.Raised.RaisedLettersFadeOutNearTheirCullDistanceAndTheirQuadsIn`). The island's business district
+advertises at Showcase and its towers raise their fascia's signs: 16 words on 67 signs, within 40 m of any one some 21
+thousand vertices of 8 meshes at most. Data version 55.
+
 #### Localization
 
 A city's words a localization translates are listed for one to take up, in the list DreamLoc reads (its design, Extraction
