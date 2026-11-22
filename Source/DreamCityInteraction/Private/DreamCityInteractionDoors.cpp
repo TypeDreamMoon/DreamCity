@@ -276,6 +276,49 @@ const FDreamCityKitDoor* UDreamCityInteractionSubsystem::DoorBlockOf(const UDrea
 	return Door.bSaid ? &Door : nullptr;
 }
 
+bool UDreamCityInteractionSubsystem::DoorWay(const UDreamCityData& City, const int32 Item, FDreamCityDoorWay& Out, const double Depth) const
+{
+	if (!DoorBlockOf(City, Item))
+	{
+		return false;
+	}
+	// Its two ways through, before it and behind it, the last two of its points (DreamCity::Interaction::TemplateOf).
+	const FDreamCityInteractionData& Used = City.Interaction;
+	TArray<FDreamCitySpot> Spots;
+	DreamCity::Interaction::SpotsOf(Used, Item, Spots);
+	Spots.RemoveAll([](const FDreamCitySpot& Spot) { return Spot.Kind != DreamCity::Interaction::Use || !Spot.Point || !Spot.Point->Tags.Contains(TEXT("door")); });
+	if (Spots.Num() < 2)
+	{
+		return false;
+	}
+	const FVector Outside = Spots[Spots.Num() - 2].Transform.GetLocation();
+	const FVector Inside = Spots.Last().Transform.GetLocation();
+	const FVector In = (Inside - Outside).GetSafeNormal2D();
+	if (In.IsNearlyZero())
+	{
+		return false;
+	}
+	Out.Outside = Outside;
+	Out.Inside = Inside;
+	Out.In = In;
+	Out.Beyond = 0.5 * (Outside + Inside) + In * Depth;
+	// As wide as its box is across the way in.
+	const FBox& Box = Used.Templates[Used.Items.Templates[Item]].Box;
+	const FTransform Transform = Used.Items.TransformOf(Item);
+	const FVector Across = FVector::CrossProduct(FVector::UpVector, In);
+	double Low = TNumericLimits<double>::Max();
+	double High = TNumericLimits<double>::Lowest();
+	for (int32 Corner = 0; Box.IsValid && Corner < 8; ++Corner)
+	{
+		const FVector Local((Corner & 1) ? Box.Max.X : Box.Min.X, (Corner & 2) ? Box.Max.Y : Box.Min.Y, (Corner & 4) ? Box.Max.Z : Box.Min.Z);
+		const double Along = FVector::DotProduct(Transform.TransformPosition(Local), Across);
+		Low = FMath::Min(Low, Along);
+		High = FMath::Max(High, Along);
+	}
+	Out.Width = Box.IsValid ? High - Low : 0.0;
+	return true;
+}
+
 bool UDreamCityInteractionSubsystem::DoorTransformAt(const UDreamCityData& City, const int32 Item, const float Open, FTransform& Out) const
 {
 	const FDreamCityKitDoor* Door = DoorBlockOf(City, Item);
@@ -389,17 +432,26 @@ bool UDreamCityInteractionSubsystem::OpenDoor(const UDreamCityData& City, const 
 		UE_LOG(LogDreamCityInteraction, Warning, TEXT("DCI1013: %s has no door at item %d to open"), *City.City, Item);
 		return false;
 	}
+	// The side whoever opens it stands on, where it is given who: theirs, whichever way through they meant -- a player before
+	// it reaching through to the one behind it is still before it. In its doorway, as they say.
+	EDreamCityDoorSide From = Side;
+	FDreamCityDoorWay Way;
+	if (By && DoorWay(City, Item, Way))
+	{
+		const double Past = FVector::DotProduct(By->GetActorLocation() - 0.5 * (Way.Outside + Way.Inside), Way.In);
+		From = Past > 10.0 ? EDreamCityDoorSide::Inside : Past < -10.0 ? EDreamCityDoorSide::Outside : Side;
+	}
 	if (!bForce)
 	{
 		EDreamCityDoorLayer SaidBy = EDreamCityDoorLayer::Default;
-		const EDreamCityDoorAccess Access = IsDoorLocked(City, Item, User, Side, &SaidBy);
+		const EDreamCityDoorAccess Access = IsDoorLocked(City, Item, User, From, &SaidBy);
 		if (Access != EDreamCityDoorAccess::Open)
 		{
-			TellDoor(DreamCity::Tags::DoorRefused, Query, User, Side, false, Access, SaidBy, By);
+			TellDoor(DreamCity::Tags::DoorRefused, Query, User, From, false, Access, SaidBy, By);
 			return false;
 		}
 	}
-	TellDoor(DreamCity::Tags::DoorOpened, Query, User, Side, bForce, EDreamCityDoorAccess::Open, EDreamCityDoorLayer::Default, By);
+	TellDoor(DreamCity::Tags::DoorOpened, Query, User, From, bForce, EDreamCityDoorAccess::Open, EDreamCityDoorLayer::Default, By);
 	// A curtain is gone through, not moved.
 	if (Door->Kind == EDreamCityDoorOpening::Pass)
 	{
@@ -407,7 +459,7 @@ bool UDreamCityInteractionSubsystem::OpenDoor(const UDreamCityData& City, const 
 	}
 	// Away from whoever opens it, or as it swings; a sliding door slides.
 	const float To = Door->Kind == EDreamCityDoorOpening::Slide || Door->Swing == EDreamCityDoorSwing::Out ? 1.0f
-		: Door->Swing == EDreamCityDoorSwing::In ? -1.0f : Side == EDreamCityDoorSide::Outside ? -1.0f : 1.0f;
+		: Door->Swing == EDreamCityDoorSwing::In ? -1.0f : From == EDreamCityDoorSide::Outside ? -1.0f : 1.0f;
 	const TPair<TObjectKey<UDreamCityData>, FDreamCityId> Key(TObjectKey<UDreamCityData>(&City), Query.Piece);
 	const FMovingDoor* Moving = MovingDoors.FindByPredicate([&City, Item](const FMovingDoor& Each) { return Each.City.Get() == &City && Each.Item == Item; });
 	if (Moving ? Moving->To == To : DoorOpenOf(City, Item) == To)

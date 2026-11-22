@@ -254,6 +254,69 @@ bool FDreamCityInteractDoorKindsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("no door told as in the way"), Blockers.Num(), 0);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractDoorOpenerTest, "DreamCity.Interact.Doors.ADoorOpensAsWhoeverOpensItStandsNotAsTheyMeant",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractDoorOpenerTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+	if (!Data)
+	{
+		return false;
+	}
+	FTown Town(*Data);
+	const TArray<int32> Shops = DreamCityTests::Doors::ItemsOf(*Data, TEXT("Door"));
+	if (!TestTrue(TEXT("the town's shop doors, its interaction"), Town.Interaction && Town.Agents && Shops.Num() > 1))
+	{
+		return false;
+	}
+	const int32 Shop = Shops[0];
+	// Its way through: before it, behind it, a door's width across.
+	FDreamCityDoorWay Way;
+	if (!TestTrue(TEXT("a shop door's way through"), Town.Interaction->DoorWay(*Data, Shop, Way)))
+	{
+		return false;
+	}
+	const FVector Middle = 0.5 * (Way.Outside + Way.Inside);
+	TestTrue(FString::Printf(TEXT("a door's width (%.0f)"), Way.Width), FMath::IsNearlyEqual(Way.Width, 100.0, 2.0));
+	TestTrue(TEXT("before it and behind it, 45 cm off its face each"), FVector::DotProduct(Way.Inside - Way.Outside, Way.In) > 90.0);
+	TestTrue(TEXT("out of sight 120 cm past its middle"), FMath::IsNearlyEqual(FVector::DotProduct(Way.Beyond - Middle, Way.In), 120.0, 0.5));
+	AActor* Opener = Town.World.Get().SpawnActor<AActor>();
+	USceneComponent* Root = NewObject<USceneComponent>(Opener);
+	Opener->SetRootComponent(Root);
+	Root->RegisterComponent();
+	const auto Said = [&Town]()
+	{
+		for (int32 Index = Town.Told.Num() - 1; Index >= 0; --Index)
+		{
+			if (const FDreamCityDoorEvent* Door = Town.Told[Index].Payload.GetPtr<FDreamCityDoorEvent>())
+			{
+				return Door->Side;
+			}
+		}
+		return EDreamCityDoorSide::Outside;
+	};
+
+	// Standing behind it, though they name the way before it: swung away from them, out of its face, and told so.
+	Opener->SetActorLocation(Way.Inside + Way.In * 30.0);
+	TestTrue(TEXT("opened from behind it"), Town.Interaction->OpenDoor(*Data, Shop, FDreamCitySpotUser::OfPlayer(0), EDreamCityDoorSide::Outside, false, Opener));
+	TestTrue(TEXT("told from behind it"), Said() == EDreamCityDoorSide::Inside);
+	Town.Tick(0.7);
+	TestEqual(TEXT("out of its face, away from where they stand"), Town.Interaction->DoorOpenOf(*Data, Shop), 1.0f);
+	Town.Tick(3.0);
+	TestEqual(TEXT("shut of itself"), Town.Interaction->DoorOpenOf(*Data, Shop), 0.0f);
+
+	// At night, standing before it and reaching through to the way behind it: before it still, kept out as the street is.
+	Town.Agents->SetHourOfDay(23.0f);
+	Opener->SetActorLocation(Way.Outside - Way.In * 30.0);
+	TestFalse(TEXT("kept out, reaching through"), Town.Interaction->OpenDoor(*Data, Shop, FDreamCitySpotUser::OfPlayer(0), EDreamCityDoorSide::Inside, false, Opener));
+	TestTrue(TEXT("told refused before it"), Town.Told.Num() > 0 && Town.Told.Last().Tag == DreamCity::Tags::DoorRefused && Said() == EDreamCityDoorSide::Outside);
+	// Nobody standing anywhere in particular: as they say.
+	TestTrue(TEXT("from behind it as they say, with nobody standing"), Town.Interaction->OpenDoor(*Data, Shop, FDreamCitySpotUser::OfPlayer(0), EDreamCityDoorSide::Inside));
+	Opener->Destroy();
+	return true;
+}
 }
 
 #endif

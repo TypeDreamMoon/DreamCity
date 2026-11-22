@@ -95,6 +95,31 @@ public:
 	virtual bool LivesIn(int32 Number, const FDreamCityId& Lot) const = 0;
 };
 
+/** A door's way through, where the door stands (UDreamCityInteractionSubsystem::DoorWay): before it on its street's side and
+ *  behind it, its ways through; the way in, level, from the one to the other; where someone going in is out of sight, Depth
+ *  past the middle of the door, and someone coming out comes from; and how wide it opens. */
+USTRUCT(BlueprintType)
+struct DREAMCITYINTERACTION_API FDreamCityDoorWay
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FVector Outside = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FVector Inside = FVector::ZeroVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FVector In = FVector::ForwardVector;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	FVector Beyond = FVector::ZeroVector;
+
+	/** cm, across the way in. */
+	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
+	double Width = 0.0;
+};
+
 /** What a door's events say (DreamCity.Event.Door.*). */
 USTRUCT(BlueprintType)
 struct DREAMCITYINTERACTION_API FDreamCityDoorEvent

@@ -164,6 +164,10 @@ public:
 	/** A door's door block (FDreamCityKitDoor): how it opens, how long it takes, when it shuts; null for no door. */
 	const FDreamCityKitDoor* DoorBlockOf(const UDreamCityData& City, int32 Item) const;
 
+	/** A door's way through, where it stands (FDreamCityDoorWay): what someone going in walks through to Depth past it, cm,
+	 *  and someone coming out walks out of. False where the item is no door. */
+	bool DoorWay(const UDreamCityData& City, int32 Item, FDreamCityDoorWay& Out, double Depth = 120.0) const;
+
 	/** The door of City that opens the way out made of a point of its (UDreamCityData::Points: a door's, an entry's); INDEX_NONE
 	 *  where none does -- a way out the bake made, or one with no door to it. */
 	int32 DoorOfPoint(const UDreamCityData& City, const FDreamCityId& Point) const;

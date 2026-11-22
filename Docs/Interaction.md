@@ -141,7 +141,11 @@ nothing else of the piece says when. They mean nothing to the city.
 A door (`Kits.md`, door) opens for someone by `OpenDoor(City, Item, User, Side, bForce, By)` as its block says: swung on its
 hinge away from whoever opens it -- out of its face, or into it -- or out or in alone as it says it swings; slid towards its
 start, as wide as it is; a curtain gone through, not moved. Its side is the side of its face (`Outside`) or the other
-(`Inside`): a door's first way through is in front of its face (`DoorSideOf`). While it moves, its instance apart from its
+(`Inside`): a door's first way through is in front of its face (`DoorSideOf`). Opened `By` someone, it is the side they stand
+on, whichever way through they meant -- a player before a door reaching through to the way behind it is before it still, and
+kept out as the street is -- and as `Side` says where they stand in its doorway or nobody is given. `DoorWay(City, Item, Out,
+Depth)` gives its way through where it stands (`FDreamCityDoorWay`): its ways before it and behind it, the way in, where someone
+going in is out of sight `Depth` past its middle (120 cm) and someone coming out comes from, and how wide it opens. While it moves, its instance apart from its
 cell is moved a step a frame, eight at most at once -- the rest put where they go at once (`DCI1014`) -- and it stops while
 anyone (a pawn, someone of a crowd near the players) stands where it would be but `By`, trying again half a second later. It
 stands open as how its piece stands: open as its cell is drawn again and over a save, shut of itself its `Close` seconds after,
