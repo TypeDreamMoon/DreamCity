@@ -120,10 +120,14 @@ private:
 	/** What the first placeholder player carries, as the switches say, each once, so many seconds in: -DreamCityCarry=x,y,z,s --
 	 *  stood beside the piece that may be carried nearest there, within 3 m, facing it, it picks it up;
 	 *  -DreamCityCarryTo=x,y,z,yaw,s -- its feet there, turned so, it puts what it carries down before it;
-	 *  -DreamCityThrowCarried=s -- it throws what it carries; -DreamCitySaveLoad=s -- the agents' state taken and given back
-	 *  at once, a save and a load. Said in the log, with what the pieces' carrying tells. */
+	 *  -DreamCityThrowCarried=s -- it throws what it carries; -DreamCitySaveLoad=s -- the agents' state taken, a new round
+	 *  begun -- every piece put back -- and the state given back, a save and a load, each city given the interaction component
+	 *  a game keeps its pieces with as the world begins. Said in the log, with what the pieces' carrying tells; and with -DreamCityTellCells, every
+	 *  second, how many cells the world's interaction is told drawn and how many pieces it draws moved: what streams out and
+	 *  in. */
 	void TendCarry();
 	TSet<FString> CarryDone;
+	double CellsToldAt = -10.0;
 	bool bThrown = false;
 
 	/** What a box thrown hits, said, the first few times: what it hit, the piece of a city that is, and how fast it came. */

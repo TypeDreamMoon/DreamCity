@@ -12,6 +12,7 @@
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
+#include "DreamCityInteractionComponent.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractorComponent.h"
@@ -221,7 +222,7 @@ bool UDreamCityTestSitDemo::ShouldCreateSubsystem(UObject* Outer) const
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityKnock="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityKick="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityOpenDoor="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityHour="), Places)
 			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCityStand="), Places) || FParse::Value(FCommandLine::Get(), TEXT("DreamCityCarry="), Places)
-			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCitySaveLoad="), Places));
+			|| FParse::Value(FCommandLine::Get(), TEXT("DreamCitySaveLoad="), Places) || FParse::Param(FCommandLine::Get(), TEXT("DreamCityTellCells")));
 }
 
 TStatId UDreamCityTestSitDemo::GetStatId() const
@@ -275,6 +276,20 @@ void UDreamCityTestSitDemo::OnWorldBeginPlay(UWorld& InWorld)
 					*Event.Location.ToString(), Spot ? *Spot->User.ToString() : TEXT("?"));
 			}
 		});
+	}
+	// To save and load: each city given the interaction component a game keeps its pieces with.
+	FString SaveAt;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCitySaveLoad="), SaveAt))
+	{
+		for (TActorIterator<ADreamCityActor> It(&InWorld); It; ++It)
+		{
+			if (It->City && !It->FindComponentByClass<UDreamCityInteractionComponent>())
+			{
+				UDreamCityInteractionComponent* Kept = NewObject<UDreamCityInteractionComponent>(*It, TEXT("DreamCitySaveDemo"));
+				Kept->City = It->City;
+				Kept->RegisterComponent();
+			}
+		}
 	}
 	// The city's clock held at the hour -DreamCityHour= says: a shop's door locked at night.
 	float Hour = -1.0f;
@@ -579,13 +594,23 @@ void UDreamCityTestSitDemo::TendCarry()
 	{
 		Player->ThrowCarried();
 	}
+	if (Interaction && FParse::Param(FCommandLine::Get(), TEXT("DreamCityTellCells")) && Waited >= CellsToldAt + 1.0)
+	{
+		CellsToldAt = Waited;
+		UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: at %.1f s, %d cells drawn, %d pieces drawn moved"), Waited, Interaction->NumDrawnCells(), Interaction->NumMovedDrawn());
+	}
 	if (Due(TEXT("DreamCitySaveLoad="), 1, Numbers))
 	{
 		if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 		{
 			const FDreamCityAgentsState Saved = Agents->CaptureState();
+			if (Interaction)
+			{
+				Interaction->RestoreAll();
+				UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: saved, %d parts; a new round begun: %s"), Saved.Parts.Num(), *Interaction->Report());
+			}
 			Agents->RestoreState(Saved);
-			UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: saved and loaded again, %d parts; %s"), Saved.Parts.Num(), Interaction ? *Interaction->Report() : TEXT("no interaction"));
+			UE_LOG(LogTemp, Display, TEXT("DreamCitySitDemo: loaded again: %s"), Interaction ? *Interaction->Report() : TEXT("no interaction"));
 		}
 	}
 }
