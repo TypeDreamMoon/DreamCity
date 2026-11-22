@@ -444,6 +444,19 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	UPROPERTY()
 	FVector2D TopOrigin = FVector2D::ZeroVector;
 
+	/** A window's glass (a slot whose Tags say "window"): the box of what of its mesh is glass -- its sections whose material
+	 *  slot or material is called so, or is translucent -- in the slot's axes from the box's minimum corner, cm, as the top's
+	 *  texture is; what a shop's room leaves open behind it (City.md, Rooms). Unset where no window is it or its mesh shows no
+	 *  glass, and the whole piece is taken for its glass. */
+	UPROPERTY()
+	bool bGlass = false;
+
+	UPROPERTY()
+	FVector GlassMin = FVector::ZeroVector;
+
+	UPROPERTY()
+	FVector GlassMax = FVector::ZeroVector;
+
 	/** How it is drawn in the seasons that say (FDreamCityKitSeason); a city dressed for one draws it so
 	 *  (DreamCity::Kit::InSeason), and keeps the kit as it draws it, with none of these left. */
 	UPROPERTY()

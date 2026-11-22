@@ -6,6 +6,8 @@
 #include "DreamCityConnections.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityGrammarOutput.h"
+#include "DreamCityGrammarVM.h"
+#include "DreamCityKit.h"
 #include "DreamCityLot.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityRandom.h"
@@ -68,8 +70,8 @@ namespace DreamCity::Rooms
 		return Random.Range(Range.X, Range.Y);
 	}
 
-	bool Cut(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const TConstArrayView<FDreamCityConnection> Connections, const TConstArrayView<int32> Doors,
-		const FName Category, FDreamCityRoom& Out)
+	bool Cut(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, const TConstArrayView<FDreamCityConnection> Connections,
+		const TConstArrayView<int32> Doors, const FName Category, FDreamCityRoom& Out)
 	{
 		using namespace DreamCityRoomsPrivate;
 		// Its main door, as its addresses and its life take it: the first of the lot's doors that opens into a shop.
@@ -116,7 +118,7 @@ namespace DreamCity::Rooms
 			Floor.Edges.Add(Edge);
 		}
 
-		// The front of it, as deep as what its shop sells has it from its main door's face in; then its walls set in from that.
+		// The front of it, as deep as what its shop sells has it from its main door's face in.
 		const FDreamCityId Id = RoomId(Lot.Id, 0);
 		const double Depth = DepthOf(Id, Category);
 		DreamCity::Polygon::ClipHalfPlane(Floor, Facing, FVector2D::DotProduct(At, Facing) - Depth, BackWall);
@@ -125,10 +127,90 @@ namespace DreamCity::Rooms
 			return false;
 		}
 		const TArray<FVector2D> Outline = Floor.Points;
+
+		// Its doors: the main one, and every other of the shop's on the walls the cut left, in front of its back wall.
+		TArray<int32> Ways = { Main };
+		for (const int32 Door : Doors)
+		{
+			if (Door == Main || !Connections.IsValidIndex(Door) || Connections[Door].Door != EDreamCityDoorKind::Shop)
+			{
+				continue;
+			}
+			const FVector2D Foot(Connections[Door].From);
+			if (FVector2D::DotProduct(Foot - At, Facing) > -(Depth - Wall) && FromOutline(Outline, Foot) <= OnWall)
+			{
+				Ways.Add(Door);
+			}
+		}
+
+		// Its shop's front: the glass of each of its windows, its corners in the world -- the whole piece where its kit measured
+		// no glass in it.
+		TArray<TArray<FVector, TInlineAllocator<8>>> Glasses;
+		for (const FDreamCityGrammarInstance& Piece : Building.Instances)
+		{
+			const int32 Index = Kit && FMath::IsNearlyEqual(Piece.Light.X, DreamCity::Windows::Shop) ? Kit->FindSlot(Piece.Slot) : INDEX_NONE;
+			if (Index == INDEX_NONE)
+			{
+				continue;
+			}
+			const FDreamCityKitSlot& Slot = Kit->Slots[Index];
+			const FVector Low = (Slot.bGlass ? Slot.GlassMin : FVector::ZeroVector) - Slot.Pivot;
+			const FVector High = (Slot.bGlass ? Slot.GlassMax : Slot.Size) - Slot.Pivot;
+			TArray<FVector, TInlineAllocator<8>>& Corners = Glasses.AddDefaulted_GetRef();
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				Corners.Add(Piece.Transform.TransformPosition(FVector(Corner & 1 ? High.X : Low.X, Corner & 2 ? High.Y : Low.Y, Corner & 4 ? High.Z : Low.Z)));
+			}
+		}
+
+		// Each to the wall of the floor it stands nearest, within OnWall of it: those walls are the shop's front, and stand only
+		// FrontInset in, just behind its glass; the rest the floor's Wall.
+		const auto WallOf = [&Floor](const FVector2D& Point)
+		{
+			int32 Best = INDEX_NONE;
+			double Nearest = OnWall;
+			for (int32 Edge = 0; Edge < Floor.Num(); ++Edge)
+			{
+				if (Floor.Edges[Edge] == BackWall)
+				{
+					continue;
+				}
+				const FVector Closest = FMath::ClosestPointOnSegment(FVector(Point, 0.0), FVector(Floor.Points[Edge], 0.0), FVector(Floor.Points[(Edge + 1) % Floor.Num()], 0.0));
+				const double Distance = FVector::Dist2D(Closest, FVector(Point, 0.0));
+				if (Distance <= Nearest)
+				{
+					Nearest = Distance;
+					Best = Floor.Edges[Edge];
+				}
+			}
+			return Best;
+		};
+		TArray<int32> GlassWalls;
+		for (const TArray<FVector, TInlineAllocator<8>>& Corners : Glasses)
+		{
+			FVector2D Middle = FVector2D::ZeroVector;
+			for (const FVector& Corner : Corners)
+			{
+				Middle += FVector2D(Corner) / Corners.Num();
+			}
+			GlassWalls.Add(WallOf(Middle));
+		}
+		TArray<int32> DoorWalls;
+		for (const int32 Door : Ways)
+		{
+			DoorWalls.Add(WallOf(FVector2D(Connections[Door].From)));
+		}
+		TSet<int32> Fronts;
+		Fronts.Append(GlassWalls);
+		Fronts.Append(DoorWalls);
+		Fronts.Remove(INDEX_NONE);
 		TArray<double> Inward;
-		Inward.Init(Wall, Floor.Num());
+		for (int32 Edge = 0; Edge < Floor.Num(); ++Edge)
+		{
+			Inward.Add(Fronts.Contains(Floor.Edges[Edge]) ? FrontInset : Wall);
+		}
 		FDreamCityTrackedPolygon Inside = Floor;
-		if (Wall > 0.0 && !DreamCity::Polygon::Offset(Floor, Inward, Inside))
+		if (!DreamCity::Polygon::Offset(Floor, Inward, Inside))
 		{
 			return false;
 		}
@@ -138,8 +220,8 @@ namespace DreamCity::Rooms
 			return false;
 		}
 
-		// Its staff door: in the middle of the longest stretch of its back wall; where the lot was too shallow to cut, of the wall
-		// deepest behind its front.
+		// Its staff door: in the longest stretch of its back wall; where the lot was too shallow to cut, in the wall deepest behind
+		// its front.
 		int32 Staff = INDEX_NONE;
 		double Longest = 0.0;
 		double Deepest = TNumericLimits<double>::Max();
@@ -157,7 +239,9 @@ namespace DreamCity::Rooms
 				}
 			}
 		}
-		if (Staff == INDEX_NONE)
+		// Not cut: the wall its staff door is in is its back, unless its shop's front.
+		const bool bUncut = Staff == INDEX_NONE;
+		if (bUncut)
 		{
 			for (int32 Edge = 0; Edge < Inside.Num(); ++Edge)
 			{
@@ -173,6 +257,10 @@ namespace DreamCity::Rooms
 		const FVector2D StaffA = Inside.Points[Staff];
 		const FVector2D StaffB = Inside.Points[(Staff + 1) % Inside.Num()];
 		const FVector2D Along = (StaffB - StaffA).GetSafeNormal();
+		// Toward the end of the wall as a room's face of it runs -- its corner -- StaffDoorInset in from it, where the wall is long
+		// enough for the door that far in twice over; else in its middle: what a room grammar lays along its back leaves it be.
+		const double StaffLength = FVector2D::Distance(StaffA, StaffB);
+		const double StaffAlong = StaffLength >= 2.0 * (StaffDoorInset + StaffDoorWidth) ? StaffDoorInset + 0.5 * StaffDoorWidth : 0.5 * StaffLength;
 
 		Out = FDreamCityRoom();
 		Out.Id = Id;
@@ -180,28 +268,82 @@ namespace DreamCity::Rooms
 		Out.Shop.Index = 0;
 		Out.Kind = ShopKind;
 		Out.Category = Category;
-		Out.Polygon = MoveTemp(Inside.Points);
 		Out.Base = Base;
 		Out.Height = Height;
 		Out.bFallback = !Marked;
+		Out.Doors = MoveTemp(Ways);
 		// Counter-clockwise, so out of the room is to the right of each edge.
-		Out.StaffDoor = FVector((StaffA + StaffB) * 0.5, Base);
+		Out.StaffDoor = FVector(StaffA + Along * StaffAlong, Base);
 		Out.StaffFacing = FVector(Along.Y, -Along.X, 0.0);
 
-		// Its doors: the main one, and every other of the shop's on the walls the cut left, in front of its back wall.
-		Out.Doors.Add(Main);
-		for (const int32 Door : Doors)
+		// Its walls, each what the floor's wall it was set in from was; and their holes: in its front, each window's glass and
+		// each door, along the walls set in from the one each stands at; in its back, its staff door.
+		for (int32 Edge = 0; Edge < Inside.Num(); ++Edge)
 		{
-			if (Door == Main || !Connections.IsValidIndex(Door) || Connections[Door].Door != EDreamCityDoorKind::Shop)
+			const int32 Tag = Inside.Edges[Edge];
+			Out.Walls.Add(Tag == BackWall ? EDreamCityRoomWall::Back : Fronts.Contains(Tag) ? EDreamCityRoomWall::Front
+				: bUncut && Edge == Staff ? EDreamCityRoomWall::Back : EDreamCityRoomWall::Side);
+		}
+		const auto AddHole = [&Out, &Inside, Height](const int32 Edge, const EDreamCityRoomOpening Kind, double From, double To, const double Bottom, const double Top)
+		{
+			const double Length = FVector2D::Distance(Inside.Points[Edge], Inside.Points[(Edge + 1) % Inside.Num()]);
+			From = FMath::Clamp(From, 0.0, Length);
+			To = FMath::Clamp(To, 0.0, Length);
+			const double Low = FMath::Clamp(Bottom, 0.0, Height);
+			const double High = FMath::Clamp(Top, 0.0, Height);
+			if (To - From > 1.0 && High - Low > 1.0)
+			{
+				FDreamCityRoomHole& Hole = Out.Holes.AddDefaulted_GetRef();
+				Hole.Wall = Edge;
+				Hole.Kind = Kind;
+				Hole.Along = FVector2D(From, To);
+				Hole.Rise = FVector2D(Low, High);
+			}
+		};
+		for (int32 Edge = 0; Edge < Inside.Num(); ++Edge)
+		{
+			if (Out.Walls[Edge] != EDreamCityRoomWall::Front)
 			{
 				continue;
 			}
-			const FVector2D Foot(Connections[Door].From);
-			if (FVector2D::DotProduct(Foot - At, Facing) > -(Depth - Wall) && FromOutline(Outline, Foot) <= OnWall)
+			const FVector2D Start = Inside.Points[Edge];
+			const FVector2D Way = (Inside.Points[(Edge + 1) % Inside.Num()] - Start).GetSafeNormal();
+			for (int32 Glass = 0; Glass < Glasses.Num(); ++Glass)
 			{
-				Out.Doors.Add(Door);
+				if (GlassWalls[Glass] != Inside.Edges[Edge])
+				{
+					continue;
+				}
+				FVector2D Span(TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest());
+				FVector2D Rise(TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest());
+				for (const FVector& Corner : Glasses[Glass])
+				{
+					const double Run = FVector2D::DotProduct(FVector2D(Corner) - Start, Way);
+					Span = FVector2D(FMath::Min(Span.X, Run), FMath::Max(Span.Y, Run));
+					Rise = FVector2D(FMath::Min(Rise.X, Corner.Z - Base), FMath::Max(Rise.Y, Corner.Z - Base));
+				}
+				AddHole(Edge, EDreamCityRoomOpening::Window, Span.X, Span.Y, Rise.X, Rise.Y);
 			}
 		}
+		// Its doors' after its glass, in the order of its Doors: its main door's first.
+		for (int32 Door = 0; Door < Out.Doors.Num(); ++Door)
+		{
+			for (int32 Edge = 0; Edge < Inside.Num(); ++Edge)
+			{
+				if (Out.Walls[Edge] != EDreamCityRoomWall::Front || DoorWalls[Door] != Inside.Edges[Edge])
+				{
+					continue;
+				}
+				const FVector2D Start = Inside.Points[Edge];
+				const FVector2D Way = (Inside.Points[(Edge + 1) % Inside.Num()] - Start).GetSafeNormal();
+				const FDreamCityConnection& Through = Connections[Out.Doors[Door]];
+				const double Middle = FVector2D::DotProduct(FVector2D(Through.From) - Start, Way);
+				const double Half = 0.5 * FMath::Max(Through.Width, 100.0);
+				AddHole(Edge, EDreamCityRoomOpening::Door, Middle - Half, Middle + Half, 0.0, DoorHoleHeight);
+			}
+		}
+		AddHole(Staff, EDreamCityRoomOpening::Staff, StaffAlong - 0.5 * StaffDoorWidth, StaffAlong + 0.5 * StaffDoorWidth, 0.0, StaffDoorHeight);
+		Out.Polygon = MoveTemp(Inside.Points);
 		return true;
 	}
 }

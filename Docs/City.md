@@ -1409,16 +1409,28 @@ Each shop has a room: the front of its ground floor, which its interior is furni
 as a shop's front, 4.5 m -- from its main door's face in, as deep as what it sells has it: a cafe, a bakery, a noodle shop or a
 bar 8 to 12 m; a convenience store, a grocer or a pharmacy 10 to 15 m; a bookshop or a florist 6 to 10 m; anything else 8 to
 12 m, the depth in its range drawn by the room's identity. A lot shallower than that is its room to its back. Its walls stand
-the grammar's `Wall` in from that (25 cm unless it says), the cut its back wall, with a door in the middle of the longest
-stretch of it for the staff, opening onto nothing; a room its lot was too shallow to cut has that door in its wall deepest
-behind its front. Its main door is its lot's (`DreamCity::MainDoor`), which opens into a shop: no such door, no room; and
-its doors are that one and every other door of its shop on the walls the cut left, in front of its back wall -- a corner
-shop's door round the corner, where the room reaches it.
+the grammar's `Wall` in from that (25 cm unless it says) -- but its front walls, those its shop's windows' glass or doors
+stand on, only 2 cm, just behind the facade -- the cut its back wall, with a door in the longest stretch of it for the staff,
+opening onto nothing, 60 cm in from the corner the wall's face runs to (`Grammar.md`, Room grammars) where the wall is long
+enough, else in its middle; a room its lot was too shallow to cut has that door in its wall deepest behind its front. Its
+main door is its lot's (`DreamCity::MainDoor`), which opens into a shop: no such door, no room; and its doors are that one
+and every other door of its shop on the walls the cut left, in front of its back wall -- a corner shop's door round the
+corner, where the room reaches it.
+
+Each wall is a front, its back -- the cut, or in a room too shallow to cut the wall its staff door is in -- or a side
+(`FDreamCityRoom::Walls`), and the room keeps the holes in them its lining leaves
+open (`FDreamCityRoom::Holes`): in its front walls each of its shop's windows' glass -- a piece of its shop's front whose kit
+slot says `window`, the glass its mesh's glass sections measure (`FDreamCityKitSlot::GlassMin`, `GlassMax`), else the whole
+piece -- and each of its doors, 2.4 m high and as wide as its way, its main door's first; in its back wall its staff door,
+1 m by 2.1 m. Kit facades are modelled open behind, so a room's lining is what is seen of its walls from inside: 2 cm thick
+behind its walls' lines, it meets a front's facade, and its holes the facade's glass and doors
+(`DreamCity.Interior.Rooms.ARoomLeavesItsShopsGlassAndDoorsOpen`).
 
 A room is H(Room, its lot, which of its shops), so the same while its lot is, whatever else of the city changes, and is cut
 from its lot's building and ways out alone (`DreamCity.Interior.Rooms.ARoomIsItsLotsAndTheBakeKeepsIt`). The asset keeps
 its outline inside its walls, its floor's height and its own, its doors as indices into the city's ways out, its staff
-door and what its shop sells (`UDreamCityData::Rooms`, `FDreamCityRoom`), data version 56; not its furniture, which grows
+door, what its shop sells, its walls and their holes (`UDreamCityData::Rooms`, `FDreamCityRoom`), data versions 56 and 57;
+not its furniture, which grows
 near the player (`DreamCity.Interior.Rooms.AShopsRoomIsCutAsDeepAsWhatItSells`,
 `DreamCity.Interior.Rooms.AMarkedRoomIsItsFloorInsideItsWalls`). Shops whose grammars mark no room are said once, counting
 them, for a project to mark its grammars (`DCT4009`, an info; `DreamCity.Interior.Rooms.AShopWhoseGrammarMarksNoRoomIsGuessedAndSaid`).

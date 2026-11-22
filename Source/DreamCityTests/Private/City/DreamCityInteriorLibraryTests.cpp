@@ -39,21 +39,6 @@ namespace DreamCityInteriorLibraryTests
 		}
 	};
 
-	class FLibraryMeshes final : public IDreamCityDckMeshes
-	{
-	public:
-		virtual bool Bounds(const FString& Path, FBox& OutBounds) const override
-		{
-			const FString Object = Path.Contains(TEXT(".")) ? Path : Path + TEXT(".") + FPackageName::GetShortName(Path);
-			const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
-			if (Mesh)
-			{
-				OutBounds = Mesh->GetBoundingBox();
-			}
-			return Mesh != nullptr;
-		}
-	};
-
 	double FromOutline(const TArray<FVector2D>& Polygon, const FVector2D& Point)
 	{
 		double Nearest = TNumericLimits<double>::Max();
@@ -108,13 +93,12 @@ bool FDreamCityInteriorLibraryTest::RunTest(const FString& Parameters)
 
 	// Each city built both ways: the same lots, every building its pieces, points and polygons to the bit; its shops' rooms
 	// marked where it has shops, and guessed where its grammars mark none.
-	const FLibraryMeshes Meshes;
 	for (const TCHAR* Name : { TEXT("Island"), TEXT("Medieval") })
 	{
 		FString File;
 		Packages.Resolve(FString::Printf(TEXT("@dreamcity/cities/%s"), Name), TEXT(".dct"), File);
 		FDreamCityProjectSources Marked;
-		Marked.Meshes = &Meshes;
+		Marked.Meshes = &DreamCity::Project::AssetMeshes();
 		FDreamCityProjectSources Plain = Marked;
 		Plain.Files = &Unmarked;
 		const FDreamCityCompiledCity MarkedCity = DreamCity::Project::CompileCity(File, Marked);
@@ -154,6 +138,29 @@ bool FDreamCityInteriorLibraryTest::RunTest(const FString& Parameters)
 		if (FCString::Strcmp(Name, TEXT("Island")) == 0)
 		{
 			TestTrue(TEXT("the island's shops have rooms"), With.Rooms.Num() > 20);
+			// The towers' shop fronts' glass, as their kit measured it from the mesh: between the piers, over the sill, under the band.
+			const FDreamCityKit* Tower = MarkedCity.Kits.Find(TEXT("@dreamcity/kits/Tower"));
+			const int32 Front = Tower ? Tower->FindSlot(TEXT("L00_Foundation_02")) : INDEX_NONE;
+			if (TestTrue(TEXT("the towers' kit has its shop front"), Front != INDEX_NONE))
+			{
+				const FDreamCityKitSlot& Slot = Tower->Slots[Front];
+				TestTrue(FString::Printf(TEXT("its glass measured, 25 to 275 cm along and 70 to 390 cm up (%s to %s)"), *Slot.GlassMin.ToString(), *Slot.GlassMax.ToString()),
+					Slot.bGlass && FMath::IsNearlyEqual(Slot.GlassMin.X, 25.0, 1.0) && FMath::IsNearlyEqual(Slot.GlassMax.X, 275.0, 1.0)
+					&& FMath::IsNearlyEqual(Slot.GlassMin.Y, 70.0, 1.0) && FMath::IsNearlyEqual(Slot.GlassMax.Y, 390.0, 1.0));
+			}
+			// Every room a front, its holes in it: its shop's glass and its doors, and its staff door in its back.
+			int32 Holes = 0;
+			int32 Windows = 0;
+			int32 Fronted = 0;
+			for (const FDreamCityRoom& Room : With.Rooms)
+			{
+				Fronted += Room.Walls.Contains(EDreamCityRoomWall::Front) && Room.Holes.ContainsByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Staff; }) ? 1 : 0;
+				Holes += Room.Holes.Num();
+				Windows += Room.Holes.FilterByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Window; }).Num();
+			}
+			AddInfo(FString::Printf(TEXT("ROOMHOLES Island: %d rooms, %d holes, %d of them its shops' glass"), With.Rooms.Num(), Holes, Windows));
+			TestEqual(TEXT("every room a front and a staff door"), Fronted, With.Rooms.Num());
+			TestTrue(TEXT("and its shop's glass in it"), Windows >= With.Rooms.Num());
 		}
 
 		// What cutting its rooms takes, and what they take kept.
@@ -165,7 +172,7 @@ bool FDreamCityInteriorLibraryTest::RunTest(const FString& Parameters)
 			const FDreamCityLot& Lot = With.Layout.Lots[Index];
 			const TArray<int32>* Own = Doors.Find(Lot.Id);
 			FDreamCityRoom Room;
-			Cuts += Own && Lot.Values.FindRef(DreamCity::LotValues::Shops) > 0.0 && DreamCity::Rooms::Cut(Lot, With.Buildings[Index], With.Layout.Connections, *Own, NAME_None, Room) ? 1 : 0;
+			Cuts += Own && Lot.Values.FindRef(DreamCity::LotValues::Shops) > 0.0 && DreamCity::Rooms::Cut(Lot, With.Buildings[Index], nullptr, With.Layout.Connections, *Own, NAME_None, Room) ? 1 : 0;
 		}
 		const double Seconds = FPlatformTime::Seconds() - Start;
 		int64 Bytes = 0;

@@ -2267,8 +2267,10 @@ namespace DreamCity::Project
 					const TArray<TPair<FName, double>>* const* Found = ShopsOf.Find(Of.District);
 					return Found ? *Found : nullptr;
 				});
+				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
+				const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
 				FDreamCityRoom Room;
-				if (DreamCity::Rooms::Cut(Lot, Out.Buildings[Index], Out.Layout.Connections, *Doors, Category, Room))
+				if (DreamCity::Rooms::Cut(Lot, Out.Buildings[Index], Kit, Out.Layout.Connections, *Doors, Category, Room))
 				{
 					if (Room.bFallback)
 					{

@@ -9,7 +9,47 @@
 
 struct FDreamCityConnection;
 struct FDreamCityGrammarOutput;
+struct FDreamCityKit;
 struct FDreamCityLot;
+
+/** What a wall of a room is: one of its shop's front -- glass and its doors in it -- the back the cut made (a room too shallow
+ *  to cut, the wall its staff door is in), or a side. */
+UENUM()
+enum class EDreamCityRoomWall : uint8
+{
+	Side,
+	Front,
+	Back,
+};
+
+/** What a hole in a room's wall is for: a window's glass, a door of its shop, or its staff's door in its back wall. */
+UENUM()
+enum class EDreamCityRoomOpening : uint8
+{
+	Window,
+	Door,
+	Staff,
+};
+
+/** A hole in a wall of a room, which its lining leaves open: on which wall -- the edge of its Polygon from that corner to the
+ *  next -- how far along it from that corner and how high over its floor it runs, cm. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityRoomHole
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	int32 Wall = INDEX_NONE;
+
+	UPROPERTY()
+	EDreamCityRoomOpening Kind = EDreamCityRoomOpening::Window;
+
+	UPROPERTY()
+	FVector2D Along = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	FVector2D Rise = FVector2D::ZeroVector;
+};
 
 // A shop's room (City.md, Rooms): the front of its ground floor, cut from what its building's grammar marked with interior() --
 // or, marked none, its building's footprint -- from its main door's face in as deep as what it sells has it, its walls set in
@@ -38,6 +78,15 @@ struct DREAMCITYELEMENTS_API FDreamCityRoom
 	 *  room is, cm. */
 	UPROPERTY()
 	TArray<FVector2D> Polygon;
+
+	/** What each of its walls is, the edge of Polygon from each corner to the next; and the holes in them its lining leaves
+	 *  open -- its shop's windows' glass in its front, then its doors there in the order of Doors, its main door's first, then
+	 *  its staff door in its back. */
+	UPROPERTY()
+	TArray<EDreamCityRoomWall> Walls;
+
+	UPROPERTY()
+	TArray<FDreamCityRoomHole> Holes;
 
 	UPROPERTY()
 	double Base = 0.0;
@@ -71,8 +120,21 @@ namespace DreamCity::Rooms
 	/** What a shop's room is a room of, as interior("shop") marks it. */
 	inline const FName ShopKind(TEXT("shop"));
 
+	/** How far in from its front a room's front walls stand -- just behind the facade, whatever its walls' thickness says -- so
+	 *  that its lining meets the facade's glass; and how high a hole a door of its shop and its staff door leave, how wide its
+	 *  staff door's, cm. */
+	inline constexpr double FrontInset = 2.0;
+	inline constexpr double DoorHoleHeight = 240.0;
+	inline constexpr double StaffDoorWidth = 100.0;
+	inline constexpr double StaffDoorHeight = 210.0;
+
+	/** How far in from the corner its wall's face ends at a room's staff door stands, cm: what a room grammar lays along its back
+	 *  wall from the face's start -- a counter, a register -- leaves it clear. */
+	inline constexpr double StaffDoorInset = 60.0;
+
 	/** H(Room, Lot, which of its shops). */
 	DREAMCITYELEMENTS_API FDreamCityId RoomId(const FDreamCityId& Lot, int32 Index);
+
 
 	/** How deep a shop's front room is by what it sells, the least and the most, cm: a cafe, bakery, noodle shop or bar 8 to
 	 *  12 m; a convenience store, grocer or pharmacy 10 to 15 m; a bookshop or florist 6 to 10 m; anything else 8 to 12 m. */
@@ -84,12 +146,16 @@ namespace DreamCity::Rooms
 	/**
 	 * The room of Lot's shop, from its building: the floor its grammar marked with interior("shop") -- else the first of its
 	 * footprints, as high as a shop's front, and bFallback -- cut from its main door's face in, as deep as DepthOf says, and the
-	 * walls set in from that. Its main door is the lot's (DreamCity::MainDoor of its Doors, DreamCity::DoorsOf, indices into
+	 * walls set in from that -- its front walls, those its shop's windows' glass or doors stand on, only FrontInset, the rest
+	 * the floor's Wall. Its main door is the lot's (DreamCity::MainDoor of its Doors, DreamCity::DoorsOf, indices into
 	 * Connections), which opens into a shop; its Doors, that one and every other of the shop's doors on the cut's walls, in front of its back
-	 * wall; its staff door, in the middle of the longest stretch of its back wall -- the cut -- or, where the lot is too shallow
-	 * to cut, of its wall deepest behind its front. False, and Out untouched, where there is no room: no door into a shop, no
-	 * floor, or nothing left inside its walls.
+	 * wall; its staff door in the longest stretch of its back wall -- the cut -- or, where the lot is too shallow to cut, in its
+	 * wall deepest behind its front: StaffDoorInset in from the corner that wall's face ends at, in its middle where the wall is
+	 * shorter than twice the door that far in. Its Holes, in its front walls each of its shop's windows' glass -- a piece
+	 * of a shop's front (DreamCity::Windows::Shop), the glass its Kit's slot measured, else the whole piece -- and each of its
+	 * Doors, DoorHoleHeight high and as wide as its way; in its back its staff door. False, and Out untouched, where there is no
+	 * room: no door into a shop, no floor, or nothing left inside its walls.
 	 */
-	DREAMCITYELEMENTS_API bool Cut(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, TConstArrayView<FDreamCityConnection> Connections,
-		TConstArrayView<int32> Doors, FName Category, FDreamCityRoom& Out);
+	DREAMCITYELEMENTS_API bool Cut(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit,
+		TConstArrayView<FDreamCityConnection> Connections, TConstArrayView<int32> Doors, FName Category, FDreamCityRoom& Out);
 }

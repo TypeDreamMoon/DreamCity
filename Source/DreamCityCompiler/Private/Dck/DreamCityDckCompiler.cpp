@@ -8,6 +8,7 @@
 
 #include "Algo/AllOf.h"
 #include "Dck/DreamCityDckText.h"
+#include "DreamCityGrammarVM.h"
 #include "Text/DreamCityTextExpr.h"
 #include "Text/DreamCityTextStatements.h"
 
@@ -1495,6 +1496,15 @@ namespace DreamCity::Dck
 				if (bBounds)
 				{
 					Slot.bTopTexture = Meshes->TopTexture(Slot.Mesh, Slot.MeshRotation, Slot.Pivot, Slot.TopU, Slot.TopV, Slot.TopOrigin);
+				}
+
+				// A window's glass, which a shop's room leaves open behind it (City.md, Rooms).
+				FBox Glass(ForceInit);
+				if (bBounds && Slot.Tags.Contains(DreamCity::Windows::Tag.ToString()) && Meshes->GlassBox(Slot.Mesh, Slot.MeshRotation, Slot.Pivot, Glass))
+				{
+					Slot.bGlass = true;
+					Slot.GlassMin = Glass.Min;
+					Slot.GlassMax = Glass.Max;
 				}
 			}
 

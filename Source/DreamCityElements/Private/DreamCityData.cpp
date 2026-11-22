@@ -1752,8 +1752,12 @@ namespace DreamCityDataVersion
 		/** Its shops' rooms (UDreamCityData::Rooms; City.md, Rooms). The number is a placeholder until the asset's versions are
 		 *  ordered as the branches merge. */
 		Rooms = 56,
+		/** Its shops' rooms' walls, which of them are the shops' fronts, and the holes in them -- glass, doors, staff doors
+		 *  (FDreamCityRoom::Walls, Holes; City.md, Rooms). The number is a placeholder until the asset's versions are ordered as
+		 *  the branches merge. */
+		RoomFronts = 57,
 
-		Latest = Rooms,
+		Latest = RoomFronts,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -1996,6 +2000,7 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		// Nor before Raised: a grammar that raises a sign's letters is too.
 		// Every shop has a room now, whether or not its grammar marks one.
 		{ Version::Rooms, bShops, TEXT("its shops' rooms") },
+		{ Version::RoomFronts, bShops, TEXT("its shops' rooms' fronts and the holes in their walls") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

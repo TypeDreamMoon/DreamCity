@@ -146,16 +146,27 @@ bool FDreamCityInteriorFloorTest::RunTest(const FString& Parameters)
 		// Cut: inside the footprint, every corner a wall's thickness in from it, and nothing of it but the room.
 		const TArray<FDreamCityConnection> Connections = DoorsOf(Lot, Out);
 		FDreamCityRoom Room;
-		if (!TestTrue(*(Name + TEXT(": has a room")), DreamCity::Rooms::Cut(Lot, Out, Connections, AllOf(Connections), TEXT("Cafe"), Room)))
+		if (!TestTrue(*(Name + TEXT(": has a room")), DreamCity::Rooms::Cut(Lot, Out, nullptr, Connections, AllOf(Connections), TEXT("Cafe"), Room)))
 		{
 			continue;
 		}
 		int32 Outside = 0;
 		for (const FVector2D& Point : Room.Polygon)
 		{
-			Outside += !DreamCity::Polygon::Contains(Lot.Polygon, Point) || FromOutline(Lot.Polygon, Point) < 25.0 - 0.01 ? 1 : 0;
+			Outside += !DreamCity::Polygon::Contains(Lot.Polygon, Point) || FromOutline(Lot.Polygon, Point) < DreamCity::Rooms::FrontInset - 0.01 ? 1 : 0;
 		}
-		TestEqual(*(Name + TEXT(": every corner a wall in from the footprint")), Outside, 0);
+		TestEqual(*(Name + TEXT(": every corner inside the footprint")), Outside, 0);
+		// Its front walls -- its doors' -- just behind the facade; the rest a wall's thickness in.
+		int32 Fronts = 0;
+		int32 Wrong = 0;
+		for (int32 Edge = 0; Edge < Room.Polygon.Num() && Room.Walls.Num() == Room.Polygon.Num(); ++Edge)
+		{
+			const double In = FromOutline(Lot.Polygon, (Room.Polygon[Edge] + Room.Polygon[(Edge + 1) % Room.Polygon.Num()]) * 0.5);
+			const bool bFront = Room.Walls[Edge] == EDreamCityRoomWall::Front;
+			Fronts += bFront ? 1 : 0;
+			Wrong += bFront ? !FMath::IsNearlyEqual(In, DreamCity::Rooms::FrontInset, 0.01) : In < 25.0 - 0.01;
+		}
+		TestTrue(*(Name + TEXT(": a wall each, its front just behind the facade, the rest a wall in")), Room.Walls.Num() == Room.Polygon.Num() && Fronts >= 1 && Wrong == 0);
 		TestTrue(*(Name + TEXT(": counter-clockwise, and less than the footprint")), DreamCity::Polygon::SignedArea(Room.Polygon) > 0.0
 			&& DreamCity::Polygon::SignedArea(Room.Polygon) < DreamCity::Polygon::SignedArea(Lot.Polygon));
 		TestFalse(*(Name + TEXT(": marked, not guessed")), Room.bFallback);
@@ -181,15 +192,22 @@ bool FDreamCityInteriorDepthTest::RunTest(const FString& Parameters)
 	const FDreamCityGrammarOutput DeepOut = DreamCityTests::Grammar::ExpandForTest(Deep, Grammar, Kit);
 	TArray<FDreamCityConnection> Connections = DoorsOf(Deep, DeepOut);
 	FDreamCityRoom Room;
-	if (TestTrue(TEXT("a deep lot has a room"), DreamCity::Rooms::Cut(Deep, DeepOut, Connections, AllOf(Connections), TEXT("Convenience"), Room)))
+	if (TestTrue(TEXT("a deep lot has a room"), DreamCity::Rooms::Cut(Deep, DeepOut, nullptr, Connections, AllOf(Connections), TEXT("Convenience"), Room)))
 	{
 		const double Depth = DreamCity::Rooms::DepthOf(Room.Id, TEXT("Convenience"));
 		TestTrue(*FString::Printf(TEXT("a convenience store 10 to 15 m deep (%.0f cm)"), Depth), Depth >= 1000.0 && Depth <= 1500.0);
 		TestEqual(TEXT("cut there, its back wall a wall in"), DeepestOf(Room), Depth - 25.0, 0.5);
 		TestEqual(TEXT("its staff door in its back wall"), Room.StaffDoor.Y, Depth - 25.0, 0.5);
-		TestEqual(TEXT("in its middle"), Room.StaffDoor.X, 600.0, 0.5);
+		TestEqual(TEXT("60 cm in from the corner its wall's face runs to, the door's middle 50 cm more"), Room.StaffDoor.X, 1175.0 - 110.0, 0.5);
 		TestTrue(TEXT("opening out of the room to the back"), Room.StaffFacing.Equals(FVector(0.0, 1.0, 0.0), 1e-6));
 		TestEqual(TEXT("its door the front's"), Room.Doors.Num(), 1);
+		const FDreamCityRoomHole* Door = Room.Holes.FindByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Door; });
+		const FDreamCityRoomHole* Staff = Room.Holes.FindByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Staff; });
+		TestTrue(TEXT("a hole for its door in its front, a metre wide where its way says no wider, 2.4 m high, round its foot"),
+			Door && Room.Walls[Door->Wall] == EDreamCityRoomWall::Front && FMath::IsNearlyEqual(Door->Along.Y - Door->Along.X, 100.0, 0.01)
+			&& FMath::IsNearlyEqual(Door->Rise.Y, DreamCity::Rooms::DoorHoleHeight, 0.01) && FMath::IsNearlyEqual(Door->Along.X + 50.0, 600.0 - 25.0, 0.5));
+		TestTrue(TEXT("and one for its staff door in its back"), Staff && Room.Walls[Staff->Wall] == EDreamCityRoomWall::Back
+			&& FMath::IsNearlyEqual(Staff->Along.Y - Staff->Along.X, DreamCity::Rooms::StaffDoorWidth, 0.01) && FMath::IsNearlyEqual(Staff->Rise.Y, DreamCity::Rooms::StaffDoorHeight, 0.01));
 		TestTrue(TEXT("as high as its grammar says, at its foot"), FMath::IsNearlyEqual(Room.Height, 400.0) && FMath::IsNearlyEqual(Room.Base, Deep.BaseZ));
 	}
 	TestTrue(TEXT("a bookshop shallower than a grocer"), DreamCity::Rooms::DepthRange(TEXT("Books")).Y < DreamCity::Rooms::DepthRange(TEXT("Grocer")).Y
@@ -199,7 +217,7 @@ bool FDreamCityInteriorDepthTest::RunTest(const FString& Parameters)
 	const FDreamCityLot Shallow = Rect(TEXT("Shallow"), 1200.0, 600.0);
 	const FDreamCityGrammarOutput ShallowOut = DreamCityTests::Grammar::ExpandForTest(Shallow, Grammar, Kit);
 	const TArray<FDreamCityConnection> ShallowDoors = DoorsOf(Shallow, ShallowOut);
-	if (TestTrue(TEXT("a shallow lot has a room"), DreamCity::Rooms::Cut(Shallow, ShallowOut, ShallowDoors, AllOf(ShallowDoors), TEXT("Convenience"), Room)))
+	if (TestTrue(TEXT("a shallow lot has a room"), DreamCity::Rooms::Cut(Shallow, ShallowOut, nullptr, ShallowDoors, AllOf(ShallowDoors), TEXT("Convenience"), Room)))
 	{
 		TestEqual(TEXT("to its back"), DeepestOf(Room), 600.0 - 25.0, 0.5);
 		TestTrue(TEXT("its staff door in its back wall, opening to the back"), FMath::IsNearlyEqual(Room.StaffDoor.Y, 575.0, 0.5) && Room.StaffFacing.Equals(FVector(0.0, 1.0, 0.0), 1e-6));
@@ -214,7 +232,7 @@ bool FDreamCityInteriorDepthTest::RunTest(const FString& Parameters)
 	Far = Connections[0];
 	Far.From = FVector(1200.0, 2500.0, 0.0);
 	Far.Facing = FVector(1.0, 0.0, 0.0);
-	if (TestTrue(TEXT("a corner shop has a room"), DreamCity::Rooms::Cut(Deep, DeepOut, Connections, AllOf(Connections), TEXT("Convenience"), Room)))
+	if (TestTrue(TEXT("a corner shop has a room"), DreamCity::Rooms::Cut(Deep, DeepOut, nullptr, Connections, AllOf(Connections), TEXT("Convenience"), Room)))
 	{
 		TestTrue(TEXT("its main door and the one on its side within it"), Room.Doors == TArray<int32>({ 0, 1 }));
 	}
@@ -222,7 +240,7 @@ bool FDreamCityInteriorDepthTest::RunTest(const FString& Parameters)
 	// A grammar that marks no room: its footprint, as high as a shop's front, said to be guessed.
 	FDreamCityGrammarOutput Unmarked = DeepOut;
 	Unmarked.Rooms.Empty();
-	if (TestTrue(TEXT("an unmarked building has a room"), DreamCity::Rooms::Cut(Deep, Unmarked, Connections, AllOf(Connections), TEXT("Convenience"), Room)))
+	if (TestTrue(TEXT("an unmarked building has a room"), DreamCity::Rooms::Cut(Deep, Unmarked, nullptr, Connections, AllOf(Connections), TEXT("Convenience"), Room)))
 	{
 		TestTrue(TEXT("guessed, as high as a shop's front"), Room.bFallback && FMath::IsNearlyEqual(Room.Height, DreamCity::GrammarIR::RoomHeight));
 	}
@@ -230,7 +248,61 @@ bool FDreamCityInteriorDepthTest::RunTest(const FString& Parameters)
 	// No door into a shop, no room.
 	TArray<FDreamCityConnection> Homes = DoorsOf(Deep, DeepOut);
 	Homes[0].Door = EDreamCityDoorKind::Home;
-	TestFalse(TEXT("a lot whose doors open into homes has none"), DreamCity::Rooms::Cut(Deep, DeepOut, Homes, AllOf(Homes), TEXT("Cafe"), Room));
+	TestFalse(TEXT("a lot whose doors open into homes has none"), DreamCity::Rooms::Cut(Deep, DeepOut, nullptr, Homes, AllOf(Homes), TEXT("Cafe"), Room));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorHolesTest, "DreamCity.Interior.Rooms.ARoomLeavesItsShopsGlassAndDoorsOpen",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorHolesTest::RunTest(const FString& Parameters)
+{
+	// A front of shop windows, each 3 m wide, its glass from 25 cm in either side and 70 cm to 2.8 m up, its door in the middle.
+	FDreamCityKit Kit = RoomsKit();
+	FDreamCityKitSlot& Pane = Kit.AddSlot(TEXT("Pane"), FVector(300, 300, 10));
+	Pane.Tags = { TEXT("window") };
+	Pane.bGlass = true;
+	Pane.GlassMin = FVector(25, 70, 4);
+	Pane.GlassMax = FVector(275, 280, 6);
+	FDreamCityGrammarIR Grammar;
+	if (!DreamCityTests::Grammar::CompileGrammar(*this, FString(ShopGrammar).Replace(TEXT("F    -> point(\"door\")"),
+		TEXT("F    -> split(Y) \"[Ground][Upper]\"\n    Ground(Size = 3m) -> Row Way\n    Upper(Size = 6m, Scalable) -> nil\n")
+		TEXT("    Row  -> split(X, Fit = Pitch) \"[Pane]+\"\n    Pane(Size = 3m) -> mesh(Kit.Pane)\n    Way  -> point(\"door\")")), TEXT("Shop"), Grammar, &Kit))
+	{
+		return false;
+	}
+	const FDreamCityLot Lot = Rect(TEXT("Fronted"), 1200.0, 2000.0);
+	const FDreamCityGrammarOutput Out = DreamCityTests::Grammar::ExpandForTest(Lot, Grammar, Kit);
+	const TArray<FDreamCityConnection> Connections = DoorsOf(Lot, Out);
+	FDreamCityRoom Room;
+	if (!TestTrue(TEXT("has a room"), DreamCity::Rooms::Cut(Lot, Out, &Kit, Connections, AllOf(Connections), TEXT("Cafe"), Room)))
+	{
+		return false;
+	}
+	// Its front just behind the facade; a hole for each pane's glass, where the glass is along it from the front wall's corner
+	// -- which stands a wall in from the lot's side -- and as high; one for its door.
+	const TArray<FDreamCityRoomHole> Windows = Room.Holes.FilterByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Window; });
+	if (TestEqual(TEXT("a hole for each pane"), Windows.Num(), 4))
+	{
+		int32 Wrong = 0;
+		for (const FDreamCityRoomHole& Hole : Windows)
+		{
+			const double From = Hole.Along.X + 25.0;
+			const int32 Bay = FMath::RoundToInt32((From - 25.0) / 300.0);
+			Wrong += Room.Walls[Hole.Wall] != EDreamCityRoomWall::Front || !FMath::IsNearlyEqual(From, 300.0 * Bay + 25.0, 0.5) || !FMath::IsNearlyEqual(Hole.Along.Y - Hole.Along.X, 250.0, 0.5)
+				|| !FMath::IsNearlyEqual(Hole.Rise.X, 70.0, 0.5) || !FMath::IsNearlyEqual(Hole.Rise.Y, 280.0, 0.5) ? 1 : 0;
+		}
+		TestEqual(TEXT("each where its glass is, as wide and as high"), Wrong, 0);
+	}
+	TestEqual(TEXT("and one for its door"), Room.Holes.FilterByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Door; }).Num(), 1);
+
+	// A kit that measured no glass in its pane: the whole pane is its hole.
+	Kit.Slots[Kit.FindSlot(TEXT("Pane"))].bGlass = false;
+	if (TestTrue(TEXT("has a room, its panes measured no glass"), DreamCity::Rooms::Cut(Lot, Out, &Kit, Connections, AllOf(Connections), TEXT("Cafe"), Room)))
+	{
+		const FDreamCityRoomHole* Whole = Room.Holes.FindByPredicate([](const FDreamCityRoomHole& Hole) { return Hole.Kind == EDreamCityRoomOpening::Window; });
+		TestTrue(TEXT("its whole pane a hole, from its foot to its top"), Whole && FMath::IsNearlyEqual(Whole->Rise.X, 0.0, 0.5) && FMath::IsNearlyEqual(Whole->Rise.Y, 300.0, 0.5));
+	}
 	return true;
 }
 }
@@ -311,7 +383,7 @@ bool FDreamCityInteriorKeptTest::RunTest(const FString& Parameters)
 		{
 			OwnDoors.Add(Index);
 		}
-		if (TestTrue(TEXT("cut both ways"), DreamCity::Rooms::Cut(Lot, Out, Own, AllOf(Own), TEXT("Cafe"), Alone) && DreamCity::Rooms::Cut(Lot, Out, Among, OwnDoors, TEXT("Cafe"), AmongOthers)))
+		if (TestTrue(TEXT("cut both ways"), DreamCity::Rooms::Cut(Lot, Out, nullptr, Own, AllOf(Own), TEXT("Cafe"), Alone) && DreamCity::Rooms::Cut(Lot, Out, nullptr, Among, OwnDoors, TEXT("Cafe"), AmongOthers)))
 		{
 			TestTrue(TEXT("the same room"), Alone.Id == AmongOthers.Id && Alone.Polygon == AmongOthers.Polygon && Alone.StaffDoor == AmongOthers.StaffDoor);
 			TestTrue(TEXT("its doors where they are among the city's"), AmongOthers.Doors == TArray<int32>({ 1 }));

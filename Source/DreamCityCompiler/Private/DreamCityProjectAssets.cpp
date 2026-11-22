@@ -13,6 +13,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityProject.h"
 #include "Engine/StaticMesh.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
 #include "MeshDescription.h"
 #include "Misc/PackageName.h"
@@ -73,6 +74,45 @@ namespace DreamCityProjectAssetsPrivate
 				Samples.Emplace(FVector2D(At.X, At.Y), FVector2D(UVs.Get(Instance, 0)));
 			}
 			return DreamCity::Project::FitTexture(Samples, OutU, OutV, OutOrigin);
+		}
+
+		virtual bool GlassBox(const FString& Path, const FQuat& Turn, const FVector& Pivot, FBox& OutBox) const override
+		{
+			UStaticMesh* Mesh = LoadMesh(Path);
+			const FMeshDescription* Source = Mesh ? Mesh->GetMeshDescription(0) : nullptr;
+			if (!Source)
+			{
+				return false;
+			}
+			const FStaticMeshConstAttributes Attributes(*Source);
+			const TPolygonGroupAttributesConstRef<FName> SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+			const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+			const auto IsGlass = [](const FString& Name) { return Name.Contains(TEXT("glass"), ESearchCase::IgnoreCase); };
+			FBox Box(ForceInit);
+			for (const FPolygonGroupID Group : Source->PolygonGroups().GetElementIDs())
+			{
+				// Glass by its material slot's name, or its material's, or as its material blends.
+				const FName SlotName = SlotNames.IsValid() ? SlotNames[Group] : NAME_None;
+				const int32 Index = Mesh->GetMaterialIndex(SlotName);
+				const UMaterialInterface* Material = Index != INDEX_NONE ? Mesh->GetMaterial(Index) : nullptr;
+				if (!IsGlass(SlotName.ToString()) && !(Material && (IsGlass(Material->GetName()) || IsTranslucentBlendMode(Material->GetBlendMode()))))
+				{
+					continue;
+				}
+				for (const FTriangleID Triangle : Source->GetPolygonGroupTriangles(Group))
+				{
+					for (const FVertexID Vertex : Source->GetTriangleVertices(Triangle))
+					{
+						Box += Turn.RotateVector(FVector(Positions[Vertex])) + Pivot;
+					}
+				}
+			}
+			if (!Box.IsValid)
+			{
+				return false;
+			}
+			OutBox = Box;
+			return true;
 		}
 	};
 }

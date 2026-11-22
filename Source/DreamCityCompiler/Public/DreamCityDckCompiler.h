@@ -30,6 +30,14 @@ public:
 		return false;
 	}
 
+	/** The box of the mesh's glass in a slot's axes -- the mesh turned by Turn, its origin at Pivot -- of its sections whose
+	 *  material slot or material is called glass, or is translucent (FDreamCityKitSlot::GlassMin); false where it has none or
+	 *  it cannot be read. */
+	virtual bool GlassBox(const FString& Path, const FQuat& Turn, const FVector& Pivot, FBox& OutBox) const
+	{
+		return false;
+	}
+
 	/** Whether there is an asset of any kind at Path -- a geometry collection a piece breaks into; true where nothing can tell. */
 	virtual bool AssetExists(const FString& Path) const
 	{
