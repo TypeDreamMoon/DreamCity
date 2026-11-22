@@ -72,11 +72,15 @@ namespace DreamCityClusterCacheTests
 	}
 }
 
-using namespace DreamCityTests;
-using namespace DreamCityClusterCacheTests;
+namespace DreamCityClusterCacheTests
+{
+	using namespace DreamCityTests;
+}
 
 namespace DreamCityClusterCacheTests
 {
+	using namespace DreamCityTests;
+
 	/** Builds the grid, moves every vertex, finds the cells on the moved vertices and the original edges. */
 	bool CellsFollowMovedVertices(FAutomationTestBase& Test, const bool bPreBuildFaceEnumerator)
 	{
@@ -140,6 +144,10 @@ namespace DreamCityClusterCacheTests
 	}
 }
 
+namespace DreamCityClusterCacheTests
+{
+	using namespace DreamCityTests;
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMovedVerticesTest, "DreamCity.PCGEx.ClusterCache.CellsFollowVerticesMovedAfterTheGraphWasBuilt",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -154,6 +162,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMovedVerticesPrebuiltTest, "DreamCity
 bool FDreamCityMovedVerticesPrebuiltTest::RunTest(const FString& Parameters)
 {
 	return CellsFollowMovedVertices(*this, /*bPreBuildFaceEnumerator=*/true);
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
