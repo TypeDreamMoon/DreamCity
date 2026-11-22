@@ -15,10 +15,10 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-using namespace DreamCityTests;
-
 namespace DreamCityLotQualityTests
 {
+	using namespace DreamCityTests;
+
 	/** An arc of a circle about the origin, metres, a point every five degrees. */
 	TArray<FVector2D> Arc(const double Radius, const double FromDegrees, const double ToDegrees)
 	{
@@ -76,7 +76,9 @@ namespace DreamCityLotQualityTests
 	}
 }
 
-using namespace DreamCityLotQualityTests;
+namespace DreamCityLotQualityTests
+{
+	using namespace DreamCityTests;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLotQualityFanTest, "DreamCity.Lots.Quality.ABlockCutByAnArcAndAnObliqueRoadHasNoSliversSpikesOrJags",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -274,6 +276,7 @@ bool FDreamCityLotQualityCeilingTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("%s: lots cover at least %.4f of the blocks (%.4f)"), Bar.City, Bar.Covered, Covered), Covered >= Bar.Covered);
 	}
 	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
