@@ -820,6 +820,7 @@ namespace DreamCity::Dct
 				TSet<FString> Given;
 				bool bNetwork = false;
 				bool bSurfaces = false;
+				const FDctStatement* LifeBlock = nullptr;
 				bool bEdits = false;
 				bool bStreets = false;
 				TArray<int32> Megastructures;
@@ -1153,6 +1154,20 @@ namespace DreamCity::Dct
 							bSurfaces = true;
 							CompileSurfaces(Statement);
 						}
+						else if (Statement.Keyword == TEXT("life"))
+						{
+							if (LifeBlock)
+							{
+								Error(Codes::DuplicateName, Statement.Pos, TEXT("a city has one life block"));
+								break;
+							}
+							if (!Statement.Name.IsEmpty() || Statement.Call != INDEX_NONE)
+							{
+								Error(Codes::LifeUnknown, Statement.NamePos, TEXT("life takes neither a name nor arguments: life { Hours = { ... }; routine Worker { ... } }"));
+							}
+							LifeBlock = &Statement;
+							CompileLife(Statement);
+						}
 						else if (Statement.Keyword == TEXT("rule"))
 						{
 							// Once the network and the areas are read: a rule rules them.
@@ -1194,6 +1209,7 @@ namespace DreamCity::Dct
 				{
 					Warning(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("city %s has no district, so no block is zoned and no lot is made"), *Block.Name));
 				}
+				CheckLife(LifeBlock ? LifeBlock->Pos : Block.Pos);
 				for (const int32 Interchange : Interchanges)
 				{
 					CompileInterchange(StatementAt(Interchange));
@@ -1470,6 +1486,412 @@ namespace DreamCity::Dct
 					if (Bound[Index] && ReadBetween(Bound[Index], EDim::Scalar, Names[Index], 0.0, Index == 5 ? 1.0 : TNumericLimits<double>::Max(), Value))
 					{
 						*Values[Index] = static_cast<float>(Value);
+					}
+				}
+			}
+
+			// -------------------------------------------------------------- life (Life.md)
+
+			/** The city's life, what a district has otherwise. */
+			FDreamCityLifeDistrict& LifeDistrict(const FName District)
+			{
+				FDreamCityLifeDistrict* Found = City->Life.Districts.FindByPredicate([District](const FDreamCityLifeDistrict& Each) { return Each.District == District; });
+				if (Found)
+				{
+					return *Found;
+				}
+				FDreamCityLifeDistrict& Made = City->Life.Districts.AddDefaulted_GetRef();
+				Made.District = District;
+				return Made;
+			}
+
+			/** One span of hours, From .. To in hours of the day: From from 0 up to 24, To after it by less than a day or, before
+			 *  it, past midnight. */
+			bool ReadSpan(const int32 AstIndex, const TCHAR* What, FVector2f& OutSpan)
+			{
+				const FAstExpr* Range = Tree.Exprs.IsValidIndex(AstIndex) ? &ExprAt(AstIndex) : nullptr;
+				if (!Range || Range->Kind != EAstExpr::Range || Range->Children.Num() < 2)
+				{
+					Error(Codes::LifeHours, Range ? Range->Pos : FSourcePos(), FString::Printf(TEXT("%s is a range of hours, as in 7 .. 21, or 18 .. 2 for one that shuts after midnight; half past is .5"), What));
+					return false;
+				}
+				double From = 0.0;
+				double To = 0.0;
+				if (!ReadFixed(Range->Children[0], EDim::Scalar, What, From) || !ReadFixed(Range->Children[1], EDim::Scalar, What, To))
+				{
+					return false;
+				}
+				if (From < 0.0 || From >= 24.0 || To < 0.0 || To > 48.0 || To == From || To - From >= 24.0 + UE_KINDA_SMALL_NUMBER)
+				{
+					Error(Codes::LifeHours, Range->Pos, FString::Printf(TEXT("%s opens at an hour from 0 up to 24 and shuts at another, within a day of it"), What));
+					return false;
+				}
+				OutSpan = FVector2f(static_cast<float>(From), static_cast<float>(To));
+				return true;
+			}
+
+			/** One span or two, (a .. b, c .. d). */
+			bool ReadSpans(const int32 AstIndex, const TCHAR* What, TArray<FVector2f>& OutSpans)
+			{
+				OutSpans.Reset();
+				const FAstExpr* Value = Tree.Exprs.IsValidIndex(AstIndex) ? &ExprAt(AstIndex) : nullptr;
+				if (Value && Value->Kind == EAstExpr::Tuple)
+				{
+					if (Value->Children.Num() > 2)
+					{
+						Error(Codes::LifeHours, Value->Pos, FString::Printf(TEXT("%s has two spans at most, as in (11 .. 14, 17 .. 22)"), What));
+						return false;
+					}
+					for (const int32 Child : Value->Children)
+					{
+						FVector2f Span;
+						if (!ReadSpan(Child, What, Span))
+						{
+							return false;
+						}
+						OutSpans.Add(Span);
+					}
+					return true;
+				}
+				FVector2f Span;
+				if (!ReadSpan(AstIndex, What, Span))
+				{
+					return false;
+				}
+				OutSpans.Add(Span);
+				return true;
+			}
+
+			/** Hours = { Cafe: 7 .. 21, Noodles: (11 .. 14, 17 .. 22) }: when the shops of each category are open. */
+			void CompileHours(const FDctStatement& Statement, TArray<FDreamCityOpenHours>& Into)
+			{
+				if (!Statement.bSet)
+				{
+					Error(Codes::LifeHours, Statement.ValuePos, TEXT("Hours is a set of categories and their hours, as in { Cafe: 7 .. 21, Noodles: (11 .. 14, 17 .. 22), Bar: 18 .. 2 }"));
+					return;
+				}
+				for (const FDctItem& Item : Statement.Items)
+				{
+					FDreamCityOpenHours Hours;
+					Hours.Category = FName(Item.Name);
+					if (Item.Value == INDEX_NONE || !ReadSpans(Item.Value, *Item.Name, Hours.Spans))
+					{
+						if (Item.Value == INDEX_NONE)
+						{
+							Error(Codes::LifeHours, Item.Pos, FString::Printf(TEXT("%s takes its hours, as in %s: 10 .. 21"), *Item.Name, *Item.Name));
+						}
+						continue;
+					}
+					if (FDreamCityOpenHours* Same = Into.FindByPredicate([&Hours](const FDreamCityOpenHours& Each) { return Each.Category == Hours.Category; }))
+					{
+						Warning(Codes::LifeTwice, Item.Pos, FString::Printf(TEXT("%s's hours are given twice: the later are taken"), *Item.Name));
+						*Same = MoveTemp(Hours);
+						continue;
+					}
+					Into.Add(MoveTemp(Hours));
+				}
+			}
+
+			/** Routines = { Worker: 30%, Nightowl: 25% }: a district's shares of the routines otherwise than the city's. */
+			void CompileRoutineShares(const FDctStatement& Statement, TArray<FDreamCityRoutineShare>& Into)
+			{
+				if (!Statement.bSet)
+				{
+					Error(Codes::LifeUnknown, Statement.ValuePos, TEXT("Routines is a set of routines and their shares, as in { Worker: 30%, Nightowl: 25% }"));
+					return;
+				}
+				for (const FDctItem& Item : Statement.Items)
+				{
+					double Share = 0.0;
+					if (Item.Value == INDEX_NONE || !ReadFixed(Item.Value, EDim::Scalar, *Item.Name, Share) || Share < 0.0 || Share > 1.0)
+					{
+						Error(Codes::LifeUnknown, Item.Pos, FString::Printf(TEXT("%s takes its share, 0%% to 100%%, as in %s: 30%%"), *Item.Name, *Item.Name));
+						continue;
+					}
+					FDreamCityRoutineShare& Given = Into.AddDefaulted_GetRef();
+					Given.Routine = FName(Item.Name);
+					Given.Share = static_cast<float>(Share);
+					RoutineSharesAt.Add({ Given.Routine, Item.Pos });
+				}
+			}
+
+			/** Where a district gave a routine's share, for CheckLife to find the routine. */
+			TArray<TPair<FName, FSourcePos>> RoutineSharesAt;
+
+			/** Parking = { Home: (40%, 85%) }: how full the spots beside each use's lots are by day and by night. */
+			void CompileParking(const FDctStatement& Statement)
+			{
+				if (!Statement.bSet)
+				{
+					Error(Codes::LifeParking, Statement.ValuePos, TEXT("Parking is a set of uses and how full their spots are by day and by night, as in { Home: (40%, 85%), Shop: (80%, 25%) }"));
+					return;
+				}
+				for (const FDctItem& Item : Statement.Items)
+				{
+					const FAstExpr* Value = Item.Value == INDEX_NONE ? nullptr : &ExprAt(Item.Value);
+					double Day = 0.0;
+					double Night = 0.0;
+					if (!Value || Value->Kind != EAstExpr::Tuple || Value->Children.Num() != 2 || !ReadFixed(Value->Children[0], EDim::Scalar, *Item.Name, Day)
+						|| !ReadFixed(Value->Children[1], EDim::Scalar, *Item.Name, Night) || Day < 0.0 || Day > 1.0 || Night < 0.0 || Night > 1.0)
+					{
+						Error(Codes::LifeParking, Item.Pos, FString::Printf(TEXT("%s takes how full its spots are by day and by night, as in %s: (40%%, 85%%)"), *Item.Name, *Item.Name));
+						continue;
+					}
+					FDreamCityParkingShare Share;
+					Share.Use = FName(Item.Name);
+					Share.Day = static_cast<float>(Day);
+					Share.Night = static_cast<float>(Night);
+					if (FDreamCityParkingShare* Same = City->Life.Parking.FindByPredicate([&Share](const FDreamCityParkingShare& Each) { return Each.Use == Share.Use; }))
+					{
+						Warning(Codes::LifeTwice, Item.Pos, FString::Printf(TEXT("%s's parking is given twice: the later is taken"), *Item.Name));
+						*Same = Share;
+						continue;
+					}
+					City->Life.Parking.Add(Share);
+				}
+			}
+
+			/** routine Name { Share = 45%; Jitter = 40min; commute(7 .. 9, Office, Station); ... } or, a shop's staff,
+			 *  routine Staff { Share = 10%; staff(Before = 45min, After = 20min); }. */
+			void CompileRoutine(const FDctStatement& Block)
+			{
+				static const TMap<FString, EDreamCityActivity> Activities = {
+					{ TEXT("home"), EDreamCityActivity::Home }, { TEXT("commute"), EDreamCityActivity::Commute }, { TEXT("work"), EDreamCityActivity::Work },
+					{ TEXT("lunch"), EDreamCityActivity::Lunch }, { TEXT("errand"), EDreamCityActivity::Errand }, { TEXT("leisure"), EDreamCityActivity::Leisure },
+					{ TEXT("night"), EDreamCityActivity::Night }, { TEXT("wander"), EDreamCityActivity::Wander },
+				};
+				FDreamCityRoutine Routine;
+				Routine.Name = FName(Block.Name);
+				if (Block.Name.IsEmpty() || Block.Call != INDEX_NONE)
+				{
+					Error(Codes::LifeUnknown, Block.Pos, TEXT("a routine is named and takes its day in braces: routine Worker { Share = 45%; commute(7 .. 9, Office); ... }"));
+					return;
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Property)
+					{
+						if (!Once(Given, Statement))
+						{
+							continue;
+						}
+						double Value = 0.0;
+						if (Statement.Name == TEXT("Share"))
+						{
+							if (ReadFixed(ExprOf(Statement, TEXT("a share")), EDim::Scalar, TEXT("Share"), Value))
+							{
+								if (Value < 0.0 || Value > 1.0)
+								{
+									Error(Codes::LifeUnknown, Statement.ValuePos, TEXT("Share is 0% to 100%: how many of those living somewhere keep this routine"));
+								}
+								Routine.Share = static_cast<float>(FMath::Clamp(Value, 0.0, 1.0));
+							}
+						}
+						else if (Statement.Name == TEXT("Jitter"))
+						{
+							if (ReadFixed(ExprOf(Statement, TEXT("a time")), EDim::Time, TEXT("Jitter"), Value))
+							{
+								const double Minutes = Value / 60.0;
+								if (Minutes < 0.0 || Minutes > 120.0)
+								{
+									Warning(Codes::LifeJitter, Statement.ValuePos, FString::Printf(TEXT("Jitter is 0min to 120min: %.0fmin is brought within"), Minutes));
+								}
+								Routine.Jitter = static_cast<float>(FMath::Clamp(Minutes, 0.0, 120.0));
+							}
+						}
+						else
+						{
+							Error(Codes::LifeUnknown, Statement.NamePos, FString::Printf(TEXT("a routine takes Share and Jitter, and its day as calls such as commute(7 .. 9, Office): not %s"), *Statement.Name));
+						}
+						continue;
+					}
+					if (Statement.Kind != EDctStatement::Call || !Tree.Calls.IsValidIndex(Statement.Call))
+					{
+						Error(Codes::LifeUnknown, Statement.Pos, FString::Printf(TEXT("a routine holds Share, Jitter and its day as calls such as commute(7 .. 9, Office), not %s"), *Describe(Statement)));
+						continue;
+					}
+					const FAstCall& Call = Tree.Calls[Statement.Call];
+					if (Call.Name == TEXT("staff"))
+					{
+						Routine.bStaff = true;
+						TArray<const FAstArg*> Bound;
+						if (Bind(Call, { TEXT("Before"), TEXT("After") }, Bound))
+						{
+							Bound.SetNumZeroed(2);
+							double Minutes = 0.0;
+							if (Bound[0] && ReadBetween(Bound[0], EDim::Time, TEXT("Before"), 0.0, 4.0 * 3600.0, Minutes))
+							{
+								Routine.BeforeOpen = static_cast<float>(Minutes / 60.0);
+							}
+							if (Bound[1] && ReadBetween(Bound[1], EDim::Time, TEXT("After"), 0.0, 4.0 * 3600.0, Minutes))
+							{
+								Routine.AfterClose = static_cast<float>(Minutes / 60.0);
+							}
+						}
+						continue;
+					}
+					const EDreamCityActivity* Activity = Activities.Find(Call.Name);
+					if (!Activity)
+					{
+						Error(Codes::LifeActivity, Call.Pos, FString::Printf(TEXT("no activity %s: a routine's day is home, commute, work, lunch, errand, leisure, night and wander, or staff(...) for a shop's staff"), *Call.Name));
+						continue;
+					}
+					FDreamCityRoutineStep Step;
+					Step.Activity = *Activity;
+					bool bHours = false;
+					for (const FAstArg& Arg : Call.Args)
+					{
+						if (Arg.Name.IsEmpty() && !bHours)
+						{
+							FVector2f Span;
+							if (!ReadSpan(ArgExpr(Arg, *Call.Name), *Call.Name, Span))
+							{
+								break;
+							}
+							Step.From = Span.X;
+							Step.To = Span.Y < Span.X ? Span.Y + 24.0f : Span.Y;
+							bHours = true;
+						}
+						else if (Arg.Name.IsEmpty())
+						{
+							const FAstExpr* Goal = Arg.bBraced ? nullptr : &ExprAt(Arg.Expr);
+							if (!Goal || Goal->Kind != EAstExpr::Name)
+							{
+								Error(Codes::LifeActivity, Arg.Pos, FString::Printf(TEXT("%s goes to uses or categories by name, as in %s(12 .. 13, Cafe, Restaurant)"), *Call.Name, *Call.Name));
+								continue;
+							}
+							Step.Goals.Add(FName(Goal->Text));
+						}
+						else if (Arg.Name == TEXT("Share"))
+						{
+							double Share = 1.0;
+							if (ReadBetween(&Arg, EDim::Scalar, TEXT("Share"), 0.0, 1.0, Share))
+							{
+								Step.Share = static_cast<float>(Share);
+							}
+						}
+						else if (Arg.Name == TEXT("Seats"))
+						{
+							const FAstExpr* Seats = Arg.bBraced ? nullptr : &ExprAt(Arg.Expr);
+							const TArray<int32> Each = Seats && Seats->Kind == EAstExpr::Tuple ? Seats->Children : Seats ? TArray<int32>{ Arg.Expr } : TArray<int32>();
+							for (const int32 One : Each)
+							{
+								if (ExprAt(One).Kind == EAstExpr::String)
+								{
+									Step.Seats.Add(ExprAt(One).Text);
+								}
+								else
+								{
+									Error(Codes::LifeActivity, ExprAt(One).Pos, TEXT("Seats are the tags of seats to sit at, as in Seats = \"cafe\" or (\"view\", \"shade\")"));
+								}
+							}
+						}
+						else
+						{
+							Error(Codes::LifeActivity, Arg.Pos, FString::Printf(TEXT("%s takes its hours, where to, Share and Seats: not %s"), *Call.Name, *Arg.Name));
+						}
+					}
+					if (!bHours)
+					{
+						Error(Codes::LifeActivity, Call.Pos, FString::Printf(TEXT("%s takes its hours first, as in %s(9 .. 12)"), *Call.Name, *Call.Name));
+						continue;
+					}
+					Routine.Day.Add(MoveTemp(Step));
+				}
+				if (Routine.bStaff && !Routine.Day.IsEmpty())
+				{
+					Warning(Codes::LifeStaff, Block.Pos, FString::Printf(TEXT("routine %s is a shop's staff, who keep their shop's hours: its own stretches of the day go unused"), *Block.Name));
+					Routine.Day.Reset();
+				}
+				if (!Routine.bStaff)
+				{
+					CheckDay(Routine, Block.Pos);
+				}
+				if (FDreamCityRoutine* Same = City->Life.Routines.FindByPredicate([&Routine](const FDreamCityRoutine& Each) { return Each.Name == Routine.Name; }))
+				{
+					Warning(Codes::LifeTwice, Block.Pos, FString::Printf(TEXT("routine %s is given twice: the later is taken"), *Block.Name));
+					*Same = MoveTemp(Routine);
+					return;
+				}
+				City->Life.Routines.Add(MoveTemp(Routine));
+			}
+
+			/** A routine's day, a quarter of an hour at a time: hours no whole stretch covers, and two whole stretches at once. */
+			void CheckDay(const FDreamCityRoutine& Routine, const FSourcePos& Pos)
+			{
+				int32 Bare = INDEX_NONE;
+				int32 Doubled = INDEX_NONE;
+				for (int32 Quarter = 0; Quarter < 96; ++Quarter)
+				{
+					const float At = Quarter * 0.25f + 0.125f;
+					int32 Covering = 0;
+					for (const FDreamCityRoutineStep& Step : Routine.Day)
+					{
+						const bool bIn = (At >= Step.From && At < Step.To) || (At + 24.0f >= Step.From && At + 24.0f < Step.To);
+						Covering += bIn && Step.Share >= 1.0f ? 1 : 0;
+					}
+					Bare = Covering == 0 && Bare == INDEX_NONE ? Quarter : Bare;
+					Doubled = Covering > 1 && Doubled == INDEX_NONE ? Quarter : Doubled;
+				}
+				if (Bare != INDEX_NONE)
+				{
+					Warning(Codes::LifeDay, Pos, FString::Printf(TEXT("routine %s has nothing to do at %d:%02d, and other hours: those of its day nothing covers it spends at home"), *Routine.Name.ToString(), Bare / 4, Bare % 4 * 15));
+				}
+				if (Doubled != INDEX_NONE)
+				{
+					Warning(Codes::LifeDay, Pos, FString::Printf(TEXT("routine %s does two things at once at %d:%02d: the stretch written later is taken; give one a Share for some to do it"), *Routine.Name.ToString(), Doubled / 4, Doubled % 4 * 15));
+				}
+			}
+
+			/** life { Hours = { ... }; Parking = { ... }; routine Worker { ... } }. */
+			void CompileLife(const FDctStatement& Block)
+			{
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("routine"))
+					{
+						CompileRoutine(Statement);
+					}
+					else if (Statement.Kind == EDctStatement::Property && Statement.Name == TEXT("Hours") && Once(Given, Statement))
+					{
+						CompileHours(Statement, City->Life.Hours);
+					}
+					else if (Statement.Kind == EDctStatement::Property && Statement.Name == TEXT("Parking") && Once(Given, Statement))
+					{
+						CompileParking(Statement);
+					}
+					else if (Statement.Kind != EDctStatement::Property || (Statement.Name != TEXT("Hours") && Statement.Name != TEXT("Parking")))
+					{
+						Error(Codes::LifeUnknown, Statement.Pos, FString::Printf(TEXT("a life block holds Hours, Parking and routines, not %s"), *Describe(Statement)));
+					}
+				}
+			}
+
+			/** Once the whole city is read: its routines' shares over the library's come to the whole, and every routine a district
+			 *  shares otherwise is the city's or the library's. */
+			void CheckLife(const FSourcePos& Pos)
+			{
+				FDreamCityLife Whole = DreamCity::Life::LibraryDefault();
+				DreamCity::Life::Over(Whole, City->Life);
+				double Shares = 0.0;
+				for (const FDreamCityRoutine& Routine : Whole.Routines)
+				{
+					Shares += Routine.Share;
+				}
+				if (FMath::Abs(Shares - 1.0) > 0.005)
+				{
+					Warning(Codes::LifeShares, Pos, FString::Printf(TEXT("the routines' shares come to %.0f%%, with the library's: each is taken as its part of the whole"), Shares * 100.0));
+				}
+				for (const TPair<FName, FSourcePos>& Shared : RoutineSharesAt)
+				{
+					if (!Whole.Routines.ContainsByPredicate([&Shared](const FDreamCityRoutine& Each) { return Each.Name == Shared.Key; }))
+					{
+						Error(Codes::LifeNoRoutine, Shared.Value, FString::Printf(TEXT("no routine %s: the city and the library have %s"), *Shared.Key.ToString(),
+							*FString::JoinBy(Whole.Routines, TEXT(", "), [](const FDreamCityRoutine& Each) { return Each.Name.ToString(); })));
 					}
 				}
 			}
@@ -5357,6 +5779,14 @@ namespace DreamCity::Dct
 					{
 						CompileWeighted(Statement, Rules.Shops, TEXT("Shops"), TEXT("category"), TEXT("Shops is what the shops sell, as in Cafe, or a weighted set, as in { Cafe: 3, Florist: 1 }"));
 						Rules.ShopsPosition = PositionOf(Statement.Pos);
+					}
+					else if (Name == TEXT("Hours"))
+					{
+						CompileHours(Statement, LifeDistrict(Rules.Name).Hours);
+					}
+					else if (Name == TEXT("Routines"))
+					{
+						CompileRoutineShares(Statement, LifeDistrict(Rules.Name).Shares);
 					}
 					else if (Name == TEXT("Title"))
 					{

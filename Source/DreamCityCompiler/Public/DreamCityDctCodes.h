@@ -124,4 +124,29 @@ namespace DreamCity::DctCodes
 	/** Shops whose buildings' grammars mark no room with interior() (City.md, Rooms): each one's room is cut from its building's
 	 *  footprint, as high as a shop's front. Said once, counting them, for a project to mark its grammars (info). */
 	inline const TCHAR* const RoomsGuessed = TEXT("DCT4009");
+
+	// The city's life (Life.md).
+	/** A life block, or a routine in it, holds what it does not take. */
+	inline const TCHAR* const LifeUnknown = TEXT("DCT3000");
+	/** Hours written wrong: not a range of hours, more than two spans, or opening and shutting at once. */
+	inline const TCHAR* const LifeHours = TEXT("DCT3001");
+	/** Hours for a category no brand of the city's sells: no shop keeps them (warning). */
+	inline const TCHAR* const LifeHoursUnsold = TEXT("DCT3002");
+	/** The routines' shares do not come to 100%: they are taken as parts of the whole (warning). */
+	inline const TCHAR* const LifeShares = TEXT("DCT3003");
+	/** A routine's day has hours no stretch of it covers, taken as at home, or stretches over each other, the later taken
+	 *  (warning). */
+	inline const TCHAR* const LifeDay = TEXT("DCT3004");
+	/** No such activity. */
+	inline const TCHAR* const LifeActivity = TEXT("DCT3005");
+	/** A Jitter outside 0 to 120 minutes, brought within (warning). */
+	inline const TCHAR* const LifeJitter = TEXT("DCT3007");
+	/** A category, routine or use given twice: the later taken (warning). */
+	inline const TCHAR* const LifeTwice = TEXT("DCT3008");
+	/** A district's Routines names a routine neither the city nor the library has. */
+	inline const TCHAR* const LifeNoRoutine = TEXT("DCT3009");
+	/** Parking written wrong: a use and its share of spots taken by day and by night. */
+	inline const TCHAR* const LifeParking = TEXT("DCT3010");
+	/** A shop's staff routine with stretches of its own: staff keep their shop's hours (warning). */
+	inline const TCHAR* const LifeStaff = TEXT("DCT3011");
 }
