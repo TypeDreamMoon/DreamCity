@@ -83,7 +83,8 @@ pack CafeSet
 `At` is where the piece's slot's pivot stands, three lengths in the pack's axes -- the scope's it is laid in, as a slot's
 box is measured; `Rotation` how it is turned, pitch, yaw and roll, kept as written; `Scale` one factor or three; `Shown`
 when it is drawn, `Day` or `Night` alone or `Always`, whatever the rule laying the pack says unless `Always` -- a parasol up
-by day and furled by night in one pack; a slot as often as it stands there. `Tags` are what each of its pieces is besides what its own slot says. Its box is its pieces'
+by day and furled by night in one pack, the points of a piece off while it is not drawn (`Interaction.md`, A city's); a
+slot as often as it stands there. `Tags` are what each of its pieces is besides what its own slot says. Its box is its pieces'
 boxes taken together as they stand -- a mesh by its path measured where meshes can be read, a point elsewhere -- and its
 pivot where its own origin is from that box's minimum corner, so a grammar reads `Kit.CafeSet.Size.x` as of any slot. A
 grammar lays it with `mesh(Kit.CafeSet, Fit = None)` or `Center`: the pack is placed as a slot of its box would be,
@@ -353,7 +354,7 @@ A slot has as many as it is used at.
 | `Enter` | the sides it is come to from and left by, a direction or several, `Enter = (-Y, X, -X)`: by default a seat's and a lean's front, the way someone there faces; a lie's two sides; a use's, a stand's and a game's kind's back, someone there facing what they use (`DreamCity::Interaction::EnterOf`) |
 | `Width`, `Length` | how much room it takes across -- a seat 55 cm, a lean and a stand 60, a use 70 -- and how long someone lying lies, 180 cm (`WidthOf`, `LieLength`) |
 | `Touch` | where a hand touches it in using it, for a game's hands to reach for |
-| `Tags` | words the city's people and a game choose it by: `cafe`, `shade`, `view`, `sheltered` |
+| `Tags` | words the city's people and a game choose it by: `cafe`, `shade`, `view`, `sheltered`; what a grammar tags the pieces it places with, `mesh(Street.Bench, Tags = "view")`, every point of them has too (`Grammar.md`) |
 | `Users` | `All`, `Players` or `People`: who may use it |
 | `Blocks` | the kinds of the piece's other points someone here takes too: a bench lain on takes its seats. A kind no other point of it is is `DCK2302` |
 | `Event` | a gameplay tag's name that using it tells a game, besides the city's own |
@@ -392,8 +393,9 @@ Times are written in `s` or `min`, masses in `kg`, speeds in `m/s` or `km/h` (`S
 so `4m/lot.width` still divides.
 
 The bake keeps every piece of such a slot where it is drawn (`Runtime.md`, What the asset keeps), and what a grammar marks for
-someone to use with it (`Grammar.md`, Points). Who holds which of the points as the game runs -- the players, the city's
-people, a game's characters -- is the world's interaction's (`Interaction.md`).
+someone to use with it (`Grammar.md`, Points). A point component put in a level by hand, `UDreamCitySpotComponent`, has a
+slot's points as its own where its `Kit` and `Slot` name one (`Interaction.md`, Hand-placed). Who holds which of the points
+as the game runs -- the players, the city's people, a game's characters -- is the world's interaction's (`Interaction.md`).
 
 ## The kit editor
 

@@ -113,7 +113,7 @@ local Z:
 | `comp(Faces, Bend, Wrap) { ... }` | mass, roof | see below; a roof's ridges and hips too |
 | `comp(Edges) { ... }` | footprint, mass | each edge -- of a mass, round its top -- a line in its edge's category: see below |
 | `split(Axis, Override, Fit) "..."` | footprint and face along X/Y, mass along X/Y/Z | fits the string along the axis; each piece is a cell of the scope |
-| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank, Takes)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
+| `mesh(Kit.Slot \| "path", Fit, Mirror, Material, Tint, Place, Offset, Tags, Footprint, Stage, Slide, Limit, Scale, Grime, Rank, Takes, Shown)` | any | places a kit piece in the scope's box (each face of a roof); a pack's pieces together, the pack placed as a slot of its box (`Kits.md`, Packs) |
 | `poly(Material)` | any | emits the scope's polygon (each face of a mass or roof) |
 | `point(Tags, Place, Offset, Facing, Size, Word, Material, Footprint, Stage, Slide, Limit, Rank, Ad, Lit, Takes, Shine, Cone, Reach, Bright, Source, Shape, Enter, Every, Width, Length, Touch, Users, Event, Anim)` | any | marks a place people go to: a door, a stop (Points below); or one someone uses, a seat, a lean, a lie, a use or a stand (Points someone uses, below); or a sign's face, `point("sign", Size = ...)`, where the city's words are written (Signs below); or an advertisement's, `point("ad", Size = ...)`, where a picture of the city's is shown (Ads below); or a light, `point("light")`, shining at night as it says (Lights below) |
 | `walk(Min)` | any | marks the scope's box a way people walk along its Y, kept clear `Min` wide; nothing is drawn (Walks below) |
@@ -212,7 +212,7 @@ colours moves nothing (`Kits.md`, Colours). A colour the kit does not have is an
 | `Offset` | `(x, y, z)`, how far the placed piece, or each tile, moves along the scope's axes |
 | `Tags`, `Footprint`, `Stage`, `Slide`, `Limit`, `Rank`, `Takes` | how what it lays is settled among the rest of the city's dressing (Settling, below) |
 | `Scale` | a factor over 0 the placed piece is made bigger by along every axis, about its own origin, after `Place` and `Offset` -- a tree by its trunk's foot, a leaf by its middle; any other is 1, with DCG5060 |
-| `Shown` | `Day`, `Night` or `Always`, the last unless it says: when the piece is drawn -- by day alone, what is set out, a cafe's tables; by night alone, what is packed away, its chairs stacked -- each switched as the city's night falls and lifts (`Runtime.md`, By night); a pack's piece that says its own `Shown` keeps it (`Kits.md`, Packs) |
+| `Shown` | `Day`, `Night` or `Always`, the last unless it says: when the piece is drawn -- by day alone, what is set out, a cafe's tables; by night alone, what is packed away, its chairs stacked -- each switched as the city's night falls and lifts (`Runtime.md`, By night), its points off while it is not drawn (`Interaction.md`, A city's); a pack's piece that says its own `Shown` keeps it (`Kits.md`, Packs) |
 | `Grime` | from 0 to 1, how worn the piece is drawn (`Kits.md`, Grime), out of that range clamped with DCG5060; with none it is as grimy as its place is let go, `1 - field.Upkeep`, where the city declares the field `Upkeep` (`City.md`, The district's character) -- its lot's, or along a road where the middle of the scope's box lies -- and clean where it does not, so a city that says nothing of its upkeep is drawn as it was |
 
 With its grime each piece keeps how high its origin stands over its ground, which the grime is laid from: its lot's base
@@ -1075,8 +1075,9 @@ over the junction. A junction is lit first and its stretches after, as cities se
 dark however close its junctions come. Each lamp marks where its light falls with `point("light")` (`Runtime.md`, By night)
 (`DreamCity.Library.Lamps.NoStretchOrJunctionOfTheLibrarysStreetsIsLeftDark`).
 
-The library's street profile marks the middle of each bench it stands with `point("seat")`, facing the road, and its bus
-stop the middle of the shelter's bench: somewhere for someone to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
+The library's street profile stands benches, and its bus stop a shelter, whose seats are the street kit's: the bench's three
+along it, facing the road, and lain on whole, the shelter's four along its bench (`Kits.md`, Points) -- somewhere for someone
+to sit, as a behaviour's `Use(seat)` takes one (`Behaviour.md`).
 The shelter stands by the kerb, open to the road 1.07 m back from it, and the stop marks the walk behind it with its own
 `walk(Min = 1.5m)`; the boulevards mark theirs whole, but by a stop -- one as near as the stretch is long -- in paces of a
 metre or so and none where `near.stop` is 0, so where a stop stands the walk is the stop's. The street's lamps stand where
@@ -1327,6 +1328,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5070 / 5071 | once the dressing is settled, a piece stands in a walk / a walk is narrower than its `Min` (warning) |
 | | | DCG5072 | two ads of an adverts table with texts known to a localization by one key: of one brand, neither given an `Id` (error) |
 | | | DCG5080 | a point laid `Every` so far along a box shorter than that: none is laid there (warning) |
+| | | DCG5082 | a piece of a slot that moves bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item of the interaction (warning; `Interaction.md`) |
 | | | DCG5094 / 5095 / 5096 | `Raised` or `Bevel` on a point but a sign, or a `Bevel` with no `Raised` / either out of its range / a `Bevel` wider than `Raised` |
 | | | DCG5097 / 5098 / 5099 | `interior()` on a scope that is not level, no room kept (warning) / its kind no word, or a `Height` or `Wall` out of its range (error written, warning read) / a second room of a kind on one building, the first kept (warning) |
 
