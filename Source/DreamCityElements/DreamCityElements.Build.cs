@@ -26,6 +26,8 @@ public class DreamCityElements : ModuleRules
 			"PCG",
 			"DreamCityCore",
 			"DreamCityGrammar",
+			// A cell's marks on its navigation mesh are a navigation-relevant component of its own (DreamCityNavMarks.h).
+			"NavigationSystem",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

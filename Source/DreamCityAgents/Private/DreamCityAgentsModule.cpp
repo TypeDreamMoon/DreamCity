@@ -1,5 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
+#include "DreamCityNavigation.h"
+#include "DreamCityNavMarks.h"
 #include "Modules/ModuleManager.h"
 
 #if WITH_GAMEPLAY_DEBUGGER
@@ -12,6 +14,8 @@ class FDreamCityAgentsModule final : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
+		// The areas the cells' navigation marks are of (Navigation.md, What each part is).
+		DreamCity::Navigation::SetAreas(UDreamCityNavAreaRoad::StaticClass(), UDreamCityNavAreaCrossing::StaticClass(), UDreamCityNavAreaLift::StaticClass());
 #if WITH_GAMEPLAY_DEBUGGER
 		IGameplayDebugger& Debugger = IGameplayDebugger::Get();
 		Debugger.RegisterCategory(Category, IGameplayDebugger::FOnGetCategory::CreateStatic(&FDreamCityAgentsDebuggerCategory::MakeInstance),
@@ -22,6 +26,7 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		DreamCity::Navigation::SetAreas(nullptr, nullptr, nullptr);
 #if WITH_GAMEPLAY_DEBUGGER
 		if (IGameplayDebugger::IsAvailable())
 		{

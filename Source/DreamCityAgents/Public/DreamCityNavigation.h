@@ -31,6 +31,17 @@ public:
 	UDreamCityNavAreaCrossing();
 };
 
+/** A lift's link from one floor of ways to another: as far as it goes, and a wait to get in, as the walk graph counts a lift
+ *  (FDreamCityWalkGraph::LiftWait) -- taken where it saves a long way round, not before the stairs beside it. */
+UCLASS(Config = Engine)
+class DREAMCITYAGENTS_API UDreamCityNavAreaLift : public UNavArea
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityNavAreaLift();
+};
+
 /**
  * A city on the navigation mesh: its carriageways and crossings marked on whatever navigation mesh the world builds over the
  * city -- its ground, streets and buildings, which the mesh is built on as on any other collision -- the roads dear, the

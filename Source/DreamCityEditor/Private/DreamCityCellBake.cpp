@@ -12,6 +12,7 @@
 #include "DreamCityHandEdits.h"
 #include "DreamCityLog.h"
 #include "DreamCityLotCollision.h"
+#include "DreamCityNavMarks.h"
 #include "DreamCityUnusedMeshes.h"
 #include "DreamCityWords.h"
 #include "Editor.h"
@@ -802,6 +803,11 @@ namespace DreamCityEditor
 						*Lot.Key.ToString(), *Data.City, Lot.Value, *Cell.Cell.ToString(), DreamCity::Collision::MostBodiesPerLot);
 				}
 			}
+			// What it marks on the city's navigation mesh: its roads, crossings, what is closed, its lifts.
+			const FBox2D Rect(FVector2D(Cell.Cell.X * Options.CellSize, Cell.Cell.Y * Options.CellSize),
+				FVector2D((Cell.Cell.X + 1) * Options.CellSize, (Cell.Cell.Y + 1) * Options.CellSize));
+			const FDreamCityCellNavigation Navigation = DreamCity::Navigation::MarksOf(Data, Cell, Rect, Bodies, FTransform(Origin));
+			Result.NavMarks += Navigation.Num();
 			const FString MeshPath = FString::Printf(TEXT("%s/Cells/%s"), *MeshRoot, *CellName(Cell.Cell));
 			const uint64 Fingerprint = SurfacesFingerprintAt(Cell.Surfaces, Origin, Data.DistanceFields);
 			const FString Label = FString::Printf(TEXT("%s_%s"), *Data.City, *CellName(Cell.Cell).RightChop(3));
@@ -823,7 +829,8 @@ namespace DreamCityEditor
 				// Its pieces as they were may be used otherwise now: a kit says more or less of them.
 				const bool bItems = bPieces && bStreetPieces && Actor->Items == DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 				const bool bLotCollision = DreamCity::Collision::HasLotCollision(Actor->LotCollision, Bodies);
-				if (bSurfaces && bPieces && bStreetPieces && bItems && bLotCollision && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
+				const bool bNavigation = DreamCity::Navigation::HasMarks(Actor->Navigation, Navigation);
+				if (bSurfaces && bPieces && bStreetPieces && bItems && bLotCollision && bNavigation && Actor->GetActorLocation() == Origin && Actor->GetActorLabel() == Label
 					&& Actor->GetFolderPath() == Folder && Actor->GetHLODLayer() == Options.HLODLayer
 					&& Actor->bEnableAutoLODGeneration == (Options.HLODLayer != nullptr))
 				{
@@ -866,6 +873,12 @@ namespace DreamCityEditor
 			}
 			DreamCity::Collision::SetLotCollision(*Actor, Actor->GetRootComponent(), Actor->LotCollision, Bodies, CityName);
 			Actor->MergedFrom = Actor->MergedFingerprint();
+			// A cell baked before it marked its city's navigation, marked now.
+			if (!Navigation.IsEmpty() && Actor->Navigation.IsEmpty())
+			{
+				++Result.FirstNavigation;
+			}
+			DreamCity::Navigation::SetMarks(*Actor, Actor->GetRootComponent(), Actor->Navigation, Navigation);
 			Actor->Items = DreamCity::Interaction::CellItems(ItemOf, Actor->Pieces, Actor->StreetPieces);
 			Actor->MarkPackageDirty();
 			++Result.Cells;
@@ -875,6 +888,11 @@ namespace DreamCityEditor
 		{
 			UE_LOG(LogDreamCity, Display, TEXT("DCF1003: %d cells of %s were baked before their lots' pieces were merged, each piece a body of its own; their lots' bodies are made now"),
 				Result.FirstMerged, *Data.City);
+		}
+		if (Result.FirstNavigation > 0)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("DCF1004: %d cells of %s were baked before they marked the city's navigation; their marks are made now (%d in all)"),
+				Result.FirstNavigation, *Data.City, Result.NavMarks);
 		}
 
 		// Cells now empty go in memory. EditorDestroyActor keeps the external actor package dirty and tracked by its

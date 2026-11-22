@@ -42,6 +42,10 @@ struct FDreamCityBakeResult
 	int32 LotBodies = 0;
 	/** Cells baked before their lots' pieces were merged, merged now (DCF1003, said once for the bake). */
 	int32 FirstMerged = 0;
+	/** The marks on the city's navigation mesh in all its cells (Navigation.md, What each part is), and the cells baked
+	 *  before they marked it, marked now (DCF1004, said once for the bake). */
+	int32 NavMarks = 0;
+	int32 FirstNavigation = 0;
 
 	TArray<FWorldPartitionReference> Loaded;
 };

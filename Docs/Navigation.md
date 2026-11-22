@@ -28,3 +28,33 @@ Dream City leaves alone: a map holds its own.
 
 `dcc.ps1 compile -NavMesh` then builds the navigation by the engine's world partition builder
 (`WorldPartitionBuilderCommandlet -Builder=WorldPartitionNavigationDataBuilder`), into chunk actors saved with the map.
+
+## What each part is
+
+A bake marks what each cell holds on the navigation mesh (`DreamCity::Navigation::MarksOf`, `DreamCityNavMarks.h`), and
+keeps the marks with the cell: a component of each kind of mark (`UDreamCityCellNavComponent`,
+`ADreamCityCellActor::Navigation`), an element of the mesh each, so that the mesh sorts no kind among another's and a
+tile sees only the marks of the cells it is in. Built in the editor and marked anew at run time, the mesh reads the same
+marks. A cell baked before its marks were made has none until it is baked again (DCF1004, said once for the bake).
+
+- **Roads** -- carriageways, bus and bike lanes, coloured paving: `UDreamCityNavAreaRoad`, walked at ten times the cost.
+- **Crossings**: `UDreamCityNavAreaCrossing`, walked as the sidewalks are, marked over what the roads marked and nothing
+  else.
+- **Closed**, the engine's null area -- no way at all:
+  - railways' tracks, their trackbeds and rails;
+  - each lot with merged bodies in the cell (`Runtime.md`, A lot's collision), the part of it in the cell from 2.5 m over
+    its base (`GroundFloor`) to 3 m over its bodies' top (`ClosedOverTop`): its roofs and terraces, and its building's
+    floors over the ground floor, which nothing goes up to. Its ground floor stays, for the rooms a shop may open there.
+    What goes over the lot -- a deck, a concourse, a bridge, a platform, any surface people walk or drive on -- keeps open
+    what is closed from 1 m under it (`UnderWay`) to 2.5 m over it (`OverWay`).
+- **Lifts**: each lift of the city's walkways, a link from one end to the other in the cell its middle is in, of
+  `UDreamCityNavAreaLift` -- as far as it goes, and the walk graph's wait to get in. Stairs and escalators are geometry, and
+  joined as it is.
+
+Each mark is a convex piece of what it marks (`DreamCity::Navigation::ConvexPieces`): neighbouring triangles that share an
+edge are merged, the longest edges first, while what they make stays convex and rises no more than a metre across itself
+(`MostRise`), so that no mark of a road reaches the floor of ways over or under it. A road's mark reaches a metre over
+and under its surface (`Reach`).
+
+The areas are DreamCityAgents', given to the marks as the module starts (`DreamCity::Navigation::SetAreas`); without it a
+road, a crossing and a lift mark nothing.

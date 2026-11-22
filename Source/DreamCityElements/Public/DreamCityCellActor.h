@@ -176,6 +176,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Dream City")
 	TArray<TObjectPtr<UDreamCityLotCollisionComponent>> LotCollision;
 
+	/** What it marks on its city's navigation mesh (Navigation.md, What each part is): a component of each kind of mark it
+	 *  holds, an element of the mesh each. None in a cell baked before its marks were made (DCF1004). */
+	UPROPERTY(VisibleAnywhere, Category = "Dream City")
+	TArray<TObjectPtr<class UDreamCityCellNavComponent>> Navigation;
+
 #if WITH_EDITORONLY_DATA
 	/** A fingerprint of what its surfaces' mesh was last baked from, and where: a bake that would write the same mesh
 	 *  leaves it be. */
