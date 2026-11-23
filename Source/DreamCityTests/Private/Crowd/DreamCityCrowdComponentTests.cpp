@@ -620,54 +620,82 @@ bool FDreamCityCrowdComponentCarefulTest::RunTest(const FString& Parameters)
 		return true;
 	}
 	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentGrid(*this));
-	DreamCityTests::FPhysicsWorld World;
-	const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ true);
-	Streets.Crowd->bActors = false;
-	Streets.Crowd->Behaviour.SetStateTree(Careful);
-	Tick(World, Streets, 1);
-	if (!TestTrue(TEXT("both are made"), Streets.Crowd->GetSim() && Streets.Traffic->GetSim()))
-	{
-		return true;
-	}
 	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*City);
 	const TArray<FDreamCityWalkEdge>& Edges = Graphs.Walks->GetEdges();
-	const FDreamCityCrowdSettings& Settings = Streets.Crowd->GetSim()->GetSettings();
+	// Over three seeds: anyone let over at lights with less to spare than they want, summed -- none at all; how often they are
+	// asked, cross and are let over at lights, the three together. Let over the road away from its crossings is no light's to
+	// say: what gap they go into is the jaywalk tests' (DreamCity.Crowd.Sim).
+	int32 Answered = 0;
 	int32 Crossed = 0;
 	int32 LetOver = 0;
+	int32 Jaywalked = 0;
 	int32 Short = 0;
-	TSet<uint32> Cleared;
-	for (int32 Round = 0; Round < 60 * 90; ++Round)
+	for (const int32 Seed : { 0, 1, 2 })
 	{
+		DreamCityTests::FPhysicsWorld World;
+		const FStreets Streets = StreetsIn(World.Get(), *City, /*bTraffic*/ true);
+		Streets.Crowd->bActors = false;
+		Streets.Crowd->Seed = Seed;
+		Streets.Traffic->Seed = Seed;
+		Streets.Crowd->Behaviour.SetStateTree(Careful);
 		Tick(World, Streets, 1);
-		TSet<uint32> Now;
-		Streets.Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		if (!TestTrue(TEXT("both are made"), Streets.Crowd->GetSim() && Streets.Traffic->GetSim()))
 		{
-			Crossed += Person.Previous.Edge != Person.Place.Edge && Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
-			if (!Person.bCleared || !Edges.IsValidIndex(Person.NextEdge))
+			return true;
+		}
+		const FDreamCityCrowdSim& Sim = *Streets.Crowd->GetSim();
+		const int32 CrossedWas = Crossed;
+		const int32 LetOverWas = LetOver;
+		const int32 JaywalkedWas = Jaywalked;
+		const int32 ShortWas = Short;
+		TSet<uint32> Cleared;
+		for (int32 Round = 0; Round < 60 * 90; ++Round)
+		{
+			Tick(World, Streets, 1);
+			TSet<uint32> Now;
+			Sim.GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
 			{
-				return;
-			}
-			Now.Add(Person.Number);
-			// Let over at lights as they were asked, a step ago at most: red for the road, with longer left than crossing
-			// takes them and the 6 s they want to spare.
-			const FDreamCityCrossing* Crossing = Graphs.Crossings->Find(Person.NextEdge);
-			EDreamCitySignal Signal = EDreamCitySignal::None;
-			double For = 0.0;
-			if (Cleared.Contains(Person.Number) || !Crossing || !Streets.Traffic->GetSim()->LightOf(Crossing->Node, Crossing->Road, Signal, For))
-			{
-				return;
-			}
-			++LetOver;
-			const double Takes = Edges[Person.NextEdge].Length / FMath::Max(Person.Pace * Settings.CrossingHurry, 1.0);
-			Short += Signal != EDreamCitySignal::Red || For < Takes + 6.0 - 0.1 ? 1 : 0;
+				Crossed += Person.Previous.Edge != Person.Place.Edge && Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Crossing ? 1 : 0;
+				// What they are let over onto, as the crowd keeps the traffic off it for them.
+				const int32 Onto = Sim.ClearedOnto(Person);
+				if (Onto == INDEX_NONE)
+				{
+					return;
+				}
+				Now.Add(Person.Number);
+				if (Cleared.Contains(Person.Number))
+				{
+					return;
+				}
+				if (Edges[Onto].Kind == EDreamCityWalkwayKind::Jaywalk)
+				{
+					++Jaywalked;
+					return;
+				}
+				// Let over at lights as they were asked, a step ago at most: red for the road, with longer left than crossing
+				// takes them and the 6 s they want to spare.
+				const FDreamCityCrossing* Crossing = Graphs.Crossings->Find(Onto);
+				EDreamCitySignal Signal = EDreamCitySignal::None;
+				double For = 0.0;
+				if (!Crossing || !Streets.Traffic->GetSim()->LightOf(Crossing->Node, Crossing->Road, Signal, For))
+				{
+					return;
+				}
+				++LetOver;
+				const double Takes = Edges[Onto].Length / FMath::Max(Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.01) * Sim.GetSettings().CrossingHurry, 1.0);
+				Short += Signal != EDreamCitySignal::Red || For < Takes + 6.0 - 0.1 ? 1 : 0;
+			});
+			Cleared = MoveTemp(Now);
+		}
+		int32 SeedAnswered = 0;
+		Streets.Crowd->GetBrains()->ForEach([&](const FDreamCityBrain& Brain)
+		{
+			SeedAnswered += Brain.Mind.Asked == DreamCity::Tags::DecideCross && Brain.Mind.bAnswered ? 1 : 0;
 		});
-		Cleared = MoveTemp(Now);
+		Answered += SeedAnswered;
+		AddInfo(FString::Printf(TEXT("seed %d: answered %d, crossed %d, let over at lights %d (short %d), over the road away from them %d"),
+			Seed, SeedAnswered, Crossed - CrossedWas, LetOver - LetOverWas, Short - ShortWas, Jaywalked - JaywalkedWas));
 	}
-	int32 Answered = 0;
-	Streets.Crowd->GetBrains()->ForEach([&](const FDreamCityBrain& Brain)
-	{
-		Answered += Brain.Mind.Asked == DreamCity::Tags::DecideCross && Brain.Mind.bAnswered ? 1 : 0;
-	});
 	TestTrue(TEXT("their behaviours are asked at the crossings, and answer"), Answered > 0);
 	TestTrue(FString::Printf(TEXT("they cross: %d times, let over at lights %d times"), Crossed, LetOver), Crossed > 0 && LetOver > 0);
 	TestEqual(TEXT("and never let over at lights with less to spare than they want"), Short, 0);
