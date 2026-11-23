@@ -93,6 +93,27 @@ pixels nor larger than six on screen (`LeastPixels`, `MostPixels`), round and fa
 behind it (`DreamCity::Far::LightsMasterPath`): one more instanced mesh, folded into its middle where its cell is drawn, as
 the boxes are. By the collection's hour, night and glows.
 
+## Its traffic
+
+Out past the vehicles about the players, a city's lanes (`UDreamCityData::Traffic`) are bands of moving lamps at night,
+worked out as its actor is loaded from what its bake kept -- a city baked before draws them too:
+
+- **Its bands**: each lane cut in pieces no longer than 10 m along it (`DreamCity::Far::BandsOf`, `BandStep`), 70 cm over it,
+  as its traffic runs; each knowing how far along its lane it starts and how far ahead its lane's stop line is.
+- **Its cars**: its lane's slots of 25 m (`SlotLength`) move on at 11 m a second (`CarSpeed`); each holds a 4.5 m car or
+  none, by its lane's random and its number, as many a kilometre as its world's vehicles keep (their `Density`) at the tide
+  of the city's routines (`DreamCity::Life::TideAt`, the city's, as the vehicles take it: `TideTableOf`, a quarter of an
+  hour apart, read at the collection's hour). In the 30 m before a stop line (`QueueReach`) they are closer and slower.
+- **Their lamps**: a headlight where the view is ahead of its cars, a tail lamp where it is behind, braking where they queue
+  -- as bright as the vehicles' (`DreamCity::Traffic::FLampIntensities`) -- by night alone, by the collection's night and
+  its lamps' glow.
+- **Where**: faded in from where its world's vehicles are about the players to where they are no more (the traffic's
+  `SpawnRadius` to `DespawnRadius`, 300 m to 360 m unless it says), whatever cells are drawn; nearer, and by day, folded onto
+  its start in the vertex shader.
+
+Each band is turned across to face the view, a metre and a half wide or a pixel and a half on screen, unlit, added over what
+is behind it (`DreamCity::Far::TrafficMasterPath`): one more instanced mesh.
+
 ## Its ground
 
 A bake keeps the city's ground for its far view too (`UDreamCityData::FarGround`, `FDreamCityFarGround`): sampled over the
@@ -135,10 +156,14 @@ It is made again as its city changes or is baked again.
   corners) give where it stands, folds a patch whose cell is drawn into its corner, and colours each pixel by what the
   ground's kinds (G8, read as they are) say is there: a road dark, a way people walk pale, green, water, a railway's bed,
   bare earth. Its bounds reach as high and low as the ground goes.
-- `DreamCity.Far.Buildings 0`, `DreamCity.Far.Ground 0` and `DreamCity.Far.Lights 0` hide them, to see what they cost.
+- `DreamCity.Far.Buildings 0`, `DreamCity.Far.Ground 0`, `DreamCity.Far.Lights 0` and `DreamCity.Far.Traffic 0` hide them, to
+  see what they cost.
 
 ## Tests
 
+`DreamCity.Far.Traffic.*`: a lane's bands along it, its stop line ahead; as many cars a kilometre as the vehicles keep
+at the tide, moving on, closer before a stop line; the tide of its day the vehicles' own; the far view drawing a band each,
+faded in where its world's traffic says; the master lighting its cars as the vehicles' lamps.
 `DreamCity.Far.Lights.*`: each street and shop light a far light and each sign one, flat or raised, no plate's, a tall
 building's corners its aviation lights; a shop's lit by its hours, a sign as its letters, an aviation light blinking; the far
 view drawing them, each in its cell but aviation lights; the master lighting them by the code near lights are lit by.
