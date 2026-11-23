@@ -1938,7 +1938,8 @@ void UDreamCityCrowdComponent::TendSpotPlaces()
 			const FVector Location = Spot.Transform.GetLocation();
 			int32 Edge = INDEX_NONE;
 			double Along = 0.0;
-			if (Spot.Users == EDreamCityPointUsers::Players || !FDreamCityPlaces::FindWalk(Sim->GetWalks(), Location, SpotReach, Edge, Along))
+			const bool bStaff = Spot.Point && Spot.Point->Tags.Contains(TEXT("staff"));
+			if (Spot.Users == EDreamCityPointUsers::Players || !FDreamCityPlaces::FindWalk(Sim->GetWalks(), Location, bStaff ? StaffReach : SpotReach, Edge, Along))
 			{
 				continue;
 			}

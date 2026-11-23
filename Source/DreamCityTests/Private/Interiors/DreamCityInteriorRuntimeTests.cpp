@@ -11,6 +11,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityFurnishing.h"
 #include "DreamCityInteractionEvents.h"
@@ -646,6 +647,38 @@ bool FDreamCityInteriorBackDoorTest::RunTest(const FString& Parameters)
 		EDreamCityDoorLayer SaidBy = EDreamCityDoorLayer::Default;
 		TestEqual(TEXT("locked, as the layers have it together"), Interaction->IsDoorLocked(*Data, Item, FDreamCitySpotUser(), EDreamCityDoorSide::Outside, &SaidBy), EDreamCityDoorAccess::Locked);
 		TestEqual(TEXT("said by the interiors"), SaidBy, EDreamCityDoorLayer::Interior);
+	}
+
+	// Its staff at work (UDreamCityShopsSubsystem::IsOnShift), as a crowd stands them behind its counter with its room drawn:
+	// nothing said to them, and let in as the layers have it together.
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	AActor* Holder = World.World.Get().SpawnActor<AActor>();
+	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
+	Crowd->City = Data;
+	Crowd->bActors = false;
+	Crowd->MaxPeople = 20;
+	FDreamCityViewer Viewer;
+	Viewer.Location = Away(*Data, Room, 2000.0) + FVector(0.0, 0.0, 170.0);
+	Viewer.Forward = FVector::ForwardVector;
+	Viewer.HalfFieldOfView = FMath::DegreesToRadians(45.0);
+	Crowd->SetViewers({ Viewer });
+	Holder->SetRootComponent(Crowd);
+	Crowd->RegisterComponent();
+	for (int32 Frame = 0; Frame < 100; ++Frame)
+	{
+		Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+	}
+	const FDreamCityShopId& Shop = Data->Rooms[Room].Shop;
+	const TArray<int32> Staff = Crowd->GetStaffAtCounters();
+	const int32* AtWork = Staff.FindByPredicate([Crowd, &Shop](const int32 Number) { return Crowd->IsOnShift(Number, Shop, 12.0); });
+	if (TestNotNull(*FString::Printf(TEXT("someone of its staff behind its counter (%d there)"), Staff.Num()), AtWork))
+	{
+		const FDreamCitySpotUser Them = FDreamCitySpotUser::OfPerson(Crowd, *AtWork);
+		TestFalse(TEXT("nothing said to its staff at work from outside"), Ask(Behind, EDreamCityDoorSide::Outside, Them).IsSet());
+		if (Item != INDEX_NONE)
+		{
+			TestNotEqual(TEXT("not locked to them, as the layers have it together"), Interaction->IsDoorLocked(*Data, Item, Them, EDreamCityDoorSide::Outside), EDreamCityDoorAccess::Locked);
+		}
 	}
 	return true;
 }

@@ -544,8 +544,10 @@ public:
 	 *  (UDreamCitySpotComponent), which the crowd's people go to as to the city's points. Null for none. */
 	const FDreamCityPlace* FindPlace(int32 Place) const;
 
-	/** How far from the walkways a point component's point may be for the crowd's people to go to it, cm. */
+	/** How far from the walkways a point component's point may be for the crowd's people to go to it, cm; one behind a shop's
+	 *  counter (tagged "staff"), deep in its room, further: its staff are stood at it, not walking there (Life.md, Routines). */
 	static constexpr double SpotReach = 1000.0;
+	static constexpr double StaffReach = 3000.0;
 
 	virtual bool DescribeAgent(const AActor& Actor, TArray<FString>& OutLines, TArray<FVector>& OutWay) const override;
 	virtual void TakeBack(const FDreamCityPassenger& Passenger) override;

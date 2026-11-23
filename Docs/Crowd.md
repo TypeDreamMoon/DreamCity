@@ -236,7 +236,7 @@ home's door lets in those who live there -- a resident at their own, a passer-by
 Routines) -- and keeps out the rest as any other door does (`bAskHomeDoors`, on); off, the crowd's own trips go in at any
 home's door.
 
-The points of what is put in a level by hand (`UDreamCitySpotComponent`) within 10 m of the walkways (`SpotReach`) are
+The points of what is put in a level by hand (`UDreamCitySpotComponent`) within 10 m of the walkways (`SpotReach`; 30 m, `StaffReach`, for one behind a shop's counter, tagged `staff`) are
 places of the crowd's too, numbered after the city's (`FindPlace`), tagged their kind and their points' tags: its trips,
 `Use` and `Go To` go to them as to the city's, and someone waiting at a stop sits on a bench put down under
 its shelter (`sheltered`). They are looked at again as such components come, go or move; one gone, whoever was going to it
