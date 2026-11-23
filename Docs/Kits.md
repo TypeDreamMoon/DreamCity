@@ -214,7 +214,7 @@ A building's window is a piece whose kit slot or rule says `window` among its `T
 | 4 | how high its origin stands over its building's foot, cm: its floor, to a material that knows how high a storey is |
 | 5 | what the part of its building it is in is for: 1 a home -- a home's, or a shop's floors over its front -- 2 a shop's front, 3 an office, 4 anything else or nothing |
 | 6 | a random of its building's, 0 to 1: `H(seed, building, "night/building")` -- the same for every window of it, and of every piece of a building a way passes through |
-| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` |
+| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` -- a home's its household's, `H(seed, building, "night/household/<floor>/<x>/<y>")`, its floor and which 8 m of the city's plan it stands in (`DreamCity::Windows::HouseholdOf`); a shop's front's its shop's hours once the city keeps them, 1 and up (`DreamCity::Life::HoursCode`; `Life.md`, Windows and signs) |
 
 A window is a shop's front where its building has shops -- its lot is for `Shop`, or says `lot.shops` -- and it stands lower
 than 4.5 m over the building's foot (`DreamCity::Windows::ShopFront`); else it is as its lot is for, `Home`, `Shop` -- its
@@ -233,8 +233,8 @@ the next, times `Night`:
 
 | | Lit |
 | --- | --- |
-| A home | from dusk: three in ten at five, most at eight and nine (72 % and 70 %), fewer through the night (7 % at four), a third again at seven in the morning |
-| A shop's front | while it is open, ten to ten (97 %), few after |
+| A home | from dusk: three in ten at five, most at eight and nine (72 % and 70 %), fewer through the night (7 % at four), a third again at seven in the morning -- household by household, as the routine each keeps has it at home (`Life.md`, Windows and signs) |
+| A shop's front | while its shop is open, by its hours, every window of it, and a tenth of the shut ones' still; a city baked before its shops kept hours, ten to ten (97 %), few after |
 | An office | through the working day (90 %), few after; and whole floors stay lit into the evening -- a fifth to a quarter of them from six to nine, fewer into the small hours -- every window of a floor, by its building's random and the floor, 3.2 m a storey (`StoreyHeight`) |
 | Anything else | as a home, fewer |
 

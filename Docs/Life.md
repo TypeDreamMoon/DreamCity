@@ -42,6 +42,47 @@ shops, of `Retail`'s hours, and goes by the library's day; it says so (`LackingS
 `DreamCity::Life::IsOpen(World, City, Shop, Hour)` is the one answer: what a game set, else its hours at the hour of the
 city's clock. `ShopOf`, `ShopOfDoor` and `FindShop` find a shop by its lot, a way out of its or its identity.
 
+## Windows and signs
+
+A shop's front's windows (`Kits.md`, Lit windows) keep its hours, as the bake makes its shop and as its lot grows again at run
+time (`DreamCity::Life::StampHours`; `FDreamCityExpansion::HoursLots`): the library's masters light every window of it while it
+is open, and of the shut ones a tenth, by their building's random, a display left lit; and its sign's raised letters (City.md,
+Raised signs) the same hours, lit while it is open and half of them all night, by their lot's random
+(`DreamCity.Life.Windows.AShopsFrontAndSignsKeepItsHours`, `DreamCity.Life.Windows.TheBakeAndALotGrownAgainGiveAShopsFrontItsHours`).
+A sign written flat on its fascia, as triangles, keeps no hours: lit all night as before.
+
+A home's windows are lit household by household: the windows of a floor of a building in the same 8 m of the city's plan are
+one household (`DreamCity::Windows::HouseholdOf`), and the routine it keeps is drawn from its random by the library's shares
+(The library's day, above); its windows are lit, every one together, while that routine has it at home with its lights on --
+a nightowl's at two, a worker's at eight in the evening, a night shift's not at nine. Each routine's table is weighted so that,
+by their shares, as many homes' windows are lit at each hour as the table always lit (`DreamCity::Night::RoutineHomeShare`;
+`DreamCity.Life.Windows.AHomesWindowsAreLitByItsHouseholdAsManyAsEver`). The materials go by the library's shares: a city's own
+routines move its people, not its windows. One baked before (data version 59) lights its windows one by
+one, as before; it says so (`LackingSince`).
+
+What is lit how is worked out on the GPU from the window's light, as the CPU's `DreamCity::Night::WindowLit` has it
+(`WindowLitCode`): a far view's own material lights its windows alike by calling `MF_DreamCityWindow`, or the same code.
+
+## Shutters
+
+A piece shown while its lot's shop is shut, or while it is open (`Shown = Closed`, `Open`; Grammar.md, Terminals), keeps its
+shop's hours as its light (`DreamCity::Windows::WhileShut`, `WhileOpen`), and a material that keeps them draws it by them: the
+library's roller shutter (`Shutter`, the towers' and the machiya's kits, `SM_Shutter`) rolls its slats up into its box over the
+three minutes after its shop opens and down over the three before it shuts (`DreamCity::Life::ShownAt`, `RollHours`), drawn so
+by the masters' static switch `ShownByShop` (`MI_Shutter`) -- on the GPU, at no cost on the game thread, whatever the hour
+does. The library puts one over each shop front of its towers and over each machiya's doorway where the lot has shops; not the
+medieval houses', which had none such. A shutter has nothing to collide with: while it is down its shop's door is locked.
+
+A piece shown so on a lot with no shop -- no door into one -- keeps no hours: a shutter stays rolled up, what is out while a
+shop is open stays out, and the bake says so (`DCT3013`, a warning; `DreamCity.Life.Shutters.TheBakeGivesEachShuttersShopsHoursAndSaysAShutterOfNoShop`).
+
+Where a game has a shop open or shut against its hours (`SetShopState`), or a room holds it open (`HoldOpen`), its shutters
+are drawn so: hidden while it is up against its hours, drawn down in `MI_ShutterDown`, which keeps no hours, while it is shut
+in them (`UDreamCityInteractionSubsystem::HidePiece`, `ReskinPiece`, owner `Life.Shutters`), and put back as its hours have
+it again -- looked at as the state is set and once a minute of the clock (`DreamCity.Life.Shutters.AShopAGameHasOtherwiseHasItsShuttersDrawnSo`).
+What is out while a shop is open cannot be drawn out against its hours, its material its own: it is hidden where the shop is
+shut against them, and only that.
+
 ## As a world runs
 
 `UDreamCityShopsSubsystem` (`DreamCityShopsSubsystem.h`) is a world's, in a game and in Play In Editor.
