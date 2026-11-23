@@ -313,7 +313,7 @@ namespace DreamCity::Life
 			"return Open;\n");
 	}
 
-	void StampHours(const TArrayView<FDreamCityGrammarInstance> Instances, const uint32 Hours)
+	void StampHours(const TArrayView<FDreamCityGrammarInstance> Instances, const uint32 Hours, const FDreamCityId& Lot)
 	{
 		if (Hours == 0)
 		{
@@ -321,11 +321,86 @@ namespace DreamCity::Life
 		}
 		for (FDreamCityGrammarInstance& Instance : Instances)
 		{
-			if (Instance.Light.X == DreamCity::Windows::Shop)
+			if (Instance.Shown == EDreamCityShown::Closed || Instance.Shown == EDreamCityShown::Open)
+			{
+				Instance.Light = FVector3f(Instance.Shown == EDreamCityShown::Closed ? DreamCity::Windows::WhileShut : DreamCity::Windows::WhileOpen, SignRandom(Lot),
+					static_cast<float>(Hours));
+			}
+			else if (Instance.Light.X == DreamCity::Windows::Shop)
 			{
 				Instance.Light.Z = static_cast<float>(Hours);
 			}
 		}
+	}
+
+	float ShownAt(const FVector3f& Light, const double Hour)
+	{
+		using namespace DreamCityLifePrivate;
+		const bool bShut = Light.X >= DreamCity::Windows::WhileShut - 0.5f && Light.X < DreamCity::Windows::WhileShut + 0.5f;
+		const bool bOpen = Light.X >= DreamCity::Windows::WhileOpen - 0.5f && Light.X < DreamCity::Windows::WhileOpen + 0.5f;
+		if (!bShut && !bOpen)
+		{
+			return 1.0f;
+		}
+		// Of no shop's hours: a shutter of no shop rolled up, what is out while it is open out.
+		if (Light.Z < 1.0f)
+		{
+			return bShut ? 0.0f : 1.0f;
+		}
+		// How far open it is: in each span, up over the first RollHours, down over the last.
+		float Opened = 0.0f;
+		const float At = static_cast<float>(Wrapped(Hour));
+		for (const FVector2f& Span : SpansOf(static_cast<uint32>(Light.Z + 0.5f)))
+		{
+			const float Length = Span.Y - Span.X;
+			if (Length >= 24.0f)
+			{
+				Opened = 1.0f;
+				continue;
+			}
+			float Since = At - Span.X;
+			Since -= FMath::FloorToFloat(Since / 24.0f) * 24.0f;
+			if (Since < Length)
+			{
+				const float Roll = static_cast<float>(RollHours);
+				Opened = FMath::Max(Opened, FMath::Clamp(Since / Roll, 0.0f, 1.0f) * FMath::Clamp((Length - Since) / Roll, 0.0f, 1.0f));
+			}
+		}
+		return bShut ? 1.0f - Opened : Opened;
+	}
+
+	FString ShownCode()
+	{
+		// As ShownAt: the code a whole number, each span's start in quarters (7 bits) and length in half hours (5 bits).
+		FString Code = TEXT(
+			"bool shut = Light.x >= 4.5 && Light.x < 5.5;\n"
+			"bool open = Light.x >= 5.5 && Light.x < 6.5;\n"
+			"if (!shut && !open) { return 1.0; }\n"
+			"if (Light.z < 1.0) { return shut ? 0.0 : 1.0; }\n"
+			"uint C = (uint)(Light.z + 0.5);\n"
+			"float at = fmod(Hour, 24.0);\n"
+			"at = at < 0.0 ? at + 24.0 : at;\n"
+			"float opened = 0.0;\n"
+			"for (uint S = 0u; S < 2u; ++S)\n"
+			"{\n"
+			"    uint Part = C >> (S * 12u);\n"
+			"    uint Halves = (Part >> 7u) & 31u;\n"
+			"    if (Halves > 0u)\n"
+			"    {\n"
+			"        float From = (float)(Part & 127u) * 0.25;\n"
+			"        float Length = Halves == 31u ? 24.0 : (float)Halves * 0.5;\n"
+			"        float Since = at - From;\n"
+			"        Since -= floor(Since / 24.0) * 24.0;\n"
+			"        if (Length >= 24.0) { opened = 1.0; }\n"
+			"        else if (Since < Length)\n"
+			"        {\n");
+		Code += FString::Printf(TEXT("            opened = max(opened, saturate(Since / %.9g) * saturate((Length - Since) / %.9g));\n"), RollHours, RollHours);
+		Code += TEXT(
+			"        }\n"
+			"    }\n"
+			"}\n"
+			"return shut ? 1.0 - opened : opened;\n");
+		return Code;
 	}
 
 	float SignRandom(const FDreamCityId& Lot)

@@ -211,7 +211,7 @@ FDreamCityInstanceGroup& FDreamCityBuildingTarget::GroupFor(const FString& Mesh,
 	}
 	if (Shown != EDreamCityShown::Always)
 	{
-		Key += Shown == EDreamCityShown::Day ? TEXT("|day") : TEXT("|night");
+		Key += DreamCity::ShownKey(Shown);
 	}
 	if (Collision != EDreamCityCollision::Unsaid)
 	{
@@ -1021,7 +1021,7 @@ namespace DreamCity
 		FDreamCityGrammarOutput Expanded = Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoKit);
 		// Its shop's hours on its front's windows, as the bake gave them.
 		const uint32 ShopHours = Expansion.HoursOf(Lot.Id);
-		DreamCity::Life::StampHours(Expanded.Instances, ShopHours);
+		DreamCity::Life::StampHours(Expanded.Instances, ShopHours, Lot.Id);
 		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
 			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
 		// Its signs' raised letters, after its pieces, as the bake gathers them.

@@ -333,6 +333,11 @@ namespace DreamCity::Night
 		{
 			return Light.Z >= 1.0f && (DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || Light.Y < SignsLitShut);
 		}
+		// A piece shown by its shop's hours is no window (DreamCity::Life::ShownAt).
+		if (Light.X >= 4.5f)
+		{
+			return false;
+		}
 		// A home's, by its household's routine: of those of the routine, the household's own random under the share at home.
 		if (Light.X < 1.5f)
 		{
@@ -400,7 +405,7 @@ namespace DreamCity::Night
 			"if (Light.x < 0.5 && Light.z >= 1.0)\n"
 			"{\n");
 		Code += FString::Printf(TEXT("    WindowLit = wlOpen || Light.y < %.9g ? 1.0 : 0.0;\n"), SignsLitShut);
-		Code += TEXT("}\nelse if (Light.x >= 0.5)\n{\n");
+		Code += TEXT("}\nelse if (Light.x >= 0.5 && Light.x < 4.5)\n{\n");
 		for (int32 Routine = 0; Routine < Routines; ++Routine)
 		{
 			Code += Table(*FString::Printf(TEXT("Routine%d"), Routine), RoutineHome[Routine]);
@@ -1014,7 +1019,7 @@ const UPointLightComponent* UDreamCityNightComponent::LampLightAtShopLight(const
 
 void UDreamCityShownSubsystem::Add(UPrimitiveComponent& Component, const EDreamCityShown Shown)
 {
-	if (Shown == EDreamCityShown::Always)
+	if (!DreamCity::IsShownByDay(Shown))
 	{
 		return;
 	}

@@ -2237,7 +2237,7 @@ namespace DreamCity::Dcg
 				if (Bound[15])
 				{
 					// In the order EDreamCityShown has them.
-					const int32 Shown = ReadWord(Bound[15], { TEXT("Always"), TEXT("Day"), TEXT("Night") }, TEXT("when it is shown"));
+					const int32 Shown = ReadWord(Bound[15], { TEXT("Always"), TEXT("Day"), TEXT("Night"), TEXT("Closed"), TEXT("Open") }, TEXT("when it is shown"));
 					Terminal.Shown = Shown == INDEX_NONE ? EDreamCityShown::Always : static_cast<EDreamCityShown>(Shown);
 				}
 			}

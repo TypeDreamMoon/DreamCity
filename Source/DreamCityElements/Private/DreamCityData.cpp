@@ -2907,7 +2907,8 @@ namespace DreamCity
 
 	void ApplyShown(UPrimitiveComponent& Component, const EDreamCityShown Shown)
 	{
-		if (Shown == EDreamCityShown::Always)
+		// A piece shown by its shop's hours is its material's to show (Life.md, Shutters).
+		if (!DreamCity::IsShownByDay(Shown))
 		{
 			return;
 		}

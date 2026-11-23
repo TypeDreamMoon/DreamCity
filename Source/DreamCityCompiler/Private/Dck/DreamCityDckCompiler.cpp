@@ -540,10 +540,10 @@ namespace DreamCity::Dck
 					{
 						// In the order EDreamCityShown has them.
 						const FString Word = WordOf(Statement);
-						const int32 When = Word == TEXT("Always") ? 0 : Word == TEXT("Day") ? 1 : Word == TEXT("Night") ? 2 : INDEX_NONE;
+						const int32 When = Word == TEXT("Always") ? 0 : Word == TEXT("Day") ? 1 : Word == TEXT("Night") ? 2 : Word == TEXT("Closed") ? 3 : Word == TEXT("Open") ? 4 : INDEX_NONE;
 						if (When == INDEX_NONE)
 						{
-							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Shown is when the piece is drawn: Day, Night or Always"));
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("Shown is when the piece is drawn: Day, Night, Closed, Open or Always"));
 						}
 						else
 						{

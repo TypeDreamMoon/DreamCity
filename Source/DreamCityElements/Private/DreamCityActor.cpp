@@ -255,7 +255,7 @@ namespace DreamCityActorPrivate
 		}
 		if (Group.Shown != EDreamCityShown::Always)
 		{
-			Key += Group.Shown == EDreamCityShown::Day ? TEXT("|day") : TEXT("|night");
+			Key += DreamCity::ShownKey(Group.Shown);
 		}
 		if (Group.Collision != EDreamCityCollision::Unsaid)
 		{

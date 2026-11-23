@@ -2312,7 +2312,7 @@ namespace DreamCity::Project
 				}
 				if (!Shop.Doors.IsEmpty())
 				{
-					DreamCity::Life::StampHours(Out.Buildings[Index].Instances, Shop.Hours);
+					DreamCity::Life::StampHours(Out.Buildings[Index].Instances, Shop.Hours, Lot.Id);
 					Out.Shops.Add(MoveTemp(Shop));
 				}
 				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
@@ -2346,6 +2346,33 @@ namespace DreamCity::Project
 				Said.Message = FString::Printf(TEXT("%d shops' rooms are cut from their buildings' footprints, %.0f cm high: their grammars mark no room with interior()"),
 					Guessed.Num(), DreamCity::GrammarIR::RoomHeight);
 				Said.Ids = MoveTemp(Guessed);
+			}
+			// Pieces shown by their shop's hours on a lot with no shop -- no door into one -- keep none: a shutter stays rolled
+			// up, what is out while a shop is open stays out (Life.md, Shutters).
+			TSet<FDreamCityId> WithShops;
+			for (const FDreamCityShop& Shop : Out.Shops)
+			{
+				WithShops.Add(Shop.Shop.Lot);
+			}
+			TArray<FDreamCityId> Astray;
+			for (int32 Index = 0; Index < Out.Layout.Lots.Num() && Index < Out.Buildings.Num(); ++Index)
+			{
+				const FDreamCityLot& Lot = Out.Layout.Lots[Index];
+				if (!WithShops.Contains(Lot.Id) && Out.Buildings[Index].Instances.ContainsByPredicate([](const FDreamCityGrammarInstance& Instance)
+					{ return Instance.Shown == EDreamCityShown::Closed || Instance.Shown == EDreamCityShown::Open; }))
+				{
+					Astray.Add(Lot.Id);
+				}
+			}
+			if (!Astray.IsEmpty())
+			{
+				FDreamCityDiagnostic& Said = Out.Diagnostics.AddDefaulted_GetRef();
+				Said.Code = DreamCity::DctCodes::LifeShownNoShop;
+				Said.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Said.File = City.File;
+				Said.Message = FString::Printf(TEXT("%d lots have pieces shown while their shop is shut or open (Shown = Closed, Open) but no shop, no door into one: "
+					"their shutters stay rolled up"), Astray.Num());
+				Said.Ids = MoveTemp(Astray);
 			}
 		}
 		// The ground round the buildings where zoning dresses it (DreamCityYards.h): each lot's yards and ways out, with the yard

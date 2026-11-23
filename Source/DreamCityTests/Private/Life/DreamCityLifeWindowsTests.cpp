@@ -181,10 +181,10 @@ bool FDreamCityLifeShopWindowsTest::RunTest(const FString& Parameters)
 	Instances.AddDefaulted(3);
 	Instances[0].Light = FVector3f(Windows::Shop, 0.4f, 0.2f);
 	Instances[1].Light = FVector3f(Windows::Home, 0.4f, 0.3f);
-	DreamCity::Life::StampHours(Instances, Code);
+	DreamCity::Life::StampHours(Instances, Code, FDreamCityId(EDreamCityIdKind::Lot, 7));
 	TestTrue(TEXT("its front's windows keep its hours, its homes' and its walls' as they were"), Instances[0].Light.Z == Hours && Instances[1].Light.Z == 0.3f
 		&& Instances[2].Light == FVector3f::ZeroVector);
-	DreamCity::Life::StampHours(Instances, 0);
+	DreamCity::Life::StampHours(Instances, 0, FDreamCityId(EDreamCityIdKind::Lot, 7));
 	TestEqual(TEXT("no hours, nothing stamped"), Instances[0].Light.Z, Hours);
 	return true;
 }

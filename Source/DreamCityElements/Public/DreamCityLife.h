@@ -269,10 +269,24 @@ namespace DreamCity::Life
 	/** The same as material code, for a Custom node: inputs Code (the float) and Hour; returns 1 open, 0 shut. */
 	DREAMCITYELEMENTS_API FString IsOpenCode();
 
-	/** Gives the windows of a shop's front among a lot's Instances -- their light a shop's (DreamCity::Windows::Shop) -- its
-	 *  Hours as their light's Z, for the materials to light them by while it is open (Life.md, Windows and signs); nothing for
-	 *  no hours. */
-	DREAMCITYELEMENTS_API void StampHours(TArrayView<FDreamCityGrammarInstance> Instances, uint32 Hours);
+	/**
+	 * Gives a lot's shop's Hours to what among a lot's Instances keeps them, for the materials to show them by (Life.md, Windows
+	 * and signs; Shutters): the windows of its front -- their light a shop's (DreamCity::Windows::Shop) -- as their light's Z;
+	 * and a piece shown while it is shut or while it is open (EDreamCityShown::Closed, Open) its light (DreamCity::Windows::
+	 * WhileShut or WhileOpen, its lot's random, Hours). Nothing for no hours.
+	 */
+	DREAMCITYELEMENTS_API void StampHours(TArrayView<FDreamCityGrammarInstance> Instances, uint32 Hours, const FDreamCityId& Lot);
+
+	/** How long a shutter takes to roll up as its shop opens, and down before it shuts, h: three minutes. */
+	inline constexpr double RollHours = 0.05;
+
+	/** How much of a piece of Light (FDreamCityGrammarInstance::Light) is shown at Hour, 0 to 1: one shown while its shop is
+	 *  shut rolled up over RollHours as it opens and down over the last RollHours before it shuts, one shown while it is open
+	 *  the other way about; of no shop's hours, one shown while shut none and one shown while open all; all of any other piece. */
+	DREAMCITYELEMENTS_API float ShownAt(const FVector3f& Light, double Hour);
+
+	/** The same as material code, for a Custom node: inputs Light (float3) and Hour; returns how much is shown. */
+	DREAMCITYELEMENTS_API FString ShownCode();
 
 	/** A shop's sign's random, of its lot: which of the shut shops' signs stay lit all night. */
 	DREAMCITYELEMENTS_API float SignRandom(const FDreamCityId& Lot);

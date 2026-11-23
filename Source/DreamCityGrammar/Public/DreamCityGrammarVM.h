@@ -496,6 +496,11 @@ namespace DreamCity::Windows
 	inline constexpr float Office = 3.0f;
 	inline constexpr float Other = 4.0f;
 
+	/** What a piece's light's X says of a piece shown while its lot's shop is shut, and of one shown while it is open
+	 *  (EDreamCityShown::Closed, Open; Life.md, Shutters): its Z its shop's hours once the bake gives it them, 0 before. */
+	inline constexpr float WhileShut = 5.0f;
+	inline constexpr float WhileOpen = 6.0f;
+
 	/** What a kit slot's Tags or a rule's say of a piece that is a window. */
 	inline const FName Tag = TEXT("window");
 

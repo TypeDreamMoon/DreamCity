@@ -4532,6 +4532,12 @@ namespace DreamCityGrammarVMPrivate
 					{
 						Instance.Light = DreamCity::Windows::LightOf(Lot, Instance.Instance, Instance.Rise, Instance.Transform.GetLocation());
 					}
+					// A piece shown by its lot's shop's hours, marked so: the hours given it as the bake makes the shop
+					// (DreamCity::Life::StampHours); none, a shutter of no shop stays rolled up.
+					if (Instance.Shown == EDreamCityShown::Closed || Instance.Shown == EDreamCityShown::Open)
+					{
+						Instance.Light = FVector3f(Instance.Shown == EDreamCityShown::Closed ? DreamCity::Windows::WhileShut : DreamCity::Windows::WhileOpen, 0.0f, 0.0f);
+					}
 					if (Options.bRecordPaths)
 					{
 						Instance.Path = Path;

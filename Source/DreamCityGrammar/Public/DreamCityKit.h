@@ -6,14 +6,44 @@
 #include "DreamCityKit.generated.h"
 
 /** When a piece is drawn (Grammar.md, Terminals: Shown): always, by day alone -- set out, a cafe's tables -- or by night
- *  alone -- packed away, its chairs stacked. */
+ *  alone -- packed away, its chairs stacked; or while the shop of its lot is shut -- a shutter, rolled up as it opens -- or
+ *  while it is open, by a material that keeps its shop's hours (Life.md, Shutters). */
 UENUM()
 enum class EDreamCityShown : uint8
 {
 	Always,
 	Day,
 	Night,
+	Closed,
+	Open,
 };
+
+namespace DreamCity
+{
+	/** What a group of pieces shown so is told apart by: none for Always. */
+	inline const TCHAR* ShownKey(const EDreamCityShown Shown)
+	{
+		switch (Shown)
+		{
+		case EDreamCityShown::Day:
+			return TEXT("|day");
+		case EDreamCityShown::Night:
+			return TEXT("|night");
+		case EDreamCityShown::Closed:
+			return TEXT("|closed");
+		case EDreamCityShown::Open:
+			return TEXT("|open");
+		default:
+			return TEXT("");
+		}
+	}
+
+	/** Whether a piece shown so is drawn by the hour of the day -- by day or by night alone -- not by its shop's hours. */
+	inline bool IsShownByDay(const EDreamCityShown Shown)
+	{
+		return Shown == EDreamCityShown::Day || Shown == EDreamCityShown::Night;
+	}
+}
 
 /** How a piece collides (Kits.md, Collision): as its slot says, or, where it says nothing, as where it stands says
  *  (DreamCity::Collision::ModeOf). */

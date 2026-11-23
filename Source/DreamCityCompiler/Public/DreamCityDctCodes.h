@@ -149,4 +149,5 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const LifeParking = TEXT("DCT3010");
 	/** A shop's staff routine with stretches of its own: staff keep their shop's hours (warning). */
 	inline const TCHAR* const LifeStaff = TEXT("DCT3011");
+	inline const TCHAR* const LifeShownNoShop = TEXT("DCT3013");
 }
