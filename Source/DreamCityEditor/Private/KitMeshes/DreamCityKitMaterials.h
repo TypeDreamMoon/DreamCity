@@ -455,6 +455,14 @@ namespace DreamCity::KitMeshes
 	 */
 	UMaterial* CreateFarLightsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
+	/**
+	 * The master a baked city's far view draws its traffic with (DreamCity::Far::TrafficMasterPath, Far.md): each band of a
+	 * lane turned across to face the view, a metre and a half wide or a pixel and a half, onto its start by day or where the
+	 * vehicles about the players stand for it, faded in past them; its cars' lamps added over what is behind it, as
+	 * DreamCity::Far::TrafficCode lights them, as many as the tide of the collection's hour (TideTable) has out.
+	 */
+	UMaterial* CreateFarTrafficMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
 	/** The master the fallen leaves near the view are drawn with (DreamCityLeaves.h), a Niagara mesh's: both its faces, in the
 	 *  colour each leaf is given, darker and glossier as Parameters' Wetness says. It casts no shadow -- what draws it says so --
 	 *  so leaves moving every frame keep the shadows' pages as they are. */

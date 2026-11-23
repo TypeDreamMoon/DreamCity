@@ -7,6 +7,7 @@
 #include "DreamCityKitSolids.h"
 #include "DreamCityLog.h"
 #include "DreamCityFarLights.h"
+#include "DreamCityFarTraffic.h"
 #include "DreamCityNight.h"
 #include "DreamCityRoomEvents.h"
 #include "DreamCityVehicleLook.h"
@@ -172,6 +173,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	const FString FarMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::MasterPath));
 	const FString FarGroundMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::GroundMasterPath));
 	const FString FarLightsMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::LightsMasterPath));
+	const FString FarTrafficMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::TrafficMasterPath));
 	if (FParse::Param(*Params, TEXT("FarOnly")))
 	{
 		// It reads the time of day from the collection as it is, its parameters' identities kept.
@@ -179,7 +181,8 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 		const bool bBuildings = Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Kept));
 		const bool bGround = Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster))));
 		const bool bLights = Save(CreateFarLightsMaster(PackageFor(FarLightsMaster), FName(FPackageName::GetShortName(FarLightsMaster)), Kept));
-		return bBuildings && bGround && bLights ? 0 : 1;
+		const bool bTraffic = Save(CreateFarTrafficMaster(PackageFor(FarTrafficMaster), FName(FPackageName::GetShortName(FarTrafficMaster)), Kept));
+		return bBuildings && bGround && bLights && bTraffic ? 0 : 1;
 	}
 	// The functions as they are now, read before anything is made again: each made again keeps its inputs' and outputs'
 	// identities, so what calls it -- the masters, a pack's own materials -- still finds them.
@@ -252,6 +255,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Parameters)) ? 0 : 1;
 	Failed += Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster)))) ? 0 : 1;
 	Failed += Save(CreateFarLightsMaster(PackageFor(FarLightsMaster), FName(FPackageName::GetShortName(FarLightsMaster)), Parameters)) ? 0 : 1;
+	Failed += Save(CreateFarTrafficMaster(PackageFor(FarTrafficMaster), FName(FPackageName::GetShortName(FarTrafficMaster)), Parameters)) ? 0 : 1;
 	// The screens' master, and the instance a kit names: as the master is.
 	UMaterial* ScreenMaster = CreateScreenMaster(PackageFor(ScreenMasterPath), FName(FPackageName::GetShortName(ScreenMasterPath)), Parameters);
 	Failed += Save(ScreenMaster) ? 0 : 1;

@@ -11,6 +11,7 @@
 #include "DreamCityFarComponent.h"
 #include "DreamCityFarFacades.h"
 #include "DreamCityFarLights.h"
+#include "DreamCityFarTraffic.h"
 #include "DreamCityGrammarVM.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
@@ -3063,6 +3064,146 @@ namespace DreamCity::KitMeshes
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
 		// Light alone, added over what is behind; drawn by the far view's instances, its quads made as the game starts.
+		Material->BlendMode = BLEND_Additive;
+		Material->SetShadingModel(MSM_Unlit);
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateFarTrafficMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		namespace Far = DreamCity::Far;
+		namespace BandData = DreamCity::Far::BandData;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Output, const FString& Code, TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Description = Description;
+			Expression->OutputType = Output;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		const auto Collected = [&Make, &Scalar, Parameters](const FName Parameter, const float Otherwise) -> UMaterialExpression*
+		{
+			if (!Parameters)
+			{
+				return Scalar(Parameter, Otherwise);
+			}
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+		const auto ToWorld = [&Make](UMaterialExpression* Vector)
+		{
+			UMaterialExpressionTransform* World = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+			World->TransformSourceType = TRANSFORMSOURCE_Local;
+			World->TransformType = TRANSFORM_World;
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Vector, FString(), World, FString());
+			return World;
+		};
+		const auto View = [&Make](const EMaterialExposedViewProperty Property)
+		{
+			UMaterialExpressionViewProperty* Expression = CastChecked<UMaterialExpressionViewProperty>(Make(UMaterialExpressionViewProperty::StaticClass()));
+			Expression->Property = Property;
+			return Expression;
+		};
+		UMaterialExpression* Night = Collected(DreamCity::Night::Parameter, 0.0f);
+		UMaterialExpression* CameraPos = Make(UMaterialExpressionCameraPositionWS::StaticClass());
+		UMaterialExpressionWorldPosition* Before = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Before->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+
+		// Faded in past the vehicles about the players, from where they stand for it to where they no longer do.
+		const TPair<FName, UMaterialExpression*> FadeInputs[] = {
+			{ TEXT("Pos"), Before },
+			{ TEXT("CameraPos"), CameraPos },
+			{ TEXT("NearFrom"), Scalar(Far::Parameters::NearFrom, Far::NearFrom) },
+			{ TEXT("NearTo"), Scalar(Far::Parameters::NearTo, Far::NearTo) },
+		};
+		UMaterialExpressionCustom* Fade = Custom(TEXT("Far traffic fade"), CMOT_Float1, TEXT("return smoothstep(NearFrom, NearTo, length(Pos - CameraPos));\n"), FadeInputs);
+
+		// Turned across to face the view, a metre and a half wide or a pixel and a half; onto its start by day or near.
+		UMaterialExpression* Local = Make(UMaterialExpressionLocalPosition::StaticClass());
+		UMaterialExpressionConstant3Vector* AlongX = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		AlongX->Constant = FLinearColor(1.0f, 0.0f, 0.0f);
+		UMaterialExpression* Way = ToWorld(AlongX);
+		const TPair<FName, UMaterialExpression*> FacingInputs[] = {
+			{ TEXT("Local"), Local },
+			{ TEXT("LocalW"), ToWorld(Local) },
+			{ TEXT("Pos"), Before },
+			{ TEXT("Along"), Way },
+			{ TEXT("CameraPos"), CameraPos },
+			{ TEXT("TanHalfFov"), View(MEVP_TanHalfFieldOfView) },
+			{ TEXT("ViewSize"), View(MEVP_ViewSize) },
+			{ TEXT("Night"), Night },
+			{ TEXT("Fade"), Fade },
+		};
+		UMaterialExpressionCustom* Facing = Custom(TEXT("Far traffic facing"), CMOT_Float3, Far::TrafficFacingCode(), FacingInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Facing, FString(), MP_WorldPositionOffset);
+
+		// Whether the view is ahead of its cars, seeing their headlights: worked out where its way is known, at its vertices.
+		const TPair<FName, UMaterialExpression*> TowardInputs[] = { { TEXT("Along"), Way }, { TEXT("CameraPos"), CameraPos }, { TEXT("Pos"), Before } };
+		UMaterialExpressionCustom* TowardAtVertex = Custom(TEXT("Far traffic toward"), CMOT_Float1, TEXT("return dot(Along, CameraPos - Pos) > 0.0 ? 1.0 : 0.0;\n"), TowardInputs);
+		UMaterialExpressionVertexInterpolator* Toward = CastChecked<UMaterialExpressionVertexInterpolator>(Make(UMaterialExpressionVertexInterpolator::StaticClass()));
+		Toward->Input.Connect(0, TowardAtVertex);
+
+		// The tide of its day at the collection's hour (DreamCity::Far::TideTableOf).
+		UMaterialExpressionTextureObjectParameter* Table = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Table->ParameterName = Far::Parameters::TideTable;
+		Table->SamplerType = SAMPLERTYPE_LinearColor;
+		Table->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/WhiteSquareTexture.WhiteSquareTexture"));
+		const TPair<FName, UMaterialExpression*> TideInputs[] = { { TEXT("Table"), Table }, { TEXT("Hour"), Collected(DreamCity::Night::HourParameter, 12.0f) } };
+		UMaterialExpressionCustom* Tide = Custom(TEXT("Far traffic tide"), CMOT_Float1, TEXT(
+			"float At = fmod(Hour, 24.0);\n"
+			"At = At < 0.0 ? At + 24.0 : At;\n"
+			"return Texture2DSampleLevel(Table, TableSampler, float2((At * 4.0 + 0.5) / 96.0, 0.5), 0).r;\n"), TideInputs);
+
+		// Its cars' lamps, lit as the vehicles' are (DreamCity::Far::TrafficCode).
+		const TPair<FName, UMaterialExpression*> LampsInputs[] = {
+			{ TEXT("Uv"), Make(UMaterialExpressionTextureCoordinate::StaticClass()) },
+			{ TEXT("Along"), Data(BandData::Along) },
+			{ TEXT("Length"), Data(BandData::Length) },
+			{ TEXT("Random"), Data(BandData::Random) },
+			{ TEXT("ToStop"), Data(BandData::ToStop) },
+			{ TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Tide"), Tide },
+			{ TEXT("Density"), Scalar(Far::Parameters::Density, Far::LaneDensity) },
+			{ TEXT("Night"), Night },
+			{ TEXT("LampGlow"), Collected(DreamCity::Night::LampGlowParameter, 1.0f) },
+			{ TEXT("Glow"), Scalar(Far::Parameters::TrafficGlow, 0.3f) },
+			{ TEXT("Toward"), Toward },
+			{ TEXT("Fade"), Fade },
+		};
+		UMaterialExpressionCustom* Lamps = Custom(TEXT("Far traffic"), CMOT_Float3, Far::TrafficCode(), LampsInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Lamps, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Light alone, added over what is behind; drawn by the far view's instances, its bands made as the game starts.
 		Material->BlendMode = BLEND_Additive;
 		Material->SetShadingModel(MSM_Unlit);
 		Material->TwoSided = true;
