@@ -282,6 +282,26 @@ namespace DreamCityFarMeasurePrivate
 		return Count;
 	}
 
+	/** What its cities' far views hold, bytes, take of the game thread a frame, ms, and the highest quality they are drawn at. */
+	void FarViews(UWorld& World, int64& Bytes, double& TickMs, int32& Quality)
+	{
+		Bytes = 0;
+		TickMs = 0.0;
+		Quality = INDEX_NONE;
+		for (TActorIterator<ADreamCityActor> It(&World); It; ++It)
+		{
+			if (const UDreamCityFarComponent* View = It->Far)
+			{
+				for (int32 Layer = 0; Layer < DreamCity::Far::FarLayers; ++Layer)
+				{
+					Bytes += View->CostOf(static_cast<DreamCity::Far::EFarLayer>(Layer)).Bytes;
+				}
+				TickMs += View->GetTickMs();
+				Quality = FMath::Max(Quality, View->GetQuality());
+			}
+		}
+	}
+
 	/** A run of DreamCity.Far.Measure: its steps in turn, one or more a frame, each done when it says. */
 	class FRun : public TSharedFromThis<FRun>
 	{
@@ -633,6 +653,14 @@ namespace DreamCityFarMeasurePrivate
 			Row->SetNumberField(TEXT("p90B"), Result.P90B);
 			Row->SetStringField(TEXT("spoilt"), Result.Spoilt);
 			Row->SetStringField(TEXT("when"), Result.When.ToIso8601());
+			// What its far views hold and take of the game thread, as B left them.
+			int64 Bytes = 0;
+			double TickMs = 0.0;
+			int32 Quality = INDEX_NONE;
+			FarViews(*World.Get(), Bytes, TickMs, Quality);
+			Row->SetNumberField(TEXT("farMegabytes"), Bytes / (1024.0 * 1024.0));
+			Row->SetNumberField(TEXT("farTickMs"), TickMs);
+			Row->SetNumberField(TEXT("quality"), Quality);
 			const auto Numbers = [](TConstArrayView<double> Values)
 			{
 				TArray<TSharedPtr<FJsonValue>> Out;
