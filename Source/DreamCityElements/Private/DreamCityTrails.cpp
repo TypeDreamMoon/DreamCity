@@ -1,0 +1,634 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityTrails.h"
+
+#include "CanvasTypes.h"
+#include "Components/CapsuleComponent.h"
+#include "Debug/DebugDrawService.h"
+#include "DreamCityLog.h"
+#include "DreamCityNight.h"
+#include "Engine/Canvas.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Kismet/KismetRenderingLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "RHICommandList.h"
+#include "RHIUtilities.h"
+#include "RenderingThread.h"
+#include "TextureResource.h"
+
+namespace DreamCityTrailsPrivate
+{
+	TAutoConsoleVariable<int32> CVarTrails(TEXT("DreamCity.Trails"), 1,
+		TEXT("1 draws the trodden ground round the player (the grass bent, the fallen leaves pushed aside where something trod); 0 draws ")
+		TEXT("none, every material as with no trails."));
+	TAutoConsoleVariable<int32> CVarSize(TEXT("DreamCity.Trails.Size"), DreamCity::Trails::DefaultSize,
+		TEXT("The trodden ground's map's cells across."));
+	TAutoConsoleVariable<float> CVarExtent(TEXT("DreamCity.Trails.Extent"), static_cast<float>(DreamCity::Trails::DefaultExtent / 100.0),
+		TEXT("How far across the trodden ground's map is, metres, round the player."));
+	TAutoConsoleVariable<float> CVarMaxAge(TEXT("DreamCity.Trails.MaxAge"), DreamCity::Trails::DefaultMaxAge,
+		TEXT("Seconds after which trodden ground is as if never trodden on."));
+	TAutoConsoleVariable<int32> CVarMaxStamps(TEXT("DreamCity.Trails.MaxStamps"), 256,
+		TEXT("The most pieces of what treads on the ground the map takes in a frame, nearest the player first."));
+	TAutoConsoleVariable<float> CVarPlayerWeight(TEXT("DreamCity.Trails.PlayerWeight"), 0.5f,
+		TEXT("How heavily the player treads, 0 to 1: a person 0.5, a wheel 1."));
+	TAutoConsoleVariable<int32> CVarDebug(TEXT("DreamCity.Trails.Debug"), 0,
+		TEXT("1 draws the trodden ground's map in the screen's corner: this frame's feet and wheels."));
+
+	TMap<TObjectKey<UWorld>, TMap<FName, DreamCity::Trails::FWriter>>& Writers()
+	{
+		static TMap<TObjectKey<UWorld>, TMap<FName, DreamCity::Trails::FWriter>> Kept;
+		return Kept;
+	}
+
+	float Quantized(const float Value)
+	{
+		return FMath::RoundToFloat(FMath::Clamp(Value, 0.0f, 1.0f) * 255.0f) / 255.0f;
+	}
+
+	/** A stamp's direction and weight as its triangles' vertex colour carries them, to the byte. */
+	FLinearColor ColourOf(const FDreamCityTrailStamp& Stamp)
+	{
+		const FVector2D Direction = Stamp.Direction.GetSafeNormal();
+		return FLinearColor(Quantized(0.5f + 0.5f * static_cast<float>(Direction.X)), Quantized(0.5f + 0.5f * static_cast<float>(Direction.Y)),
+			Quantized(Stamp.Weight), 1.0f);
+	}
+
+	double SegmentDistance(const FVector2D& At, const FVector2D& From, const FVector2D& To)
+	{
+		const FVector2D Along = To - From;
+		const double Length2 = Along.SizeSquared();
+		const double T = Length2 > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(At - From, Along) / Length2, 0.0, 1.0) : 0.0;
+		return FVector2D::Distance(At, From + Along * T);
+	}
+
+	UMaterialParameterCollection* Collection()
+	{
+		return LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
+	}
+
+	UTextureRenderTarget2D* MakeTarget(UObject* Outer, const int32 Size, const ETextureRenderTargetFormat Format)
+	{
+		UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>(Outer);
+		Target->RenderTargetFormat = Format;
+		Target->ClearColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		Target->bAutoGenerateMips = false;
+		Target->Filter = TF_Nearest;
+		Target->AddressX = TA_Clamp;
+		Target->AddressY = TA_Clamp;
+		Target->InitAutoFormat(Size, Size);
+		Target->UpdateResourceImmediate(true);
+		return Target;
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs ReportCommand(
+		TEXT("DreamCity.Trails.Report"),
+		TEXT("Says where the trodden ground's map is and what trod on it this frame, by writer."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+		{
+			const UDreamCityTrailsSubsystem* Trails = World ? World->GetSubsystem<UDreamCityTrailsSubsystem>() : nullptr;
+			if (!Trails)
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("Dream City trails: none in this world (only a game's world has them)"));
+				return;
+			}
+			const DreamCity::Trails::FGrid& Grid = Trails->GetGrid();
+			int32 All = 0;
+			FString By;
+			for (const TPair<FName, int32>& Each : Trails->GetLastStamps())
+			{
+				All += Each.Value;
+				By += FString::Printf(TEXT(" %s %d"), *Each.Key.ToString(), Each.Value);
+			}
+			UE_LOG(LogDreamCity, Display, TEXT("Dream City trails: %s, %d cells across %.0f m round (%.0f, %.0f) cm, at %.3f s; %d stamps this frame:%s"),
+				CVarTrails.GetValueOnGameThread() != 0 ? TEXT("on") : TEXT("off"), Grid.Size, Grid.Extent() / 100.0, Grid.Centre().X, Grid.Centre().Y,
+				Trails->GetNow(), All, By.IsEmpty() ? TEXT(" none") : *By);
+		}));
+}
+
+namespace DreamCity::Trails
+{
+	FGuid ParameterId(const FName Name)
+	{
+		// "Trai", "lsDr", "eamC", "it" and the parameter's number.
+		return FGuid(0x54726169, 0x6C734472, 0x65616D43, 0x69740001 + (Name == NowParameter ? 1 : 0));
+	}
+
+	FVector2D FGrid::CellCentre(const FIntPoint Index) const
+	{
+		return Centre() + (FVector2D(Index - FIntPoint(Size / 2)) + FVector2D(0.5, 0.5)) * CellSize;
+	}
+
+	FGrid GridAt(const FVector2D& View, const int32 Size, const double Extent)
+	{
+		FGrid Grid;
+		Grid.Size = FMath::Max(2, Size & ~1);
+		Grid.CellSize = Extent / Grid.Size;
+		Grid.Origin = FIntPoint(FMath::RoundToInt(View.X / Grid.CellSize), FMath::RoundToInt(View.Y / Grid.CellSize));
+		return Grid;
+	}
+
+	float CoverageOf(const float Distance)
+	{
+		return FMath::Clamp(2.0f - 2.0f * Distance, 0.0f, 1.0f);
+	}
+
+	float Coverage(const FVector2D& At, const FDreamCityTrailStamp& Stamp)
+	{
+		using namespace DreamCityTrailsPrivate;
+		return Stamp.Radius > 0.0f ? CoverageOf(static_cast<float>(SegmentDistance(At, Stamp.From, Stamp.To) / Stamp.Radius)) : 0.0f;
+	}
+
+	void Stamp(const FGrid& Grid, const TConstArrayView<FDreamCityTrailStamp> Stamps, TArray<FVector3f>& OutStamped)
+	{
+		using namespace DreamCityTrailsPrivate;
+		OutStamped.Init(FVector3f::ZeroVector, Grid.Size * Grid.Size);
+		const FVector2D Corner = Grid.Centre() - FVector2D(Grid.Extent() * 0.5);
+		for (const FDreamCityTrailStamp& Each : Stamps)
+		{
+			// As the triangles carry it: the direction and weight to the byte.
+			const FLinearColor Colour = ColourOf(Each);
+			const FVector2f Direction(Colour.R * 2.0f - 1.0f, Colour.G * 2.0f - 1.0f);
+			const FBox2D Box = FBox2D(TArray<FVector2D>{ Each.From, Each.To }).ExpandBy(Each.Radius);
+			const FIntPoint Low(FMath::Max(0, FMath::FloorToInt((Box.Min.X - Corner.X) / Grid.CellSize)), FMath::Max(0, FMath::FloorToInt((Box.Min.Y - Corner.Y) / Grid.CellSize)));
+			const FIntPoint High(FMath::Min(Grid.Size - 1, FMath::FloorToInt((Box.Max.X - Corner.X) / Grid.CellSize)), FMath::Min(Grid.Size - 1, FMath::FloorToInt((Box.Max.Y - Corner.Y) / Grid.CellSize)));
+			for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+			{
+				for (int32 X = Low.X; X <= High.X; ++X)
+				{
+					const float Weight = Colour.B * Coverage(Grid.CellCentre(FIntPoint(X, Y)), Each);
+					if (Weight > 0.0f)
+					{
+						OutStamped[Y * Grid.Size + X] += FVector3f(Weight, Weight * Direction.X, Weight * Direction.Y);
+					}
+				}
+			}
+		}
+	}
+
+	FDreamCityTrailCell Merge(const FDreamCityTrailCell* History, const FVector3f& Stamped, const float Now, const float Floor)
+	{
+		FDreamCityTrailCell Cell;
+		if (Stamped.X >= TroddenLeast)
+		{
+			Cell.T = Now;
+			Cell.Push = FVector2f(Stamped.Y, Stamped.Z);
+			const float Length = Cell.Push.Size();
+			if (Length > 1.0f)
+			{
+				Cell.Push /= Length;
+			}
+			return Cell;
+		}
+		if (!History)
+		{
+			Cell.T = Floor;
+			return Cell;
+		}
+		Cell.T = FMath::Max(History->T, Floor);
+		Cell.Push = History->Push;
+		return Cell;
+	}
+
+	const FDreamCityTrailCell* FMap::At(const FIntPoint Index) const
+	{
+		return Index.X >= 0 && Index.Y >= 0 && Index.X < Grid.Size && Index.Y < Grid.Size && Cells.Num() == Grid.Size * Grid.Size
+			? &Cells[Index.Y * Grid.Size + Index.X] : nullptr;
+	}
+
+	void Reset(FMap& Map, const FGrid& Grid, const float Now, const float MaxAge)
+	{
+		Map.Grid = Grid;
+		FDreamCityTrailCell Never;
+		Never.T = Now - MaxAge;
+		Map.Cells.Init(Never, Grid.Size * Grid.Size);
+	}
+
+	void Step(FMap& Map, const FGrid& Grid, const TConstArrayView<FDreamCityTrailStamp> Stamps, const float Now, const float MaxAge)
+	{
+		if (Map.Grid.Size != Grid.Size || Map.Grid.CellSize != Grid.CellSize || Map.Cells.Num() != Grid.Size * Grid.Size)
+		{
+			Reset(Map, Grid, Now, MaxAge);
+		}
+		TArray<FVector3f> Stamped;
+		Stamp(Grid, Stamps, Stamped);
+		const FIntPoint Shift = Grid.Origin - Map.Grid.Origin;
+		const float Floor = Now - MaxAge;
+		TArray<FDreamCityTrailCell> Cells;
+		Cells.SetNumUninitialized(Grid.Size * Grid.Size);
+		for (int32 Y = 0; Y < Grid.Size; ++Y)
+		{
+			for (int32 X = 0; X < Grid.Size; ++X)
+			{
+				Cells[Y * Grid.Size + X] = Merge(Map.At(FIntPoint(X, Y) + Shift), Stamped[Y * Grid.Size + X], Now, Floor);
+			}
+		}
+		Map.Grid = Grid;
+		Map.Cells = MoveTemp(Cells);
+	}
+
+	float AgeAt(const FDreamCityTrailCell& Cell, const float Now)
+	{
+		return Now - Cell.T;
+	}
+
+	FString CoverageCode()
+	{
+		return TEXT("return saturate(2.0 - 2.0 * Distance);");
+	}
+
+	FString StampCode()
+	{
+		// The weight to the byte its colour carries, times how much of the stamp is on the pixel.
+		return TEXT("float c = saturate(2.0 - 2.0 * length(Uv));\n")
+			TEXT("float w = Colour.b * c;\n")
+			TEXT("float2 d = Colour.rg * 2.0 - 1.0;\n")
+			TEXT("return float3(w, w * d);");
+	}
+
+	FString MergeCode()
+	{
+		return FString::Printf(
+			TEXT("float2 Cell = floor(Parameters.SvPosition.xy);\n")
+			TEXT("float3 s = Stamps.Load(int3(Cell, 0)).rgb;\n")
+			TEXT("if (s.x >= %.9g)\n")
+			TEXT("{\n")
+			TEXT("    float2 p = s.yz;\n")
+			TEXT("    float l = length(p);\n")
+			TEXT("    if (l > 1.0) { p = p / l; }\n")
+			TEXT("    return float3(Now, p);\n")
+			TEXT("}\n")
+			TEXT("float2 From = Cell + Shift;\n")
+			TEXT("if (any(From < 0.0) || any(From >= Cells)) { return float3(Floor, 0.0, 0.0); }\n")
+			TEXT("float3 h = History.Load(int3(From, 0)).rgb;\n")
+			TEXT("return float3(max(h.x, Floor), h.yz);"), TroddenLeast);
+	}
+
+	void StampTriangles(const FGrid& Grid, const TConstArrayView<FDreamCityTrailStamp> Stamps, TArray<FCanvasUVTri>& OutTriangles)
+	{
+		using namespace DreamCityTrailsPrivate;
+		OutTriangles.Reset(Stamps.Num() * 6);
+		const FVector2D Corner = Grid.Centre() - FVector2D(Grid.Extent() * 0.5);
+		const auto Pixel = [&Grid, &Corner](const FVector2D& At) { return (At - Corner) / Grid.CellSize; };
+		const auto Quad = [&OutTriangles](const FVector2D (&P)[4], const FVector2D (&Uv)[4], const FLinearColor& Colour)
+		{
+			static constexpr int32 Corners[2][3] = { { 0, 1, 2 }, { 0, 2, 3 } };
+			for (const int32 (&Tri)[3] : Corners)
+			{
+				FCanvasUVTri& Out = OutTriangles.AddDefaulted_GetRef();
+				Out.V0_Pos = P[Tri[0]]; Out.V0_UV = Uv[Tri[0]]; Out.V0_Color = Colour;
+				Out.V1_Pos = P[Tri[1]]; Out.V1_UV = Uv[Tri[1]]; Out.V1_Color = Colour;
+				Out.V2_Pos = P[Tri[2]]; Out.V2_UV = Uv[Tri[2]]; Out.V2_Color = Colour;
+			}
+		};
+		for (const FDreamCityTrailStamp& Each : Stamps)
+		{
+			const double Radius = Each.Radius / Grid.CellSize;
+			if (Radius <= 0.0)
+			{
+				continue;
+			}
+			const FVector2D From = Pixel(Each.From);
+			const FVector2D To = Pixel(Each.To);
+			FVector2D Along = (To - From).GetSafeNormal();
+			if (Along.IsNearlyZero())
+			{
+				Along = FVector2D(1.0, 0.0);
+			}
+			const FVector2D Across(-Along.Y, Along.X);
+			const FVector2D A = Along * Radius;
+			const FVector2D N = Across * Radius;
+			// The canvas makes a triangle's colour bytes as sRGB (ToFColor(true)) and the material reads the bytes as they are:
+			// given as the sRGB colour of the bytes wanted, the bytes are those.
+			const FLinearColor Colour = FLinearColor::FromSRGBColor(ColourOf(Each).ToFColor(false));
+			// Its body, then its two ends: X out of an end, Y across.
+			Quad({ From - N, To - N, To + N, From + N }, { FVector2D(0, -1), FVector2D(0, -1), FVector2D(0, 1), FVector2D(0, 1) }, Colour);
+			Quad({ From - N, From + N, From + N - A, From - N - A }, { FVector2D(0, -1), FVector2D(0, 1), FVector2D(1, 1), FVector2D(1, -1) }, Colour);
+			Quad({ To - N, To - N + A, To + N + A, To + N }, { FVector2D(0, -1), FVector2D(1, -1), FVector2D(1, 1), FVector2D(0, 1) }, Colour);
+		}
+	}
+
+	void DrawPasses(UObject* WorldContext, const FPasses& Passes, const FGrid& Grid, const TConstArrayView<FDreamCityTrailStamp> Pieces, const FIntPoint Shift,
+		const float Now, const float Floor)
+	{
+		if (!Passes.Map || !Passes.History || !Passes.Stamps || !Passes.StampMaterial || !Passes.Merge)
+		{
+			return;
+		}
+		// This frame's feet and wheels.
+		UKismetRenderingLibrary::ClearRenderTarget2D(WorldContext, Passes.Stamps, FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+		if (!Pieces.IsEmpty())
+		{
+			TArray<FCanvasUVTri> Triangles;
+			StampTriangles(Grid, Pieces, Triangles);
+			UCanvas* Canvas = nullptr;
+			FVector2D Size;
+			FDrawToRenderTargetContext Context;
+			UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(WorldContext, Passes.Stamps, Canvas, Size, Context);
+			if (Canvas)
+			{
+				Canvas->K2_DrawMaterialTriangle(Passes.StampMaterial, Triangles);
+			}
+			UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(WorldContext, Context);
+		}
+
+		// The map as it was, aside.
+		FTextureRenderTargetResource* From = Passes.Map->GameThread_GetRenderTargetResource();
+		FTextureRenderTargetResource* To = Passes.History->GameThread_GetRenderTargetResource();
+		ENQUEUE_RENDER_COMMAND(DreamCityTrailsCopy)([From, To](FRHICommandListImmediate& RHICmdList)
+		{
+			if (From && To && From->GetRenderTargetTexture() && To->GetRenderTargetTexture())
+			{
+				TransitionAndCopyTexture(RHICmdList, From->GetRenderTargetTexture(), To->GetRenderTargetTexture(), FRHICopyTextureInfo());
+			}
+		});
+
+		// And the two merged into the map, moved by Shift. The material reads History and Stamps by its parameters.
+		Passes.Merge->SetTextureParameterValue(HistoryParameter, Passes.History);
+		Passes.Merge->SetTextureParameterValue(StampsParameter, Passes.Stamps);
+		Passes.Merge->SetVectorParameterValue(ShiftParameter, FLinearColor(static_cast<float>(Shift.X), static_cast<float>(Shift.Y), 0.0f, 0.0f));
+		Passes.Merge->SetScalarParameterValue(CellsParameter, static_cast<float>(Grid.Size));
+		Passes.Merge->SetScalarParameterValue(NowMergeParameter, Now);
+		Passes.Merge->SetScalarParameterValue(FloorParameter, Floor);
+		UKismetRenderingLibrary::DrawMaterialToRenderTarget(WorldContext, Passes.Map, Passes.Merge);
+	}
+
+	void AddWriter(const UWorld* World, const FName Name, FWriter Writer)
+	{
+		if (World && Writer)
+		{
+			DreamCityTrailsPrivate::Writers().FindOrAdd(TObjectKey<UWorld>(World)).Add(Name, MoveTemp(Writer));
+		}
+	}
+
+	void RemoveWriter(const UWorld* World, const FName Name)
+	{
+		const TObjectKey<UWorld> Key(World);
+		if (TMap<FName, FWriter>* Of = DreamCityTrailsPrivate::Writers().Find(Key))
+		{
+			Of->Remove(Name);
+			if (Of->IsEmpty())
+			{
+				DreamCityTrailsPrivate::Writers().Remove(Key);
+			}
+		}
+	}
+
+	void StampsNear(const UWorld& World, const FVector2D& Centre, const double Extent, const int32 Most, TArray<FDreamCityTrailStamp>& Out,
+		TArray<TPair<FName, int32>>* OutByWriter)
+	{
+		// Copied first: a writer may add or remove one.
+		TArray<TPair<FName, FWriter>> Called;
+		if (const TMap<FName, FWriter>* Of = DreamCityTrailsPrivate::Writers().Find(TObjectKey<UWorld>(&World)))
+		{
+			for (const TPair<FName, FWriter>& Each : *Of)
+			{
+				Called.Emplace(Each.Key, Each.Value);
+			}
+		}
+		Called.Sort([](const TPair<FName, FWriter>& A, const TPair<FName, FWriter>& B) { return A.Key.LexicalLess(B.Key); });
+		TArray<TPair<FDreamCityTrailStamp, FName>> All;
+		for (const TPair<FName, FWriter>& Each : Called)
+		{
+			TArray<FDreamCityTrailStamp> Of;
+			Each.Value(World, Centre, Extent, Of);
+			for (const FDreamCityTrailStamp& Stamp : Of)
+			{
+				All.Emplace(Stamp, Each.Key);
+			}
+		}
+		if (All.Num() > Most)
+		{
+			All.StableSort([&Centre](const TPair<FDreamCityTrailStamp, FName>& A, const TPair<FDreamCityTrailStamp, FName>& B)
+			{
+				return FVector2D::DistSquared(A.Key.To, Centre) < FVector2D::DistSquared(B.Key.To, Centre);
+			});
+			All.SetNum(FMath::Max(0, Most));
+		}
+		for (const TPair<FDreamCityTrailStamp, FName>& Each : All)
+		{
+			Out.Add(Each.Key);
+			if (OutByWriter)
+			{
+				if (TPair<FName, int32>* Counted = OutByWriter->FindByPredicate([&Each](const TPair<FName, int32>& Known) { return Known.Key == Each.Value; }))
+				{
+					++Counted->Value;
+				}
+				else
+				{
+					OutByWriter->Emplace(Each.Value, 1);
+				}
+			}
+		}
+	}
+
+	bool PawnStamp(const APawn& Pawn, const FVector& From, const float Weight, FDreamCityTrailStamp& Out)
+	{
+		const UWorld* World = Pawn.GetWorld();
+		const UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Pawn.GetRootComponent());
+		const float HalfHeight = Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.0f;
+		const FVector At = Pawn.GetActorLocation();
+		bool bOnGround = false;
+		if (const ACharacter* Character = Cast<ACharacter>(&Pawn); Character && Character->GetCharacterMovement())
+		{
+			bOnGround = Character->GetCharacterMovement()->IsMovingOnGround();
+		}
+		else if (World)
+		{
+			// No walking to ask: on the ground where the ground is within 50 cm of its feet.
+			FHitResult Hit;
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(DreamCityTrails), false, &Pawn);
+			bOnGround = World->LineTraceSingleByChannel(Hit, At, At - FVector(0.0, 0.0, HalfHeight + 50.0), ECC_Visibility, Query);
+		}
+		if (!bOnGround)
+		{
+			return false;
+		}
+		Out.From = FVector2D(From);
+		Out.To = FVector2D(At);
+		Out.Radius = (Capsule ? Capsule->GetScaledCapsuleRadius() : 34.0f) * 0.6f;
+		Out.Weight = FMath::Clamp(Weight, 0.0f, 1.0f);
+		const FVector2D Velocity(Pawn.GetVelocity());
+		Out.Direction = Velocity.Size() > 10.0 ? Velocity.GetSafeNormal() : FVector2D(Pawn.GetActorForwardVector()).GetSafeNormal();
+		if (Out.Direction.IsNearlyZero())
+		{
+			Out.Direction = FVector2D(1.0, 0.0);
+		}
+		return true;
+	}
+}
+
+bool UDreamCityTrailsSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	const UWorld* World = Cast<UWorld>(Outer);
+	return World && (World->WorldType == EWorldType::Game || World->WorldType == EWorldType::PIE) && Super::ShouldCreateSubsystem(Outer);
+}
+
+void UDreamCityTrailsSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	bStarted = true;
+	bResetDue = true;
+	// This frame's feet and wheels in the screen's corner, while DreamCity.Trails.Debug says.
+	DebugDraw = UDebugDrawService::Register(TEXT("Game"), FDebugDrawDelegate::CreateWeakLambda(this, [this](UCanvas* Canvas, APlayerController*)
+	{
+		if (Canvas && Stamps && DreamCityTrailsPrivate::CVarDebug.GetValueOnGameThread() != 0)
+		{
+			const float Side = FMath::Min(Canvas->ClipX, Canvas->ClipY) * 0.3f;
+			Canvas->K2_DrawTexture(Stamps, FVector2D(Canvas->ClipX - Side - 16.0f, 16.0f), FVector2D(Side, Side), FVector2D::ZeroVector);
+		}
+	}));
+}
+
+void UDreamCityTrailsSubsystem::Deinitialize()
+{
+	UDebugDrawService::Unregister(DebugDraw);
+	SetCollection(false);
+	Super::Deinitialize();
+}
+
+TStatId UDreamCityTrailsSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UDreamCityTrailsSubsystem, STATGROUP_Tickables);
+}
+
+void UDreamCityTrailsSubsystem::Reset()
+{
+	bResetDue = true;
+}
+
+bool UDreamCityTrailsSubsystem::Ready()
+{
+	using namespace DreamCityTrailsPrivate;
+	using namespace DreamCity::Trails;
+	if (!Map)
+	{
+		Map = LoadObject<UTextureRenderTarget2D>(nullptr, MapPath);
+		StampMaterial = LoadObject<UMaterialInterface>(nullptr, StampMaterialPath);
+		UMaterialInterface* MergeMaterial = LoadObject<UMaterialInterface>(nullptr, MergeMaterialPath);
+		Merge = MergeMaterial ? UMaterialInstanceDynamic::Create(MergeMaterial, this) : nullptr;
+		if (!Map || !StampMaterial || !Merge)
+		{
+			Map = nullptr;
+			if (!bSaidMissing)
+			{
+				bSaidMissing = true;
+				UE_LOG(LogDreamCity, Warning, TEXT("DCR1001: the trodden ground's map or its materials are not there (%s, %s, %s): the plugin's materials ")
+					TEXT("were not made, or the game was packaged without them. Nothing is trodden on."), MapPath, StampMaterialPath, MergeMaterialPath);
+			}
+			return false;
+		}
+	}
+	const int32 Size = FMath::Max(2, CVarSize.GetValueOnGameThread() & ~1);
+	if (Map->SizeX != Size || !History || History->SizeX != Size)
+	{
+		Map->ResizeTarget(Size, Size);
+		History = MakeTarget(this, Size, RTF_RGBA32f);
+		Stamps = MakeTarget(this, Size, RTF_RGBA16f);
+		bResetDue = true;
+	}
+	return true;
+}
+
+FVector2D UDreamCityTrailsSubsystem::View() const
+{
+	const UWorld* World = GetWorld();
+	const APlayerController* Player = World ? World->GetFirstPlayerController() : nullptr;
+	if (Player && Player->PlayerCameraManager)
+	{
+		return FVector2D(Player->PlayerCameraManager->GetCameraLocation());
+	}
+	const APawn* Pawn = Player ? Player->GetPawn() : nullptr;
+	return Pawn ? FVector2D(Pawn->GetActorLocation()) : Grid.Centre();
+}
+
+void UDreamCityTrailsSubsystem::SetCollection(const bool bOn) const
+{
+	using namespace DreamCity::Trails;
+	UWorld* World = GetWorld();
+	UMaterialParameterCollection* Parameters = DreamCityTrailsPrivate::Collection();
+	if (!World || !Parameters)
+	{
+		return;
+	}
+	const FVector2D Centre = Grid.Centre();
+	UKismetMaterialLibrary::SetVectorParameterValue(World, Parameters, Parameter,
+		FLinearColor(static_cast<float>(Centre.X), static_cast<float>(Centre.Y), static_cast<float>(Grid.Extent()), bOn ? 1.0f : 0.0f));
+	UKismetMaterialLibrary::SetScalarParameterValue(World, Parameters, NowParameter, Now);
+}
+
+void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
+{
+	using namespace DreamCityTrailsPrivate;
+	using namespace DreamCity::Trails;
+	UWorld* World = GetWorld();
+	if (!bStarted || !World)
+	{
+		return;
+	}
+	const float Was = Now;
+	Now = static_cast<float>(World->GetTimeSeconds());
+	if (CVarTrails.GetValueOnGameThread() == 0 || !Ready())
+	{
+		SetCollection(false);
+		return;
+	}
+	const float MaxAge = FMath::Max(0.1f, CVarMaxAge.GetValueOnGameThread());
+	const FGrid Next = GridAt(View(), Map->SizeX, FMath::Max(1.0, static_cast<double>(CVarExtent.GetValueOnGameThread()) * 100.0));
+	if (Now < Was || Next.CellSize != Grid.CellSize)
+	{
+		// The game's time went back -- a game loaded -- or the map was made another size.
+		bResetDue = true;
+	}
+	if (bResetDue)
+	{
+		UKismetRenderingLibrary::ClearRenderTarget2D(World, Map, FLinearColor(Now - MaxAge, 0.0f, 0.0f, 0.0f));
+		Grid = Next;
+		bResetDue = false;
+	}
+
+	// The player first, then what else treads here.
+	TArray<FDreamCityTrailStamp> Pieces;
+	LastStamps.Reset();
+	APawn* Pawn = World->GetFirstPlayerController() ? World->GetFirstPlayerController()->GetPawn() : nullptr;
+	if (Pawn != Walker.Get())
+	{
+		Walker = Pawn;
+		WalkerWas = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
+	}
+	if (Pawn)
+	{
+		FDreamCityTrailStamp Player;
+		if (PawnStamp(*Pawn, WalkerWas, CVarPlayerWeight.GetValueOnGameThread(), Player))
+		{
+			Pieces.Add(Player);
+			LastStamps.Emplace(TEXT("Player"), 1);
+		}
+		WalkerWas = Pawn->GetActorLocation();
+	}
+	StampsNear(*World, Next.Centre(), Next.Extent(), FMath::Max(0, CVarMaxStamps.GetValueOnGameThread() - Pieces.Num()), Pieces, &LastStamps);
+
+	const FIntPoint Shift = Next.Origin - Grid.Origin;
+	Grid = Next;
+	Draw(Pieces, Shift);
+	SetCollection(true);
+}
+
+void UDreamCityTrailsSubsystem::Draw(const TConstArrayView<FDreamCityTrailStamp> Pieces, const FIntPoint Shift)
+{
+	DreamCity::Trails::FPasses Passes;
+	Passes.Map = Map;
+	Passes.History = History;
+	Passes.Stamps = Stamps;
+	Passes.StampMaterial = StampMaterial;
+	Passes.Merge = Merge;
+	const float MaxAge = FMath::Max(0.1f, DreamCityTrailsPrivate::CVarMaxAge.GetValueOnGameThread());
+	DreamCity::Trails::DrawPasses(GetWorld(), Passes, Grid, Pieces, Shift, Now, Now - MaxAge);
+}
