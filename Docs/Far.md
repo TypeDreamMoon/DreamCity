@@ -31,6 +31,16 @@ A city baked before its masses were kept (data version `FarMasses`) is drawn rou
 loaded, worked out off the game thread -- no setback, no tower (`DCF1008`). A city kept but never baked into cells is
 given its boxes' cells as a bake of 128 m cells would.
 
+## Its ground
+
+A bake keeps the city's ground for its far view too (`UDreamCityData::FarGround`, `FDreamCityFarGround`): sampled over the
+city every 8 m (`DreamCity::Far::GroundStep`; more coarsely where that would be more than 2048 squares along a side), at
+each corner the height of the topmost ground there and of each square what it is -- a road (carriageways, bus and bike
+lanes, crossings, viaducts' decks), a way people walk (sidewalks, plazas, paving, medians), green (parks), water, a
+railway's bed, bare earth (`DreamCity::Far::GroundOf`). Markings, buildings, walls, kerbs, lamps, words and what stands in
+the street are no ground. A corner nothing covers is as high as the nearest that something does. A city baked before its
+ground was kept (data version `FarGround`) draws none far away.
+
 ## Drawing it
 
 Each city's actor holds its far view (`UDreamCityFarComponent`, on `ADreamCityActor` beside its night and its leaves),
@@ -49,10 +59,15 @@ It is made again as its city changes or is baked again.
   (`DreamCity::Drawn::OnDrawn`), is set half a second later (`Warmup`), as Nanite streams in what it draws; told gone
   (`OnGone`), at once, as nothing may stand where its pieces stood. A cell two drawers draw is drawn until both are gone.
   Only that texel is sent to the GPU.
-- **Its master** (`DreamCity::Far::MasterPath`, made by the kit meshes commandlet, `-FarOnly` for it alone): a box whose
-  every cell is drawn folds into its own origin in the vertex shader, as the texture says, so the CPU touches no instance;
-  else a muted tint by its building's random, darker in a band at each storey, both faces drawn.
-- `DreamCity.Far.Buildings 0` hides it, to see what it costs.
+- **Its master** (`DreamCity::Far::MasterPath`, made by the kit meshes commandlet, `-FarOnly` for the far view's alone): a
+  box whose every cell is drawn folds into its own origin in the vertex shader, as the texture says, so the CPU touches no
+  instance; else a muted tint by its building's random, darker in a band at each storey, both faces drawn.
+- **Its ground**: a third instanced mesh, a flat patch of 16 by 16 squares a cell that has ground, the size of the cell.
+  Its master (`GroundMasterPath`) lifts each vertex to the height the ground's heights (an R32F texture, read between its
+  corners) give where it stands, folds a patch whose cell is drawn into its corner, and colours each pixel by what the
+  ground's kinds (G8, read as they are) say is there: a road dark, a way people walk pale, green, water, a railway's bed,
+  bare earth. Its bounds reach as high and low as the ground goes.
+- `DreamCity.Far.Buildings 0` and `DreamCity.Far.Ground 0` hide them, to see what they cost.
 
 ## Tests
 
