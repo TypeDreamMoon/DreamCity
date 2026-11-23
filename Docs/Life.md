@@ -57,7 +57,7 @@ one household (`DreamCity::Windows::HouseholdOf`), and the routine it keeps is d
 a nightowl's at two, a worker's at eight in the evening, a night shift's not at nine. Each routine's table is weighted so that,
 by their shares, as many homes' windows are lit at each hour as the table always lit (`DreamCity::Night::RoutineHomeShare`;
 `DreamCity.Life.Windows.AHomesWindowsAreLitByItsHouseholdAsManyAsEver`). The materials go by the library's shares: a city's own
-routines move its people, not its windows. One baked before (data version 59) lights its windows one by
+routines move its people, not its windows. One baked before (data version 62) lights its windows one by
 one, as before; it says so (`LackingSince`).
 
 What is lit how is worked out on the GPU from the window's light, as the CPU's `DreamCity::Night::WindowLit` has it
