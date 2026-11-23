@@ -10,6 +10,7 @@
 #include "DreamCityDrawnCells.h"
 #include "DreamCityFarFacades.h"
 #include "DreamCityLog.h"
+#include "DreamCityNight.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -27,6 +28,8 @@ namespace DreamCityFarComponentPrivate
 		TEXT("Whether a city's far view draws its buildings (Far.md): 1, as it does; 0, not -- to see what they cost."), ECVF_Default);
 	TAutoConsoleVariable<int32> CVarGround(TEXT("DreamCity.Far.Ground"), 1,
 		TEXT("Whether a city's far view draws its ground (Far.md): 1, as it does; 0, not -- to see what it costs."), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarLights(TEXT("DreamCity.Far.Lights"), 1,
+		TEXT("Whether a city's far view draws its lights (Far.md): 1, as it does; 0, not -- to see what they cost."), ECVF_Default);
 
 	/** A mesh of flat faces, each a polygon round its middle, every face's normal pointing away from Inside: a box's or a
 	 *  roof's, drawn two-sided, so their winding is nothing to it. */
@@ -181,7 +184,16 @@ namespace DreamCityFarComponentPrivate
 		});
 	}
 
-	UInstancedStaticMeshComponent* MakeGroup(AActor& Owner, UStaticMesh* Mesh, UMaterialInterface* Material)
+	/** A flat square a metre each way about its middle, in its X and Y, facing up: a far light, turned to face the view by its
+	 *  material. */
+	UStaticMesh* MakeQuad(UObject* Outer)
+	{
+		const float H = 50.0f;
+		const TArray<TArray<FVector3f>> Faces = { { { -H, -H, 0.0f }, { H, -H, 0.0f }, { H, H, 0.0f }, { -H, H, 0.0f } } };
+		return MakeMesh(Outer, TEXT("FarLight"), Faces, FVector3f(0.0f, 0.0f, -1.0f));
+	}
+
+	UInstancedStaticMeshComponent* MakeGroup(AActor& Owner, UStaticMesh* Mesh, UMaterialInterface* Material, const int32 Floats = DreamCity::Far::Data::Count)
 	{
 		UInstancedStaticMeshComponent* Group = NewObject<UInstancedStaticMeshComponent>(&Owner, NAME_None, RF_Transient);
 		Group->SetStaticMesh(Mesh);
@@ -195,7 +207,7 @@ namespace DreamCityFarComponentPrivate
 		Group->SetCastShadow(false);
 		Group->bAffectDistanceFieldLighting = false;
 		Group->bVisibleInRayTracing = false;
-		Group->SetNumCustomDataFloats(DreamCity::Far::Data::Count);
+		Group->SetNumCustomDataFloats(Floats);
 #if WITH_EDITORONLY_DATA
 		// In the editor, drawn and never picked: what lies behind it is what is picked.
 		Group->bSelectable = false;
@@ -231,6 +243,73 @@ int32 UDreamCityFarComponent::NumGroundPatches() const
 int32 UDreamCityFarComponent::NumCards() const
 {
 	return CardCount;
+}
+
+int32 UDreamCityFarComponent::NumLights() const
+{
+	return Lights ? Lights->GetInstanceCount() : 0;
+}
+
+int32 UDreamCityFarComponent::NumLightsOf(const DreamCity::Far::EFarLightKind Kind) const
+{
+	return LightCounts[FMath::Clamp(static_cast<int32>(Kind), 0, DreamCity::Far::FarLightKinds - 1)];
+}
+
+void UDreamCityFarComponent::BuildLights(const TConstArrayView<DreamCity::Far::FFarLight> FarLights)
+{
+	using namespace DreamCityFarComponentPrivate;
+	namespace Far = DreamCity::Far;
+	namespace LightData = DreamCity::Far::LightData;
+	AActor* Owner = GetOwner();
+	// The night's colours, of its street lights and its shops', and how bright a shop's is of a street light's.
+	FLinearColor LampColour(1.0f, 0.78f, 0.55f);
+	FLinearColor ShopColour(1.0f, 0.70f, 0.42f);
+	float ShopBright = 1500.0f / 2700.0f;
+	if (const ADreamCityActor* CityActor = Cast<ADreamCityActor>(Owner); CityActor && CityActor->Night)
+	{
+		LampColour = CityActor->Night->LightColour;
+		ShopColour = CityActor->Night->ShopLightColour;
+		ShopBright = CityActor->Night->Intensity > 0.0f ? CityActor->Night->ShopIntensity / CityActor->Night->Intensity : 1.0f;
+	}
+	UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, Far::LightsMasterPath);
+	if (!Master)
+	{
+		Master = UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+	LightsMaterial = UMaterialInstanceDynamic::Create(Master, this);
+	LightsMaterial->SetTextureParameterValue(Far::Parameters::DrawnCells, DrawnCells);
+	LightsMaterial->SetScalarParameterValue(Far::Parameters::GridWidth, bHiding ? static_cast<float>(GridSize.X) : 0.0f);
+	LightsMaterial->SetScalarParameterValue(Far::Parameters::GridHeight, bHiding ? static_cast<float>(GridSize.Y) : 0.0f);
+	Lights = MakeGroup(*Owner, MakeQuad(this), LightsMaterial, LightData::Count);
+	TArray<FTransform> Places;
+	Places.Reserve(FarLights.Num());
+	for (const Far::FFarLight& Light : FarLights)
+	{
+		Places.Add(FTransform(Light.Location));
+	}
+	Lights->AddInstances(Places, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+	float Values[LightData::Count];
+	for (int32 Index = 0; Index < FarLights.Num(); ++Index)
+	{
+		const Far::FFarLight& Light = FarLights[Index];
+		const FIntPoint Cell = UDreamCityData::CellOf(Light.Location, CellSize) - GridMin;
+		// An aviation light never hidden: no near light stands for it.
+		const bool bInGrid = bHiding && Light.Kind != Far::EFarLightKind::Aviation && Cell.X >= 0 && Cell.Y >= 0 && Cell.X < GridSize.X && Cell.Y < GridSize.Y;
+		const FLinearColor Colour = Light.Kind == Far::EFarLightKind::Lamp ? LampColour : Light.Kind == Far::EFarLightKind::Shop ? ShopColour : Light.Colour;
+		Values[LightData::CellX] = bInGrid ? static_cast<float>(Cell.X) : -1.0f;
+		Values[LightData::CellY] = bInGrid ? static_cast<float>(Cell.Y) : -1.0f;
+		Values[LightData::Kind] = static_cast<float>(Light.Kind);
+		Values[LightData::Red] = Colour.R;
+		Values[LightData::Green] = Colour.G;
+		Values[LightData::Blue] = Colour.B;
+		Values[LightData::Size] = Light.Size;
+		Values[LightData::Bright] = Light.Bright * (Light.Kind == Far::EFarLightKind::Shop ? ShopBright : 1.0f);
+		Values[LightData::Hours] = Light.Hours;
+		Values[LightData::Random] = Light.Random;
+		Lights->SetCustomData(Index, Values, /*bMarkRenderStateDirty*/ false);
+		++LightCounts[FMath::Clamp(static_cast<int32>(Light.Kind), 0, Far::FarLightKinds - 1)];
+	}
+	Lights->MarkRenderStateDirty();
 }
 
 bool UDreamCityFarComponent::IsCellHidden(const FIntPoint& Cell) const
@@ -364,11 +443,22 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 			}
 		}
 	}
-	if (Masses.IsEmpty() && GroundCells.IsEmpty())
+	// Its lights, from what its bake kept: a flat sign's in the colour its words' material lights them in at night.
+	const TArray<DreamCity::Far::FFarLight> FarLights = DreamCity::Far::LightsOf(City, [](const FString& Path)
+	{
+		FLinearColor Ink = FLinearColor::White;
+		const UMaterialInterface* Words = Path.IsEmpty() ? nullptr : LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Path), nullptr, LOAD_NoWarn | LOAD_Quiet);
+		if (Words)
+		{
+			Words->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("NightColour")), Ink);
+		}
+		return Ink;
+	});
+	if (Masses.IsEmpty() && GroundCells.IsEmpty() && FarLights.IsEmpty())
 	{
 		return;
 	}
-	// The grid of drawn cells: every cell a box or ground lies in.
+	// The grid of drawn cells: every cell a box, ground or a light lies in.
 	FIntPoint Min(TNumericLimits<int32>::Max());
 	FIntPoint Max(TNumericLimits<int32>::Lowest());
 	for (const FDreamCityFarMass& Mass : Masses)
@@ -378,6 +468,12 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	}
 	for (const FIntPoint& Cell : GroundCells)
 	{
+		Min = FIntPoint(FMath::Min(Min.X, Cell.X), FMath::Min(Min.Y, Cell.Y));
+		Max = FIntPoint(FMath::Max(Max.X, Cell.X), FMath::Max(Max.Y, Cell.Y));
+	}
+	for (const DreamCity::Far::FFarLight& Light : FarLights)
+	{
+		const FIntPoint Cell = UDreamCityData::CellOf(Light.Location, CellSize);
 		Min = FIntPoint(FMath::Min(Min.X, Cell.X), FMath::Min(Min.Y, Cell.Y));
 		Max = FIntPoint(FMath::Max(Max.X, Cell.X), FMath::Max(Max.Y, Cell.Y));
 	}
@@ -520,6 +616,10 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	{
 		BuildGround(City, GroundCells);
 	}
+	if (!FarLights.IsEmpty())
+	{
+		BuildLights(FarLights);
+	}
 
 	// Cells drawn before it was built: hidden as they are now.
 	for (const TPair<FIntPoint, TSet<FObjectKey>>& Drawn : DrawnBy)
@@ -594,7 +694,7 @@ void UDreamCityFarComponent::Clear()
 	DreamCity::Drawn::OnGone().Remove(GoneHandle);
 	DrawnHandle.Reset();
 	GoneHandle.Reset();
-	for (TObjectPtr<UInstancedStaticMeshComponent>* Group : { &Boxes, &Roofs, &Ground })
+	for (TObjectPtr<UInstancedStaticMeshComponent>* Group : { &Boxes, &Roofs, &Ground, &Lights })
 	{
 		if (*Group)
 		{
@@ -612,6 +712,11 @@ void UDreamCityFarComponent::Clear()
 	CardCount = 0;
 	Material = nullptr;
 	GroundMaterial = nullptr;
+	LightsMaterial = nullptr;
+	for (int32& Count : LightCounts)
+	{
+		Count = 0;
+	}
 	BuiltFor.Reset();
 	BuiltRevision = INDEX_NONE;
 	Hidden.Reset();
@@ -717,5 +822,10 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 	if (Ground && Ground->IsVisible() != bShowGround)
 	{
 		Ground->SetVisibility(bShowGround);
+	}
+	const bool bShowLights = DreamCityFarComponentPrivate::CVarLights.GetValueOnGameThread() != 0;
+	if (Lights && Lights->IsVisible() != bShowLights)
+	{
+		Lights->SetVisibility(bShowLights);
 	}
 }

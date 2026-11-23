@@ -6,6 +6,7 @@
 #include "Async/Future.h"
 #include "Components/ActorComponent.h"
 #include "DreamCityFar.h"
+#include "DreamCityFarLights.h"
 #include "Engine/DeveloperSettings.h"
 #include "UObject/ObjectKey.h"
 #include "DreamCityFarComponent.generated.h"
@@ -45,6 +46,8 @@ namespace DreamCity::Far
 		inline const FName WindowGlow(TEXT("FarWindowGlow"));
 		/** Its facades drawn: off, its boxes in bands alone (a static switch). */
 		inline const FName Facades(TEXT("Facades"));
+		/** How brightly a far light glows. */
+		inline const FName LightGlow(TEXT("FarLightGlow"));
 	}
 
 	/** How many squares along each side a cell's patch of ground is drawn with. */
@@ -135,6 +138,10 @@ public:
 	/** How many of its city's facades' cards it draws from. */
 	int32 NumCards() const;
 
+	/** How many lights it draws (DreamCity::Far::LightsOf), and of each kind. */
+	int32 NumLights() const;
+	int32 NumLightsOf(DreamCity::Far::EFarLightKind Kind) const;
+
 	/** The masses it draws now. */
 	TConstArrayView<FDreamCityFarMass> GetMasses() const { return Masses; }
 
@@ -160,6 +167,8 @@ private:
 	void Build(const UDreamCityData& City, TConstArrayView<FDreamCityFarMass> Masses, double CellSize);
 	/** Its ground's patches, a cell each that has ground, and their textures; the cells, for the grid of drawn cells. */
 	void BuildGround(const UDreamCityData& City, const TSet<FIntPoint>& Cells);
+	/** Its lights, a point each, hidden in the cells drawn as its boxes are. */
+	void BuildLights(TConstArrayView<DreamCity::Far::FFarLight> Lights);
 	void Clear();
 	void HearDrawn(const FDreamCityDrawnCell& Cell);
 	void HearGone(const UObject& Owner, const FIntPoint& Cell);
@@ -173,6 +182,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> Ground;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> Lights;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> DrawnCells;
@@ -194,6 +206,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> LightsMaterial;
+
+	/** How many lights of each kind it draws. */
+	int32 LightCounts[DreamCity::Far::FarLightKinds] = {};
 
 	TWeakObjectPtr<const UDreamCityData> BuiltFor;
 	/** Its city's revision as it was built: baked again since, made again. */
