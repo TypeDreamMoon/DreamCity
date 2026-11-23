@@ -21,11 +21,14 @@
 #include "DreamCityRoomDrawing.h"
 #include "DreamCityRoomEvents.h"
 #include "DreamCityRooms.h"
+#include "DreamCityShopsSubsystem.h"
 #include "DreamCitySpotComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "MaterialShared.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
@@ -55,6 +58,12 @@ namespace DreamCityInteriorComponentPrivate
 	/** How far from a front wall of its room a piece of its shop's front may stand and still be one of it, cm: the facade's depth
 	 *  and the room's 2 cm in from it. */
 	constexpr double OnFront = 100.0;
+
+	/** How far below its floor a player's pawn may stand and still be in a room, cm: its middle is some 90 cm over its feet. */
+	constexpr double InBelow = 50.0;
+
+	/** The hour a city's clock is at where its world has none. */
+	constexpr double NoonHour = 12.0;
 
 	/** Whether a material slot of a shop's front is its glass: its slot or its material called so, or a translucent one. */
 	bool IsGlass(const FName SlotName, const UMaterialInterface* Material)
@@ -147,6 +156,16 @@ void UDreamCityInteriorComponent::SetViewPoints(TArray<FVector> Points)
 void UDreamCityInteriorComponent::ClearViewPoints()
 {
 	ViewPoints.Reset();
+}
+
+void UDreamCityInteriorComponent::SetPlayerPoints(TArray<FVector> Points)
+{
+	PlayerPoints = MoveTemp(Points);
+}
+
+void UDreamCityInteriorComponent::ClearPlayerPoints()
+{
+	PlayerPoints.Reset();
 }
 
 bool UDreamCityInteriorComponent::Prepare()
@@ -487,6 +506,18 @@ TOptional<EDreamCityDoorAccess> UDreamCityInteriorComponent::AccessOf(const FDre
 	return {};
 }
 
+bool UDreamCityInteriorComponent::IsLit(const int32 Room) const
+{
+	const FRoomAt* At = Rooms.Find(Room);
+	return At && At->Stage == EDreamCityRoomStage::Shown && At->bLit;
+}
+
+bool UDreamCityInteriorComponent::IsHolding(const int32 Room) const
+{
+	const FRoomAt* At = Rooms.Find(Room);
+	return At && At->bHolding;
+}
+
 void UDreamCityInteriorComponent::DoorsChanged(const int32 Room)
 {
 	if (City && City->Rooms.IsValidIndex(Room))
@@ -547,7 +578,9 @@ void UDreamCityInteriorComponent::Update()
 		return;
 	}
 	const TArray<FVector> From = Viewers();
-	// What it would draw: those asked for first, then the nearest, those it has kept to LeaveRadius, the others to EnterRadius.
+	const TArray<FVector> In = Players();
+	// What it would draw: those asked for first, then the nearest -- those it has kept to LeaveRadius, open or shut, the others
+	// to EnterRadius while their shops are open.
 	struct FCandidate
 	{
 		int32 Room = INDEX_NONE;
@@ -565,7 +598,7 @@ void UDreamCityInteriorComponent::Update()
 		const bool bAsked = At && At->bAsked;
 		const bool bHeld = At && At->Stage != EDreamCityRoomStage::None;
 		const double Distance = DistanceTo(Room, From);
-		if (bAsked || Distance <= (bHeld ? LeaveRadius : EnterRadius))
+		if (bAsked || (bHeld && Distance <= LeaveRadius) || (!bHeld && Distance <= EnterRadius && IsOpenNow(Room)))
 		{
 			Candidates.Add({ Room, bAsked, Distance });
 		}
@@ -584,14 +617,35 @@ void UDreamCityInteriorComponent::Update()
 		Keep.Add(Candidates[Index].Room);
 	}
 
-	// Those no longer kept go now -- but one shown whose point someone holds, which waits for them, past MaxRooms if it must;
-	// those newly kept begin to grow.
+	// Each shown: lit while its shop is open, held open while a player is in it after hours, and lit then too.
 	TArray<int32> Held;
 	Rooms.GetKeys(Held);
 	Held.Sort();
 	for (const int32 Room : Held)
 	{
-		if (!Keep.Contains(Room) && !InUse(Rooms[Room]))
+		FRoomAt& At = Rooms[Room];
+		if (At.Stage != EDreamCityRoomStage::Shown)
+		{
+			continue;
+		}
+		const bool bOpen = IsOpenNow(Room);
+		SetHolding(Room, At, !bOpen && HasPlayerIn(Room, In));
+		const bool bWasLit = At.bLit;
+		At.bLit = bOpen || At.bHolding;
+		UPointLightComponent* Light = At.Light.Get();
+		if (Light && At.bLit != bWasLit)
+		{
+			Light->SetIntensity(At.bLit ? LightNow() : 0.0f);
+			Light->SetVisibility(At.bLit);
+		}
+	}
+
+	// Those no longer kept go now -- but one shown whose point someone holds, which waits for them, or with a player in it, past
+	// MaxRooms if it must; those newly kept begin to grow.
+	for (const int32 Room : Held)
+	{
+		const FRoomAt& At = Rooms[Room];
+		if (!Keep.Contains(Room) && !InUse(At) && !(At.Stage == EDreamCityRoomStage::Shown && HasPlayerIn(Room, In)))
 		{
 			Release(Room);
 		}
@@ -669,6 +723,7 @@ void UDreamCityInteriorComponent::Release(const int32 Room)
 		At->Task = {};
 	}
 	const bool bWasShown = At->Stage == EDreamCityRoomStage::Shown;
+	SetHolding(Room, *At, false);
 	if (UDreamCityRoomDrawing* Drawing = At->Drawing.Get())
 	{
 		Drawing->DestroyComponent();
@@ -790,7 +845,8 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 		At.GlassNext = At.Grown->Glass.Num();
 	}
 
-	// A light at its lamp nearest its middle.
+	// A light at its lamp nearest its middle: on while its shop is open -- a shop shut, broken into, shows its room dark.
+	At.bLit = IsOpenNow(Room) || At.bHolding;
 	const FVector2D Middle = DreamCity::Polygon::Centroid(Of.Polygon);
 	const FDreamCityGrammarPoint* Lamp = nullptr;
 	for (const FDreamCityGrammarPoint& Point : At.Grown->Furnished->Points)
@@ -813,7 +869,8 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 		const UDreamCityNightComponent* Night = Cast<ADreamCityActor>(Actor) ? Cast<ADreamCityActor>(Actor)->Night.Get() : nullptr;
 		Light->SetLightColor(Night ? Night->ShopLightColour : FLinearColor(1.0f, 0.70f, 0.42f));
 		Light->SetAttenuationRadius(FMath::Max(Night ? Night->ShopRadius : 1000.0f, static_cast<float>(FMath::Sqrt(FMath::Abs(DreamCity::Polygon::SignedArea(Of.Polygon))))));
-		Light->SetIntensity(LightNow());
+		Light->SetIntensity(At.bLit ? LightNow() : 0.0f);
+		Light->SetVisibility(At.bLit);
 		Light->RegisterComponent();
 		At.Light = Light;
 	}
@@ -927,6 +984,65 @@ float UDreamCityInteriorComponent::LightNow() const
 	return Intensity * FMath::Lerp(DayLight, 1.0f, FMath::Clamp(Dark, 0.0f, 1.0f));
 }
 
+double UDreamCityInteriorComponent::HourNow() const
+{
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	return Agents ? Agents->GetHourOfDay() : DreamCityInteriorComponentPrivate::NoonHour;
+}
+
+bool UDreamCityInteriorComponent::IsOpenNow(const int32 Room) const
+{
+	return City && City->Rooms.IsValidIndex(Room) && DreamCity::Life::IsOpen(GetWorld(), *City, City->Rooms[Room].Shop, HourNow());
+}
+
+TArray<FVector> UDreamCityInteriorComponent::Players() const
+{
+	if (PlayerPoints.IsSet())
+	{
+		return PlayerPoints.GetValue();
+	}
+	TArray<FVector> Out;
+	if (const UWorld* World = GetWorld())
+	{
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			const APlayerController* Controller = It->Get();
+			if (const APawn* Pawn = Controller ? Controller->GetPawn() : nullptr)
+			{
+				Out.Add(Pawn->GetActorLocation());
+			}
+		}
+	}
+	return Out;
+}
+
+bool UDreamCityInteriorComponent::HasPlayerIn(const int32 Room, const TConstArrayView<FVector> Points) const
+{
+	const FDreamCityRoom& Of = City->Rooms[Room];
+	for (const FVector& Point : Points)
+	{
+		if (Point.Z >= Of.Base - DreamCityInteriorComponentPrivate::InBelow && Point.Z <= Of.Base + Of.Height
+			&& DreamCity::Polygon::Contains(Of.Polygon, FVector2D(Point)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void UDreamCityInteriorComponent::SetHolding(const int32 Room, FRoomAt& At, const bool bHold)
+{
+	if (At.bHolding == bHold)
+	{
+		return;
+	}
+	At.bHolding = bHold;
+	if (UDreamCityShopsSubsystem* Shops = City ? UDreamCityShopsSubsystem::Get(this) : nullptr)
+	{
+		Shops->HoldOpen(*City, City->Rooms[Room].Shop, bHold);
+	}
+}
+
 void UDreamCityInteriorComponent::Step()
 {
 	if (!Prepare())
@@ -1028,9 +1144,14 @@ void UDreamCityInteriorComponent::Step()
 	{
 		if (UPointLightComponent* Light = Each.Value.Light.Get())
 		{
-			if (!FMath::IsNearlyEqual(Light->Intensity, Bright, 0.5f))
+			const float Wanted = Each.Value.bLit ? Bright : 0.0f;
+			if (!FMath::IsNearlyEqual(Light->Intensity, Wanted, 0.5f))
 			{
-				Light->SetIntensity(Bright);
+				Light->SetIntensity(Wanted);
+			}
+			if (Light->IsVisible() != Each.Value.bLit)
+			{
+				Light->SetVisibility(Each.Value.bLit);
 			}
 		}
 	}

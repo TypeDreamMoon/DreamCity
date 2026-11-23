@@ -3,7 +3,8 @@
 // The shops' rooms near the player as the city runs (City.md, Rooms; UDreamCityInteriorComponent): a room grown and drawn as a
 // viewer comes within 30 m of its door, kept to 45 m and let go past it, at most so many at once, a few pieces a frame, the same
 // every time; its doors not ready while it is made; its coming and going told; its shop's front made clear and put back; a
-// light and its seats while it is shown; and every room let go as a new round begins.
+// light and its seats while it is shown; and every room let go as a new round begins. A shut shop's room not grown, and one
+// shown going dark as its shop shuts; held open while a player is in it; and the doors of a shop behind its room locked.
 
 #include "Algo/Count.h"
 #include "Components/PointLightComponent.h"
@@ -17,10 +18,12 @@
 #include "DreamCityInteriorComponent.h"
 #include "DreamCityInteriorsSubsystem.h"
 #include "DreamCityLife.h"
+#include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
 #include "DreamCityRoomDrawing.h"
 #include "DreamCityRoomEvents.h"
 #include "DreamCityRooms.h"
+#include "DreamCityShopsSubsystem.h"
 #include "DreamCitySpotComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -88,6 +91,11 @@ namespace DreamCityInteriorRuntimeTests
 
 		explicit FRoomWorld(UDreamCityData& Data, const bool bDraw = false)
 		{
+			// Noon, the clock held: every shop of the island open.
+			if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.Get()))
+			{
+				Agents->HoldHourOfDay(12.0f);
+			}
 			Actor = World.Get().SpawnActor<ADreamCityActor>();
 			Actor->City = &Data;
 			if (bDraw)
@@ -98,6 +106,15 @@ namespace DreamCityInteriorRuntimeTests
 			Rooms->City = &Data;
 			Rooms->RegisterComponent();
 			Rooms->Start();
+		}
+
+		/** Holds the city's clock at Hour. */
+		void HourIs(const float Hour)
+		{
+			if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.Get()))
+			{
+				Agents->HoldHourOfDay(Hour);
+			}
 		}
 
 		/** Looks from At, then grows and lays what that wants, to the end. */
@@ -451,6 +468,127 @@ bool FDreamCityInteriorPreloadTest::RunTest(const FString& Parameters)
 	World.SettleAt(Away(*Data, Room, 2000.0));
 	TestEqual(TEXT("shown"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
 	TestEqual(TEXT("nothing loaded on the game thread as it is shown"), Rooms.NumColdLoads(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorShutTest, "DreamCity.Interior.Runtime.AShutShopsRoomIsNotGrownAndAShownOneGoesDarkTillLeftBehind",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorShutTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	const int32 Room = Data ? RoomOf(*Data, TEXT("Cafe")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a cafe of the island's"), Room != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data);
+	UDreamCityInteriorComponent& Rooms = *World.Rooms;
+	UDreamCityShopsSubsystem* Shops = UDreamCityShopsSubsystem::Get(&World.World.Get());
+	if (!TestNotNull(TEXT("the world's shops"), Shops))
+	{
+		return false;
+	}
+	const FDreamCityShopId Shop = Data->Rooms[Room].Shop;
+
+	// Half past eleven at night: the cafe shut, its room not grown however near.
+	World.HourIs(23.5f);
+	TestFalse(TEXT("the cafe shut"), Shops->IsOpenNow(*Data, Shop));
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("a shut shop's room not grown 20 m off"), Rooms.StageOf(Room), EDreamCityRoomStage::None);
+
+	// Set open by a game: grown and lit.
+	Shops->SetShopState(*Data, Shop, EDreamCityShopState::Open);
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("set open: grown"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
+	TestTrue(TEXT("and lit"), Rooms.IsLit(Room) && Rooms.LightOf(Room) && Rooms.LightOf(Room)->IsVisible());
+
+	// Shut again with nobody in it: kept, dark, till left behind; not grown again while shut.
+	Shops->SetShopState(*Data, Shop, EDreamCityShopState::Auto);
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("shut again: kept where it is near"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
+	TestFalse(TEXT("but dark"), Rooms.IsLit(Room) || (Rooms.LightOf(Room) && Rooms.LightOf(Room)->IsVisible()));
+	TestFalse(TEXT("not held open: nobody in it"), Shops->IsHeldOpen(Shop));
+	World.SettleAt(Away(*Data, Room, 5000.0));
+	TestEqual(TEXT("let go past 45 m"), Rooms.StageOf(Room), EDreamCityRoomStage::None);
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("not grown again while shut"), Rooms.StageOf(Room), EDreamCityRoomStage::None);
+
+	// Broken into while shut: grown however shut, and dark.
+	TestTrue(TEXT("its door broken open"), Rooms.AskFor(Data->Rooms[Room].Doors[0]));
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	TestEqual(TEXT("broken into: grown"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
+	TestFalse(TEXT("and dark"), Rooms.IsLit(Room));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorHoldTest, "DreamCity.Interior.Runtime.AShopShutWithAPlayerInItsRoomIsHeldOpenTillTheyLeave",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorHoldTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	const int32 Room = Data ? RoomOf(*Data, TEXT("Cafe")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a cafe of the island's"), Room != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data);
+	UDreamCityInteriorComponent& Rooms = *World.Rooms;
+	UDreamCityShopsSubsystem* Shops = UDreamCityShopsSubsystem::Get(&World.World.Get());
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.World.Get());
+	if (!TestNotNull(TEXT("the world's shops"), Shops) || !TestNotNull(TEXT("the world's interaction"), Interaction))
+	{
+		return false;
+	}
+	const FDreamCityRoom& Of = Data->Rooms[Room];
+	const FVector Inside(DreamCity::Polygon::Centroid(Of.Polygon), Of.Base + 90.0);
+
+	// A player in the cafe at noon; then it shuts.
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	Rooms.SetPlayerPoints({ Inside });
+	Rooms.Update();
+	TestFalse(TEXT("open: not held"), Shops->IsHeldOpen(Of.Shop));
+	World.HourIs(23.5f);
+	Rooms.Update();
+	TestTrue(TEXT("shut with a player in it: held open"), Rooms.IsHolding(Room) && Shops->IsHeldOpen(Of.Shop));
+	TestTrue(TEXT("and lit"), Rooms.IsLit(Room));
+
+	// Its door: locked from outside, open from inside, as the layers have it together.
+	const int32 Item = Interaction->DoorItemOf(*Data, Of.Doors[0]);
+	if (Item != INDEX_NONE)
+	{
+		const FDreamCitySpotUser Player = FDreamCitySpotUser::OfPlayer(0);
+		TestEqual(TEXT("its door locked from outside"), Interaction->IsDoorLocked(*Data, Item, Player, EDreamCityDoorSide::Outside), EDreamCityDoorAccess::Locked);
+		TestEqual(TEXT("and open from inside"), Interaction->IsDoorLocked(*Data, Item, Player, EDreamCityDoorSide::Inside), EDreamCityDoorAccess::Open);
+	}
+	else
+	{
+		AddInfo(TEXT("the cafe's door is no door of the interaction's: its locks not asked"));
+	}
+
+	// Kept while the player is in it, however far the viewers look from; let go once they leave.
+	World.SettleAt(Away(*Data, Room, 1.0e6));
+	TestEqual(TEXT("kept with a player in it"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
+	Rooms.SetPlayerPoints({});
+	World.SettleAt(Away(*Data, Room, 1.0e6));
+	TestFalse(TEXT("they left: let go of"), Shops->IsHeldOpen(Of.Shop));
+	TestEqual(TEXT("and the room let go"), Rooms.StageOf(Room), EDreamCityRoomStage::None);
+
+	// Held again, then a new round: let go of.
+	Shops->SetShopState(*Data, Of.Shop, EDreamCityShopState::Open);
+	World.SettleAt(Away(*Data, Room, 2000.0));
+	Shops->SetShopState(*Data, Of.Shop, EDreamCityShopState::Auto);
+	Rooms.SetPlayerPoints({ Inside });
+	Rooms.Update();
+	TestTrue(TEXT("held again"), Shops->IsHeldOpen(Of.Shop));
+	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World.World.Get()))
+	{
+		FDreamCityAgentEvent Event;
+		Event.Tag = DreamCity::Tags::RoundReset;
+		Agents->Tell(Event);
+		TestFalse(TEXT("a new round: let go of"), Shops->IsHeldOpen(Of.Shop));
+	}
 	return true;
 }
 

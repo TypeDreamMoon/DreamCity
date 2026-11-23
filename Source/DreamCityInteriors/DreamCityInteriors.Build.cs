@@ -12,7 +12,7 @@ public class DreamCityInteriors : ModuleRules
 		// keeps, drawn a few pieces a frame, let go once left behind; their shops' fronts shown through as glass, a light in each,
 		// what is sat on and used in them among the points the world's interaction keeps, their doors answered for while they are
 		// made, and their coming and going told. It stands over the elements, the agents and the interaction, which know nothing
-		// of it.
+		// of it; and over the city's life, whose shops it holds open while a player is still in their room after hours.
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
@@ -25,5 +25,6 @@ public class DreamCityInteriors : ModuleRules
 			"DreamCityAgents",
 			"DreamCityInteraction",
 		});
+		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityLife" });
 	}
 }

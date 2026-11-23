@@ -29,17 +29,20 @@ enum class EDreamCityRoomStage : uint8
 
 /**
  * The shops' rooms of a city near the player, as it runs (City.md, Rooms). Every Interval it finds where the players see from
- * and wants the rooms whose main door is within EnterRadius of one -- at most MaxRooms, the nearest, a room a door asked for or
- * broke open first -- keeping each it has until it is beyond LeaveRadius, so one on the edge does not come and go. A room
+ * and wants the rooms of shops open now (DreamCity::Life::IsOpen) whose main door is within EnterRadius of one -- at most
+ * MaxRooms, the nearest, a room a door asked for or broke open first, open or shut -- keeping each it has until it is beyond
+ * LeaveRadius, so one on the edge does not come and go, its shop shutting meanwhile or not. A room
  * wanted is grown on a worker thread as its city's asset keeps it (DreamCity::Rooms::Grow), one grown room a frame taken in and
  * its pieces laid PiecesPerFrame a frame (UDreamCityRoomDrawing); once laid it is shown, one a frame: its shop's front's glass
  * made clear, GlassPerFrame panes a frame (DreamCity::Interiors::
  * ShopGlassMaterial, owned by the room in the world's interaction), a light at its lamp nearest its middle -- as bright as the
- * night says a shop's front is, DayLight of that by day -- what is sat on and used in it among the world's points, and its
+ * night says a shop's front is, DayLight of that by day, and dark while its shop is shut -- what is sat on and used in it among
+ * the world's points, each point tagged as its shop's (DreamCity::Rooms::PointTagOf), and its
  * coming told (DreamCity.Event.Room.Shown). One no longer wanted is let go at once, all of that undone and its going told --
- * but not while someone holds a point of its, a seat or its till, whom it waits for. A room no room grammar of its city's
- * furnishes is left empty, said once. While
- * a room wanted is not shown yet, its doors let nobody through (NotReady); its city's other doors it says nothing of. A city's
+ * but not while someone holds a point of its, a seat or its till, whom it waits for, nor while a player is in it. A shop shut
+ * with a player in its room is held open (UDreamCityShopsSubsystem::HoldOpen) until they leave it. A room no room grammar of its
+ * city's furnishes is left empty, said once. While a room wanted is not shown yet, its doors let nobody through (NotReady); the
+ * doors of its shop that open behind it, into none of it, let nobody in; its city's other doors it says nothing of. A city's
  * actor is given one by the world's interiors (UDreamCityInteriorsSubsystem).
  */
 UCLASS(ClassGroup = "Dream City", meta = (BlueprintSpawnableComponent))
@@ -85,6 +88,10 @@ public:
 	/** Where it looks from instead of where the players see from, until ClearViewPoints: for a test, or a tool. */
 	void SetViewPoints(TArray<FVector> Points);
 	void ClearViewPoints();
+
+	/** Where the players stand instead of where their pawns are, until ClearPlayerPoints: for a test, or a tool. */
+	void SetPlayerPoints(TArray<FVector> Points);
+	void ClearPlayerPoints();
 
 	/** Begins: says it answers for its city's rooms' doors, hears its doors and a new round, and puts back what a save kept of
 	 *  rooms drawn then. Done as it begins play; again does nothing. */
@@ -139,6 +146,10 @@ public:
 	TArray<const UDreamCitySpotComponent*> SpotsOf(int32 Room) const;
 	TArray<FDreamCityId> GlassOf(int32 Room) const;
 
+	/** Whether a room shown is lit -- its shop open, or held open for a player in it -- and holds its shop open. */
+	bool IsLit(int32 Room) const;
+	bool IsHolding(int32 Room) const;
+
 	/** What it says of a door (EDreamCityDoorLayer::Interior): NotReady where it opens into a room wanted and not shown yet;
 	 *  Locked, from outside, where it is a door of a shop with a room that opens behind the room, into none of it; nothing of
 	 *  any other, nor from inside. */
@@ -190,6 +201,10 @@ private:
 		TArray<FDreamCityId> Glass;
 		/** Of its shop's front's panes (FGrown::Glass), the next to make clear once shown. */
 		int32 GlassNext = 0;
+		/** Its light on: its shop open, or held open. */
+		bool bLit = true;
+		/** Holding its shop open for a player in it after hours. */
+		bool bHolding = false;
 	};
 
 	/** Readies what it looks rooms up by, once its city is set. */
@@ -207,9 +222,18 @@ private:
 	/** Whether someone holds a point of a shown room's -- sits, stands at its till, is on the way to: it is not let go then. */
 	bool InUse(const FRoomAt& At) const;
 	float LightNow() const;
+	/** The hour of the city's clock now, and whether a room's shop is open at it. */
+	double HourNow() const;
+	bool IsOpenNow(int32 Room) const;
+	/** Where the players stand: their pawns, else what SetPlayerPoints gave; and whether any of them is in a room. */
+	TArray<FVector> Players() const;
+	bool HasPlayerIn(int32 Room, TConstArrayView<FVector> Points) const;
+	/** Holds a room's shop open, or lets it go. */
+	void SetHolding(int32 Room, FRoomAt& At, bool bHold);
 
 	TMap<int32, FRoomAt> Rooms;
 	TOptional<TArray<FVector>> ViewPoints;
+	TOptional<TArray<FVector>> PlayerPoints;
 	/** The ways out of its shops with rooms that open behind the rooms, into none of them. */
 	TSet<int32> BackDoors;
 	/** Each room's lot's index in its city's lots, its main door's place, and the room of each way out. */
