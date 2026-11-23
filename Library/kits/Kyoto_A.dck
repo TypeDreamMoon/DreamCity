@@ -9,6 +9,8 @@ kit "@dreamcity/kits/Kyoto_A"
     /// Posts stand on the foot of their centre line.
     Post        { Mesh = "/DreamCity/Kits/Kyoto/SM_Post";        Size = (12cm, 280cm, 12cm); Pivot = (6cm, 0, 6cm); }
     NorenDoor   { Mesh = "/DreamCity/Kits/Kyoto/SM_NorenDoor";   Size = (182cm, 220cm, 6cm); door { Kind = Pass; } }
+    // The doorway's roller shutter, the tower kit's, its pivot at the top of its box: down while the shop is shut (Life.md, Shutters).
+    Shutter     { Mesh = "/DreamCity/Kits/Tower/SM_Shutter";     Size = (300cm, 380cm, 30cm); Pivot = (0, 380cm, 0); Collision = None; Tags = "shutter"; }
     ShojiPanel  { Mesh = "/DreamCity/Kits/Kyoto/SM_ShojiPanel";  Size = (91cm, 220cm, 4cm); Tags = "window"; Collision = Apart; }
     KoshiWindow { Mesh = "/DreamCity/Kits/Kyoto/SM_KoshiWindow"; Size = (91cm, 280cm, 8cm); Tags = "window"; }
     RoofTile    { Mesh = "/DreamCity/Kits/Kyoto/SM_RoofTile";    Size = (91cm, 91cm, 6cm); Up = Y; Flat = "/DreamCity/Kits/Materials/MI_KawaraRoof"; }

@@ -78,8 +78,14 @@ grammar NY_Tower(Kit = "@dreamcity/kits/Tower")
     L00_FC (Size = auto)           -> mesh(Kit.L00_CornerEx)
     L00_FS2(Size = auto, Scalable) -> mesh(Kit.L00_Foundation_02)
     // Each shop front onto a street or open ground with a light over it at night, under its fascia (Runtime.md, By night).
-    L00_Shop(Size = Kit.L00_Foundation_02.Size.x, Scalable) -> L00_FS2 L00_ShopLight
+    L00_Shop(Size = Kit.L00_Foundation_02.Size.x, Scalable) -> L00_FS2 L00_ShopLight L00_Shutter
     L00_ShopLight                  -> point("light", Offset = (0, 3.6m, 90cm))
+    // Where the lot has shops, a roller shutter over each front up to under the fascia, down while the shop is shut (Life.md,
+    // Shutters).
+    L00_Shutter when lot.shops > 0 -> split(Y) "[L00_ShutterPane][L00_ShutterAbove]"
+    L00_Shutter                    -> nil
+    L00_ShutterPane(Size = 3.8m)   -> mesh(Kit.Shutter, Fit = Stretch, Shown = Closed)
+    L00_ShutterAbove(Size = 1m, Scalable) -> nil
     L00_LC (Size = auto)           -> mesh(Kit.L00_CornerEx, Mirror = true)
     // Two 4-sheet posters in their frames, each a picture of any brand's (City.md, Adverts).
     L00_Posters(Size = Kit.L00_Posters.Size.x) -> L00_PosterWall L00_PosterA L00_PosterB
