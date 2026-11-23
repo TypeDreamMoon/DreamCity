@@ -1,0 +1,31 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Dream City Smart Objects",
+	"Description": "The points of a Dream City near the players as the engine's Smart Objects, so that a game's code that uses them finds, claims and uses a city's seats, with Dream City's own table of who holds what kept as the truth. Needs Dream City and the SmartObjects plugin.",
+	"Category": "Dream City",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "DreamCitySmartObjects",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "DreamCitySmartObjectsEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "DreamCity",
+			"Enabled": true
+		},
+		{
+			"Name": "SmartObjects",
+			"Enabled": true
+		}
+	]
+}
