@@ -185,7 +185,7 @@ bool FDreamCityDckSlotWordsTest::RunTest(const FString& Parameters)
 	const TCHAR* Source = TEXT(R"DCK(
 kit "@studio/kits/Words"
 {
-    Wall    { Size = (3m, 3m, 20cm); Scalable = true; Tileable = true; Mirrorable = true; Tags = ("window", glass, "window"); }
+    Wall    { Size = (3m, 3m, 20cm); Scalable = true; Tileable = true; Mirrorable = true; Tags = ("pane", glass, "pane"); }
     Door    { Size = (1m, 2m, 10cm); Forward = Y; Flip = true; Tags = "entrance"; }
     Flipped { Size = (1m, 2m, 10cm); Flip = true; Forward = Y; }
     Written { Size = (1m, 2m, 10cm); Forward = -Y; }
@@ -203,7 +203,7 @@ kit "@studio/kits/Words"
 	}
 	const FDreamCityKitSlot& Wall = Kit->Slots[0];
 	TestTrue(TEXT("a wall is scalable, tileable and mirrorable"), Wall.bScalable && Wall.bTileable && Wall.bMirrorable);
-	TestTrue(TEXT("its tags, strings or bare words, each once"), Wall.Tags == TArray<FString>{ TEXT("window"), TEXT("glass") });
+	TestTrue(TEXT("its tags, strings or bare words, each once"), Wall.Tags == TArray<FString>{ TEXT("pane"), TEXT("glass") });
 	TestTrue(TEXT("a single tag is a list of one"), Kit->Slots[1].Tags == TArray<FString>{ TEXT("entrance") });
 	for (const int32 Index : { 1, 2, 3, 4, 5 })
 	{

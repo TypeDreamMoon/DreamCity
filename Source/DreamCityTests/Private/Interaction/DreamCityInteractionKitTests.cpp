@@ -184,6 +184,7 @@ bool FDreamCityInteractKitProblemsTest::RunTest(const FString& Parameters)
 		{ TEXT("A { Size = (1m, 1m, 1m); react { Knock = Break; Pieces = (\"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\", \"/Game/Kit/SM_B\"); } }"),
 			DreamCity::DckCodes::TooManyFragments, EDreamCityDiagnosticSeverity::Error },
 		{ TEXT("A { Size = (1m, 1m, 1m); door { } react { Knock = Tip; } }"), DreamCity::DckCodes::DoorReacts, EDreamCityDiagnosticSeverity::Error },
+		{ TEXT("A { Size = (1m, 3m, 2cm); Tags = \"window\"; door { Kind = Slide; } }"), DreamCity::DckCodes::BoxedWindow, EDreamCityDiagnosticSeverity::Warning },
 	};
 	FAssets Assets;
 	Assets.Boxes.Add(TEXT("/Game/Kit/SM_B"), FBox(FVector(-10.0), FVector(10.0)));
@@ -199,6 +200,14 @@ bool FDreamCityInteractKitProblemsTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(FString::Printf(TEXT("%s: on the slot's line"), Problem.Code), Said->Line, 4);
 		TestTrue(FString::Printf(TEXT("%s: as an error or a warning, as it is"), Problem.Code), Said->Severity == Problem.Severity);
+	}
+	// A window of a mesh, and a box that is no window, say nothing of it; a box that is, is made all the same.
+	{
+		const FDreamCityDckResult Windows = DreamCity::Dck::Compile(TEXT("kit \"@test/kits/W\"\n{\n    G { Mesh = \"/Game/Kit/SM_B\"; Tags = \"window\"; }\n    F { Size = (1m, 1m, 1m); Tags = \"frame\"; }\n    P { Size = (1m, 3m, 2cm); Tags = (\"glass\", \"window\"); }\n}\n"), &Assets);
+		const int32 Said = Windows.Diagnostics.FilterByPredicate([](const FDreamCityDiagnostic& Each) { return Each.Code == DreamCity::DckCodes::BoxedWindow; }).Num();
+		TestEqual(TEXT("only the box that is a window is said"), Said, 1);
+		TestTrue(TEXT("and kept, a window still"), !Windows.HasErrors() && Windows.Kits.Num() == 1 && Windows.Kits[0].Slots.Num() == 3
+			&& Windows.Kits[0].Slots[2].Tags.Contains(TEXT("window")));
 	}
 	// Units read as they are written, and a speed's over its slash alone.
 	const FDreamCityDckResult Units = DreamCity::Dck::Compile(TEXT("kit \"@test/kits/U\"\n{\n    A { Size = (4m, 1m / 2, 1m); react { Speed = 36km/h; Mass = 2kg; Restore = Unseen(90s); } door { } }\n    B { Size = (1m, 1m, 1m); door { Time = 2min / 4; } }\n}\n"));

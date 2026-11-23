@@ -236,6 +236,7 @@ namespace DreamCity::Dck
 						CompileSlot(Statement, Kit, Slot);
 						CompileInteraction(Statement, Slot);
 						CheckCollision(Statement, Slot);
+						CheckWindow(Statement, Slot);
 						Kit.Slots.Add(MoveTemp(Slot));
 					}
 				}
@@ -1272,6 +1273,28 @@ namespace DreamCity::Dck
 					Warning(Codes::MovingMerged, Said->ValuePos, FString::Printf(TEXT("slot %s moves -- it reacts, is carried or is a door -- so it keeps a body of its own and is not merged"),
 						*Slot.Name.ToString()));
 				}
+			}
+
+			/** A window that is a box of its size, no mesh: a shop's room seen through it does not clear it for its glass, which is
+			 *  a mesh's glass material slot (City.md, Rooms). Said at its Tags, the slot kept as written. */
+			void CheckWindow(const FStatement& Block, const FDreamCityKitSlot& Slot)
+			{
+				if (!Slot.Mesh.IsEmpty() || !Slot.Tags.Contains(DreamCity::Windows::Tag.ToString()))
+				{
+					return;
+				}
+				FSourcePos At = Block.Pos;
+				for (const int32 Child : Block.Children)
+				{
+					const FStatement& Statement = StatementAt(Child);
+					if (Statement.Kind == EStatement::Property && Statement.Name == TEXT("Tags"))
+					{
+						At = Statement.ValuePos;
+						break;
+					}
+				}
+				Warning(Codes::BoxedWindow, At, FString::Printf(TEXT("slot %s is a window of no mesh, a box of its size: a shop's room seen through it does not clear it, which clears a mesh's glass; give it a mesh"),
+					*Slot.Name.ToString()));
 			}
 
 			void CompileSlot(const FStatement& Block, const FDreamCityKit& Kit, FDreamCityKitSlot& Slot)

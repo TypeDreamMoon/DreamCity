@@ -55,6 +55,9 @@ namespace DreamCity::DckCodes
 	/** A door that reacts otherwise than Fixed or Break -- it tips, flies, slides or bends: a door hangs on its hinge, and breaks
 	 *  open or does nothing. */
 	inline const TCHAR* const DoorReacts = TEXT("DCK2311");
+	/** A slot of no mesh -- a box of its size -- tagged window: a shop's room seen through it does not clear it, its glass
+	 *  being a mesh's glass slot (City.md, Rooms). A warning. */
+	inline const TCHAR* const BoxedWindow = TEXT("DCK2312");
 
 	// How a piece collides (Kits.md, Collision).
 	/** A pack saying how it collides: its pieces collide as their own slots say. A warning. */

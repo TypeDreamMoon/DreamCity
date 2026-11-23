@@ -224,7 +224,9 @@ and a group of pieces none of which is a window, nothing more than before
 (`DreamCity.Night.Windows.AWindowCarriesWhatItsBuildingIsForAndRandomsOfItsOwn`,
 `DreamCity.Night.Windows.TheBakeKeepsEachWindowsLightAndRiseForItsMaterial`). A material of a pack's own -- a room seen
 through the glass -- reads them as these indices with a Per Instance Custom Data node, default 0. The library's kits say
-`window` of their glass and their shop fronts.
+`window` of their glass and their shop fronts. A shop's room seen through its front clears the glass of a mesh, its material
+slots of glass (`Runtime.md`, The shops' rooms): a window of no mesh, a box of its size, it leaves as it is drawn, and is said
+(`DCK2312`, a warning) -- a pane wants a mesh, the library's `SM_WallPanel` stretched to it as much as any.
 
 The library's masters light a window at night as the hour (`Runtime.md`, By night) and what it is for say
 (`DreamCity::Night::WindowShare`, `WindowLit`, `DreamCityNight.h`): of the windows of a use, the share its table gives for the
@@ -963,5 +965,5 @@ stays connected however often the library's are made again
 | DCK8004 | no Bent mesh or Pieces at the path | DCK2350 | a pack saying how it collides (warning) |
 | DCK2351 | a piece that moves said to be merged (warning) | DCK2352 | a decal said to collide (warning) |
 | DCK2309 | a Broken mesh not there, or no mesh | DCK2310 | more than six pieces to break into |
-| DCK2311 | a door that reacts otherwise than Fixed or Break | | |
+| DCK2311 | a door that reacts otherwise than Fixed or Break | DCK2312 | a window of no mesh, a box, which a shop's room does not clear (warning) |
 | DCK8006 | a piece to be merged whose mesh has no simple shapes: its own body (info) | DCK8007 | a piece to be merged whose convex shape fills too little of its box: its own body (info) |
