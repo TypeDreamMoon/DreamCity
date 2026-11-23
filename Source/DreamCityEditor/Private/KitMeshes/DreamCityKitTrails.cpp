@@ -18,6 +18,8 @@
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
+#include "Materials/MaterialExpressionMaterialFunctionCall.h"
+#include "Materials/MaterialExpressionObjectPositionWS.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
@@ -143,6 +145,97 @@ namespace DreamCity::KitMeshes
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;
+	}
+
+	UMaterialFunction* CreateTrailBendFunction(UObject* Outer, const FName Name, UMaterialFunction* Trails)
+	{
+		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
+		Function->Description = TEXT("A plant bent over where it was trodden on (Environment.md, Trodden ground), for its World Position Offset: each vertex turned ")
+			TEXT("about its root the way the ground was trodden, as far as it stands above the root, and pressed lower, springing back over ReboundTime. ")
+			TEXT("Offset is what the material offsets it by already -- its wind's -- and comes out with the bend added; nothing trodden, nothing added.");
+		Function->bExposeToLibrary = true;
+		const auto Make = [Function](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class); };
+		int32 Priority = 0;
+		const auto Input = [&Make, &Priority](const FName InputName, const EFunctionInputType Type, const FVector4f& Default, const TCHAR* Description)
+		{
+			UMaterialExpressionFunctionInput* Expression = CastChecked<UMaterialExpressionFunctionInput>(Make(UMaterialExpressionFunctionInput::StaticClass()));
+			Expression->InputName = InputName;
+			Expression->InputType = Type;
+			Expression->PreviewValue = Default;
+			Expression->bUsePreviewValueAsDefault = true;
+			Expression->Description = Description;
+			Expression->SortPriority = Priority++;
+			return Expression;
+		};
+		UMaterialExpressionFunctionInput* Offset = Input(TEXT("Offset"), FunctionInput_Vector3, FVector4f(0.0f), TEXT("What the vertex is offset by already, cm: the wind's."));
+		UMaterialExpressionFunctionInput* Root = Input(TEXT("Root"), FunctionInput_Vector3, FVector4f(0.0f),
+			TEXT("Where the plant stands, in the world, cm: where the ground is read. Nothing given, its piece's (an instance's) own place."));
+		Root->Preview.Connect(0, Make(UMaterialExpressionObjectPositionWS::StaticClass()));
+		UMaterialExpressionFunctionInput* Height = Input(TEXT("Height"), FunctionInput_Scalar, FVector4f(-1.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How high the vertex is above the root, cm: how far it swings; below 0, worked out from where it is."));
+		UMaterialExpressionFunctionInput* BendMax = Input(TEXT("BendMax"), FunctionInput_Scalar, FVector4f(60.0f, 0.0f, 0.0f, 0.0f), TEXT("The most it bends, degrees, trodden on by a wheel."));
+		UMaterialExpressionFunctionInput* Flatten = Input(TEXT("Flatten"), FunctionInput_Scalar, FVector4f(0.3f, 0.0f, 0.0f, 0.0f), TEXT("How much lower it is pressed, of its height, bent all the way."));
+		UMaterialExpressionFunctionInput* ReboundTime = Input(TEXT("ReboundTime"), FunctionInput_Scalar, FVector4f(4.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How long it takes to stand again, s: grass about 4, a shrub about 1.5."));
+		UMaterialExpressionFunctionInput* Overshoot = Input(TEXT("Overshoot"), FunctionInput_Scalar, FVector4f(0.1f, 0.0f, 0.0f, 0.0f),
+			TEXT("How far it sways past upright on the way back, of BendMax."));
+		UMaterialExpressionFunctionInput* BendSteps = Input(TEXT("BendSteps"), FunctionInput_Scalar, FVector4f(0.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("In how many steps it bends, for a toon look; 0 smoothly."));
+		UMaterialExpressionFunctionInput* BendHeight = Input(TEXT("BendHeight"), FunctionInput_Scalar, FVector4f(150.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How high above its root something treading bends it, cm: none above, so a tree's leaves stay where they are."));
+		UMaterialExpressionMaterialFunctionCall* Trail = CastChecked<UMaterialExpressionMaterialFunctionCall>(Make(UMaterialExpressionMaterialFunctionCall::StaticClass()));
+		Trail->SetMaterialFunction(Trails);
+		for (FFunctionExpressionInput& Each : Trail->FunctionInputs)
+		{
+			if (Each.ExpressionInput && Each.ExpressionInput->InputName == TEXT("WorldPosition"))
+			{
+				Each.Input.Connect(0, Root);
+			}
+		}
+		const auto Out = [Trail](const TCHAR* OutName)
+		{
+			return FMath::Max(0, Trail->FunctionOutputs.IndexOfByPredicate([OutName](const FFunctionExpressionOutput& Each) { return Each.ExpressionOutput && Each.ExpressionOutput->OutputName == OutName; }));
+		};
+		UMaterialExpressionWorldPosition* Here = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Here->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+		UMaterialExpressionCustom* Bent = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+		Bent->Code = FString(TEXT("float tAge = Age; float tWeight = Weight * Inside;\n"))
+			+ TEXT("float amount = ") + DreamCity::Trails::BendExpression + TEXT(";\n") + DreamCity::Trails::BendStepsCode
+			+ TEXT("float a = amount * radians(BendMax);\n")
+			TEXT("float h = Height >= 0.0 ? Height : max(Pos.z - Root.z, 0.0);\n")
+			TEXT("a *= saturate((BendHeight - h) / max(BendHeight * 0.25, 1.0));\n")
+			TEXT("float3 bend = float3(Direction * (sin(a) * h), (cos(a) - 1.0) * h - Flatten * saturate(amount) * h);\n")
+			TEXT("return Offset + bend;");
+		Bent->OutputType = CMOT_Float3;
+		Bent->Description = TEXT("Trodden bend");
+		Bent->Inputs.Reset();
+		struct FIn
+		{
+			const TCHAR* Name;
+			UMaterialExpression* From;
+			int32 Index;
+		};
+		const FIn Inputs[] = {
+			{ TEXT("Age"), Trail, Out(TEXT("Age")) }, { TEXT("Direction"), Trail, Out(TEXT("Direction")) },
+			{ TEXT("Weight"), Trail, Out(TEXT("Weight")) }, { TEXT("Inside"), Trail, Out(TEXT("Inside")) },
+			{ TEXT("Offset"), Offset, 0 }, { TEXT("Root"), Root, 0 }, { TEXT("Height"), Height, 0 }, { TEXT("Pos"), Here, 0 },
+			{ TEXT("BendMax"), BendMax, 0 }, { TEXT("Flatten"), Flatten, 0 }, { TEXT("ReboundTime"), ReboundTime, 0 },
+			{ TEXT("Overshoot"), Overshoot, 0 }, { TEXT("BendSteps"), BendSteps, 0 }, { TEXT("BendHeight"), BendHeight, 0 },
+		};
+		for (const FIn& Each : Inputs)
+		{
+			FCustomInput& Added = Bent->Inputs.AddDefaulted_GetRef();
+			Added.InputName = Each.Name;
+			Added.Input.Connect(Each.Index, Each.From);
+		}
+		UMaterialExpressionFunctionOutput* Output = CastChecked<UMaterialExpressionFunctionOutput>(Make(UMaterialExpressionFunctionOutput::StaticClass()));
+		Output->OutputName = TEXT("WorldPositionOffset");
+		Output->Description = TEXT("Offset with the bend added, cm.");
+		Output->A.Connect(0, Bent);
+		UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(Function);
+		Function->PreEditChange(nullptr);
+		Function->PostEditChange();
+		return Function;
 	}
 
 	UMaterialFunction* CreateTrailsFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UTexture* Map)

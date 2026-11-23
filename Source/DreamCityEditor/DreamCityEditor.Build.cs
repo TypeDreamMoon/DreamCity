@@ -34,6 +34,8 @@ public class DreamCityEditor : ModuleRules
 			"ToolMenus",
 			"InputCore",
 			"RenderCore",
+			// The shader platform the trodden ground's materials are compiled for in their tests (GMaxRHIShaderPlatform).
+			"RHI",
 			"MaterialEditor",
 			"ImageCore",
 			"DreamCityGrammar",

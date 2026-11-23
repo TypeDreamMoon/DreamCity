@@ -383,6 +383,21 @@ across and whether it is drawn are the collection's `Trails` (X and Y its centre
 time its T are of its `TrailsNow`. With the trails off (`DreamCity.Trails 0`) W is 0, `Inside` is 0 everywhere and every
 material draws as with no trails at all.
 
+What reads it. The ground's fallen leaves (`MF_DreamCitySeason`'s, where `Ground` is on, and `Trodden`, on unless an
+instance says): where something trod they are pushed off the path, their pattern moved `PushDistance` cm (40) the way it was
+trodden, and they pile up along its edge by `PileUp` (0.5), drifting back over it in `LeafRecover` s (60). A lawn (`Trampled`,
+the master's static switch, on for `MI_Park` and `MI_Ground`) is pressed darker by `TrampleDarken` (0.3) and its normal
+flatter, springing back in `TrampleRecover` s (20). Each is how freshly the point was trodden on -- its weight just now,
+easing to none over its time (`DreamCity::Trails::Fresh`) -- so where it was not, beyond the map or with the trails off, the
+ground is drawn as it was, to the bit (`DreamCity.Trails.Materials.UntroddenTheGroundAndThePlantsAreAsTheyWere`). A plant bends
+with `MF_DreamCityTrailBend` on its World Position Offset, after what offsets it already (its wind's, `Offset`): each vertex
+turned about its root (its piece's own place unless given `Root`) the way the ground was trodden there, by up to `BendMax`
+degrees (60) times the weight, pressed lower by `Flatten` (0.3), springing back over `ReboundTime` s (4: grass; a shrub about
+1.5) and swaying past upright by `Overshoot` (0.1) on the way, in `BendSteps` steps for a toon look (0, smoothly); nothing
+above `BendHeight` cm (150) bends, so a tree's leaves stay where they are. Every number is a parameter of the material's
+instance, the realistic look's unless a project's own look sets others. A pack's plants hooked up by `DreamCityWeathered
+-Foliage` take it: their copies' World Position Offset is the bend's, its numbers parameters of the copy's.
+
 On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `.MaxAge` (s), `.MaxStamps`, `.PlayerWeight`
 (0.5), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
 the map is and what trod on it this frame, by writer. Without its assets -- the plugin's materials never made, or a game packed

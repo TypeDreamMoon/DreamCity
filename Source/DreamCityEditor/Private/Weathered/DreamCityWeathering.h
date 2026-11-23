@@ -73,6 +73,7 @@ namespace DreamCity::Weathering
 		FString Out;
 		UMaterialFunction* Weather = nullptr;
 		UMaterialFunction* Season = nullptr;
+		UMaterialFunction* Bend = nullptr;
 		TMap<FString, UMaterialInterface*> Copies;
 		TArray<UObject*> Written;
 		bool bFailed = false;

@@ -68,6 +68,9 @@ namespace DreamCity::KitMeshes
 		/** How many of the fallen leaves on the ground (DreamCity::Weather::Litter) gather on it, 0 for none (the master's static
 		 *  switch Littered and its LitterAmount): the ground's, a sidewalk's, a carriageway's. */
 		float Litter = 0.0f;
+
+		/** Whether it is pressed darker and flatter where something treads (the master's static switch Trampled): a lawn. */
+		bool bTrampled = false;
 		/** A road's: its fallen leaves only within this many cm of a kerb (the master's Gutter, DreamCity::KerbUV); 0 for anywhere. */
 		float Gutter = 0.0f;
 		/** Whether what of a piece hangs below its pivot is drawn up to it as its shop opens and down as it shuts, as its
@@ -117,6 +120,11 @@ namespace DreamCity::KitMeshes
 	UMaterial* CreateTrailsStampMaterial(UObject* Outer, FName Name);
 	UMaterial* CreateTrailsMergeMaterial(UObject* Outer, FName Name, UTexture* Map);
 	UMaterialFunction* CreateTrailsFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UTexture* Map);
+
+	/** A plant bent over where it was trodden on, for its World Position Offset (MF_DreamCityTrailBend): Offset, what it is offset
+	 *  by already, with the bend added -- turned about Root the way the ground was trodden, pressed lower, springing back --
+	 *  of Trails read at Root; BendMax, Flatten, ReboundTime, Overshoot and BendSteps a material's to set. */
+	UMaterialFunction* CreateTrailBendFunction(UObject* Outer, FName Name, UMaterialFunction* Trails);
 
 	/**
 	 * A vehicle as the city paints it and lights its lamps (DreamCity::Traffic; Traffic.md, Paint and lights), at
@@ -196,7 +204,7 @@ namespace DreamCity::KitMeshes
 	 * Each step a lerp by how much of it there is, and the seasons held over the middle half of each: in the middle of summer
 	 * with no litter, as the collection is unless set, what is given is given back, to the bit.
 	 */
-	UMaterialFunction* CreateSeasonFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+	UMaterialFunction* CreateSeasonFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Trails);
 
 	/** The four seasons' weights at the collection's Season plus Shift, 0 to 1 each, together 1 -- each 1 over the middle half of
 	 *  its season -- and the season itself, made 0 to 4: for a material's own season, as Ultra Dynamic Weather's Sample Seasons. */

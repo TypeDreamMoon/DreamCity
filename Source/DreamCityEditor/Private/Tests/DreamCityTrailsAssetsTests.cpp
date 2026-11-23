@@ -16,6 +16,9 @@
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialFunction.h"
+#include "Materials/MaterialInstance.h"
+#include "MaterialEditingLibrary.h"
+#include "MaterialShared.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Misc/AutomationTest.h"
@@ -251,6 +254,106 @@ bool FDreamCityTrailsGameTest::RunTest(const FString& Parameters)
 	const FLinearColor Where = UKismetMaterialLibrary::GetVectorParameterValue(World, Collection, Parameter);
 	TestTrue(TEXT("and the collection says where the map is and that it is drawn"), Where.A == 1.0f && FMath::IsNearlyEqual(Where.B, static_cast<float>(Grid.Extent())));
 	TestEqual(TEXT("what trod this frame"), Trails->GetLastStamps().Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrailsReadersTest, "DreamCity.Trails.Materials.TheGroundAndThePlantsReadTheTroddenGround",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrailsReadersTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Trails;
+	const auto InputsOf = [](UMaterialFunction* Function)
+	{
+		TArray<FFunctionExpressionInput> Inputs;
+		TArray<FFunctionExpressionOutput> Outputs;
+		TArray<FName> Names;
+		if (Function)
+		{
+			Function->GetInputsAndOutputs(Inputs, Outputs);
+		}
+		for (const FFunctionExpressionInput& Each : Inputs)
+		{
+			Names.Add(Each.ExpressionInput ? Each.ExpressionInput->InputName : NAME_None);
+		}
+		for (const FFunctionExpressionOutput& Each : Outputs)
+		{
+			Names.Add(Each.ExpressionOutput ? FName(*(TEXT("out:") + Each.ExpressionOutput->OutputName.ToString())) : NAME_None);
+		}
+		return Names;
+	};
+	const TArray<FName> Season = InputsOf(LoadObject<UMaterialFunction>(nullptr, TEXT("/DreamCity/Materials/MF_DreamCitySeason.MF_DreamCitySeason")));
+	for (const TCHAR* Name : { TEXT("Trodden"), TEXT("Trampled"), TEXT("PushDistance"), TEXT("PileUp"), TEXT("LeafRecover"), TEXT("TrampleDarken"), TEXT("TrampleRecover") })
+	{
+		TestTrue(FString::Printf(TEXT("the season takes %s"), Name), Season.Contains(FName(Name)));
+	}
+	const UMaterial* Surface = LoadObject<UMaterial>(nullptr, TEXT("/DreamCity/Materials/M_Surface.M_Surface"));
+	float Recover = 0.0f;
+	TestTrue(TEXT("the master's instances set how soon the fallen leaves lie over a path again"), Surface
+		&& Surface->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(TEXT("LeafRecover")), Recover) && Recover == 60.0f);
+	for (const TCHAR* Lawn : { TEXT("/DreamCity/Materials/Streets/MI_Park.MI_Park"), TEXT("/DreamCity/Materials/Streets/MI_Ground.MI_Ground") })
+	{
+		const UMaterialInstance* Instance = LoadObject<UMaterialInstance>(nullptr, Lawn);
+		bool bOn = false;
+		FGuid Id;
+		TestTrue(FString::Printf(TEXT("%s is a lawn pressed where something treads"), Lawn), Instance
+			&& Instance->GetStaticSwitchParameterValue(FHashedMaterialParameterInfo(TEXT("Trampled")), bOn, Id) && bOn);
+	}
+	const TArray<FName> Bend = InputsOf(LoadObject<UMaterialFunction>(nullptr, BendFunctionPath));
+	TestTrue(TEXT("the trodden bend takes what offsets a plant already and gives it with the bend"), Bend.Contains(TEXT("Offset")) && Bend.Contains(TEXT("out:WorldPositionOffset")));
+	for (const TCHAR* Name : { TEXT("BendMax"), TEXT("Flatten"), TEXT("ReboundTime"), TEXT("Overshoot"), TEXT("BendSteps"), TEXT("BendHeight") })
+	{
+		TestTrue(FString::Printf(TEXT("and %s, a material's to set"), Name), Bend.Contains(FName(Name)));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrailsCompileTest, "DreamCity.Trails.Rhi.TheMaterialsThatReadItCompile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrailsCompileTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Trails;
+	if (FParse::Param(FCommandLine::Get(), TEXT("nullrhi")))
+	{
+		AddInfo(TEXT("needs a real RHI to compile shaders (-RenderOffScreen): not compiled under -nullrhi"));
+		return true;
+	}
+	// A plant of nothing but the trodden bend on its World Position Offset, as a Weathered copy's.
+	UMaterial* Plant = NewObject<UMaterial>(GetTransientPackage());
+	UMaterialFunction* BendFunction = LoadObject<UMaterialFunction>(nullptr, BendFunctionPath);
+	if (!TestNotNull(TEXT("the trodden bend"), BendFunction))
+	{
+		return false;
+	}
+	UMaterialExpressionMaterialFunctionCall* Call = CastChecked<UMaterialExpressionMaterialFunctionCall>(
+		UMaterialEditingLibrary::CreateMaterialExpression(Plant, UMaterialExpressionMaterialFunctionCall::StaticClass()));
+	Call->SetMaterialFunction(BendFunction);
+	UMaterialEditingLibrary::ConnectMaterialProperty(Call, TEXT("WorldPositionOffset"), MP_WorldPositionOffset);
+	Plant->bUsedWithInstancedStaticMeshes = true;
+	Plant->PostEditChange();
+	const TPair<const TCHAR*, UMaterialInterface*> Materials[] = {
+		{ TEXT("M_Surface, its leaves pushed aside"), LoadObject<UMaterialInterface>(nullptr, TEXT("/DreamCity/Materials/M_Surface.M_Surface")) },
+		{ TEXT("MI_Park, a lawn pressed and its leaves pushed aside"), LoadObject<UMaterialInterface>(nullptr, TEXT("/DreamCity/Materials/Streets/MI_Park.MI_Park")) },
+		{ TEXT("a plant bent over"), Plant },
+	};
+	if (GShaderCompilingManager)
+	{
+		GShaderCompilingManager->FinishAllCompilation();
+	}
+	for (const TPair<const TCHAR*, UMaterialInterface*>& Each : Materials)
+	{
+		const FMaterialResource* Resource = Each.Value ? Each.Value->GetMaterialResource(GMaxRHIShaderPlatform) : nullptr;
+		if (!TestNotNull(FString::Printf(TEXT("%s, made"), Each.Key), Resource))
+		{
+			continue;
+		}
+		for (const FString& Error : Resource->GetCompileErrors())
+		{
+			AddError(FString::Printf(TEXT("%s: %s"), Each.Key, *Error));
+		}
+		TestTrue(FString::Printf(TEXT("%s compiles"), Each.Key), Resource->GetCompileErrors().IsEmpty());
+	}
 	return true;
 }
 }

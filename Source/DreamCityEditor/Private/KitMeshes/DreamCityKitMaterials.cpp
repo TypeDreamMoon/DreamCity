@@ -21,6 +21,7 @@
 #include "Materials/MaterialExpressionCameraPositionWS.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
+#include "Materials/MaterialExpressionConstant2Vector.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
 #include "Materials/MaterialExpressionCustom.h"
 #include "Materials/MaterialExpressionDesaturation.h"
@@ -279,6 +280,15 @@ namespace DreamCity::KitMeshes
 		const FName LitterFootName(TEXT("LitterFoot"));
 		const FName GutterName(TEXT("Gutter"));
 		const FName LitterTintName(TEXT("LitterTint"));
+		// And the trodden ground's (DreamCity::Trails): the leaves pushed aside, a lawn pressed, and how far, how many and how soon
+		// they spring back.
+		const FName TroddenName(TEXT("Trodden"));
+		const FName TrampledName(TEXT("Trampled"));
+		const FName PushDistanceName(TEXT("PushDistance"));
+		const FName PileUpName(TEXT("PileUp"));
+		const FName LeafRecoverName(TEXT("LeafRecover"));
+		const FName TrampleDarkenName(TEXT("TrampleDarken"));
+		const FName TrampleRecoverName(TEXT("TrampleRecover"));
 
 		// The season at a point, 0 to 4: the collection's, the kind's Shift, a piece's random times Spread -- an instanced
 		// piece's own, one of none counted as the middle -- and a clump's noise, -1 to 1, times half ClumpSpread.
@@ -379,10 +389,15 @@ namespace DreamCity::KitMeshes
 			"    foot = max(foot, toKerb < 0.0 ? 0.0 : 0.3 * saturate(1.0 - toKerb / Gutter));\n"
 			"}\n"
 			"float at = 0.25 + (1.0 - Up) * 3.0 - 0.25 * Patch - foot;\n"
-			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"))
+			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"
+			// Trodden on (DreamCity::Trails): pushed off the path, piled up along it, their pattern moved the way it was trodden,
+			// as freshly as it was -- nothing changed where it was not.
+			"float tAge = TrailAge; float tWeight = TrailWeight; float tRecover = LeafRecover;\n"
+			"float fresh = ")) + DreamCity::Trails::FreshExpression + TEXT(";\n")
+			TEXT("cover = ") + DreamCity::Trails::TroddenCoverExpression + TEXT(";\n")
 			+ LeafBrowns + TEXT(
 			"if (cover <= 0.0) { return float4(mean, 0.0); }\n"
-			"float2 p = Pos.xy;\n"
+			"float2 p = Pos.xy - TrailDirection * (fresh * PushDistance);\n"
 			"float fw = max(length(ddx(p)), length(ddy(p)));\n"
 			"float fine = saturate(2.0 - fw / 2.5);\n")
 			+ LeafPatches + TEXT(
@@ -690,6 +705,7 @@ namespace DreamCity::KitMeshes
 			Base.Season = GrassSeason();
 			Base.Season.Seasoned = Seasoned;
 			Base.Litter = 1.0f;
+			Base.bTrampled = true;
 			return Base;
 		};
 		// A road's: the fallen leaves along its kerbs alone, in the gutter its traffic leaves them, as the leaves' particles lie
@@ -1271,7 +1287,7 @@ namespace DreamCity::KitMeshes
 		return Function;
 	}
 
-	UMaterialFunction* CreateSeasonFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	UMaterialFunction* CreateSeasonFunction(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters, UMaterialFunction* Trails)
 	{
 		UMaterialFunction* Function = NewObject<UMaterialFunction>(Outer, Name, RF_Public | RF_Standalone);
 		Function->Description = TEXT("The season the city is in, from MPC_DreamCity's Season and Litter: a plant's colour and leaves (Foliage), the fallen leaves on the "
@@ -1405,6 +1421,20 @@ namespace DreamCity::KitMeshes
 			TEXT("A road's: the fallen leaves only within this many cm of a kerb, where its second texture coordinates say how far one is (DreamCity::KerbUV), a third of LitterAmount where they do not; 0 for anywhere."));
 		UMaterialExpressionFunctionInput* Occlusion = Input(TEXT("AmbientOcclusion"), FunctionInput_Scalar, FVector4f(1.0f, 0.0f, 0.0f, 0.0f),
 			TEXT("The ambient occlusion before the season, a ground's: none where fallen leaves lie over its seams."));
+		// The trodden ground (DreamCity::Trails, MF_DreamCityTrails): the fallen leaves pushed aside where something trod, a
+		// lawn pressed darker and flatter, each springing back. Every number an instance's to change, as a look of its own needs.
+		UMaterialExpressionFunctionInput* Trodden = Flag(TroddenName, true, TEXT("Whether fallen leaves are pushed aside where something treads (Ground's)."));
+		UMaterialExpressionFunctionInput* Trampled = Flag(TrampledName, false, TEXT("Whether the ground is pressed darker and flatter where something treads: a lawn's."));
+		UMaterialExpressionFunctionInput* PushDistance = Input(PushDistanceName, FunctionInput_Scalar, FVector4f(40.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How far the fallen leaves' pattern moves the way it was trodden, cm, freshly trodden."));
+		UMaterialExpressionFunctionInput* PileUp = Input(PileUpName, FunctionInput_Scalar, FVector4f(0.5f, 0.0f, 0.0f, 0.0f),
+			TEXT("How many more of them lie along a path's edge, of those there."));
+		UMaterialExpressionFunctionInput* LeafRecover = Input(LeafRecoverName, FunctionInput_Scalar, FVector4f(60.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How long, s, until the fallen leaves lie over a path again."));
+		UMaterialExpressionFunctionInput* TrampleDarken = Input(TrampleDarkenName, FunctionInput_Scalar, FVector4f(0.3f, 0.0f, 0.0f, 0.0f),
+			TEXT("How much darker a lawn is freshly trodden, of its colour."));
+		UMaterialExpressionFunctionInput* TrampleRecover = Input(TrampleRecoverName, FunctionInput_Scalar, FVector4f(20.0f, 0.0f, 0.0f, 0.0f),
+			TEXT("How long, s, until a lawn springs back."));
 		// What says how far a kerb is: a carriageway's second texture coordinates, as the bake writes them (DreamCity::KerbUV),
 		// read only where Gutter is above 0 -- what they mean is each surface's own: an ad's or a sign's face has its atlas
 		// cell there, read by its own material.
@@ -1458,20 +1488,67 @@ namespace DreamCity::KitMeshes
 		Patch->NoiseFunction = NOISEFUNCTION_GradientTex;
 		Patch->OutputMin = -1.0f;
 		Patch->OutputMax = 1.0f;
+		// The trodden ground at the point, read once; where neither the leaves nor the lawn take it, never read, and a trail of
+		// nothing given -- so a surface of neither is drawn as it was, to the pixel.
+		UMaterialExpressionMaterialFunctionCall* Trail = CastChecked<UMaterialExpressionMaterialFunctionCall>(Make(UMaterialExpressionMaterialFunctionCall::StaticClass()));
+		Trail->SetMaterialFunction(Trails);
+		const auto TrailOut = [Trail](const TCHAR* Name)
+		{
+			return Trail->FunctionOutputs.IndexOfByPredicate([Name](const FFunctionExpressionOutput& Each) { return Each.ExpressionOutput && Each.ExpressionOutput->OutputName == Name; });
+		};
+		const auto FromTrail = [&Make, Trail, &TrailOut](const TCHAR* Name, const bool bTwo)
+		{
+			// A mask of the call's output, so it can be fed on as any expression is.
+			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Expression->Input.Connect(FMath::Max(0, TrailOut(Name)), Trail);
+			Expression->R = true;
+			Expression->G = bTwo;
+			Expression->B = false;
+			Expression->A = false;
+			return Expression;
+		};
+		UMaterialExpression* TrailWeight = Product(FromTrail(TEXT("Weight"), false), FromTrail(TEXT("Inside"), false));
+		UMaterialExpression* TrailAge = FromTrail(TEXT("Age"), false);
+		UMaterialExpression* TrailDirection = FromTrail(TEXT("Direction"), true);
+		UMaterialExpressionConstant2Vector* Nowhere = CastChecked<UMaterialExpressionConstant2Vector>(Make(UMaterialExpressionConstant2Vector::StaticClass()));
+		const auto Trodden3 = [&Switch, &Constant, Nowhere](UMaterialExpression* On, UMaterialExpression* Weight, UMaterialExpression* Age, UMaterialExpression* Direction)
+		{
+			return TArray<UMaterialExpression*>{ Switch(On, Weight, Constant(0.0f)), Switch(On, Age, Constant(1.0e6f)), Switch(On, Direction, Nowhere) };
+		};
+		const TArray<UMaterialExpression*> Leaves = Trodden3(Trodden, TrailWeight, TrailAge, TrailDirection);
 		UMaterialExpression* Fallen = Custom(LitterCover, CMOT_Float4, TEXT("Litter"), {
 			{ TEXT("Litter"), Collected(DreamCity::Weather::Litter) }, { TEXT("Amount"), LitterAmount }, { TEXT("Mask"), LitterMask }, { TEXT("Normal"), Facing },
 			{ TEXT("Rise"), Rise }, { TEXT("Rel"), Rel }, { TEXT("Foot"), LitterFoot }, { TEXT("Patch"), Patch }, { TEXT("Pos"), Here },
-			{ TEXT("Gutter"), Gutter }, { TEXT("Kerb"), KerbCoordinates } });
+			{ TEXT("Gutter"), Gutter }, { TEXT("Kerb"), KerbCoordinates },
+			{ TEXT("TrailWeight"), Leaves[0] }, { TEXT("TrailAge"), Leaves[1] }, { TEXT("TrailDirection"), Leaves[2] },
+			{ TEXT("PushDistance"), PushDistance }, { TEXT("PileUp"), PileUp }, { TEXT("LeafRecover"), LeafRecover } });
 		UMaterialExpression* Cover = Channels(Fallen, false);
 		UMaterialExpressionConstant3Vector* Flat = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
 		Flat->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
+		// A lawn trodden on: darker and its normal flatter, as freshly as it was trodden on (DreamCity::Trails::Trampled).
+		const TArray<UMaterialExpression*> Lawn = Trodden3(Trampled, TrailWeight, TrailAge, TrailDirection);
+		UMaterialExpression* Pressed = Custom(FString(TEXT("float tAge = TrailAge; float tWeight = TrailWeight; float tRecover = Recover;\n"))
+			+ TEXT("float fresh = ") + DreamCity::Trails::FreshExpression + TEXT(";\nreturn float2(1.0 - Darken * fresh, fresh * 0.6);"), CMOT_Float2, TEXT("Trampled"),
+			{ { TEXT("TrailWeight"), Lawn[0] }, { TEXT("TrailAge"), Lawn[1] }, { TEXT("Recover"), TrampleRecover }, { TEXT("Darken"), TrampleDarken } });
+		const auto PressedBy = [&Make, Pressed](const bool bFlatten)
+		{
+			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
+			Expression->Input.Connect(0, Pressed);
+			Expression->R = !bFlatten;
+			Expression->G = bFlatten;
+			Expression->B = false;
+			Expression->A = false;
+			return Expression;
+		};
+		ColourOut = Switch(Trampled, Product(ColourOut, PressedBy(false)), ColourOut);
+		UMaterialExpression* PressedNormal = Switch(Trampled, Lerp(Normal, Flat, PressedBy(true)), Normal);
 		UMaterialExpression* GroundColour = Lerp(ColourOut, Product(Channels(Fallen, true), LitterTint), Cover);
 		UMaterialExpression* GroundRoughness = Lerp(Roughness, LitterRoughness, Cover);
-		UMaterialExpression* GroundNormal = Lerp(Normal, Flat, Cover);
+		UMaterialExpression* GroundNormal = Lerp(PressedNormal, Flat, Cover);
 		UMaterialExpression* GroundOcclusion = Lerp(Occlusion, Constant(1.0f), Cover);
 		ColourOut = Switch(Ground, GroundColour, ColourOut);
 		UMaterialExpression* RoughnessOut = Switch(Ground, GroundRoughness, Roughness);
-		UMaterialExpression* NormalOut = Switch(Ground, GroundNormal, Normal);
+		UMaterialExpression* NormalOut = Switch(Ground, GroundNormal, PressedNormal);
 		UMaterialExpression* LitterOut = Switch(Ground, Cover, Constant(0.0f));
 		UMaterialExpression* OcclusionOut = Switch(Ground, GroundOcclusion, Occlusion);
 
@@ -1966,11 +2043,11 @@ namespace DreamCity::KitMeshes
 		if (Season)
 		{
 			UMaterialExpressionMaterialFunctionCall* Seasoning = CallWeather(Material, Season);
-			const auto Flag = [&Make](const FName Parameter)
+			const auto Flag = [&Make](const FName Parameter, const bool bDefault = false)
 			{
 				UMaterialExpressionStaticBoolParameter* Expression = CastChecked<UMaterialExpressionStaticBoolParameter>(Make(UMaterialExpressionStaticBoolParameter::StaticClass()));
 				Expression->ParameterName = Parameter;
-				Expression->DefaultValue = false;
+				Expression->DefaultValue = bDefault;
 				return Expression;
 			};
 			const auto Vector = [&Make](const FName Parameter)
@@ -2005,6 +2082,14 @@ namespace DreamCity::KitMeshes
 				{ GutterName, Scalar(GutterName, 0.0f) },
 				{ LitterFootName, Scalar(LitterFootName, 0.35f) },
 				{ LitterTintName, Vector(LitterTintName) },
+				// The trodden ground: fallen leaves pushed aside wherever they lie, a lawn pressed where an instance says.
+				{ TroddenName, Flag(TroddenName, true) },
+				{ TrampledName, Flag(TrampledName) },
+				{ PushDistanceName, Scalar(PushDistanceName, 40.0f) },
+				{ PileUpName, Scalar(PileUpName, 0.5f) },
+				{ LeafRecoverName, Scalar(LeafRecoverName, 60.0f) },
+				{ TrampleDarkenName, Scalar(TrampleDarkenName, 0.3f) },
+				{ TrampleRecoverName, Scalar(TrampleRecoverName, 20.0f) },
 			};
 			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
 			{
@@ -3797,6 +3882,10 @@ namespace DreamCity::KitMeshes
 		if (Look.bShownByShop)
 		{
 			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ShownByShopName), true);
+		}
+		if (Look.bTrampled)
+		{
+			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(TrampledName), true);
 		}
 		if (Look.Litter > 0.0f)
 		{
