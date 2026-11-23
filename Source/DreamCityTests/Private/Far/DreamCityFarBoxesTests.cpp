@@ -6,6 +6,7 @@
 
 #include "Algo/Reverse.h"
 #include "DreamCityFar.h"
+#include "DreamCityGrammarOutput.h"
 #include "DreamCityPolygon.h"
 #include "Misc/AutomationTest.h"
 
@@ -153,6 +154,81 @@ namespace DreamCityFarBoxesTests
 		Box.Half = FVector2D(40000.0, 100.0);
 		TestFalse(TEXT("over more than four: said"), CellsOf(Box, 12800.0, Cell, Span));
 		TestEqual(TEXT("its span cut to the most"), Span.X, MostSpan);
+		return true;
+	}
+
+	/** Footprints of crooked lots: an L and a U whose edges are cut in short, slightly bent lengths, as an old town's lots are,
+	 *  each turned and moved as a seed says. */
+	TArray<TArray<FVector2D>> CrookedFootprints()
+	{
+		FRandomStream Stream(20261123);
+		const TArray<TArray<FVector2D>> Shapes = {
+			{ { 0.0, 0.0 }, { 2400.0, 0.0 }, { 2400.0, 700.0 }, { 800.0, 700.0 }, { 760.0, 1800.0 }, { 0.0, 1800.0 } },
+			{ { 0.0, 0.0 }, { 2600.0, 0.0 }, { 2600.0, 1600.0 }, { 1900.0, 1600.0 }, { 1900.0, 600.0 }, { 700.0, 620.0 }, { 700.0, 1600.0 }, { 0.0, 1600.0 } },
+			{ { 0.0, 0.0 }, { 1800.0, 80.0 }, { 1750.0, 900.0 }, { 900.0, 860.0 }, { 880.0, 2000.0 }, { 40.0, 2050.0 } },
+		};
+		TArray<TArray<FVector2D>> Out;
+		for (int32 Round = 0; Round < 24; ++Round)
+		{
+			const TArray<FVector2D>& Shape = Shapes[Round % Shapes.Num()];
+			// Each edge cut in three, its middle points bent a little off it.
+			TArray<FVector2D> Bent;
+			for (int32 Index = 0; Index < Shape.Num(); ++Index)
+			{
+				const FVector2D A = Shape[Index];
+				const FVector2D B = Shape[(Index + 1) % Shape.Num()];
+				const FVector2D Normal = FVector2D(B.Y - A.Y, A.X - B.X).GetSafeNormal();
+				Bent.Add(A);
+				Bent.Add(FMath::Lerp(A, B, 0.33) + Normal * Stream.FRandRange(-40.0, 40.0));
+				Bent.Add(FMath::Lerp(A, B, 0.67) + Normal * Stream.FRandRange(-40.0, 40.0));
+			}
+			Out.Add(Placed(Bent, Stream.FRandRange(0.0, 360.0), FVector2D(Stream.FRandRange(-5000.0, 5000.0), Stream.FRandRange(-5000.0, 5000.0))));
+		}
+		return Out;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFarCrookedTest, "DreamCity.Far.Boxes.ACrookedLotsBoxesAreNoSliversTheirRoofsAsSteepAsItsMasss",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityFarCrookedTest::RunTest(const FString& Parameters)
+	{
+		using namespace DreamCity::Far;
+		int32 Slivers = 0;
+		int32 Uncovered = 0;
+		int32 TooMany = 0;
+		int32 Steep = 0;
+		int32 Boxes = 0;
+		const FDreamCityId Lot(EDreamCityIdKind::Lot, 99);
+		for (const TArray<FVector2D>& Footprint : CrookedFootprints())
+		{
+			const TArray<FFootprintBox> Drawn = BoxesOf(Footprint);
+			Boxes += Drawn.Num();
+			TooMany += Drawn.Num() > MostBoxes ? 1 : 0;
+			Uncovered += Covered(Footprint, Drawn) ? 0 : 1;
+			for (const FFootprintBox& Box : Drawn)
+			{
+				Slivers += Drawn.Num() > 1 && 2.0 * FMath::Min(Box.Half.X, Box.Half.Y) < 100.0 ? 1 : 0;
+			}
+			// Its mass under a pitched roof 6 m high over its narrower side: no box's roof steeper than the mass's.
+			FDreamCityGrammarMass Mass;
+			Mass.Points = Footprint;
+			Mass.Height = 900.0;
+			Mass.Roof = EDreamCityGrammarRoof::Pitched;
+			Mass.RoofHeight = 600.0;
+			const FFootprintBox Whole = SmallestBox(Footprint);
+			const double Pitch = Mass.RoofHeight / FMath::Min(Whole.Half.X, Whole.Half.Y);
+			TArray<FDreamCityFarMass> Masses;
+			AddMassesOf(Lot, { Mass }, Masses);
+			for (const FDreamCityFarMass& Each : Masses)
+			{
+				Steep += Each.RoofHeight > Pitch * Each.Half.Y + 1.0 || Each.RoofHeight > Mass.RoofHeight + 1.0 ? 1 : 0;
+			}
+		}
+		AddInfo(FString::Printf(TEXT("%d boxes of 24 crooked lots"), Boxes));
+		TestEqual(TEXT("no box narrower than a metre where there are more"), Slivers, 0);
+		TestEqual(TEXT("each footprint held by its boxes"), Uncovered, 0);
+		TestEqual(TEXT("four boxes at most"), TooMany, 0);
+		TestEqual(TEXT("no roof steeper than its mass's, nor higher"), Steep, 0);
 		return true;
 	}
 }
