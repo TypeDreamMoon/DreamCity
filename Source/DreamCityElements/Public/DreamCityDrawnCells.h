@@ -41,9 +41,15 @@ namespace DreamCity::Drawn
 	using FGoneHook = TFunction<void(const UObject& Owner, const FIntPoint& Cell)>;
 	DREAMCITYELEMENTS_API void SetHooks(FDrawnHook Drawn, FGoneHook Gone);
 
-	/** What the drawers tell: a cell drawn, or drawn again, and a cell gone. */
+	/** What the drawers tell: a cell drawn, or drawn again, and a cell gone. The hooks hear of those of game worlds alone. */
 	DREAMCITYELEMENTS_API void TellDrawn(const FDreamCityDrawnCell& Cell);
 	DREAMCITYELEMENTS_API void TellGone(const UObject& Owner, const FIntPoint& Cell);
+
+	/** Who else hears of cells drawn and gone, as many as listen and of every world, the editor's too: what keeps something of
+	 *  each cell drawn below the world's interaction -- a city's far view hides its proxies in them (Far.md). Told after the
+	 *  hooks; game thread. */
+	DREAMCITYELEMENTS_API TMulticastDelegate<void(const FDreamCityDrawnCell& Cell)>& OnDrawn();
+	DREAMCITYELEMENTS_API TMulticastDelegate<void(const UObject& Owner, const FIntPoint& Cell)>& OnGone();
 
 	/** The groups of what a baked or grown cell keeps (FDreamCityCellPieces): its Pieces, then its StreetPieces; appended to
 	 *  Out. */

@@ -7,6 +7,7 @@
 #include "DreamCityData.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityLotCollision.h"
+#include "Engine/World.h"
 
 namespace DreamCityDrawnCellsPrivate
 {
@@ -77,10 +78,16 @@ namespace DreamCity::Drawn
 
 	void TellDrawn(const FDreamCityDrawnCell& Cell)
 	{
-		if (const FDrawnHook& Hook = DreamCityDrawnCellsPrivate::Drawn(); Hook && Cell.City && Cell.Owner)
+		if (!Cell.City || !Cell.Owner)
+		{
+			return;
+		}
+		const UWorld* World = Cell.Owner->GetWorld();
+		if (const FDrawnHook& Hook = DreamCityDrawnCellsPrivate::Drawn(); Hook && World && World->IsGameWorld())
 		{
 			Hook(Cell);
 		}
+		OnDrawn().Broadcast(Cell);
 	}
 
 	void TellGone(const UObject& Owner, const FIntPoint& Cell)
@@ -89,6 +96,19 @@ namespace DreamCity::Drawn
 		{
 			Hook(Owner, Cell);
 		}
+		OnGone().Broadcast(Owner, Cell);
+	}
+
+	TMulticastDelegate<void(const FDreamCityDrawnCell& Cell)>& OnDrawn()
+	{
+		static TMulticastDelegate<void(const FDreamCityDrawnCell& Cell)> Listeners;
+		return Listeners;
+	}
+
+	TMulticastDelegate<void(const UObject& Owner, const FIntPoint& Cell)>& OnGone()
+	{
+		static TMulticastDelegate<void(const UObject& Owner, const FIntPoint& Cell)> Listeners;
+		return Listeners;
 	}
 
 	void GroupsOf(const TConstArrayView<FDreamCityCellPieces> Pieces, const TConstArrayView<FDreamCityCellPieces> StreetPieces, TArray<FDreamCityDrawnGroup>& Out)

@@ -150,7 +150,8 @@ void ADreamCityCellActor::PostRegisterAllComponents()
 			*Cell.ToString(), *City);
 	}
 #endif
-	if (World && World->IsGameWorld() && !City.IsEmpty())
+	// Told in every world: the world's interaction hears of a game's alone, a city's far view of the editor's too.
+	if (World && !City.IsEmpty())
 	{
 		FDreamCityDrawnCell Drawn;
 		Drawn.City = GetLoadedCity();
