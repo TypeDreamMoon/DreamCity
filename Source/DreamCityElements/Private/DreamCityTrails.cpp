@@ -91,9 +91,9 @@ namespace DreamCityTrailsPrivate
 		return LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
 	}
 
-	UTextureRenderTarget2D* MakeTarget(UObject* Outer, const int32 Size, const ETextureRenderTargetFormat Format)
+	UTextureRenderTarget2D* MakeTarget(UObject* Outer, const FName Name, const int32 Size, const ETextureRenderTargetFormat Format)
 	{
-		UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>(Outer);
+		UTextureRenderTarget2D* Target = NewObject<UTextureRenderTarget2D>(Outer, MakeUniqueObjectName(Outer, UTextureRenderTarget2D::StaticClass(), Name));
 		Target->RenderTargetFormat = Format;
 		Target->ClearColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
 		Target->bAutoGenerateMips = false;
@@ -362,8 +362,19 @@ namespace DreamCity::Trails
 		{
 			return;
 		}
-		// This frame's feet and wheels.
-		UKismetRenderingLibrary::ClearRenderTarget2D(WorldContext, Passes.Stamps, FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+		// This frame's feet and wheels. Each pass is named where a GPU trace shows it (-trace=gpu): the clear and the copy
+		// DreamCityTrailsClear and DreamCityTrailsCopy, the canvas's two after their targets. A CSV profile's GPU stats do not
+		// show them: they are none of the scene's passes (Environment.md, Trodden ground).
+		FTextureRenderTargetResource* Cleared = Passes.Stamps->GameThread_GetRenderTargetResource();
+		ENQUEUE_RENDER_COMMAND(DreamCityTrailsClear)([Cleared](FRHICommandListImmediate& RHICmdList)
+		{
+			if (FRHITexture* Texture = Cleared ? Cleared->GetRenderTargetTexture() : nullptr)
+			{
+				RHI_BREADCRUMB_EVENT(RHICmdList, "DreamCityTrailsClear");
+				RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::Unknown, ERHIAccess::RTV));
+				ClearRenderTarget(RHICmdList, Texture);
+			}
+		});
 		if (!Pieces.IsEmpty())
 		{
 			TArray<FCanvasUVTri> Triangles;
@@ -386,6 +397,7 @@ namespace DreamCity::Trails
 		{
 			if (From && To && From->GetRenderTargetTexture() && To->GetRenderTargetTexture())
 			{
+				RHI_BREADCRUMB_EVENT(RHICmdList, "DreamCityTrailsCopy");
 				TransitionAndCopyTexture(RHICmdList, From->GetRenderTargetTexture(), To->GetRenderTargetTexture(), FRHICopyTextureInfo());
 			}
 		});
@@ -671,8 +683,8 @@ bool UDreamCityTrailsSubsystem::Ready()
 	if (Map->SizeX != Size || !History || History->SizeX != Size)
 	{
 		Map->ResizeTarget(Size, Size);
-		History = MakeTarget(this, Size, RTF_RGBA32f);
-		Stamps = MakeTarget(this, Size, RTF_RGBA16f);
+		History = MakeTarget(this, TEXT("DreamCityTrailsHistory"), Size, RTF_RGBA32f);
+		Stamps = MakeTarget(this, TEXT("DreamCityTrailsStamps"), Size, RTF_RGBA16f);
 		bResetDue = true;
 	}
 	return true;
@@ -775,7 +787,7 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 	// Said once a world: that it draws, and when something first treads.
 	if (!bSaidDrawing || (!bSaidTrodden && !Pieces.IsEmpty()))
 	{
-		UE_LOG(LogDreamCity, Display, TEXT("Dream City trails: drawing %d cells across %.0f m round (%.0f, %.0f) cm, %d pieces this frame"),
+		UE_LOG(LogDreamCity, Log, TEXT("Dream City trails: drawing %d cells across %.0f m round (%.0f, %.0f) cm, %d pieces this frame"),
 			Grid.Size, Grid.Extent() / 100.0, Grid.Centre().X, Grid.Centre().Y, Pieces.Num());
 		bSaidTrodden |= !Pieces.IsEmpty();
 		bSaidDrawing = true;
