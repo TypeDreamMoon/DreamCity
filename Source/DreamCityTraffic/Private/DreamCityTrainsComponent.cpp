@@ -30,6 +30,10 @@ namespace DreamCityTrainsComponentPrivate
 
 	/** Where an instance drawing nothing waits: far below, too small to see. */
 	const FTransform Hidden(FQuat::Identity, FVector(0.0, 0.0, -1.0e7), FVector(0.001));
+
+	/** What a crossing's gates are drawn in, and its lamps lit. */
+	const TCHAR* const GateMaterial = TEXT("/DreamCity/Kits/Materials/MI_SignRed.MI_SignRed");
+	const TCHAR* const GateLampMaterial = TEXT("/DreamCity/Kits/Materials/MI_NeonRed.MI_NeonRed");
 }
 
 ADreamCityTrainCar::ADreamCityTrainCar()
@@ -398,7 +402,7 @@ void UDreamCityTrainsComponent::MakeGates(const UDreamCityData& Data)
 	Gates->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Gates->SetCanEverAffectNavigation(false);
 	Gates->SetStaticMesh(Cube);
-	if (UMaterialInterface* Red = LoadObject<UMaterialInterface>(nullptr, TEXT("/DreamCity/Kits/Materials/MI_SignRed.MI_SignRed")))
+	if (UMaterialInterface* Red = LoadObject<UMaterialInterface>(nullptr, DreamCityTrainsComponentPrivate::GateMaterial))
 	{
 		Gates->SetMaterial(0, Red);
 	}
@@ -415,7 +419,7 @@ void UDreamCityTrainsComponent::MakeGates(const UDreamCityData& Data)
 	Lamps->SetCanEverAffectNavigation(false);
 	Lamps->SetCastShadow(false);
 	Lamps->SetStaticMesh(Cube);
-	if (UMaterialInterface* Lit = LoadObject<UMaterialInterface>(nullptr, TEXT("/DreamCity/Kits/Materials/MI_NeonRed.MI_NeonRed")))
+	if (UMaterialInterface* Lit = LoadObject<UMaterialInterface>(nullptr, DreamCityTrainsComponentPrivate::GateLampMaterial))
 	{
 		Lamps->SetMaterial(0, Lit);
 	}
@@ -1167,3 +1171,12 @@ void UDreamCityTrainsComponent::PostEditChangeProperty(FPropertyChangedEvent& Ev
 	Discard();
 }
 #endif
+
+namespace DreamCity::Traffic
+{
+	void NameTrainAssets(const TFunctionRef<void(const FString& Path)> Name)
+	{
+		Name(DreamCityTrainsComponentPrivate::GateMaterial);
+		Name(DreamCityTrainsComponentPrivate::GateLampMaterial);
+	}
+}

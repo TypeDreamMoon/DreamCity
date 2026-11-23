@@ -480,3 +480,12 @@ void UDreamCityShopsSubsystem::RestoreAgents(const FInstancedStruct& State)
 	// What a city no longer has goes as it is next asked of; every door told again.
 	bTellAll = true;
 }
+
+namespace DreamCity::Life
+{
+	void NameShutterAssets(const TFunctionRef<void(const FString& Path)> Name)
+	{
+		Name(DreamCityShopsSubsystemPrivate::ShutterMaterial);
+		Name(DreamCityShopsSubsystemPrivate::ShutterDownMaterial);
+	}
+}

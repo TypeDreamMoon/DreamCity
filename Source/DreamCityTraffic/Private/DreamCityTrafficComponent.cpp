@@ -3271,3 +3271,15 @@ void UDreamCityTrafficComponent::PostEditChangeProperty(FPropertyChangedEvent& E
 	Discard();
 }
 #endif
+
+namespace DreamCity::Traffic
+{
+	void NameSignalAssets(const TFunctionRef<void(const FString& Path)> Name)
+	{
+		Name(DreamCityTrafficComponentPrivate::LampMesh);
+		for (const TCHAR* Material : DreamCityTrafficComponentPrivate::LampMaterials)
+		{
+			Name(Material);
+		}
+	}
+}

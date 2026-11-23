@@ -4139,3 +4139,11 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 	Discard();
 }
 #endif
+
+namespace DreamCity::Crowd
+{
+	void NameFigureAssets(const TFunctionRef<void(const FString& Path)> Name)
+	{
+		Name(DreamCityCrowdComponentPrivate::FigureMesh);
+	}
+}
