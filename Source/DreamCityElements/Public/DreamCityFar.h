@@ -245,6 +245,10 @@ namespace DreamCity::Far
 	/** How high a mass must stand, to its ridge, to be drawn far away, cm: lower, a hedge, a field's crop, a garden wall. */
 	inline constexpr double LeastHeight = 200.0;
 
+	/** How wide a box is at least, cm: a narrower piece of a footprint, a sliver along a crooked edge, is joined to its
+	 *  neighbour; a mass's box narrower still is drawn with no roof. */
+	inline constexpr double LeastWidth = 100.0;
+
 	/** The smallest box round a footprint, of any turn. */
 	DREAMCITYELEMENTS_API FFootprintBox SmallestBox(TConstArrayView<FVector2D> Points);
 
@@ -254,7 +258,7 @@ namespace DreamCity::Far
 	/**
 	 * A footprint -- a simple polygon, either way round -- as the boxes the far view draws it with: the one round it where it
 	 * stands out no more than MostOvershoot, else one round each of its convex pieces, those that make the fewest worse
-	 * joined until there are no more than MostBoxes.
+	 * joined until there are no more than MostBoxes, and each narrower than LeastWidth joined to the one it makes least worse.
 	 */
 	DREAMCITYELEMENTS_API TArray<FFootprintBox> BoxesOf(TConstArrayView<FVector2D> Polygon);
 
@@ -275,7 +279,8 @@ namespace DreamCity::Far
 	DREAMCITYELEMENTS_API TArray<FDreamCityFarMass> MassesRoundPieces(const UDreamCityData& City, TConstArrayView<FBox> MeshBoxes, double CellSize);
 
 	/** A lot's building's masses as its grammar left them, each as the boxes of its bottom (BoxesOf) -- a pitched roof's ridge
-	 *  along each box's longer side -- appended to Out, their cells none yet: a city's cell bake says them (SetCells). */
+	 *  along each box's longer side, as steep as the mass's roof over its narrower side, no higher than it; none on a box
+	 *  narrower than LeastWidth -- appended to Out, their cells none yet: a city's cell bake says them (SetCells). */
 	DREAMCITYELEMENTS_API void AddMassesOf(const FDreamCityId& Lot, TConstArrayView<FDreamCityGrammarMass> Masses, TArray<FDreamCityFarMass>& Out);
 
 	/** Each mass's cells, of CellSize (CellsOf): how many lie in more than MostSpan along an axis, their span cut short. */

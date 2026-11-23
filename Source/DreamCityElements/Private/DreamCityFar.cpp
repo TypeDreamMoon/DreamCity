@@ -337,14 +337,27 @@ namespace DreamCity::Far
 			Out.Add(Whole);
 			return Out;
 		}
-		// Its convex pieces, joined two at a time -- those whose box stands out of the whole least -- down to MostBoxes.
+		// Its convex pieces, joined two at a time -- those whose box stands out of the whole least -- down to MostBoxes; and a
+		// piece narrower than LeastWidth, a sliver along a crooked edge, to the one it stands out of the whole least with.
 		TArray<TArray<FVector2D>> Pieces = ConvexPiecesOf(Ccw);
 		if (Pieces.IsEmpty())
 		{
 			Out.Add(Whole);
 			return Out;
 		}
-		while (Pieces.Num() > MostBoxes)
+		const auto Thin = [&Pieces]()
+		{
+			for (int32 Index = 0; Pieces.Num() > 1 && Index < Pieces.Num(); ++Index)
+			{
+				const FFootprintBox Box = SmallestBox(Pieces[Index]);
+				if (2.0 * FMath::Min(Box.Half.X, Box.Half.Y) < LeastWidth)
+				{
+					return Index;
+				}
+			}
+			return int32(INDEX_NONE);
+		};
+		for (int32 Sliver = Thin(); Pieces.Num() > MostBoxes || Sliver != INDEX_NONE; Sliver = Thin())
 		{
 			int32 BestA = 0;
 			int32 BestB = 1;
@@ -353,6 +366,10 @@ namespace DreamCity::Far
 			{
 				for (int32 B = A + 1; B < Pieces.Num(); ++B)
 				{
+					if (Sliver != INDEX_NONE && A != Sliver && B != Sliver)
+					{
+						continue;
+					}
 					TArray<FVector2D> Both = Pieces[A];
 					Both.Append(Pieces[B]);
 					const double Over = Overshoot(SmallestBox(Both), Ccw);
@@ -421,7 +438,10 @@ namespace DreamCity::Far
 			{
 				continue;
 			}
-			const EDreamCityFarRoof Roof = Mass.Roof == EDreamCityGrammarRoof::Pitched ? EDreamCityFarRoof::Gable : EDreamCityFarRoof::Flat;
+			// Its roof as steep over each box as over the mass across its narrower side: a narrow wing's lower than the whole's.
+			const bool bPitched = Mass.Roof == EDreamCityGrammarRoof::Pitched && Mass.RoofHeight > 0.0;
+			const FFootprintBox Whole = SmallestBox(Mass.Points);
+			const double Pitch = bPitched ? Mass.RoofHeight / FMath::Max(FMath::Min(Whole.Half.X, Whole.Half.Y), 1.0) : 0.0;
 			for (FFootprintBox Box : BoxesOf(Mass.Points))
 			{
 				// Its X its longer side: a gable's ridge runs along it.
@@ -430,7 +450,8 @@ namespace DreamCity::Far
 					Box.Half = FVector2D(Box.Half.Y, Box.Half.X);
 					Box.Yaw += 90.0;
 				}
-				Out.Add(MassOf(Lot, Box, Mass.Base, Mass.Height, Roof, Mass.RoofHeight, 0.0));
+				const double Rise = bPitched && 2.0 * Box.Half.Y >= LeastWidth ? FMath::Min(Mass.RoofHeight, Pitch * Box.Half.Y) : 0.0;
+				Out.Add(MassOf(Lot, Box, Mass.Base, Mass.Height, Rise > 0.0 ? EDreamCityFarRoof::Gable : EDreamCityFarRoof::Flat, Rise, 0.0));
 			}
 		}
 	}
