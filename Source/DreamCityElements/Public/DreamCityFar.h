@@ -7,7 +7,9 @@
 #include "DreamCityFar.generated.h"
 
 class UDreamCityData;
+enum class EDreamCitySurfaceKind : uint8;
 struct FDreamCityGrammarMass;
+struct FDreamCitySurfaceMesh;
 
 // A city's far view (Far.md): out past the cells it draws, each building as a few upright boxes, its masses as its grammar
 // left them -- a podium, a tower set back on it, a gatehouse -- drawn for the whole city at once, those in cells drawn now
@@ -68,8 +70,74 @@ struct DREAMCITYELEMENTS_API FDreamCityFarMass
 	uint8 SpanY = 0;
 };
 
+/** What a city's ground is, a square of it, as its far view draws it: nothing there, a road, a way people walk, green,
+ *  water, a railway's bed, bare earth. */
+UENUM()
+enum class EDreamCityFarGroundKind : uint8
+{
+	None,
+	Road,
+	Walk,
+	Green,
+	Water,
+	Track,
+	Earth,
+};
+
+/**
+ * A city's ground as its far view draws it (Far.md): a grid from Origin, Step cm a square, Width by Height squares; at each of
+ * its corners, the height of the topmost ground there, row by row (Width + 1 by Height + 1), and of each square what that
+ * ground is (EDreamCityFarGroundKind), row by row.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityFarGround
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FVector2D Origin = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	double Step = 0.0;
+
+	UPROPERTY()
+	int32 Width = 0;
+
+	UPROPERTY()
+	int32 Height = 0;
+
+	UPROPERTY()
+	TArray<float> Heights;
+
+	UPROPERTY()
+	TArray<uint8> Kinds;
+
+	bool IsEmpty() const { return Width <= 0 || Height <= 0 || Kinds.Num() != Width * Height || Heights.Num() != (Width + 1) * (Height + 1); }
+
+	/** What a square is, by its column and row. */
+	EDreamCityFarGroundKind KindAt(const int32 X, const int32 Y) const { return static_cast<EDreamCityFarGroundKind>(Kinds[Y * Width + X]); }
+
+	/** How high a corner is, by its column and row. */
+	float HeightAt(const int32 X, const int32 Y) const { return Heights[Y * (Width + 1) + X]; }
+};
+
 namespace DreamCity::Far
 {
+	/** How far apart the far view's ground is sampled, cm. */
+	inline constexpr double GroundStep = 800.0;
+
+	/** How many squares along a side the far view's ground has at most: a city larger is sampled more coarsely. */
+	inline constexpr int32 MostGroundSide = 2048;
+
+	/** What a surface of a kind is as ground, from afar: nothing where it is no ground -- a marking, a building, a wall, a
+	 *  kerb, a lamp, words. */
+	DREAMCITYELEMENTS_API EDreamCityFarGroundKind GroundKindOf(EDreamCitySurfaceKind Kind);
+
+	/** A city's ground over Bounds, sampled every Step cm -- more coarsely where that would be more than MostGroundSide
+	 *  squares along a side -- from its surfaces, world cm: the topmost ground at each corner and square's middle, a viaduct's
+	 *  deck over the road under it. A corner with none is as high as the nearest that has some. */
+	DREAMCITYELEMENTS_API FDreamCityFarGround GroundOf(TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FBox2D& Bounds, double Step = GroundStep);
+
 	/** An upright box's footprint: its middle, half its size along its own X and Y, and how far its X is turned, degrees. */
 	struct FFootprintBox
 	{

@@ -1739,6 +1739,9 @@ namespace DreamCity::Project
 			Reach(Detached.Surfaces, Detached.Instances);
 		}
 		Lap(TEXT("bounds"));
+		// Its ground as its far view draws it (Far.md): the topmost ground over the city, sampled.
+		Out.FarGround = Out.Bounds.IsValid ? DreamCity::Far::GroundOf(Out.Surfaces, FBox2D(FVector2D(Out.Bounds.Min), FVector2D(Out.Bounds.Max))) : FDreamCityFarGround();
+		Lap(TEXT("far ground"));
 		// What it is to what grows and lies round it.
 		Out.Environment = DreamCity::MakeEnvironment(Out);
 		Lap(TEXT("environment"));

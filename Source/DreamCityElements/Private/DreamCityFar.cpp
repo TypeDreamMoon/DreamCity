@@ -106,6 +106,158 @@ namespace DreamCityFarPrivate
 
 namespace DreamCity::Far
 {
+	EDreamCityFarGroundKind GroundKindOf(const EDreamCitySurfaceKind Kind)
+	{
+		switch (Kind)
+		{
+		case EDreamCitySurfaceKind::Carriageway:
+		case EDreamCitySurfaceKind::BusLane:
+		case EDreamCitySurfaceKind::BikeLane:
+		case EDreamCitySurfaceKind::Crossing:
+		case EDreamCitySurfaceKind::Hump:
+		case EDreamCitySurfaceKind::Viaduct:
+			return EDreamCityFarGroundKind::Road;
+		case EDreamCitySurfaceKind::Sidewalk:
+		case EDreamCitySurfaceKind::Plaza:
+		case EDreamCitySurfaceKind::ColourPaving:
+		case EDreamCitySurfaceKind::Tactile:
+		case EDreamCitySurfaceKind::Median:
+			return EDreamCityFarGroundKind::Walk;
+		case EDreamCitySurfaceKind::Park:
+			return EDreamCityFarGroundKind::Green;
+		case EDreamCitySurfaceKind::Water:
+			return EDreamCityFarGroundKind::Water;
+		case EDreamCitySurfaceKind::Trackbed:
+			return EDreamCityFarGroundKind::Track;
+		case EDreamCitySurfaceKind::Ground:
+			return EDreamCityFarGroundKind::Earth;
+		default:
+			return EDreamCityFarGroundKind::None;
+		}
+	}
+
+	FDreamCityFarGround GroundOf(const TConstArrayView<FDreamCitySurfaceMesh> Surfaces, const FBox2D& Bounds, const double InStep)
+	{
+		FDreamCityFarGround Out;
+		if (!Bounds.bIsValid || InStep <= 0.0)
+		{
+			return Out;
+		}
+		const FVector2D Size = Bounds.GetSize();
+		const double Step = FMath::Max(InStep, FMath::Max(Size.X, Size.Y) / MostGroundSide);
+		Out.Origin = Bounds.Min;
+		Out.Step = Step;
+		Out.Width = FMath::Max(1, FMath::CeilToInt32(Size.X / Step));
+		Out.Height = FMath::Max(1, FMath::CeilToInt32(Size.Y / Step));
+		const int32 Columns = Out.Width + 1;
+		TArray<float> Corners;
+		Corners.Init(TNumericLimits<float>::Lowest(), Columns * (Out.Height + 1));
+		TArray<float> Middles;
+		Middles.Init(TNumericLimits<float>::Lowest(), Out.Width * Out.Height);
+		Out.Kinds.Init(static_cast<uint8>(EDreamCityFarGroundKind::None), Out.Width * Out.Height);
+
+		// Each ground triangle, laid on the grid's samples under it: the corners at whole steps, the middles at half ones.
+		const auto Lay = [&](const FVector3f& A, const FVector3f& B, const FVector3f& C, const EDreamCityFarGroundKind Kind)
+		{
+			const FVector2D P0(FVector2D(A.X, A.Y) - Out.Origin);
+			const FVector2D P1(FVector2D(B.X, B.Y) - Out.Origin);
+			const FVector2D P2(FVector2D(C.X, C.Y) - Out.Origin);
+			const double Area = (P1.X - P0.X) * (P2.Y - P0.Y) - (P1.Y - P0.Y) * (P2.X - P0.X);
+			if (FMath::Abs(Area) < 1.0)
+			{
+				return;
+			}
+			const auto Weights = [&](const FVector2D& P, double& W0, double& W1, double& W2)
+			{
+				W0 = ((P1.X - P.X) * (P2.Y - P.Y) - (P1.Y - P.Y) * (P2.X - P.X)) / Area;
+				W1 = ((P2.X - P.X) * (P0.Y - P.Y) - (P2.Y - P.Y) * (P0.X - P.X)) / Area;
+				W2 = 1.0 - W0 - W1;
+				return W0 >= -1e-6 && W1 >= -1e-6 && W2 >= -1e-6;
+			};
+			const FVector2D Min = FVector2D::Min(P0, FVector2D::Min(P1, P2)) / Step;
+			const FVector2D Max = FVector2D::Max(P0, FVector2D::Max(P1, P2)) / Step;
+			// Corners.
+			for (int32 Y = FMath::Max(0, FMath::CeilToInt32(Min.Y)); Y <= FMath::Min(Out.Height, FMath::FloorToInt32(Max.Y)); ++Y)
+			{
+				for (int32 X = FMath::Max(0, FMath::CeilToInt32(Min.X)); X <= FMath::Min(Out.Width, FMath::FloorToInt32(Max.X)); ++X)
+				{
+					double W0, W1, W2;
+					if (Weights(FVector2D(X, Y) * Step, W0, W1, W2))
+					{
+						float& Z = Corners[Y * Columns + X];
+						Z = FMath::Max(Z, static_cast<float>(A.Z * W0 + B.Z * W1 + C.Z * W2));
+					}
+				}
+			}
+			// Middles: what the topmost ground there is.
+			for (int32 Y = FMath::Max(0, FMath::CeilToInt32(Min.Y - 0.5)); Y <= FMath::Min(Out.Height - 1, FMath::FloorToInt32(Max.Y - 0.5)); ++Y)
+			{
+				for (int32 X = FMath::Max(0, FMath::CeilToInt32(Min.X - 0.5)); X <= FMath::Min(Out.Width - 1, FMath::FloorToInt32(Max.X - 0.5)); ++X)
+				{
+					double W0, W1, W2;
+					if (Weights((FVector2D(X, Y) + 0.5) * Step, W0, W1, W2))
+					{
+						const float Z = static_cast<float>(A.Z * W0 + B.Z * W1 + C.Z * W2);
+						float& Top = Middles[Y * Out.Width + X];
+						if (Z > Top)
+						{
+							Top = Z;
+							Out.Kinds[Y * Out.Width + X] = static_cast<uint8>(Kind);
+						}
+					}
+				}
+			}
+		};
+		for (const FDreamCitySurfaceMesh& Surface : Surfaces)
+		{
+			const EDreamCityFarGroundKind Kind = GroundKindOf(Surface.Kind);
+			if (Kind == EDreamCityFarGroundKind::None)
+			{
+				continue;
+			}
+			for (int32 Index = 0; Index + 2 < Surface.Indices.Num(); Index += 3)
+			{
+				Lay(Surface.Positions[Surface.Indices[Index]], Surface.Positions[Surface.Indices[Index + 1]], Surface.Positions[Surface.Indices[Index + 2]], Kind);
+			}
+		}
+
+		// A corner no ground covers: as high as the nearest that some covers, spread out a ring at a time.
+		TArray<int32> Ring;
+		for (int32 Index = 0; Index < Corners.Num(); ++Index)
+		{
+			if (Corners[Index] != TNumericLimits<float>::Lowest())
+			{
+				Ring.Add(Index);
+			}
+		}
+		if (Ring.IsEmpty())
+		{
+			Corners.Init(0.0f, Corners.Num());
+		}
+		TArray<int32> Next;
+		while (!Ring.IsEmpty())
+		{
+			Next.Reset();
+			for (const int32 Index : Ring)
+			{
+				const int32 X = Index % Columns;
+				const int32 Y = Index / Columns;
+				const FIntPoint Around[] = { { X - 1, Y }, { X + 1, Y }, { X, Y - 1 }, { X, Y + 1 } };
+				for (const FIntPoint& Each : Around)
+				{
+					if (Each.X >= 0 && Each.Y >= 0 && Each.X < Columns && Each.Y <= Out.Height && Corners[Each.Y * Columns + Each.X] == TNumericLimits<float>::Lowest())
+					{
+						Corners[Each.Y * Columns + Each.X] = Corners[Index];
+						Next.Add(Each.Y * Columns + Each.X);
+					}
+				}
+			}
+			Swap(Ring, Next);
+		}
+		Out.Heights = MoveTemp(Corners);
+		return Out;
+	}
+
 	void FFootprintBox::Corners(FVector2D (&Out)[4]) const
 	{
 		const double Radians = FMath::DegreesToRadians(Yaw);

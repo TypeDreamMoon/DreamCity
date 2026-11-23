@@ -1766,8 +1766,11 @@ namespace DreamCityDataVersion
 		 *  floats (FDreamCityRoom, FDreamCityRoomHole; City.md, Rooms). Rooms kept before are let go of as they are read. The
 		 *  number is a placeholder until the asset's versions are ordered as the branches merge. */
 		RoomsPacked = 60,
+		/** Its ground as its far view draws it (UDreamCityData::FarGround; Far.md). The number is a placeholder until the asset's
+		 *  versions are ordered as the branches merge. */
+		FarGround = 61,
 
-		Latest = RoomsPacked,
+		Latest = FarGround,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -2017,6 +2020,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::FarMasses, !Lots.IsEmpty(), TEXT("its buildings' masses: its far view draws them round their pieces, without their setbacks and towers") },
 		// Its rooms as they were kept before cannot be read now: none till it is baked again.
 		{ Version::RoomsPacked, bShops, TEXT("its shops' rooms as they are kept now: none are shown till it is baked again") },
+		// Every city with surfaces keeps its ground for its far view now.
+		{ Version::FarGround, !Surfaces.IsEmpty(), TEXT("its ground as its far view draws it: none is drawn far away") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

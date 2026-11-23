@@ -873,6 +873,11 @@ public:
 	UPROPERTY()
 	double FarMassCellSize = 0.0;
 
+	/** Its ground as a baked city's far view draws it, out past the cells drawn now (Far.md): the topmost ground's height and
+	 *  kind, sampled over the city. Empty in a city baked before it was kept, whose far view draws no ground. */
+	UPROPERTY()
+	FDreamCityFarGround FarGround;
+
 	/** The buildings' ways out and where they meet the streets, as the bake laid them: where a car leaves a garage onto
 	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
 	UPROPERTY()
