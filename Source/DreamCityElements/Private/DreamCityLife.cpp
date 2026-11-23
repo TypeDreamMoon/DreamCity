@@ -2,8 +2,11 @@
 
 #include "DreamCityLife.h"
 
+#include "Algo/BinarySearch.h"
+
 #include "DreamCityConnections.h"
 #include "DreamCityData.h"
+#include "DreamCityGrammarVM.h"
 #include "DreamCityLot.h"
 #include "DreamCityRandom.h"
 
@@ -310,6 +313,26 @@ namespace DreamCity::Life
 			"return Open;\n");
 	}
 
+	void StampHours(const TArrayView<FDreamCityGrammarInstance> Instances, const uint32 Hours)
+	{
+		if (Hours == 0)
+		{
+			return;
+		}
+		for (FDreamCityGrammarInstance& Instance : Instances)
+		{
+			if (Instance.Light.X == DreamCity::Windows::Shop)
+			{
+				Instance.Light.Z = static_cast<float>(Hours);
+			}
+		}
+	}
+
+	float SignRandom(const FDreamCityId& Lot)
+	{
+		return static_cast<float>(static_cast<double>(DreamCity::SeedFor(Lot.Value, TEXT("life/sign")) >> 40) / 16777216.0);
+	}
+
 	const FDreamCityLife& LifeOf(const UDreamCityData& City)
 	{
 		return City.Life.Hours.IsEmpty() && City.Life.Routines.IsEmpty() ? LibraryDefault() : City.Life;
@@ -426,4 +449,34 @@ const FDreamCityShopsIndex& UDreamCityData::ShopsIndex() const
 		}
 	}
 	return Shopping;
+}
+
+uint32 FDreamCityExpansion::HoursOf(const FDreamCityId& Lot) const
+{
+	const int32 Found = Algo::BinarySearch(HoursLots, Lot.Value);
+	return Found != INDEX_NONE && HoursCodes.IsValidIndex(Found) ? static_cast<uint32>(HoursCodes[Found]) : 0u;
+}
+
+void FDreamCityExpansion::KeepHours(const TConstArrayView<FDreamCityShop> Shops)
+{
+	TArray<TPair<uint64, int32>> Kept;
+	for (const FDreamCityShop& Shop : Shops)
+	{
+		if (Shop.Hours != 0)
+		{
+			Kept.Emplace(Shop.Shop.Lot.Value, static_cast<int32>(Shop.Hours));
+		}
+	}
+	Kept.Sort([](const TPair<uint64, int32>& A, const TPair<uint64, int32>& B) { return A.Key < B.Key; });
+	HoursLots.Reset(Kept.Num());
+	HoursCodes.Reset(Kept.Num());
+	for (const TPair<uint64, int32>& Each : Kept)
+	{
+		// A lot has one shop: its first.
+		if (HoursLots.IsEmpty() || HoursLots.Last() != Each.Key)
+		{
+			HoursLots.Add(Each.Key);
+			HoursCodes.Add(Each.Value);
+		}
+	}
 }

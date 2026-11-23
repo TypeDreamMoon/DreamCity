@@ -274,6 +274,8 @@ namespace DreamCity
 		 *  (DreamCity::RaiseSigns), its quad drawn only farther off. */
 		bool bRaises = false;
 		TConstArrayView<FDreamCityRaisedWord> RaisedWords;
+		/** The hours the lot's shop keeps (DreamCity::Life::HoursCode), its raised letters lit by: 0 for none, lit all night. */
+		uint32 ShopHours = 0;
 	};
 
 	/** How a city's door plates are written (Grammar.md, Door plates): what the plate by each door says

@@ -1769,8 +1769,12 @@ namespace DreamCityDataVersion
 		/** Its ground as its far view draws it (UDreamCityData::FarGround; Far.md). The number is a placeholder until the asset's
 		 *  versions are ordered as the branches merge. */
 		FarGround = 61,
+		/** Its homes' windows lit household by household, and its shops' fronts and signs' raised letters by their shops' hours
+		 *  (FDreamCityGrammarInstance::Light, FDreamCityExpansion::HoursLots; Life.md, Windows and signs). The number is a
+		 *  placeholder until the asset's versions are ordered as the branches merge. */
+		Schedules = 62,
 
-		Latest = FarGround,
+		Latest = Schedules,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -2022,6 +2026,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::RoomsPacked, bShops, TEXT("its shops' rooms as they are kept now: none are shown till it is baked again") },
 		// Every city with surfaces keeps its ground for its far view now.
 		{ Version::FarGround, !Surfaces.IsEmpty(), TEXT("its ground as its far view draws it: none is drawn far away") },
+		// Every city with lots lights its homes' windows by household now, and its shops' by their hours.
+		{ Version::Schedules, !Lots.IsEmpty(), TEXT("its windows lit home by home and its shops' by their hours: they light one by one, as before") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

@@ -7,6 +7,7 @@
 #include "DreamCityConnections.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLayout.h"
+#include "DreamCityLife.h"
 #include "DreamCityLettering.h"
 #include "DreamCityRandom.h"
 #include "DreamCityStreetProfiles.h"
@@ -258,8 +259,9 @@ void FDreamCityBuildingTarget::AddPiece(const FDreamCityPlacedPiece& Piece, cons
 		}
 		Group.Tints.Add(Piece.bTinted ? FVector3f(Piece.Tint.R, Piece.Tint.G, Piece.Tint.B) : FVector3f::OneVector);
 	}
-	// A window keeps how high it stands, grimy or not: its material tells its floor by it.
-	const bool bLit = Piece.Light.X > 0.0f;
+	// A window keeps how high it stands, grimy or not: its material tells its floor by it. A shop's sign's letters keep its
+	// hours as a window's light.
+	const bool bLit = Piece.Light.X > 0.0f || Piece.Light.Z > 0.0f;
 	if (Piece.Grime > 0.0f || bLit || !Group.Grimes.IsEmpty())
 	{
 		while (Group.Grimes.Num() < Group.Transforms.Num() - 1)
@@ -797,7 +799,7 @@ namespace DreamCity
 			return Out;
 		}
 		ForEachRaised(Lot, Points, Words, Brands, Cells, Shaped, Style,
-			[&Out, &Style](const FDreamCityGrammarPoint& Point, const DreamCity::Words::FWord& Word, const FDreamCityWordCell& Cell, const double Advance,
+			[&Out, &Style, &Lot](const FDreamCityGrammarPoint& Point, const DreamCity::Words::FWord& Word, const FDreamCityWordCell& Cell, const double Advance,
 				const Raised::FLook& Look, const FDreamCityBrand* Brand)
 		{
 			const FDreamCityRaisedWord* Made = Raised::Find(Style.RaisedWords, Word.Text, Word.Font, Word.bUpright, Look);
@@ -830,6 +832,11 @@ namespace DreamCity
 			Piece.Tint = FLinearColor::FromSRGBColor(Colour);
 			Piece.Collision = EDreamCityCollision::None;
 			Piece.CullDistance = RaisedNear;
+			// Lit while its shop is open, and half of them all night (DreamCity::Night::WindowLit).
+			if (Style.ShopHours != 0)
+			{
+				Piece.Light = FVector3f(0.0f, DreamCity::Life::SignRandom(Lot.Id), static_cast<float>(Style.ShopHours));
+			}
 		});
 		return Out;
 	}
@@ -1012,11 +1019,14 @@ namespace DreamCity
 		}
 		const FDreamCityKit* Kit = Expansion.FindKit(Grammar->Kit);
 		FDreamCityGrammarOutput Expanded = Grammar::Expand(Lot, *Grammar, Kit ? *Kit : NoKit);
+		// Its shop's hours on its front's windows, as the bake gave them.
+		const uint32 ShopHours = Expansion.HoursOf(Lot.Id);
+		DreamCity::Life::StampHours(Expanded.Instances, ShopHours);
 		Building.Pieces = PlacePieces(Expanded.Instances, Kit, [&Expansion](const FDreamCityId& Instance) { return Expansion.FindPiece(Instance); },
 			[&Expansion](const FString& Mesh) { return Expansion.MeshExists(Mesh); });
 		// Its signs' raised letters, after its pieces, as the bake gathers them.
 		const FDreamCitySignStyle Style{ DreamCity::SignFontFor(Expansion.SignWords, Lot), DreamCity::SignInkFor(Expansion.SignWords, Lot),
-			DreamCity::RaisesSigns(Expansion.SignWords, Lot), Expansion.RaisedWords };
+			DreamCity::RaisesSigns(Expansion.SignWords, Lot), Expansion.RaisedWords, ShopHours };
 		Building.Pieces.Append(RaiseSigns(Lot, Expanded.Points, Expansion.WordsFor(Lot), Expansion.Brands, Expansion.Words, Expansion.Shaped, Style));
 		// What the bake dropped as no one can see it, left out as it was.
 		if (!Expansion.Culled.IsEmpty())

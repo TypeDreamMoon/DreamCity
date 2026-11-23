@@ -523,6 +523,20 @@ struct DREAMCITYELEMENTS_API FDreamCityExpansion
 	UPROPERTY()
 	TArray<FDreamCityRaisedWord> RaisedWords;
 
+	/** Each shop's hours (DreamCity::Life::HoursCode) by its lot's identity's value, in their order: what its front's windows
+	 *  and its signs' raised letters keep as its lot grows (Life.md, Windows and signs). Empty for a city baked before. */
+	UPROPERTY()
+	TArray<uint64> HoursLots;
+
+	UPROPERTY()
+	TArray<int32> HoursCodes;
+
+	/** The hours of the shop of Lot, 0 for none. */
+	uint32 HoursOf(const FDreamCityId& Lot) const;
+
+	/** Keeps the hours of Shops (UDreamCityData::Shops). */
+	void KeepHours(TConstArrayView<FDreamCityShop> Shops);
+
 	/** Read from an asset whose grammars were baked in a form this build no longer reads, or that did not read back:
 	 *  it is empty, and the city must be baked again to grow its lots at run time. Not saved. */
 	bool bUnreadable = false;

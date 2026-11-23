@@ -9,6 +9,7 @@
 
 class UDreamCityData;
 class UWorld;
+struct FDreamCityGrammarInstance;
 
 /** What someone of the city does at an hour of the day, as their routine says (Life.md, Routines). */
 UENUM()
@@ -267,6 +268,14 @@ namespace DreamCity::Life
 
 	/** The same as material code, for a Custom node: inputs Code (the float) and Hour; returns 1 open, 0 shut. */
 	DREAMCITYELEMENTS_API FString IsOpenCode();
+
+	/** Gives the windows of a shop's front among a lot's Instances -- their light a shop's (DreamCity::Windows::Shop) -- its
+	 *  Hours as their light's Z, for the materials to light them by while it is open (Life.md, Windows and signs); nothing for
+	 *  no hours. */
+	DREAMCITYELEMENTS_API void StampHours(TArrayView<FDreamCityGrammarInstance> Instances, uint32 Hours);
+
+	/** A shop's sign's random, of its lot: which of the shut shops' signs stay lit all night. */
+	DREAMCITYELEMENTS_API float SignRandom(const FDreamCityId& Lot);
 
 	/** The shop of a lot, of a door (an index into UDreamCityData::Connections), and by identity: null for none. A city baked
 	 *  before shops were (DreamCity::Life::ShopsOf) has them made up from its lots, of Retail's hours. */

@@ -1108,11 +1108,14 @@ namespace DreamCity::Project
 		// And the face and the colour its signs are written in where a district or the city says -- none where nothing does --
 		// and whether they stand their letters up, with what.
 		const FString DefaultFace = DreamCity::Lettering::DefaultFont();
-		const auto StyleOf = [&SignWords, &DefaultFace, &RaisedWords](const FDreamCityLot& Lot)
+		// And the hours its shop keeps, for its signs' raised letters (Life.md, Windows and signs).
+		FDreamCityExpansion Hours;
+		Hours.KeepHours(Built.Shops);
+		const auto StyleOf = [&SignWords, &DefaultFace, &RaisedWords, &Hours](const FDreamCityLot& Lot)
 		{
 			const FString Font = DreamCity::SignFontFor(SignWords, Lot);
 			return DreamCity::FDreamCitySignStyle{ Font == DefaultFace ? FString() : Font, DreamCity::SignInkFor(SignWords, Lot), DreamCity::RaisesSigns(SignWords, Lot),
-				RaisedWords };
+				RaisedWords, Hours.HoursOf(Lot.Id) };
 		};
 		FString SignsMissing;
 		// The lots of a city baked again and again mostly come out as they did: what baking each one reads is boiled down
@@ -1656,6 +1659,7 @@ namespace DreamCity::Project
 		Out.Expansion.PlateGlyphs = TArray<FDreamCityPlateGlyph>(PlateGlyphs);
 		Out.Expansion.PlateMaterials = PlateMaterials;
 		Out.Expansion.RaisedWords = RaisedWords;
+		Out.Expansion.KeepHours(Built.Shops);
 		// Its atlas of words beside it, drawn again where what it is drawn of changed, and its own children of the materials
 		// its words are drawn in, reading it; and its atlas of plates and theirs.
 		KeepWordAtlas(Out, Built.Words);

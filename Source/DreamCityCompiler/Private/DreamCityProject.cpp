@@ -2312,6 +2312,7 @@ namespace DreamCity::Project
 				}
 				if (!Shop.Doors.IsEmpty())
 				{
+					DreamCity::Life::StampHours(Out.Buildings[Index].Instances, Shop.Hours);
 					Out.Shops.Add(MoveTemp(Shop));
 				}
 				const FDreamCityGrammarIR* Grammar = City.Grammars.Find(Lot.Grammar);
