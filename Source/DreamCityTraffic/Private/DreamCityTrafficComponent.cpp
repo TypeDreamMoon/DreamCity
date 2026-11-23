@@ -16,6 +16,7 @@
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNight.h"
 #include "DreamCityRandom.h"
+#include "DreamCityTrafficTrails.h"
 #include "DreamCityTrainsComponent.h"
 #include "DreamCityTransit.h"
 #include "DreamCityVehicle.h"
@@ -2377,12 +2378,15 @@ void UDreamCityTrafficComponent::OnRegister()
 				Stir.Key = Of | static_cast<uint32>(Slot);
 			});
 		});
+		// And its wheels tread on the ground round the player (DreamCity::Trails), by the same name.
+		DreamCity::TrafficTrails::Add(*this, StirName);
 	}
 }
 
 void UDreamCityTrafficComponent::OnUnregister()
 {
 	DreamCity::Leaves::RemoveStirSource(GetWorld(), StirName);
+	DreamCity::TrafficTrails::Remove(GetWorld(), StirName);
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->RemoveAgents(this);

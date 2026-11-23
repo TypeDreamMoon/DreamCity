@@ -358,9 +358,17 @@ into the map as it moves, a new game and a game loaded -- the game's time gone b
 
 What treads on it says so each frame: the player's pawn while it is on the ground (its walking says so, or the ground within
 50 cm of its feet), a piece of its path since the frame before, 0.6 of its capsule's radius either side, the way it goes or,
-standing, the way it faces (`DreamCity::Trails::PawnStamp`); and whatever a writer adds (`DreamCity::Trails::AddWriter`), a
-city's crowd and traffic as they come -- at most `MaxStamps` pieces a frame, nearest the player first. A writer's pieces carry
-how fast they go; the map does not keep it.
+standing, the way it faces (`DreamCity::Trails::PawnStamp`); and whatever a writer adds (`DreamCity::Trails::AddWriter`) --
+at most `MaxStamps` pieces a frame, nearest the player first. A city's crowd writes its people walking within the map, its
+actors and its far ones alike, as its simulation has them, each a piece behind it of a frame's walk, 20 cm either side,
+weighing 0.5 (`DreamCity::Trails::WalkerStamp`), at most `MaxPeople` of them, nearest first; its traffic its vehicles within
+the map, stopped or going, at most `MaxVehicles`, each on four wheels a quarter of its length in from each end and 15 cm in
+from each side, 15 cm either side, weighing 1 (`WheelStamps`). Neither changes how its people walk or its vehicles drive: each
+reads their places and speeds. Anything else that walks or rolls -- a game's horse, a cart -- treads where its actor goes with a
+`UDreamCityTrailWriterComponent` (its `Radius` and `Weight`, on the ground unless `bOnGround` is off). The map is flat, so a
+piece more than `HeightReach` (3 m) above or below the player's feet -- someone on a bridge over the street, a car on the
+road under a deck -- is left out: it would tread on ground the player sees but it is not on. A writer's pieces carry how
+fast they go; the map does not keep it.
 
 The map is drawn on the GPU in three passes, each a material the canvas draws into a render target, with no shader of the
 plugin's own: a frame's pieces added up into a map of their own (RGBA16F, `M_DreamCityTrailsStamp`), each as three quads --
@@ -398,8 +406,9 @@ above `BendHeight` cm (150) bends, so a tree's leaves stay where they are. Every
 instance, the realistic look's unless a project's own look sets others. A pack's plants hooked up by `DreamCityWeathered
 -Foliage` take it: their copies' World Position Offset is the bend's, its numbers parameters of the copy's.
 
-On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `.MaxAge` (s), `.MaxStamps`, `.PlayerWeight`
-(0.5), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
+On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `.MaxAge` (s), `.MaxStamps` (256),
+`.MaxPeople` (128), `.MaxVehicles` (16), `.Writers.Crowd` and `.Writers.Vehicles` (1, or 0 for none), `.HeightReach` (cm),
+`.PlayerWeight` (0.5), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
 the map is and what trod on it this frame, by writer. Without its assets -- the plugin's materials never made, or a game packed
 without them -- a game's world says so once (`DCR1001`) and nothing is trodden on.
 

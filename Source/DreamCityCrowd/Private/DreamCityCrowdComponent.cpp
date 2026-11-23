@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityCrowdComponent.h"
+#include "DreamCityCrowdTrails.h"
 #include "DreamCityLeaves.h"
 #include "DreamCityAgentsSettings.h"
 #include "DreamCityAgentsStats.h"
@@ -1441,12 +1442,15 @@ void UDreamCityCrowdComponent::OnRegister()
 				Stir.Key = Of | static_cast<uint32>(Slot);
 			});
 		});
+		// And tread on the ground round the player (DreamCity::Trails), by the same name.
+		DreamCity::CrowdTrails::Add(*this, StirName);
 	}
 }
 
 void UDreamCityCrowdComponent::OnUnregister()
 {
 	DreamCity::Leaves::RemoveStirSource(GetWorld(), StirName);
+	DreamCity::CrowdTrails::Remove(GetWorld(), StirName);
 	if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this))
 	{
 		Agents->RemoveAgents(this);
