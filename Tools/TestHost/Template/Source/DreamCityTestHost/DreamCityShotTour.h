@@ -16,9 +16,10 @@ class UStaticMeshComponent;
  * playing -- its pawn goes, and what it had on the screen -- and its view is put, in turn, at each place the file lists,
  * one a line:
  *
- *     name X Y Z Pitch Yaw [FieldOfView]
+ *     name X Y Z Pitch Yaw [FieldOfView] [h=<hour>]
  *
- * in centimetres and degrees, # starting a comment. At each it waits until the world's cells round it have streamed in
+ * in centimetres and degrees, # starting a comment; h= holds the city's clock at that hour (UDreamCityAgentsSubsystem::
+ * HoldHourOfDay) from that place on -- its shops open or shut, its lights, its people as that hour has them. At each it waits until the world's cells round it have streamed in
  * and then Settle seconds more (-DreamCityShotSettle=, 4 by default), for meshes, shaders and exposure to settle, and
  * saves what it sees to Saved/DreamCityShots/<name>.png; after the last the game quits. Without the switch it is never made.
  *
@@ -71,6 +72,9 @@ private:
 		FVector Location = FVector::ZeroVector;
 		FRotator Rotation = FRotator::ZeroRotator;
 		float FieldOfView = 90.0f;
+
+		/** The hour the city's clock is held at for it, h=21.5 among its words; none, as it runs. */
+		TOptional<float> Hour;
 	};
 
 	TArray<FShot> Shots;

@@ -8,6 +8,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
 #include "DreamCityInteriorComponent.h"
 #include "DreamCityRoomDrawing.h"
@@ -235,9 +236,16 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 		Shot.Name = Words[0];
 		Shot.Location = FVector(FCString::Atod(*Words[1]), FCString::Atod(*Words[2]), FCString::Atod(*Words[3]));
 		Shot.Rotation = FRotator(FCString::Atod(*Words[4]), FCString::Atod(*Words[5]), 0.0);
-		if (Words.IsValidIndex(6))
+		if (Words.IsValidIndex(6) && !Words[6].StartsWith(TEXT("h=")))
 		{
 			Shot.FieldOfView = FCString::Atof(*Words[6]);
+		}
+		for (int32 Word = 6; Word < Words.Num(); ++Word)
+		{
+			if (Words[Word].StartsWith(TEXT("h=")))
+			{
+				Shot.Hour = FCString::Atof(*Words[Word].Mid(2));
+			}
 		}
 	}
 	UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %d shots from %s, %.0f s to settle at each"), Shots.Num(), *File, Settle);
@@ -522,6 +530,14 @@ void UDreamCityShotTour::Place(const FShot& Shot)
 {
 	Camera->SetActorLocationAndRotation(Shot.Location, Shot.Rotation);
 	Camera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
+	if (Shot.Hour.IsSet())
+	{
+		if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(Camera->GetWorld()))
+		{
+			Agents->HoldHourOfDay(Shot.Hour.GetValue());
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s with the clock held at %.2f h"), *Shot.Name, Shot.Hour.GetValue());
+		}
+	}
 	Waited = 0.0;
 	Streamed = 0.0;
 	Asked = INDEX_NONE;
