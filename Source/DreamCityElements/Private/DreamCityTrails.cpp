@@ -24,6 +24,12 @@
 #include "RenderingThread.h"
 #include "TextureResource.h"
 
+// What the trodden ground costs a frame on the game thread: stat DreamCityTrails.
+DECLARE_STATS_GROUP(TEXT("DreamCityTrails"), STATGROUP_DreamCityTrails, STATCAT_Advanced);
+DECLARE_CYCLE_STAT(TEXT("Gather what treads"), STAT_DreamCityTrailsGather, STATGROUP_DreamCityTrails);
+DECLARE_CYCLE_STAT(TEXT("Draw the map"), STAT_DreamCityTrailsDraw, STATGROUP_DreamCityTrails);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Stamps"), STAT_DreamCityTrailsStamps, STATGROUP_DreamCityTrails);
+
 namespace DreamCityTrailsPrivate
 {
 	TAutoConsoleVariable<int32> CVarTrails(TEXT("DreamCity.Trails"), 1,
@@ -731,35 +737,41 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 
 	// The player first, then what else treads here.
 	TArray<FDreamCityTrailStamp> Pieces;
-	LastStamps.Reset();
-	APawn* Pawn = World->GetFirstPlayerController() ? World->GetFirstPlayerController()->GetPawn() : nullptr;
-	if (Pawn != Walker.Get())
 	{
-		Walker = Pawn;
-		WalkerWas = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
-	}
-	if (Pawn)
-	{
-		FDreamCityTrailStamp Player;
-		if (PawnStamp(*Pawn, WalkerWas, CVarPlayerWeight.GetValueOnGameThread(), Player))
+		SCOPE_CYCLE_COUNTER(STAT_DreamCityTrailsGather);
+		LastStamps.Reset();
+		APawn* Pawn = World->GetFirstPlayerController() ? World->GetFirstPlayerController()->GetPawn() : nullptr;
+		if (Pawn != Walker.Get())
 		{
-			Pieces.Add(Player);
-			LastStamps.Emplace(TEXT("Player"), 1);
+			Walker = Pawn;
+			WalkerWas = Pawn ? Pawn->GetActorLocation() : FVector::ZeroVector;
 		}
-		WalkerWas = Pawn->GetActorLocation();
+		if (Pawn)
+		{
+			FDreamCityTrailStamp Player;
+			if (PawnStamp(*Pawn, WalkerWas, CVarPlayerWeight.GetValueOnGameThread(), Player))
+			{
+				Pieces.Add(Player);
+				LastStamps.Emplace(TEXT("Player"), 1);
+			}
+			WalkerWas = Pawn->GetActorLocation();
+		}
+		double Feet = FDreamCityTrailStamp::UnknownZ;
+		if (Pawn)
+		{
+			const UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Pawn->GetRootComponent());
+			Feet = Pawn->GetActorLocation().Z - (Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.0f);
+		}
+		StampsNear(*World, Next.Centre(), Next.Extent(), FMath::Max(0, CVarMaxStamps.GetValueOnGameThread() - Pieces.Num()), Pieces, &LastStamps,
+			Feet, FMath::Max(0.0f, CVarHeightReach.GetValueOnGameThread()));
 	}
-	double Feet = FDreamCityTrailStamp::UnknownZ;
-	if (Pawn)
-	{
-		const UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Pawn->GetRootComponent());
-		Feet = Pawn->GetActorLocation().Z - (Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.0f);
-	}
-	StampsNear(*World, Next.Centre(), Next.Extent(), FMath::Max(0, CVarMaxStamps.GetValueOnGameThread() - Pieces.Num()), Pieces, &LastStamps,
-		Feet, FMath::Max(0.0f, CVarHeightReach.GetValueOnGameThread()));
-
 	const FIntPoint Shift = Next.Origin - Grid.Origin;
 	Grid = Next;
-	Draw(Pieces, Shift);
+	SET_DWORD_STAT(STAT_DreamCityTrailsStamps, Pieces.Num());
+	{
+		SCOPE_CYCLE_COUNTER(STAT_DreamCityTrailsDraw);
+		Draw(Pieces, Shift);
+	}
 	SetCollection(true);
 }
 
