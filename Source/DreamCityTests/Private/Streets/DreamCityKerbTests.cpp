@@ -176,9 +176,12 @@ bool FDreamCityKerbStandsTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("the carriageways on the road"), AtHeight(*Carriageway, 0.0f), Carriageway->Positions.Num());
 	TestTrue(FString::Printf(TEXT("the sidewalks a kerb above it (%d of %d)"), AtHeight(*Sidewalk, 15.0f), Sidewalk->Positions.Num()), AtHeight(*Sidewalk, 15.0f) > Sidewalk->Positions.Num() / 2);
-	TestFalse(TEXT("none of them flush with it"), Sidewalk->Positions.ContainsByPredicate([](const FVector3f& Position) { return Position.Z < 10.0f; }));
+	TestFalse(TEXT("none of them flush with it, but where a crossing drops its kerb to a centimetre over it"),
+		Sidewalk->Positions.ContainsByPredicate([](const FVector3f& Position) { return Position.Z < 10.0f && !FMath::IsNearlyEqual(Position.Z, 1.0f, 0.1f); }));
+	TestTrue(TEXT("dropped where crossings meet them"), AtHeight(*Sidewalk, 1.0f) > 0);
 	TestTrue(TEXT("the kerbs' faces from below the road"), AtHeight(*Kerb, -5.0f) > 0);
-	TestEqual(TEXT("to the stones' tops, a little proud"), AtHeight(*Kerb, -5.0f) + AtHeight(*Kerb, 16.0f), Kerb->Positions.Num());
+	TestEqual(TEXT("to the stones' tops, a little proud -- down a dropped kerb's flares, from the sidewalk to a centimetre over the road"),
+		AtHeight(*Kerb, -5.0f) + AtHeight(*Kerb, 16.0f) + AtHeight(*Kerb, 15.0f) + AtHeight(*Kerb, 1.0f), Kerb->Positions.Num());
 	TestEqual(TEXT("in the plugin's kerb material"), DreamCity::SurfaceMaterialPath(*Kerb), FString(TEXT("/DreamCity/Materials/Streets/MI_Kerb")));
 	TestTrue(TEXT("the land raised behind the sidewalks"), AtHeight(*Ground, 12.0f) > 0);
 	TestTrue(TEXT("and at the road's height under the roads"), AtHeight(*Ground, -3.0f) > 0);

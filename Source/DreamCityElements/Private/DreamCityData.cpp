@@ -1220,6 +1220,10 @@ namespace DreamCityDataPrivate
 	/** How much past each side of a driveway its sidewalk is lowered, cm: the flares a car's wheels roll down. */
 	constexpr double DriveFlare = 50.0;
 
+	/** How much past each side of a crossing its sidewalk is lowered where the crossing meets it, cm: the flares of the ramp
+	 *  people on foot step down to the carriageway by. */
+	constexpr double CrossingFlare = 50.0;
+
 	/** How high over its lot a way out's paving stands where it leaves the building, cm. */
 	constexpr double WayLift = 2.0;
 
@@ -1388,6 +1392,78 @@ namespace DreamCityDataPrivate
 			Drop.Inner[Index] = NearestOn2D(Kerb, FVector2D(Connection.To) + Along * Offsets[Index]);
 		}
 		Drop.Axis = FVector(Axis, 0.0);
+		return Drop;
+	}
+
+	/** How far along a polyline its point nearest Point is, in plan, cm; and the point that far along it. */
+	double ArcOf(const TConstArrayView<FVector> Line, const FVector2D& Point)
+	{
+		double Best = TNumericLimits<double>::Max();
+		double At = 0.0;
+		double Run = 0.0;
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D AB = FVector2D(Line[Index + 1]) - A;
+			const double Length = AB.Size();
+			const double T = Length > UE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(Point - A, AB) / (Length * Length), 0.0, 1.0) : 0.0;
+			const double Distance = FVector2D::DistSquared(Point, A + AB * T);
+			if (Distance < Best)
+			{
+				Best = Distance;
+				At = Run + Length * T;
+			}
+			Run += Length;
+		}
+		return At;
+	}
+
+	FVector2D AtArc(const TConstArrayView<FVector> Line, double Along)
+	{
+		for (int32 Index = 0; Index + 1 < Line.Num(); ++Index)
+		{
+			const FVector2D A(Line[Index]);
+			const FVector2D B(Line[Index + 1]);
+			const double Length = FVector2D::Distance(A, B);
+			if (Along <= Length || Index + 2 == Line.Num())
+			{
+				return Length > UE_SMALL_NUMBER ? A + (B - A) * FMath::Clamp(Along / Length, 0.0, 1.0) : A;
+			}
+			Along -= Length;
+		}
+		return Line.IsEmpty() ? FVector2D::ZeroVector : FVector2D(Line[0]);
+	}
+
+	/** Where a crossing drops a sidewalk: the crossing's end on its kerb, From to To along it, dropped to the carriageway, and
+	 *  a flare either side, the sidewalk sloping down to it from its street line -- all of it a flare off the kerb's ends, so
+	 *  the sidewalk meets a junction's corner at its height where it is cut; none where too little of it is left. */
+	TOptional<FDrop> DropAcross(const FVector2D& From, const FVector2D& To, const TConstArrayView<FVector> Kerb, const TConstArrayView<FVector> Line)
+	{
+		double Length = 0.0;
+		for (int32 Index = 0; Index + 1 < Kerb.Num(); ++Index)
+		{
+			Length += FVector2D::Distance(FVector2D(Kerb[Index]), FVector2D(Kerb[Index + 1]));
+		}
+		double Low = ArcOf(Kerb, From);
+		double High = ArcOf(Kerb, To);
+		if (Low > High)
+		{
+			Swap(Low, High);
+		}
+		Low = FMath::Max(Low, CrossingFlare);
+		High = FMath::Min(High, Length - CrossingFlare);
+		if (High - Low < CrossingFlare)
+		{
+			return {};
+		}
+		FDrop Drop;
+		const double Arcs[4] = { Low - CrossingFlare, Low, High, High + CrossingFlare };
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			Drop.Inner[Index] = AtArc(Kerb, Arcs[Index]);
+			Drop.Outer[Index] = NearestOn2D(Line, Drop.Inner[Index]);
+		}
+		Drop.Axis = FVector(((Drop.Inner[1] + Drop.Inner[2]) - (Drop.Outer[1] + Drop.Outer[2])).GetSafeNormal(), 0.0);
 		return Drop;
 	}
 
@@ -3895,16 +3971,54 @@ namespace DreamCity
 			}
 			const double LeftKerb = Streets.KerbOf(Index, false);
 			const double RightKerb = Streets.KerbOf(Index, true);
-			// Each sidewalk, dropped where a driveway crosses it, and its kerb's face left out there.
-			const auto DropsOn = [&DrivesOf, &Road, Index](const bool bRight, TArray<FDrop>& OutDrops, TArray<TArray<FVector2D>>& OutRings)
+			// Each sidewalk, dropped where a driveway crosses it and where a crossing meets it, and its kerb's face left out there.
+			const auto DropsOn = [&DrivesOf, &Road, &Streets, Index](const bool bRight, TArray<FDrop>& OutDrops, TArray<TArray<FVector2D>>& OutRings)
 			{
 				const TArray<const FDreamCityConnection*>* Drives = DrivesOf.Find(Index * 2 + (bRight ? 1 : 0));
 				const FDreamCityRoadStrip& Walk = bRight ? Road.RightSidewalk : Road.LeftSidewalk;
+				const TArray<FVector>& Kerb = bRight ? Walk.Left : Walk.Right;
+				const TArray<FVector>& Line = bRight ? Walk.Right : Walk.Left;
+				TArray<FBox2D> Taken;
 				for (int32 Drive = 0; Drives && !Walk.IsEmpty() && Drive < Drives->Num(); ++Drive)
 				{
-					OutDrops.Add(DropOf(*(*Drives)[Drive], bRight ? Walk.Left : Walk.Right, bRight ? Walk.Right : Walk.Left));
+					OutDrops.Add(DropOf(*(*Drives)[Drive], Kerb, Line));
 					// The kerb is cut a little past the carriageway's edge, so its face along it is surely within.
 					OutRings.Add(DreamCity::Connections::Strip((*Drives)[Drive]->StreetLine, (*Drives)[Drive]->To, (*Drives)[Drive]->Width + 2.0 * DriveFlare, 50.0));
+					Taken.Add(FBox2D(OutRings.Last()));
+				}
+				// Each crossing's end on this side, its kerb dropped across the crossing's width -- but where a driveway already
+				// drops it there, which one drop does for both.
+				const auto CrossingEnd = [&](const FDreamCityRoadStrip& Zebra)
+				{
+					const TArray<FVector>& End = bRight ? Zebra.Right : Zebra.Left;
+					if (Walk.IsEmpty() || Zebra.IsEmpty() || End.Num() < 2 || Streets.KerbOf(Index, bRight) <= DroppedKerb)
+					{
+						return;
+					}
+					const TOptional<FDrop> Dropped = DropAcross(FVector2D(End[0]), FVector2D(End.Last()), Kerb, Line);
+					if (!Dropped.IsSet())
+					{
+						return;
+					}
+					const FDrop& Drop = Dropped.GetValue();
+					const FVector2D Middle = (Drop.Inner[1] + Drop.Inner[2]) * 0.5;
+					const FVector2D Street = (Drop.Outer[1] + Drop.Outer[2]) * 0.5;
+					TArray<FVector2D> Ring = DreamCity::Connections::Strip(FVector(Street, 0.0), FVector(Middle, 0.0),
+						FVector2D::Distance(Drop.Inner[0], Drop.Inner[3]), 50.0);
+					const FBox2D Box(Ring);
+					if (Taken.ContainsByPredicate([&Box](const FBox2D& Other) { return Other.Intersect(Box); }))
+					{
+						return;
+					}
+					OutDrops.Add(Drop);
+					OutRings.Add(MoveTemp(Ring));
+					Taken.Add(Box);
+				};
+				CrossingEnd(Road.StartCrossing);
+				CrossingEnd(Road.EndCrossing);
+				for (const FDreamCityRoadStrip& Mid : Road.MidCrossings)
+				{
+					CrossingEnd(Mid);
 				}
 				return !OutDrops.IsEmpty();
 			};
