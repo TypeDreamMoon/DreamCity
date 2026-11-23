@@ -163,7 +163,14 @@ It is made again as its city changes or is baked again.
   is made again -- a baked cell, which tells of itself once, or a cell grown again at run time first -- stays hidden; for
   another city, or cells of another size, it forgets them.
 - It says once how long it took the game thread to build (`DreamCity far view of ... built in ... ms`,
-  `UDreamCityFarComponent::GetBuildMs`): a few milliseconds for a town, as its actor loads.
+  `UDreamCityFarComponent::GetBuildMs`). Its city's actor is always loaded, so in a game it is built once, as the map loads,
+  and changing its quality builds nothing: on the island, HillPort and the medieval town, 33 to 42 ms the first time --
+  about 30 of them its four masters loaded for the first time -- and about 13 ms again in the same run (HillPort: its
+  20,000 bands 6 ms, its boxes and ground 2 each). Once a cells' texture took 19 ms to make, which is not yet understood.
+  It is built again only as the city is baked again in the editor, cut in other cells, or given a runtime component.
+- Its masters and its light instance are loaded by their paths alone, which no map refers to: every city with lots names
+  them among its `RuntimeAssets` (`DreamCity::RuntimeAssets`), so that the cook takes them with it and a packaged game
+  has them.
 
 ## Grown at run time
 

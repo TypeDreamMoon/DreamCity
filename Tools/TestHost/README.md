@@ -148,9 +148,11 @@ Where the packaging can go wrong:
   (`DreamCityCompiler` is UncookedOnly) keeps it inside `#if WITH_EDITOR`, and those modules among the dependencies only
   `if (Target.bBuildEditor)`; otherwise the game target fails as UnrealBuildTool reads its rules ("Unable to instantiate
   UnrealEd module for non-editor targets"), or as it compiles.
-- **Assets named only at run time.** The cook takes what the maps refer to. An asset a test names only on the command
-  line -- a vehicle given to the shot tour -- is cooked by folder: `-cookdir=<host>\Content\<folder>`, as many as needed
-  joined by `+`.
+- **Assets named only at run time.** The cook takes what the maps refer to. What DreamCity's own code loads by path --
+  the far view's masters, the signals' lamps, the shutters, the fallback figure and the rest -- each city's asset names
+  among its `RuntimeAssets` (`DreamCity::RuntimeAssets`, each module naming its own as it starts), so it goes with the
+  city. An asset a test names only on the command line -- a vehicle given to the shot tour -- is cooked by folder:
+  `-cookdir=<host>\Content\<folder>`, as many as needed joined by `+`.
 - **Off drive C.** UAT writes its logs under `%APPDATA%` unless `uebp_LogFolder` names another folder; a packaged game
   keeps its `Saved` -- logs, screenshots, the smoke run's reports -- under `%LOCALAPPDATA%` unless run with
   `-userdir=<folder>`.
