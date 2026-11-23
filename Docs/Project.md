@@ -168,7 +168,8 @@ cell again) and its pieces as an
 instanced mesh per mesh, each piece's identity and baked transform kept in order -- the lots' in `Pieces`, what the
 street profiles placed in `StreetPieces`. Everything is saved with the level,
 so a partitioned world streams the city cell by cell. The cells stay out of HLODs: the grid's default layer would copy
-every piece's instance into its HLOD, and a city draws its own far view (`Runtime.md`, Far cells). A bake made with an
+every piece's instance into its HLOD, and a city draws its own far view (`Far.md`; a city grown at run time, `Runtime.md`,
+Far cells). A bake keeps its buildings' masses for it, and the cell bake their cells (`Far.md`). A bake made with an
 HLOD layer (`FDreamCityBakeOptions::HLODLayer`) puts its cells in that layer. A bake updates the cell actors an earlier bake of the same asset made,
 in place, so their packages keep their names; cells now empty are removed in memory, with their actor and mesh packages
 left dirty. Saving deletes those files; an unsaved bake leaves the previous files intact. Undoing a bake that removed

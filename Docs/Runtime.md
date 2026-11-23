@@ -271,7 +271,8 @@ proxies, and prepares the new revision.
 
 ### Far cells
 
-What a city grown at run time draws far off it has in its far cells: each cell's buildings as one
+(A baked city draws its far view from its buildings' masses instead: `Far.md`.) What a city grown at run time draws far off
+it has in its far cells: each cell's buildings as one
 coarse mesh, kept in the asset (`UDreamCityData::FarCells`, `FarCellSize`). The city actor's **Build Far Cells** button
 (`ADreamCityActor::BuildFarCells`) makes them at its Dream City Runtime component's `CellSize` -- with none, the size they
 were made at last, else 128 m -- and the commandlet with `-FarCells`, or `-FarCells=<cm>` (`Project.md`, The commandlet).

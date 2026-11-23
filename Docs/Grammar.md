@@ -685,6 +685,10 @@ only as a line or a roof covers nothing. The output keeps each bottom in the wor
 (`FDreamCityGrammarOutput::Footprints`); the yards are what the lot has left (`City.md`, Yards). A grammar that places
 pieces on its footprint without a mass covers nothing of it.
 
+Every mass something is built of, wherever it stands -- on the ground, on another, lifted -- is kept too, whole: its
+bottom, base, height and taper, and the roof over it (`FDreamCityGrammarOutput::Masses`), what a city's far view draws its
+building as (`Far.md`).
+
 ## Yard grammars
 
 A grammar whose header says `Yard = true` dresses the ground round buildings instead of building on lots: each yard, way
