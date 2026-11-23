@@ -882,7 +882,7 @@ void UDreamCityInteriorComponent::Tell(const int32 Room, const bool bShown) cons
 				{
 					continue;
 				}
-				FDreamCityRoomBlock& Block = Said.Blocking.AddDefaulted_GetRef();
+				FDreamCityNavMark& Block = Said.Blocking.AddDefaulted_GetRef();
 				Block.Points = HullOf(MoveTemp(Corners));
 				Block.MinZ = FMath::Max(Low, Of.Base + BlockingLow);
 				Block.MaxZ = FMath::Min(High, Of.Base + BlockingHigh);

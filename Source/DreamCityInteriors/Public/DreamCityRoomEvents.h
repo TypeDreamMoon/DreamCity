@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
+#include "DreamCityNavMarks.h"
 #include "NativeGameplayTags.h"
 #include "DreamCityRoomEvents.generated.h"
 
@@ -16,24 +17,6 @@ namespace DreamCity::Tags
 	DREAMCITYINTERIORS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(RoomShown);
 	DREAMCITYINTERIORS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(RoomGone);
 }
-
-/** A piece of a room someone walking cannot go through, as the navigation marks it: its outline seen from above, convex and
- *  counter-clockwise -- a piece's turned box, as it stands -- and the heights it takes up between, world cm. The same three as
- *  the navigation's own marks (FDreamCityNavMark), which it is copied into as it is. */
-USTRUCT(BlueprintType)
-struct DREAMCITYINTERIORS_API FDreamCityRoomBlock
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
-	TArray<FVector2D> Points;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
-	double MinZ = 0.0;
-
-	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
-	double MaxZ = 0.0;
-};
 
 /** What a room's coming and going says (DreamCity.Event.Room.*): which room of which city, on which lot, where its floor is
  *  inside its walls, how high it stands and is, the ways out that open into it, and what stands in it someone walking cannot go
@@ -66,8 +49,10 @@ struct DREAMCITYINTERIORS_API FDreamCityRoomEvent
 	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
 	TArray<int32> Doors;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Dream City")
-	TArray<FDreamCityRoomBlock> Blocking;
+	/** Each a piece someone walking cannot go through, as the navigation marks it (FDreamCityNavMark): its turned box's outline
+	 *  seen from above, convex and counter-clockwise, and the heights it takes up between. */
+	UPROPERTY()
+	TArray<FDreamCityNavMark> Blocking;
 };
 
 namespace DreamCity::Interiors

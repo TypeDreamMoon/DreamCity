@@ -500,7 +500,7 @@ millisecond of the game thread, and once laid it is shown, one room a frame:
   a piece (`UDreamCitySpotComponent`), so the crowd and the players may sit and use them;
 - its coming told among the agents' events, `DreamCity.Event.Room.Shown`, with `FDreamCityRoomEvent`: its city, room, lot,
   floor, height, doors and what stands in it in someone's way -- each piece's turned outline on the ground, convex, and
-  the part of it 2 cm to 2.1 m over its floor (`FDreamCityRoomBlock`) -- for a navigation mesh to cut; and its going,
+  the part of it 2 cm to 2.1 m over its floor (`FDreamCityNavMark`, as the navigation marks what it is: Navigation.md) -- for a navigation mesh to cut; and its going,
   `DreamCity.Event.Room.Gone` (`DreamCity.Interior.Runtime.ARoomsComingAndGoingIsTold`).
 
 While a room wanted is not shown yet, its doors let nobody through (`NotReady`); the interiors say nothing of any other

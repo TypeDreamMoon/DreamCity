@@ -273,7 +273,7 @@ bool FDreamCityInteriorToldTest::RunTest(const FString& Parameters)
 			&& Said.Base == Of.Base && Said.Height == Of.Height && Said.Doors == Of.Doors);
 		bool bBetween = !Said.Blocking.IsEmpty();
 		bool bConvex = true;
-		for (const FDreamCityRoomBlock& Block : Said.Blocking)
+		for (const FDreamCityNavMark& Block : Said.Blocking)
 		{
 			bBetween &= Block.MinZ >= Of.Base + 2.0 - 1e-6 && Block.MaxZ <= Of.Base + 210.0 + 1e-6 && Block.MaxZ > Block.MinZ;
 			bConvex &= Block.Points.Num() >= 3;
