@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Tickable.h"
 #include "DreamCityTrails.generated.h"
@@ -26,7 +27,9 @@ class UTextureRenderTarget2D;
 // so two cells side by side never differ by more than MaxAge and the map blends smoothly between them.
 
 /** A piece of what treads on the ground this frame: a foot or a wheel gone from From to To, cm, on the ground across Radius
- *  either side, Weight heavy, along Direction -- which way it goes, or for one standing still which way it faces. */
+ *  either side, Weight heavy, along Direction -- which way it goes, or for one standing still which way it faces -- at the
+ *  height Z it treads at, cm, where its writer knows it (the map is flat: a piece on a bridge would tread on the street under
+ *  it, so one far above or below the player's feet is left out). */
 struct FDreamCityTrailStamp
 {
 	FVector2D From = FVector2D::ZeroVector;
@@ -34,6 +37,9 @@ struct FDreamCityTrailStamp
 	float Radius = 20.0f;
 	float Weight = 0.5f;
 	FVector2D Direction = FVector2D(1.0, 0.0);
+	double Z = UnknownZ;
+
+	static constexpr double UnknownZ = -1.0e30;
 };
 
 /** A cell of the map: when it was last trodden on, game seconds, and which way times how heavy. */
@@ -203,14 +209,69 @@ namespace DreamCity::Trails
 	DREAMCITYELEMENTS_API void AddWriter(const UWorld* World, FName Name, FWriter Writer);
 	DREAMCITYELEMENTS_API void RemoveWriter(const UWorld* World, FName Name);
 
-	/** What all of World's writers say treads within Extent round Centre now, by writer, at most Most in all. */
+	/** What all of World's writers say treads within Extent round Centre now, by writer, at most Most in all, nearest Centre
+	 *  first: of those whose Z is known, only those within Reach of Feet, where Feet is known (DreamCity.Trails.HeightReach). */
 	DREAMCITYELEMENTS_API void StampsNear(const UWorld& World, const FVector2D& Centre, double Extent, int32 Most, TArray<FDreamCityTrailStamp>& Out,
-		TArray<TPair<FName, int32>>* OutByWriter = nullptr);
+		TArray<TPair<FName, int32>>* OutByWriter = nullptr, double Feet = FDreamCityTrailStamp::UnknownZ, double Reach = 300.0);
+
+	/** The names of World's writers now. */
+	DREAMCITYELEMENTS_API TArray<FName> WritersOf(const UWorld* World);
+
+	/** A person walking at Place (its feet, the way it faces), Speed cm/s: its piece of the last Dt s, behind it along the way
+	 *  it goes, 20 cm either side, weighing 0.5. */
+	DREAMCITYELEMENTS_API FDreamCityTrailStamp WalkerStamp(const FTransform& Place, double Speed, double Dt);
+
+	/** A vehicle Length by Width cm at Place (its middle on the road, the way it faces), Speed cm/s: its four wheels' pieces of
+	 *  the last Dt s, a quarter of its length in from each end and 15 cm in from each side, 15 cm either side, weighing 1. */
+	DREAMCITYELEMENTS_API void WheelStamps(const FTransform& Place, double Length, double Width, double Speed, double Dt, TArray<FDreamCityTrailStamp>& Out);
+
+	/** What the console says of the crowd's and the traffic's writers: the most people and vehicles in a frame, nearest first,
+	 *  and whether each writes at all (DreamCity.Trails.MaxPeople, .MaxVehicles, .Writers.Crowd, .Writers.Vehicles). */
+	DREAMCITYELEMENTS_API int32 MaxPeople();
+	DREAMCITYELEMENTS_API int32 MaxVehicles();
+	DREAMCITYELEMENTS_API bool CrowdWrites();
+	DREAMCITYELEMENTS_API bool VehiclesWrite();
+
+	/** Of Candidates, at most Most, those nearest Centre, in the order they were. */
+	DREAMCITYELEMENTS_API void KeepNearest(TArray<FDreamCityTrailStamp>& Candidates, const FVector2D& Centre, int32 Most);
 
 	/** A pawn's piece of the ground from where it was (From) to where it is: on its capsule's 0.6 of its radius either side, as
-	 *  heavy as Weight, the way it goes or else faces -- none (false) where it is not on the ground. */
+	 *  heavy as Weight, the way it goes or else faces, at its feet -- none (false) where it is not on the ground. */
 	DREAMCITYELEMENTS_API bool PawnStamp(const APawn& Pawn, const FVector& From, float Weight, FDreamCityTrailStamp& Out);
 }
+
+/**
+ * Treads on the trodden ground where its actor goes (Environment.md, Trodden ground): a game's horse, cart or person of its own,
+ * anything that walks or rolls and is not the player, the city's crowd or its traffic. Its actor's piece of the ground each
+ * frame, from where it was to where it is, Radius either side, as heavy as Weight, at its feet -- the bottom of its bounds --
+ * while it is on the ground there (bOnGround: the ground within 50 cm under it; off, always).
+ */
+UCLASS(ClassGroup = DreamCity, meta = (BlueprintSpawnableComponent, DisplayName = "Dream City Trail Writer"))
+class DREAMCITYELEMENTS_API UDreamCityTrailWriterComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = 1, Units = "cm"))
+	float Radius = 20.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = 0, ClampMax = 1))
+	float Weight = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	bool bOnGround = true;
+
+	virtual void OnRegister() override;
+	virtual void OnUnregister() override;
+
+	/** Its piece now, from where it was when last asked; none (false) where its actor is off the ground. */
+	bool Stamp(FDreamCityTrailStamp& Out);
+
+private:
+	FName WriterName;
+	FVector Was = FVector::ZeroVector;
+	bool bWas = false;
+};
 
 /**
  * The trodden ground of a game's world, drawn round its first local player each frame: the stamps of its writers drawn into a

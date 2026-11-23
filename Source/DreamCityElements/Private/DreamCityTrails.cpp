@@ -39,6 +39,17 @@ namespace DreamCityTrailsPrivate
 		TEXT("The most pieces of what treads on the ground the map takes in a frame, nearest the player first."));
 	TAutoConsoleVariable<float> CVarPlayerWeight(TEXT("DreamCity.Trails.PlayerWeight"), 0.5f,
 		TEXT("How heavily the player treads, 0 to 1: a person 0.5, a wheel 1."));
+	TAutoConsoleVariable<int32> CVarMaxPeople(TEXT("DreamCity.Trails.MaxPeople"), 128,
+		TEXT("The most of a city's people that tread on the trodden ground in a frame, nearest the player first."));
+	TAutoConsoleVariable<int32> CVarMaxVehicles(TEXT("DreamCity.Trails.MaxVehicles"), 16,
+		TEXT("The most of a city's vehicles whose wheels tread on the trodden ground in a frame, nearest the player first."));
+	TAutoConsoleVariable<int32> CVarCrowdWrites(TEXT("DreamCity.Trails.Writers.Crowd"), 1,
+		TEXT("1: a city's people tread on the trodden ground; 0: they do not."));
+	TAutoConsoleVariable<int32> CVarVehiclesWrite(TEXT("DreamCity.Trails.Writers.Vehicles"), 1,
+		TEXT("1: a city's vehicles' wheels tread on the trodden ground; 0: they do not."));
+	TAutoConsoleVariable<float> CVarHeightReach(TEXT("DreamCity.Trails.HeightReach"), 300.0f,
+		TEXT("How far above or below the player's feet, cm, what treads still treads on the map: the map is flat, so one on a bridge ")
+		TEXT("over the player, or on a street under the player's, does not."));
 	TAutoConsoleVariable<int32> CVarDebug(TEXT("DreamCity.Trails.Debug"), 0,
 		TEXT("1 draws the trodden ground's map in the screen's corner: this frame's feet and wheels."));
 
@@ -405,7 +416,7 @@ namespace DreamCity::Trails
 	}
 
 	void StampsNear(const UWorld& World, const FVector2D& Centre, const double Extent, const int32 Most, TArray<FDreamCityTrailStamp>& Out,
-		TArray<TPair<FName, int32>>* OutByWriter)
+		TArray<TPair<FName, int32>>* OutByWriter, const double Feet, const double Reach)
 	{
 		// Copied first: a writer may add or remove one.
 		TArray<TPair<FName, FWriter>> Called;
@@ -424,6 +435,12 @@ namespace DreamCity::Trails
 			Each.Value(World, Centre, Extent, Of);
 			for (const FDreamCityTrailStamp& Stamp : Of)
 			{
+				// The map is flat: a piece far above or below the player's feet -- on a bridge, on a street under a deck -- is not
+				// on the ground the player sees.
+				if (Feet > FDreamCityTrailStamp::UnknownZ && Stamp.Z > FDreamCityTrailStamp::UnknownZ && FMath::Abs(Stamp.Z - Feet) > Reach)
+				{
+					continue;
+				}
 				All.Emplace(Stamp, Each.Key);
 			}
 		}
@@ -452,6 +469,100 @@ namespace DreamCity::Trails
 		}
 	}
 
+	TArray<FName> WritersOf(const UWorld* World)
+	{
+		TArray<FName> Names;
+		if (const TMap<FName, FWriter>* Of = DreamCityTrailsPrivate::Writers().Find(TObjectKey<UWorld>(World)))
+		{
+			Of->GetKeys(Names);
+		}
+		Names.Sort(FNameLexicalLess());
+		return Names;
+	}
+
+	FDreamCityTrailStamp WalkerStamp(const FTransform& Place, const double Speed, const double Dt)
+	{
+		FDreamCityTrailStamp Stamp;
+		const FVector2D Facing = FVector2D(Place.GetUnitAxis(EAxis::X)).GetSafeNormal();
+		Stamp.To = FVector2D(Place.GetLocation());
+		Stamp.From = Stamp.To - Facing * (FMath::Max(Speed, 0.0) * FMath::Max(Dt, 0.0));
+		Stamp.Radius = 20.0f;
+		Stamp.Weight = 0.5f;
+		Stamp.Direction = Facing.IsNearlyZero() ? FVector2D(1.0, 0.0) : Facing;
+		Stamp.Z = Place.GetLocation().Z;
+		return Stamp;
+	}
+
+	void WheelStamps(const FTransform& Place, const double Length, const double Width, const double Speed, const double Dt, TArray<FDreamCityTrailStamp>& Out)
+	{
+		const FVector2D Facing = FVector2D(Place.GetUnitAxis(EAxis::X)).GetSafeNormal();
+		const FVector2D Side(-Facing.Y, Facing.X);
+		const FVector2D Middle(Place.GetLocation());
+		const FVector2D Back = Facing * (FMath::Max(Speed, 0.0) * FMath::Max(Dt, 0.0));
+		const double Along = Length * 0.25;
+		const double Across = FMath::Max(Width * 0.5 - 15.0, 0.0);
+		for (const double A : { Along, -Along })
+		{
+			for (const double S : { Across, -Across })
+			{
+				FDreamCityTrailStamp& Wheel = Out.AddDefaulted_GetRef();
+				Wheel.To = Middle + Facing * A + Side * S;
+				Wheel.From = Wheel.To - Back;
+				Wheel.Radius = 15.0f;
+				Wheel.Weight = 1.0f;
+				Wheel.Direction = Facing.IsNearlyZero() ? FVector2D(1.0, 0.0) : Facing;
+				Wheel.Z = Place.GetLocation().Z;
+			}
+		}
+	}
+
+	int32 MaxPeople()
+	{
+		return FMath::Max(0, DreamCityTrailsPrivate::CVarMaxPeople.GetValueOnGameThread());
+	}
+
+	int32 MaxVehicles()
+	{
+		return FMath::Max(0, DreamCityTrailsPrivate::CVarMaxVehicles.GetValueOnGameThread());
+	}
+
+	bool CrowdWrites()
+	{
+		return DreamCityTrailsPrivate::CVarCrowdWrites.GetValueOnGameThread() != 0;
+	}
+
+	bool VehiclesWrite()
+	{
+		return DreamCityTrailsPrivate::CVarVehiclesWrite.GetValueOnGameThread() != 0;
+	}
+
+	void KeepNearest(TArray<FDreamCityTrailStamp>& Candidates, const FVector2D& Centre, const int32 Most)
+	{
+		if (Candidates.Num() <= Most)
+		{
+			return;
+		}
+		TArray<int32> Order;
+		Order.Reserve(Candidates.Num());
+		for (int32 Index = 0; Index < Candidates.Num(); ++Index)
+		{
+			Order.Add(Index);
+		}
+		Order.StableSort([&Candidates, &Centre](const int32 A, const int32 B)
+		{
+			return FVector2D::DistSquared(Candidates[A].To, Centre) < FVector2D::DistSquared(Candidates[B].To, Centre);
+		});
+		Order.SetNum(FMath::Max(0, Most));
+		Order.Sort();
+		TArray<FDreamCityTrailStamp> Kept;
+		Kept.Reserve(Order.Num());
+		for (const int32 Index : Order)
+		{
+			Kept.Add(Candidates[Index]);
+		}
+		Candidates = MoveTemp(Kept);
+	}
+
 	bool PawnStamp(const APawn& Pawn, const FVector& From, const float Weight, FDreamCityTrailStamp& Out)
 	{
 		const UWorld* World = Pawn.GetWorld();
@@ -477,6 +588,7 @@ namespace DreamCity::Trails
 		Out.From = FVector2D(From);
 		Out.To = FVector2D(At);
 		Out.Radius = (Capsule ? Capsule->GetScaledCapsuleRadius() : 34.0f) * 0.6f;
+		Out.Z = At.Z - HalfHeight;
 		Out.Weight = FMath::Clamp(Weight, 0.0f, 1.0f);
 		const FVector2D Velocity(Pawn.GetVelocity());
 		Out.Direction = Velocity.Size() > 10.0 ? Velocity.GetSafeNormal() : FVector2D(Pawn.GetActorForwardVector()).GetSafeNormal();
@@ -636,7 +748,14 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 		}
 		WalkerWas = Pawn->GetActorLocation();
 	}
-	StampsNear(*World, Next.Centre(), Next.Extent(), FMath::Max(0, CVarMaxStamps.GetValueOnGameThread() - Pieces.Num()), Pieces, &LastStamps);
+	double Feet = FDreamCityTrailStamp::UnknownZ;
+	if (Pawn)
+	{
+		const UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Pawn->GetRootComponent());
+		Feet = Pawn->GetActorLocation().Z - (Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.0f);
+	}
+	StampsNear(*World, Next.Centre(), Next.Extent(), FMath::Max(0, CVarMaxStamps.GetValueOnGameThread() - Pieces.Num()), Pieces, &LastStamps,
+		Feet, FMath::Max(0.0f, CVarHeightReach.GetValueOnGameThread()));
 
 	const FIntPoint Shift = Next.Origin - Grid.Origin;
 	Grid = Next;
@@ -654,4 +773,71 @@ void UDreamCityTrailsSubsystem::Draw(const TConstArrayView<FDreamCityTrailStamp>
 	Passes.Merge = Merge;
 	const float MaxAge = FMath::Max(0.1f, DreamCityTrailsPrivate::CVarMaxAge.GetValueOnGameThread());
 	DreamCity::Trails::DrawPasses(GetWorld(), Passes, Grid, Pieces, Shift, Now, Now - MaxAge);
+}
+
+void UDreamCityTrailWriterComponent::OnRegister()
+{
+	Super::OnRegister();
+	UWorld* World = GetWorld();
+	if (!World || IsTemplate())
+	{
+		return;
+	}
+	WriterName = FName(*FString::Printf(TEXT("Writer_%u"), GetUniqueID()));
+	bWas = false;
+	const TWeakObjectPtr<UDreamCityTrailWriterComponent> Weak(this);
+	DreamCity::Trails::AddWriter(World, WriterName, [Weak](const UWorld&, const FVector2D&, double, TArray<FDreamCityTrailStamp>& Out)
+	{
+		FDreamCityTrailStamp Stamp;
+		if (UDreamCityTrailWriterComponent* Writer = Weak.Get(); Writer && Writer->Stamp(Stamp))
+		{
+			Out.Add(Stamp);
+		}
+	});
+}
+
+void UDreamCityTrailWriterComponent::OnUnregister()
+{
+	DreamCity::Trails::RemoveWriter(GetWorld(), WriterName);
+	Super::OnUnregister();
+}
+
+bool UDreamCityTrailWriterComponent::Stamp(FDreamCityTrailStamp& Out)
+{
+	const AActor* Owner = GetOwner();
+	const UWorld* World = GetWorld();
+	if (!Owner || !World)
+	{
+		return false;
+	}
+	const FVector At = Owner->GetActorLocation();
+	const FVector From = bWas ? Was : At;
+	Was = At;
+	bWas = true;
+	FVector Origin;
+	FVector Extent;
+	Owner->GetActorBounds(true, Origin, Extent);
+	const double Feet = Extent.IsNearlyZero() ? At.Z : Origin.Z - Extent.Z;
+	if (bOnGround)
+	{
+		FHitResult Hit;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(DreamCityTrailWriter), false, Owner);
+		if (!World->LineTraceSingleByChannel(Hit, FVector(At.X, At.Y, Feet + 10.0), FVector(At.X, At.Y, Feet - 50.0), ECC_Visibility, Query))
+		{
+			return false;
+		}
+	}
+	Out.From = FVector2D(From);
+	Out.To = FVector2D(At);
+	Out.Radius = Radius;
+	Out.Weight = FMath::Clamp(Weight, 0.0f, 1.0f);
+	const FVector2D Velocity(Owner->GetVelocity());
+	const FVector2D Moved = Out.To - Out.From;
+	Out.Direction = Velocity.Size() > 10.0 ? Velocity.GetSafeNormal() : !Moved.IsNearlyZero() ? Moved.GetSafeNormal() : FVector2D(Owner->GetActorForwardVector()).GetSafeNormal();
+	if (Out.Direction.IsNearlyZero())
+	{
+		Out.Direction = FVector2D(1.0, 0.0);
+	}
+	Out.Z = Feet;
+	return true;
 }
