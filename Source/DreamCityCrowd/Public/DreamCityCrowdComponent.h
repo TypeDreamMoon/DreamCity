@@ -366,11 +366,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
 	float MinTripDistance = 3000.0f;
 
-	/** Whether the crowd's own trips to a home's door ask its lock, as to any other door: who lives there in, anyone else kept
-	 *  out (Door.Refused near the players) and sent somewhere else. Off, they go in at any home's door as ever: what a city's
-	 *  life turns on once its days send each of its residents to their own home (Interaction.md, Doors). */
+	/** Whether the crowd's own trips to a home's door ask its lock, as to any other door: who lives there in -- a resident at
+	 *  their own, a passer-by at the home their day drew them (Life.md, Routines) -- anyone else kept out (Door.Refused near the
+	 *  players) and sent somewhere else. Off, they go in at any home's door as they once did (Interaction.md, Doors). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Trips")
-	bool bAskHomeDoors = false;
+	bool bAskHomeDoors = true;
 
 	/** How long someone stays at a place they come to and do not go into -- a seat, a park, a stop -- at least and at most,
 	 *  before they go on somewhere else. Into a door they go, and are gone. */

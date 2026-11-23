@@ -37,7 +37,7 @@ with people round the players at once, and keep them as they move.
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
 | `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
 | `MinUseStay`, `MaxUseStay` | how long someone stays at a point of the kind use -- a machine, a bin (3 s, 8 s) |
-| `bAskHomeDoors` | whether the crowd's own trips to a home's door ask its lock as any other door's: who lives there in, anyone else kept out and sent elsewhere (off: below) |
+| `bAskHomeDoors` | whether the crowd's own trips to a home's door ask its lock as any other door's: who lives there in -- a resident at their own, a passer-by at the home their day drew them -- anyone else kept out and sent elsewhere (on: below) |
 | `PassUseTags`, `PassUseChance`, `PassUseReach` | someone on a trip of the crowd's own uses a free point of the kind use with one of these tags within this of them on their way, with this chance each time they are looked at, every couple of seconds -- then goes on where they were going (none, 0, 4 m) |
 | `LineWait` | how long someone come to a bus or tram stop waits for one before going on on foot (15 min: [Transit.md](Transit.md#buses-and-trams)) |
 | `DensityRules` | how many people come where and when, and of what types (`Agents.md`, Where and when) |
@@ -232,8 +232,9 @@ Come to a way in with a door to it (`Interaction.md`, Doors), someone goes in th
 real, from outside, and once it is open walk through it, off the walkway, to out of sight past it (`DoorWay`) and are gone in,
 the door shutting behind them of itself; far off they go in as its lock lets them. Kept out by its lock -- a shop shut at
 night -- a trip of the crowd's own goes somewhere else, and one of a behaviour's stays there, as its behaviour has them. A
-home's door the crowd's own trips go in at as ever -- who lives where is for the city's days to say -- unless `bAskHomeDoors`:
-then it lets in those who live there, and keeps out the rest as any other door does.
+home's door lets in those who live there -- a resident at their own, a passer-by at the home their day drew them (Life.md,
+Routines) -- and keeps out the rest as any other door does (`bAskHomeDoors`, on); off, the crowd's own trips go in at any
+home's door.
 
 The points of what is put in a level by hand (`UDreamCitySpotComponent`) within 10 m of the walkways (`SpotReach`) are
 places of the crowd's too, numbered after the city's (`FindPlace`), tagged their kind and their points' tags: its trips,
