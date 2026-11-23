@@ -892,6 +892,16 @@ public:
 	UPROPERTY()
 	FDreamCityFarGround FarGround;
 
+	/** Its buildings' facades as its far view draws them (Far.md, Its facades): each box's runs of storeys alike, bottom to
+	 *  top, its facade saying which (FDreamCityFarFacade::First, Runs); and their cards, each DreamCity::Far::CardTexels, G8 --
+	 *  where the windows are in a cell -- those alike kept once. Empty in a city baked before they were kept, whose far view
+	 *  draws its boxes in bands. */
+	UPROPERTY()
+	TArray<FDreamCityFarStoreys> FarStoreys;
+
+	UPROPERTY()
+	TArray<uint8> FarCards;
+
 	/** The buildings' ways out and where they meet the streets, as the bake laid them: where a car leaves a garage onto
 	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */
 	UPROPERTY()

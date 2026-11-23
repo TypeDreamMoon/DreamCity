@@ -10,6 +10,7 @@
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityDirections.h"
+#include "DreamCityFarFacades.h"
 #include "DreamCityFingerprint.h"
 #include "DreamCityGroundLeaves.h"
 #include "DreamCityGrammarVM.h"
@@ -27,6 +28,10 @@
 #include "Algo/Reverse.h"
 #include "Algo/StableSort.h"
 #include "Engine/StaticMesh.h"
+#include "MaterialShared.h"
+#include "Materials/MaterialInterface.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
 #include "Hash/CityHash.h"
 #include "Misc/ScopeExit.h"
 
@@ -841,6 +846,53 @@ namespace DreamCityBakePrivate
 		Groups.RemoveAll([](const FDreamCityInstanceGroup& Group) { return Group.Transforms.IsEmpty(); });
 		return Count;
 	}
+
+	/**
+	 * A window's mesh's glass, three corners a triangle, in its own space: what of it is drawn in glass -- its material slot's
+	 * name, or the material it is drawn in (one of Materials by its slot, else its own), saying glass or glazing, blending
+	 * as glass does, or lit at night (its NightGlow over 0). None where it has none, or no mesh is there.
+	 */
+	TArray<FVector3f> GlassOf(const FString& MeshPath, const TConstArrayView<FString> Materials)
+	{
+		TArray<FVector3f> Glass;
+		UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *MeshPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+		const FMeshDescription* Source = Mesh ? Mesh->GetMeshDescription(0) : nullptr;
+		if (!Source)
+		{
+			return Glass;
+		}
+		const auto IsGlass = [](const FString& Name)
+		{
+			return Name.Contains(TEXT("glass"), ESearchCase::IgnoreCase) || Name.Contains(TEXT("glazing"), ESearchCase::IgnoreCase);
+		};
+		const FStaticMeshConstAttributes Attributes(*Source);
+		const TPolygonGroupAttributesConstRef<FName> SlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
+		const TVertexAttributesConstRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		for (const FPolygonGroupID Group : Source->PolygonGroups().GetElementIDs())
+		{
+			const FName SlotName = SlotNames.IsValid() ? SlotNames[Group] : NAME_None;
+			const int32 Index = Mesh->GetMaterialIndex(SlotName);
+			const UMaterialInterface* Material = Index != INDEX_NONE ? Mesh->GetMaterial(Index) : nullptr;
+			if (Materials.IsValidIndex(Index) && !Materials[Index].IsEmpty())
+			{
+				Material = LoadObject<UMaterialInterface>(nullptr, *DreamCity::ObjectPathOf(Materials[Index]), nullptr, LOAD_NoWarn | LOAD_Quiet);
+			}
+			float NightGlow = 0.0f;
+			const bool bLit = Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("NightGlow")), NightGlow) && NightGlow > 0.0f;
+			if (!IsGlass(SlotName.ToString()) && !(Material && (IsGlass(Material->GetName()) || IsTranslucentBlendMode(Material->GetBlendMode()) || bLit)))
+			{
+				continue;
+			}
+			for (const FTriangleID Triangle : Source->GetPolygonGroupTriangles(Group))
+			{
+				for (const FVertexID Vertex : Source->GetTriangleVertices(Triangle))
+				{
+					Glass.Add(Positions[Vertex]);
+				}
+			}
+		}
+		return Glass;
+	}
 }
 
 namespace DreamCity::Project
@@ -1232,6 +1284,57 @@ namespace DreamCity::Project
 				}
 			}
 			Algo::StableSortBy(Masses, &FDreamCityFarMass::Lot);
+			// Their facades, from their buildings' windows (Far.md, Its facades): each where its grammar laid it, as its light is
+			// of.
+			TMap<FDreamCityId, FVector> Laid;
+			for (const FDreamCityGrammarOutput& Building : Built.Buildings)
+			{
+				for (const FDreamCityGrammarInstance& Instance : Building.Instances)
+				{
+					if (Instance.Light.X >= 0.5f)
+					{
+						Laid.Add(Instance.Instance, Instance.Transform.GetLocation());
+					}
+				}
+			}
+			// Each window's mesh's glass, as its group draws it (DreamCityBakePrivate::GlassOf).
+			TArray<TArray<FVector3f>> GroupGlass;
+			GroupGlass.SetNum(Out.Instances.Num());
+			TMap<FString, TArray<FVector3f>> GlassKnown;
+			TArray<DreamCity::Far::FFarWindow> Windows;
+			for (int32 GroupIndex = 0; GroupIndex < Out.Instances.Num(); ++GroupIndex)
+			{
+				const FDreamCityInstanceGroup& Group = Out.Instances[GroupIndex];
+				if (!Group.Lights.IsEmpty() && !Group.Mesh.IsEmpty())
+				{
+					const FString Key = Group.Mesh + TEXT("|") + FString::Join(Group.Materials, TEXT("|"));
+					if (const TArray<FVector3f>* Seen = GlassKnown.Find(Key))
+					{
+						GroupGlass[GroupIndex] = *Seen;
+					}
+					else
+					{
+						GroupGlass[GroupIndex] = GlassKnown.Add(Key, DreamCityBakePrivate::GlassOf(Group.Mesh, Group.Materials));
+					}
+				}
+				for (int32 Piece = 0; Piece < Group.Lights.Num() && Piece < Group.Transforms.Num() && Piece < Group.Lots.Num(); ++Piece)
+				{
+					if (Group.Lights[Piece].X < 0.5f)
+					{
+						continue;
+					}
+					DreamCity::Far::FFarWindow& Window = Windows.AddDefaulted_GetRef();
+					Window.Lot = Group.Lots[Piece];
+					Window.Transform = Group.Transforms[Piece];
+					const FVector* Origin = Group.Instances.IsValidIndex(Piece) ? Laid.Find(Group.Instances[Piece]) : nullptr;
+					Window.Origin = Origin ? *Origin : Window.Transform.GetLocation();
+					Window.Mesh = MeshBoxes[GroupIndex];
+					Window.Glass = GroupGlass[GroupIndex];
+					Window.Light = Group.Lights[Piece];
+					Window.Rise = Group.Grimes.IsValidIndex(Piece) ? Group.Grimes[Piece].Y : 0.0f;
+				}
+			}
+			DreamCity::Far::SetFacades(Masses, Windows, Out.FarStoreys, Out.FarCards);
 			Out.FarMasses = MoveTemp(Masses);
 			Out.FarMassCellSize = 0.0;
 			if (RoundPieces > 0)
