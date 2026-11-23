@@ -57,6 +57,8 @@ namespace DreamCity::Trails
 	inline constexpr const TCHAR* MergeMaterialPath = TEXT("/DreamCity/Materials/M_DreamCityTrailsMerge.M_DreamCityTrailsMerge");
 	/** The function the ground's and the plants' materials read it with. */
 	inline constexpr const TCHAR* FunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityTrails.MF_DreamCityTrails");
+	/** The function a plant's World Position Offset bends it over with, where it was trodden on. */
+	inline constexpr const TCHAR* BendFunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityTrailBend.MF_DreamCityTrailBend");
 
 	/** The collection's (MPC_DreamCity): Trails, the map's centre (X, Y, cm), how far across (Z, cm) and on (W, 1) or off (0);
 	 *  TrailsNow, the game time the map's T are of, seconds. */
@@ -151,6 +153,27 @@ namespace DreamCity::Trails
 	DREAMCITYELEMENTS_API FString CoverageCode();
 	DREAMCITYELEMENTS_API FString StampCode();
 	DREAMCITYELEMENTS_API FString MergeCode();
+
+	/** What the ground's materials make of a point trodden on (MF_DreamCitySeason), on both sides, the material code with
+	 *  tAge, tWeight (Weight times Inside) and tRecover in scope:
+	 *  - Fresh: how freshly, 0 to 1 -- its weight just now, easing back to none over Recover s;
+	 *  - TroddenCover: the fallen leaves' cover there, pushed off the path and piled up by PileUp along its edge, where the
+	 *    leaves' pattern is moved PushDistance cm along the way it was trodden times Fresh;
+	 *  - Trampled: a lawn's colour times this, darker by Darken where freshly trodden.
+	 *  None of them changes anything where Fresh is 0: beyond the map, or with the trails off. */
+	inline constexpr const TCHAR* FreshExpression = TEXT("(tWeight * (1.0 - smoothstep(0.0, 1.0, saturate(tAge / max(tRecover, 0.01)))))");
+	inline constexpr const TCHAR* TroddenCoverExpression = TEXT("saturate(cover * (1.0 - fresh + PileUp * 4.0 * fresh * (1.0 - fresh)))");
+	/** How far a plant is bent over where it was trodden on (MF_DreamCityTrailBend), 0 to 1 of BendMax, both sides: its weight
+	 *  just now, springing back over ReboundTime s and swaying past upright by Overshoot on the way, in BendSteps steps where
+	 *  that is above 0 (a toon look's), else smoothly. The material code, before its steps (BendStepsCode), with tAge, tWeight,
+	 *  ReboundTime and Overshoot in scope. */
+	inline constexpr const TCHAR* BendExpression = TEXT("(tWeight * ((1.0 - smoothstep(0.0, 1.0, saturate(tAge / max(ReboundTime, 0.01)))) - Overshoot * sin(saturate(tAge / max(ReboundTime, 0.01)) * 3.14159265)))");
+	inline constexpr const TCHAR* BendStepsCode = TEXT("if (BendSteps > 0.5) { amount = floor(amount * BendSteps + 0.5) / BendSteps; }\n");
+	DREAMCITYELEMENTS_API float Bend(float Age, float Weight, float ReboundTime, float Overshoot, float BendSteps);
+
+	DREAMCITYELEMENTS_API float Fresh(float Age, float Weight, float Recover);
+	DREAMCITYELEMENTS_API float TroddenCover(float Cover, float Fresh, float PileUp);
+	DREAMCITYELEMENTS_API float Trampled(float Fresh, float Darken);
 
 	/** The triangles the stamp pass draws Stamps with on Grid's map: of each three quads, its two ends and its body, in the
 	 *  map's pixels, with the UVs and colours StampCode reads. */

@@ -239,6 +239,29 @@ namespace DreamCity::Trails
 		return Now - Cell.T;
 	}
 
+	float Bend(const float Age, const float Weight, const float ReboundTime, const float Overshoot, const float BendSteps)
+	{
+		const float S = FMath::Clamp(Age / FMath::Max(ReboundTime, 0.01f), 0.0f, 1.0f);
+		const float Amount = Weight * ((1.0f - S * S * (3.0f - 2.0f * S)) - Overshoot * FMath::Sin(S * 3.14159265f));
+		return BendSteps > 0.5f ? FMath::FloorToFloat(Amount * BendSteps + 0.5f) / BendSteps : Amount;
+	}
+
+	float Fresh(const float Age, const float Weight, const float Recover)
+	{
+		const float T = FMath::Clamp(Age / FMath::Max(Recover, 0.01f), 0.0f, 1.0f);
+		return Weight * (1.0f - T * T * (3.0f - 2.0f * T));
+	}
+
+	float TroddenCover(const float Cover, const float FreshNow, const float PileUp)
+	{
+		return FMath::Clamp(Cover * (1.0f - FreshNow + PileUp * 4.0f * FreshNow * (1.0f - FreshNow)), 0.0f, 1.0f);
+	}
+
+	float Trampled(const float FreshNow, const float Darken)
+	{
+		return 1.0f - Darken * FreshNow;
+	}
+
 	FString CoverageCode()
 	{
 		return TEXT("return saturate(2.0 - 2.0 * Distance);");

@@ -253,6 +253,51 @@ bool FDreamCityTrailsOffTest::RunTest(const FString& Parameters)
 	Editing->DestroyWorld(false);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrailsUntroddenTest, "DreamCity.Trails.Materials.UntroddenTheGroundAndThePlantsAreAsTheyWere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrailsUntroddenTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Trails;
+	// Beyond the map or with the trails off a point's weight is 0 (Weight times Inside): nothing it draws changes, to the bit.
+	bool bLeaves = true;
+	bool bLawn = true;
+	bool bPlant = true;
+	for (const float Age : { 0.0f, 0.5f, 7.0f, 59.0f, 1.0e6f })
+	{
+		const float Now = Fresh(Age, 0.0f, 60.0f);
+		bLeaves &= Now == 0.0f;
+		for (const float Cover : { 0.0f, 0.13f, 0.5f, 0.87f, 1.0f })
+		{
+			bLeaves &= TroddenCover(Cover, Now, 0.35f) == Cover;
+		}
+		bLawn &= Trampled(Now, 0.3f) == 1.0f;
+		bPlant &= Bend(Age, 0.0f, 4.0f, 0.1f, 0.0f) == 0.0f && Bend(Age, 0.0f, 4.0f, 0.1f, 3.0f) == 0.0f;
+	}
+	TestTrue(TEXT("the fallen leaves lie as they did"), bLeaves);
+	TestTrue(TEXT("a lawn is as dark as it was"), bLawn);
+	TestTrue(TEXT("and a plant stands as it did"), bPlant);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrailsTroddenTest, "DreamCity.Trails.Materials.TroddenTheLeavesArePushedAsideAndThePlantsBendAndSpringBack",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrailsTroddenTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Trails;
+	TestEqual(TEXT("trodden just now by a wheel, the path is clear of leaves"), TroddenCover(0.8f, Fresh(0.0f, 1.0f, 60.0f), 0.35f), 0.0f);
+	TestTrue(TEXT("along its edge, faintly trodden, they pile up"), TroddenCover(0.6f, 0.15f, 0.5f) > 0.6f);
+	TestTrue(TEXT("and they drift back over it"), Fresh(30.0f, 1.0f, 60.0f) > 0.0f && Fresh(30.0f, 1.0f, 60.0f) < 1.0f && Fresh(60.0f, 1.0f, 60.0f) == 0.0f);
+	TestTrue(TEXT("a lawn trodden on just now is darker, and springs back"), Trampled(Fresh(0.0f, 0.5f, 20.0f), 0.3f) < 1.0f && Trampled(Fresh(20.0f, 0.5f, 20.0f), 0.3f) == 1.0f);
+	TestEqual(TEXT("a plant trodden on just now bends as far as its weight"), Bend(0.0f, 0.5f, 4.0f, 0.1f, 0.0f), 0.5f);
+	TestTrue(TEXT("swings past upright on its way back"), Bend(3.8f, 1.0f, 4.0f, 0.1f, 0.0f) < 0.0f);
+	TestTrue(TEXT("and stands again after its rebound"), FMath::Abs(Bend(4.0f, 1.0f, 4.0f, 0.1f, 0.0f)) < 1.0e-6f);
+	const float Stepped = Bend(1.0f, 1.0f, 4.0f, 0.0f, 3.0f);
+	TestTrue(TEXT("in steps for a toon look"), FMath::IsNearlyEqual(Stepped * 3.0f, FMath::RoundToFloat(Stepped * 3.0f)));
+	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
