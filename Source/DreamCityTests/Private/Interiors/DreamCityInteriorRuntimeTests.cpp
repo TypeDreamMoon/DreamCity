@@ -19,6 +19,7 @@
 #include "DreamCityProject.h"
 #include "DreamCityRoomDrawing.h"
 #include "DreamCityRoomEvents.h"
+#include "DreamCityRooms.h"
 #include "DreamCitySpotComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -346,6 +347,21 @@ bool FDreamCityInteriorShownTest::RunTest(const FString& Parameters)
 		bIn &= Spot->GetSource() != 0 && !Spot->Points.IsEmpty();
 	}
 	TestTrue(*FString::Printf(TEXT("its seats and tills among the world's points (%d)"), Spots.Num()), bIn);
+
+	// Its staff's place behind its counter, found as its shop's: every point tagged so.
+	const FString ShopTag = DreamCity::Rooms::PointTagOf(Data->Rooms[Room].Shop);
+	bool bStaff = false;
+	bool bTagged = !Spots.IsEmpty();
+	for (const UDreamCitySpotComponent* Spot : Spots)
+	{
+		for (const FDreamCitySpotPoint& Point : Spot->Points)
+		{
+			bTagged &= Point.Tags.Contains(ShopTag);
+			bStaff |= Point.Kind == FName(TEXT("stand")) && Point.Tags.Contains(TEXT("staff"));
+		}
+	}
+	TestTrue(TEXT("its staff's place among them"), bStaff);
+	TestTrue(*FString::Printf(TEXT("each of them its shop's (%s)"), *ShopTag), bTagged);
 
 	// Someone sat in it: kept for them however far the player goes, let go once they stand up.
 	if (!Spots.IsEmpty())

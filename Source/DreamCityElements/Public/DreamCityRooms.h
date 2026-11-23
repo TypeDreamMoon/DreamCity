@@ -137,6 +137,11 @@ namespace DreamCity::Rooms
 	/** H(Room, Lot, which of its shops). */
 	DREAMCITYELEMENTS_API FDreamCityId RoomId(const FDreamCityId& Lot, int32 Index);
 
+	/** The tag every point of a shop's room carries as it is shown, beside its kit's own ("shop:<its lot>/<its index>"): what
+	 *  finds the points of one shop alone among the world's -- its staff's place behind its counter, its seats -- with the
+	 *  interaction's FindSpots, whose tags must all be there. */
+	DREAMCITYELEMENTS_API FString PointTagOf(const FDreamCityShopId& Shop);
+
 	/** The room grammar a room of a shop selling Category is furnished with when its city says none: the one Category names,
 	 *  else GenericShop. */
 	inline const FName GenericShop(TEXT("GenericShop"));

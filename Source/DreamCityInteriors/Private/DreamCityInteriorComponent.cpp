@@ -19,6 +19,7 @@
 #include "DreamCityPolygon.h"
 #include "DreamCityRoomDrawing.h"
 #include "DreamCityRoomEvents.h"
+#include "DreamCityRooms.h"
 #include "DreamCitySpotComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
@@ -799,7 +800,9 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 		At.Light = Light;
 	}
 
-	// What is sat on and used in it, among the world's points: each piece of a slot with points, its points where it stands.
+	// What is sat on and used in it, among the world's points: each piece of a slot with points, its points where it stands, each
+	// tagged as its shop's -- its staff's place behind its counter found by that.
+	const FString ShopTag = DreamCity::Rooms::PointTagOf(Of.Shop);
 	const FDreamCityGrammarIR* Grammar = City->Expansion.FindGrammar(Of.Grammar);
 	const FDreamCityKit* Kit = Grammar ? City->Expansion.FindKit(Grammar->Kit) : nullptr;
 	for (const FDreamCityPlacedPiece& Piece : At.Grown->Furnished->Pieces)
@@ -827,6 +830,7 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 			Into.bTouch = Point.bTouch;
 			Into.Touch = (Point.Touch - Slot.Pivot) * Scale;
 			Into.Tags = Point.Tags;
+			Into.Tags.AddUnique(ShopTag);
 			Into.Users = Point.Users;
 			Into.Blocks = Point.Blocks;
 			Into.Event = Point.Event;

@@ -40,6 +40,11 @@ namespace DreamCity::Rooms
 		return FDreamCityIdBuilder(EDreamCityIdKind::Room).Id(Lot).Int(Index).Build();
 	}
 
+	FString PointTagOf(const FDreamCityShopId& Shop)
+	{
+		return FString::Printf(TEXT("shop:%s/%d"), *Shop.Lot.ToString(), Shop.Index);
+	}
+
 	FVector2D DepthRange(const FName Category)
 	{
 		static const TPair<FName, FVector2D> Depths[] = {
