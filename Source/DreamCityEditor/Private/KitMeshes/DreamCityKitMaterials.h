@@ -438,6 +438,10 @@ namespace DreamCity::KitMeshes
 	 */
 	UMaterial* CreateFarMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
+	/** The light far view's buildings' material (DreamCity::Far::LiteInstancePath): an instance of Master, its facades off --
+	 *  its boxes in bands, lit at night by the share of their windows (DreamCity::Far::LiteWindowsCode). */
+	UMaterialInstanceConstant* CreateFarLiteInstance(UObject* Outer, FName Name, UMaterialInterface* Master);
+
 	/**
 	 * The master a baked city's far view draws its ground with (DreamCity::Far::GroundMasterPath, Far.md): each cell's flat
 	 * patch lifted to the height GroundHeights gives where each vertex stands, folded into its corner where its cell is drawn
@@ -451,7 +455,8 @@ namespace DreamCity::KitMeshes
 	 * turned to face the view, as large as its light, LeastPixels to MostPixels on screen, folded into its middle where its
 	 * cell is drawn now; round, fading to its edge, added over what is behind it, lit as it is near -- a street light by the
 	 * night, a shop's by its hours (DreamCity::Life::ShownCode), a sign as a raised sign's letters
-	 * (DreamCity::Night::WindowLitCode) -- by the collection's hour, night and glows.
+	 * (DreamCity::Night::WindowLitCode) -- by the collection's hour, night and glows. A light of a kind its far view's quality
+	 * does not draw is folded too (DreamCity::Far::Parameters::LightKinds).
 	 */
 	UMaterial* CreateFarLightsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 

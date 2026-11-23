@@ -2789,7 +2789,26 @@ namespace DreamCity::KitMeshes
 		Emissive.OutputName = TEXT("Emissive");
 		Emissive.OutputType = CMOT_Float3;
 		Facade->RebuildOutputs();
-		// Off, its boxes in bands alone and unlit: a lighter far view.
+		// Off, its boxes in bands alone, lit at night by the share of their windows (DreamCity::Far::LiteWindowsCode): a lighter far
+		// view.
+		const TPair<FName, UMaterialExpression*> LiteInputs[] = {
+			{ TEXT("Local"), Local },
+			{ TEXT("HalfX"), Data(Far::Data::HalfX) },
+			{ TEXT("HalfY"), Data(Far::Data::HalfY) },
+			{ TEXT("Height"), Data(Far::Data::Height) },
+			{ TEXT("Storey"), Data(Far::Data::Storey) },
+			{ TEXT("Random"), Data(Far::Data::Random) },
+			{ TEXT("Use"), Data(Far::Data::Use) },
+			{ TEXT("Hours"), Data(Far::Data::Hours) },
+			{ TEXT("RiseBase"), Data(Far::Data::RiseBase) },
+			{ TEXT("Hour"), Collected(DreamCity::Night::HourParameter, 12.0f) },
+			{ TEXT("Night"), Collected(DreamCity::Night::Parameter, 0.0f) },
+			{ TEXT("ShopGlow"), Collected(DreamCity::Night::ShopGlowParameter, 1.0f) },
+			{ TEXT("WindowGlow"), Collected(DreamCity::Night::WindowGlowParameter, 1.0f) },
+			{ TEXT("Glow"), Scalar(Far::Parameters::WindowGlow, 2.5f) },
+		};
+		const FString LiteCode = Far::LiteWindowsCode();
+		UMaterialExpressionCustom* LiteWindows = Custom(TEXT("Far light windows"), CMOT_Float3, *LiteCode, LiteInputs);
 		UMaterialExpressionStaticSwitchParameter* Shown = CastChecked<UMaterialExpressionStaticSwitchParameter>(Make(UMaterialExpressionStaticSwitchParameter::StaticClass()));
 		Shown->ParameterName = Far::Parameters::Facades;
 		Shown->DefaultValue = true;
@@ -2799,7 +2818,7 @@ namespace DreamCity::KitMeshes
 		Lit->ParameterName = Far::Parameters::Facades;
 		Lit->DefaultValue = true;
 		Lit->A.Connect(1, Facade);
-		Lit->B.Connect(0, Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		Lit->B.Connect(0, LiteWindows);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Shown, FString(), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.85f), FString(), MP_Roughness);
@@ -2812,6 +2831,15 @@ namespace DreamCity::KitMeshes
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();
 		return Material;
+	}
+
+	UMaterialInstanceConstant* CreateFarLiteInstance(UObject* Outer, const FName Name, UMaterialInterface* Master)
+	{
+		UMaterialInstanceConstant* Instance = NewObject<UMaterialInstanceConstant>(Outer, Name, RF_Public | RF_Standalone);
+		Instance->SetParentEditorOnly(Master);
+		Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(DreamCity::Far::Parameters::Facades), false);
+		Instance->PostEditChange();
+		return Instance;
 	}
 
 	UMaterial* CreateFarGroundMaster(UObject* Outer, const FName Name)
@@ -3011,8 +3039,15 @@ namespace DreamCity::KitMeshes
 			{ TEXT("CellY"), Data(LightData::CellY) },
 			{ TEXT("GridWidth"), Scalar(Far::Parameters::GridWidth, 0.0f) },
 			{ TEXT("GridHeight"), Scalar(Far::Parameters::GridHeight, 0.0f) },
+			{ TEXT("Kind"), Data(LightData::Kind) },
+			{ TEXT("Kinds"), Scalar(Far::Parameters::LightKinds, static_cast<float>((1u << Far::FarLightKinds) - 1u)) },
 		};
+		// And wherever its kind is not drawn at the far view's quality (DreamCity::Far::LightKindsAt).
 		UMaterialExpressionCustom* Hidden = Custom(TEXT("Far light hidden"), CMOT_Float1, TEXT(
+			"if (fmod(floor(Kinds / exp2(floor(Kind + 0.5))), 2.0) < 0.5)\n"
+			"{\n"
+			"    return 1.0;\n"
+			"}\n"
 			"if (CellX < -0.5 || GridWidth < 0.5 || GridHeight < 0.5)\n"
 			"{\n"
 			"    return 0.0;\n"

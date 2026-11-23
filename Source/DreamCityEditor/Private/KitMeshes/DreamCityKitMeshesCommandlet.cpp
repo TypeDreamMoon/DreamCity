@@ -174,11 +174,13 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	const FString FarGroundMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::GroundMasterPath));
 	const FString FarLightsMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::LightsMasterPath));
 	const FString FarTrafficMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::TrafficMasterPath));
+	const FString FarLite = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::LiteInstancePath));
 	if (FParse::Param(*Params, TEXT("FarOnly")))
 	{
 		// It reads the time of day from the collection as it is, its parameters' identities kept.
 		UMaterialParameterCollection* Kept = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
-		const bool bBuildings = Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Kept));
+		UMaterial* Buildings = CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Kept);
+		const bool bBuildings = Save(Buildings) && Save(CreateFarLiteInstance(PackageFor(FarLite), FName(FPackageName::GetShortName(FarLite)), Buildings));
 		const bool bGround = Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster))));
 		const bool bLights = Save(CreateFarLightsMaster(PackageFor(FarLightsMaster), FName(FPackageName::GetShortName(FarLightsMaster)), Kept));
 		const bool bTraffic = Save(CreateFarTrafficMaster(PackageFor(FarTrafficMaster), FName(FPackageName::GetShortName(FarTrafficMaster)), Kept));
@@ -252,7 +254,9 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	const FString WalkMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Crowd::WalkMasterPath));
 	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
 	// A baked city's far view's master (DreamCityFarComponent.h).
-	Failed += Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Parameters)) ? 0 : 1;
+	UMaterial* FarBuildings = CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Parameters);
+	Failed += Save(FarBuildings) ? 0 : 1;
+	Failed += Save(CreateFarLiteInstance(PackageFor(FarLite), FName(FPackageName::GetShortName(FarLite)), FarBuildings)) ? 0 : 1;
 	Failed += Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster)))) ? 0 : 1;
 	Failed += Save(CreateFarLightsMaster(PackageFor(FarLightsMaster), FName(FPackageName::GetShortName(FarLightsMaster)), Parameters)) ? 0 : 1;
 	Failed += Save(CreateFarTrafficMaster(PackageFor(FarTrafficMaster), FName(FPackageName::GetShortName(FarTrafficMaster)), Parameters)) ? 0 : 1;
