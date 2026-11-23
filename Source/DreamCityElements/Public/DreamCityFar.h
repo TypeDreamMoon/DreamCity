@@ -24,6 +24,86 @@ enum class EDreamCityFarRoof : uint8
 	Gable,
 };
 
+/**
+ * A run of a box's storeys alike as the far view draws them (Far.md, Its facades): Count storeys Height cm apart from Bottom
+ * cm over the box's bottom, each Bay cm bays along its faces from where each face's first starts, each cell of them drawn as
+ * its card -- where its windows are in it -- and lit at night as the window there would be.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityFarStoreys
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float Bottom = 0.0f;
+
+	UPROPERTY()
+	float Height = 0.0f;
+
+	UPROPERTY()
+	int32 Count = 0;
+
+	/** Its card in its city's (UDreamCityData::FarCards). */
+	UPROPERTY()
+	int32 Card = INDEX_NONE;
+
+	UPROPERTY()
+	float Bay = 0.0f;
+
+	/** Where along each face its first bay starts, cm, 0 to Bay. */
+	UPROPERTY()
+	FVector4f Phase = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+
+	/** Which of the box's faces it has windows on, a bit each (DreamCity::Far::OnFace). */
+	UPROPERTY()
+	uint8 Faces = 0;
+
+	/** Where in a cell a window's origin is, cm, along its face and up. */
+	UPROPERTY()
+	float PivotU = 0.0f;
+
+	UPROPERTY()
+	float PivotZ = 0.0f;
+};
+
+/**
+ * A box's faces as the far view draws them (Far.md, Its facades), worked out by a bake from its building's windows
+ * (DreamCity::Far::SetFacades): runs of storeys alike, bottom to top (UDreamCityData::FarStoreys), and what lights their
+ * windows.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityFarFacade
+{
+	GENERATED_BODY()
+
+	/** Its first run of storeys in its city's, and how many; INDEX_NONE where it has no window, drawn in bands. */
+	UPROPERTY()
+	int32 First = INDEX_NONE;
+
+	UPROPERTY()
+	int32 Runs = 0;
+
+	/** How far in from its faces its windows' origins are, cm. */
+	UPROPERTY()
+	float Inset = 0.0f;
+
+	/** How high the box's bottom stands over its lot's ground, cm: what a window's rise is from. */
+	UPROPERTY()
+	float RiseBase = 0.0f;
+
+	/** What its storeys are for (DreamCity::Windows::Home, Office or Other); its shops', below ShopFront: their hours' code,
+	 *  1 or more, DreamCity::Far::ShopsOfNoHours where they keep none, 0 where there are none. */
+	UPROPERTY()
+	float Use = 0.0f;
+
+	UPROPERTY()
+	float Hours = 0.0f;
+
+	/** Its building's random, its windows' (their Light's Y). */
+	UPROPERTY()
+	float Random = 0.0f;
+};
+
 /** One box of a building's mass as the far view draws it: upright, turned about Z, world cm. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityFarMass
@@ -68,6 +148,10 @@ struct DREAMCITYELEMENTS_API FDreamCityFarMass
 
 	UPROPERTY()
 	uint8 SpanY = 0;
+
+	/** Its faces, as its windows say; none, of a box of no window or a city baked before they were kept. */
+	UPROPERTY()
+	FDreamCityFarFacade Facade;
 };
 
 /** What a city's ground is, a square of it, as its far view draws it: nothing there, a road, a way people walk, green,
