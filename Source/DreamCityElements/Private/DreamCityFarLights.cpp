@@ -16,6 +16,7 @@ namespace DreamCityFarLightsPrivate
 		FLinearColor Tint = FLinearColor::White;
 		float Hours = 0.0f;
 		float Random = 0.0f;
+		FDreamCityId Lot;
 	};
 
 	/** The root of a letter's sign, its path halved as it goes. */
@@ -58,6 +59,7 @@ namespace DreamCity::Far
 			Light.Size = Point.Light.bSaid && Point.Light.Source > 0.0f ? FMath::Max(2.0f * Point.Light.Source, 20.0f) : LampSize;
 			Light.Hours = Point.Lot.IsValid() ? static_cast<float>(City.Expansion.HoursOf(Point.Lot)) : 0.0f;
 			Light.Random = static_cast<float>(GetTypeHash(Point.Id) >> 8) / 16777216.0f;
+			Light.Lot = Point.Lot;
 		}
 
 		// Its signs: raised letters of one shop -- one hours' code and one lot's random -- within SignReach of one another, one
@@ -76,6 +78,7 @@ namespace DreamCity::Far
 				Letter.Tint = Group.Tints.IsValidIndex(Index) ? FLinearColor(Group.Tints[Index].X, Group.Tints[Index].Y, Group.Tints[Index].Z) : FLinearColor::White;
 				Letter.Hours = Group.Lights[Index].Z;
 				Letter.Random = Group.Lights[Index].Y;
+				Letter.Lot = Group.Lots.IsValidIndex(Index) ? Group.Lots[Index] : FDreamCityId();
 			}
 		}
 		const int32 Raised = Letters.Num();
@@ -177,6 +180,7 @@ namespace DreamCity::Far
 			Light.Size = static_cast<float>(FMath::Clamp(Bounds.GetSize().Size(), 50.0, 2000.0));
 			Light.Hours = Root < Raised ? Letters[Root].Hours : 0.0f;
 			Light.Random = Root < Raised ? Letters[Root].Random : static_cast<float>(GetTypeHash(Light.Location.X) >> 8) / 16777216.0f;
+			Light.Lot = Root < Raised ? Letters[Root].Lot : FDreamCityId();
 		}
 
 		// Its tall buildings' aviation lights: the corners of the top of each lot's highest box, where it stands AviationHeight
@@ -214,6 +218,7 @@ namespace DreamCity::Far
 				FFarLight& Light = Out.AddDefaulted_GetRef();
 				Light.Location = FVector(At, Mass->Base.Z + Mass->Height + AviationSize);
 				Light.Kind = EFarLightKind::Aviation;
+				Light.Lot = Mass->Lot;
 				Light.Colour = FLinearColor(1.0f, 0.05f, 0.02f);
 				Light.Size = AviationSize;
 				Light.Random = Random;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityId.h"
 
 class UDreamCityData;
 
@@ -34,7 +35,8 @@ namespace DreamCity::Far
 	inline constexpr float AviationShine = 0.3f;
 
 	/** A far light: where it is, what, in what colour, how large, cm, how bright (of a street light), its shop's hours' code
-	 *  (0, none: lit all night) and a random of its own. */
+	 *  (0, none: lit all night), a random of its own, and the lot it is on -- a shop's light's, a raised sign's, an aviation
+	 *  light's; none of a street light or a flat sign. */
 	struct FFarLight
 	{
 		FVector Location = FVector::ZeroVector;
@@ -44,6 +46,7 @@ namespace DreamCity::Far
 		float Bright = 1.0f;
 		float Hours = 0.0f;
 		float Random = 0.0f;
+		FDreamCityId Lot;
 	};
 
 	/** How near a sign's letters stand to one another, cm: those nearer, of one shop, are one sign. */
