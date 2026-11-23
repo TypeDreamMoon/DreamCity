@@ -102,7 +102,11 @@ them where it goes:
 In the morning, half of the residents coming out on their way to work come out at their own door. A shop's staff (`staff(...)`)
 work at a shop of the city's drawn for them, from `BeforeOpen` before it opens to `AfterClose` after it shuts: then they go to
 it, its door lets them in from outside while it is shut (`UDreamCityShopsSubsystem::IsOnShift`), and they find their way as a
-keyholder does, through locked doors (`DreamCity::Navigation::FilterFor`); before and after, home. As many people are out at
+keyholder does, through locked doors (`DreamCity::Navigation::FilterFor`); before and after, home. Behind the counter of a shop's
+room drawn near the players (City.md, Rooms), at each point tagged `staff` and its shop's (`DreamCity::Rooms::PointTagOf`),
+someone of its staff stands while they are at work, as though there all along, and goes home as their shift is over; the room
+let go, they are gone with it (`GetStaffAtCounters`;
+`DreamCity.Life.Routines.AShopsStaffStandsBehindItsCounterWhileItsRoomIsDrawn`). As many people are out at
 each hour as their routines have out, to the day's mean -- few at night, most as they go to work and come home
 (`DreamCity::Life::TideAt`; the crowd's `bLifeDensity`). Each one's day is kept over a save with the crowd's.
 

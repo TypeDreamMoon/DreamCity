@@ -434,6 +434,10 @@ public:
 	 *  IsOnShiftAt): what lets them through its door from outside, and finds them their way through locked ones. */
 	bool IsOnShift(int32 Number, const FDreamCityShopId& Shop, double Hour) const;
 
+	/** Who of the crowd stands behind the counters of the rooms drawn now, a shop's staff at work (Life.md, Routines): their
+	 *  Numbers. */
+	TArray<int32> GetStaffAtCounters() const;
+
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumPeople() const;
@@ -919,6 +923,15 @@ private:
 
 	/** Whether someone's behaviour has them follow their routine now (FDreamCityFollowRoutineRule). */
 	bool FollowsRoutine(uint32 Number) const;
+
+	/** Shops' staff at their places behind their counters, of the rooms drawn near the players (City.md, Rooms; Life.md,
+	 *  Routines): each place -- a point tagged "staff" and its shop's -- by who stands at it; and the shops by their points' tag. */
+	TMap<int32, uint32> StaffAt;
+	TMap<FName, int32> ShopsByTag;
+
+	/** A shop's staff stood at each free place behind a counter whose shop they are at work at now, as the room is drawn; sent
+	 *  home from it as their shift is over; let go of as the room is. */
+	void TendStaff();
 
 	/** Whether someone finds their way as a keyholder does, through locked doors (Navigation.md, Doors): a shop's staff at work. */
 	bool IsKeyholder(uint32 Number) const;

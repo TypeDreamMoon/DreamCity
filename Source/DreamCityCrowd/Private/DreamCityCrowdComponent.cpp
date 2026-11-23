@@ -12,6 +12,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityLife.h"
+#include "DreamCityRooms.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DrawDebugHelpers.h"
 #include "DreamCityCity.h"
@@ -381,6 +382,8 @@ void UDreamCityCrowdComponent::Discard()
 	Places.Reset();
 	TripsByNumber.Reset();
 	DaysByNumber.Reset();
+	StaffAt.Reset();
+	ShopsByTag.Reset();
 	CategoryPlaces.Reset();
 	LotPlaces.Reset();
 	LifeMean = -1.0f;
@@ -642,6 +645,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		TendBlocks();
 		Think(Viewers);
 		TendTrips();
+		TendStaff();
 		TendCast();
 		TendSeated();
 		// Those near the players on the same steps, so that what they do is the same whatever the frame rate.
@@ -2234,6 +2238,133 @@ bool UDreamCityCrowdComponent::IsOnShift(const int32 Number, const FDreamCitySho
 	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
 	return Life.Routines.IsValidIndex(Day->Routine) && Shops.IsValidIndex(Day->Shop) && Shops[Day->Shop].Shop == Shop
 		&& DreamCity::Life::IsOnShiftAt(Life.Routines[Day->Routine], Shops[Day->Shop].Hours, Hour + Day->Jitter);
+}
+
+TArray<int32> UDreamCityCrowdComponent::GetStaffAtCounters() const
+{
+	TArray<int32> Numbers;
+	for (const TPair<int32, uint32>& Each : StaffAt)
+	{
+		Numbers.Add(int32(Each.Value));
+	}
+	return Numbers;
+}
+
+void UDreamCityCrowdComponent::TendStaff()
+{
+	const UDreamCityData* Data = SourceCity();
+	const TArray<int32>* Places_ = SpotPlacesByTag.Find(TEXT("staff"));
+	if (!Data || !Sim || (TripSteps % 30) != 0 || ((!Places_ || Places_->IsEmpty()) && StaffAt.IsEmpty()))
+	{
+		return;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	const int32 Staff = Life.Routines.IndexOfByPredicate([](const FDreamCityRoutine& Each) { return Each.bStaff; });
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	if (ShopsByTag.IsEmpty())
+	{
+		for (int32 Index = 0; Index < Shops.Num(); ++Index)
+		{
+			ShopsByTag.Add(FName(*DreamCity::Rooms::PointTagOf(Shops[Index].Shop)), Index);
+		}
+	}
+	const double Hour = HourNow();
+	TMap<uint32, FDreamCityAgentHandle> Handles;
+	Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person) { Handles.Add(Person.Number, Sim->GetPeople().HandleOf(Slot)); });
+	const auto ShopOfPlace = [&](const int32 Place)
+	{
+		if (!Places->GetPlaces().IsValidIndex(Place) && !IsSpotPlace(Place))
+		{
+			return int32(INDEX_NONE);
+		}
+		for (const FName& Tag : PlaceAt(Place).Tags)
+		{
+			if (const int32* Shop = ShopsByTag.Find(Tag))
+			{
+				return *Shop;
+			}
+		}
+		return int32(INDEX_NONE);
+	};
+	// Those standing there: gone, or their place gone with its room, forgotten; their shift over, home.
+	for (auto It = StaffAt.CreateIterator(); It; ++It)
+	{
+		const FDreamCityAgentHandle* Handle = Handles.Find(It.Value());
+		const FDreamCityPerson* Person = Handle ? Sim->GetPeople().Find(*Handle) : nullptr;
+		const int32 Shop = ShopOfPlace(It.Key());
+		if (!Person || !StillHolds(It.Key(), int32(It.Value())) || Shop == INDEX_NONE)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		if (Life.Routines.IsValidIndex(Staff) && !DreamCity::Life::IsOnShiftAt(Life.Routines[Staff], Shops[Shop].Hours, Hour))
+		{
+			FTrip& Trip = TripsByNumber.FindOrAdd(It.Value());
+			Sim->GetUp(*Handle);
+			Seated.Remove(It.Value());
+			LetGoOf(It.Value());
+			if (!SendSomewhere(*Handle, *Person, Trip))
+			{
+				TripsByNumber.Remove(It.Value());
+			}
+			It.RemoveCurrent();
+		}
+	}
+	if (!Places_ || !Life.Routines.IsValidIndex(Staff))
+	{
+		return;
+	}
+	// A free place behind the counter of a shop at work now: someone of its staff stood there, as though there all along.
+	for (const int32 Place : *Places_)
+	{
+		const int32 Shop = ShopOfPlace(Place);
+		if (Shop == INDEX_NONE || StaffAt.Contains(Place) || !DreamCity::Life::IsOnShiftAt(Life.Routines[Staff], Shops[Shop].Hours, Hour))
+		{
+			continue;
+		}
+		const FDreamCityPlace& At = PlaceAt(Place);
+		if (At.WalkEdge == INDEX_NONE)
+		{
+			continue;
+		}
+		FDreamCityPersonPlace Out;
+		Out.Edge = At.WalkEdge;
+		Out.Distance = At.WalkDistance;
+		const FDreamCityAgentHandle Handle = Sim->Add(Out, 0);
+		const FDreamCityPerson* Person = Sim->GetPeople().Find(Handle);
+		if (!Person)
+		{
+			continue;
+		}
+		const uint32 Number = Person->Number;
+		if (!HoldPlace(Place, Number, 0.0, false))
+		{
+			Sim->Remove(Handle);
+			continue;
+		}
+		// Theirs a shop's staff's day, at this shop; seen as one already, nobody else's to send or make a resident of.
+		FDay& Day = DaysByNumber.Add(Number);
+		Day.Routine = Staff;
+		Day.Shop = Shop;
+		NextToSend = FMath::Max(NextToSend, Number + 1);
+		FTrip& Trip = TripsByNumber.Add(Number);
+		Trip.Place = Place;
+		Trip.StayUntil = TNumericLimits<double>::Max();
+		StaffAt.Add(Place, Number);
+		// Come where they were going -- their place -- and stood at it.
+		Sim->SetGoal(Handle, At.WalkEdge, At.WalkDistance);
+		const FDreamCitySpotRef Spot = SpotOfPlace(Place);
+		FDreamCityFoundSpot Found;
+		UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
+		if (Interaction && Interaction->Resolve(Spot, Found))
+		{
+			const FTransform Point(Found.Spot.Transform.GetRotation(), Found.Spot.Transform.GetLocation());
+			if (Sim->SitDown(Handle, Point, Point.GetLocation(), /*Pose*/ 0, /*bThere*/ true))
+			{
+				Seated.Add(Number, FSeat{ Spot, Found.Spot.Kind });
+			}
+		}
+	}
 }
 
 bool UDreamCityCrowdComponent::FollowsRoutine(const uint32 Number) const

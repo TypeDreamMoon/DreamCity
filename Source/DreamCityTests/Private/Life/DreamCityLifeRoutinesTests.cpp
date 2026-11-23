@@ -14,6 +14,8 @@
 #include "DreamCityLife.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityProject.h"
+#include "DreamCityRooms.h"
+#include "DreamCitySpotComponent.h"
 #include "DreamCityShopsSubsystem.h"
 #include "Engine/World.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
@@ -275,6 +277,77 @@ bool FDreamCityLifeRoutineCrowdTest::RunTest(const FString& Parameters)
 		Same += Streets.Crowd->GetRoutine(Each.Key) == Each.Value ? 1 : 0;
 	}
 	TestTrue(FString::Printf(TEXT("their days taken back as they were (%d of %d)"), Same, Asked), Asked > 0 && Same == Asked);
+	return true;
+}
+}
+
+namespace DreamCityLifeRoutinesTests
+{
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeStaffCounterTest, "DreamCity.Life.Routines.AShopsStaffStandsBehindItsCounterWhileItsRoomIsDrawn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeStaffCounterTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityLifeRoutinesTests;
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts[TEXT("Lib/grammars/Box.dcg")] = DreamCityTests::Doors::Grammar;
+	Files.Texts[TEXT("Lib/kits/Box.dck")] = DreamCityTests::Doors::Kit;
+	FString& Town = Files.Texts[TEXT("Cities/Small.dct")];
+	Town = Town.Replace(TEXT("        Grammar = Box;"), TEXT("        Grammar = Box;\n        Shops = { Cafe: 1 };"));
+	const FDreamCityCompiledCity Compiled = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("the town compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(Compiled);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(Compiled, Built, *Data, [](const FString&) { return true; });
+	if (!TestFalse(TEXT("its cafes"), Data->Shops.IsEmpty()))
+	{
+		return false;
+	}
+	// A cafe's room drawn: behind its counter a place for its staff, tagged as its shop's -- here, by its door's way out.
+	const FDreamCityShop& Shop = Data->Shops[0];
+	const FDreamCityConnection& Door = Data->Connections[Shop.Doors[0]];
+	const FDreamCityPoint* Way = Data->Points.FindByPredicate([&Door](const FDreamCityPoint& Each) { return Each.Id == Door.Source; });
+	if (!TestNotNull(TEXT("its door's point"), Way))
+	{
+		return false;
+	}
+	FCrowdWorld Streets(*Data);
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&Streets.World.Get());
+	Agents->SetHourOfDay(12.0f);
+	AActor* Room = Streets.World.Get().SpawnActor<AActor>();
+	UDreamCitySpotComponent* Counter = NewObject<UDreamCitySpotComponent>(Room, TEXT("Counter"));
+	FDreamCitySpotPoint& Behind = Counter->Points.AddDefaulted_GetRef();
+	Behind.Kind = TEXT("stand");
+	Behind.Tags = { TEXT("staff"), DreamCity::Rooms::PointTagOf(Shop.Shop) };
+	Room->SetRootComponent(Counter);
+	Counter->SetWorldLocation(Way->Location + Way->Forward * 150.0);
+	Counter->RegisterComponent();
+	Streets.Run(4.0);
+	const TArray<int32> AtNoon = Streets.Crowd->GetStaffAtCounters();
+	TestEqual(TEXT("at noon, someone of its staff behind its counter"), AtNoon.Num(), 1);
+	if (AtNoon.Num() == 1)
+	{
+		TestEqual(TEXT("a shop's staff"), Streets.Crowd->GetRoutine(AtNoon[0]), FName(TEXT("Staff")));
+		TestTrue(TEXT("at work at this shop"), Streets.Crowd->IsOnShift(AtNoon[0], Shop.Shop, 12.0));
+	}
+	Streets.Run(2.0);
+	TestEqual(TEXT("no more of them than its places"), Streets.Crowd->GetStaffAtCounters().Num(), 1);
+
+	// Its shift over: gone home.
+	Agents->SetHourOfDay(23.5f);
+	Streets.Run(4.0);
+	TestEqual(TEXT("at half past eleven at night, nobody behind its counter"), Streets.Crowd->GetStaffAtCounters().Num(), 0);
+
+	// Back at work, and the room let go: nobody there.
+	Agents->SetHourOfDay(12.0f);
+	Streets.Run(4.0);
+	TestEqual(TEXT("at noon again, someone"), Streets.Crowd->GetStaffAtCounters().Num(), 1);
+	Counter->DestroyComponent();
+	Streets.Run(4.0);
+	TestEqual(TEXT("the room let go, nobody"), Streets.Crowd->GetStaffAtCounters().Num(), 0);
 	return true;
 }
 }
