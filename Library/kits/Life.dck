@@ -9,7 +9,7 @@ kit "@dreamcity/kits/Life"
     palette Paint = { "/DreamCity/Kits/Materials/MI_Paint": 3, "/DreamCity/Kits/Materials/MI_PaintGreen" };
 
     Lamp  { Mesh = "/DreamCity/Kits/Street/SM_Lamp";  Size = (180cm, 40cm, 870cm);  Pivot = (20cm, 20cm, 0);   Up = Y; Material = Paint; Tags = "lamp"; }
-    Tree  { Mesh = "/DreamCity/Kits/Street/SM_Tree";  Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; Tags = "tree"; }
+    Tree  { Mesh = "/DreamCity/Kits/Street/SM_Tree";  Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Footprint = (1m, 1m); Up = Y; Tags = "tree"; }
     Bench { Mesh = "/DreamCity/Kits/Street/SM_Bench"; Size = (70cm, 180cm, 80cm);   Pivot = (35cm, 90cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bench";
               point Seat { At = (38cm, 90cm, 46cm); Facing = X; Every = 60cm; Along = Y; }
               point Lie  { At = (38cm, 90cm, 46cm); Facing = Y; Length = 170cm; Enter = X; Blocks = Seat; }
