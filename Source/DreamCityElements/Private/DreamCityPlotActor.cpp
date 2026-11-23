@@ -241,6 +241,21 @@ void ADreamCityPlotActor::PostRegisterAllComponents()
 	EnsureOwnId();
 }
 
+void ADreamCityPlotActor::PostDuplicate(const EDuplicateMode::Type DuplicateMode)
+{
+	Super::PostDuplicate(DuplicateMode);
+	if (DuplicateMode != EDuplicateMode::Normal)
+	{
+		return;
+	}
+	// Duplicated alone, the plot is a new one, drawn: the claim stays with the plot it was copied from. An identity it still
+	// shares with that one it gives up when it registers. In a world duplicated whole, or for play, it is the same plot.
+	ClaimedLot = FDreamCityId();
+	LotState = EDreamCityLotState::Claimed;
+	LotOutline.Reset();
+	bReshapes = false;
+}
+
 void ADreamCityPlotActor::EnsureOwnId()
 {
 	UWorld* World = GetWorld();

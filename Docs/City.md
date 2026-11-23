@@ -104,7 +104,7 @@ changes nowhere.
 | `City` | the city the plot is for; none is the city actor in the plot's own level |
 
 Its lot is `H(Lot, city, "landmark", Name)` like any landmark's, the name made from the plot's own identity
-(`PlotId`, given when the plot is placed and not copied: a copy is a new plot, as for a spline). Moving, turning,
+(`PlotId`, given when the plot is placed and not copied: a copy is a new plot, as for a spline, and a copy of the map keeps it). Moving, turning,
 reshaping or renaming the plot keeps its lot and everything that hangs off it. The landmarks come in the order of the plots'
 paths, whatever order the level holds the actors in. A plot on a road drawn by hand, on another plot or outside the city is
 reported as a landmark is (`DCT5301`, `DCT5302`, `DCT5303`), by the plot's path and story.
