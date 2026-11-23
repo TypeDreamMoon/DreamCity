@@ -7,6 +7,7 @@
 #include "Components/ActorComponent.h"
 #include "DreamCityFar.h"
 #include "DreamCityFarLights.h"
+#include "DreamCityFarTraffic.h"
 #include "Engine/DeveloperSettings.h"
 #include "UObject/ObjectKey.h"
 #include "DreamCityFarComponent.generated.h"
@@ -48,6 +49,13 @@ namespace DreamCity::Far
 		inline const FName Facades(TEXT("Facades"));
 		/** How brightly a far light glows. */
 		inline const FName LightGlow(TEXT("FarLightGlow"));
+		/** The far traffic's: the tide of its day (DreamCity::Far::TideTableOf, R32F, 96 by 1), its vehicles a kilometre of
+		 *  lane, where the vehicles about the players stand for it (from, to, cm), how brightly its lamps glow. */
+		inline const FName TideTable(TEXT("TideTable"));
+		inline const FName Density(TEXT("FarDensity"));
+		inline const FName NearFrom(TEXT("FarNearFrom"));
+		inline const FName NearTo(TEXT("FarNearTo"));
+		inline const FName TrafficGlow(TEXT("FarTrafficGlow"));
 	}
 
 	/** How many squares along each side a cell's patch of ground is drawn with. */
@@ -138,6 +146,12 @@ public:
 	/** How many of its city's facades' cards it draws from. */
 	int32 NumCards() const;
 
+	/** How many bands of its lanes it draws (DreamCity::Far::BandsOf); where the vehicles about the players stand for them,
+	 *  from and to, cm, and how many a kilometre, as its world's traffic says (UDreamCityTrafficComponent). */
+	int32 NumBands() const;
+	FVector2D GetTrafficNear() const { return TrafficNear; }
+	float GetTrafficDensity() const { return TrafficDensity; }
+
 	/** How many lights it draws (DreamCity::Far::LightsOf), and of each kind. */
 	int32 NumLights() const;
 	int32 NumLightsOf(DreamCity::Far::EFarLightKind Kind) const;
@@ -169,6 +183,10 @@ private:
 	void BuildGround(const UDreamCityData& City, const TSet<FIntPoint>& Cells);
 	/** Its lights, a point each, hidden in the cells drawn as its boxes are. */
 	void BuildLights(TConstArrayView<DreamCity::Far::FFarLight> Lights);
+	/** Its traffic, a band each, faded in past the vehicles about the players. */
+	void BuildTraffic(const UDreamCityData& City, TConstArrayView<DreamCity::Far::FFarBand> Bands);
+	/** Where its world's traffic has its vehicles about the players, and how many: true where it says. */
+	bool ReadTraffic();
 	void Clear();
 	void HearDrawn(const FDreamCityDrawnCell& Cell);
 	void HearGone(const UObject& Owner, const FIntPoint& Cell);
@@ -185,6 +203,20 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedStaticMeshComponent> Lights;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> Traffic;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> TideTable;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TrafficMaterial;
+
+	/** Where the vehicles about the players stand for its traffic, and how many; whether its world's traffic said so yet. */
+	FVector2D TrafficNear = FVector2D(DreamCity::Far::NearFrom, DreamCity::Far::NearTo);
+	float TrafficDensity = DreamCity::Far::LaneDensity;
+	bool bTrafficRead = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> DrawnCells;

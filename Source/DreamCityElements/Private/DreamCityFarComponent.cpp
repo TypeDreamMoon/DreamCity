@@ -14,6 +14,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
@@ -30,6 +31,8 @@ namespace DreamCityFarComponentPrivate
 		TEXT("Whether a city's far view draws its ground (Far.md): 1, as it does; 0, not -- to see what it costs."), ECVF_Default);
 	TAutoConsoleVariable<int32> CVarLights(TEXT("DreamCity.Far.Lights"), 1,
 		TEXT("Whether a city's far view draws its lights (Far.md): 1, as it does; 0, not -- to see what they cost."), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarTraffic(TEXT("DreamCity.Far.Traffic"), 1,
+		TEXT("Whether a city's far view draws its traffic (Far.md): 1, as it does; 0, not -- to see what it costs."), ECVF_Default);
 
 	/** A mesh of flat faces, each a polygon round its middle, every face's normal pointing away from Inside: a box's or a
 	 *  roof's, drawn two-sided, so their winding is nothing to it. */
@@ -193,6 +196,15 @@ namespace DreamCityFarComponentPrivate
 		return MakeMesh(Outer, TEXT("FarLight"), Faces, FVector3f(0.0f, 0.0f, -1.0f));
 	}
 
+	/** A band a metre long from its start along its X, a metre across its Y, facing up: a stretch of a lane, turned across to
+	 *  face the view by its material. */
+	UStaticMesh* MakeBand(UObject* Outer)
+	{
+		const float H = 50.0f;
+		const TArray<TArray<FVector3f>> Faces = { { { 0.0f, -H, 0.0f }, { 100.0f, -H, 0.0f }, { 100.0f, H, 0.0f }, { 0.0f, H, 0.0f } } };
+		return MakeMesh(Outer, TEXT("FarBand"), Faces, FVector3f(50.0f, 0.0f, -1.0f));
+	}
+
 	UInstancedStaticMeshComponent* MakeGroup(AActor& Owner, UStaticMesh* Mesh, UMaterialInterface* Material, const int32 Floats = DreamCity::Far::Data::Count)
 	{
 		UInstancedStaticMeshComponent* Group = NewObject<UInstancedStaticMeshComponent>(&Owner, NAME_None, RF_Transient);
@@ -243,6 +255,88 @@ int32 UDreamCityFarComponent::NumGroundPatches() const
 int32 UDreamCityFarComponent::NumCards() const
 {
 	return CardCount;
+}
+
+int32 UDreamCityFarComponent::NumBands() const
+{
+	return Traffic ? Traffic->GetInstanceCount() : 0;
+}
+
+bool UDreamCityFarComponent::ReadTraffic()
+{
+	// UDreamCityTrafficComponent is of a module this one comes before: read by its properties' names.
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		for (const UActorComponent* Each : It->GetComponents())
+		{
+			if (!Each || Each->GetClass()->GetName() != TEXT("DreamCityTrafficComponent"))
+			{
+				continue;
+			}
+			const auto Read = [Each](const TCHAR* Name, float& Out)
+			{
+				if (const FFloatProperty* Property = FindFProperty<FFloatProperty>(Each->GetClass(), Name))
+				{
+					Out = Property->GetPropertyValue_InContainer(Each);
+				}
+			};
+			float From = static_cast<float>(TrafficNear.X);
+			float To = static_cast<float>(TrafficNear.Y);
+			Read(TEXT("SpawnRadius"), From);
+			Read(TEXT("DespawnRadius"), To);
+			Read(TEXT("Density"), TrafficDensity);
+			TrafficNear = FVector2D(From, FMath::Max(To, From + 1.0f));
+			bTrafficRead = true;
+			return true;
+		}
+	}
+	return false;
+}
+
+void UDreamCityFarComponent::BuildTraffic(const UDreamCityData& City, const TConstArrayView<DreamCity::Far::FFarBand> Bands)
+{
+	using namespace DreamCityFarComponentPrivate;
+	namespace Far = DreamCity::Far;
+	namespace BandData = DreamCity::Far::BandData;
+	AActor* Owner = GetOwner();
+	const TArray<float> Tides = Far::TideTableOf(City);
+	TideTable = MakeTexture(Tides.Num(), 1, PF_R32_FLOAT, TF_Bilinear, Tides.GetData(), sizeof(float), TEXT("DreamCityFarTide"));
+	UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, Far::TrafficMasterPath);
+	if (!Master)
+	{
+		Master = UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+	TrafficMaterial = UMaterialInstanceDynamic::Create(Master, this);
+	TrafficMaterial->SetTextureParameterValue(Far::Parameters::TideTable, TideTable);
+	ReadTraffic();
+	TrafficMaterial->SetScalarParameterValue(Far::Parameters::NearFrom, static_cast<float>(TrafficNear.X));
+	TrafficMaterial->SetScalarParameterValue(Far::Parameters::NearTo, static_cast<float>(TrafficNear.Y));
+	TrafficMaterial->SetScalarParameterValue(Far::Parameters::Density, TrafficDensity);
+	Traffic = MakeGroup(*Owner, MakeBand(this), TrafficMaterial, BandData::Count);
+	TArray<FTransform> Places;
+	Places.Reserve(Bands.Num());
+	for (const Far::FFarBand& Band : Bands)
+	{
+		const FVector Way = Band.End - Band.Start;
+		Places.Add(FTransform(FRotationMatrix::MakeFromX(Way).Rotator(), Band.Start + FVector(0.0, 0.0, Far::BandLift), FVector(Way.Size() / 100.0, 1.0, 1.0)));
+	}
+	Traffic->AddInstances(Places, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+	float Values[BandData::Count];
+	for (int32 Index = 0; Index < Bands.Num(); ++Index)
+	{
+		const Far::FFarBand& Band = Bands[Index];
+		Values[BandData::Along] = Band.Along;
+		Values[BandData::Length] = static_cast<float>(FVector::Dist(Band.Start, Band.End));
+		Values[BandData::Random] = Band.Random;
+		Values[BandData::ToStop] = Band.ToStop;
+		Traffic->SetCustomData(Index, Values, /*bMarkRenderStateDirty*/ false);
+	}
+	Traffic->MarkRenderStateDirty();
 }
 
 int32 UDreamCityFarComponent::NumLights() const
@@ -620,6 +714,12 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	{
 		BuildLights(FarLights);
 	}
+	// Its traffic, drawn wherever the vehicles about the players are not: no cell hides it.
+	const TArray<DreamCity::Far::FFarBand> Bands = DreamCity::Far::BandsOf(City);
+	if (!Bands.IsEmpty())
+	{
+		BuildTraffic(City, Bands);
+	}
 
 	// Cells drawn before it was built: hidden as they are now.
 	for (const TPair<FIntPoint, TSet<FObjectKey>>& Drawn : DrawnBy)
@@ -694,7 +794,7 @@ void UDreamCityFarComponent::Clear()
 	DreamCity::Drawn::OnGone().Remove(GoneHandle);
 	DrawnHandle.Reset();
 	GoneHandle.Reset();
-	for (TObjectPtr<UInstancedStaticMeshComponent>* Group : { &Boxes, &Roofs, &Ground, &Lights })
+	for (TObjectPtr<UInstancedStaticMeshComponent>* Group : { &Boxes, &Roofs, &Ground, &Lights, &Traffic })
 	{
 		if (*Group)
 		{
@@ -713,6 +813,9 @@ void UDreamCityFarComponent::Clear()
 	Material = nullptr;
 	GroundMaterial = nullptr;
 	LightsMaterial = nullptr;
+	TrafficMaterial = nullptr;
+	TideTable = nullptr;
+	bTrafficRead = false;
 	for (int32& Count : LightCounts)
 	{
 		Count = 0;
@@ -827,5 +930,17 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 	if (Lights && Lights->IsVisible() != bShowLights)
 	{
 		Lights->SetVisibility(bShowLights);
+	}
+	const bool bShowTraffic = DreamCityFarComponentPrivate::CVarTraffic.GetValueOnGameThread() != 0;
+	if (Traffic && Traffic->IsVisible() != bShowTraffic)
+	{
+		Traffic->SetVisibility(bShowTraffic);
+	}
+	// The world's traffic as it comes to be: where its vehicles are about the players.
+	if (Traffic && !bTrafficRead && ReadTraffic() && TrafficMaterial)
+	{
+		TrafficMaterial->SetScalarParameterValue(DreamCity::Far::Parameters::NearFrom, static_cast<float>(TrafficNear.X));
+		TrafficMaterial->SetScalarParameterValue(DreamCity::Far::Parameters::NearTo, static_cast<float>(TrafficNear.Y));
+		TrafficMaterial->SetScalarParameterValue(DreamCity::Far::Parameters::Density, TrafficDensity);
 	}
 }
