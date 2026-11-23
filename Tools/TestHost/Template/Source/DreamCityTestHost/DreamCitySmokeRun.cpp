@@ -336,7 +336,6 @@ void UDreamCitySmokeRun::Finish()
 		Phases->SetNumberField(TEXT("drop"), Stats.PeakPhases.Drop * 1000.0);
 		Phases->SetNumberField(TEXT("queue"), Stats.PeakPhases.Queue * 1000.0);
 		Phases->SetNumberField(TEXT("streets"), Stats.PeakPhases.Streets * 1000.0);
-		Phases->SetNumberField(TEXT("proxies"), Stats.PeakPhases.Proxies * 1000.0);
 		Phases->SetNumberField(TEXT("grow"), Stats.PeakPhases.Grow * 1000.0);
 		Phases->SetNumberField(TEXT("place"), Stats.PeakPhases.Place * 1000.0);
 		Phases->SetNumberField(TEXT("placeGather"), Stats.PeakPhases.Gather * 1000.0);
