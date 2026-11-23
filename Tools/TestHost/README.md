@@ -41,6 +41,12 @@ says (`DreamCity.Collision = None`); else boxes storey by storey, as the library
 (`DreamCity::KitMeshes::CollideAsSolids`). The test `DreamCityHost.ImportedKitPiecesCollideNoWiderThanTheyStand` holds
 every imported piece to it, and below 2 m to no box wider than the piece stands.
 
+`DreamCityHost.CityDay.TheDemosInteractionStepsAndASaveTakenBack` runs the interaction steps of v3's "a city's day" demo
+headless, as every whole check of a host runs its tests: a player sits on an empty seat, a bin kicked over, a lamp knocked down
+-- its light out -- a carton carried 4 m and put down, an open shop's door opened at noon; then saved, a new round begun, and
+loaded, all of it as it was, each said in numbers. On TokyoDay, where its demo route has its pieces; `DREAMCITY_CITYDAY_CITY`
+names another city, of which the first of each kind is taken. Not run where the city is not in the host.
+
 ## Creating or checking it
 
 ```powershell
