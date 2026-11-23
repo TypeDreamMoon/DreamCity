@@ -41,6 +41,7 @@ namespace DreamCityPlayInEditorTest
 		TMap<int32, FVector> People;
 		int32 Taken = 0;
 		double At = 0.0;
+		uint64 Frame = 0;
 	};
 
 	/** How long, on the machine's clock, the play world is waited for -- to come, for its first vehicles, trains and people,
@@ -80,6 +81,7 @@ namespace DreamCityPlayInEditorTest
 		}
 		++Out.Taken;
 		Out.At = World.GetTimeSeconds();
+		Out.Frame = GFrameCounter;
 	}
 
 	template <typename T, typename FMoved>
@@ -241,8 +243,9 @@ bool FDreamCityCheckPlayState::Update()
 	const int32 Cars = CountMoved(Before->Vehicles, After->Vehicles, [](const FVector& A, const FVector& B) { return FVector::Dist(A, B) > 100.0; });
 	const int32 Trains = CountMoved(Before->Trains, After->Trains, [](const double A, const double B) { return FMath::Abs(A - B) > 100.0; });
 	const int32 People = CountMoved(Before->People, After->People, [](const FVector& A, const FVector& B) { return FVector::Dist(A, B) > 50.0; });
-	Test->AddInfo(FString::Printf(TEXT("vehicles %d (%d moved), trains %d (%d moved), people %d (%d moved), over %.1f s of play"),
-		After->Vehicles.Num(), Cars, After->Trains.Num(), Trains, After->People.Num(), People, After->At - Before->At));
+	// How far the play ran between the two looks: a play stalled -- loading, streaming, compiling shaders -- says so here.
+	Test->AddInfo(FString::Printf(TEXT("vehicles %d (%d moved), trains %d (%d moved), people %d (%d moved), over %.1f s of play in %llu frames"),
+		After->Vehicles.Num(), Cars, After->Trains.Num(), Trains, After->People.Num(), People, After->At - Before->At, After->Frame - Before->Frame));
 	Test->TestTrue(TEXT("both snapshots taken in the play world"), Before->Taken == 1 && After->Taken == 1);
 	Test->TestTrue(TEXT("vehicles on the roads, and moving"), After->Vehicles.Num() > 0 && Cars > 0);
 	Test->TestTrue(TEXT("trains on the lines, and moving"), After->Trains.Num() > 0 && Trains > 0);
