@@ -288,7 +288,7 @@ bool FDreamCityInteriorToldTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("shown first, then gone"), Told[0].Key == DreamCity::Tags::RoomShown && Told[1].Key == DreamCity::Tags::RoomGone);
 		const FDreamCityRoomEvent& Said = Told[0].Value;
-		TestTrue(TEXT("its city, room, lot, floor and doors"), Said.City == Data && Said.Room == Of.Id && Said.Lot == Of.Shop.Lot && Said.Polygon == Of.Polygon
+		TestTrue(TEXT("its city, room, lot, floor and doors"), Said.City == Data && Said.Room == Of.Id && Said.Lot == Of.Shop.Lot && Said.Polygon == Of.Outline()
 			&& Said.Base == Of.Base && Said.Height == Of.Height && Said.Doors == Of.Doors);
 		bool bBetween = !Said.Blocking.IsEmpty();
 		bool bConvex = true;
@@ -542,7 +542,7 @@ bool FDreamCityInteriorHoldTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FDreamCityRoom& Of = Data->Rooms[Room];
-	const FVector Inside(DreamCity::Polygon::Centroid(Of.Polygon), Of.Base + 90.0);
+	const FVector Inside(DreamCity::Polygon::Centroid(Of.Outline()), Of.Base + 90.0);
 
 	// A player in the cafe at noon; then it shuts.
 	World.SettleAt(Away(*Data, Room, 2000.0));

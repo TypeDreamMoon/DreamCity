@@ -76,7 +76,7 @@ namespace DreamCity::Rooms
 	}
 
 	bool Cut(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit, const TConstArrayView<FDreamCityConnection> Connections,
-		const TConstArrayView<int32> Doors, const FName Category, FDreamCityRoom& Out)
+		const TConstArrayView<int32> Doors, const FName Category, FDreamCityRoom& Out, FDreamCityRoomExact* Exact)
 	{
 		using namespace DreamCityRoomsPrivate;
 		// Its main door, as its addresses and its life take it: the first of the lot's doors that opens into a shop.
@@ -259,6 +259,11 @@ namespace DreamCity::Rooms
 				}
 			}
 		}
+		// A hole says its wall in a byte: an outline of more corners than that keeps no room.
+		if (Inside.Num() > MostWalls)
+		{
+			return false;
+		}
 		const FVector2D StaffA = Inside.Points[Staff];
 		const FVector2D StaffB = Inside.Points[(Staff + 1) % Inside.Num()];
 		const FVector2D Along = (StaffB - StaffA).GetSafeNormal();
@@ -268,18 +273,21 @@ namespace DreamCity::Rooms
 		const double StaffAlong = StaffLength >= 2.0 * (StaffDoorInset + StaffDoorWidth) ? StaffDoorInset + 0.5 * StaffDoorWidth : 0.5 * StaffLength;
 
 		Out = FDreamCityRoom();
+		if (Exact)
+		{
+			*Exact = FDreamCityRoomExact();
+		}
 		Out.Id = Id;
 		Out.Shop.Lot = Lot.Id;
 		Out.Shop.Index = 0;
-		Out.Kind = ShopKind;
 		Out.Category = Category;
-		Out.Base = Base;
-		Out.Height = Height;
+		Out.Base = static_cast<float>(Base);
+		Out.Height = static_cast<float>(Height);
 		Out.bFallback = !Marked;
 		Out.Doors = MoveTemp(Ways);
 		// Counter-clockwise, so out of the room is to the right of each edge.
-		Out.StaffDoor = FVector(StaffA + Along * StaffAlong, Base);
-		Out.StaffFacing = FVector(Along.Y, -Along.X, 0.0);
+		Out.StaffDoor = FVector2f(StaffA + Along * StaffAlong);
+		Out.StaffFacing = FVector2f(FVector2D(Along.Y, -Along.X));
 
 		// Its walls, each what the floor's wall it was set in from was; and their holes: in its front, each window's glass and
 		// each door, along the walls set in from the one each stands at; in its back, its staff door.
@@ -289,7 +297,7 @@ namespace DreamCity::Rooms
 			Out.Walls.Add(Tag == BackWall ? EDreamCityRoomWall::Back : Fronts.Contains(Tag) ? EDreamCityRoomWall::Front
 				: bUncut && Edge == Staff ? EDreamCityRoomWall::Back : EDreamCityRoomWall::Side);
 		}
-		const auto AddHole = [&Out, &Inside, Height](const int32 Edge, const EDreamCityRoomOpening Kind, double From, double To, const double Bottom, const double Top)
+		const auto AddHole = [&Out, &Inside, Height, Exact](const int32 Edge, const EDreamCityRoomOpening Kind, double From, double To, const double Bottom, const double Top)
 		{
 			const double Length = FVector2D::Distance(Inside.Points[Edge], Inside.Points[(Edge + 1) % Inside.Num()]);
 			From = FMath::Clamp(From, 0.0, Length);
@@ -298,11 +306,11 @@ namespace DreamCity::Rooms
 			const double High = FMath::Clamp(Top, 0.0, Height);
 			if (To - From > 1.0 && High - Low > 1.0)
 			{
-				FDreamCityRoomHole& Hole = Out.Holes.AddDefaulted_GetRef();
-				Hole.Wall = Edge;
-				Hole.Kind = Kind;
-				Hole.Along = FVector2f(FVector2D(From, To));
-				Hole.Rise = FVector2f(FVector2D(Low, High));
+				Out.Holes.AddDefaulted_GetRef().Set(Edge, Kind, From, To, Low, High);
+				if (Exact)
+				{
+					Exact->Holes.Add(FVector4(From, To, Low, High));
+				}
 			}
 		};
 		for (int32 Edge = 0; Edge < Inside.Num(); ++Edge)
@@ -348,7 +356,40 @@ namespace DreamCity::Rooms
 			}
 		}
 		AddHole(Staff, EDreamCityRoomOpening::Staff, StaffAlong - 0.5 * StaffDoorWidth, StaffAlong + 0.5 * StaffDoorWidth, 0.0, StaffDoorHeight);
-		Out.Polygon = MoveTemp(Inside.Points);
+		if (Exact)
+		{
+			Exact->Polygon = Inside.Points;
+		}
+		Out.Polygon.Reserve(Inside.Num());
+		for (const FVector2D& Point : Inside.Points)
+		{
+			Out.Polygon.Add(FVector2f(Point));
+		}
 		return true;
 	}
+}
+
+void FDreamCityRoomHole::Set(const int32 InWall, const EDreamCityRoomOpening InKind, const double From, const double To, const double Low, const double High)
+{
+	const auto Step = [](const double Value)
+	{
+		return static_cast<uint16>(FMath::Clamp(FMath::RoundToInt64(Value / DreamCity::Rooms::HoleStep), int64(0), int64(MAX_uint16)));
+	};
+	Wall = static_cast<uint8>(FMath::Clamp(InWall, 0, DreamCity::Rooms::MostWalls - 1));
+	Kind = InKind;
+	AlongFrom = Step(From);
+	AlongTo = Step(To);
+	RiseFrom = Step(Low);
+	RiseTo = Step(High);
+}
+
+TArray<FVector2D> FDreamCityRoom::Outline() const
+{
+	TArray<FVector2D> Out;
+	Out.Reserve(Polygon.Num());
+	for (const FVector2f& Point : Polygon)
+	{
+		Out.Add(FVector2D(Point));
+	}
+	return Out;
 }

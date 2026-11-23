@@ -1762,8 +1762,12 @@ namespace DreamCityDataVersion
 		/** Its buildings' masses as its far view draws them (UDreamCityData::FarMasses; Far.md). The number is a placeholder
 		 *  until the asset's versions are ordered as the branches merge. */
 		FarMasses = 59,
+		/** Its shops' rooms kept small: their holes' places in 2 mm steps as 16-bit numbers, their outlines and staff doors as
+		 *  floats (FDreamCityRoom, FDreamCityRoomHole; City.md, Rooms). Rooms kept before are let go of as they are read. The
+		 *  number is a placeholder until the asset's versions are ordered as the branches merge. */
+		RoomsPacked = 60,
 
-		Latest = FarMasses,
+		Latest = RoomsPacked,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -2011,6 +2015,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::Shops, bShops, TEXT("its shops' hours and its people's routines: they go by the library's") },
 		// Every city with buildings keeps their masses now; its far view draws those baked before round their pieces.
 		{ Version::FarMasses, !Lots.IsEmpty(), TEXT("its buildings' masses: its far view draws them round their pieces, without their setbacks and towers") },
+		// Its rooms as they were kept before cannot be read now: none till it is baked again.
+		{ Version::RoomsPacked, bShops, TEXT("its shops' rooms as they are kept now: none are shown till it is baked again") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)
@@ -2552,6 +2558,12 @@ void UDreamCityData::PostLoad()
 	StreetNamesRevision = INDEX_NONE;
 	// A package read with no linker of its own -- as a packaged game reads them -- says what made it in MadeAt.
 	NoteRead(GetLinker() ? GetLinkerCustomVersion(DreamCityDataVersion::Guid) : DreamCityDataVersion::Latest);
+	// Rooms kept before they were kept small are read wrong -- their holes' places gone, their outlines as they were laid out
+	// then: let go of, the asset saying it lacks them till it is baked again.
+	if (GetLinker() && GetLinkerCustomVersion(DreamCityDataVersion::Guid) < DreamCityDataVersion::RoomsPacked)
+	{
+		Rooms.Empty();
+	}
 	// Older assets predate RuntimeAssets. Loading them for cooking must expose their resources too.
 	RebuildRuntimeAssets();
 }

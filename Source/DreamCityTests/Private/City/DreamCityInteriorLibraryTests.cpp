@@ -175,6 +175,46 @@ bool FDreamCityInteriorLibraryTest::RunTest(const FString& Parameters)
 			Cuts += Own && Lot.Values.FindRef(DreamCity::LotValues::Shops) > 0.0 && DreamCity::Rooms::Cut(Lot, With.Buildings[Index], nullptr, With.Layout.Connections, *Own, NAME_None, Room) ? 1 : 0;
 		}
 		const double Seconds = FPlatformTime::Seconds() - Start;
+
+		// Kept small, kept true: each hole within a millimetre of where it was cut, each corner within half one.
+		{
+			double WorstHole = 0.0;
+			double WorstCorner = 0.0;
+			int32 Compared = 0;
+			bool bSame = true;
+			for (int32 Index = 0; Index < With.Layout.Lots.Num() && Index < With.Buildings.Num(); ++Index)
+			{
+				const FDreamCityLot& Lot = With.Layout.Lots[Index];
+				const TArray<int32>* Own = Doors.Find(Lot.Id);
+				FDreamCityRoom Room;
+				FDreamCityRoomExact Exact;
+				const FDreamCityGrammarIR* Grammar = MarkedCity.Grammars.Find(Lot.Grammar);
+				const FDreamCityKit* Kit = Grammar ? MarkedCity.Kits.Find(Grammar->Kit) : nullptr;
+				if (!Own || Lot.Values.FindRef(DreamCity::LotValues::Shops) <= 0.0
+					|| !DreamCity::Rooms::Cut(Lot, With.Buildings[Index], Kit, With.Layout.Connections, *Own, NAME_None, Room, &Exact))
+				{
+					continue;
+				}
+				++Compared;
+				bSame &= Exact.Holes.Num() == Room.Holes.Num() && Exact.Polygon.Num() == Room.Polygon.Num();
+				for (int32 Hole = 0; Hole < Room.Holes.Num() && Hole < Exact.Holes.Num(); ++Hole)
+				{
+					const FVector4& Was = Exact.Holes[Hole];
+					const FVector2f Along = Room.Holes[Hole].Along();
+					const FVector2f Rise = Room.Holes[Hole].Rise();
+					WorstHole = FMath::Max(WorstHole, FMath::Max(FMath::Max(FMath::Abs(Along.X - Was.X), FMath::Abs(Along.Y - Was.Y)),
+						FMath::Max(FMath::Abs(Rise.X - Was.Z), FMath::Abs(Rise.Y - Was.W))));
+				}
+				for (int32 Corner = 0; Corner < Room.Polygon.Num() && Corner < Exact.Polygon.Num(); ++Corner)
+				{
+					WorstCorner = FMath::Max(WorstCorner, FVector2D::Distance(FVector2D(Room.Polygon[Corner]), Exact.Polygon[Corner]));
+				}
+			}
+			AddInfo(FString::Printf(TEXT("ROOMPACK %s: %d rooms; holes kept within %.3f cm of where they were cut, corners within %.4f cm"), Name, Compared, WorstHole, WorstCorner));
+			TestTrue(TEXT("every room's holes and corners kept, one for one"), bSame);
+			TestTrue(*FString::Printf(TEXT("each hole within a millimetre of where it was cut (%.3f cm)"), WorstHole), WorstHole <= 0.1 + 1e-4);
+			TestTrue(*FString::Printf(TEXT("each corner within half a millimetre (%.4f cm)"), WorstCorner), WorstCorner <= 0.05);
+		}
 		int64 Bytes = 0;
 		for (const FDreamCityRoom& Room : With.Rooms)
 		{

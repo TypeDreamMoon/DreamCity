@@ -26,20 +26,15 @@ namespace DreamCityFurnishingTests
 	{
 		FDreamCityRoom Room;
 		Room.Id = FDreamCityId(EDreamCityIdKind::Room, 0x5EED);
-		Room.Kind = DreamCity::Rooms::ShopKind;
 		Room.Category = TEXT("Cafe");
 		Room.Polygon = { { 0, 0 }, { 600, 0 }, { 600, 1000 }, { 0, 1000 } };
 		Room.Walls = { EDreamCityRoomWall::Front, EDreamCityRoomWall::Side, EDreamCityRoomWall::Back, EDreamCityRoomWall::Side };
-		Room.Base = 100.0;
-		Room.Height = 400.0;
+		Room.Base = 100.0f;
+		Room.Height = 400.0f;
 		Room.Doors = { 0 };
 		const auto Hole = [&Room](const int32 Wall, const EDreamCityRoomOpening Kind, const FVector2D& Along, const FVector2D& Rise)
 		{
-			FDreamCityRoomHole& Out = Room.Holes.AddDefaulted_GetRef();
-			Out.Wall = Wall;
-			Out.Kind = Kind;
-			Out.Along = FVector2f(Along);
-			Out.Rise = FVector2f(Rise);
+			Room.Holes.AddDefaulted_GetRef().Set(Wall, Kind, Along.X, Along.Y, Rise.X, Rise.Y);
 		};
 		Hole(0, EDreamCityRoomOpening::Window, FVector2D(50, 250), FVector2D(40, 300));
 		Hole(0, EDreamCityRoomOpening::Door, FVector2D(350, 450), FVector2D(0, 240));
@@ -353,7 +348,7 @@ bool FDreamCityFurnishingStartTest::RunTest(const FString& Parameters)
 	Turned.Walls = { Room.Walls[2], Room.Walls[3], Room.Walls[0], Room.Walls[1] };
 	for (FDreamCityRoomHole& Hole : Turned.Holes)
 	{
-		Hole.Wall = (Hole.Wall + 2) % 4;
+		Hole.Wall = static_cast<uint8>((Hole.Wall + 2) % 4);
 	}
 	FString Difference;
 	TestTrue(TEXT("a room is furnished from its main door's wall, wherever its outline starts"),
@@ -387,18 +382,19 @@ bool FDreamCityFurnishingLiningTest::RunTest(const FString& Parameters)
 	const FDreamCityKitSlot& Marker = Kit.Slots[Kit.FindSlot(TEXT("Marker"))];
 
 	// Each wall: its pieces, along it from its start, up it from the floor and in from its line.
-	for (int32 Wall = 0; Wall < Room.Polygon.Num(); ++Wall)
+	const TArray<FVector2D> Outline = Room.Outline();
+	for (int32 Wall = 0; Wall < Outline.Num(); ++Wall)
 	{
-		const FVector2D Start = Room.Polygon[Wall];
-		const FVector2D Way = (Room.Polygon[(Wall + 1) % 4] - Start).GetSafeNormal();
+		const FVector2D Start = Outline[Wall];
+		const FVector2D Way = (Outline[(Wall + 1) % 4] - Start).GetSafeNormal();
 		const FVector2D In(-Way.Y, Way.X);
-		const double Length = FVector2D::Distance(Start, Room.Polygon[(Wall + 1) % 4]);
+		const double Length = FVector2D::Distance(Start, Outline[(Wall + 1) % 4]);
 		TArray<FBox2D> Holes;
 		for (const FDreamCityRoomHole& Hole : Room.Holes)
 		{
 			if (Hole.Wall == Wall)
 			{
-				Holes.Add(FBox2D(FVector2D(double(Hole.Along.X), double(Hole.Rise.X)), FVector2D(double(Hole.Along.Y), double(Hole.Rise.Y))));
+				Holes.Add(FBox2D(FVector2D(double(Hole.Along().X), double(Hole.Rise().X)), FVector2D(double(Hole.Along().Y), double(Hole.Rise().Y))));
 			}
 		}
 		double Covered = 0.0;
@@ -716,7 +712,7 @@ bool FDreamCityFurnishingLibraryTest::RunTest(const FString& Parameters)
 		}
 		TArray<TArray<FVector2D>> Obstacles;
 		TArray<FVector2D> Tills;
-		TArray<FVector2D> Room2D = Room.Polygon;
+		TArray<FVector2D> Room2D = Room.Outline();
 		for (int32 Index = 0; Index < Out.Instances.Num(); ++Index)
 		{
 			const FDreamCityGrammarInstance& Instance = Out.Instances[Index];
@@ -785,7 +781,7 @@ bool FDreamCityFurnishingLibraryTest::RunTest(const FString& Parameters)
 			for (int32 Wall = 0; Wall < Room.Polygon.Num(); ++Wall)
 			{
 				const TCHAR* Kind = Room.Walls.IsValidIndex(Wall) ? (Room.Walls[Wall] == EDreamCityRoomWall::Front ? TEXT("F") : Room.Walls[Wall] == EDreamCityRoomWall::Back ? TEXT("B") : TEXT("S")) : TEXT("?");
-				Walls += FString::Printf(TEXT(" %s%.0f"), Kind, FVector2D::Distance(Room.Polygon[Wall], Room.Polygon[(Wall + 1) % Room.Polygon.Num()]));
+				Walls += FString::Printf(TEXT(" %s%.0f"), Kind, FVector2D::Distance(FVector2D(Room.Polygon[Wall]), FVector2D(Room.Polygon[(Wall + 1) % Room.Polygon.Num()])));
 			}
 			int32 OnMain = 0;
 			for (const FDreamCityGrammarHole& Hole : Floor.Space.Holes)
@@ -820,8 +816,8 @@ bool FDreamCityFurnishingLibraryTest::RunTest(const FString& Parameters)
 			const FPrint Print = PrintOf(Instance.Transform, Slot.Size, Slot.Pivot);
 			for (const FDreamCityRoomHole& Hole : Room.Holes)
 			{
-				const FVector2D Start = Room.Polygon[Hole.Wall];
-				const FVector2D Way = (Room.Polygon[(Hole.Wall + 1) % Room.Polygon.Num()] - Start).GetSafeNormal();
+				const FVector2D Start = FVector2D(Room.Polygon[Hole.Wall]);
+				const FVector2D Way = (FVector2D(Room.Polygon[(Hole.Wall + 1) % Room.Polygon.Num()]) - Start).GetSafeNormal();
 				const FVector2D In(-Way.Y, Way.X);
 				FBox2D Face(ForceInit);
 				FVector2D Depth(TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest());
@@ -832,8 +828,8 @@ bool FDreamCityFurnishingLibraryTest::RunTest(const FString& Parameters)
 					Depth = FVector2D(FMath::Min(Depth.X, Inward), FMath::Max(Depth.Y, Inward));
 				}
 				const bool bOnWall = Depth.X > -DreamCity::Rooms::FrontInset - 0.5 && Depth.Y < 0.5;
-				const double Across = FMath::Min(Face.Max.X, double(Hole.Along.Y)) - FMath::Max(Face.Min.X, double(Hole.Along.X));
-				const double Up = FMath::Min(Face.Max.Y, double(Hole.Rise.Y)) - FMath::Max(Face.Min.Y, double(Hole.Rise.X));
+				const double Across = FMath::Min(Face.Max.X, double(Hole.Along().Y)) - FMath::Max(Face.Min.X, double(Hole.Along().X));
+				const double Up = FMath::Min(Face.Max.Y, double(Hole.Rise().Y)) - FMath::Max(Face.Min.Y, double(Hole.Rise().X));
 				if (bOnWall && Across > 0.5 && Up > 0.5)
 				{
 					Faults.Add(FString::Printf(TEXT("%s: a lining over a hole of wall %d"), *Name, Hole.Wall));

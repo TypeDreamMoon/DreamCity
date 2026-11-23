@@ -112,18 +112,19 @@ namespace DreamCityInteriorComponentPrivate
 		return LoadObject<UMaterialInterface>(nullptr, *Object, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 
-	/** Whether Point stands before one of Room's front walls, within OnFront of it and between its ends. */
-	bool BeforeFront(const FDreamCityRoom& Room, const FVector2D& Point)
+	/** Whether Point stands before one of Room's front walls -- its outline Outline's edges -- within OnFront of it and between
+	 *  its ends. */
+	bool BeforeFront(const FDreamCityRoom& Room, const TConstArrayView<FVector2D> Outline, const FVector2D& Point)
 	{
-		const int32 Count = Room.Polygon.Num();
+		const int32 Count = Outline.Num();
 		for (int32 Wall = 0; Wall < Count; ++Wall)
 		{
 			if (!Room.Walls.IsValidIndex(Wall) || Room.Walls[Wall] != EDreamCityRoomWall::Front)
 			{
 				continue;
 			}
-			const FVector2D Start = Room.Polygon[Wall];
-			const FVector2D End = Room.Polygon[(Wall + 1) % Count];
+			const FVector2D Start = Outline[Wall];
+			const FVector2D End = Outline[(Wall + 1) % Count];
 			const double Length = FVector2D::Distance(Start, End);
 			if (Length <= 1.0)
 			{
@@ -177,6 +178,7 @@ bool UDreamCityInteriorComponent::Prepare()
 	Prepared = City;
 	LotOf.Reset();
 	Furnishable.Reset();
+	Outlines.Reset();
 	DoorAt.Reset();
 	ByConnection.Reset();
 	SlotOfMesh.Reset();
@@ -201,7 +203,8 @@ bool UDreamCityInteriorComponent::Prepare()
 		Furnishable.Add(Furnisher != nullptr && Lot != nullptr);
 		Unfurnished += Furnishable.Last() ? 0 : 1;
 		const int32 Main = Room.Doors.IsEmpty() ? INDEX_NONE : Room.Doors[0];
-		DoorAt.Add(City->Connections.IsValidIndex(Main) ? City->Connections[Main].From : FVector(DreamCity::Polygon::Centroid(Room.Polygon), Room.Base));
+		Outlines.Add(Room.Outline());
+		DoorAt.Add(City->Connections.IsValidIndex(Main) ? City->Connections[Main].From : FVector(DreamCity::Polygon::Centroid(Outlines.Last()), Room.Base));
 		for (const int32 Door : Room.Doors)
 		{
 			ByConnection.Add(Door, Index);
@@ -687,9 +690,10 @@ void UDreamCityInteriorComponent::Begin(const int32 Room)
 	DoorsChanged(Room);
 	const UDreamCityData* Data = City;
 	const int32 Lot = LotOf[Room];
+	TArray<FVector2D> Outline = Outlines[Room];
 	// On a worker thread, from what the asset keeps alone: the room furnished, and its shop's front's pieces, its building grown
 	// again to find them.
-	At.Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Data, Room, Lot]()
+	At.Task = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Data, Room, Lot, Outline = MoveTemp(Outline)]()
 	{
 		TSharedPtr<FGrown> Grown = MakeShared<FGrown>();
 		const FDreamCityRoom& Of = Data->Rooms[Room];
@@ -699,7 +703,7 @@ void UDreamCityInteriorComponent::Begin(const int32 Room)
 		for (const FDreamCityPlacedPiece& Piece : Building.Pieces)
 		{
 			if (FMath::IsNearlyEqual(Piece.Light.X, DreamCity::Windows::Shop) && !Piece.Mesh.IsEmpty()
-				&& DreamCityInteriorComponentPrivate::BeforeFront(Of, FVector2D(Piece.Transform.GetLocation())))
+				&& DreamCityInteriorComponentPrivate::BeforeFront(Of, Outline, FVector2D(Piece.Transform.GetLocation())))
 			{
 				Grown->Glass.Add(Piece.Instance);
 				Grown->GlassMeshes.Add(Piece.Mesh);
@@ -847,7 +851,7 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 
 	// A light at its lamp nearest its middle: on while its shop is open -- a shop shut, broken into, shows its room dark.
 	At.bLit = IsOpenNow(Room) || At.bHolding;
-	const FVector2D Middle = DreamCity::Polygon::Centroid(Of.Polygon);
+	const FVector2D Middle = DreamCity::Polygon::Centroid(Outlines[Room]);
 	const FDreamCityGrammarPoint* Lamp = nullptr;
 	for (const FDreamCityGrammarPoint& Point : At.Grown->Furnished->Points)
 	{
@@ -868,7 +872,7 @@ void UDreamCityInteriorComponent::Show(const int32 Room, FRoomAt& At)
 		Light->SetCastShadows(false);
 		const UDreamCityNightComponent* Night = Cast<ADreamCityActor>(Actor) ? Cast<ADreamCityActor>(Actor)->Night.Get() : nullptr;
 		Light->SetLightColor(Night ? Night->ShopLightColour : FLinearColor(1.0f, 0.70f, 0.42f));
-		Light->SetAttenuationRadius(FMath::Max(Night ? Night->ShopRadius : 1000.0f, static_cast<float>(FMath::Sqrt(FMath::Abs(DreamCity::Polygon::SignedArea(Of.Polygon))))));
+		Light->SetAttenuationRadius(FMath::Max(Night ? Night->ShopRadius : 1000.0f, static_cast<float>(FMath::Sqrt(FMath::Abs(DreamCity::Polygon::SignedArea(Outlines[Room]))))));
 		Light->SetIntensity(At.bLit ? LightNow() : 0.0f);
 		Light->SetVisibility(At.bLit);
 		Light->RegisterComponent();
@@ -935,7 +939,7 @@ void UDreamCityInteriorComponent::Tell(const int32 Room, const bool bShown) cons
 	Said.City = City;
 	Said.Room = Of.Id;
 	Said.Lot = Of.Shop.Lot;
-	Said.Polygon = Of.Polygon;
+	Said.Polygon = Outlines[Room];
 	Said.Base = Of.Base;
 	Said.Height = Of.Height;
 	Said.Doors = Of.Doors;
@@ -970,7 +974,7 @@ void UDreamCityInteriorComponent::Tell(const int32 Room, const bool bShown) cons
 	}
 	FDreamCityAgentEvent Event;
 	Event.Tag = bShown ? DreamCity::Tags::RoomShown : DreamCity::Tags::RoomGone;
-	Event.Location = FVector(DreamCity::Polygon::Centroid(Of.Polygon), Of.Base);
+	Event.Location = FVector(DreamCity::Polygon::Centroid(Outlines[Room]), Of.Base);
 	Event.Payload = FInstancedStruct::Make(Said);
 	Agents->Tell(MoveTemp(Event));
 }
@@ -1022,7 +1026,7 @@ bool UDreamCityInteriorComponent::HasPlayerIn(const int32 Room, const TConstArra
 	for (const FVector& Point : Points)
 	{
 		if (Point.Z >= Of.Base - DreamCityInteriorComponentPrivate::InBelow && Point.Z <= Of.Base + Of.Height
-			&& DreamCity::Polygon::Contains(Of.Polygon, FVector2D(Point)))
+			&& DreamCity::Polygon::Contains(Outlines[Room], FVector2D(Point)))
 		{
 			return true;
 		}

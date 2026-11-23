@@ -10,14 +10,15 @@ namespace DreamCity::Rooms
 	FDreamCityRoomFloor FloorOf(const FDreamCityRoom& Room, const FDreamCityLot& Shop)
 	{
 		FDreamCityRoomFloor Out;
-		const int32 Count = Room.Polygon.Num();
+		const TArray<FVector2D> Polygon = Room.Outline();
+		const int32 Count = Polygon.Num();
 		const auto WallOf = [&Room](const int32 Edge)
 		{
 			return Room.Walls.IsValidIndex(Edge) ? Room.Walls[Edge] : EDreamCityRoomWall::Side;
 		};
-		const auto LengthOf = [&Room, Count](const int32 Edge)
+		const auto LengthOf = [&Polygon, Count](const int32 Edge)
 		{
-			return FVector2D::Distance(Room.Polygon[Edge], Room.Polygon[(Edge + 1) % Count]);
+			return FVector2D::Distance(Polygon[Edge], Polygon[(Edge + 1) % Count]);
 		};
 
 		// Its main door: its first door's hole, else the middle of its first front wall, else of its first wall.
@@ -26,11 +27,11 @@ namespace DreamCity::Rooms
 		double DoorWidth = 0.0;
 		for (const FDreamCityRoomHole& Hole : Room.Holes)
 		{
-			if (Hole.Kind == EDreamCityRoomOpening::Door && Room.Polygon.IsValidIndex(Hole.Wall))
+			if (Hole.Kind == EDreamCityRoomOpening::Door && Polygon.IsValidIndex(Hole.Wall))
 			{
 				First = Hole.Wall;
-				DoorAlong = (double(Hole.Along.X) + double(Hole.Along.Y)) * 0.5;
-				DoorWidth = double(Hole.Along.Y) - double(Hole.Along.X);
+				DoorAlong = (double(Hole.Along().X) + double(Hole.Along().Y)) * 0.5;
+				DoorWidth = double(Hole.Along().Y) - double(Hole.Along().X);
 				break;
 			}
 		}
@@ -67,7 +68,7 @@ namespace DreamCity::Rooms
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			const int32 Edge = (Index + First) % Count;
-			Lot.Polygon.Add(Room.Polygon[Edge]);
+			Lot.Polygon.Add(Polygon[Edge]);
 			FDreamCityLotEdge& Side = Lot.Edges.AddDefaulted_GetRef();
 			const EDreamCityRoomWall Wall = WallOf(Edge);
 			Side.Category = Wall == EDreamCityRoomWall::Front ? EDreamCityEdgeCategory::Front : Wall == EDreamCityRoomWall::Back ? EDreamCityEdgeCategory::Back : EDreamCityEdgeCategory::Side;
@@ -78,14 +79,14 @@ namespace DreamCity::Rooms
 		}
 		for (const FDreamCityRoomHole& Hole : Room.Holes)
 		{
-			if (!Room.Polygon.IsValidIndex(Hole.Wall))
+			if (!Polygon.IsValidIndex(Hole.Wall))
 			{
 				continue;
 			}
 			FDreamCityGrammarHole& Into = Out.Space.Holes.AddDefaulted_GetRef();
 			Into.Edge = (Hole.Wall - First + Count) % Count;
-			Into.Along = FVector2D(Hole.Along);
-			Into.Rise = FVector2D(Hole.Rise);
+			Into.Along = FVector2D(Hole.Along());
+			Into.Rise = FVector2D(Hole.Rise());
 			Into.Kind = Hole.Kind == EDreamCityRoomOpening::Door ? EDreamCityGrammarHoleKind::Door
 				: Hole.Kind == EDreamCityRoomOpening::Staff ? EDreamCityGrammarHoleKind::Staff : EDreamCityGrammarHoleKind::Window;
 		}

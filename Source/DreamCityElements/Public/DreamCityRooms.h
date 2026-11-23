@@ -31,25 +31,57 @@ enum class EDreamCityRoomOpening : uint8
 	Staff,
 };
 
+namespace DreamCity::Rooms
+{
+	/** The step a hole's place along its wall and over its floor is kept in, cm: 2 mm, as 16-bit numbers, so 131 m at most;
+	 *  half a step at most off where it was cut, which a lining 2 cm behind a facade's glass does not show. */
+	inline constexpr double HoleStep = 0.2;
+
+	/** The most corners a room's outline may have and its holes still say which wall each is in. */
+	inline constexpr int32 MostWalls = 255;
+}
+
 /** A hole in a wall of a room, which its lining leaves open: on which wall -- the edge of its Polygon from that corner to the
- *  next -- how far along it from that corner and how high over its floor it runs, cm, kept to a float's precision: a city
- *  keeps thousands of them. */
+ *  next -- how far along it from that corner and how high over its floor it runs, cm, kept in steps of
+ *  DreamCity::Rooms::HoleStep as 16-bit numbers: a city keeps tens of thousands of them. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityRoomHole
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
-	int32 Wall = INDEX_NONE;
+	uint8 Wall = 0;
 
 	UPROPERTY()
 	EDreamCityRoomOpening Kind = EDreamCityRoomOpening::Window;
 
+	/** From and to along its wall, from and to over its floor, in steps of HoleStep. */
 	UPROPERTY()
-	FVector2f Along = FVector2f::ZeroVector;
+	uint16 AlongFrom = 0;
 
 	UPROPERTY()
-	FVector2f Rise = FVector2f::ZeroVector;
+	uint16 AlongTo = 0;
+
+	UPROPERTY()
+	uint16 RiseFrom = 0;
+
+	UPROPERTY()
+	uint16 RiseTo = 0;
+
+	/** How far along its wall it runs, and how high over its floor, cm. */
+	FVector2f Along() const
+	{
+		return FVector2f(float(AlongFrom * DreamCity::Rooms::HoleStep), float(AlongTo * DreamCity::Rooms::HoleStep));
+	}
+
+	FVector2f Rise() const
+	{
+		return FVector2f(float(RiseFrom * DreamCity::Rooms::HoleStep), float(RiseTo * DreamCity::Rooms::HoleStep));
+	}
+
+	/** Kept as nearly as its steps keep it: on wall InWall (below MostWalls), From to To along it and Low to High over the floor,
+	 *  cm, none of them less than nothing nor past 131 m. */
+	void Set(int32 InWall, EDreamCityRoomOpening InKind, double From, double To, double Low, double High);
 };
 
 // A shop's room (City.md, Rooms): the front of its ground floor, cut from what its building's grammar marked with interior() --
@@ -68,17 +100,19 @@ struct DREAMCITYELEMENTS_API FDreamCityRoom
 	UPROPERTY()
 	FDreamCityShopId Shop;
 
-	/** What it is a room of, "shop", and what its shop sells (DreamCity::Brands::CategoryOf). */
-	UPROPERTY()
-	FName Kind;
-
+	/** What its shop sells (DreamCity::Brands::CategoryOf); a shop's room each, as interior("shop") marks them. */
 	UPROPERTY()
 	FName Category;
 
-	/** Its floor inside its walls, world space, counter-clockwise seen from above; how high the floor stands and how high the
-	 *  room is, cm. */
+	/** The room grammar that furnishes it (Grammar.md, Room grammars): the city's named as what its shop sells, else its
+	 *  GenericShop; none where it has neither. */
 	UPROPERTY()
-	TArray<FVector2D> Polygon;
+	FName Grammar;
+
+	/** Its floor inside its walls, world space, counter-clockwise seen from above, kept to a float's precision -- a fiftieth of
+	 *  a millimetre within 2 km of the world's middle; how high the floor stands and how high the room is, cm. */
+	UPROPERTY()
+	TArray<FVector2f> Polygon;
 
 	/** What each of its walls is, the edge of Polygon from each corner to the next; and the holes in them its lining leaves
 	 *  open -- its shop's windows' glass in its front, then its doors there in the order of Doors, its main door's first, then
@@ -89,32 +123,45 @@ struct DREAMCITYELEMENTS_API FDreamCityRoom
 	UPROPERTY()
 	TArray<FDreamCityRoomHole> Holes;
 
-	UPROPERTY()
-	double Base = 0.0;
-
-	UPROPERTY()
-	double Height = 0.0;
-
 	/** The ways out that open into it, its shop's doors on its walls, its main door first: indices into
 	 *  UDreamCityData::Connections. */
 	UPROPERTY()
 	TArray<int32> Doors;
 
-	/** The door in its back wall, for its staff and opening onto nothing, at its foot; and the way it opens out of the room. */
+	/** The door in its back wall, for its staff and opening onto nothing, at its foot -- on its floor, Base high; and the way it
+	 *  opens out of the room, level. */
 	UPROPERTY()
-	FVector StaffDoor = FVector::ZeroVector;
+	FVector2f StaffDoor = FVector2f::ZeroVector;
 
 	UPROPERTY()
-	FVector StaffFacing = FVector::ForwardVector;
+	FVector2f StaffFacing = FVector2f(1.0f, 0.0f);
+
+	UPROPERTY()
+	float Base = 0.0f;
+
+	UPROPERTY()
+	float Height = 0.0f;
 
 	/** Cut from its building's footprint, its grammar marking no room. */
 	UPROPERTY()
 	bool bFallback = false;
 
-	/** The room grammar that furnishes it (Grammar.md, Room grammars): the city's named as what its shop sells, else its
-	 *  GenericShop; none where it has neither. */
-	UPROPERTY()
-	FName Grammar;
+	/** Its floor's outline as doubles, for what measures with them. */
+	TArray<FVector2D> Outline() const;
+
+	/** Its staff door where it stands, on its floor. */
+	FVector StaffDoorAt() const
+	{
+		return FVector(FVector2D(StaffDoor), Base);
+	}
+};
+
+/** A room as Cut made it, before it was kept small: its outline's corners and each hole's from, to, low and high (X, Y, Z, W),
+ *  cm. What a test compares the room as kept with. */
+struct FDreamCityRoomExact
+{
+	TArray<FVector2D> Polygon;
+	TArray<FVector4> Holes;
 };
 
 namespace DreamCity::Rooms
@@ -167,5 +214,6 @@ namespace DreamCity::Rooms
 	 * room: no door into a shop, no floor, or nothing left inside its walls.
 	 */
 	DREAMCITYELEMENTS_API bool Cut(const FDreamCityLot& Lot, const FDreamCityGrammarOutput& Building, const FDreamCityKit* Kit,
-		TConstArrayView<FDreamCityConnection> Connections, TConstArrayView<int32> Doors, FName Category, FDreamCityRoom& Out);
+		TConstArrayView<FDreamCityConnection> Connections, TConstArrayView<int32> Doors, FName Category, FDreamCityRoom& Out,
+		FDreamCityRoomExact* Exact = nullptr);
 }

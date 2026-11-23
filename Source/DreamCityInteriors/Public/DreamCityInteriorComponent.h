@@ -238,8 +238,9 @@ private:
 	TSet<int32> BackDoors;
 	/** Each room's lot's index in its city's lots, its main door's place, and the room of each way out. */
 	TArray<int32> LotOf;
-	/** Each room's: whether it has a room grammar the city has to furnish it by. */
+	/** Each room's: whether it has a room grammar the city has to furnish it by; and its floor's outline as doubles. */
 	TArray<bool> Furnishable;
+	TArray<TArray<FVector2D>> Outlines;
 	TArray<FVector> DoorAt;
 	TMap<int32, int32> ByConnection;
 	/** Each mesh's slot in the kit its rooms' grammars are written against, for the points a piece of it is used at. */
