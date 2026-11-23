@@ -68,31 +68,44 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
   plaza or a square they walk from a corner of the sidewalks round it to its middle, and on from there to another corner
   (the walk graph's ways across open ground, `Traffic.md`); people come there as they come on the sidewalks, and a place
   in it -- a bench in a park -- is reached by them.
+- **Never into each other.** Each step everyone moves one by one, whoever goes first first (below): each as far as they
+  want, and as far across as they want, but never nearer anyone on the walkway they end on than the room both take --
+  those already moved where they are now, those still to move where they were. Standing where they are always fits, as
+  everyone before them kept clear of it, so nobody ever walks into anybody along a walkway, however crowded; where
+  someone comes onto another walkway beside someone, they come onto it as near the side they would as there is room.
+- **Who goes first.** One order for everyone, the same as each of two sees it: riding an escalator or a lift; over a road;
+  just off one and leaving its kerb; let over one and stepping onto it; walking; and standing -- waiting at a kerb, told
+  to, or come where they were going. Within each, whoever was made first. Everyone gives way only to whoever goes before
+  them, so that nobody waits on anyone waiting on them: no two, nor any ring of them, ever stand waiting on each other.
+  (Someone running from something, when a game tells them to, would go above walking and below those at the road.)
 - **Keeping out of each other's way.** Everyone keeps to their side of the way -- the right, or the left where the city
   keeps left -- each at a distance of their own from the middle. From where everyone stood at the step's start, measured
   where they stand rather than along the walkways, which bend at the kerbs -- but along them for whoever is on the same
-  walkway, or on the next where they are about to go onto it, so that two coming at each other round a sharp corner, on
-  its two arms, see each other coming rather than crossing: they slow behind whoever is ahead going their way, and
-  pass the slow on the other side where nobody is coming; step to their side of whoever is coming, and keep there until
-  they are past, squeezing by slowly where there is no room; let whoever came first by where their ways cross; and, near
-  the end of a walkway, look round the corner as they will face on the next. Someone to one side of a bending way goes
-  round the bend on its mitred side.
-- **Where walkways meet, whoever is nearer goes first.** Near a walk node -- the one they come to, or the one they have just
-  come from -- someone going their way on another walkway that meets there is waited behind only if they are nearer the
-  node along their own walkway, or further past it; as near, the one made first goes first. Ahead as each faces, two coming
-  to a corner from two sides, or one just round it and one coming to it, can each see the other in front of them, and
-  each would wait for the other for good; measured along their walkways, both see the same.
-- **At a crossing's kerb, whoever comes off goes first.** Coming off a crossing, someone goes by those at its kerb waiting
-  to go onto it as by people coming the other way -- squeezing by where the kerb is full -- and never waits behind them,
-  however they stand. Waiting there, someone lets anyone coming off it in their line within 3 m of the kerb off first:
-  they hold at the kerb, to their own side, rather than step on into them; nobody else steps back. Waiting behind those
-  waiting to cross, people coming off would stand on the crossing, keeping it taken for the traffic, and the corner full.
+  walkway, on the next where they are about to go onto it, or about to come onto theirs, so that both of two see the same
+  -- they slow behind whoever is ahead going their way. Where across their way they go is one choice: the clear place
+  nearest where they would be, among everyone ahead in their way to go by -- coming at them, across their way, or slower
+  -- by as much as they like to pass by, or with no room for that by the room both take; never across anyone beside them.
+  So they step to the side of whoever is coming that there is room on, pass the slow on whichever side is clear, and go
+  round what stands in the way. Whoever goes first is let by: someone coming at them is waited for, short of them, where
+  where they go across does not clear them; someone crossing their way is waited for; and whoever goes after them is only
+  never walked into -- it is theirs to make way. With no room across to let someone who goes first by, they step back,
+  slowly, out of their way -- all of a queue together, each seeing them coming -- until there is. Near the end of a
+  walkway they look round the corner as they will face on the next; someone to one side of a bending way goes round the
+  bend on its mitred side.
+- **At a crossing's kerb, whoever comes off goes first.** Waiting to go over a crossing, someone stands back from its kerb
+  by the room someone stepping off it there takes, as far to their own side as there is room: out of the way of those
+  coming off it, who step off past them, and of those going on round the corner. Someone coming off it near the kerb in
+  their line is let off first: they hold back until they are. And nobody is let over a crossing -- whatever answers --
+  without room to step off it at the far side: as the traffic keeps a junction clear, people keep a crossing so, never
+  standing on it waiting for room at its far kerb with the traffic held for them.
 - **Over a road.** Coming to a crossing, they ask whether they may go. At lights, only on red for the road crossed, with
   time to cross and two seconds to spare; anywhere, only when nothing coming over the crossing could not stop short of it
   comfortably, and no vehicle in the junction already is on its way out over it -- a crossing where a road leaves the
   junction -- however slowly it comes: it is let out first, or kept waiting by a busy crowd it would keep every way
   through the junction that crosses its own waiting too. Otherwise they wait at the kerb, facing the road. A road with no
-  traffic, they cross as they come to it.
+  traffic, they cross as they come to it. Let over, but kept off the road at its kerb, standing there more than 2 s, they
+  are let over no more -- nor the traffic kept off it for them -- and asked again; going on another way than the one they
+  were let over for, they are asked again there.
 - **Over a road away from its crossings.** Coming onto a stretch of sidewalk, now and then someone crosses its road
   straight over instead (`JaywalkShare`; the walk graph's ways over the roads, `Traffic.md`): someone going somewhere, where
   that saves them 20 m or more of the way round by a crossing to the sidewalk across it; someone going nowhere in
