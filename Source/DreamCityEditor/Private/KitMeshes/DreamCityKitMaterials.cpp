@@ -4,6 +4,7 @@
 
 #include "DreamCityLife.h"
 #include "DreamCityNight.h"
+#include "DreamCityTrails.h"
 #include "DreamCityWeather.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityBuildings.h"
@@ -1022,6 +1023,16 @@ namespace DreamCity::KitMeshes
 		Wind.ParameterName = DreamCity::Weather::Wind;
 		Wind.Id = DreamCity::Weather::ParameterId(DreamCity::Weather::Wind);
 		Wind.DefaultValue = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+		// And the trodden ground's map (DreamCity::Trails): where it is, how far across and whether on -- off unless a game's
+		// world draws it -- and the time its cells' T are of, each the same identity every time too.
+		FCollectionVectorParameter& Trails = Parameters->VectorParameters.AddDefaulted_GetRef();
+		Trails.ParameterName = DreamCity::Trails::Parameter;
+		Trails.Id = DreamCity::Trails::ParameterId(DreamCity::Trails::Parameter);
+		Trails.DefaultValue = FLinearColor(0.0f, 0.0f, static_cast<float>(DreamCity::Trails::DefaultExtent), 0.0f);
+		FCollectionScalarParameter& TrailsNow = Parameters->ScalarParameters.AddDefaulted_GetRef();
+		TrailsNow.ParameterName = DreamCity::Trails::NowParameter;
+		TrailsNow.Id = DreamCity::Trails::ParameterId(DreamCity::Trails::NowParameter);
+		TrailsNow.DefaultValue = 0.0f;
 		Parameters->PostEditChange();
 		return Parameters;
 	}

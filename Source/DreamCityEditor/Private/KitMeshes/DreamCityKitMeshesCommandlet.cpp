@@ -10,6 +10,8 @@
 #include "DreamCityFarTraffic.h"
 #include "DreamCityNight.h"
 #include "DreamCityRoomEvents.h"
+#include "DreamCityTrails.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityWalkBake.h"
 #include "Engine/StaticMesh.h"
@@ -211,6 +213,21 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(Master) ? 0 : 1;
 	// How the masters light a window, for a pack's own window material.
 	Failed += Save(Kept(CreateWindowFunction(PackageFor(WindowFunctionPath), FName(FPackageName::GetShortName(WindowFunctionPath)), Parameters), Ids, WindowFunctionPath)) ? 0 : 1;
+	// The trodden ground's map, its passes' materials and the function a material reads it with, keeping its outputs' identities.
+	{
+		const FString MapPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::MapPath));
+		const FString StampPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::StampMaterialPath));
+		const FString MergePackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::MergeMaterialPath));
+		const FString FunctionPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::FunctionPath));
+		const FFunctionIds TrailsIds = IdsOnDisk(FunctionPackage);
+		UTextureRenderTarget2D* TrailsMap = CreateTrailsMap(PackageFor(MapPackage), FName(FPackageName::GetShortName(MapPackage)));
+		Failed += Save(TrailsMap) ? 0 : 1;
+		Failed += Save(CreateTrailsStampMaterial(PackageFor(StampPackage), FName(FPackageName::GetShortName(StampPackage)))) ? 0 : 1;
+		Failed += Save(CreateTrailsMergeMaterial(PackageFor(MergePackage), FName(FPackageName::GetShortName(MergePackage)), TrailsMap)) ? 0 : 1;
+		UMaterialFunction* TrailsFunction = CreateTrailsFunction(PackageFor(FunctionPackage), FName(FPackageName::GetShortName(FunctionPackage)), Parameters, TrailsMap);
+		KeepIds(*TrailsFunction, TrailsIds);
+		Failed += Save(TrailsFunction) ? 0 : 1;
+	}
 	// How a city's words are read from its atlas, with none of its own an atlas of nothing; and the master of a sign's
 	// letters, the master's own code reading them.
 	UTexture2D* NoWords = CreateNoWords(PackageFor(NoWordsPath), FName(FPackageName::GetShortName(NoWordsPath)));

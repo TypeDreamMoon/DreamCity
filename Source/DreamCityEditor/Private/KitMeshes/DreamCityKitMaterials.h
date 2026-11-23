@@ -14,6 +14,7 @@ class UMaterialInterface;
 class UMaterialParameterCollection;
 class UTexture;
 class UTexture2D;
+class UTextureRenderTarget2D;
 
 namespace DreamCity::KitMeshes
 {
@@ -106,6 +107,16 @@ namespace DreamCity::KitMeshes
 	 *  Colour, the colour it is lit in, white for no window. It reads the instance's custom data 4 to 7 and Parameters' Hour
 	 *  and Night. */
 	UMaterialFunction* CreateWindowFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
+	/** The trodden ground's (DreamCity::Trails; Environment.md, Trodden ground): the map the materials read, RGBA32F, its RGB
+	 *  T and Push and its A never used -- the canvas writes a material's A as 0 -- 512 cells across, read blended; the material
+	 *  the stamp pass adds a frame's feet and wheels up with; the one the merge pass moves the map and stamps it with; and the
+	 *  function a material reads it with, MF_DreamCityTrails -- Age, Direction, Weight, Inside -- of Parameters' Trails and
+	 *  TrailsNow. */
+	UTextureRenderTarget2D* CreateTrailsMap(UObject* Outer, FName Name);
+	UMaterial* CreateTrailsStampMaterial(UObject* Outer, FName Name);
+	UMaterial* CreateTrailsMergeMaterial(UObject* Outer, FName Name, UTexture* Map);
+	UMaterialFunction* CreateTrailsFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UTexture* Map);
 
 	/**
 	 * A vehicle as the city paints it and lights its lamps (DreamCity::Traffic; Traffic.md, Paint and lights), at

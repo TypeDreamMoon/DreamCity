@@ -344,6 +344,50 @@ needs the Niagara plugin, not DreamFX. The wind pushes a falling leaf in a modul
 another's (`DreamCityLeafFall`), the falling leaves', the stirred ones' and the whirled ones', so what else blows in a world
 can push the leaves with it alone; a whirlwind's turning is a third's (`DreamCityLeafWhirl`).
 
+## Trodden ground
+
+Round the player the ground keeps where it was trodden on: the grass bent and pressed where someone walked, the fallen leaves
+pushed aside, springing back and drifting in again a while after. A map of it (`DreamCityTrails.h`) lies on the ground round
+the first local player's view, 512 cells 12.5 cm across, 64 m in all, moving with the view by whole cells, so what is trodden
+stays where it is on the ground. Each cell keeps T, the game time it was last trodden on, and Push, which way it was trodden
+times how heavily -- a person about 0.5, a wheel 1, less at a footprint's edge. A cell keeps its T as it is while it is no
+older than `MaxAge` (120 s): a frame only moves the map and stamps the cells trodden on now, never adding to a time, so an age
+is exact however long a game runs (`DreamCity.Trails.Step.AnAgeIsExactAfterTwoMinutesAtSixtyFrames`); an older cell's T is
+raised to Now less `MaxAge`, so cells side by side never differ by more and the map blends smoothly between them. What comes
+into the map as it moves, a new game and a game loaded -- the game's time gone back -- are never trodden on.
+
+What treads on it says so each frame: the player's pawn while it is on the ground (its walking says so, or the ground within
+50 cm of its feet), a piece of its path since the frame before, 0.6 of its capsule's radius either side, the way it goes or,
+standing, the way it faces (`DreamCity::Trails::PawnStamp`); and whatever a writer adds (`DreamCity::Trails::AddWriter`), a
+city's crowd and traffic as they come -- at most `MaxStamps` pieces a frame, nearest the player first. A writer's pieces carry
+how fast they go; the map does not keep it.
+
+The map is drawn on the GPU in three passes, each a material the canvas draws into a render target, with no shader of the
+plugin's own: a frame's pieces added up into a map of their own (RGBA16F, `M_DreamCityTrailsStamp`), each as three quads --
+its two round ends and its body; the map copied aside; and the two merged, the map moved by whole cells as it is read
+(`M_DreamCityTrailsMerge`), into the map the materials read, `/DreamCity/Materials/RT_DreamCityTrails` (RGBA32F). The canvas
+writes only a material's colour: an opaque material's RGB goes into a 32-bit target as it is, negative too, and its A is always
+0 (a translucent or additive one blends A rather than write it), so the map keeps all it has in RGB -- T, and Push's X and Y --
+and its A is never used. A piece's direction and weight go to the GPU in its quads' vertex colour, a byte each -- the canvas makes a triangle's colour
+bytes as sRGB and a material reads the bytes as they are, so the colour is given as the sRGB colour of the bytes meant; its UVs
+go as they are, floats; the CPU works
+the same map out the same way (`DreamCity::Trails::Step`), and drawn on the GPU it is the CPU's, its times to the bit
+(`DreamCity.Trails.Rhi.TheMapDrawnOnTheGpuIsTheOneTheCpuWorksOut`, with a real RHI: `-RenderOffScreen`). The map is an
+asset because a material can name only an asset, so the editor shares it with play-in-editor: only a game's world draws it,
+and the editor shows what play last left there. The three passes cost about 10 MB.
+
+A material reads it with `MF_DreamCityTrails` at a point (its own, unless given `WorldPosition`): `Age`, how long ago it was
+last trodden on, seconds; `Direction`, which way, on the ground; `Weight`, how heavily; and `Inside`, 0 to 1, how much the map
+is there -- 0 beyond it, fading over its edge's tenth. Multiply what the trail does by `Inside`. Where the map is, how far
+across and whether it is drawn are the collection's `Trails` (X and Y its centre, Z how far across, cm, W 1 or 0), and the
+time its T are of its `TrailsNow`. With the trails off (`DreamCity.Trails 0`) W is 0, `Inside` is 0 everywhere and every
+material draws as with no trails at all.
+
+On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `.MaxAge` (s), `.MaxStamps`, `.PlayerWeight`
+(0.5), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
+the map is and what trod on it this frame, by writer. Without its assets -- the plugin's materials never made, or a game packed
+without them -- a game's world says so once (`DCR1001`) and nothing is trodden on.
+
 ## The landscape under it: Write To Landscape
 
 A city on a landscape draws its own ground over it, and the landscape comes up through it where it is higher, or leaves
