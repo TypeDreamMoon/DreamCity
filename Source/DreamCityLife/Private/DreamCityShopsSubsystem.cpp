@@ -4,6 +4,7 @@
 
 #include "DreamCityActor.h"
 #include "DreamCityAgentsSubsystem.h"
+#include "DreamCityCrowdComponent.h"
 #include "DreamCityData.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityInteractionSubsystem.h"
@@ -49,7 +50,13 @@ namespace DreamCityShopsSubsystemPrivate
 			{
 				return {};
 			}
-			return DreamCity::Life::IsOpen(World.Get(), *Query.City, Shop->Shop, Query.Hour) ? EDreamCityDoorAccess::Open : EDreamCityDoorAccess::Locked;
+			if (DreamCity::Life::IsOpen(World.Get(), *Query.City, Shop->Shop, Query.Hour))
+			{
+				return EDreamCityDoorAccess::Open;
+			}
+			// Shut: but to its staff at work, before it opens and after it shuts.
+			const UDreamCityShopsSubsystem* Shops = World.IsValid() ? World->GetSubsystem<UDreamCityShopsSubsystem>() : nullptr;
+			return Shops && Shops->IsOnShift(*Query.City, Shop->Shop, Query.User, Query.Hour) ? EDreamCityDoorAccess::Open : EDreamCityDoorAccess::Locked;
 		}
 
 	private:
@@ -426,6 +433,12 @@ void UDreamCityShopsSubsystem::HoldOpen(const UDreamCityData& City, const FDream
 bool UDreamCityShopsSubsystem::IsHeldOpen(const FDreamCityShopId& Shop) const
 {
 	return Held.Contains(Shop);
+}
+
+bool UDreamCityShopsSubsystem::IsOnShift(const UDreamCityData& City, const FDreamCityShopId& Shop, const FDreamCitySpotUser& User, const double Hour) const
+{
+	const UDreamCityCrowdComponent* Crowd = User.Kind == EDreamCitySpotUserKind::Person ? Cast<UDreamCityCrowdComponent>(User.Object.Get()) : nullptr;
+	return Crowd && Crowd->City == &City && Crowd->IsOnShift(User.Number, Shop, Hour);
 }
 
 bool UDreamCityShopsSubsystem::IsOpenNow(const UDreamCityData& City, const FDreamCityShopId& Shop) const

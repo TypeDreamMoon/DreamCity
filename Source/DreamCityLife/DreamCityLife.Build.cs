@@ -23,6 +23,7 @@ public class DreamCityLife : ModuleRules
 			"DreamCityElements",
 			"DreamCityAgents",
 			"DreamCityInteraction",
+			"DreamCityCrowd",
 		});
 	}
 }

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityAgentsState.h"
 #include "DreamCityLife.h"
+#include "DreamCitySpotUser.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCityShopsSubsystem.generated.h"
@@ -83,6 +84,13 @@ public:
 
 	/** Whether a shop of City is open now, on the city's clock. */
 	bool IsOpenNow(const UDreamCityData& City, const FDreamCityShopId& Shop) const;
+
+	/**
+	 * Whether User is a shop's staff at work at Shop of City at Hour (Life.md, Routines): someone of a crowd whose routine is a
+	 * shop's staff, at this shop, from BeforeOpen before it opens to AfterClose after it shuts (UDreamCityCrowdComponent::
+	 * IsOnShift). What lets them in at its door from outside while it is shut, the shops' layer's and the interiors'.
+	 */
+	bool IsOnShift(const UDreamCityData& City, const FDreamCityShopId& Shop, const FDreamCitySpotUser& User, double Hour) const;
 
 	/** The doors told since the world began that their shops opened or shut, a count for the tests and stat. */
 	int32 GetDoorsTold() const
