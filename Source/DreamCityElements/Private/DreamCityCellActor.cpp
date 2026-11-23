@@ -172,7 +172,7 @@ UDreamCityData* ADreamCityCellActor::GetLoadedCity() const
 		{
 			Found = Cast<UDreamCityData>(Each);
 			return Found == nullptr;
-		}, /*bIncludeNestedObjects*/ false);
+		}, EGetObjectsFlags::None);
 	}
 	return Found;
 }

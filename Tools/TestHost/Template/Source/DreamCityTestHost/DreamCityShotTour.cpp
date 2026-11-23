@@ -139,7 +139,7 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 							Assets.Add(FString::Printf(TEXT("%s %s"), *Object->GetClass()->GetName(), *Object->GetName()));
 						}
 						return true;
-					}, /*bIncludeNestedObjects*/ false);
+					}, EGetObjectsFlags::None);
 				}
 				Found = Package ? FString::Printf(TEXT("is there: %s"), *FString::Join(Assets, TEXT(", "))) : TEXT("is there but does not load");
 			}
