@@ -338,6 +338,8 @@ namespace DreamCityGrammarVMPrivate
 		const TMap<FName, double>* DoorLot = nullptr;
 		/** Under a room's keep: the ground it keeps clear, each a convex polygon in the world -- no piece laid in it stands on any. */
 		TSharedPtr<const TArray<TArray<FVector2D>>> Kept;
+		/** The mass it is, or is built of, by its index in the output's Masses: a roof on its top says what tops it there. */
+		int32 Mass = INDEX_NONE;
 	};
 
 	/** What a lot measures from its footprint, as lot.* reads it where zoning set none. */
@@ -1374,6 +1376,7 @@ namespace DreamCityGrammarVMPrivate
 			Child.Territory = Parent.Territory;
 			Child.DoorLot = Parent.DoorLot;
 			Child.Kept = Parent.Kept;
+			Child.Mass = Parent.Mass;
 			return Child;
 		}
 
@@ -2030,6 +2033,14 @@ namespace DreamCityGrammarVMPrivate
 			{
 				Face.Count = Counts[Face.Category == EDreamCityFaceCategory::Side ? 1 : 0];
 			}
+			// The mass it tops, the first roof on it: what the far view draws over it.
+			if (Output.Masses.IsValidIndex(Scope.Mass) && Output.Masses[Scope.Mass].Roof == EDreamCityGrammarRoof::Flat && Output.Masses[Scope.Mass].RoofHeight == 0.0)
+			{
+				FDreamCityGrammarMass& Mass = Output.Masses[Scope.Mass];
+				const double Rise = Bounds.IsValid ? Bounds.Max.Z - Bounds.Min.Z : 0.0;
+				Mass.Roof = !Solved.bFlat && Rise > 1.0 ? EDreamCityGrammarRoof::Pitched : EDreamCityGrammarRoof::Flat;
+				Mass.RoofHeight = Mass.Roof == EDreamCityGrammarRoof::Pitched ? Rise : 0.0;
+			}
 
 			// The ridges, hips and valleys, as lines for comp to hand on: X along each, Y up across it.
 			int32 LineCounts[3] = { 0, 0, 0 };
@@ -2146,6 +2157,7 @@ namespace DreamCityGrammarVMPrivate
 				else if (Scope.Geo.Shape == EShape::Mass)
 				{
 					NoteFootprint(Scope);
+					NoteMass(Scope);
 					CompMass(Rule, Scope);
 				}
 				else if (Scope.Geo.Shape == EShape::Roof)
@@ -3826,11 +3838,44 @@ namespace DreamCityGrammarVMPrivate
 			}
 		}
 
+		/** How large a mass built of another -- a tower on a podium's top -- must be to be kept as one of the building's, m²:
+		 *  what stands on a roof smaller than this is its gear, no mass of the building's. */
+		static constexpr double LeastNestedMass = 20.0;
+
+		/** A mass something is built of, wherever it stands, kept for the far view (FDreamCityGrammarMass): what it is built of
+		 *  knows it by its index, so a roof on its top says what tops it. None round a bend, nor of a street's profile or a room;
+		 *  of one built of another, only as large as LeastNestedMass. */
+		void NoteMass(FScope& Scope)
+		{
+			const FGeometry& Mass = Scope.Geo;
+			if (Section || Grammar.bRoom || Mass.Shape != EShape::Mass || Mass.Bend || Mass.Polygon.Num() < 3
+				|| FVector::DotProduct(Mass.Frame.Z, FVector::UpVector) <= 1.0 - 1e-6)
+			{
+				return;
+			}
+			if (Scope.Mass != INDEX_NONE && FMath::Abs(DreamCity::Polygon::SignedArea(Mass.Polygon)) < LeastNestedMass * 1e4)
+			{
+				return;
+			}
+			Scope.Mass = Output.Masses.Num();
+			FDreamCityGrammarMass& Out = Output.Masses.AddDefaulted_GetRef();
+			Out.Points.Reserve(Mass.Polygon.Num());
+			for (const FVector2D& Point : Mass.Polygon)
+			{
+				Out.Points.Add(FVector2D(Mass.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0))));
+			}
+			Out.Base = Mass.Frame.Origin.Z;
+			Out.Height = Mass.Height;
+			Out.Taper = Mass.Taper;
+			Out.TaperCenter = FVector2D(Mass.Frame.ToWorld(FVector(Mass.TaperCenter.X, Mass.TaperCenter.Y, 0.0)));
+		}
+
 		void RunTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)
 		{
 			if (Rule.Terminal.Kind == EDreamCityTerminalKind::Mesh || Rule.Terminal.Kind == EDreamCityTerminalKind::Poly)
 			{
 				NoteFootprint(Scope);
+				NoteMass(Scope);
 			}
 			const int32 Polygons = Output.Polygons.Num();
 			LayTerminal(Rule, Scope);

@@ -476,6 +476,48 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarFootprint
 	TArray<FVector2D> Points;
 };
 
+/** What tops a mass, as a roof on its top says: nothing but its top, or slopes up to a ridge. */
+UENUM()
+enum class EDreamCityGrammarRoof : uint8
+{
+	Flat,
+	Pitched,
+};
+
+/**
+ * A mass the building is built of, as a city's far view draws it (Far.md): one comp(Faces), a mesh or a poly terminal
+ * builds of, upright, wherever it stands -- on the ground, on another, set back -- but for one round a bend of its
+ * footprint, whose frame is in the bend's straightened space and which is left to the building's pieces. Its bottom world X
+ * and Y, counter-clockwise; its base and height, cm; its top its bottom scaled by Taper about TaperCenter (world X and Y);
+ * and the roof a roof on its top made of it, a pitched one as high as RoofHeight over its top. None of a room's grammar.
+ */
+USTRUCT()
+struct DREAMCITYGRAMMAR_API FDreamCityGrammarMass
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector2D> Points;
+
+	UPROPERTY()
+	double Base = 0.0;
+
+	UPROPERTY()
+	double Height = 0.0;
+
+	UPROPERTY()
+	double Taper = 1.0;
+
+	UPROPERTY()
+	FVector2D TaperCenter = FVector2D::ZeroVector;
+
+	UPROPERTY()
+	EDreamCityGrammarRoof Roof = EDreamCityGrammarRoof::Flat;
+
+	UPROPERTY()
+	double RoofHeight = 0.0;
+};
+
 /** One expanded scope, recorded only on request: the identity sidecar and the tests read these. */
 USTRUCT()
 struct DREAMCITYGRAMMAR_API FDreamCityGrammarScopeRecord
@@ -540,6 +582,11 @@ struct DREAMCITYGRAMMAR_API FDreamCityGrammarOutput
 	 *  what is left for its yards. A lot's only: a street profile's is empty. */
 	UPROPERTY()
 	TArray<FDreamCityGrammarFootprint> Footprints;
+
+	/** The masses the building is built of, in the order they were built (FDreamCityGrammarMass): what its far view draws.
+	 *  A lot's only: a street profile's and a room's are empty. */
+	UPROPERTY()
+	TArray<FDreamCityGrammarMass> Masses;
 
 	UPROPERTY()
 	TArray<FDreamCityDiagnostic> Diagnostics;
