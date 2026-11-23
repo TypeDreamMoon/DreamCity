@@ -48,6 +48,11 @@ struct FDreamCityCrossChoice
 
 	/** The road is crossed away from its crossings, where there are no lights and nothing stops for them until they are on it. */
 	bool bJaywalk = false;
+
+	/** Whether there is room to step off the road at the far side: no more standing at its kerb there, but for those waiting
+	 *  to cross back, and coming to it over the road ahead of them, than the walkways there have room for at its edge.
+	 *  Without it nobody is let over, whatever answers. */
+	bool bRoomOff = true;
 };
 
 /** Someone near a player hit by what moves: what hit them, how fast it came at them, and how the crowd grades that by its

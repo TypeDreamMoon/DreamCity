@@ -491,6 +491,10 @@ private:
 	 *  sees it. A way over the road away from its crossings too, from the sidewalk they are on. */
 	FDreamCityCrossChoice CrossingAhead(int32 Edge, const FDreamCityPerson& Person, const FDreamCityVehicleSim* Traffic);
 
+	/** Whether there is room to step off the road at the far side of Edge, a way over it, for someone about to go onto it
+	 *  (FDreamCityCrossChoice::bRoomOff): from where everyone stood at the step's start. */
+	bool RoomToStepOff(int32 Edge, const FDreamCityPerson& Person) const;
+
 	/** Whether a vehicle is over a crossing's place on Track, or coming to it too fast to stop short, or in the junction already
 	 *  on its way out over the place where that way begins; or, Within more than 0, reaching it within that many seconds at
 	 *  the speed it goes. */
