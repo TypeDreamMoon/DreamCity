@@ -300,36 +300,46 @@ int32 UDreamCityFarComponent::NumBands() const
 
 bool UDreamCityFarComponent::ReadTraffic()
 {
-	// UDreamCityTrafficComponent is of a module this one comes before: read by its properties' names.
+	// UDreamCityTrafficComponent is of a module this one comes before: its class found by its name, read by its properties'
+	// names. Those of its class alone looked through, each frame until one is: none of the world's actors.
 	const UWorld* World = GetWorld();
 	if (!World)
 	{
 		return false;
 	}
-	for (TActorIterator<AActor> It(World); It; ++It)
+	if (!TrafficClass.IsValid())
 	{
-		for (const UActorComponent* Each : It->GetComponents())
+		TrafficClass = FindFirstObject<UClass>(TEXT("DreamCityTrafficComponent"), EFindFirstObjectOptions::NativeFirst);
+	}
+	UClass* Class = TrafficClass.Get();
+	if (!Class)
+	{
+		return false;
+	}
+	TArray<UObject*> Found;
+	GetObjectsOfClass(Class, Found, /*bIncludeDerivedClasses*/ true, RF_ClassDefaultObject | RF_ArchetypeObject);
+	for (const UObject* Object : Found)
+	{
+		const UActorComponent* Each = Cast<UActorComponent>(Object);
+		if (!Each || Each->GetWorld() != World)
 		{
-			if (!Each || Each->GetClass()->GetName() != TEXT("DreamCityTrafficComponent"))
-			{
-				continue;
-			}
-			const auto Read = [Each](const TCHAR* Name, float& Out)
-			{
-				if (const FFloatProperty* Property = FindFProperty<FFloatProperty>(Each->GetClass(), Name))
-				{
-					Out = Property->GetPropertyValue_InContainer(Each);
-				}
-			};
-			float From = static_cast<float>(TrafficNear.X);
-			float To = static_cast<float>(TrafficNear.Y);
-			Read(TEXT("SpawnRadius"), From);
-			Read(TEXT("DespawnRadius"), To);
-			Read(TEXT("Density"), TrafficDensity);
-			TrafficNear = FVector2D(From, FMath::Max(To, From + 1.0f));
-			bTrafficRead = true;
-			return true;
+			continue;
 		}
+		const auto Read = [Each](const TCHAR* Name, float& Out)
+		{
+			if (const FFloatProperty* Property = FindFProperty<FFloatProperty>(Each->GetClass(), Name))
+			{
+				Out = Property->GetPropertyValue_InContainer(Each);
+			}
+		};
+		float From = static_cast<float>(TrafficNear.X);
+		float To = static_cast<float>(TrafficNear.Y);
+		Read(TEXT("SpawnRadius"), From);
+		Read(TEXT("DespawnRadius"), To);
+		Read(TEXT("Density"), TrafficDensity);
+		TrafficNear = FVector2D(From, FMath::Max(To, From + 1.0f));
+		bTrafficRead = true;
+		return true;
 	}
 	return false;
 }

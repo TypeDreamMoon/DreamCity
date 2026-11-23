@@ -260,6 +260,8 @@ private:
 	FVector2D TrafficNear = FVector2D(DreamCity::Far::NearFrom, DreamCity::Far::NearTo);
 	float TrafficDensity = DreamCity::Far::LaneDensity;
 	bool bTrafficRead = false;
+	/** The vehicles' component's class, found by its name: none where its module is not loaded. */
+	TWeakObjectPtr<UClass> TrafficClass;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> DrawnCells;
