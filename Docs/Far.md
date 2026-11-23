@@ -70,6 +70,29 @@ static switch `Facades` off draws its boxes in bands alone, unlit.
 
 A city baked before its facades were kept (data version `FarFacades`) draws its boxes in bands.
 
+## Its lights
+
+Out past the cells drawn now, a city's lights are points of light (`DreamCity::Far::LightsOf`), worked out as its actor is
+loaded from what its bake kept -- nothing more, so a city baked before draws them too:
+
+- **Its street lights**: each point a light no lot holds, as bright and as large as it said; in the night's street lights'
+  colour (`UDreamCityNightComponent::LightColour`).
+- **Its shops' lights**: each point a light a lot holds, in the night's shops' colour, as much dimmer as its shops' lights
+  are; lit while its shop is open, rolling up and down as its shutters do (`DreamCity::Life::ShownCode`) -- a shop that
+  keeps no hours all night.
+- **Its signs**: the raised letters of one shop within 1.5 m of one another (`SignReach`), one light at their middle, as
+  large as they reach, in their tint, lit as they are near (`DreamCity::Night::WindowLitCode`); and each sign of flat
+  letters -- the glyphs of a surface of letters, no street name's plate -- one light, in its words' material's night
+  colour, lit all night, as it is near.
+- **Its tall buildings' aviation lights**: the corners of the top of each lot's highest box, where it stands 60 m over its
+  foot (`AviationHeight`), red, blinking a second apart from a phase of its own. They are drawn near too -- nothing near
+  stands for them -- never hidden.
+
+Each is a quad turned to face the view in the vertex shader, as large as its light and no smaller than one and a half
+pixels nor larger than six on screen (`LeastPixels`, `MostPixels`), round and fading to its edge, unlit, added over what is
+behind it (`DreamCity::Far::LightsMasterPath`): one more instanced mesh, folded into its middle where its cell is drawn, as
+the boxes are. By the collection's hour, night and glows.
+
 ## Its ground
 
 A bake keeps the city's ground for its far view too (`UDreamCityData::FarGround`, `FDreamCityFarGround`): sampled over the
@@ -112,10 +135,13 @@ It is made again as its city changes or is baked again.
   corners) give where it stands, folds a patch whose cell is drawn into its corner, and colours each pixel by what the
   ground's kinds (G8, read as they are) say is there: a road dark, a way people walk pale, green, water, a railway's bed,
   bare earth. Its bounds reach as high and low as the ground goes.
-- `DreamCity.Far.Buildings 0` and `DreamCity.Far.Ground 0` hide them, to see what they cost.
+- `DreamCity.Far.Buildings 0`, `DreamCity.Far.Ground 0` and `DreamCity.Far.Lights 0` hide them, to see what they cost.
 
 ## Tests
 
+`DreamCity.Far.Lights.*`: each street and shop light a far light and each sign one, flat or raised, no plate's, a tall
+building's corners its aviation lights; a shop's lit by its hours, a sign as its letters, an aviation light blinking; the far
+view drawing them, each in its cell but aviation lights; the master lighting them by the code near lights are lit by.
 `DreamCity.Far.*`: a footprint as few boxes holding it and standing out of it little, a crooked lot's no slivers and its
 roofs no steeper than its mass's; the cells each lies in; every
 listener told of a cell drawn and gone in any world; a city's buildings boxed by its bake, holding their pieces; each
