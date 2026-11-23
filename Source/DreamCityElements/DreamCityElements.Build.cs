@@ -28,10 +28,15 @@ public class DreamCityElements : ModuleRules
 			"DreamCityGrammar",
 			// A cell's marks on its navigation mesh are a navigation-relevant component of its own (DreamCityNavMarks.h).
 			"NavigationSystem",
+			// The far view's project settings (UDreamCityFarSettings, DreamCityFarComponent.h).
+			"DeveloperSettings",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			// The far view's box and roof meshes, made as it starts (DreamCityFarComponent.cpp).
+			"MeshDescription",
+			"StaticMeshDescription",
 			"Json",
 			"PCGExCore",
 			"PCGExFoundations",

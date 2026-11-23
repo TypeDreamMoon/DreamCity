@@ -10,6 +10,7 @@
 #include "DreamCityDeform.h"
 #include "DreamCityDoors.h"
 #include "DreamCityEnvironment.h"
+#include "DreamCityFar.h"
 #include "DreamCityGrammarIR.h"
 #include "DreamCityGroundLeaves.h"
 #include "DreamCityInteraction.h"
@@ -861,6 +862,16 @@ public:
 	 *  component with no far cell of its cell size draws the lots' footprints raised instead. */
 	UPROPERTY()
 	TArray<FDreamCityFarCell> FarCells;
+
+	/** Each building's masses as a baked city's far view draws them, a few upright boxes each (Far.md), in the order of their
+	 *  lots: as its grammar left them, or, of a building it left none of, round its pieces. None in a city baked before they
+	 *  were kept, whose far view draws its buildings round their pieces as it is loaded. */
+	UPROPERTY()
+	TArray<FDreamCityFarMass> FarMasses;
+
+	/** The size of the cells FarMasses' cells are of, cm: the bake's. 0 where none were kept. */
+	UPROPERTY()
+	double FarMassCellSize = 0.0;
 
 	/** The buildings' ways out and where they meet the streets, as the bake laid them: where a car leaves a garage onto
 	 *  a road, where people step out of a door onto a sidewalk (DreamCityConnections.h). */

@@ -47,7 +47,8 @@ namespace DreamCity::Drawn
 
 	/** Who else hears of cells drawn and gone, as many as listen and of every world, the editor's too: what keeps something of
 	 *  each cell drawn below the world's interaction -- a city's far view hides its proxies in them (Far.md). Told after the
-	 *  hooks; game thread. */
+	 *  hooks; game thread. Only what a drawer tells: a cell the world's interaction forgets of itself, its drawer gone without
+	 *  a word, is told to nobody here -- a listener that outlives the drawers must forget them itself. */
 	DREAMCITYELEMENTS_API TMulticastDelegate<void(const FDreamCityDrawnCell& Cell)>& OnDrawn();
 	DREAMCITYELEMENTS_API TMulticastDelegate<void(const UObject& Owner, const FIntPoint& Cell)>& OnGone();
 

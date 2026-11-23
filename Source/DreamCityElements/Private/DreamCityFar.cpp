@@ -237,4 +237,95 @@ namespace DreamCity::Far
 		OutSpan = FIntPoint(FMath::Min(Max.X - Min.X, MostSpan), FMath::Min(Max.Y - Min.Y, MostSpan));
 		return Max.X - Min.X <= MostSpan && Max.Y - Min.Y <= MostSpan;
 	}
+
+	FDreamCityFarMass MassOf(const FDreamCityId& Lot, const FFootprintBox& Footprint, const double Base, const double Height, const EDreamCityFarRoof Roof,
+		const double RoofHeight, const double CellSize)
+	{
+		FDreamCityFarMass Mass;
+		Mass.Lot = Lot;
+		Mass.Base = FVector3f(static_cast<float>(Footprint.Center.X), static_cast<float>(Footprint.Center.Y), static_cast<float>(Base));
+		Mass.Half = FVector2f(Footprint.Half);
+		Mass.Yaw = static_cast<float>(Footprint.Yaw);
+		Mass.Height = static_cast<float>(FMath::Max(Height, 0.0));
+		Mass.Roof = Roof;
+		Mass.RoofHeight = Roof == EDreamCityFarRoof::Flat ? 0.0f : static_cast<float>(FMath::Max(RoofHeight, 0.0));
+		FIntPoint Span;
+		CellsOf(Footprint, CellSize, Mass.Cell, Span);
+		Mass.SpanX = static_cast<uint8>(Span.X);
+		Mass.SpanY = static_cast<uint8>(Span.Y);
+		return Mass;
+	}
+
+	TArray<FDreamCityFarMass> MassesRoundPieces(const UDreamCityData& City, const TConstArrayView<FBox> MeshBoxes, const double CellSize)
+	{
+		// Each lot's frame: its smallest box's turn, its middle the origin.
+		struct FRound
+		{
+			FVector2D Origin = FVector2D::ZeroVector;
+			FVector2D X = FVector2D(1.0, 0.0);
+			FVector2D Y = FVector2D(0.0, 1.0);
+			double Yaw = 0.0;
+			double BaseZ = 0.0;
+			FBox Local = FBox(ForceInit);
+		};
+		TMap<FDreamCityId, int32> LotIndex;
+		TArray<FRound> Rounds;
+		Rounds.SetNum(City.Lots.Num());
+		for (int32 Index = 0; Index < City.Lots.Num(); ++Index)
+		{
+			const FDreamCityLot& Lot = City.Lots[Index];
+			LotIndex.Add(Lot.Id, Index);
+			const FFootprintBox Box = SmallestBox(Lot.Polygon);
+			const double Radians = FMath::DegreesToRadians(Box.Yaw);
+			Rounds[Index].Origin = Box.Center;
+			Rounds[Index].X = FVector2D(FMath::Cos(Radians), FMath::Sin(Radians));
+			Rounds[Index].Y = FVector2D(-Rounds[Index].X.Y, Rounds[Index].X.X);
+			Rounds[Index].Yaw = Box.Yaw;
+			Rounds[Index].BaseZ = Lot.BaseZ;
+		}
+		for (int32 GroupIndex = 0; GroupIndex < City.Instances.Num(); ++GroupIndex)
+		{
+			const FDreamCityInstanceGroup& Group = City.Instances[GroupIndex];
+			const FBox Mesh = MeshBoxes.IsValidIndex(GroupIndex) && MeshBoxes[GroupIndex].IsValid ? MeshBoxes[GroupIndex] : FBox(FVector::ZeroVector, FVector::ZeroVector);
+			FVector Corners[8];
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				Corners[Corner] = FVector(Corner & 1 ? Mesh.Max.X : Mesh.Min.X, Corner & 2 ? Mesh.Max.Y : Mesh.Min.Y, Corner & 4 ? Mesh.Max.Z : Mesh.Min.Z);
+			}
+			for (int32 Piece = 0; Piece < Group.Transforms.Num() && Piece < Group.Lots.Num(); ++Piece)
+			{
+				const int32* Index = LotIndex.Find(Group.Lots[Piece]);
+				if (!Index)
+				{
+					continue;
+				}
+				FRound& Round = Rounds[*Index];
+				const FTransform& Transform = Group.Transforms[Piece];
+				for (const FVector& Corner : Corners)
+				{
+					const FVector World = Transform.TransformPosition(Corner);
+					const FVector2D Flat = FVector2D(World) - Round.Origin;
+					Round.Local += FVector(FVector2D::DotProduct(Flat, Round.X), FVector2D::DotProduct(Flat, Round.Y), World.Z);
+				}
+			}
+		}
+		TArray<FDreamCityFarMass> Out;
+		for (int32 Index = 0; Index < Rounds.Num(); ++Index)
+		{
+			const FRound& Round = Rounds[Index];
+			// A lot with no piece standing over its ground has no building to draw.
+			if (!Round.Local.IsValid || Round.Local.Max.Z - Round.BaseZ < 200.0)
+			{
+				continue;
+			}
+			FFootprintBox Footprint;
+			const FVector2D Middle = FVector2D(Round.Local.GetCenter());
+			Footprint.Center = Round.Origin + Round.X * Middle.X + Round.Y * Middle.Y;
+			Footprint.Half = FVector2D(Round.Local.GetExtent());
+			Footprint.Yaw = Round.Yaw;
+			const double Base = FMath::Min(Round.BaseZ, Round.Local.Min.Z);
+			Out.Add(MassOf(City.Lots[Index].Id, Footprint, Base, Round.Local.Max.Z - Base, EDreamCityFarRoof::Flat, 0.0, CellSize));
+		}
+		return Out;
+	}
 }

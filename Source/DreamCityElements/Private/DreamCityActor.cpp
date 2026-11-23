@@ -8,6 +8,7 @@
 #include "DreamCityData.h"
 #include "DreamCityDrawing.h"
 #include "DreamCityDrawnCells.h"
+#include "DreamCityFarComponent.h"
 #include "DreamCityLeaves.h"
 #include "DreamCityNight.h"
 #include "DreamCityOverrides.h"
@@ -27,6 +28,7 @@ ADreamCityActor::ADreamCityActor()
 	Night->SetupAttachment(RootComponent);
 	Leaves = CreateDefaultSubobject<UDreamCityLeavesComponent>(TEXT("Leaves"));
 	Leaves->SetupAttachment(RootComponent);
+	Far = CreateDefaultSubobject<UDreamCityFarComponent>(TEXT("Far"));
 #if WITH_EDITORONLY_DATA
 	// The city as a whole, not a place in it: always loaded in a partitioned world.
 	bIsSpatiallyLoaded = false;

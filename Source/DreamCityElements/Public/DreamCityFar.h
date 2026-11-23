@@ -6,6 +6,8 @@
 #include "DreamCityId.h"
 #include "DreamCityFar.generated.h"
 
+class UDreamCityData;
+
 // A city's far view (Far.md): out past the cells it draws, each building as a few upright boxes, its masses as its grammar
 // left them -- a podium, a tower set back on it, a gatehouse -- drawn for the whole city at once, those in cells drawn now
 // hidden.
@@ -103,4 +105,16 @@ namespace DreamCity::Far
 	/** The cells, of CellSize, a box's footprint lies in: the first, and how many more along each axis, MostSpan at most;
 	 *  false where it lies in more, the span cut to MostSpan. */
 	DREAMCITYELEMENTS_API bool CellsOf(const FFootprintBox& Box, double CellSize, FIntPoint& OutCell, FIntPoint& OutSpan);
+
+	/** A box of a lot's building, its footprint, base, height and roof given, with the cells it lies in. */
+	DREAMCITYELEMENTS_API FDreamCityFarMass MassOf(const FDreamCityId& Lot, const FFootprintBox& Footprint, double Base, double Height,
+		EDreamCityFarRoof Roof, double RoofHeight, double CellSize);
+
+	/**
+	 * Each lot's building that has pieces as one box round them, turned as the lot's smallest box is, from its base to its
+	 * highest piece: what a city baked before its masses were kept is drawn with -- no setback, no tower. MeshBoxes: each of
+	 * City's groups' mesh's bounds, by the group's index; a group with none there is taken by its pieces' places alone. Reads
+	 * City and nothing else, on any thread.
+	 */
+	DREAMCITYELEMENTS_API TArray<FDreamCityFarMass> MassesRoundPieces(const UDreamCityData& City, TConstArrayView<FBox> MeshBoxes, double CellSize);
 }

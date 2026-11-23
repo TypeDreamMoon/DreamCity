@@ -11,6 +11,7 @@
 #include "DreamCityActor.generated.h"
 
 class UDreamCityData;
+class UDreamCityFarComponent;
 class UDreamCityLeavesComponent;
 class UDreamCityNightComponent;
 class UDreamCityOverrides;
@@ -111,6 +112,11 @@ public:
 	 *  its ground (DreamCityLeaves.h). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
 	TObjectPtr<UDreamCityLeavesComponent> Leaves;
+
+	/** Draws a baked city's buildings far away, out past the cells drawn now, as the few boxes of their masses
+	 *  (DreamCityFarComponent.h, Far.md). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dream City")
+	TObjectPtr<UDreamCityFarComponent> Far;
 
 	/** Draws the city from its asset; turned off when the city is baked into cells. */
 	UPROPERTY(EditAnywhere, Category = "Dream City")

@@ -1,0 +1,478 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#include "DreamCityFarComponent.h"
+
+#include "Async/Async.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityActor.h"
+#include "DreamCityCellActor.h"
+#include "DreamCityData.h"
+#include "DreamCityDrawnCells.h"
+#include "DreamCityLog.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "MaterialDomain.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
+#include "TextureResource.h"
+
+namespace DreamCityFarComponentPrivate
+{
+	TAutoConsoleVariable<int32> CVarBuildings(TEXT("DreamCity.Far.Buildings"), 1,
+		TEXT("Whether a city's far view draws its buildings (Far.md): 1, as it does; 0, not -- to see what they cost."), ECVF_Default);
+
+	/** A mesh of flat faces, each a polygon round its middle, every face's normal pointing away from Inside: a box's or a
+	 *  roof's, drawn two-sided, so their winding is nothing to it. */
+	UStaticMesh* MakeMesh(UObject* Outer, const TCHAR* Name, TConstArrayView<TArray<FVector3f>> Faces, const FVector3f& Inside)
+	{
+		FMeshDescription Mesh;
+		FStaticMeshAttributes Attributes(Mesh);
+		Attributes.Register();
+		TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector2f> Uvs = Attributes.GetVertexInstanceUVs();
+		Uvs.SetNumChannels(1);
+		const FPolygonGroupID Group = Mesh.CreatePolygonGroup();
+		for (const TArray<FVector3f>& Face : Faces)
+		{
+			FVector3f Middle = FVector3f::ZeroVector;
+			for (const FVector3f& Corner : Face)
+			{
+				Middle += Corner;
+			}
+			Middle /= static_cast<float>(Face.Num());
+			FVector3f Normal = FVector3f::CrossProduct(Face[1] - Face[0], Face[2] - Face[0]).GetSafeNormal();
+			if (FVector3f::DotProduct(Normal, Middle - Inside) < 0.0f)
+			{
+				Normal = -Normal;
+			}
+			TArray<FVertexInstanceID> Corners;
+			for (const FVector3f& Corner : Face)
+			{
+				const FVertexID Vertex = Mesh.CreateVertex();
+				Positions[Vertex] = Corner;
+				const FVertexInstanceID Instance = Mesh.CreateVertexInstance(Vertex);
+				Normals[Instance] = Normal;
+				Uvs.Set(Instance, 0, FVector2f(Corner.X, Corner.Y) / 100.0f);
+				Corners.Add(Instance);
+			}
+			Mesh.CreatePolygon(Group, Corners);
+		}
+		UStaticMesh* Out = NewObject<UStaticMesh>(Outer, Name, RF_Transient);
+		Out->GetStaticMaterials().Add(FStaticMaterial());
+		UStaticMesh::FBuildMeshDescriptionsParams Params;
+		Params.bBuildSimpleCollision = false;
+		Params.bFastBuild = true;
+		Out->BuildFromMeshDescriptions({ &Mesh }, Params);
+		return Out;
+	}
+
+	/** A box a metre each way, standing on the middle of its bottom. */
+	UStaticMesh* MakeBox(UObject* Outer)
+	{
+		const float H = 50.0f;
+		const TArray<TArray<FVector3f>> Faces = {
+			{ { -H, -H, 0.0f }, { H, -H, 0.0f }, { H, H, 0.0f }, { -H, H, 0.0f } },
+			{ { -H, -H, 100.0f }, { -H, H, 100.0f }, { H, H, 100.0f }, { H, -H, 100.0f } },
+			{ { -H, -H, 0.0f }, { -H, -H, 100.0f }, { H, -H, 100.0f }, { H, -H, 0.0f } },
+			{ { -H, H, 0.0f }, { H, H, 0.0f }, { H, H, 100.0f }, { -H, H, 100.0f } },
+			{ { -H, -H, 0.0f }, { -H, H, 0.0f }, { -H, H, 100.0f }, { -H, -H, 100.0f } },
+			{ { H, -H, 0.0f }, { H, -H, 100.0f }, { H, H, 100.0f }, { H, H, 0.0f } },
+		};
+		return MakeMesh(Outer, TEXT("FarBox"), Faces, FVector3f(0.0f, 0.0f, 50.0f));
+	}
+
+	/** A gable roof a metre each way: its ridge along X, a metre over the middle of its bottom. */
+	UStaticMesh* MakeRoof(UObject* Outer)
+	{
+		const float H = 50.0f;
+		const TArray<TArray<FVector3f>> Faces = {
+			{ { -H, -H, 0.0f }, { H, -H, 0.0f }, { H, H, 0.0f }, { -H, H, 0.0f } },
+			{ { -H, -H, 0.0f }, { -H, 0.0f, 100.0f }, { H, 0.0f, 100.0f }, { H, -H, 0.0f } },
+			{ { -H, H, 0.0f }, { H, H, 0.0f }, { H, 0.0f, 100.0f }, { -H, 0.0f, 100.0f } },
+			{ { -H, -H, 0.0f }, { -H, H, 0.0f }, { -H, 0.0f, 100.0f } },
+			{ { H, -H, 0.0f }, { H, 0.0f, 100.0f }, { H, H, 0.0f } },
+		};
+		return MakeMesh(Outer, TEXT("FarRoof"), Faces, FVector3f(0.0f, 0.0f, 30.0f));
+	}
+
+	/** A building's random, 0 to 1, from its lot's identity. */
+	float RandomOf(const FDreamCityId& Lot)
+	{
+		return static_cast<float>(GetTypeHash(Lot) % 65521u) / 65521.0f;
+	}
+
+	/** One texel of a texture set, on the render thread. */
+	void Upload(UTexture2D& Texture, const FIntPoint& At, const uint8 Value)
+	{
+		FUpdateTextureRegion2D* Region = new FUpdateTextureRegion2D(At.X, At.Y, 0, 0, 1, 1);
+		uint8* Data = new uint8(Value);
+		Texture.UpdateTextureRegions(0, 1, Region, 1, 1, Data, [](uint8* SrcData, const FUpdateTextureRegion2D* Regions)
+		{
+			delete SrcData;
+			delete Regions;
+		});
+	}
+
+	UInstancedStaticMeshComponent* MakeGroup(AActor& Owner, UStaticMesh* Mesh, UMaterialInterface* Material)
+	{
+		UInstancedStaticMeshComponent* Group = NewObject<UInstancedStaticMeshComponent>(&Owner, NAME_None, RF_Transient);
+		Group->SetStaticMesh(Mesh);
+		Group->SetMaterial(0, Material);
+		Group->SetupAttachment(Owner.GetRootComponent());
+		Group->SetUsingAbsoluteLocation(true);
+		Group->SetUsingAbsoluteRotation(true);
+		Group->SetUsingAbsoluteScale(true);
+		Group->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Group->SetCanEverAffectNavigation(false);
+		Group->SetCastShadow(false);
+		Group->bAffectDistanceFieldLighting = false;
+		Group->bVisibleInRayTracing = false;
+		Group->SetNumCustomDataFloats(DreamCity::Far::Data::Count);
+#if WITH_EDITORONLY_DATA
+		// In the editor, drawn and never picked: what lies behind it is what is picked.
+		Group->bSelectable = false;
+#endif
+		Group->RegisterComponent();
+		Group->SetWorldTransform(FTransform::Identity);
+		return Group;
+	}
+}
+
+UDreamCityFarComponent::UDreamCityFarComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+	bTickInEditor = true;
+}
+
+int32 UDreamCityFarComponent::NumBoxes() const
+{
+	return (Boxes ? Boxes->GetInstanceCount() : 0) + NumRoofs();
+}
+
+int32 UDreamCityFarComponent::NumRoofs() const
+{
+	return Roofs ? Roofs->GetInstanceCount() : 0;
+}
+
+bool UDreamCityFarComponent::IsCellHidden(const FIntPoint& Cell) const
+{
+	const FIntPoint At = Cell - GridMin;
+	return bHiding && At.X >= 0 && At.Y >= 0 && At.X < GridSize.X && At.Y < GridSize.Y && Hidden[At.Y * GridSize.X + At.X] != 0;
+}
+
+bool UDreamCityFarComponent::ShouldDraw() const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	if (World->IsGameWorld())
+	{
+		return true;
+	}
+	return World->WorldType == EWorldType::Editor && (bDrawInEditor || GetDefault<UDreamCityFarSettings>()->bDrawInEditor);
+}
+
+void UDreamCityFarComponent::OnRegister()
+{
+	Super::OnRegister();
+	if (ShouldDraw())
+	{
+		Start();
+	}
+}
+
+void UDreamCityFarComponent::OnUnregister()
+{
+	Clear();
+	Super::OnUnregister();
+}
+
+void UDreamCityFarComponent::Rebuild()
+{
+	Clear();
+	if (IsRegistered() && ShouldDraw())
+	{
+		Start();
+	}
+}
+
+#if WITH_EDITOR
+void UDreamCityFarComponent::PostEditChangeProperty(FPropertyChangedEvent& Event)
+{
+	Super::PostEditChangeProperty(Event);
+	Rebuild();
+}
+#endif
+
+void UDreamCityFarComponent::Start()
+{
+	using namespace DreamCityFarComponentPrivate;
+	const ADreamCityActor* CityActor = Cast<ADreamCityActor>(GetOwner());
+	const UDreamCityData* City = CityActor ? CityActor->City.Get() : nullptr;
+	if (!City || City->Lots.IsEmpty())
+	{
+		return;
+	}
+	BuiltFor = City;
+	BuiltRevision = City->Revision;
+	CellSize = City->FarMassCellSize > 0.0 ? City->FarMassCellSize : DreamCity::Far::BakedCellSize;
+	DrawnHandle = DreamCity::Drawn::OnDrawn().AddUObject(this, &UDreamCityFarComponent::HearDrawn);
+	GoneHandle = DreamCity::Drawn::OnGone().AddUObject(this, &UDreamCityFarComponent::HearGone);
+	if (!City->FarMasses.IsEmpty())
+	{
+		Build(*City, City->FarMasses, CellSize);
+		return;
+	}
+	// Baked before its masses were kept: each building round its pieces, worked out off the game thread, its meshes' bounds
+	// read here.
+	UE_LOG(LogDreamCity, Display, TEXT("DCF1008: %s was baked before its buildings' masses were kept: its far view draws each round its pieces, without its setbacks and towers, until it is baked again"),
+		*City->GetName());
+	TArray<FBox> MeshBoxes;
+	MeshBoxes.SetNum(City->Instances.Num());
+	TMap<FString, FBox> Read;
+	for (int32 Index = 0; Index < City->Instances.Num(); ++Index)
+	{
+		const FString& Path = City->Instances[Index].Mesh;
+		if (const FBox* Known = Read.Find(Path))
+		{
+			MeshBoxes[Index] = *Known;
+			continue;
+		}
+		const UStaticMesh* Mesh = Path.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Path);
+		MeshBoxes[Index] = Read.Add(Path, Mesh ? Mesh->GetBoundingBox() : FBox(ForceInit));
+	}
+	const double Size = CellSize;
+	Pending = Async(EAsyncExecution::ThreadPool, [City, Boxes = MoveTemp(MeshBoxes), Size]()
+	{
+		return DreamCity::Far::MassesRoundPieces(*City, Boxes, Size);
+	});
+}
+
+void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArrayView<FDreamCityFarMass> InMasses, const double InCellSize)
+{
+	using namespace DreamCityFarComponentPrivate;
+	namespace Data = DreamCity::Far::Data;
+	AActor* Owner = GetOwner();
+	if (!Owner || !Owner->GetRootComponent() || InMasses.IsEmpty())
+	{
+		return;
+	}
+	Masses = TArray<FDreamCityFarMass>(InMasses.GetData(), InMasses.Num());
+	// The grid of drawn cells: every cell a box lies in.
+	FIntPoint Min(TNumericLimits<int32>::Max());
+	FIntPoint Max(TNumericLimits<int32>::Lowest());
+	for (const FDreamCityFarMass& Mass : Masses)
+	{
+		Min = FIntPoint(FMath::Min(Min.X, Mass.Cell.X), FMath::Min(Min.Y, Mass.Cell.Y));
+		Max = FIntPoint(FMath::Max(Max.X, Mass.Cell.X + Mass.SpanX), FMath::Max(Max.Y, Mass.Cell.Y + Mass.SpanY));
+	}
+	GridMin = Min;
+	GridSize = Max - Min + FIntPoint(1, 1);
+	bHiding = GridSize.X <= DreamCity::Far::MostGrid && GridSize.Y <= DreamCity::Far::MostGrid;
+	if (!bHiding)
+	{
+		UE_LOG(LogDreamCity, Warning, TEXT("DCF1010: %s's far view lies over %d by %d cells, more than %d: it hides none of its buildings in the cells drawn"),
+			*City.GetName(), GridSize.X, GridSize.Y, DreamCity::Far::MostGrid);
+		GridSize = FIntPoint(1, 1);
+	}
+	Hidden.Init(0, GridSize.X * GridSize.Y);
+	DrawnCells = UTexture2D::CreateTransient(GridSize.X, GridSize.Y, PF_G8, TEXT("DreamCityFarDrawnCells"));
+	DrawnCells->SRGB = false;
+	DrawnCells->Filter = TF_Nearest;
+	DrawnCells->AddressX = TA_Clamp;
+	DrawnCells->AddressY = TA_Clamp;
+	if (FTexturePlatformData* Platform = DrawnCells->GetPlatformData(); Platform && !Platform->Mips.IsEmpty())
+	{
+		void* Bits = Platform->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+		FMemory::Memzero(Bits, GridSize.X * GridSize.Y);
+		Platform->Mips[0].BulkData.Unlock();
+	}
+	DrawnCells->UpdateResource();
+
+	UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, DreamCity::Far::MasterPath);
+	if (!Master)
+	{
+		Master = UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+	Material = UMaterialInstanceDynamic::Create(Master, this);
+	Material->SetTextureParameterValue(DreamCity::Far::Parameters::DrawnCells, DrawnCells);
+	Material->SetScalarParameterValue(DreamCity::Far::Parameters::GridWidth, bHiding ? static_cast<float>(GridSize.X) : 0.0f);
+	Material->SetScalarParameterValue(DreamCity::Far::Parameters::GridHeight, bHiding ? static_cast<float>(GridSize.Y) : 0.0f);
+
+	Boxes = MakeGroup(*Owner, MakeBox(this), Material);
+	Roofs = MakeGroup(*Owner, MakeRoof(this), Material);
+	TArray<FTransform> BoxPlaces;
+	TArray<FTransform> RoofPlaces;
+	TArray<const FDreamCityFarMass*> RoofMasses;
+	BoxPlaces.Reserve(Masses.Num());
+	for (const FDreamCityFarMass& Mass : Masses)
+	{
+		const FRotator Turn(0.0, Mass.Yaw, 0.0);
+		const FVector Scale(Mass.Half.X / 50.0, Mass.Half.Y / 50.0, FMath::Max(Mass.Height, 1.0f) / 100.0);
+		BoxPlaces.Add(FTransform(Turn, FVector(Mass.Base), Scale));
+		if (Mass.Roof == EDreamCityFarRoof::Gable && Mass.RoofHeight > 0.0f)
+		{
+			RoofPlaces.Add(FTransform(Turn, FVector(Mass.Base) + FVector(0.0, 0.0, Mass.Height), FVector(Scale.X, Scale.Y, Mass.RoofHeight / 100.0)));
+			RoofMasses.Add(&Mass);
+		}
+	}
+	// A box's bands at the storey; a roof's none.
+	const auto Fill = [this](UInstancedStaticMeshComponent& Group, const TArray<FTransform>& Places, const double Storey, TFunctionRef<const FDreamCityFarMass&(int32)> MassAt)
+	{
+		Group.AddInstances(Places, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+		float Values[Data::Count];
+		for (int32 Index = 0; Index < Places.Num(); ++Index)
+		{
+			const FDreamCityFarMass& Mass = MassAt(Index);
+			Values[Data::CellX] = static_cast<float>(Mass.Cell.X - GridMin.X);
+			Values[Data::CellY] = static_cast<float>(Mass.Cell.Y - GridMin.Y);
+			Values[Data::SpanX] = static_cast<float>(Mass.SpanX);
+			Values[Data::SpanY] = static_cast<float>(Mass.SpanY);
+			Values[Data::Random] = RandomOf(Mass.Lot);
+			Values[Data::Storey] = static_cast<float>(Storey);
+			Group.SetCustomData(Index, Values, /*bMarkRenderStateDirty*/ false);
+		}
+		Group.MarkRenderStateDirty();
+	};
+	Fill(*Boxes, BoxPlaces, DreamCity::Far::Storey, [this](const int32 Index) -> const FDreamCityFarMass& { return Masses[Index]; });
+	Fill(*Roofs, RoofPlaces, 0.0, [&RoofMasses](const int32 Index) -> const FDreamCityFarMass& { return *RoofMasses[Index]; });
+	CellSize = InCellSize;
+
+	// Cells drawn before it was built: hidden as they are now.
+	for (const TPair<FIntPoint, TSet<FObjectKey>>& Drawn : DrawnBy)
+	{
+		if (!Drawn.Value.IsEmpty() && !Warming.Contains(Drawn.Key))
+		{
+			SetHidden(Drawn.Key, true);
+		}
+	}
+}
+
+void UDreamCityFarComponent::Clear()
+{
+	DreamCity::Drawn::OnDrawn().Remove(DrawnHandle);
+	DreamCity::Drawn::OnGone().Remove(GoneHandle);
+	DrawnHandle.Reset();
+	GoneHandle.Reset();
+	for (TObjectPtr<UInstancedStaticMeshComponent>* Group : { &Boxes, &Roofs })
+	{
+		if (*Group)
+		{
+			(*Group)->DestroyComponent();
+			*Group = nullptr;
+		}
+	}
+	Pending = TFuture<TArray<FDreamCityFarMass>>();
+	Masses.Reset();
+	DrawnCells = nullptr;
+	Material = nullptr;
+	BuiltFor.Reset();
+	BuiltRevision = INDEX_NONE;
+	Hidden.Reset();
+	DrawnBy.Reset();
+	Warming.Reset();
+	GridSize = FIntPoint::ZeroValue;
+	bHiding = false;
+	bShown = true;
+}
+
+void UDreamCityFarComponent::HearDrawn(const FDreamCityDrawnCell& Cell)
+{
+	// Its city's baked cells alone: a preview's squares and a grown city's cells are of other sizes.
+	if (Cell.City != BuiltFor.Get() || !Cell.Owner || !Cell.Owner->IsA<ADreamCityCellActor>() || Cell.Owner->GetWorld() != GetWorld())
+	{
+		return;
+	}
+	TSet<FObjectKey>& By = DrawnBy.FindOrAdd(Cell.Cell);
+	const bool bFirst = By.IsEmpty();
+	By.Add(FObjectKey(Cell.Owner));
+	if (bFirst && !IsCellHidden(Cell.Cell))
+	{
+		const UWorld* World = GetWorld();
+		Warming.Add(Cell.Cell, World ? World->GetRealTimeSeconds() : 0.0);
+	}
+}
+
+void UDreamCityFarComponent::HearGone(const UObject& Owner, const FIntPoint& Cell)
+{
+	TSet<FObjectKey>* By = DrawnBy.Find(Cell);
+	if (!By || By->Remove(FObjectKey(&Owner)) == 0 || !By->IsEmpty())
+	{
+		return;
+	}
+	// Shown again at once: its pieces go now, and nothing may stand where they stood.
+	DrawnBy.Remove(Cell);
+	Warming.Remove(Cell);
+	SetHidden(Cell, false);
+}
+
+void UDreamCityFarComponent::SetHidden(const FIntPoint& Cell, const bool bInHidden)
+{
+	const FIntPoint At = Cell - GridMin;
+	if (!bHiding || !DrawnCells || At.X < 0 || At.Y < 0 || At.X >= GridSize.X || At.Y >= GridSize.Y)
+	{
+		return;
+	}
+	uint8& Texel = Hidden[At.Y * GridSize.X + At.X];
+	const uint8 Value = bInHidden ? 255 : 0;
+	if (Texel != Value)
+	{
+		Texel = Value;
+		DreamCityFarComponentPrivate::Upload(*DrawnCells, At, Value);
+	}
+}
+
+void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	const ADreamCityActor* CityActor = Cast<ADreamCityActor>(GetOwner());
+	const UDreamCityData* City = CityActor ? CityActor->City.Get() : nullptr;
+	const bool bWanted = ShouldDraw();
+	// Its city changed or baked again, or whether it is drawn: made again.
+	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision))) || (!bWanted && BuiltFor.IsValid()))
+	{
+		Rebuild();
+	}
+	if (Pending.IsValid() && Pending.IsReady())
+	{
+		const TArray<FDreamCityFarMass> Worked = Pending.Get();
+		Pending = TFuture<TArray<FDreamCityFarMass>>();
+		if (const UDreamCityData* For = BuiltFor.Get())
+		{
+			Build(*For, Worked, CellSize);
+		}
+	}
+	if (!Warming.IsEmpty() && DrawnCells)
+	{
+		const UWorld* World = GetWorld();
+		const double Now = World ? World->GetRealTimeSeconds() : 0.0;
+		for (auto It = Warming.CreateIterator(); It; ++It)
+		{
+			if (Now - It.Value() >= DreamCity::Far::Warmup)
+			{
+				SetHidden(It.Key(), true);
+				It.RemoveCurrent();
+			}
+		}
+	}
+	const bool bShow = DreamCityFarComponentPrivate::CVarBuildings.GetValueOnGameThread() != 0;
+	if (bShow != bShown)
+	{
+		bShown = bShow;
+		for (UInstancedStaticMeshComponent* Group : { Boxes.Get(), Roofs.Get() })
+		{
+			if (Group)
+			{
+				Group->SetVisibility(bShow);
+			}
+		}
+	}
+}
