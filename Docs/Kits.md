@@ -214,7 +214,7 @@ A building's window is a piece whose kit slot or rule says `window` among its `T
 | 4 | how high its origin stands over its building's foot, cm: its floor, to a material that knows how high a storey is |
 | 5 | what the part of its building it is in is for: 1 a home -- a home's, or a shop's floors over its front -- 2 a shop's front, 3 an office, 4 anything else or nothing |
 | 6 | a random of its building's, 0 to 1: `H(seed, building, "night/building")` -- the same for every window of it, and of every piece of a building a way passes through |
-| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` -- a home's its household's, `H(seed, building, "night/household/<floor>/<x>/<y>")`, its floor and which 8 m of the city's plan it stands in (`DreamCity::Windows::HouseholdOf`); a shop's front's its shop's hours once the city keeps them, 1 and up (`DreamCity::Life::HoursCode`; `Life.md`, Windows and signs) |
+| 7 | a random of its own, 0 to 1: `H(seed, instance, "night/window")` -- a home's its household's, of its building's random (6), its floor and which 8 m of the city's plan it stands in, in 32-bit integers a shader can work out as well (`DreamCity::Windows::HouseholdOf`, `HouseholdRandom`, the formula in `DreamCityGrammarVM.h`; as material code, `DreamCity::Night::HouseholdCode`); a shop's front's its shop's hours once the city keeps them, 1 and up (`DreamCity::Life::HoursCode`; `Life.md`, Windows and signs) |
 
 A window is a shop's front where its building has shops -- its lot is for `Shop`, or says `lot.shops` -- and it stands lower
 than 4.5 m over the building's foot (`DreamCity::Windows::ShopFront`); else it is as its lot is for, `Home`, `Shop` -- its

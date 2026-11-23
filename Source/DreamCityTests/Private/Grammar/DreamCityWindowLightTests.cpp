@@ -9,6 +9,7 @@
 #include "DreamCityBuildings.h"
 #include "DreamCityData.h"
 #include "DreamCityGrammarVM.h"
+#include "DreamCityNight.h"
 #include "DreamCityProject.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Grammar/DreamCityGrammarTestUtils.h"
@@ -109,6 +110,8 @@ bool FDreamCityWindowLightTest::RunTest(const FString& Parameters)
 					Shared += *Was == Instance.Light.Z ? 0 : 1;
 				}
 				Households.Add(Household, Instance.Light.Z);
+				// Of what a shader has: its building's random, its rise, where it stands.
+				Shared += Instance.Light.Z == DreamCity::Windows::HouseholdRandom(Instance.Light.Y, Instance.Rise, At) ? 0 : 1;
 			}
 			else
 			{
@@ -146,6 +149,63 @@ bool FDreamCityWindowLightTest::RunTest(const FString& Parameters)
 		Fronts += Instance.Slot == TEXT("Window") && Instance.Light.X == DreamCity::Windows::Shop ? 1 : 0;
 	}
 	TestEqual(TEXT("an office with shops: its two lower storeys' windows a shop's front"), Fronts, 8);
+
+	// A household's random as the header writes it, for a far view's shader to write the same: in 32-bit integers, of the
+	// building's random's 24 bits, its floor and its 8 m of the city's plan, either side of the origin.
+	const auto Written = [](const float Building, const double Rise, const FVector& At)
+	{
+		const auto Hash = [](const uint32 Value)
+		{
+			const uint32 S = Value * 747796405u + 2891336453u;
+			const uint32 W = ((S >> ((S >> 28u) + 4u)) ^ S) * 277803737u;
+			return (W >> 22u) ^ W;
+		};
+		const uint32 B = uint32(Building * 16777216.0f);
+		const uint32 F = uint32(FMath::FloorToDouble(FMath::Max(Rise, 0.0) / 320.0));
+		const uint32 X = uint32(int32(FMath::FloorToDouble(At.X / 800.0)));
+		const uint32 Y = uint32(int32(FMath::FloorToDouble(At.Y / 800.0)));
+		const uint32 H = Hash(Hash(Hash(B ^ (F * 2654435769u)) ^ (X * 2246822519u)) ^ (Y * 3266489917u));
+		return float(H >> 8u) / 16777216.0f;
+	};
+	FRandomStream Stream(20261123);
+	int32 Unlike = 0;
+	float Least = 1.0f;
+	float Most = 0.0f;
+	for (int32 Each = 0; Each < 2000; ++Each)
+	{
+		const float Building = float(Stream.RandHelper(16777216)) / 16777216.0f;
+		const double Rise = Stream.FRandRange(-50.0f, 6000.0f);
+		const FVector At(Stream.FRandRange(-500000.0f, 500000.0f), Stream.FRandRange(-500000.0f, 500000.0f), 0.0);
+		const float Random = DreamCity::Windows::HouseholdRandom(Building, Rise, At);
+		Unlike += Random == Written(Building, Rise, At) ? 0 : 1;
+		Least = FMath::Min(Least, Random);
+		Most = FMath::Max(Most, Random);
+	}
+	TestEqual(TEXT("a household's random as the header writes it"), Unlike, 0);
+	TestTrue(FString::Printf(TEXT("from 0 up to 1 (%.3f to %.3f)"), Least, Most), Least >= 0.0f && Least < 0.01f && Most < 1.0f && Most > 0.99f);
+
+	// And for a shader's to be checked against: a few, worked out apart, either side of the origin, as h >> 8.
+	struct FKnown
+	{
+		uint32 Building;
+		double Rise;
+		FVector At;
+		uint32 Random;
+	};
+	const FKnown Known[] = {
+		{ 0u, 0.0, FVector(0.0, 0.0, 0.0), 8379828u },
+		{ 1193046u, 150.0, FVector(400.0, 400.0, 0.0), 4824887u },
+		{ 8388608u, 1000.0, FVector(12345.0, -67890.0, 0.0), 7411642u },
+		{ 16777215u, 5000.0, FVector(-1.0, -800.5, 0.0), 9698994u },
+		{ 43981u, -50.0, FVector(-123456.0, 98765.0, 0.0), 8616065u },
+		{ 8355711u, 3200.0, FVector(799.0, -799.0, 0.0), 11853417u },
+	};
+	for (const FKnown& Each : Known)
+	{
+		const float Random = DreamCity::Windows::HouseholdRandom(float(Each.Building) / 16777216.0f, Each.Rise, Each.At);
+		TestEqual(FString::Printf(TEXT("building %u, %.0f cm up, at (%.1f, %.1f)"), Each.Building, Each.Rise, Each.At.X, Each.At.Y), uint32(Random * 16777216.0f), Each.Random);
+	}
+	TestTrue(TEXT("the materials' code of it hashes alike"), DreamCity::Night::HouseholdCode().Contains(TEXT("2246822519u")) && DreamCity::Night::HouseholdCode().Contains(TEXT("3266489917u")));
 	return true;
 }
 

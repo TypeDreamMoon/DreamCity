@@ -521,9 +521,22 @@ namespace DreamCity::Windows
 	inline constexpr double HouseholdStorey = 320.0;
 	inline constexpr double HouseholdWidth = 800.0;
 
-	/** The random of the household a home's window at Location (the city's, cm), Rise cm over its building's foot, is of: of its
-	 *  building, its floor and which HouseholdWidth across the city's plan it stands in. */
+	/**
+	 * The random of the household a home's window at Location (the city's, cm), Rise cm over its building's foot, is of: of its
+	 * building, its floor and which HouseholdWidth across the city's plan it stands in -- in 32-bit integers alone, so that a
+	 * shader -- a far view's -- works out the same from what it has (HouseholdRandom; as material code, DreamCity::Night::
+	 * HouseholdCode):
+	 *
+	 *   B = uint(BuildingRandom * 16777216)          its building's random, the window's light's Y (24 bits, exactly)
+	 *   F = uint(floor(max(Rise, 0) / 320))           its floor, HouseholdStorey to a floor
+	 *   X = uint(int(floor(Location.x / 800)))        which HouseholdWidth of the city's plan, two's complement
+	 *   Y = uint(int(floor(Location.y / 800)))
+	 *   h = Hash(B ^ (F * 2654435769u));  h = Hash(h ^ (X * 2246822519u));  h = Hash(h ^ (Y * 3266489917u))
+	 *       Hash(v): s = v * 747796405u + 2891336453u;  w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;  (w >> 22u) ^ w   (PCG)
+	 *   random = float(h >> 8u) / 16777216.0          24 bits, under 1
+	 */
 	DREAMCITYGRAMMAR_API float HouseholdOf(const FDreamCityLot& Lot, double Rise, const FVector& Location);
+	DREAMCITYGRAMMAR_API float HouseholdRandom(float BuildingRandom, double Rise, const FVector& Location);
 
 	/** The window's light: UseOf, its building's random and its own -- a home's, its household's (HouseholdOf). */
 	DREAMCITYGRAMMAR_API FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, double Rise, const FVector& Location);

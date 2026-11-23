@@ -4894,13 +4894,29 @@ namespace DreamCity::Windows
 		return Lot.Use == HomeUse || Lot.Use == ShopUse ? Home : Lot.Use == OfficeUse ? Office : Other;
 	}
 
+	float HouseholdRandom(const float BuildingRandom, const double Rise, const FVector& Location)
+	{
+		// As the header writes it, for a shader to write the same.
+		const auto Hash = [](const uint32 Value)
+		{
+			const uint32 S = Value * 747796405u + 2891336453u;
+			const uint32 W = ((S >> ((S >> 28u) + 4u)) ^ S) * 277803737u;
+			return (W >> 22u) ^ W;
+		};
+		const uint32 B = static_cast<uint32>(BuildingRandom * 16777216.0f);
+		const uint32 F = static_cast<uint32>(FMath::FloorToDouble(FMath::Max(Rise, 0.0) / HouseholdStorey));
+		const uint32 X = static_cast<uint32>(static_cast<int32>(FMath::FloorToDouble(Location.X / HouseholdWidth)));
+		const uint32 Y = static_cast<uint32>(static_cast<int32>(FMath::FloorToDouble(Location.Y / HouseholdWidth)));
+		uint32 H = Hash(B ^ (F * 2654435769u));
+		H = Hash(H ^ (X * 2246822519u));
+		H = Hash(H ^ (Y * 3266489917u));
+		return static_cast<float>(H >> 8u) / 16777216.0f;
+	}
+
 	float HouseholdOf(const FDreamCityLot& Lot, const double Rise, const FVector& Location)
 	{
 		const FDreamCityId& Building = Lot.Building.IsValid() ? Lot.Building : Lot.Id;
-		const int64 Floor = FMath::FloorToInt64(FMath::Max(Rise, 0.0) / HouseholdStorey);
-		const int64 X = FMath::FloorToInt64(Location.X / HouseholdWidth);
-		const int64 Y = FMath::FloorToInt64(Location.Y / HouseholdWidth);
-		return Unit(DreamCity::SeedFor(Building.Value, *FString::Printf(TEXT("night/household/%lld/%lld/%lld"), Floor, X, Y)));
+		return HouseholdRandom(Unit(DreamCity::SeedFor(Building.Value, TEXT("night/building"))), Rise, Location);
 	}
 
 	FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, const double Rise, const FVector& Location)

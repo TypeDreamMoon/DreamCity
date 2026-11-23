@@ -148,6 +148,11 @@ namespace DreamCity::Night
 	DREAMCITYELEMENTS_API FString WindowLitCode();
 	DREAMCITYELEMENTS_API FString WindowColourCode();
 
+	/** A home's household's random as material code, for a Custom node (DreamCity::Windows::HouseholdRandom, the formula there):
+	 *  inputs BuildingRandom, Rise and Location (float3, the city's, cm); returns it. In floats where the CPU's divides in
+	 *  doubles: the same but a window on the very line between two floors or two 8 m of the plan. */
+	DREAMCITYELEMENTS_API FString HouseholdCode();
+
 	/** The light a spot light of Candelas sends out, lumens: full within InnerDegrees of its axis, fading as the engine fades
 	 *  it -- the square of how far between the two cones' cosines -- to none at OuterDegrees: 2 pi (1 - cos inner + (cos inner
 	 *  - cos outer) / 3) times its candelas. */

@@ -469,6 +469,25 @@ namespace DreamCity::Night
 		return Code;
 	}
 
+	FString HouseholdCode()
+	{
+		// As DreamCity::Windows::HouseholdRandom.
+		return TEXT(
+			"uint hhB = (uint)(BuildingRandom * 16777216.0);\n"
+			"uint hhF = (uint)floor(max(Rise, 0.0) / 320.0);\n"
+			"uint hhX = (uint)(int)floor(Location.x / 800.0);\n"
+			"uint hhY = (uint)(int)floor(Location.y / 800.0);\n"
+			"uint hhH = hhB ^ (hhF * 2654435769u);\n"
+			"for (int hhStep = 0; hhStep < 3; ++hhStep)\n"
+			"{\n"
+			"    uint hhS = hhH * 747796405u + 2891336453u;\n"
+			"    uint hhW = ((hhS >> ((hhS >> 28u) + 4u)) ^ hhS) * 277803737u;\n"
+			"    hhH = (hhW >> 22u) ^ hhW;\n"
+			"    hhH = hhStep == 0 ? hhH ^ (hhX * 2246822519u) : hhStep == 1 ? hhH ^ (hhY * 3266489917u) : hhH;\n"
+			"}\n"
+			"return (float)(hhH >> 8u) / 16777216.0;\n");
+	}
+
 	FString WindowColourCode()
 	{
 		using namespace DreamCityNightPrivate;
