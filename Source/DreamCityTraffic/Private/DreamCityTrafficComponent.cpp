@@ -10,6 +10,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityLife.h"
 #include "DreamCityLayout.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityLaneGraph.h"
@@ -164,27 +165,6 @@ UDreamCityTrafficComponent::UDreamCityTrafficComponent()
 	// vehicle code, driving it on the physics thread, reads as it goes; and the inputs it gives them drive this frame's step.
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
 	bTickInEditor = false;
-
-	// To work in the morning, about the town by day, home in the evening and at night.
-	struct FWeight
-	{
-		const TCHAR* Goal;
-		float Weight;
-	};
-	const auto Hours = [this](const float From, const float To, std::initializer_list<FWeight> Goals)
-	{
-		FDreamCityTripHours& Each = Trips.AddDefaulted_GetRef();
-		Each.FromHour = From;
-		Each.ToHour = To;
-		for (const FWeight& Goal : Goals)
-		{
-			Each.Goals.Add(Goal.Goal, Goal.Weight);
-		}
-	};
-	Hours(7.0f, 10.0f, { { TEXT("Office"), 3.0f }, { TEXT("Industry"), 2.0f }, { TEXT("Shop"), 1.0f } });
-	Hours(10.0f, 17.0f, { { TEXT("Shop"), 2.0f }, { TEXT("Office"), 1.0f }, { TEXT("Industry"), 1.0f }, { TEXT("Home"), 1.0f } });
-	Hours(17.0f, 21.0f, { { TEXT("Home"), 3.0f }, { TEXT("Shop"), 2.0f } });
-	Hours(21.0f, 7.0f, { { TEXT("Home"), 2.0f }, { TEXT("Shop"), 0.5f } });
 
 	// Fewer about at night; more by the offices and works as they open and close.
 	{
@@ -373,6 +353,14 @@ void UDreamCityTrafficComponent::Discard()
 	NextToSend = 0;
 	DensityHeld.Reset();
 	bDensityMade = false;
+	if (bDensityTask)
+	{
+		DensityTask.Wait();
+		bDensityTask = false;
+	}
+	DensityHour = -1.0;
+	SpotUses.Reset();
+	ParkedHour = -1.0;
 	Parked.Reset();
 	SpotFrames.Reset();
 	SpotCells.Reset();
@@ -938,6 +926,19 @@ void UDreamCityTrafficComponent::PrepareParked(const UDreamCityData& Data)
 {
 	using namespace DreamCityTrafficComponentPrivate;
 	const TArray<FDreamCityParkingSpot>& Spots = Data.Traffic.Parking;
+	// The use of the lots beside each spot: of the walkway nearest it.
+	SpotUses.Init(NAME_None, Spots.Num());
+	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(Data);
+	for (int32 Spot = 0; Graphs.IsValid() && Spot < Spots.Num(); ++Spot)
+	{
+		int32 Edge = INDEX_NONE;
+		double Along = 0.0;
+		if (FDreamCityPlaces::FindWalk(*Graphs.Walks, Spots[Spot].Location, FDreamCityPlaces::WalkReach, Edge, Along))
+		{
+			SpotUses[Spot] = Graphs.Places->UseAlongWalk(Edge);
+		}
+	}
+	ParkedHour = HourNow();
 	Parked.SetNum(Spots.Num());
 	SpotFrames.SetNum(Spots.Num());
 	SpotLooks.Init(DreamCity::Traffic::FDreamCityVehicleLook(), Spots.Num());
@@ -955,7 +956,7 @@ void UDreamCityTrafficComponent::PrepareParked(const UDreamCityData& Data)
 		}
 		const uint64 SpotSeed = DreamCity::SeedFor(Root, At.Id);
 		FDreamCityRandom Random(SpotSeed);
-		if (Random.Fraction() < ParkedShare)
+		if (Random.Fraction() < ParkedShareAt(Spot, HourNow()))
 		{
 			Parked[Spot].Kind = Random.Weighted(Weights);
 		}
@@ -965,6 +966,56 @@ void UDreamCityTrafficComponent::PrepareParked(const UDreamCityData& Data)
 			const int32 Kind = Parked[Spot].Kind;
 			SpotLooks[Spot] = DreamCity::Traffic::PaintFor(DreamCity::SeedFor(SpotSeed, TEXT("paint")), KindPalettes[Kind], KindLiveries[Kind]);
 		}
+	}
+}
+
+double UDreamCityTrafficComponent::HourNow() const
+{
+	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	return Agents ? Agents->GetHourOfDay() : 12.0;
+}
+
+float UDreamCityTrafficComponent::ParkedShareAt(const int32 Spot, const double Hour) const
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!bLifeParking || !Data || !SpotUses.IsValidIndex(Spot) || SpotUses[Spot].IsNone())
+	{
+		return ParkedShare;
+	}
+	return DreamCity::Life::ParkedShare(DreamCity::Life::LifeOf(*Data), SpotUses[Spot], Hour);
+}
+
+void UDreamCityTrafficComponent::TendParkedHours()
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	const UDreamCityData* Data = PreparedCity.Get();
+	const double Hour = HourNow();
+	double Since = Hour - ParkedHour;
+	Since = Since < 0.0 ? Since + 24.0 : Since;
+	if (!bLifeParking || !Data || ParkedHour < 0.0 || Since < 1.0 / 6.0 || Data->Traffic.Parking.Num() != Parked.Num())
+	{
+		return;
+	}
+	ParkedHour = Hour;
+	// Each spot no player is near -- drawn nowhere, no actor, none gone from it -- dealt again for the hour, by the same random
+	// it was dealt by: as the share rises, more of them taken, the same ones first.
+	const TSet<int32> Seen(ParkedNear);
+	const uint64 Root = DreamCity::SeedFor(Data->SeedRoot, *FString::Printf(TEXT("parked/%d"), Seed));
+	for (int32 Spot = 0; Spot < Parked.Num(); ++Spot)
+	{
+		FParked& Car = Parked[Spot];
+		if (Seen.Contains(Spot) || Car.bGone || Car.Actor.IsValid() || Car.Instance != INDEX_NONE)
+		{
+			continue;
+		}
+		const FDreamCityParkingSpot& At = Data->Traffic.Parking[Spot];
+		TArray<double, TInlineAllocator<8>> Weights;
+		for (int32 Kind = 0; Kind < KindSizes.Num(); ++Kind)
+		{
+			Weights.Add(KindSizes[Kind].X <= At.Length ? Sim->GetKinds()[Kind].Weight : 0.0);
+		}
+		FDreamCityRandom Random(DreamCity::SeedFor(Root, At.Id));
+		Car.Kind = Random.Fraction() < ParkedShareAt(Spot, Hour) ? Random.Weighted(Weights) : INDEX_NONE;
 	}
 }
 
@@ -1236,6 +1287,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		UpdateTiers(Viewers);
 	}
 	TendParked(Viewers);
+	TendParkedHours();
 	INC_DWORD_STAT_BY(STAT_DreamCityVehicles, NumVehicles());
 	INC_DWORD_STAT_BY(STAT_DreamCityBrains, Brains.Num());
 #if ENABLE_VISUAL_LOG
@@ -2583,18 +2635,51 @@ void UDreamCityTrafficComponent::TendDensity()
 			Held.Add(Index);
 		}
 	}
-	if (bDensityMade && Held == DensityHeld)
-	{
-		return;
-	}
-	DensityHeld = MoveTemp(Held);
-	bDensityMade = true;
 	TArray<double> Weights;
 	for (const FDreamCityVehicleKind& Kind : Sim->GetKinds())
 	{
 		Weights.Add(Kind.Weight);
 	}
-	Sim->SetDensity(Places->Density(DensityRules, Hour, true, Weights, KindTypes, DreamCity::CityId(Data->City)));
+	const float Tide = bLifeDensity ? DreamCity::Life::TideAt(DreamCity::Life::LifeOf(*Data), NAME_None, Hour) : 1.0f;
+	// The tide worked out ahead, ten minutes of the day at a time, off the game thread: taken as it is done.
+	if (bDensityTask && DensityTask.IsCompleted())
+	{
+		bDensityTask = false;
+		if (Held == DensityHeld)
+		{
+			Sim->SetDensity(DensityTask.GetResult());
+		}
+	}
+	double Since = Hour - DensityHour;
+	Since = Since < 0.0 ? Since + 24.0 : Since;
+	if (bDensityMade && Held == DensityHeld)
+	{
+		if (bLifeDensity && !bDensityTask && Since >= 1.0 / 6.0)
+		{
+			DensityHour = Hour;
+			bDensityTask = true;
+			DensityTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
+				[Places = Places, Rules = DensityRules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City), Tide]
+				{
+					FDreamCityDensity Made = Places->Density(Rules, Hour, true, Weights, Types, City);
+					for (float& Scale : Made.Scale)
+					{
+						Scale *= Tide;
+					}
+					return Made;
+				});
+		}
+		return;
+	}
+	DensityHeld = MoveTemp(Held);
+	bDensityMade = true;
+	DensityHour = Hour;
+	FDreamCityDensity Made = Places->Density(DensityRules, Hour, true, Weights, KindTypes, DreamCity::CityId(Data->City));
+	for (float& Scale : Made.Scale)
+	{
+		Scale *= Tide;
+	}
+	Sim->SetDensity(MoveTemp(Made));
 }
 
 int32 UDreamCityTrafficComponent::ChoosePlace(const FName Goal, const FName Story, const FVector& From, FDreamCityRandom& Random, const double MaxDistance) const
@@ -2623,14 +2708,36 @@ bool UDreamCityTrafficComponent::LeavesTheWay(const FDreamCityVehicle& Vehicle) 
 
 bool UDreamCityTrafficComponent::SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityVehicle& Vehicle, FTrip& Trip)
 {
-	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
-	const FDreamCityTripHours* Hours = FDreamCityPlaces::HoursAt(Trips, Agents ? Agents->GetHourOfDay() : 12.0);
-	if (!Hours || !Places || !Sim)
+	const UDreamCityData* Data = SourceCity();
+	if (!Places || !Sim || !Data)
 	{
 		return false;
 	}
 	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d"), Vehicle.Number, Trip.Leg++)));
-	const FName Goal = Places->DrawGoal(*Hours, Random);
+	// Whose car it is, and where their routine takes them now (Life.md, Routines): to work in the morning, home in the evening,
+	// to the shops between; walking about, nowhere in particular.
+	const double Hour = HourNow();
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	const int32 Whose = DreamCity::Life::PasserByOf(Life, NAME_None, Hour, Random.Fraction());
+	const FDreamCityRoutine* Routine = Life.Routines.IsValidIndex(Whose) ? &Life.Routines[Whose] : nullptr;
+	const FDreamCityRoutineStep* Step = Routine && !Routine->bStaff ? DreamCity::Life::ActivityAt(*Routine, Hour, Random.Fraction()) : nullptr;
+	if (Step && Step->Activity == EDreamCityActivity::Wander)
+	{
+		return false;
+	}
+	FName Goal = !Step || Step->Activity == EDreamCityActivity::Home ? FName(TEXT("Home")) : Step->Activity == EDreamCityActivity::Work ? FName(TEXT("Office")) : NAME_None;
+	// Of where its stretch goes, one drawn that the city has lots for; a category of shop, or a seat, none of them: the shops.
+	TArray<FName> Goals = Step && Goal.IsNone() ? Step->Goals : TArray<FName>();
+	while (Goal.IsNone() && !Goals.IsEmpty())
+	{
+		const int32 Pick = FMath::Min(int32(Random.Fraction() * Goals.Num()), Goals.Num() - 1);
+		Goal = Places->OfGoal(Goals[Pick]).IsEmpty() ? NAME_None : Goals[Pick];
+		Goals.RemoveAt(Pick);
+	}
+	if (Goal.IsNone() || Places->OfGoal(Goal).IsEmpty())
+	{
+		Goal = TEXT("Shop");
+	}
 	const FVector Here = Sim->GetGraph().PointAt(Vehicle.Place.Track, Vehicle.Place.Distance);
 	const int32 Place = Goal.IsNone() ? INDEX_NONE : Places->Choose(Places->OfGoal(Goal), Here, Random, true, MinTripDistance, TripDistance);
 	if (Place == INDEX_NONE || !Sim->SetGoal(Handle, Places->GetPlaces()[Place].Lane, Places->GetPlaces()[Place].LaneDistance))

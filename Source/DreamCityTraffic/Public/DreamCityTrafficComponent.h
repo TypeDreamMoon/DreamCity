@@ -12,6 +12,7 @@
 #include "DreamCityRiders.h"
 #include "DreamCityTrafficVehicle.h"
 #include "DreamCityVehicleLook.h"
+#include "Tasks/Task.h"
 #include "GameplayTagContainer.h"
 #include "StateTreeReference.h"
 #include "DreamCitySignalLamps.h"
@@ -410,14 +411,21 @@ public:
 	float FarThinkRate = 1.0f;
 
 	/** Of the vehicles the traffic makes, how many drive somewhere -- an office, a shop, home -- by the shortest way, and park
-	 *  there, rather than wander: a share. Those whose behaviour sends them somewhere, or turns them, go as it says. */
+	 *  there, rather than wander: a share. Where to is the city's people's routines' at the hour (Life.md, Routines): to work
+	 *  in the morning, home in the evening. Those whose behaviour sends them somewhere, or turns them, go as it says. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
 	float TripShare = 0.5f;
 
-	/** Where vehicles go at each hour of the city's clock: lots' uses and places' tags, by weight; the first that holds the
-	 *  hour. A goal the city has no place for is left out. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
-	TArray<FDreamCityTripHours> Trips;
+	/** Whether how many vehicles are about follows the tide of the city's routines by the hour (DreamCity::Life::TideAt): fewer
+	 *  at night, more as people go to work and come home -- a factor of Density. Off, as many at any hour as the density rules say. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
+	bool bLifeDensity = true;
+
+	/** Whether how many spots are taken by the hour follows the city's life (DreamCity::Life::ParkedShare): by the use of the lots
+	 *  beside each spot, homes' full at night and empty by day, shops' and offices' the other way about -- dealt again, as the
+	 *  hour goes on, only where no player is near. Off, ParkedShare at any hour. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked")
+	bool bLifeParking = true;
 
 	/** How many vehicles come where and when, and of what types: by what the lots along the way are for, their districts and the
 	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. */
@@ -835,9 +843,25 @@ private:
 	 *  made, where it was written for other roads or lines, or any of it is amiss. */
 	bool SerializeMoving(FArchive& Ar);
 
-	/** What the density rules make of the ways, as the hour last had them: which rules held. */
+	/** What the density rules make of the ways, as the hour last had them: which rules held; and the hour it was worked out for
+	 *  as the tide goes on, its working out ahead. */
 	TArray<int32> DensityHeld;
 	bool bDensityMade = false;
+	double DensityHour = -1.0;
+	UE::Tasks::TTask<FDreamCityDensity> DensityTask;
+	bool bDensityTask = false;
+
+	/** The use of the lots beside each parking spot, for how full it is by the hour; and the hour the spots no player is near were
+	 *  dealt for. */
+	TArray<FName> SpotUses;
+	double ParkedHour = -1.0;
+
+	/** The hour of the city's clock: noon where the world has none. */
+	double HourNow() const;
+
+	/** The share of a spot taken at Hour (bLifeParking), and the spots no player is near dealt again for it. */
+	float ParkedShareAt(int32 Spot, double Hour) const;
+	void TendParkedHours();
 
 	/** The density rules that hold now, told to the traffic as they change. */
 	void TendDensity();
