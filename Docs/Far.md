@@ -20,7 +20,10 @@ for it), of a street's profile, or of a room's grammar. Floors are no masses: th
 A bake keeps each building's masses as boxes (`UDreamCityData::FarMasses`, `FDreamCityFarMass`), in its lots' order: each
 mass's bottom as the smallest box round it, of any turn, where that stands out of it no more than 2 m
 (`DreamCity::Far::MostOvershoot`); else one round each of its convex pieces, those that make it worst joined until there
-are no more than four (`DreamCity::Far::BoxesOf`). A box's X is its longer side, a pitched roof's ridge along it. A mass
+are no more than four (`DreamCity::Far::BoxesOf`), and a piece narrower than a metre -- a sliver along a crooked lot's edge
+-- joined to the one it makes least worse (`LeastWidth`). A box's X is its longer side, a pitched roof's ridge along it, the
+roof as steep as the mass's over its narrower side and no higher: a narrow wing's lower than the whole's, none on a box
+narrower than a metre. A mass
 lower than 2 m to its ridge -- a hedge, a field's crop, a garden wall -- is drawn as nothing (`LeastHeight`). A
 building its grammar kept no mass of -- a landmark of meshes, a lot laid by hand -- is one box round its pieces, turned as
 its lot's smallest box is (`DCF1009`, said once for the bake). The cell bake then says each box's cells, of the size it
@@ -113,7 +116,8 @@ It is made again as its city changes or is baked again.
 
 ## Tests
 
-`DreamCity.Far.*`: a footprint as few boxes holding it and standing out of it little; the cells each lies in; every
+`DreamCity.Far.*`: a footprint as few boxes holding it and standing out of it little, a crooked lot's no slivers and its
+roofs no steeper than its mass's; the cells each lies in; every
 listener told of a cell drawn and gone in any world; a city's buildings boxed by its bake, holding their pieces; each
 building a box, hidden in the cells drawn after a moment and shown the moment they go, told of its own city's baked cells
 alone; drawn in the editor only where asked. `DreamCity.Far.Facades.*`: a box's runs of storeys, bays and cards from its
