@@ -1224,6 +1224,11 @@ namespace DreamCityDataPrivate
 	 *  people on foot step down to the carriageway by. */
 	constexpr double CrossingFlare = 50.0;
 
+	/** How far in from its kerb a crossing's ramp reaches, cm, and at most what share of the way to the street line on a narrow
+	 *  sidewalk: the rest of the sidewalk, where people walk along it, stays at its height. */
+	constexpr double CrossingRamp = 120.0;
+	constexpr double CrossingRampShare = 0.4;
+
 	/** How high over its lot a way out's paving stands where it leaves the building, cm. */
 	constexpr double WayLift = 2.0;
 
@@ -1435,8 +1440,9 @@ namespace DreamCityDataPrivate
 	}
 
 	/** Where a crossing drops a sidewalk: the crossing's end on its kerb, From to To along it, dropped to the carriageway, and
-	 *  a flare either side, the sidewalk sloping down to it from its street line -- all of it a flare off the kerb's ends, so
-	 *  the sidewalk meets a junction's corner at its height where it is cut; none where too little of it is left. */
+	 *  a flare either side, a short ramp up from it into the sidewalk, CrossingRamp deep or CrossingRampShare of the way to the
+	 *  street line -- all of it a flare off the kerb's ends, so the sidewalk meets a junction's corner at its height where it
+	 *  is cut; none where too little of it is left. */
 	TOptional<FDrop> DropAcross(const FVector2D& From, const FVector2D& To, const TConstArrayView<FVector> Kerb, const TConstArrayView<FVector> Line)
 	{
 		double Length = 0.0;
@@ -1461,7 +1467,9 @@ namespace DreamCityDataPrivate
 		for (int32 Index = 0; Index < 4; ++Index)
 		{
 			Drop.Inner[Index] = AtArc(Kerb, Arcs[Index]);
-			Drop.Outer[Index] = NearestOn2D(Line, Drop.Inner[Index]);
+			const FVector2D Street = NearestOn2D(Line, Drop.Inner[Index]);
+			const double Across = FVector2D::Distance(Drop.Inner[Index], Street);
+			Drop.Outer[Index] = Drop.Inner[Index] + (Street - Drop.Inner[Index]).GetSafeNormal() * FMath::Min(CrossingRamp, Across * CrossingRampShare);
 		}
 		Drop.Axis = FVector(((Drop.Inner[1] + Drop.Inner[2]) - (Drop.Outer[1] + Drop.Outer[2])).GetSafeNormal(), 0.0);
 		return Drop;
@@ -1503,7 +1511,8 @@ namespace DreamCityDataPrivate
 		}
 		for (const FDrop& Drop : Drops)
 		{
-			// The street line stays at the sidewalk's height; the kerb drops between the driveway's sides and rises over the flares.
+			// Its top -- a driveway's street line, a crossing's ramp's -- stays at the sidewalk's height; the kerb drops between its
+			// sides and rises over the flares.
 			FVector Outer[4];
 			FVector Inner[4];
 			for (int32 Index = 0; Index < 4; ++Index)

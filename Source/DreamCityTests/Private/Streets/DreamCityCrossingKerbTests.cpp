@@ -1,7 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // Kerbs dropped at crossings: where a crossing meets a sidewalk -- at a junction's mouth or between junctions -- the bake
-// lowers the sidewalk to the carriageway across the crossing's width, the street line kept at the sidewalk's height, and
+// lowers the sidewalk to the carriageway across the crossing's width, a short ramp up from it into the sidewalk, and
 // leaves the kerb's face out there -- kept a flare off where the sidewalk ends at a junction, which it meets at its height.
 
 #include "DreamCityData.h"
@@ -124,6 +124,37 @@ bool FDreamCityCrossingKerbTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("each crossing's kerb dropped to the carriageway, 1 cm over it"), Dropped, Ends.Num());
 	TestEqual(TEXT("no kerb's face across a crossing's middle"), Kerbed, 0);
+
+	// The ramp short: its top 1.2 m in from the kerb at the sidewalk's height, and nothing of the sidewalk further in lowered,
+	// where people walk along it.
+	int32 Topped = 0;
+	int32 Sunk = 0;
+	for (const FEnd& End : Ends)
+	{
+		const double Half = FVector2D::Distance(End.A, End.B) * 0.5;
+		bool bTop = false;
+		for (const FDreamCitySurfaceMesh& Surface : Data->Surfaces)
+		{
+			if (Surface.Kind != EDreamCitySurfaceKind::Sidewalk)
+			{
+				continue;
+			}
+			for (const FVector3f& Corner : Surface.Positions)
+			{
+				double Along = 0.0;
+				const double Across = DreamCityCrossingKerbTests::Off(End.A, End.B, FVector2D(FVector(Corner)), Along);
+				if (Along < -2.0 || Along > 2.0 * Half + 2.0)
+				{
+					continue;
+				}
+				bTop |= FMath::Abs(Across - 120.0) < 2.0 && Corner.Z >= 14.9f;
+				Sunk += Across > 125.0 && Across < 300.0 && Corner.Z < 14.9f ? 1 : 0;
+			}
+		}
+		Topped += bTop ? 1 : 0;
+	}
+	TestEqual(TEXT("each ramp's top 1.2 m in from its kerb, at the sidewalk's height"), Topped, Ends.Num());
+	TestEqual(TEXT("nothing of the sidewalk further in lowered"), Sunk, 0);
 	return true;
 }
 }
