@@ -1,0 +1,106 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "DreamCityId.h"
+#include "DreamCityFar.generated.h"
+
+// A city's far view (Far.md): out past the cells it draws, each building as a few upright boxes, its masses as its grammar
+// left them -- a podium, a tower set back on it, a gatehouse -- drawn for the whole city at once, those in cells drawn now
+// hidden.
+
+/** What tops a building's mass as the far view draws it. */
+UENUM()
+enum class EDreamCityFarRoof : uint8
+{
+	Flat,
+	/** A ridge along the box's X, the slopes down to its long sides. A hipped roof is drawn so too, from afar. */
+	Gable,
+};
+
+/** One box of a building's mass as the far view draws it: upright, turned about Z, world cm. */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityFarMass
+{
+	GENERATED_BODY()
+
+	/** The building's lot. */
+	UPROPERTY()
+	FDreamCityId Lot;
+
+	/** The middle of its bottom. */
+	UPROPERTY()
+	FVector3f Base = FVector3f::ZeroVector;
+
+	/** Half its size along its own X and Y. */
+	UPROPERTY()
+	FVector2f Half = FVector2f::ZeroVector;
+
+	/** How far its X is turned from the world's, degrees. */
+	UPROPERTY()
+	float Yaw = 0.0f;
+
+	/** From its bottom to its eaves. */
+	UPROPERTY()
+	float Height = 0.0f;
+
+	UPROPERTY()
+	EDreamCityFarRoof Roof = EDreamCityFarRoof::Flat;
+
+	/** From its eaves to its ridge. */
+	UPROPERTY()
+	float RoofHeight = 0.0f;
+
+	/** The cells, of the size its city's cells were baked at (UDreamCityData::FarMassCellSize), its footprint lies in: from
+	 *  Cell, SpanX more along X and SpanY more along Y, 0 to DreamCity::Far::MostSpan each. Hidden where all of them are
+	 *  drawn. */
+	UPROPERTY()
+	FIntPoint Cell = FIntPoint::ZeroValue;
+
+	UPROPERTY()
+	uint8 SpanX = 0;
+
+	UPROPERTY()
+	uint8 SpanY = 0;
+};
+
+namespace DreamCity::Far
+{
+	/** An upright box's footprint: its middle, half its size along its own X and Y, and how far its X is turned, degrees. */
+	struct FFootprintBox
+	{
+		FVector2D Center = FVector2D::ZeroVector;
+		FVector2D Half = FVector2D::ZeroVector;
+		double Yaw = 0.0;
+
+		/** Its corners, counter-clockwise. */
+		void Corners(FVector2D (&Out)[4]) const;
+	};
+
+	/** How far a box may stand out of the footprint it draws, cm, before it is drawn as more than one. */
+	inline constexpr double MostOvershoot = 200.0;
+
+	/** How many boxes one footprint is drawn as at most. */
+	inline constexpr int32 MostBoxes = 4;
+
+	/** How many more cells along each axis a box may lie in than its first: its footprint over four cells at most. */
+	inline constexpr int32 MostSpan = 3;
+
+	/** The smallest box round a footprint, of any turn. */
+	DREAMCITYELEMENTS_API FFootprintBox SmallestBox(TConstArrayView<FVector2D> Points);
+
+	/** How far a box stands out of a footprint at most, cm: the farthest of its corners from it; 0 where it lies inside. */
+	DREAMCITYELEMENTS_API double Overshoot(const FFootprintBox& Box, TConstArrayView<FVector2D> Polygon);
+
+	/**
+	 * A footprint -- a simple polygon, either way round -- as the boxes the far view draws it with: the one round it where it
+	 * stands out no more than MostOvershoot, else one round each of its convex pieces, those that make the fewest worse
+	 * joined until there are no more than MostBoxes.
+	 */
+	DREAMCITYELEMENTS_API TArray<FFootprintBox> BoxesOf(TConstArrayView<FVector2D> Polygon);
+
+	/** The cells, of CellSize, a box's footprint lies in: the first, and how many more along each axis, MostSpan at most;
+	 *  false where it lies in more, the span cut to MostSpan. */
+	DREAMCITYELEMENTS_API bool CellsOf(const FFootprintBox& Box, double CellSize, FIntPoint& OutCell, FIntPoint& OutSpan);
+}
