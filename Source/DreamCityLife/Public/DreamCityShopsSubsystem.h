@@ -13,6 +13,26 @@ class UDreamCityData;
 
 DREAMCITYLIFE_API DECLARE_LOG_CATEGORY_EXTERN(LogDreamCityLife, Log, All);
 
+namespace DreamCity::Life
+{
+	/** A piece of a shop shown by its hours (EDreamCityShown::Closed, Open): its identity, its mesh and materials, and whether
+	 *  it is shown while the shop is shut. */
+	struct FShutterPiece
+	{
+		FDreamCityId Piece;
+		FString Mesh;
+		TArray<FString> Materials;
+		bool bWhileShut = true;
+	};
+
+	/** How a piece shown by its shop's hours is drawn otherwise than its hours have it: hidden, or drawn down. */
+	enum class EShutterDrawn : uint8
+	{
+		Hidden,
+		Down,
+	};
+}
+
 /** What a world's shops keep over a save: those a game set open and those it set shut, whatever their hours. */
 USTRUCT(BlueprintType)
 struct DREAMCITYLIFE_API FDreamCityShopsSaved
@@ -33,6 +53,11 @@ struct DREAMCITYLIFE_API FDreamCityShopsSaved
  * door open from outside while it is open, locked while it is shut, nothing said from inside. And the doors told as shops
  * open and shut (UDreamCityInteractionSubsystem::DoorRulesChanged), those of a frame at once, every door when the time jumps or
  * a save is taken back. What a game set is kept over a save with the agents (IDreamCityAgentsSaved).
+ *
+ * Its shutters (Life.md, Shutters) roll up and down by its hours in their material, at no cost here; only where a game has a
+ * shop open or shut otherwise, or holds it open, are they drawn otherwise: hidden while it is up against its hours
+ * (UDreamCityInteractionSubsystem::HidePiece), drawn down in a material that keeps no hours while it is shut in them
+ * (ReskinPiece), and put back as its hours have it again.
  */
 UCLASS()
 class DREAMCITYLIFE_API UDreamCityShopsSubsystem : public UTickableWorldSubsystem, public IDreamCityShopStates, public IDreamCityAgentsSaved
@@ -64,6 +89,13 @@ public:
 	{
 		return DoorsTold;
 	}
+
+	/** How many shutters are drawn otherwise than their shops' hours have them now: hidden, and drawn down. */
+	int32 NumShuttersHidden() const;
+	int32 NumShuttersDown() const;
+
+	/** Who hides and draws again the shutters it draws otherwise (UDreamCityInteractionSubsystem::HidePiece). */
+	static const FName ShuttersOwner;
 
 	// IDreamCityShopStates
 	virtual TOptional<bool> StateOf(const UDreamCityData& City, const FDreamCityShopId& Shop) const override;
@@ -100,4 +132,25 @@ private:
 
 	/** Tells the doors of one shop. */
 	void TellShop(const UDreamCityData& City, const FDreamCityShopId& Shop);
+
+	using FShutterPiece = DreamCity::Life::FShutterPiece;
+	using EShutterDrawn = DreamCity::Life::EShutterDrawn;
+
+	/** By city, the pieces shown by their shops' hours, by their lots: made as a city is first asked of. */
+	TMap<TObjectKey<UDreamCityData>, TMap<FDreamCityId, TArray<FShutterPiece>>> Shutters;
+
+	/** The pieces drawn otherwise, of each city: hidden, or drawn down. */
+	TMap<TPair<TObjectKey<UDreamCityData>, FDreamCityId>, EShutterDrawn> Drawn;
+
+	/** The round the pieces were drawn otherwise in: a new round puts every piece back. */
+	int32 DrawnRound = INDEX_NONE;
+
+	/** The pieces of the shop of City's Lot shown by its hours. */
+	const TArray<FShutterPiece>* ShuttersOf(const UDreamCityData& City, const FDreamCityId& Lot);
+
+	/** Draws a shop's shutters as it is now: as their material has them, or hidden, or down. */
+	void DrawShutters(const UDreamCityData& City, const FDreamCityShopId& Shop, double Hour);
+
+	/** Draws again every shop's shutters a game has otherwise, or holds open, or that are drawn otherwise. */
+	void DrawShuttersOtherwise(double Hour);
 };
