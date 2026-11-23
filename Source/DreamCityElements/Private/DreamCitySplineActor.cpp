@@ -127,7 +127,15 @@ void ADreamCitySplineActor::TakeIdentityFrom(ADreamCitySplineActor& From)
 void ADreamCitySplineActor::PostDuplicate(const EDuplicateMode::Type DuplicateMode)
 {
 	Super::PostDuplicate(DuplicateMode);
+	// Duplicated alone, the road is a new one; in a world duplicated whole, or for play, it is the same road.
 	bCopied = DuplicateMode == EDuplicateMode::Normal;
+	// A copy made by code holds the original's id until it gives it up here. A pasted road is told it was duplicated too,
+	// after it registered with an id of its own: that one it keeps.
+	const UDreamCitySourceRegistry* Registry = GetWorld() ? GetWorld()->GetSubsystem<UDreamCitySourceRegistry>() : nullptr;
+	if (bCopied && !(Registry && Registry->Find(SourceId).Contains(this)))
+	{
+		SourceId.Invalidate();
+	}
 }
 
 void ADreamCitySplineActor::UnregisterAllComponents(const bool bForReregister)

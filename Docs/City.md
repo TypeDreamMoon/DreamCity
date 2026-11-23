@@ -626,8 +626,10 @@ ordered by path and then identity; slashes round a path do not count. A curve is
 it, straight segments as their two points, heights kept. A road read from a spline keeps the actor's `SourceId`, so
 renaming, moving or reshaping it keeps every block and lot that hangs off it; a copy of the actor is a new road (the id
 is not copied, and a copy that arrives with one is given its own when it registers -- of two that share one, the one
-made in this session gives way to the one loaded from disk). Two loaded from disk that share an id are an error
-(`DCT8004`) naming both. A road drawn in the text has no actor, so its source GUID is the 128-bit XXH3 of its name
+made in this session gives way to the one loaded from disk). Pasted, duplicated with Ctrl+D or an Alt drag (which copy
+and paste too) or duplicated alone by code, a road comes without the id. A copy of the whole map -- duplicated in the
+content browser, or saved under another name -- keeps every road's id, as play-in-editor does, so a city reads the same
+blocks and lots from the copy. Two loaded from disk that share an id are an error (`DCT8004`) naming both. A road drawn in the text has no actor, so its source GUID is the 128-bit XXH3 of its name
 (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new identity, as renaming any named
 declaration is.
 

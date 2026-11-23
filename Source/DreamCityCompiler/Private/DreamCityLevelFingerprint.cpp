@@ -29,7 +29,9 @@ namespace DreamCityLevelFingerprintPrivate
 		for (TFieldIterator<FProperty> It(Object.GetClass()); It; ++It)
 		{
 			const FProperty* Property = *It;
-			if (Property->HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient | CPF_NonPIEDuplicateTransient | CPF_Deprecated))
+			// An identity -- a road's, a plot's -- is left out as it always was: it is not copied as text, and it once was
+			// not copied by a duplicate either.
+			if (Property->HasAnyPropertyFlags(CPF_Transient | CPF_DuplicateTransient | CPF_NonPIEDuplicateTransient | CPF_TextExportTransient | CPF_Deprecated))
 			{
 				continue;
 			}
