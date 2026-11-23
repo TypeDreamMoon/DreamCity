@@ -482,9 +482,11 @@ the interior layer of the doors' locks (`EDreamCityDoorLayer::Interior`). As it 
 and material of the kits its city's room grammars are written against, and the clear glass, loaded off the game thread, so
 the first room shown does not stop the game to load them (`DreamCity.Interior.Runtime.WhatARoomIsDrawnWithIsOnItsWayAsItStarts`).
 Every quarter of a second the component finds
-where the players see from and wants the rooms whose main door is within 30 m of one (`EnterRadius`), at most four, the
-nearest (`MaxRooms`), keeping each it has to 45 m (`LeaveRadius`) so a room on the edge does not come and go
-(`DreamCity.Interior.Runtime.ARoomComesWithin30mOfItsDoorAndGoesPast45m`). A room wanted is grown on a worker thread
+where the players see from and wants the rooms of shops open now (`DreamCity::Life::IsOpen`, on the city's clock, as a game
+has set them: Life.md, Shops) whose main door is within 30 m of one (`EnterRadius`), at most four, the nearest
+(`MaxRooms`), keeping each it has to 45 m (`LeaveRadius`) so a room on the edge does not come and go
+(`DreamCity.Interior.Runtime.ARoomComesWithin30mOfItsDoorAndGoesPast45m`). A shut shop's room is not grown however near:
+its window shows the city's made-up room behind it as before. A room wanted is grown on a worker thread
 (`DreamCity::Rooms::Grow`) and, with it, its shop's building, for the pieces of its shop's front before the room; one grown
 room a frame is taken in -- its surfaces drawn, an instanced mesh for each mesh and materials of its pieces
 (`UDreamCityRoomDrawing`), each piece a body of its own -- its pieces laid 80 a frame (`PiecesPerFrame`), about half a
@@ -495,16 +497,30 @@ millisecond of the game thread, and once laid it is shown, one room a frame:
   about a tenth of a millisecond a pane, put back as the room goes, as a new
   round begins, and as a room component begins where a save kept it (`DreamCity.Interior.Runtime.AShownRoomHasItsFrontClearALightAndItsSeats`);
 - a point light at its lamp nearest its middle, a shop front's light and colour as the night has them (By night), a
-  `DayLight` of that (0.15) by day, casting no shadow;
-- what is sat on and used in it -- chairs, stools, counters, tills, shelves -- among the world's points, a point component
-  a piece (`UDreamCitySpotComponent`), so the crowd and the players may sit and use them;
+  `DayLight` of that (0.15) by day, casting no shadow -- and off while its shop is shut;
+- what is sat on and used in it -- chairs, stools, counters, tills, shelves, the staff's place behind its counter --
+  among the world's points, a point component a piece (`UDreamCitySpotComponent`), so the crowd and the players may sit
+  and use them; each point tagged as its shop's (`DreamCity::Rooms::PointTagOf`), so that `FindSpots` with that tag and
+  `staff` finds one shop's staff's place alone;
 - its coming told among the agents' events, `DreamCity.Event.Room.Shown`, with `FDreamCityRoomEvent`: its city, room, lot,
   floor, height, doors and what stands in it in someone's way -- each piece's turned outline on the ground, convex, and
   the part of it 2 cm to 2.1 m over its floor (`FDreamCityNavMark`, as the navigation marks what it is: Navigation.md) -- for a navigation mesh to cut; and its going,
   `DreamCity.Event.Room.Gone` (`DreamCity.Interior.Runtime.ARoomsComingAndGoingIsTold`).
 
-While a room wanted is not shown yet, its doors let nobody through (`NotReady`); the interiors say nothing of any other
-door, so the city's people far off walk into shops as before. A door refused as not ready, or broken open, has its room
+While a room wanted is not shown yet, its doors let nobody through (`NotReady`). A shop's doors that fall outside its room
+as it is cut -- a corner shop's round the corner, a deep lot's at its back -- open into the empty building behind it, and
+let nobody in from outside, open or shut, whoever is there out from inside
+(`DreamCity.Interior.Runtime.AShopsDoorsBehindItsRoomLetNobodyIn`). The interiors say nothing of any other door, so the
+city's people far off walk into shops as before, and a shop's own doors are its shop's to answer (Life.md, Shops).
+
+A shop that shuts while its room is shown keeps it, dark, till the players are beyond 45 m. One that shuts with a player in
+its room -- their pawn within its outline, between its floor and its ceiling -- is held open
+(`UDreamCityShopsSubsystem::HoldOpen`): its shutter up and its light on, its room kept and lit however far the viewers look
+from, its door locked from outside and open from inside as its shop's layer and the interaction's own have it together; let
+go once they leave the room, the shop opens again, the room goes or a new round begins
+(`DreamCity.Interior.Runtime.AShutShopsRoomIsNotGrownAndAShownOneGoesDarkTillLeftBehind`,
+`DreamCity.Interior.Runtime.AShopShutWithAPlayerInItsRoomIsHeldOpenTillTheyLeave`). A shut shop broken into is grown as
+any door broken open is, and shown dark. A door refused as not ready, or broken open, has its room
 grown first however far it is (`DreamCity.Interior.Runtime.ARoomsDoorsAreNotReadyWhileItIsMade`). A room no longer wanted
 is let go at once, all of it undone and its going told -- but not while someone holds a point of its, whom it waits for;
 a new round lets every room go (`DreamCity.Interior.Runtime.ANewRoundLetsEveryRoomGo`). A room no room grammar of its
