@@ -3956,6 +3956,9 @@ namespace DreamCity
 		}
 
 		Lap(TEXT("alleys, open ground, water, outskirts, walls"));
+		// How many crossings' ends the kerb is dropped at, and how many a driveway already dropped it at, said once a bake.
+		int32 CrossingDrops = 0;
+		int32 CrossingShared = 0;
 		// The roads between their junctions; a way for people on foot paved, in steps where it climbs steeply. Each sidewalk a
 		// kerb above its carriageway, the kerb's face along the carriageway's edge.
 		for (int32 Index = 0; Index < Streets.Roads.Num(); ++Index)
@@ -3972,7 +3975,7 @@ namespace DreamCity
 			const double LeftKerb = Streets.KerbOf(Index, false);
 			const double RightKerb = Streets.KerbOf(Index, true);
 			// Each sidewalk, dropped where a driveway crosses it and where a crossing meets it, and its kerb's face left out there.
-			const auto DropsOn = [&DrivesOf, &Road, &Streets, Index](const bool bRight, TArray<FDrop>& OutDrops, TArray<TArray<FVector2D>>& OutRings)
+			const auto DropsOn = [&DrivesOf, &Road, &Streets, Index, &CrossingDrops, &CrossingShared](const bool bRight, TArray<FDrop>& OutDrops, TArray<TArray<FVector2D>>& OutRings)
 			{
 				const TArray<const FDreamCityConnection*>* Drives = DrivesOf.Find(Index * 2 + (bRight ? 1 : 0));
 				const FDreamCityRoadStrip& Walk = bRight ? Road.RightSidewalk : Road.LeftSidewalk;
@@ -4008,8 +4011,10 @@ namespace DreamCity
 					const FBox2D Box(Ring);
 					if (Taken.ContainsByPredicate([&Box](const FBox2D& Other) { return Other.Intersect(Box); }))
 					{
+						++CrossingShared;
 						return;
 					}
+					++CrossingDrops;
 					OutDrops.Add(Drop);
 					OutRings.Add(MoveTemp(Ring));
 					Taken.Add(Box);
@@ -4121,6 +4126,10 @@ namespace DreamCity
 			}
 		}
 		Lap(TEXT("roads"));
+		if (CrossingDrops + CrossingShared > 0)
+		{
+			UE_LOG(LogDreamCity, Display, TEXT("Dropped the kerb at %d crossings' ends; %d more a driveway drops it at already"), CrossingDrops, CrossingShared);
+		}
 		// Which ways each lane coming into a junction goes on, and where those turning across the oncoming go through it.
 		AddTurnArrows(Marking, Layout);
 		for (const FDreamCityGuideLine& Guide : DreamCity::Guides::GuideLines(Layout))
