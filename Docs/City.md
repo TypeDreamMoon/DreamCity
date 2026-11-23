@@ -1436,7 +1436,11 @@ A room is H(Room, its lot, which of its shops), so the same while its lot is, wh
 from its lot's building and ways out alone (`DreamCity.Interior.Rooms.ARoomIsItsLotsAndTheBakeKeepsIt`). The asset keeps
 its outline inside its walls, its floor's height and its own, its doors as indices into the city's ways out, its staff
 door, what its shop sells, its walls and their holes and its room grammar (`UDreamCityData::Rooms`, `FDreamCityRoom`), data
-versions 56 and 57; not its furniture, which grows
+versions 56, 57 and 60 -- kept small, a city keeping thousands: each hole's place along its wall and over its floor in 2 mm
+steps as 16-bit numbers (`DreamCity::Rooms::HoleStep`), within a millimetre of where it was cut, which a lining 2 cm behind
+the glass does not show; its outline and staff door as floats, within a fiftieth of a millimetre near the world's middle;
+some 160 bytes a room besides (`DreamCity.Interior.Library.MarkingRoomsMovesNothingTheLibraryBuilds`). Rooms an asset kept
+before 60 are let go of as it is read, and it says it lacks them till baked again. Not its furniture, which grows
 near the player (`DreamCity.Interior.Rooms.AShopsRoomIsCutAsDeepAsWhatItSells`,
 `DreamCity.Interior.Rooms.AMarkedRoomIsItsFloorInsideItsWalls`). Shops whose grammars mark no room are said once, counting
 them, for a project to mark its grammars (`DCT4009`, an info; `DreamCity.Interior.Rooms.AShopWhoseGrammarMarksNoRoomIsGuessedAndSaid`).
