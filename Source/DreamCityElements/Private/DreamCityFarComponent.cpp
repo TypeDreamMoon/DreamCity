@@ -8,6 +8,7 @@
 #include "DreamCityCellActor.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawnCells.h"
+#include "DreamCityFarFacades.h"
 #include "DreamCityLog.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -227,6 +228,11 @@ int32 UDreamCityFarComponent::NumGroundPatches() const
 	return Ground ? Ground->GetInstanceCount() : 0;
 }
 
+int32 UDreamCityFarComponent::NumCards() const
+{
+	return CardCount;
+}
+
 bool UDreamCityFarComponent::IsCellHidden(const FIntPoint& Cell) const
 {
 	const FIntPoint At = Cell - GridMin;
@@ -407,6 +413,50 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	Material->SetTextureParameterValue(DreamCity::Far::Parameters::DrawnCells, DrawnCells);
 	Material->SetScalarParameterValue(DreamCity::Far::Parameters::GridWidth, bHiding ? static_cast<float>(GridSize.X) : 0.0f);
 	Material->SetScalarParameterValue(DreamCity::Far::Parameters::GridHeight, bHiding ? static_cast<float>(GridSize.Y) : 0.0f);
+	// Its facades: their runs of storeys, three texels each, RunsPerRow along a row; their cards, CardsPerRow along each row
+	// of the atlas.
+	{
+		namespace Far = DreamCity::Far;
+		CardCount = City.FarCards.Num() / Far::CardTexels;
+		const int32 RunCount = City.FarStoreys.Num();
+		if (CardCount > 0 && RunCount > 0)
+		{
+			const int32 RunsWidth = Far::RunsPerRow * 3;
+			const int32 RunsHeight = FMath::DivideAndRoundUp(RunCount, Far::RunsPerRow);
+			TArray<FVector4f> Runs;
+			Runs.SetNumZeroed(RunsWidth * RunsHeight);
+			for (int32 Index = 0; Index < RunCount; ++Index)
+			{
+				const FDreamCityFarStoreys& Run = City.FarStoreys[Index];
+				FVector4f* At = &Runs[(Index / Far::RunsPerRow) * RunsWidth + (Index % Far::RunsPerRow) * 3];
+				At[0] = FVector4f(Run.Bottom, Run.Height, static_cast<float>(Run.Count), static_cast<float>(Run.Card));
+				At[1] = FVector4f(Run.Bay, Run.PivotU, Run.PivotZ, static_cast<float>(Run.Faces));
+				At[2] = Run.Phase;
+			}
+			Storeys = MakeTexture(RunsWidth, RunsHeight, PF_A32B32G32R32F, TF_Nearest, Runs.GetData(), sizeof(FVector4f), TEXT("DreamCityFarStoreys"));
+			const int32 Width = Far::CardsPerRow * Far::CardSide;
+			const int32 Height = FMath::DivideAndRoundUp(CardCount, Far::CardsPerRow) * Far::CardSide;
+			TArray<uint8> Atlas;
+			Atlas.SetNumZeroed(Width * Height);
+			for (int32 Card = 0; Card < CardCount; ++Card)
+			{
+				const int32 X = (Card % Far::CardsPerRow) * Far::CardSide;
+				const int32 Y = (Card / Far::CardsPerRow) * Far::CardSide;
+				for (int32 Row = 0; Row < Far::CardSide; ++Row)
+				{
+					FMemory::Memcpy(&Atlas[(Y + Row) * Width + X], &City.FarCards[Card * Far::CardTexels + Row * Far::CardSide], Far::CardSide);
+				}
+			}
+			Cards = MakeTexture(Width, Height, PF_G8, TF_Bilinear, Atlas.GetData(), sizeof(uint8), TEXT("DreamCityFarCards"));
+			Material->SetTextureParameterValue(Far::Parameters::Storeys, Storeys);
+			Material->SetTextureParameterValue(Far::Parameters::Cards, Cards);
+			Material->SetVectorParameterValue(Far::Parameters::CardsSize, FLinearColor(static_cast<float>(Width), static_cast<float>(Height), 0.0f, 0.0f));
+		}
+		else
+		{
+			CardCount = 0;
+		}
+	}
 
 	Boxes = MakeGroup(*Owner, MakeBox(this), Material);
 	Roofs = MakeGroup(*Owner, MakeRoof(this), Material);
@@ -425,8 +475,9 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 			RoofMasses.Add(&Mass);
 		}
 	}
-	// A box's bands at the storey; a roof's none.
-	const auto Fill = [this](UInstancedStaticMeshComponent& Group, const TArray<FTransform>& Places, const double Storey, TFunctionRef<const FDreamCityFarMass&(int32)> MassAt)
+	// A box's bands at the storey, or its facade; a roof's none.
+	const int32 RunTotal = CardCount > 0 ? City.FarStoreys.Num() : 0;
+	const auto Fill = [this, RunTotal](UInstancedStaticMeshComponent& Group, const TArray<FTransform>& Places, const double Storey, TFunctionRef<const FDreamCityFarMass&(int32)> MassAt)
 	{
 		Group.AddInstances(Places, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
 		float Values[Data::Count];
@@ -439,6 +490,26 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 			Values[Data::SpanY] = static_cast<float>(Mass.SpanY);
 			Values[Data::Random] = RandomOf(Mass.Lot);
 			Values[Data::Storey] = static_cast<float>(Storey);
+			Values[Data::HalfX] = Mass.Half.X;
+			Values[Data::HalfY] = Mass.Half.Y;
+			Values[Data::Height] = FMath::Max(Mass.Height, 1.0f);
+			Values[Data::Yaw] = FMath::DegreesToRadians(Mass.Yaw);
+			for (int32 Rest = Data::First; Rest < Data::Count; ++Rest)
+			{
+				Values[Rest] = 0.0f;
+			}
+			Values[Data::First] = -1.0f;
+			const FDreamCityFarFacade& Facade = Mass.Facade;
+			if (Storey > 0.0 && Facade.First != INDEX_NONE && Facade.Runs > 0 && Facade.First + Facade.Runs <= RunTotal)
+			{
+				Values[Data::Random] = Facade.Random;
+				Values[Data::First] = static_cast<float>(Facade.First);
+				Values[Data::Runs] = static_cast<float>(Facade.Runs);
+				Values[Data::Inset] = Facade.Inset;
+				Values[Data::RiseBase] = Facade.RiseBase;
+				Values[Data::Use] = Facade.Use;
+				Values[Data::Hours] = Facade.Hours;
+			}
 			Group.SetCustomData(Index, Values, /*bMarkRenderStateDirty*/ false);
 		}
 		Group.MarkRenderStateDirty();
@@ -536,6 +607,9 @@ void UDreamCityFarComponent::Clear()
 	DrawnCells = nullptr;
 	GroundHeights = nullptr;
 	GroundKinds = nullptr;
+	Storeys = nullptr;
+	Cards = nullptr;
+	CardCount = 0;
 	Material = nullptr;
 	GroundMaterial = nullptr;
 	BuiltFor.Reset();

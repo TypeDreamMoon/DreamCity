@@ -172,7 +172,9 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	const FString FarGroundMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::GroundMasterPath));
 	if (FParse::Param(*Params, TEXT("FarOnly")))
 	{
-		const bool bBuildings = Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster))));
+		// It reads the time of day from the collection as it is, its parameters' identities kept.
+		UMaterialParameterCollection* Kept = LoadObject<UMaterialParameterCollection>(nullptr, DreamCity::Night::CollectionPath);
+		const bool bBuildings = Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Kept));
 		const bool bGround = Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster))));
 		return bBuildings && bGround ? 0 : 1;
 	}
@@ -244,7 +246,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	const FString WalkMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Crowd::WalkMasterPath));
 	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
 	// A baked city's far view's master (DreamCityFarComponent.h).
-	Failed += Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)))) ? 0 : 1;
+	Failed += Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)), Parameters)) ? 0 : 1;
 	Failed += Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster)))) ? 0 : 1;
 	// The screens' master, and the instance a kit names: as the master is.
 	UMaterial* ScreenMaster = CreateScreenMaster(PackageFor(ScreenMasterPath), FName(FPackageName::GetShortName(ScreenMasterPath)), Parameters);

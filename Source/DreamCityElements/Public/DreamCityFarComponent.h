@@ -36,6 +36,15 @@ namespace DreamCity::Far
 		inline const FName GroundOrigin(TEXT("GroundOrigin"));
 		inline const FName GroundStep(TEXT("GroundStep"));
 		inline const FName GroundSquares(TEXT("GroundSquares"));
+		/** The city's runs of storeys (UDreamCityData::FarStoreys), RGBA32F, three texels a run, RunsPerRow along a row; and
+		 *  its facades' cards (UDreamCityData::FarCards), G8, CardsPerRow along a row, and their texels along X and Y. */
+		inline const FName Storeys(TEXT("Storeys"));
+		inline const FName Cards(TEXT("Cards"));
+		inline const FName CardsSize(TEXT("CardsSize"));
+		/** How brightly a lit window glows far away, as the near windows' glass does. */
+		inline const FName WindowGlow(TEXT("FarWindowGlow"));
+		/** Its facades drawn: off, its boxes in bands alone (a static switch). */
+		inline const FName Facades(TEXT("Facades"));
 	}
 
 	/** How many squares along each side a cell's patch of ground is drawn with. */
@@ -54,8 +63,22 @@ namespace DreamCity::Far
 			SpanY,
 			/** Its building's random, 0 to 1. */
 			Random,
-			/** Its building's storey, cm: the bands' spacing. */
+			/** Its building's storey, cm: the bands' spacing, or its facade's. */
 			Storey,
+			/** Half its size along its own X and Y, its height, cm, and how far it is turned, radians: what a pixel shader cannot
+			 *  read of its instance's transform (it reads its primitive's). */
+			HalfX,
+			HalfY,
+			Height,
+			Yaw,
+			/** Its facade (FDreamCityFarFacade): its first run of storeys in the city's (-1 where it has none) and how many, how
+			 *  far in its windows are, its rise, what its storeys are for and its shops' hours. */
+			First,
+			Runs,
+			Inset,
+			RiseBase,
+			Use,
+			Hours,
 			Count
 		};
 	}
@@ -109,6 +132,9 @@ public:
 	int32 NumRoofs() const;
 	int32 NumGroundPatches() const;
 
+	/** How many of its city's facades' cards it draws from. */
+	int32 NumCards() const;
+
 	/** The masses it draws now. */
 	TConstArrayView<FDreamCityFarMass> GetMasses() const { return Masses; }
 
@@ -158,6 +184,12 @@ private:
 	TObjectPtr<UTexture2D> GroundKinds;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> Storeys;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> Cards;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Material;
 
 	UPROPERTY(Transient)
@@ -169,6 +201,7 @@ private:
 	TFuture<TArray<FDreamCityFarMass>> Pending;
 	TArray<FDreamCityFarMass> Masses;
 	double CellSize = DreamCity::Far::BakedCellSize;
+	int32 CardCount = 0;
 
 	/** The grid of drawn cells: its first cell and its size; whether it hides at all (none past MostGrid). */
 	FIntPoint GridMin = FIntPoint::ZeroValue;

@@ -436,7 +436,7 @@ namespace DreamCity::KitMeshes
 	 * names; else a muted tint by its building's random, darker in a band at each storey its custom data gives -- none where
 	 * it gives none, a roof's -- both its faces drawn.
 	 */
-	UMaterial* CreateFarMaster(UObject* Outer, FName Name);
+	UMaterial* CreateFarMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
 
 	/**
 	 * The master a baked city's far view draws its ground with (DreamCity::Far::GroundMasterPath, Far.md): each cell's flat

@@ -9,6 +9,7 @@
 #include "DreamCityBuildings.h"
 #include "DreamCityWords.h"
 #include "DreamCityFarComponent.h"
+#include "DreamCityFarFacades.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -2624,7 +2625,7 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
-	UMaterial* CreateFarMaster(UObject* Outer, const FName Name)
+	UMaterial* CreateFarMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
 	{
 		namespace Far = DreamCity::Far;
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
@@ -2699,21 +2700,16 @@ namespace DreamCity::KitMeshes
 		UMaterialEditingLibrary::ConnectMaterialProperty(Moved, FString(), MP_WorldPositionOffset);
 
 		// Its colour: a muted tint by its building's random, darker in a band at each storey -- how high it is, cm, its local
-		// height by how far its up is scaled.
-		UMaterialExpressionConstant3Vector* Up = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
-		Up->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
-		UMaterialExpressionTransform* Scaled = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
-		Scaled->TransformSourceType = TRANSFORMSOURCE_Local;
-		Scaled->TransformType = TRANSFORM_World;
-		UMaterialEditingLibrary::ConnectMaterialExpressions(Up, FString(), Scaled, FString());
+		// height by its box's (its custom data: a pixel shader's local space is its primitive's, not its instance's).
 		const TPair<FName, UMaterialExpression*> ColourInputs[] = {
 			{ TEXT("Local"), Local },
-			{ TEXT("Up"), Scaled },
+			{ TEXT("Height"), Data(Far::Data::Height) },
 			{ TEXT("Random"), Data(Far::Data::Random) },
 			{ TEXT("Storey"), Data(Far::Data::Storey) },
+			{ TEXT("First"), Data(Far::Data::First) },
 		};
 		UMaterialExpressionCustom* Colour = Custom(TEXT("Far colour"), CMOT_Float3, TEXT(
-			"float Height = Local.z * length(Up);\n"
+			"float Rise = Local.z * Height / 100.0;\n"
 			"float R = frac(Random * 7.31);\n"
 			"if (Storey < 1.0)\n"
 			"{\n"
@@ -2724,13 +2720,84 @@ namespace DreamCity::KitMeshes
 			"float3 Brick = float3(0.40, 0.31, 0.25);\n"
 			"float3 Tint = R < 0.45 ? lerp(Concrete, Pale, frac(Random * 3.7)) : lerp(Concrete, Brick, frac(Random * 5.3));\n"
 			"Tint *= lerp(0.9, 1.05, frac(Random * 13.1));\n"
-			"if (Height > Storey * 0.5)\n"
+			"if (Rise > Storey * 0.5 && First < -0.5)\n"
 			"{\n"
-			"    float Band = frac(Height / Storey);\n"
+			"    float Band = frac(Rise / Storey);\n"
 			"    Tint *= lerp(1.0, 0.72, step(0.25, Band) * step(Band, 0.75));\n"
 			"}\n"
 			"return Tint;\n"), ColourInputs);
-		UMaterialEditingLibrary::ConnectMaterialProperty(Colour, FString(), MP_BaseColor);
+		// Its facade: each cell of its faces its card, glass by day, lit at night as its window there would be near
+		// (DreamCity::Far::FacadeCode) -- by the hour, the night and the glows the collection says.
+		const auto Collected = [&Make, &Scalar, Parameters](const FName Parameter, const float Otherwise) -> UMaterialExpression*
+		{
+			if (!Parameters)
+			{
+				return Scalar(Parameter, Otherwise);
+			}
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+		UMaterialExpressionTextureObjectParameter* Storeys = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Storeys->ParameterName = Far::Parameters::Storeys;
+		Storeys->SamplerType = SAMPLERTYPE_LinearColor;
+		Storeys->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		UMaterialExpressionTextureObjectParameter* Cards = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Cards->ParameterName = Far::Parameters::Cards;
+		Cards->SamplerType = SAMPLERTYPE_LinearColor;
+		Cards->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		UMaterialExpressionVectorParameter* CardsSize = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+		CardsSize->ParameterName = Far::Parameters::CardsSize;
+		CardsSize->DefaultValue = FLinearColor(1.0f, 1.0f, 0.0f, 0.0f);
+		UMaterialExpressionWorldPosition* Where = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Where->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+		TArray<TPair<FName, UMaterialExpression*>> FacadeInputs = {
+			{ TEXT("Tint"), Colour },
+			{ TEXT("Local"), Local },
+			{ TEXT("HalfX"), Data(Far::Data::HalfX) },
+			{ TEXT("HalfY"), Data(Far::Data::HalfY) },
+			{ TEXT("Height"), Data(Far::Data::Height) },
+			{ TEXT("Yaw"), Data(Far::Data::Yaw) },
+			{ TEXT("WorldPos"), Where },
+			{ TEXT("Storeys"), Storeys },
+			{ TEXT("Cards"), Cards },
+			{ TEXT("CardsSize"), CardsSize },
+			{ TEXT("Hour"), Collected(DreamCity::Night::HourParameter, 12.0f) },
+			{ TEXT("Night"), Collected(DreamCity::Night::Parameter, 0.0f) },
+			{ TEXT("ShopGlow"), Collected(DreamCity::Night::ShopGlowParameter, 1.0f) },
+			{ TEXT("WindowGlow"), Collected(DreamCity::Night::WindowGlowParameter, 1.0f) },
+			{ TEXT("Glow"), Scalar(Far::Parameters::WindowGlow, 2.5f) },
+			{ TEXT("Random"), Data(Far::Data::Random) },
+		};
+		const TPair<const TCHAR*, int32> Facts[] = {
+			{ TEXT("First"), Far::Data::First }, { TEXT("Runs"), Far::Data::Runs }, { TEXT("Inset"), Far::Data::Inset }, { TEXT("RiseBase"), Far::Data::RiseBase },
+			{ TEXT("Use"), Far::Data::Use }, { TEXT("Hours"), Far::Data::Hours },
+		};
+		for (const TPair<const TCHAR*, int32>& Fact : Facts)
+		{
+			FacadeInputs.Add({ FName(Fact.Key), Data(Fact.Value) });
+		}
+		const FString FacadeCode = Far::FacadeCode();
+		UMaterialExpressionCustom* Facade = Custom(TEXT("Far facade"), CMOT_Float3, *FacadeCode, FacadeInputs);
+		FCustomOutput& Emissive = Facade->AdditionalOutputs.AddDefaulted_GetRef();
+		Emissive.OutputName = TEXT("Emissive");
+		Emissive.OutputType = CMOT_Float3;
+		Facade->RebuildOutputs();
+		// Off, its boxes in bands alone and unlit: a lighter far view.
+		UMaterialExpressionStaticSwitchParameter* Shown = CastChecked<UMaterialExpressionStaticSwitchParameter>(Make(UMaterialExpressionStaticSwitchParameter::StaticClass()));
+		Shown->ParameterName = Far::Parameters::Facades;
+		Shown->DefaultValue = true;
+		Shown->A.Connect(0, Facade);
+		Shown->B.Connect(0, Colour);
+		UMaterialExpressionStaticSwitchParameter* Lit = CastChecked<UMaterialExpressionStaticSwitchParameter>(Make(UMaterialExpressionStaticSwitchParameter::StaticClass()));
+		Lit->ParameterName = Far::Parameters::Facades;
+		Lit->DefaultValue = true;
+		Lit->A.Connect(1, Facade);
+		Lit->B.Connect(0, Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		UMaterialEditingLibrary::ConnectMaterialProperty(Shown, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.85f), FString(), MP_Roughness);
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
