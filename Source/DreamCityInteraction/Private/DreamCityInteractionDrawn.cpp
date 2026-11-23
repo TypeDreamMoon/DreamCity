@@ -4,6 +4,8 @@
 // identity, and which piece a hit is on.
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityAgents.h"
+#include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
 #include "DreamCityDrawnCells.h"
 #include "DreamCityInteractionSubsystem.h"
@@ -84,21 +86,72 @@ void UDreamCityInteractionSubsystem::ForgetGoneDrawers()
 	}
 }
 
-bool UDreamCityInteractionSubsystem::FindIn(FDrawnCell& Cell, const FDreamCityId& Piece, int32& OutGroup, int32& OutInstance)
+void UDreamCityInteractionSubsystem::IndexCell(FDrawnCell& Cell)
 {
-	if (!Cell.bIndexed)
+	if (Cell.bIndexed)
 	{
-		// Every piece of it, once: a few thousand at most, and only of a cell something is looked for in.
-		Cell.bIndexed = true;
-		for (int32 Group = 0; Group < Cell.Groups.Num(); ++Group)
+		return;
+	}
+	// Every piece of it, once: a few thousand at most.
+	Cell.bIndexed = true;
+	for (int32 Group = 0; Group < Cell.Groups.Num(); ++Group)
+	{
+		const TArray<FDreamCityId>& Ids = *Cell.Groups[Group].Pieces;
+		for (int32 Instance = 0; Instance < Ids.Num(); ++Instance)
 		{
-			const TArray<FDreamCityId>& Ids = *Cell.Groups[Group].Pieces;
-			for (int32 Instance = 0; Instance < Ids.Num(); ++Instance)
-			{
-				Cell.Index.Add(Ids[Instance], FIntPoint(Group, Instance));
-			}
+			Cell.Index.Add(Ids[Instance], FIntPoint(Group, Instance));
 		}
 	}
+}
+
+void UDreamCityInteractionSubsystem::IndexAhead()
+{
+	// The nearest a player sees from first: where a room is shown and a piece changed soonest. With no players, any.
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const TArray<FDreamCityViewer> None;
+	const TArray<FDreamCityViewer>& Viewers = Agents ? Agents->GetViewers() : None;
+	FDrawnCell* Nearest = nullptr;
+	double NearestDistance = TNumericLimits<double>::Max();
+	for (TPair<FDrawnKey, FDrawnCell>& Each : DrawnCells)
+	{
+		if (Each.Value.bIndexed)
+		{
+			continue;
+		}
+		double Distance = 0.0;
+		if (!Viewers.IsEmpty() && Each.Value.Bounds.IsValid)
+		{
+			Distance = TNumericLimits<double>::Max();
+			for (const FDreamCityViewer& Viewer : Viewers)
+			{
+				Distance = FMath::Min(Distance, Each.Value.Bounds.ComputeSquaredDistanceToPoint(Viewer.Location));
+			}
+		}
+		if (!Nearest || Distance < NearestDistance)
+		{
+			Nearest = &Each.Value;
+			NearestDistance = Distance;
+		}
+	}
+	if (Nearest)
+	{
+		IndexCell(*Nearest);
+	}
+}
+
+int32 UDreamCityInteractionSubsystem::NumIndexedCells() const
+{
+	int32 Indexed = 0;
+	for (const TPair<FDrawnKey, FDrawnCell>& Each : DrawnCells)
+	{
+		Indexed += Each.Value.bIndexed ? 1 : 0;
+	}
+	return Indexed;
+}
+
+bool UDreamCityInteractionSubsystem::FindIn(FDrawnCell& Cell, const FDreamCityId& Piece, int32& OutGroup, int32& OutInstance)
+{
+	IndexCell(Cell);
 	const FIntPoint* Found = Cell.Index.Find(Piece);
 	if (!Found || !Cell.Groups.IsValidIndex(Found->X) || !Cell.Groups[Found->X].Component.IsValid())
 	{
@@ -113,13 +166,18 @@ bool UDreamCityInteractionSubsystem::FindDrawn(const UDreamCityData& City, const
 {
 	OutComponent = nullptr;
 	OutInstance = INDEX_NONE;
-	for (TPair<FDrawnKey, FDrawnCell>& Each : DrawnCells)
+	// Of those indexed already first -- the nearest the players, as they are indexed ahead -- and then of the rest, each indexed
+	// as it is looked in.
+	for (const bool bIndexed : { true, false })
 	{
-		int32 Group = INDEX_NONE;
-		if (Each.Value.City.Get() == &City && FindIn(Each.Value, Piece, Group, OutInstance))
+		for (TPair<FDrawnKey, FDrawnCell>& Each : DrawnCells)
 		{
-			OutComponent = Each.Value.Groups[Group].Component.Get();
-			return true;
+			int32 Group = INDEX_NONE;
+			if (Each.Value.bIndexed == bIndexed && Each.Value.City.Get() == &City && FindIn(Each.Value, Piece, Group, OutInstance))
+			{
+				OutComponent = Each.Value.Groups[Group].Component.Get();
+				return true;
+			}
 		}
 	}
 	OutInstance = INDEX_NONE;

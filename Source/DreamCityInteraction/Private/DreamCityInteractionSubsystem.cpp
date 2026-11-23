@@ -99,8 +99,9 @@ void UDreamCityInteractionSubsystem::Tick(const float DeltaTime)
 	DREAMCITY_SCOPE(STAT_DreamCityInteraction);
 	Super::Tick(DeltaTime);
 	INC_DWORD_STAT_BY(STAT_DreamCitySpotsHeld, Occupancy.Num());
-	// The cells of what drew them gone without a word, forgotten.
+	// The cells of what drew them gone without a word, forgotten; one of those drawn indexed ahead of what looks for its pieces.
 	ForgetGoneDrawers();
+	IndexAhead();
 	// The pieces that move: those carried by someone gone put down, those at rest drawn where they lie, those ahead of something
 	// fast made ready; the doors swinging.
 	TendCarried();

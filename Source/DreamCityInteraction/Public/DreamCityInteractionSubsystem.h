@@ -274,11 +274,13 @@ public:
 	 *  was hit (UDreamCityLotCollisionComponent::PieceAt), which never moves. False for a hit on nothing of a city's pieces. */
 	bool ResolveHit(const FHitResult& Hit, const UDreamCityData*& OutCity, FDreamCityId& OutPiece, bool* bOutMoves = nullptr) const;
 
-	/** How many cells are drawn now, of every city. */
+	/** How many cells are drawn now, of every city; and of those, how many have which of their pieces is where found already. */
 	int32 NumDrawnCells() const
 	{
 		return DrawnCells.Num();
 	}
+
+	int32 NumIndexedCells() const;
 
 	/** How a piece of City stands now where it differs from how it was baked; null where it does not. And all of City's that
 	 *  differ; null for a city none of whose do. */
@@ -608,6 +610,13 @@ private:
 
 	/** Where in a drawn cell a piece is: its group and instance; false where it is not in it. */
 	bool FindIn(FDrawnCell& Cell, const FDreamCityId& Piece, int32& OutGroup, int32& OutInstance);
+
+	/** Which of a drawn cell's pieces is where, found once. */
+	static void IndexCell(FDrawnCell& Cell);
+
+	/** One drawn cell a frame indexed, the nearest a player sees from first, before anything is looked for in it: the first piece
+	 *  changed in a frame -- a shop's window as its room is shown -- not looked for through every cell drawn, each indexed then. */
+	void IndexAhead();
 
 	/** Each city's pieces that differ from how they were baked. */
 	struct FCityPieces
