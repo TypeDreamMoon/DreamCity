@@ -975,7 +975,8 @@ public:
 	uint64 PlateAtlasFingerprint = 0;
 
 	/** Resources runtime drawing may load. Kept as real soft references outside the bulk data so the cooker follows
-	 *  them even when no baked cell actor references their meshes or materials. */
+	 *  them even when no baked cell actor references their meshes or materials: among them what the modules name by path
+	 *  alone (DreamCity::RuntimeAssets), the far view's masters too. */
 	UPROPERTY()
 	TArray<FSoftObjectPath> RuntimeAssets;
 
@@ -1184,6 +1185,23 @@ namespace DreamCity
 
 	/** The engine's unit cube: what a piece with no mesh is drawn as, made its slot's box. */
 	inline const TCHAR* const BoxMesh = TEXT("/Engine/BasicShapes/Cube.Cube");
+
+	/**
+	 * What the modules draw a city with that they name by path alone, so that a packaged game has them (Project.md,
+	 * Packaging): no map refers to them, and the cook takes only what is referred to. Each module that loads such an asset
+	 * as a city is drawn names it here as it starts -- Name adding each path, a package's or an object's -- and every city's
+	 * RuntimeAssets keeps them (UDreamCityData::RebuildRuntimeAssets), as its asset is saved, and loaded to be cooked. None
+	 * takes a module's names away.
+	 */
+	namespace RuntimeAssets
+	{
+		using FNames = TFunction<void(const UDreamCityData& City, TFunctionRef<void(const FString& Path)> Name)>;
+		DREAMCITYELEMENTS_API void SetNames(FName Module, FNames Names);
+
+		/** What a city is drawn with that code names by path alone, as RuntimeAssets keeps it: the far view's masters (of a city
+		 *  with lots), the words' materials where a city names none, the time of day's collection, and what each module names. */
+		DREAMCITYELEMENTS_API TSet<FSoftObjectPath> NamedFor(const UDreamCityData& City);
+	}
 
 	/** The object a path names, as a loader takes it: "/Game/Kit/MI_Brick" is "/Game/Kit/MI_Brick.MI_Brick"; a path that
 	 *  names its object, or none, is kept. */

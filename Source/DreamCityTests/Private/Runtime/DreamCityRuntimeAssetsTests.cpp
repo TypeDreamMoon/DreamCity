@@ -119,7 +119,13 @@ bool FDreamCityRuntimeAssetReferencesTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(FString::Printf(TEXT("the cooker sees %s"), Path), Has(Resources, Path));
 	}
-	TestEqual(TEXT("only resource paths, no palette names or missing meshes"), Resources.Num(), static_cast<int32>(UE_ARRAY_COUNT(Expected)));
+	// And what code names by path alone, besides (DreamCity::RuntimeAssets::NamedFor).
+	TSet<FSoftObjectPath> All = DreamCity::RuntimeAssets::NamedFor(*Data);
+	for (const TCHAR* Path : Expected)
+	{
+		All.Add(FSoftObjectPath(DreamCity::ObjectPathOf(Path)));
+	}
+	TestEqual(TEXT("only resource paths, no palette names or missing meshes"), Resources.Num(), All.Num());
 	TestFalse(TEXT("a mesh baked as a box is not requested for cooking"), Has(Resources, TEXT("/Game/RuntimeRefs/SM_Missing")));
 	return true;
 }

@@ -2,6 +2,10 @@
 
 #include "DreamCityData.h"
 
+#include "DreamCityAdverts.h"
+#include "DreamCityFarComponent.h"
+#include "DreamCityWords.h"
+
 #include "DreamCityNight.h"
 
 #include "Algo/BinarySearch.h"
@@ -2400,6 +2404,65 @@ void FDreamCityExpansion::Sort()
 	Culled.Sort();
 }
 
+namespace DreamCityDataRuntimeAssets
+{
+	/** Each module's names (DreamCity::RuntimeAssets::SetNames), on the game thread. */
+	TMap<FName, DreamCity::RuntimeAssets::FNames>& Names()
+	{
+		static TMap<FName, DreamCity::RuntimeAssets::FNames> ByModule;
+		return ByModule;
+	}
+}
+
+namespace DreamCity::RuntimeAssets
+{
+	void SetNames(const FName Module, FNames InNames)
+	{
+		if (InNames)
+		{
+			DreamCityDataRuntimeAssets::Names().Add(Module, MoveTemp(InNames));
+		}
+		else
+		{
+			DreamCityDataRuntimeAssets::Names().Remove(Module);
+		}
+	}
+
+	TSet<FSoftObjectPath> NamedFor(const UDreamCityData& City)
+	{
+		TSet<FSoftObjectPath> Out;
+		const auto Name = [&Out](const FString& Path)
+		{
+			if (Path.StartsWith(TEXT("/")))
+			{
+				Out.Add(FSoftObjectPath(DreamCity::ObjectPathOf(Path)));
+			}
+		};
+		// Its far view's masters, and its light instance, of a city that has lots to draw far (Far.md).
+		if (!City.Lots.IsEmpty())
+		{
+			for (const TCHAR* Path : { DreamCity::Far::MasterPath, DreamCity::Far::GroundMasterPath, DreamCity::Far::LightsMasterPath, DreamCity::Far::TrafficMasterPath,
+				DreamCity::Far::LiteInstancePath })
+			{
+				Name(Path);
+			}
+		}
+		// What its signs' and advertisements' words are drawn in where the city names nothing, and the time of day every
+		// material of its reads.
+		for (const TCHAR* Path : { DreamCity::SignLettersMaterial, DreamCity::BrandLettersMaterial, DreamCity::Adverts::WordsMaterial, DreamCity::Adverts::LitWordsMaterial,
+			DreamCity::Words::PrintMaterial, DreamCity::Words::PrintLitMaterial, DreamCity::Words::ChalkMaterial, DreamCity::Night::CollectionPath })
+		{
+			Name(Path);
+		}
+		// And what the other modules name.
+		for (const TPair<FName, FNames>& Module : DreamCityDataRuntimeAssets::Names())
+		{
+			Module.Value(City, Name);
+		}
+		return Out;
+	}
+}
+
 void UDreamCityData::RebuildRuntimeAssets()
 {
 	TSet<FSoftObjectPath> Assets;
@@ -2514,6 +2577,8 @@ void UDreamCityData::RebuildRuntimeAssets()
 			Add(Path);
 		}
 	}
+	// And what code names by path alone (DreamCity::RuntimeAssets).
+	Assets.Append(DreamCity::RuntimeAssets::NamedFor(*this));
 	RuntimeAssets = Assets.Array();
 	RuntimeAssets.Sort([](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.ToString() < B.ToString(); });
 }
