@@ -510,7 +510,8 @@ millisecond of the game thread, and once laid it is shown, one room a frame:
 
 While a room wanted is not shown yet, its doors let nobody through (`NotReady`). A shop's doors that fall outside its room
 as it is cut -- a corner shop's round the corner, a deep lot's at its back -- open into the empty building behind it, and
-let nobody in from outside, open or shut, whoever is there out from inside
+let nobody in from outside, open or shut, but the shop's staff at work, whom its shop lets in
+(`UDreamCityShopsSubsystem::IsOnShift`), and whoever is there out from inside
 (`DreamCity.Interior.Runtime.AShopsDoorsBehindItsRoomLetNobodyIn`). The interiors say nothing of any other door, so the
 city's people far off walk into shops as before, and a shop's own doors are its shop's to answer (Life.md, Shops).
 
