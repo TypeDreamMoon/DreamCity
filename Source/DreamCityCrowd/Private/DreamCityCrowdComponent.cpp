@@ -1767,7 +1767,8 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 		}
 		Brain.Mind.Once.Reset();
 		Orders.Emplace(Crowd.HandleOf(*Slot), Told);
-		const FDreamCityGoalRule* Goal = Brain.Mind.FindRule<FDreamCityGoalRule>();
+		// Following their routine, any goal of their behaviour's set aside: their day sends them (TendTrips).
+		const FDreamCityGoalRule* Goal = Brain.Mind.FindRule<FDreamCityFollowRoutineRule>() ? nullptr : Brain.Mind.FindRule<FDreamCityGoalRule>();
 		Goals.Add({ Crowd.HandleOf(*Slot), uint32(Brain.Agent.Number), Goal ? Goal->Place : INDEX_NONE, Goal && Goal->bEnter });
 	});
 	for (const TPair<FDreamCityAgentHandle, FDreamCityPersonOrders>& Each : Orders)
@@ -2233,6 +2234,12 @@ bool UDreamCityCrowdComponent::IsOnShift(const int32 Number, const FDreamCitySho
 	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
 	return Life.Routines.IsValidIndex(Day->Routine) && Shops.IsValidIndex(Day->Shop) && Shops[Day->Shop].Shop == Shop
 		&& DreamCity::Life::IsOnShiftAt(Life.Routines[Day->Routine], Shops[Day->Shop].Hours, Hour + Day->Jitter);
+}
+
+bool UDreamCityCrowdComponent::FollowsRoutine(const uint32 Number) const
+{
+	const FDreamCityBrain* Brain = Brains.Find(int32(Number));
+	return Brain && Brain->Mind.FindRule<FDreamCityFollowRoutineRule>() != nullptr;
 }
 
 bool UDreamCityCrowdComponent::IsKeyholder(const uint32 Number) const
@@ -3395,7 +3402,7 @@ UStaticMesh* UDreamCityCrowdComponent::RiderMesh(const int32 Kind, FTransform& O
 bool UDreamCityCrowdComponent::LeavesTheWay(const FDreamCityPerson& Person) const
 {
 	const FDreamCityBrain* Brain = Brains.Find(int32(Person.Number));
-	if (!Brain)
+	if (!Brain || Brain->Mind.FindRule<FDreamCityFollowRoutineRule>())
 	{
 		return true;
 	}
@@ -3651,6 +3658,13 @@ void UDreamCityCrowdComponent::TendTrips()
 			{
 				Doing.Emplace(Handle, Person.Number, EDo::Send);
 			}
+			return;
+		}
+		// Following their routine as their behaviour has them: sent as their day has them, a trip of their behaviour's given up,
+		// and looked at again now and then while their day has them nowhere to go.
+		if (!Person.bExternal && (!Trip || Trip->bByBehaviour) && (TripSteps + Person.Number) % 20 == 0 && FollowsRoutine(Person.Number))
+		{
+			Doing.Emplace(Handle, Person.Number, EDo::Send);
 			return;
 		}
 		if (!Trip || Person.bExternal)

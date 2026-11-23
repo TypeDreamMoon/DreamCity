@@ -99,6 +99,7 @@ DREAMCITY_RULE_TASK(FDreamCityHitRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityDodgeRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityPaceTask)
 DREAMCITY_RULE_TASK(FDreamCityStandTask)
+DREAMCITY_RULE_TASK(FDreamCityFollowRoutineTask)
 
 #undef DREAMCITY_RULE_TASK
 

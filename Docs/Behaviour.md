@@ -182,6 +182,7 @@ A person's:
 | Dodge Rule | rule | whether they run from what comes at them: `Always`, `Never`, `Ask`; `FromSpeed`, `Clearance` |
 | Pace | rule | how fast they walk, `Factor` of their pace; `bRun` |
 | Stand | rule | they stand where they are |
+| Follow Routine | rule | they go where their routine has them now (Life.md, Routines), whatever else of their behaviour would send them somewhere: a `Go To` or `Use` of theirs set aside while it is on |
 | Turn Back | task | back the way they came, at once: on a crossing too |
 | Flee | rule and task | they run, going on by the ways away from `From` (`FromActor`'s place, where set), until `Distance` from it; tells `DreamCity.Event.Person.Fled` |
 | Stagger, Fall, Limp, Get Up | task | a step of how they react to a hit, for `Duration` (their own, at 0), pushed by `Push` or by what last hit them. Near the players |

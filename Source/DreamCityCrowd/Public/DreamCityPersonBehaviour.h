@@ -577,6 +577,36 @@ struct DREAMCITYCROWD_API FDreamCityStandTask : public FDreamCityPersonTaskBase
 	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
 };
 
+/** Someone goes where their routine has them while their state is active (Life.md, Routines), whatever else of their behaviour
+ *  sends them somewhere -- a GoTo of another state's still going, a goal rule: sent as their day has them, now and then looked
+ *  at again. */
+USTRUCT()
+struct DREAMCITYCROWD_API FDreamCityFollowRoutineRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+};
+
+USTRUCT(meta = (DisplayName = "Follow Routine", Category = "Dream City|Person", DreamStateTree = "Person.FollowRoutine"))
+struct DREAMCITYCROWD_API FDreamCityFollowRoutineTask : public FDreamCityPersonTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityFollowRoutineRule;
+
+	FDreamCityFollowRoutineTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
 /** What a behaviour has someone do once: turn back. */
 USTRUCT()
 struct DREAMCITYCROWD_API FDreamCityTurnBackOrder

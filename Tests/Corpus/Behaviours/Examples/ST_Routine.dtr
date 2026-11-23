@@ -4,6 +4,6 @@
         State Hurrying  { if Raining(0.3)  do Pace(1.3), Wait(20) }
         State Lunching  { if Routine("Worker") and Activity(Lunch) and ShopOpen()  do Pace(0.7), Wait(20) }
         State Lingering { if Routine("Nightowl") and Activity(Night)  do Use("seat"), Wait(60) }
-        State Going     { do Wait(30) }
+        State Going     { do FollowRoutine(), Wait(30) }
     }
 }

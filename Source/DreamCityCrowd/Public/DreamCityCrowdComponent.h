@@ -917,6 +917,9 @@ private:
 	TMap<int32, TArray<int32>> LotPlaces;
 	void IndexLifePlaces();
 
+	/** Whether someone's behaviour has them follow their routine now (FDreamCityFollowRoutineRule). */
+	bool FollowsRoutine(uint32 Number) const;
+
 	/** Whether someone finds their way as a keyholder does, through locked doors (Navigation.md, Doors): a shop's staff at work. */
 	bool IsKeyholder(uint32 Number) const;
 

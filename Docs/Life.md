@@ -106,7 +106,8 @@ keyholder does, through locked doors (`DreamCity::Navigation::FilterFor`); befor
 each hour as their routines have out, to the day's mean -- few at night, most as they go to work and come home
 (`DreamCity::Life::TideAt`; the crowd's `bLifeDensity`). Each one's day is kept over a save with the crowd's.
 
-A behaviour asks of it with `Routine`, `Activity` and `Shop Open` (Behaviour.md, What they can use).
+A behaviour asks of it with `Routine`, `Activity` and `Shop Open`, and with `Follow Routine` has someone go where it sends them
+whatever else it would have them do (Behaviour.md, What they can use; `ST_Routine` an example).
 `DreamCity.Life.Debug 1` shows each person near a player with their routine and what it has them do over their head.
 
 ## Traffic

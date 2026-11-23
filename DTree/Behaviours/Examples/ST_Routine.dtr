@@ -1,6 +1,6 @@
 // Someone who keeps their routine (Life.md, Routines) and makes a little more of it: a worker at lunch slows by a cafe while
 // the cafes are open, a nightowl out at night lingers on a seat, and in the rain anyone hurries; otherwise they go where their
-// day sends them, as the crowd has them.
+// day sends them, following their routine.
 StateTree(Name="Behaviours/Examples/ST_Routine", Root="Plugin.DreamCity", Schema=Person)
 {
     State Root {
@@ -18,6 +18,6 @@ StateTree(Name="Behaviours/Examples/ST_Routine", Root="Plugin.DreamCity", Schema
             if Routine(Nightowl) and Activity(Night)
             do Use(seat), Wait(60)
         }
-        State Going { do Wait(30) }
+        State Going { do FollowRoutine(), Wait(30) }
     }
 }
