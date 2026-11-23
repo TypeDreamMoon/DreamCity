@@ -7,6 +7,8 @@
 #include "Components/ActorComponent.h"
 #include "DreamCityFar.h"
 #include "DreamCityFarLights.h"
+#include "DreamCityFarMeasure.h"
+#include "DreamCityFarQuality.h"
 #include "DreamCityFarTraffic.h"
 #include "Engine/DeveloperSettings.h"
 #include "UObject/ObjectKey.h"
@@ -56,6 +58,8 @@ namespace DreamCity::Far
 		inline const FName NearFrom(TEXT("FarNearFrom"));
 		inline const FName NearTo(TEXT("FarNearTo"));
 		inline const FName TrafficGlow(TEXT("FarTrafficGlow"));
+		/** Which kinds of its lights are drawn, a bit each by EFarLightKind (DreamCity::Far::LightKindsAt). */
+		inline const FName LightKinds(TEXT("FarLightKinds"));
 	}
 
 	/** How many squares along each side a cell's patch of ground is drawn with. */
@@ -107,7 +111,8 @@ namespace DreamCity::Far
 	inline constexpr double Storey = 350.0;
 }
 
-/** The project's far view (Far.md): whether the editor's viewports draw it too. A city's actor may say so for itself. */
+/** The project's far view (Far.md, Its settings): its quality and how far out the players' cells are drawn in full, where the
+ *  game does not say; whether the editor's viewports draw it too. A city's actor may say so for itself. */
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Dream City Far View"))
 class DREAMCITYELEMENTS_API UDreamCityFarSettings : public UDeveloperSettings
 {
@@ -117,6 +122,16 @@ public:
 	/** Drawn in the editor's viewports as well as in play: off, so that editing is not slowed nor what is picked hidden. */
 	UPROPERTY(Config, EditAnywhere, Category = "Far View")
 	bool bDrawInEditor = false;
+
+	/** Its quality where the game does not say (DreamCity.Far.Quality): -1 as the engine's view distance quality is (0 and 1
+	 *  light, 2 full, 3 graded), else 0 none, 1 light, 2 full, 3 graded (as full until its grades are made). */
+	UPROPERTY(Config, EditAnywhere, Category = "Far View", meta = (ClampMin = "-1", ClampMax = "3"))
+	int32 DefaultQuality = -1;
+
+	/** How far about each player the cells of a city are drawn in full, m, where the game does not say
+	 *  (DreamCity.Far.NearRange): 0 as far as the map loads them. More costs memory and loading as the player moves (Far.md). */
+	UPROPERTY(Config, EditAnywhere, Category = "Far View", meta = (ClampMin = "0", Units = "Meters"))
+	float NearRange = 0.0f;
 };
 
 /**
@@ -138,6 +153,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Far View")
 	bool bDrawInEditor = false;
 
+	/** The highest quality its city is drawn at, whatever the game says (DreamCity::Far::Quality): a small town's might be 1. */
+	UPROPERTY(EditAnywhere, Category = "Dream City|Far View", meta = (ClampMin = "0", ClampMax = "3"))
+	int32 MaxQuality = DreamCity::Far::Quality::Most;
+
+	/** The quality it is drawn at now (DreamCity::Far::QualityOf, under MaxQuality); the game's, the project's and the engine's
+	 *  as they are now. */
+	int32 GetQuality() const { return Applied; }
+	int32 WantedQuality() const;
+
 	/** How many boxes it draws, and of them roofs; how many cells' patches of ground. */
 	int32 NumBoxes() const;
 	int32 NumRoofs() const;
@@ -158,6 +182,21 @@ public:
 
 	/** The masses it draws now. */
 	TConstArrayView<FDreamCityFarMass> GetMasses() const { return Masses; }
+
+	/** Of each layer it draws: its instances and the memory it holds, as it was last built (stat DreamCityFar, Far.md). */
+	DreamCity::Far::FFarLayerCost CostOf(DreamCity::Far::EFarLayer Layer) const;
+
+	/** Whether a layer is shown now; the material its boxes are drawn with now; how many times it has been built. */
+	bool IsLayerShown(DreamCity::Far::EFarLayer Layer) const;
+	const UMaterialInterface* GetBoxMaterial() const;
+	int32 GetBuilds() const { return Builds; }
+
+	/** How many of its city's cells are drawn now, and how many of them its boxes are hidden in. */
+	int32 NumDrawnCells() const { return DrawnBy.Num(); }
+	int32 NumHiddenCells() const { return HiddenCount; }
+
+	/** Its game thread's time a frame, ms, smoothed over the last few seconds. */
+	double GetTickMs() const { return TickMs; }
 
 	/** Whether the boxes in a cell of its city are hidden now: the cell drawn, and for Warmup. */
 	bool IsCellHidden(const FIntPoint& Cell) const;
@@ -188,6 +227,10 @@ private:
 	/** Where its world's traffic has its vehicles about the players, and how many: true where it says. */
 	bool ReadTraffic();
 	void Clear();
+	/** What each layer holds, counted as it is built. */
+	void CountCosts();
+	/** Its groups shown, its boxes' material and its lights' kinds as Quality and the console's switches say. */
+	void ApplyQuality(int32 Quality);
 	void HearDrawn(const FDreamCityDrawnCell& Cell);
 	void HearGone(const UObject& Owner, const FIntPoint& Cell);
 	void SetHidden(const FIntPoint& Cell, bool bHidden);
@@ -236,6 +279,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Material;
 
+	/** Its boxes' at the light quality: the light instance of their master, told what Material is. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> LiteMaterial;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
 
@@ -257,6 +304,7 @@ private:
 	FIntPoint GridMin = FIntPoint::ZeroValue;
 	FIntPoint GridSize = FIntPoint::ZeroValue;
 	TArray<uint8> Hidden;
+	int32 HiddenCount = 0;
 	bool bHiding = false;
 
 	/** Which drawers draw each cell of its city now, and since when, until it is hidden. */
@@ -265,5 +313,10 @@ private:
 
 	FDelegateHandle DrawnHandle;
 	FDelegateHandle GoneHandle;
-	bool bShown = true;
+	/** The quality its groups were last shown at, none yet. */
+	int32 Applied = INDEX_NONE;
+
+	DreamCity::Far::FFarLayerCost Costs[DreamCity::Far::FarLayers];
+	double TickMs = 0.0;
+	int32 Builds = 0;
 };

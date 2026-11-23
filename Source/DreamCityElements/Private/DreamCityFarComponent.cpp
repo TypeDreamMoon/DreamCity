@@ -20,8 +20,20 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MeshDescription.h"
+#include "Misc/ScopeExit.h"
 #include "StaticMeshAttributes.h"
 #include "TextureResource.h"
+
+DECLARE_STATS_GROUP(TEXT("DreamCityFar"), STATGROUP_DreamCityFar, STATCAT_Advanced);
+DECLARE_CYCLE_STAT(TEXT("Far view tick"), STAT_DreamCityFarTick, STATGROUP_DreamCityFar);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Boxes and roofs"), STAT_DreamCityFarBoxes, STATGROUP_DreamCityFar);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Ground patches"), STAT_DreamCityFarGround, STATGROUP_DreamCityFar);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Lights"), STAT_DreamCityFarLights, STATGROUP_DreamCityFar);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Traffic bands"), STAT_DreamCityFarBands, STATGROUP_DreamCityFar);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Cells drawn"), STAT_DreamCityFarDrawn, STATGROUP_DreamCityFar);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Cells hidden in"), STAT_DreamCityFarHidden, STATGROUP_DreamCityFar);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Memory, KB"), STAT_DreamCityFarMemory, STATGROUP_DreamCityFar);
+DECLARE_DWORD_COUNTER_STAT(TEXT("Cells' texels written"), STAT_DreamCityFarTexels, STATGROUP_DreamCityFar);
 
 namespace DreamCityFarComponentPrivate
 {
@@ -33,6 +45,16 @@ namespace DreamCityFarComponentPrivate
 		TEXT("Whether a city's far view draws its lights (Far.md): 1, as it does; 0, not -- to see what they cost."), ECVF_Default);
 	TAutoConsoleVariable<int32> CVarTraffic(TEXT("DreamCity.Far.Traffic"), 1,
 		TEXT("Whether a city's far view draws its traffic (Far.md): 1, as it does; 0, not -- to see what it costs."), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarQuality(TEXT("DreamCity.Far.Quality"), DreamCity::Far::Auto,
+		TEXT("How much of a city's far view is drawn (Far.md, Its settings): 0 none; 1 light (its boxes in bands, lit by the share of their windows; its ground; its street and aviation lights); 2 full; 3 graded (as full until its grades are made); -1 as the project says (Dream City Far View), else as sg.ViewDistanceQuality (0 and 1 light, 2 full, 3 graded). No higher than its city's actor allows."),
+		ECVF_Scalability);
+
+	/** The engine's view distance quality now: Epic's where it has none. */
+	int32 ViewDistanceQuality()
+	{
+		static IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.ViewDistanceQuality"));
+		return Variable ? Variable->GetInt() : 3;
+	}
 
 	/** A mesh of flat faces, each a polygon round its middle, every face's normal pointing away from Inside: a box's or a
 	 *  roof's, drawn two-sided, so their winding is nothing to it. */
@@ -169,6 +191,18 @@ namespace DreamCityFarComponentPrivate
 		return Texture;
 	}
 
+	/** The memory something holds, bytes; none of nothing. */
+	int64 BytesOf(const UObject* Object)
+	{
+		return Object ? static_cast<int64>(const_cast<UObject*>(Object)->GetResourceSizeBytes(EResourceSizeMode::EstimatedTotal)) : 0;
+	}
+
+	/** A group's: its instances and their data, and its mesh. */
+	int64 GroupBytes(const UInstancedStaticMeshComponent* Group)
+	{
+		return Group ? BytesOf(Group) + BytesOf(Group->GetStaticMesh()) : 0;
+	}
+
 	/** A building's random, 0 to 1, from its lot's identity. */
 	float RandomOf(const FDreamCityId& Lot)
 	{
@@ -234,6 +268,8 @@ UDreamCityFarComponent::UDreamCityFarComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
+	// Its quality and switches taken as they change while the game is paused too: a pause menu's settings.
+	PrimaryComponentTick.bTickEvenWhenPaused = true;
 	bTickInEditor = true;
 }
 
@@ -412,6 +448,102 @@ bool UDreamCityFarComponent::IsCellHidden(const FIntPoint& Cell) const
 	return bHiding && At.X >= 0 && At.Y >= 0 && At.X < GridSize.X && At.Y < GridSize.Y && Hidden[At.Y * GridSize.X + At.X] != 0;
 }
 
+int32 UDreamCityFarComponent::WantedQuality() const
+{
+	return DreamCity::Far::QualityOf(DreamCityFarComponentPrivate::CVarQuality.GetValueOnGameThread(), GetDefault<UDreamCityFarSettings>()->DefaultQuality,
+		DreamCityFarComponentPrivate::ViewDistanceQuality(), MaxQuality);
+}
+
+void UDreamCityFarComponent::ApplyQuality(const int32 Quality)
+{
+	using namespace DreamCityFarComponentPrivate;
+	namespace Far = DreamCity::Far;
+	const bool bAny = Quality > Far::Quality::Off;
+	const auto Show = [](UInstancedStaticMeshComponent* Group, const bool bShow)
+	{
+		if (Group && Group->IsVisible() != bShow)
+		{
+			Group->SetVisibility(bShow);
+		}
+	};
+	const bool bBuildings = bAny && CVarBuildings.GetValueOnGameThread() != 0;
+	Show(Boxes, bBuildings);
+	Show(Roofs, bBuildings);
+	Show(Ground, bAny && CVarGround.GetValueOnGameThread() != 0);
+	Show(Lights, bAny && CVarLights.GetValueOnGameThread() != 0);
+	Show(Traffic, Far::TrafficAt(Quality) && CVarTraffic.GetValueOnGameThread() != 0);
+	if (Quality == Applied)
+	{
+		return;
+	}
+	Applied = Quality;
+	// Its boxes' facades drawn at full alone; else in bands, by the light instance of their master, told all Material is.
+	UMaterialInterface* Wanted = Material;
+	if (!Far::FacadesAt(Quality) && Material)
+	{
+		if (!LiteMaterial)
+		{
+			if (UMaterialInterface* Lite = LoadObject<UMaterialInterface>(nullptr, Far::LiteInstancePath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+			{
+				LiteMaterial = UMaterialInstanceDynamic::Create(Lite, this);
+				LiteMaterial->CopyParameterOverrides(Material);
+			}
+		}
+		if (LiteMaterial)
+		{
+			Wanted = LiteMaterial;
+		}
+	}
+	for (UInstancedStaticMeshComponent* Group : { Boxes.Get(), Roofs.Get() })
+	{
+		if (Group && Wanted && Group->GetMaterial(0) != Wanted)
+		{
+			Group->SetMaterial(0, Wanted);
+		}
+	}
+	if (LightsMaterial)
+	{
+		LightsMaterial->SetScalarParameterValue(Far::Parameters::LightKinds, static_cast<float>(Far::LightKindsAt(Quality)));
+	}
+}
+
+DreamCity::Far::FFarLayerCost UDreamCityFarComponent::CostOf(const DreamCity::Far::EFarLayer Layer) const
+{
+	return Costs[FMath::Clamp(static_cast<int32>(Layer), 0, DreamCity::Far::FarLayers - 1)];
+}
+
+bool UDreamCityFarComponent::IsLayerShown(const DreamCity::Far::EFarLayer Layer) const
+{
+	namespace Far = DreamCity::Far;
+	const UInstancedStaticMeshComponent* Group = Layer == Far::EFarLayer::Buildings ? Boxes.Get() : Layer == Far::EFarLayer::Ground ? Ground.Get()
+		: Layer == Far::EFarLayer::Lights ? Lights.Get() : Traffic.Get();
+	return Group && Group->IsVisible();
+}
+
+const UMaterialInterface* UDreamCityFarComponent::GetBoxMaterial() const
+{
+	return Boxes ? Boxes->GetMaterial(0) : nullptr;
+}
+
+void UDreamCityFarComponent::CountCosts()
+{
+	using namespace DreamCityFarComponentPrivate;
+	namespace Far = DreamCity::Far;
+	const auto Count = [](const UInstancedStaticMeshComponent* Group) { return Group ? Group->GetInstanceCount() : 0; };
+	Far::FFarLayerCost& Buildings = Costs[static_cast<int32>(Far::EFarLayer::Buildings)];
+	Buildings.Instances = Count(Boxes) + Count(Roofs);
+	Buildings.Bytes = GroupBytes(Boxes) + GroupBytes(Roofs) + BytesOf(Storeys) + BytesOf(Cards) + BytesOf(DrawnCells);
+	Far::FFarLayerCost& Earth = Costs[static_cast<int32>(Far::EFarLayer::Ground)];
+	Earth.Instances = Count(Ground);
+	Earth.Bytes = GroupBytes(Ground) + BytesOf(GroundHeights) + BytesOf(GroundKinds);
+	Far::FFarLayerCost& Lamps = Costs[static_cast<int32>(Far::EFarLayer::Lights)];
+	Lamps.Instances = Count(Lights);
+	Lamps.Bytes = GroupBytes(Lights);
+	Far::FFarLayerCost& Cars = Costs[static_cast<int32>(Far::EFarLayer::Traffic)];
+	Cars.Instances = Count(Traffic);
+	Cars.Bytes = GroupBytes(Traffic) + BytesOf(TideTable);
+}
+
 bool UDreamCityFarComponent::ShouldDraw() const
 {
 	const UWorld* World = GetWorld();
@@ -429,7 +561,8 @@ bool UDreamCityFarComponent::ShouldDraw() const
 void UDreamCityFarComponent::OnRegister()
 {
 	Super::OnRegister();
-	if (ShouldDraw())
+	// Built the first time it is drawn at all: none of it held while its quality is none.
+	if (ShouldDraw() && WantedQuality() > DreamCity::Far::Quality::Off)
 	{
 		Start();
 	}
@@ -444,7 +577,7 @@ void UDreamCityFarComponent::OnUnregister()
 void UDreamCityFarComponent::Rebuild()
 {
 	Clear();
-	if (IsRegistered() && ShouldDraw())
+	if (IsRegistered() && ShouldDraw() && WantedQuality() > DreamCity::Far::Quality::Off)
 	{
 		Start();
 	}
@@ -521,6 +654,7 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	}
 	Masses = TArray<FDreamCityFarMass>(InMasses.GetData(), InMasses.Num());
 	CellSize = InCellSize;
+	++Builds;
 	// The cells with ground: those a square of it that is any lies in.
 	TSet<FIntPoint> GroundCells;
 	const FDreamCityFarGround& Earth = City.FarGround;
@@ -721,6 +855,11 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 		BuildTraffic(City, Bands);
 	}
 
+	CountCosts();
+	// Shown at its quality from its first frame.
+	Applied = INDEX_NONE;
+	ApplyQuality(WantedQuality());
+
 	// Cells drawn before it was built: hidden as they are now.
 	for (const TPair<FIntPoint, TSet<FObjectKey>>& Drawn : DrawnBy)
 	{
@@ -811,6 +950,7 @@ void UDreamCityFarComponent::Clear()
 	Cards = nullptr;
 	CardCount = 0;
 	Material = nullptr;
+	LiteMaterial = nullptr;
 	GroundMaterial = nullptr;
 	LightsMaterial = nullptr;
 	TrafficMaterial = nullptr;
@@ -823,11 +963,16 @@ void UDreamCityFarComponent::Clear()
 	BuiltFor.Reset();
 	BuiltRevision = INDEX_NONE;
 	Hidden.Reset();
+	HiddenCount = 0;
+	for (DreamCity::Far::FFarLayerCost& Cost : Costs)
+	{
+		Cost = DreamCity::Far::FFarLayerCost();
+	}
 	DrawnBy.Reset();
 	Warming.Reset();
 	GridSize = FIntPoint::ZeroValue;
 	bHiding = false;
-	bShown = true;
+	Applied = INDEX_NONE;
 }
 
 void UDreamCityFarComponent::HearDrawn(const FDreamCityDrawnCell& Cell)
@@ -871,6 +1016,8 @@ void UDreamCityFarComponent::SetHidden(const FIntPoint& Cell, const bool bInHidd
 	const uint8 Value = bInHidden ? 255 : 0;
 	if (Texel != Value)
 	{
+		HiddenCount += bInHidden ? 1 : -1;
+		INC_DWORD_STAT(STAT_DreamCityFarTexels);
 		Texel = Value;
 		DreamCityFarComponentPrivate::Upload(*DrawnCells, At, Value);
 	}
@@ -879,11 +1026,36 @@ void UDreamCityFarComponent::SetHidden(const FIntPoint& Cell, const bool bInHidd
 void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	SCOPE_CYCLE_COUNTER(STAT_DreamCityFarTick);
+	const uint64 Began = FPlatformTime::Cycles64();
+	ON_SCOPE_EXIT
+	{
+		TickMs = FMath::Lerp(TickMs, FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Began), 0.05);
+		if (BuiltFor.IsValid())
+		{
+			namespace Far = DreamCity::Far;
+			INC_DWORD_STAT_BY(STAT_DreamCityFarBoxes, Costs[static_cast<int32>(Far::EFarLayer::Buildings)].Instances);
+			INC_DWORD_STAT_BY(STAT_DreamCityFarGround, Costs[static_cast<int32>(Far::EFarLayer::Ground)].Instances);
+			INC_DWORD_STAT_BY(STAT_DreamCityFarLights, Costs[static_cast<int32>(Far::EFarLayer::Lights)].Instances);
+			INC_DWORD_STAT_BY(STAT_DreamCityFarBands, Costs[static_cast<int32>(Far::EFarLayer::Traffic)].Instances);
+			INC_DWORD_STAT_BY(STAT_DreamCityFarDrawn, DrawnBy.Num());
+			INC_DWORD_STAT_BY(STAT_DreamCityFarHidden, HiddenCount);
+			int64 Bytes = 0;
+			for (const Far::FFarLayerCost& Cost : Costs)
+			{
+				Bytes += Cost.Bytes;
+			}
+			INC_DWORD_STAT_BY(STAT_DreamCityFarMemory, static_cast<uint32>(Bytes / 1024));
+		}
+	};
 	const ADreamCityActor* CityActor = Cast<ADreamCityActor>(GetOwner());
 	const UDreamCityData* City = CityActor ? CityActor->City.Get() : nullptr;
-	const bool bWanted = ShouldDraw();
+	const int32 Quality = WantedQuality();
+	const bool bDrawn = ShouldDraw();
+	// Built once drawn at any quality, and kept as its quality changes: changing it makes nothing again.
+	const bool bWanted = bDrawn && (Quality > DreamCity::Far::Quality::Off || BuiltFor.IsValid());
 	// Its city changed or baked again, or whether it is drawn: made again.
-	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision))) || (!bWanted && BuiltFor.IsValid()))
+	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision))) || (!bDrawn && BuiltFor.IsValid()))
 	{
 		Rebuild();
 	}
@@ -909,32 +1081,9 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 			}
 		}
 	}
-	const bool bShow = DreamCityFarComponentPrivate::CVarBuildings.GetValueOnGameThread() != 0;
-	if (bShow != bShown)
+	if (BuiltFor.IsValid())
 	{
-		bShown = bShow;
-		for (UInstancedStaticMeshComponent* Group : { Boxes.Get(), Roofs.Get() })
-		{
-			if (Group)
-			{
-				Group->SetVisibility(bShow);
-			}
-		}
-	}
-	const bool bShowGround = DreamCityFarComponentPrivate::CVarGround.GetValueOnGameThread() != 0;
-	if (Ground && Ground->IsVisible() != bShowGround)
-	{
-		Ground->SetVisibility(bShowGround);
-	}
-	const bool bShowLights = DreamCityFarComponentPrivate::CVarLights.GetValueOnGameThread() != 0;
-	if (Lights && Lights->IsVisible() != bShowLights)
-	{
-		Lights->SetVisibility(bShowLights);
-	}
-	const bool bShowTraffic = DreamCityFarComponentPrivate::CVarTraffic.GetValueOnGameThread() != 0;
-	if (Traffic && Traffic->IsVisible() != bShowTraffic)
-	{
-		Traffic->SetVisibility(bShowTraffic);
+		ApplyQuality(Quality);
 	}
 	// The world's traffic as it comes to be: where its vehicles are about the players.
 	if (Traffic && !bTrafficRead && ReadTraffic() && TrafficMaterial)
