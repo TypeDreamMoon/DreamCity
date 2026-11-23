@@ -340,6 +340,11 @@ gives it back at once, a save and a load. What the doors, the points used and th
 | `DCI1017` | log | a piece broken, no body left for one of its pieces to fling: those fewer flung |
 | `DCI1018` | warning | a piece breaks into a geometry collection, which nothing here breaks: put away whole, said once of each |
 | `DCI1019` | log | a door broken open, what is behind it not ready: it stands open, nobody let through |
+| `DCI1020` | warning | a point's kind has no gameplay tag `DreamCity.Spot.<Kind>` as its Smart Object definition is made: its slot is of `DreamCity.Spot` (`Extras/DreamCitySmartObjects`) |
+| `DCI1021` | warning | a world has no Smart Objects running: none of its points made Smart Objects, said once |
+| `DCI1022` | display | more points come within reach of the players in a frame than are made a frame: the rest made the frames after |
+| `DCI1023` | warning | a slot claimed or taken into use through the Smart Objects that Dream City will not have them hold: put out of it |
+| `DCI1024` | warning | no Smart Object definitions named, or none of a kind of point: those points not made Smart Objects, said once each |
 | `DCG5082` | warning | a piece of a slot that moves is bent onto a curve (`Fit = Deform`): drawn as triangles, it does not move and is no item |
 
 ## Not yet
@@ -348,5 +353,6 @@ gives it back at once, a save and a load. What the doors, the points used and th
 - What stands on a piece carried off and does not react stays where it stood, in the air: a kit's pieces stacked on one
   another that may be carried should all react.
 - A piece bent onto a curve (`Fit = Deform`) is drawn as triangles, not an instance: no item of the table, it does not move.
-- No point is a Smart Object: an adapter that makes those near the players ones, a plugin of its own, is measured before it is
-  made or not.
+- The points near the players are Smart Objects only through a plugin of its own, `Extras/DreamCitySmartObjects` (its
+  `README.md`), Dream City's table the truth; what needs an actor of the object's -- GameplayInteractions, ContextualAnim, a
+  smart object's world conditions -- is not met.
