@@ -291,6 +291,10 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
 
+	/** Paused, the game's time stands still and nothing treads: drawn on only where DreamCity.Trails.TickWhenPaused says,
+	 *  as a measure that pauses the game to measure it needs (DreamCity.Far.Measure). */
+	virtual bool IsTickableWhenPaused() const override;
+
 	/** Makes the map nothing trodden on: a new game, a game loaded. The map is made so by itself when the game's time goes
 	 *  back. */
 	void Reset();

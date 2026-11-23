@@ -56,6 +56,9 @@ namespace DreamCityTrailsPrivate
 	TAutoConsoleVariable<float> CVarHeightReach(TEXT("DreamCity.Trails.HeightReach"), 300.0f,
 		TEXT("How far above or below the player's feet, cm, what treads still treads on the map: the map is flat, so one on a bridge ")
 		TEXT("over the player, or on a street under the player's, does not."));
+	TAutoConsoleVariable<int32> CVarTickWhenPaused(TEXT("DreamCity.Trails.TickWhenPaused"), 0,
+		TEXT("1 draws the trodden ground on while the game is paused, as a measure that pauses it to measure it needs ")
+		TEXT("(DreamCity.Far.Measure); 0, as a game wants, not."));
 	TAutoConsoleVariable<int32> CVarDebug(TEXT("DreamCity.Trails.Debug"), 0,
 		TEXT("1 draws the trodden ground's map in the screen's corner: this frame's feet and wheels."));
 
@@ -645,6 +648,11 @@ void UDreamCityTrailsSubsystem::Deinitialize()
 	UDebugDrawService::Unregister(DebugDraw);
 	SetCollection(false);
 	Super::Deinitialize();
+}
+
+bool UDreamCityTrailsSubsystem::IsTickableWhenPaused() const
+{
+	return DreamCityTrailsPrivate::CVarTickWhenPaused.GetValueOnGameThread() != 0;
 }
 
 TStatId UDreamCityTrailsSubsystem::GetStatId() const
