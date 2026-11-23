@@ -11,7 +11,7 @@
 namespace DreamCity::Far
 {
 	/** Its qualities: none of it; its boxes in bands, lit at night by the share of their windows, its ground, its street and
-	 *  aviation lights; all of it; and all of it graded far away (5.6: as Full until it is). */
+	 *  aviation lights; all of it; and all of it graded far away -- as Full, its grades far away not made yet (Far.md). */
 	namespace Quality
 	{
 		enum : int32

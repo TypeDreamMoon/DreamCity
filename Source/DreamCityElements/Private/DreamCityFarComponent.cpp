@@ -47,7 +47,7 @@ namespace DreamCityFarComponentPrivate
 	TAutoConsoleVariable<int32> CVarTraffic(TEXT("DreamCity.Far.Traffic"), 1,
 		TEXT("Whether a city's far view draws its traffic (Far.md): 1, as it does; 0, not -- to see what it costs."), ECVF_Default);
 	TAutoConsoleVariable<int32> CVarQuality(TEXT("DreamCity.Far.Quality"), DreamCity::Far::Auto,
-		TEXT("How much of a city's far view is drawn (Far.md, Its settings): 0 none; 1 light (its boxes in bands, lit by the share of their windows; its ground; its street and aviation lights); 2 full; 3 graded (as full until its grades are made); -1 as the project says (Dream City Far View), else as sg.ViewDistanceQuality (0 and 1 light, 2 full, 3 graded). No higher than its city's actor allows."),
+		TEXT("How much of a city's far view is drawn (Far.md, Its settings): 0 none; 1 light (its boxes in bands, lit by the share of their windows; its ground; its street and aviation lights); 2 full; 3 graded (as full: its grades far away are not made yet); -1 as the project says (Dream City Far View), else as sg.ViewDistanceQuality (0 and 1 light, 2 full, 3 graded). No higher than its city's actor allows."),
 		ECVF_Scalability);
 
 	/** The engine's view distance quality now: Epic's where it has none. */

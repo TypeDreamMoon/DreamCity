@@ -196,7 +196,7 @@ with no city actor there is no far view.
 | 0 none | nothing; none of it is built while it is none, and once built it is hidden | 0 | what it built |
 | 1 light | its boxes in bands, lit at night by the share of their windows; its ground; its street and aviation lights | 1 ms / 2.5 ms | 30 MB |
 | 2 full | all of it: facades, every light, traffic | 1.5 ms / 3.5 ms | 100 MB |
-| 3 graded | as full, until its grades far away are made | 1.5 ms / 3.5 ms | 150 MB |
+| 3 graded | as full, the same in every way: its far blocks merged into coarser shells are not made yet | 1.5 ms / 3.5 ms | 100 MB |
 
 - **Whose**: the game's (`DreamCity.Far.Quality` 0 to 3); where it says -1, its default, the project's (**Project Settings >
   Plugins > Dream City Far View > Default Quality**, `UDreamCityFarSettings`); where that says -1, its default, the engine's

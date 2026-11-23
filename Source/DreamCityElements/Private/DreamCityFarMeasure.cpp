@@ -43,10 +43,10 @@ namespace DreamCity::Far
 		{
 		case Quality::Light:
 			return { 1.0, 2.5, 30 * Megabyte, 0.2 };
+		// Graded draws as full does: its grades far away are not made yet, nor what they would hold.
 		case Quality::Full:
-			return { 1.5, 3.5, 100 * Megabyte, 0.2 };
 		case Quality::Graded:
-			return { 1.5, 3.5, 150 * Megabyte, 0.2 };
+			return { 1.5, 3.5, 100 * Megabyte, 0.2 };
 		default:
 			return {};
 		}

@@ -363,6 +363,9 @@ namespace DreamCityFarSettingsTests
 		TestTrue(TEXT("light: 1 ms, 2.5 ms, 30 MB"), Light.CityMs == 1.0 && Light.OutsideMs == 2.5 && Light.Bytes == 30 * 1024 * 1024);
 		TestTrue(TEXT("full: 1.5 ms, 3.5 ms, 100 MB"), Full.CityMs == 1.5 && Full.OutsideMs == 3.5 && Full.Bytes == 100 * 1024 * 1024);
 		TestTrue(TEXT("each a fifth of a millisecond of its game thread; none at none"), Full.GameThreadMs == 0.2 && Far::BudgetOf(0).CityMs == 0.0);
+		const Far::FFarBudget Graded = Far::BudgetOf(3);
+		TestTrue(TEXT("graded as full: its grades not made yet"), Graded.CityMs == Full.CityMs && Graded.OutsideMs == Full.OutsideMs && Graded.Bytes == Full.Bytes
+			&& Far::FacadesAt(3) && Far::TrafficAt(3) && Far::LightKindsAt(3) == Far::LightKindsAt(2));
 		return true;
 	}
 }
