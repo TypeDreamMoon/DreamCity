@@ -351,6 +351,15 @@ public:
 	/** What the traffic must stop for: anyone on a crossing, or stepping onto it, stops every track over it short of it. */
 	void GatherObstacles(TArray<FDreamCityObstacle>& Out) const;
 
+	/** The walk edge someone is let over the road onto: the way over it away from the crossings, where they mean to cross so,
+	 *  else the crossing they go onto next; none where they are not let over, or let over nothing. What the traffic is kept
+	 *  off for them (GatherObstacles), and what a game or a test asks to know who is let over where. */
+	int32 ClearedOnto(const FDreamCityPerson& Person) const;
+
+	/** How long someone takes over the road by a walk edge, s: its length at the pace they hurry over roads at. What they are
+	 *  asked whether to cross with (FDreamCityCrossChoice::Takes). */
+	double CrossingTime(const FDreamCityPerson& Person, int32 Edge) const;
+
 	/** Sets the crowd's time, s. For a crowd just made, so that it runs on the city's clock. */
 	void SetTime(const double InTime)
 	{

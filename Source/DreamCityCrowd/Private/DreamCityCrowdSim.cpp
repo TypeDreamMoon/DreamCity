@@ -731,7 +731,7 @@ FDreamCityCrossChoice FDreamCityCrowdSim::CrossingAhead(const int32 Edge, const 
 	Choice.Crossing = Edge;
 	Choice.bClear = true;
 	const FDreamCityWalkEdge& Over = Walks->GetEdges()[Edge];
-	Choice.Takes = Over.Length / FMath::Max(Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0);
+	Choice.Takes = CrossingTime(Person, Edge);
 	Choice.bJaywalk = Over.Kind == EDreamCityWalkwayKind::Jaywalk;
 	const FDreamCityCrossing* Crossing = Crossings ? Crossings->Find(Edge) : nullptr;
 	if (!Traffic || !Crossing)
@@ -1546,6 +1546,26 @@ void FDreamCityCrowdSim::Populate(const TConstArrayView<FDreamCityViewer> Viewer
 	Spawn(Viewers, Settings.MaxPeople, true);
 }
 
+int32 FDreamCityCrowdSim::ClearedOnto(const FDreamCityPerson& Person) const
+{
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	if (!Person.bCleared)
+	{
+		return INDEX_NONE;
+	}
+	if (Person.Jaywalk != INDEX_NONE)
+	{
+		return Person.Jaywalk;
+	}
+	return Edges.IsValidIndex(Person.NextEdge) && Edges[Person.NextEdge].Kind == EDreamCityWalkwayKind::Crossing ? Person.NextEdge : INDEX_NONE;
+}
+
+double FDreamCityCrowdSim::CrossingTime(const FDreamCityPerson& Person, const int32 Edge) const
+{
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	return Edges.IsValidIndex(Edge) ? Edges[Edge].Length / FMath::Max(Person.Pace * FMath::Max(Person.Orders.PaceFactor, 0.01) * Settings.CrossingHurry, 1.0) : 0.0;
+}
+
 void FDreamCityCrowdSim::GatherObstacles(TArray<FDreamCityObstacle>& Out) const
 {
 	using namespace DreamCityCrowdSimPrivate;
@@ -1580,13 +1600,9 @@ void FDreamCityCrowdSim::GatherObstacles(TArray<FDreamCityObstacle>& Out) const
 			const double Behind = Edge.Width * 0.5 + Spill;
 			Take(Person.Place.Edge, Person.Place.bForward ? Person.Place.Distance - Behind : -All, Person.Place.bForward ? All : Person.Place.Distance + Behind);
 		}
-		else if (Person.bCleared && Person.Jaywalk != INDEX_NONE)
+		else if (const int32 Onto = ClearedOnto(Person); Onto != INDEX_NONE)
 		{
-			Take(Person.Jaywalk, -All, All);
-		}
-		else if (Person.bCleared && Edges.IsValidIndex(Person.NextEdge) && Edges[Person.NextEdge].Kind == EDreamCityWalkwayKind::Crossing)
-		{
-			Take(Person.NextEdge, -All, All);
+			Take(Onto, -All, All);
 		}
 	});
 	Taken.KeySort(TLess<int32>());
