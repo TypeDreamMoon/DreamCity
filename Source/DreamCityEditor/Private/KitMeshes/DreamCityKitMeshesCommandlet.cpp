@@ -169,9 +169,12 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	int32 Failed = 0;
 	// -FarOnly: a baked city's far view's master alone, nothing else written (it reads no other).
 	const FString FarMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::MasterPath));
+	const FString FarGroundMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::GroundMasterPath));
 	if (FParse::Param(*Params, TEXT("FarOnly")))
 	{
-		return Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)))) ? 0 : 1;
+		const bool bBuildings = Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster))));
+		const bool bGround = Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster))));
+		return bBuildings && bGround ? 0 : 1;
 	}
 	// The functions as they are now, read before anything is made again: each made again keeps its inputs' and outputs'
 	// identities, so what calls it -- the masters, a pack's own materials -- still finds them.
@@ -242,6 +245,7 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
 	// A baked city's far view's master (DreamCityFarComponent.h).
 	Failed += Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)))) ? 0 : 1;
+	Failed += Save(CreateFarGroundMaster(PackageFor(FarGroundMaster), FName(FPackageName::GetShortName(FarGroundMaster)))) ? 0 : 1;
 	// The screens' master, and the instance a kit names: as the master is.
 	UMaterial* ScreenMaster = CreateScreenMaster(PackageFor(ScreenMasterPath), FName(FPackageName::GetShortName(ScreenMasterPath)), Parameters);
 	Failed += Save(ScreenMaster) ? 0 : 1;

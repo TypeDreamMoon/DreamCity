@@ -24,6 +24,8 @@ namespace DreamCityFarComponentPrivate
 {
 	TAutoConsoleVariable<int32> CVarBuildings(TEXT("DreamCity.Far.Buildings"), 1,
 		TEXT("Whether a city's far view draws its buildings (Far.md): 1, as it does; 0, not -- to see what they cost."), ECVF_Default);
+	TAutoConsoleVariable<int32> CVarGround(TEXT("DreamCity.Far.Ground"), 1,
+		TEXT("Whether a city's far view draws its ground (Far.md): 1, as it does; 0, not -- to see what it costs."), ECVF_Default);
 
 	/** A mesh of flat faces, each a polygon round its middle, every face's normal pointing away from Inside: a box's or a
 	 *  roof's, drawn two-sided, so their winding is nothing to it. */
@@ -100,6 +102,66 @@ namespace DreamCityFarComponentPrivate
 		return MakeMesh(Outer, TEXT("FarRoof"), Faces, FVector3f(0.0f, 0.0f, 30.0f));
 	}
 
+	/** A flat patch a metre each way from its corner, Squares by Squares, its normal up: a cell's ground, lifted by its
+	 *  material. */
+	UStaticMesh* MakePatch(UObject* Outer, const int32 Squares)
+	{
+		FMeshDescription Mesh;
+		FStaticMeshAttributes Attributes(Mesh);
+		Attributes.Register();
+		TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+		TVertexInstanceAttributesRef<FVector3f> Normals = Attributes.GetVertexInstanceNormals();
+		TVertexInstanceAttributesRef<FVector2f> Uvs = Attributes.GetVertexInstanceUVs();
+		Uvs.SetNumChannels(1);
+		const FPolygonGroupID Group = Mesh.CreatePolygonGroup();
+		TArray<FVertexInstanceID> Instances;
+		for (int32 Y = 0; Y <= Squares; ++Y)
+		{
+			for (int32 X = 0; X <= Squares; ++X)
+			{
+				const FVertexID Vertex = Mesh.CreateVertex();
+				Positions[Vertex] = FVector3f(X * 100.0f / Squares, Y * 100.0f / Squares, 0.0f);
+				const FVertexInstanceID Instance = Mesh.CreateVertexInstance(Vertex);
+				Normals[Instance] = FVector3f::UpVector;
+				Uvs.Set(Instance, 0, FVector2f(static_cast<float>(X) / Squares, static_cast<float>(Y) / Squares));
+				Instances.Add(Instance);
+			}
+		}
+		for (int32 Y = 0; Y < Squares; ++Y)
+		{
+			for (int32 X = 0; X < Squares; ++X)
+			{
+				const int32 Corner = Y * (Squares + 1) + X;
+				Mesh.CreatePolygon(Group, { Instances[Corner], Instances[Corner + Squares + 1], Instances[Corner + Squares + 2], Instances[Corner + 1] });
+			}
+		}
+		UStaticMesh* Out = NewObject<UStaticMesh>(Outer, TEXT("FarGroundPatch"), RF_Transient);
+		Out->GetStaticMaterials().Add(FStaticMaterial());
+		UStaticMesh::FBuildMeshDescriptionsParams Params;
+		Params.bBuildSimpleCollision = false;
+		Params.bFastBuild = true;
+		Out->BuildFromMeshDescriptions({ &Mesh }, Params);
+		return Out;
+	}
+
+	/** A texture of Width by Height texels of Format, Bytes each, read from Texels as it is, filtered so. */
+	UTexture2D* MakeTexture(const int32 Width, const int32 Height, const EPixelFormat Format, const TextureFilter Filter, const void* Texels, const int32 Bytes, const TCHAR* Name)
+	{
+		UTexture2D* Texture = UTexture2D::CreateTransient(Width, Height, Format, Name);
+		Texture->SRGB = false;
+		Texture->Filter = Filter;
+		Texture->AddressX = TA_Clamp;
+		Texture->AddressY = TA_Clamp;
+		if (FTexturePlatformData* Platform = Texture->GetPlatformData(); Platform && !Platform->Mips.IsEmpty())
+		{
+			void* Bits = Platform->Mips[0].BulkData.Lock(LOCK_READ_WRITE);
+			FMemory::Memcpy(Bits, Texels, static_cast<SIZE_T>(Width) * Height * Bytes);
+			Platform->Mips[0].BulkData.Unlock();
+		}
+		Texture->UpdateResource();
+		return Texture;
+	}
+
 	/** A building's random, 0 to 1, from its lot's identity. */
 	float RandomOf(const FDreamCityId& Lot)
 	{
@@ -158,6 +220,11 @@ int32 UDreamCityFarComponent::NumBoxes() const
 int32 UDreamCityFarComponent::NumRoofs() const
 {
 	return Roofs ? Roofs->GetInstanceCount() : 0;
+}
+
+int32 UDreamCityFarComponent::NumGroundPatches() const
+{
+	return Ground ? Ground->GetInstanceCount() : 0;
 }
 
 bool UDreamCityFarComponent::IsCellHidden(const FIntPoint& Cell) const
@@ -269,18 +336,44 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	using namespace DreamCityFarComponentPrivate;
 	namespace Data = DreamCity::Far::Data;
 	AActor* Owner = GetOwner();
-	if (!Owner || !Owner->GetRootComponent() || InMasses.IsEmpty())
+	if (!Owner || !Owner->GetRootComponent())
 	{
 		return;
 	}
 	Masses = TArray<FDreamCityFarMass>(InMasses.GetData(), InMasses.Num());
-	// The grid of drawn cells: every cell a box lies in.
+	CellSize = InCellSize;
+	// The cells with ground: those a square of it that is any lies in.
+	TSet<FIntPoint> GroundCells;
+	const FDreamCityFarGround& Earth = City.FarGround;
+	if (!Earth.IsEmpty())
+	{
+		for (int32 Y = 0; Y < Earth.Height; ++Y)
+		{
+			for (int32 X = 0; X < Earth.Width; ++X)
+			{
+				if (Earth.KindAt(X, Y) != EDreamCityFarGroundKind::None)
+				{
+					GroundCells.Add(UDreamCityData::CellOf(FVector(Earth.Origin + (FVector2D(X, Y) + 0.5) * Earth.Step, 0.0), CellSize));
+				}
+			}
+		}
+	}
+	if (Masses.IsEmpty() && GroundCells.IsEmpty())
+	{
+		return;
+	}
+	// The grid of drawn cells: every cell a box or ground lies in.
 	FIntPoint Min(TNumericLimits<int32>::Max());
 	FIntPoint Max(TNumericLimits<int32>::Lowest());
 	for (const FDreamCityFarMass& Mass : Masses)
 	{
 		Min = FIntPoint(FMath::Min(Min.X, Mass.Cell.X), FMath::Min(Min.Y, Mass.Cell.Y));
 		Max = FIntPoint(FMath::Max(Max.X, Mass.Cell.X + Mass.SpanX), FMath::Max(Max.Y, Mass.Cell.Y + Mass.SpanY));
+	}
+	for (const FIntPoint& Cell : GroundCells)
+	{
+		Min = FIntPoint(FMath::Min(Min.X, Cell.X), FMath::Min(Min.Y, Cell.Y));
+		Max = FIntPoint(FMath::Max(Max.X, Cell.X), FMath::Max(Max.Y, Cell.Y));
 	}
 	GridMin = Min;
 	GridSize = Max - Min + FIntPoint(1, 1);
@@ -352,7 +445,10 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	};
 	Fill(*Boxes, BoxPlaces, DreamCity::Far::Storey, [this](const int32 Index) -> const FDreamCityFarMass& { return Masses[Index]; });
 	Fill(*Roofs, RoofPlaces, 0.0, [&RoofMasses](const int32 Index) -> const FDreamCityFarMass& { return *RoofMasses[Index]; });
-	CellSize = InCellSize;
+	if (!GroundCells.IsEmpty())
+	{
+		BuildGround(City, GroundCells);
+	}
 
 	// Cells drawn before it was built: hidden as they are now.
 	for (const TPair<FIntPoint, TSet<FObjectKey>>& Drawn : DrawnBy)
@@ -364,13 +460,70 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	}
 }
 
+void UDreamCityFarComponent::BuildGround(const UDreamCityData& City, const TSet<FIntPoint>& Cells)
+{
+	using namespace DreamCityFarComponentPrivate;
+	namespace Data = DreamCity::Far::Data;
+	namespace Parameters = DreamCity::Far::Parameters;
+	const FDreamCityFarGround& Earth = City.FarGround;
+	AActor* Owner = GetOwner();
+	// Its corners' heights, between which the patches are lifted, and its squares' kinds, each read as it is.
+	GroundHeights = MakeTexture(Earth.Width + 1, Earth.Height + 1, PF_R32_FLOAT, TF_Bilinear, Earth.Heights.GetData(), sizeof(float), TEXT("DreamCityFarGroundHeights"));
+	GroundKinds = MakeTexture(Earth.Width, Earth.Height, PF_G8, TF_Nearest, Earth.Kinds.GetData(), sizeof(uint8), TEXT("DreamCityFarGroundKinds"));
+	UMaterialInterface* Master = LoadObject<UMaterialInterface>(nullptr, DreamCity::Far::GroundMasterPath);
+	if (!Master)
+	{
+		Master = UMaterial::GetDefaultMaterial(MD_Surface);
+	}
+	GroundMaterial = UMaterialInstanceDynamic::Create(Master, this);
+	GroundMaterial->SetTextureParameterValue(Parameters::DrawnCells, DrawnCells);
+	GroundMaterial->SetScalarParameterValue(Parameters::GridWidth, bHiding ? static_cast<float>(GridSize.X) : 0.0f);
+	GroundMaterial->SetScalarParameterValue(Parameters::GridHeight, bHiding ? static_cast<float>(GridSize.Y) : 0.0f);
+	GroundMaterial->SetTextureParameterValue(Parameters::GroundHeights, GroundHeights);
+	GroundMaterial->SetTextureParameterValue(Parameters::GroundKinds, GroundKinds);
+	GroundMaterial->SetVectorParameterValue(Parameters::GroundOrigin, FLinearColor(static_cast<float>(Earth.Origin.X), static_cast<float>(Earth.Origin.Y), 0.0f, 0.0f));
+	GroundMaterial->SetScalarParameterValue(Parameters::GroundStep, static_cast<float>(Earth.Step));
+	GroundMaterial->SetVectorParameterValue(Parameters::GroundSquares, FLinearColor(static_cast<float>(Earth.Width), static_cast<float>(Earth.Height), 0.0f, 0.0f));
+
+	// A patch is flat where it is laid and lifted by its material: its bounds as high and low as the ground goes, so that it is
+	// not culled as if it lay flat.
+	UStaticMesh* Patch = MakePatch(this, DreamCity::Far::PatchSquares);
+	float Lowest = 0.0f;
+	float Highest = 0.0f;
+	for (const float Height : Earth.Heights)
+	{
+		Lowest = FMath::Min(Lowest, Height);
+		Highest = FMath::Max(Highest, Height);
+	}
+	Patch->SetPositiveBoundsExtension(FVector(0.0, 0.0, Highest));
+	Patch->SetNegativeBoundsExtension(FVector(0.0, 0.0, -Lowest));
+	Patch->CalculateExtendedBounds();
+	Ground = MakeGroup(*Owner, Patch, GroundMaterial);
+	TArray<FTransform> Places;
+	TArray<FIntPoint> Order = Cells.Array();
+	Order.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.Y < B.Y || (A.Y == B.Y && A.X < B.X); });
+	for (const FIntPoint& Cell : Order)
+	{
+		Places.Add(FTransform(FQuat::Identity, FVector(Cell.X * CellSize, Cell.Y * CellSize, 0.0), FVector(CellSize / 100.0, CellSize / 100.0, 1.0)));
+	}
+	Ground->AddInstances(Places, /*bShouldReturnIndices*/ false, /*bWorldSpace*/ true);
+	float Values[Data::Count] = {};
+	for (int32 Index = 0; Index < Order.Num(); ++Index)
+	{
+		Values[Data::CellX] = static_cast<float>(Order[Index].X - GridMin.X);
+		Values[Data::CellY] = static_cast<float>(Order[Index].Y - GridMin.Y);
+		Ground->SetCustomData(Index, Values, /*bMarkRenderStateDirty*/ false);
+	}
+	Ground->MarkRenderStateDirty();
+}
+
 void UDreamCityFarComponent::Clear()
 {
 	DreamCity::Drawn::OnDrawn().Remove(DrawnHandle);
 	DreamCity::Drawn::OnGone().Remove(GoneHandle);
 	DrawnHandle.Reset();
 	GoneHandle.Reset();
-	for (TObjectPtr<UInstancedStaticMeshComponent>* Group : { &Boxes, &Roofs })
+	for (TObjectPtr<UInstancedStaticMeshComponent>* Group : { &Boxes, &Roofs, &Ground })
 	{
 		if (*Group)
 		{
@@ -381,7 +534,10 @@ void UDreamCityFarComponent::Clear()
 	Pending = TFuture<TArray<FDreamCityFarMass>>();
 	Masses.Reset();
 	DrawnCells = nullptr;
+	GroundHeights = nullptr;
+	GroundKinds = nullptr;
 	Material = nullptr;
+	GroundMaterial = nullptr;
 	BuiltFor.Reset();
 	BuiltRevision = INDEX_NONE;
 	Hidden.Reset();
@@ -482,5 +638,10 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 				Group->SetVisibility(bShow);
 			}
 		}
+	}
+	const bool bShowGround = DreamCityFarComponentPrivate::CVarGround.GetValueOnGameThread() != 0;
+	if (Ground && Ground->IsVisible() != bShowGround)
+	{
+		Ground->SetVisibility(bShowGround);
 	}
 }

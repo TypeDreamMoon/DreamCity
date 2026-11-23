@@ -435,6 +435,14 @@ namespace DreamCity::KitMeshes
 	 */
 	UMaterial* CreateFarMaster(UObject* Outer, FName Name);
 
+	/**
+	 * The master a baked city's far view draws its ground with (DreamCity::Far::GroundMasterPath, Far.md): each cell's flat
+	 * patch lifted to the height GroundHeights gives where each vertex stands, folded into its corner where its cell is drawn
+	 * now, as DrawnCells says; coloured by what GroundKinds says the ground there is -- a road dark, a way people walk pale,
+	 * green, water, a railway's bed, bare earth.
+	 */
+	UMaterial* CreateFarGroundMaster(UObject* Outer, FName Name);
+
 	/** The master the fallen leaves near the view are drawn with (DreamCityLeaves.h), a Niagara mesh's: both its faces, in the
 	 *  colour each leaf is given, darker and glossier as Parameters' Wetness says. It casts no shadow -- what draws it says so --
 	 *  so leaves moving every frame keep the shadows' pages as they are. */

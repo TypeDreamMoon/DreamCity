@@ -2678,6 +2678,129 @@ namespace DreamCity::KitMeshes
 		return Material;
 	}
 
+	UMaterial* CreateFarGroundMaster(UObject* Outer, const FName Name)
+	{
+		namespace Far = DreamCity::Far;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Vector = [&Make](const FName Parameter)
+		{
+			UMaterialExpressionVectorParameter* Expression = CastChecked<UMaterialExpressionVectorParameter>(Make(UMaterialExpressionVectorParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+			return Expression;
+		};
+		const auto Texture = [&Make](const FName Parameter)
+		{
+			UMaterialExpressionTextureObjectParameter* Expression = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->SamplerType = SAMPLERTYPE_LinearColor;
+			Expression->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Output, const TCHAR* Code, TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Description = Description;
+			Expression->OutputType = Output;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		UMaterialExpressionVectorParameter* Origin = Vector(Far::Parameters::GroundOrigin);
+		UMaterialExpressionScalarParameter* Step = Scalar(Far::Parameters::GroundStep, 800.0f);
+		UMaterialExpressionVectorParameter* Squares = Vector(Far::Parameters::GroundSquares);
+		// Where each vertex stands, before it is moved: its height there.
+		UMaterialExpressionWorldPosition* Before = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Before->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+		const TPair<FName, UMaterialExpression*> LiftInputs[] = {
+			{ TEXT("Heights"), Texture(Far::Parameters::GroundHeights) },
+			{ TEXT("Pos"), Before },
+			{ TEXT("Origin"), Origin },
+			{ TEXT("Step"), Step },
+			{ TEXT("Squares"), Squares },
+		};
+		UMaterialExpressionCustom* Lift = Custom(TEXT("Far ground lift"), CMOT_Float3, TEXT(
+			"float2 Corner = (Pos.xy - Origin.xy) / max(Step, 1.0);\n"
+			"float2 Uv = (Corner + 0.5) / max(Squares.xy + 1.0, 1.0);\n"
+			"float Height = Texture2DSampleLevel(Heights, HeightsSampler, Uv, 0).r;\n"
+			"return float3(0.0, 0.0, Height - Pos.z);\n"), LiftInputs);
+		// Its cell drawn now: folded into its corner.
+		const TPair<FName, UMaterialExpression*> HiddenInputs[] = {
+			{ TEXT("Drawn"), Texture(Far::Parameters::DrawnCells) },
+			{ TEXT("CellX"), Data(Far::Data::CellX) },
+			{ TEXT("CellY"), Data(Far::Data::CellY) },
+			{ TEXT("GridWidth"), Scalar(Far::Parameters::GridWidth, 0.0f) },
+			{ TEXT("GridHeight"), Scalar(Far::Parameters::GridHeight, 0.0f) },
+		};
+		UMaterialExpressionCustom* Hidden = Custom(TEXT("Far ground hidden"), CMOT_Float1, TEXT(
+			"if (GridWidth < 0.5 || GridHeight < 0.5)\n"
+			"{\n"
+			"    return 0.0;\n"
+			"}\n"
+			"return step(0.5, Texture2DSampleLevel(Drawn, DrawnSampler, (float2(CellX, CellY) + 0.5) / float2(GridWidth, GridHeight), 0).r);\n"), HiddenInputs);
+		UMaterialExpressionLocalPosition* Local = CastChecked<UMaterialExpressionLocalPosition>(Make(UMaterialExpressionLocalPosition::StaticClass()));
+		UMaterialExpressionMultiply* Back = CastChecked<UMaterialExpressionMultiply>(Make(UMaterialExpressionMultiply::StaticClass()));
+		Back->ConstB = -1.0f;
+		Back->A.Connect(0, Local);
+		UMaterialExpressionTransform* Folded = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		Folded->TransformSourceType = TRANSFORMSOURCE_Local;
+		Folded->TransformType = TRANSFORM_World;
+		Folded->Input.Connect(0, Back);
+		UMaterialExpressionLinearInterpolate* Moved = CastChecked<UMaterialExpressionLinearInterpolate>(Make(UMaterialExpressionLinearInterpolate::StaticClass()));
+		Moved->A.Connect(0, Lift);
+		Moved->B.Connect(0, Folded);
+		Moved->Alpha.Connect(0, Hidden);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Moved, FString(), MP_WorldPositionOffset);
+
+		// What the ground is where each pixel is.
+		const TPair<FName, UMaterialExpression*> ColourInputs[] = {
+			{ TEXT("Kinds"), Texture(Far::Parameters::GroundKinds) },
+			{ TEXT("Pos"), Make(UMaterialExpressionWorldPosition::StaticClass()) },
+			{ TEXT("Origin"), Origin },
+			{ TEXT("Step"), Step },
+			{ TEXT("Squares"), Squares },
+		};
+		UMaterialExpressionCustom* Colour = Custom(TEXT("Far ground colour"), CMOT_Float3, TEXT(
+			"float2 Uv = (Pos.xy - Origin.xy) / max(Step, 1.0) / max(Squares.xy, 1.0);\n"
+			"float Kind = floor(Texture2DSample(Kinds, KindsSampler, Uv).r * 255.0 + 0.5);\n"
+			"if (Kind == 1.0) { return float3(0.10, 0.10, 0.11); }\n"
+			"if (Kind == 2.0) { return float3(0.36, 0.36, 0.35); }\n"
+			"if (Kind == 3.0) { return float3(0.16, 0.25, 0.10); }\n"
+			"if (Kind == 4.0) { return float3(0.06, 0.12, 0.18); }\n"
+			"if (Kind == 5.0) { return float3(0.22, 0.19, 0.16); }\n"
+			"return float3(0.28, 0.24, 0.19);\n"), ColourInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Colour, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.9f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Drawn by the far view's instances, never Nanite; both faces, its patch made as the game starts.
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
 	UMaterial* CreateScreenMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
 	{
 		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);

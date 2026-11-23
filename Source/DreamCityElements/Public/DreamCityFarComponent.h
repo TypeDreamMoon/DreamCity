@@ -19,15 +19,27 @@ struct FDreamCityDrawnCell;
 
 namespace DreamCity::Far
 {
-	/** The far view's master material (made by the kit meshes commandlet) and what it is told. */
+	/** The far view's master materials (made by the kit meshes commandlet), its buildings' and its ground's, and what they
+	 *  are told. */
 	inline constexpr const TCHAR* MasterPath = TEXT("/DreamCity/Materials/M_DreamCityFar.M_DreamCityFar");
+	inline constexpr const TCHAR* GroundMasterPath = TEXT("/DreamCity/Materials/M_DreamCityFarGround.M_DreamCityFarGround");
 	namespace Parameters
 	{
 		/** Which of the city's cells are drawn now, a texel each, 1 drawn: R8, GridWidth by GridHeight. */
 		inline const FName DrawnCells(TEXT("DrawnCells"));
 		inline const FName GridWidth(TEXT("GridWidth"));
 		inline const FName GridHeight(TEXT("GridHeight"));
+		/** The ground (UDreamCityData::FarGround): its corners' heights, R32F, and its squares' kinds, G8; where its grid starts,
+		 *  world cm, its step, and its squares along X and Y. */
+		inline const FName GroundHeights(TEXT("GroundHeights"));
+		inline const FName GroundKinds(TEXT("GroundKinds"));
+		inline const FName GroundOrigin(TEXT("GroundOrigin"));
+		inline const FName GroundStep(TEXT("GroundStep"));
+		inline const FName GroundSquares(TEXT("GroundSquares"));
 	}
+
+	/** How many squares along each side a cell's patch of ground is drawn with. */
+	inline constexpr int32 PatchSquares = 16;
 
 	/** What each box tells the material of itself, by index. */
 	namespace Data
@@ -92,9 +104,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City|Far View")
 	bool bDrawInEditor = false;
 
-	/** How many boxes it draws, and of them roofs. */
+	/** How many boxes it draws, and of them roofs; how many cells' patches of ground. */
 	int32 NumBoxes() const;
 	int32 NumRoofs() const;
+	int32 NumGroundPatches() const;
 
 	/** The masses it draws now. */
 	TConstArrayView<FDreamCityFarMass> GetMasses() const { return Masses; }
@@ -119,6 +132,8 @@ private:
 	bool ShouldDraw() const;
 	void Start();
 	void Build(const UDreamCityData& City, TConstArrayView<FDreamCityFarMass> Masses, double CellSize);
+	/** Its ground's patches, a cell each that has ground, and their textures; the cells, for the grid of drawn cells. */
+	void BuildGround(const UDreamCityData& City, const TSet<FIntPoint>& Cells);
 	void Clear();
 	void HearDrawn(const FDreamCityDrawnCell& Cell);
 	void HearGone(const UObject& Owner, const FIntPoint& Cell);
@@ -131,10 +146,22 @@ private:
 	TObjectPtr<UInstancedStaticMeshComponent> Roofs;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInstancedStaticMeshComponent> Ground;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> DrawnCells;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> GroundHeights;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> GroundKinds;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Material;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
 
 	TWeakObjectPtr<const UDreamCityData> BuiltFor;
 	/** Its city's revision as it was built: baked again since, made again. */
