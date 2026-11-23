@@ -69,6 +69,9 @@ namespace DreamCity::KitMeshes
 		float Litter = 0.0f;
 		/** A road's: its fallen leaves only within this many cm of a kerb (the master's Gutter, DreamCity::KerbUV); 0 for anywhere. */
 		float Gutter = 0.0f;
+		/** Whether what of a piece hangs below its pivot is drawn up to it as its shop opens and down as it shuts, as its
+		 *  instance's light says (DreamCity::Life::ShownAt; the master's static switch ShownByShop): a shutter's slats. */
+		bool bShownByShop = false;
 	};
 
 	/** The master every library material instance is made from. */

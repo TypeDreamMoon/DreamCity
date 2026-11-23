@@ -2,6 +2,7 @@
 
 #include "KitMeshes/DreamCityKitMaterials.h"
 
+#include "DreamCityLife.h"
 #include "DreamCityNight.h"
 #include "DreamCityWeather.h"
 #include "DreamCityVehicleLook.h"
@@ -254,6 +255,7 @@ namespace DreamCity::KitMeshes
 		// follows the season by (FSeasonLook), as the masters and their instances name them.
 		const FName SeasonalName(TEXT("Seasonal"));
 		const FName LitteredName(TEXT("Littered"));
+		const FName ShownByShopName(TEXT("ShownByShop"));
 		const FName SeasonedName(TEXT("Seasoned"));
 		const FName SpringTintName(TEXT("SpringTint"));
 		const FName SummerTintName(TEXT("SummerTint"));
@@ -627,6 +629,21 @@ namespace DreamCity::KitMeshes
 			FSurfaceLook Glass = LookOf(ESurface::PaleGlass);
 			Glass.NightShare = 1.0f;
 			return Glass;
+		}
+		case ESurface::Shutter:
+		{
+			// A roller shutter's slats: pale galvanised steel, each shutter a little brighter or duller than the next, drawn up
+			// into its box as its shop opens.
+			FSurfaceLook Slats = Look(FColor(150, 152, 150), 0.5f, 0.6f, 0.06f, 0.0f, 0.04f);
+			Slats.bShownByShop = true;
+			return Slats;
+		}
+		case ESurface::ShutterDown:
+		{
+			// The same steel, down whatever its shop's hours say.
+			FSurfaceLook Slats = LookOf(ESurface::Shutter);
+			Slats.bShownByShop = false;
+			return Slats;
 		}
 		default:
 			return FSurfaceLook();
@@ -2125,6 +2142,54 @@ namespace DreamCity::KitMeshes
 			Connect(Scalar(NightTintName, 0.0f), Tinted, TEXT("Alpha"));
 			Glow = Sum(Glow, Product(Product(Product(Tinted, Scalar(NightGlowName, 0.0f)), Lit), Bright));
 		}
+		// A piece shown by its shop's hours where its instance says so (the static switch ShownByShop, off unless said): what of
+		// it hangs below its pivot -- a shutter's slats -- drawn up to it as its shop opens, all of it as it is open, down as it
+		// shuts (DreamCity::Life::ShownAt; Life.md, Shutters). Off, no offset at all.
+		if (Parameters)
+		{
+			UMaterialExpressionPerInstanceCustomData3Vector* ShopLight = CastChecked<UMaterialExpressionPerInstanceCustomData3Vector>(Make(UMaterialExpressionPerInstanceCustomData3Vector::StaticClass()));
+			ShopLight->DataIndex = 5;
+			ShopLight->ConstDefaultValue = FLinearColor::Black;
+			UMaterialExpressionCollectionParameter* ShopHour = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			ShopHour->Collection = Parameters;
+			ShopHour->ParameterName = DreamCity::Night::HourParameter;
+			ShopHour->ParameterId = Parameters->GetParameterId(DreamCity::Night::HourParameter);
+			UMaterialExpressionCustom* Shown = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Shown->Code = DreamCity::Life::ShownCode();
+			Shown->OutputType = CMOT_Float1;
+			Shown->Description = TEXT("Shown by its shop");
+			Shown->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : { TPair<FName, UMaterialExpression*>(TEXT("Light"), ShopLight), TPair<FName, UMaterialExpression*>(TEXT("Hour"), ShopHour) })
+			{
+				FCustomInput& Added = Shown->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+			UMaterialExpressionTransformPosition* Pivot = CastChecked<UMaterialExpressionTransformPosition>(Make(UMaterialExpressionTransformPosition::StaticClass()));
+			Pivot->TransformSourceType = TRANSFORMPOSSOURCE_Instance;
+			Pivot->TransformType = TRANSFORMPOSSOURCE_TranslatedWorld;
+			Pivot->Input.Connect(0, Make(UMaterialExpressionConstant3Vector::StaticClass()));
+			UMaterialExpressionWorldPosition* Vertex = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+			Vertex->WorldPositionShaderOffset = WPT_CameraRelativeNoOffsets;
+			UMaterialExpressionCustom* Drawn = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Drawn->Code = TEXT("return float3(0.0, 0.0, max(Pivot.z - Vertex.z, 0.0) * (1.0 - saturate(Shown)));\n");
+			Drawn->OutputType = CMOT_Float3;
+			Drawn->Description = TEXT("Drawn up as its shop opens");
+			Drawn->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : { TPair<FName, UMaterialExpression*>(TEXT("Pivot"), Pivot), TPair<FName, UMaterialExpression*>(TEXT("Vertex"), Vertex),
+					 TPair<FName, UMaterialExpression*>(TEXT("Shown"), Shown) })
+			{
+				FCustomInput& Added = Drawn->Inputs.AddDefaulted_GetRef();
+				Added.InputName = Input.Key;
+				Added.Input.Connect(0, Input.Value);
+			}
+			UMaterialExpressionStaticSwitchParameter* ByShop = CastChecked<UMaterialExpressionStaticSwitchParameter>(Make(UMaterialExpressionStaticSwitchParameter::StaticClass()));
+			ByShop->ParameterName = ShownByShopName;
+			ByShop->DefaultValue = false;
+			ByShop->A.Connect(0, Drawn);
+			ByShop->B.Connect(0, Make(UMaterialExpressionConstant3Vector::StaticClass()));
+			UMaterialEditingLibrary::ConnectMaterialProperty(ByShop, FString(), MP_WorldPositionOffset);
+		}
 		UMaterialEditingLibrary::ConnectMaterialProperty(Glow, FString(), MP_EmissiveColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Roughness, RoughnessPin, MP_Roughness);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(MetallicName, 0.0f), FString(), MP_Metallic);
@@ -3335,6 +3400,10 @@ namespace DreamCity::KitMeshes
 			{
 				Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(Value.Key), Value.Value);
 			}
+		}
+		if (Look.bShownByShop)
+		{
+			Instance->SetStaticSwitchParameterValueEditorOnly(FMaterialParameterInfo(ShownByShopName), true);
 		}
 		if (Look.Litter > 0.0f)
 		{

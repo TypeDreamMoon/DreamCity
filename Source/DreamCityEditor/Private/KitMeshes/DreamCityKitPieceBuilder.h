@@ -79,6 +79,12 @@ namespace DreamCity::KitMeshes
 		/** A window lit from inside all night -- a vending machine's, its wares behind it: PaleGlass by day, every one lit at
 		 *  night. */
 		Showcase,
+		/** A roller shutter's slats: a pale galvanised steel, a little worn, drawn up into its box as its shop opens and down
+		 *  as it shuts (Life.md, Shutters; the master's static switch ShownByShop). */
+		Shutter,
+		/** The same, down whatever its shop's hours: what a shutter is drawn in while a game has its shop shut in its hours
+		 *  (Life.md, Shutters). */
+		ShutterDown,
 		Num,
 	};
 

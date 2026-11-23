@@ -181,6 +181,27 @@ namespace DreamCity::KitMeshes
 		}
 
 		/**
+		 * A shop front's roller shutter, 3 m across and 3.8 m high, hung from its top (its pivot, where the slats roll up to): its
+		 * box under the top, 30 cm deep, and the guides it runs down either side, in a plain metal that stays; and between them
+		 * the slats, 7.5 cm each with a groove between, a little behind the guides' faces, and their bottom bar, in the shutter's
+		 * steel, drawn up into the box as the shop opens (Life.md, Shutters).
+		 */
+		void Shutter(FPieceBuilder& B)
+		{
+			constexpr double W = 300.0;
+			constexpr double H = 380.0;
+			constexpr double Box = 30.0;
+			B.Box(FVector(18, H - Box, 12), FVector(W - 18, H, 30), ESurface::Metal);
+			B.Box(FVector(0, 0, 0), FVector(22, H - Box, 30), ESurface::Metal);
+			B.Box(FVector(W - 22, 0, 0), FVector(W, H - Box, 30), ESurface::Metal);
+			for (double Y = 8.0; Y < H - Box; Y += 7.5)
+			{
+				B.Box(FVector(22, Y, 24), FVector(W - 22, FMath::Min(Y + 7.0, H - Box), 27), ESurface::Shutter);
+			}
+			B.Box(FVector(22, 0, 23), FVector(W - 22, 8, 28), ESurface::Shutter);
+		}
+
+		/**
 		 * A shop front's blank twin, for a ground floor with no shop: its stone piers, plinth and sign band, a wall where its glass
 		 * would be, and on the wall two posters' frames side by side, 112 cm wide and 165 cm high from 80 cm up -- a 4-sheet
 		 * poster, 101.6 cm by 152.4 cm, shows in each, where the tower's grammar marks them point("ad"), 63 cm either side of
@@ -410,6 +431,11 @@ namespace DreamCity::KitMeshes
 		Pieces.Add(TowerPiece(TEXT("L00_CornerEx"), FVector(60, 480, 40), &GroundCorner));
 		Pieces.Add(TowerPiece(TEXT("L00_Foundation_02"), FVector(300, 480, 30), &ShopFront));
 		Pieces.Add(TowerPiece(TEXT("L00_Posters"), FVector(300, 480, 30), &PosterWall));
+		{
+			FKitPiece Shutters = TowerPiece(TEXT("Shutter"), FVector(300, 380, 30), &Shutter);
+			Shutters.Pivot = FVector(0, 380, 0);
+			Pieces.Add(MoveTemp(Shutters));
+		}
 
 		// The first level: a belt course over the shops, tall windows with transoms.
 		{
