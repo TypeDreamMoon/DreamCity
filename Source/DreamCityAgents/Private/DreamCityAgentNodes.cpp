@@ -57,6 +57,12 @@ bool FDreamCityHourHeldCondition::TestCondition(FStateTreeExecutionContext& Cont
 	return (Data.Clock && Data.Clock->IsHourOfDayHeld()) != bInvert;
 }
 
+bool FDreamCityRainingCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	return (Data.Clock && Data.Clock->GetRain() >= FMath::Max(Data.Least, UE_KINDA_SMALL_NUMBER)) != bInvert;
+}
+
 bool FDreamCityRoundCondition::TestCondition(FStateTreeExecutionContext& Context) const
 {
 	const FInstanceDataType& Data = Context.GetInstanceData(*this);
