@@ -13,7 +13,7 @@ kit "@dreamcity/kits/Street"
     Lamp    { Mesh = "/DreamCity/Kits/Street/SM_Lamp";    Size = (180cm, 40cm, 870cm);  Pivot = (20cm, 20cm, 0);   Up = Y; Material = Paint; Tags = "lamp";
               react { Knock = Tip; Mass = 250kg; Speed = 30km/h; } }
     // A street tree in leaf; in autumn its crown rust and ochre, in winter its boughs bare (Kits.md, Seasons).
-    Tree    { Mesh = "/DreamCity/Kits/Street/SM_Tree";    Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Up = Y; Tags = "tree";
+    Tree    { Mesh = "/DreamCity/Kits/Street/SM_Tree";    Size = (400cm, 400cm, 760cm); Pivot = (200cm, 200cm, 0); Footprint = (1m, 1m); Up = Y; Tags = "tree";
               Autumn { Materials = ("", "", "/DreamCity/Kits/Materials/MI_LeavesAutumn"); }
               Winter { Mesh = "/DreamCity/Kits/Street/SM_TreeBare"; } }
     Bollard { Mesh = "/DreamCity/Kits/Street/SM_Bollard"; Size = (24cm, 24cm, 100cm);   Pivot = (12cm, 12cm, 0);   Up = Y; Materials = ("", Paint); Tags = "bollard"; }
