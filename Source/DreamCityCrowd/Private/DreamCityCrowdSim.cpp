@@ -2319,14 +2319,18 @@ void FDreamCityCrowdSim::Spawn(const TConstArrayView<FDreamCityViewer> Viewers, 
 		{
 			continue;
 		}
-		// Room where they stand: nobody within reach of them on the edge.
+		// Room where they stand: nobody within reach of them on the edge; nor anyone coming at them along it in the line they
+		// walk, near enough for them to have to make way at once.
 		bool bRoom = true;
 		People.ForEach([&](const int32, const FDreamCityPerson& Other)
 		{
 			if (bRoom && Other.Place.Edge == Place.Edge)
 			{
 				const double Both = Radius + Kinds[Other.Kind].Radius;
-				bRoom = FMath::Abs(Other.Place.Distance - Place.Distance) >= Both + Settings.Gap || FMath::Abs(Other.Place.Side - Place.Side) >= Both + Clearance;
+				const double Ahead = (Other.Place.Distance - Place.Distance) * (Place.bForward ? 1.0 : -1.0);
+				const bool bApart = FMath::Abs(Other.Place.Side - Place.Side) >= Both + Clearance;
+				bRoom = (FMath::Abs(Ahead) >= Both + Settings.Gap || bApart) && FVector::Dist2D(LocationOf(Other.Place), Where) >= Both + Clearance
+					&& (Other.Place.bForward == Place.bForward || Ahead <= 0.0 || Ahead > Settings.LookAhead || bApart);
 			}
 		});
 		if (!bRoom)
