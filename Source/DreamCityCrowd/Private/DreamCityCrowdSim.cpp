@@ -412,8 +412,7 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 			Person.bWaiting = false;
 			Person.bCleared = false;
 		}
-		Person.NextEdge = ChooseNext(Place.Edge, Place.bForward ? From.End : From.Start, Person);
-		PlanJaywalk(Person);
+		ChooseOnward(Person);
 	}
 	return true;
 }
@@ -439,9 +438,7 @@ bool FDreamCityCrowdSim::ClearGoal(const FDreamCityAgentHandle& Person)
 	Found->bArrived = false;
 	if (bHad && !Found->bExternal)
 	{
-		const FDreamCityWalkEdge& Edge = Walks->GetEdges()[Found->Place.Edge];
-		Found->NextEdge = ChooseNext(Found->Place.Edge, Found->Place.bForward ? Edge.End : Edge.Start, *Found);
-		PlanJaywalk(*Found);
+		ChooseOnward(*Found);
 	}
 	return true;
 }
@@ -494,6 +491,22 @@ void FDreamCityCrowdSim::Enter(FDreamCityPerson& Person, const int32 Edge, const
 	Person.bWaiting = false;
 	Person.bCleared = false;
 	PlanJaywalk(Person);
+}
+
+void FDreamCityCrowdSim::ChooseOnward(FDreamCityPerson& Person)
+{
+	const FDreamCityWalkEdge& Edge = Walks->GetEdges()[Person.Place.Edge];
+	const int32 WasNext = Person.NextEdge;
+	const int32 WasJaywalk = Person.Jaywalk;
+	Person.NextEdge = ChooseNext(Person.Place.Edge, Person.Place.bForward ? Edge.End : Edge.Start, Person);
+	PlanJaywalk(Person);
+	// Let over, or waiting to be, for the way on they were going to take: going on another way now, they are asked again
+	// there -- never kept let over a crossing they no longer mean to go onto, keeping the traffic off it.
+	if (Person.NextEdge != WasNext || Person.Jaywalk != WasJaywalk)
+	{
+		Person.bWaiting = false;
+		Person.bCleared = false;
+	}
 }
 
 void FDreamCityCrowdSim::PlanJaywalk(FDreamCityPerson& Person)

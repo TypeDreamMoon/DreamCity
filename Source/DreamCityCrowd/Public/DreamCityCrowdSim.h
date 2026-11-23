@@ -476,6 +476,10 @@ private:
 	 *  who they are, the edge and how far they have walked, not from the crowd's stream, so that it reshuffles nothing else. */
 	void PlanJaywalk(FDreamCityPerson& Person);
 
+	/** Chooses again the way on from the end someone walks towards, and whether they cross a road away from its crossings:
+	 *  going on another way than before, no longer waiting to cross, nor let over. */
+	void ChooseOnward(FDreamCityPerson& Person);
+
 	/** Off the sidewalk onto their way over the road, where they stand; and off it onto the far sidewalk, walking on the way
 	 *  they walked, or on their way where they are going somewhere. */
 	void StartJaywalk(FDreamCityPerson& Person);
