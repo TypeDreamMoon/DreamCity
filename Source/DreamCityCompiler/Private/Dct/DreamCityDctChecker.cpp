@@ -114,8 +114,9 @@ namespace DreamCity::Dct
 			const FDctFile& File;
 			const IDreamCityDctSplines* Splines;
 
-			/** Every spline read so far by its id, and where it was read from: two sources sharing one id are an error. */
-			TMap<FGuid, FString> SourceOfId;
+			/** Every spline read so far by its id: the actor it was read from, and its name for messages. Two actors sharing one
+			 *  id are an error. */
+			TMap<FGuid, TPair<FString, FString>> SourceOfId;
 			FDreamCityDefinition* City = nullptr;
 
 			/** Whether the city names its paint, and where, for paint() to read. */
@@ -2468,14 +2469,14 @@ namespace DreamCity::Dct
 					}
 					for (const FDreamCityDctSpline& Spline : Read)
 					{
-						const FString* Other = SourceOfId.Find(Spline.Guid);
-						if (Other && *Other != Spline.Source)
+						const TPair<FString, FString>* Other = SourceOfId.Find(Spline.Guid);
+						if (Other && Other->Key != Spline.Actor)
 						{
 							Error(Codes::SplineIdShared, Bound[0]->Pos, FString::Printf(TEXT("%s and %s share one identity, %s: give one of them a new one (Issue New Identity on the spline, or its context menu)"),
-								**Other, *Spline.Source, *Spline.Guid.ToString()));
+								*Other->Value, *Spline.Source, *Spline.Guid.ToString()));
 							return false;
 						}
-						SourceOfId.Add(Spline.Guid, Spline.Source);
+						SourceOfId.Add(Spline.Guid, { Spline.Actor, Spline.Source });
 					}
 					Out.Splines = MoveTemp(Read);
 					ClassArg = Bound[1];
@@ -3332,14 +3333,14 @@ namespace DreamCity::Dct
 						Error(Codes::BadShape, Bound[0]->Pos, FString::Printf(TEXT("the small road %s has too few points"), *Source));
 						continue;
 					}
-					const FString* Other = SourceOfId.Find(Spline.Guid);
-					if (Other && *Other != Spline.Source)
+					const TPair<FString, FString>* Other = SourceOfId.Find(Spline.Guid);
+					if (Other && Other->Key != Spline.Actor)
 					{
 						Error(Codes::SplineIdShared, Bound[0]->Pos, FString::Printf(TEXT("%s and %s share one identity, %s: give one of them a new one (Issue New Identity on the spline, or its context menu)"),
-							**Other, *Spline.Source, *Spline.Guid.ToString()));
+							*Other->Value, *Spline.Source, *Spline.Guid.ToString()));
 						continue;
 					}
-					SourceOfId.Add(Spline.Guid, Spline.Source);
+					SourceOfId.Add(Spline.Guid, { Spline.Actor, Spline.Source });
 					FDreamCityKeptStreet& Street = City->DrawnStreets.AddDefaulted_GetRef();
 					Street.bDrawn = true;
 					if (!DreamCity::Kept::DrawnFrom(Spline.Guid, Street))

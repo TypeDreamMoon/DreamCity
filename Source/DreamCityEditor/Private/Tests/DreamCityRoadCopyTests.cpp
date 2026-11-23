@@ -2,7 +2,8 @@
 
 // A drawn road's identity through each way the editor copies it. Pasted (Ctrl+C, Ctrl+V), duplicated (Ctrl+D, an Alt
 // drag -- both copy and paste text) or duplicated by code, a road is a new road; in a map duplicated or saved under
-// another name, and in play-in-editor, it is the same road, so what a city hangs off it is the same.
+// another name, and in play-in-editor, it is the same road, so what a city hangs off it is the same, and so is what the
+// city calls it.
 
 #include "Components/SplineComponent.h"
 #include "DreamCityDctCompiler.h"
@@ -81,6 +82,17 @@ namespace DreamCityRoadCopyTests
 			Sources.Add(Road.Source);
 		}
 		return Sources;
+	}
+
+	/** What a city calls what it draws from the world, as messages and tools name them. */
+	TArray<FString> NamesIn(const UWorld& World)
+	{
+		const FDreamCityLevelSplines Level(World);
+		const FDreamCityDctResult Result = DreamCity::Dct::Compile(OneRoad, &Level);
+		TArray<FString> Names;
+		Result.City.DrawnNames.GenerateValueArray(Names);
+		Names.Sort();
+		return Names;
 	}
 
 	/** Gets rid of an actor made by a duplicate that put it in no level's list. */
@@ -224,6 +236,9 @@ bool FDreamCityMapCopyTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("opened, it keeps it"), Roads.Num() == 1 && Roads[0]->SourceId == Id);
 	TestTrue(TEXT("so a city reads the same road from the copy, and hangs the same blocks and lots off it"), SourcesIn(*this, *Copy) == Sources);
 	TestEqual(TEXT("and the original keeps it too"), Road->SourceId, Id);
+	const TArray<FString> Names = NamesIn(*World);
+	TestTrue(TEXT("the road is named by its outliner folder and label"), Names.Contains(TEXT("A (Island/A)")));
+	TestTrue(TEXT("so the copy names it as the map does"), NamesIn(*Copy) == Names);
 	return true;
 }
 }

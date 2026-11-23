@@ -16,8 +16,13 @@ struct FDreamCityDctSpline
 	TArray<FVector> Points;
 	bool bClosed = false;
 
-	/** What it was read from, for messages: the actor's path in the level; empty in a table. */
+	/** What it was read from, for messages and the names a city gives what it draws: the actor's outliner folder and
+	 *  label, as a .dct names it -- the same in a copy of the map; empty in a table. */
 	FString Source;
+
+	/** The actor it was read from, by its object path: what tells two actors that share an identity apart, never shown;
+	 *  empty in a table. */
+	FString Actor;
 
 	/** What it says of itself where it is read as a road. */
 	FDreamCityRoadOverrides Road;

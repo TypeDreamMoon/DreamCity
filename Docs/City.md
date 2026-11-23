@@ -629,7 +629,10 @@ is not copied, and a copy that arrives with one is given its own when it registe
 made in this session gives way to the one loaded from disk). Pasted, duplicated with Ctrl+D or an Alt drag (which copy
 and paste too) or duplicated alone by code, a road comes without the id. A copy of the whole map -- duplicated in the
 content browser, or saved under another name -- keeps every road's id, as play-in-editor does, so a city reads the same
-blocks and lots from the copy. Two loaded from disk that share an id are an error (`DCT8004`) naming both. A road drawn in the text has no actor, so its source GUID is the 128-bit XXH3 of its name
+blocks and lots from the copy. Two loaded from disk that share an id are an error (`DCT8004`) naming both. A message
+names a spline by its outliner folder and label, and so does the name a city gives what it reads from one
+(`FDreamCityDefinition::DrawnNames`, `OuterRing (Xindu/Roads/OuterRing)`): never by the map it is in, which a copy of
+the map changes. A road drawn in the text has no actor, so its source GUID is the 128-bit XXH3 of its name
 (`DreamCity::Dct::InlineGuid`, `Boundary` for the boundary): renaming it is a new identity, as renaming any named
 declaration is.
 

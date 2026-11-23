@@ -110,7 +110,8 @@ FDreamCityLevelSplines::FDreamCityLevelSplines(const UWorld& World, const double
 			int32 Slash = INDEX_NONE;
 			Entry.Folder = Entry.Path.FindLastChar(TEXT('/'), Slash) ? Entry.Path.Left(Slash) : FString();
 			Entry.Spline.Guid = Drawn->SourceId;
-			Entry.Spline.Source = Drawn->GetPathName();
+			Entry.Spline.Source = Entry.Path;
+			Entry.Spline.Actor = Drawn->GetPathName();
 			Entry.Spline.bClosed = Drawn->Spline->IsClosedLoop();
 			Entry.Spline.Points = Polyline(*Drawn->Spline, Tolerance);
 			Entry.Spline.Road = Drawn->Road;

@@ -191,7 +191,8 @@ bool FDreamCityLevelSplineIdentityTest::RunTest(const FString& Parameters)
 	const FDreamCityLevelSplines Level(World);
 	const FDreamCityDctResult Result = DreamCity::Dct::Compile(TwoRoads, &Level);
 	const FDreamCityDiagnostic* Found = Result.Diagnostics.FindByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == DreamCity::DctCodes::SplineIdShared; });
-	TestTrue(TEXT("DCT8004 names both"), Found && Found->Message.Contains(Loaded->GetPathName()) && Found->Message.Contains(Other->GetPathName()));
+	TestTrue(TEXT("DCT8004 names both, as the outliner does"), Found && Found->Message.Contains(TEXT("Island/A")) && Found->Message.Contains(TEXT("Island/B")));
+	TestTrue(TEXT("and not by the map they are in, which a copy of the map changes"), Found && !Found->Message.Contains(World.GetPackage()->GetName()));
 	Loaded->ClearFlags(RF_WasLoaded);
 	Other->ClearFlags(RF_WasLoaded);
 	return true;
