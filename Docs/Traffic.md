@@ -55,12 +55,15 @@ blocker lies across, within half a lane of its middle, as long as it lies along 
 road, the Dream City Trains of the same city close it: the traffic stops a metre short of the walls until it opens
 (`Transit.md`, Trains).
 
-Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): to a place for what the hour says (`Trips`), from
+Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): where a passer-by's routine at the hour takes them
+(`Life.md`, Routines) -- to work in the morning, home in the evening, the shops between -- from
 `MinTripDistance` to `TripDistance` away (100 m, 1.5 km), by the shortest way; come there, a vehicle parks in a free spot within
 `ParkReach` (60 m) where no player is within `ActorRadius`, else drives on until no player sees it, and goes (`Agents.md`,
 Places).
 
-`DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when).
+`DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when); with
+`bLifeDensity` (on) the tide of the city's routines by the hour on top (`DreamCity::Life::TideAt`). Its parking spots are taken
+by the hour as the lots beside them are used (`bLifeParking`, on; `Life.md`, Traffic), else `ParkedShare` (0.6) of them.
 
 **Buses and trams.** The city's lines (`Transit.md`, Buses and trams) are run by the types whose `Role` is `Bus` or `Tram`,
 each line taking those of its role in turn, whatever their weight; a line with none of its role runs boxes, 11 m long for a

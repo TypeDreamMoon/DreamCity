@@ -47,9 +47,9 @@ in (`OfStory`), or by a goal, a use or else a tag (`OfGoal`); `Choose` draws one
 the likelier, from their own randomness. Along each walkway and lane it knows what the lots there are for and their
 district (`UseAlongWalk`, `DistrictAlongLane`).
 
-Of their own, the crowd and the traffic send a share of the people and vehicles they make somewhere (`TripShare`): to a
-place for what the hour says (`Trips`, by the city's clock: to offices and stations in the morning, shops and parks by day,
-home at night), by the shortest way (`FDreamCityCrowdSim::SetGoal`, `FDreamCityVehicleSim::SetGoal`, on the walk graph's and
+Of their own, the crowd and the traffic send the people and vehicles they make somewhere -- the crowd every one of them, the
+traffic a share (`TripShare`) -- to where the city's people's routines have them at the hour (`Life.md`, Routines: to work in
+the morning, a cafe at lunch, home at night), by the shortest way (`FDreamCityCrowdSim::SetGoal`, `FDreamCityVehicleSim::SetGoal`, on the walk graph's and
 the lane graph's A*). Someone come to a door goes in and is gone; to a seat, a stop or a park, stays a while (`MinStay`,
 `MaxStay`) and goes on somewhere else; to a station's way up, goes by train to another station of its line (`Transit.md`).
 A vehicle parks in a free spot near (`ParkReach`) where no player is near, else

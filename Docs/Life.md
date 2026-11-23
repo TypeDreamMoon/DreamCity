@@ -83,6 +83,41 @@ it again -- looked at as the state is set and once a minute of the clock (`Dream
 What is out while a shop is open cannot be drawn out against its hours, its material its own: it is hidden where the shop is
 shut against them, and only that.
 
+## Routines
+
+Where the city's people go is their routines' (The library's day, above; City.md, Life). A resident -- one of a lot of
+homes' households -- keeps the routine drawn by who they are, by their district's shares, the same each time they come out;
+a passer-by, the routine of those out at the hour, visitors among them (`DreamCity::Life::PasserByOf`) -- nightowls and
+visitors at two in the morning, workers at eight. Each one's hours shift from the next by up to their routine's `Jitter`, and
+of a stretch for a share of them, the same ones do it each day (`DreamCity::Life::ActivityAt`). What it has them do now sends
+them where it goes:
+
+- **home**: a resident to their own door, a passer-by to a home drawn for them, theirs from then on (what lets them in where
+  the crowd asks home doors, `bAskHomeDoors`);
+- **to work**, to a **lunch**, an **errand**, a **night** out, **leisure**: to lots of a use, places of a tag, seats of a tag,
+  or the shops of a category -- only those open and not shutting within a quarter of an hour, none sent to a door that will be
+  shut (`DreamCity.Life.Routines.PeopleGoToOpenShopsAndAShopsStaffGoesInAtItsDoor`);
+- **wandering**: nowhere in particular.
+
+In the morning, half of the residents coming out on their way to work come out at their own door. A shop's staff (`staff(...)`)
+work at a shop of the city's drawn for them, from `BeforeOpen` before it opens to `AfterClose` after it shuts: then they go to
+it, its door lets them in from outside while it is shut (`UDreamCityShopsSubsystem::IsOnShift`), and they find their way as a
+keyholder does, through locked doors (`DreamCity::Navigation::FilterFor`); before and after, home. As many people are out at
+each hour as their routines have out, to the day's mean -- few at night, most as they go to work and come home
+(`DreamCity::Life::TideAt`; the crowd's `bLifeDensity`). Each one's day is kept over a save with the crowd's.
+
+A behaviour asks of it with `Routine`, `Activity` and `Shop Open` (Behaviour.md, What they can use).
+`DreamCity.Life.Debug 1` shows each person near a player with their routine and what it has them do over their head.
+
+## Traffic
+
+The traffic follows the same days (Traffic.md): a vehicle sent somewhere goes where a passer-by's routine at the hour takes
+them -- to an office in the morning, home in the evening, the shops between -- and how many are about follows the same tide
+(`bLifeDensity`). Its parking spots are taken by the hour as the lots beside them are used (`DreamCity::Life::ParkedShare`,
+the life block's `Parking`): a street of homes full at night (85 %) and emptier by day (40 %), one of shops and offices the
+other way about -- dealt again every ten minutes of the clock, each spot by the random it was first dealt by, only where no
+player is near (`bLifeParking`; `DreamCity.Life.Traffic.AStreetOfHomesIsParkedFullAtNightAndEmptierByDay`).
+
 ## As a world runs
 
 `UDreamCityShopsSubsystem` (`DreamCityShopsSubsystem.h`) is a world's, in a game and in Play In Editor.

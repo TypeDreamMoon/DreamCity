@@ -33,7 +33,7 @@ with people round the players at once, and keep them as they move.
 | `AlongWeight`, `CornerWeight`, `CrossingWeight`, `OpenWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner, over the road or across open ground -- a park, a plaza, a square; 0 for a way never taken where there is another (2, 1, 1, 1) |
 | `CrossingMargin`, `CrossingHurry` | over a crossing with lights people start only with this long to spare; they cross this much faster than they walk (2 s, 1.15) |
 | `JaywalkShare`, `JaywalkGap`, `JaywalkMaxLanes` | away from its crossings, how likely people are to cross a road from each stretch of sidewalk they come onto; only into a gap in its traffic that leaves them this long when they are over each lane; never a road of more lanes than this (0.1, 3 s, 4) |
-| `TripShare`, `Trips` | how many of the people made go somewhere, and where, by the hour (0.6; `Agents.md`, Places) |
+| `bLifeDensity` | whether how many are out follows the tide of the city's routines by the hour -- few at night, most as they go to work and come home (on; `Life.md`, Routines) |
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |
 | `MinStay`, `MaxStay` | how long someone stays where they come and do not go in (20 s, 90 s) |
 | `MinUseStay`, `MaxUseStay` | how long someone stays at a point of the kind use -- a machine, a bin (3 s, 8 s) |

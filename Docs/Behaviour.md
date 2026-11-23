@@ -38,6 +38,7 @@ The plugin's own behaviours are written so, in its `DTree/` folder, built into i
 | `Behaviours/Examples/ST_CatchingUpTrain` | a train asked at every station, passing it by while it is more than `Late` seconds behind its timetable |
 | `Behaviours/Examples/ST_Commuter` | someone with a day: in the morning by whatever line stops nearest them (`Board`), in the evening home through their door, between now and then a seat of their own for `Sit` seconds (`Use`), slower by the shops (`LotUse`) |
 | `Behaviours/Examples/ST_BenchSitter` | someone who likes a sit: early in the day on a seat under a shelter (`Use` with `Tags`), by day on any seat but a bench someone lies on (`Spot Kind`), reading what they hold (`Held Spot`) |
+| `Behaviours/Examples/ST_Routine` | someone who keeps their routine and makes a little more of it: a worker at lunch slower by the cafes while they are open (`Routine`, `Activity`, `Shop Open`), a nightowl out at night on a seat, anyone hurrying in the rain (`Raining`) |
 | `Behaviours/Examples/ST_Driver` | a driver whose temper its parameters set -- `Speed`, `Headway`, `Politeness`, `Patience` before it sounds its horn near the players -- slower and further back by the shops: a hurried one on one type, a careful one on another |
 
 Each of them is also a round trip, kept in the plugin's `Tests/Corpus/`: built and decompiled, it is the text kept for it there
@@ -143,6 +144,10 @@ deviation: they draw from randomness of their own, and do not compile in a behav
 | Type | condition | the agent is one of `Types` |
 | District | condition | the lots along the way the agent is on -- a person's walkway, a vehicle's lane, the nearest within 30 m -- are in `District`, by its name in the .dct (`DreamCity::Agents::WhereIs`) |
 | Lot Use | condition | the lots along the way the agent is on are for `Use` -- `Shop`, `Home`, whatever the zoning says |
+| Raining | condition | it rains as hard as `Least` or harder, as a game's time source says (`Agents.md`, The city's clock); never with none |
+| Routine | condition | a person: they keep `Routine`, by its name in the city's life (`Life.md`, Routines) |
+| Activity | condition | a person: their routine has them at `Activity` now -- `Home`, `Commute`, `Work`, `Lunch`, `Errand`, `Leisure`, `Night`, `Wander` |
+| Shop Open | condition | a person: the city's shops of `Category` are open now, by its hours for them |
 | Clock | evaluator | `Time`, `Hour`, `Round`, `bHourHeld`, `TimeScale` |
 | Self | evaluator | `Number`, `Type`, `Location`, `Forward`, `Speed`, `Tier`, `Standing` |
 | Nearest Player | evaluator | `Pawn`, `Distance`, `Direction`, `bSees` |
