@@ -772,6 +772,14 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 		SCOPE_CYCLE_COUNTER(STAT_DreamCityTrailsDraw);
 		Draw(Pieces, Shift);
 	}
+	// Said once a world: that it draws, and when something first treads.
+	if (!bSaidDrawing || (!bSaidTrodden && !Pieces.IsEmpty()))
+	{
+		UE_LOG(LogDreamCity, Display, TEXT("Dream City trails: drawing %d cells across %.0f m round (%.0f, %.0f) cm, %d pieces this frame"),
+			Grid.Size, Grid.Extent() / 100.0, Grid.Centre().X, Grid.Centre().Y, Pieces.Num());
+		bSaidTrodden |= !Pieces.IsEmpty();
+		bSaidDrawing = true;
+	}
 	SetCollection(true);
 }
 

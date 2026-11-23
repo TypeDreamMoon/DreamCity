@@ -334,6 +334,8 @@ private:
 	bool bStarted = false;
 	bool bResetDue = true;
 	bool bSaidMissing = false;
+	bool bSaidDrawing = false;
+	bool bSaidTrodden = false;
 	/** The player's pawn where it was the frame before. */
 	TWeakObjectPtr<APawn> Walker;
 	FVector WalkerWas = FVector::ZeroVector;
