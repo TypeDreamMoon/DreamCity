@@ -31,6 +31,42 @@ A city baked before its masses were kept (data version `FarMasses`) is drawn rou
 loaded, worked out off the game thread -- no setback, no tower (`DCF1008`). A city kept but never baked into cells is
 given its boxes' cells as a bake of 128 m cells would.
 
+## Its facades
+
+A bake works out each box's facade from its building's windows -- the pieces their kit slots or rules tag `window`, as they
+are lit at night (`Kits.md`, Lit windows) -- and keeps it on the box (`FDreamCityFarFacade`,
+`DreamCity::Far::SetFacades`). Each window of a lot is taken to the face of the lot's boxes its middle is nearest, within
+3 m in or out (`WindowReach`). Of those on a box:
+
+- **Its rows**: its windows by their bottoms, each row its windows' height, how far apart they are along a face (as most of
+  them are) and where each face's bays start.
+- **Its runs of storeys** (`FDreamCityFarStoreys`, `UDreamCityData::FarStoreys`): rows going on alike -- as far apart as the
+  first two are, their windows as high, all shops' fronts or none, their bays as wide and starting where the run's first
+  row's do -- are one run, bottom to top, no more than 64 a box (`MostRuns`). A tower's floors of their own each a run, its
+  storeys repeated one. A run's storey is as far apart as its rows are -- of one row, as far as the next row is -- from a
+  little under its windows; its bays as wide as its rows' are, each face's first where its windows are, none on a face none
+  of its windows are on. Bays of windows of two kinds, or of some of them none, are drawn as all of them together.
+- **Its cards**: where a run's windows' glass is in its cells, a G8 card 32 by 32 -- the triangles of each window's mesh
+  drawn in glass (its slot or its material named glass or glazing, blending as glass does, or lit at night), or, of a mesh
+  with none, its bounds -- those alike kept once in the city's (`UDreamCityData::FarCards`, no more than 4096 -- past that,
+  a run is given the card most like its own). A window's rows and bays are its glass's too, so a wall panel with a window in
+  it is as wide as its window, not its panel.
+- **What lights it**: what its storeys are for as most of its windows say, its shops' hours as their fronts keep them, its
+  building's random as its windows have it, where in a cell a window's origin is, and how high the box stands over its
+  lot's ground.
+
+The far master finds the run a point of a face is in -- halving the box's runs, as the runs' texture says -- and draws
+its cell as its card says: glass where a window is, by day darker than the wall. At night each
+cell's window is lit by the same code a window is lit by near (`DreamCity::Night::WindowLitCode`), of the light the window
+there would have (`DreamCity::Far::WindowAt`): what that part of its building is for -- a shop's front below `ShopFront` --
+its building's random, and its own -- its shop's hours, or its household's, worked out from its building's random, its floor
+and the 8 m square its origin stands in as a home's window near is (`DreamCity::Windows::HouseholdOf`), or else the cell's.
+So a shop is lit and shut far away as near, and a household's windows light together in both. It reads the hour, the night
+and the glows from the library's collection (`MPC_DreamCity`), and lights a window as brightly as `FarWindowGlow` says. Its
+static switch `Facades` off draws its boxes in bands alone, unlit.
+
+A city baked before its facades were kept (data version `FarFacades`) draws its boxes in bands.
+
 ## Its ground
 
 A bake keeps the city's ground for its far view too (`UDreamCityData::FarGround`, `FDreamCityFarGround`): sampled over the
@@ -53,7 +89,12 @@ It is made again as its city changes or is baked again.
   it starts: every box one instance, scaled and turned, every pitched roof one more over its box. Not Nanite, no shadow,
   no collision, no navigation, no ray tracing.
 - **Each instance's custom data** (`DreamCity::Far::Data`): its first cell from the grid's first, how many more it lies in
-  along X and Y, its building's random, and the storey its bands are drawn at (none on a roof).
+  along X and Y, its building's random, the storey its bands are drawn at (none on a roof), half its size along its X and Y,
+  its height and how far it is turned -- what a pixel shader cannot read of its instance's transform, its local space its
+  primitive's -- and its facade: its first run of storeys (-1, none) and how many, how far in its windows are, its rise and
+  what lights them.
+- **Its facades**: the city's runs of storeys in an RGBA32F texture, three texels a run, 256 along a row; their cards in one
+  G8 atlas, 64 along a row.
 - **The cells drawn now**: an R8 texture a texel a cell over every cell a box lies in (no more than 256 along a side, else
   it hides nothing, `DCF1010`). A cell of its city's baked cells (`ADreamCityCellActor`), told drawn
   (`DreamCity::Drawn::OnDrawn`), is set half a second later (`Warmup`), as Nanite streams in what it draws; told gone
@@ -61,7 +102,8 @@ It is made again as its city changes or is baked again.
   Only that texel is sent to the GPU.
 - **Its master** (`DreamCity::Far::MasterPath`, made by the kit meshes commandlet, `-FarOnly` for the far view's alone): a
   box whose every cell is drawn folds into its own origin in the vertex shader, as the texture says, so the CPU touches no
-  instance; else a muted tint by its building's random, darker in a band at each storey, both faces drawn.
+  instance; else a muted tint by its building's random, its facade's cells over it -- or, of a box with none, darker in a band
+  at each storey -- both faces drawn.
 - **Its ground**: a third instanced mesh, a flat patch of 16 by 16 squares a cell that has ground, the size of the cell.
   Its master (`GroundMasterPath`) lifts each vertex to the height the ground's heights (an R32F texture, read between its
   corners) give where it stands, folds a patch whose cell is drawn into its corner, and colours each pixel by what the
@@ -74,5 +116,8 @@ It is made again as its city changes or is baked again.
 `DreamCity.Far.*`: a footprint as few boxes holding it and standing out of it little; the cells each lies in; every
 listener told of a cell drawn and gone in any world; a city's buildings boxed by its bake, holding their pieces; each
 building a box, hidden in the cells drawn after a moment and shown the moment they go, told of its own city's baked cells
-alone; drawn in the editor only where asked. `DreamCity.Grammar.Masses.*`: the masses a building is built of, where they
+alone; drawn in the editor only where asked. `DreamCity.Far.Facades.*`: a box's runs of storeys, bays and cards from its
+windows; cards alike kept once; each window of a baked town lit far away as near -- its use and building always, its shop's hours
+always, its household nearly always, hour by hour; the master drawing them by the code as it is and the collection's own
+parameters; the far view drawing its city's cards. `DreamCity.Grammar.Masses.*`: the masses a building is built of, where they
 stand and how high, under what roof.
