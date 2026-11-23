@@ -10,6 +10,8 @@
 #include "DreamCityWords.h"
 #include "DreamCityFarComponent.h"
 #include "DreamCityFarFacades.h"
+#include "DreamCityFarLights.h"
+#include "DreamCityGrammarVM.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -50,6 +52,7 @@
 #include "Materials/MaterialExpressionTransform.h"
 #include "Materials/MaterialExpressionTransformPosition.h"
 #include "Materials/MaterialExpressionTruncateLWC.h"
+#include "Materials/MaterialExpressionViewProperty.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionVertexInterpolator.h"
@@ -2926,6 +2929,142 @@ namespace DreamCity::KitMeshes
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
 		// Drawn by the far view's instances, never Nanite; both faces, its patch made as the game starts.
+		Material->TwoSided = true;
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateFarLightsMaster(UObject* Outer, const FName Name, UMaterialParameterCollection* Parameters)
+	{
+		namespace Far = DreamCity::Far;
+		namespace LightData = DreamCity::Far::LightData;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Output, const FString& Code, TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Description = Description;
+			Expression->OutputType = Output;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		const auto Collected = [&Make, &Scalar, Parameters](const FName Parameter, const float Otherwise) -> UMaterialExpression*
+		{
+			if (!Parameters)
+			{
+				return Scalar(Parameter, Otherwise);
+			}
+			UMaterialExpressionCollectionParameter* Expression = CastChecked<UMaterialExpressionCollectionParameter>(Make(UMaterialExpressionCollectionParameter::StaticClass()));
+			Expression->Collection = Parameters;
+			Expression->ParameterName = Parameter;
+			Expression->ParameterId = Parameters->GetParameterId(Parameter);
+			return Expression;
+		};
+		const auto ViewAxis = [&Make](const FLinearColor& Along)
+		{
+			UMaterialExpressionConstant3Vector* Unit = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+			Unit->Constant = Along;
+			UMaterialExpressionTransform* World = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+			World->TransformSourceType = TRANSFORMSOURCE_View;
+			World->TransformType = TRANSFORM_World;
+			UMaterialEditingLibrary::ConnectMaterialExpressions(Unit, FString(), World, FString());
+			return World;
+		};
+		const auto View = [&Make](const EMaterialExposedViewProperty Property)
+		{
+			UMaterialExpressionViewProperty* Expression = CastChecked<UMaterialExpressionViewProperty>(Make(UMaterialExpressionViewProperty::StaticClass()));
+			Expression->Property = Property;
+			return Expression;
+		};
+
+		// Hidden where its cell is drawn now, as its city's boxes are: a light of no cell never.
+		UMaterialExpressionTextureObjectParameter* Drawn = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Drawn->ParameterName = Far::Parameters::DrawnCells;
+		Drawn->SamplerType = SAMPLERTYPE_LinearColor;
+		Drawn->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		const TPair<FName, UMaterialExpression*> HiddenInputs[] = {
+			{ TEXT("Drawn"), Drawn },
+			{ TEXT("CellX"), Data(LightData::CellX) },
+			{ TEXT("CellY"), Data(LightData::CellY) },
+			{ TEXT("GridWidth"), Scalar(Far::Parameters::GridWidth, 0.0f) },
+			{ TEXT("GridHeight"), Scalar(Far::Parameters::GridHeight, 0.0f) },
+		};
+		UMaterialExpressionCustom* Hidden = Custom(TEXT("Far light hidden"), CMOT_Float1, TEXT(
+			"if (CellX < -0.5 || GridWidth < 0.5 || GridHeight < 0.5)\n"
+			"{\n"
+			"    return 0.0;\n"
+			"}\n"
+			"return step(0.5, Texture2DSampleLevel(Drawn, DrawnSampler, (float2(CellX, CellY) + 0.5) / float2(GridWidth, GridHeight), 0).r);\n"), HiddenInputs);
+
+		// Turned to face the view, as large as it is, a pixel and a half to six on screen; folded into its middle where hidden.
+		UMaterialExpressionWorldPosition* Before = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
+		Before->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
+		const TPair<FName, UMaterialExpression*> FacingInputs[] = {
+			{ TEXT("Local"), Make(UMaterialExpressionLocalPosition::StaticClass()) },
+			{ TEXT("Pos"), Before },
+			{ TEXT("Right"), ViewAxis(FLinearColor(1.0f, 0.0f, 0.0f)) },
+			{ TEXT("Up"), ViewAxis(FLinearColor(0.0f, 1.0f, 0.0f)) },
+			{ TEXT("CameraPos"), Make(UMaterialExpressionCameraPositionWS::StaticClass()) },
+			{ TEXT("TanHalfFov"), View(MEVP_TanHalfFieldOfView) },
+			{ TEXT("ViewSize"), View(MEVP_ViewSize) },
+			{ TEXT("Size"), Data(LightData::Size) },
+			{ TEXT("Hidden"), Hidden },
+		};
+		UMaterialExpressionCustom* Facing = Custom(TEXT("Far light facing"), CMOT_Float3, Far::LightsFacingCode(), FacingInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Facing, FString(), MP_WorldPositionOffset);
+
+		// Lit: a street light by the night and its lamps' glow; a shop's as its shop is open (DreamCity::Life::ShownCode, as its
+		// shutters roll); a sign as a raised sign's letters (DreamCity::Night::WindowLitCode); an aviation light as it blinks.
+		UMaterialExpression* Hour = Collected(DreamCity::Night::HourParameter, 12.0f);
+		const TPair<FName, UMaterialExpression*> OpenInputs[] = { { TEXT("Hours"), Data(LightData::Hours) }, { TEXT("Hour"), Hour } };
+		UMaterialExpressionCustom* Open = Custom(TEXT("Far light open"), CMOT_Float1,
+			FString::Printf(TEXT("float3 Light = float3(%.9g, 0.0, Hours);\n"), DreamCity::Windows::WhileOpen) + DreamCity::Life::ShownCode(), OpenInputs);
+		const TPair<FName, UMaterialExpression*> ColourInputs[] = { { TEXT("R"), Data(LightData::Red) }, { TEXT("G"), Data(LightData::Green) }, { TEXT("B"), Data(LightData::Blue) } };
+		UMaterialExpressionCustom* Colour = Custom(TEXT("Far light colour"), CMOT_Float3, TEXT("return float3(R, G, B);\n"), ColourInputs);
+		const TPair<FName, UMaterialExpression*> LitInputs[] = {
+			{ TEXT("Kind"), Data(LightData::Kind) },
+			{ TEXT("Colour"), Colour },
+			{ TEXT("Bright"), Data(LightData::Bright) },
+			{ TEXT("Hours"), Data(LightData::Hours) },
+			{ TEXT("Random"), Data(LightData::Random) },
+			{ TEXT("Hour"), Hour },
+			{ TEXT("Seconds"), Make(UMaterialExpressionTime::StaticClass()) },
+			{ TEXT("Night"), Collected(DreamCity::Night::Parameter, 0.0f) },
+			{ TEXT("LampGlow"), Collected(DreamCity::Night::LampGlowParameter, 1.0f) },
+			{ TEXT("ShopGlow"), Collected(DreamCity::Night::ShopGlowParameter, 1.0f) },
+			{ TEXT("ShopOpen"), Open },
+			{ TEXT("Glow"), Scalar(Far::Parameters::LightGlow, 20.0f) },
+			{ TEXT("Uv"), Make(UMaterialExpressionTextureCoordinate::StaticClass()) },
+		};
+		UMaterialExpressionCustom* Lit = Custom(TEXT("Far light"), CMOT_Float3, Far::LightsCode(), LitInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Light alone, added over what is behind; drawn by the far view's instances, its quads made as the game starts.
+		Material->BlendMode = BLEND_Additive;
+		Material->SetShadingModel(MSM_Unlit);
 		Material->TwoSided = true;
 		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
 		Material->PreEditChange(nullptr);

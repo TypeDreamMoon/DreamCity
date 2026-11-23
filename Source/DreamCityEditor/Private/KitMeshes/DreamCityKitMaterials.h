@@ -446,6 +446,15 @@ namespace DreamCity::KitMeshes
 	 */
 	UMaterial* CreateFarGroundMaster(UObject* Outer, FName Name);
 
+	/**
+	 * The master a baked city's far view draws its lights with (DreamCity::Far::LightsMasterPath, Far.md): each a quad
+	 * turned to face the view, as large as its light, LeastPixels to MostPixels on screen, folded into its middle where its
+	 * cell is drawn now; round, fading to its edge, added over what is behind it, lit as it is near -- a street light by the
+	 * night, a shop's by its hours (DreamCity::Life::ShownCode), a sign as a raised sign's letters
+	 * (DreamCity::Night::WindowLitCode) -- by the collection's hour, night and glows.
+	 */
+	UMaterial* CreateFarLightsMaster(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters);
+
 	/** The master the fallen leaves near the view are drawn with (DreamCityLeaves.h), a Niagara mesh's: both its faces, in the
 	 *  colour each leaf is given, darker and glossier as Parameters' Wetness says. It casts no shadow -- what draws it says so --
 	 *  so leaves moving every frame keep the shadows' pages as they are. */
