@@ -372,20 +372,6 @@ struct DREAMCITYELEMENTS_API FDreamCityMadePiece
 	TArray<FDreamCitySurfaceMesh> Surfaces;
 };
 
-/** One cell's buildings as one coarse mesh, world space, for a city grown at run time to draw far away
- *  (DreamCity::Project::MakeFarCells): the lots in the cell, as UDreamCityRuntimeComponent counts them, simplified. */
-USTRUCT()
-struct DREAMCITYELEMENTS_API FDreamCityFarCell
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FIntPoint Cell = FIntPoint::ZeroValue;
-
-	UPROPERTY()
-	FDreamCitySurfaceMesh Mesh;
-};
-
 /** The words a district's signs are written with (DreamCity::LetterSigns); the city's where District is invalid. */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCitySignWords
@@ -871,12 +857,6 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityMadePiece> MadePieces;
 
-	/** The cells a city grown at run time draws far away, ordered by Y and then X, made in the editor from the lots' buildings
-	 *  (DreamCity::Project::MakeFarCells). A bake empties them, as they would no longer be its buildings; a runtime
-	 *  component with no far cell of its cell size draws the lots' footprints raised instead. */
-	UPROPERTY()
-	TArray<FDreamCityFarCell> FarCells;
-
 	/** Each building's masses as a baked city's far view draws them, a few upright boxes each (Far.md), in the order of their
 	 *  lots: as its grammar left them, or, of a building it left none of, round its pieces. None in a city baked before they
 	 *  were kept, whose far view draws its buildings round their pieces as it is loaded. */
@@ -961,10 +941,6 @@ public:
 
 	UPROPERTY()
 	TArray<FDreamCityKeptArea> FilledAreas;
-
-	/** The cell size (cm) the far cells were made at, kept when a bake empties them: what making them again makes them at. */
-	UPROPERTY(VisibleAnywhere, Category = "Dream City")
-	double FarCellSize = 0.0;
 
 	/** Where its sunken roads and lines are open to the sky: what writing it into a landscape opens the landscape in. */
 	UPROPERTY()
@@ -1094,9 +1070,6 @@ public:
 
 	/** The triangles the bake made a piece of, by its identity: null for a piece laid as an instance. */
 	const TArray<FDreamCitySurfaceMesh>* FindMadePiece(const FDreamCityId& Instance) const;
-
-	/** A cell's far mesh, made at CellSize: null when there is none, or the far cells were made at another size. */
-	const FDreamCitySurfaceMesh* FindFarCell(const FIntPoint& Cell, double CellSize) const;
 
 	/** The city in square cells of CellSize (cm), the cell (0, 0) starting at the origin; only cells with something
 	 *  in them, ordered by Y and then X. Surfaces keep their kind and material, and only the vertices they use; street

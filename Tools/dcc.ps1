@@ -10,8 +10,7 @@
       test    run the DreamCity automation tests headlessly (-nullrhi) and print the verdict
       compile compile a city (-City), bake it into an asset under the project's /Game and into a map;
               -Preview only lets the city actor draw it, -HLOD builds the map's HLODs afterwards, -NavMesh sets
-              up and builds its navigation, a chunk a cell where its cells changed (-AllNavigation: all), -FarCells the
-              asset's far cells for a city grown at run time (-FarCellSize, cm); -Offline builds and
+              up and builds its navigation, a chunk a cell where its cells changed (-AllNavigation: all); -Offline builds and
               bakes it for an offline render: tiled roofs laid tile by tile, those at an edge cut out of their meshes
       status  say whether a city's asset (-City, -Asset) is still what its sources compile to: exit 0 when it is, 2
               when a .dct, .dcg or .dck it was compiled from changed or went since the bake, its grammars were baked in
@@ -97,11 +96,6 @@ param(
     # only the chunks whose cells changed since the last build (Docs/Navigation.md); -AllNavigation builds every chunk.
     [switch] $NavMesh,
     [switch] $AllNavigation,
-
-    # compile: make the asset's far cells once it is baked, for a city grown at run time (Docs/Runtime.md, Far cells);
-    # at FarCellSize (cm) when it is given, else the size they were made at last, else 128 m.
-    [switch] $FarCells,
-    [double] $FarCellSize = 0,
 
     # compile: write the asset only, no map.
     [switch] $NoMap,
@@ -269,7 +263,6 @@ switch ($Command) {
         if ($NoMap) { $Arguments += '-NoMap' }
         if ($Report) { $Arguments += "-Report=$Report" }
         if ($Grammar) { $Arguments += "-Grammar=$Grammar" }
-        if ($FarCellSize -gt 0) { $Arguments += "-FarCells=$FarCellSize" } elseif ($FarCells) { $Arguments += '-FarCells' }
         if ($NavMesh) { $Arguments += '-NavMesh' }
         $Output = & $EditorCommand @Arguments 2>&1
         $Code = $LASTEXITCODE

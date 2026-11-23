@@ -3,7 +3,6 @@
 #include "DreamCityActor.h"
 #include "DreamCityBehaviourChecks.h"
 #include "DreamCityCellBake.h"
-#include "DreamCityFarCellsBuild.h"
 #include "DreamCityHandEditsTab.h"
 #include "DreamCityIdentityTools.h"
 #include "DreamCityLandscapeWrite.h"
@@ -48,7 +47,6 @@ public:
 		ADreamCityActor::BakeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BakeActor(Actor); };
 		ADreamCityActor::LandscapeHandler = [](ADreamCityActor& Actor) { DreamCityEditor::WriteActorToLandscape(Actor); };
 		ADreamCityActor::SeamsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::ReportSeams(Actor); };
-		ADreamCityActor::FarCellsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::BuildFarCells(Actor); };
 		ADreamCityActor::NavigationHandler = [](ADreamCityActor& Actor) { DreamCityEditor::Navigation::BuildFromEditor(Actor); };
 		ADreamCityActor::LetGoRoadsHandler = [](ADreamCityActor& Actor) { DreamCityEditor::LetKeptSmallRoadsGo(Actor); };
 		// A city whose preview is off is baked into cells: those are what it is made again into. Following a change, it
@@ -107,7 +105,6 @@ public:
 		ADreamCityActor::BakeHandler = nullptr;
 		ADreamCityActor::LandscapeHandler = nullptr;
 		ADreamCityActor::SeamsHandler = nullptr;
-		ADreamCityActor::FarCellsHandler = nullptr;
 		ADreamCityActor::NavigationHandler = nullptr;
 		ADreamCityActor::LetGoRoadsHandler = nullptr;
 		DreamCity::Reevaluation::SetHandler(nullptr);

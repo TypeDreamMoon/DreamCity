@@ -89,7 +89,6 @@ void ADreamCityActor::FindSeams()
 	}
 }
 
-TFunction<void(ADreamCityActor&)> ADreamCityActor::FarCellsHandler;
 TFunction<void(ADreamCityActor&)> ADreamCityActor::NavigationHandler;
 TFunction<void(ADreamCityActor&)> ADreamCityActor::LetGoRoadsHandler;
 
@@ -106,14 +105,6 @@ void ADreamCityActor::LetKeptSmallRoadsGo()
 	if (LetGoRoadsHandler)
 	{
 		LetGoRoadsHandler(*this);
-	}
-}
-
-void ADreamCityActor::BuildFarCells()
-{
-	if (FarCellsHandler)
-	{
-		FarCellsHandler(*this);
 	}
 }
 
