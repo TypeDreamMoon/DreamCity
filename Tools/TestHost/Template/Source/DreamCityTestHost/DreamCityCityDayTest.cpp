@@ -300,6 +300,8 @@ namespace DreamCityCityDayTest
 		// 6. Saved, a new round begun -- all of it put back -- and loaded: all of it as it was.
 		const FVector BinWas = Bin != INDEX_NONE ? WhereNow(*Interaction, *City, Bin) : FVector::ZeroVector;
 		const FVector CartonWas = Carton != INDEX_NONE ? WhereNow(*Interaction, *City, Carton) : FVector::ZeroVector;
+		// The door as open as it stands as it is saved: a door that shuts of itself its Close seconds after is open a while yet.
+		const float OpenSaved = ShopDoor != INDEX_NONE ? Interaction->DoorOpenOf(*City, ShopDoor) : 0.0f;
 		const FDreamCityAgentsState Saved = Agents->CaptureState();
 		Interaction->RestoreAll();
 		Played.Tick(0.2);
@@ -307,7 +309,7 @@ namespace DreamCityCityDayTest
 			&& (Carton == INDEX_NONE || FVector::Dist(WhereNow(*Interaction, *City, Carton), FVector(Items.Locations[Carton])) < 1.0);
 		TestTrue(TEXT("a new round: the lamp lit again, the carton back"), bRoundBack);
 		Agents->RestoreState(Saved);
-		Played.Tick(1.5);
+		Played.Tick(0.1);
 		const FDreamCityOccupant* SitterAfter = Seat.IsValid() ? Interaction->FindHolder(Seat) : nullptr;
 		const bool bSeat = !bSat || (SitterAfter && SitterAfter->User == Player);
 		const bool bLamp = Lamp == INDEX_NONE || Actor->Night->IsPointOff(Light);
@@ -318,9 +320,9 @@ namespace DreamCityCityDayTest
 		TestTrue(TEXT("loaded: the lamp down, its light out"), bLamp);
 		TestTrue(TEXT("loaded: the bin where it lay"), BinOff < 1.0);
 		TestTrue(TEXT("loaded: the carton where it was put"), CartonOff < 1.0);
-		TestTrue(TEXT("loaded: the door open"), FMath::Abs(OpenAfter) > 0.5f);
-		Say(FString::Printf(TEXT("saved and loaded: seat %s, lamp %s, bin %.1f cm off, carton %.1f cm off, door open %.2f"),
-			bSeat ? TEXT("theirs") : TEXT("lost"), bLamp ? TEXT("down") : TEXT("lit"), BinOff, CartonOff, OpenAfter));
+		TestTrue(TEXT("loaded: the door as open as it was saved"), FMath::Abs(OpenSaved) > 0.5f && FMath::IsNearlyEqual(OpenAfter, OpenSaved, 0.1f));
+		Say(FString::Printf(TEXT("saved and loaded: seat %s, lamp %s, bin %.1f cm off, carton %.1f cm off, door open %.2f (%.2f as saved)"),
+			bSeat ? TEXT("theirs") : TEXT("lost"), bLamp ? TEXT("down") : TEXT("lit"), BinOff, CartonOff, OpenAfter, OpenSaved));
 		return true;
 	}
 }
