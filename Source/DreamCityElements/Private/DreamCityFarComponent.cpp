@@ -11,6 +11,7 @@
 #include "DreamCityFarFacades.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
+#include "DreamCityRuntimeComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -432,7 +433,7 @@ void UDreamCityFarComponent::BuildLights(const TConstArrayView<DreamCity::Far::F
 	for (int32 Index = 0; Index < FarLights.Num(); ++Index)
 	{
 		const Far::FFarLight& Light = FarLights[Index];
-		const FIntPoint Cell = UDreamCityData::CellOf(Light.Location, CellSize) - GridMin;
+		const FIntPoint Cell = LightCellOf(Light) - GridMin;
 		// An aviation light never hidden: no near light stands for it.
 		const bool bInGrid = bHiding && Light.Kind != Far::EFarLightKind::Aviation && Cell.X >= 0 && Cell.Y >= 0 && Cell.X < GridSize.X && Cell.Y < GridSize.Y;
 		const FLinearColor Colour = Light.Kind == Far::EFarLightKind::Lamp ? LampColour : Light.Kind == Far::EFarLightKind::Shop ? ShopColour : Light.Colour;
@@ -450,6 +451,12 @@ void UDreamCityFarComponent::BuildLights(const TConstArrayView<DreamCity::Far::F
 		++LightCounts[FMath::Clamp(static_cast<int32>(Light.Kind), 0, Far::FarLightKinds - 1)];
 	}
 	Lights->MarkRenderStateDirty();
+}
+
+FIntPoint UDreamCityFarComponent::LightCellOf(const DreamCity::Far::FFarLight& Light) const
+{
+	const FIntPoint* OfLot = Light.Lot.IsValid() ? LotCells.Find(Light.Lot) : nullptr;
+	return OfLot ? *OfLot : UDreamCityData::CellOf(Light.Location, CellSize);
 }
 
 bool UDreamCityFarComponent::IsCellHidden(const FIntPoint& Cell) const
@@ -571,8 +578,10 @@ bool UDreamCityFarComponent::ShouldDraw() const
 void UDreamCityFarComponent::OnRegister()
 {
 	Super::OnRegister();
-	// Built the first time it is drawn at all: none of it held while its quality is none.
-	if (ShouldDraw() && WantedQuality() > DreamCity::Far::Quality::Off)
+	// Built the first time it is drawn at all: none of it held while its quality is none. Once its actor's components are
+	// all registered -- its grower among them -- else on its first tick.
+	const AActor* Owner = GetOwner();
+	if (Owner && Owner->HasActorRegisteredAllComponents() && ShouldDraw() && WantedQuality() > DreamCity::Far::Quality::Off)
 	{
 		Start();
 	}
@@ -584,9 +593,9 @@ void UDreamCityFarComponent::OnUnregister()
 	Super::OnUnregister();
 }
 
-void UDreamCityFarComponent::Rebuild()
+void UDreamCityFarComponent::Rebuild(const bool bKeepDrawn)
 {
-	Clear();
+	Clear(bKeepDrawn);
 	if (IsRegistered() && ShouldDraw() && WantedQuality() > DreamCity::Far::Quality::Off)
 	{
 		Start();
@@ -612,19 +621,32 @@ void UDreamCityFarComponent::Start()
 	}
 	BuiltFor = City;
 	BuiltRevision = City->Revision;
-	CellSize = City->FarMassCellSize > 0.0 ? City->FarMassCellSize : DreamCity::Far::BakedCellSize;
+	BuildBegan = FPlatformTime::Seconds();
+	// Grown at run time, its cells the size its grower grows them; else baked, the size the cell bake made them.
+	const UDreamCityRuntimeComponent* Grows = CityActor->FindComponentByClass<UDreamCityRuntimeComponent>();
+	Grower = Grows;
+	CellSize = Grows ? Grows->CellSize : City->FarMassCellSize > 0.0 ? City->FarMassCellSize : DreamCity::Far::BakedCellSize;
+	LotCells.Reset();
+	if (Grows)
+	{
+		for (const FDreamCityLot& Lot : City->Lots)
+		{
+			LotCells.Add(Lot.Id, UDreamCityRuntimeComponent::CellOfLot(Lot, CellSize));
+		}
+	}
 	DrawnHandle = DreamCity::Drawn::OnDrawn().AddUObject(this, &UDreamCityFarComponent::HearDrawn);
 	GoneHandle = DreamCity::Drawn::OnGone().AddUObject(this, &UDreamCityFarComponent::HearGone);
 	if (!City->FarMasses.IsEmpty())
 	{
-		if (City->FarMassCellSize > 0.0)
+		if (City->FarMassCellSize > 0.0 && City->FarMassCellSize == CellSize && LotCells.IsEmpty())
 		{
 			Build(*City, City->FarMasses, CellSize);
 			return;
 		}
-		// Kept, but never baked into cells: their cells as a bake would make them.
+		// Kept, but never baked into cells of its size: their cells as a bake of that size would make them.
 		TArray<FDreamCityFarMass> Celled = City->FarMasses;
 		DreamCity::Far::SetCells(Celled, CellSize);
+		DreamCity::Far::SetLotCells(Celled, LotCells);
 		Build(*City, Celled, CellSize);
 		return;
 	}
@@ -711,7 +733,7 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 	}
 	for (const DreamCity::Far::FFarLight& Light : FarLights)
 	{
-		const FIntPoint Cell = UDreamCityData::CellOf(Light.Location, CellSize);
+		const FIntPoint Cell = LightCellOf(Light);
 		Min = FIntPoint(FMath::Min(Min.X, Cell.X), FMath::Min(Min.Y, Cell.Y));
 		Max = FIntPoint(FMath::Max(Max.X, Cell.X), FMath::Max(Max.Y, Cell.Y));
 	}
@@ -878,6 +900,10 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 			SetHidden(Drawn.Key, true);
 		}
 	}
+	// How long it took the game thread, from the start or from its masses worked out, said once.
+	BuildMs = (FPlatformTime::Seconds() - BuildBegan) * 1000.0;
+	UE_LOG(LogDreamCity, Display, TEXT("DreamCity far view of %s built in %.1f ms: %d boxes, %d roofs, %d ground patches, %d lights, %d bands, %d by %d cells of %.0f m"),
+		*City.GetName(), BuildMs, NumBoxes(), NumRoofs(), NumGroundPatches(), NumLights(), NumBands(), GridSize.X, GridSize.Y, CellSize / 100.0);
 }
 
 void UDreamCityFarComponent::BuildGround(const UDreamCityData& City, const TSet<FIntPoint>& Cells)
@@ -937,7 +963,7 @@ void UDreamCityFarComponent::BuildGround(const UDreamCityData& City, const TSet<
 	Ground->MarkRenderStateDirty();
 }
 
-void UDreamCityFarComponent::Clear()
+void UDreamCityFarComponent::Clear(const bool bKeepDrawn)
 {
 	DreamCity::Drawn::OnDrawn().Remove(DrawnHandle);
 	DreamCity::Drawn::OnGone().Remove(GoneHandle);
@@ -972,14 +998,19 @@ void UDreamCityFarComponent::Clear()
 	}
 	BuiltFor.Reset();
 	BuiltRevision = INDEX_NONE;
+	Grower.Reset();
+	LotCells.Reset();
 	Hidden.Reset();
 	HiddenCount = 0;
 	for (DreamCity::Far::FFarLayerCost& Cost : Costs)
 	{
 		Cost = DreamCity::Far::FFarLayerCost();
 	}
-	DrawnBy.Reset();
-	Warming.Reset();
+	if (!bKeepDrawn)
+	{
+		DrawnBy.Reset();
+		Warming.Reset();
+	}
 	GridSize = FIntPoint::ZeroValue;
 	bHiding = false;
 	Applied = INDEX_NONE;
@@ -987,8 +1018,13 @@ void UDreamCityFarComponent::Clear()
 
 void UDreamCityFarComponent::HearDrawn(const FDreamCityDrawnCell& Cell)
 {
-	// Its city's baked cells alone: a preview's squares and a grown city's cells are of other sizes.
-	if (Cell.City != BuiltFor.Get() || !Cell.Owner || !Cell.Owner->IsA<ADreamCityCellActor>() || Cell.Owner->GetWorld() != GetWorld())
+	// Its city's cells, baked or grown at run time at the size it cuts it in; a preview's squares are of another size.
+	if (Cell.City != BuiltFor.Get() || !Cell.Owner || Cell.Owner->GetWorld() != GetWorld())
+	{
+		return;
+	}
+	const UDreamCityRuntimeComponent* Grows = Cast<UDreamCityRuntimeComponent>(Cell.Owner);
+	if (!Cell.Owner->IsA<ADreamCityCellActor>() && !(Grows && Grows->CellSize == CellSize))
 	{
 		return;
 	}
@@ -1064,10 +1100,14 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 	const bool bDrawn = ShouldDraw();
 	// Built once drawn at any quality, and kept as its quality changes: changing it makes nothing again.
 	const bool bWanted = bDrawn && (Quality > DreamCity::Far::Quality::Off || BuiltFor.IsValid());
-	// Its city changed or baked again, or whether it is drawn: made again.
-	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision))) || (!bDrawn && BuiltFor.IsValid()))
+	// Its city changed or baked again, a grower come or gone or cutting it in cells of another size, or whether it is drawn:
+	// made again.
+	const UDreamCityRuntimeComponent* Grows = CityActor ? CityActor->FindComponentByClass<UDreamCityRuntimeComponent>() : nullptr;
+	const bool bRecut = BuiltFor.IsValid() && (Grows != Grower.Get() || (Grows && Grows->CellSize != CellSize));
+	if ((bWanted && (City != BuiltFor.Get() || (City && City->Revision != BuiltRevision) || bRecut)) || (!bDrawn && BuiltFor.IsValid()))
 	{
-		Rebuild();
+		// Its city baked again at the same cells' size: the cells drawn as they are, whoever told of them first.
+		Rebuild(bWanted && City && City == BuiltFor.Get() && !bRecut);
 	}
 	if (Pending.IsValid() && Pending.IsReady())
 	{
@@ -1075,7 +1115,10 @@ void UDreamCityFarComponent::TickComponent(const float DeltaTime, const ELevelTi
 		Pending = TFuture<TArray<FDreamCityFarMass>>();
 		if (const UDreamCityData* For = BuiltFor.Get())
 		{
-			Build(*For, Worked, CellSize);
+			BuildBegan = FPlatformTime::Seconds();
+			TArray<FDreamCityFarMass> Celled = Worked;
+			DreamCity::Far::SetLotCells(Celled, LotCells);
+			Build(*For, Celled, CellSize);
 		}
 	}
 	if (!Warming.IsEmpty() && DrawnCells)

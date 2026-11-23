@@ -18,6 +18,7 @@ class UDreamCityData;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UStaticMesh;
+class UDreamCityRuntimeComponent;
 class UTexture2D;
 struct FDreamCityDrawnCell;
 
@@ -137,9 +138,10 @@ public:
 /**
  * A baked city's far view (Far.md): each building, out past the cells drawn now, as the few boxes of its masses
  * (UDreamCityData::FarMasses) -- or, of a city baked before they were kept, one box round its pieces -- drawn for the whole
- * city at once, the boxes in the cells drawn now hidden on the GPU. Held by the city's actor, loaded with it and never
- * streamed. Drawn in play; in the editor only where it or the project says (bDrawInEditor, UDreamCityFarSettings). Game
- * thread.
+ * city at once, the boxes in the cells drawn now hidden on the GPU -- its baked cells (ADreamCityCellActor) or, where it
+ * grows at run time, the cells its UDreamCityRuntimeComponent grows, of that component's CellSize. Held by the city's
+ * actor, loaded with it and never streamed: a runtime component on another actor has no far view of its own. Drawn in
+ * play; in the editor only where it or the project says (bDrawInEditor, UDreamCityFarSettings). Game thread.
  */
 UCLASS(ClassGroup = DreamCity)
 class DREAMCITYELEMENTS_API UDreamCityFarComponent : public UActorComponent
@@ -191,6 +193,11 @@ public:
 	const UMaterialInterface* GetBoxMaterial() const;
 	int32 GetBuilds() const { return Builds; }
 
+	/** How long it took the game thread to build, ms, the last time it was built; the size of the cells it hides its proxies in,
+	 *  cm: its grower's (UDreamCityRuntimeComponent::CellSize) where its city grows at run time, else the cell bake's. */
+	double GetBuildMs() const { return BuildMs; }
+	double GetCellSize() const { return CellSize; }
+
 	/** How many of its city's cells are drawn now, and how many of them its boxes are hidden in. */
 	int32 NumDrawnCells() const { return DrawnBy.Num(); }
 	int32 NumHiddenCells() const { return HiddenCount; }
@@ -204,8 +211,9 @@ public:
 	/** Whether it is still working out its boxes, of a city baked before its masses were kept. */
 	bool IsWorking() const { return Pending.IsValid(); }
 
-	/** Made again: as its city changes. */
-	void Rebuild();
+	/** Made again: as its city changes. Keeping what it was told of the cells drawn, where its city is baked again at the same
+	 *  cells' size: a cell grown again and told drawn before it is made again is hidden as it is made. */
+	void Rebuild(bool bKeepDrawn = false);
 
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
@@ -226,7 +234,7 @@ private:
 	void BuildTraffic(const UDreamCityData& City, TConstArrayView<DreamCity::Far::FFarBand> Bands);
 	/** Where its world's traffic has its vehicles about the players, and how many: true where it says. */
 	bool ReadTraffic();
-	void Clear();
+	void Clear(bool bKeepDrawn = false);
 	/** What each layer holds, counted as it is built. */
 	void CountCosts();
 	/** Its groups shown, its boxes' material and its lights' kinds as Quality and the console's switches say. */
@@ -295,6 +303,12 @@ private:
 	int32 LightCounts[DreamCity::Far::FarLightKinds] = {};
 
 	TWeakObjectPtr<const UDreamCityData> BuiltFor;
+	/** What grows its city at run time, on its actor: its cells are those it hides its proxies in; and the cell each lot of
+	 *  its city grows in whole there, by which its buildings and the lights on its lots are hidden. */
+	TWeakObjectPtr<const UDreamCityRuntimeComponent> Grower;
+	TMap<FDreamCityId, FIntPoint> LotCells;
+	/** The cell a light is hidden in: its lot's where its city grows at run time, else where it stands. */
+	FIntPoint LightCellOf(const DreamCity::Far::FFarLight& Light) const;
 	/** Its city's revision as it was built: baked again since, made again. */
 	int32 BuiltRevision = INDEX_NONE;
 	TFuture<TArray<FDreamCityFarMass>> Pending;
@@ -321,4 +335,6 @@ private:
 	DreamCity::Far::FFarLayerCost Costs[DreamCity::Far::FarLayers];
 	double TickMs = 0.0;
 	int32 Builds = 0;
+	double BuildBegan = 0.0;
+	double BuildMs = 0.0;
 };
