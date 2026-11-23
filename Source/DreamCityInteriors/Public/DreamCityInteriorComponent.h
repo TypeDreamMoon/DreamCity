@@ -140,7 +140,8 @@ public:
 	TArray<FDreamCityId> GlassOf(int32 Room) const;
 
 	/** What it says of a door (EDreamCityDoorLayer::Interior): NotReady where it opens into a room wanted and not shown yet;
-	 *  nothing of any other. */
+	 *  Locked, from outside, where it is a door of a shop with a room that opens behind the room, into none of it; nothing of
+	 *  any other, nor from inside. */
 	TOptional<EDreamCityDoorAccess> AccessOf(const FDreamCityDoorQuery& Query) const;
 
 	/** How many rooms it has shown and let go since it began, and the pieces of shops' fronts it could not make clear. */
@@ -209,6 +210,8 @@ private:
 
 	TMap<int32, FRoomAt> Rooms;
 	TOptional<TArray<FVector>> ViewPoints;
+	/** The ways out of its shops with rooms that open behind the rooms, into none of them. */
+	TSet<int32> BackDoors;
 	/** Each room's lot's index in its city's lots, its main door's place, and the room of each way out. */
 	TArray<int32> LotOf;
 	/** Each room's: whether it has a room grammar the city has to furnish it by. */

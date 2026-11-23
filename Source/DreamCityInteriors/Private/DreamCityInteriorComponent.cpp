@@ -14,6 +14,7 @@
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityInteriorsSubsystem.h"
+#include "DreamCityLife.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
 #include "DreamCityPolygon.h"
@@ -160,6 +161,7 @@ bool UDreamCityInteriorComponent::Prepare()
 	DoorAt.Reset();
 	ByConnection.Reset();
 	SlotOfMesh.Reset();
+	BackDoors.Reset();
 	if (!City)
 	{
 		return false;
@@ -184,6 +186,17 @@ bool UDreamCityInteriorComponent::Prepare()
 		for (const int32 Door : Room.Doors)
 		{
 			ByConnection.Add(Door, Index);
+		}
+		// Its shop's other doors, behind it: into none of it, but the empty building round it.
+		if (const FDreamCityShop* Shop = DreamCity::Life::FindShop(*City, Room.Shop))
+		{
+			for (const int32 Door : Shop->Doors)
+			{
+				if (!Room.Doors.Contains(Door))
+				{
+					BackDoors.Add(Door);
+				}
+			}
 		}
 		if (Furnisher)
 		{
@@ -465,6 +478,11 @@ TOptional<EDreamCityDoorAccess> UDreamCityInteriorComponent::AccessOf(const FDre
 	if (At && At->Stage != EDreamCityRoomStage::None && At->Stage != EDreamCityRoomStage::Shown)
 	{
 		return EDreamCityDoorAccess::NotReady;
+	}
+	// A door of its shop's behind a room lets nobody in, open or shut; from inside, whoever is there out.
+	if (Query.Side == EDreamCityDoorSide::Outside && BackDoors.Contains(Query.Connection))
+	{
+		return EDreamCityDoorAccess::Locked;
 	}
 	return {};
 }

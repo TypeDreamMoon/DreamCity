@@ -16,6 +16,7 @@
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityInteriorComponent.h"
 #include "DreamCityInteriorsSubsystem.h"
+#include "DreamCityLife.h"
 #include "DreamCityProject.h"
 #include "DreamCityRoomDrawing.h"
 #include "DreamCityRoomEvents.h"
@@ -450,6 +451,60 @@ bool FDreamCityInteriorPreloadTest::RunTest(const FString& Parameters)
 	World.SettleAt(Away(*Data, Room, 2000.0));
 	TestEqual(TEXT("shown"), Rooms.StageOf(Room), EDreamCityRoomStage::Shown);
 	TestEqual(TEXT("nothing loaded on the game thread as it is shown"), Rooms.NumColdLoads(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteriorBackDoorTest, "DreamCity.Interior.Runtime.AShopsDoorsBehindItsRoomLetNobodyIn",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteriorBackDoorTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Island(*this);
+	if (!Data)
+	{
+		return false;
+	}
+	// A room of the island's with a door of its shop's behind it.
+	int32 Room = INDEX_NONE;
+	int32 Behind = INDEX_NONE;
+	for (int32 Each = 0; Each < Data->Rooms.Num() && Behind == INDEX_NONE; ++Each)
+	{
+		const FDreamCityShop* Shop = DreamCity::Life::FindShop(*Data, Data->Rooms[Each].Shop);
+		for (int32 Door = 0; Shop && Door < Shop->Doors.Num() && Behind == INDEX_NONE; ++Door)
+		{
+			if (!Data->Rooms[Each].Doors.Contains(Shop->Doors[Door]))
+			{
+				Room = Each;
+				Behind = Shop->Doors[Door];
+			}
+		}
+	}
+	if (!TestTrue(TEXT("a shop of the island's with a door behind its room"), Behind != INDEX_NONE))
+	{
+		return false;
+	}
+	FRoomWorld World(*Data);
+	UDreamCityInteriorComponent& Rooms = *World.Rooms;
+	const auto Ask = [&](const int32 Connection, const EDreamCityDoorSide Side)
+	{
+		FDreamCityDoorQuery Query;
+		Query.City = Data;
+		Query.Connection = Connection;
+		Query.Kind = EDreamCityDoorKind::Shop;
+		Query.Side = Side;
+		return Rooms.AccessOf(Query);
+	};
+	TestTrue(TEXT("the door behind it locked from outside"), Ask(Behind, EDreamCityDoorSide::Outside) == TOptional<EDreamCityDoorAccess>(EDreamCityDoorAccess::Locked));
+	TestFalse(TEXT("nothing said from inside"), Ask(Behind, EDreamCityDoorSide::Inside).IsSet());
+	TestFalse(TEXT("nothing said of its room's own door"), Ask(Data->Rooms[Room].Doors[0], EDreamCityDoorSide::Outside).IsSet());
+	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.World.Get());
+	const int32 Item = Interaction ? Interaction->DoorItemOf(*Data, Behind) : INDEX_NONE;
+	if (Item != INDEX_NONE)
+	{
+		EDreamCityDoorLayer SaidBy = EDreamCityDoorLayer::Default;
+		TestEqual(TEXT("locked, as the layers have it together"), Interaction->IsDoorLocked(*Data, Item, FDreamCitySpotUser(), EDreamCityDoorSide::Outside, &SaidBy), EDreamCityDoorAccess::Locked);
+		TestEqual(TEXT("said by the interiors"), SaidBy, EDreamCityDoorLayer::Interior);
+	}
 	return true;
 }
 
