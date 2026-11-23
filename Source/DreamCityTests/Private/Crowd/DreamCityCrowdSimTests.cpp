@@ -177,15 +177,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimWalkTest, "DreamCity.Crowd.Si
 
 bool FDreamCityCrowdSimWalkTest::RunTest(const FString& Parameters)
 {
-	// Over three seeds: off their walkway or faster than they like, summed -- never at all; how much they walk, round what, and
-	// on which side, the three together -- as one of them would, three times over, less a fifth for chance. Walking into each
-	// other along a walkway, or touching long where walkways meet, the way they give way cannot keep them from yet on every
-	// seed: each seed's said with its numbers, failed only past twice the worst twenty-three seeds came to (1461 times into
-	// each other in 90 s), as a crowd giving way to nobody does (5600 times and more).
+	// Over three seeds: off their walkway, faster than they like, or into each other along it, summed -- never at all; how
+	// long two stand touching where walkways meet, at the worst of them; and how much they walk, round what, and on which
+	// side, the three together -- as one of them would, three times over, less a fifth for chance.
 	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
 	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
 	int32 Off = 0;
 	int32 Overlaps = 0;
+	int32 Longest = 0;
 	int32 Speeding = 0;
 	int32 Walking = 0;
 	int32 OnTheirSide = 0;
@@ -235,19 +234,13 @@ bool FDreamCityCrowdSimWalkTest::RunTest(const FString& Parameters)
 		const int32 SeedOverlaps = Overlaps - OverlapsWas;
 		AddInfo(FString::Printf(TEXT("seed %llu: off their walkway %d, speeding %d, into anybody %d, touching where walkways meet %.2f s at most, %.0f m walked, on their side %d of %d"),
 			Seed, Off - OffWas, Speeding - SpeedingWas, SeedOverlaps, SeedLongest * Step, (Walked - WalkedWas) / 100.0, OnTheirSide - OnTheirSideWas, Walking - WalkingWas));
-		if (SeedOverlaps > 0)
-		{
-			KnownIssue(*this, FString::Printf(TEXT("seed %llu: two on a walkway walk into each other along it %d times"), Seed, SeedOverlaps));
-		}
-		TestTrue(FString::Printf(TEXT("seed %llu: yet far fewer times than a crowd giving way to nobody: %d"), Seed, SeedOverlaps), SeedOverlaps <= 3000);
-		if (SeedLongest * Step > 1.0)
-		{
-			KnownIssue(*this, FString::Printf(TEXT("seed %llu: two stand touching where walkways meet %.2f s"), Seed, SeedLongest * Step));
-		}
+		Longest = FMath::Max(Longest, SeedLongest);
 	}
 	const double Many = UE_ARRAY_COUNT(Seeds) * 0.8;
 	TestEqual(TEXT("everyone stays on their walkway"), Off, 0);
 	TestEqual(TEXT("no faster than they like to walk"), Speeding, 0);
+	TestEqual(TEXT("nobody walks into anybody along a walkway"), Overlaps, 0);
+	TestTrue(FString::Printf(TEXT("nor where walkways meet for long: %.2f s at most"), Longest * Step), Longest * Step <= 1.0);
 	TestTrue(FString::Printf(TEXT("they walk: %.0f m in all"), Walked / 100.0), Walked > 100000.0 * Many);
 	TestTrue(FString::Printf(TEXT("along sidewalks, round corners and over roads, at crossings and away from them: %d, %d, %d, %d"), Entered.FindRef(EDreamCityWalkwayKind::Sidewalk),
 		Entered.FindRef(EDreamCityWalkwayKind::Corner), Entered.FindRef(EDreamCityWalkwayKind::Crossing), Entered.FindRef(EDreamCityWalkwayKind::Jaywalk)),
