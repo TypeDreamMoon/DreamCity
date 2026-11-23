@@ -623,16 +623,20 @@ bool FDreamCityInteriorBackDoorTest::RunTest(const FString& Parameters)
 	}
 	FRoomWorld World(*Data);
 	UDreamCityInteriorComponent& Rooms = *World.Rooms;
-	const auto Ask = [&](const int32 Connection, const EDreamCityDoorSide Side)
+	const auto Ask = [&](const int32 Connection, const EDreamCityDoorSide Side, const FDreamCitySpotUser& User = FDreamCitySpotUser())
 	{
 		FDreamCityDoorQuery Query;
 		Query.City = Data;
 		Query.Connection = Connection;
 		Query.Kind = EDreamCityDoorKind::Shop;
 		Query.Side = Side;
+		Query.User = User;
 		return Rooms.AccessOf(Query);
 	};
 	TestTrue(TEXT("the door behind it locked from outside"), Ask(Behind, EDreamCityDoorSide::Outside) == TOptional<EDreamCityDoorAccess>(EDreamCityDoorAccess::Locked));
+	// To a player, and to someone of no crowd's -- no shop's staff at work: locked still.
+	TestTrue(TEXT("to a player"), Ask(Behind, EDreamCityDoorSide::Outside, FDreamCitySpotUser::OfPlayer(0)) == TOptional<EDreamCityDoorAccess>(EDreamCityDoorAccess::Locked));
+	TestTrue(TEXT("to someone not at work there"), Ask(Behind, EDreamCityDoorSide::Outside, FDreamCitySpotUser::OfPerson(GetTransientPackage(), 1)) == TOptional<EDreamCityDoorAccess>(EDreamCityDoorAccess::Locked));
 	TestFalse(TEXT("nothing said from inside"), Ask(Behind, EDreamCityDoorSide::Inside).IsSet());
 	TestFalse(TEXT("nothing said of its room's own door"), Ask(Data->Rooms[Room].Doors[0], EDreamCityDoorSide::Outside).IsSet());
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(&World.World.Get());

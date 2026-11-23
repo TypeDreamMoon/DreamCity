@@ -216,7 +216,7 @@ bool UDreamCityInteriorComponent::Prepare()
 			{
 				if (!Room.Doors.Contains(Door))
 				{
-					BackDoors.Add(Door);
+					BackDoors.Add(Door, Room.Shop);
 				}
 			}
 		}
@@ -502,8 +502,14 @@ TOptional<EDreamCityDoorAccess> UDreamCityInteriorComponent::AccessOf(const FDre
 		return EDreamCityDoorAccess::NotReady;
 	}
 	// A door of its shop's behind a room lets nobody in, open or shut; from inside, whoever is there out.
-	if (Query.Side == EDreamCityDoorSide::Outside && BackDoors.Contains(Query.Connection))
+	if (const FDreamCityShopId* Shop = Query.Side == EDreamCityDoorSide::Outside ? BackDoors.Find(Query.Connection) : nullptr)
 	{
+		// Its staff at work come and go by it: what lets them in is their shop's layer's to say.
+		const UDreamCityShopsSubsystem* Shops = UDreamCityShopsSubsystem::Get(this);
+		if (Shops && Shops->IsOnShift(*City, *Shop, Query.User, Query.Hour))
+		{
+			return {};
+		}
 		return EDreamCityDoorAccess::Locked;
 	}
 	return {};

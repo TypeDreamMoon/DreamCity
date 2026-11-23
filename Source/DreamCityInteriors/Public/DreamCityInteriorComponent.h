@@ -6,6 +6,7 @@
 #include "Components/ActorComponent.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityId.h"
+#include "DreamCityShop.h"
 #include "Engine/StreamableManager.h"
 #include "Tasks/Task.h"
 #include "DreamCityInteriorComponent.generated.h"
@@ -151,8 +152,9 @@ public:
 	bool IsHolding(int32 Room) const;
 
 	/** What it says of a door (EDreamCityDoorLayer::Interior): NotReady where it opens into a room wanted and not shown yet;
-	 *  Locked, from outside, where it is a door of a shop with a room that opens behind the room, into none of it; nothing of
-	 *  any other, nor from inside. */
+	 *  Locked, from outside, where it is a door of a shop with a room that opens behind the room, into none of it -- but to
+	 *  its shop's staff at work (UDreamCityShopsSubsystem::IsOnShift), of whom it says nothing, as their shop's layer lets them
+	 *  in; nothing of any other door, nor from inside. */
 	TOptional<EDreamCityDoorAccess> AccessOf(const FDreamCityDoorQuery& Query) const;
 
 	/** How many rooms it has shown and let go since it began, and the pieces of shops' fronts it could not make clear. */
@@ -234,8 +236,8 @@ private:
 	TMap<int32, FRoomAt> Rooms;
 	TOptional<TArray<FVector>> ViewPoints;
 	TOptional<TArray<FVector>> PlayerPoints;
-	/** The ways out of its shops with rooms that open behind the rooms, into none of them. */
-	TSet<int32> BackDoors;
+	/** The ways out of its shops with rooms that open behind the rooms, into none of them, and the shop of each. */
+	TMap<int32, FDreamCityShopId> BackDoors;
 	/** Each room's lot's index in its city's lots, its main door's place, and the room of each way out. */
 	TArray<int32> LotOf;
 	/** Each room's: whether it has a room grammar the city has to furnish it by; and its floor's outline as doubles. */
