@@ -427,6 +427,14 @@ namespace DreamCity::KitMeshes
 	 */
 	UMaterial* CreateCrowdWalkMaster(UObject* Outer, FName Name);
 
+	/**
+	 * The master a baked city's far view draws its buildings' boxes with (DreamCity::Far::MasterPath, Far.md): each box
+	 * folded into its own origin where every cell it lies in is drawn now, as DrawnCells says of the cells its custom data
+	 * names; else a muted tint by its building's random, darker in a band at each storey its custom data gives -- none where
+	 * it gives none, a roof's -- both its faces drawn.
+	 */
+	UMaterial* CreateFarMaster(UObject* Outer, FName Name);
+
 	/** The master the fallen leaves near the view are drawn with (DreamCityLeaves.h), a Niagara mesh's: both its faces, in the
 	 *  colour each leaf is given, darker and glossier as Parameters' Wetness says. It casts no shadow -- what draws it says so --
 	 *  so leaves moving every frame keep the shadows' pages as they are. */

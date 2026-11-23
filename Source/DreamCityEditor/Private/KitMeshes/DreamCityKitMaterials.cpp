@@ -7,6 +7,7 @@
 #include "DreamCityVehicleLook.h"
 #include "DreamCityBuildings.h"
 #include "DreamCityWords.h"
+#include "DreamCityFarComponent.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionAdd.h"
@@ -24,6 +25,7 @@
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionIf.h"
 #include "Materials/MaterialExpressionLinearInterpolate.h"
+#include "Materials/MaterialExpressionLocalPosition.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionParticleColor.h"
@@ -2551,6 +2553,125 @@ namespace DreamCity::KitMeshes
 		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
 
 		// Drawn by the crowd's instances, never Nanite: Nanite moves no vertex cheaply.
+		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		return Material;
+	}
+
+	UMaterial* CreateFarMaster(UObject* Outer, const FName Name)
+	{
+		namespace Far = DreamCity::Far;
+		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
+		const auto Make = [Material](UClass* Class) { return UMaterialEditingLibrary::CreateMaterialExpression(Material, Class); };
+		const auto Scalar = [&Make](const FName Parameter, const float Default)
+		{
+			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(Make(UMaterialExpressionScalarParameter::StaticClass()));
+			Expression->ParameterName = Parameter;
+			Expression->DefaultValue = Default;
+			return Expression;
+		};
+		const auto Data = [&Make](const int32 Index)
+		{
+			UMaterialExpressionPerInstanceCustomData* Expression = CastChecked<UMaterialExpressionPerInstanceCustomData>(Make(UMaterialExpressionPerInstanceCustomData::StaticClass()));
+			Expression->DataIndex = Index;
+			return Expression;
+		};
+		const auto Custom = [&Make](const TCHAR* Description, const ECustomMaterialOutputType Output, const TCHAR* Code, TConstArrayView<TPair<FName, UMaterialExpression*>> Inputs)
+		{
+			UMaterialExpressionCustom* Expression = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
+			Expression->Description = Description;
+			Expression->OutputType = Output;
+			Expression->Code = Code;
+			Expression->Inputs.Reset();
+			for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
+			{
+				FCustomInput& Each = Expression->Inputs.AddDefaulted_GetRef();
+				Each.InputName = Input.Key;
+				Each.Input.Connect(0, Input.Value);
+			}
+			return Expression;
+		};
+		UMaterialExpressionLocalPosition* Local = CastChecked<UMaterialExpressionLocalPosition>(Make(UMaterialExpressionLocalPosition::StaticClass()));
+
+		// Hidden where every cell it lies in is drawn: folded into its origin, the middle of its bottom.
+		UMaterialExpressionTextureObjectParameter* Drawn = CastChecked<UMaterialExpressionTextureObjectParameter>(Make(UMaterialExpressionTextureObjectParameter::StaticClass()));
+		Drawn->ParameterName = Far::Parameters::DrawnCells;
+		Drawn->SamplerType = SAMPLERTYPE_LinearColor;
+		Drawn->Texture = LoadObject<UTexture2D>(nullptr, TEXT("/Engine/EngineResources/Black.Black"));
+		const TPair<FName, UMaterialExpression*> HideInputs[] = {
+			{ TEXT("Tex"), Drawn },
+			{ TEXT("Local"), Local },
+			{ TEXT("CellX"), Data(Far::Data::CellX) },
+			{ TEXT("CellY"), Data(Far::Data::CellY) },
+			{ TEXT("SpanX"), Data(Far::Data::SpanX) },
+			{ TEXT("SpanY"), Data(Far::Data::SpanY) },
+			{ TEXT("GridWidth"), Scalar(Far::Parameters::GridWidth, 0.0f) },
+			{ TEXT("GridHeight"), Scalar(Far::Parameters::GridHeight, 0.0f) },
+		};
+		UMaterialExpressionCustom* Fold = Custom(TEXT("Far hidden"), CMOT_Float3, TEXT(
+			"float Hidden = 0.0;\n"
+			"if (GridWidth > 0.5 && GridHeight > 0.5)\n"
+			"{\n"
+			"    Hidden = 1.0;\n"
+			"    float2 Texel = 1.0 / float2(GridWidth, GridHeight);\n"
+			"    [unroll] for (int I = 0; I < 4; ++I)\n"
+			"    {\n"
+			"        [unroll] for (int J = 0; J < 4; ++J)\n"
+			"        {\n"
+			"            if (I <= SpanX + 0.5 && J <= SpanY + 0.5)\n"
+			"            {\n"
+			"                Hidden = min(Hidden, Texture2DSampleLevel(Tex, TexSampler, (float2(CellX + I, CellY + J) + 0.5) * Texel, 0).r);\n"
+			"            }\n"
+			"        }\n"
+			"    }\n"
+			"}\n"
+			"return -Local * step(0.5, Hidden);\n"), HideInputs);
+		UMaterialExpressionTransform* Moved = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		Moved->TransformSourceType = TRANSFORMSOURCE_Local;
+		Moved->TransformType = TRANSFORM_World;
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Fold, FString(), Moved, FString());
+		UMaterialEditingLibrary::ConnectMaterialProperty(Moved, FString(), MP_WorldPositionOffset);
+
+		// Its colour: a muted tint by its building's random, darker in a band at each storey -- how high it is, cm, its local
+		// height by how far its up is scaled.
+		UMaterialExpressionConstant3Vector* Up = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
+		Up->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
+		UMaterialExpressionTransform* Scaled = CastChecked<UMaterialExpressionTransform>(Make(UMaterialExpressionTransform::StaticClass()));
+		Scaled->TransformSourceType = TRANSFORMSOURCE_Local;
+		Scaled->TransformType = TRANSFORM_World;
+		UMaterialEditingLibrary::ConnectMaterialExpressions(Up, FString(), Scaled, FString());
+		const TPair<FName, UMaterialExpression*> ColourInputs[] = {
+			{ TEXT("Local"), Local },
+			{ TEXT("Up"), Scaled },
+			{ TEXT("Random"), Data(Far::Data::Random) },
+			{ TEXT("Storey"), Data(Far::Data::Storey) },
+		};
+		UMaterialExpressionCustom* Colour = Custom(TEXT("Far colour"), CMOT_Float3, TEXT(
+			"float Height = Local.z * length(Up);\n"
+			"float R = frac(Random * 7.31);\n"
+			"if (Storey < 1.0)\n"
+			"{\n"
+			"    return lerp(float3(0.22, 0.22, 0.24), float3(0.42, 0.24, 0.18), frac(Random * 5.3)) * lerp(0.9, 1.05, frac(Random * 13.1));\n"
+			"}\n"
+			"float3 Concrete = float3(0.42, 0.40, 0.38);\n"
+			"float3 Pale = float3(0.52, 0.52, 0.53);\n"
+			"float3 Brick = float3(0.40, 0.31, 0.25);\n"
+			"float3 Tint = R < 0.45 ? lerp(Concrete, Pale, frac(Random * 3.7)) : lerp(Concrete, Brick, frac(Random * 5.3));\n"
+			"Tint *= lerp(0.9, 1.05, frac(Random * 13.1));\n"
+			"if (Height > Storey * 0.5)\n"
+			"{\n"
+			"    float Band = frac(Height / Storey);\n"
+			"    Tint *= lerp(1.0, 0.72, step(0.25, Band) * step(Band, 0.75));\n"
+			"}\n"
+			"return Tint;\n"), ColourInputs);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Colour, FString(), MP_BaseColor);
+		UMaterialEditingLibrary::ConnectMaterialProperty(Scalar(RoughnessName, 0.85f), FString(), MP_Roughness);
+		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
+
+		// Drawn by the far view's instances, never Nanite: Nanite moves no vertex cheaply. Both faces: the boxes' meshes are made
+		// as the game starts, their winding nothing to them.
+		Material->TwoSided = true;
 		Material->SetUsageByFlag(MATUSAGE_InstancedStaticMeshes, true);
 		Material->PreEditChange(nullptr);
 		Material->PostEditChange();

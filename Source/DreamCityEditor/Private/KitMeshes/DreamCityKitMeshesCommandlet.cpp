@@ -3,6 +3,7 @@
 #include "KitMeshes/DreamCityKitMeshesCommandlet.h"
 
 #include "DreamCityBuildings.h"
+#include "DreamCityFarComponent.h"
 #include "DreamCityKitSolids.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
@@ -166,6 +167,12 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	}
 
 	int32 Failed = 0;
+	// -FarOnly: a baked city's far view's master alone, nothing else written (it reads no other).
+	const FString FarMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Far::MasterPath));
+	if (FParse::Param(*Params, TEXT("FarOnly")))
+	{
+		return Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)))) ? 0 : 1;
+	}
 	// The functions as they are now, read before anything is made again: each made again keeps its inputs' and outputs'
 	// identities, so what calls it -- the masters, a pack's own materials -- still finds them.
 	TMap<FString, FFunctionIds> Ids;
@@ -233,6 +240,8 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	// The crowd's walks' master, every baked walk an instance of it.
 	const FString WalkMaster = FPackageName::ObjectPathToPackageName(FString(DreamCity::Crowd::WalkMasterPath));
 	Failed += Save(CreateCrowdWalkMaster(PackageFor(WalkMaster), FName(FPackageName::GetShortName(WalkMaster)))) ? 0 : 1;
+	// A baked city's far view's master (DreamCityFarComponent.h).
+	Failed += Save(CreateFarMaster(PackageFor(FarMaster), FName(FPackageName::GetShortName(FarMaster)))) ? 0 : 1;
 	// The screens' master, and the instance a kit names: as the master is.
 	UMaterial* ScreenMaster = CreateScreenMaster(PackageFor(ScreenMasterPath), FName(FPackageName::GetShortName(ScreenMasterPath)), Parameters);
 	Failed += Save(ScreenMaster) ? 0 : 1;
