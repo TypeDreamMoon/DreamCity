@@ -473,6 +473,19 @@ namespace DreamCity::Far
 		return Over;
 	}
 
+	void SetLotCells(const TArrayView<FDreamCityFarMass> Masses, const TMap<FDreamCityId, FIntPoint>& LotCells)
+	{
+		for (FDreamCityFarMass& Mass : Masses)
+		{
+			if (const FIntPoint* Cell = LotCells.Find(Mass.Lot))
+			{
+				Mass.Cell = *Cell;
+				Mass.SpanX = 0;
+				Mass.SpanY = 0;
+			}
+		}
+	}
+
 	TArray<FDreamCityFarMass> MassesRoundPieces(const UDreamCityData& City, const TConstArrayView<FBox> MeshBoxes, const double CellSize)
 	{
 		// Each lot's frame: its smallest box's turn, its middle the origin.

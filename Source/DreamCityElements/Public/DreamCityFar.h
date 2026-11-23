@@ -285,4 +285,8 @@ namespace DreamCity::Far
 
 	/** Each mass's cells, of CellSize (CellsOf): how many lie in more than MostSpan along an axis, their span cut short. */
 	DREAMCITYELEMENTS_API int32 SetCells(TArrayView<FDreamCityFarMass> Masses, double CellSize);
+
+	/** Each mass in the one cell its lot is grown in, as a city grown at run time grows each lot whole in the cell LotCells
+	 *  says (UDreamCityRuntimeComponent::CellOfLot); a mass of a lot it does not say keeps its cells. */
+	DREAMCITYELEMENTS_API void SetLotCells(TArrayView<FDreamCityFarMass> Masses, const TMap<FDreamCityId, FIntPoint>& LotCells);
 }
