@@ -291,6 +291,51 @@ namespace DreamCity::Life
 	/** A shop's sign's random, of its lot: which of the shut shops' signs stay lit all night. */
 	DREAMCITYELEMENTS_API float SignRandom(const FDreamCityId& Lot);
 
+	/** The routine of passers-by who live elsewhere: what Life's routines have of visitors, a share of none of those living in
+	 *  the city (Life.md, Routines). */
+	inline const FName Visitor = TEXT("Visitor");
+
+	/** How much of a city's passers-by are visitors, beside those of its own out at the hour. */
+	inline constexpr float VisitorShare = 0.3f;
+
+	/** Whether someone at an activity is out of doors, on the streets. */
+	DREAMCITYELEMENTS_API bool IsOut(EDreamCityActivity Activity);
+
+	/** The shares of Life's routines of the people of District, by Life.Routines' order: the district's own, else the city's,
+	 *  each as its part of the whole. */
+	DREAMCITYELEMENTS_API TArray<float> SharesOf(const FDreamCityLife& Life, FName District = NAME_None);
+
+	/** The routine one of District drawn by Random (0 to 1) keeps, by SharesOf: an index into Life.Routines; INDEX_NONE for none. */
+	DREAMCITYELEMENTS_API int32 RoutineOf(const FDreamCityLife& Life, FName District, float Random);
+
+	/** The routine a passer-by at Hour keeps, drawn by Random: of District's people, by their shares and how likely each is out
+	 *  then (OutAt), and visitors, VisitorShare of them, as likely as they are out; INDEX_NONE for none. */
+	DREAMCITYELEMENTS_API int32 PasserByOf(const FDreamCityLife& Life, FName District, double Hour, float Random);
+
+	/** What someone keeping Routine does at Hour, drawn by Random (0 to 1) where a stretch is for a share of them: the first
+	 *  stretch holding the hour they are of; null for none, at home. A staff routine has no stretches of its own. */
+	DREAMCITYELEMENTS_API const FDreamCityRoutineStep* ActivityAt(const FDreamCityRoutine& Routine, double Hour, float Random);
+
+	/** How likely one keeping Routine is out at Hour: of its stretches holding the hour, the shares of those that are out. */
+	DREAMCITYELEMENTS_API float OutAt(const FDreamCityRoutine& Routine, double Hour);
+
+	/** How many of District's people are out at Hour, by their routines' shares; and the same over the whole day, a mean. */
+	DREAMCITYELEMENTS_API float StreetShare(const FDreamCityLife& Life, FName District, double Hour);
+	DREAMCITYELEMENTS_API float StreetShareMean(const FDreamCityLife& Life, FName District);
+
+	/** The tide of the city's streets at Hour: how many of District's people are out to the day's mean (StreetShare), a few at
+	 *  the emptiest hour (0.1) and twice the mean at most -- what the crowd's and the traffic's density follow, and a far view's
+	 *  streams of cars. */
+	DREAMCITYELEMENTS_API float TideAt(const FDreamCityLife& Life, FName District, double Hour);
+
+	/** Whether one keeping a staff Routine is at their shop of Hours at Hour: from BeforeOpen before it opens to AfterClose after
+	 *  it shuts. */
+	DREAMCITYELEMENTS_API bool IsOnShiftAt(const FDreamCityRoutine& Routine, uint32 Hours, double Hour);
+
+	/** How full the parking spots beside lots of Use are at Hour: Life's day share by day, its night share by night, between as
+	 *  it darkens (DreamCity::Night::FromHour); none said, half. */
+	DREAMCITYELEMENTS_API float ParkedShare(const FDreamCityLife& Life, FName Use, double Hour);
+
 	/** The shop of a lot, of a door (an index into UDreamCityData::Connections), and by identity: null for none. A city baked
 	 *  before shops were (DreamCity::Life::ShopsOf) has them made up from its lots, of Retail's hours. */
 	DREAMCITYELEMENTS_API const FDreamCityShop* ShopOf(const UDreamCityData& City, const FDreamCityId& Lot);

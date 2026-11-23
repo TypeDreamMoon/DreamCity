@@ -8,6 +8,7 @@
 #include "DreamCityData.h"
 #include "DreamCityGrammarVM.h"
 #include "DreamCityLot.h"
+#include "DreamCityNight.h"
 #include "DreamCityRandom.h"
 
 namespace DreamCityLifePrivate
@@ -406,6 +407,188 @@ namespace DreamCity::Life
 	float SignRandom(const FDreamCityId& Lot)
 	{
 		return static_cast<float>(static_cast<double>(DreamCity::SeedFor(Lot.Value, TEXT("life/sign")) >> 40) / 16777216.0);
+	}
+
+	bool IsOut(const EDreamCityActivity Activity)
+	{
+		return Activity != EDreamCityActivity::Home && Activity != EDreamCityActivity::Work;
+	}
+
+	TArray<float> SharesOf(const FDreamCityLife& Life, const FName District)
+	{
+		const FDreamCityLifeDistrict* Own = District.IsNone() ? nullptr : Life.Districts.FindByPredicate([District](const FDreamCityLifeDistrict& Each) { return Each.District == District; });
+		TArray<float> Shares;
+		float All = 0.0f;
+		for (const FDreamCityRoutine& Routine : Life.Routines)
+		{
+			const FDreamCityRoutineShare* Given = Own ? Own->Shares.FindByPredicate([&Routine](const FDreamCityRoutineShare& Each) { return Each.Routine == Routine.Name; }) : nullptr;
+			const float Share = FMath::Max(Given ? Given->Share : Routine.Share, 0.0f);
+			Shares.Add(Share);
+			All += Share;
+		}
+		for (float& Share : Shares)
+		{
+			Share = All > 0.0f ? Share / All : 0.0f;
+		}
+		return Shares;
+	}
+
+	int32 RoutineOf(const FDreamCityLife& Life, const FName District, const float Random)
+	{
+		const TArray<float> Shares = SharesOf(Life, District);
+		float Passed = 0.0f;
+		int32 Last = INDEX_NONE;
+		for (int32 Index = 0; Index < Shares.Num(); ++Index)
+		{
+			if (Shares[Index] <= 0.0f)
+			{
+				continue;
+			}
+			Last = Index;
+			Passed += Shares[Index];
+			if (Random < Passed)
+			{
+				return Index;
+			}
+		}
+		return Last;
+	}
+
+	int32 PasserByOf(const FDreamCityLife& Life, const FName District, const double Hour, const float Random)
+	{
+		const TArray<float> Shares = SharesOf(Life, District);
+		TArray<float> Weights;
+		float All = 0.0f;
+		for (int32 Index = 0; Index < Life.Routines.Num(); ++Index)
+		{
+			const FDreamCityRoutine& Routine = Life.Routines[Index];
+			const float Of = Routine.Name == Visitor ? VisitorShare : Shares[Index];
+			const float Weight = Routine.bStaff ? 0.0f : Of * OutAt(Routine, Hour);
+			Weights.Add(Weight);
+			All += Weight;
+		}
+		if (All <= 0.0f)
+		{
+			return RoutineOf(Life, District, Random);
+		}
+		float Passed = 0.0f;
+		for (int32 Index = 0; Index < Weights.Num(); ++Index)
+		{
+			Passed += Weights[Index] / All;
+			if (Weights[Index] > 0.0f && Random < Passed)
+			{
+				return Index;
+			}
+		}
+		return Weights.FindLastByPredicate([](const float Weight) { return Weight > 0.0f; });
+	}
+
+	namespace DreamCityLifeRoutines
+	{
+		/** Whether a stretch holds Hour: From up to To, To past 24 for one past midnight. */
+		bool Holds(const FDreamCityRoutineStep& Step, const double Hour)
+		{
+			const double At = DreamCityLifePrivate::Wrapped(Hour);
+			return (At >= Step.From && At < Step.To) || (At + 24.0 >= Step.From && At + 24.0 < Step.To);
+		}
+	}
+
+	const FDreamCityRoutineStep* ActivityAt(const FDreamCityRoutine& Routine, const double Hour, const float Random)
+	{
+		float Draw = FMath::Clamp(Random, 0.0f, 1.0f);
+		for (const FDreamCityRoutineStep& Step : Routine.Day)
+		{
+			if (!DreamCityLifeRoutines::Holds(Step, Hour))
+			{
+				continue;
+			}
+			if (Step.Share >= 1.0f || Draw < Step.Share)
+			{
+				return &Step;
+			}
+			// Not of the share that does it: drawn again, of the rest, for the stretches after it.
+			Draw = Step.Share < 1.0f ? (Draw - Step.Share) / (1.0f - Step.Share) : Draw;
+		}
+		return nullptr;
+	}
+
+	float OutAt(const FDreamCityRoutine& Routine, const double Hour)
+	{
+		float Left = 1.0f;
+		float Out = 0.0f;
+		for (const FDreamCityRoutineStep& Step : Routine.Day)
+		{
+			if (!DreamCityLifeRoutines::Holds(Step, Hour))
+			{
+				continue;
+			}
+			const float Share = Left * FMath::Clamp(Step.Share, 0.0f, 1.0f);
+			Out += IsOut(Step.Activity) ? Share : 0.0f;
+			Left -= Share;
+			if (Left <= 0.0f)
+			{
+				break;
+			}
+		}
+		return Out;
+	}
+
+	float StreetShare(const FDreamCityLife& Life, const FName District, const double Hour)
+	{
+		const TArray<float> Shares = SharesOf(Life, District);
+		float Out = 0.0f;
+		for (int32 Index = 0; Index < Life.Routines.Num(); ++Index)
+		{
+			// A shop's staff on their way to it and back, an hour either side of their shift: out as many as commute.
+			Out += Shares[Index] * (Life.Routines[Index].bStaff ? 0.1f : OutAt(Life.Routines[Index], Hour));
+		}
+		return Out;
+	}
+
+	float StreetShareMean(const FDreamCityLife& Life, const FName District)
+	{
+		float All = 0.0f;
+		for (int32 Quarter = 0; Quarter < 96; ++Quarter)
+		{
+			All += StreetShare(Life, District, Quarter * 0.25 + 0.125);
+		}
+		return All / 96.0f;
+	}
+
+	float TideAt(const FDreamCityLife& Life, const FName District, const double Hour)
+	{
+		const float Mean = StreetShareMean(Life, District);
+		return Mean > 0.0f ? FMath::Clamp(StreetShare(Life, District, Hour) / Mean, 0.1f, 2.0f) : 1.0f;
+	}
+
+	bool IsOnShiftAt(const FDreamCityRoutine& Routine, const uint32 Hours, const double Hour)
+	{
+		if (!Routine.bStaff || Hours == 0)
+		{
+			return false;
+		}
+		// Open at the hour as their shop's hours would be stretched by BeforeOpen and AfterClose.
+		for (const FVector2f& Span : SpansOf(Hours))
+		{
+			const double From = Span.X - Routine.BeforeOpen / 60.0;
+			const double Length = (Span.Y - Span.X) + (Routine.BeforeOpen + Routine.AfterClose) / 60.0;
+			if (Length >= 24.0 || DreamCityLifePrivate::Wrapped(Hour - From) < Length)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	float ParkedShare(const FDreamCityLife& Life, const FName Use, const double Hour)
+	{
+		const FDreamCityParkingShare* Share = Life.Parking.FindByPredicate([Use](const FDreamCityParkingShare& Each) { return Each.Use == Use; });
+		if (!Share)
+		{
+			return 0.5f;
+		}
+		const float Dark = static_cast<float>(DreamCity::Night::FromHour(Hour));
+		return FMath::Lerp(Share->Day, Share->Night, Dark);
 	}
 
 	const FDreamCityLife& LifeOf(const UDreamCityData& City)
