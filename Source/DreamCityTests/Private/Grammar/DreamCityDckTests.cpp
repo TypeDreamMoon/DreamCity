@@ -310,6 +310,40 @@ bool FDreamCityDckScalableSlotTest::RunTest(const FString& Parameters)
 		&& FMath::IsNearlyEqual(PreviewScalable.Result.Pieces[1].Scale, 276.0 / 273.0, 1e-9));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDckFootprintTest, "DreamCity.Grammar.Dck.ASlotSaysTheGroundItsPieceTakes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDckFootprintTest::RunTest(const FString& Parameters)
+{
+	const TCHAR* Source = TEXT(R"DCK(
+kit "@studio/kits/Ground"
+{
+    Tree   { Size = (4m, 4m, 7m); Footprint = (1m, 80cm); }
+    Post   { Size = (20cm, 20cm, 3m); Footprint = 30cm; }
+    Sign   { Size = (1m, 1m, 2m); Footprint = 0; }
+    Bench  { Size = (2m, 60cm, 80cm); }
+}
+)DCK");
+	const FDreamCityDckResult Result = DreamCity::Dck::Compile(Source);
+	LogKitDiagnostics(*this, Result);
+	TestEqual(TEXT("nothing to say"), Result.Diagnostics.Num(), 0);
+	const FDreamCityKit* Kit = Result.Find(TEXT("@studio/kits/Ground"));
+	if (!TestNotNull(TEXT("the kit"), Kit) || !TestEqual(TEXT("four slots"), Kit->Slots.Num(), 4))
+	{
+		return false;
+	}
+	TestTrue(TEXT("(x, y) along the slot's X and Y"), Kit->Slots[0].Footprint == FVector2D(100.0, 80.0));
+	TestTrue(TEXT("one length a square"), Kit->Slots[1].Footprint == FVector2D(30.0, 30.0));
+	TestTrue(TEXT("0 none"), Kit->Slots[2].Footprint == FVector2D(0.0, 0.0));
+	TestTrue(TEXT("where it says none, unsaid: its box's base"), Kit->Slots[3].Footprint.X < 0.0 && Kit->Slots[3].Footprint.Y < 0.0);
+	for (const TCHAR* Wrong : { TEXT("(1m, 1m, 1m)"), TEXT("-1m"), TEXT("{ a }"), TEXT("3deg") })
+	{
+		const FDreamCityDckResult Bad = DreamCity::Dck::Compile(*FString::Printf(TEXT("kit \"@a/k\" { Tree { Size = 1m; Footprint = %s; } }"), Wrong));
+		TestTrue(FString::Printf(TEXT("Footprint = %s is an error"), Wrong), Bad.HasErrors());
+	}
+	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

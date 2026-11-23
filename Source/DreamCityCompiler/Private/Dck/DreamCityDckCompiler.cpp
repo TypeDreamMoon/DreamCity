@@ -356,7 +356,7 @@ namespace DreamCity::Dck
 					{
 						ReadFlat(Statement, Kit, Slot.Name, Variant.Flat);
 					}
-					else if (Name == TEXT("Size") || Name == TEXT("Pivot") || Name == TEXT("Forward") || Name == TEXT("Up") || Name == TEXT("Flip") || Name == TEXT("Scalable")
+					else if (Name == TEXT("Size") || Name == TEXT("Pivot") || Name == TEXT("Footprint") || Name == TEXT("Forward") || Name == TEXT("Up") || Name == TEXT("Flip") || Name == TEXT("Scalable")
 						|| Name == TEXT("Tileable") || Name == TEXT("Mirrorable") || Name == TEXT("Decal") || Name == TEXT("Collision") || Name == TEXT("Tags"))
 					{
 						Error(Codes::SeasonPlaces, Statement.NamePos, FString::Printf(TEXT("a season changes how slot %s is drawn, not where it stands or what it is: %s is the slot's alone"), *Slot.Name.ToString(), *Name));
@@ -1351,6 +1351,10 @@ namespace DreamCity::Dck
 					{
 						PivotOf = &Statement;
 					}
+					else if (Name == TEXT("Footprint"))
+					{
+						ReadFootprint(Statement, Slot);
+					}
 					else if (Name == TEXT("Forward"))
 					{
 						Forward = ReadAxis(Statement);
@@ -1396,7 +1400,7 @@ namespace DreamCity::Dck
 					}
 					else
 					{
-						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal, Collision and Tags"), *Name));
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a slot has no %s; it takes Mesh, Size, Pivot, Footprint, Forward, Flip, Up, Materials, Flat, Scalable, Tileable, Mirrorable, Decal, Collision and Tags"), *Name));
 					}
 				}
 				// Flip turns the mesh's Forward the other way, as writing the opposite axis does, whichever of the two comes first.
@@ -1529,6 +1533,36 @@ namespace DreamCity::Dck
 					Slot.GlassMin = Glass.Min;
 					Slot.GlassMax = Glass.Max;
 				}
+			}
+
+			/** Footprint = a length, a square's side, or (x, y): the ground the piece takes along the slot's X and Y as the city's
+			 *  dressing is settled, centred on the mesh's origin; 0 for none. */
+			void ReadFootprint(const FStatement& Statement, FDreamCityKitSlot& Slot)
+			{
+				const TCHAR* const Says = TEXT("Footprint is the ground the piece takes, a length or (x, y), as in (1m, 1m); 0 for none");
+				const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+				const TArray<int32> Parts = !Value ? TArray<int32>() : Value->Kind == EAstExpr::Tuple ? Value->Children : TArray<int32>{ Statement.Value };
+				if (Parts.Num() != 1 && Parts.Num() != 2)
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, Says);
+					return;
+				}
+				FVector2D Footprint;
+				for (int32 Axis = 0; Axis < 2; ++Axis)
+				{
+					double Length = 0.0;
+					if (!ReadFixed(Parts[FMath::Min(Axis, Parts.Num() - 1)], EDim::Length, TEXT("Footprint"), Length))
+					{
+						return;
+					}
+					if (Length < 0.0)
+					{
+						Error(Codes::WrongArgument, Statement.ValuePos, Says);
+						return;
+					}
+					Footprint[Axis] = Length;
+				}
+				Slot.Footprint = Footprint;
 			}
 
 			/** Material = one material; Materials = one per material slot of the mesh, in order. Each is a path, a palette

@@ -355,7 +355,8 @@ source 25 cm round (`DreamCity.Library.Life.ASquaresColumnsShineAllRoundFromBesi
 or `Tags = ("bin", "recycling")`, what a mesh's piece is besides what its kit slot's `Tags` say, its points someone uses
 tagged so too (`Interaction.md`, A city's) -- a point is what its own tags say, but a sign's or an ad's face, which is of no class and so of no stage of its own: it is settled as what it is marked
 on, a post or a board or a column, and a sign on a post that slides makes it no anchor; `Footprint = (x, y)`, the ground it takes along its scope's X and Y, centred on where it stands -- one length for a
-square, `0` for none; a piece that gives none takes its slot's box, a point none; `Stage = Anchor | Fixture | Filler |
+square, `0` for none; a piece that gives none takes what its slot's `Footprint` says, or its slot's box where that says none
+(`Kits.md`, Slots; `DreamCity.Settle.Footprint.ATerminalsFootprintTakesThePlaceOfItsSlots`), a point none; `Stage = Anchor | Fixture | Filler |
 Clutter | Decal`, when it is placed -- posts, lamps, signals, stops and hydrants first, then fixtures, then trees, benches and
 bins, then clutter, and last what lies on the ground; `Slide = 2m`, how far along its row it may move to make room -- the
 row is the axis of the split whose cell it stands in, along the road in a street profile's `split(Y)`, or its scope's X in

@@ -1438,6 +1438,14 @@ namespace DreamCitySettlePrivate
 						Place.Zone.Add(FShape::Of(Base));
 					}
 					Own[Index] = FShape::Of(Base);
+					// What its slot says it takes, where it says: a tree its trunk, about its mesh's origin, placed as the mesh is.
+					if (Slot.Footprint.X >= 0.0 && Slot.Footprint.Y >= 0.0)
+					{
+						const FVector2D Half = Slot.Footprint * 0.5;
+						const FVector2D Taken[] = { FVector2D(Transform.TransformPosition(FVector(-Half.X, -Half.Y, 0.0))), FVector2D(Transform.TransformPosition(FVector(Half.X, -Half.Y, 0.0))),
+							FVector2D(Transform.TransformPosition(FVector(Half.X, Half.Y, 0.0))), FVector2D(Transform.TransformPosition(FVector(-Half.X, Half.Y, 0.0))) };
+						Own[Index] = Slot.Footprint.X <= 0.0 && Slot.Footprint.Y <= 0.0 ? TOptional<FShape>() : TOptional<FShape>(FShape::Of(Taken));
+					}
 				}
 				else
 				{
@@ -1445,7 +1453,7 @@ namespace DreamCitySettlePrivate
 					const FVector2D Where[] = { FVector2D(At) };
 					Own[Index] = FShape::Of(Where);
 				}
-				// A footprint given takes the place of the box, its middle the member's origin, turned as its scope was.
+				// A footprint given takes the place of the box or the slot's, its middle the member's origin, turned as its scope was.
 				if (Member.Said && Member.Said->Footprint.X >= 0.0 && Member.Said->Footprint.Y >= 0.0)
 				{
 					const FVector2D Size = Member.Said->Footprint;

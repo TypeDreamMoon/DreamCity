@@ -37,7 +37,8 @@
 
 namespace DreamCityBakePrivate
 {
-	/** What placing a kit's pieces reads of it: its slots, whole, but how they are used, which places nothing. */
+	/** What placing a kit's pieces reads of it: its slots, whole, but how they are used and the ground they take as the
+	 *  dressing is settled, which place nothing in a lot. */
 	uint64 KitFingerprint(const FDreamCityKit& Kit)
 	{
 		FDreamCityFingerprint Fingerprint;
@@ -45,6 +46,7 @@ namespace DreamCityBakePrivate
 		for (FDreamCityKitSlot Slot : Kit.Slots)
 		{
 			Slot.Interaction = FDreamCityKitInteraction();
+			Slot.Footprint = FVector2D(-1.0, -1.0);
 			Fingerprint.Put(FDreamCityKitSlot::StaticStruct(), &Slot);
 		}
 		return Fingerprint.Finish();

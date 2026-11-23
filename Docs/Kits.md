@@ -31,6 +31,7 @@ A slot is measured in its scope's axes: X along the face, Y up it, Z out of it.
 | `Mesh` | the static mesh's path; none leaves the slot a box of its size |
 | `Size` | `auto`, a length along X, `(x, y)` or `(x, y, z)`; what is not given comes from the mesh's bounds |
 | `Pivot` | `auto` or `(x, y, z)`: where the mesh's origin sits, from the box's minimum corner; the bounds say it when not given |
+| `Footprint` | a length, a square's side, or `(x, y)`; `0` for none: the ground a piece of the slot takes as the city settles its dressing, along X and Y, centred on the mesh's origin and placed, turned and scaled as the mesh is, where the rule placing it gives no `Footprint` of its own -- a tree its trunk, not its crown, so that trees in a park closer together than their crowns are not left out for standing too near one another (`Grammar.md`, Settling; `DreamCity.Settle.Footprint.ATreeTakesTheGroundItsSlotSaysOnAGridCloserThanItsCrown`); unsaid, the base of its box. |
 | `Forward`, `Up` | the mesh's axes that run along the face and up it: `X`, `Y`, `Z`, `-X`, `-Y` or `-Z` (default `X` and `Z`); out of the face is Forward x Up |
 | `Materials` | one per material slot of the mesh, in order: a material's path, one of the kit's palettes, or `""` to keep the mesh's own; slots after the last keep theirs |
 | `Material` | the first of `Materials`, alone |
@@ -129,7 +130,7 @@ Tree { Mesh = "/DreamCity/Kits/Street/SM_Tree"; Size = (400cm, 400cm, 760cm); Up
 
 A city dressed for that season draws the slot so, and in any other season, or none, as the slot itself says
 (`DreamCity::Kit::InSeason`): the kit the city keeps in its asset is the one it draws, so a city grown at run time draws what
-the bake drew. A season changes only how the piece is drawn, never where it stands or what it is: its `Size`, `Pivot`, axes,
+the bake drew. A season changes only how the piece is drawn, never where it stands or what it is: its `Size`, `Pivot`, `Footprint`, axes,
 `Scalable`, `Decal`, `Collision` and `Tags` are the slot's alone (`DCK2008`), so a city dressed for another season lays every piece where it
 lay. A season's mesh is drawn in the slot's box as the slot's own is, so it is modelled to the same size. A season said twice
 is `DCK2002`. `FDreamCityKitSlot::Seasons` keeps what each says (`FDreamCityKitSeason`), none once the kit is drawn for one.
