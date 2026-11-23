@@ -6,6 +6,7 @@
 
 #if WITH_GAMEPLAY_DEBUGGER
 #include "DreamCityAgentsDebugger.h"
+#include "DreamCityFarDebugger.h"
 #include "GameplayDebugger.h"
 #endif
 
@@ -20,6 +21,9 @@ public:
 		IGameplayDebugger& Debugger = IGameplayDebugger::Get();
 		Debugger.RegisterCategory(Category, IGameplayDebugger::FOnGetCategory::CreateStatic(&FDreamCityAgentsDebuggerCategory::MakeInstance),
 			EGameplayDebuggerCategoryState::EnabledInGameAndSimulate);
+		// What the baked cities' far views cost (Far.md, What it costs).
+		Debugger.RegisterCategory(FarCategory, IGameplayDebugger::FOnGetCategory::CreateStatic(&FDreamCityFarDebuggerCategory::MakeInstance),
+			EGameplayDebuggerCategoryState::Disabled);
 		Debugger.NotifyCategoriesChanged();
 #endif
 	}
@@ -32,6 +36,7 @@ public:
 		{
 			IGameplayDebugger& Debugger = IGameplayDebugger::Get();
 			Debugger.UnregisterCategory(Category);
+			Debugger.UnregisterCategory(FarCategory);
 			Debugger.NotifyCategoriesChanged();
 		}
 #endif
@@ -39,6 +44,7 @@ public:
 
 private:
 	const FName Category = TEXT("DreamCity");
+	const FName FarCategory = TEXT("DreamCityFar");
 };
 
 IMPLEMENT_MODULE(FDreamCityAgentsModule, DreamCityAgents);
