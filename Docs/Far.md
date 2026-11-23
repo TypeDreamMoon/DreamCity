@@ -3,7 +3,7 @@
 A baked city is drawn in cells, and a partitioned world streams in only those near the players. Out past them, a baked
 city's far view draws every building as the few boxes of its masses -- a podium and the tower set back on it, a gatehouse
 and its gate, a nave and its belfry -- for the whole city at once, always loaded, and hides those in the cells drawn now on
-the GPU. A city grown as the game runs draws its own far cells instead (`Runtime.md`, Far cells).
+the GPU. A city grown as the game runs has the same far view, hidden in the cells it grows (Grown at run time, below).
 
 ## The masses a building is built of
 
@@ -159,6 +159,26 @@ It is made again as its city changes or is baked again.
 - `DreamCity.Far.Buildings 0`, `DreamCity.Far.Ground 0`, `DreamCity.Far.Lights 0` and `DreamCity.Far.Traffic 0` hide them, to
   see what they cost.
 - It ticks while the game is paused too, so that settings changed in a pause menu are taken at once.
+- It is made again as its city is baked again keeping what it was told of the cells drawn, so that a cell drawn before it
+  is made again -- a baked cell, which tells of itself once, or a cell grown again at run time first -- stays hidden; for
+  another city, or cells of another size, it forgets them.
+- It says once how long it took the game thread to build (`DreamCity far view of ... built in ... ms`,
+  `UDreamCityFarComponent::GetBuildMs`): a few milliseconds for a town, as its actor loads.
+
+## Grown at run time
+
+A city grown at run time (`UDreamCityRuntimeComponent`, `Runtime.md`) has the same far view, from the same asset: every
+compile keeps its masses, facades and ground, baked into cells or not. Where its city actor has a runtime component:
+
+- its cells are the component's (`CellSize`), and each building is hidden in the one cell its lot grows in whole
+  (`UDreamCityRuntimeComponent::CellOfLot`, `DreamCity::Far::SetLotCells`) -- not the cells its boxes lie over, as a baked
+  cell's pieces are split -- and the lights on a lot (a shop's, a raised sign's) with it;
+- the cells it hears of are those the component tells drawn once their lots are placed, and dropped at once: so a cell
+  growing still shows its buildings far, its pieces coming in inside its boxes, and none is ever hidden that is not grown;
+- the component's cell size changed, or the component come or gone, it is made again for the new cells.
+
+A runtime component on another actor growing the same city is heard by the city actor's far view at the bake's cell size;
+with no city actor there is no far view.
 
 ## Its settings
 
@@ -239,6 +259,9 @@ Before measuring, nothing else on the GPU and no other editor running; after, th
 
 ## Tests
 
+`DreamCity.Far.Runtime.*`: a grown city's buildings hidden in the cells grown, each in its lot's, at its grower's size and
+cut again at another; shown at once as a cell is dropped; no building hidden whose lot is not grown as it grows, is dropped
+and is grown again for a rebake; the cells drawn kept as it is made again; another actor's grower heard, of its city alone.
 `DreamCity.Far.Settings.*`: the quality the game's, else the project's, else the engine's, under its city's most; the near
 range a sphere round each player, nothing more where there is no partition. `DreamCity.Far.Quality.*`: each quality drawing its
 own, built once whatever it is changed to; the light boxes lit by as many of their windows as near; the light instance and the

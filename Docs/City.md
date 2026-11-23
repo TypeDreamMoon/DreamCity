@@ -1662,7 +1662,7 @@ with the project's content, as the city's asset does. The asset keeps the atlas'
 (`FDreamCityExpansion::Words`), so a lot grown again writes the quads the bake wrote. A lot whose signs or ads write words is
 baked again when the atlas changes. An asset baked before there were atlases keeps the triangles it was baked with, and grows
 them; and one whose `WordAtlas` is none or does not load grows its words as triangles too, in the materials they were given
--- at run time, in a level's PCG and into far cells alike (`UDreamCityData::GetExpansionToGrow`;
+-- at run time and in a level's PCG alike (`UDreamCityData::GetExpansionToGrow`;
 `DreamCity.Words.ACityWhoseAtlasIsGoneGrowsItsWordsAsTriangles`). Data version 42.
 
 **Words in a font file.** A brand's `Font`, a district's `SignFont` or an ad's text's may name a font file of the project's or

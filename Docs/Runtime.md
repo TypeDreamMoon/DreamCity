@@ -229,15 +229,15 @@ step per lot.
 `UDreamCityRuntimeComponent` grows a baked city cell by cell. Add it to the city actor (its `City` is then the actor's)
 or to any actor with `City` set; in a game, a city actor with one draws no preview. In a world being played each cell it
 grows is told drawn to the world's interaction once its pieces are placed (`DreamCity::Drawn::TellDrawn`), and gone as it
-is dropped: its pieces are used, knocked over and carried as a baked cell's are (`Interaction.md`). A far cell's proxy is
-none of that.
+is dropped: its pieces are used, knocked over and carried as a baked cell's are (`Interaction.md`) -- and the city actor's
+far view hides its buildings there (Far away, below).
 The asset and streaming sources use world coordinates. Generated components keep those coordinates even when their
 owning actor or the runtime component is translated, rotated or scaled; moving the holder does not relocate the city.
 
 Each preparation copies the lots and street data into a private snapshot and takes the revision's shared expansion
 (above). Worker tasks keep reading that snapshot while the editor rebakes the shared source asset, including during
-PIE. On the next update after its revision changes, the component waits for the old tasks, removes the old cells and
-proxies, and prepares the new revision.
+PIE. On the next update after its revision changes, the component waits for the old tasks, removes the old cells, and
+prepares the new revision.
 
 - The ground is cut into square cells of `CellSize`, the bake's 128 m by default; changed while the city grows, the
   city is prepared and cut again, as for a new revision. A lot belongs to the cell its corners'
@@ -261,41 +261,16 @@ proxies, and prepares the new revision.
   go, 26.6 of its 28.4 ms (`DreamCity.Runtime.Stream.PlacedPiecesAreAddedAFewAnUpdate`).
 - The meshes and materials the city names are loaded ahead, asynchronously, when the city is first prepared; nothing is
   drawn or placed until they are in.
-- Beyond what grows, out to `FarRange` (0, none, by default), a cell with lots is drawn as a proxy, one dynamic mesh a
-  cell, of the boxes' muted material, with no collision and no shadow -- the city's skyline before its buildings: the
-  cell's far mesh where the asset has one made at the component's `CellSize` (below), else each lot's footprint raised
-  to its height. One cell's proxy is made per update, nearest first; it stays while its cell grows and goes once the cell
-  is grown, or once the cell is further than `FarRange` and half a cell
-  (`DreamCity.Runtime.Stream.FarCellsAreDrawnAsProxiesUntilTheyGrow`,
-  `DreamCity.Runtime.Stream.ProxiesDrawTheFarCellsMadeAtTheirCellSize`).
+### Far away
 
-### Far cells
-
-(A baked city draws its far view from its buildings' masses instead: `Far.md`.) What a city grown at run time draws far off
-it has in its far cells: each cell's buildings as one
-coarse mesh, kept in the asset (`UDreamCityData::FarCells`, `FarCellSize`). The city actor's **Build Far Cells** button
-(`ADreamCityActor::BuildFarCells`) makes them at its Dream City Runtime component's `CellSize` -- with none, the size they
-were made at last, else 128 m -- and the commandlet with `-FarCells`, or `-FarCells=<cm>` (`Project.md`, The commandlet).
-For each cell with lots -- the lots the component would grow there, those let go of left out -- every building is grown
-again from the asset as the bake grew it and gathered whole: its polygons, the triangles the bake made of a piece it bent
-or cut, every other piece's mesh as the engine builds it to draw it, the unit cube for a slot without one; a mesh that is
-not there is drawn nowhere, so not there either. A cell of more than 4000 triangles is then made one closed shell: the
-voxels its triangles pass through -- the cell's size over 96, a metre at least -- and every voxel the outside cannot reach
-past them, the rooms behind a building's walls whatever they are made of, are solid, and its surface is found by marching
-cubes midway between solid and not and turned to face out. Thousands of pieces a few centimetres apart are one surface, as
-they look from far off, which quadric error then simplifies towards 4000 triangles; a vertex a collapse would put past what
-the cell holds, a voxel round it, is taken back to it (`DreamCity::Project::MakeFarCells`). Simplifying the pieces as they
-are could not: a closed piece keeps four triangles at least, and a cell of the island city ten thousand pieces. As many
-cells are made side by side as there are worker threads. The triangles are kept flat, a building's corners left sharp, and
-are drawn in one material, as the footprints are. Reading meshes' sources, they are made in the editor and its commandlets
-only.
-
-A bake empties them -- they would no longer be its buildings -- and keeps the size they were made at: build them again after
-one, or bake with `-FarCells`. Until then the component draws the lots' footprints
-(`DreamCity.Runtime.Far.FarCellsAreEachCellsBuildingsSimplified`,
-`DreamCity.Runtime.Far.FarCellsReadThePiecesMeshesAndWhatTheBakeBent`: every triangle of every building there before it is
-simplified, each piece's faces covered facing out; a cell of more than its target after, a closed shell facing out of no
-more than a quarter past it, none beyond the cell's buildings by more than two voxels).
+Beyond what grows, the city is its city actor's far view, as a baked city's is (`Far.md`): every building as the boxes of its
+masses, its ground, its lights and its traffic, the whole city at once, from what its asset keeps -- every compile keeps them,
+baked into cells or not. Where the city actor has a runtime component, its far view cuts the city as it does, at its
+`CellSize`, and hides each building in the cell its lot grows in, with the lights on its lot, once the component tells that
+cell drawn; and shows them again the moment it is dropped (`DreamCity.Far.Runtime.*`). A runtime component on another actor
+is heard by the city actor of the same city, at the bake's cell size; with no city actor there is no far view. (Before,
+the component drew far cells of its own, coarse meshes the editor made; they are gone, and an asset or level that kept them
+loads without them.)
 
 What a cell holds is kept as a baked cell keeps it -- per mesh, every piece's identity, lot and transform, in order --
 so it can be compared with the bake: `DreamCity.Runtime.Stream.CellsGrowAroundTheirSourcesAsTheBakeGrewThem` grows the
