@@ -120,9 +120,23 @@ namespace DreamCity::Night
 	DREAMCITYELEMENTS_API float WindowShare(float Use, double Hour);
 	DREAMCITYELEMENTS_API float OvertimeShare(double Hour);
 
-	/** Whether a window of Light (FDreamCityGrammarInstance::Light), Rise cm over its building's foot, is lit at Hour, as the
-	 *  materials light it; false for no window. */
+	/**
+	 * Whether a window of Light (FDreamCityGrammarInstance::Light), Rise cm over its building's foot, is lit at Hour, as the
+	 * materials light it (Life.md, Windows and signs); false for no window.
+	 * - A home's by its household, Light.Z (DreamCity::Windows::HouseholdOf): the routine it keeps drawn from it by the library's
+	 *   shares, and lit while that routine has it at home with its lights on (RoutineHomeShare), every window of it at once.
+	 * - A shop's front whose Light.Z is its shop's hours (DreamCity::Life::HoursCode, 1 and up): all of it while the shop is open,
+	 *   and a tenth of the shut ones', by its building's random; one whose Light.Z is under 1, a city baked before, as the table.
+	 * - A shop's sign that keeps its shop's hours (Light.X 0, Light.Z its hours): lit while the shop is open, and half of them
+	 *   all night, by Light.Y.
+	 * - Any other window as the table has it.
+	 */
 	DREAMCITYELEMENTS_API bool WindowLit(const FVector3f& Light, float Rise, double Hour);
+
+	/** The library's routines' shares, Worker, Student, Idler, Staff, Nightowl, NightShift, as a home's windows go by them; and
+	 *  the share of the homes of each whose lights are on at Hour. */
+	DREAMCITYELEMENTS_API TConstArrayView<float> RoutineShares();
+	DREAMCITYELEMENTS_API float RoutineHomeShare(int32 Routine, double Hour);
 
 	/** The colour it is lit in, linear: warm in a home, nearly white in a shop, cool in an office, as its building's random
 	 *  leans; white for no window. */

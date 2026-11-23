@@ -158,6 +158,49 @@ namespace DreamCityNightPrivate
 	constexpr float Overtime[25] = { 0.04f, 0.03f, 0.02f, 0.01f, 0.01f, 0.01f, 0.01f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
 		0.0f, 0.0f, 0.20f, 0.25f, 0.22f, 0.18f, 0.14f, 0.08f, 0.04f };
 
+	/**
+	 * A home's windows are lit by its household (DreamCity::Windows::HouseholdOf): its routine drawn from its random by the
+	 * library's shares (DreamCity::Life::LibraryDefault) -- Worker, Student, Idler, Staff, Nightowl, NightShift -- and lit while
+	 * its routine has it at home with its lights on, the share of each routine's homes so at each hour below. Each table is
+	 * weighted so that all of them together, by their shares, light as many homes' windows as HomeShare does.
+	 */
+	constexpr int32 Routines = 6;
+	constexpr float HomeRoutineShares[Routines] = { 0.45f, 0.10f, 0.20f, 0.10f, 0.10f, 0.05f };
+	constexpr float RoutineHome[Routines][25] = {
+		{ 0.1839f, 0.0681f, 0.034f, 0.0249f, 0.0314f, 0.0866f, 0.3022f, 0.503f, 0.2052f, 0.0353f, 0.0287f, 0.0271f, 0.0383f, 0.0244f, 0.0218f, 0.0296f,
+			0.0477f, 0.1679f, 0.4889f, 0.7578f, 0.8503f, 0.8014f, 0.6399f, 0.3843f, 0.1839f },
+		{ 0.122f, 0.045f, 0.022f, 0.025f, 0.031f, 0.069f, 0.302f, 0.458f, 0.103f, 0.023f, 0.028f, 0.027f, 0.025f, 0.024f, 0.022f, 0.049f,
+			0.237f, 0.505f, 0.651f, 0.811f, 0.85f, 0.748f, 0.48f, 0.274f, 0.122f },
+		{ 0.245f, 0.114f, 0.056f, 0.037f, 0.047f, 0.069f, 0.081f, 0.183f, 0.256f, 0.234f, 0.212f, 0.203f, 0.255f, 0.18f, 0.162f, 0.197f,
+			0.285f, 0.505f, 0.651f, 0.757f, 0.797f, 0.748f, 0.587f, 0.439f, 0.245f },
+		{ 0.612f, 0.454f, 0.224f, 0.124f, 0.079f, 0.087f, 0.101f, 0.229f, 0.154f, 0.058f, 0.042f, 0.041f, 0.038f, 0.036f, 0.032f, 0.03f,
+			0.028f, 0.056f, 0.087f, 0.108f, 0.159f, 0.321f, 0.587f, 0.713f, 0.612f },
+		{ 0.918f, 0.738f, 0.561f, 0.434f, 0.315f, 0.173f, 0.05f, 0.046f, 0.051f, 0.058f, 0.071f, 0.136f, 0.191f, 0.18f, 0.162f, 0.197f,
+			0.237f, 0.393f, 0.543f, 0.649f, 0.744f, 0.802f, 0.853f, 0.878f, 0.918f },
+		{ 0.061f, 0.057f, 0.056f, 0.062f, 0.079f, 0.087f, 0.05f, 0.275f, 0.513f, 0.468f, 0.212f, 0.136f, 0.127f, 0.18f, 0.324f, 0.394f,
+			0.427f, 0.561f, 0.434f, 0.216f, 0.053f, 0.053f, 0.053f, 0.055f, 0.061f },
+	};
+
+	/** The routine a household of Random keeps: the first whose shares so far pass it. */
+	int32 RoutineOf(const float Random)
+	{
+		float Passed = 0.0f;
+		for (int32 Routine = 0; Routine < Routines - 1; ++Routine)
+		{
+			Passed += HomeRoutineShares[Routine];
+			if (Random < Passed)
+			{
+				return Routine;
+			}
+		}
+		return Routines - 1;
+	}
+
+	/** Of the shops whose hours a sign keeps (FDreamCityGrammarInstance::Light), the share whose signs stay lit while they are
+	 *  shut, as their random says; and of their fronts, the share whose windows keep a light on. */
+	constexpr float SignsLitShut = 0.5f;
+	constexpr float FrontsLitShut = 0.1f;
+
 	/** The colours a window is lit in, linear: about 2700 K, 3200 K, a warm white and about 5000 K. */
 	const FLinearColor Warm(1.0f, 0.55f, 0.25f);
 	const FLinearColor Soft(1.0f, 0.70f, 0.42f);
@@ -271,12 +314,35 @@ namespace DreamCity::Night
 		return AtHour(Overtime, static_cast<float>(DayHour(Hour)));
 	}
 
+	float RoutineHomeShare(const int32 Routine, const double Hour)
+	{
+		using namespace DreamCityNightPrivate;
+		return AtHour(RoutineHome[FMath::Clamp(Routine, 0, Routines - 1)], static_cast<float>(DayHour(Hour)));
+	}
+
+	TConstArrayView<float> RoutineShares()
+	{
+		return DreamCityNightPrivate::HomeRoutineShares;
+	}
+
 	bool WindowLit(const FVector3f& Light, const float Rise, const double Hour)
 	{
 		using namespace DreamCityNightPrivate;
+		// A shop's sign keeping its shop's hours: lit while it is open, and some all night.
 		if (Light.X < 0.5f)
 		{
-			return false;
+			return Light.Z >= 1.0f && (DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || Light.Y < SignsLitShut);
+		}
+		// A home's, by its household's routine: of those of the routine, the household's own random under the share at home.
+		if (Light.X < 1.5f)
+		{
+			const float Random = static_cast<float>(static_cast<double>(Hash(static_cast<uint32>(Light.Z * 16777216.0f))) / 4294967296.0);
+			return Random < AtHour(RoutineHome[RoutineOf(Light.Z)], static_cast<float>(DayHour(Hour)));
+		}
+		// A shop's front keeping its shop's hours: all of it while it is open, some of the shut ones' still.
+		if (Light.X < 2.5f && Light.Z >= 1.0f)
+		{
+			return DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || FMath::Frac(Light.Y * 97.0f) < FrontsLitShut;
 		}
 		if (Light.Z < WindowShare(Light.X, Hour))
 		{
@@ -309,33 +375,91 @@ namespace DreamCity::Night
 	{
 		using namespace DreamCityNightPrivate;
 		// As WindowLit: the same tables, the same hash, in floats and 32-bit integers.
-		FString Code = TEXT("float WindowLit = -1.0;\nif (Light.x >= 0.5)\n{\n");
-		Code += Table(TEXT("Home"), HomeShare);
+		FString Code = TEXT(
+			"float WindowLit = -1.0;\n"
+			"float wlHour = fmod(Hour, 24.0);\n"
+			"wlHour = wlHour < 0.0 ? wlHour + 24.0 : wlHour;\n"
+			"bool wlOpen = false;\n"
+			"if (Light.z >= 1.0)\n"
+			"{\n"
+			"    uint wlCode = (uint)(Light.z + 0.5);\n"
+			"    for (uint wlSpan = 0u; wlSpan < 2u; ++wlSpan)\n"
+			"    {\n"
+			"        uint wlPart = wlCode >> (wlSpan * 12u);\n"
+			"        uint wlHalves = (wlPart >> 7u) & 31u;\n"
+			"        if (wlHalves > 0u)\n"
+			"        {\n"
+			"            float wlFrom = (float)(wlPart & 127u) * 0.25;\n"
+			"            float wlLength = wlHalves == 31u ? 24.0 : (float)wlHalves * 0.5;\n"
+			"            float wlSince = wlHour - wlFrom;\n"
+			"            wlSince -= floor(wlSince / 24.0) * 24.0;\n"
+			"            wlOpen = wlSince < wlLength ? true : wlOpen;\n"
+			"        }\n"
+			"    }\n"
+			"}\n"
+			"if (Light.x < 0.5 && Light.z >= 1.0)\n"
+			"{\n");
+		Code += FString::Printf(TEXT("    WindowLit = wlOpen || Light.y < %.9g ? 1.0 : 0.0;\n"), SignsLitShut);
+		Code += TEXT("}\nelse if (Light.x >= 0.5)\n{\n");
+		for (int32 Routine = 0; Routine < Routines; ++Routine)
+		{
+			Code += Table(*FString::Printf(TEXT("Routine%d"), Routine), RoutineHome[Routine]);
+		}
 		Code += Table(TEXT("Shop"), ShopShare);
 		Code += Table(TEXT("Office"), OfficeShare);
 		Code += Table(TEXT("Other"), OtherShare);
 		Code += Table(TEXT("Overtime"), Overtime);
 		Code += TEXT(
-			"    float h = fmod(Hour, 24.0);\n"
-			"    h = h < 0.0 ? h + 24.0 : h;\n"
-			"    int i = min((int)floor(h), 23);\n"
-			"    float t = h - (float)i;\n"
-			"    float share = Light.x < 1.5 ? lerp(Home[i], Home[i + 1], t) : Light.x < 2.5 ? lerp(Shop[i], Shop[i + 1], t)\n"
-			"        : Light.x < 3.5 ? lerp(Office[i], Office[i + 1], t) : lerp(Other[i], Other[i + 1], t);\n"
-			"    bool lit = Light.z < share;\n"
-			"    if (!lit && Light.x >= 2.5 && Light.x < 3.5)\n"
+			"    int i = min((int)floor(wlHour), 23);\n"
+			"    float t = wlHour - (float)i;\n"
+			"    bool lit = false;\n"
+			"    if (Light.x < 1.5)\n"
 			"    {\n"
-			"        uint building = (uint)(Light.y * 16777216.0);\n"
-			"        uint storey = (uint)max(floor(Rise / ");
+			"        uint home = (uint)(Light.z * 16777216.0);\n"
+			"        uint homeState = home * 747796405u + 2891336453u;\n"
+			"        uint homeWord = ((homeState >> ((homeState >> 28u) + 4u)) ^ homeState) * 277803737u;\n"
+			"        float homeRandom = (float)((homeWord >> 22u) ^ homeWord) / 4294967296.0;\n");
+		// The routine by the shares passed so far, as RoutineOf.
+		float Passed = 0.0f;
+		for (int32 Routine = 0; Routine < Routines; ++Routine)
+		{
+			Passed += HomeRoutineShares[Routine];
+			const FString Share = FString::Printf(TEXT("lerp(Routine%d[i], Routine%d[i + 1], t)"), Routine, Routine);
+			if (Routine == 0)
+			{
+				Code += FString::Printf(TEXT("        float homeShare = %s;\n"), *Share);
+			}
+			else
+			{
+				Code += FString::Printf(TEXT("        homeShare = Light.z >= %.9g ? %s : homeShare;\n"), Passed - HomeRoutineShares[Routine], *Share);
+			}
+		}
+		Code += TEXT(
+			"        lit = homeRandom < homeShare;\n"
+			"    }\n"
+			"    else if (Light.x < 2.5 && Light.z >= 1.0)\n"
+			"    {\n");
+		Code += FString::Printf(TEXT("        lit = wlOpen || frac(Light.y * 97.0) < %.9g;\n"), FrontsLitShut);
+		Code += TEXT(
+			"    }\n"
+			"    else\n"
+			"    {\n"
+			"        float share = Light.x < 2.5 ? lerp(Shop[i], Shop[i + 1], t) : Light.x < 3.5 ? lerp(Office[i], Office[i + 1], t) : lerp(Other[i], Other[i + 1], t);\n"
+			"        lit = Light.z < share;\n"
+			"        if (!lit && Light.x >= 2.5 && Light.x < 3.5)\n"
+			"        {\n"
+			"            uint building = (uint)(Light.y * 16777216.0);\n"
+			"            uint storey = (uint)max(floor(Rise / ");
 		Code += FString::Printf(TEXT("%.9g"), static_cast<float>(StoreyHeight));
 		Code += TEXT(
 			"), 0.0);\n"
-			"        uint state = (building ^ (storey * 2654435769u)) * 747796405u + 2891336453u;\n"
-			"        uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;\n"
-			"        uint hash = (word >> 22u) ^ word;\n"
-			"        lit = (float)hash / 4294967296.0 < lerp(Overtime[i], Overtime[i + 1], t);\n"
+			"            uint state = (building ^ (storey * 2654435769u)) * 747796405u + 2891336453u;\n"
+			"            uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;\n"
+			"            uint hash = (word >> 22u) ^ word;\n"
+			"            lit = (float)hash / 4294967296.0 < lerp(Overtime[i], Overtime[i + 1], t);\n"
+			"        }\n"
 			"    }\n"
-			"    WindowLit = lit ? 0.75 + 0.5 * frac(Light.z * 7.31) : 0.0;\n"
+			"    WindowLit = lit ? 0.75 + 0.5 * frac((Light.z >= 1.0 ? Light.y : Light.z) * 7.31) : 0.0;\n"
 			"}\n");
 		return Code;
 	}

@@ -512,6 +512,14 @@ namespace DreamCity::Windows
 	 *  floors, Office for an office, Other for anything else or nothing. */
 	DREAMCITYGRAMMAR_API float UseOf(const FDreamCityLot& Lot, double Rise);
 
-	/** The window's light: UseOf, its building's random and its own. */
-	DREAMCITYGRAMMAR_API FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, double Rise);
+	/** How high a home's floor is, and how wide a household of it is along its building, cm: its windows lit together. */
+	inline constexpr double HouseholdStorey = 320.0;
+	inline constexpr double HouseholdWidth = 800.0;
+
+	/** The random of the household a home's window at Location (the city's, cm), Rise cm over its building's foot, is of: of its
+	 *  building, its floor and which HouseholdWidth across the city's plan it stands in. */
+	DREAMCITYGRAMMAR_API float HouseholdOf(const FDreamCityLot& Lot, double Rise, const FVector& Location);
+
+	/** The window's light: UseOf, its building's random and its own -- a home's, its household's (HouseholdOf). */
+	DREAMCITYGRAMMAR_API FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, double Rise, const FVector& Location);
 }

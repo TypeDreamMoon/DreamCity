@@ -4530,7 +4530,7 @@ namespace DreamCityGrammarVMPrivate
 					const FString WindowTag = DreamCity::Windows::Tag.ToString();
 					if (!Section && !Grammar.bYard && !Grammar.bRoom && ((Own && Own->Tags.Contains(WindowTag)) || (Slot && Slot->Tags.Contains(WindowTag)) || Terminal.Tags.Contains(DreamCity::Windows::Tag)))
 					{
-						Instance.Light = DreamCity::Windows::LightOf(Lot, Instance.Instance, Instance.Rise);
+						Instance.Light = DreamCity::Windows::LightOf(Lot, Instance.Instance, Instance.Rise, Instance.Transform.GetLocation());
 					}
 					if (Options.bRecordPaths)
 					{
@@ -4888,9 +4888,20 @@ namespace DreamCity::Windows
 		return Lot.Use == HomeUse || Lot.Use == ShopUse ? Home : Lot.Use == OfficeUse ? Office : Other;
 	}
 
-	FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, const double Rise)
+	float HouseholdOf(const FDreamCityLot& Lot, const double Rise, const FVector& Location)
 	{
 		const FDreamCityId& Building = Lot.Building.IsValid() ? Lot.Building : Lot.Id;
-		return FVector3f(UseOf(Lot, Rise), Unit(DreamCity::SeedFor(Building.Value, TEXT("night/building"))), Unit(DreamCity::SeedFor(Instance.Value, TEXT("night/window"))));
+		const int64 Floor = FMath::FloorToInt64(FMath::Max(Rise, 0.0) / HouseholdStorey);
+		const int64 X = FMath::FloorToInt64(Location.X / HouseholdWidth);
+		const int64 Y = FMath::FloorToInt64(Location.Y / HouseholdWidth);
+		return Unit(DreamCity::SeedFor(Building.Value, *FString::Printf(TEXT("night/household/%lld/%lld/%lld"), Floor, X, Y)));
+	}
+
+	FVector3f LightOf(const FDreamCityLot& Lot, const FDreamCityId& Instance, const double Rise, const FVector& Location)
+	{
+		const FDreamCityId& Building = Lot.Building.IsValid() ? Lot.Building : Lot.Id;
+		const float Use = UseOf(Lot, Rise);
+		const float Own = Use == Home ? HouseholdOf(Lot, Rise, Location) : Unit(DreamCity::SeedFor(Instance.Value, TEXT("night/window")));
+		return FVector3f(Use, Unit(DreamCity::SeedFor(Building.Value, TEXT("night/building"))), Own);
 	}
 }

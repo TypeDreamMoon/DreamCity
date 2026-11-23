@@ -2,7 +2,7 @@
 
 // A building's windows as they are lit at night (Kits.md, Lit windows): each piece whose kit slot or rule is tagged window
 // carries what its part of its building is for -- a shop's front low on a building that has shops, else what its lot is for --
-// its building's random and its own, from their identities alone; nothing else carries any. The bake keeps it beside each
+// its building's random and its own -- a home's its household's -- from their identities alone; nothing else carries any. The bake keeps it beside each
 // window's rise, and an instanced mesh is given it as custom data 5 to 7.
 
 #include "Components/InstancedStaticMeshComponent.h"
@@ -82,6 +82,9 @@ bool FDreamCityWindowLightTest::RunTest(const FString& Parameters)
 		int32 Unlit = 0;
 		TSet<float> Randoms;
 		TSet<float> Building;
+		TMap<FIntVector, float> Households;
+		int32 Homes = 0;
+		int32 Shared = 0;
 		for (const FDreamCityGrammarInstance& Instance : Output.Instances)
 		{
 			const bool bWindow = Instance.Slot == TEXT("Window") || Instance.Rule == TEXT("Sill");
@@ -93,15 +96,33 @@ bool FDreamCityWindowLightTest::RunTest(const FString& Parameters)
 			++Windows;
 			const float Expected = Instance.Rise < DreamCity::Windows::ShopFront ? Case.Low : Case.High;
 			Wrong += Instance.Light.X == Expected ? 0 : 1;
-			Randoms.Add(Instance.Light.Z);
 			Building.Add(Instance.Light.Y);
+			// A home's of its household -- its floor, and which 8 m of the city's plan -- every other window's its own.
+			if (Instance.Light.X == DreamCity::Windows::Home)
+			{
+				++Homes;
+				const FVector At = Instance.Transform.GetLocation();
+				const FIntVector Household(FMath::FloorToInt32(At.X / DreamCity::Windows::HouseholdWidth), FMath::FloorToInt32(At.Y / DreamCity::Windows::HouseholdWidth),
+					FMath::FloorToInt32(Instance.Rise / DreamCity::Windows::HouseholdStorey));
+				if (const float* Was = Households.Find(Household))
+				{
+					Shared += *Was == Instance.Light.Z ? 0 : 1;
+				}
+				Households.Add(Household, Instance.Light.Z);
+			}
+			else
+			{
+				Randoms.Add(Instance.Light.Z);
+			}
 			Wrong += Instance.Light.Y >= 0.0f && Instance.Light.Y < 1.0f && Instance.Light.Z >= 0.0f && Instance.Light.Z < 1.0f ? 0 : 1;
 		}
 		TestEqual(FString::Printf(TEXT("%s: four storeys of four windows, and the piece its rule says is one"), Case.Use), Windows, 17);
 		TestEqual(FString::Printf(TEXT("%s: each for what its part of the building is"), Case.Use), Wrong, 0);
 		TestEqual(FString::Printf(TEXT("%s: a wall is no window"), Case.Use), Unlit, 0);
 		TestEqual(FString::Printf(TEXT("%s: one random for the building"), Case.Use), Building.Num(), 1);
-		TestTrue(FString::Printf(TEXT("%s: one of its own for each window (%d of 17)"), Case.Use, Randoms.Num()), Randoms.Num() >= 16);
+		TestTrue(FString::Printf(TEXT("%s: one of its own for each window but a home's (%d of %d)"), Case.Use, Randoms.Num(), 17 - Homes), Randoms.Num() >= 16 - Homes);
+		TestEqual(FString::Printf(TEXT("%s: a home's windows its household's (%d households of %d windows)"), Case.Use, Households.Num(), Homes), Shared, 0);
+		TestTrue(FString::Printf(TEXT("%s: households many, not one"), Case.Use), Homes == 0 || (Households.Num() > 1 && Households.Num() < Homes));
 		Buildings.Append(Building);
 
 		// The same lot grown again lights the same windows, to the bit.
