@@ -406,9 +406,19 @@ above `BendHeight` cm (150) bends, so a tree's leaves stay where they are. Every
 instance, the realistic look's unless a project's own look sets others. A pack's plants hooked up by `DreamCityWeathered
 -Foliage` take it: their copies' World Position Offset is the bend's, its numbers parameters of the copy's.
 
+What it costs, and how to measure it. Measured in TokyoDay by day at 1920 by 1080, the map 512 cells across: on the GPU its
+four passes take about 0.08 ms a frame (a GPU trace, -trace=gpu: the clear 0.002, the stamp 0.031, the copy 0.014, the merge
+0.030; 0.26 ms at 2048 cells), and turning it on adds about 0.14 ms to the GPU's frame, the passes' switches round them
+counted; on the game thread it adds about 0.07 ms. Two things hide it from a measure: DreamCity.Far.Measure pauses the game
+while it measures, and a paused game draws no trodden ground -- set `DreamCity.Trails.TickWhenPaused 1` first; and a CSV
+profile's named GPU passes hold little of it -- `GPU/CanvasDrawTiles` and `GPU/CanvasDrawTriangles` take a tenth each, the
+rest falls in `GPU/Unaccounted` -- so a sum of the named passes leaving `Unaccounted` out sees a quarter of it. Its passes'
+GPU events are named `DreamCityTrailsClear`, `DrawCanvasToTarget`, `DreamCityTrailsCopy` and `DrawMaterialToRenderTarget`, on
+the graphics queue just before the scene.
+
 On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `.MaxAge` (s), `.MaxStamps` (256),
 `.MaxPeople` (128), `.MaxVehicles` (16), `.Writers.Crowd` and `.Writers.Vehicles` (1, or 0 for none), `.HeightReach` (cm),
-`.PlayerWeight` (0.5), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
+`.PlayerWeight` (0.5), `.TickWhenPaused` (0), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
 the map is and what trod on it this frame, by writer. Without its assets -- the plugin's materials never made, or a game packed
 without them -- a game's world says so once (`DCR1001`) and nothing is trodden on.
 
