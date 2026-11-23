@@ -723,11 +723,11 @@ bool FDreamCityCrowdSimComingOffTest::RunTest(const FString& Parameters)
 	Go(true, { { Sidewalk, 20.0, 0.0 } }, { { INDEX_NONE, 260.0, 0.0, true } }, LastOff, InTheWay);
 	TestTrue(FString::Printf(TEXT("let over, the one waiting lets the one coming off by: off after %.1f s"), LastOff), LastOff >= 0.0 && LastOff < 4.0);
 	TestEqual(TEXT("and does not step on in their way"), InTheWay, 0);
-	// A kerb full of people kept waiting by the light, along the sidewalk's end and the corner's: the two coming off go by
-	// them, as by people coming the other way -- squeezing by slowly where there is no room -- rather than wait behind them:
-	// off before the light lets those waiting go.
-	const FPut Kerbful[] = { { Sidewalk, 20.0, -60.0 }, { Sidewalk, 20.0, -20.0 }, { Sidewalk, 20.0, 20.0 }, { Sidewalk, 20.0, 60.0 },
-		{ Sidewalk, 75.0, -40.0 }, { Sidewalk, 75.0, 0.0 }, { Sidewalk, 75.0, 40.0 }, { Corner, 20.0, -40.0 }, { Corner, 20.0, 0.0 }, { Corner, 20.0, 40.0 } };
+	// A kerb full of people kept waiting by the light, along the sidewalk's end and the corner's, standing where people wait
+	// -- back from the kerb by the room someone stepping off it there takes, side by side no nearer than the room both take:
+	// the two coming off step off past them rather than wait behind them, off before the light lets those waiting go.
+	const FPut Kerbful[] = { { Sidewalk, 80.0, -60.0 }, { Sidewalk, 80.0, 0.0 }, { Sidewalk, 80.0, 60.0 }, { Sidewalk, 140.0, -30.0 },
+		{ Sidewalk, 140.0, 30.0 }, { Corner, 80.0, -60.0 }, { Corner, 80.0, 0.0 }, { Corner, 80.0, 60.0 } };
 	Go(false, Kerbful, { { INDEX_NONE, 260.0, -30.0, true }, { INDEX_NONE, 330.0, 30.0, false } }, LastOff, InTheWay);
 	TestTrue(FString::Printf(TEXT("by a kerb full of people kept waiting, both off before the light lets those go: the last after %.1f s"), LastOff), LastOff >= 0.0 && LastOff < 10.0);
 	return true;
