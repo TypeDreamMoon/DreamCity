@@ -18,6 +18,7 @@
 #include "DreamCityRandom.h"
 #include "DreamCityTrafficComponent.h"
 #include "Engine/World.h"
+#include "Fixtures/DreamCityLifeFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Interfaces/IPluginManager.h"
@@ -228,10 +229,8 @@ bool FDreamCityWaitSeatedTest::RunTest(const FString& Parameters)
 	Crowd->City = Data.Get();
 	Crowd->bActors = false;
 	Crowd->MaxPeople = 60;
-	Crowd->TripShare = 1.0f;
 	Crowd->MinTripDistance = 0.0f;
-	Crowd->Trips.Reset();
-	Crowd->Trips.AddDefaulted_GetRef().Goals.Add(DreamCity::PointTags::Stop, 1.0f);
+	Data->Life = DreamCityTests::Life::Going(DreamCity::PointTags::Stop);
 	FDreamCityViewer Viewer;
 	Viewer.Location = FVector(10000.0, 10000.0, 1000.0);
 	Viewer.Forward = FVector::UpVector;
@@ -311,7 +310,7 @@ bool FDreamCityCommuterTest::RunTest(const FString& Parameters)
 		Crowd->City = Data.Get();
 		Crowd->bActors = false;
 		Crowd->MaxPeople = 50;
-		Crowd->TripShare = 0.0f;
+		Data->Life = DreamCityTests::Life::Wandering();
 		Crowd->Behaviour.SetStateTree(Commuter);
 		FDreamCityViewer Viewer;
 		Viewer.Location = FVector(10000.0, 10000.0, 1000.0);

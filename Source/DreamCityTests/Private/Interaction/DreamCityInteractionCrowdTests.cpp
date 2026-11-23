@@ -13,6 +13,7 @@
 #include "DreamCitySpotComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Fixtures/DreamCityLifeFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
@@ -30,13 +31,10 @@ namespace DreamCityInteractionCrowdTests
 		Crowd->bActors = false;
 		Crowd->MaxPeople = 40;
 		Crowd->Seed = Seed;
-		Crowd->TripShare = 1.0f;
 		Crowd->MinTripDistance = 0.0f;
 		Crowd->MinStay = 600.0f;
 		Crowd->MaxStay = 600.0f;
-		Crowd->Trips.Reset();
-		FDreamCityTripHours& Hours = Crowd->Trips.AddDefaulted_GetRef();
-		Hours.Goals.Add(Goal, 1.0f);
+		Data.Life = DreamCityTests::Life::Going(Goal);
 		FDreamCityViewer Viewer;
 		Viewer.Location = FVector(10000.0, 10000.0, 1000.0);
 		Viewer.Forward = FVector::UpVector;
@@ -215,13 +213,11 @@ bool FDreamCityInteractCrowdNearSitTest::RunTest(const FString& Parameters)
 	UDreamCityCrowdComponent* Crowd = NewObject<UDreamCityCrowdComponent>(Holder);
 	Crowd->City = Data.Get();
 	Crowd->MaxPeople = 40;
-	Crowd->TripShare = 1.0f;
 	Crowd->MinTripDistance = 0.0f;
 	Crowd->MinStay = 600.0f;
 	Crowd->MaxStay = 600.0f;
 	Crowd->ActorRadius = 20000.0f;
-	Crowd->Trips.Reset();
-	Crowd->Trips.AddDefaulted_GetRef().Goals.Add(TEXT("seat"), 1.0f);
+	Data->Life = DreamCityTests::Life::Going(TEXT("seat"));
 	// Two types alike but for how they sit: the first by a loop, the second by nothing.
 	FDreamCityPersonType& Sitter = Crowd->People.AddDefaulted_GetRef();
 	Sitter.Mesh = Figure;

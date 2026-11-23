@@ -11,7 +11,10 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityLife.h"
 #include "DreamCityInteractionSubsystem.h"
+#include "DrawDebugHelpers.h"
+#include "DreamCityCity.h"
 #include "DreamCityLayout.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNavigation.h"
@@ -40,6 +43,12 @@
 
 namespace DreamCityCrowdComponentPrivate
 {
+	/** DreamCity.Life.Debug 1: each person within DebugReach of a player with their routine and what it has them do over their
+	 *  head (Life.md, Routines). */
+	TAutoConsoleVariable<int32> CVarLifeDebug(TEXT("DreamCity.Life.Debug"), 0,
+		TEXT("1: each person near a player shows their routine and what it has them do over their head."), ECVF_Cheat);
+	constexpr double DebugReach = 3000.0;
+
 	/** A mesh's box as it was built: its bounds less what they are stretched by to be drawn wherever its vertices go -- a baked
 	 *  walk's, its poses reaching beyond it -- which is what its person stands on and takes room by. */
 	FBox BuiltBox(const UStaticMesh& Mesh)
@@ -49,7 +58,7 @@ namespace DreamCityCrowdComponentPrivate
 	}
 
 	/** What the crowd's own part of a save is: as it is written changes, so does this. */
-	constexpr int32 MovingVersion = 1;
+	constexpr int32 MovingVersion = 2;
 
 	/** What a person is drawn with when the crowd names none: the engine's cylinder, made a figure. */
 	const TCHAR* const FigureMesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
@@ -175,27 +184,6 @@ UDreamCityCrowdComponent::UDreamCityCrowdComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	bTickInEditor = false;
-
-	// Off to work in the morning, to the shops and the parks by day, home in the evening and at night.
-	struct FWeight
-	{
-		const TCHAR* Goal;
-		float Weight;
-	};
-	const auto Hours = [this](const float From, const float To, std::initializer_list<FWeight> Goals)
-	{
-		FDreamCityTripHours& Each = Trips.AddDefaulted_GetRef();
-		Each.FromHour = From;
-		Each.ToHour = To;
-		for (const FWeight& Goal : Goals)
-		{
-			Each.Goals.Add(Goal.Goal, Goal.Weight);
-		}
-	};
-	Hours(6.0f, 10.0f, { { TEXT("Office"), 3.0f }, { TEXT("Station"), 2.0f }, { TEXT("Shop"), 1.0f }, { TEXT("Industry"), 1.0f } });
-	Hours(10.0f, 17.0f, { { TEXT("Shop"), 3.0f }, { TEXT("Park"), 2.0f }, { TEXT("Office"), 1.0f }, { TEXT("seat"), 1.0f }, { TEXT("Home"), 1.0f }, { TEXT("Station"), 1.0f } });
-	Hours(17.0f, 22.0f, { { TEXT("Home"), 3.0f }, { TEXT("Shop"), 2.0f }, { TEXT("Park"), 1.0f }, { TEXT("Station"), 1.0f } });
-	Hours(22.0f, 6.0f, { { TEXT("Home"), 4.0f }, { TEXT("Shop"), 0.5f } });
 
 	// Fewer about at night. More by the shops and offices by day, fewer among the homes, and fewer by works at any hour.
 	{
@@ -392,6 +380,10 @@ void UDreamCityCrowdComponent::Discard()
 	Lanes.Reset();
 	Places.Reset();
 	TripsByNumber.Reset();
+	DaysByNumber.Reset();
+	CategoryPlaces.Reset();
+	LotPlaces.Reset();
+	LifeMean = -1.0f;
 	Seated.Reset();
 	SaidNoPose.Reset();
 	ShelterSeats.Reset();
@@ -673,6 +665,19 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Traffic->SetOtherObstacles(GatherObstacles());
 	}
 	Draw(Clock.Alpha());
+	// Their days over their heads, those near a player.
+	if (DreamCityCrowdComponentPrivate::CVarLifeDebug.GetValueOnGameThread() > 0 && World)
+	{
+		Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			const FVector At = Sim->TransformOf(Slot, Clock.Alpha()).GetLocation();
+			if (DreamCity::Agents::NearestViewer(At, Viewers) < DreamCityCrowdComponentPrivate::DebugReach)
+			{
+				const FString Said = FString::Printf(TEXT("%s: %s"), *GetRoutine(int32(Person.Number)).ToString(), *UEnum::GetDisplayValueAsText(GetActivity(int32(Person.Number))).ToString());
+				DrawDebugString(World, At + FVector(0.0, 0.0, 210.0), Said, nullptr, FColor::White, 0.0f, true, 1.0f);
+			}
+		});
+	}
 	// The next step begun now, on other threads, while the rest of the frame goes on.
 	if (bStepAhead)
 	{
@@ -1132,7 +1137,7 @@ void UDreamCityCrowdComponent::TendNear(const TConstArrayView<FDreamCityViewer> 
 					Entry.WayStep = 0;
 					Entry.WayAge = 0.0;
 					Entry.WayTo = Target;
-					if (!FindWay(Here, Target, Entry.WayBack))
+					if (!FindWay(Here, Target, Entry.WayBack, IsKeyholder(Person.Number)))
 					{
 						Entry.WayBack.Reset();
 					}
@@ -1223,7 +1228,7 @@ bool UDreamCityCrowdComponent::CanFindWays() const
 	return Navigation && Navigation->GetDefaultNavDataInstance(FNavigationSystem::DontCreate) != nullptr;
 }
 
-bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay) const
+bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay, const bool bKeyholder) const
 {
 	if (FindWayBack)
 	{
@@ -1249,8 +1254,9 @@ bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, T
 	{
 		return false;
 	}
-	// As the public walks: through no locked door (Navigation.md, Doors); a short search, of the crowd's own budget.
-	const UNavigationPath* Path = Navigation->FindPathToLocationSynchronously(World, From, To, nullptr, DreamCity::Navigation::FilterFor(false, /*bCrowd*/ true));
+	// As the public walks: through no locked door (Navigation.md, Doors), but a keyholder's -- a shop's staff at work; a short
+	// search, of the crowd's own budget.
+	const UNavigationPath* Path = Navigation->FindPathToLocationSynchronously(World, From, To, nullptr, DreamCity::Navigation::FilterFor(bKeyholder, /*bCrowd*/ true));
 	if (!Path || !Path->IsValid() || Path->IsPartial() || Path->PathPoints.Num() < 2)
 	{
 		NoWays.Remember(From, To, Now);
@@ -2007,9 +2013,14 @@ void UDreamCityCrowdComponent::TendDensity()
 			DensityHour = Hour;
 			bDensityTask = true;
 			DensityTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-				[Places = Places, Rules = DensityRules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City)]
+				[Places = Places, Rules = DensityRules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City), Out = LifeDensityAt(Hour)]
 				{
-					return Places->Density(Rules, Hour, false, Weights, Types, City);
+					FDreamCityDensity Density = Places->Density(Rules, Hour, false, Weights, Types, City);
+					for (float& Scale : Density.Scale)
+					{
+						Scale *= Out;
+					}
+					return Density;
 				});
 		}
 		return;
@@ -2018,7 +2029,29 @@ void UDreamCityCrowdComponent::TendDensity()
 	DensityHeld = MoveTemp(Held);
 	bDensityMade = true;
 	DensityHour = Hour;
-	Sim->SetDensity(Places->Density(DensityRules, Hour, false, Weights, KindTypes, DreamCity::CityId(Data->City)));
+	FDreamCityDensity Made = Places->Density(DensityRules, Hour, false, Weights, KindTypes, DreamCity::CityId(Data->City));
+	const float Out = LifeDensityAt(Hour);
+	for (float& Scale : Made.Scale)
+	{
+		Scale *= Out;
+	}
+	Sim->SetDensity(MoveTemp(Made));
+}
+
+float UDreamCityCrowdComponent::LifeDensityAt(const double Hour) const
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!bLifeDensity || !Data)
+	{
+		return 1.0f;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	if (LifeMean < 0.0f)
+	{
+		LifeMean = DreamCity::Life::StreetShareMean(Life, NAME_None);
+	}
+	// As many out as their routines have, to the day's mean: a few still at the emptiest hour, twice at most at the busiest.
+	return LifeMean > 0.0f ? FMath::Clamp(DreamCity::Life::StreetShare(Life, NAME_None, Hour) / LifeMean, 0.1f, 2.0f) : 1.0f;
 }
 
 int32 UDreamCityCrowdComponent::KindOfType(const int32 Type) const
@@ -2031,6 +2064,7 @@ void UDreamCityCrowdComponent::MakeResident(const FDreamCityAgentHandle& Handle,
 {
 	const UDreamCityData* Data = SourceCity();
 	const int32 Lot = Places && Data ? Places->LotAlongWalk(Person.Place.Edge) : INDEX_NONE;
+	IndexLifePlaces();
 	if (Lot == INDEX_NONE || !Data->Lots.IsValidIndex(Lot) || Data->Lots[Lot].Use != TEXT("Home"))
 	{
 		return;
@@ -2054,9 +2088,26 @@ void UDreamCityCrowdComponent::MakeResident(const FDreamCityAgentHandle& Handle,
 		FDreamCityRandom Who(DreamCity::SeedFor(Of, *FString::Printf(TEXT("%d"), Resident)));
 		const int32 Kind = FMath::Max(Who.Weighted(Sim->KindWeightsAt(Person.Place.Edge)), 0);
 		const FDreamCityCrowdSettings& Settings = Sim->GetSettings();
-		Sim->Restyle(Handle, Kind, Settings.WalkSpeed * (1.0 + Who.Range(-Settings.SpeedSpread, Settings.SpeedSpread)));
+			Sim->Restyle(Handle, Kind, Settings.WalkSpeed * (1.0 + Who.Range(-Settings.SpeedSpread, Settings.SpeedSpread)));
 		ResidentsOut.Add(TPair<int32, int32>(Lot, Resident));
 		ResidentsByNumber.Add(Person.Number, TPair<int32, int32>(Lot, Resident));
+		// Out of their own door as their day takes them out of it, half of them, out of sight there as anywhere: the rest
+		// come along the walkway as anyone does.
+		const FDay& Day = DayOf(Person);
+		const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+		const TArray<int32>* Doors = LotPlaces.Find(Lot);
+		if (Doors && !Doors->IsEmpty() && Life.Routines.IsValidIndex(Day.Routine) && Who.Fraction() < 0.5f)
+		{
+			const FDreamCityRoutineStep* Step = DreamCity::Life::ActivityAt(Life.Routines[Day.Routine], HourNow() + Day.Jitter, Day.Share);
+			const FDreamCityPlace& Door = PlaceAt((*Doors)[0]);
+			if (Step && Step->Activity == EDreamCityActivity::Commute && Door.WalkEdge != INDEX_NONE)
+			{
+				FDreamCityPersonPlace AtDoor;
+				AtDoor.Edge = Door.WalkEdge;
+				AtDoor.Distance = Door.WalkDistance;
+				Sim->SetPlace(Handle, AtDoor);
+			}
+		}
 		return;
 	}
 }
@@ -2078,7 +2129,165 @@ bool UDreamCityCrowdComponent::LivesIn(const int32 Number, const FDreamCityId& L
 {
 	FDreamCityId Home;
 	int32 Resident = INDEX_NONE;
-	return Lot.IsValid() && GetResident(Number, Home, Resident) && Home == Lot;
+	if (Lot.IsValid() && GetResident(Number, Home, Resident) && Home == Lot)
+	{
+		return true;
+	}
+	// A passer-by going home to a home of their day's.
+	const FDay* Day = DaysByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	return Lot.IsValid() && Day && Data && Data->Lots.IsValidIndex(Day->Home) && Data->Lots[Day->Home].Id == Lot;
+}
+
+const UDreamCityCrowdComponent::FDay& UDreamCityCrowdComponent::DayOf(const FDreamCityPerson& Person)
+{
+	if (const FDay* Known = DaysByNumber.Find(Person.Number))
+	{
+		return *Known;
+	}
+	FDay& Day = DaysByNumber.Add(Person.Number);
+	const UDreamCityData* Data = SourceCity();
+	if (!Data)
+	{
+		return Day;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	// A resident by who they are, the same each time they come out; a passer-by by the hour and where they are.
+	const TPair<int32, int32>* Resident = ResidentsByNumber.Find(Person.Number);
+	const int32 Edge = Person.Place.Edge;
+	const int32 Lot = Resident ? Resident->Key : Places ? Places->LotAlongWalk(Edge) : INDEX_NONE;
+	// Of the districts the city's life gives shares of, the one the lot is in.
+	FName District;
+	if (Data->Lots.IsValidIndex(Lot))
+	{
+		const FDreamCityId Its = DreamCity::CityId(Data->City);
+		for (const FDreamCityLifeDistrict& Each : Life.Districts)
+		{
+			District = DreamCity::DistrictId(Its, Each.District) == Data->Lots[Lot].District ? Each.District : District;
+		}
+	}
+	const uint64 DaySeed = Resident ? DreamCity::SeedFor(DreamCity::SeedFor(TripSeed, TEXT("days")), *FString::Printf(TEXT("%d/%d"), Resident->Key, Resident->Value))
+		: DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("day/%u"), Person.Number));
+	FDreamCityRandom Random(DaySeed);
+	Day.Routine = Resident ? DreamCity::Life::RoutineOf(Life, District, Random.Fraction()) : DreamCity::Life::PasserByOf(Life, District, HourNow(), Random.Fraction());
+	Day.Share = Random.Fraction();
+	const float Jitter = Life.Routines.IsValidIndex(Day.Routine) ? Life.Routines[Day.Routine].Jitter / 60.0f : 0.0f;
+	Day.Jitter = Random.Range(-Jitter, Jitter);
+	Day.Home = Resident ? Resident->Key : INDEX_NONE;
+	// A shop's staff: at a shop of the city's, drawn.
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	if (Life.Routines.IsValidIndex(Day.Routine) && Life.Routines[Day.Routine].bStaff && !Shops.IsEmpty())
+	{
+		Day.Shop = FMath::Min(int32(Random.Fraction() * Shops.Num()), Shops.Num() - 1);
+	}
+	return Day;
+}
+
+FName UDreamCityCrowdComponent::GetRoutine(const int32 Number) const
+{
+	const FDay* Day = DaysByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	const FDreamCityLife* Life = Data ? &DreamCity::Life::LifeOf(*Data) : nullptr;
+	return Day && Life && Life->Routines.IsValidIndex(Day->Routine) ? Life->Routines[Day->Routine].Name : NAME_None;
+}
+
+EDreamCityActivity UDreamCityCrowdComponent::GetActivity(const int32 Number) const
+{
+	const FDay* Day = DaysByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	if (!Day || !Data)
+	{
+		return EDreamCityActivity::Home;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	if (!Life.Routines.IsValidIndex(Day->Routine))
+	{
+		return EDreamCityActivity::Home;
+	}
+	const FDreamCityRoutine& Routine = Life.Routines[Day->Routine];
+	if (Routine.bStaff)
+	{
+		const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+		return Shops.IsValidIndex(Day->Shop) && IsOnShift(Number, Shops[Day->Shop].Shop, HourNow()) ? EDreamCityActivity::Work : EDreamCityActivity::Home;
+	}
+	const FDreamCityRoutineStep* Step = DreamCity::Life::ActivityAt(Routine, HourNow() + Day->Jitter, Day->Share);
+	return Step ? Step->Activity : EDreamCityActivity::Home;
+}
+
+bool UDreamCityCrowdComponent::AreShopsOpen(const FName Category) const
+{
+	const UDreamCityData* Data = SourceCity();
+	const FDreamCityOpenHours* Hours = Data ? DreamCity::Life::HoursOf(DreamCity::Life::LifeOf(*Data), Category) : nullptr;
+	return Hours && DreamCity::Life::IsOpenAt(DreamCity::Life::HoursCode(Hours->Spans), HourNow());
+}
+
+bool UDreamCityCrowdComponent::IsOnShift(const int32 Number, const FDreamCityShopId& Shop, const double Hour) const
+{
+	const FDay* Day = DaysByNumber.Find(uint32(Number));
+	const UDreamCityData* Data = SourceCity();
+	if (!Day || !Data)
+	{
+		return false;
+	}
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	return Life.Routines.IsValidIndex(Day->Routine) && Shops.IsValidIndex(Day->Shop) && Shops[Day->Shop].Shop == Shop
+		&& DreamCity::Life::IsOnShiftAt(Life.Routines[Day->Routine], Shops[Day->Shop].Hours, Hour + Day->Jitter);
+}
+
+bool UDreamCityCrowdComponent::IsKeyholder(const uint32 Number) const
+{
+	const FDay* Day = DaysByNumber.Find(Number);
+	const UDreamCityData* Data = SourceCity();
+	if (!Day || !Data || Day->Shop == INDEX_NONE)
+	{
+		return false;
+	}
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	return Shops.IsValidIndex(Day->Shop) && IsOnShift(int32(Number), Shops[Day->Shop].Shop, HourNow());
+}
+
+void UDreamCityCrowdComponent::IndexLifePlaces()
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Places || !Data || !LotPlaces.IsEmpty() || !CategoryPlaces.IsEmpty())
+	{
+		return;
+	}
+	const TArray<FDreamCityPlace>& All = Places->GetPlaces();
+	for (int32 Index = 0; Index < All.Num(); ++Index)
+	{
+		const FDreamCityPlace& Place = All[Index];
+		if (!Data->Lots.IsValidIndex(Place.Lot) || !Place.Tags.Contains(DreamCity::PointTags::Door))
+		{
+			continue;
+		}
+		LotPlaces.FindOrAdd(Place.Lot).Add(Index);
+		if (const FDreamCityShop* Shop = DreamCity::Life::ShopOf(*Data, Data->Lots[Place.Lot].Id))
+		{
+			CategoryPlaces.FindOrAdd(Shop->Category).Add(Index);
+		}
+	}
+}
+
+void UDreamCityCrowdComponent::ShopPlacesOf(const FName Category, const double Hour, TArray<int32>& Out) const
+{
+	Out.Reset();
+	const UDreamCityData* Data = SourceCity();
+	const TArray<int32>* Of = CategoryPlaces.Find(Category);
+	if (!Data || !Of)
+	{
+		return;
+	}
+	for (const int32 Place : *Of)
+	{
+		const FDreamCityShop* Shop = DreamCity::Life::ShopOf(*Data, Data->Lots[PlaceAt(Place).Lot].Id);
+		// Open, and not shutting within a quarter of an hour: none sent who would come to a shut door.
+		if (Shop && DreamCity::Life::IsOpen(GetWorld(), *Data, Shop->Shop, Hour) && DreamCity::Life::IsOpen(GetWorld(), *Data, Shop->Shop, Hour + 0.25))
+		{
+			Out.Add(Place);
+		}
+	}
 }
 
 bool UDreamCityCrowdComponent::PutOut(FCastState& State, const FVector& Location)
@@ -2494,6 +2703,21 @@ bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastSt
 		Residents.Add(Number, Who);
 	}
 
+	// Their days, by Number: the routine each keeps, their home, a staff's shop.
+	TArray<uint32> WithDays;
+	DaysByNumber.GetKeys(WithDays);
+	WithDays.Sort();
+	int32 NumDays = WithDays.Num();
+	Ar << NumDays;
+	TMap<uint32, FDay> DaysRead;
+	for (int32 Index = 0; Index < NumDays && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : WithDays[Index];
+		FDay Day = bLoading ? FDay() : DaysByNumber[Number];
+		Ar << Number << Day.Routine << Day.Home << Day.Shop << Day.Share << Day.Jitter;
+		DaysRead.Add(Number, Day);
+	}
+
 	// The people themselves.
 	if (!bLoading)
 	{
@@ -2511,6 +2735,7 @@ bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastSt
 	ThinkSteps = StepsThought;
 	TurnBacks = Turns;
 	ResidentsByNumber = MoveTemp(Residents);
+	DaysByNumber = MoveTemp(DaysRead);
 	ResidentsOut.Reset();
 	for (const TPair<uint32, TPair<int32, int32>>& Each : ResidentsByNumber)
 	{
@@ -3180,17 +3405,94 @@ bool UDreamCityCrowdComponent::LeavesTheWay(const FDreamCityPerson& Person) cons
 
 bool UDreamCityCrowdComponent::SendSomewhere(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, FTrip& Trip)
 {
-	const FDreamCityTripHours* Hours = FDreamCityPlaces::HoursAt(Trips, HourNow());
-	if (!Hours || !Places || !Sim)
+	const UDreamCityData* Data = SourceCity();
+	if (!Places || !Sim || !Data)
 	{
 		return false;
 	}
+	IndexLifePlaces();
 	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u/%d"), Person.Number, Trip.Leg++)));
-	const FName Goal = Places->DrawGoal(*Hours, Random, [this](const FName Each) { return SpotPlacesByTag.Contains(Each); });
+	const FDay Day = DayOf(Person);
+	const FDreamCityLife& Life = DreamCity::Life::LifeOf(*Data);
+	const double Hour = HourNow() + Day.Jitter;
 	const FVector From = Sim->LocationOf(Person.Place);
+	// What their day has them do now (Life.md, Routines), and where: a shop's staff to their shop through its hours, home after.
 	TArray<int32> Candidates;
-	PlacesForGoal(Goal, Candidates);
-	const int32 Place = Goal.IsNone() ? INDEX_NONE : ChooseFree(Candidates, UserOf(Person.Number), From, Random, MinTripDistance, TripDistance, 8);
+	bool bHome = false;
+	double Least = MinTripDistance;
+	const FDreamCityRoutine* Routine = Life.Routines.IsValidIndex(Day.Routine) ? &Life.Routines[Day.Routine] : nullptr;
+	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
+	if (Routine && Routine->bStaff)
+	{
+		if (Shops.IsValidIndex(Day.Shop) && DreamCity::Life::IsOnShiftAt(*Routine, Shops[Day.Shop].Hours, Hour))
+		{
+			const int32 Lot = Data->Lots.IndexOfByPredicate([&](const FDreamCityLot& Each) { return Each.Id == Shops[Day.Shop].Shop.Lot; });
+			if (const TArray<int32>* Doors = LotPlaces.Find(Lot))
+			{
+				Candidates = *Doors;
+				Least = 0.0;
+			}
+		}
+		else
+		{
+			bHome = true;
+		}
+	}
+	else if (const FDreamCityRoutineStep* Step = Routine ? DreamCity::Life::ActivityAt(*Routine, Hour, Day.Share) : nullptr)
+	{
+		// Walking about, going nowhere in particular.
+		if (Step->Activity == EDreamCityActivity::Wander)
+		{
+			return false;
+		}
+		bHome = Step->Activity == EDreamCityActivity::Home;
+		// Of where it goes, one drawn that there are places for: open shops of a category, lots of a use, places of a tag, seats.
+		TArray<FName> Goals = Step->Goals;
+		for (const FString& Seat : Step->Seats)
+		{
+			Goals.Add(FName(*Seat));
+		}
+		if (Goals.IsEmpty() && Step->Activity == EDreamCityActivity::Work)
+		{
+			Goals.Add(TEXT("Office"));
+		}
+		for (int32 Tries = Goals.Num(); !bHome && Candidates.IsEmpty() && Tries > 0; --Tries)
+		{
+			const int32 Pick = FMath::Min(int32(Random.Fraction() * Goals.Num()), Goals.Num() - 1);
+			const FName Goal = Goals[Pick];
+			Goals.RemoveAt(Pick);
+			if (CategoryPlaces.Contains(Goal))
+			{
+				ShopPlacesOf(Goal, Hour, Candidates);
+			}
+			else
+			{
+				PlacesForGoal(Goal, Candidates);
+			}
+		}
+	}
+	else
+	{
+		bHome = true;
+	}
+	// Home: a resident to their own door, a passer-by to a home of their day's, theirs from then on.
+	if (bHome)
+	{
+		if (const TArray<int32>* Doors = Data->Lots.IsValidIndex(Day.Home) ? LotPlaces.Find(Day.Home) : nullptr)
+		{
+			Candidates = *Doors;
+			Least = 0.0;
+		}
+		else
+		{
+			PlacesForGoal(TEXT("Home"), Candidates);
+		}
+	}
+	const int32 Place = Candidates.IsEmpty() ? INDEX_NONE : ChooseFree(Candidates, UserOf(Person.Number), From, Random, Least, TripDistance, 8);
+	if (bHome && Place != INDEX_NONE && Day.Home == INDEX_NONE)
+	{
+		DaysByNumber.FindOrAdd(Person.Number).Home = PlaceAt(Place).Lot;
+	}
 	if (Place == INDEX_NONE || !Sim->SetGoal(Handle, PlaceAt(Place).WalkEdge, PlaceAt(Place).WalkDistance))
 	{
 		LetGoOf(Person.Number);
@@ -3345,13 +3647,9 @@ void UDreamCityCrowdComponent::TendTrips()
 			{
 				MakeResident(Handle, Person);
 			}
-			if (!Trip && TripShare > 0.0f && LeavesTheWay(Person))
+			if (!Trip && LeavesTheWay(Person))
 			{
-				FDreamCityRandom Draw(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u"), Person.Number)));
-				if (Draw.Fraction() < TripShare)
-				{
-					Doing.Emplace(Handle, Person.Number, EDo::Send);
-				}
+				Doing.Emplace(Handle, Person.Number, EDo::Send);
 			}
 			return;
 		}
@@ -3599,6 +3897,13 @@ void UDreamCityCrowdComponent::TendTrips()
 		TSet<uint32> Here;
 		Crowd.ForEach([&Here](const int32, const FDreamCityPerson& Person) { Here.Add(Person.Number); });
 		for (auto It = TripsByNumber.CreateIterator(); It; ++It)
+		{
+			if (!Here.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		for (auto It = DaysByNumber.CreateIterator(); It; ++It)
 		{
 			if (!Here.Contains(It.Key()))
 			{

@@ -783,30 +783,32 @@ void UDreamCityTestSitDemo::TendCrowds()
 		}
 		// More of them to the seats, the stops and the shops' doors, at every hour, and to those near: to be seen sat, or going in,
 		// within a minute or two.
-		if (bSeats || bStops || bShops || !Goals.IsEmpty())
+		// Their city's life for the while: one routine everyone keeps, out all day to them (Life.md, Routines).
+		if ((bSeats || bStops || bShops || !Goals.IsEmpty()) && Crowd->City)
 		{
-			for (FDreamCityTripHours& Hours : Crowd->Trips)
+			FDreamCityLife Life;
+			FDreamCityRoutine& Routine = Life.Routines.AddDefaulted_GetRef();
+			Routine.Name = TEXT("Shot");
+			Routine.Share = 1.0f;
+			FDreamCityRoutineStep& Step = Routine.Day.AddDefaulted_GetRef();
+			Step.Activity = EDreamCityActivity::Leisure;
+			Step.From = 0.0f;
+			Step.To = 24.0f;
+			for (const TPair<FName, float>& Goal : Goals)
 			{
-				for (const TPair<FName, float>& Goal : Goals)
+				Step.Goals.Add(Goal.Key);
+			}
+			for (const TPair<bool, const TCHAR*> Each : { TPair<bool, const TCHAR*>(bSeats, TEXT("seat")), TPair<bool, const TCHAR*>(bStops, TEXT("stop")),
+					 TPair<bool, const TCHAR*>(bShops, TEXT("shop")) })
+			{
+				if (Each.Key)
 				{
-					Hours.Goals.Add(Goal.Key, Goal.Value);
-				}
-				if (bSeats)
-				{
-					Hours.Goals.Add(TEXT("seat"), Seats);
-				}
-				if (bStops)
-				{
-					Hours.Goals.Add(TEXT("stop"), Stops);
-				}
-				if (bShops)
-				{
-					Hours.Goals.Add(TEXT("shop"), Shops);
+					Step.Goals.Add(Each.Value);
 				}
 			}
+			Crowd->City->Life = Life;
 			Crowd->MinTripDistance = 0.0f;
 			Crowd->TripDistance = FMath::Min(Crowd->TripDistance, 8000.0f);
-			Crowd->TripShare = 1.0f;
 		}
 		// One kind of person: a baked walk far off, the mannequin near the players.
 		if (UStaticMesh* Mesh = bBody ? LoadObject<UStaticMesh>(nullptr, *Far) : nullptr)

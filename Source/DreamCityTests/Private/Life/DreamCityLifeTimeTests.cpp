@@ -86,6 +86,8 @@ namespace DreamCityLifeTimeTests
 			Crowd->City = &City;
 			Crowd->bActors = false;
 			Crowd->MaxPeople = 80;
+			// As many at any hour: what is dealt again, not how many their routines have out.
+			Crowd->bLifeDensity = false;
 			Crowd->Density = 60.0f;
 			Crowd->SpawnRadius = 15000.0f;
 			Crowd->MinSpawnDistance = 3000.0f;

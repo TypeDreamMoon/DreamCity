@@ -16,6 +16,7 @@
 #include "DreamCityStreetProfiles.h"
 #include "DreamCityTrafficComponent.h"
 #include "Engine/World.h"
+#include "Fixtures/DreamCityLifeFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Interfaces/IPluginManager.h"
@@ -820,11 +821,9 @@ bool FDreamCityLineRidersTest::RunTest(const FString& Parameters)
 	Crowd->City = Data.Get();
 	Crowd->bActors = false;
 	Crowd->MaxPeople = 60;
-	Crowd->TripShare = 1.0f;
 	Crowd->MinTripDistance = 0.0f;
 	Crowd->LineWait = 600.0f;
-	Crowd->Trips.Reset();
-	Crowd->Trips.AddDefaulted_GetRef().Goals.Add(DreamCity::PointTags::Stop, 1.0f);
+	Data->Life = DreamCityTests::Life::Going(DreamCity::PointTags::Stop);
 	Traffic->SetViewers({ Viewer });
 	Crowd->SetViewers({ Viewer });
 	Holder->SetRootComponent(Traffic);

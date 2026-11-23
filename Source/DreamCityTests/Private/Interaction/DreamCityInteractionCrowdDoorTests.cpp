@@ -13,6 +13,7 @@
 #include "DreamCityPlaces.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Fixtures/DreamCityLifeFixture.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
@@ -30,13 +31,11 @@ namespace DreamCityInteractionCrowdDoorTests
 		Crowd->City = &Data;
 		Crowd->bActors = bActors;
 		Crowd->MaxPeople = 40;
-		Crowd->TripShare = 1.0f;
 		Crowd->MinTripDistance = 0.0f;
 		Crowd->MinStay = 600.0f;
 		Crowd->MaxStay = 600.0f;
 		Crowd->ActorRadius = 30000.0f;
-		Crowd->Trips.Reset();
-		Crowd->Trips.AddDefaulted_GetRef().Goals.Add(Goal, 1.0f);
+		Data.Life = DreamCityTests::Life::Going(Goal);
 		FDreamCityPersonType& Type = Crowd->People.AddDefaulted_GetRef();
 		Type.Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 		FDreamCityViewer Viewer;

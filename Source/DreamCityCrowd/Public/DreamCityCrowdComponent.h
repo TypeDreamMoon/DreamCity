@@ -12,6 +12,8 @@
 #include "DreamCityDoorLocks.h"
 #include "DreamCityNoWays.h"
 #include "DreamCityOccupancy.h"
+#include "DreamCityLife.h"
+#include "DreamCityShop.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRiders.h"
 #include "DreamCitySpotUser.h"
@@ -345,20 +347,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Behaviour", meta = (Units = "Hz", ClampMin = "0"))
 	float FarThinkRate = 1.0f;
 
-	/** Of the people the crowd makes, how many go somewhere -- a shop, an office, home, a park -- by the shortest way, rather
-	 *  than wander: a share. Those whose behaviour sends them somewhere, or says which way they go, go as it says. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (ClampMin = "0", ClampMax = "1"))
-	float TripShare = 0.6f;
-
-	/** Where people go at each hour of the city's clock: lots' uses and places' tags, by weight; the first that holds the
-	 *  hour. A goal the city has no place for is left out. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips")
-	TArray<FDreamCityTripHours> Trips;
-
 	/** How many people come where and when, and of what types: by what the lots along the way are for, their districts and the
-	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. */
+	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. Where they
+	 *  go is their routines' (Life.md, Routines): each resident's and passer-by's day, by the city's life. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
 	TArray<FDreamCityDensityRule> DensityRules;
+
+	/** Whether how many are out follows the city's people's routines by the hour (DreamCity::Life::StreetShare): fewer at
+	 *  night, more as they go to work and come home -- a factor of Density, to the day's mean. Off, as many at any hour as the
+	 *  density rules say. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People")
+	bool bLifeDensity = true;
 
 	/** How far someone goes at most, and at least, in a straight line. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
@@ -418,8 +417,22 @@ public:
 	 *  no lot is home to. */
 	bool GetResident(int32 Number, FDreamCityId& OutLot, int32& OutResident) const;
 
-	/** IDreamCityResidents: whether someone lives on Lot, as GetResident says -- what lets them through its home's door. */
+	/** IDreamCityResidents: whether someone lives on Lot, as GetResident says, or goes home there as their day has it -- what
+	 *  lets them through its home's door. */
 	virtual bool LivesIn(int32 Number, const FDreamCityId& Lot) const override;
+
+	/** The routine someone keeps, by Number (Life.md, Routines): its name in the city's life; none for someone not yet seen. And
+	 *  what it has them do now: at home for someone not yet seen, and a shop's staff at work through their shift. */
+	FName GetRoutine(int32 Number) const;
+	EDreamCityActivity GetActivity(int32 Number) const;
+
+	/** Whether the city's shops of Category are open now, by its hours for them (DreamCity::Life::HoursOf): the city's, else the
+	 *  library's, a shop's own lateness aside. */
+	bool AreShopsOpen(FName Category) const;
+
+	/** Whether someone, by Number, is a shop's staff at their shop now -- Shop -- by its hours at Hour (DreamCity::Life::
+	 *  IsOnShiftAt): what lets them through its door from outside, and finds them their way through locked ones. */
+	bool IsOnShift(int32 Number, const FDreamCityShopId& Shop, double Hour) const;
 
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -882,6 +895,35 @@ private:
 	 *  gait their own. */
 	void MakeResident(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person);
 
+	/** Someone's day (Life.md, Routines): the routine they keep, of the city's life; the lot they go home to; a shop's staff's
+	 *  shop, of the city's shops; and the random their routine's shared stretches are drawn by. */
+	struct FDay
+	{
+		int32 Routine = INDEX_NONE;
+		int32 Home = INDEX_NONE;
+		int32 Shop = INDEX_NONE;
+		float Share = 0.0f;
+		float Jitter = 0.0f;
+	};
+	TMap<uint32, FDay> DaysByNumber;
+
+	/** Someone's day, made as they are first seen: a resident's by who they are, a passer-by's by the hour and where. */
+	const FDay& DayOf(const FDreamCityPerson& Person);
+
+	/** The ways into the shops of each category that are open at Hour and not shutting within a quarter of an hour; and into each
+	 *  lot, by its index. */
+	void ShopPlacesOf(FName Category, double Hour, TArray<int32>& Out) const;
+	TMap<FName, TArray<int32>> CategoryPlaces;
+	TMap<int32, TArray<int32>> LotPlaces;
+	void IndexLifePlaces();
+
+	/** Whether someone finds their way as a keyholder does, through locked doors (Navigation.md, Doors): a shop's staff at work. */
+	bool IsKeyholder(uint32 Number) const;
+
+	/** The city's people out at Hour to the day's mean, for the density (bLifeDensity). */
+	float LifeDensityAt(double Hour) const;
+	mutable float LifeMean = -1.0f;
+
 	/** The residents out, by Number, as their lot and which of its residents; and those out, by lot and resident. */
 	TMap<uint32, TPair<int32, int32>> ResidentsByNumber;
 	TSet<TPair<int32, int32>> ResidentsOut;
@@ -1012,7 +1054,7 @@ private:
 
 	/** Whether a way back to the walkways can be found, and the points of one from From to To. */
 	bool CanFindWays() const;
-	bool FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay) const;
+	bool FindWay(const FVector& From, const FVector& To, TArray<FVector>& OutWay, bool bKeyholder = false) const;
 
 	/** Actors put away, by kind; and every actor the crowd made. */
 	TArray<TArray<TWeakObjectPtr<AActor>>> Pool;
