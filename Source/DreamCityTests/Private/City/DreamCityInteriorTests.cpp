@@ -4,6 +4,7 @@
 // footprint, guessed and said -- as deep as what it sells has it, its walls set in, its doors and its staff door; a room its lot's
 // alone, kept with the city; and a count of any baked city's shops.
 
+#include "Algo/Count.h"
 #include "DreamCityConnections.h"
 #include "DreamCityData.h"
 #include "DreamCityDctCodes.h"
@@ -430,7 +431,9 @@ bool FDreamCityInteriorCountTest::RunTest(const FString& Parameters)
 	// A measure for any baked city, reading nothing but its asset: with DREAMCITY_ROOM_CITIES set to cities' assets
 	// ("/Game/DCity/XinduTokyo"), separated by semicolons, it says how many of each's lots have shops, how many of those a door
 	// into a shop -- a room each -- and how much its rooms take, as kept or, where it was baked before rooms, guessed from its
-	// shops' lots' outlines.
+	// shops' lots' outlines; and how many of its shops' doors open behind its rooms, into none of them -- a corner shop's round the
+	// corner, a deep lot's at its back -- counted from its rooms, or, where it was baked before rooms, at most those of its shops
+	// with more than one door.
 	TArray<FString> Cities;
 	FPlatformMisc::GetEnvironmentVariable(TEXT("DREAMCITY_ROOM_CITIES")).ParseIntoArray(Cities, TEXT(";"), /*InCullEmpty=*/true);
 	if (Cities.IsEmpty())
@@ -450,6 +453,8 @@ bool FDreamCityInteriorCountTest::RunTest(const FString& Parameters)
 		int32 Shops = 0;
 		int32 WithDoor = 0;
 		int64 Corners = 0;
+		int32 ManyDoors = 0;
+		int32 ExtraDoors = 0;
 		for (const FDreamCityLot& Lot : City->Lots)
 		{
 			if (Lot.Values.FindRef(DreamCity::LotValues::Shops) <= 0.0)
@@ -463,14 +468,32 @@ bool FDreamCityInteriorCountTest::RunTest(const FString& Parameters)
 			{
 				++WithDoor;
 				Corners += Lot.Polygon.Num();
+				const int32 ShopDoors = Algo::CountIf(*Own, [City](const int32 Door) { return City->Connections[Door].Door == EDreamCityDoorKind::Shop; });
+				ManyDoors += ShopDoors > 1 ? 1 : 0;
+				ExtraDoors += FMath::Max(ShopDoors - 1, 0);
 			}
 		}
 		int64 Kept = 0;
 		int64 Holes = 0;
+		int32 Behind = 0;
+		int32 RoomsBehind = 0;
 		for (const FDreamCityRoom& Room : City->Rooms)
 		{
 			Kept += sizeof(FDreamCityRoom) + Room.Polygon.GetAllocatedSize() + Room.Doors.GetAllocatedSize() + Room.Walls.GetAllocatedSize() + Room.Holes.GetAllocatedSize();
 			Holes += Room.Holes.Num();
+			const TArray<int32>* Own = Doors.Find(Room.Shop.Lot);
+			const int32 Out = Own ? Algo::CountIf(*Own, [City, &Room](const int32 Door) { return City->Connections[Door].Door == EDreamCityDoorKind::Shop && !Room.Doors.Contains(Door); }) : 0;
+			Behind += Out;
+			RoomsBehind += Out > 0 ? 1 : 0;
+		}
+		if (City->Rooms.IsEmpty())
+		{
+			AddInfo(FString::Printf(TEXT("BACKDOORS %s: baked before rooms; at most %d doors behind rooms, of %d shops with more than one shop door"), *Path, ExtraDoors, ManyDoors));
+		}
+		else
+		{
+			AddInfo(FString::Printf(TEXT("BACKDOORS %s: %d shop doors behind rooms, into none of them, of %d rooms; %d shops have more than one shop door, %d doors past their first"),
+				*Path, Behind, RoomsBehind, ManyDoors, ExtraDoors));
 		}
 		// Each wall's kind with each corner, and as many holes as the island's rooms have on average, 15, where the asset has none.
 		const int64 HolesGuessed = Holes > 0 ? Holes : WithDoor * 15;
