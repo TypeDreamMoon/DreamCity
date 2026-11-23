@@ -158,9 +158,92 @@ It is made again as its city changes or is baked again.
   bare earth. Its bounds reach as high and low as the ground goes.
 - `DreamCity.Far.Buildings 0`, `DreamCity.Far.Ground 0`, `DreamCity.Far.Lights 0` and `DreamCity.Far.Traffic 0` hide them, to
   see what they cost.
+- It ticks while the game is paused too, so that settings changed in a pause menu are taken at once.
+
+## Its settings
+
+**Its quality**, `DreamCity.Far.Quality` (a scalability setting):
+
+| | Draws | Budget: in its city / from outside it | Memory |
+|---|---|---|---|
+| 0 none | nothing; none of it is built while it is none, and once built it is hidden | 0 | what it built |
+| 1 light | its boxes in bands, lit at night by the share of their windows; its ground; its street and aviation lights | 1 ms / 2.5 ms | 30 MB |
+| 2 full | all of it: facades, every light, traffic | 1.5 ms / 3.5 ms | 100 MB |
+| 3 graded | as full, until its grades far away are made | 1.5 ms / 3.5 ms | 150 MB |
+
+- **Whose**: the game's (`DreamCity.Far.Quality` 0 to 3); where it says -1, its default, the project's (**Project Settings >
+  Plugins > Dream City Far View > Default Quality**, `UDreamCityFarSettings`); where that says -1, its default, the engine's
+  view distance quality (`sg.ViewDistanceQuality` 0 and 1 light, 2 full, 3 graded). No higher than its city's own far view
+  allows (`UDreamCityFarComponent::MaxQuality`, 3 unless it says): a small town might say 1 whatever the game does.
+- **Changed at any time**, the game paused or not, nothing built again: each layer shown or hidden, its boxes' material
+  changed, its lights' kinds masked (`DreamCity::Far::LightKindsAt`, the lights' master's `FarLightKinds`).
+- **The light boxes** are drawn by `MI_DreamCityFarLite` (`DreamCity::Far::LiteInstancePath`, its master with `Facades` off,
+  made by the kit meshes commandlet). By night each face is cut in bays of 3.5 m (`LiteBay`), a window in the middle of each
+  bay of each storey, where its bands darken; each lit as the near windows of its box's use are at that hour
+  (`DreamCity::Far::LiteWindowLight`, `DreamCity::Night::WindowLit`) -- a shop's front low on a building with shops by its
+  hours -- its own random standing for its household: as many of them lit as near, not the same ones.
+
+**Its near range**, `DreamCity.Far.NearRange`, m: how far about each player the cities' cells are drawn in full. Where it
+says -1, its default, the project's (**Near Range**, 0). Over 0, `UDreamCityFarNearSubsystem` gives each local player's view
+a streaming source, a sphere as wide, so that world partition loads every cell within it as well as all it loads of itself
+(in a packaged game too); the far view hides its buildings in those cells as in any drawn. It costs memory -- about 3 GB at
+1 km on a city of Xindu's size -- and loading as the player moves, which already stutters high up: 0 unless a game chooses.
+A world with no partition loads nothing more for it, and says so once (`DCF1012`).
+
+## What it costs
+
+- **`stat DreamCityFar`**: each layer's instances; the cells drawn and those its boxes are hidden in; the memory it holds, KB
+  (its instances, meshes and textures, `UDreamCityFarComponent::CostOf`); the drawn cells' texels written; its tick's time.
+- **The gameplay debugger's DreamCityFar category** (off until shown): each city's quality, what is wanted and the most it
+  allows, its budget there; each layer's instances and memory; its memory and its game thread's time, red over their
+  budgets (`DreamCity::Far::BudgetOf`); the players' near range; and the last comparisons measured.
+- **A layer's GPU time** is no stat of its own: its instances are drawn in the engine's passes with everything else. It is
+  measured, as below.
+
+## How it is measured
+
+`DreamCity.Far.Measure <plan> [report.json] [quit]`, in a game (not in a shipping build), quitting after where it says. A
+plan, a line each (`#` to its end a remark):
+
+```
+place far -100000 -60000 15000 -7 31 50   # name, x y z cm, pitch yaw, field of view
+hour 19                                   # each place at each hour (DreamCity.Hour); none, as the clock is
+compare traffic : DreamCity.Far.Traffic 0 | DreamCity.Far.Traffic 1   # A's commands | B's, each parted by ','
+rounds 8                                  # also frames 120, discard 30, selfrounds 4, settle 90
+```
+
+At each place and hour:
+
+1. **Loaded**: world partition's streaming done, nothing loading, no shader compiling, no pipeline state being made, no
+   texture wanting more -- held for a second, 90 s at most (`settle`), else spoilt.
+2. **Held still**: the game paused -- the vehicles, the people, the sky and the clock stop, each frame the same picture.
+3. **Warmed**: every state shown once for 2 s, its shaders made before it is measured.
+4. **Steady**: the middle of 30 frames as the 30 before it, within 0.1 ms; 20 s at most, else spoilt.
+5. **Its floor**: B against itself, `selfrounds` turns -- how much the same state moves.
+6. **Each comparison**: A and B by turns -- A B, B A, ... (`DreamCity::Far::Measure::Schedule`), `rounds` turns -- so that a
+   slow drift falls on both alike; after each change `discard` frames thrown away, then `frames` kept.
+
+Its verdict (`VerdictOf`): each segment's **least** time (its quickest tenth of frames, `LeastShare` -- a frame the GPU is held
+up in, by another program or its clock coming down, is only ever slower) and its **middle**; B's cost the middle of the
+turns' differences, their spread the middle half of them. Trusted where the spread is under 0.2 ms and the cost more than twice
+the floor; in the noise, under twice the floor, where the spread is small but the cost is not. Spoilt where it never loaded or
+settled or a shader was still compiling, or where the cells drawn changed while it measured.
+
+Its report holds each comparison's verdicts and every frame. The run takes a CSV profile too, each segment marked in it
+(`DCFM <place>|<hour>|<compare>|<state>` ... `DCFM end`), with the GPU's passes' times: **where the game is held by its CPU
+-- a light scene -- the frame's GPU time takes in the GPU's waiting too**, and the sum of its passes (but `Unaccounted`) is the
+GPU's own work; its far view's lie in the base pass (its boxes and ground), translucency (its lights and traffic) and the
+lighting and upscaling after.
+
+Before measuring, nothing else on the GPU and no other editor running; after, the same, or it is measured again.
 
 ## Tests
 
+`DreamCity.Far.Settings.*`: the quality the game's, else the project's, else the engine's, under its city's most; the near
+range a sphere round each player, nothing more where there is no partition. `DreamCity.Far.Quality.*`: each quality drawing its
+own, built once whatever it is changed to; the light boxes lit by as many of their windows as near; the light instance and the
+lights' masks; what each layer holds. `DreamCity.Far.Measure.*`: turns by turns, middles and spreads, its verdicts, a plan read
+and its budgets.
 `DreamCity.Far.Traffic.*`: a lane's bands along it, its stop line ahead; as many cars a kilometre as the vehicles keep
 at the tide, moving on, closer before a stop line; the tide of its day the vehicles' own; the far view drawing a band each,
 faded in where its world's traffic says; the master lighting its cars as the vehicles' lamps.
