@@ -416,6 +416,12 @@ namespace DreamCityFarMeasurePrivate
 				Held.Add(TEXT("DreamCity.Hour"), Hour->GetString());
 			}
 #if CSV_PROFILER
+			// A navigation mesh's build tasks are a stat named with a number, which crashes the profile: that category off.
+			const int32 NavTasks = FCsvProfiler::GetCategoryIndex(TEXT("NavTasks"));
+			if (NavTasks >= 0)
+			{
+				FCsvProfiler::Get()->EnableCategoryByIndex(NavTasks, false);
+			}
 			FCsvProfiler::Get()->BeginCapture();
 #endif
 			if (Plan.Hours.IsEmpty())
