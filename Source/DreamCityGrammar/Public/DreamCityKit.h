@@ -413,7 +413,7 @@ struct DREAMCITYGRAMMAR_API FDreamCityKitSlot
 	FVector Pivot = FVector::ZeroVector;
 
 	/** The ground the piece takes as the city's dressing is settled, cm along X and Y, centred on the mesh's origin -- a
-	 *  tree's trunk, not its crown -- where a terminal placing it gives none (Kits.md, Footprint); (0, 0) takes none, and
+	 *  tree's trunk, not its crown -- where a terminal placing it gives none (Kits.md, Slots); (0, 0) takes none, and
 	 *  under nothing, as it is unless the kit says, its box's base. The grammar does not read it. */
 	UPROPERTY()
 	FVector2D Footprint = FVector2D(-1.0, -1.0);

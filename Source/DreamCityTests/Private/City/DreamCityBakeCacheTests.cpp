@@ -290,6 +290,17 @@ bool FDreamCityBakeCacheSourcesTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("a grammar changed: every lot with pieces is made again"), Bakes.Made() >= Pieced);
 	Bakes.Bake(TEXT("a grammar unchanged"), City, Built, NoMeshes);
 	TestEqual(TEXT("and then none"), Bakes.Made(), 0);
+
+	// The ground a slot says its pieces take, which only settling the dressing reads: no lot is made again, as none was by a
+	// slot that could not say it -- the fingerprint is the one it was.
+	Files.Texts[TEXT("Lib/kits/Box.dck")] = Files.Texts[TEXT("Lib/kits/Box.dck")].Replace(TEXT("Size = (2m, 3m, 20cm);"), TEXT("Size = (2m, 3m, 20cm); Footprint = 1m;"));
+	City = CompileSmall(Files);
+	if (TestFalse(TEXT("its footprint compiles"), City.HasErrors()))
+	{
+		Built = DreamCity::Project::BuildCity(City, nullptr, nullptr, nullptr, false, &Bakes.Cache);
+		Bakes.Bake(TEXT("a slot's footprint said"), City, Built, NoMeshes);
+		TestEqual(TEXT("a slot's footprint said: every lot is taken"), Bakes.Kept(), Count);
+	}
 	return true;
 }
 

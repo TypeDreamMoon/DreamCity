@@ -38,16 +38,17 @@
 namespace DreamCityBakePrivate
 {
 	/** What placing a kit's pieces reads of it: its slots, whole, but how they are used and the ground they take as the
-	 *  dressing is settled, which place nothing in a lot. */
+	 *  dressing is settled, which place nothing in a lot -- the ground left out as if there were none, so that a lot's cache
+	 *  taken before a slot could say it is kept. */
 	uint64 KitFingerprint(const FDreamCityKit& Kit)
 	{
+		static const FName Leaving[] = { GET_MEMBER_NAME_CHECKED(FDreamCityKitSlot, Footprint) };
 		FDreamCityFingerprint Fingerprint;
 		Fingerprint.Put(Kit.Slots.Num());
 		for (FDreamCityKitSlot Slot : Kit.Slots)
 		{
 			Slot.Interaction = FDreamCityKitInteraction();
-			Slot.Footprint = FVector2D(-1.0, -1.0);
-			Fingerprint.Put(FDreamCityKitSlot::StaticStruct(), &Slot);
+			Fingerprint.Put(FDreamCityKitSlot::StaticStruct(), &Slot, Leaving);
 		}
 		return Fingerprint.Finish();
 	}
