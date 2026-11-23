@@ -884,7 +884,11 @@ its platforms by its stairs (`Transit.md`).
 The bake paves each from the building to the street line, 3 m wide for a garage and 1.5 m for a door, rising or falling
 from the building's foot to the sidewalk; across the sidewalk a driveway drops the kerb to the carriageway, the sidewalk
 lowered from its street line to a kerb 1 cm over the road the driveway's width, rising again over a 50 cm flare each side,
-the kerb's face left out there and following the flares down. What a street profile stands on the sidewalk across a
+the kerb's face left out there and following the flares down. So does each crossing where it meets a sidewalk, at a
+junction's mouth or between junctions: the kerb dropped across the crossing's width, a 50 cm flare each side, kept a flare
+off where the sidewalk ends at a junction, so that it meets the junction's corner at its height; one drop where a driveway
+already lowers it there, and none in a city with no kerb (`DreamCity.Streets.Crossings.ACrossingDropsTheKerbOfEachSidewalkItMeets`).
+What a street profile stands on the sidewalk across a
 driveway is left out, as on a stop's stretch of it, as the city settles its dressing ([Settling](#settling)); and each way stamps the field `Opening` with 1 over it (a driveway's from
 the street line to past the kerb, a path's up to just past the street line, a little wider than each), so a profile that
 reads `field.Opening.max` -- in a city that declares `field Opening = amount();` -- ends its rail or hedge clear of it
