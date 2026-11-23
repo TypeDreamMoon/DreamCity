@@ -1414,6 +1414,100 @@ bool FDreamCityCrowdSimJaywalkGoalTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("and later: %.1f s against %.1f s"), Round, Over), Round > Over + 10.0);
 	return true;
 }
+
+// Not a test of its own: the walk's and the busy crowd's numbers over many seeds, what how people give way to each other is
+// measured by -- run only where the environment's DREAMCITY_CROWD_SWEEP names the seeds, "1-20" say; set to 1,
+// DREAMCITY_CROWD_SWEEP_NOWALK or DREAMCITY_CROWD_SWEEP_NOLOCK leaves out the one. Each seed's numbers are said, and logged
+// as "SWEEP seed".
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdSimSweepTest, "DreamCity.Crowd.Sim.Sweep",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityCrowdSimSweepTest::RunTest(const FString& Parameters)
+{
+	const FString Range = FPlatformMisc::GetEnvironmentVariable(TEXT("DREAMCITY_CROWD_SWEEP"));
+	FString FromText;
+	FString ToText;
+	if (Range.IsEmpty() || !Range.Split(TEXT("-"), &FromText, &ToText))
+	{
+		AddInfo(TEXT("no seeds named in DREAMCITY_CROWD_SWEEP: nothing swept"));
+		return true;
+	}
+	const int32 From = FCString::Atoi(*FromText);
+	const int32 To = FCString::Atoi(*ToText);
+	const bool bWalk = !FPlatformMisc::GetEnvironmentVariable(TEXT("DREAMCITY_CROWD_SWEEP_NOWALK")).Equals(TEXT("1"));
+	const bool bLock = !FPlatformMisc::GetEnvironmentVariable(TEXT("DREAMCITY_CROWD_SWEEP_NOLOCK")).Equals(TEXT("1"));
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentGrid(*this);
+	const TArray<FDreamCityViewer> Viewers = { ViewerAt(FVector(0.0, 0.0, 1000.0)) };
+	for (int32 Seed = From; Seed <= To; ++Seed)
+	{
+		FString Line = FString::Printf(TEXT("SWEEP seed %d:"), Seed);
+		if (bWalk)
+		{
+			// As the walk: into each other along a walkway, in the first 2 s -- as they are put down -- and after; coming at
+			// each other, or going the same way; and the longest two touch, where walkways meet too.
+			FStreets Streets(Layout, Seed, /*bTraffic*/ false);
+			Streets.Populate(Viewers);
+			int32 Early = 0;
+			int32 Late = 0;
+			int32 SameWay = 0;
+			int32 Longest = 0;
+			TMap<TPair<uint32, uint32>, int32> Touched;
+			for (int32 Round = 0; Round < 30 * 90; ++Round)
+			{
+				Streets.Step(Viewers);
+				(Round < 60 ? Early : Late) += Overlapping(Streets.Crowd, Touched, Longest, &SameWay);
+			}
+			Line += FString::Printf(TEXT(" walk overlaps %d (first 2 s %d, after %d; head-on %d, same way %d), touching %.1f s"),
+				Early + Late, Early, Late, Early + Late - SameWay, SameWay, Longest * Step);
+		}
+		if (bLock)
+		{
+			// As the busy crowd: the longest any vehicle stands, anywhere but at a red light; and the longest anyone stands
+			// over the road, or let over onto it.
+			FDreamCityCrowdSettings Busy = Settings();
+			Busy.MaxPeople = 400;
+			Busy.Density = 400.0;
+			FStreets Streets(Layout, Seed, /*bTraffic*/ true, Busy);
+			const FDreamCityCrowdSim& Crowd = Streets.Crowd;
+			const FDreamCityVehicleSim& Traffic = *Streets.Traffic;
+			const FDreamCityLaneGraph& Graph = Traffic.GetGraph();
+			const TArray<FDreamCityWalkEdge>& Edges = Crowd.GetWalks().GetEdges();
+			Streets.Populate(Viewers);
+			TMap<uint32, double> Still;
+			double VehicleLongest = 0.0;
+			double PersonLongest = 0.0;
+			for (int32 Round = 0; Round < 30 * 240; ++Round)
+			{
+				Streets.Step(Viewers);
+				TMap<uint32, double> Now;
+				Traffic.GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+				{
+					const bool bRed = Graph.GetTrack(Vehicle.Place.Track).IsLane() && Vehicle.NextMovement != INDEX_NONE
+						&& Traffic.SignalOf(Vehicle.NextMovement) != EDreamCitySignal::Green && Traffic.SignalOf(Vehicle.NextMovement) != EDreamCitySignal::None;
+					if (Vehicle.Speed < 10.0 && !bRed)
+					{
+						const double For = Still.FindRef(Vehicle.Number) + Step;
+						Now.Add(Vehicle.Number, For);
+						VehicleLongest = FMath::Max(VehicleLongest, For);
+					}
+				});
+				Still = MoveTemp(Now);
+				Crowd.GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+				{
+					const EDreamCityWalkwayKind Kind = Edges[Person.Place.Edge].Kind;
+					if (Kind == EDreamCityWalkwayKind::Crossing || Kind == EDreamCityWalkwayKind::Jaywalk || Crowd.ClearedOnto(Person) != INDEX_NONE)
+					{
+						PersonLongest = FMath::Max(PersonLongest, Person.Standing);
+					}
+				});
+			}
+			Line += FString::Printf(TEXT(" | lock: a vehicle stood %.1f s, someone on or let over onto the road stood %.1f s"), VehicleLongest, PersonLongest);
+		}
+		AddInfo(Line);
+		UE_LOG(LogTemp, Display, TEXT("%s"), *Line);
+	}
+	return true;
+}
 }
 
 #endif
