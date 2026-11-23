@@ -5,6 +5,7 @@
 #include "Algo/Reverse.h"
 #include "CompGeom/PolygonTriangulation.h"
 #include "DreamCityData.h"
+#include "DreamCityGrammarOutput.h"
 #include "DreamCityNavMarks.h"
 #include "DreamCityPolygon.h"
 #include "IndexTypes.h"
@@ -249,11 +250,54 @@ namespace DreamCity::Far
 		Mass.Height = static_cast<float>(FMath::Max(Height, 0.0));
 		Mass.Roof = Roof;
 		Mass.RoofHeight = Roof == EDreamCityFarRoof::Flat ? 0.0f : static_cast<float>(FMath::Max(RoofHeight, 0.0));
-		FIntPoint Span;
-		CellsOf(Footprint, CellSize, Mass.Cell, Span);
-		Mass.SpanX = static_cast<uint8>(Span.X);
-		Mass.SpanY = static_cast<uint8>(Span.Y);
+		if (CellSize > 0.0)
+		{
+			FIntPoint Span;
+			CellsOf(Footprint, CellSize, Mass.Cell, Span);
+			Mass.SpanX = static_cast<uint8>(Span.X);
+			Mass.SpanY = static_cast<uint8>(Span.Y);
+		}
 		return Mass;
+	}
+
+	void AddMassesOf(const FDreamCityId& Lot, const TConstArrayView<FDreamCityGrammarMass> Masses, TArray<FDreamCityFarMass>& Out)
+	{
+		for (const FDreamCityGrammarMass& Mass : Masses)
+		{
+			// Lower than a storey, a hedge, a field's crop, a garden wall: no building's, nothing seen from afar.
+			if (Mass.Height + Mass.RoofHeight < LeastHeight)
+			{
+				continue;
+			}
+			const EDreamCityFarRoof Roof = Mass.Roof == EDreamCityGrammarRoof::Pitched ? EDreamCityFarRoof::Gable : EDreamCityFarRoof::Flat;
+			for (FFootprintBox Box : BoxesOf(Mass.Points))
+			{
+				// Its X its longer side: a gable's ridge runs along it.
+				if (Box.Half.Y > Box.Half.X)
+				{
+					Box.Half = FVector2D(Box.Half.Y, Box.Half.X);
+					Box.Yaw += 90.0;
+				}
+				Out.Add(MassOf(Lot, Box, Mass.Base, Mass.Height, Roof, Mass.RoofHeight, 0.0));
+			}
+		}
+	}
+
+	int32 SetCells(const TArrayView<FDreamCityFarMass> Masses, const double CellSize)
+	{
+		int32 Over = 0;
+		for (FDreamCityFarMass& Mass : Masses)
+		{
+			FFootprintBox Box;
+			Box.Center = FVector2D(Mass.Base.X, Mass.Base.Y);
+			Box.Half = FVector2D(Mass.Half);
+			Box.Yaw = Mass.Yaw;
+			FIntPoint Span;
+			Over += CellsOf(Box, CellSize, Mass.Cell, Span) ? 0 : 1;
+			Mass.SpanX = static_cast<uint8>(Span.X);
+			Mass.SpanY = static_cast<uint8>(Span.Y);
+		}
+		return Over;
 	}
 
 	TArray<FDreamCityFarMass> MassesRoundPieces(const UDreamCityData& City, const TConstArrayView<FBox> MeshBoxes, const double CellSize)
@@ -314,7 +358,7 @@ namespace DreamCity::Far
 		{
 			const FRound& Round = Rounds[Index];
 			// A lot with no piece standing over its ground has no building to draw.
-			if (!Round.Local.IsValid || Round.Local.Max.Z - Round.BaseZ < 200.0)
+			if (!Round.Local.IsValid || Round.Local.Max.Z - Round.BaseZ < LeastHeight)
 			{
 				continue;
 			}

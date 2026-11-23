@@ -228,7 +228,15 @@ void UDreamCityFarComponent::Start()
 	GoneHandle = DreamCity::Drawn::OnGone().AddUObject(this, &UDreamCityFarComponent::HearGone);
 	if (!City->FarMasses.IsEmpty())
 	{
-		Build(*City, City->FarMasses, CellSize);
+		if (City->FarMassCellSize > 0.0)
+		{
+			Build(*City, City->FarMasses, CellSize);
+			return;
+		}
+		// Kept, but never baked into cells: their cells as a bake would make them.
+		TArray<FDreamCityFarMass> Celled = City->FarMasses;
+		DreamCity::Far::SetCells(Celled, CellSize);
+		Build(*City, Celled, CellSize);
 		return;
 	}
 	// Baked before its masses were kept: each building round its pieces, worked out off the game thread, its meshes' bounds

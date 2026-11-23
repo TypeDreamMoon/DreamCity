@@ -7,6 +7,7 @@
 #include "DreamCityFar.generated.h"
 
 class UDreamCityData;
+struct FDreamCityGrammarMass;
 
 // A city's far view (Far.md): out past the cells it draws, each building as a few upright boxes, its masses as its grammar
 // left them -- a podium, a tower set back on it, a gatehouse -- drawn for the whole city at once, those in cells drawn now
@@ -89,6 +90,9 @@ namespace DreamCity::Far
 	/** How many more cells along each axis a box may lie in than its first: its footprint over four cells at most. */
 	inline constexpr int32 MostSpan = 3;
 
+	/** How high a mass must stand, to its ridge, to be drawn far away, cm: lower, a hedge, a field's crop, a garden wall. */
+	inline constexpr double LeastHeight = 200.0;
+
 	/** The smallest box round a footprint, of any turn. */
 	DREAMCITYELEMENTS_API FFootprintBox SmallestBox(TConstArrayView<FVector2D> Points);
 
@@ -117,4 +121,11 @@ namespace DreamCity::Far
 	 * City and nothing else, on any thread.
 	 */
 	DREAMCITYELEMENTS_API TArray<FDreamCityFarMass> MassesRoundPieces(const UDreamCityData& City, TConstArrayView<FBox> MeshBoxes, double CellSize);
+
+	/** A lot's building's masses as its grammar left them, each as the boxes of its bottom (BoxesOf) -- a pitched roof's ridge
+	 *  along each box's longer side -- appended to Out, their cells none yet: a city's cell bake says them (SetCells). */
+	DREAMCITYELEMENTS_API void AddMassesOf(const FDreamCityId& Lot, TConstArrayView<FDreamCityGrammarMass> Masses, TArray<FDreamCityFarMass>& Out);
+
+	/** Each mass's cells, of CellSize (CellsOf): how many lie in more than MostSpan along an axis, their span cut short. */
+	DREAMCITYELEMENTS_API int32 SetCells(TArrayView<FDreamCityFarMass> Masses, double CellSize);
 }

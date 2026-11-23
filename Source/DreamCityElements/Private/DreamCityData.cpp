@@ -1759,8 +1759,11 @@ namespace DreamCityDataVersion
 		/** Its life and its shops: their hours, its people's routines, how full its parking is by the hour (UDreamCityData::Life,
 		 *  Shops; Life.md). The number is a placeholder until the asset's versions are ordered as the branches merge. */
 		Shops = 58,
+		/** Its buildings' masses as its far view draws them (UDreamCityData::FarMasses; Far.md). The number is a placeholder
+		 *  until the asset's versions are ordered as the branches merge. */
+		FarMasses = 59,
 
-		Latest = Shops,
+		Latest = FarMasses,
 	};
 
 	const FGuid Guid(0x6D3C1A52, 0x4F0B4E8A, 0x9A6E21C7, 0x3B5D9F04);
@@ -2006,6 +2009,8 @@ TArray<FString> UDreamCityData::LackingSince(const int32 Made) const
 		{ Version::RoomFronts, bShops, TEXT("its shops' rooms' fronts and the holes in their walls") },
 		// Every city has a life now, the library's where its .dct gives none.
 		{ Version::Shops, bShops, TEXT("its shops' hours and its people's routines: they go by the library's") },
+		// Every city with buildings keeps their masses now; its far view draws those baked before round their pieces.
+		{ Version::FarMasses, !Lots.IsEmpty(), TEXT("its buildings' masses: its far view draws them round their pieces, without their setbacks and towers") },
 	};
 	TArray<FString> Lacking;
 	for (const FAdded& Each : Added)

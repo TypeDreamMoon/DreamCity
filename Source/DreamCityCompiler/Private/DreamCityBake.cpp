@@ -25,6 +25,7 @@
 #include "DreamCityTerrain.h"
 #include "DreamCityWeather.h"
 #include "Algo/Reverse.h"
+#include "Algo/StableSort.h"
 #include "Engine/StaticMesh.h"
 #include "Hash/CityHash.h"
 #include "Misc/ScopeExit.h"
@@ -1191,6 +1192,50 @@ namespace DreamCity::Project
 		if (Baked)
 		{
 			Baked->PiecesPerGroup = Whole.PiecesPerGroup();
+		}
+		// Its buildings' masses as its far view draws them (Far.md): as their grammars left them, else -- a landmark of meshes,
+		// a lot laid by hand -- round their pieces. Their cells are the cell bake's to say, of the size it bakes.
+		{
+			TArray<FDreamCityFarMass> Masses;
+			TSet<FDreamCityId> Kept;
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				if (!Built.Buildings[Index].Masses.IsEmpty())
+				{
+					DreamCity::Far::AddMassesOf(Layout.Lots[Index].Id, Built.Buildings[Index].Masses, Masses);
+					Kept.Add(Layout.Lots[Index].Id);
+				}
+			}
+			TArray<FBox> MeshBoxes;
+			TMap<FString, FBox> Read;
+			for (const FDreamCityInstanceGroup& Group : Out.Instances)
+			{
+				FBox* MeshBox = Read.Find(Group.Mesh);
+				if (!MeshBox)
+				{
+					const UStaticMesh* Mesh = Group.Mesh.IsEmpty() ? nullptr : LoadObject<UStaticMesh>(nullptr, *Group.Mesh);
+					MeshBox = &Read.Add(Group.Mesh, Mesh ? Mesh->GetBoundingBox() : FBox(ForceInit));
+				}
+				MeshBoxes.Add(*MeshBox);
+			}
+			int32 RoundPieces = 0;
+			FDreamCityId FirstRound;
+			for (FDreamCityFarMass& Round : DreamCity::Far::MassesRoundPieces(Out, MeshBoxes, 0.0))
+			{
+				if (!Kept.Contains(Round.Lot))
+				{
+					FirstRound = RoundPieces++ == 0 ? Round.Lot : FirstRound;
+					Masses.Add(MoveTemp(Round));
+				}
+			}
+			Algo::StableSortBy(Masses, &FDreamCityFarMass::Lot);
+			Out.FarMasses = MoveTemp(Masses);
+			Out.FarMassCellSize = 0.0;
+			if (RoundPieces > 0)
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("DCF1009: %d buildings of %s were built of no mass their grammars kept, the first lot %s: the far view draws each round its pieces"),
+					RoundPieces, *Out.City, *FirstRound.ToString());
+			}
 		}
 		Out.MadePieces.Sort([](const FDreamCityMadePiece& A, const FDreamCityMadePiece& B) { return A.Instance < B.Instance; });
 		// The places people and vehicles go to: what each lot's grammar marked, and the doors of those that marked none. What is

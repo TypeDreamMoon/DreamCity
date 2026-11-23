@@ -898,6 +898,29 @@ namespace DreamCityEditor
 			++Result.Cells;
 		}
 
+		// Its buildings' masses' cells, of the size it bakes them at: what its far view hides each by (Far.md).
+		if (!Data.FarMasses.IsEmpty())
+		{
+			const TArray<FDreamCityFarMass> Was = Data.FarMasses;
+			const int32 Over = DreamCity::Far::SetCells(Data.FarMasses, Options.CellSize);
+			bool bChanged = Data.FarMassCellSize != Options.CellSize;
+			for (int32 Index = 0; Index < Was.Num() && !bChanged; ++Index)
+			{
+				const FDreamCityFarMass& Now = Data.FarMasses[Index];
+				bChanged = Was[Index].Cell != Now.Cell || Was[Index].SpanX != Now.SpanX || Was[Index].SpanY != Now.SpanY;
+			}
+			if (bChanged)
+			{
+				Data.FarMassCellSize = Options.CellSize;
+				Data.MarkPackageDirty();
+			}
+			if (Over > 0)
+			{
+				UE_LOG(LogDreamCity, Display, TEXT("DCF1011: %d boxes of %s's buildings lie over more than %d cells along a side: its far view hides each where the first of them are drawn"),
+					Over, *Data.City, DreamCity::Far::MostSpan + 1);
+			}
+		}
+
 		if (Result.FirstMerged > 0)
 		{
 			UE_LOG(LogDreamCity, Display, TEXT("DCF1003: %d cells of %s were baked before their lots' pieces were merged, each piece a body of its own; their lots' bodies are made now"),
