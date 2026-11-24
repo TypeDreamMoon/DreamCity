@@ -47,6 +47,13 @@ headless, as every whole check of a host runs its tests: a player sits on an emp
 loaded, all of it as it was, each said in numbers. On TokyoDay, where its demo route has its pieces; `DREAMCITY_CITYDAY_CITY`
 names another city, of which the first of each kind is taken. Not run where the city is not in the host.
 
+`DreamCityHost.CityDay.TheMorningPeopleGoToTheStationsTheTrafficGrowsTheShopsOpen` runs the demo's morning the same way: a
+crowd and a traffic about the city's stations, the clock held at six and then put on to half past eight (Life.md). It says, at
+each hour, how many people are out, how many go somewhere and how many of those to a station, how many are on their way to
+work or school, the vehicles, the shops open, and the shops' front windows, signs and shutters as their hours have them; and
+holds the morning to three times the people, a fifth of those going somewhere going to a station (hardly any at six), half as
+much traffic again, twice the shops open and half as many front windows lit again. The same city, the same variable.
+
 ## Creating or checking it
 
 ```powershell
