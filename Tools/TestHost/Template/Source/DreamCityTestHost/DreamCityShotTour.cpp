@@ -1,6 +1,7 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 #include "DreamCityShotTour.h"
+#include "DreamCityTestPlayer.h"
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -290,16 +291,22 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 	// The player plays no more: its pawn hidden, deaf to it and nothing a body meets where it stood -- not destroyed, which
 	// a game answers with a new one and the view on it -- and nothing of its own on the screen. Walking, its pawn stays, seen
 	// and on the ground, deaf to the player still: the tour moves it.
-	if (APawn* Pawn = Player->GetPawn())
+	APawn* Pawn = Player->GetPawn();
+	if (!Walk.IsEmpty())
+	{
+		// The walker held where it is until the walk sets off, the ground under it streamed in by then.
+		if (ACharacter* Walker = WalkerOf(*Player))
+		{
+			Walker->GetCharacterMovement()->DisableMovement();
+			Pawn = Walker;
+		}
+	}
+	if (Pawn)
 	{
 		if (Walk.IsEmpty())
 		{
 			Pawn->SetActorHiddenInGame(true);
 			Pawn->SetActorEnableCollision(false);
-		}
-		else
-		{
-			StandWalker(*Pawn);
 		}
 		Pawn->DisableInput(Player);
 	}
@@ -558,6 +565,33 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 	return true;
 }
 
+ACharacter* UDreamCityShotTour::WalkerOf(APlayerController& Player) const
+{
+	APawn* Pawn = Player.GetPawn();
+	if (ACharacter* Character = Cast<ACharacter>(Pawn))
+	{
+		return Character;
+	}
+	UWorld* World = Player.GetWorld();
+	FActorSpawnParameters Spawn;
+	Spawn.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector2D From = Walk[0];
+	ADreamCityTestPlayer* Walker = World ? World->SpawnActor<ADreamCityTestPlayer>(FVector(From, 200.0), FRotator::ZeroRotator, Spawn) : nullptr;
+	if (!Walker)
+	{
+		UE_LOG(LogTemp, Error, TEXT("DreamCity shot tour: no character to walk, and none could be made"));
+		return nullptr;
+	}
+	if (Pawn)
+	{
+		Player.UnPossess();
+		Pawn->Destroy();
+	}
+	Player.Possess(Walker);
+	UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the player walks a test player, the game's pawn being no character"));
+	return Walker;
+}
+
 void UDreamCityShotTour::StandWalker(APawn& Pawn) const
 {
 	UWorld* World = Pawn.GetWorld();
@@ -775,6 +809,12 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 	{
 		Walked = 0.0;
 		WalkNext = Walk.IsValidIndex(1) ? 1 : INDEX_NONE;
+		APlayerController* Player = World->GetFirstPlayerController();
+		if (ACharacter* Walker = Player ? Cast<ACharacter>(Player->GetPawn()) : nullptr)
+		{
+			StandWalker(*Walker);
+			Walker->GetCharacterMovement()->SetMovementMode(MOVE_Walking);
+		}
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the walker sets off"));
 	}
 	const bool bWalkDue = !Shots[Current].At.IsSet() || Walked < 0.0 || Walked >= Shots[Current].At.GetValue();

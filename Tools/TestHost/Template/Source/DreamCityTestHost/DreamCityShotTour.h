@@ -32,8 +32,9 @@ class UStaticMeshComponent;
  * from the start, saving every frame to <name>_m<frame>.png in place of the one picture: for what a renderer carries from
  * frame to frame -- a smear, noise -- as the view moves.
  *
- * -DreamCityShotWalk=<X>,<Y>;<X>,<Y>;... keeps the player's pawn, seen and on the ground, stands it at the first point
- * facing the second, and as the first place has settled -- its picture taken as it sets off -- walks it from point to point
+ * -DreamCityShotWalk=<X>,<Y>;<X>,<Y>;... keeps the player's pawn, seen and on the ground -- a test player in its place where
+ * the game gives the player no character to walk -- and as the first place has settled, the ground under the walk streamed in,
+ * stands it at the first point facing the second and -- the first place's picture taken as it sets off -- walks it from point to point
  * at -DreamCityShotWalkSpeed= cm/s (150 unless said), stopping at the last: what it treads on is trodden as a player treads
  * (DreamCityTrails.h). A shot with at=<s> among its words waits as well until it has walked that long, so pictures of the
  * same place tell what a walk left there and how it springs back: before, as it goes, and seconds after.
@@ -142,7 +143,9 @@ private:
 	int32 WalkNext = INDEX_NONE;
 	double Walked = -1.0;
 
-	/** Stands the pawn at the walk's first point; and walks it a frame on. */
+	/** A character for the player to walk, its own pawn if it is one, else a test player it is given; stood at the walk's
+	 *  first point; and walked a frame on. */
+	class ACharacter* WalkerOf(APlayerController& Player) const;
 	void StandWalker(APawn& Pawn) const;
 	void TendWalk(UWorld& World, float DeltaTime);
 
