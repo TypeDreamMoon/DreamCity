@@ -189,6 +189,14 @@ well: `OnAreaChanged` the box a piece stood in and the box it stands in now, as 
 `OnDoorAccessChanged` the doors opened, shut or locked; and `ForEachObstacle` what of a city stands in the way within a box
 now (`Interaction.md`).
 
+What of a mesh takes the ground under a height, as it stands, is `DreamCity::Agents::FootprintBelow(Mesh, Where, Height)`:
+boxes in the world, square to its axes, no higher than Height over the mesh's lowest point -- of the simple shapes it collides
+with (a kit's boxes storey by storey, an imported mesh's UCX boxes or convex hulls) each that reaches down under it, and of a
+mesh with none one box round its vertices under it, where they can be read, else round its bounds. What a mesh is made of is
+read once and kept; where it stands is taken each time, so a lamp standing takes the ground of its post and not of its arm
+over the road, and knocked over all of its length (`DreamCity.Agents.FootprintBelow.WhatAMeshHasUnderAHeightAsItStands`).
+The navigation marks a piece by it (`Navigation.md`, What moves), as high as a person.
+
 ## What happens
 
 What happens to the agents is told as an event (`FDreamCityAgentEvent`): a gameplay tag under `DreamCity.Event`, the
