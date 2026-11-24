@@ -16,6 +16,7 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityNavigationRuntime.h"
+#include "DreamCityNavigationRuntime.h"
 #include "DreamCityNight.h"
 #include "DreamCitySpots.h"
 #include "Engine/Engine.h"
@@ -156,8 +157,19 @@ namespace DreamCityCityDayNavTest
 		return DX > 0.0 || DY > 0.0 ? FVector2D(FMath::Max(DX, 0.0), FMath::Max(DY, 0.0)).Size() : FMath::Max(DX, DY);
 	}
 
-	/** How near a way of points comes to a box's plan, cm, sampled every 5 cm along it: below 0 where it goes into it. */
-	double NearestTo(const FBox& Box, TConstArrayView<FVector> Way)
+	/** How far a point is outside the nearest of Boxes' plans, cm: below 0 within one. */
+	double OutsideOf(TConstArrayView<FBox> Boxes, const FVector& Point)
+	{
+		double Nearest = TNumericLimits<double>::Max();
+		for (const FBox& Box : Boxes)
+		{
+			Nearest = FMath::Min(Nearest, OutsideOf(Box, Point));
+		}
+		return Nearest;
+	}
+
+	/** How near a way of points comes to Boxes' plans, cm, sampled every 5 cm along it: below 0 where it goes into one. */
+	double NearestTo(TConstArrayView<FBox> Boxes, TConstArrayView<FVector> Way)
 	{
 		double Nearest = TNumericLimits<double>::Max();
 		for (int32 Index = 0; Index + 1 < Way.Num(); ++Index)
@@ -166,7 +178,7 @@ namespace DreamCityCityDayNavTest
 			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Length / 5.0));
 			for (int32 Step = 0; Step <= Steps; ++Step)
 			{
-				Nearest = FMath::Min(Nearest, OutsideOf(Box, FMath::Lerp(Way[Index], Way[Index + 1], static_cast<double>(Step) / Steps)));
+				Nearest = FMath::Min(Nearest, OutsideOf(Boxes, FMath::Lerp(Way[Index], Way[Index + 1], static_cast<double>(Step) / Steps)));
 			}
 		}
 		return Nearest;
@@ -296,6 +308,10 @@ namespace DreamCityCityDayNavTest
 		{
 			return false;
 		}
+		// What of it lies on the ground, as the navigation marks it (UDreamCityInteractionSubsystem::GroundOf): the lamp itself, not
+		// the corners of its box it does not reach into.
+		TArray<FBox> Lies;
+		Interaction->GroundOf(*City, LampPiece, Down, DreamCity::Navigation::ObstacleHeadroom, Lies);
 		// A and B 2.5 m past either end of it along its length, on the mesh where it stands at their height: of the places across
 		// it, the first where the way straight from A to B over the mesh is stopped by the lamp and by nothing before it.
 		UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Played.World);
@@ -304,7 +320,6 @@ namespace DreamCityCityDayNavTest
 		const FVector Across = bAlongX ? FVector(0.0, 1.0, 0.0) : FVector(1.0, 0.0, 0.0);
 		const double HalfAlong = (bAlongX ? Down.GetSize().X : Down.GetSize().Y) * 0.5 + 250.0;
 		const double Width = bAlongX ? Down.GetSize().Y : Down.GetSize().X;
-		const FBox Grown = Down.ExpandBy(FVector(60.0, 60.0, 0.0));
 		FNavLocation A;
 		FNavLocation B;
 		bool bEnds = false;
@@ -315,7 +330,7 @@ namespace DreamCityCityDayNavTest
 			const FVector WantA = Middle - Along * HalfAlong;
 			const FVector WantB = Middle + Along * HalfAlong;
 			bEnds = Navigation->ProjectPointToNavigation(WantA, A, FVector(30.0, 30.0, 300.0)) && Navigation->ProjectPointToNavigation(WantB, B, FVector(30.0, 30.0, 300.0))
-				&& ARecastNavMesh::NavMeshRaycast(Mesh, A.Location, B.Location, Stopped, Mesh->GetDefaultQueryFilter(), nullptr) && Grown.IsInsideXY(Stopped);
+				&& ARecastNavMesh::NavMeshRaycast(Mesh, A.Location, B.Location, Stopped, Mesh->GetDefaultQueryFilter(), nullptr) && OutsideOf(Lies, Stopped) < 60.0;
 		}
 		if (!TestTrue(TEXT("A and B past either end of it, on the mesh, the way straight between them stopped by it"), bEnds))
 		{
@@ -324,13 +339,13 @@ namespace DreamCityCityDayNavTest
 		const double Straight = FVector::Dist2D(A.Location, B.Location);
 		bool bWhole = false;
 		const TArray<FVector> Round = WayOf(*Played.World, A.Location, B.Location, bWhole);
-		const double RoundNearest = NearestTo(Down, Round);
+		const double RoundNearest = NearestTo(Lies, Round);
 		const double RoundLength = LengthOf(Round);
 		TestTrue(TEXT("a way from A to B, whole"), bWhole && Round.Num() >= 3);
 		TestTrue(FString::Printf(TEXT("round the lamp, never over it (%.0f cm off it at the nearest)"), RoundNearest), RoundNearest >= 0.0);
 		TestTrue(FString::Printf(TEXT("and longer than straight over it (%.0f cm, %.0f straight)"), RoundLength, Straight), RoundLength > Straight + 10.0);
-		Say(FString::Printf(TEXT("lamp down %s; A %s, B %s, %.0f cm apart, the way straight stopped at %s; the way round %d points, %.0f cm, %.0f cm off the lamp at the nearest, %s"),
-			*Down.ToString(), *A.Location.ToCompactString(), *B.Location.ToCompactString(), Straight, *Stopped.ToCompactString(), Round.Num(), RoundLength,
+		Say(FString::Printf(TEXT("lamp down %s, %d parts of it on the ground; A %s, B %s, %.0f cm apart, the way straight stopped at %s; the way round %d points, %.0f cm, %.0f cm off the lamp at the nearest, %s"),
+			*Down.ToString(), Lies.Num(), *A.Location.ToCompactString(), *B.Location.ToCompactString(), Straight, *Stopped.ToCompactString(), Round.Num(), RoundLength,
 			RoundNearest, bWhole ? TEXT("whole") : TEXT("partial")));
 
 		// An NPC of the game's walks it, on the engine's path following, and comes to B never standing in the lamp.
@@ -355,7 +370,7 @@ namespace DreamCityCityDayNavTest
 		{
 			Played.Tick(0.1);
 			const double Radius = Npc->GetCapsuleComponent()->GetScaledCapsuleRadius();
-			Inside = FMath::Min(Inside, OutsideOf(Down, Npc->GetActorLocation()) - Radius);
+			Inside = FMath::Min(Inside, OutsideOf(Lies, Npc->GetActorLocation()) - Radius);
 		}
 		const double Left = FVector::Dist2D(Npc->GetActorLocation(), B.Location);
 		TestTrue(TEXT("asked to walk there"), Asked == EPathFollowingRequestResult::RequestSuccessful);
@@ -363,12 +378,11 @@ namespace DreamCityCityDayNavTest
 		TestTrue(FString::Printf(TEXT("never standing in the lamp (%.0f cm clear at the nearest)"), Inside), Inside >= -5.0);
 		Say(FString::Printf(TEXT("the NPC walked from A to B in %.1f s, %.0f cm from B; its body %.0f cm clear of the lamp at the nearest"), Seconds, Left, Inside));
 
-		// A new round, the lamp stood up again at its foot: where it lay clear again -- nothing marks it, and the way straight from A
-		// goes over all of it as far as the lamp standing. (Standing, the lamp's box takes the road under its arm too.)
+		// A new round, the lamp stood up again at its foot: where it lay clear again -- nothing marks it -- and the way from A to B
+		// straight over it, under its arm.
 		Interaction->RestoreAll();
 		Played.Tick(1.0);
 		Mesh->EnsureBuildCompletion();
-		const FBox Up = LampBox();
 		int32 Over = 0;
 		for (const UDreamCityRuntimeNavComponent* Component : TObjectRange<UDreamCityRuntimeNavComponent>())
 		{
@@ -383,16 +397,22 @@ namespace DreamCityCityDayNavTest
 				{
 					Plan += Point;
 				}
-				Over += Plan.IsInside(FVector2D(Down.GetCenter())) ? 1 : 0;
+				for (const FBox& Part : Lies)
+				{
+					Over += Plan.IsInside(FVector2D(Part.GetCenter())) ? 1 : 0;
+				}
 			}
 		}
 		FVector Again = B.Location;
 		const bool bStoppedAgain = ARecastNavMesh::NavMeshRaycast(Mesh, A.Location, B.Location, Again, Mesh->GetDefaultQueryFilter(), nullptr);
-		const bool bToTheLamp = !bStoppedAgain || (Up.IsValid && Up.ExpandBy(FVector(60.0, 60.0, 0.0)).IsInsideXY(Again));
+		bool bWholeAgain = false;
+		const double AgainLength = LengthOf(WayOf(*Played.World, A.Location, B.Location, bWholeAgain));
 		TestEqual(TEXT("the lamp up again: nothing marks where it lay"), Over, 0);
-		TestTrue(FString::Printf(TEXT("the way straight from A over where it lay, as far as the lamp standing (to %s)"), *Again.ToCompactString()), bToTheLamp);
-		Say(FString::Printf(TEXT("the lamp up again, its box %s: marks over where it lay %d; the way straight from A %s at %s"), *Up.ToString(), Over,
-			bStoppedAgain ? TEXT("stopped") : TEXT("clear"), *Again.ToCompactString()));
+		TestTrue(FString::Printf(TEXT("the way straight from A to B clear, under its arm (stopped at %s)"), *Again.ToCompactString()), !bStoppedAgain);
+		TestTrue(FString::Printf(TEXT("and the way found straight (%.0f cm, %.0f straight)"), AgainLength, Straight), bWholeAgain && AgainLength < Straight + 10.0);
+		Say(FString::Printf(TEXT("the lamp up again: marks over where it lay %d; the way straight from A %s; the way found %.0f cm"), Over,
+			bStoppedAgain ? TEXT("stopped") : TEXT("clear"), AgainLength));
+
 		// A quest's script: the nearest empty seat to B -- the nearest of all taken first by someone else, so the next is it.
 		FDreamCitySpotSearch All;
 		All.Query.Location = B.Location;
