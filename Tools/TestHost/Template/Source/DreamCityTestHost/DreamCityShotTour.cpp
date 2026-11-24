@@ -51,6 +51,9 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -200,6 +203,23 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 				Physics->bSubstepping ? TEXT("yes") : TEXT("no"), Physics->MaxSubsteps, Physics->MaxSubstepDeltaTime);
 		}
 	}
+	FString WalkText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotWalk="), WalkText, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Points;
+		WalkText.ParseIntoArray(Points, TEXT(";"));
+		for (const FString& Point : Points)
+		{
+			FString X;
+			FString Y;
+			if (Point.Split(TEXT(","), &X, &Y))
+			{
+				Walk.Add(FVector2D(FCString::Atod(*X), FCString::Atod(*Y)));
+			}
+		}
+		FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotWalkSpeed="), WalkSpeed);
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the player walks %d points at %.0f cm/s"), Walk.Num(), WalkSpeed);
+	}
 	FString PathText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotPath="), PathText, /*bShouldStopOnSeparator*/ false))
 	{
@@ -236,7 +256,7 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 		Shot.Name = Words[0];
 		Shot.Location = FVector(FCString::Atod(*Words[1]), FCString::Atod(*Words[2]), FCString::Atod(*Words[3]));
 		Shot.Rotation = FRotator(FCString::Atod(*Words[4]), FCString::Atod(*Words[5]), 0.0);
-		if (Words.IsValidIndex(6) && !Words[6].StartsWith(TEXT("h=")))
+		if (Words.IsValidIndex(6) && !Words[6].Contains(TEXT("=")))
 		{
 			Shot.FieldOfView = FCString::Atof(*Words[6]);
 		}
@@ -245,6 +265,10 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 			if (Words[Word].StartsWith(TEXT("h=")))
 			{
 				Shot.Hour = FCString::Atof(*Words[Word].Mid(2));
+			}
+			else if (Words[Word].StartsWith(TEXT("at=")))
+			{
+				Shot.At = FCString::Atod(*Words[Word].Mid(3));
 			}
 		}
 	}
@@ -264,14 +288,22 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 		return false;
 	}
 	// The player plays no more: its pawn hidden, deaf to it and nothing a body meets where it stood -- not destroyed, which
-	// a game answers with a new one and the view on it -- and nothing of its own on the screen.
+	// a game answers with a new one and the view on it -- and nothing of its own on the screen. Walking, its pawn stays, seen
+	// and on the ground, deaf to the player still: the tour moves it.
 	if (APawn* Pawn = Player->GetPawn())
 	{
-		Pawn->SetActorHiddenInGame(true);
-		Pawn->SetActorEnableCollision(false);
+		if (Walk.IsEmpty())
+		{
+			Pawn->SetActorHiddenInGame(true);
+			Pawn->SetActorEnableCollision(false);
+		}
+		else
+		{
+			StandWalker(*Pawn);
+		}
 		Pawn->DisableInput(Player);
 	}
-	Player->SetIgnoreMoveInput(true);
+	Player->SetIgnoreMoveInput(Walk.IsEmpty());
 	Player->SetIgnoreLookInput(true);
 	if (AHUD* Hud = Player->GetHUD())
 	{
@@ -526,6 +558,57 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 	return true;
 }
 
+void UDreamCityShotTour::StandWalker(APawn& Pawn) const
+{
+	UWorld* World = Pawn.GetWorld();
+	const FVector2D From = Walk[0];
+	const FVector2D Towards = Walk.IsValidIndex(1) ? Walk[1] - From : FVector2D(1.0, 0.0);
+	FHitResult Ground;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(DreamCityShotWalk), false, &Pawn);
+	const bool bGround = World && World->LineTraceSingleByChannel(Ground, FVector(From, 100000.0), FVector(From, -100000.0), ECC_Visibility, Query);
+	const double Feet = bGround ? Ground.ImpactPoint.Z : 0.0;
+	const ACharacter* Character = Cast<ACharacter>(&Pawn);
+	const double Half = Character && Character->GetCapsuleComponent() ? Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0;
+	Pawn.SetActorLocationAndRotation(FVector(From, Feet + Half + 2.0), FRotator(0.0, FMath::RadiansToDegrees(FMath::Atan2(Towards.Y, Towards.X)), 0.0),
+		false, nullptr, ETeleportType::TeleportPhysics);
+	if (AController* Controller = Pawn.GetController())
+	{
+		Controller->SetControlRotation(Pawn.GetActorRotation());
+	}
+	UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the walker stands at %s, ground %s"), *Pawn.GetActorLocation().ToCompactString(), bGround ? TEXT("found") : TEXT("not found"));
+}
+
+void UDreamCityShotTour::TendWalk(UWorld& World, const float DeltaTime)
+{
+	if (Walked < 0.0)
+	{
+		return;
+	}
+	Walked += DeltaTime;
+	APlayerController* Player = World.GetFirstPlayerController();
+	ACharacter* Walker = Player ? Cast<ACharacter>(Player->GetPawn()) : nullptr;
+	if (!Walker || !Walk.IsValidIndex(WalkNext))
+	{
+		return;
+	}
+	const FVector2D At(Walker->GetActorLocation());
+	FVector2D To = Walk[WalkNext] - At;
+	if (To.Size() < 30.0)
+	{
+		if (++WalkNext >= Walk.Num())
+		{
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the walker reached the last point after %.1f s, at %s"), Walked, *Walker->GetActorLocation().ToCompactString());
+			return;
+		}
+		To = Walk[WalkNext] - At;
+	}
+	if (UCharacterMovementComponent* Movement = Walker->GetCharacterMovement())
+	{
+		Movement->MaxWalkSpeed = static_cast<float>(WalkSpeed);
+	}
+	Walker->AddMovementInput(FVector(To.GetSafeNormal(), 0.0), 1.0f);
+}
+
 void UDreamCityShotTour::Place(const FShot& Shot)
 {
 	Camera->SetActorLocationAndRotation(Shot.Location, Shot.Rotation);
@@ -589,6 +672,7 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		}
 		return;
 	}
+	TendWalk(*World, DeltaTime);
 	// A picture asked for: a few frames for it to be written, then on to the next place, or done.
 	if (Asked != INDEX_NONE)
 	{
@@ -686,6 +770,14 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 	const UWorldPartitionSubsystem* Partition = World->GetSubsystem<UWorldPartitionSubsystem>();
 	const bool bStreamed = Waited > 0.5 && (!Partition || Partition->IsStreamingCompleted());
 	Streamed = bStreamed ? Streamed + DeltaTime : 0.0;
+	// The walk sets off as the first place has settled, its picture taken as it does; a shot at=<s> waits for it.
+	if (!Walk.IsEmpty() && Walked < 0.0 && (Streamed >= Settle || Waited >= MostWait))
+	{
+		Walked = 0.0;
+		WalkNext = Walk.IsValidIndex(1) ? 1 : INDEX_NONE;
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the walker sets off"));
+	}
+	const bool bWalkDue = !Shots[Current].At.IsSet() || Walked < 0.0 || Walked >= Shots[Current].At.GetValue();
 	// The way over the navigation mesh, told point by point, as the shot is taken.
 	if ((Streamed >= Settle || Waited >= MostWait) && bNavMesh && Path.Num() >= 2 && !bAimed)
 	{
@@ -925,7 +1017,7 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		return;
 	}
 	// Moving: a step ahead along the ground each frame, each frame saved, the last as the place's picture is.
-	if (MoveFrames > 0 && (Moved != INDEX_NONE || Streamed >= Settle || Waited >= MostWait))
+	if (MoveFrames > 0 && (Moved != INDEX_NONE || ((Streamed >= Settle || Waited >= MostWait) && bWalkDue)))
 	{
 		if (FScreenshotRequest::IsScreenshotRequested())
 		{
@@ -1062,9 +1154,16 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		}
 		return;
 	}
-	if (Streamed >= Settle || Waited >= MostWait)
+	if ((Streamed >= Settle || Waited >= MostWait) && bWalkDue)
 	{
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(PathOf(Shots[Current].Name)), true);
+		if (Walked >= 0.0)
+		{
+			const APlayerController* Player = World->GetFirstPlayerController();
+			const APawn* Walker = Player ? Player->GetPawn() : nullptr;
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s, %.1f s into the walk, the walker at %s"), *Shots[Current].Name, Walked,
+				Walker ? *Walker->GetActorLocation().ToCompactString() : TEXT("nowhere"));
+		}
 		// What the city's fallen leaves draw as the picture is taken.
 		if (UWorld* Shown = GetWorld())
 		{

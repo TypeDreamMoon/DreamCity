@@ -16,7 +16,7 @@ class UStaticMeshComponent;
  * playing -- its pawn goes, and what it had on the screen -- and its view is put, in turn, at each place the file lists,
  * one a line:
  *
- *     name X Y Z Pitch Yaw [FieldOfView] [h=<hour>]
+ *     name X Y Z Pitch Yaw [FieldOfView] [h=<hour>] [at=<s>]
  *
  * in centimetres and degrees, # starting a comment; h= holds the city's clock at that hour (UDreamCityAgentsSubsystem::
  * HoldHourOfDay) from that place on -- its shops open or shut, its lights, its people as that hour has them. At each it waits until the world's cells round it have streamed in
@@ -31,6 +31,12 @@ class UStaticMeshComponent;
  * along the ground at that speed for that many frames, the game stepped a fixed time each frame (30 a second unless said)
  * from the start, saving every frame to <name>_m<frame>.png in place of the one picture: for what a renderer carries from
  * frame to frame -- a smear, noise -- as the view moves.
+ *
+ * -DreamCityShotWalk=<X>,<Y>;<X>,<Y>;... keeps the player's pawn, seen and on the ground, stands it at the first point
+ * facing the second, and as the first place has settled -- its picture taken as it sets off -- walks it from point to point
+ * at -DreamCityShotWalkSpeed= cm/s (150 unless said), stopping at the last: what it treads on is trodden as a player treads
+ * (DreamCityTrails.h). A shot with at=<s> among its words waits as well until it has walked that long, so pictures of the
+ * same place tell what a walk left there and how it springs back: before, as it goes, and seconds after.
  *
  * -DreamCityShotRooms=<cm> shows the rooms of the shops whose door is within that of a place the tour goes, as the city's
  * room component (UDreamCityInteriorComponent) shows one near a player -- furnished, its shop's front made clear, a light in
@@ -75,6 +81,9 @@ private:
 
 		/** The hour the city's clock is held at for it, h=21.5 among its words; none, as it runs. */
 		TOptional<float> Hour;
+
+		/** at=<s>: not taken before the walk (-DreamCityShotWalk) has gone on that long. */
+		TOptional<double> At;
 	};
 
 	TArray<FShot> Shots;
@@ -125,6 +134,17 @@ private:
 	int32 MoveFrames = 0;
 	double MoveSpeed = 0.0;
 	int32 Moved = INDEX_NONE;
+
+	/** -DreamCityShotWalk: the points the player's pawn walks through, how fast, cm/s, the one it walks to now, and how long,
+	 *  s, it has walked -- below 0 before it sets off. */
+	TArray<FVector2D> Walk;
+	double WalkSpeed = 150.0;
+	int32 WalkNext = INDEX_NONE;
+	double Walked = -1.0;
+
+	/** Stands the pawn at the walk's first point; and walks it a frame on. */
+	void StandWalker(APawn& Pawn) const;
+	void TendWalk(UWorld& World, float DeltaTime);
 
 	UPROPERTY()
 	TObjectPtr<ACameraActor> Camera;
