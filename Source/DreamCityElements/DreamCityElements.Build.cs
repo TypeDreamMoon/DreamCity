@@ -30,6 +30,8 @@ public class DreamCityElements : ModuleRules
 			"NavigationSystem",
 			// The far view's project settings (UDreamCityFarSettings, DreamCityFarComponent.h).
 			"DeveloperSettings",
+			// The trodden ground's compute shader and its rules (DreamCityTrails.h).
+			"DreamCityShaders",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]

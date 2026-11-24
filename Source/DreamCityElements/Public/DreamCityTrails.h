@@ -4,15 +4,17 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "DreamCityTrailsRulesCpp.h"
+#include "DreamCityTrailsShaders.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Tickable.h"
 #include "DreamCityTrails.generated.h"
 
 class APawn;
-class UMaterialInstanceDynamic;
-struct FCanvasUVTri;
-class UMaterialInterface;
+class FRDGBuilder;
+class FRHITexture;
 class UTextureRenderTarget2D;
+namespace DreamCityTrailsPrivate { class FDreamCityTrailsViewExtension; }
 
 // The ground trodden round the player (Environment.md, Trodden ground): a map, the same size and as far round wherever the
 // player is, of when each spot of the ground was last trodden on and which way, and by how heavy a foot or wheel. The grass
@@ -21,10 +23,15 @@ class UTextureRenderTarget2D;
 // play-in-editor left in it.
 //
 // Each cell keeps T, the game time it was last trodden on, seconds, and Push, which way it was trodden times how heavy:
-// a person about 0.5, a wheel 1. The age a material reads is the collection's TrailsNow less T. A cell trodden on no more
-// than MaxAge ago keeps its T as it is -- a frame only moves the map round the player and stamps the cells trodden on now,
-// never adding to a time, so an age is exact however long the game runs -- and an older one's T is raised to Now - MaxAge,
-// so two cells side by side never differ by more than MaxAge and the map blends smoothly between them.
+// a person about 0.5, a wheel 1. The age a material reads is the collection's TrailsNow less T. A cell trodden on keeps its
+// T as it is -- a frame only stamps the cells trodden on now, never adding to a time, so an age is exact however long the
+// game runs -- and an older one's T is raised to Now - MaxAge, one band of the map's rows of eight a frame (the sweep), so
+// two cells side by side never differ by much more than MaxAge and the map blends smoothly between them.
+//
+// The map wraps round: a world cell is kept at its texel, its cell modulo the map's size each way, so moving the map with
+// the player moves nothing in it; a texel whose cell left the window holds the one that came in, never trodden on. A
+// compute shader draws a frame of it, one dispatch, in place (DreamCityShaders, DreamCityTrails.usf), by the rules the
+// CPU's twin here works it out by too (DreamCityTrailsRules.ush, the one copy).
 
 /** A piece of what treads on the ground this frame: a foot or a wheel gone from From to To, cm, on the ground across Radius
  *  either side, Weight heavy, along Direction -- which way it goes, or for one standing still which way it faces -- at the
@@ -56,11 +63,9 @@ struct FDreamCityTrailCell
 
 namespace DreamCity::Trails
 {
-	/** The map's asset, which the materials read (MF_DreamCityTrails). */
+	/** The map's asset, which the materials read (MF_DreamCityTrails) and the compute shader draws: RGBA32F, made for
+	 *  unordered access, read wrapping round. */
 	inline constexpr const TCHAR* MapPath = TEXT("/DreamCity/Materials/RT_DreamCityTrails.RT_DreamCityTrails");
-	/** The materials that draw it: the feet and wheels of a frame, and the map moved round and stamped. */
-	inline constexpr const TCHAR* StampMaterialPath = TEXT("/DreamCity/Materials/M_DreamCityTrailsStamp.M_DreamCityTrailsStamp");
-	inline constexpr const TCHAR* MergeMaterialPath = TEXT("/DreamCity/Materials/M_DreamCityTrailsMerge.M_DreamCityTrailsMerge");
 	/** The function the ground's and the plants' materials read it with. */
 	inline constexpr const TCHAR* FunctionPath = TEXT("/DreamCity/Materials/MF_DreamCityTrails.MF_DreamCityTrails");
 	/** The function a plant's World Position Offset bends it over with, where it was trodden on. */
@@ -72,22 +77,14 @@ namespace DreamCity::Trails
 	inline const FName NowParameter(TEXT("TrailsNow"));
 	DREAMCITYELEMENTS_API FGuid ParameterId(FName Name);
 
-	/** The merge material's parameters. */
-	inline const FName HistoryParameter(TEXT("History"));
-	inline const FName StampsParameter(TEXT("Stamps"));
-	inline const FName ShiftParameter(TEXT("Shift"));
-	inline const FName CellsParameter(TEXT("Cells"));
-	inline const FName NowMergeParameter(TEXT("Now"));
-	inline const FName FloorParameter(TEXT("Floor"));
-
 	/** The map's cells across, cm across and the longest an age lasts, s, unless the console says otherwise
 	 *  (DreamCity.Trails.Size, .Extent, .MaxAge). */
 	inline constexpr int32 DefaultSize = 512;
 	inline constexpr double DefaultExtent = 6400.0;
 	inline constexpr float DefaultMaxAge = 120.0f;
 
-	/** Less than this of a stamp's weight on a cell and the cell is not trodden on: its edge, fading. */
-	inline constexpr float TroddenLeast = 0.01f;
+	/** Less than this of a stamp's weight on a cell and the cell is not trodden on: its edge, fading (the rules'). */
+	inline constexpr float TroddenLeast = DREAMCITY_TRAILS_TRODDEN_LEAST;
 
 	/** Where the map lies: its cells across, how wide each, cm, and the cell its centre is the corner of -- its centre is
 	 *  Origin * CellSize, and its cell (Size / 2, Size / 2) the one there. */
@@ -107,8 +104,14 @@ namespace DreamCity::Trails
 			return FVector2D(Origin) * CellSize;
 		}
 
-		/** The middle of cell Index, cm. */
+		/** The middle of cell Index of the window, cm. */
 		DREAMCITYELEMENTS_API FVector2D CellCentre(FIntPoint Index) const;
+
+		/** The window's first cell, the world's: its corner. */
+		FIntPoint WindowStart() const
+		{
+			return Origin - FIntPoint(Size / 2);
+		}
 	};
 
 	/** The grid of Size cells across Extent cm round View: its centre on the corner of cells nearest View, so moving with the
@@ -118,89 +121,67 @@ namespace DreamCity::Trails
 	/** How much of Stamp is on a point, 0 to 1: all of it within half its radius of its path, none beyond its radius. */
 	DREAMCITYELEMENTS_API float Coverage(const FVector2D& At, const FDreamCityTrailStamp& Stamp);
 
-	/** The same, of a point a distance of Distance radii from the path: 1 to a half, 0 from 1. Both sides' code, as
-	 *  CoverageCode is. */
+	/** The same, of a point a distance of Distance radii from the path: 1 to a half, 0 from 1 (the rules'). */
 	DREAMCITYELEMENTS_API float CoverageOf(float Distance);
 
-	/** What Stamps leave on Grid's cells this frame, as the stamp pass adds it up: of each cell its weight (X) and its push
-	 *  (Y, Z) -- coverage times weight, and that times its direction. */
-	DREAMCITYELEMENTS_API void Stamp(const FGrid& Grid, TConstArrayView<FDreamCityTrailStamp> Stamps, TArray<FVector3f>& OutStamped);
+	/** A piece as the compute shader takes it: in cells from Grid's window's corner, its weight 0 to 1, its direction a unit. */
+	DREAMCITYELEMENTS_API FDreamCityTrailsStampGPU LocalStamp(const FGrid& Grid, const FDreamCityTrailStamp& Stamp);
 
-	/** A cell made of its last state History (none: never trodden on) and what is stamped on it now: T is Now where it is
-	 *  trodden on (Stamped.X at least TroddenLeast), its push Stamped's (Y, Z) no longer than 1; else what it was, its T no
-	 *  older than Floor. The merge pass's code (MergeCode) is the same. */
-	DREAMCITYELEMENTS_API FDreamCityTrailCell Merge(const FDreamCityTrailCell* History, const FVector3f& Stamped, float Now, float Floor);
+	/** Of Size's tiles (TileCells across), row by row, the pieces whose radius reaches a cell of it, in their order: each
+	 *  tile's first of OutTileStamps and how many. */
+	DREAMCITYELEMENTS_API void BuildTiles(int32 Size, TConstArrayView<FDreamCityTrailsStampGPU> Locals, TArray<FUintVector2>& OutRanges, TArray<uint32>& OutTileStamps);
 
-	/** A map of Grid's cells, row by row. */
+	/** A map of Grid's cells, kept as the GPU keeps it: a world cell at its texel, wrapping round. */
 	struct FMap
 	{
 		FGrid Grid;
 		TArray<FDreamCityTrailCell> Cells;
 
-		/** The cell at Index of the grid, or null outside it. */
+		/** The cell at Index of the window, or null outside it. */
 		DREAMCITYELEMENTS_API const FDreamCityTrailCell* At(FIntPoint Index) const;
 	};
 
 	/** Makes Map Grid's, nothing trodden on: every cell's T Now - MaxAge. A new game, a game loaded. */
 	DREAMCITYELEMENTS_API void Reset(FMap& Map, const FGrid& Grid, float Now, float MaxAge);
 
-	/** One frame of the map, as its passes draw it on the GPU: moved to Grid (by whole cells; what comes into it was never
-	 *  trodden on), Stamps stamped, at Now. */
-	DREAMCITYELEMENTS_API void Step(FMap& Map, const FGrid& Grid, TConstArrayView<FDreamCityTrailStamp> Stamps, float Now, float MaxAge);
+	/** One frame of the map, as the compute shader draws it: its window moved to Grid's (what comes into it never trodden on),
+	 *  Stamps stamped, at Now, the band Sweep of the rows raised to Now - MaxAge. */
+	DREAMCITYELEMENTS_API void Step(FMap& Map, const FGrid& Grid, TConstArrayView<FDreamCityTrailStamp> Stamps, float Now, float MaxAge, int32 Sweep = 0);
 
-	/** How long ago a cell was trodden on, s, as a material reads it at Now; MaxAge or more is never. */
-	DREAMCITYELEMENTS_API float AgeAt(const FDreamCityTrailCell& Cell, float Now);
+	/** How long ago a cell was trodden on, s, as a material reads it at Now: MaxAge at most, as never. */
+	DREAMCITYELEMENTS_API float AgeAt(const FDreamCityTrailCell& Cell, float Now, float MaxAge = DefaultMaxAge);
 
-	/** Material code, for Custom nodes. CoverageCode: input Distance (radii from the path), returns the coverage. StampCode:
-	 *  inputs Uv (a stamp's quad's, radii: its body's X 0 and Y -1 to 1 across, its ends' X 0 to 1 out) and Colour (its vertex
-	 *  colour: direction 0.5 + 0.5 x in R and G, weight in B), returns its weight and push as Stamp adds them. MergeCode:
-	 *  inputs History and Stamps (texture objects), Cell (float2, the cell's index), Shift (float2, how many cells the map
-	 *  moved), Cells (how many across), Now and Floor; returns T and push, as Merge. */
-	DREAMCITYELEMENTS_API FString CoverageCode();
-	DREAMCITYELEMENTS_API FString StampCode();
-	DREAMCITYELEMENTS_API FString MergeCode();
-
-	/** What the ground's materials make of a point trodden on (MF_DreamCitySeason), on both sides, the material code with
-	 *  tAge, tWeight (Weight times Inside) and tRecover in scope:
-	 *  - Fresh: how freshly, 0 to 1 -- its weight just now, easing back to none over Recover s;
-	 *  - TroddenCover: the fallen leaves' cover there, pushed off the path and piled up by PileUp along its edge, where the
-	 *    leaves' pattern is moved PushDistance cm along the way it was trodden times Fresh;
-	 *  - Trampled: a lawn's colour times this, darker by Darken where freshly trodden.
-	 *  None of them changes anything where Fresh is 0: beyond the map, or with the trails off. */
-	inline constexpr const TCHAR* FreshExpression = TEXT("(tWeight * (1.0 - smoothstep(0.0, 1.0, saturate(tAge / max(tRecover, 0.01)))))");
-	inline constexpr const TCHAR* TroddenCoverExpression = TEXT("saturate(cover * (1.0 - fresh + PileUp * 4.0 * fresh * (1.0 - fresh)))");
-	/** How far a plant is bent over where it was trodden on (MF_DreamCityTrailBend), 0 to 1 of BendMax, both sides: its weight
-	 *  just now, springing back over ReboundTime s and swaying past upright by Overshoot on the way, in BendSteps steps where
-	 *  that is above 0 (a toon look's), else smoothly. The material code, before its steps (BendStepsCode), with tAge, tWeight,
-	 *  ReboundTime and Overshoot in scope. */
-	inline constexpr const TCHAR* BendExpression = TEXT("(tWeight * ((1.0 - smoothstep(0.0, 1.0, saturate(tAge / max(ReboundTime, 0.01)))) - Overshoot * sin(saturate(tAge / max(ReboundTime, 0.01)) * 3.14159265)))");
-	inline constexpr const TCHAR* BendStepsCode = TEXT("if (BendSteps > 0.5) { amount = floor(amount * BendSteps + 0.5) / BendSteps; }\n");
+	/** What the ground's and the plants' materials make of a point trodden on (the rules', DreamCityTrailsRules.ush, which their
+	 *  Custom nodes include): how far a plant is bent over, of its BendMax; how freshly a point was trodden on, 0 to 1; the
+	 *  fallen leaves' cover there; a lawn's colour times Trampled. None changes anything where Fresh is 0. */
 	DREAMCITYELEMENTS_API float Bend(float Age, float Weight, float ReboundTime, float Overshoot, float BendSteps);
 
 	DREAMCITYELEMENTS_API float Fresh(float Age, float Weight, float Recover);
 	DREAMCITYELEMENTS_API float TroddenCover(float Cover, float Fresh, float PileUp);
 	DREAMCITYELEMENTS_API float Trampled(float Fresh, float Darken);
 
-	/** The triangles the stamp pass draws Stamps with on Grid's map: of each three quads, its two ends and its body, in the
-	 *  map's pixels, with the UVs and colours StampCode reads. */
-	DREAMCITYELEMENTS_API void StampTriangles(const FGrid& Grid, TConstArrayView<FDreamCityTrailStamp> Stamps, TArray<FCanvasUVTri>& OutTriangles);
-
-	/** The map's three passes and what they draw into: the map, the map as it was, a frame's stamps, the stamp material and an
-	 *  instance of the merge material. */
-	struct FPasses
+	/** A frame of the map as the game thread hands it to the render thread: what trod on it, where it is, the time, the floor,
+	 *  the sweep's band, and whether it is made anew (a new game, a game loaded, another size). */
+	struct FFrameToDraw
 	{
-		UTextureRenderTarget2D* Map = nullptr;
-		UTextureRenderTarget2D* History = nullptr;
-		UTextureRenderTarget2D* Stamps = nullptr;
-		UMaterialInterface* StampMaterial = nullptr;
-		UMaterialInstanceDynamic* Merge = nullptr;
+		TArray<FDreamCityTrailStamp> Stamps;
+		FGrid Grid;
+		float Now = 0.0f;
+		float Floor = 0.0f;
+		int32 Sweep = 0;
+		bool bReset = false;
 	};
 
-	/** One frame of the map on the GPU, as Step works it out: Pieces drawn into Stamps, the map copied into History, and the two
-	 *  merged into the map moved by Shift cells, at Now, nothing older than Floor. Only RGB is drawn: the canvas writes a
-	 *  material's A as 0. */
-	DREAMCITYELEMENTS_API void DrawPasses(UObject* WorldContext, const FPasses& Passes, const FGrid& Grid, TConstArrayView<FDreamCityTrailStamp> Pieces,
-		FIntPoint Shift, float Now, float Floor);
+	/** What the render thread keeps between frames: where the window was. */
+	struct FRenderState
+	{
+		FIntPoint PreviousStart = FIntPoint::ZeroValue;
+		bool bHasPrevious = false;
+	};
+
+	/** Adds Frame to Graph, drawn into Target (the map, RGBA32F, made for unordered access), the window as State says it was:
+	 *  the pieces put in tiles and the compute pass added. Render thread. */
+	DREAMCITYELEMENTS_API void RenderFrame(FRDGBuilder& Graph, FRHITexture* Target, const FFrameToDraw& Frame, FRenderState& State);
 
 	/** What treads on the ground in World: called with the world and the map's centre and extent, adding to Out what treads
 	 *  within it now -- its piece since it was last asked. A city's crowd and traffic add theirs; a game's horses, carts, the
@@ -274,10 +255,11 @@ private:
 };
 
 /**
- * The trodden ground of a game's world, drawn round its first local player each frame: the stamps of its writers drawn into a
- * map of this frame's (RGBA16F), the map as it was copied aside, and the two merged into the map the materials read
- * (RT_DreamCityTrails, RGBA32F: T, Push). The collection's Trails and TrailsNow say where it is and when. Off (DreamCity.Trails
- * 0), nothing is drawn and the collection's Trails W is 0, so every material draws as with no trails at all.
+ * The trodden ground of a game's world, drawn round its first local player each frame: what its writers say trod on it handed
+ * to the render thread, and drawn there by a view extension of the world's into the frame's own graph, before the scene, one
+ * compute pass into the map the materials read (RT_DreamCityTrails, RGBA32F: T, Push). The collection's Trails and TrailsNow
+ * say where it is and when. Off (DreamCity.Trails 0), or on a device that cannot draw it (DCR1002), nothing is drawn and the
+ * collection's Trails W is 0, so every material draws as with no trails at all.
  */
 UCLASS()
 class DREAMCITYELEMENTS_API UDreamCityTrailsSubsystem : public UTickableWorldSubsystem
@@ -315,22 +297,22 @@ public:
 		return Now;
 	}
 
+	/** Draws the frame handed over last now, in a graph of its own: for a world no view draws, a test's. */
+	void DrawPendingNow();
+
 private:
 	bool Ready();
-	void Draw(TConstArrayView<FDreamCityTrailStamp> Stamps, FIntPoint Shift);
-	void SetCollection(bool bOn) const;
+	void SetCollection(bool bOn);
 	FVector2D View() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> Map;
-	UPROPERTY(Transient)
-	TObjectPtr<UTextureRenderTarget2D> History;
-	UPROPERTY(Transient)
-	TObjectPtr<UTextureRenderTarget2D> Stamps;
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> StampMaterial;
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> Merge;
+
+	TSharedPtr<DreamCityTrailsPrivate::FDreamCityTrailsViewExtension, ESPMode::ThreadSafe> Extension;
+	uint32 Sweeps = 0;
+	FLinearColor LastWhere = FLinearColor::Transparent;
+	bool bSetWhere = false;
+	bool bSaidUnsupported = false;
 
 	DreamCity::Trails::FGrid Grid;
 	TArray<TPair<FName, int32>> LastStamps;

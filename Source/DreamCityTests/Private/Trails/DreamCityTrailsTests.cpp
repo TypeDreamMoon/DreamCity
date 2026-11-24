@@ -298,6 +298,79 @@ bool FDreamCityTrailsTroddenTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("in steps for a toon look"), FMath::IsNearlyEqual(Stepped * 3.0f, FMath::RoundToFloat(Stepped * 3.0f)));
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrailsSeamTest, "DreamCity.Trails.Step.TheMapWrapsRoundAndAPieceAcrossItsSeamIsWhole",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrailsSeamTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Trails;
+	// A window whose corner is no multiple of its size: the texels' seam (texel Size - 1 beside texel 0) falls inside it.
+	const FGrid Grid = SmallGrid(FVector2D(130.0, -70.0));
+	const FIntPoint Start = Grid.WindowStart();
+	int32 SeamIndex = INDEX_NONE;
+	for (int32 X = 0; X < Grid.Size - 1; ++X)
+	{
+		SeamIndex = DreamCityTrailsRules::DreamCityTrailsTexel(Start.X + X, Grid.Size) == Grid.Size - 1 ? X : SeamIndex;
+	}
+	if (!TestTrue(TEXT("the seam falls inside the window"), SeamIndex > 2 && SeamIndex < Grid.Size - 3))
+	{
+		return false;
+	}
+	FMap Map;
+	Reset(Map, Grid, 0.0f, DefaultMaxAge);
+	// A piece across the seam, along the row: the cells either side of it stamped alike, though their texels are a map apart.
+	const FVector2D Left = Grid.CellCentre(FIntPoint(SeamIndex - 2, 16));
+	const FVector2D Right = Grid.CellCentre(FIntPoint(SeamIndex + 3, 16));
+	Step(Map, Grid, { Foot(Left, Right, 10.0f, 1.0f) }, 1.0f, DefaultMaxAge);
+	bool bWhole = true;
+	for (int32 X = SeamIndex - 2; X <= SeamIndex + 3; ++X)
+	{
+		const FDreamCityTrailCell* Cell = Map.At(FIntPoint(X, 16));
+		bWhole &= Cell && Cell->T == 1.0f && FMath::IsNearlyEqual(Cell->Push.X, 1.0f, 1e-5f);
+	}
+	TestTrue(TEXT("a piece across the seam is stamped all along it"), bWhole);
+	const int32 Texel = DreamCityTrailsRules::DreamCityTrailsTexel(Start.X + SeamIndex, Grid.Size);
+	TestTrue(TEXT("its two sides lie at the map's two edges, texels Size - 1 and 0"), Texel == Grid.Size - 1
+		&& Map.Cells[DreamCityTrailsRules::DreamCityTrailsTexel(Start.Y + 16, Grid.Size) * Grid.Size + 0].T == 1.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrailsSweepTest, "DreamCity.Trails.Step.InEightFramesEveryRowIsRaisedToTheFloor",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrailsSweepTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Trails;
+	const FGrid Grid = SmallGrid();
+	FMap Map;
+	Reset(Map, Grid, 0.0f, DefaultMaxAge);
+	for (FDreamCityTrailCell& Cell : Map.Cells)
+	{
+		Cell.T = -100000.0f;
+	}
+	const float Now = 500.0f;
+	int32 Raised = 0;
+	for (int32 Sweep = 0; Sweep < DreamCity::TrailsShaders::SweepBands; ++Sweep)
+	{
+		Step(Map, Grid, {}, Now, DefaultMaxAge, Sweep);
+		if (Sweep == 0)
+		{
+			for (const FDreamCityTrailCell& Cell : Map.Cells)
+			{
+				Raised += Cell.T == Now - DefaultMaxAge ? 1 : 0;
+			}
+		}
+	}
+	TestEqual(TEXT("a frame raises one band of the rows in eight"), Raised, Grid.Size * Grid.Size / DreamCity::TrailsShaders::SweepBands);
+	bool bAll = true;
+	for (const FDreamCityTrailCell& Cell : Map.Cells)
+	{
+		bAll &= Cell.T == Now - DefaultMaxAge;
+	}
+	TestTrue(TEXT("and in eight frames every row is raised to the floor"), bAll);
+	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
