@@ -54,6 +54,19 @@ work or school, the vehicles, the shops open, and the shops' front windows, sign
 holds the morning to three times the people, a fifth of those going somewhere going to a station (hardly any at six), half as
 much traffic again, twice the shops open and half as many front windows lit again. The same city, the same variable.
 
+`DreamCityHost.CityDay.AnNpcWalksRoundALampKnockedDownAndAQuestFindsASeatAndADoor` runs the demo's sixth step so: a lamp of
+its route knocked down, a game's NPC -- a character the engine's AI walks -- goes from one end of it to the other on the
+navigation mesh, round it, and comes there; stood up again, where it lay is clear. A city alone has no mesh, its map has, so the
+test builds one over the ground round the lamp, its tiles and voxels as a map's (`Docs/Navigation.md`), made again as the game
+runs where what is marked on it changes. Then a quest's script asks the city for the nearest empty seat -- the nearest of all
+taken first by someone else -- and for the door of an address by its street's name and its number, and finds its plate and the
+piece of its door there.
+
+`DreamCityHost.CityDay.WindowsAreLitAsTheHourHasThemAndTheFarViewStaysFromFarOff` runs its seventh: the hour the world's clock
+is held at is the hour the materials are told, and of the city's windows, lit as the materials light them by it, far more at
+eight in the evening than at three in the morning -- homes, shops' fronts and offices each said; and from 4 km off, at each
+quality that draws a far view, its outlines and its lights all drawn, none hidden or cut off by distance.
+
 ## Creating or checking it
 
 ```powershell
