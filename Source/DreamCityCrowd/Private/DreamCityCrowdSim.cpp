@@ -1182,9 +1182,9 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 					bCrossTheirWay = TheirAhead > 0.0 && TheirAhead < Both + Settings.Gap + MakeWayReach && FMath::Abs(TheirAcross) < Both
 						&& FMath::Abs(FVector::DotProduct(Theirs.Right, Spot.Right)) < 0.5;
 				}
-				if (Round && !bNextWay && !bOntoOurs)
+				if (Round && !bSameWay && !bNextWay && !bOntoOurs)
 				{
-					// Round the corner: past where they turn, as they will face then.
+					// Round the corner: past where they turn, as they will face then -- on another walkway than theirs.
 					const FVector FromTurn = Theirs.Location - Round->Location;
 					const double Beyond = FVector::DotProduct(FromTurn, Round->Facing);
 					const double RoundAlong = FVector::DotProduct(Theirs.Facing, Round->Facing);
