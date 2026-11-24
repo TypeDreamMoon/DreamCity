@@ -117,8 +117,6 @@ namespace DreamCity::KitMeshes
 	 *  function a material reads it with, MF_DreamCityTrails -- Age, Direction, Weight, Inside -- of Parameters' Trails and
 	 *  TrailsNow. */
 	UTextureRenderTarget2D* CreateTrailsMap(UObject* Outer, FName Name);
-	UMaterial* CreateTrailsStampMaterial(UObject* Outer, FName Name);
-	UMaterial* CreateTrailsMergeMaterial(UObject* Outer, FName Name, UTexture* Map);
 	UMaterialFunction* CreateTrailsFunction(UObject* Outer, FName Name, UMaterialParameterCollection* Parameters, UTexture* Map);
 
 	/** A plant bent over where it was trodden on, for its World Position Offset (MF_DreamCityTrailBend): Offset, what it is offset

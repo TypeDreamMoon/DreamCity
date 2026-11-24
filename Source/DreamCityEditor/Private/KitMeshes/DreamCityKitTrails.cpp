@@ -3,13 +3,13 @@
 // The trodden ground's assets (Environment.md, Trodden ground): the map the materials read, the two materials its passes are
 // drawn with, and the function a material reads it with.
 //
-// What the canvas draws a material into a render target with writes only the material's colour: into an RGBA32F target an
-// opaque material's RGB goes as it is, its own floats, negative ones too, and its A is always 0; a translucent or additive one
-// blends A instead of writing it. So the map keeps all it has in RGB -- T, and Push's X and Y -- and its A is never used.
+// The map keeps all it has in RGB -- T, and Push's X and Y -- and its A is never used. A compute shader draws it
+// (DreamCityShaders); it was drawn by the canvas once, which writes a material's A as 0, and that is why.
 
 #include "KitMeshes/DreamCityKitMaterials.h"
 
 #include "DreamCityTrails.h"
+#include "DreamCityTrailsShaders.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
@@ -32,40 +32,12 @@
 
 namespace DreamCityKitTrailsPrivate
 {
-	UMaterialExpressionCustom* CustomIn(UMaterial& Material, const FString& Code, const ECustomMaterialOutputType Output, const TCHAR* Description,
-		const TArray<TPair<FName, UMaterialExpression*>>& Inputs)
-	{
-		UMaterialExpressionCustom* Custom = CastChecked<UMaterialExpressionCustom>(UMaterialEditingLibrary::CreateMaterialExpression(&Material, UMaterialExpressionCustom::StaticClass()));
-		Custom->Code = Code;
-		Custom->OutputType = Output;
-		Custom->Description = Description;
-		Custom->Inputs.Reset();
-		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
-		{
-			FCustomInput& Added = Custom->Inputs.AddDefaulted_GetRef();
-			Added.InputName = Input.Key;
-			Added.Input.Connect(0, Input.Value);
-		}
-		return Custom;
-	}
-
-	/** An unlit material the canvas draws into the map's targets, its colour what it writes. */
-	UMaterial* PassMaterial(UObject* Outer, const FName Name, const EBlendMode Blend)
-	{
-		UMaterial* Material = NewObject<UMaterial>(Outer, Name, RF_Public | RF_Standalone);
-		Material->MaterialDomain = MD_Surface;
-		Material->SetShadingModel(MSM_Unlit);
-		Material->BlendMode = Blend;
-		Material->bAllowNegativeEmissiveColor = true;
-		return Material;
-	}
-
 	/** The code MF_DreamCityTrails reads the map with at WorldPosition, one read of it: Age, Weight and Inside (X, Y, Z), and
 	 *  Direction, its second output. */
 	const TCHAR* const ReadCode =
-		TEXT("float2 uv = (WorldPosition.xy - Trails.xy) / max(Trails.z, 1.0) + 0.5;\n")
-		TEXT("float edge = saturate(min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)) / 0.1);\n")
-		TEXT("float3 c = Texture2DSampleLevel(Map, MapSampler, saturate(uv), 0).rgb;\n")
+		TEXT("float2 at = (WorldPosition.xy - Trails.xy) / max(Trails.z, 1.0) + 0.5;\n")
+		TEXT("float edge = saturate(min(min(at.x, 1.0 - at.x), min(at.y, 1.0 - at.y)) / 0.1);\n")
+		TEXT("float3 c = Texture2DSampleLevel(Map, MapSampler, WorldPosition.xy / max(Trails.z, 1.0), 0).rgb;\n")
 		TEXT("float inside = edge * saturate(Trails.w);\n")
 		TEXT("float w = length(c.yz);\n")
 		TEXT("Direction = w > 0.0001 ? c.yz / w : float2(0.0, 0.0);\n")
@@ -84,67 +56,13 @@ namespace DreamCity::KitMeshes
 		Map->ClearColor = FLinearColor(-1.0e6f, 0.0f, 0.0f, 0.0f);
 		Map->bAutoGenerateMips = false;
 		Map->Filter = TF_Bilinear;
-		Map->AddressX = TA_Clamp;
-		Map->AddressY = TA_Clamp;
+		// Drawn by a compute shader, in place; kept wrapping round, a world cell at its texel, so read wrapping round too.
+		Map->bSupportsUAV = true;
+		Map->AddressX = TA_Wrap;
+		Map->AddressY = TA_Wrap;
 		Map->SRGB = false;
 		Map->PostEditChange();
 		return Map;
-	}
-
-	UMaterial* CreateTrailsStampMaterial(UObject* Outer, const FName Name)
-	{
-		using namespace DreamCityKitTrailsPrivate;
-		// Added up: where two pieces cover a cell, both weigh on it.
-		UMaterial* Material = PassMaterial(Outer, Name, BLEND_Additive);
-		UMaterialExpression* Uv = UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionTextureCoordinate::StaticClass());
-		UMaterialExpression* Colour = UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionVertexColor::StaticClass());
-		UMaterialExpressionCustom* Stamp = CustomIn(*Material, DreamCity::Trails::StampCode(), CMOT_Float3, TEXT("Stamp"), { { TEXT("Uv"), Uv }, { TEXT("Colour"), Colour } });
-		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Stamp);
-		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
-		Material->PreEditChange(nullptr);
-		Material->PostEditChange();
-		return Material;
-	}
-
-	UMaterial* CreateTrailsMergeMaterial(UObject* Outer, const FName Name, UTexture* Map)
-	{
-		using namespace DreamCityKitTrailsPrivate;
-		using namespace DreamCity::Trails;
-		UMaterial* Material = PassMaterial(Outer, Name, BLEND_Opaque);
-		const auto Texture = [Material, Map](const FName Named)
-		{
-			UMaterialExpressionTextureObjectParameter* Expression = CastChecked<UMaterialExpressionTextureObjectParameter>(
-				UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionTextureObjectParameter::StaticClass()));
-			Expression->ParameterName = Named;
-			Expression->Texture = Map;
-			Expression->SamplerType = SAMPLERTYPE_LinearColor;
-			return Expression;
-		};
-		const auto Scalar = [Material](const FName Named)
-		{
-			UMaterialExpressionScalarParameter* Expression = CastChecked<UMaterialExpressionScalarParameter>(
-				UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionScalarParameter::StaticClass()));
-			Expression->ParameterName = Named;
-			return Expression;
-		};
-		UMaterialExpressionVectorParameter* Shift = CastChecked<UMaterialExpressionVectorParameter>(
-			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionVectorParameter::StaticClass()));
-		Shift->ParameterName = ShiftParameter;
-		UMaterialExpressionComponentMask* ShiftXY = CastChecked<UMaterialExpressionComponentMask>(
-			UMaterialEditingLibrary::CreateMaterialExpression(Material, UMaterialExpressionComponentMask::StaticClass()));
-		ShiftXY->R = true;
-		ShiftXY->G = true;
-		ShiftXY->B = false;
-		ShiftXY->A = false;
-		ShiftXY->Input.Connect(0, Shift);
-		UMaterialExpressionCustom* Merged = CustomIn(*Material, MergeCode(), CMOT_Float3, TEXT("Merge"), {
-			{ TEXT("History"), Texture(HistoryParameter) }, { TEXT("Stamps"), Texture(StampsParameter) }, { TEXT("Shift"), ShiftXY },
-			{ TEXT("Cells"), Scalar(CellsParameter) }, { TEXT("Now"), Scalar(NowMergeParameter) }, { TEXT("Floor"), Scalar(FloorParameter) } });
-		Material->GetEditorOnlyData()->EmissiveColor.Connect(0, Merged);
-		UMaterialEditingLibrary::LayoutMaterialExpressions(Material);
-		Material->PreEditChange(nullptr);
-		Material->PostEditChange();
-		return Material;
 	}
 
 	UMaterialFunction* CreateTrailBendFunction(UObject* Outer, const FName Name, UMaterialFunction* Trails)
@@ -199,8 +117,7 @@ namespace DreamCity::KitMeshes
 		UMaterialExpressionWorldPosition* Here = CastChecked<UMaterialExpressionWorldPosition>(Make(UMaterialExpressionWorldPosition::StaticClass()));
 		Here->WorldPositionShaderOffset = WPT_ExcludeAllShaderOffsets;
 		UMaterialExpressionCustom* Bent = CastChecked<UMaterialExpressionCustom>(Make(UMaterialExpressionCustom::StaticClass()));
-		Bent->Code = FString(TEXT("float tAge = Age; float tWeight = Weight * Inside;\n"))
-			+ TEXT("float amount = ") + DreamCity::Trails::BendExpression + TEXT(";\n") + DreamCity::Trails::BendStepsCode
+		Bent->Code = FString(TEXT("float amount = DreamCityTrailsBend(Age, Weight * Inside, ReboundTime, Overshoot, BendSteps);\n"))
 			+ TEXT("float a = amount * radians(BendMax);\n")
 			TEXT("float h = Height >= 0.0 ? Height : max(Pos.z - Root.z, 0.0);\n")
 			TEXT("a *= saturate((BendHeight - h) / max(BendHeight * 0.25, 1.0));\n")
@@ -208,6 +125,7 @@ namespace DreamCity::KitMeshes
 			TEXT("return Offset + bend;");
 		Bent->OutputType = CMOT_Float3;
 		Bent->Description = TEXT("Trodden bend");
+		Bent->IncludeFilePaths.Add(DreamCity::TrailsShaders::RulesPath);
 		Bent->Inputs.Reset();
 		struct FIn
 		{

@@ -205,14 +205,10 @@ int32 UDreamCityKitMeshesCommandlet::Main(const FString& Params)
 	// The trodden ground's map, its passes' materials and the function a material reads it with, keeping its outputs' identities.
 	{
 		const FString MapPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::MapPath));
-		const FString StampPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::StampMaterialPath));
-		const FString MergePackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::MergeMaterialPath));
 		const FString FunctionPackage = FPackageName::ObjectPathToPackageName(FString(DreamCity::Trails::FunctionPath));
 		const FFunctionIds TrailsIds = IdsOnDisk(FunctionPackage);
 		UTextureRenderTarget2D* TrailsMap = CreateTrailsMap(PackageFor(MapPackage), FName(FPackageName::GetShortName(MapPackage)));
 		Failed += Save(TrailsMap) ? 0 : 1;
-		Failed += Save(CreateTrailsStampMaterial(PackageFor(StampPackage), FName(FPackageName::GetShortName(StampPackage)))) ? 0 : 1;
-		Failed += Save(CreateTrailsMergeMaterial(PackageFor(MergePackage), FName(FPackageName::GetShortName(MergePackage)), TrailsMap)) ? 0 : 1;
 		TrailsFunction = CreateTrailsFunction(PackageFor(FunctionPackage), FName(FPackageName::GetShortName(FunctionPackage)), Parameters, TrailsMap);
 		KeepIds(*TrailsFunction, TrailsIds);
 		Failed += Save(TrailsFunction) ? 0 : 1;

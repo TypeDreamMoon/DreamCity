@@ -40,6 +40,8 @@ public class DreamCityEditor : ModuleRules
 			"ImageCore",
 			"DreamCityGrammar",
 			"DreamCityElements",
+			// The trodden ground's compute pass and the rules its materials include (DreamCityTrailsShaders.h).
+			"DreamCityShaders",
 			"DreamCityCompiler",
 			"DirectoryWatcher",
 			"ContentBrowser",

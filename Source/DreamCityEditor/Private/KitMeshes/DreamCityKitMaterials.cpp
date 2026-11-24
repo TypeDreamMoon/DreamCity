@@ -5,6 +5,7 @@
 #include "DreamCityLife.h"
 #include "DreamCityNight.h"
 #include "DreamCityTrails.h"
+#include "DreamCityTrailsShaders.h"
 #include "DreamCityWeather.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityBuildings.h"
@@ -392,9 +393,8 @@ namespace DreamCity::KitMeshes
 			"float cover = saturate((saturate(Litter) * Amount * kerb * Mask * 1.25 - max(at, 0.05)) * 3.0);\n"
 			// Trodden on (DreamCity::Trails): pushed off the path, piled up along it, their pattern moved the way it was trodden,
 			// as freshly as it was -- nothing changed where it was not.
-			"float tAge = TrailAge; float tWeight = TrailWeight; float tRecover = LeafRecover;\n"
-			"float fresh = ")) + DreamCity::Trails::FreshExpression + TEXT(";\n")
-			TEXT("cover = ") + DreamCity::Trails::TroddenCoverExpression + TEXT(";\n")
+			"float fresh = DreamCityTrailsFresh(TrailAge, TrailWeight, LeafRecover);\n"
+			"cover = DreamCityTrailsTroddenCover(cover, fresh, PileUp);\n"))
 			+ LeafBrowns + TEXT(
 			"if (cover <= 0.0) { return float4(mean, 0.0); }\n"
 			"float2 p = Pos.xy - TrailDirection * (fresh * PushDistance);\n"
@@ -1522,14 +1522,17 @@ namespace DreamCity::KitMeshes
 			{ TEXT("Gutter"), Gutter }, { TEXT("Kerb"), KerbCoordinates },
 			{ TEXT("TrailWeight"), Leaves[0] }, { TEXT("TrailAge"), Leaves[1] }, { TEXT("TrailDirection"), Leaves[2] },
 			{ TEXT("PushDistance"), PushDistance }, { TEXT("PileUp"), PileUp }, { TEXT("LeafRecover"), LeafRecover } });
+		// The trodden ground's rules, the one copy the compute shader and the CPU's twin read too.
+		CastChecked<UMaterialExpressionCustom>(Fallen)->IncludeFilePaths.Add(DreamCity::TrailsShaders::RulesPath);
 		UMaterialExpression* Cover = Channels(Fallen, false);
 		UMaterialExpressionConstant3Vector* Flat = CastChecked<UMaterialExpressionConstant3Vector>(Make(UMaterialExpressionConstant3Vector::StaticClass()));
 		Flat->Constant = FLinearColor(0.0f, 0.0f, 1.0f);
 		// A lawn trodden on: darker and its normal flatter, as freshly as it was trodden on (DreamCity::Trails::Trampled).
 		const TArray<UMaterialExpression*> Lawn = Trodden3(Trampled, TrailWeight, TrailAge, TrailDirection);
-		UMaterialExpression* Pressed = Custom(FString(TEXT("float tAge = TrailAge; float tWeight = TrailWeight; float tRecover = Recover;\n"))
-			+ TEXT("float fresh = ") + DreamCity::Trails::FreshExpression + TEXT(";\nreturn float2(1.0 - Darken * fresh, fresh * 0.6);"), CMOT_Float2, TEXT("Trampled"),
+		UMaterialExpression* Pressed = Custom(TEXT("float fresh = DreamCityTrailsFresh(TrailAge, TrailWeight, Recover);\n")
+			TEXT("return float2(DreamCityTrailsTrampled(fresh, Darken), fresh * 0.6);"), CMOT_Float2, TEXT("Trampled"),
 			{ { TEXT("TrailWeight"), Lawn[0] }, { TEXT("TrailAge"), Lawn[1] }, { TEXT("Recover"), TrampleRecover }, { TEXT("Darken"), TrampleDarken } });
+		CastChecked<UMaterialExpressionCustom>(Pressed)->IncludeFilePaths.Add(DreamCity::TrailsShaders::RulesPath);
 		const auto PressedBy = [&Make, Pressed](const bool bFlatten)
 		{
 			UMaterialExpressionComponentMask* Expression = CastChecked<UMaterialExpressionComponentMask>(Make(UMaterialExpressionComponentMask::StaticClass()));
