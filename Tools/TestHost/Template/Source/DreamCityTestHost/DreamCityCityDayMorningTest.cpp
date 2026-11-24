@@ -223,7 +223,8 @@ namespace DreamCityCityDayMorningTest
 
 		// Judged: what the routines (Life.md, The library's day) and the shops' hours make of the morning. On TokyoDay (11-24):
 		// 153 people -> 1178; to a station 0 % -> 34 %; 663 on their way to work or school; 245 vehicles -> 499; 111 shops open
-		// -> 325 of 763; 2314 front windows lit -> 4777 of 9705; no signs keeping hours, no shutters.
+		// -> 325 of 763; 2314 front windows lit -> 4777 of 9705; with its shops' shutters and raised signs (its step 4), 453
+		// shutters up -> 1299 of 3041, 663 signs lit -> 824 of 1112.
 		TestTrue(FString::Printf(TEXT("three times the people out and more (%d -> %d)"), Six.People, Eight.People), Six.People > 0 && Eight.People >= Six.People * 3);
 		TestTrue(FString::Printf(TEXT("a fifth of those going somewhere going to a station, hardly any at six (%.0f %% -> %.0f %%)"), 100.0 * Six.StationShare(), 100.0 * Eight.StationShare()),
 			Six.StationShare() <= 0.05 && Eight.StationShare() >= 0.2);
@@ -232,7 +233,7 @@ namespace DreamCityCityDayMorningTest
 		TestTrue(FString::Printf(TEXT("twice the shops open and more (%d -> %d of %d)"), Six.ShopsOpen, Eight.ShopsOpen, Eight.Shops), Eight.Shops > 0 && Eight.ShopsOpen >= Six.ShopsOpen * 2);
 		TestTrue(FString::Printf(TEXT("half as many shop front windows lit again and more (%d -> %d of %d)"), Six.FrontsLit, Eight.FrontsLit, Eight.Fronts), Eight.Fronts > 0 && Eight.FrontsLit * 2 >= Six.FrontsLit * 3);
 		TestTrue(FString::Printf(TEXT("more signs lit, or none keeping hours (%d -> %d of %d)"), Six.SignsLit, Eight.SignsLit, Eight.Signs), Eight.Signs == 0 || Eight.SignsLit > Six.SignsLit);
-		TestTrue(FString::Printf(TEXT("more shutters up, or none (%d -> %d of %d)"), Six.ShuttersUp, Eight.ShuttersUp, Eight.Shutters), Eight.Shutters == 0 || Eight.ShuttersUp > Six.ShuttersUp);
+		TestTrue(FString::Printf(TEXT("twice the shutters up and more, or none (%d -> %d of %d)"), Six.ShuttersUp, Eight.ShuttersUp, Eight.Shutters), Eight.Shutters == 0 || Eight.ShuttersUp >= Six.ShuttersUp * 2);
 		return true;
 	}
 }
