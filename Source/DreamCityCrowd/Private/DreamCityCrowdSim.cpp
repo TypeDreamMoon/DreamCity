@@ -1204,14 +1204,17 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				{
 					bLetOff = true;
 				}
+				// Queueing for the same crossing, near its kerb, going the same way along the same walkway: single file.
+				const bool bQueue = bAtKerb && !Person.bCleared && bSameWay && bSame && Other.NextEdge == Person.NextEdge && !Other.bCleared;
 				if (!bBehindRound)
 				{
-					Keep(Other, bBefore && !bCrossTheirWay, bSameWay || bNextWay || bOntoOurs, Ahead, There - Here, Along, Both, true);
+					Keep(Other, bBefore && !bCrossTheirWay, bSameWay || bNextWay || bOntoOurs, Ahead, bQueue && Ahead > 0.0 ? 0.0 : There - Here, Along, Both, true);
 				}
 				// In their way to go by: whoever comes at them or across their way, or goes their way slower, ahead; and anyone
-				// beside them, coming, going or still.
+				// beside them, coming, going or still -- but for those queueing with them, behind them, who give way to them, and
+				// ahead of them and not beside, whom they queue behind rather than go by.
 				const bool bSlower = bSame && Other.Speed < Person.Pace * SlowerThan;
-				if (!bSame || bSlower || Ahead < Both)
+				if ((!bSame || bSlower || Ahead < Both) && !(bQueue && (Ahead < 0.0 || Ahead >= Both)))
 				{
 					Lanes.Add({ There, Both, Ahead, bComing, bBefore });
 				}
