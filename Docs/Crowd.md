@@ -94,7 +94,9 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
   bend on its mitred side.
 - **At a crossing's kerb, whoever comes off goes first.** Waiting to go over a crossing, someone stands back from its kerb
   by the room someone stepping off it there takes, as far to their own side as there is room: out of the way of those
-  coming off it, who step off past them, and of those going on round the corner. Someone coming off it near the kerb in
+  coming off it, who step off past them, and of those going on round the corner. Coming up to it along the same walkway
+  to go over the same crossing, people queue there single file -- each behind the one ahead of them, never abreast of
+  them nor round them -- so that nobody in front is held between whoever comes off and the one beside them. Someone coming off it near the kerb in
   their line is let off first: they hold back until they are. And nobody is let over a crossing -- whatever answers --
   without room to step off it at the far side: as the traffic keeps a junction clear, people keep a crossing so, never
   standing on it waiting for room at its far kerb with the traffic held for them.
