@@ -52,6 +52,8 @@ namespace DreamCityTrailsPrivate
 		TEXT("The most of a city's vehicles whose wheels tread on the trodden ground in a frame, nearest the player first."));
 	TAutoConsoleVariable<int32> CVarCrowdWrites(TEXT("DreamCity.Trails.Writers.Crowd"), 1,
 		TEXT("1: a city's people tread on the trodden ground; 0: they do not."));
+	TAutoConsoleVariable<int32> CVarCrowdEvery(TEXT("DreamCity.Trails.Writers.CrowdEvery"), 2,
+		TEXT("Every how many frames a city's person treads, each frame a share of them, a piece that many frames long (1: every frame)."));
 	TAutoConsoleVariable<int32> CVarVehiclesWrite(TEXT("DreamCity.Trails.Writers.Vehicles"), 1,
 		TEXT("1: a city's vehicles' wheels tread on the trodden ground; 0: they do not."));
 	TAutoConsoleVariable<float> CVarHeightReach(TEXT("DreamCity.Trails.HeightReach"), 300.0f,
@@ -486,6 +488,11 @@ namespace DreamCity::Trails
 	bool CrowdWrites()
 	{
 		return DreamCityTrailsPrivate::CVarCrowdWrites.GetValueOnGameThread() != 0;
+	}
+
+	int32 CrowdEvery()
+	{
+		return FMath::Clamp(DreamCityTrailsPrivate::CVarCrowdEvery.GetValueOnGameThread(), 1, 8);
 	}
 
 	bool VehiclesWrite()

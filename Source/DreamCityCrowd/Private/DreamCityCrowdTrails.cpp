@@ -5,6 +5,7 @@
 #include "DreamCityCrowdComponent.h"
 #include "DreamCityCrowdSim.h"
 #include "DreamCityTrails.h"
+#include "CoreGlobals.h"
 #include "Engine/World.h"
 
 namespace DreamCity::CrowdTrails
@@ -20,13 +21,17 @@ namespace DreamCity::CrowdTrails
 			{
 				return;
 			}
-			// Those walking, as their stirring of the leaves is: a person standing or sitting treads on nothing new.
+			// Those walking, as their stirring of the leaves is: a person standing or sitting treads on nothing new. Each treads
+			// every Every frames, a share of them a frame, a piece of that many frames' walk, so the trail is as unbroken; and of
+			// those a frame the nearest MaxPeople / Every, so it is the nearest MaxPeople over the frames.
+			const int32 Every = DreamCity::Trails::CrowdEvery();
+			const int32 Turn = static_cast<int32>(GFrameCounter % static_cast<uint64>(Every));
 			const double Half = Extent * 0.5;
-			const double Dt = World.GetDeltaSeconds();
+			const double Dt = World.GetDeltaSeconds() * Every;
 			TArray<FDreamCityTrailStamp> People;
-			Sim->GetPeople().ForEach([Sim, &Centre, Half, Dt, &People](const int32 Slot, const FDreamCityPerson& Person)
+			Sim->GetPeople().ForEach([Sim, &Centre, Half, Dt, Every, Turn, &People](const int32 Slot, const FDreamCityPerson& Person)
 			{
-				if (Person.Speed <= 10.0)
+				if (Person.Speed <= 10.0 || Slot % Every != Turn)
 				{
 					return;
 				}
@@ -38,7 +43,7 @@ namespace DreamCity::CrowdTrails
 				}
 				People.Add(DreamCity::Trails::WalkerStamp(Place, Person.Speed, Dt));
 			});
-			DreamCity::Trails::KeepNearest(People, Centre, DreamCity::Trails::MaxPeople());
+			DreamCity::Trails::KeepNearest(People, Centre, FMath::DivideAndRoundUp(DreamCity::Trails::MaxPeople(), Every));
 			Out.Append(People);
 		});
 	}

@@ -360,8 +360,9 @@ What treads on it says so each frame: the player's pawn while it is on the groun
 50 cm of its feet), a piece of its path since the frame before, 0.6 of its capsule's radius either side, the way it goes or,
 standing, the way it faces (`DreamCity::Trails::PawnStamp`); and whatever a writer adds (`DreamCity::Trails::AddWriter`) --
 at most `MaxStamps` pieces a frame, nearest the player first. A city's crowd writes its people walking within the map, its
-actors and its far ones alike, as its simulation has them, each a piece behind it of a frame's walk, 20 cm either side,
-weighing 0.5 (`DreamCity::Trails::WalkerStamp`), at most `MaxPeople` of them, nearest first; its traffic its vehicles within
+actors and its far ones alike, as its simulation has them, each every second frame -- half of them a frame -- a piece behind
+it of two frames' walk, so its trail is as unbroken (`.Writers.CrowdEvery`, 2), 20 cm either side, weighing 0.5
+(`DreamCity::Trails::WalkerStamp`), at most `MaxPeople` of them over those frames, nearest first; its traffic its vehicles within
 the map, stopped or going, at most `MaxVehicles`, each on four wheels a quarter of its length in from each end and 15 cm in
 from each side, 15 cm either side, weighing 1 (`WheelStamps`). Neither changes how its people walk or its vehicles drive: each
 reads their places and speeds. Anything else that walks or rolls -- a game's horse, a cart -- treads where its actor goes with a
@@ -420,7 +421,8 @@ while it measures, and a paused game draws no trodden ground -- set `DreamCity.T
 named `DreamCityTrails` on the graphics queue, before the scene (in a GPU trace, and in `stat gpu`).
 
 On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `.MaxAge` (s), `.MaxStamps` (256),
-`.MaxPeople` (128), `.MaxVehicles` (16), `.Writers.Crowd` and `.Writers.Vehicles` (1, or 0 for none), `.HeightReach` (cm),
+`.MaxPeople` (128), `.MaxVehicles` (16), `.Writers.Crowd` and `.Writers.Vehicles` (1, or 0 for none), `.Writers.CrowdEvery`
+(2, every how many frames a person treads), `.HeightReach` (cm),
 `.PlayerWeight` (0.5), `.TickWhenPaused` (0), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
 the map is and what trod on it this frame, by writer. Without its assets -- the plugin's materials never made, or a game packed
 without them -- a game's world says so once (`DCR1001`) and nothing is trodden on. It needs compute shaders (Shader Model 5)

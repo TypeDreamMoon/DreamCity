@@ -207,10 +207,12 @@ namespace DreamCity::Trails
 	DREAMCITYELEMENTS_API void WheelStamps(const FTransform& Place, double Length, double Width, double Speed, double Dt, TArray<FDreamCityTrailStamp>& Out);
 
 	/** What the console says of the crowd's and the traffic's writers: the most people and vehicles in a frame, nearest first,
-	 *  and whether each writes at all (DreamCity.Trails.MaxPeople, .MaxVehicles, .Writers.Crowd, .Writers.Vehicles). */
+	 *  and whether each writes at all (DreamCity.Trails.MaxPeople, .MaxVehicles, .Writers.Crowd, .Writers.Vehicles); and every
+	 *  how many frames a person treads, each frame a share of them, a piece that many frames long (.Writers.CrowdEvery). */
 	DREAMCITYELEMENTS_API int32 MaxPeople();
 	DREAMCITYELEMENTS_API int32 MaxVehicles();
 	DREAMCITYELEMENTS_API bool CrowdWrites();
+	DREAMCITYELEMENTS_API int32 CrowdEvery();
 	DREAMCITYELEMENTS_API bool VehiclesWrite();
 
 	/** Of Candidates, at most Most, those nearest Centre, in the order they were. */
