@@ -377,7 +377,10 @@ kept wrapping round: a cell of the ground is always at the same texel, its cell'
 map moves no texel -- only the cells that come into it are made anew, never trodden on -- and a material reads it wrapping
 round too, with the map's sampler on wrap; only how much of it is there, `Inside`, is worked out from its centre. Each texel is
 a thread: it adds up the pieces of its 16 by 16 tile -- the frame's pieces sorted into tiles on the CPU, each into those its
-bounds reach -- at its cell's centre, and a cell they tread on enough gets Now and their Push. Raising old cells to Now less
+bounds reach -- at its cell's centre, and a cell they tread on enough gets Now and their Push: the way they go, as heavy as
+what the cell had where that was heavier and trodden on within the last second (`DREAMCITY_TRAILS_HOLD`) -- a foot passing over
+a cell treads it several frames running, the last by its trailing edge alone, which kept alone would leave it all but untrodden
+(`DreamCity.Trails.Step.AFootPassingOverACellLeavesItsWeightNotItsTrailingEdge`). Raising old cells to Now less
 `MaxAge` is spread over frames: each raises one row in eight, so a cell is never more than eight frames older than the floor.
 The map keeps all it has in RGB -- T, and Push's X and Y -- and its A is never used. The CPU works the same map out the same way
 (`DreamCity::Trails::Step`), and drawn on the GPU it is the CPU's, its times to the bit, a piece across the map's seam --

@@ -274,6 +274,7 @@ namespace DreamCity::Trails
 				if (DreamCityTrailsTrodden(Weight))
 				{
 					DreamCityTrailsClampPush(PushX, PushY);
+					DreamCityTrailsKeepHeavier(Now - Was.T, Was.Push.X, Was.Push.Y, PushX, PushY);
 					Cell.T = Now;
 					Cell.Push = FVector2f(PushX, PushY);
 				}

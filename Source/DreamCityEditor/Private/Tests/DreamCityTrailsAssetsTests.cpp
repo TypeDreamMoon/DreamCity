@@ -233,6 +233,7 @@ bool FDreamCityTrailsGpuTest::RunTest(const FString& Parameters)
 	int32 Trodden = 0;
 	int32 TimesOff = 0;
 	float PushOff = 0.0f;
+	FString Worst;
 	const FIntPoint WindowStart = Grid.WindowStart();
 	for (int32 Y = 0; Y < Size; ++Y)
 	{
@@ -248,12 +249,22 @@ bool FDreamCityTrailsGpuTest::RunTest(const FString& Parameters)
 			++Compared;
 			Trodden += Want->T > Start + 200 / 60.0f - MaxAge ? 1 : 0;
 			TimesOff += Got.R == Want->T ? 0 : 1;
-			PushOff = FMath::Max(PushOff, FMath::Max(FMath::Abs(Got.G - Want->Push.X), FMath::Abs(Got.B - Want->Push.Y)));
+			const float Off = FMath::Max(FMath::Abs(Got.G - Want->Push.X), FMath::Abs(Got.B - Want->Push.Y));
+			if (Off > PushOff)
+			{
+				PushOff = Off;
+				Worst = FString::Printf(TEXT("cell (%d, %d): the GPU's T %.4f push (%.4f, %.4f), the CPU's T %.4f push (%.4f, %.4f)"), Cell.X, Cell.Y, Got.R, Got.G, Got.B,
+					Want->T, Want->Push.X, Want->Push.Y);
+			}
 		}
 	}
 	AddInfo(FString::Printf(TEXT("%d cells compared, %d trodden on within MaxAge, %d near a piece's edge left out, %d pieces across the seam"),
 		Compared, Trodden, Borderline.Num(), AcrossSeam));
 	TestTrue(TEXT("the walks are on the map, and pieces lay across the seam"), Trodden > 50 && AcrossSeam > 0);
+	if (!Worst.IsEmpty())
+	{
+		AddInfo(FString::Printf(TEXT("the push the most off: %s"), *Worst));
+	}
 	TestEqual(TEXT("every time is the CPU's, to the bit"), TimesOff, 0);
 	TestTrue(FString::Printf(TEXT("which way and how heavily, as the CPU works it out (off by %.7f at most)"), PushOff), PushOff <= 1.0e-5f);
 	return true;

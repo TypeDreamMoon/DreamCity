@@ -371,6 +371,39 @@ bool FDreamCityTrailsSweepTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("and in eight frames every row is raised to the floor"), bAll);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityTrailsHeavierTest, "DreamCity.Trails.Step.AFootPassingOverACellLeavesItsWeightNotItsTrailingEdge",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityTrailsHeavierTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCity::Trails;
+	const FGrid Grid = SmallGrid();
+	FMap Map;
+	Reset(Map, Grid, 0.0f, DefaultMaxAge);
+	// Walking along X at 150 cm/s, 60 frames a second: each cell on its line trodden several frames running, the last of them
+	// by the foot's trailing edge alone.
+	float Now = 1.0f;
+	for (int32 Frame = 0; Frame < 60; ++Frame)
+	{
+		const FVector2D From(-75.0 + Frame * 2.5, 0.0);
+		Step(Map, Grid, { Foot(From, From + FVector2D(2.5, 0.0), 20.0f, 0.5f) }, Now, DefaultMaxAge);
+		Now += 1.0f / 60.0f;
+	}
+	float Least = 1.0f;
+	for (int32 X = -40; X <= 40; X += 10)
+	{
+		const FDreamCityTrailCell* Cell = Map.At(CellOf(Grid, FVector2D(X, 0.0)));
+		Least = FMath::Min(Least, Cell ? static_cast<float>(Cell->Push.Size()) : 0.0f);
+	}
+	TestTrue(FString::Printf(TEXT("each cell on its line keeps the foot's weight, 0.5 (the least %.3f)"), Least), Least >= 0.45f);
+	// The same cells trodden again lightly two seconds on: past the hold, what they keep is the new tread.
+	Now += 2.0f;
+	Step(Map, Grid, { Foot(FVector2D(-60.0, 0.0), FVector2D(60.0, 0.0), 20.0f, 0.1f) }, Now, DefaultMaxAge);
+	const FDreamCityTrailCell* Again = Map.At(CellOf(Grid, FVector2D(0.0, 0.0)));
+	TestTrue(TEXT("trodden again after the hold, it keeps the new, lighter tread, now"), Again && Again->T == Now && FMath::IsNearlyEqual(Again->Push.Size(), 0.1f, 1.0e-4f));
+	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS

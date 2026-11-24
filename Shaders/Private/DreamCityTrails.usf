@@ -82,6 +82,7 @@ void MainCS(uint3 ThreadId : SV_DispatchThreadID)
 	if (DreamCityTrailsTrodden(Weight))
 	{
 		DreamCityTrailsClampPush(PushX, PushY);
+		DreamCityTrailsKeepHeavier(Now - Cell.x, Cell.y, Cell.z, PushX, PushY);
 		Cell = float4(Now, PushX, PushY, 0.0f);
 	}
 	else if (bSweep)
