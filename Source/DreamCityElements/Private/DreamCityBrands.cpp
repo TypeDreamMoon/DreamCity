@@ -86,7 +86,7 @@ namespace DreamCity::Brands
 			Lot.Values.Add(DreamCity::LotValues::Shops, 1.0);
 			Sides.FindOrAdd({ Lot.FrontageEdge, Lot.Face }).Add(Index);
 			// What it sells, drawn as CategoryOf draws it for a shop of no brand.
-			Sells[Index] = Drawn(Lot, Everything, ShopsOf);
+			Sells[Index] = DreamCityBrandsPrivate::Drawn(Lot, Everything, ShopsOf);
 		}
 
 		// Side by side, in the order of their identities; along each, in the lots' order along their road.
@@ -180,7 +180,7 @@ namespace DreamCity::Brands
 		{
 			return Brand->Category;
 		}
-		return Drawn(Lot, SoldBy(Brands), ShopsOf);
+		return DreamCityBrandsPrivate::Drawn(Lot, SoldBy(Brands), ShopsOf);
 	}
 
 	FString FontFile(const EDreamCityBrandFont Font)
