@@ -61,13 +61,6 @@ namespace DreamCityCrowdSimTests
 		return Viewer;
 	}
 
-	/** Something how people give way to each other cannot keep to yet, said with its numbers: a known issue, not failed, until
-	 *  how they give way and queue at kerbs is made again (v3-backlog 35) -- then failed again. */
-	void KnownIssue(FAutomationTestBase& Test, const FString& What)
-	{
-		Test.AddWarning(What + TEXT(" -- known issue, v3-backlog 35: how the crowd gives way and queues at kerbs, to be made again"));
-	}
-
 	/** Two on one walkway closer than the room they take: how many pairs so along it, away from its ends, this step -- and of
 	 *  them, in OutSameWay, how many go the same way; and how many steps each pair has been touching, at its ends too, carried
 	 *  on from the step before in Touched, OutLongest the most any pair has. */
@@ -746,13 +739,15 @@ bool FDreamCityCrowdSimNoLockTest::RunTest(const FString& Parameters)
 	FDreamCityCrowdSettings Busy = Settings();
 	Busy.MaxPeople = 400;
 	Busy.Density = 400.0;
-	// Over three seeds: a vehicle driving onto anyone, summed -- never at all; how often people and vehicles go over the
-	// crossings, the three together, as one of them would three times over, less a fifth. A vehicle held up long at a crossing
-	// the way people give way and queue at its kerbs cannot keep from yet on every seed: each seed's longest said with its
-	// numbers.
+	// Over three seeds: a vehicle driving onto anyone, summed -- never at all; the longest any waits, at the worst of them;
+	// how often people and vehicles go over the crossings, the three together, as one of them would three times over, less
+	// a fifth.
 	int32 Crossed = 0;
 	int32 DroveOn = 0;
 	int32 Passed = 0;
+	double Longest = 0.0;
+	uint32 LongestNumber = 0;
+	uint64 LongestSeed = 0;
 	const uint64 Seeds[] = { 5, 13, 29 };
 	for (const uint64 Seed : Seeds)
 	{
@@ -846,15 +841,18 @@ bool FDreamCityCrowdSimNoLockTest::RunTest(const FString& Parameters)
 		}
 		AddInfo(FString::Printf(TEXT("seed %llu: people crossed %d times, vehicles over the crossings %d times, onto anyone %d, the longest wait %.1f s"),
 			Seed, Crossed - CrossedWas, Passed - PassedWas, DroveOn - DroveOnWas, SeedLongest));
-		if (SeedLongest >= 30.0)
+		if (SeedLongest > Longest)
 		{
-			KnownIssue(*this, FString::Printf(TEXT("seed %llu: a vehicle waits at a crossing %.1f s, not for a red light (vehicle %u)"), Seed, SeedLongest, SeedLongestNumber));
+			Longest = SeedLongest;
+			LongestNumber = SeedLongestNumber;
+			LongestSeed = Seed;
 		}
 	}
 	const double Many = UE_ARRAY_COUNT(Seeds) * 0.8;
 	TestTrue(FString::Printf(TEXT("people cross the roads: %d times"), Crossed), Crossed > 50 * Many);
 	TestTrue(FString::Printf(TEXT("vehicles go over the crossings: %d times"), Passed), Passed > 20 * Many);
 	TestEqual(TEXT("and none onto a crossing anyone is on"), DroveOn, 0);
+	TestTrue(FString::Printf(TEXT("none waits at a crossing long, but for a red light: at most %.1f s (vehicle %u, seed %llu)"), Longest, LongestNumber, LongestSeed), Longest < 30.0);
 	return true;
 }
 
