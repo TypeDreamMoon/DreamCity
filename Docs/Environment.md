@@ -412,14 +412,12 @@ instance, the realistic look's unless a project's own look sets others. A pack's
 -Foliage` take it: their copies' World Position Offset is the bend's, its numbers parameters of the copy's.
 
 What it costs, and how to measure it. Measured in TokyoDay by day at 1920 by 1080, the map 512 cells across: on the GPU its
-four passes take about 0.08 ms a frame (a GPU trace, -trace=gpu: the clear 0.002, the stamp 0.031, the copy 0.014, the merge
-0.030; 0.26 ms at 2048 cells), and turning it on adds about 0.14 ms to the GPU's frame, the passes' switches round them
-counted; on the game thread it adds about 0.07 ms. Two things hide it from a measure: DreamCity.Far.Measure pauses the game
-while it measures, and a paused game draws no trodden ground -- set `DreamCity.Trails.TickWhenPaused 1` first; and a CSV
-profile's named GPU passes hold little of it -- `GPU/CanvasDrawTiles` and `GPU/CanvasDrawTriangles` take a tenth each, the
-rest falls in `GPU/Unaccounted` -- so a sum of the named passes leaving `Unaccounted` out sees a quarter of it. Its passes'
-GPU events are named `DreamCityTrailsClear`, `DrawCanvasToTarget`, `DreamCityTrailsCopy` and `DrawMaterialToRenderTarget`, on
-the graphics queue just before the scene.
+pass takes about 0.008 ms a frame (a GPU trace, -trace=gpu, median 0.0082 ms, 95th 0.0093; 0.125 ms at 2048 cells), and a
+CSV profile's own column for it, `GPU/DreamCityTrails`, says the same, 0.008 to 0.009 ms; turning it on changes the GPU's
+frame by less than a measure tells apart. On the game thread it adds about 0.05 ms: gathering what treads, and handing the
+frame over. One thing hides it from a measure: DreamCity.Far.Measure pauses the game
+while it measures, and a paused game draws no trodden ground -- set `DreamCity.Trails.TickWhenPaused 1` first. Its pass is
+named `DreamCityTrails` on the graphics queue, before the scene (in a GPU trace, and in `stat gpu`).
 
 On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `.MaxAge` (s), `.MaxStamps` (256),
 `.MaxPeople` (128), `.MaxVehicles` (16), `.Writers.Crowd` and `.Writers.Vehicles` (1, or 0 for none), `.HeightReach` (cm),
