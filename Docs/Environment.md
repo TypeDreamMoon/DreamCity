@@ -370,19 +370,24 @@ piece more than `HeightReach` (3 m) above or below the player's feet -- someone 
 road under a deck -- is left out: it would tread on ground the player sees but it is not on. A writer's pieces carry how
 fast they go; the map does not keep it.
 
-The map is drawn on the GPU in three passes, each a material the canvas draws into a render target, with no shader of the
-plugin's own: a frame's pieces added up into a map of their own (RGBA16F, `M_DreamCityTrailsStamp`), each as three quads --
-its two round ends and its body; the map copied aside; and the two merged, the map moved by whole cells as it is read
-(`M_DreamCityTrailsMerge`), into the map the materials read, `/DreamCity/Materials/RT_DreamCityTrails` (RGBA32F). The canvas
-writes only a material's colour: an opaque material's RGB goes into a 32-bit target as it is, negative too, and its A is always
-0 (a translucent or additive one blends A rather than write it), so the map keeps all it has in RGB -- T, and Push's X and Y --
-and its A is never used. A piece's direction and weight go to the GPU in its quads' vertex colour, a byte each -- the canvas makes a triangle's colour
-bytes as sRGB and a material reads the bytes as they are, so the colour is given as the sRGB colour of the bytes meant; its UVs
-go as they are, floats; the CPU works
-the same map out the same way (`DreamCity::Trails::Step`), and drawn on the GPU it is the CPU's, its times to the bit
-(`DreamCity.Trails.Rhi.TheMapDrawnOnTheGpuIsTheOneTheCpuWorksOut`, with a real RHI: `-RenderOffScreen`). The map is an
-asset because a material can name only an asset, so the editor shares it with play-in-editor: only a game's world draws it,
-and the editor shows what play last left there. The three passes cost about 10 MB.
+The map is drawn on the GPU by one compute shader a frame (`DreamCityShaders`, `Shaders/Private/DreamCityTrails.usf`), in
+place, into the map the materials read, `/DreamCity/Materials/RT_DreamCityTrails` (RGBA32F, made for unordered access). It is
+kept wrapping round: a cell of the ground is always at the same texel, its cell's place modulo the map's size, so moving the
+map moves no texel -- only the cells that come into it are made anew, never trodden on -- and a material reads it wrapping
+round too, with the map's sampler on wrap; only how much of it is there, `Inside`, is worked out from its centre. Each texel is
+a thread: it adds up the pieces of its 16 by 16 tile -- the frame's pieces sorted into tiles on the CPU, each into those its
+bounds reach -- at its cell's centre, and a cell they tread on enough gets Now and their Push. Raising old cells to Now less
+`MaxAge` is spread over frames: each raises one row in eight, so a cell is never more than eight frames older than the floor.
+The map keeps all it has in RGB -- T, and Push's X and Y -- and its A is never used. The CPU works the same map out the same way
+(`DreamCity::Trails::Step`), and drawn on the GPU it is the CPU's, its times to the bit, a piece across the map's seam --
+texel `Size - 1` beside texel 0 -- whole (`DreamCity.Trails.Rhi.TheMapDrawnOnTheGpuIsTheOneTheCpuWorksOut`, with a real RHI:
+`-RenderOffScreen`). The rules it draws by -- how much a piece covers, when a cell is trodden on, how freshly, how a plant
+bends -- are one file, `Shaders/Shared/DreamCityTrailsRules.ush`, which the compute shader, the materials' Custom nodes and
+the CPU's twin all include (the materials by `/Plugin/DreamCity/Shared/DreamCityTrailsRules.ush`, mapped as the plugin's
+shaders' module loads, at PostConfigInit, before anything is compiled: in a cook too). It is drawn as the frame's first view
+family is drawn, by a scene view extension of the game's world, once a frame however many views -- split screen, a scene
+capture -- draw it. The map is an asset because a material can name only an asset, so the editor shares it with
+play-in-editor: only a game's world draws it, and the editor shows what play last left there. It takes 4 MB, at 512 cells.
 
 A material reads it with `MF_DreamCityTrails` at a point (its own, unless given `WorldPosition`): `Age`, how long ago it was
 last trodden on, seconds; `Direction`, which way, on the ground; `Weight`, how heavily; and `Inside`, 0 to 1, how much the map
@@ -420,7 +425,9 @@ On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `
 `.MaxPeople` (128), `.MaxVehicles` (16), `.Writers.Crowd` and `.Writers.Vehicles` (1, or 0 for none), `.HeightReach` (cm),
 `.PlayerWeight` (0.5), `.TickWhenPaused` (0), `.Debug` (1 draws the frame's feet and wheels in the screen's corner), and `DreamCity.Trails.Report`, which says where
 the map is and what trod on it this frame, by writer. Without its assets -- the plugin's materials never made, or a game packed
-without them -- a game's world says so once (`DCR1001`) and nothing is trodden on.
+without them -- a game's world says so once (`DCR1001`) and nothing is trodden on. It needs compute shaders (Shader Model 5)
+and RGBA32F's typed loads in them: a device without them -- a mobile renderer, an old GPU -- says so once (`DCR1002`), and
+nothing is trodden on there, every material drawn as with no trails at all.
 
 ## The landscape under it: Write To Landscape
 
