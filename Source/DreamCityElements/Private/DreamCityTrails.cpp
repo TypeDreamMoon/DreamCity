@@ -650,7 +650,6 @@ void UDreamCityTrailsSubsystem::Reset()
 
 bool UDreamCityTrailsSubsystem::Ready()
 {
-	using namespace DreamCityTrailsPrivate;
 	using namespace DreamCity::Trails;
 	// Nothing to draw with under the null RHI; and a device that cannot draw it is told of once.
 	if (GUsingNullRHI)
@@ -688,7 +687,7 @@ bool UDreamCityTrailsSubsystem::Ready()
 			Map->UpdateResourceImmediate(false);
 		}
 	}
-	const int32 Size = FMath::Max(DreamCity::TrailsShaders::TileCells, CVarSize.GetValueOnGameThread() & ~1);
+	const int32 Size = FMath::Max(DreamCity::TrailsShaders::TileCells, DreamCityTrailsPrivate::CVarSize.GetValueOnGameThread() & ~1);
 	if (Map->SizeX != Size)
 	{
 		Map->ResizeTarget(Size, Size);
@@ -732,7 +731,6 @@ void UDreamCityTrailsSubsystem::SetCollection(const bool bOn)
 
 void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 {
-	using namespace DreamCityTrailsPrivate;
 	using namespace DreamCity::Trails;
 	UWorld* World = GetWorld();
 	if (!bStarted || !World)
@@ -741,13 +739,13 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 	}
 	const float Was = Now;
 	Now = static_cast<float>(World->GetTimeSeconds());
-	if (CVarTrails.GetValueOnGameThread() == 0 || !Ready())
+	if (DreamCityTrailsPrivate::CVarTrails.GetValueOnGameThread() == 0 || !Ready())
 	{
 		SetCollection(false);
 		return;
 	}
-	const float MaxAge = FMath::Max(0.1f, CVarMaxAge.GetValueOnGameThread());
-	const FGrid Next = GridAt(View(), Map->SizeX, FMath::Max(1.0, static_cast<double>(CVarExtent.GetValueOnGameThread()) * 100.0));
+	const float MaxAge = FMath::Max(0.1f, DreamCityTrailsPrivate::CVarMaxAge.GetValueOnGameThread());
+	const FGrid Next = GridAt(View(), Map->SizeX, FMath::Max(1.0, static_cast<double>(DreamCityTrailsPrivate::CVarExtent.GetValueOnGameThread()) * 100.0));
 	if (Now < Was || Next.CellSize != Grid.CellSize)
 	{
 		// The game's time went back -- a game loaded -- or the map was made another size.
@@ -769,7 +767,7 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 		if (Pawn)
 		{
 			FDreamCityTrailStamp Player;
-			if (PawnStamp(*Pawn, WalkerWas, CVarPlayerWeight.GetValueOnGameThread(), Player))
+			if (PawnStamp(*Pawn, WalkerWas, DreamCityTrailsPrivate::CVarPlayerWeight.GetValueOnGameThread(), Player))
 			{
 				Frame.Stamps.Add(Player);
 				LastStamps.Emplace(TEXT("Player"), 1);
@@ -778,8 +776,8 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 			const UCapsuleComponent* Capsule = Cast<UCapsuleComponent>(Pawn->GetRootComponent());
 			Feet = Pawn->GetActorLocation().Z - (Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 90.0f);
 		}
-		StampsNear(*World, Next.Centre(), Next.Extent(), FMath::Max(0, CVarMaxStamps.GetValueOnGameThread() - Frame.Stamps.Num()), Frame.Stamps, &LastStamps,
-			Feet, FMath::Max(0.0f, CVarHeightReach.GetValueOnGameThread()));
+		StampsNear(*World, Next.Centre(), Next.Extent(), FMath::Max(0, DreamCityTrailsPrivate::CVarMaxStamps.GetValueOnGameThread() - Frame.Stamps.Num()), Frame.Stamps, &LastStamps,
+			Feet, FMath::Max(0.0f, DreamCityTrailsPrivate::CVarHeightReach.GetValueOnGameThread()));
 	}
 	SET_DWORD_STAT(STAT_DreamCityTrailsStamps, Frame.Stamps.Num());
 	Grid = Next;
