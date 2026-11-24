@@ -1,0 +1,97 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The trodden ground's map, a frame of it (Environment.md, Trodden ground), one thread a texel, in place. The map wraps
+// round: a world cell is kept at its texel, its cell modulo the map's size each way, so moving the map with the player moves
+// nothing in it -- a texel whose cell left the window holds the one that came in, never trodden on. A thread reads the
+// pieces of its tile alone (16 by 16 cells, the CPU's lists), stamps its cell with the time where they weigh enough, and
+// on its sweep's rows (one in eight each frame) raises its time to the floor; where none of that is so, it neither reads
+// nor writes. The rules are DreamCityTrailsRules.ush's, as the CPU's twin works them out.
+
+#include "/Engine/Private/Common.ush"
+#include "/Plugin/DreamCity/Shared/DreamCityTrailsRules.ush"
+
+/** A piece of what treads, in cells from the window's corner: its path, how far either side, how heavy, which way. */
+struct FDreamCityTrailsStamp
+{
+	float FromX;
+	float FromY;
+	float ToX;
+	float ToY;
+	float Radius;
+	float Weight;
+	float DirectionX;
+	float DirectionY;
+};
+
+RWTexture2D<float4> Map;
+StructuredBuffer<FDreamCityTrailsStamp> Stamps;
+StructuredBuffer<uint2> TileRanges;
+StructuredBuffer<uint> TileStamps;
+int2 WindowStart;
+int2 PreviousStart;
+uint HasPrevious;
+uint Reset;
+int Size;
+int TilesAcross;
+int TileCells;
+int SweepBands;
+int Sweep;
+float Now;
+float Floor;
+
+[numthreads(8, 8, 1)]
+void MainCS(uint3 ThreadId : SV_DispatchThreadID)
+{
+	int2 Texel = int2(ThreadId.xy);
+	if (Texel.x >= Size || Texel.y >= Size)
+	{
+		return;
+	}
+	// The cell of the window this texel holds now, by its index in the window; and the one it held the frame before.
+	int Ix = DreamCityTrailsTexel(Texel.x - DreamCityTrailsTexel(WindowStart.x, Size), Size);
+	int Iy = DreamCityTrailsTexel(Texel.y - DreamCityTrailsTexel(WindowStart.y, Size), Size);
+	bool bExposed = Reset != 0 || HasPrevious == 0;
+	if (!bExposed)
+	{
+		int Px = DreamCityTrailsTexel(Texel.x - DreamCityTrailsTexel(PreviousStart.x, Size), Size);
+		int Py = DreamCityTrailsTexel(Texel.y - DreamCityTrailsTexel(PreviousStart.y, Size), Size);
+		bExposed = PreviousStart.x + Px != WindowStart.x + Ix || PreviousStart.y + Py != WindowStart.y + Iy;
+	}
+	uint2 Range = TileRanges[(Iy / TileCells) * TilesAcross + (Ix / TileCells)];
+	bool bSweep = (Texel.y % SweepBands) == Sweep;
+	if (!bExposed && Range.y == 0 && !bSweep)
+	{
+		return;
+	}
+
+	float4 Cell = bExposed ? float4(Floor, 0.0f, 0.0f, 0.0f) : Map[Texel];
+	float CentreX = (float)Ix + 0.5f;
+	float CentreY = (float)Iy + 0.5f;
+	float Weight = 0.0f;
+	float PushX = 0.0f;
+	float PushY = 0.0f;
+	for (uint Index = 0; Index < Range.y; ++Index)
+	{
+		FDreamCityTrailsStamp Piece = Stamps[TileStamps[Range.x + Index]];
+		float Distance = DreamCityTrailsSegmentDistance(CentreX, CentreY, Piece.FromX, Piece.FromY, Piece.ToX, Piece.ToY);
+		float On = Piece.Weight * DreamCityTrailsCoverage(Distance / Piece.Radius);
+		Weight += On;
+		PushX += On * Piece.DirectionX;
+		PushY += On * Piece.DirectionY;
+	}
+	if (DreamCityTrailsTrodden(Weight))
+	{
+		DreamCityTrailsClampPush(PushX, PushY);
+		Cell = float4(Now, PushX, PushY, 0.0f);
+	}
+	else if (bSweep)
+	{
+		Cell.x = max(Cell.x, Floor);
+	}
+	else if (!bExposed)
+	{
+		// In a tile with pieces but trodden on by none of them, and not its sweep's: as it was.
+		return;
+	}
+	Map[Texel] = Cell;
+}

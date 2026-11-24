@@ -1,0 +1,95 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// The trodden ground's rules (Environment.md, Trodden ground), the one copy of them: the compute shader that draws the map
+// includes this file (DreamCityTrails.usf), the materials that read it include it in their Custom nodes (MF_DreamCitySeason,
+// MF_DreamCityTrailBend), and the CPU's twin includes it through DreamCityTrailsRulesCpp.h, which says what HLSL's
+// intrinsics are in C++. So it is written in what both languages read the same: scalars, no vectors or swizzles, float
+// literals with their f.
+
+// Once however many Custom nodes of a material include it.
+#ifndef DREAMCITY_TRAILS_RULES_USH
+#define DREAMCITY_TRAILS_RULES_USH
+
+#ifndef DCT_INLINE
+#define DCT_INLINE
+#define DCT_INOUT(Type) inout Type
+#endif
+
+// Less than this of a stamp's weight on a cell and the cell is not trodden on: the stamp's edge, fading.
+#define DREAMCITY_TRAILS_TRODDEN_LEAST 0.01f
+
+/** How much of a stamp is on a point Distance of its radii from its path: all within half a radius, none beyond one. */
+DCT_INLINE float DreamCityTrailsCoverage(float Distance)
+{
+	return saturate(2.0f - 2.0f * Distance);
+}
+
+/** How far a point (Px, Py) is from the segment A to B. */
+DCT_INLINE float DreamCityTrailsSegmentDistance(float Px, float Py, float Ax, float Ay, float Bx, float By)
+{
+	float Dx = Bx - Ax;
+	float Dy = By - Ay;
+	float Length2 = Dx * Dx + Dy * Dy;
+	float Along = Length2 > 1.0e-12f ? saturate(((Px - Ax) * Dx + (Py - Ay) * Dy) / Length2) : 0.0f;
+	float Qx = Ax + Dx * Along - Px;
+	float Qy = Ay + Dy * Along - Py;
+	return sqrt(Qx * Qx + Qy * Qy);
+}
+
+/** Whether a cell is trodden on now: what was stamped on it this frame weighs enough. */
+DCT_INLINE bool DreamCityTrailsTrodden(float Weight)
+{
+	return Weight >= DREAMCITY_TRAILS_TRODDEN_LEAST;
+}
+
+/** A trodden cell's push no longer than 1. */
+DCT_INLINE void DreamCityTrailsClampPush(DCT_INOUT(float) X, DCT_INOUT(float) Y)
+{
+	float Length = sqrt(X * X + Y * Y);
+	if (Length > 1.0f)
+	{
+		X = X / Length;
+		Y = Y / Length;
+	}
+}
+
+/** Where a world cell lies in the map, which wraps round: the texel, 0 to Size - 1. */
+DCT_INLINE int DreamCityTrailsTexel(int Cell, int Size)
+{
+	int Wrapped = Cell % Size;
+	return Wrapped < 0 ? Wrapped + Size : Wrapped;
+}
+
+/** How freshly a point was trodden on, 0 to 1: its weight just now, easing to none over Recover s. */
+DCT_INLINE float DreamCityTrailsFresh(float Age, float Weight, float Recover)
+{
+	float T = saturate(Age / max(Recover, 0.01f));
+	return Weight * (1.0f - T * T * (3.0f - 2.0f * T));
+}
+
+/** The fallen leaves' cover on a point trodden on Fresh: pushed off the path, piled up along its edge by PileUp. */
+DCT_INLINE float DreamCityTrailsTroddenCover(float Cover, float Fresh, float PileUp)
+{
+	return saturate(Cover * (1.0f - Fresh + PileUp * 4.0f * Fresh * (1.0f - Fresh)));
+}
+
+/** A lawn's colour times this, darker by Darken where freshly trodden. */
+DCT_INLINE float DreamCityTrailsTrampled(float Fresh, float Darken)
+{
+	return 1.0f - Darken * Fresh;
+}
+
+/** How far a plant is bent over, of its BendMax: its weight just now, springing back over ReboundTime s and swaying past
+ *  upright by Overshoot on the way, in BendSteps steps where that is above 0 (a toon look's). */
+DCT_INLINE float DreamCityTrailsBend(float Age, float Weight, float ReboundTime, float Overshoot, float BendSteps)
+{
+	float S = saturate(Age / max(ReboundTime, 0.01f));
+	float Amount = Weight * ((1.0f - S * S * (3.0f - 2.0f * S)) - Overshoot * sin(S * 3.14159265f));
+	if (BendSteps > 0.5f)
+	{
+		Amount = floor(Amount * BendSteps + 0.5f) / BendSteps;
+	}
+	return Amount;
+}
+
+#endif // DREAMCITY_TRAILS_RULES_USH

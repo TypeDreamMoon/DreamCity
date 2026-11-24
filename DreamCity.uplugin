@@ -28,6 +28,12 @@
 			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
 		},
 		{
+			"Name": "DreamCityShaders",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit",
+			"PlatformAllowList": [ "Win64", "Mac", "IOS", "Android", "Linux", "LinuxArm64", "PS5", "XSX" ]
+		},
+		{
 			"Name": "DreamCityElements",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
