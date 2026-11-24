@@ -1258,6 +1258,18 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 	{
 		Prefer = Mine * Room;
 	}
+	// Someone coming at them ahead, as far as they look: as far to their own side as there is room, and never over the
+	// middle from their own half into theirs -- not to pass anyone, nor go round anything -- where they would meet them.
+	bool bOncoming = false;
+	for (const FLane& Lane : Lanes)
+	{
+		bOncoming |= Lane.bComing && Lane.Ahead > 0.0;
+	}
+	if (bOncoming && !bRiding)
+	{
+		Prefer = Mine * Room;
+	}
+	const bool bKeepHalf = bOncoming && Mine * Here >= -Clearance;
 	// A road to cross away from its crossings: over to the road's side of the sidewalk as they come to where they step off
 	// it, ask there, and wait at the kerb for the gap they want -- or, waited long enough, walk on.
 	bool bWaiting = false;
@@ -1325,6 +1337,10 @@ void FDreamCityCrowdSim::WorkOutMove(FMove& Move) const
 				const auto Consider = [&](const double Try)
 				{
 					const double At = FMath::Clamp(Try, Low, High);
+					if (bKeepHalf && Mine * At < -Clearance)
+					{
+						return;
+					}
 					for (const FLane& Lane : Lanes)
 					{
 						if (Lane.Ahead <= Reach && FMath::Abs(Lane.At - At) < Lane.Both + Margin - UE_KINDA_SMALL_NUMBER)
