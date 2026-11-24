@@ -150,8 +150,12 @@ nothing, a door's, a locked door's -- the engine orders an element's modifiers b
 of its own made and destroyed with the cell, as the interaction hears of it (`OnCellDrawn`, `OnCellGone`). An element is
 told the navigation again only where its own marks changed, and is no part of it while it marks nothing:
 
-- **The pieces in the way**, where they stand now (`UDreamCityInteractionSubsystem::ForEachObstacle`): each its box, down
-  `ObstacleDown` to reach the ground and `ObstacleGrow` wider round, with the engine's null area; each in every cell whose
+- **The pieces in the way**, where they stand now (`UDreamCityInteractionSubsystem::ForEachObstacle`): of each, what of its
+  mesh takes the ground under `ObstacleHeadroom`, 2.1 m over its foot as a settle table's Headroom is, where it stands
+  (`GroundOf`, `DreamCity::Agents::FootprintBelow`, `Agents.md`): a lamp's post and not the road under its arm, all of a lamp
+  knocked over, nothing of a sign or an awning hung higher; its box as high where its mesh cannot be read
+  (`DreamCity.Navigation.Runtime.ALampMarksItsPostStandingAndAllOfItKnockedOver`) -- each down `ObstacleDown` to reach the
+  ground and `ObstacleGrow` wider round, with the engine's null area; each in every cell whose
   bounds its middle stands in -- where two cells' bounds overlap, the same nothing twice, which marks no more. Found again
   in the cells round where the interaction says a piece moved (`OnAreaChanged`).
 - **The doorways** of the swinging and sliding doors the cell draws (Doors, above): from before the door to behind it

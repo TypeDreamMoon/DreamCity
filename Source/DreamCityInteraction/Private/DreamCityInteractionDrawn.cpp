@@ -22,6 +22,7 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 		{
 			DrawnGroups.Remove(Group.Component.Get());
 		}
+		ForgetMovers(*Was, Key);
 	}
 	FDrawnCell& Drawn = DrawnCells.FindOrAdd(Key);
 	Drawn = FDrawnCell();
@@ -37,6 +38,13 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 		}
 		DrawnGroups.Add(Group.Component, { Key, Drawn.Groups.Num() });
 		Drawn.Groups.Add({ Group.Component, Group.Pieces, Group.bMoves });
+		// Its pieces that move, where each is drawn.
+		for (int32 Instance = 0; Group.bMoves && Cell.City && Instance < Group.Pieces->Num(); ++Instance)
+		{
+			const FDreamCityId& Piece = (*Group.Pieces)[Instance];
+			MoversDrawn.Add(FPieceKey(TObjectKey<UDreamCityData>(Cell.City), Piece), { Group.Component, Instance, Key });
+			Drawn.Movers.Add(Piece);
+		}
 		// Its instances just added: its bounds as they are now, not as it last said. Of pieces that move, heard hit.
 		Group.Component->UpdateBounds();
 		if (Group.bMoves)
@@ -67,7 +75,23 @@ void UDreamCityInteractionSubsystem::ForgetCell(const FDrawnKey& Key)
 	{
 		DrawnGroups.Remove(Group.Component.Get());
 	}
+	ForgetMovers(Gone, Key);
 	OnCellGone.Broadcast(Gone.OwnerKey, Gone.Cell);
+}
+
+void UDreamCityInteractionSubsystem::ForgetMovers(const FDrawnCell& Cell, const FDrawnKey& Key)
+{
+	// Each still as this cell drew it: another cell drawing it since keeps it.
+	const TObjectKey<UDreamCityData> City(Cell.City.Get());
+	for (const FDreamCityId& Piece : Cell.Movers)
+	{
+		const FPieceKey Mover(City, Piece);
+		const FMoverDrawn* Drawn = MoversDrawn.Find(Mover);
+		if (Drawn && Drawn->Cell == Key)
+		{
+			MoversDrawn.Remove(Mover);
+		}
+	}
 }
 
 void UDreamCityInteractionSubsystem::ForgetGoneDrawers()

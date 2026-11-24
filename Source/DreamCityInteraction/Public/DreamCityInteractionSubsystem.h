@@ -341,6 +341,14 @@ public:
 	 */
 	void ForEachObstacle(const UDreamCityData& City, const FBox& Where, TFunctionRef<void(const FDreamCityId& Piece, const FBox& Box)> Do);
 
+	/**
+	 * What of a piece standing in Box (ForEachObstacle) takes the ground under Headroom over its lowest, into Out: what its mesh
+	 * takes where it stands now (DreamCity::Agents::FootprintBelow) -- a lamp's post, not its arm over the road; all of one
+	 * knocked over and lying -- or, with no mesh to read, the box as high, and false: one drawn by a cell not drawn now, say.
+	 * Game thread.
+	 */
+	bool GroundOf(const UDreamCityData& City, const FDreamCityId& Piece, const FBox& Box, double Headroom, TArray<FBox>& Out);
+
 	/** How often what is put back once unseen is looked at, s; and how far off the players must all be, besides seeing neither
 	 *  where it is nor where it was, cm. */
 	static constexpr double RestoreEvery = 1.0;
@@ -595,6 +603,8 @@ private:
 		FBox Bounds = FBox(ForceInit);
 		TMap<FDreamCityId, FIntPoint> Index;
 		bool bIndexed = false;
+		/** Its pieces that move, as MoversDrawn keeps them. */
+		TArray<FDreamCityId> Movers;
 	};
 	using FDrawnKey = TPair<const UObject*, FIntPoint>;
 	TMap<FDrawnKey, FDrawnCell> DrawnCells;
@@ -643,6 +653,20 @@ private:
 		TArray<FPieceKey> Pieces;
 	};
 	TMap<FString, FMovedGroup> MovedGroups;
+
+	/** Where each piece that moves of the cells drawn now is drawn, as its cell was drawn: its instanced mesh and which of its
+	 *  instances. A few a cell, kept as each is drawn, so that what asks where one is -- the navigation, of what stands in its
+	 *  way -- wants no cell indexed (FindDrawn) before its turn. */
+	struct FMoverDrawn
+	{
+		TWeakObjectPtr<UInstancedStaticMeshComponent> Component;
+		int32 Instance = INDEX_NONE;
+		FDrawnKey Cell;
+	};
+	TMap<FPieceKey, FMoverDrawn> MoversDrawn;
+
+	/** A drawn cell's pieces that move, MoversDrawn as it drew them, forgotten. */
+	void ForgetMovers(const FDrawnCell& Cell, const FDrawnKey& Key);
 	TMap<FPieceKey, FString> MovedAt;
 	TWeakObjectPtr<AActor> MovedHolder;
 
@@ -665,6 +689,12 @@ private:
 
 	/** The box a piece stands in as State has it, or as it was baked where State is null; empty where it stands nowhere. */
 	FBox BoxOf(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState* State);
+
+	/** The mesh a piece is drawn with as State has it, or as it was baked where State is null, and where it is drawn, its
+	 *  mesh's own frame; false where it has none or stands nowhere. Of a piece that moves, bMover, where its cell drew it
+	 *  alone (MoversDrawn), no cell indexed to find it. */
+	bool MeshPlaceOf(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState* State, const UStaticMesh*& OutMesh, FTransform& OutWhere,
+		bool bMover = false);
 
 	/** A new round begun among the agents: everything put back. */
 	FDelegateHandle Hearing;

@@ -80,6 +80,11 @@ namespace DreamCity::Navigation
 	 *  an agent's radius, so no seam is let by along its edge -- marked with the engine's null area. */
 	inline constexpr double ObstacleDown = 100.0;
 	inline constexpr double ObstacleGrow = 17.0;
+
+	/** How high over a mover's foot what it holds of the ground reaches, as a settle table's Headroom does (Grammar.md, Settle
+	 *  tables): what hangs higher -- a lamp's arm, a sign, an awning -- marks nothing under it
+	 *  (UDreamCityInteractionSubsystem::GroundOf, DreamCity::Agents::FootprintBelow). */
+	inline constexpr double ObstacleHeadroom = 210.0;
 	DREAMCITYINTERACTION_API FDreamCityRuntimeNavMark ObstacleMark(const FBox& Box);
 }
 
@@ -131,6 +136,8 @@ private:
 		FBox Bounds = FBox(ForceInit);
 		TMap<int32, EDreamCityDoorwayMark> Doors;
 		TArray<FBox> Obstacles;
+		/** Whether of a piece of its obstacles it could read no mesh -- one drawn by a cell not drawn yet -- and took its box. */
+		bool bGuessed = false;
 		TWeakObjectPtr<AActor> Actor;
 		TWeakObjectPtr<UDreamCityRuntimeNavComponent> Components[NumAreas];
 		/** Whether more marks than the budget were said of it (DCF1006), once. */

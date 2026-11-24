@@ -261,6 +261,22 @@ void UDreamCityNavigationSubsystem::CellDrawn(const FDreamCityDrawnCell& Drawn, 
 	}
 	// A cell drawn: its part of the navigation, streamed in with it, may join what was apart.
 	OnMarksChanged.Broadcast(Bounds);
+
+	// It may draw pieces that cells drawn before it mark, which could read no mesh of them then: those cells marked again.
+	for (TPair<FCellKey, FCell>& Each : Cells)
+	{
+		FCell& Other = Each.Value;
+		if (Each.Key == Key || !Other.bGuessed || Other.City.Get() != &City || !Other.Bounds.Intersect(Bounds))
+		{
+			continue;
+		}
+		FindObstacles(Other);
+		const FBox Changed = Remark(Other);
+		if (Changed.IsValid)
+		{
+			OnMarksChanged.Broadcast(Changed);
+		}
+	}
 }
 
 void UDreamCityNavigationSubsystem::CellGone(const FObjectKey Owner, const FIntPoint& Cell)
@@ -297,18 +313,19 @@ void UDreamCityNavigationSubsystem::FindObstacles(FCell& Cell)
 {
 	using namespace DreamCityNavigationRuntimePrivate;
 	Cell.Obstacles.Reset();
+	Cell.bGuessed = false;
 	UDreamCityInteractionSubsystem* Interaction = UDreamCityInteractionSubsystem::Get(this);
 	const UDreamCityData* City = Cell.City.Get();
 	if (!Interaction || !City)
 	{
 		return;
 	}
-	// Each in the cell its middle stands in, so that two cells' boxes overlapping mark it once.
-	Interaction->ForEachObstacle(*City, Cell.Bounds, [&Cell](const FDreamCityId& Piece, const FBox& Box)
+	// Each in the cell its middle stands in, so that two cells' boxes overlapping mark it once: what of it takes the ground.
+	Interaction->ForEachObstacle(*City, Cell.Bounds, [&Cell, Interaction, City](const FDreamCityId& Piece, const FBox& Box)
 	{
 		if (Box.IsValid && InPlan(Cell.Bounds, Box.GetCenter()))
 		{
-			Cell.Obstacles.Add(Box);
+			Cell.bGuessed |= !Interaction->GroundOf(*City, Piece, Box, DreamCity::Navigation::ObstacleHeadroom, Cell.Obstacles);
 		}
 	});
 }

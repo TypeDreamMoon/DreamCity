@@ -17,6 +17,7 @@
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Interaction/DreamCityCarryFixture.h"
 #include "Interaction/DreamCityDoorFixture.h"
+#include "Interaction/DreamCityInteractionFixture.h"
 #include "Misc/AutomationTest.h"
 #include "NavAreas/NavArea_Null.h"
 #include "UObject/StrongObjectPtr.h"
@@ -307,6 +308,152 @@ bool FDreamCityNavNoWaysTest::RunTest(const FString& Parameters)
 	Navigation->OnMarksChanged.Remove(Hearing);
 	TestTrue(TEXT("told where the marks changed"), Told > 0);
 	TestFalse(TEXT("the way not found near it forgotten"), Near.Knows(At + FVector(300.0, 0.0, 0.0), At + FVector(8000.0, 0.0, 0.0), 0.5));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityNavRuntimeHeadroomTest, "DreamCity.Navigation.Runtime.ALampMarksItsPostStandingAndAllOfItKnockedOver",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityNavRuntimeHeadroomTest::RunTest(const FString& Parameters)
+{
+	// The library's lamp, which collides as its post up to its arm and its arm over it (DreamCity::KitMeshes::SolidsOf), standing
+	// along the town's sidewalks with nothing else near it.
+	const TCHAR* const Lamps10m = TEXT(R"DCG(profile Used(Kit = "@dreamcity/kits/Street")
+{
+    Section -> split(X) "[Walk][Road][Walk]"
+    Road(Size = road.width, Scalable) -> nil
+    Walk(Size = road.sidewalk) -> split(Y) "[Gap, Things]*[Gap]"
+    Gap(Size = 6m, Scalable) -> nil
+    Things(Size = 10m) -> split(Y) "[Lamp][Rest]"
+    Lamp(Size = 40cm) -> LampMesh LampLight
+    LampMesh -> mesh(Kit.Lamp, Fit = None, Place = 0.2)
+    LampLight -> point("light", Place = 0.2, Offset = (100cm, 0, 800cm))
+    Rest(Size = 1m, Scalable) -> nil
+}
+)DCG");
+	FString Kit = DreamCityTests::Interaction::Kit;
+	Kit.ReplaceInline(TEXT("\"/Game/Street/SM_Lamp\""), TEXT("\"/DreamCity/Kits/Street/SM_Lamp\""));
+	for (const TCHAR* Mesh : { TEXT("Mesh = \"/Game/Street/SM_Bench\"; "), TEXT("Mesh = \"/Game/Street/SM_Post\"; "), TEXT("Pivot = (35cm, 90cm, 0); Up = Y; ") })
+	{
+		Kit.ReplaceInline(Mesh, TEXT(""));
+	}
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, false, Lamps10m, *Kit));
+	const TArray<int32> Lamps = Data ? DreamCityTests::Carry::ItemsOf(*Data, TEXT("Lamp")) : TArray<int32>();
+	if (!TestTrue(TEXT("the town's lamps"), !Lamps.IsEmpty()))
+	{
+		return false;
+	}
+	DreamCityTests::Carry::FTown Town(*Data);
+	const UClass* NullArea = UNavArea_Null::StaticClass();
+	const auto MarkedAt = [&](const FVector& At)
+	{
+		for (const FDreamCityRuntimeNavMark& Mark : MarksIn(Town.World.Get()))
+		{
+			FBox2D Plan(ForceInit);
+			for (const FVector2D& Point : Mark.Points)
+			{
+				Plan += Point;
+			}
+			if (Mark.Area.Get() == NullArea && Plan.IsInside(FVector2D(At)) && Mark.MinZ <= At.Z && Mark.MaxZ >= At.Z)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+	// Of each lamp, what takes the ground -- its post -- marked at its middle; and of what of it does not, its arm over the
+	// road, the ground under the middle of it not.
+	int32 Posts = 0;
+	int32 Arms = 0;
+	int32 UnderArms = 0;
+	double Taken = 0.0;
+	double Whole = 0.0;
+	for (const int32 Lamp : Lamps)
+	{
+		const FBox Box = DreamCity::Interaction::WorldBox(Data->Interaction, Lamp);
+		const FDreamCityId& Piece = Data->Interaction.Items.Pieces[Lamp];
+		TArray<FBox> Ground;
+		TArray<FBox> All;
+		Town.Interaction->GroundOf(*Data, Piece, Box, DreamCity::Navigation::ObstacleHeadroom, Ground);
+		Town.Interaction->GroundOf(*Data, Piece, Box, 1.0e5, All);
+		bool bPost = !Ground.IsEmpty();
+		for (const FBox& Part : Ground)
+		{
+			bPost &= MarkedAt(FVector(Part.GetCenter().X, Part.GetCenter().Y, Box.Min.Z + 1.0));
+			Taken += Part.GetSize().X * Part.GetSize().Y;
+		}
+		Posts += bPost ? 1 : 0;
+		// Under each part that hangs over the head: the corner of it farthest from the post, 10 cm in, where that is clear of the
+		// post by more than a mark grows round it.
+		for (const FBox& Part : All)
+		{
+			if (Part.Max.Z <= Box.Min.Z + DreamCity::Navigation::ObstacleHeadroom + 1.0)
+			{
+				continue;
+			}
+			const FVector2D Middle(Part.GetCenter());
+			FVector2D Far = Middle;
+			double Farthest = -1.0;
+			for (const FVector2D Corner : { FVector2D(Part.Min), FVector2D(Part.Max), FVector2D(Part.Min.X, Part.Max.Y), FVector2D(Part.Max.X, Part.Min.Y) })
+			{
+				double Nearest = TNumericLimits<double>::Max();
+				for (const FBox& Each : Ground)
+				{
+					Nearest = FMath::Min(Nearest, FMath::Sqrt(FBox2D(FVector2D(Each.Min), FVector2D(Each.Max)).ComputeSquaredDistanceToPoint(Corner)));
+				}
+				if (Nearest > Farthest)
+				{
+					Farthest = Nearest;
+					Far = Corner;
+				}
+			}
+			if (Farthest > DreamCity::Navigation::ObstacleGrow + 30.0)
+			{
+				const FVector2D Under = Far + (Middle - Far).GetSafeNormal() * 10.0;
+				++UnderArms;
+				Arms += MarkedAt(FVector(Under, Box.Min.Z + 1.0)) ? 1 : 0;
+			}
+		}
+		Whole += Box.GetSize().X * Box.GetSize().Y;
+	}
+	AddInfo(FString::Printf(TEXT("%d lamps: the post marked at %d; of %d places under what hangs over the road, marked %d; the ground they take %.2f m2 of %.2f m2 their boxes cover"),
+		Lamps.Num(), Posts, UnderArms, Arms, Taken / 10000.0, Whole / 10000.0));
+	TestEqual(TEXT("each lamp's post marked"), Posts, Lamps.Num());
+	TestTrue(TEXT("each lamp's arm over the road"), UnderArms >= Lamps.Num());
+	TestEqual(TEXT("the way under no lamp's arm marked"), Arms, 0);
+	TestTrue(TEXT("the ground they take a small part of what their boxes cover"), Taken > 0.0 && Taken < Whole * 0.3);
+
+	// One knocked over and come to rest: every part of it marked as it lies along the ground, from its foot to its head.
+	const FDreamCityId Knocked = Data->Interaction.Items.Pieces[Lamps[0]];
+	TestTrue(TEXT("a lamp knocked over"), Town.Interaction->Knock(*Data, Knocked, FVector(0.0, -1500.0, 0.0)));
+	for (int32 Second = 0; Second < 20 && Town.Interaction->NumPromoted() > 0; ++Second)
+	{
+		Tick(Town.World, 1.0);
+	}
+	Tick(Town.World, 0.5);
+	FBox Lies(ForceInit);
+	Town.Interaction->ForEachObstacle(*Data, DreamCity::Interaction::WorldBox(Data->Interaction, Lamps[0]).ExpandBy(2000.0), [&](const FDreamCityId& Piece, const FBox& Each)
+	{
+		Lies = Piece == Knocked ? Each : Lies;
+	});
+	if (!TestTrue(TEXT("lying, a box of its own"), Lies.IsValid && FMath::Max(Lies.GetSize().X, Lies.GetSize().Y) > 500.0 && Lies.GetSize().Z < 300.0))
+	{
+		return false;
+	}
+	TArray<FBox> Lying;
+	Town.Interaction->GroundOf(*Data, Knocked, Lies, DreamCity::Navigation::ObstacleHeadroom, Lying);
+	int32 Along = 0;
+	FBox2D Reach(ForceInit);
+	for (const FBox& Part : Lying)
+	{
+		Along += MarkedAt(FVector(Part.GetCenter().X, Part.GetCenter().Y, Part.Min.Z + 1.0)) ? 1 : 0;
+		Reach += FVector2D(Part.Min);
+		Reach += FVector2D(Part.Max);
+	}
+	AddInfo(FString::Printf(TEXT("knocked over: lying %s; its %d parts on the ground reach %.0f cm, %d of them marked"), *Lies.ToString(), Lying.Num(),
+		Reach.bIsValid ? Reach.GetSize().Size() : 0.0, Along));
+	TestTrue(TEXT("knocked over: all of it on the ground, its length"), Lying.Num() >= 2 && Reach.bIsValid && Reach.GetSize().Size() > 800.0);
+	TestEqual(TEXT("knocked over: every part of it marked"), Along, Lying.Num());
 	return true;
 }
 }

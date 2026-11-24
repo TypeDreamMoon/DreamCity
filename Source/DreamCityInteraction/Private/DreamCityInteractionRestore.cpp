@@ -9,6 +9,7 @@
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityData.h"
+#include "DreamCityFootprintBelow.h"
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityPieceActor.h"
@@ -227,6 +228,19 @@ FBox UDreamCityInteractionSubsystem::BoxOf(const UDreamCityData& City, const FDr
 	{
 		return FBox(ForceInit);
 	}
+	const UStaticMesh* Mesh = nullptr;
+	FTransform Where;
+	if (MeshPlaceOf(City, Piece, State, Mesh, Where))
+	{
+		return Mesh->GetBoundingBox().TransformBy(Where);
+	}
+	const int32 Item = ItemOf(City, Piece);
+	return Item != INDEX_NONE ? DreamCity::Interaction::WorldBox(City.Interaction, Item) : FBox(ForceInit);
+}
+
+bool UDreamCityInteractionSubsystem::MeshPlaceOf(const UDreamCityData& City, const FDreamCityId& Piece, const FDreamCityPieceState* State, const UStaticMesh*& OutMesh,
+	FTransform& OutWhere, const bool bMover)
+{
 	const UStaticMesh* Mesh = State ? State->Mesh.Get() : nullptr;
 	FTransform Where;
 	bool bWhere = false;
@@ -240,10 +254,16 @@ FBox UDreamCityInteractionSubsystem::BoxOf(const UDreamCityData& City, const FDr
 		Where = State->Baked;
 		bWhere = true;
 	}
-	// As it was baked, from what draws it.
+	// As it was baked, from what draws it: of a piece that moves, where its cell drew it; else as an index finds it.
 	UInstancedStaticMeshComponent* Component = nullptr;
 	int32 Instance = INDEX_NONE;
-	if ((!Mesh || !bWhere) && FindDrawn(City, Piece, Component, Instance))
+	const FMoverDrawn* Mover = !Mesh || !bWhere ? MoversDrawn.Find(FPieceKey(TObjectKey<UDreamCityData>(&City), Piece)) : nullptr;
+	if (Mover && Mover->Component.IsValid())
+	{
+		Component = Mover->Component.Get();
+		Instance = Mover->Instance;
+	}
+	if ((!Mesh || !bWhere) && (Component || (!bMover && FindDrawn(City, Piece, Component, Instance))) && Component->IsValidInstance(Instance))
 	{
 		Mesh = Mesh ? Mesh : Component->GetStaticMesh();
 		if (!bWhere)
@@ -252,12 +272,27 @@ FBox UDreamCityInteractionSubsystem::BoxOf(const UDreamCityData& City, const FDr
 			bWhere = !Where.GetScale3D().IsNearlyZero();
 		}
 	}
-	if (Mesh && bWhere)
+	OutMesh = Mesh;
+	OutWhere = Where;
+	return Mesh && bWhere;
+}
+
+bool UDreamCityInteractionSubsystem::GroundOf(const UDreamCityData& City, const FDreamCityId& Piece, const FBox& Box, const double Headroom, TArray<FBox>& Out)
+{
+	if (!Box.IsValid)
 	{
-		return Mesh->GetBoundingBox().TransformBy(Where);
+		return true;
 	}
-	const int32 Item = ItemOf(City, Piece);
-	return Item != INDEX_NONE ? DreamCity::Interaction::WorldBox(City.Interaction, Item) : FBox(ForceInit);
+	// What its mesh takes where it stands; with no mesh to read, its box, as high.
+	const UStaticMesh* Mesh = nullptr;
+	FTransform Where;
+	if (MeshPlaceOf(City, Piece, PieceStateOf(City, Piece), Mesh, Where, /*bMover*/ true))
+	{
+		DreamCity::Agents::FootprintBelow(*Mesh, Where, Headroom, Out);
+		return true;
+	}
+	Out.Add(FBox(Box.Min, FVector(Box.Max.X, Box.Max.Y, FMath::Min(Box.Max.Z, Box.Min.Z + Headroom))));
+	return false;
 }
 
 void UDreamCityInteractionSubsystem::TendRestore()
