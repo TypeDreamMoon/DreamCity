@@ -86,11 +86,12 @@ and loads nothing, so it runs the same in a test as in a game. Each step:
   nearest where they would be, among everyone ahead in their way to go by -- coming at them, across their way, or slower
   -- by as much as they like to pass by, or with no room for that by the room both take; never across anyone beside them.
   So they step to the side of whoever is coming that there is room on, pass the slow on whichever side is clear, and go
-  round what stands in the way. Whoever goes first is let by: someone coming at them is waited for, short of them, where
+  round what stands in the way -- but with anyone coming at them ahead, they keep as far to their own side as there is
+  room, and never go over the middle into the half those coming keep to, to pass anyone or go round anything. Whoever goes first is let by: someone coming at them is waited for, short of them, where
   where they go across does not clear them; someone crossing their way is waited for; and whoever goes after them is only
   never walked into -- it is theirs to make way. With no room across to let someone who goes first by, they step back,
   slowly, out of their way -- all of a queue together, each seeing them coming -- until there is. Near the end of a
-  walkway they look round the corner as they will face on the next; someone to one side of a bending way goes round the
+  walkway they look round the corner as they will face on the next, at those on other walkways; someone to one side of a bending way goes round the
   bend on its mitred side.
 - **At a crossing's kerb, whoever comes off goes first.** Waiting to go over a crossing, someone stands back from its kerb
   by the room someone stepping off it there takes, as far to their own side as there is room: out of the way of those
