@@ -667,6 +667,12 @@ bool UDreamCityShotTour::HourReady(UWorld& World, const float DeltaTime)
 	if (!bRedealt)
 	{
 		bRedealt = true;
+		// The first place's hour held again: the city's night, the first time it looks, sets the clock to its sun's hour,
+		// after the tour held it -- and keeps it after only where the sun moves.
+		if (Shots[0].Hour.IsSet())
+		{
+			Agents->HoldHourOfDay(Shots[0].Hour.GetValue());
+		}
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: dealing the city again for %.2f h before the first picture (%d people)"), Agents->GetHourOfDay(), CountPeople());
 		Agents->RedealCity(/*bEvenSeen*/ true);
 		return false;

@@ -34,8 +34,9 @@ class UStaticMeshComponent;
  *
  * A city whose clock is held -- -DreamCityHour, the first place's h= -- or follows a time source is dealt again for that
  * hour once its first place has streamed in, before its first picture (UDreamCityAgentsSubsystem::RedealCity, the people
- * seen too): the hour was set as the game began, before the shops looked at their doors and the crowds had anyone to deal,
- * and they would show it only at the next place. The first picture then waits 2 s more, and until the city's people have
+ * seen too), the first place's h= held again first -- the city's night sets the clock to its sun's hour the first time it
+ * looks, after the tour held it: the hour was set as the game began, before the shops looked at their doors and the crowds
+ * had anyone to deal, and they would show it only at the next place. The first picture then waits 2 s more, and until the city's people have
  * held their number half a second -- 15 s at most.
  *
  * -DreamCityShotWalk=<X>,<Y>;<X>,<Y>;... keeps the player's pawn, seen and on the ground -- a test player in its place where
