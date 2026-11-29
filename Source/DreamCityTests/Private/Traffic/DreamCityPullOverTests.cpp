@@ -1,0 +1,169 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// Pulling over on an avenue (Traffic.md, Pulling over): one told to pulls in to its place by the kerb, signalling, stands there
+// as long as it was told and goes back into its lane, signalling, once there is room behind it; one coming up behind passes it
+// beside it, slowly, where the lane is wide enough, and else follows it -- the two never overlapping.
+
+#include "DreamCityLaneGraph.h"
+#include "DreamCityTraffic.h"
+#include "DreamCityVehicleLook.h"
+#include "DreamCityVehicleSim.h"
+#include "Fixtures/DreamCityAgentFixture.h"
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+namespace DreamCityPullOverTests
+{
+	constexpr double Step = 1.0 / 30.0;
+
+	FDreamCityTrafficSettings Settings()
+	{
+		FDreamCityTrafficSettings Out;
+		Out.MaxVehicles = 10;
+		Out.Density = 0.0;
+		Out.SpawnRadius = 15000.0;
+		Out.MinSpawnDistance = 3000.0;
+		Out.DespawnRadius = 60000.0;
+		Out.ViewDistance = 60000.0;
+		return Out;
+	}
+
+	/** The avenue's eastbound lane by the kerb, west of the junction. */
+	int32 KerbLane(const FDreamCityLaneGraph& Graph)
+	{
+		for (int32 Track = 0; Track < Graph.NumLanes(); ++Track)
+		{
+			const FDreamCityTrack& Lane = Graph.GetTrack(Track);
+			FVector Along;
+			const FVector Middle = Graph.PointAt(Track, Lane.Length * 0.5, &Along);
+			if (Lane.Left != INDEX_NONE && Lane.Right == INDEX_NONE && Along.X > 0.9 && Middle.X < -2000.0)
+			{
+				return Track;
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/** What two vehicles in a lane did: whether the one behind ever came beside the one pulled over or past it, whether they
+	 *  ever overlapped, how hard the one behind braked at most, cm/s², and what the one pulling over did. */
+	struct FRun
+	{
+		bool bPassed = false;
+		bool bOverlapped = false;
+		double HardestBraking = 0.0;
+		bool bStood = false;
+		double StoodFor = 0.0;
+		double SideAtMost = 0.0;
+		bool bSignalledIn = false;
+		bool bSignalledOut = false;
+		bool bBackIn = false;
+		double StoodShort = 0.0;
+	};
+
+	FRun Run(FAutomationTestBase& Test, const float LaneWidth)
+	{
+		FRun Out;
+		const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(Test);
+		FDreamCityTraffic Traffic = Layout.Traffic;
+		for (FDreamCityLane& Lane : Traffic.Lanes)
+		{
+			Lane.Width = LaneWidth;
+		}
+		FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Traffic), {}, {}, Settings(), 5);
+		const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+		const int32 Kerb = KerbLane(Graph);
+		if (!Test.TestTrue(TEXT("the avenue has a lane by the kerb"), Kerb != INDEX_NONE))
+		{
+			return Out;
+		}
+		const FDreamCityViewer Viewer = [] { FDreamCityViewer V; V.Location = FVector(0.0, 0.0, 1000.0); V.Forward = FVector::ForwardVector; return V; }();
+		// One to pull over 60 m in for 20 s, and one behind it that keeps to its lane.
+		const double Place = 6000.0;
+		const FDreamCityAgentHandle Puller = Sim.Add(Kerb, 1500.0, 800.0, 0);
+		const FDreamCityAgentHandle Follower = Sim.Add(Kerb, 0.0, 800.0, 0);
+		FDreamCityVehicleOrders Pull;
+		Pull.PullOver.Track = Kerb;
+		Pull.PullOver.Distance = Place;
+		Pull.PullOver.Dwell = 20.0;
+		Sim.SetOrders(Puller, Pull);
+		FDreamCityVehicleOrders Keep;
+		Keep.ChangeLanes = -1;
+		Sim.SetOrders(Follower, Keep);
+		const double Width = Sim.GetKinds()[0].Width;
+		const double Length = Sim.GetKinds()[0].Length;
+		namespace Bit = DreamCity::Traffic::VehicleFlags;
+		const uint16 ToKerb = Settings().bKeepRight ? Bit::TurnRight : Bit::TurnLeft;
+		const uint16 FromKerb = Settings().bKeepRight ? Bit::TurnLeft : Bit::TurnRight;
+		for (int32 Round = 0; Round < 30 * 60; ++Round)
+		{
+			Sim.Step(Step, { Viewer });
+			const FDreamCityVehicle* A = Sim.GetVehicles().Find(Puller);
+			const FDreamCityVehicle* B = Sim.GetVehicles().Find(Follower);
+			if (!A || !B)
+			{
+				break;
+			}
+			const bool bStanding = A->PullStage == EDreamCityPullStage::Standing;
+			Out.bStood |= bStanding;
+			Out.StoodFor += bStanding ? Step : 0.0;
+			Out.SideAtMost = FMath::Max(Out.SideAtMost, A->Side);
+			Out.bSignalledIn |= A->PullStage == EDreamCityPullStage::Pulling && (A->Lamps & ToKerb) != 0;
+			Out.bSignalledOut |= A->PullStage == EDreamCityPullStage::Merging && (A->Lamps & FromKerb) != 0;
+			Out.bBackIn |= A->bPullDone && FMath::Abs(A->Side) < 1.0;
+			if (bStanding)
+			{
+				Out.StoodShort = FMath::Max(Out.StoodShort, FMath::Abs(A->Place.Distance - Place));
+			}
+			// On the same lane: overlapping along it, and across.
+			if (A->Place.Track == B->Place.Track)
+			{
+				const bool bAlong = B->Place.Distance > A->Place.Distance - Length && B->Place.Distance - Length < A->Place.Distance;
+				const bool bAcross = FMath::Abs(A->Side - B->Side) < Width;
+				Out.bOverlapped |= bAlong && bAcross;
+				Out.bPassed |= bStanding && B->Place.Distance > A->Place.Distance;
+			}
+			Out.HardestBraking = FMath::Max(Out.HardestBraking, -B->Acceleration);
+		}
+		return Out;
+	}
+}
+
+namespace DreamCityPullOverTests
+{
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPullOverTest, "DreamCity.Life.Traffic.AVehiclePullsOverStandsAndGoesBackIntoItsLane",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPullOverTest::RunTest(const FString& Parameters)
+{
+	// Test 16.
+	const FRun Narrow = Run(*this, 330.0f);
+	AddInfo(FString::Printf(TEXT("stood %.1f s, %.0f cm short or past, %.0f cm over; hardest braking behind %.0f cm/s2"), Narrow.StoodFor, Narrow.StoodShort,
+		Narrow.SideAtMost, Narrow.HardestBraking));
+	TestTrue(TEXT("it pulls in to its place and stands"), Narrow.bStood && Narrow.StoodShort <= 100.0);
+	TestTrue(TEXT("as long as it was told"), FMath::IsNearlyEqual(Narrow.StoodFor, 20.0, 0.5));
+	TestTrue(TEXT("over to the kerb as far as the lane has room"), Narrow.SideAtMost > 100.0);
+	TestTrue(TEXT("signalling to the kerb as it pulls in"), Narrow.bSignalledIn);
+	TestTrue(TEXT("and away from it before it goes back"), Narrow.bSignalledOut);
+	TestTrue(TEXT("back in its lane after"), Narrow.bBackIn);
+	TestTrue(TEXT("the one behind braking no harder than is comfortable"), Narrow.HardestBraking <= FDreamCityTrafficSettings().MaxBraking);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPassPulledOverTest, "DreamCity.Life.Traffic.OneBehindPassesOnePulledOverWhereTheLaneIsWideAndElseWaits",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPassPulledOverTest::RunTest(const FString& Parameters)
+{
+	// Test 15: a wide lane, passed beside it; a narrow one, waited behind -- never overlapping.
+	const FRun Wide = Run(*this, 540.0f);
+	const FRun Narrow = Run(*this, 330.0f);
+	TestTrue(TEXT("in a wide lane the one behind passes it as it stands"), Wide.bPassed);
+	TestFalse(TEXT("in a narrow one it does not"), Narrow.bPassed);
+	TestFalse(TEXT("never overlapping, wide"), Wide.bOverlapped);
+	TestFalse(TEXT("nor narrow"), Narrow.bOverlapped);
+	return true;
+}
+}
+
+#endif
