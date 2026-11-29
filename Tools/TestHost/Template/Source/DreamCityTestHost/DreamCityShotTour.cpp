@@ -1413,6 +1413,24 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		if (Moved % 10 == 0)
 		{
 			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d %s"), *Shots[Current].Name, Moved, *ReactingReport(*World, Camera->GetActorLocation(), ReactingNear));
+			// Cars parking or leaving: every vehicle within 40 m of the camera, how it goes.
+			for (TObjectIterator<UDreamCityTrafficComponent> It; It && !Parks.IsEmpty(); ++It)
+			{
+				const FDreamCityVehicleSim* Sim = It->GetWorld() == World ? It->GetSim() : nullptr;
+				FString Near;
+				if (Sim)
+				{
+					Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each)
+					{
+						const FVector At = Sim->GetGraph().PointAt(Each.Place.Track, Each.Place.Distance);
+						if (FVector::Dist2D(At, Camera->GetActorLocation()) < 4000.0)
+						{
+							Near += FString::Printf(TEXT(" [#%u (%.0f, %.0f) %.0f km/h stage %d side %.0f standing %.0f s]"), Each.Number, At.X, At.Y, Each.Speed * 0.036, int32(Each.PullStage), Each.Side, Each.Standing);
+						}
+					});
+					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d near the camera:%s"), *Shots[Current].Name, Moved, *Near);
+				}
+			}
 		}
 		if (Moved % 10 == 0 || (SentOnFrame != INDEX_NONE && Moved - SentOnFrame < 15))
 		{
