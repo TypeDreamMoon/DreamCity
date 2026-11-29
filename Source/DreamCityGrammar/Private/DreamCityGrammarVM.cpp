@@ -1301,6 +1301,8 @@ namespace DreamCityGrammarVMPrivate
 					}
 					case EDreamCityExprOp::ScopeInradius:
 						return Scope ? DreamCity::Polygon::Inradius(Scope->Geo.Polygon) : 0.0;
+					case EDreamCityExprOp::ScopeBendIn:
+						return Scope ? BendIn(*Scope) : 0.0;
 					case EDreamCityExprOp::EdgeTag:
 						return Self.Lot.Edges.IsValidIndex(Edge.LotEdge) && Self.Lot.Edges[Edge.LotEdge].Tags.Contains(Node.Name) ? 1.0 : 0.0;
 					case EDreamCityExprOp::EdgeCategory:
@@ -2948,6 +2950,35 @@ namespace DreamCityGrammarVMPrivate
 				return KeyA < KeyB;
 			});
 			return Runs;
+		}
+
+		/** How far, in all, the outline under a scope on a face round a bend turns in at the corners within the scope's length,
+		 *  degrees (scope.bend_in): each inside corner's turn, as TurnAt measures it, of those the scope's box reaches past. */
+		static double BendIn(const FScope& Scope)
+		{
+			const FBend* Bend = Scope.Geo.Bend.Get();
+			if (!Bend)
+			{
+				return 0.0;
+			}
+			const FFrame& Frame = Scope.Geo.Frame;
+			const double A = Bend->AlongOf(Frame.ToWorld(FVector::ZeroVector));
+			const double B = Bend->AlongOf(Frame.ToWorld(FVector(Scope.Geo.Size.X, 0.0, 0.0)));
+			const double From = FMath::Min(A, B) + Tiny;
+			const double To = FMath::Max(A, B) - Tiny;
+			double In = 0.0;
+			for (int32 Corner = 1; Corner < Bend->Directions.Num(); ++Corner)
+			{
+				if (Bend->Along[Corner] <= From || Bend->Along[Corner] >= To)
+				{
+					continue;
+				}
+				const FVector2D Before(Bend->Directions[Corner - 1]);
+				const FVector2D After(Bend->Directions[Corner]);
+				const double Turn = FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(Before, After), FVector2D::DotProduct(Before, After)));
+				In += FMath::Max(-Turn, 0.0);
+			}
+			return In;
 		}
 
 		/** How far a counter-clockwise outline turns at its Vertex, degrees: positive where it turns out, at a convex corner. */

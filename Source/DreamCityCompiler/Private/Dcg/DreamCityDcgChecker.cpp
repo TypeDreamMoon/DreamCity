@@ -574,12 +574,17 @@ namespace DreamCity::Dcg
 							Op = EDreamCityExprOp::ScopeInradius;
 							Dim = EDim::Length;
 						}
+						else if (Name.Equals(TEXT("bend_in"), ESearchCase::CaseSensitive))
+						{
+							Op = EDreamCityExprOp::ScopeBendIn;
+							Dim = EDim::Angle;
+						}
 						if (Op != EDreamCityExprOp::Constant)
 						{
 							return Emit(Op);
 						}
 					}
-					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first, last, elevation and inradius"), *Joined));
+					Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a scope has size.x, size.y, size.z, index, count, level, first, last, elevation, inradius and bend_in"), *Joined));
 					return INDEX_NONE;
 				}
 
