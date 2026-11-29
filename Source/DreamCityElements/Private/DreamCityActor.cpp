@@ -325,6 +325,10 @@ void ADreamCityActor::TellDrawn() const
 				Told.Groups.Add({ Pieces.Value.Component.Get(), &Pieces.Value.Pieces, Pieces.Value.bMoves });
 			}
 		}
+		if (Square.Value.Surfaces)
+		{
+			Told.Ground.Add(Square.Value.Surfaces.Get());
+		}
 		DreamCity::Drawn::TellDrawn(Told);
 	}
 }
