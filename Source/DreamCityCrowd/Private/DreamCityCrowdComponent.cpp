@@ -21,6 +21,7 @@
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNavigation.h"
 #include "DreamCityNavigationRuntime.h"
+#include "DreamCityReachSubsystem.h"
 #include "DreamCityPerson.h"
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPopulation.h"
@@ -1396,6 +1397,12 @@ bool UDreamCityCrowdComponent::FindWay(const FVector& From, const FVector& To, T
 	const double Now = World->GetTimeSeconds();
 	if (NoWays.Knows(From, To, Now))
 	{
+		return false;
+	}
+	// Of pieces of the mesh no way joins: none, nothing searched (Navigation.md, What reaches what).
+	if (const UDreamCityReachSubsystem* Reach = UDreamCityReachSubsystem::Get(this); Reach && !Reach->MayReach(From, To))
+	{
+		NoWays.Remember(From, To, Now);
 		return false;
 	}
 	// As the public walks: through no locked door (Navigation.md, Doors), but a keyholder's -- a shop's staff at work; a short
