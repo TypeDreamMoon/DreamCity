@@ -92,6 +92,12 @@ bool UDreamCityCrowdComponent::IsOpenToRain(const int32 Place) const
 	return true;
 }
 
+float UDreamCityCrowdComponent::GetLifeDensityNow() const
+{
+	const double Hour = HourNow();
+	return LifeDensityAt(Hour) * RainDensityAt(Hour);
+}
+
 float UDreamCityCrowdComponent::RainDensityAt(const double Hour) const
 {
 	using namespace DreamCityCrowdRainPrivate;

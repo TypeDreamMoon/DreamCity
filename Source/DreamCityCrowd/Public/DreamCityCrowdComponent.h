@@ -230,6 +230,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Rain")
 	bool IsUnderUmbrella(int32 Number) const;
 
+	/** How many people it keeps to, now, of what Density and its rules have: as many as the city's life has out at this hour
+	 *  (bLifeDensity), fewer in the rain (RainStayIn). */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Rain")
+	float GetLifeDensityNow() const;
+
 	/** How many people there may be at once, round all players together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (ClampMin = "0"))
 	int32 MaxPeople = 300;
