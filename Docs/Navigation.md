@@ -210,6 +210,15 @@ never said to part them before it is worked out (`DreamCity.Navigation.Reach.*`)
 test host: two platforms apart, a search that must reach its end failed at once and one that may end partway made as ever,
 a bridge laid between them never said apart while the mesh is made again (`DreamCityHost.Navigation.Reach.*`).
 
+## Regions
+
+A city's blocks are each of a region (City.md, Regions), and a game opens the regions to the player round by round:
+`UDreamCityZonesSubsystem::SetOpenZones(Regions)` opens those, by the names the city's .dct gives them, and shuts every other;
+`OpenAllZones` opens every one again. Every region is open until a game says which are, and a block of no region always.
+It is the world's region state (`DreamCity::Regions`, `IDreamCityRegionState`): what is kept shut by the regions -- the doors
+of a region shut (Interaction.md), its blockades -- asks it, and is told as it changes (`DreamCity::Regions::OnChanged`), its
+version (`GetRegionsVersion`) moved on first; told nothing where the same regions are said open again.
+
 ## Blockades
 
 A way between regions shut for a while -- a blockade -- is marked over the mesh as the game runs
