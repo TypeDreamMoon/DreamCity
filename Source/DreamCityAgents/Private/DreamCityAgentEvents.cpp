@@ -27,4 +27,19 @@ namespace DreamCity::Tags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideTakeHit, "DreamCity.Decide.Person.TakeHit", "How someone takes a hit.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideDodge, "DreamCity.Decide.Person.Dodge", "Whether someone runs from what comes at them.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideStop, "DreamCity.Decide.Train.Stop", "What a train does at the station it comes to.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(VehicleCrashed, "DreamCity.Event.Vehicle.Crashed", "A vehicle of the traffic crashed into another, or into something that does not move.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PersonReacted, "DreamCity.Event.Person.Reacted", "Someone of the crowd reacting to a stimulus.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Stimulus, "DreamCity.Stimulus", "What a Dream City's people react to.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusGunshot, "DreamCity.Stimulus.Gunshot", "A gunshot.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusExplosion, "DreamCity.Stimulus.Explosion", "An explosion.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusCrash, "DreamCity.Stimulus.Crash", "A crash.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusPersonHit, "DreamCity.Stimulus.PersonHit", "Someone hit by something.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusPieceHit, "DreamCity.Stimulus.PieceHit", "A piece of the city knocked over, bent or broken.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusKick, "DreamCity.Stimulus.Kick", "A piece of the city kicked.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusDoorForced, "DreamCity.Stimulus.DoorForced", "A door forced open.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusSeatLost, "DreamCity.Stimulus.SeatLost", "A seat gone from under someone.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusHonk, "DreamCity.Stimulus.Honk", "A horn.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusSiren, "DreamCity.Stimulus.Siren", "A siren.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusPanic, "DreamCity.Stimulus.Panic", "Someone running or cowering from a stimulus, spreading it.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(StimulusGathering, "DreamCity.Stimulus.Gathering", "People gathered to look at something.");
 }

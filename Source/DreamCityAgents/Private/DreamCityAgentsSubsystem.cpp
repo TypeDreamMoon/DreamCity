@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/Actor.h"
+#include "UObject/UnrealType.h"
 
 namespace DreamCityAgentsSubsystemPrivate
 {
@@ -186,6 +188,7 @@ void UDreamCityAgentsSubsystem::ResetRound()
 	Clock.StartHour = Settings->StartHour;
 	++Round;
 	Unclaimed.Reset();
+	Stimuli.Reset();
 	FDreamCityAgentEvent Reset;
 	Reset.Tag = DreamCity::Tags::RoundReset;
 	Tell(MoveTemp(Reset));
@@ -259,6 +262,8 @@ void UDreamCityAgentsSubsystem::RemoveSaved(UObject* Saved)
 
 void UDreamCityAgentsSubsystem::RestoreState(const FDreamCityAgentsState& State)
 {
+	// What was felt before the save is over by now: a world loaded feels nothing it did not see.
+	Stimuli.Reset();
 	Clock.Time = State.Time;
 	Clock.TimeScale = State.TimeScale;
 	Clock.bPaused = State.bPaused;
@@ -478,4 +483,103 @@ void UDreamCityAgentsSubsystem::Tell(FDreamCityAgentEvent Event)
 	Recent.Add(Event);
 	OnAgentEvent.Broadcast(Event);
 	OnEvent.Broadcast(Event);
+	ReportStimulusOf(Event);
+}
+
+void UDreamCityAgentsSubsystem::ReportStimulusOf(const FDreamCityAgentEvent& Event)
+{
+	if (!bStimulusSources)
+	{
+		StimulusSources = DreamCity::Stimuli::Sources();
+		bStimulusSources = true;
+	}
+	if (!Event.Tag.IsValid())
+	{
+		return;
+	}
+	for (const FDreamCityStimulusSource& Source : StimulusSources)
+	{
+		const FGameplayTag Of = FGameplayTag::RequestGameplayTag(Source.Event, false);
+		if (!Of.IsValid() || !Event.Tag.MatchesTag(Of))
+		{
+			continue;
+		}
+		// Only where the payload's bool says so: a door forced open, not one opened.
+		if (!Source.When.IsNone())
+		{
+			const UScriptStruct* Struct = Event.Payload.GetScriptStruct();
+			const FBoolProperty* Flag = Struct ? CastField<FBoolProperty>(Struct->FindPropertyByName(Source.When)) : nullptr;
+			if (!Flag || !Flag->GetPropertyValue_InContainer(Event.Payload.GetMemory()))
+			{
+				continue;
+			}
+		}
+		const AActor* Actor = Event.Actor.Get();
+		const FVector Where = !Event.Location.IsNearlyZero() ? Event.Location : Actor ? Actor->GetActorLocation() : FVector::ZeroVector;
+		if (Where.IsNearlyZero() && !Actor)
+		{
+			continue;
+		}
+		ReportStimulus(Source.Stimulus, Where, const_cast<AActor*>(Actor), Actor ? Actor->GetActorForwardVector() : FVector::ZeroVector, Source.Scale);
+		return;
+	}
+}
+
+bool UDreamCityAgentsSubsystem::ReportStimulus(const FGameplayTag Tag, const FVector Location, AActor* Instigator, const FVector Direction, const float StrengthScale)
+{
+	const FDreamCityStimulusKind* Kind = DreamCity::Stimuli::KindOf(Tag);
+	if (!Kind)
+	{
+		return false;
+	}
+	FDreamCityStimulus Stimulus;
+	Stimulus.Tag = Tag;
+	Stimulus.Location = Location;
+	Stimulus.Origin = Location;
+	Stimulus.Radius = Kind->Radius;
+	Stimulus.Strength = Kind->Strength * FMath::Clamp(StrengthScale, 0.0f, 1.0f);
+	Stimulus.Since = Clock.Time;
+	Stimulus.Latest = Clock.Time;
+	Stimulus.Until = Clock.Time + Kind->Duration;
+	Stimulus.Spread = Kind->Spread;
+	Stimulus.Instigator = Instigator;
+	Stimulus.Fan = Kind->Fan;
+	Stimulus.Direction = Direction.IsNearlyZero() ? FVector::ForwardVector : Direction.GetSafeNormal();
+	Stimuli.Report(Stimulus);
+	return true;
+}
+
+void UDreamCityAgentsSubsystem::SpreadStimulus(const FDreamCityStimulus& From, const FVector& Location, const float Strength)
+{
+	const FDreamCityStimulusKind* Kind = DreamCity::Stimuli::KindOf(DreamCity::Tags::StimulusPanic);
+	if (!Kind || From.Hop + 1 > DreamCity::Stimuli::HopsOf(From.Spread))
+	{
+		return;
+	}
+	FDreamCityStimulus Stimulus;
+	Stimulus.Tag = DreamCity::Tags::StimulusPanic;
+	Stimulus.Incident = From.Incident;
+	Stimulus.Origin = From.Origin;
+	Stimulus.Location = Location;
+	Stimulus.Radius = Kind->Radius;
+	Stimulus.Strength = FMath::Clamp(Strength, 0.0f, 1.0f);
+	Stimulus.Since = Clock.Time;
+	Stimulus.Latest = Clock.Time;
+	Stimulus.Until = Clock.Time + Kind->Duration;
+	Stimulus.Hop = From.Hop + 1;
+	Stimulus.Spread = From.Spread;
+	Stimulus.Instigator = From.Instigator;
+	Stimuli.Report(Stimulus);
+}
+
+TConstArrayView<FDreamCityStimulus> UDreamCityAgentsSubsystem::GetStimuli()
+{
+	Stimuli.Update(Clock.Time);
+	return Stimuli.Get();
+}
+
+int32 UDreamCityAgentsSubsystem::GetStimuliRevision()
+{
+	Stimuli.Update(Clock.Time);
+	return Stimuli.GetRevision();
 }

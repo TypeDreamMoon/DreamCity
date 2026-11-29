@@ -72,6 +72,31 @@ namespace DreamCity::Tags
 
 	/** What a train does at the station it comes to: stand longer, or not at all. */
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideStop);
+
+	/** Two bodies of the traffic's, or one and what does not move, come together hard near the players, the first time in a
+	 *  while: Actor the vehicle, Other what it hit, Speed how much of its speed it lost, Location where. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleCrashed);
+
+	/** Someone of the crowd near the players reacting to a stimulus (Life.md, Reactions): Actor the person, Location the
+	 *  incident's, Payload what they do (FDreamCityStimulusEvent). */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(PersonReacted);
+
+	/** DreamCity.Stimulus: what the city's people react to (DreamCityStimuli.h), and the library's kinds of it: a gunshot, an
+	 *  explosion, a crash, someone hit, a piece knocked over and one kicked, a door forced open, a seat lost from under someone, a
+	 *  horn, a siren; someone running from one, those gathered to look at one. A game adds its own under it. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Stimulus);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusGunshot);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusExplosion);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusCrash);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusPersonHit);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusPieceHit);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusKick);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusDoorForced);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusSeatLost);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusHonk);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusSiren);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusPanic);
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(StimulusGathering);
 }
 
 /** Something that happened to the city's agents, as the city tells it: what (Tag), when, where, to whom and by whom. What

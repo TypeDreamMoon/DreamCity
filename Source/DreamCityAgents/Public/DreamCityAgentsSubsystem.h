@@ -9,6 +9,7 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityClock.h"
 #include "DreamCityNight.h"
+#include "DreamCityStimuli.h"
 #include "DreamCityTimeSource.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "DreamCityAgentsSubsystem.generated.h"
@@ -229,8 +230,26 @@ public:
 		return BlockersRevision;
 	}
 
-	/** Tells what happened to whoever listens, on the city's clock now. */
+	/** Tells what happened to whoever listens, on the city's clock now; an event the stimuli's table names (Life.md, Reactions)
+	 *  reported as the stimulus it is besides. */
 	void Tell(FDreamCityAgentEvent Event);
+
+	/**
+	 * Reports a stimulus of Tag at Location -- a game's gunshot -- as far, as strong and for as long as its kind says
+	 * (DreamCity::Stimuli::KindOf), as strong as StrengthScale of that; a fan's pointing along Direction. The city's people
+	 * feel it from the next step on (Life.md, Reactions); one of its kind near and soon after another is the same, kept up.
+	 * False where no kind is of Tag.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Reactions", meta = (AdvancedDisplay = "Instigator,Direction,StrengthScale"))
+	bool ReportStimulus(FGameplayTag Tag, FVector Location, AActor* Instigator = nullptr, FVector Direction = FVector::ZeroVector, float StrengthScale = 1.0f);
+
+	/** Reports a stimulus spread from From -- someone running from its incident at Location -- a hop on, as strong as Strength,
+	 *  of From's incident and origin. None past the hops its spreading goes. */
+	void SpreadStimulus(const FDreamCityStimulus& From, const FVector& Location, float Strength);
+
+	/** The stimuli in the world now, those reported since taken in and those over let go. */
+	TConstArrayView<FDreamCityStimulus> GetStimuli();
+	int32 GetStimuliRevision();
 
 	/** What happened lately, oldest first: the last 64 events. */
 	TConstArrayView<FDreamCityAgentEvent> GetRecentEvents() const
@@ -293,4 +312,13 @@ private:
 	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityMover>> Movers;
 	TMap<TWeakObjectPtr<const UObject>, TArray<FDreamCityBlocker>> Blockers;
 	int32 BlockersRevision = 0;
+
+	/** The stimuli in the world (not kept over a save: one is over in a minute at most); and the events that are stimuli, as
+	 *  the settings say, the stimulus each is a kind of. */
+	FDreamCityStimuli Stimuli;
+	TArray<FDreamCityStimulusSource> StimulusSources;
+	bool bStimulusSources = false;
+
+	/** Reports the stimulus Event is, where the table names it. */
+	void ReportStimulusOf(const FDreamCityAgentEvent& Event);
 };
