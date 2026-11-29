@@ -804,6 +804,10 @@ private:
 	void OnMovingHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 	void PieceHit(class ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FVector& NormalImpulse, const FHitResult& Hit);
 
+	/** Whether Actor is the body of a city's piece -- knocked over, kicked, flung as one broke, in a hand or thrown from one:
+	 *  none of them knocks over another of its pieces, nor does one fall on the next and down the street they go. */
+	bool IsCityPiece(const AActor* Actor) const;
+
 	/** What came at a piece, cm/s: as it goes now. */
 	static FVector VelocityOf(const AActor* Other, const UPrimitiveComponent* OtherComp);
 

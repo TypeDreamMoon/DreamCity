@@ -550,6 +550,18 @@ FVector UDreamCityInteractionSubsystem::VelocityOf(const AActor* Other, const UP
 	return Other ? Other->GetVelocity() : FVector::ZeroVector;
 }
 
+bool UDreamCityInteractionSubsystem::IsCityPiece(const AActor* Actor) const
+{
+	for (const TPair<FPieceKey, FPromoted>& Each : Promoted)
+	{
+		if (Actor && Each.Value.Actor.Get() == Actor)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 FVector UDreamCityInteractionSubsystem::ApproachOf(const AActor* Other, const UPrimitiveComponent* OtherComp, const FVector& NormalImpulse, const FVector& At)
 {
 	const FVector Now = VelocityOf(Other, OtherComp);
@@ -580,9 +592,12 @@ void UDreamCityInteractionSubsystem::OnMovingHit(UPrimitiveComponent* HitCompone
 	{
 		return;
 	}
-	// How fast it came, not how it bounced: a heavy thing thrown back off a piece still in the way came at it faster than it
-	// goes now, by as much as the frame's length had it bounce.
-	Knock(*City, Piece, ApproachOf(OtherActor, OtherComp, NormalImpulse, FVector(Hit.ImpactPoint)), OtherActor);
+	// None of the city's pieces knocks over another. Else how fast it came, not how it bounced: a heavy thing thrown back off
+	// a piece still in the way came at it faster than it goes now, by as much as the frame's length had it bounce.
+	if (!IsCityPiece(OtherActor))
+	{
+		Knock(*City, Piece, ApproachOf(OtherActor, OtherComp, NormalImpulse, FVector(Hit.ImpactPoint)), OtherActor);
+	}
 }
 
 void UDreamCityInteractionSubsystem::PieceHit(ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FVector& NormalImpulse, const FHitResult& Hit)
@@ -595,7 +610,7 @@ void UDreamCityInteractionSubsystem::PieceHit(ADreamCityPieceActor& Piece, UPrim
 	{
 		if (Each.Value.Actor.Get() == &Piece)
 		{
-			if (const UDreamCityData* City = Each.Value.City.Get())
+			if (const UDreamCityData* City = Each.Value.City.Get(); City && !IsCityPiece(Other ? Other->GetOwner() : nullptr))
 			{
 				// Made ready and hit, as hit standing where it was baked: by how fast it came.
 				const FPieceKey Key = Each.Key;
