@@ -213,8 +213,9 @@ that suits them -- with two budgets (`DreamCity::Navigation::FilterFor`):
 Each kind is drawn with instances of its mesh, one instance a person for as long as they live; one whose person went is
 hidden and kept for the next. A person is drawn between where they were a step ago and where they are. Each instance
 has three custom data floats -- how far its person has walked, cm; how fast they walk, cm/s, 0 sitting, leaning or lying;
-and how they are: 0 walking or standing, 1 sitting, 2 leaning, 3 lying, 4 to 6 and 8 on kept for other ways of being --
-for a material that animates the mesh in step with them. Someone sitting, leaning or lying is drawn at their point, its
+and how they are: 0 walking or standing, 1 sitting, 2 leaning, 3 lying; reacting to a stimulus 4 running, 5 cowering, 6 a
+phone up (Life.md, Reactions); and 8 more under an umbrella in the rain (Life.md, Rain) -- for a material that animates the
+mesh in step with them. An umbrella is drawn apart, an instance of it held up with each who carries one. Someone sitting, leaning or lying is drawn at their point, its
 reference the instance's origin; a material that says it has fewer pose frames than that (its scalar `Poses`) has the mesh
 made to look so: a little lower sat, stood before what it leans on, laid flat lying.
 
@@ -222,7 +223,8 @@ made to look so: a little lower sat, stood before what it leans on, laid flat ly
 it (`DreamCity::Crowd::BakeWalk`, `DreamCityWalkBake.h`), in the editor or by
 
     -run=DreamCityBakeWalk -Body=/Game/.../SKM_Body -Walk=/Game/.../Walk [-Idle=/Game/.../Idle] -Out=/Game/Crowd/Walks
-        [-Sit=/Game/.../Sit] [-Lean=/Game/.../Lean] [-Lie=/Game/.../Lie] [-Name=] [-Frames=24] [-LOD=] [-Speed=150] [-Facing=-90]
+        [-Sit=/Game/.../Sit] [-Lean=/Game/.../Lean] [-Lie=/Game/.../Lie] [-Cower=/Game/.../Cower] [-Phone=/Game/.../Phone]
+        [-Run=/Game/.../Run] [-Name=] [-Frames=24] [-RunFrames=16] [-LOD=] [-Speed=150] [-RunSpeed=330] [-Facing=-90]
 
 which writes, under `Out`, `SM_<Name>` -- the body as it was made, of its fewest vertices unless `LOD` says, turned to
 face +X, each vertex numbered in its second texture coordinates -- `T_<Name>`, each vertex's offset from there at each of
@@ -233,9 +235,12 @@ how far the walk's root moves over it, where it does; else its length at `Speed`
 `WalkAnimationSpeed`. `SM_<Name>` is the type's `Mesh`. Far off it is drawn in one colour, the instance's `Colour`, with the
 normals it was made with; a game wanting more makes its own material read the walk's texture the same way. `Sit`, `Lean`
 and `Lie` -- each the first frame of its animation, its root at the point's reference, as a type's `Poses` are -- are a
-frame each after standing, as far as the last given, one not given standing's; the master draws one as the instance's third
-float says, and `Poses` says how many there are. Its parameters' names -- `Offsets`, `Width`, `Height`, `Rows`, `Frames`,
-`Stride`, `Poses` -- are what another tool's far materials share (DreamVEd's): not to be changed without telling it.
+frame each after standing, as far as the last given, one not given standing's -- then, of a reaction, a frame standing
+for the fourth, and `Cower` and `Phone`; the master draws one as the instance's third float says (but the fourth), and
+`Poses` says how many there are. `Run` is a cycle of its own after them, `RunFrames` frames by how far its person has run
+over its stride (its root's, else its length at `RunSpeed`): what the fourth, running, is drawn with; without, the walk.
+Its parameters' names -- `Offsets`, `Width`, `Height`, `Rows`, `Frames`, `Stride`, `Poses`, `RunFrames`, `RunStride` -- are
+what another tool's far materials share (DreamVEd's): not to be changed without telling it.
 
 ## At a point someone uses
 

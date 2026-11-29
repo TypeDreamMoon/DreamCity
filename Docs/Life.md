@@ -168,12 +168,44 @@ What they do is the crowd's, far off as near, by the orders it already gives -- 
 over what their behaviour orders (`GetReaction`, `GetReactionTier`, `GetReactionIncident`, `NumReactingTo`); near the players
 it is told, `DreamCity.Event.Person.Reacted` with what they do (`FDreamCityStimulusEvent`). Kept over a save with the crowd.
 
+They are drawn as they react. Far off, an instance's pose (Crowd.md, Drawing) is 4 running -- a baked walk's running cycle,
+by how far they have run, where it has one (`DreamCityBakeWalk -Run=`), else its walk faster -- 5 cowering, 6 with a phone up,
+calling it in or, half of those looking on, filming it; a mesh with no frame for one is made to look so, a cowerer down low.
+Near the players their kind's `Poses` of the kinds `run`, `cower` and `phone` play, those looking on or calling it in turned
+to it; with none, they walk and stand as they do.
+
+What they do is asked before it is done: of their behaviour, where its `React Rule` has it -- as the crowd decides, no harder
+than it says (`AtMost`), no notice at all (`Ignore`), or asked, `DreamCity.Decide.Person.React` with what the crowd would have
+them do, `Answer React` saying what they do instead (`FDreamCityReactQuestion`) -- else of the game's policy,
+`IDreamCityCrowdPolicy::ChooseReaction`. A behaviour plays it near the players with `Cower`, `Phone` (`Call`, `Film`) and
+`Look At`, and reads it with `Reaction` (Behaviour.md); the plugin's `ST_PersonReactions` does, and its `ST_Unflappable` takes
+no notice of anything that does not panic it.
+
+`DreamCity.Life.Debug 1` shows a letter over the head of each near a player for what they do about one -- `L`ook, `A`void,
+`R`un, `C`ower, `G`awk, `P`hone it in, `H`urry -- and each stimulus a ring as far as it is felt: a pale grey only noticed at
+its middle, a dark amber scaring, a dark red panicking.
+
 The traffic keeps slow about a scare: every lane within 40 m of a stimulus that scares or panics those about it no faster
 than 20 km/h till it is over, braked down to coming up to it (`SlowReach`, `SlowSpeed`). Its vehicles near the players crash:
 coming together with another, or with what does not move, as fast as 6 m/s across where they touch, told once for the two of
 them in two seconds (`CrashSpeed`, `CrashTime`; `DreamCity.Event.Vehicle.Crashed`).
 
 (`DreamCity.Life.Reactions.*`)
+
+## Rain
+
+The city's people take the rain as the world's agents say it falls: from when it comes to 0.15 until it is down below 0.05
+again, so that rain on the edge is not on and off (`UDreamCityAgentsSubsystem::IsRaining`) -- as a game's time source says
+(`IDreamCityTimeSource::GetRain`), else as the game sets it (`SetRain`). Snow is no rain of theirs.
+
+| | |
+| --- | --- |
+| out | of those out at leisure or walking about, half as hard as it rains kept in (`RainStayIn` 0.5): fewer on the streets, those on their way anywhere out as they would be (`GetLifeDensityNow`) |
+| umbrellas | six in ten have one, by who they are (`UmbrellaShare`), open walking and standing -- far off an instance of it held up with each, their pose 8 more (Crowd.md, Drawing); near, in their hand at `UmbrellaSocket` (`hand_r`), `UmbrellaPose` played over their walk where they can. The library's by default, a type's own first (`Umbrella`; a population's `Umbrella`, `UmbrellaSocket`, `UmbrellaPose`) |
+| the rest | quicker, `RainPace` (1.3) of their pace |
+| sitting out | as it starts, those sat or stood at a point out in it -- one under no shelter (`sheltered`) nor a shop's -- get up, and their day sends them somewhere dry; so do those on their way to one, and those looking on go. Waiting for a bus or tram, they stand under its shelter where there is room, else by it. While it rains no trip is to a point out in it: with nowhere dry to go, they go home |
+
+(`DreamCity.Life.Reactions.InTheRain...`)
 
 ## As a world runs
 
@@ -206,3 +238,4 @@ held open is not, a room's to say again. A shop a save names that the city no lo
 | `DCL1002` | a game's time source said an hour that is none, 0 up to 24 |
 | `DCL1004` | a shop set or held of a city that has no such shop |
 | `DCL1010` | a crowd or traffic still dealing again after a jump, 300 steps on |
+| `DCL1015` | a crowd's umbrella that does not load (Rain) |

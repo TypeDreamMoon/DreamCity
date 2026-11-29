@@ -33,11 +33,12 @@ The plugin's own behaviours are written so, in its `DTree/` folder, built into i
 
 | | |
 | --- | --- |
-| `Behaviours/ST_PersonReactions` | someone taking a hit step by step, as they would of their own: a person's behaviour to start from |
+| `Behaviours/ST_PersonReactions` | someone taking a hit step by step, as they would of their own, and playing what they do about a stimulus near the players -- cowering, a phone up, looking at it: a person's behaviour to start from |
 | `Behaviours/Examples/ST_CarefulPedestrian` | someone asked at every crossing, stepping onto a road only with `Spare` seconds to spare |
 | `Behaviours/Examples/ST_CatchingUpTrain` | a train asked at every station, passing it by while it is more than `Late` seconds behind its timetable |
 | `Behaviours/Examples/ST_Commuter` | someone with a day: in the morning by whatever line stops nearest them (`Board`), in the evening home through their door, between now and then a seat of their own for `Sit` seconds (`Use`), slower by the shops (`LotUse`) |
 | `Behaviours/Examples/ST_BenchSitter` | someone who likes a sit: early in the day on a seat under a shelter (`Use` with `Tags`), by day on any seat but a bench someone lies on (`Spot Kind`), reading what they hold (`Held Spot`) |
+| `Behaviours/Examples/ST_Unflappable` | someone asked what they do about every stimulus they feel (`React Rule(Ask)`), running only from what panics them and taking no notice of the rest |
 | `Behaviours/Examples/ST_Routine` | someone who keeps their routine and makes a little more of it: a worker at lunch slower by the cafes while they are open (`Routine`, `Activity`, `Shop Open`), a nightowl out at night on a seat, anyone hurrying in the rain (`Raining`) |
 | `Behaviours/Examples/ST_Driver` | a driver whose temper its parameters set -- `Speed`, `Headway`, `Politeness`, `Patience` before it sounds its horn near the players -- slower and further back by the shops: a hurried one on one type, a careful one on another |
 
@@ -48,13 +49,14 @@ into a tree that decompiles to the same (`DreamCity.Behaviour.Text`, run where D
 ```
 StateTree(Name="Behaviours/ST_PersonReactions", Root="Plugin.DreamCity", Schema=Person)
 {
-    Tags = { DreamCity.Event.Person.Hit; }
+    Tags = { DreamCity.Event.Person.Hit; DreamCity.Event.Person; }
 
     State Root {
         do HitRule(AsGraded, ReactOfTheirOwn = false)
         -> Staggering on Stagger
         -> Falling on KnockDown
         -> Limping on Thrown
+        -> Reacting on Reacted
 
         State Walking { do Wait(Forever = true) }
         State Staggering {
@@ -111,6 +113,7 @@ no answer, the agent decides as it would with no rule.
 | `DreamCity.Decide.Person.Cross` | `FDreamCityCrossQuestion`: `Crossing`, `bClear`, `bLights`, `Light`, `LightLeft`, `Takes`, `bTrafficClear`, `bJaywalk` (away from the crossings: no lights, `bTrafficClear` for the gap they want) | `Person.AnswerCross` |
 | `DreamCity.Decide.Person.TakeHit` | `FDreamCityTakeHitQuestion`: `By`, `Speed`, `Graded` | `Person.AnswerHit` |
 | `DreamCity.Decide.Person.Dodge` | `FDreamCityDodgeQuestion`: `From`, `When`, `Away`, `Speed` | `Person.AnswerDodge` |
+| `DreamCity.Decide.Person.React` | `FDreamCityReactQuestion`: `Stimulus`, `Incident`, `Origin`, `Tier`, `Felt`, `Distance`, `Reaction` | `Person.AnswerReact` |
 | `DreamCity.Decide.Train.Stop` | `FDreamCityStopQuestion`: `Station`, `Dwell`, `Delay` | `Train.AnswerStop` |
 
 A behaviour answers with a state that needs the event to be entered, its tasks answers that are done as they start, and a
@@ -180,6 +183,7 @@ A person's:
 | Jaywalk Rule | rule | how they cross roads away from the crossings: how likely they are to, from each stretch of sidewalk they come onto (`Share`), the gap in the traffic they want (`Gap`), the most lanes they cross so (`MaxLanes`); below 0, the crowd's |
 | Hit Rule | rule | how they take a hit: `AsGraded`, `AtMostStagger`, `AtMostKnockDown`, `Ignore`, `Ask`; `SpeedScale`; `bReactOfTheirOwn` |
 | Dodge Rule | rule | whether they run from what comes at them: `Always`, `Never`, `Ask`; `FromSpeed`, `Clearance` |
+| React Rule | rule | what they do about a stimulus they feel (Life.md, Reactions): `AsDecided`, `AtMost` (felt no harder than `Most`), `Ignore`, `Ask`. Far off as near |
 | Pace | rule | how fast they walk, `Factor` of their pace; `bRun` |
 | Stand | rule | they stand where they are |
 | Follow Routine | rule | they go where their routine has them now (Life.md, Routines), whatever else of their behaviour would send them somewhere: a `Go To` or `Use` of theirs set aside while it is on |
@@ -187,15 +191,17 @@ A person's:
 | Flee | rule and task | they run, going on by the ways away from `From` (`FromActor`'s place, where set), until `Distance` from it; tells `DreamCity.Event.Person.Fled` |
 | Stagger, Fall, Limp, Get Up | task | a step of how they react to a hit, for `Duration` (their own, at 0), pushed by `Push` or by what last hit them. Near the players |
 | Play Animation | task | they stand and play `Animation`, looping or not, for `Duration`. Near the players |
+| Cower, Phone, Look At | task | they stand reacting to a stimulus for `Duration` -- as long as the state is, at 0: cowering, a phone up (`Call`, or `Film` turned to it), looking at it -- their kind's `Poses` of `cower` and `phone` played. Near the players |
 | Go To | rule and task | they go to one of the nearest few places for `Goal` -- a lot's use or a place's tag -- or the way into the lot whose story is `Story`, by the shortest way, and stand there; `bEnter`, they go in and are gone -- through its door, near the players opened for real, or kept out by its lock and staying there (`Crowd.md`, At a point someone uses). Done as they come; `Place` the place chosen |
 | Use | rule and task | they take a place for themselves -- of those for `Goal` with every one of `Tags`, a seat, a stop, a lot's use, the nearest within `MaxDistance` they may have -- go to it and are there; one that is a point someone uses is held for them in the world's interaction until the state is left or they go, nobody else's, and they sit, lean or lie on it (`Crowd.md`, At a point someone uses); any other place is everyone's. `bThere` once they have come; it fails where none is free, and where they are put off one |
 | Spot Kind | condition | they hold a point someone uses of `Kind` -- any where none -- on their way to it, or, `bThere`, at it |
 | Held Spot | evaluator | `bHolds`, `Kind`, `Location`, `bInUse`, `bThere`, `Tags` of the point they hold |
 | Board | rule and task | they go by `Line` -- a rail line's or a bus or tram line's name; none for whatever stops nearest them -- from the nearest way up to one of its stations or the nearest of its stops, to `To`, a station or stop of it by name, or one drawn for them: they walk there, and as they come are handed to the trains or to what stands at the stop, leaving the crowd; at the other end they are back, going on. It fails where no such line has a station or stop they can walk to |
-| Answer Way, Answer Cross, Answer Hit, Answer Dodge | answer | |
+| Answer Way, Answer Cross, Answer Hit, Answer Dodge, Answer React | answer | |
 | Walkway | evaluator | `Edge`, `Kind`, `Place`, `ToEnd` |
 | Walk Place | condition | they are `Waiting` at a kerb, `OnCrossing`, `OnSidewalk`, `Jaywalking` over a road away from its crossings, or `Off` the walkways |
 | Hit Grade | condition | the last hit they took was taken as `Grade` |
+| Reaction | condition | they react to a stimulus as `Reaction`; `None`, to none |
 
 Someone whose hit rule has them not react of their own is held where they stand when hit, for their behaviour to have them
 react step by step: on `DreamCity.Event.Person.Hit.*`, a state of Fall, then Get Up, say. Held and told nothing for a

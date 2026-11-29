@@ -157,7 +157,9 @@ implements `IDreamCityTimeSource` (`DreamCityTimeSource.h`; Blueprint too), aske
 runs and how hard it rains, and for a count it moves on whenever its time jumps -- slept through, skipped, loaded. While it
 is set the clock follows it: `SetHourOfDay`, `HoldHourOfDay` and a level's sun no longer set the hour, and the night goes by
 the source, not the sun (`IDreamCityClock::IsClockDriven`). An hour that is none, not 0 up to 24, is said and not taken
-(`DCL1002`); a source set over another is said (`DCL1001`). `GetRain` passes on its rain, 0 where there is no source.
+(`DCL1002`); a source set over another is said (`DCL1001`). `GetRain` passes on its rain -- else the rain a game sets
+(`SetRain`), -1 where neither says -- and `IsRaining` whether it rains as the city's people take it, from 0.15 till below
+0.05 again (Life.md, Rain).
 
 The time jumps where the source says so, or where the hour is set a quarter of an hour or more from where it ran
 (`GetTimeJump`: its count, how many hours, and whether to deal again). A traffic and a crowd then deal again what no player
