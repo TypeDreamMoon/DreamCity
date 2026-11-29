@@ -97,6 +97,20 @@ private:
 	TArray<FShot> Shots;
 	int32 Current = INDEX_NONE;
 
+	/** -DreamCityShotStimulus=<Tag>@X,Y,Z,T;...: each a stimulus reported there T s into the tour (Life.md, Reactions) -- its
+	 *  tag whole or under DreamCity.Stimulus. -- and -DreamCityShotRain=<0 to 1>, the rain set as the tour begins (Life.md,
+	 *  Rain). And how long the tour has gone on, s. */
+	struct FStimulusAt
+	{
+		FString Tag;
+		FVector Location = FVector::ZeroVector;
+		double At = 0.0;
+		bool bReported = false;
+	};
+	TArray<FStimulusAt> Stimuli;
+	double TourTime = 0.0;
+	void TendStimuli(UWorld& World, float DeltaTime);
+
 	/** Seconds at the current place, and since its cells all streamed in; frames since a picture was asked for. */
 	double Waited = 0.0;
 	double Streamed = 0.0;

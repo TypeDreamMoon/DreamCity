@@ -39,7 +39,7 @@ public class DreamCityTestHost : ModuleRules
 		// commandlets: the traffic, the crowd and the agents, their navigation, Chaos's vehicles and Niagara's systems for
 		// what the tour tells of them, the asset registry and the meshes' descriptions; the interiors for the rooms it shows. The
 		// city day's NPC: the engine's AI, that walks it on the navigation.
-		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityCore", "DreamCityGrammar", "DreamCityElements", "DreamCityTraffic", "DreamCityCrowd", "DreamCityAgents", "DreamCityInteraction", "DreamCityInteriors", "NavigationSystem", "AIModule", "AssetRegistry", "RenderCore", "RHI", "Json", "MeshDescription", "StaticMeshDescription", "ChaosVehicles", "Niagara", "InputCore" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "DreamCityCore", "DreamCityGrammar", "DreamCityElements", "DreamCityTraffic", "DreamCityCrowd", "DreamCityAgents", "DreamCityInteraction", "DreamCityInteriors", "NavigationSystem", "AIModule", "AssetRegistry", "RenderCore", "RHI", "Json", "MeshDescription", "StaticMeshDescription", "ChaosVehicles", "Niagara", "InputCore", "GameplayTags" });
 
 		// The play-in-editor test: the editor that plays, and the behaviour trees it compiles; the commandlet that imports a
 		// modelled kit's meshes: the asset tools, and DreamCity's editor for the boxes its pieces collide with; the ones that

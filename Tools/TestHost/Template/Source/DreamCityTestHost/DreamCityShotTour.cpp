@@ -469,6 +469,36 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: traffic, trains and people on %s"), *It->GetName());
 	}
 
+	// The stimuli it reports as it goes, and the rain.
+	FString StimuliText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotStimulus="), StimuliText, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Entries;
+		StimuliText.ParseIntoArray(Entries, TEXT(";"));
+		for (const FString& Entry : Entries)
+		{
+			FString Tag;
+			FString Where;
+			TArray<FString> Numbers;
+			if (Entry.Split(TEXT("@"), &Tag, &Where) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 4)
+			{
+				FStimulusAt& Stimulus = Stimuli.AddDefaulted_GetRef();
+				Stimulus.Tag = Tag.Contains(TEXT(".")) ? Tag : TEXT("DreamCity.Stimulus.") + Tag;
+				Stimulus.Location = FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
+				Stimulus.At = FCString::Atod(*Numbers[3]);
+			}
+		}
+	}
+	float RainSet = -1.0f;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotRain="), RainSet))
+	{
+		if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World))
+		{
+			Agents->SetRain(RainSet);
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the rain set at %.2f"), RainSet);
+		}
+	}
+
 	// The meshes the tour stands in the world: -DreamCityShotSpawn=<mesh>@X,Y,Z,Yaw;...
 	FString SpawnText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotSpawn="), SpawnText, /*bShouldStopOnSeparator*/ false))
@@ -734,6 +764,24 @@ void UDreamCityShotTour::Place(const FShot& Shot)
 	}
 }
 
+void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
+{
+	TourTime += DeltaTime;
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World);
+	for (FStimulusAt& Stimulus : Stimuli)
+	{
+		if (Stimulus.bReported || Stimulus.At > TourTime || !Agents)
+		{
+			continue;
+		}
+		Stimulus.bReported = true;
+		const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(FName(*Stimulus.Tag), /*ErrorIfNotFound*/ false);
+		const bool bReported = Tag.IsValid() && Agents->ReportStimulus(Tag, Stimulus.Location);
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s at %s, %.1f s in: %s"), *Stimulus.Tag, *Stimulus.Location.ToString(), TourTime,
+			bReported ? TEXT("reported") : TEXT("no such stimulus"));
+	}
+}
+
 void UDreamCityShotTour::Tick(const float DeltaTime)
 {
 	using namespace DreamCityShotTourPrivate;
@@ -754,6 +802,7 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		return;
 	}
 	TendWalk(*World, DeltaTime);
+	TendStimuli(*World, DeltaTime);
 	// A picture asked for: a few frames for it to be written, then on to the next place, or done.
 	if (Asked != INDEX_NONE)
 	{
