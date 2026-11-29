@@ -34,6 +34,7 @@ The plugin's own behaviours are written so, in its `DTree/` folder, built into i
 | | |
 | --- | --- |
 | `Behaviours/ST_PersonReactions` | someone taking a hit step by step, as they would of their own, and playing what they do about a stimulus near the players -- cowering, a phone up, looking at it: a person's behaviour to start from |
+| `Behaviours/Duties/ST_Delivery`, `ST_Sweeper`, `ST_Freight`, `ST_Emergency`, `ST_Patrol` | the vehicles on duty (Traffic.md, Duties): what a type with that duty and no behaviour of its own runs |
 | `Behaviours/Examples/ST_CarefulPedestrian` | someone asked at every crossing, stepping onto a road only with `Spare` seconds to spare |
 | `Behaviours/Examples/ST_CatchingUpTrain` | a train asked at every station, passing it by while it is more than `Late` seconds behind its timetable |
 | `Behaviours/Examples/ST_Commuter` | someone with a day: in the morning by whatever line stops nearest them (`Board`), in the evening home through their door, between now and then a seat of their own for `Sit` seconds (`Use`), slower by the shops (`LotUse`) |
@@ -162,8 +163,14 @@ A vehicle's:
 
 | Node | | |
 | --- | --- | --- |
-| Turn Rule | rule | which way at junctions: `Weighted` (as the traffic would, by `StraightWeight`, `LeftWeight`, `RightWeight`, `UTurnWeight` times its chances), `Straight`, `Left`, `Right` (where it can), `Toward` (the way whose lane on ends nearest `Target`), `Ask`; with what the traffic knows of its roads, `Sweep` (onto the lane its sweepers went along longest ago: round every way on before any again), `Within` (only onto lanes along `District` or within `Margin` of it, back towards it where none is), `MinRank` (never onto a road whose rank is lower than `Rank` where there is another way); `bAvoidDeadEnds` |
-| Drive | rule | `SpeedFactor`, `HeadwayFactor` -- shares of what it would --, `Politeness` (below 0, the traffic's), `ChangeLanes` |
+| Turn Rule | rule | which way at junctions: `Weighted` (as the traffic would, by `StraightWeight`, `LeftWeight`, `RightWeight`, `UTurnWeight` times its chances), `Straight`, `Left`, `Right` (where it can), `Toward` (the way whose lane on ends nearest `Target`), `Ask`; with what the traffic knows of its roads, `Sweep` (onto the lane its sweepers went along longest ago: round every way on before any again), `Within` (only onto lanes along `District` -- none, its type's `Zone` -- or with both ends within `Margin` of it and a way on from them that keeps so, back towards it where none is), `MinRank` (never onto a road whose rank is lower than `Rank` where there is another way); `bAvoidDeadEnds` |
+| Drive | rule | `SpeedFactor`, `HeadwayFactor` -- shares of what it would --, `Politeness` (below 0, the traffic's), `ChangeLanes`; `MaxSpeed` (km/h, 0 for the road's), `Side` (cm over to the kerb in its lane), `bKerbLane` (over to the lane by the kerb, and kept to it) |
+| Siren | rule | it has the way, its extra lamps on, `DreamCity.Event.Vehicle.Siren` told and the siren heard; off while it stands pulled over (Traffic.md, Duties) |
+| Hazards | rule | its hazard lights on |
+| Beacon | rule | its extra lamps on |
+| Stop At | rule and task | it pulls over and stands, `Dwell` s give or take `Deviation`, as near as it may stop to the way into one of the nearest few places for `Goal` (`bOpenShops`: of a shop open now or within the hour), the lot whose story is `Story`, or where it was sent (`bCall`, as long as it was sent for); `Side`, `bHazards` (on as it stands), `Reach`, `Tag` (told as it stands and goes). Done once back in its lane; failed where there is nowhere to stop |
+| On Call | condition | it was sent somewhere (`Dispatch`) and is not done there yet |
+| Swept | condition | it has swept `Least` lanes or more (`Sweep`) |
 | Hold | rule | stops where it is and stays stopped |
 | Leave | rule | goes the first step no player sees it |
 | Honk | task | tells `DreamCity.Event.Vehicle.Honk`, for a sound. Near the players |

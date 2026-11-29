@@ -546,8 +546,42 @@ one above another, red at the top. `DreamCity::Signals::LampOf` says where each 
 kit's 24 cm disc in `MI_SignalGreen`, `MI_SignalYellow` and `MI_SignalRed`, lit brightly enough to read in daylight; a
 game's own traffic lights mark their lenses the same way and name their own lamp and materials.
 
-`DreamCity.Life.Debug 1` shows a P over each vehicle pulling over, and a dark red line along the way ahead of each with the
-way as far as the others make way.
+## Duties
+
+A type of vehicle can be out for something (`FDreamCityVehicleType::Duty`): a delivery van, a street sweeper, a lorry, an
+emergency vehicle, a patrol. With no behaviour of its own a type on duty runs the library's for its duty
+(`Behaviours/Duties/`, Behaviour.md), which a project may take as they are or start its own from:
+
+| Duty | What the library's behaviour does |
+| --- | --- |
+| `Delivery` | to the door of a shop open now or within the hour, one of the nearest few, where it pulls over and stands 90 to 240 s, its hazard lights on, `DreamCity.Event.Vehicle.Delivering` told as it stands and as it goes (the payload's `Lot`, the shop's); on to the next. At night only to a shop open all night |
+| `Sweeper` | from 4 to 7 and 22 to 24 it keeps to the lane by the kerb, 40 cm over to it, at 10 km/h, its lamps on, turning onto the lane swept longest ago (`Sweep`), `DreamCity.Event.Vehicle.Swept` told for each lane; with 60 lanes swept, or its hours over, back to the works and gone |
+| `Freight` | now and then to a works, where it stands to unload, its hazard lights on; by day it keeps to the main roads (`MinRank`, 2) |
+| `Emergency` | only ever sent: it drives there with its siren on (the way made for it), pulls over nearest where it was sent and stands as long as it was sent for, its siren off and its lamps on, and goes |
+| `Patrol` | round its type's `Zone` -- a district, by name -- and out of it only along lanes that lead back in (`Within`, 200 m), at 0.6 of its speed; now and then it stands at a place tagged `gate`; its lamps on at night and while it stands. As many as its type's `Stay` are kept, made in its zone where no player sees them, however far the players are |
+
+How often each comes follows the hour (`bDutyDensity`, over `DensityRules`): deliveries twice as often from 6 to 11 and a
+third as often at night, sweepers hardly ever but early and late, lorries half again as often at night. Neither emergency
+vehicles nor patrols come of the traffic's own choosing; nor do vehicles on duty go on the traffic's trips.
+
+- **Sending one.** `Dispatch(Duty, To, Dwell)` makes a vehicle of a type with that duty where no player sees it, as far off
+  as vehicles come and with a way there, and sends it there to stand `Dwell` seconds (`Stop At` with `bCall`). Of its own the
+  traffic sends an emergency vehicle by within `EmergencyReach` of a player about once in `EmergencyEvery` on the city's
+  clock; and, with `bDispatchOnCrash`, one to a crash near the players or to someone thrown, between `MinDispatchDelay` and
+  `MaxDispatchDelay` after it. All of it from the traffic's seed: the same every run.
+- **A siren.** An emergency vehicle's siren is on (the `Siren` rule) while it drives: it has the way (Making way, above), its
+  extra lamps are on, `DreamCity.Event.Vehicle.Siren` is told as the siren goes on and off, for a sound, and the people near
+  the players hear `DreamCity.Stimulus.Siren` about it every 1.5 s (Life.md, Reactions). Pulled over and standing, its siren
+  is off. Where it comes to a crossing within 8 s (`FDreamCityVehicleSim::PriorityComing`), the people waiting keep off it.
+- **Lamps.** A vehicle told so shows its hazard lights (`Hazards`: both turn signals, whatever it signals for; or only as it
+  stands pulled over, `Stop At`'s `bHazards`) and its extra lamps (`Beacon`: the colour its mesh gives them -- a light bar's
+  amber, a patrol's blue).
+- One standing pulled over is not stuck: it stands as long as it was told, wherever the players are.
+- A save keeps how each vehicle drives and stands, but not where one was sent: a vehicle sent somewhere and saved goes, the
+  first step no player sees it, as it is read again.
+
+`DreamCity.Life.Debug 1` shows a P over each vehicle pulling over and the letter of each one's duty (D, S, F, E, and B for a
+patrol's beat), and a dark red line along the way ahead of each with the way as far as the others make way.
 
 ## Not yet
 

@@ -27,6 +27,7 @@ class UPrimitiveComponent;
 class UStaticMesh;
 struct FHitResult;
 struct FDreamCityTurnRule;
+struct FDreamCityStopAtRule;
 
 /** What a kind of vehicle is to the traffic. */
 UENUM(BlueprintType)
@@ -40,6 +41,50 @@ enum class EDreamCityVehicleRole : uint8
 
 	/** Runs the city's tram lines; made for them alone. */
 	Tram,
+};
+
+/** What a kind of vehicle is out on the roads for (Traffic.md, Duties): each but None with a behaviour of the library's to
+ *  start from, where its type gives none of its own. */
+UENUM(BlueprintType)
+enum class EDreamCityDuty : uint8
+{
+	/** A car of the city's people's: as the traffic drives. */
+	None,
+
+	/** To the shops' doors, standing there a while with its hazard lights on. */
+	Delivery,
+
+	/** Along the lanes by the kerb, slowly, early in the morning and late at night: a street sweeper. */
+	Sweeper,
+
+	/** Between the factories and the edge of the city, on the main roads by day. */
+	Freight,
+
+	/** Sent: where the game says, or now and then of its own, its siren on and the way made for it. Never made otherwise. */
+	Emergency,
+
+	/** Round its zone, slowly, standing at its gates: kept, as many as its type says, however far from the players. */
+	Patrol,
+};
+
+/** What a vehicle on duty tells with its events (DreamCity.Event.Vehicle.Siren, .Delivering, .Swept): which vehicle, whether
+ *  what it tells of is over, the lane, and the lot it stands at. */
+USTRUCT(BlueprintType)
+struct DREAMCITYTRAFFIC_API FDreamCityDutyEvent
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	int32 Number = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	bool bEnd = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	int32 Track = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	FDreamCityId Lot;
 };
 
 /** How a kind of vehicle is painted (DreamCityVehicleLook.h): from a palette, or in its own livery. */
@@ -81,6 +126,17 @@ struct DREAMCITYTRAFFIC_API FDreamCityVehicleType
 	/** What it looks like: one mesh, its front along +X. Its size is the mesh's, its wheels on the bottom of its bounds. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
 	TObjectPtr<UStaticMesh> Mesh;
+
+	/** What it is out for (Traffic.md, Duties): with no Behaviour of its own, the library's for its duty. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City")
+	EDreamCityDuty Duty = EDreamCityDuty::None;
+
+	/** A patrol's zone: the district it keeps within, and how many of it are about, made where they are none and kept. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (EditCondition = "Duty == EDreamCityDuty::Patrol"))
+	FName Zone;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0", EditCondition = "Duty == EDreamCityDuty::Patrol"))
+	int32 Stay = 1;
 
 	/** How often it comes among the others. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City", meta = (ClampMin = "0"))
@@ -443,6 +499,67 @@ public:
 	 *  hour of the city's clock, each a factor of Density and of the types' weights; every rule that holds counts. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Vehicles")
 	TArray<FDreamCityDensityRule> DensityRules;
+
+	/** Whether how often each duty's vehicles come follows the hour (Traffic.md, Duties): deliveries most in the morning and
+	 *  few at night, street sweepers early and late alone, freight more at night -- over DensityRules. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties")
+	bool bDutyDensity = true;
+
+	/** How often, on the city's clock, an emergency vehicle of the traffic's comes by within EmergencyReach of a player of its
+	 *  own, its siren on: about once in this, s; 0 never. Only of a type whose duty is Emergency. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties", meta = (Units = "s", ClampMin = "0"))
+	float EmergencyEvery = 600.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties", meta = (Units = "cm", ClampMin = "0"))
+	float EmergencyReach = 30000.0f;
+
+	/** Whether an emergency vehicle is sent to a crash near the players (DreamCity.Event.Vehicle.Crashed), or to someone thrown,
+	 *  between MinDispatchDelay and MaxDispatchDelay after it, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties")
+	bool bDispatchOnCrash = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties", meta = (Units = "s", ClampMin = "0"))
+	float MinDispatchDelay = 60.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Duties", meta = (Units = "s", ClampMin = "0"))
+	float MaxDispatchDelay = 120.0f;
+
+	/**
+	 * Sends a vehicle of a type whose duty is Duty to To (Traffic.md, Duties): made where no player sees it, as far off as
+	 * vehicles come, it drives there -- its behaviour as it says, the library's emergency one with its siren on -- pulls over
+	 * nearest it, stands Dwell seconds and goes. Its number, or INDEX_NONE where there is no such type, or no way there.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	int32 Dispatch(EDreamCityDuty Duty, FVector To, float Dwell = 90.0f);
+
+	/** Whether the vehicle of Number was sent somewhere and is not done there yet; and how many lanes it has swept. */
+	bool HasCall(int32 Number) const
+	{
+		return Calls.Contains(uint32(Number));
+	}
+	int32 GetSwept(int32 Number) const
+	{
+		const int32* Count = Swept.Find(uint32(Number));
+		return Count ? *Count : 0;
+	}
+
+	/** What a kind of vehicle is out for, and a patrol's zone, as the traffic was made. */
+	EDreamCityDuty GetDuty(int32 Kind) const
+	{
+		return KindDuties.IsValidIndex(Kind) ? KindDuties[Kind] : EDreamCityDuty::None;
+	}
+	FName GetZone(int32 Kind) const
+	{
+		return KindZones.IsValidIndex(Kind) ? KindZones[Kind] : NAME_None;
+	}
+
+	/** Where a Stop At pulls its vehicle over (DreamCityVehicleBehaviour.h): its place, lane and distance along it filled in.
+	 *  False where there is none. */
+	bool ChooseStoppingPlace(FDreamCityStopAtRule& Rule, FDreamCityRandom& Random) const;
+
+	/** The lanes along a district, by name, and those starting within Margin of one of them; empty where there is no such
+	 *  district. Worked out once for each. */
+	const TBitArray<>& GetLanesWithin(FName District, float Margin);
 
 	/** How far a vehicle goes at most, and at least, in a straight line. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
@@ -813,6 +930,54 @@ private:
 	TArray<double> SweptAt;
 	TMap<TPair<FName, int32>, TBitArray<>> LanesWithin;
 
+	/** Each kind's duty and zone, the library's behaviours for the duties of kinds that have none of their own, and the density
+	 *  rules of the duties by the hour (bDutyDensity), as the traffic was made. */
+	TArray<EDreamCityDuty> KindDuties;
+	TArray<FName> KindZones;
+	UPROPERTY(Transient)
+	TArray<FStateTreeReference> DutyBehaviours;
+	TArray<FDreamCityDensityRule> DutyRules;
+
+	/** The rules of how many come where and when: DensityRules, and the duties'. */
+	TArray<FDreamCityDensityRule> AllDensityRules() const;
+
+	/** Where each vehicle sent was sent: the lane and how far along it, how long it stands there, and whether it has stood. */
+	struct FCall
+	{
+		int32 Track = INDEX_NONE;
+		double Distance = 0.0;
+		double Dwell = 0.0;
+		bool bStood = false;
+	};
+	TMap<uint32, FCall> Calls;
+
+	/** How many lanes each sweeper has swept. */
+	TMap<uint32, int32> Swept;
+
+	/** Of each vehicle on duty, as last seen: its siren on, standing pulled over, and when it was last heard near the players. */
+	struct FOnDuty
+	{
+		bool bSiren = false;
+		bool bStanding = false;
+		double HeardAt = -1.0e9;
+	};
+	TMap<uint32, FOnDuty> OnDuty;
+
+	/** When an emergency vehicle next comes by of its own, the sim's time; and those to be sent to crashes, when and where. */
+	double NextEmergency = -1.0;
+	TArray<TPair<double, FVector>> CrashCalls;
+	uint64 DutySeed = 0;
+	uint32 Dispatched = 0;
+
+	/** A step's worth of duties: sirens told on and off and heard about, standing at a door told, sent vehicles done, patrols
+	 *  kept as many as their types say, emergency vehicles sent of their own and to crashes. After the behaviours. */
+	void TendDuties(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** A vehicle of Kind made where no player sees it, on a lane of Lanes -- any where empty -- between Near and Far of From,
+	 *  with a way to Toward where that is a track; null handle where there is none. */
+	FDreamCityAgentHandle AddUnseen(int32 Kind, const FVector& From, double Near, double Far, const TBitArray<>* Lanes, int32 Toward, TConstArrayView<FDreamCityViewer> Viewers,
+		FDreamCityRandom& Random);
+
 	/** What happens to the city's agents: what happens to a vehicle near the players its behaviour hears. */
 	void HearEvent(const FDreamCityAgentEvent& Event);
 
@@ -824,6 +989,9 @@ private:
 		bool bPark = true;
 		bool bTold = false;
 		int32 Leg = 0;
+
+		/** To where a Stop At pulls it over, not a place: done with as it comes. */
+		bool bStop = false;
 	};
 
 	/** Newcomers sent on their trips, and those come where they were going parked, or left to go. After each step's

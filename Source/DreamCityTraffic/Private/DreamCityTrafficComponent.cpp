@@ -39,6 +39,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "StateTree.h"
 
 namespace DreamCityTrafficComponentPrivate
 {
@@ -97,6 +98,51 @@ namespace DreamCityTrafficComponentPrivate
 
 	/** How near a parked car what comes up against it is, cm. */
 	constexpr double TouchMargin = 20.0;
+
+	/** How often the people about a vehicle with its siren on hear it, s; and how far from where it was sent a vehicle is
+	 *  made at most, as a share of its spawn radius more than it, cm. */
+	constexpr double SirenHeardEvery = 1.5;
+	constexpr double DispatchFarther = 1.5;
+
+	/** Where the library's behaviour for each duty is, None's none (Traffic.md, Duties). */
+	const TCHAR* DutyBehaviourPath(const EDreamCityDuty Duty)
+	{
+		switch (Duty)
+		{
+		case EDreamCityDuty::Delivery:
+			return TEXT("/DreamCity/Behaviours/Duties/ST_Delivery.ST_Delivery");
+		case EDreamCityDuty::Sweeper:
+			return TEXT("/DreamCity/Behaviours/Duties/ST_Sweeper.ST_Sweeper");
+		case EDreamCityDuty::Freight:
+			return TEXT("/DreamCity/Behaviours/Duties/ST_Freight.ST_Freight");
+		case EDreamCityDuty::Emergency:
+			return TEXT("/DreamCity/Behaviours/Duties/ST_Emergency.ST_Emergency");
+		case EDreamCityDuty::Patrol:
+			return TEXT("/DreamCity/Behaviours/Duties/ST_Patrol.ST_Patrol");
+		default:
+			return nullptr;
+		}
+	}
+
+	/** A duty's letter, over its vehicles under DreamCity.Life.Debug. */
+	const TCHAR* DutyLetter(const EDreamCityDuty Duty)
+	{
+		switch (Duty)
+		{
+		case EDreamCityDuty::Delivery:
+			return TEXT("D");
+		case EDreamCityDuty::Sweeper:
+			return TEXT("S");
+		case EDreamCityDuty::Freight:
+			return TEXT("F");
+		case EDreamCityDuty::Emergency:
+			return TEXT("E");
+		case EDreamCityDuty::Patrol:
+			return TEXT("B");
+		default:
+			return TEXT("");
+		}
+	}
 
 	FIntPoint SpotCellOf(const FVector& Location)
 	{
@@ -315,6 +361,16 @@ void UDreamCityTrafficComponent::Discard()
 	TrackRanks.Reset();
 	SweptAt.Reset();
 	LanesWithin.Reset();
+	KindDuties.Reset();
+	KindZones.Reset();
+	DutyBehaviours.Reset();
+	DutyRules.Reset();
+	Calls.Reset();
+	Swept.Reset();
+	OnDuty.Reset();
+	NextEmergency = -1.0;
+	CrashCalls.Reset();
+	Dispatched = 0;
 	LineVehicles.Reset();
 	ThinkSteps = 0;
 	MadeActors.Reset();
@@ -434,7 +490,9 @@ bool UDreamCityTrafficComponent::Prepare()
 	for (int32 TypeIndex = 0; TypeIndex < Vehicles.Num(); ++TypeIndex)
 	{
 		const FDreamCityVehicleType& Type = Vehicles[TypeIndex];
-		if (!Type.Mesh || (Type.Weight <= 0.0f && Type.Role == EDreamCityVehicleRole::Car))
+		// One sent, or kept as many as it says, comes whatever its weight; and never of the traffic's own choosing.
+		const bool bMadeAside = Type.Role == EDreamCityVehicleRole::Car && (Type.Duty == EDreamCityDuty::Emergency || Type.Duty == EDreamCityDuty::Patrol);
+		if (!Type.Mesh || (Type.Weight <= 0.0f && Type.Role == EDreamCityVehicleRole::Car && !bMadeAside))
 		{
 			continue;
 		}
@@ -443,7 +501,7 @@ bool UDreamCityTrafficComponent::Prepare()
 		FDreamCityVehicleKind& Kind = Kinds.AddDefaulted_GetRef();
 		Kind.Length = FMath::Max(Box.GetSize().X, 50.0);
 		Kind.Width = FMath::Max(Box.GetSize().Y, 50.0);
-		Kind.Weight = Type.Weight;
+		Kind.Weight = bMadeAside ? 0.0 : Type.Weight;
 		Kind.bBus = Type.Role != EDreamCityVehicleRole::Car;
 		if (Kind.bBus)
 		{
@@ -493,6 +551,56 @@ bool UDreamCityTrafficComponent::Prepare()
 		LineKinds.Add(Of.IsEmpty() ? INDEX_NONE : Of[Line % Of.Num()]);
 	}
 	Pool.SetNum(Kinds.Num());
+
+	// Each kind's duty and zone, and the library's behaviour for its duty where its type gives none (Traffic.md, Duties).
+	for (int32 Kind = 0; Kind < Kinds.Num(); ++Kind)
+	{
+		const FDreamCityVehicleType* Type = KindTypes.IsValidIndex(Kind) && Vehicles.IsValidIndex(KindTypes[Kind]) ? &Vehicles[KindTypes[Kind]] : nullptr;
+		const EDreamCityDuty Duty = Type && Type->Role == EDreamCityVehicleRole::Car ? Type->Duty : EDreamCityDuty::None;
+		KindDuties.Add(Duty);
+		KindZones.Add(Type && Duty == EDreamCityDuty::Patrol ? Type->Zone : NAME_None);
+		FStateTreeReference& Default = DutyBehaviours.AddDefaulted_GetRef();
+		if (const TCHAR* Path = DutyBehaviourPath(Duty); Path && !(Type && Type->Behaviour.IsValid()))
+		{
+			if (UStateTree* Tree = LoadObject<UStateTree>(nullptr, Path))
+			{
+				Default.SetStateTree(Tree);
+			}
+			else
+			{
+				UE_LOG(LogDreamCityAgents, Warning, TEXT("DCL1016: %s has no behaviour for its duty at %s; its vehicles drive as the traffic does"), *GetPathName(), Path);
+			}
+		}
+	}
+	// How often each duty comes by the hour, a factor of its type's weight (Traffic.md, Duties).
+	DutyRules.Reset();
+	if (bDutyDensity)
+	{
+		const auto AddRule = [this](const float From, const float To, const TMap<EDreamCityDuty, float>& Factors)
+		{
+			FDreamCityDensityRule Rule;
+			Rule.FromHour = From;
+			Rule.ToHour = To;
+			Rule.TypeWeights.Init(1.0f, Vehicles.Num());
+			bool bAny = false;
+			for (int32 TypeIndex = 0; TypeIndex < Vehicles.Num(); ++TypeIndex)
+			{
+				if (const float* Factor = Factors.Find(Vehicles[TypeIndex].Duty); Factor && Vehicles[TypeIndex].Role == EDreamCityVehicleRole::Car)
+				{
+					Rule.TypeWeights[TypeIndex] = *Factor;
+					bAny = true;
+				}
+			}
+			if (bAny)
+			{
+				DutyRules.Add(MoveTemp(Rule));
+			}
+		};
+		AddRule(6.0f, 11.0f, { { EDreamCityDuty::Delivery, 2.0f } });
+		AddRule(22.0f, 6.0f, { { EDreamCityDuty::Delivery, 0.3f }, { EDreamCityDuty::Freight, 1.5f } });
+		AddRule(7.0f, 22.0f, { { EDreamCityDuty::Sweeper, 0.02f } });
+	}
+	DutySeed = DreamCity::SeedFor(DreamCity::SeedFor(uint64(Seed), TEXT("traffic")), TEXT("duties"));
 
 	// Each vehicle carries its look (DreamCityVehicleLook.h), an instance as its custom data: painted from its kind's palette
 	// -- its own, else the traffic's -- or in its livery, a bus's and a tram's unless it says, the box's from the traffic's.
@@ -1298,6 +1406,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		Think(Viewers);
 		TendTrips(Viewers);
 		TendLines(Viewers);
+		TendDuties(Viewers);
 		// Those near the players on the same steps -- which are actors, which bodies, how each drives -- so that what they do
 		// is the same whatever the frame rate.
 		if (bActors)
@@ -1359,9 +1468,11 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 		Sim->GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
 		{
 			const FVector At = Sim->TransformOf(Slot, Clock.Alpha()).GetLocation();
-			if (Vehicle.PullStage != EDreamCityPullStage::None)
+			const TCHAR* Letter = DreamCityTrafficComponentPrivate::DutyLetter(GetDuty(Vehicle.Kind));
+			if (Vehicle.PullStage != EDreamCityPullStage::None || *Letter)
 			{
-				DrawDebugString(GetWorld(), At + FVector(0.0, 0.0, 250.0), TEXT("P"), nullptr, FColor::White, 0.0f, true, 1.2f);
+				DrawDebugString(GetWorld(), At + FVector(0.0, 0.0, 250.0), FString(Letter) + (Vehicle.PullStage != EDreamCityPullStage::None ? TEXT(" P") : TEXT("")), nullptr,
+					FColor::White, 0.0f, true, 1.2f);
 			}
 			if (!Vehicle.Orders.bPriority)
 			{
@@ -2564,7 +2675,10 @@ void UDreamCityTrafficComponent::Tell(const FGameplayTag& Tag, AActor* Actor, AA
 
 bool UDreamCityTrafficComponent::HasBehaviours() const
 {
-	return Behaviour.IsValid() || Vehicles.ContainsByPredicate([](const FDreamCityVehicleType& Type) { return Type.Behaviour.IsValid(); });
+	return Behaviour.IsValid() || Vehicles.ContainsByPredicate([](const FDreamCityVehicleType& Type)
+	{
+		return Type.Behaviour.IsValid() || (Type.Duty != EDreamCityDuty::None && Type.Role == EDreamCityVehicleRole::Car);
+	});
 }
 
 const FStateTreeReference* UDreamCityTrafficComponent::BehaviourOf(const int32 Kind) const
@@ -2578,6 +2692,11 @@ const FStateTreeReference* UDreamCityTrafficComponent::BehaviourOf(const int32 K
 	if (Vehicles.IsValidIndex(Type) && Vehicles[Type].Behaviour.IsValid())
 	{
 		return &Vehicles[Type].Behaviour;
+	}
+	// On duty: the library's for it.
+	if (DutyBehaviours.IsValidIndex(Kind) && DutyBehaviours[Kind].IsValid())
+	{
+		return &DutyBehaviours[Kind];
 	}
 	return Behaviour.IsValid() ? &Behaviour : nullptr;
 }
@@ -2692,6 +2811,13 @@ int32 UDreamCityTrafficComponent::ChooseTurnByRule(const FDreamCityTurnChoice& C
 	{
 		return INDEX_NONE;
 	}
+	// Within no district named: its type's zone, a patrol's.
+	if (Rule.Mode == EDreamCityTurnMode::Within && Rule.District.IsNone() && Choice.Vehicle && !GetZone(Choice.Vehicle->Kind).IsNone())
+	{
+		FDreamCityTurnRule Zoned = Rule;
+		Zoned.District = GetZone(Choice.Vehicle->Kind);
+		return ChooseTurnByRule(Choice, Random, Zoned);
+	}
 	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
 	const auto Onto = [&Graph](const int32 Movement)
 	{
@@ -2747,6 +2873,22 @@ int32 UDreamCityTrafficComponent::ChooseTurnByRule(const FDreamCityTurnChoice& C
 		{
 			SweptAt[Onto(Choice.Movements[Best])] = Sim->GetTime();
 		}
+		// The lane it comes off swept: counted, and told.
+		if (Best != INDEX_NONE && Choice.Vehicle)
+		{
+			++Swept.FindOrAdd(Choice.Vehicle->Number);
+			if (UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this); Agents && Graph.GetTracks().IsValidIndex(Choice.Lane))
+			{
+				FDreamCityDutyEvent Payload;
+				Payload.Number = int32(Choice.Vehicle->Number);
+				Payload.Track = Choice.Lane;
+				FDreamCityAgentEvent Event;
+				Event.Tag = DreamCity::Tags::VehicleSwept;
+				Event.Location = Graph.GetTrack(Choice.Lane).Points.Last();
+				Event.Payload = FInstancedStruct::Make(Payload);
+				Agents->Tell(MoveTemp(Event));
+			}
+		}
 		return Best;
 	}
 	case EDreamCityTurnMode::MinRank:
@@ -2774,36 +2916,11 @@ int32 UDreamCityTrafficComponent::ChooseTurnByRule(const FDreamCityTurnChoice& C
 	}
 	case EDreamCityTurnMode::Within:
 	{
-		const UDreamCityData* Data = SourceCity();
-		if (!Data || !Places || Rule.District.IsNone())
+		if (!SourceCity() || !Places || Rule.District.IsNone())
 		{
 			return Weighted();
 		}
-		// The lanes along the district, and those starting within Margin of one of them: worked out once for each.
-		const TPair<FName, int32> Key(Rule.District, FMath::RoundToInt32(Rule.Margin));
-		TBitArray<>* Allowed = LanesWithin.Find(Key);
-		if (!Allowed)
-		{
-			const FDreamCityId District = DreamCity::DistrictId(DreamCity::CityId(Data->City), Rule.District);
-			TBitArray<> In(false, Graph.NumLanes());
-			TArray<FVector> Ends;
-			for (int32 Lane = 0; Lane < Graph.NumLanes(); ++Lane)
-			{
-				if (Places->DistrictAlongLane(Lane) == District)
-				{
-					In[Lane] = true;
-					Ends.Add(Graph.GetTrack(Lane).Points[0]);
-					Ends.Add(Graph.GetTrack(Lane).Points.Last());
-				}
-			}
-			TBitArray<> Within = In;
-			for (int32 Lane = 0; Lane < Graph.NumLanes() && Rule.Margin > 0.0f; ++Lane)
-			{
-				const FVector Start = Graph.GetTrack(Lane).Points[0];
-				Within[Lane] = Within[Lane] || Ends.ContainsByPredicate([&](const FVector& End) { return FVector::DistSquared2D(End, Start) < FMath::Square(double(Rule.Margin)); });
-			}
-			Allowed = &LanesWithin.Add(Key, MoveTemp(Within));
-		}
+		const TBitArray<>* Allowed = &GetLanesWithin(Rule.District, Rule.Margin);
 		TArray<int32, TInlineAllocator<8>> Inside;
 		for (const int32 Index : Ways)
 		{
@@ -2815,7 +2932,9 @@ int32 UDreamCityTrafficComponent::ChooseTurnByRule(const FDreamCityTurnChoice& C
 		}
 		if (Inside.IsEmpty())
 		{
-			// Out of it: back towards it, by the way whose lane ends nearest one of its.
+			// Out of it: back towards it, by the way whose lane ends nearest one of the district's own.
+			const TBitArray<>* Along = &GetLanesWithin(Rule.District, 0.0f);
+			Allowed = &GetLanesWithin(Rule.District, Rule.Margin);
 			int32 Best = INDEX_NONE;
 			double Nearest = TNumericLimits<double>::Max();
 			for (const int32 Index : Ways)
@@ -2826,9 +2945,9 @@ int32 UDreamCityTrafficComponent::ChooseTurnByRule(const FDreamCityTurnChoice& C
 					continue;
 				}
 				const FVector End = Graph.GetTrack(Lane).Points.Last();
-				for (int32 Other = 0; Other < Allowed->Num(); ++Other)
+				for (int32 Other = 0; Other < Along->Num(); ++Other)
 				{
-					if ((*Allowed)[Other])
+					if ((*Along)[Other])
 					{
 						const double Far = FVector::DistSquared2D(End, Graph.GetTrack(Other).Points[0]);
 						if (Far < Nearest)
@@ -2852,6 +2971,70 @@ int32 UDreamCityTrafficComponent::ChooseTurnByRule(const FDreamCityTurnChoice& C
 	default:
 		return DreamCity::Traffic::ChooseTurn(*Sim, Choice, Random, Rule);
 	}
+}
+
+const TBitArray<>& UDreamCityTrafficComponent::GetLanesWithin(const FName District, const float Margin)
+{
+	// The lanes along the district, and those with both ends within Margin of one of theirs: worked out once for each.
+	const TPair<FName, int32> Key(District, FMath::RoundToInt32(Margin));
+	if (const TBitArray<>* Found = LanesWithin.Find(Key))
+	{
+		return *Found;
+	}
+	const UDreamCityData* Data = SourceCity();
+	if (!Sim || !Places || !Data)
+	{
+		static const TBitArray<> None;
+		return None;
+	}
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	const FDreamCityId Id = DreamCity::DistrictId(DreamCity::CityId(Data->City), District);
+	TBitArray<> In(false, Graph.NumLanes());
+	TArray<FVector> Ends;
+	for (int32 Lane = 0; Lane < Graph.NumLanes(); ++Lane)
+	{
+		if (Places->DistrictAlongLane(Lane) == Id)
+		{
+			In[Lane] = true;
+			Ends.Add(Graph.GetTrack(Lane).Points[0]);
+			Ends.Add(Graph.GetTrack(Lane).Points.Last());
+		}
+	}
+	TBitArray<> Within = In;
+	const auto IsNear = [&Ends, Margin](const FVector& Point)
+	{
+		return Ends.ContainsByPredicate([&](const FVector& End) { return FVector::DistSquared2D(End, Point) < FMath::Square(double(Margin)); });
+	};
+	for (int32 Lane = 0; Lane < Graph.NumLanes() && Margin > 0.0f && !Ends.IsEmpty(); ++Lane)
+	{
+		Within[Lane] = Within[Lane] || (IsNear(Graph.GetTrack(Lane).Points[0]) && IsNear(Graph.GetTrack(Lane).Points.Last()));
+	}
+	// Of those out of it, only the ones a way goes on from within them: none that leads only out, to be left at its end.
+	for (bool bChanged = true; bChanged;)
+	{
+		bChanged = false;
+		for (int32 Lane = 0; Lane < Graph.NumLanes(); ++Lane)
+		{
+			if (!Within[Lane] || In[Lane])
+			{
+				continue;
+			}
+			bool bOn = false;
+			for (const int32 Movement : Graph.NextOf(Lane))
+			{
+				for (const int32 Next : Graph.NextOf(Movement))
+				{
+					bOn |= Next < Graph.NumLanes() && Within[Next];
+				}
+			}
+			if (!bOn)
+			{
+				Within[Lane] = false;
+				bChanged = true;
+			}
+		}
+	}
+	return LanesWithin.Add(Key, MoveTemp(Within));
 }
 
 void UDreamCityTrafficComponent::Think(const TConstArrayView<FDreamCityViewer> Viewers)
@@ -2903,6 +3086,8 @@ void UDreamCityTrafficComponent::Think(const TConstArrayView<FDreamCityViewer> V
 		uint32 Number = 0;
 		int32 Place = INDEX_NONE;
 		bool bPark = false;
+		int32 StopTrack = INDEX_NONE;
+		double StopDistance = 0.0;
 	};
 	TArray<FGoal> Goals;
 	Brains.ForEach([this, &Traffic, &Goals](FDreamCityBrain& Brain)
@@ -2912,12 +3097,27 @@ void UDreamCityTrafficComponent::Think(const TConstArrayView<FDreamCityViewer> V
 		{
 			Sim->SetOrders(Traffic.HandleOf(*Slot), DreamCity::Traffic::OrdersOf(Brain.Mind));
 			const FDreamCityDriveToRule* Goal = Brain.Mind.FindRule<FDreamCityDriveToRule>();
-			Goals.Add({ Traffic.HandleOf(*Slot), uint32(Brain.Agent.Number), Goal ? Goal->Place : INDEX_NONE, Goal && Goal->bPark });
+			const FDreamCityStopAtRule* Stop = Brain.Mind.FindRule<FDreamCityStopAtRule>();
+			Goals.Add({ Traffic.HandleOf(*Slot), uint32(Brain.Agent.Number), Goal ? Goal->Place : INDEX_NONE, Goal && Goal->bPark,
+				Stop ? Stop->Track : INDEX_NONE, Stop ? double(Stop->Distance) : 0.0 });
 		}
 	});
 	for (const FGoal& Each : Goals)
 	{
 		FTrip* Trip = TripsByNumber.Find(Each.Number);
+		// Pulling over somewhere: driven there by the shortest way, as to a place.
+		if (Each.StopTrack != INDEX_NONE)
+		{
+			if (!Trip || !Trip->bStop)
+			{
+				FTrip& Made = TripsByNumber.Add(Each.Number);
+				Made.bByBehaviour = true;
+				Made.bStop = true;
+				Made.bPark = false;
+				Sim->SetGoal(Each.Handle, Each.StopTrack, Each.StopDistance);
+			}
+			continue;
+		}
 		if (Each.Place == INDEX_NONE || !Places || !Places->GetPlaces().IsValidIndex(Each.Place))
 		{
 			if (Trip && Trip->bByBehaviour)
@@ -2951,10 +3151,11 @@ void UDreamCityTrafficComponent::TendDensity()
 	}
 	const UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
 	const double Hour = Agents ? Agents->GetHourOfDay() : 12.0;
+	const TArray<FDreamCityDensityRule> Rules = AllDensityRules();
 	TArray<int32> Held;
-	for (int32 Index = 0; Index < DensityRules.Num(); ++Index)
+	for (int32 Index = 0; Index < Rules.Num(); ++Index)
 	{
-		if (FDreamCityPlaces::HoldsHour(DensityRules[Index].FromHour, DensityRules[Index].ToHour, Hour))
+		if (FDreamCityPlaces::HoldsHour(Rules[Index].FromHour, Rules[Index].ToHour, Hour))
 		{
 			Held.Add(Index);
 		}
@@ -2983,7 +3184,7 @@ void UDreamCityTrafficComponent::TendDensity()
 			DensityHour = Hour;
 			bDensityTask = true;
 			DensityTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-				[Places = Places, Rules = DensityRules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City), Tide]
+				[Places = Places, Rules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City), Tide]
 				{
 					FDreamCityDensity Made = Places->Density(Rules, Hour, true, Weights, Types, City);
 					for (float& Scale : Made.Scale)
@@ -2998,12 +3199,19 @@ void UDreamCityTrafficComponent::TendDensity()
 	DensityHeld = MoveTemp(Held);
 	bDensityMade = true;
 	DensityHour = Hour;
-	FDreamCityDensity Made = Places->Density(DensityRules, Hour, true, Weights, KindTypes, DreamCity::CityId(Data->City));
+	FDreamCityDensity Made = Places->Density(Rules, Hour, true, Weights, KindTypes, DreamCity::CityId(Data->City));
 	for (float& Scale : Made.Scale)
 	{
 		Scale *= Tide;
 	}
 	Sim->SetDensity(MoveTemp(Made));
+}
+
+TArray<FDreamCityDensityRule> UDreamCityTrafficComponent::AllDensityRules() const
+{
+	TArray<FDreamCityDensityRule> Rules = DensityRules;
+	Rules.Append(DutyRules);
+	return Rules;
 }
 
 int32 UDreamCityTrafficComponent::ChoosePlace(const FName Goal, const FName Story, const FVector& From, FDreamCityRandom& Random, const double MaxDistance) const
@@ -3415,7 +3623,7 @@ void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewe
 		if (Vehicle.Number >= NextToSend)
 		{
 			Newest = FMath::Max(Newest, Vehicle.Number + 1);
-			if (!Trip && TripShare > 0.0f && !Sim->GetKinds()[Vehicle.Kind].bBus && LeavesTheWay(Vehicle))
+			if (!Trip && TripShare > 0.0f && !Sim->GetKinds()[Vehicle.Kind].bBus && GetDuty(Vehicle.Kind) == EDreamCityDuty::None && LeavesTheWay(Vehicle))
 			{
 				FDreamCityRandom Draw(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("%u"), Vehicle.Number)));
 				if (Draw.Fraction() < TripShare)
@@ -3466,6 +3674,12 @@ void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewe
 		case EDo::Arrive:
 		{
 			FTrip& Trip = TripsByNumber[Number];
+			// Come up to where it pulls over: it does that itself.
+			if (Trip.bStop)
+			{
+				TripsByNumber.Remove(Number);
+				break;
+			}
 			const FDreamCityPlace& Place = Places->GetPlaces()[Trip.Place];
 			if (Trip.bByBehaviour)
 			{
@@ -3522,8 +3736,320 @@ void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewe
 	}
 }
 
+bool UDreamCityTrafficComponent::ChooseStoppingPlace(FDreamCityStopAtRule& Rule, FDreamCityRandom& Random) const
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	Rule.Place = INDEX_NONE;
+	Rule.Track = INDEX_NONE;
+	const FDreamCityVehicle* Vehicle = FindVehicle(Rule.Agent.Number);
+	if (!Sim || !Vehicle)
+	{
+		return false;
+	}
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	// Where it comes to: where it was sent, or the way into a place's lot.
+	int32 Lane = INDEX_NONE;
+	double Door = 0.0;
+	if (Rule.bCall)
+	{
+		const FCall* Call = Calls.Find(Vehicle->Number);
+		if (!Call)
+		{
+			return false;
+		}
+		Lane = Call->Track;
+		Door = Call->Distance;
+		Rule.Drawn = float(Call->Dwell);
+	}
+	else if (Places)
+	{
+		TArray<int32> Candidates(Rule.Story.IsNone() ? Places->OfGoal(Rule.Goal) : Places->OfStory(Rule.Story));
+		// Of shops, those open now or within the hour, as their hours and the game's word on them say.
+		const UDreamCityData* Data = SourceCity();
+		if (Rule.bOpenShops && Data)
+		{
+			const double Hour = HourNow();
+			Candidates.RemoveAll([&](const int32 Index)
+			{
+				const FDreamCityPlace& Place = Places->GetPlaces()[Index];
+				const FDreamCityShop* Shop = Data->Lots.IsValidIndex(Place.Lot) ? DreamCity::Life::ShopOf(*Data, Data->Lots[Place.Lot].Id) : nullptr;
+				return !Shop || !(DreamCity::Life::IsOpen(GetWorld(), *Data, Shop->Shop, Hour) || DreamCity::Life::IsOpen(GetWorld(), *Data, Shop->Shop, FMath::Fmod(Hour + 1.0, 24.0)));
+			});
+		}
+		Rule.Place = Places->Choose(Candidates, Rule.Agent.Location, Random, true, 0.0, Rule.MaxDistance);
+		if (Rule.Place == INDEX_NONE)
+		{
+			return false;
+		}
+		Lane = Places->GetPlaces()[Rule.Place].Lane;
+		Door = Places->GetPlaces()[Rule.Place].LaneDistance;
+	}
+	if (!Graph.GetTracks().IsValidIndex(Lane))
+	{
+		return false;
+	}
+	// By the kerb of that road, its way, as near as it may stop: in the lane beside where the kerb's is no lane for cars.
+	const int32 Kerb = Sim->KerbLaneOf(Lane);
+	const int32 On = Kerb != INDEX_NONE && !Graph.GetTrack(Kerb).bBus ? Kerb : Lane;
+	double At = 0.0;
+	if (!Sim->FindStoppingPlace(On, Door, Sim->GetKinds()[Vehicle->Kind].Length, Rule.Reach, At))
+	{
+		return false;
+	}
+	Rule.Track = On;
+	Rule.Distance = float(At);
+	return true;
+}
+
+FDreamCityAgentHandle UDreamCityTrafficComponent::AddUnseen(const int32 Kind, const FVector& From, const double Nearest, const double Farthest, const TBitArray<>* Lanes,
+	const int32 Toward, const TConstArrayView<FDreamCityViewer> Viewers, FDreamCityRandom& Random)
+{
+	if (!Sim || !Sim->GetKinds().IsValidIndex(Kind))
+	{
+		return FDreamCityAgentHandle();
+	}
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	const double Length = Sim->GetKinds()[Kind].Length;
+	TArray<int32> Candidates;
+	TArray<int32> Around;
+	if (Lanes)
+	{
+		for (TConstSetBitIterator<> It(*Lanes); It; ++It)
+		{
+			Around.Add(It.GetIndex());
+		}
+	}
+	else
+	{
+		Around = Graph.TracksNear(From, Farthest);
+	}
+	for (const int32 Track : Around)
+	{
+		const FDreamCityTrack& Lane = Graph.GetTrack(Track);
+		if (Track < Graph.NumLanes() && !Lane.bBus && Lane.Length > Length * 2.0)
+		{
+			Candidates.Add(Track);
+		}
+	}
+	Candidates.Sort();
+	for (int32 Tries = 0; Tries < 24 && !Candidates.IsEmpty(); ++Tries)
+	{
+		const int32 Track = Candidates[Random.RangeInt(0, Candidates.Num() - 1)];
+		const double Distance = Length + Random.Fraction() * (Graph.GetTrack(Track).Length - Length * 2.0);
+		const FVector Point = Graph.PointAt(Track, Distance);
+		const double Away = FVector::Dist2D(Point, From);
+		const bool bSeen = DreamCity::Agents::IsSeen(Point, Length, Viewers, ViewDistance);
+		const bool bNear = !Viewers.IsEmpty() && DreamCity::Agents::NearestViewer(Point, Viewers) < MinSpawnDistance;
+		if (Away < Nearest || Away > Farthest || bSeen || bNear || (Toward != INDEX_NONE && Track != Toward && Graph.FindRoute(Track, Toward).IsEmpty()))
+		{
+			continue;
+		}
+		return Sim->Add(Track, Distance, 0.0, Kind);
+	}
+	return FDreamCityAgentHandle();
+}
+
+int32 UDreamCityTrafficComponent::Dispatch(const EDreamCityDuty Duty, const FVector To, const float Dwell)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	if (!Sim)
+	{
+		return INDEX_NONE;
+	}
+	const int32 Kind = KindDuties.IndexOfByKey(Duty);
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	const FDreamCityTrackPoint There = Graph.FindNearest(To, 5000.0, true, true);
+	if (Kind == INDEX_NONE || There.Track == INDEX_NONE)
+	{
+		UE_LOG(LogDreamCityAgents, Warning, TEXT("DCL1017: %s sends no vehicle to %s: %s"), *GetPathName(), *To.ToCompactString(),
+			Kind == INDEX_NONE ? TEXT("no type of its has that duty") : TEXT("no lane is near there"));
+		return INDEX_NONE;
+	}
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const UWorld* World = GetWorld();
+	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
+	FDreamCityRandom Random(DreamCity::SeedFor(DutySeed, *FString::Printf(TEXT("dispatch/%u"), Dispatched++)));
+	// From as far off as vehicles come, where no player sees it, with a way there.
+	const FDreamCityAgentHandle Handle = AddUnseen(Kind, There.Location, SpawnRadius * 0.6, SpawnRadius * DispatchFarther, nullptr, There.Track, Viewers, Random);
+	const FDreamCityVehicle* Made = Sim->GetVehicles().Find(Handle);
+	if (!Made)
+	{
+		UE_LOG(LogDreamCityAgents, Warning, TEXT("DCL1017: %s sends no vehicle to %s: nowhere out of sight with a way there"), *GetPathName(), *To.ToCompactString());
+		return INDEX_NONE;
+	}
+	FDreamCityTrafficOrders Kept = Made->TrafficOrders;
+	Kept.bStay = true;
+	Sim->SetTrafficOrders(Handle, Kept);
+	FCall& Call = Calls.Add(Made->Number);
+	Call.Track = There.Track;
+	Call.Distance = There.Distance;
+	Call.Dwell = FMath::Max(double(Dwell), 0.0);
+	// Its behaviour, started as it was made, starts again knowing where it was sent.
+	const int32 Number = int32(Made->Number);
+	Brains.Stop(Number);
+	Unstarted.Remove(Number);
+	return Number;
+}
+
+void UDreamCityTrafficComponent::TendDuties(const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	using namespace DreamCityTrafficComponentPrivate;
+	if (!Sim || KindDuties.IsEmpty())
+	{
+		return;
+	}
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	const TDreamCityAgentPool<FDreamCityVehicle>& Traffic = Sim->GetVehicles();
+	const double Now = Sim->GetTime();
+	const auto TellOf = [&](const FGameplayTag& Tag, const FDreamCityVehicle& Vehicle, const int32 Slot, const bool bEnd, const FDreamCityId& Lot)
+	{
+		if (!Agents || !Tag.IsValid())
+		{
+			return;
+		}
+		FDreamCityDutyEvent Payload;
+		Payload.Number = int32(Vehicle.Number);
+		Payload.bEnd = bEnd;
+		Payload.Track = Vehicle.Place.Track;
+		Payload.Lot = Lot;
+		FDreamCityAgentEvent Event;
+		Event.Tag = Tag;
+		Event.Location = Sim->TransformOf(Slot, 1.0).GetLocation();
+		Event.Actor = GetVehicleActor(Slot);
+		Event.Payload = FInstancedStruct::Make(Payload);
+		Agents->Tell(MoveTemp(Event));
+	};
+	// Sirens on and off, and heard near the players; standing at a door told; those sent done there once they stood and went.
+	TSet<uint32> Here;
+	TMap<int32, int32> Kept;
+	Traffic.ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+	{
+		Here.Add(Vehicle.Number);
+		const EDreamCityDuty Duty = GetDuty(Vehicle.Kind);
+		if (Duty == EDreamCityDuty::Patrol)
+		{
+			++Kept.FindOrAdd(Vehicle.Kind);
+		}
+		const bool bSiren = Vehicle.HasWay();
+		const bool bStanding = Vehicle.PullStage == EDreamCityPullStage::Standing;
+		FOnDuty* Was = OnDuty.Find(Vehicle.Number);
+		if (!Was && !bSiren && !bStanding)
+		{
+			return;
+		}
+		FOnDuty& Duties = Was ? *Was : OnDuty.Add(Vehicle.Number);
+		if (bSiren != Duties.bSiren)
+		{
+			TellOf(DreamCity::Tags::VehicleSiren, Vehicle, Slot, !bSiren, FDreamCityId());
+		}
+		const FVector At = Sim->TransformOf(Slot, 1.0).GetLocation();
+		if (bSiren && Agents && Now - Duties.HeardAt >= SirenHeardEvery && !Viewers.IsEmpty() && DreamCity::Agents::NearestViewer(At, Viewers) < ViewDistance)
+		{
+			Duties.HeardAt = Now;
+			Agents->ReportStimulus(DreamCity::Tags::StimulusSiren, At, GetVehicleActor(Slot));
+		}
+		if (bStanding != Duties.bStanding)
+		{
+			const FDreamCityBrain* Brain = Brains.Find(int32(Vehicle.Number));
+			const FDreamCityStopAtRule* Stop = Brain ? Brain->Mind.FindRule<FDreamCityStopAtRule>() : nullptr;
+			const UDreamCityData* Data = SourceCity();
+			const FDreamCityPlace* Place = Stop && Places && Places->GetPlaces().IsValidIndex(Stop->Place) ? &Places->GetPlaces()[Stop->Place] : nullptr;
+			const FDreamCityId Lot = Place && Data && Data->Lots.IsValidIndex(Place->Lot) ? Data->Lots[Place->Lot].Id : FDreamCityId();
+			TellOf(Stop ? Stop->Tag : FGameplayTag(), Vehicle, Slot, !bStanding, Lot);
+			if (FCall* Call = Calls.Find(Vehicle.Number); Call && bStanding)
+			{
+				Call->bStood = true;
+			}
+		}
+		Duties.bSiren = bSiren;
+		Duties.bStanding = bStanding;
+		if (const FCall* Call = Calls.Find(Vehicle.Number); Call && Call->bStood && Vehicle.bPullDone && Vehicle.PullStage == EDreamCityPullStage::None)
+		{
+			Calls.Remove(Vehicle.Number);
+		}
+	});
+	for (auto It = OnDuty.CreateIterator(); It; ++It)
+	{
+		if (!Here.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = Calls.CreateIterator(); It; ++It)
+	{
+		if (!Here.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (auto It = Swept.CreateIterator(); It; ++It)
+	{
+		if (!Here.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (Viewers.IsEmpty())
+	{
+		return;
+	}
+	// Patrols kept as many as their types say, made within their zones where no player sees them.
+	for (int32 Kind = 0; Kind < KindDuties.Num(); ++Kind)
+	{
+		const FDreamCityVehicleType* Type = KindTypes.IsValidIndex(Kind) && Vehicles.IsValidIndex(KindTypes[Kind]) ? &Vehicles[KindTypes[Kind]] : nullptr;
+		if (KindDuties[Kind] != EDreamCityDuty::Patrol || !Type || Kept.FindRef(Kind) >= Type->Stay)
+		{
+			continue;
+		}
+		const TBitArray<>& Zone = GetLanesWithin(KindZones[Kind], 0.0f);
+		if (!Zone.Contains(true))
+		{
+			continue;
+		}
+		FDreamCityRandom Random(DreamCity::SeedFor(DutySeed, *FString::Printf(TEXT("patrol/%d/%u"), Kind, Dispatched++)));
+		const FDreamCityAgentHandle Handle = AddUnseen(Kind, Viewers[0].Location, 0.0, TNumericLimits<double>::Max(), &Zone, INDEX_NONE, Viewers, Random);
+		if (const FDreamCityVehicle* Made = Sim->GetVehicles().Find(Handle))
+		{
+			FDreamCityTrafficOrders Stay = Made->TrafficOrders;
+			Stay.bStay = true;
+			Sim->SetTrafficOrders(Handle, Stay);
+		}
+	}
+	// Now and then an emergency vehicle by of its own: from out of sight on one side of a player to out of sight on the other.
+	if (EmergencyEvery > 0.0f && KindDuties.Contains(EDreamCityDuty::Emergency))
+	{
+		FDreamCityRandom Random(DreamCity::SeedFor(DutySeed, *FString::Printf(TEXT("emergency/%u"), Dispatched)));
+		if (NextEmergency < 0.0)
+		{
+			NextEmergency = Now + EmergencyEvery * Random.Range(0.5, 1.5);
+		}
+		else if (Now >= NextEmergency)
+		{
+			NextEmergency = Now + EmergencyEvery * Random.Range(0.5, 1.5);
+			const double Angle = Random.Range(0.0, UE_DOUBLE_TWO_PI);
+			Dispatch(EDreamCityDuty::Emergency, Viewers[0].Location + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.0) * double(EmergencyReach), 0.0f);
+		}
+	}
+	// Those sent to crashes, when their time comes.
+	for (int32 Index = CrashCalls.Num() - 1; Index >= 0; --Index)
+	{
+		if (Now >= CrashCalls[Index].Key)
+		{
+			const FVector Where = CrashCalls[Index].Value;
+			CrashCalls.RemoveAt(Index);
+			Dispatch(EDreamCityDuty::Emergency, Where, 90.0f);
+		}
+	}
+}
+
 void UDreamCityTrafficComponent::HearEvent(const FDreamCityAgentEvent& Event)
 {
+	// A crash near the players, or someone thrown: an emergency vehicle sent there a while after, where told to.
+	if (bDispatchOnCrash && Sim && (Event.Tag == DreamCity::Tags::VehicleCrashed || Event.Tag == DreamCity::Tags::PersonHitThrown))
+	{
+		FDreamCityRandom Delay(DreamCity::SeedFor(DutySeed, *FString::Printf(TEXT("crash/%d"), CrashCalls.Num() + int32(Dispatched))));
+		CrashCalls.Emplace(Sim->GetTime() + Delay.Range(double(MinDispatchDelay), double(FMath::Max(MinDispatchDelay, MaxDispatchDelay))), Event.Location);
+	}
 	if (bFlushing || Brains.Num() == 0)
 	{
 		return;

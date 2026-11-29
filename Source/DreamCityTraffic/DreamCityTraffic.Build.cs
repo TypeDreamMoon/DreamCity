@@ -20,6 +20,7 @@ public class DreamCityTraffic : ModuleRules
 			"DreamCityAgents",
 			"StateTreeModule",
 			"PropertyBindingUtils",
+			"GameplayTags",
 		});
 
 		// The vehicle that needs nothing but a mesh slides on a frictionless body of its own, driven each step of the physics

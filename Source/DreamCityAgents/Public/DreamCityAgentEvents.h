@@ -56,6 +56,17 @@ namespace DreamCity::Tags
 	 *  place. */
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleArrived);
 
+	/** A vehicle's siren on, and off again (FDreamCityDutyEvent::bEnd), for a sound to play: Actor the vehicle, where near the
+	 *  players; Location where it is (Traffic.md, Duties). */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleSiren);
+
+	/** A delivery van standing at a shop's door, and going again (FDreamCityDutyEvent::bEnd): Location where it stands, the
+	 *  payload's Lot the shop's. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleDelivering);
+
+	/** A street sweeper done with a lane: the payload's Track the lane. For what lies on the street to be swept with it. */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(VehicleSwept);
+
 	/** DreamCity.Decide: a question an agent's behaviour is asked, sent to it alone, its payload what to choose from
 	 *  (DreamCityBehaviour.h). */
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Decide);
