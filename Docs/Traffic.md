@@ -60,12 +60,19 @@ road, the Dream City Trains of the same city close it: the traffic stops a metre
 Of the vehicles it makes, the traffic sends `TripShare` somewhere (0.5): where a passer-by's routine at the hour takes them
 (`Life.md`, Routines) -- to work in the morning, home in the evening, the shops between -- from
 `MinTripDistance` to `TripDistance` away (100 m, 1.5 km), by the shortest way; come there, a vehicle parks in a free spot within
-`ParkReach` (60 m) where no player is within `ActorRadius`, else drives on until no player sees it, and goes (`Agents.md`,
-Places).
+`ParkReach` (60 m) -- where no player is within `ActorRadius` at once, gone from the road; near a player in a spot by a lane of
+its way, as below -- else drives on until no player sees it, and goes (`Agents.md`, Places).
 
 `DensityRules` say how many vehicles come where and when, and of what types (`Agents.md`, Where and when); with
 `bLifeDensity` (on) the tide of the city's routines by the hour on top (`DreamCity::Life::TideAt`). Its parking spots are taken
 by the hour as the lots beside them are used (`bLifeParking`, on; `Life.md`, Traffic), else `ParkedShare` (0.6) of them.
+
+**Parking where a player sees it.** Each spot is by the lane beside it going its way. A vehicle parking in one near a player
+(`ParkVehicle`, or come where it was going) signals to the kerb, pulls over beside the spot and slides into it over `SlideTime`
+(3 s), a parked car in its own paint from then on; one leaving a spot near a player (`LeaveSpot`, or its spot dealt away by
+the hour) slides out beside its lane over as long, signalling away from the kerb, and is on the road again, pulled over,
+going back into its lane once whoever comes behind has room. Where no player is near, cars come and go from the spots at once.
+Hit while it slides, a car is let go of as any parked car is.
 
 **Buses and trams.** The city's lines (`Transit.md`, Buses and trams) are run by the types whose `Role` is `Bus` or `Tram`,
 each line taking those of its role in turn, whatever their weight; a line with none of its role runs boxes, 11 m long for a

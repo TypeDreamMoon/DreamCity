@@ -362,6 +362,30 @@ FDreamCityAgentHandle FDreamCityVehicleSim::Add(const int32 Track, const double 
 	return Vehicles.Add(MoveTemp(Vehicle));
 }
 
+FDreamCityAgentHandle FDreamCityVehicleSim::AddPulledOver(const int32 Track, const double Distance, const int32 Kind)
+{
+	if (!Graph->GetTracks().IsValidIndex(Track) || !Graph->GetTrack(Track).IsLane())
+	{
+		return FDreamCityAgentHandle();
+	}
+	const FDreamCityAgentHandle Handle = Add(Track, Distance, 0.0, Kind);
+	if (FDreamCityVehicle* Vehicle = Vehicles.Find(Handle))
+	{
+		Vehicle->Side = MaxSide(*Vehicle);
+		Vehicle->PreviousSide = Vehicle->Side;
+		Vehicle->PullStage = EDreamCityPullStage::Merging;
+		Vehicle->bMayMerge = false;
+		LightLamps(*Vehicle);
+	}
+	return Handle;
+}
+
+double FDreamCityVehicleSim::MaxSideOf(const int32 Track, const int32 Kind) const
+{
+	const FDreamCityTrack* Lane = Graph->GetTracks().IsValidIndex(Track) ? &Graph->GetTrack(Track) : nullptr;
+	return Lane && Lane->IsLane() && Kinds.IsValidIndex(Kind) ? FMath::Max(Lane->Width * 0.5 - Kinds[Kind].Width * 0.5 + DreamCityVehicleSimPrivate::KerbOverhang, 0.0) : 0.0;
+}
+
 bool FDreamCityVehicleSim::Remove(const FDreamCityAgentHandle& Vehicle)
 {
 	return Vehicles.Remove(Vehicle);
@@ -1011,6 +1035,16 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 				Joining(Vehicle.NextMovement, ToEnd + Graph->GetTrack(Vehicle.NextMovement).Length);
 			}
 		}
+		// Coming up to a junction one with the way is about to cross its way at: stopped short of it, at the lane's end where
+		// no line is drawn -- on a road with the way over the others as on any (Traffic.md, Emergency).
+		bool bAcrossPriority = false;
+		if (bFront && !Vehicle.Orders.bPriority && Crossings.IsValidIndex(Vehicle.NextMovement))
+		{
+			for (const int32 Theirs : PriorityMovements)
+			{
+				bAcrossPriority |= Theirs != Vehicle.NextMovement && Crossings[Vehicle.NextMovement].Contains(Theirs);
+			}
+		}
 		if (Vehicle.NextMovement == INDEX_NONE)
 		{
 			// A lane that leaves the city is driven off; one that leads nowhere is stopped at.
@@ -1035,18 +1069,8 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 			if (Vehicle.Orders.bPriority)
 			{
 				bStop = PriorityWaits(Slot, ToLine);
-		// Coming up to a junction one with the way is about to cross its way at: stopped short of it, at the lane's end where
-		// no line is drawn -- on a road with the way over the others as on any (Traffic.md, Emergency).
-		bool bAcrossPriority = false;
-		if (bFront && !Vehicle.Orders.bPriority && Crossings.IsValidIndex(Vehicle.NextMovement))
-		{
-			for (const int32 Theirs : PriorityMovements)
-			{
-				bAcrossPriority |= Theirs != Vehicle.NextMovement && Crossings[Vehicle.NextMovement].Contains(Theirs);
 			}
-		}
-			}
-			else if (bFront && !bStop)
+			else
 			{
 				bStop |= bAcrossPriority;
 			}

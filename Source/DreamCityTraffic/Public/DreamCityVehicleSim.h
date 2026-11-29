@@ -729,6 +729,21 @@ private:
 	uint32 Signature() const;
 
 public:
+	/**
+	 * A vehicle of Kind put down standing pulled over at Distance along a lane, as far over to its kerb as it has room, about to
+	 * go back into it: signalling away from the kerb, it does once whoever comes behind it has room (Traffic.md, Parking) --
+	 * one come out of a spot by the road. A null handle where Track is no lane.
+	 */
+	FDreamCityAgentHandle AddPulledOver(int32 Track, double Distance, int32 Kind);
+
+	/** How far along Track the point on it nearest Point is, cm; and how far over towards its kerb a vehicle of Kind on it can
+	 *  stand, cm, as far as its width leaves room. */
+	double AlongTrack(const int32 Track, const FVector& Point) const
+	{
+		return Along(Track, Point);
+	}
+	double MaxSideOf(int32 Track, int32 Kind) const;
+
 	/** How fast vehicles may go on a track, cm/s: its road's limit, or a turn's. */
 	double LimitOf(const int32 Track) const
 	{

@@ -586,6 +586,41 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (Units = "cm/s", ClampMin = "0"))
 	float UnparkSpeed = 100.0f;
 
+	/** How long a car takes to slide into a spot by the road from beside it, or out of one, where a player sees it, s
+	 *  (Traffic.md, Parking). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Parked", meta = (Units = "s", ClampMin = "0.1"))
+	float SlideTime = 3.0f;
+
+	/**
+	 * The vehicle of Number parks in a free spot by the road within ParkReach of Where, on its way: it signals, pulls over
+	 * beside it and slides in, a parked car from then on -- where a player sees it as where none does. False where there is
+	 * no such spot, or no such vehicle.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	bool ParkVehicle(int32 Number, FVector Where);
+
+	/** The car parked in a spot, by its index in the city's parking, drives off: it slides out beside its lane, signalling, and
+	 *  goes back into it once there is room. False where none stands there, or its spot is by no lane. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City")
+	bool LeaveSpot(int32 Spot);
+
+	/** Whether a car slides into or out of a spot now; and where the car parked in it stands as it does, or stands. */
+	bool IsSliding(int32 Spot) const
+	{
+		return Slides.Contains(Spot);
+	}
+	FTransform ParkedFrameOf(int32 Spot) const;
+
+	/** The lane by each spot -- INDEX_NONE where none goes its way beside it -- and how far along it its middle is, cm. */
+	int32 GetSpotLane(int32 Spot) const
+	{
+		return SpotLanes.IsValidIndex(Spot) ? SpotLanes[Spot] : INDEX_NONE;
+	}
+	double GetSpotAlong(int32 Spot) const
+	{
+		return SpotAlongs.IsValidIndex(Spot) ? SpotAlongs[Spot] : 0.0;
+	}
+
 	/** How many parked cars stand where the players are: drawn, or actors. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	int32 NumParked() const;
@@ -1222,7 +1257,33 @@ private:
 		bool bGone = false;
 		TWeakObjectPtr<AActor> Actor;
 		int32 Instance = INDEX_NONE;
+
+		/** Kept for a car coming to park in it. */
+		bool bComing = false;
 	};
+
+	/** The lane by each spot and how far along it its middle is, as the traffic was made (ParkVehicle, LeaveSpot). */
+	TArray<int32> SpotLanes;
+	TArray<double> SpotAlongs;
+
+	/** A car sliding into a spot or out of it: where it stands beside its lane, since when, the sim's time, and which way. */
+	struct FSlide
+	{
+		FTransform Lane;
+		double Start = 0.0;
+		bool bIn = true;
+	};
+	TMap<int32, FSlide> Slides;
+
+	/** Vehicles on their way to park in a spot: who, and the spot. */
+	TMap<uint32, int32> Parkings;
+
+	/** Where a vehicle of Kind stands pulled over beside a spot's lane at its middle, as the traffic draws it. */
+	FTransform BesideSpot(int32 Spot, int32 Kind) const;
+
+	/** A step's worth of parking where the players are: those come to stand beside their spot sliding in, those slid out put
+	 *  back on the road, and the lamps of those sliding. */
+	void TendSlides();
 	TArray<FParked> Parked;
 
 	/** Where a car parked in each spot stands, as the traffic places a vehicle. */
