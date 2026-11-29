@@ -229,8 +229,9 @@ int32 FDreamCityCrowdSim::ChooseNext(const int32 Edge, const int32 Node, const F
 	TArray<double, TInlineAllocator<8>> Weights;
 	for (const int32 Other : Walks->EdgesAt(Node))
 	{
-		// Not up an escalator the wrong way.
-		if (Other == Edge || Edges[Other].Length <= 0.0 || Edges[Other].Start == Edges[Other].End || !Edges[Other].LeavesFrom(Node))
+		// Not up an escalator the wrong way, nor onto a way shut.
+		if (Other == Edge || Edges[Other].Length <= 0.0 || Edges[Other].Start == Edges[Other].End || !Edges[Other].LeavesFrom(Node)
+			|| FDreamCityWalkGraph::IsShut(&Shut, Other))
 		{
 			continue;
 		}
@@ -427,6 +428,12 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 		return true;
 	}
 	const FDreamCityWalkEdge& To = Edges[Edge];
+	// Nowhere on a way shut; off one they are on only away from where it is shut.
+	const TOptional<bool> Off = WayOffShut(Person);
+	if (FDreamCityWalkGraph::IsShut(&Shut, Edge))
+	{
+		return false;
+	}
 	TArray<int32> Best;
 	bool bForward = Place.bForward;
 	double Shortest = TNumericLimits<double>::Max();
@@ -440,6 +447,10 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 		// Off either end of the edge they are on, onto either end of the goal's: the shortest of the four ways.
 		for (const bool bLeaveAtEnd : { true, false })
 		{
+			if (Off && *Off != bLeaveAtEnd)
+			{
+				continue;
+			}
 			const int32 Leave = bLeaveAtEnd ? From.End : From.Start;
 			const double ToLeave = bLeaveAtEnd ? From.Length - Place.Distance : Place.Distance;
 			for (const bool bArriveAtStart : { true, false })
@@ -449,7 +460,7 @@ bool FDreamCityCrowdSim::Route(FDreamCityPerson& Person, const int32 Edge, const
 				TArray<int32> Way;
 				if (Leave != Arrive)
 				{
-					Way = Walks->FindRoute(Leave, Arrive);
+					Way = Walks->FindRoute(Leave, Arrive, &Shut);
 					if (Way.IsEmpty() || Way.Contains(Place.Edge) || Way.Contains(Edge))
 					{
 						continue;
@@ -568,10 +579,81 @@ void FDreamCityCrowdSim::Enter(FDreamCityPerson& Person, const int32 Edge, const
 	{
 		Person.Route.RemoveAt(0, EAllowShrinking::No);
 	}
-	Person.NextEdge = ChooseNext(Edge, Walks->OtherEnd(Edge, Node), Person);
+	// Onto a way shut -- back the way they came, at the end of a way with no other -- never on past where it is shut.
+	if (const TOptional<bool> Off = WayOffShut(Person); Off && *Off != Person.Place.bForward)
+	{
+		Person.Place.bForward = *Off;
+	}
+	const FDreamCityWalkEdge& Onto = Walks->GetEdges()[Edge];
+	Person.NextEdge = ChooseNext(Edge, Person.Place.bForward ? Onto.End : Onto.Start, Person);
 	Person.bWaiting = false;
 	Person.bCleared = false;
 	PlanJaywalk(Person);
+}
+
+TOptional<bool> FDreamCityCrowdSim::WayOffShut(const FDreamCityPerson& Person) const
+{
+	const FDreamCityPersonPlace& Place = Person.Place;
+	if (!FDreamCityWalkGraph::IsShut(&Shut, Place.Edge))
+	{
+		return {};
+	}
+	// Away from where it is shut; of one shut all along, by its nearer end.
+	const double* At = ShutAt.Find(Place.Edge);
+	return Place.Distance > (At ? *At : Walks->GetEdges()[Place.Edge].Length * 0.5);
+}
+
+void FDreamCityCrowdSim::SetShut(const TConstArrayView<FDreamCityShutEdge> InShut)
+{
+	Settle();
+	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
+	Shut.Init(false, Edges.Num());
+	ShutAt.Reset();
+	TSet<int32> Whole;
+	for (const FDreamCityShutEdge& Each : InShut)
+	{
+		if (!Edges.IsValidIndex(Each.Edge))
+		{
+			continue;
+		}
+		Shut[Each.Edge] = true;
+		// Shut all along by one, all along; else where the first says.
+		if (Each.At < 0.0 || Whole.Contains(Each.Edge))
+		{
+			Whole.Add(Each.Edge);
+			ShutAt.Remove(Each.Edge);
+		}
+		else if (!ShutAt.Contains(Each.Edge))
+		{
+			ShutAt.Add(Each.Edge, FMath::Clamp(Each.At, 0.0, Edges[Each.Edge].Length));
+		}
+	}
+	// None comes on a way shut: the walkways round the viewers found again.
+	GatheredAt.Reset();
+	People.ForEach([this, &Edges](const int32 Slot, FDreamCityPerson& Person)
+	{
+		if (Person.bExternal || Person.AtSpot.Stage != EDreamCityAtSpot::None || !Edges.IsValidIndex(Person.Place.Edge)
+			|| Edges[Person.Place.Edge].Kind == EDreamCityWalkwayKind::Jaywalk)
+		{
+			return;
+		}
+		FDreamCityPersonPlace& Place = Person.Place;
+		if (const TOptional<bool> Off = WayOffShut(Person); Off && *Off != Place.bForward)
+		{
+			Place.bForward = *Off;
+			Person.Previous = Place;
+			Person.bWaiting = false;
+			Person.bCleared = false;
+		}
+		if (Person.GoalEdge != INDEX_NONE && Route(Person, Person.GoalEdge, Person.GoalDistance))
+		{
+			return;
+		}
+		// No way there now: on as they will.
+		Person.GoalEdge = INDEX_NONE;
+		Person.Route.Reset();
+		ChooseOnward(Person);
+	});
 }
 
 void FDreamCityCrowdSim::ChooseOnward(FDreamCityPerson& Person)
@@ -619,7 +701,8 @@ void FDreamCityCrowdSim::PlanJaywalk(FDreamCityPerson& Person)
 	{
 		const FDreamCityJaywalk& Jaywalk = Walks->GetJaywalks()[Index];
 		const FDreamCityCrossing* Over = Crossings ? Crossings->Find(Jaywalk.Edge) : nullptr;
-		if ((Jaywalk.DistanceOn(Place.Edge) - Place.Distance) * Way >= JaywalkAhead && (!Over || Over->Lanes <= MaxLanes))
+		const bool bShut = FDreamCityWalkGraph::IsShut(&Shut, Jaywalk.Edge) || FDreamCityWalkGraph::IsShut(&Shut, Jaywalk.From == Place.Edge ? Jaywalk.To : Jaywalk.From);
+		if (!bShut && (Jaywalk.DistanceOn(Place.Edge) - Place.Distance) * Way >= JaywalkAhead && (!Over || Over->Lanes <= MaxLanes))
 		{
 			Ahead.Add(&Jaywalk);
 		}
@@ -2295,8 +2378,9 @@ void FDreamCityCrowdSim::Gather(const TConstArrayView<FDreamCityViewer> Viewers)
 	const TArray<FDreamCityWalkEdge>& Edges = Walks->GetEdges();
 	for (const int32 Edge : Near)
 	{
-		// People come on sidewalks and corners, not halfway over a road.
-		if (Edges[Edge].Kind != EDreamCityWalkwayKind::Crossing && Edges[Edge].Length > 0.0 && Edges[Edge].Start != Edges[Edge].End)
+		// People come on sidewalks and corners, not halfway over a road, nor on a way shut.
+		if (Edges[Edge].Kind != EDreamCityWalkwayKind::Crossing && Edges[Edge].Length > 0.0 && Edges[Edge].Start != Edges[Edge].End
+			&& !FDreamCityWalkGraph::IsShut(&Shut, Edge))
 		{
 			Candidates.Add(Edge);
 		}
