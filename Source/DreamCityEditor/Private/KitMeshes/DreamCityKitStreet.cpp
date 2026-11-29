@@ -113,6 +113,18 @@ namespace DreamCity::KitMeshes
 			Column(B, 12, 12, 8, 92, 100, ESurface::Paint);
 		}
 
+		/** An umbrella open, held up (the crowd's Umbrella): its grip's foot at (50, 50, 0), a thin shaft up from it, and a
+		 *  cloth canopy of four eight-sided tiers a metre across, from 72 cm up to its tip at 100. */
+		void Umbrella(FPieceBuilder& B)
+		{
+			Column(B, 50, 50, 1.8, 0, 12, ESurface::Paint);
+			Column(B, 50, 50, 0.8, 12, 100, ESurface::Metal);
+			Column(B, 50, 50, 50, 72, 76, ESurface::Noren);
+			Column(B, 50, 50, 40, 76, 84, ESurface::Noren);
+			Column(B, 50, 50, 26, 84, 91, ESurface::Noren);
+			Column(B, 50, 50, 10, 91, 96, ESurface::Noren);
+		}
+
 		/** A bench along Y, facing +X: two painted frames, three seat slats and two back slats. */
 		void Bench(FPieceBuilder& B)
 		{
@@ -789,6 +801,7 @@ namespace DreamCity::KitMeshes
 			StreetPiece(TEXT("Leaf"), FVector(12, 8, 1.5), FVector(6, 4, 0), &StreetMeshes::Leaf),
 			StreetPiece(TEXT("Paper"), FVector(16, 21, 2), FVector(8, 10.5, 0), &StreetMeshes::Paper),
 			StreetPiece(TEXT("Butt"), FVector(3.2, 0.8, 0.8), FVector(1.6, 0.4, 0), &StreetMeshes::Butt),
+			StreetPiece(TEXT("Umbrella"), FVector(100, 100, 100), FVector(50, 50, 0), &StreetMeshes::Umbrella),
 		};
 	}
 }
