@@ -383,6 +383,37 @@ bool FDreamCityLifeSpreadTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeManyStimuliTest, "DreamCity.Life.Reactions.ManyStimuliAtOnceWhileAPanicSpreadsAreTakenAsTheyCome",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeManyStimuliTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Town(*this);
+	if (!Data)
+	{
+		return false;
+	}
+	FStreets Streets(*Data, 200);
+	Streets.Run(20.0);
+	// Shots all over the town at once, and a crash: the world's stimuli grow as those running spread them, taken in while the
+	// crowd works out who feels them -- what was there before, kept as it was for the rest of the step.
+	for (int32 Index = 0; Index < 6; ++Index)
+	{
+		Streets.Agents->ReportStimulus(DreamCity::Tags::StimulusGunshot, Middle + FVector(-7500.0 + Index * 3000.0, (Index % 2) * 4000.0 - 2000.0, 0.0));
+	}
+	Streets.Agents->ReportStimulus(DreamCity::Tags::StimulusCrash, Middle);
+	int32 Most = 0;
+	for (int32 Step = 0; Step < 30; ++Step)
+	{
+		Streets.Run(0.1);
+		Most = FMath::Max(Most, Streets.Agents->GetStimuli().Num());
+	}
+	AddInfo(FString::Printf(TEXT("at most %d stimuli, %d reacting"), Most, Streets.Crowd->NumReacting()));
+	TestTrue(TEXT("more stimuli than were reported, their panic spread"), Most > 7);
+	TestTrue(TEXT("and the crowd reacting to them"), Streets.Crowd->NumReacting() > 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeGawkTest, "DreamCity.Life.Reactions.ACrashDrawsAtMostTwelveToLookOnWhoGoAsItIsOver",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
