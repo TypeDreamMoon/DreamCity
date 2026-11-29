@@ -16,6 +16,7 @@
 #include "DreamCityInteractionComponent.h"
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityNight.h"
+#include "DreamCityPieceActor.h"
 #include "DreamCityPieceStates.h"
 #include "DreamCitySpots.h"
 #include "DreamCityKit.h"
@@ -141,6 +142,21 @@ namespace DreamCityCityDayTest
 		return FDreamCityId();
 	}
 
+	/** How an item's body goes now, where it has one: where, how fast, turning, awake and simulated. */
+	FString BodyNow(const UDreamCityInteractionSubsystem& Interaction, const UDreamCityData& City, const int32 Item)
+	{
+		const ADreamCityPieceActor* Actor = Item != INDEX_NONE ? Interaction.FindPromoted(City, City.Interaction.Items.Pieces[Item]) : nullptr;
+		if (!Actor || !Actor->Body)
+		{
+			return TEXT("no body");
+		}
+		const UStaticMeshComponent& Body = *Actor->Body;
+		const FVector At = Body.GetComponentLocation() - FVector(City.Interaction.Items.Locations[Item]);
+		return FString::Printf(TEXT("%.0f cm from where it stood (%.0f, %.0f, %.0f), going %.0f cm/s, turning %.0f deg/s, %s, %s, %s"), At.Size(), At.X, At.Y, At.Z,
+			Body.GetPhysicsLinearVelocity().Size(), Body.GetPhysicsAngularVelocityInDegrees().Size(), Body.RigidBodyIsAwake() ? TEXT("awake") : TEXT("asleep"),
+			Body.IsSimulatingPhysics() ? TEXT("simulated") : TEXT("not simulated"), Actor->IsLoose() ? TEXT("loose") : TEXT("not loose"));
+	}
+
 	FVector WhereNow(UDreamCityInteractionSubsystem& Interaction, const UDreamCityData& City, const int32 Item)
 	{
 		const FDreamCityPieceState* State = Interaction.PieceStateOf(City, City.Interaction.Items.Pieces[Item]);
@@ -212,15 +228,21 @@ namespace DreamCityCityDayTest
 
 		// 2. A bin kicked over: the first that reacts and is no lamp, door or carton.
 		int32 Bin = INDEX_NONE;
+		bool bBinReady = false;
 		for (const int32 Item : ItemsOf(*City, Route.Bin, [&](const int32 Each)
 			{ return (Items.Flags[Each] & Reacts) && !(Items.Flags[Each] & (Door | Carried)) && !LightOf(*City, Each).IsValid(); }))
 		{
+			const bool bReady = Interaction->FindPromoted(*City, Items.Pieces[Item]) != nullptr;
 			if (Interaction->Kick(*City, Items.Pieces[Item], FVector(0.0, 400.0, 150.0)))
 			{
 				Bin = Item;
+				bBinReady = bReady;
 				break;
 			}
 		}
+		// How its body goes as it is kicked, and a second on (below): a kick that does not move it says why.
+		const FString BinKicked = BodyNow(*Interaction, *City, Bin);
+		FString BinASecondOn = TEXT("not looked at");
 		// 3. A lamp knocked down by something going 15 m/s: its light out.
 		int32 Lamp = INDEX_NONE;
 		FDreamCityId Light;
@@ -238,6 +260,10 @@ namespace DreamCityCityDayTest
 		for (int32 Second = 0; Second < 20 && Interaction->NumPromoted() > 0; ++Second)
 		{
 			Played.Tick(1.0);
+			if (Second == 0)
+			{
+				BinASecondOn = BodyNow(*Interaction, *City, Bin);
+			}
 		}
 		// Kicked over -- fallen, or gone 30 cm and more -- and come to rest where it lies.
 		const FDreamCityPieceState* Lies = Bin != INDEX_NONE ? Interaction->PieceStateOf(*City, Items.Pieces[Bin]) : nullptr;
@@ -247,6 +273,8 @@ namespace DreamCityCityDayTest
 		Say(FString::Printf(TEXT("bin %d: kicked %.0f cm, %s, %s; %d pieces with a body still"), Bin, Kicked,
 			!Lies ? TEXT("nothing of it changed") : Lies->Where == EDreamCityPieceWhere::Moved ? TEXT("lying where it came to rest") : TEXT("not moved"),
 			bFallen ? TEXT("fallen") : TEXT("upright"), Interaction->NumPromoted()));
+		Say(FString::Printf(TEXT("bin %d's body: %s before it was kicked; as kicked %s; a second on %s"), Bin, bBinReady ? TEXT("made ready") : TEXT("none"), *BinKicked,
+			*BinASecondOn));
 		const FDreamCityPieceState* Down = Lamp != INDEX_NONE ? Interaction->PieceStateOf(*City, Items.Pieces[Lamp]) : nullptr;
 		TestTrue(TEXT("a lamp knocked down, its light out"), bLightOut && Actor->Night->IsPointOff(Light));
 		Say(FString::Printf(TEXT("lamp %d: knocked, light %s, %s"), Lamp, bLightOut ? TEXT("out") : TEXT("on"),
