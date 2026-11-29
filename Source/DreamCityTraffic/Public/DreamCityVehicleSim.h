@@ -125,13 +125,15 @@ struct FDreamCityTrafficSettings
 };
 
 /** Where a vehicle is told to pull over and stand (Traffic.md, Pulling over): its front at Distance along Track, Side over
- *  towards the kerb -- as far as its lane has room -- for Dwell seconds. Track INDEX_NONE for none. */
+ *  towards the kerb -- as far as its lane has room -- for Dwell seconds, its hazard lights on as it stands with bHazards.
+ *  Track INDEX_NONE for none. */
 struct FDreamCityPullOver
 {
 	int32 Track = INDEX_NONE;
 	double Distance = 0.0;
 	double Side = 1000.0;
 	double Dwell = 0.0;
+	bool bHazards = false;
 
 	bool operator==(const FDreamCityPullOver& Other) const = default;
 };
@@ -187,6 +189,18 @@ struct FDreamCityVehicleOrders
 	/** It has the way -- an emergency vehicle with its siren on (Traffic.md, Emergency): the others on its way ahead make way,
 	 *  those coming up to a junction it comes to stop for it, and it goes through a red light slowly once nothing is coming. */
 	bool bPriority = false;
+
+	/** Its hazard lights on: both turn signals, whatever it signals for (Traffic.md, Duties). */
+	bool bHazards = false;
+
+	/** Its extra lamps on -- a light bar, a beacon: the colour its mesh gives them. */
+	bool bBeacon = false;
+
+	/** It moves over to the lane by the kerb as soon as there is room, and keeps to it: a street sweeper. */
+	bool bKerbLane = false;
+
+	/** How fast it goes at most, cm/s, whatever the road allows; 0 for no more than that. */
+	double MaxSpeed = 0.0;
 
 	bool operator==(const FDreamCityVehicleOrders& Other) const = default;
 };
@@ -285,6 +299,13 @@ struct FDreamCityVehicle
 	int8 ChangesLanes() const
 	{
 		return TrafficOrders.bKeepLane ? int8(-1) : Orders.ChangeLanes;
+	}
+
+	/** Whether it has the way now: told so (Orders.bPriority), and not standing pulled over, nor waiting to go back into its
+	 *  lane -- its siren off there. */
+	bool HasWay() const
+	{
+		return Orders.bPriority && PullStage != EDreamCityPullStage::Standing && PullStage != EDreamCityPullStage::Merging;
 	}
 
 	/** Where it is going -- a lane, and how far along it -- and the tracks it goes on by from the one it is on, that one first;
@@ -563,6 +584,12 @@ public:
 	 */
 	bool Serialize(FArchive& Ar);
 
+	/**
+	 * Whether a vehicle with the way comes to the span From to To along Track within Within seconds, or is on it: on its way
+	 * as the step began, as fast as it goes then, or 3 m/s at least (Traffic.md, Emergency). People keep off a crossing so.
+	 */
+	bool PriorityComing(int32 Track, double From, double To, double Within) const;
+
 	/** The movements through the same junction whose ways cross Movement's. */
 	TConstArrayView<int32> ConflictsOf(const int32 Movement) const
 	{
@@ -608,6 +635,16 @@ private:
 	 *  (Traffic.md, Emergency); and the movements they take through a junction they are about to come to. */
 	void TendYield();
 	TArray<int32> PriorityMovements;
+
+	/** Of each vehicle with the way, the tracks of its way as the step began: how far ahead of its front each starts, cm, and
+	 *  how fast it goes, as PriorityComing reads them. */
+	struct FPriorityAhead
+	{
+		double Start = 0.0;
+		double Speed = 0.0;
+		double Length = 0.0;
+	};
+	TMap<int32, TArray<FPriorityAhead, TInlineAllocator<1>>> PriorityAheads;
 
 	/** Whether one with the way has to stop for what is in, or about to be in, the junction it comes to. */
 	bool PriorityWaits(int32 Slot, double ToLine) const;

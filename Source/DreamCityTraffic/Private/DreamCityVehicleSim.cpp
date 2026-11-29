@@ -30,6 +30,9 @@ namespace DreamCityVehicleSimPrivate
 	constexpr double PriorityClear = 2.0;
 	constexpr double PriorityThroughRed = 15.0 / 3.6 * 100.0;
 
+	/** How fast one with the way is taken to come on at least, as people work out when it comes to their crossing, cm/s. */
+	constexpr double PriorityComingSpeed = 300.0;
+
 	/** Pulling over: from how far short of its place it eases over and signals, cm; how near and slow it has to be there to
 	 *  stand, cm and cm/s. */
 	constexpr double PullInReach = 3000.0;
@@ -656,12 +659,15 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	// Its way going on along the lane beside: it moves over as soon as there is room, whatever it gains, told to or not, until
 	// a little before the lane's end.
 	// Or making way: over to the lane by the kerb.
+	// Or told to keep to the lane by the kerb: over to it.
+	const int32 Kerb = Vehicle.Orders.bKerbLane && Track.IsLane() ? KerbLaneOf(Vehicle.Place.Track) : INDEX_NONE;
 	const int32 Must = Vehicle.Yield == EDreamCityYield::MoveOver && Vehicle.YieldOnto != INDEX_NONE && IsBeside(Vehicle.Place.Track, Vehicle.YieldOnto) ? Vehicle.YieldOnto
-		: Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]) ? Vehicle.Route[1] : INDEX_NONE;
+		: Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]) ? Vehicle.Route[1]
+		: Kerb != INDEX_NONE && Kerb != Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Kerb) ? Kerb : INDEX_NONE;
 	const double KeepBeforeEnd = Must != INDEX_NONE ? MustChangeBeforeEnd : Settings.NoChangeBeforeEnd;
 	// Told to pull over, or pulling over: none of its own choosing until it is back in its lane.
 	const bool bPulling = Vehicle.PullStage != EDreamCityPullStage::None || (Vehicle.Orders.PullOver.Track != INDEX_NONE && !Vehicle.bPullDone);
-	const bool bChanges = Must != INDEX_NONE || (!bPulling && (Vehicle.ChangesLanes() > 0 || (Vehicle.ChangesLanes() == 0 && Settings.bChangeLanes)));
+	const bool bChanges = Must != INDEX_NONE || (!bPulling && !Vehicle.Orders.bKerbLane && (Vehicle.ChangesLanes() > 0 || (Vehicle.ChangesLanes() == 0 && Settings.bChangeLanes)));
 	if (!bChanges || Vehicle.Holds() || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || (Must == INDEX_NONE && Vehicle.SinceChange < Settings.ChangeCooldown)
 		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < KeepBeforeEnd)
 	{
@@ -1255,6 +1261,11 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 			Desired = FMath::Min(Desired, FMath::Sqrt(FMath::Square(DreamCityVehicleSimPrivate::PriorityThroughRed) + 2.0 * Settings.ComfortableBraking * ToLine));
 		}
 	}
+	// Told no faster: a street sweeper, a patrol.
+	if (Vehicle.Orders.MaxSpeed > 0.0)
+	{
+		Desired = FMath::Min(Desired, Vehicle.Orders.MaxSpeed);
+	}
 	Desired = FMath::Max(Desired, 1.0);
 	const double Speed = Vehicle.Speed;
 	double Acceleration = Settings.Acceleration * (1.0 - FMath::Pow(Speed / Desired, 4.0));
@@ -1405,6 +1416,7 @@ void FDreamCityVehicleSim::TendYield()
 {
 	using namespace DreamCityVehicleSimPrivate;
 	PriorityMovements.Reset();
+	PriorityAheads.Reset();
 	// Made way for as long as one with the way comes on behind: gone by, or standing a while, back as it was.
 	TArray<int32> WithWay;
 	Vehicles.ForEach([&WithWay](const int32 Slot, FDreamCityVehicle& Vehicle)
@@ -1412,7 +1424,7 @@ void FDreamCityVehicleSim::TendYield()
 		Vehicle.bByCentre = false;
 		Vehicle.Yield = EDreamCityYield::None;
 		Vehicle.YieldOnto = INDEX_NONE;
-		if (Vehicle.Orders.bPriority && Vehicle.Standing < YieldLasts)
+		if (Vehicle.HasWay() && Vehicle.Standing < YieldLasts)
 		{
 			WithWay.Add(Slot);
 		}
@@ -1469,6 +1481,12 @@ void FDreamCityVehicleSim::TendYield()
 			}
 		};
 		double Offset = -Priority.Place.Distance;
+		for (int32 Index = 0; Index < Way.Num(); ++Index)
+		{
+			PriorityAheads.FindOrAdd(Way[Index]).Add({ Offset, Priority.Speed, Kinds[Priority.Kind].Length });
+			Offset += Graph->GetTrack(Way[Index]).Length;
+		}
+		Offset = -Priority.Place.Distance;
 		for (int32 Index = 0; Index < Way.Num() && Offset < YieldReach; ++Index)
 		{
 			Mark(Way[Index], Offset);
@@ -1484,6 +1502,27 @@ void FDreamCityVehicleSim::TendYield()
 			Offset += Track.Length;
 		}
 	}
+}
+
+bool FDreamCityVehicleSim::PriorityComing(const int32 Track, const double From, const double To, const double Within) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	const TArray<FPriorityAhead, TInlineAllocator<1>>* Aheads = PriorityAheads.Find(Track);
+	if (!Aheads)
+	{
+		return false;
+	}
+	for (const FPriorityAhead& Ahead : *Aheads)
+	{
+		// Its front still short of the span's far end, its back not yet past it; and there within Within.
+		const double ToSpan = Ahead.Start + From;
+		const bool bNotGone = Ahead.Start + To + Ahead.Length > 0.0;
+		if (bNotGone && FMath::Max(ToSpan, 0.0) / FMath::Max(Ahead.Speed, PriorityComingSpeed) <= Within)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool FDreamCityVehicleSim::PriorityWaits(const int32 Slot, const double ToLine) const
@@ -1586,7 +1625,10 @@ void FDreamCityVehicleSim::LightLamps(FDreamCityVehicle& Vehicle) const
 	{
 		Turn = 0;
 	}
-	Vehicle.Lamps = static_cast<uint16>((Vehicle.Lamps & ~Signals) | Turn);
+	// Hazard lights over all of that -- told, or standing pulled over where told to; and its extra lamps as told.
+	const bool bHazards = Vehicle.Orders.bHazards || (Vehicle.PullStage == EDreamCityPullStage::Standing && Vehicle.Orders.PullOver.bHazards);
+	Turn = bHazards ? Signals : Turn;
+	Vehicle.Lamps = static_cast<uint16>((Vehicle.Lamps & ~(Signals | Bit::Extra)) | Turn | (Vehicle.Orders.bBeacon ? Bit::Extra : 0u));
 }
 
 uint16 DreamCity::Traffic::TurnSignalOf(const EDreamCityTurn Turn, const bool bKeepRight)
@@ -1956,7 +1998,9 @@ void FDreamCityVehicleSim::Despawn(const TConstArrayView<FDreamCityViewer> Viewe
 		{
 			return;
 		}
-		if (Vehicle.Leaves() || (!Vehicle.TrafficOrders.bStay && (DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || Vehicle.Standing > Settings.StuckTime)))
+		// Standing pulled over, it is not stuck: it stands as long as it was told.
+		const bool bStuck = Vehicle.Standing > Settings.StuckTime && Vehicle.PullStage == EDreamCityPullStage::None;
+		if (Vehicle.Leaves() || (!Vehicle.TrafficOrders.bStay && (DreamCity::Agents::NearestViewer(Middle, Viewers) > Settings.DespawnRadius || bStuck)))
 		{
 			Gone.Add(Vehicles.HandleOf(Slot));
 		}
@@ -2396,7 +2440,7 @@ uint32 FDreamCityVehicleSim::Signature() const
 namespace DreamCityVehicleSimPrivate
 {
 	/** What a save of the traffic is: as the vehicles are written changes, so does this. */
-	constexpr int32 SavedVersion = 4;
+	constexpr int32 SavedVersion = 5;
 
 	void SerializePlace(FArchive& Ar, FDreamCityVehiclePlace& Place)
 	{
@@ -2412,7 +2456,7 @@ namespace DreamCityVehicleSimPrivate
 		Ar << Vehicle.Offset << Vehicle.PreviousOffset << Vehicle.ChangeWidth << Vehicle.ChangeLeft << Vehicle.ChangedFrom << Vehicle.ChangeDelta << Vehicle.SinceChange;
 		FDreamCityVehicleOrders& Orders = Vehicle.Orders;
 		Ar << Orders.SpeedFactor << Orders.HeadwayFactor << Orders.Politeness << Orders.ChangeLanes << Orders.bHold << Orders.bLeave << Orders.Side;
-		Ar << Orders.PullOver.Track << Orders.PullOver.Distance << Orders.PullOver.Side << Orders.PullOver.Dwell;
+		Ar << Orders.PullOver.Track << Orders.PullOver.Distance << Orders.PullOver.Side << Orders.PullOver.Dwell << Orders.PullOver.bHazards;
 		FDreamCityTrafficOrders& Own = Vehicle.TrafficOrders;
 		Ar << Own.bStay << Own.bStopAtGoal << Own.bHold << Own.bLeave << Own.bKeepLane;
 		Ar << Vehicle.GoalTrack << Vehicle.GoalDistance << Vehicle.Route << Vehicle.bArrived << Vehicle.bStoppedAtLine << Vehicle.WaitingSince;
@@ -2421,6 +2465,7 @@ namespace DreamCityVehicleSimPrivate
 		Ar << Vehicle.Side << Vehicle.PreviousSide << Stage << Vehicle.DwellLeft << Vehicle.bMayMerge << Vehicle.bPullDone;
 		uint8 Yield = uint8(Vehicle.Yield);
 		Ar << Orders.bPriority << Yield << Vehicle.YieldOnto;
+		Ar << Orders.bHazards << Orders.bBeacon << Orders.bKerbLane << Orders.MaxSpeed;
 		Vehicle.Yield = EDreamCityYield(FMath::Min<uint8>(Yield, uint8(EDreamCityYield::Stop)));
 		Vehicle.PullStage = EDreamCityPullStage(FMath::Min<uint8>(Stage, uint8(EDreamCityPullStage::Merging)));
 	}
