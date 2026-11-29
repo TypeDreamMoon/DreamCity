@@ -554,7 +554,7 @@ emergency vehicle, a patrol. With no behaviour of its own a type on duty runs th
 
 | Duty | What the library's behaviour does |
 | --- | --- |
-| `Delivery` | to the door of a shop open now or within the hour, one of the nearest few, where it pulls over and stands 90 to 240 s, its hazard lights on, `DreamCity.Event.Vehicle.Delivering` told as it stands and as it goes (the payload's `Lot`, the shop's); on to the next. At night only to a shop open all night |
+| `Delivery` | to the door of a shop open now or within the hour, one of the nearest few, where it pulls over and stands 90 to 240 s, its hazard lights on, `DreamCity.Event.Vehicle.Delivering` told as it stands and as it goes (the payload's `Lot`, the shop's); on to the next. At night only to a shop open all night. Within the crowd's `FetchReach` of a player someone comes out of the shop's door to it, stands by it `FetchStand` seconds (8) and goes back in |
 | `Sweeper` | from 4 to 7 and 22 to 24 it keeps to the lane by the kerb, 40 cm over to it, at 10 km/h, its lamps on, turning onto the lane swept longest ago (`Sweep`), `DreamCity.Event.Vehicle.Swept` told for each lane; with 60 lanes swept, or its hours over, back to the works and gone |
 | `Freight` | now and then to a works, where it stands to unload, its hazard lights on; by day it keeps to the main roads (`MinRank`, 2) |
 | `Emergency` | only ever sent: it drives there with its siren on (the way made for it), pulls over nearest where it was sent and stands as long as it was sent for, its siren off and its lamps on, and goes |

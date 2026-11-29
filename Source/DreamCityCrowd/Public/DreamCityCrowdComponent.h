@@ -455,6 +455,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
 	float LineWait = 900.0f;
 
+	/** A delivery van standing at a shop's door this near a player (DreamCity.Event.Vehicle.Delivering; Traffic.md, Duties):
+	 *  someone comes out of the shop's door, walks to it, stands by it FetchStand seconds and goes back in. 0 for nobody. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "cm", ClampMin = "0"))
+	float FetchReach = 3000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Trips", meta = (Units = "s", ClampMin = "0"))
+	float FetchStand = 8.0f;
+
+	/** How many have come out to a van and not gone back in yet. */
+	int32 NumFetching() const
+	{
+		return Fetches.Num();
+	}
+
 	/** The people of a story the crowd keeps: always somewhere -- at home, wherever their day has them, walking between --
 	 *  near the players or not, never taken away (DreamCityCast.h). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Cast")
@@ -1026,6 +1040,26 @@ private:
 	/** A shop's staff stood at each free place behind a counter whose shop they are at work at now, as the room is drawn; sent
 	 *  home from it as their shift is over; let go of as the room is. */
 	void TendStaff();
+
+	/** Someone come out of a shop's door to a delivery van: where they came out and where they go to, on the walkways; whether
+	 *  they are on their way to it, standing by it until when, the sim's time, or on their way back in. */
+	struct FFetch
+	{
+		uint32 Number = 0;
+		int32 DoorEdge = INDEX_NONE;
+		double DoorDistance = 0.0;
+		int32 VanEdge = INDEX_NONE;
+		double VanDistance = 0.0;
+		uint8 Stage = 0;
+		double Until = 0.0;
+	};
+	TArray<FFetch> Fetches;
+
+	/** Vans come to stand at a shop's door near the players, heard, for someone to come out to: where, and the shop's lot. */
+	TArray<TPair<FVector, FDreamCityId>> FetchCalls;
+
+	/** Those to come out made, those come out on with it: to the van, standing, back, and gone in at the door. */
+	void TendFetches(TConstArrayView<FDreamCityViewer> Viewers);
 
 	/** Whether someone finds their way as a keyholder does, through locked doors (Navigation.md, Doors): a shop's staff at work. */
 	bool IsKeyholder(uint32 Number) const;

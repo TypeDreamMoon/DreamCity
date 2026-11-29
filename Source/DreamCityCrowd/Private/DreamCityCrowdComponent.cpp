@@ -460,6 +460,8 @@ void UDreamCityCrowdComponent::Discard()
 	FacingToward.Reset();
 	GatheringSaid.Reset();
 	StaffAt.Reset();
+	Fetches.Reset();
+	FetchCalls.Reset();
 	ShopsByTag.Reset();
 	CategoryPlaces.Reset();
 	LotPlaces.Reset();
@@ -753,6 +755,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		TendRain();
 		TendTrips();
 		TendStaff();
+		TendFetches(Viewers);
 		TendCast();
 		TendSeated();
 		// Those near the players on the same steps, so that what they do is the same whatever the frame rate.
@@ -2617,6 +2620,78 @@ void UDreamCityCrowdComponent::TendStaff()
 	}
 }
 
+void UDreamCityCrowdComponent::TendFetches(const TConstArrayView<FDreamCityViewer> Viewers)
+{
+	const UDreamCityData* Data = SourceCity();
+	if (!Sim || !Data || (FetchCalls.IsEmpty() && Fetches.IsEmpty()))
+	{
+		return;
+	}
+	const FDreamCityWalkGraph& Walks = Sim->GetWalks();
+	// Out of the shop's door, near the players, to the van: on the walkway at the door, to the walkway by the van.
+	for (const TPair<FVector, FDreamCityId>& Call : FetchCalls)
+	{
+		const FDreamCityShop* Shop = DreamCity::Life::ShopOf(*Data, Call.Value);
+		if (!Shop || Shop->Doors.IsEmpty() || Viewers.IsEmpty() || DreamCity::Agents::NearestViewer(Call.Key, Viewers) > FetchReach || !Data->Connections.IsValidIndex(Shop->Doors[0]))
+		{
+			continue;
+		}
+		const FDreamCityConnection& Door = Data->Connections[Shop->Doors[0]];
+		const FDreamCityPoint* Way = Data->Points.FindByPredicate([&Door](const FDreamCityPoint& Each) { return Each.Id == Door.Source; });
+		FFetch Fetch;
+		if (!Way || !FDreamCityPlaces::FindWalk(Walks, Way->Location, 1000.0, Fetch.DoorEdge, Fetch.DoorDistance)
+			|| !FDreamCityPlaces::FindWalk(Walks, Call.Key, 1500.0, Fetch.VanEdge, Fetch.VanDistance))
+		{
+			continue;
+		}
+		FDreamCityPersonPlace Out;
+		Out.Edge = Fetch.DoorEdge;
+		Out.Distance = Fetch.DoorDistance;
+		const FDreamCityAgentHandle Handle = Sim->Add(Out, 0);
+		const FDreamCityPerson* Person = Sim->GetPeople().Find(Handle);
+		if (!Person)
+		{
+			continue;
+		}
+		// Theirs is no day of their own: nobody else's to send, nor a resident.
+		Fetch.Number = Person->Number;
+		NextToSend = FMath::Max(NextToSend, Fetch.Number + 1);
+		Sim->SetGoal(Handle, Fetch.VanEdge, Fetch.VanDistance);
+		Fetches.Add(Fetch);
+	}
+	FetchCalls.Reset();
+	TMap<uint32, FDreamCityAgentHandle> Handles;
+	Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person) { Handles.Add(Person.Number, Sim->GetPeople().HandleOf(Slot)); });
+	const double Now = Sim->GetTime();
+	for (int32 Index = Fetches.Num() - 1; Index >= 0; --Index)
+	{
+		FFetch& Fetch = Fetches[Index];
+		const FDreamCityAgentHandle* Handle = Handles.Find(Fetch.Number);
+		const FDreamCityPerson* Person = Handle ? Sim->GetPeople().Find(*Handle) : nullptr;
+		if (!Person)
+		{
+			Fetches.RemoveAt(Index);
+			continue;
+		}
+		if (Fetch.Stage == 0 && Person->bArrived)
+		{
+			Fetch.Stage = 1;
+			Fetch.Until = Now + FetchStand;
+		}
+		else if (Fetch.Stage == 1 && Now >= Fetch.Until)
+		{
+			Fetch.Stage = 2;
+			Sim->SetGoal(*Handle, Fetch.DoorEdge, Fetch.DoorDistance);
+		}
+		else if (Fetch.Stage == 2 && Person->bArrived)
+		{
+			// Back at the door: in.
+			Sim->Remove(*Handle);
+			Fetches.RemoveAt(Index);
+		}
+	}
+}
+
 bool UDreamCityCrowdComponent::FollowsRoutine(const uint32 Number) const
 {
 	const FDreamCityBrain* Brain = Brains.Find(int32(Number));
@@ -4414,6 +4489,15 @@ void UDreamCityCrowdComponent::TendTrips()
 
 void UDreamCityCrowdComponent::HearEvent(const FDreamCityAgentEvent& Event)
 {
+	// A delivery van come to stand at a shop's door: someone to come out to it, as the crowd next steps.
+	if (Event.Tag == DreamCity::Tags::VehicleDelivering && FetchReach > 0.0f)
+	{
+		const FDreamCityDutyEvent* Told = Event.Payload.GetPtr<FDreamCityDutyEvent>();
+		if (Told && !Told->bEnd && Told->Lot.IsValid())
+		{
+			FetchCalls.Emplace(Event.Location, Told->Lot);
+		}
+	}
 	if (bFlushing || Brains.Num() == 0)
 	{
 		return;
