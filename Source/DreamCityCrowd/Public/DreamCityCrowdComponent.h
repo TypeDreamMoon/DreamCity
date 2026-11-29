@@ -1080,6 +1080,11 @@ private:
 	/** Where someone far off at a point is drawn, their kind's mesh with no frame for how they are there: made to look so. */
 	FTransform PlaceholderPose(int32 Kind, uint8 Pose, const FTransform& At, const FDreamCityPerson& Person) const;
 
+	/** The pose someone reacting is drawn in far off (Life.md, Reactions): running 4, cowering 5, a phone up 6 -- calling it in,
+	 *  or half of those looking on, filming it; 0 for none. And the kind of the Poses near the players play for it. */
+	uint8 ReactionPoseOf(uint32 Number) const;
+	static FName ReactionPoseKind(uint8 Pose);
+
 	/** Each slot's instance: the person it was drawn for, by number, and its kind and instance. */
 	struct FDrawn
 	{

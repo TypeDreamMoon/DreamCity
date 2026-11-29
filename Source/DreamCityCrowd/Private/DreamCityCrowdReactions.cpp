@@ -55,7 +55,13 @@ namespace DreamCityCrowdReactionsPrivate
 		Reacting,
 		Gawking,
 		Calling,
+		Filming,
 	};
+
+	/** The poses of the crowd's far-off figures a reaction draws them in, after the interaction's 1 to 3 (Crowd.md, Drawing). */
+	constexpr uint8 RunPose = 4;
+	constexpr uint8 CowerPose = 5;
+	constexpr uint8 PhonePose = 6;
 
 	bool IsLoud(const FGameplayTag& Tag)
 	{
@@ -73,6 +79,39 @@ EDreamCityReactionTier UDreamCityCrowdComponent::GetReactionTier(const int32 Num
 {
 	const FReaction* Reaction = Reactions.Find(uint32(Number));
 	return Reaction && Reaction->Kind != EDreamCityStimulusReaction::None ? Reaction->Tier : EDreamCityReactionTier::None;
+}
+
+uint8 UDreamCityCrowdComponent::ReactionPoseOf(const uint32 Number) const
+{
+	using namespace DreamCityCrowdReactionsPrivate;
+	const FReaction* Reaction = Reactions.Find(Number);
+	if (!Reaction)
+	{
+		return 0;
+	}
+	switch (Reaction->Kind)
+	{
+	case EDreamCityStimulusReaction::Run:
+		return RunPose;
+	case EDreamCityStimulusReaction::Cower:
+		return Reaction->Stage == 0 ? CowerPose : RunPose;
+	case EDreamCityStimulusReaction::Call:
+		return Reaction->Stage == 1 ? PhonePose : 0;
+	case EDreamCityStimulusReaction::Gawk:
+	{
+		// Of those looking on, half film it, by who they are.
+		FDreamCityRandom Random(SeedOf(TripSeed, Filming, Number));
+		return Reaction->Stage == 1 && Random.Fraction() < 0.5 ? PhonePose : 0;
+	}
+	default:
+		return 0;
+	}
+}
+
+FName UDreamCityCrowdComponent::ReactionPoseKind(const uint8 Pose)
+{
+	using namespace DreamCityCrowdReactionsPrivate;
+	return Pose == RunPose ? FName(TEXT("run")) : Pose == CowerPose ? FName(TEXT("cower")) : Pose == PhonePose ? FName(TEXT("phone")) : NAME_None;
 }
 
 int32 UDreamCityCrowdComponent::GetReactionIncident(const int32 Number) const

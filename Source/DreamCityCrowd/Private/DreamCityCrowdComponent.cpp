@@ -1221,6 +1221,16 @@ void UDreamCityCrowdComponent::PlaceWalking(const int32 Slot, IDreamCityCrowdPer
 	const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
 	const FSeat* At = Stage == EDreamCityAtSpot::Settling || Stage == EDreamCityAtSpot::There || Stage == EDreamCityAtSpot::Rising ? Seated.Find(Person.Number) : nullptr;
 	const FDreamCityPersonPose* Pose = At ? PoseOf(Person.Kind, At->Kind) : nullptr;
+	// At no point, reacting to a stimulus: their kind's pose for it, running, cowering or a phone up (Life.md, Reactions).
+	const FName Reacting = At ? NAME_None : ReactionPoseKind(ReactionPoseOf(Person.Number));
+	if (!Reacting.IsNone())
+	{
+		const FDreamCityPersonPose* As = PoseOf(Person.Kind, Reacting);
+		AsCrowd.SetCrowdPose(As ? As->Loop.Get() : nullptr, true);
+		const bool bRuns = Reacting == TEXT("run");
+		AsCrowd.SetCrowdWalk(Sim->TransformOf(Slot, Alpha), bRuns ? float(Sim->WalkingSpeedOf(Person)) : 0.0f, !bRuns);
+		return;
+	}
 	UAnimSequenceBase* Play = !Pose ? nullptr : Stage == EDreamCityAtSpot::Settling && Pose->Enter ? Pose->Enter.Get()
 		: Stage == EDreamCityAtSpot::Rising && Pose->Leave ? Pose->Leave.Get() : Pose->Loop.Get();
 	AsCrowd.SetCrowdPose(Play, Play && Play == Pose->Loop.Get());
@@ -1324,12 +1334,15 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 			}
 		}
 		// At a point, sitting, leaning or lying: at it, as its material's frame for that has the body, else made to look so.
-		const uint8 Pose = FDreamCityCrowdSim::PoseOf(Person);
+		// Reacting to a stimulus and at no point: as they react -- running, cowering, a phone up (Life.md, Reactions).
+		const uint8 AtPose = FDreamCityCrowdSim::PoseOf(Person);
+		const uint8 Pose = AtPose > 0 ? AtPose : ReactionPoseOf(Person.Number);
+		const bool bMoving = Pose == 0 || ReactionPoseKind(Pose) == TEXT("run");
 		const FTransform At = Sim->TransformOf(Slot, Alpha);
 		Placed[Instance.Kind][Instance.Instance] = Pose > MeshPoses[Instance.Kind] ? PlaceholderPose(Instance.Kind, Pose, At, Person) : MeshPlacements[Instance.Kind] * At;
 		float* Data = PlacedData[Instance.Kind].GetData() + Instance.Instance * CustomFloats;
 		Data[0] = float(FMath::Fmod(Person.Walked, WalkedWraps));
-		Data[1] = Pose > 0 ? 0.0f : float(Sim->WalkingSpeedOf(Person));
+		Data[1] = bMoving ? float(Sim->WalkingSpeedOf(Person)) : 0.0f;
 		Data[2] = float(Pose);
 	});
 	for (int32 Kind = 0; Kind < Meshes.Num(); ++Kind)
@@ -1405,6 +1418,9 @@ FTransform UDreamCityCrowdComponent::PlaceholderPose(const int32 Kind, const uin
 	case 3:
 		// Lying: laid flat along the way their head is, their middle at the point, on it.
 		return MeshPlacements[Kind] * FTransform(FQuat(FVector::YAxisVector, UE_DOUBLE_HALF_PI)) * FTransform(FVector(-Height * 0.5, 0.0, Radius)) * At;
+	case 5:
+		// Cowering: down low where they stand.
+		return MeshPlacements[Kind] * FTransform(FQuat::Identity, FVector::ZeroVector, FVector(1.1, 1.1, 0.55)) * At;
 	default:
 		return MeshPlacements[Kind] * At;
 	}
