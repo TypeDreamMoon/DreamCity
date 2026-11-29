@@ -505,6 +505,14 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			Traffic->SetupAttachment(It->GetRootComponent());
 			Traffic->RegisterComponent();
 		}
+		// -DreamCityShotNoBodies: the vehicles near the camera actors the traffic places, none of them bodies in the physics
+		// scene -- what the traffic does, and nothing of how the cars' bodies drive.
+		if (UDreamCityTrafficComponent* Any = It->FindComponentByClass<UDreamCityTrafficComponent>(); Any && FParse::Param(FCommandLine::Get(), TEXT("DreamCityShotNoBodies")))
+		{
+			Any->PhysicsRadius = 0.0f;
+			Any->MaxBodies = 0;
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: no vehicle a body in the physics scene"));
+		}
 		if (!It->FindComponentByClass<UDreamCityTrainsComponent>())
 		{
 			UDreamCityTrainsComponent* Trains = NewObject<UDreamCityTrainsComponent>(*It, TEXT("ShotTrains"));
@@ -918,12 +926,17 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 			}
 			if (Park.bIn)
 			{
-				// The vehicles 30 to 150 m from there, nearest first, until one has a free spot by its way near there.
+				// The vehicles 30 to 150 m from there coming towards it on that side of the road, nearest first, until one has a
+				// free spot by its way near there.
 				TArray<TPair<double, int32>> Near;
 				Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
 				{
-					const double Far = FVector::Dist2D(Sim->GetGraph().PointAt(Vehicle.Place.Track, Vehicle.Place.Distance), Park.Location);
-					if (Far > 3000.0 && Far < 15000.0 && Vehicle.PullStage == EDreamCityPullStage::None)
+					FVector Way;
+					const FVector At = Sim->GetGraph().PointAt(Vehicle.Place.Track, Vehicle.Place.Distance, &Way);
+					const FVector To = (Park.Location - At).GetSafeNormal2D();
+					const double Off = FMath::Abs(FVector::CrossProduct(Way.GetSafeNormal2D(), Park.Location - At).Z);
+					const double Far = FVector::Dist2D(At, Park.Location);
+					if (Far > 3000.0 && Far < 15000.0 && Vehicle.PullStage == EDreamCityPullStage::None && FVector::DotProduct(Way.GetSafeNormal2D(), To) > 0.8 && Off < 500.0)
 					{
 						Near.Emplace(Far, int32(Vehicle.Number));
 					}
@@ -1413,8 +1426,10 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 		if (Moved % 10 == 0)
 		{
 			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d %s"), *Shots[Current].Name, Moved, *ReactingReport(*World, Camera->GetActorLocation(), ReactingNear));
-			// Cars parking or leaving: every vehicle within 40 m of the camera, how it goes.
-			for (TObjectIterator<UDreamCityTrafficComponent> It; It && !Parks.IsEmpty(); ++It)
+			// Cars parking or leaving, or -DreamCityShotTellNear: every vehicle within 40 m of the camera, how it goes -- its duty,
+			// its hazard lights (H) and beacon (B).
+			static const bool bTellNear = FParse::Param(FCommandLine::Get(), TEXT("DreamCityShotTellNear"));
+			for (TObjectIterator<UDreamCityTrafficComponent> It; It && (!Parks.IsEmpty() || bTellNear); ++It)
 			{
 				const FDreamCityVehicleSim* Sim = It->GetWorld() == World ? It->GetSim() : nullptr;
 				FString Near;
@@ -1425,7 +1440,12 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 						const FVector At = Sim->GetGraph().PointAt(Each.Place.Track, Each.Place.Distance);
 						if (FVector::Dist2D(At, Camera->GetActorLocation()) < 4000.0)
 						{
-							Near += FString::Printf(TEXT(" [#%u (%.0f, %.0f) %.0f km/h stage %d side %.0f standing %.0f s]"), Each.Number, At.X, At.Y, Each.Speed * 0.036, int32(Each.PullStage), Each.Side, Each.Standing);
+							namespace Bit = DreamCity::Traffic::VehicleFlags;
+							const EDreamCityDuty Duty = It->GetDuty(Each.Kind);
+							const bool bHazards = (Each.Lamps & (Bit::TurnLeft | Bit::TurnRight)) == (Bit::TurnLeft | Bit::TurnRight);
+							Near += FString::Printf(TEXT(" [#%u%s%s%s (%.0f, %.0f) %.0f km/h stage %d side %.0f standing %.0f s]"), Each.Number,
+								Duty == EDreamCityDuty::None ? TEXT("") : *(TEXT(" ") + StaticEnum<EDreamCityDuty>()->GetNameStringByValue(int64(Duty))),
+								bHazards ? TEXT(" H") : TEXT(""), (Each.Lamps & Bit::Extra) != 0 ? TEXT(" B") : TEXT(""), At.X, At.Y, Each.Speed * 0.036, int32(Each.PullStage), Each.Side, Each.Standing);
 						}
 					});
 					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d near the camera:%s"), *Shots[Current].Name, Moved, *Near);
