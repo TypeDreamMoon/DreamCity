@@ -2682,9 +2682,20 @@ namespace DreamCity::KitMeshes
 			"float3 Standing = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, Count * Rows) + 0.5) * Texel, 0).xyz;\n"
 			"float Code = floor(Pose + 0.5);\n"
 			"float Way = Code - 8.0 * floor(Code / 8.0);\n"
-			"if (Way >= 1.0 && Way <= Poses)\n"
+			"if (Way >= 1.0 && Way <= Poses && Way != 4.0)\n"
 			"{\n"
 			"    return Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, (Count + Way) * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"}\n"
+			"if (Way == 4.0 && RunFrames >= 1.0)\n"
+			"{\n"
+			"    float RunCount = max(RunFrames, 1.0);\n"
+			"    float RunPhase = frac(Walked / max(RunStride, 1.0)) * RunCount;\n"
+			"    float RunFirst = floor(RunPhase);\n"
+			"    float RunNext = fmod(RunFirst + 1.0, RunCount);\n"
+			"    float Base = Count + 1.0 + Poses;\n"
+			"    float3 RA = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, (Base + RunFirst) * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"    float3 RB = Texture2DSampleLevel(Tex, TexSampler, (Cell + float2(0.0, (Base + RunNext) * Rows) + 0.5) * Texel, 0).xyz;\n"
+			"    return lerp(RA, RB, RunPhase - RunFirst);\n"
 			"}\n"
 			"return lerp(Standing, lerp(A, B, Phase - First), saturate((Speed - 10.0) / 30.0));\n");
 		Offset->Inputs.Reset();
@@ -2700,6 +2711,8 @@ namespace DreamCity::KitMeshes
 			{ TEXT("Rows"), Scalar(Walk::Rows, 1.0f) },
 			{ TEXT("Frames"), Scalar(Walk::Frames, 1.0f) },
 			{ TEXT("Stride"), Scalar(Walk::Stride, 150.0f) },
+			{ TEXT("RunFrames"), Scalar(Walk::RunFrames, 0.0f) },
+			{ TEXT("RunStride"), Scalar(Walk::RunStride, 250.0f) },
 		};
 		for (const TPair<FName, UMaterialExpression*>& Input : Inputs)
 		{
