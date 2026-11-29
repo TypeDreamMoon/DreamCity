@@ -6,6 +6,8 @@
 #include "Camera/PlayerCameraManager.h"
 #include "DreamCityCrossings.h"
 #include "DreamCityData.h"
+#include "DreamCityFootprintBelow.h"
+#include "Engine/StaticMesh.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityPlaces.h"
 #include "Engine/World.h"
@@ -216,6 +218,54 @@ bool DreamCity::Agents::IsSeen(const FVector& Point, const double Radius, const 
 		}
 	}
 	return false;
+}
+
+void DreamCity::Agents::BlockedGround(const FDreamCityBlocker& Blocker, const double Height, const double Step, TArray<FDreamCityBlockedGround>& Out)
+{
+	const FDreamCityBlockerFootprint Lies = FootprintOf(Blocker);
+	const FVector Across(-Lies.Along.Y, Lies.Along.X, 0.0);
+	const double Spacing = FMath::Max(Step, 1.0);
+	// A rectangle on the ground at FootZ, Middle and half as long as HalfU along U and HalfV along V: points in the middle of
+	// cells of it about Spacing across, each reaching their corners; Kept, only those within where the box lies.
+	const auto Fill = [&](const FVector& Middle, const FVector& U, const FVector& V, const double HalfU, const double HalfV, const double FootZ, const bool bKept)
+	{
+		const int32 AlongU = FMath::Max(1, FMath::CeilToInt32(2.0 * HalfU / Spacing));
+		const int32 AlongV = FMath::Max(1, FMath::CeilToInt32(2.0 * HalfV / Spacing));
+		const double CellU = 2.0 * HalfU / AlongU;
+		const double CellV = 2.0 * HalfV / AlongV;
+		const double Radius = 0.5 * FMath::Sqrt(CellU * CellU + CellV * CellV);
+		for (int32 IndexU = 0; IndexU < AlongU; ++IndexU)
+		{
+			for (int32 IndexV = 0; IndexV < AlongV; ++IndexV)
+			{
+				FVector At = Middle + U * (-HalfU + CellU * (IndexU + 0.5)) + V * (-HalfV + CellV * (IndexV + 0.5));
+				At.Z = FootZ;
+				const FVector From = At - Lies.Middle;
+				if (!bKept || (FMath::Abs(FVector::DotProduct(From, Lies.Along)) <= Lies.HalfLong + Radius * 0.5
+					&& FMath::Abs(FVector::DotProduct(From, Across)) <= Lies.HalfWide + Radius * 0.5))
+				{
+					Out.Add({ At, Radius });
+				}
+			}
+		}
+	};
+	TArray<FBox, TInlineAllocator<8>> Boxes;
+	if (const UStaticMesh* Mesh = Blocker.Mesh.Get())
+	{
+		TArray<FBox> Read;
+		FootprintBelow(*Mesh, Blocker.MeshWhere, Height, Read);
+		Boxes.Append(Read);
+	}
+	if (Boxes.IsEmpty())
+	{
+		Fill(FVector(Lies.Middle.X, Lies.Middle.Y, Lies.FootZ), Lies.Along, Across, Lies.HalfLong, Lies.HalfWide, Lies.FootZ, false);
+		return;
+	}
+	for (const FBox& Box : Boxes)
+	{
+		const FVector Extent = Box.GetExtent();
+		Fill(Box.GetCenter(), FVector::XAxisVector, FVector::YAxisVector, Extent.X, Extent.Y, Box.Min.Z, true);
+	}
 }
 
 FDreamCityBlockerFootprint DreamCity::Agents::FootprintOf(const FDreamCityBlocker& Blocker)
