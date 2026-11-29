@@ -9,6 +9,7 @@
 #include "DreamCityCrowdLevels.h"
 #include "DreamCityKeptStreets.h"
 #include "DreamCityLife.h"
+#include "DreamCityMegastructures.h"
 #include "DreamCityNightLight.h"
 #include "DreamCityPaint.h"
 #include "DreamCityReserve.h"
@@ -787,6 +788,10 @@ struct FDreamCityDefinition
 
 	/** Raised floors for people on foot. */
 	TArray<FDreamCityDeckDefinition> Decks;
+
+	/** The megastructures' stairs up onto their roofs, laid once every street is: along the streets the .dct draws and those
+	 *  its districts' fills lay (DreamCity::MakeMegastructureStairs). */
+	TArray<FDreamCityMegastructureStairs> MegastructureStairs;
 
 	/** The bridges between buildings drawn by hand. */
 	TArray<FDreamCitySkybridgeDefinition> Skybridges;

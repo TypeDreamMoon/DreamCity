@@ -3078,6 +3078,50 @@ namespace DreamCity
 		// Every fill laid: what a hand moved of a road none of them laid is said.
 		DreamCity::RoadEdits::SayUnmet(Definition.RoadEdits, EditsSaid);
 
+		// Every street laid, the megastructures' stairs up onto their roofs, along the streets they front: those the .dct draws and
+		// those the fills laid alike, a grid's round a megastructure built across its blocks. Each kept clear of every street on
+		// the ground. One asked for its stairs that lays none says why, edge by edge (DCT5306).
+		TSet<FGuid> MegastructureStairs;
+		for (const FDreamCityMegastructureStairs& Asked : Definition.MegastructureStairs)
+		{
+			FDreamCityMegastructureSpec Spec = Asked.Spec;
+			for (const FDreamCityRoad& Road : Filled)
+			{
+				const FDreamCityRoadClass* Class = ClassOf(Road.Class);
+				if (Road.Kind == EDreamCityRoadKind::Road && Road.Layer == 0 && Road.Points.Num() >= 2 && !(Class && Class->Street.bFoot))
+				{
+					Spec.Streets.Add(Road.Points);
+					Spec.HalfWidths.Add(Road.Width * 0.5);
+					Spec.Sidewalks.Add(Road.Sidewalk);
+					Spec.Laid.Add(!Road.Source.IsValid());
+				}
+			}
+			TArray<TArray<FVector>> Stairs;
+			TArray<FString> WhyNone;
+			DreamCity::MakeMegastructureStairs(Spec, Stairs, &WhyNone);
+			UE_LOG(LogDreamCity, Display, TEXT("Laid megastructure %s's stairs: %d"), *Asked.Name, Stairs.Num());
+			for (int32 Index = 0; Index < Stairs.Num(); ++Index)
+			{
+				FDreamCityRoad& Road = Filled.AddDefaulted_GetRef();
+				Road.Source = DreamCity::MegastructureStairSource(Asked.Name, Index);
+				Road.Points = MoveTemp(Stairs[Index]);
+				Road.Class = Asked.Class;
+				Road.Layer = Asked.Layer;
+				Road.Width = Spec.StairWidth;
+				Road.Sidewalk = Asked.Sidewalk;
+				MegastructureStairs.Add(Road.Source);
+				if (OutOrigins)
+				{
+					OutOrigins->Drawn.Add(ParentEdgeId(SourceId(Road.Source)), Road.Source);
+				}
+			}
+			if (Stairs.IsEmpty())
+			{
+				Early.Add(LandmarkDiagnostic(TEXT("DCT5306"), FString::Printf(TEXT("megastructure %s lays none of its stairs up onto its roof: %s"), *Asked.Name,
+					*FString::Join(WhyNone, TEXT("; "))), { LandmarkId(City, FName(Asked.Name + TEXT("/podium")), false, nullptr) }));
+			}
+		}
+
 		// The layout, every block cut by its district's rules; reserved blocks whole.
 		FDreamCityLayoutInput Input;
 		Input.City = Definition.City;
@@ -3336,8 +3380,9 @@ namespace DreamCity
 		};
 		// A way on foot alone that a street a fill laid crosses near the ground -- a stair, coming within FootClear of the street's
 		// line where it runs less than UnderpassHeight off the ground -- is left out: the street goes on, as a stair the .dct
-		// draws keeps off a street drawn there. Whether any was.
-		const auto LeaveOutStairsInTheWay = [&Streets, &GroundField, &LotBaseZ](TArray<FDreamCityRoad>& Laying)
+		// draws keeps off a street drawn there. Whether any was. A megastructure's are laid after the fills, clear of their streets
+		// already, on the sidewalk of one: they stay.
+		const auto LeaveOutStairsInTheWay = [&Streets, &GroundField, &LotBaseZ, &MegastructureStairs](TArray<FDreamCityRoad>& Laying)
 		{
 			TArray<TArray<FVector2D>> FillLines;
 			TArray<double> FillReach;
@@ -3363,10 +3408,11 @@ namespace DreamCity
 				Spot.Polygon = { Point };
 				return LotBaseZ ? LotBaseZ(Spot) : 0.0;
 			};
-			return Laying.RemoveAll([&FillLines, &FillReach, &Streets, &GroundAt](const FDreamCityRoad& Road)
+			return Laying.RemoveAll([&FillLines, &FillReach, &Streets, &GroundAt, &MegastructureStairs](const FDreamCityRoad& Road)
 			{
 				const FDreamCityStreetClass* Class = Streets.Classes.Find(Road.Class);
-				if (FillLines.IsEmpty() || !Class || !Class->bFoot || Road.Layer == 0 || !Road.Source.IsValid() || Road.Points.Num() < 2)
+				if (FillLines.IsEmpty() || !Class || !Class->bFoot || Road.Layer == 0 || !Road.Source.IsValid() || Road.Points.Num() < 2
+					|| MegastructureStairs.Contains(Road.Source))
 				{
 					return false;
 				}

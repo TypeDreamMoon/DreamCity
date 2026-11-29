@@ -43,6 +43,11 @@ struct FDreamCityMegastructureSpec
 	TArray<TArray<FVector>> Streets;
 	TArray<double> HalfWidths;
 	TArray<double> Sidewalks;
+
+	/** Whether each street was laid by a fill, not drawn: a stair keeps clear of one only where it runs near the ground, under
+	 *  MegastructureLowStair, passing over it higher up -- as a way on foot keeps off a street a fill lays -- and by its own
+	 *  half width more. None given: every street drawn. */
+	TArray<bool> Laid;
 };
 
 /** What a megastructure is made of: its towers' footprints, counter-clockwise, and its stairs, their points' heights kept. */
@@ -52,12 +57,30 @@ struct FDreamCityMegastructurePlan
 	TArray<TArray<FVector>> Stairs;
 };
 
+/** A megastructure's stairs as the city lays them, once its streets are laid -- those the .dct draws and those its districts'
+ *  fills lay, which a megastructure stands along as often (FDreamCityDefinition::MegastructureStairs): what it is, its streets
+ *  left for the layout to give; the class of its stairs, their sidewalk, and the level of their own they stand on. */
+struct FDreamCityMegastructureStairs
+{
+	FString Name;
+	FDreamCityMegastructureSpec Spec;
+	FName Class;
+	double Sidewalk = 0.0;
+	int32 Layer = 1;
+};
+
 namespace DreamCity
 {
 	/** How far a stair keeps from the building it climbs beside, and how far past the podium's edge it reaches onto its roof,
 	 *  cm. */
 	inline constexpr double MegastructureStairGap = 25.0;
 	inline constexpr double MegastructureLanding = 200.0;
+
+	/** How high over a street a fill laid a stair passes over it, cm: a road's headroom under a deck (UnderpassHeight). */
+	inline constexpr double MegastructureLowStair = 570.0;
+
+	/** The identity of a megastructure's k-th stair, a way drawn of its name, Name/stair/k, as the .dct names a road it draws inline. */
+	DREAMCITYELEMENTS_API FGuid MegastructureStairSource(FStringView Name, int32 Index);
 
 	/**
 	 * The towers and stairs of a megastructure. Each tower, in turn, is a square as wide as it draws, turned to the
@@ -71,4 +94,12 @@ namespace DreamCity
 	 * False, with OutError said, where the footprint has no area.
 	 */
 	DREAMCITYELEMENTS_API bool MakeMegastructure(const FDreamCityMegastructureSpec& Spec, FDreamCityMegastructurePlan& OutPlan, FString& OutError);
+
+	/**
+	 * The stairs alone, as MakeMegastructure lays them along Spec.Streets. Where it lays none though its stairs are asked for
+	 * (StairWidth > 0), OutWhyNone says of each edge long enough to climb beside why it holds none: no street on its outside
+	 * near it; the nearest street's line too far off the edge, at too great an angle to it, or its sidewalk too narrow; or each
+	 * of its stairs within 3 m of another street's line.
+	 */
+	DREAMCITYELEMENTS_API void MakeMegastructureStairs(const FDreamCityMegastructureSpec& Spec, TArray<TArray<FVector>>& OutStairs, TArray<FString>* OutWhyNone = nullptr);
 }

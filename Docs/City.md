@@ -86,6 +86,7 @@ street under it there, its front as high as it is, shopfronts along the street p
 | `DCT5303` | Warning | a landmark stands in no block: outside the city, or on a road |
 | `DCT5304` | Warning | a road drawn by hand lies wholly outside the boundary, in water it does not bridge or in a wall it has no gate in, and is left out |
 | `DCT5305` | Warning | a bridge drawn by hand has an end in no lot with a building, both ends in one lot, its two lots touching where it would cross, or a floor too high for the lower building, and is left out |
+| `DCT5306` | Warning | a megastructure that names its `Stairs` lays none of them: each edge, and why it holds none ([Megastructures](#megastructures)) |
 
 ## Plots
 
@@ -464,8 +465,9 @@ coming down at the city's edge, or between two ramps -- which leads nowhere on t
 the fills lay in; a road on the ground that streets do meet, one a ramp comes down to on its way somewhere, is no landing
 (`DreamCity.City.AFillsRoadsKeepOffAFreewaysLandingInTheirBlock`). So too a way for people on foot alone round a block: no street a
 fill lays ends on one, nor crosses its steps. A way on foot alone that runs near the ground off it -- a stair up to a
-walkway or a megastructure's roof, or down to an underground street -- is not kept clear of: where a street a fill lays
-comes within 3 m of it there, the way is left out, as one the `.dct` draws keeps off a street drawn there. Roads drawn by
+walkway, or down to an underground street -- is not kept clear of: where a street a fill lays comes within 3 m of it
+there, the way is left out, as one the `.dct` draws keeps off a street drawn there. A megastructure's stairs are laid after
+the fills, clear of their streets ([Megastructures](#megastructures)). Roads drawn by
 hand are the author's.
 
 A raised road is baked standing on piers: a slab under its surfaces and a pier down to the ground at most every `Piers`
@@ -1128,12 +1130,16 @@ is one building across several blocks and the streets between them, made of what
   city seed, "megastructure/Name"), until it lies 8 m in from the footprint's edge and half its width from every tower
   before it -- left out after 200 draws, which is said. Each draws its height from `Height` as a landmark does, and grows
   its tower's `Grammar` or the podium's.
-- Its stairs, `Name/stair/k`, ways on foot of the `Stairs` class on a level of their own above every other: along each
-  edge of the footprint that fronts a street -- one running along it on its outside, within 20 degrees, the edge within
-  2 m of its street line -- whose sidewalk holds the stair and 25 cm, every `Entrances` (60 m) starting half that in, a
-  stair beside the edge on the sidewalk, from the sidewalk up to the roof, two of run for each of height, and on 2 m onto
-  the roof. One that would run off the edge or within 3 m of another street's line is left out. People step from the
-  sidewalks onto them and from them onto the deck.
+- Its stairs, `Name/stair/k`, ways on foot of the `Stairs` class on a level of their own above every other, laid once
+  every street is -- those the `.dct` draws and those its districts' fills lay alike, a grid's round a megastructure built
+  across its blocks: along each edge of the footprint that fronts a street -- one running along it on its outside, within
+  20 degrees, the edge within 2 m of its street line -- whose sidewalk holds the stair and 25 cm, every `Entrances` (60 m)
+  starting half that in, a stair beside the edge on the sidewalk, from the sidewalk up to the roof, two of run for each of
+  height, and on 2 m onto the roof. One that would run off the edge or within 3 m of another street's line is left out.
+  People step from the sidewalks onto them and from them onto the deck. One whose `Stairs` lays none is said (`DCT5306`),
+  each edge long enough to climb beside with why it holds none: no street on its outside; how far the nearest one's line
+  lies off the edge, at what angle, and how wide its sidewalk is against what the stair needs; or that each of its stairs
+  would come within 3 m of another street.
 
 So a megastructure is entered from the streets through it and along it, and from its roof, a floor up, where its towers
 stand. Landmarks under and on one deck are not said to overlap.

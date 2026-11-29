@@ -5426,16 +5426,11 @@ namespace DreamCity::Dct
 				Podium.Footprint = Spec.Footprint;
 				Podium.BaseZ = Spec.BaseZ;
 				Spec.Seed = DreamCity::SeedFor(static_cast<uint64>(City->Seed), FString(TEXT("megastructure/")) + Block.Name);
+				// Its stairs stand on a level above every road's; they are laid once the streets are, the fills' too (below).
 				int32 Level = 0;
 				for (const FDreamCityRoad& Road : City->Roads)
 				{
 					Level = FMath::Max(Level, Road.Layer);
-					if (Road.Kind == EDreamCityRoadKind::Road && Road.Layer == 0 && Road.Sidewalk > 0.0)
-					{
-						Spec.Streets.Add(Road.Points);
-						Spec.HalfWidths.Add(Road.Width * 0.5);
-						Spec.Sidewalks.Add(Road.Sidewalk);
-					}
 				}
 				Spec.Kerb = City->Kerb;
 				FDreamCityMegastructurePlan Plan;
@@ -5462,20 +5457,28 @@ namespace DreamCity::Dct
 				}
 				City->Landmarks.Add(MoveTemp(Podium));
 
-				// Its stairs, on a level of their own above every other.
-				TArray<TArray<FVector2D>>& Drawn = RoadLines.FindOrAdd(Block.Name);
-				for (int32 Index = 0; Stairs && Index < Plan.Stairs.Num(); ++Index)
+				// Its stairs, on a level of their own above every other: laid by the city once every street is, those its districts'
+				// fills lay too -- a megastructure stands along a grid's streets as often as along drawn ones -- each said where the
+				// megastructure is, as many as its edges could hold.
+				if (Stairs)
 				{
-					FDreamCityRoad& Road = City->Roads.AddDefaulted_GetRef();
-					Road.Source = InlineGuid(FString::Printf(TEXT("%s/stair/%d"), *Block.Name, Index));
-					Road.Points = Plan.Stairs[Index];
-					Road.Class = Stairs->Name;
-					Road.Layer = Level + 1;
-					Road.Width = Stairs->Width;
-					Road.Sidewalk = Stairs->Sidewalk;
-					City->DrawnAt.Add(Road.Source, PositionOf(Block.Pos));
-					City->DrawnNames.Add(Road.Source, FString::Printf(TEXT("%s/stair/%d"), *Block.Name, Index));
-					Drawn.Add(LineOf(Road.Points, false));
+					FDreamCityMegastructureStairs& Asked = City->MegastructureStairs.AddDefaulted_GetRef();
+					Asked.Name = Block.Name;
+					Asked.Spec = Spec;
+					Asked.Class = Stairs->Name;
+					Asked.Sidewalk = Stairs->Sidewalk;
+					Asked.Layer = Level + 1;
+					int32 Most = 0;
+					for (int32 Edge = 0; Edge < Spec.Footprint.Num(); ++Edge)
+					{
+						Most += FMath::FloorToInt32(FVector2D::Distance(Spec.Footprint[Edge], Spec.Footprint[(Edge + 1) % Spec.Footprint.Num()]) / Spec.Entrances) + 1;
+					}
+					for (int32 Index = 0; Index < Most; ++Index)
+					{
+						const FGuid Source = DreamCity::MegastructureStairSource(Block.Name, Index);
+						City->DrawnAt.Add(Source, PositionOf(Block.Pos));
+						City->DrawnNames.Add(Source, FString::Printf(TEXT("%s/stair/%d"), *Block.Name, Index));
+					}
 				}
 			}
 
