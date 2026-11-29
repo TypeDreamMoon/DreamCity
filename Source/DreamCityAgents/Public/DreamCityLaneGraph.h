@@ -275,8 +275,15 @@ public:
 
 	/** The shortest way, by length, from one walk node to another: the edges walked, in order. Empty when there is none, or From is To.
 	 *  An escalator is ridden only the way it moves, and counts EscalatorCost of its length: up, before the stairs beside it. A
-	 *  lift counts as much, and LiftWait more: taken where it saves a long way round, not before the stairs beside it. */
-	TArray<int32> FindRoute(int32 From, int32 To) const;
+	 *  lift counts as much, and LiftWait more: taken where it saves a long way round, not before the stairs beside it. No edge
+	 *  Shut has set is walked, where it is given (IsShut): a way blockaded, a stage kept clear (Crowd.md, Ways shut). */
+	TArray<int32> FindRoute(int32 From, int32 To, const TBitArray<>* Shut = nullptr) const;
+
+	/** Whether Shut, where given, has Edge set: an edge past its bits is open. */
+	static bool IsShut(const TBitArray<>* Shut, const int32 Edge)
+	{
+		return Shut && Shut->IsValidIndex(Edge) && (*Shut)[Edge];
+	}
 
 	/** What a centimetre of escalator, or of lift, counts for, against one walked, on a way found. */
 	static constexpr double EscalatorCost = 0.6;
