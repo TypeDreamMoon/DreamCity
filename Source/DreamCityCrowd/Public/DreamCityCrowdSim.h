@@ -72,6 +72,9 @@ struct FDreamCityCrowdSettings
 	/** How much faster than they walk they cross a road. */
 	double CrossingHurry = 1.15;
 
+	/** Nobody steps onto a crossing a vehicle with its siren on comes over within this long, s (Traffic.md, Duties). */
+	double SirenLead = 8.0;
+
 	// Away from its crossings people now and then cross a road straight over, between its sidewalks: going somewhere, where
 	// that saves them going round by a crossing; going nowhere in particular, from a stretch of sidewalk along the way. Never
 	// a road of more lanes than JaywalkMaxLanes, and only into a gap in its traffic: nothing on it reaching where they cross a

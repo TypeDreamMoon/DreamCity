@@ -32,6 +32,7 @@ with people round the players at once, and keep them as they move.
 | `LookAhead`, `Gap`, `SideSpeed` | how far ahead they look for someone in their way, the gap they keep behind someone, how fast they step aside (4 m, 0.3 m, 0.7 m/s) |
 | `AlongWeight`, `CornerWeight`, `CrossingWeight`, `OpenWeight` | at the end of a walkway, how likely each goes on along the sidewalk, round the corner, over the road or across open ground -- a park, a plaza, a square; 0 for a way never taken where there is another (2, 1, 1, 1) |
 | `CrossingMargin`, `CrossingHurry` | over a crossing with lights people start only with this long to spare; they cross this much faster than they walk (2 s, 1.15) |
+| `SirenLead` | nobody steps onto a crossing a vehicle with its siren on comes over within this long, green or not, whatever their behaviour says (8 s; Traffic.md, Duties); those on it go on over |
 | `JaywalkShare`, `JaywalkGap`, `JaywalkMaxLanes` | away from its crossings, how likely people are to cross a road from each stretch of sidewalk they come onto; only into a gap in its traffic that leaves them this long when they are over each lane; never a road of more lanes than this (0.1, 3 s, 4) |
 | `bLifeDensity` | whether how many are out follows the tide of the city's routines by the hour -- few at night, most as they go to work and come home (on; `Life.md`, Routines) |
 | `TripDistance`, `MinTripDistance` | how far they go at most and at least, in a straight line (600 m, 30 m) |

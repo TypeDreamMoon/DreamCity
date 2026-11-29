@@ -315,6 +315,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (ClampMin = "1", ClampMax = "3"))
 	float CrossingHurry = 1.15f;
 
+	/** Nobody steps onto a crossing a vehicle with its siren on comes over within this long, green or not (Traffic.md,
+	 *  Duties); those on it go on over. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Walking", meta = (Units = "s", ClampMin = "0"))
+	float SirenLead = 8.0f;
+
 	/** Away from its crossings people now and then cross a road straight over: going somewhere, where that saves them going
 	 *  round by a crossing; going nowhere in particular, from a stretch of sidewalk along the way. How likely they are to,
 	 *  from each stretch of sidewalk they come onto; 0 never. */

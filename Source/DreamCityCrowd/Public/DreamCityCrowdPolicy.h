@@ -47,6 +47,10 @@ struct FDreamCityCrossChoice
 	 *  crossings, nothing reaching where they cross a lane until the gap they want after they are over it. */
 	bool bTrafficClear = true;
 
+	/** Whether a vehicle with its siren on comes over the crossing within the crowd's SirenLead (Traffic.md, Duties): nobody
+	 *  steps onto it then, green or not, whatever answers. */
+	bool bSiren = false;
+
 	/** The road is crossed away from its crossings, where there are no lights and nothing stops for them until they are on it. */
 	bool bJaywalk = false;
 

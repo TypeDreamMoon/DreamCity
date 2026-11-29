@@ -862,14 +862,15 @@ FDreamCityCrossChoice FDreamCityCrowdSim::CrossingAhead(const int32 Edge, const 
 		const double Half = Over.Width * 0.5 + Spill;
 		for (const FDreamCityConflict& Conflict : Crossing->Conflicts)
 		{
+			// A siren coming: not over at all, whatever the gap.
+			Choice.bSiren |= Traffic->PriorityComing(Conflict.Track, Conflict.AlongTrack - Half, Conflict.AlongTrack + Half, Settings.SirenLead);
 			const double Along = bFromStart ? Conflict.AlongCrossing : Over.Length - Conflict.AlongCrossing;
 			if (Threatens(*Traffic, Conflict.Track, Conflict.AlongTrack - Half, Conflict.AlongTrack + Half, (Along + Half) / Speed + Gap))
 			{
 				Choice.bTrafficClear = false;
-				break;
 			}
 		}
-		Choice.bClear = Choice.bTrafficClear;
+		Choice.bClear = Choice.bTrafficClear && !Choice.bSiren;
 		return Choice;
 	}
 	Choice.bLights = Traffic->LightOf(Crossing->Node, Crossing->Road, Choice.Signal, Choice.SignalLeft);
@@ -877,13 +878,14 @@ FDreamCityCrossChoice FDreamCityCrowdSim::CrossingAhead(const int32 Edge, const 
 	const double Half = Over.Width * 0.5 + Spill;
 	for (const FDreamCityConflict& Conflict : Crossing->Conflicts)
 	{
+		// A siren coming over it within SirenLead: nobody steps onto it, green or not.
+		Choice.bSiren |= Traffic->PriorityComing(Conflict.Track, Conflict.AlongTrack - Half, Conflict.AlongTrack + Half, Settings.SirenLead);
 		if (Threatens(*Traffic, Conflict.Track, Conflict.AlongTrack - Half, Conflict.AlongTrack + Half))
 		{
 			Choice.bTrafficClear = false;
-			break;
 		}
 	}
-	Choice.bClear = bLetOver && Choice.bTrafficClear;
+	Choice.bClear = bLetOver && Choice.bTrafficClear && !Choice.bSiren;
 	return Choice;
 }
 
@@ -1512,7 +1514,7 @@ void FDreamCityCrowdSim::FinishMoves(const double DeltaSeconds, const FDreamCity
 		if (Move.Ask != INDEX_NONE)
 		{
 			const FDreamCityCrossChoice Choice = CrossingAhead(Move.Ask, Person, Traffic);
-			if (Choice.bRoomOff && Policy->Cross(*this, Choice))
+			if (Choice.bRoomOff && !Choice.bSiren && Policy->Cross(*this, Choice))
 			{
 				Move.bCleared = true;
 			}

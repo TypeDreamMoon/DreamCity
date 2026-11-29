@@ -663,6 +663,7 @@ FDreamCityCrowdSettings UDreamCityCrowdComponent::MakeSettings(const UDreamCityD
 	Settings.OpenWeight = OpenWeight;
 	Settings.CrossingMargin = CrossingMargin;
 	Settings.CrossingHurry = CrossingHurry;
+	Settings.SirenLead = SirenLead;
 	Settings.JaywalkShare = JaywalkShare;
 	Settings.JaywalkGap = JaywalkGap;
 	Settings.JaywalkMaxLanes = JaywalkMaxLanes;
@@ -4465,6 +4466,7 @@ void UDreamCityCrowdComponent::PostEditChangeProperty(FPropertyChangedEvent& Eve
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CornerWeight), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingWeight),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, OpenWeight),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingMargin), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, CrossingHurry),
+		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, SirenLead),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkShare), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkGap),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, JaywalkMaxLanes),
 		GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, bActors), GET_MEMBER_NAME_CHECKED(UDreamCityCrowdComponent, ActorRadius),
