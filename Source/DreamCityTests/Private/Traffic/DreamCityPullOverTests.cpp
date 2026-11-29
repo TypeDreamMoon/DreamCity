@@ -166,6 +166,38 @@ bool FDreamCityPassPulledOverTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMergeAheadOfStandingTest, "DreamCity.Life.Traffic.OneWaitingToGoBackIntoItsLaneGoesAheadOfOneStandingCloseBehindIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityMergeAheadOfStandingTest::RunTest(const FString& Parameters)
+{
+	// Pulled over, about to go back into its lane, one standing 2 m behind it -- come to pull in behind it, waiting on it: it
+	// goes, rather than wait for room the other will never leave.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(*this);
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings(), 5);
+	const int32 Kerb = KerbLane(Sim.GetGraph());
+	if (!TestTrue(TEXT("the avenue has a lane by the kerb"), Kerb != INDEX_NONE))
+	{
+		return true;
+	}
+	const double Length = Sim.GetKinds()[0].Length;
+	const FDreamCityAgentHandle Out = Sim.AddPulledOver(Kerb, 6000.0, 0);
+	const FDreamCityAgentHandle Standing = Sim.Add(Kerb, 6000.0 - Length - 200.0, 0.0, 0);
+	FDreamCityVehicleOrders Hold;
+	Hold.bHold = true;
+	Sim.SetOrders(Standing, Hold);
+	const FDreamCityViewer Viewer = [] { FDreamCityViewer V; V.Location = FVector(0.0, 0.0, 1000.0); V.Forward = FVector::ForwardVector; return V; }();
+	bool bBack = false;
+	for (int32 Round = 0; Round < 30 * 10 && !bBack; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Vehicle = Sim.GetVehicles().Find(Out);
+		bBack = Vehicle && Vehicle->PullStage == EDreamCityPullStage::None && FMath::Abs(Vehicle->Side) < 1.0;
+	}
+	TestTrue(TEXT("back in its lane within 10 s"), bBack);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStoppingPlaceTest, "DreamCity.Life.Traffic.APlaceToPullOverIsClearOfCrossingsStopsAndTheLine",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

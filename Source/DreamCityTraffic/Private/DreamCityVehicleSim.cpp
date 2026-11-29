@@ -1413,11 +1413,12 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 		break;
 	}
 	// Back into its lane once whoever comes behind it, in its lane, has room to let it: braking no harder than is safe for them.
+	// One standing behind it -- waiting on it, pulled up close -- it goes ahead of, else each would wait on the other.
 	if (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge)
 	{
 		const int32 Behind = BehindOn(Vehicle.Place.Track, Vehicle.Place.Distance - 1.0, Slot);
 		bool bRoom = true;
-		if (Behind != INDEX_NONE)
+		if (Behind != INDEX_NONE && Vehicles[Behind].Speed >= StandingSpeed)
 		{
 			const FDreamCityVehicle& Other = Vehicles[Behind];
 			FAhead Pulled;
