@@ -1010,14 +1010,6 @@ void FDreamCityCrowdSim::PeopleAbout(const FVector& Center, const double Radius,
 			}
 		}
 	}
-	// Those at a point, not in the cells: by where it is.
-	People.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
-	{
-		if (!Person.bExternal && Person.AtSpot.Stage != EDreamCityAtSpot::None && FVector::DistSquared2D(Person.AtSpot.Point.GetLocation(), Center) < FMath::Square(Reach))
-		{
-			OutSlots.Add(Slot);
-		}
-	});
 	OutSlots.Sort();
 }
 

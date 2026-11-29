@@ -516,8 +516,17 @@ void UDreamCityCrowdComponent::TendReactions()
 	{
 		FeltRevision = Revision;
 		bFeltLeft = false;
-		// Of each stimulus, those about it as the crowd's own cells have them, each where they are now.
+		// Of each stimulus, those about it as the crowd's own cells have them, and those at a point, which the cells do not
+		// hold -- each where they are now.
 		TArray<int32> About;
+		TArray<int32> AtSpots;
+		Crowd.ForEach([&AtSpots](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			if (!Person.bExternal && Person.AtSpot.Stage != EDreamCityAtSpot::None)
+			{
+				AtSpots.Add(Slot);
+			}
+		});
 		TMap<int32, FVector> Where;
 		int32 Budget = ReactionsPerStep;
 		for (const FDreamCityStimulus& Stimulus : Stimuli)
@@ -529,8 +538,14 @@ void UDreamCityCrowdComponent::TendReactions()
 			}
 			TArray<TPair<double, int32>> Feeling;
 			Sim->PeopleAbout(Stimulus.Location, Stimulus.Radius, About);
+			About.Append(AtSpots);
 			for (const int32 Slot : About)
 			{
+				// Who took its incident already, not again: no need to know where they are.
+				if (const FReaction* Was = Reactions.Find(Crowd[Slot].Number); Was && Was->Incident == Stimulus.Incident)
+				{
+					continue;
+				}
 				const FVector* Known = Where.Find(Slot);
 				const FVector Here = Known ? *Known : Where.Add(Slot, Sim->LocationOf(Crowd[Slot].Place));
 				const double Distance = FVector::Dist(Here, Stimulus.Location);

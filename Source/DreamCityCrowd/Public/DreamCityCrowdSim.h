@@ -519,10 +519,10 @@ private:
 
 public:
 	/**
-	 * The slots of those about Center, within Radius and a little more: those walking or standing as they stood at the step's
-	 * start, by the cells they stood in then, and those at a point someone uses, by the point -- none told from outside. Read
-	 * only, for what goes on about them (a stimulus they feel): where each is now is the caller's to say. Someone come since
-	 * the step began is not among them till the next.
+	 * The slots of those walking or standing about Center, within Radius and a little more, as they stood at the step's start,
+	 * by the cells they stood in then -- none told from outside, none at a point someone uses (AtSpot), whom the cells do not
+	 * hold. Read only, for what goes on about them (a stimulus they feel): where each is now is the caller's to say. Someone
+	 * come since the step began is not among them till the next.
 	 */
 	void PeopleAbout(const FVector& Center, double Radius, TArray<int32>& OutSlots) const;
 
