@@ -1,0 +1,19 @@
+{
+    Parameters = { float Dwell = 165; float Deviation = 75; }
+
+    State Root {
+        -> Root
+        State Delivering {
+            do StopAt(
+                "Shop",
+                Params.Dwell,
+                OpenShops = true,
+                Deviation = Params.Deviation,
+                Hazards   = true,
+                Tag       = DreamCity.Event.Vehicle.Delivering
+            )
+            -> Driving on Failed
+        }
+        State Driving { do Drive(), Wait(30) }
+    }
+}

@@ -1,0 +1,11 @@
+{
+    State Root {
+        -> Root
+        State Answering {
+            if OnCall()
+            do Siren(), StopAt(Call = true)
+            -> Gone on Failed
+        }
+        State Gone { do Leave() }
+    }
+}

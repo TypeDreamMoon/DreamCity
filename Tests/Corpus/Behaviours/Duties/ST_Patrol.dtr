@@ -1,0 +1,14 @@
+{
+    Parameters = { float Dwell = 45; }
+
+    State Root {
+        -> Root
+        State AtGate {
+            if Chance(0.2)
+            do Beacon(), StopAt("gate", Params.Dwell, Deviation = 15)
+            -> NextSelectable on Failed
+        }
+        State ByNight { if Hour(20, 6)  do Beacon(), TurnRule(Within), Drive(0.6), Wait(30) }
+        State ByDay   { do TurnRule(Within), Drive(0.6), Wait(30) }
+    }
+}

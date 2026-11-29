@@ -1,0 +1,21 @@
+// A patrol (Traffic.md, Duties): round its type's zone and up to 200 m out of it, at 0.6 of the speed it would go; now and
+// then it stands at one of the gates -- a place tagged gate -- its lamps on, and at night they are on all the time.
+StateTree(Name="Behaviours/Duties/ST_Patrol", Root="Plugin.DreamCity", Schema=Vehicle)
+{
+    Parameters = { float Dwell = 45; }
+
+    State Root {
+        -> Root
+
+        State AtGate {
+            if Chance(0.2)
+            do Beacon, StopAt(gate, Params.Dwell, Deviation = 15)
+            -> NextSelectable on Failed
+        }
+        State ByNight {
+            if Hour(20, 6)
+            do Beacon, TurnRule(Within), Drive(0.6), Wait(30)
+        }
+        State ByDay { do TurnRule(Within), Drive(0.6), Wait(30) }
+    }
+}
