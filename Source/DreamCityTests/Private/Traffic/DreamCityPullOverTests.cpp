@@ -4,6 +4,7 @@
 // as long as it was told and goes back into its lane, signalling, once there is room behind it; one coming up behind passes it
 // beside it, slowly, where the lane is wide enough, and else follows it -- the two never overlapping.
 
+#include "DreamCityCrossings.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityTraffic.h"
 #include "DreamCityVehicleLook.h"
@@ -162,6 +163,46 @@ bool FDreamCityPassPulledOverTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("in a narrow one it does not"), Narrow.bPassed);
 	TestFalse(TEXT("never overlapping, wide"), Wide.bOverlapped);
 	TestFalse(TEXT("nor narrow"), Narrow.bOverlapped);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStoppingPlaceTest, "DreamCity.Life.Traffic.APlaceToPullOverIsClearOfCrossingsStopsAndTheLine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityStoppingPlaceTest::RunTest(const FString& Parameters)
+{
+	// Test 16: a crossing kept clear 50 m in, a stop's box 80 m in; asked for a place by each, and by the stop line.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(*this);
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings(), 5);
+	const FDreamCityLaneGraph& Graph = Sim.GetGraph();
+	const int32 Kerb = KerbLane(Graph);
+	if (!TestTrue(TEXT("the avenue has a lane by the kerb"), Kerb != INDEX_NONE))
+	{
+		return true;
+	}
+	TestEqual(TEXT("the lane by the kerb beside the one beside it"), Sim.KerbLaneOf(Graph.GetTrack(Kerb).Left), Kerb);
+	const FDreamCityTrackSpan Crossing{ Kerb, 5000.0, 5400.0 };
+	const FDreamCityTrackSpan Box{ Kerb, 8000.0, 9200.0 };
+	Sim.SetKeepClear({ Crossing });
+	Sim.SetNoStopping({ Box });
+	const double Length = Sim.GetKinds()[0].Length;
+	const auto Clear = [&](const double Front, const FDreamCityTrackSpan& Of, const double Margin)
+	{
+		return Front - Length >= Of.To + Margin - 1.0 || Front <= Of.From - Margin + 1.0;
+	};
+	double At = 0.0;
+	TestTrue(TEXT("a place by the crossing"), Sim.FindStoppingPlace(Kerb, 5200.0, Length, 3000.0, At));
+	AddInfo(FString::Printf(TEXT("by the crossing at %.0f"), At));
+	TestTrue(TEXT("3 m clear of it"), Clear(At, Crossing, 300.0));
+	TestTrue(TEXT("a place by the stop"), Sim.FindStoppingPlace(Kerb, 8600.0, Length, 3000.0, At));
+	TestTrue(TEXT("off its box"), Clear(At, Box, 0.0));
+	const FDreamCityTrack& Lane = Graph.GetTrack(Kerb);
+	const double Line = Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length;
+	if (TestTrue(TEXT("a place near the line"), Sim.FindStoppingPlace(Kerb, Line, Length, 3000.0, At)))
+	{
+		TestTrue(TEXT("10 m short of it at least"), At <= Line - 1000.0 + 1.0);
+	}
+	TestFalse(TEXT("none within a metre of the middle of the crossing"), Sim.FindStoppingPlace(Kerb, 5200.0, Length, 100.0, At));
 	return true;
 }
 }
