@@ -359,6 +359,42 @@ bool FDreamCityDispatchTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDispatchStreetsTest, "DreamCity.Life.Traffic.Duties.AnEmergencyVehicleSentUpASideStreetGetsThereThroughItsJunctions",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDispatchStreetsTest::RunTest(const FString& Parameters)
+{
+	// Up a street off the avenue, through junctions where its way meets others, traffic about: never waiting on those making
+	// way for it, it gets there and stands.
+	const TStrongObjectPtr<UDreamCityData> City(BakeDutyTown(*this));
+	FTown Town(*City, { TypeOf(EDreamCityDuty::None), TypeOf(EDreamCityDuty::Emergency, 0.0f) }, 16, 12.0f);
+	Town.Tick(60);
+	const FVector To(-10000.0, 9000.0, 0.0);
+	const int32 Number = Town.Traffic->Dispatch(EDreamCityDuty::Emergency, To, 10.0f);
+	if (!TestTrue(TEXT("one is sent"), Number != INDEX_NONE))
+	{
+		return true;
+	}
+	double StoodAfter = -1.0;
+	double LongestStill = 0.0;
+	double Still = 0.0;
+	for (int32 Second = 0; Second < 150 && StoodAfter < 0.0; ++Second)
+	{
+		Town.Tick(30);
+		const FDreamCityVehicle* Vehicle = Town.Traffic->FindVehicle(Number);
+		if (!Vehicle)
+		{
+			break;
+		}
+		Still = Vehicle->Speed < 30.0 && Vehicle->PullStage == EDreamCityPullStage::None ? Still + 1.0 : 0.0;
+		LongestStill = FMath::Max(LongestStill, Still);
+		StoodAfter = Vehicle->PullStage == EDreamCityPullStage::Standing ? double(Second) : -1.0;
+	}
+	TestTrue(FString::Printf(TEXT("it gets there and stands: after %.0f s"), StoodAfter), StoodAfter >= 0.0);
+	TestTrue(FString::Printf(TEXT("never standing long on its way: %.0f s at most"), LongestStill), LongestStill <= 8.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeliveryTest, "DreamCity.Life.Traffic.Duties.ADeliveryVanStandsAtAnOpenShopsDoorItsHazardLightsOn",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
