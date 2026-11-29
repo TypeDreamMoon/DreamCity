@@ -1006,6 +1006,10 @@ private:
 	TMap<int32, TArray<int32>> LotPlaces;
 	void IndexLifePlaces();
 
+	/** The ways in that open into a shop's room (FDreamCityRoom::Doors), and that shop: what its staff go in by -- not a door of
+	 *  its behind the room, into the empty building round it. */
+	TMap<int32, FDreamCityShopId> RoomDoorPlaces;
+
 	/** Whether someone's behaviour has them follow their routine now (FDreamCityFollowRoutineRule). */
 	bool FollowsRoutine(uint32 Number) const;
 

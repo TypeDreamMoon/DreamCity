@@ -463,6 +463,7 @@ void UDreamCityCrowdComponent::Discard()
 	ShopsByTag.Reset();
 	CategoryPlaces.Reset();
 	LotPlaces.Reset();
+	RoomDoorPlaces.Reset();
 	LifeMean = -1.0f;
 	Seated.Reset();
 	SaidNoPose.Reset();
@@ -2654,6 +2655,32 @@ void UDreamCityCrowdComponent::IndexLifePlaces()
 			CategoryPlaces.FindOrAdd(Shop->Category).Add(Index);
 		}
 	}
+	// The ways into the shops' rooms, by the points they are marked at.
+	TMap<FDreamCityId, int32> ConnectionOfPoint;
+	for (int32 Index = 0; Index < Data->Connections.Num(); ++Index)
+	{
+		ConnectionOfPoint.Add(Data->Connections[Index].Source, Index);
+	}
+	TMap<int32, FDreamCityShopId> RoomOfConnection;
+	for (const FDreamCityRoom& Room : Data->Rooms)
+	{
+		for (const int32 Door : Room.Doors)
+		{
+			RoomOfConnection.Add(Door, Room.Shop);
+		}
+	}
+	for (const TPair<int32, TArray<int32>>& Lot : LotPlaces)
+	{
+		for (const int32 Index : Lot.Value)
+		{
+			const FDreamCityPlace& Place = All[Index];
+			const int32* Connection = Data->Points.IsValidIndex(Place.Point) ? ConnectionOfPoint.Find(Data->Points[Place.Point].Id) : nullptr;
+			if (const FDreamCityShopId* Shop = Connection ? RoomOfConnection.Find(*Connection) : nullptr)
+			{
+				RoomDoorPlaces.Add(Index, *Shop);
+			}
+		}
+	}
 }
 
 void UDreamCityCrowdComponent::ShopPlacesOf(const FName Category, const double Hour, TArray<int32>& Out) const
@@ -3863,6 +3890,17 @@ bool UDreamCityCrowdComponent::SendSomewhere(const FDreamCityAgentHandle& Handle
 			{
 				Candidates = *Doors;
 				Least = 0.0;
+				// Into their shop's room where it has one: never by a door of its behind the room, into the empty building.
+				const FDreamCityShopId Theirs = Shops[Day.Shop].Shop;
+				TArray<int32> IntoRoom = Candidates.FilterByPredicate([this, &Theirs](const int32 Place)
+				{
+					const FDreamCityShopId* Of = RoomDoorPlaces.Find(Place);
+					return Of && *Of == Theirs;
+				});
+				if (!IntoRoom.IsEmpty())
+				{
+					Candidates = MoveTemp(IntoRoom);
+				}
 			}
 		}
 		else
