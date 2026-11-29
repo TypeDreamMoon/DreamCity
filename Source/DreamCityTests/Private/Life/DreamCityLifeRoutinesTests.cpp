@@ -5,6 +5,7 @@
 // category alone; a shop's staff at their shop from before it opens to after it shuts, let in at its door then; as many out at
 // each hour as their routines have; and each one's day kept over a save.
 
+#include "DreamCityAgents.h"
 #include "DreamCityAgentsState.h"
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCrowdComponent.h"
@@ -348,6 +349,92 @@ bool FDreamCityLifeStaffCounterTest::RunTest(const FString& Parameters)
 	Counter->DestroyComponent();
 	Streets.Run(4.0);
 	TestEqual(TEXT("the room let go, nobody"), Streets.Crowd->GetStaffAtCounters().Num(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeStaffRoomDoorTest, "DreamCity.Life.Routines.AShopsStaffGoInByTheDoorIntoItsRoomNotOneBehindIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeStaffRoomDoorTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityLifeRoutinesTests;
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	Files.Texts[TEXT("Lib/grammars/Box.dcg")] = DreamCityTests::Doors::Grammar;
+	Files.Texts[TEXT("Lib/kits/Box.dck")] = DreamCityTests::Doors::Kit;
+	FString& Town = Files.Texts[TEXT("Cities/Small.dct")];
+	Town = Town.Replace(TEXT("        Grammar = Box;"), TEXT("        Grammar = Box;\n        Shops = { Cafe: 1 };"));
+	const FDreamCityCompiledCity Compiled = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Files));
+	if (!TestFalse(TEXT("the town compiles"), Compiled.HasErrors()))
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(Compiled);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(Compiled, Built, *Data, [](const FString&) { return true; });
+	if (!TestFalse(TEXT("its cafes"), Data->Shops.IsEmpty()))
+	{
+		return false;
+	}
+	Data->Life = OneRoutine(NAME_None, /*bStaff*/ true);
+	const FDreamCityAgentGraphs Graphs = DreamCity::Agents::GraphsOf(*Data);
+	const TArray<FDreamCityPlace>& Places = Graphs.Places->GetPlaces();
+	// Where on the walkways the way in by a connection is reached.
+	const auto WayIn = [&](const int32 Connection)
+	{
+		for (const FDreamCityPlace& Place : Places)
+		{
+			if (Data->Points.IsValidIndex(Place.Point) && Data->Points[Place.Point].Id == Data->Connections[Connection].Source)
+			{
+				return TPair<int32, double>(Place.WalkEdge, Place.WalkDistance);
+			}
+		}
+		return TPair<int32, double>(INDEX_NONE, 0.0);
+	};
+	// The staff on their way in at noon: how many to a way in that opens into their shop's room, and how many by another of
+	// its lot's.
+	const auto Count = [&](int32& OutInto, int32& OutOther)
+	{
+		OutInto = 0;
+		OutOther = 0;
+		FCrowdWorld Streets(*Data, 80);
+		UDreamCityAgentsSubsystem::Get(&Streets.World.Get())->SetHourOfDay(12.0f);
+		Streets.Run(0.5);
+		Streets.Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			if (Person.GoalEdge == INDEX_NONE)
+			{
+				return;
+			}
+			for (const FDreamCityShop& Shop : Data->Shops)
+			{
+				if (!Streets.Crowd->IsOnShift(int32(Person.Number), Shop.Shop, 12.0))
+				{
+					continue;
+				}
+				const TPair<int32, double> Into = WayIn(Shop.Doors[0]);
+				const bool bInto = Person.GoalEdge == Into.Key && FMath::IsNearlyEqual(Person.GoalDistance, Into.Value, 1.0);
+				OutInto += bInto ? 1 : 0;
+				OutOther += bInto ? 0 : 1;
+			}
+		});
+	};
+	int32 Into = 0;
+	int32 Other = 0;
+	Count(Into, Other);
+	AddInfo(FString::Printf(TEXT("every way into its lot into its room: %d to its shop's door, %d by another"), Into, Other));
+	TestTrue(TEXT("each way into its lot opening into its room, its staff go in by any of them"), Data->Rooms.Num() > 0 && Into + Other > 0 && Other > 0);
+
+	// Each room opening onto its shop's door alone: its lot's other ways in behind it, into the empty building.
+	for (FDreamCityRoom& Room : Data->Rooms)
+	{
+		if (const FDreamCityShop* Shop = Data->Shops.FindByPredicate([&Room](const FDreamCityShop& Each) { return Each.Shop == Room.Shop; }))
+		{
+			Room.Doors = { Shop->Doors[0] };
+		}
+	}
+	Count(Into, Other);
+	AddInfo(FString::Printf(TEXT("its shop's door alone into its room: %d to it, %d by another"), Into, Other));
+	TestTrue(TEXT("its staff go in only by the door into its room"), Into > 0 && Other == 0);
 	return true;
 }
 }
