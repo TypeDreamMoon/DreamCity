@@ -168,3 +168,40 @@ told the navigation again only where its own marks changed, and is no part of it
 
 The mesh is made again only in the tiles whose marks changed. An element of more than `MarksBudget` marks -- each tile it
 reaches looks at every one -- is said, once for its cell (`DCF1006`).
+
+## What reaches what
+
+A city's mesh grows larger than the nodes a search may open -- Xindu's centre is one piece of 95756 polygons -- so a search
+between two places no way joins opens every node it may before it gives up: 18 ms of the game thread, 23 at worst, there.
+`UDreamCityReachSubsystem` (DreamCityInteraction; game and play-in-editor worlds) knows which piece of each of the world's
+Recast meshes each polygon is of (`FDreamCityNavReach`): each tile's polygons flooded through the links within it, the
+tiles' pieces joined through the links between them -- a lift's among them, a door's where it is on the mesh -- whatever is
+on the mesh walked, its areas' costs and a filter's exclusions aside. So two polygons of different pieces join by no way at
+all; of the same piece, maybe -- a filter may still keep a search off what joins them, the road or a locked door.
+
+- **The engine's searches** -- a game's character's, a test's, the crowd's -- are failed at once where they must reach their
+  end (`FPathFindingQuery::bAllowPartialPaths` false) and their two ends lie on pieces no way joins: no node opened. A
+  search that may end partway is made as ever -- it wants the nearest place it can come to, and the engine's own moves ask
+  for one by default -- and so is every search the subsystem knows nothing of. It is set on each Recast mesh of the world
+  as it finds it, any map's as it is, a mesh of the engine's own class searching as the engine's does: nothing saved, no
+  class of a mesh's to choose, a map baked before it reached the same as one baked after. A game's own class of mesh that
+  searches its own way is left as it is.
+- **The crowd** asks before it searches (`UDreamCityCrowdComponent::FindWay`): of no way, nothing searched, and the two ends
+  kept with the ways it found none of a moment ago.
+- **What it says** it never says wrongly. Until it has worked out the mesh as it is it says nothing, and a search is made as
+  ever: the navigation building (`IsNavigationBuildInProgress`) or just done building, a level streamed in or out with its
+  chunks of the mesh, a tile found made again -- each tile's salt is kept with what was flooded of it, and a polygon of a
+  tile made since is of no piece it knows. As the mesh changes it floods the tiles made again (and those that link into
+  them, whose links were made again with them) `TilesPerFrame` (256) a frame, looking over `SweepPerFrame` (4096) tiles a
+  frame for a change no one told of, and joins the whole again once none is left. Told of a change it does not know the
+  place of -- the navigation done building, a level streamed -- it looks at every tile again, `CatchUpPerFrame` (65536) a
+  frame, saying nothing until it has, rather than look at them all in one frame.
+- **What it costs**: a polygon's piece a `uint16` (Xindu's centre, 147188 polygons, 300 KB); flooding a tile
+  microseconds, spread over frames; asking, two lookups. Over a thousand pairs of places in Xindu's centre, against the
+  engine's searches that must reach their end: 341 ways found, each said maybe; 659 none, each said no, its search saved;
+  and no way found of a pair it said no of. How many searches it has failed at once: `NumFailedAtOnce`.
+
+Tested over a mesh of a test's own -- pieces apart and joined by a lift, a tile made again, one streamed in that joins two
+never said to part them before it is worked out (`DreamCity.Navigation.Reach.*`) -- and over one the engine builds in the
+test host: two platforms apart, a search that must reach its end failed at once and one that may end partway made as ever,
+a bridge laid between them never said apart while the mesh is made again (`DreamCityHost.Navigation.Reach.*`).
