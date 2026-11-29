@@ -56,6 +56,7 @@ DEFINE_STAT(STAT_DreamCityCrowdDraw);
 DEFINE_STAT(STAT_DreamCityTrains);
 DEFINE_STAT(STAT_DreamCityBehaviours);
 DEFINE_STAT(STAT_DreamCityTrips);
+DEFINE_STAT(STAT_DreamCityReactions);
 DEFINE_STAT(STAT_DreamCityInteraction);
 DEFINE_STAT(STAT_DreamCityInteractionFind);
 DEFINE_STAT(STAT_DreamCityInteractionReady);

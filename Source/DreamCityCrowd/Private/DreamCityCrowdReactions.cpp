@@ -9,7 +9,9 @@
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRandom.h"
+#include "DreamCityAgentsStats.h"
 #include "GameFramework/Actor.h"
+#include "Hash/CityHash.h"
 
 namespace DreamCityCrowdReactionsPrivate
 {
@@ -41,6 +43,22 @@ namespace DreamCityCrowdReactionsPrivate
 	{
 		return Tier == EDreamCityReactionTier::Panic ? 20.0 : Tier == EDreamCityReactionTier::Scare ? 10.0 : 5.0;
 	}
+
+	/** A seed of Root's for A, B and C: who someone is, of an incident. */
+	uint64 SeedOf(const uint64 Root, const uint32 What, const uint32 A, const uint32 B = 0, const uint32 C = 0)
+	{
+		const uint32 Of[4] = { What, A, B, C };
+		return CityHash64WithSeed(reinterpret_cast<const char*>(Of), sizeof(Of), Root);
+	}
+
+	/** What a seed is of. */
+	enum ESeed : uint32
+	{
+		Temper = 1,
+		Reacting,
+		Gawking,
+		Calling,
+	};
 
 	bool IsLoud(const FGameplayTag& Tag)
 	{
@@ -89,7 +107,7 @@ int32 UDreamCityCrowdComponent::NumReactingTo(const int32 Incident, const EDream
 UDreamCityCrowdComponent::ETemper UDreamCityCrowdComponent::TemperOf(const uint32 Number) const
 {
 	// A quarter timid, a quarter curious, by who they are: the same draw each time.
-	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("temper/%u"), Number)));
+	FDreamCityRandom Random(DreamCityCrowdReactionsPrivate::SeedOf(TripSeed, DreamCityCrowdReactionsPrivate::Temper, Number));
 	const double Draw = Random.Fraction();
 	return Draw < 0.25 ? ETemper::Timid : Draw < 0.5 ? ETemper::Curious : ETemper::Plain;
 }
@@ -214,7 +232,7 @@ void UDreamCityCrowdComponent::React(const FDreamCityAgentHandle& Handle, const 
 	const double Now = Sim->GetTime();
 	const uint32 Number = Person.Number;
 	const EDreamCityReactionTier Tier = DreamCity::Stimuli::TierOf(Felt);
-	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("react/%d/%d/%u"), Stimulus.Incident, Stimulus.Hop, Number)));
+	FDreamCityRandom Random(SeedOf(TripSeed, Reacting, uint32(Stimulus.Incident), uint32(Stimulus.Hop), Number));
 	const ETemper Temper = TemperOf(Number);
 	const bool bOnTheirWay = GetActivity(int32(Number)) == EDreamCityActivity::Commute;
 	const double Draw = Random.Fraction();
@@ -349,6 +367,9 @@ void UDreamCityCrowdComponent::TendReactions()
 	{
 		return;
 	}
+	DREAMCITY_SCOPE(STAT_DreamCityReactions);
+	const double Began = FPlatformTime::Seconds();
+	ON_SCOPE_EXIT { ReactionsTime += FPlatformTime::Seconds() - Began; };
 	// What their behaviours ordered of those gone, let go of now and then.
 	if (++ReactionSteps % 600 == 0 && (!BehaviourOrders.IsEmpty() || !TurnsKept.IsEmpty()))
 	{
@@ -437,7 +458,7 @@ void UDreamCityCrowdComponent::TendReactions()
 				{
 					// Come to look on: there for a while, no longer than what they look at lasts.
 					const FDreamCityStimulus* Of = Stimuli.FindByPredicate([Reaction](const FDreamCityStimulus& Each) { return Each.Incident == Reaction->Incident; });
-					FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("gawk/%d/%u"), Reaction->Incident, Person.Number)));
+					FDreamCityRandom Random(SeedOf(TripSeed, Gawking, uint32(Reaction->Incident), Person.Number));
 					Reaction->Stage = 1;
 					Reaction->Until = Now + FMath::Min(Random.Range(20.0, 60.0), Of ? FMath::Max(Of->Until - AgentsNow, 0.0) : 0.0);
 					Changed.Emplace(Handle, Person.Number);
@@ -450,7 +471,7 @@ void UDreamCityCrowdComponent::TendReactions()
 			case EDreamCityStimulusReaction::Call:
 				if (Reaction->Stage == 0 && (From >= Reaction->Away || Now >= Reaction->Until))
 				{
-					FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("call/%d/%u"), Reaction->Incident, Person.Number)));
+					FDreamCityRandom Random(SeedOf(TripSeed, Calling, uint32(Reaction->Incident), Person.Number));
 					Reaction->Stage = 1;
 					Reaction->Until = Now + Random.Range(10.0, 30.0);
 					Changed.Emplace(Handle, Person.Number);
@@ -488,9 +509,14 @@ void UDreamCityCrowdComponent::TendReactions()
 			Agents->SpreadStimulus(Each.Key, Each.Value, Each.Key.Strength);
 		}
 	}
-	// Those feeling a stimulus: by the cells of the crowd round it, the nearest first, as many a step as ReactionsPerStep.
-	if (!Stimuli.IsEmpty())
+	// Those feeling a stimulus: by the cells of the crowd round it, the nearest first, as many a step as ReactionsPerStep -- as
+	// the stimuli change, while some were left over, else every half a second, for those come into their reach.
+	const int32 Revision = Agents->GetStimuliRevision();
+	const bool bLook = !Stimuli.IsEmpty() && (Revision != FeltRevision || bFeltLeft || ReactionSteps % 5 == 0);
+	if (bLook)
 	{
+		FeltRevision = Revision;
+		bFeltLeft = false;
 		TMap<FIntPoint, TArray<int32>> Cells;
 		TArray<FVector> Where;
 		Where.SetNum(Crowd.Slots());
@@ -508,6 +534,7 @@ void UDreamCityCrowdComponent::TendReactions()
 		{
 			if (Budget <= 0)
 			{
+				bFeltLeft = true;
 				break;
 			}
 			TArray<TPair<double, int32>> Feeling;
@@ -538,6 +565,7 @@ void UDreamCityCrowdComponent::TendReactions()
 			{
 				if (Budget <= 0)
 				{
+					bFeltLeft = true;
 					break;
 				}
 				const FDreamCityPerson& Person = Crowd[Each.Value];

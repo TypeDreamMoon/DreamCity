@@ -447,6 +447,12 @@ public:
 
 	/** The incident someone, by Number, last reacted to, while they react to it and cool after; 0 for none. */
 	int32 GetReactionIncident(int32 Number) const;
+
+	/** How long working out the crowd's reactions has taken since it began, s: what they cost, for measuring. */
+	double GetReactionsTime() const
+	{
+		return ReactionsTime;
+	}
 	int32 NumReactingTo(int32 Incident, EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::None) const;
 
 	/** Someone's temper, by Number, as who they are has it, the same each time (Life.md, Reactions): timid, curious, or neither. */
@@ -1001,6 +1007,12 @@ private:
 
 	/** Those standing to look on, said to the world's agents as what is in the way (SetBlockers): what was last said. */
 	uint32 GawkersSaid = 0;
+
+	/** Whom the stimuli are felt by is looked at again as they change, while some were left over, and else every half a
+	 *  second: the stimuli as last looked at, and whether some were left over. */
+	int32 FeltRevision = -1;
+	bool bFeltLeft = false;
+	double ReactionsTime = 0.0;
 
 	/** The city's people out at Hour to the day's mean, for the density (bLifeDensity). */
 	float LifeDensityAt(double Hour) const;
