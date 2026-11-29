@@ -44,10 +44,16 @@ struct DREAMCITYELEMENTS_API FDreamCityStreetPiece
 	/** The piece straightened, as the profile sees it; with the road it is bent onto, for pieces laid with Fit = Deform. */
 	FDreamCityRoadSection Section;
 
+	/** Where its centreline runs on past either end, if not as its end stretch carries on: Before back from its first point,
+	 *  After on from its last, each starting there, heights as the ground lies. A corner's runs on along the kerb of the road
+	 *  it meets at that end (FDreamCityCornerPiece), where its kerb's curve has turned from it. Empty, the end stretch. */
+	TArray<FVector> Before;
+	TArray<FVector> After;
+
 	/**
 	 * Where something placed in the section stands on the road: its Y is its distance along the centreline, its X across
-	 * from the right street line, its Z up. It is turned with the road there and kept upright; past either end the end's
-	 * stretch carries on.
+	 * from the right street line, its Z up. It is turned with the road there and kept upright; past either end along Before
+	 * or After, else the end's stretch carried on.
 	 */
 	FTransform Bend(const FTransform& Straight) const;
 };
@@ -56,7 +62,10 @@ struct DREAMCITYELEMENTS_API FDreamCityStreetPiece
  * One corner of a junction as a corner profile dresses it: the sidewalk round it, between two roads that meet there. It runs
  * along the kerb from where the first road's kerb meets the junction to where the last road's does, the junction on its left
  * and the sidewalk on its right -- a street piece whose centreline is the kerb and whose right street line is the corner's,
- * so its section's X runs from the street line, 0, to the kerb, the sidewalk's width, and its Y along the kerb.
+ * so its section's X runs from the street line, 0, to the kerb, the sidewalk's width, and its Y along the kerb. Before its
+ * start it runs back along the first road's kerb, past its end on along the last road's, as far as each road goes: what a
+ * profile stands back along a road from the corner -- a direction sign 12 m before the junction -- stands by that road's kerb,
+ * not off the end of the corner's curve.
  */
 struct DREAMCITYELEMENTS_API FDreamCityCornerPiece
 {

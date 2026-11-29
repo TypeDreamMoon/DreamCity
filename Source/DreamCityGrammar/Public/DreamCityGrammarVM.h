@@ -256,6 +256,12 @@ namespace DreamCity::CornerValues
 	inline const FName FirstDirections = TEXT("first_directions");
 	inline const FName LastDirections = TEXT("last_directions");
 
+	/** How long each of the two roads runs from this junction's crossing to the next junction's, cm: what its road.length
+	 *  reads there. What stands back along a road from the corner -- a direction sign 12 m before the junction -- stands on
+	 *  it only where it runs so far. */
+	inline const FName FirstLength = TEXT("first_length");
+	inline const FName LastLength = TEXT("last_length");
+
 	/** 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its two roads says
 	 *  CornerPosts, the junction has three roads or more and the corner opens less than 150 degrees, one traffic turns
 	 *  round -- else 0 (Grammar.md, Corner profiles). */

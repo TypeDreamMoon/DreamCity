@@ -40,6 +40,13 @@ namespace DreamCityStreetProfilesPrivate
 	 *  on another runs straight on -- and has no posts along it (corner.posts). */
 	constexpr double PostsMostAngle = 150.0;
 
+	/** How far a corner runs on along the kerb of a road it meets, past its end, cm: a sign stands 12 m back. */
+	constexpr double KerbAwayMost = 5000.0;
+
+	/** Over how much past a piece's end, cm, what it places eases from its end stretch carried on onto the line it runs on
+	 *  along (FDreamCityStreetPiece::Bend). */
+	constexpr double BeyondEase = 100.0;
+
 	/** The road's centreline as its carriageway lies: at each row of the strip, the point where V, right of the
 	 *  centreline, is 0. */
 	void CentrelineOf(const FDreamCityRoadStrip& Carriageway, TArray<FVector>& OutPoints, TArray<double>& OutStations)
@@ -157,6 +164,54 @@ namespace DreamCityStreetProfilesPrivate
 		}
 	}
 
+	/**
+	 * A road's kerb away from a junction, from a point of it there: the road's centreline from the node out, kept as far to
+	 * the side as the point stands from it and as far above, as far as the road goes and no further than KerbAwayMost. Empty
+	 * where the point is not by the road.
+	 */
+	TArray<FVector> KerbAway(const FDreamCitySubEdge& Road, const int32 Node, const FVector& From)
+	{
+		TArray<FVector> Centre = Road.Points;
+		if (Centre.Num() < 2 || (Road.StartNode != Node && Road.EndNode != Node))
+		{
+			return {};
+		}
+		if (Road.StartNode != Node)
+		{
+			Algo::Reverse(Centre);
+		}
+		const DreamCityGeometry::FPolylineHit Hit = DreamCityGeometry::ClosestOnPolyline(FVector2D(From), Centre, false);
+		if (Hit.Segment == INDEX_NONE)
+		{
+			return {};
+		}
+		const FVector Foot = FMath::Lerp(Centre[Hit.Segment], Centre[Hit.Segment + 1], Hit.T);
+		const FVector2D Along = FVector2D(Centre[Hit.Segment + 1] - Centre[Hit.Segment]).GetSafeNormal();
+		// Across to its left as it leaves the node, the way the point stands, and up.
+		const double Side = FVector2D::CrossProduct(Along, FVector2D(From - Foot));
+		const double Up = From.Z - Foot.Z;
+		TArray<FVector> Out = { From };
+		double Gone = 0.0;
+		FVector2D Was(Foot);
+		for (int32 Index = Hit.Segment + 1; Index < Centre.Num() && Gone < KerbAwayMost; ++Index)
+		{
+			// The way the road runs there, as its stretches before and after it go.
+			const FVector2D Before2 = FVector2D(Centre[Index] - Centre[Index - 1]).GetSafeNormal();
+			const FVector2D After2 = Index + 1 < Centre.Num() ? FVector2D(Centre[Index + 1] - Centre[Index]).GetSafeNormal() : Before2;
+			const FVector2D Sum = Before2 + After2;
+			const FVector2D Way = Sum.IsNearlyZero() ? Before2 : Sum.GetSafeNormal();
+			const FVector2D Left(-Way.Y, Way.X);
+			Gone += FVector2D::Distance(Was, FVector2D(Centre[Index]));
+			Was = FVector2D(Centre[Index]);
+			const FVector2D Kerb = FVector2D(Centre[Index]) + Left * Side;
+			if (FVector2D::Distance(Kerb, FVector2D(Out.Last())) > SameStation)
+			{
+				Out.Add(FVector(Kerb, Centre[Index].Z + Up));
+			}
+		}
+		return Out.Num() >= 2 ? Out : TArray<FVector>();
+	}
+
 	/** The class a sub-edge's road was built with; null for the city boundary, or a class the city does not declare. */
 	const FDreamCityRoadClass* ClassOf(const FDreamCityNetwork& Network, const TConstArrayView<FDreamCityRoadClass> Classes, const int32 SubEdge)
 	{
@@ -176,22 +231,24 @@ FTransform FDreamCityStreetPiece::Bend(const FTransform& Straight) const
 	{
 		return Straight;
 	}
+	// The section's frame where its Y comes to Point on a line running Ahead there: X across from the right street line,
+	// so that with Y along the road and Z up the frame is a rotation. A driver's right, in Unreal's world: along +X, +Y is
+	// on the right; the section's X runs the other way, towards the left.
+	const auto FrameAt = [&Straight, &Local](const FVector& Point, const FVector2D& Ahead, const double Out)
+	{
+		const FVector ToRight(-Ahead.Y, Ahead.X, 0.0);
+		const FQuat Turn = FMatrix(-ToRight, FVector(Ahead, 0.0), FVector::UpVector, FVector::ZeroVector).ToQuat();
+		return FTransform(Turn * Straight.GetRotation(), Point + ToRight * Out + FVector(0.0, 0.0, Local.Z), Straight.GetScale3D());
+	};
+
 	// The stretch the station falls in; before the first or past the last, the end stretch carried on.
 	int32 Segment = 0;
 	while (Segment + 2 < Points.Num() && Stations[Segment + 1] <= Local.Y)
 	{
 		++Segment;
 	}
-	const FVector& A = Points[Segment];
-	const FVector& B = Points[Segment + 1];
 	const double Span = Stations[Segment + 1] - Stations[Segment];
-	const FVector Point = A + (B - A) * (Span > 0 ? (Local.Y - Stations[Segment]) / Span : 0.0);
-	const FVector2D Along = FVector2D(B - A).GetSafeNormal();
-	const FVector Ahead(Along, 0.0);
-	// A driver's right, in Unreal's world: along +X, +Y is on the right. The section's X runs the other way, towards
-	// the left, so that with Y along the road and Z up its frame is a rotation.
-	const FVector ToRight(-Along.Y, Along.X, 0.0);
-	const FQuat Turn = FMatrix(-ToRight, Ahead, FVector::UpVector, FVector::ZeroVector).ToQuat();
+	const FVector OnPoints = Points[Segment] + (Points[Segment + 1] - Points[Segment]) * (Span > 0 ? (Local.Y - Stations[Segment]) / Span : 0.0);
 	// Across a piece that narrows, in proportion to how wide it is there.
 	double Out = Right - Local.X;
 	if (Widths.Num() == Points.Num() && Wide > 0.0)
@@ -199,7 +256,35 @@ FTransform FDreamCityStreetPiece::Bend(const FTransform& Straight) const
 		const double Wider = FMath::Lerp(Widths[Segment], Widths[Segment + 1], Span > 0 ? FMath::Clamp((Local.Y - Stations[Segment]) / Span, 0.0, 1.0) : 0.0);
 		Out = (Wide * 0.5 - Local.X) * Wider / Wide;
 	}
-	return FTransform(Turn * Straight.GetRotation(), Point + ToRight * Out + FVector(0.0, 0.0, Local.Z), Straight.GetScale3D());
+	const FTransform Carried = FrameAt(OnPoints, FVector2D(Points[Segment + 1] - Points[Segment]).GetSafeNormal(), Out);
+
+	// Past an end with a line to carry on along -- back along Before, on along After -- as far along it as past the end, its
+	// ahead the way the piece runs; over the first metre past the end easing from the end stretch carried on onto the line,
+	// so that what stands at the end stands as it did and nothing jumps across it.
+	const bool bBefore = Local.Y < Stations[0] && Before.Num() >= 2;
+	const bool bAfter = Local.Y > Stations.Last() && After.Num() >= 2;
+	if (!bBefore && !bAfter)
+	{
+		return Carried;
+	}
+	const TArray<FVector>& Line = bBefore ? Before : After;
+	const double Past = bBefore ? Stations[0] - Local.Y : Local.Y - Stations.Last();
+	double Left = Past;
+	int32 On = 0;
+	while (On + 2 < Line.Num() && Left > FVector2D::Distance(FVector2D(Line[On]), FVector2D(Line[On + 1])))
+	{
+		Left -= FVector2D::Distance(FVector2D(Line[On]), FVector2D(Line[On + 1]));
+		++On;
+	}
+	const double Stretch = FVector2D::Distance(FVector2D(Line[On]), FVector2D(Line[On + 1]));
+	const FVector OnLine = Line[On] + (Line[On + 1] - Line[On]) * (Stretch > 0 ? Left / Stretch : 0.0);
+	const FTransform Beyond = FrameAt(OnLine, FVector2D(Line[On + 1] - Line[On]).GetSafeNormal() * (bBefore ? -1.0 : 1.0), Right - Local.X);
+	const double Onto = FMath::Clamp(Past / DreamCityStreetProfilesPrivate::BeyondEase, 0.0, 1.0);
+	if (Onto >= 1.0)
+	{
+		return Beyond;
+	}
+	return FTransform(FQuat::Slerp(Carried.GetRotation(), Beyond.GetRotation(), Onto), FMath::Lerp(Carried.GetLocation(), Beyond.GetLocation(), Onto), Straight.GetScale3D());
 }
 
 bool FDreamCityDressingGround::Holds(const FVector2D& Point) const
@@ -687,6 +772,22 @@ namespace DreamCity
 			return Class ? Class->Street.Rank : 1;
 		};
 
+		// How long each road runs between its junctions' crossings, as its street piece is: road.length there. A road the city
+		// has no class for, or no piece of -- its junctions' crossings meet, nothing of it between them -- none.
+		TMap<int32, double> RoadLengths;
+		const auto RoadLength = [&Layout, &Network, &Classes, &RoadLengths](const int32 SubEdge)
+		{
+			if (const double* Known = RoadLengths.Find(SubEdge))
+			{
+				return *Known;
+			}
+			FDreamCityStreetPiece Road;
+			const FDreamCityRoadClass* Class = DreamCityStreetProfilesPrivate::ClassOf(Network, Classes, SubEdge);
+			const double Length = Class && DreamCity::StreetPiece(Layout, SubEdge, *Class, false, Road) ? Road.Section.Length : 0.0;
+			RoadLengths.Add(SubEdge, Length);
+			return Length;
+		};
+
 		TArray<FDreamCityCornerPiece> Out;
 		for (int32 Node = 0; Node < Streets.Junctions.Num() && Node < Network.Nodes.Num(); ++Node)
 		{
@@ -774,6 +875,9 @@ namespace DreamCity
 					continue;
 				}
 				Piece.Right = Sidewalk;
+				// Past its ends, along the kerbs of the roads it meets there.
+				Piece.Before = DreamCityStreetProfilesPrivate::KerbAway(First, Node, Piece.Points[0]);
+				Piece.After = DreamCityStreetProfilesPrivate::KerbAway(Last, Node, Piece.Points.Last());
 
 				// How wide the corner opens between its roads, by the ways they leave the node, as the junction measured it from
 				// the kerb's one road round to the next; all the way round a dead end.
@@ -836,6 +940,8 @@ namespace DreamCity
 				};
 				Section.Values.Add(CornerValues::FirstDirections, Directed(Corner.First, Section.Values[CornerValues::FirstIn]));
 				Section.Values.Add(CornerValues::LastDirections, Directed(Corner.Last, Section.Values[CornerValues::LastIn]));
+				Section.Values.Add(CornerValues::FirstLength, RoadLength(Corner.First));
+				Section.Values.Add(CornerValues::LastLength, RoadLength(Corner.Last));
 				// A row of posts along its kerb where either road's class says so, round a corner of a junction of three roads
 				// or more that traffic turns round: not along the straight kerb across from a road ending on another, nor round
 				// a bend or a dead end.

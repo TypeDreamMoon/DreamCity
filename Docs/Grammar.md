@@ -1043,7 +1043,10 @@ the city's material for it or the plugin's near-black `MI_Cable`.
 A profile whose header says `Corner = true` dresses the corners of junctions instead of roads: the sidewalk round each
 corner, from where one road's kerb meets the junction to where the next road's does. A road class names it with
 `Corners = Name` (`City.md`). Its piece is the corner's sidewalk straightened as a street profile's right sidewalk is: X
-from the street line, 0, to the kerb, `corner.sidewalk`; Y along the kerb, the junction on its left; Z up. Its
+from the street line, 0, to the kerb, `corner.sidewalk`; Y along the kerb, the junction on its left; Z up. Before its start
+-- a negative Y -- it runs back along the first road's kerb, and past its end on along the last road's, as far as each road
+goes, so what it stands back along a road stands by that road's kerb, not off the end of the corner's curve
+(`DreamCity.Streets.Corners.PastItsEndsACornerRunsOnAlongEachRoadsKerb`). Its
 expressions read the corner, and neither `road.*` nor `lot.*` (DCG2040), nor can a street profile read `corner.*`; it
 takes `Kit`, `Align` and `MinWidth` as a street profile does, and cannot be reversed.
 
@@ -1081,6 +1084,7 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
 | `corner.first_titled`, `corner.last_titled` | 1 where each road has a `Title` to write on its name plates, else 0 |
 | `corner.first_control`, `corner.last_control` | how each road comes into the junction (`City.md`, Junctions): 0 on its way, 1 giving way, 2 stopping first, 3 by lights |
 | `corner.posts` | 1 where a row of short posts is to stand along the kerb round the corner -- the class of either of its roads says `CornerPosts`, the junction has three roads or more and the corner opens less than 150 degrees -- not the straight kerb across from a road that ends on another -- else 0: the library's `StreetCorner` and `CornerSignals` stand the street kit's `HazardPost` along the kerb 1.2 m or so apart and as far from either end (`StreetCorner` with no bollard in the middle then, its lamp alone) |
+| `corner.first_length`, `corner.last_length` | how long each road runs from this junction's crossing to the next junction's, cm: what its `road.length` reads |
 | `corner.first_directions`, `corner.last_directions` | 1 where the traffic each road brings in by the corner is to be shown which way leads where -- its class says `Directions`, it comes in by the corner and the junction has three roads or more -- else 0 ([Direction signs](#direction-signs)) |
 
 Its scopes hang off the corner, scope id = H(Scope, corner, path), scope seed = H(seed, corner's seed, path). A point it
@@ -1336,7 +1340,8 @@ plates are written as triangles.
 
 Traffic coming into a junction of three roads or more by a road whose class says `Directions = true` (`City.md`) is shown
 which way leads where. `corner.first_directions` and `corner.last_directions` are 1 where the traffic each of a corner's two
-roads brings in by it is to be shown, and a corner profile stands a sign for it and marks its face with
+roads brings in by it is to be shown, and a corner profile stands a sign for it -- the library's 12 m back along that road,
+where it runs more than 13 m (`corner.first_length`, `corner.last_length`) -- and marks its face with
 `point("directions", Size = (w, h))`; the bake draws there, for the traffic coming in by the road the point stands nearer the
 end of, its ways out (`DreamCity::Directions::WaysOut`, `DreamCityDirections.h`): of the junction's other roads with a lane
 leaving it, the one nearest straight on within 35 degrees, and on either side the one nearest square to the way in. Each

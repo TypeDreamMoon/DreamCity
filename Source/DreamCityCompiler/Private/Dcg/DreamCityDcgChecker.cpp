@@ -422,7 +422,7 @@ namespace DreamCity::Dcg
 						return INDEX_NONE;
 					}
 					using namespace DreamCity::CornerValues;
-					const FName Lengths[] = { Length, Sidewalk };
+					const FName Lengths[] = { Length, Sidewalk, FirstLength, LastLength };
 					const FName Angles[] = { Angle };
 					const FName Counts[] = { Legs, Number, Signals, FirstRank, LastRank, FirstIn, LastIn, FirstTitled, LastTitled, FirstControl, LastControl, FirstDirections, LastDirections, Posts };
 					const auto Has = [&Parts](const TConstArrayView<FName> Names)
@@ -431,7 +431,7 @@ namespace DreamCity::Dcg
 					};
 					if (Parts.Num() != 2 || !(Has(Lengths) || Has(Angles) || Has(Counts)))
 					{
-						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, number, signals, angle, first_rank, last_rank, first_in, last_in, first_titled, last_titled, first_control, last_control, first_directions, last_directions and posts"), *Joined));
+						Error(Codes::UnknownName, Pos, FString::Printf(TEXT("%s: a corner has length, sidewalk, legs, number, signals, angle, first_rank, last_rank, first_in, last_in, first_titled, last_titled, first_control, last_control, first_directions, last_directions, first_length, last_length and posts"), *Joined));
 						return INDEX_NONE;
 					}
 					Dim = Has(Lengths) ? EDim::Length : Has(Angles) ? EDim::Angle : EDim::Scalar;
