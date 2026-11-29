@@ -643,6 +643,47 @@ void UDreamCityShotTour::TendWalk(UWorld& World, const float DeltaTime)
 	Walker->AddMovementInput(FVector(To.GetSafeNormal(), 0.0), 1.0f);
 }
 
+bool UDreamCityShotTour::HourReady(UWorld& World, const float DeltaTime)
+{
+	if (bHourReady)
+	{
+		return true;
+	}
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(&World);
+	if (!Agents || !(Agents->IsHourOfDayHeld() || Agents->HasTimeSource()))
+	{
+		bHourReady = true;
+		return true;
+	}
+	const auto CountPeople = [&World]()
+	{
+		int32 People = 0;
+		for (TObjectIterator<UDreamCityCrowdComponent> It; It; ++It)
+		{
+			People += It->GetWorld() == &World ? It->NumPeople() : 0;
+		}
+		return People;
+	};
+	if (!bRedealt)
+	{
+		bRedealt = true;
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: dealing the city again for %.2f h before the first picture (%d people)"), Agents->GetHourOfDay(), CountPeople());
+		Agents->RedealCity(/*bEvenSeen*/ true);
+		return false;
+	}
+	HourWaited += DeltaTime;
+	const int32 People = CountPeople();
+	PeopleSteady = People == PeopleWas ? PeopleSteady + DeltaTime : 0.0;
+	PeopleWas = People;
+	if ((HourWaited >= 2.0 && PeopleSteady >= 0.5) || HourWaited >= 15.0)
+	{
+		bHourReady = true;
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: the city dealt for %.2f h after %.1f s, %d people%s"), Agents->GetHourOfDay(), HourWaited, People,
+			PeopleSteady >= 0.5 ? TEXT("") : TEXT(", their number not yet settled"));
+	}
+	return bHourReady;
+}
+
 void UDreamCityShotTour::Place(const FShot& Shot)
 {
 	Camera->SetActorLocationAndRotation(Shot.Location, Shot.Rotation);
@@ -804,6 +845,11 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 	const UWorldPartitionSubsystem* Partition = World->GetSubsystem<UWorldPartitionSubsystem>();
 	const bool bStreamed = Waited > 0.5 && (!Partition || Partition->IsStreamingCompleted());
 	Streamed = bStreamed ? Streamed + DeltaTime : 0.0;
+	// The first place, settled, waits as well for the city to be dealt for its held hour: nothing there goes on before.
+	if (Current == 0 && Streamed >= Settle && Waited < MostWait && !HourReady(*World, DeltaTime))
+	{
+		Streamed = Settle - UE_KINDA_SMALL_NUMBER;
+	}
 	// The walk sets off as the first place has settled, its picture taken as it does; a shot at=<s> waits for it.
 	if (!Walk.IsEmpty() && Walked < 0.0 && (Streamed >= Settle || Waited >= MostWait))
 	{

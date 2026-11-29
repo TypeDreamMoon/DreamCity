@@ -32,6 +32,12 @@ class UStaticMeshComponent;
  * from the start, saving every frame to <name>_m<frame>.png in place of the one picture: for what a renderer carries from
  * frame to frame -- a smear, noise -- as the view moves.
  *
+ * A city whose clock is held -- -DreamCityHour, the first place's h= -- or follows a time source is dealt again for that
+ * hour once its first place has streamed in, before its first picture (UDreamCityAgentsSubsystem::RedealCity, the people
+ * seen too): the hour was set as the game began, before the shops looked at their doors and the crowds had anyone to deal,
+ * and they would show it only at the next place. The first picture then waits 2 s more, and until the city's people have
+ * held their number half a second -- 15 s at most.
+ *
  * -DreamCityShotWalk=<X>,<Y>;<X>,<Y>;... keeps the player's pawn, seen and on the ground -- a test player in its place where
  * the game gives the player no character to walk -- and as the first place has settled, the ground under the walk streamed in,
  * stands it at the first point facing the second and -- the first place's picture taken as it sets off -- walks it from point to point
@@ -148,6 +154,15 @@ private:
 	class ACharacter* WalkerOf(APlayerController& Player) const;
 	void StandWalker(APawn& Pawn) const;
 	void TendWalk(UWorld& World, float DeltaTime);
+
+	/** Whether the city is dealt and settled for its held hour, or follows none, before the first picture: dealt again
+	 *  once, then waited for. */
+	bool HourReady(UWorld& World, float DeltaTime);
+	bool bHourReady = false;
+	bool bRedealt = false;
+	double HourWaited = 0.0;
+	int32 PeopleWas = INDEX_NONE;
+	double PeopleSteady = 0.0;
 
 	UPROPERTY()
 	TObjectPtr<ACameraActor> Camera;
