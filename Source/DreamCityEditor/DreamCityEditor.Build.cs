@@ -42,6 +42,8 @@ public class DreamCityEditor : ModuleRules
 			"DreamCityElements",
 			// The trodden ground's compute pass and the rules its materials include (DreamCityTrailsShaders.h).
 			"DreamCityShaders",
+			// The shader formats a cook compiles with, for the trodden ground's shader compiled for every platform in its test.
+			"TargetPlatform",
 			"DreamCityCompiler",
 			"DirectoryWatcher",
 			"ContentBrowser",

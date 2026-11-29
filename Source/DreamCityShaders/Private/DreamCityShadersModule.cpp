@@ -9,6 +9,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderCore.h"
 #include "ShaderParameterStruct.h"
 
@@ -42,6 +43,14 @@ namespace DreamCityShadersPrivate
 		static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 		{
 			return DreamCity::TrailsShaders::IsSupported(Parameters.Platform);
+		}
+
+		static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& Environment)
+		{
+			FGlobalShader::ModifyCompilationEnvironment(Parameters, Environment);
+			// The map is read and written in place, RGBA32F: a typed UAV load, which SM5 on D3D11 does not promise every device.
+			// The game asks the device first and draws no trodden ground where it cannot (DCR1002, UDreamCityTrailsSubsystem::Ready).
+			Environment.CompilerFlags.Add(CFLAG_AllowTypedUAVLoads);
 		}
 	};
 

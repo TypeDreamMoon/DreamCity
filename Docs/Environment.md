@@ -430,7 +430,11 @@ On the console: `DreamCity.Trails` (1), `.Size` (cells across), `.Extent` (m), `
 the map is and what trod on it this frame, by writer. Without its assets -- the plugin's materials never made, or a game packed
 without them -- a game's world says so once (`DCR1001`) and nothing is trodden on. It needs compute shaders (Shader Model 5)
 and RGBA32F's typed loads in them: a device without them -- a mobile renderer, an old GPU -- says so once (`DCR1002`), and
-nothing is trodden on there, every material drawn as with no trails at all.
+nothing is trodden on there, every material drawn as with no trails at all. The shader opts into those loads
+(`CFLAG_AllowTypedUAVLoads`), which SM5 on D3D11 does not promise every device, and asks nothing else of SM5: a cook for
+Windows compiles it for D3D11 as well as D3D12, where the editor, drawing with D3D12, never does, and its warnings are errors
+there. `DreamCity.Trails.Shader.CompilesCleanForEveryPlatformAGameIsPackagedFor` compiles it in the editor for each platform
+a game is packaged for whose compiler is installed -- D3D11's and D3D12's SM5 and SM6, Vulkan's -- and fails on any message.
 
 ## The landscape under it: Write To Landscape
 

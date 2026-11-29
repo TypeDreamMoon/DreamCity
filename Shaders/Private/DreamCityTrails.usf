@@ -57,8 +57,9 @@ void MainCS(uint3 ThreadId : SV_DispatchThreadID)
 		int Py = DreamCityTrailsTexel(Texel.y - DreamCityTrailsTexel(PreviousStart.y, Size), Size);
 		bExposed = PreviousStart.x + Px != WindowStart.x + Ix || PreviousStart.y + Py != WindowStart.y + Iy;
 	}
-	uint2 Range = TileRanges[(Iy / TileCells) * TilesAcross + (Ix / TileCells)];
-	bool bSweep = (Texel.y % SweepBands) == Sweep;
+	// The window's cells and the texels are never below zero: divided unsigned, as a shader divides fastest (X3556).
+	uint2 Range = TileRanges[((uint)Iy / (uint)TileCells) * (uint)TilesAcross + (uint)Ix / (uint)TileCells];
+	bool bSweep = (ThreadId.y % (uint)SweepBands) == (uint)Sweep;
 	if (!bExposed && Range.y == 0 && !bSweep)
 	{
 		return;

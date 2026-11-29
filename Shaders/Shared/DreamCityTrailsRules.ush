@@ -72,11 +72,17 @@ DCT_INLINE void DreamCityTrailsKeepHeavier(float Age, float WasX, float WasY, DC
 	}
 }
 
-/** Where a world cell lies in the map, which wraps round: the texel, 0 to Size - 1. */
+/** Where a world cell lies in the map, which wraps round: the texel, 0 to Size - 1. Worked out unsigned -- a cell below
+ *  zero wrapped down from the top -- as a shader divides fastest, and as SM5's compiler asks (X3556). */
 DCT_INLINE int DreamCityTrailsTexel(int Cell, int Size)
 {
-	int Wrapped = Cell % Size;
-	return Wrapped < 0 ? Wrapped + Size : Wrapped;
+	uint Span = (uint)Size;
+	if (Cell >= 0)
+	{
+		return (int)((uint)Cell % Span);
+	}
+	uint Below = (uint)(-Cell) % Span;
+	return Below == 0u ? 0 : Size - (int)Below;
 }
 
 /** How freshly a point was trodden on, 0 to 1: its weight just now, easing to none over Recover s. */

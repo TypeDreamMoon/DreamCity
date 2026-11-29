@@ -11,6 +11,7 @@ namespace DreamCityTrailsRules
 {
 #define DCT_INLINE inline
 #define DCT_INOUT(Type) Type&
+	using uint = uint32;
 	inline float saturate(const float Value) { return FMath::Clamp(Value, 0.0f, 1.0f); }
 	inline float max(const float A, const float B) { return A > B ? A : B; }
 	inline float min(const float A, const float B) { return A < B ? A : B; }
