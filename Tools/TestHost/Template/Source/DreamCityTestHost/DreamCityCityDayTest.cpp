@@ -24,6 +24,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
+#include "CollisionQueryParams.h"
 #include "GameFramework/WorldSettings.h"
 #include "HAL/PlatformMisc.h"
 #include "Misc/AutomationTest.h"
@@ -157,6 +158,32 @@ namespace DreamCityCityDayTest
 			Body.IsSimulatingPhysics() ? TEXT("simulated") : TEXT("not simulated"), Actor->IsLoose() ? TEXT("loose") : TEXT("not loose"));
 	}
 
+	/** The way an item has room to fall: of eight ways round, +Y first, the first in which its box, from a fifth of its height
+	 *  up, swept a metre meets nothing it does not start in; +Y where none has room. */
+	FVector RoomToFall(const UWorld& World, const UDreamCityData& City, const int32 Item)
+	{
+		const FBox Box = DreamCity::Interaction::WorldBox(City.Interaction, Item);
+		if (!Box.IsValid)
+		{
+			return FVector(0.0, 1.0, 0.0);
+		}
+		const FVector Extent = Box.GetExtent();
+		const FVector From = Box.GetCenter() + FVector(0.0, 0.0, Extent.Z * 0.2);
+		const FCollisionShape Shape = FCollisionShape::MakeBox(Extent * FVector(0.9, 0.9, 0.6));
+		const FCollisionQueryParams Params(TEXT("DreamCityCityDayRoomToFall"), false);
+		for (const double Degrees : { 90.0, 270.0, 0.0, 180.0, 45.0, 135.0, 225.0, 315.0 })
+		{
+			const FVector Way(FMath::Cos(FMath::DegreesToRadians(Degrees)), FMath::Sin(FMath::DegreesToRadians(Degrees)), 0.0);
+			TArray<FHitResult> Hits;
+			World.SweepMultiByObjectType(Hits, From, From + Way * 100.0, FQuat::Identity, FCollisionObjectQueryParams(FCollisionObjectQueryParams::AllObjects), Shape, Params);
+			if (!Hits.ContainsByPredicate([](const FHitResult& Hit) { return !Hit.bStartPenetrating; }))
+			{
+				return Way;
+			}
+		}
+		return FVector(0.0, 1.0, 0.0);
+	}
+
 	FVector WhereNow(UDreamCityInteractionSubsystem& Interaction, const UDreamCityData& City, const int32 Item)
 	{
 		const FDreamCityPieceState* State = Interaction.PieceStateOf(City, City.Interaction.Items.Pieces[Item]);
@@ -226,14 +253,16 @@ namespace DreamCityCityDayTest
 		TestTrue(TEXT("sat on an empty seat"), bSat && Sitter && Sitter->User == Player && Interaction->StateOf(Seat) == EDreamCitySpotState::Used);
 		Say(FString::Printf(TEXT("seat %s: %s"), *Seat.ToString(), bSat ? TEXT("sat on, in use") : TEXT("none to sit on")));
 
-		// 2. A bin kicked over: the first that reacts and is no lamp, door or carton.
+		// 2. A bin kicked over: the first that reacts and is no lamp, door or carton, the way it has room to fall -- what stands
+		// round it stops it, as it should, a direction post a metre off the way it is kicked.
 		int32 Bin = INDEX_NONE;
 		bool bBinReady = false;
 		for (const int32 Item : ItemsOf(*City, Route.Bin, [&](const int32 Each)
 			{ return (Items.Flags[Each] & Reacts) && !(Items.Flags[Each] & (Door | Carried)) && !LightOf(*City, Each).IsValid(); }))
 		{
 			const bool bReady = Interaction->FindPromoted(*City, Items.Pieces[Item]) != nullptr;
-			if (Interaction->Kick(*City, Items.Pieces[Item], FVector(0.0, 400.0, 150.0)))
+			const FVector Way = RoomToFall(*Played.World, *City, Item);
+			if (Interaction->Kick(*City, Items.Pieces[Item], Way * 400.0 + FVector(0.0, 0.0, 150.0)))
 			{
 				Bin = Item;
 				bBinReady = bReady;
