@@ -376,12 +376,13 @@ profile StreetCorner(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 1
     YieldEnd -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
 
     // Before a junction, for the traffic a road whose class says Directions brings in by either end, a direction sign 12 m
-    // back along that road: a post by the kerb, an arm over the lanes and a plate hanging from it, facing that traffic --
+    // back along that road, where it runs more than 13 m from the junction: a post by the kerb, an arm over the lanes and a
+    // plate hanging from it, facing that traffic --
     // a start's back along -Y, an end's along +Y -- its face marked for the bake to draw which way leads where. A piece is placed
     // from the start of its 40 cm, a point from its middle: the face's offset is 20 cm the less for it.
-    StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
+    StartWays when corner.first_directions > 0 && corner.first_length > 13m -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
     StartWays -> nil
-    EndWays when corner.last_directions > 0 -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
+    EndWays when corner.last_directions > 0 && corner.last_length > 13m -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
     EndWays -> nil
     WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
     WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m), Footprint = 0)
@@ -444,12 +445,13 @@ profile CornerSignals(Kit = "@dreamcity/kits/Street", Corner = true, MinWidth = 
     YieldEnd -> mesh(Kit.YieldEnd, Fit = None, Place = 0.5)
 
     // Before a junction, for the traffic a road whose class says Directions brings in by either end, a direction sign 12 m
-    // back along that road: a post by the kerb, an arm over the lanes and a plate hanging from it, facing that traffic --
+    // back along that road, where it runs more than 13 m from the junction: a post by the kerb, an arm over the lanes and a
+    // plate hanging from it, facing that traffic --
     // a start's back along -Y, an end's along +Y -- its face marked for the bake to draw which way leads where. A piece is placed
     // from the start of its 40 cm, a point from its middle: the face's offset is 20 cm the less for it.
-    StartWays when corner.first_directions > 0 -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
+    StartWays when corner.first_directions > 0 && corner.first_length > 13m -> WaysStartPost WaysStartArm WaysStartPlate WaysStartFace
     StartWays -> nil
-    EndWays when corner.last_directions > 0 -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
+    EndWays when corner.last_directions > 0 && corner.last_length > 13m -> WaysEndPost WaysEndArm WaysEndPlate WaysEndFace
     EndWays -> nil
     WaysStartPost  -> mesh(Kit.DirectionPost, Fit = None, Place = 0, Offset = (10cm, -12m, 0))
     WaysStartArm   -> mesh(Kit.DirectionArm, Fit = None, Place = 0, Offset = (10cm, -11.99m, 7.1m), Footprint = 0)
