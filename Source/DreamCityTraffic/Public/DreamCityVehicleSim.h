@@ -124,6 +124,27 @@ struct FDreamCityTrafficSettings
 	double StuckTime = 60.0;
 };
 
+/** Where a vehicle is told to pull over and stand (Traffic.md, Pulling over): its front at Distance along Track, Side over
+ *  towards the kerb -- as far as its lane has room -- for Dwell seconds. Track INDEX_NONE for none. */
+struct FDreamCityPullOver
+{
+	int32 Track = INDEX_NONE;
+	double Distance = 0.0;
+	double Side = 1000.0;
+	double Dwell = 0.0;
+
+	bool operator==(const FDreamCityPullOver& Other) const = default;
+};
+
+/** Where a vehicle is in pulling over: driving on, pulling in to its place, standing there, or back into its lane. */
+enum class EDreamCityPullStage : uint8
+{
+	None,
+	Pulling,
+	Standing,
+	Merging,
+};
+
 /** What a vehicle is told of how it drives, over what the traffic's settings say: by its behaviour, say. Telling it again
  *  leaves what the traffic told it itself (FDreamCityTrafficOrders) as it is. */
 struct FDreamCityVehicleOrders
@@ -143,6 +164,14 @@ struct FDreamCityVehicleOrders
 
 	/** It goes the first step no viewer sees it. */
 	bool bLeave = false;
+
+	/** How far over towards the kerb it keeps in its lane, cm, as far as the lane has room: a street sweeper, one making way.
+	 *  Another passes one so far over that there is room beside it, slowly; else it follows it, or moves over. */
+	double Side = 0.0;
+
+	/** Pull over and stand, then back into its lane once there is room behind it: one done is not done again until it is told
+	 *  another. */
+	FDreamCityPullOver PullOver;
 
 	bool operator==(const FDreamCityVehicleOrders& Other) const = default;
 };
@@ -271,6 +300,18 @@ struct FDreamCityVehicle
 	int8 Signal = 0;
 	double SignalSince = 0.0;
 	int32 SignalTrack = INDEX_NONE;
+
+	/** How far over towards the kerb it is in its lane, cm, now and a step ago: easing to what it is told (Orders.Side), and
+	 *  to the kerb as it pulls over. */
+	double Side = 0.0;
+	double PreviousSide = 0.0;
+
+	/** Pulling over: where it is at, seconds left standing, whether there is room behind it to go back into its lane, and
+	 *  whether the pull over it was told is done. */
+	EDreamCityPullStage PullStage = EDreamCityPullStage::None;
+	double DwellLeft = 0.0;
+	bool bMayMerge = false;
+	bool bPullDone = false;
 };
 
 namespace DreamCity::Traffic
@@ -510,6 +551,18 @@ private:
 
 	/** What a vehicle has ahead of it, from where everything was at the step's start. */
 	FAhead Ahead(int32 Slot) const;
+
+	/** How far over towards the kerb a vehicle can be in the lane it is on, cm: as the lane's width and its own leave room. */
+	double MaxSide(const FDreamCityVehicle& Vehicle) const;
+
+	/** Whether Passing has room to go by Ahead, in the same lane, beside it. */
+	bool CanPass(const FDreamCityVehicle& Passing, const FDreamCityVehicle& Ahead) const;
+
+	/** How far on along its way a vehicle's front is from Distance along Track, cm: false where Track is not on it, near. */
+	bool DistanceOnWay(const FDreamCityVehicle& Vehicle, int32 Track, double Distance, double& OutDistance) const;
+
+	/** A step on with pulling over, and with its side in the lane: where it is at, and whether there is room to go back. */
+	void TendSide(int32 Slot, double DeltaSeconds);
 
 	/** Whether the vehicle in Slot, first of its lane and ToLine short of its stop line, waits there where no lights stand: for
 	 *  a stop sign, until it has stood at the line; for whoever is on a way through the junction that crosses its own; for

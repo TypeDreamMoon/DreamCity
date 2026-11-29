@@ -9,6 +9,21 @@
 
 namespace DreamCityVehicleSimPrivate
 {
+	/** Over towards the kerb in a lane (Traffic.md, Pulling over): how fast a vehicle eases over, cm/s; how far over the lane's
+	 *  edge it may go, cm -- the gutter; how much room beside one there has to be to pass it, cm, and how fast it is passed,
+	 *  cm/s (15 km/h); and how far beyond its front another keeps that speed. */
+	constexpr double SideRate = 100.0;
+	constexpr double KerbOverhang = 40.0;
+	constexpr double PassRoom = 30.0;
+	constexpr double PassSpeed = 15.0 / 3.6 * 100.0;
+	constexpr double PassClear = 300.0;
+
+	/** Pulling over: from how far short of its place it eases over and signals, cm; how near and slow it has to be there to
+	 *  stand, cm and cm/s. */
+	constexpr double PullInReach = 3000.0;
+	constexpr double PullThere = 60.0;
+	constexpr double PullStill = 30.0;
+
 	/** A limit for a track with none given: 50 km/h, in cm/s. */
 	constexpr double DefaultLimit = 50.0 / 3.6 * 100.0;
 
@@ -608,7 +623,9 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	// a little before the lane's end.
 	const int32 Must = Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]) ? Vehicle.Route[1] : INDEX_NONE;
 	const double KeepBeforeEnd = Must != INDEX_NONE ? MustChangeBeforeEnd : Settings.NoChangeBeforeEnd;
-	const bool bChanges = Must != INDEX_NONE || Vehicle.ChangesLanes() > 0 || (Vehicle.ChangesLanes() == 0 && Settings.bChangeLanes);
+	// Told to pull over, or pulling over: none of its own choosing until it is back in its lane.
+	const bool bPulling = Vehicle.PullStage != EDreamCityPullStage::None || (Vehicle.Orders.PullOver.Track != INDEX_NONE && !Vehicle.bPullDone);
+	const bool bChanges = Must != INDEX_NONE || (!bPulling && (Vehicle.ChangesLanes() > 0 || (Vehicle.ChangesLanes() == 0 && Settings.bChangeLanes)));
 	if (!bChanges || Vehicle.Holds() || !Track.IsLane() || Vehicle.bExternal || Vehicle.ChangeLeft > 0.0 || (Must == INDEX_NONE && Vehicle.SinceChange < Settings.ChangeCooldown)
 		|| Here < Length + Settings.MinGap || EndOf(Track) - Here < KeepBeforeEnd)
 	{
@@ -773,8 +790,18 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 	const bool bFront = Rank <= 0;
 	if (!bFront)
 	{
-		const FDreamCityVehicle& Leader = Vehicles[Order[Range.Key + Rank - 1]];
-		Consider(Back(Leader) - Here, Leader.Speed);
+		// One pulled aside far enough is passed beside it, slowly; the first that is not, followed (Traffic.md, Pulling over).
+		for (int32 Up = Rank - 1; Up >= 0; --Up)
+		{
+			const FDreamCityVehicle& Leader = Vehicles[Order[Range.Key + Up]];
+			if (!CanPass(Vehicle, Leader))
+			{
+				Consider(Back(Leader) - Here, Leader.Speed);
+				break;
+			}
+			Consider(Leader.Place.Distance + DreamCityVehicleSimPrivate::PassClear - Here, FMath::Min(Leader.Speed + DreamCityVehicleSimPrivate::PassSpeed,
+				FMath::Max(Leader.Speed, DreamCityVehicleSimPrivate::PassSpeed)));
+		}
 	}
 
 	// Onto the lane a movement joins: whoever is at its back, and whoever on another movement into it will get there first.
@@ -908,6 +935,16 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 		if (On == Vehicle.GoalTrack && ToGoal < DreamCityVehicleSimPrivate::GoalLookahead)
 		{
 			Consider(FMath::Max(ToGoal, 0.0) + Settings.MinGap, 0.0);
+		}
+	}
+
+	// Pulling over: its front at its place, as at a stop line.
+	if (Vehicle.PullStage == EDreamCityPullStage::Pulling)
+	{
+		double ToPlace = 0.0;
+		if (DistanceOnWay(Vehicle, Vehicle.Orders.PullOver.Track, Vehicle.Orders.PullOver.Distance, ToPlace))
+		{
+			Consider(FMath::Max(ToPlace, 0.0) + Settings.MinGap, 0.0);
 		}
 	}
 
@@ -1166,12 +1203,134 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 			+ Speed * (Speed - What.Speed) / (2.0 * FMath::Sqrt(Settings.Acceleration * Settings.ComfortableBraking)));
 		Acceleration -= Settings.Acceleration * FMath::Square(Wanted / What.Gap);
 	}
-	// Told to stop where it is: it brakes as it means to, harder only for what is ahead.
-	if (Vehicle.Holds())
+	// Told to stop where it is, or standing pulled over, or waiting for room to go back into its lane: it brakes as it means
+	// to, harder only for what is ahead.
+	const bool bPulledOver = Vehicle.PullStage == EDreamCityPullStage::Standing || (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge);
+	if (Vehicle.Holds() || bPulledOver)
 	{
 		Acceleration = FMath::Min(Acceleration, Speed > 0.0 ? -Settings.ComfortableBraking : 0.0);
 	}
 	return FMath::Clamp(Acceleration, -Settings.MaxBraking, Settings.Acceleration);
+}
+
+double FDreamCityVehicleSim::MaxSide(const FDreamCityVehicle& Vehicle) const
+{
+	const FDreamCityTrack& Track = Graph->GetTrack(Vehicle.Place.Track);
+	return Track.IsLane() ? FMath::Max(Track.Width * 0.5 - Kinds[Vehicle.Kind].Width * 0.5 + DreamCityVehicleSimPrivate::KerbOverhang, 0.0) : 0.0;
+}
+
+bool FDreamCityVehicleSim::CanPass(const FDreamCityVehicle& Passing, const FDreamCityVehicle& Ahead) const
+{
+	const double Room = FMath::Abs(Ahead.Side - Passing.Side) - 0.5 * (Kinds[Passing.Kind].Width + Kinds[Ahead.Kind].Width);
+	return Ahead.Side > Passing.Side + 1.0 && Room >= DreamCityVehicleSimPrivate::PassRoom;
+}
+
+bool FDreamCityVehicleSim::DistanceOnWay(const FDreamCityVehicle& Vehicle, const int32 Track, const double Distance, double& OutDistance) const
+{
+	if (Track == INDEX_NONE)
+	{
+		return false;
+	}
+	const double Here = Vehicle.Place.Distance;
+	if (Track == Vehicle.Place.Track)
+	{
+		OutDistance = Distance - Here;
+		return true;
+	}
+	// Along its way, as far as the lookahead for a goal, moving over abreast.
+	if (Vehicle.Route.IsEmpty() || Vehicle.Route[0] != Vehicle.Place.Track)
+	{
+		return false;
+	}
+	double Travel = 0.0;
+	double At = Here;
+	int32 On = Vehicle.Route[0];
+	for (int32 Index = 1; Index < Vehicle.Route.Num() && Travel < DreamCityVehicleSimPrivate::GoalLookahead; ++Index)
+	{
+		const int32 Next = Vehicle.Route[Index];
+		if (!IsBeside(On, Next))
+		{
+			Travel += Graph->GetTrack(On).Length - At;
+			At = 0.0;
+		}
+		On = Next;
+		if (On == Track)
+		{
+			OutDistance = Travel + Distance - At;
+			return true;
+		}
+	}
+	return false;
+}
+
+void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
+{
+	using namespace DreamCityVehicleSimPrivate;
+	FDreamCityVehicle& Vehicle = Vehicles[Slot];
+	const FDreamCityPullOver& Told = Vehicle.Orders.PullOver;
+	double ToPlace = 0.0;
+	const bool bOnWay = DistanceOnWay(Vehicle, Told.Track, Told.Distance, ToPlace);
+	switch (Vehicle.PullStage)
+	{
+	case EDreamCityPullStage::None:
+		if (Told.Track != INDEX_NONE && !Vehicle.bPullDone && bOnWay && ToPlace > -PullThere)
+		{
+			Vehicle.PullStage = EDreamCityPullStage::Pulling;
+		}
+		break;
+	case EDreamCityPullStage::Pulling:
+		if (!bOnWay)
+		{
+			// Its place gone from its way -- turned off, told elsewhere: on as it was.
+			Vehicle.PullStage = EDreamCityPullStage::None;
+			Vehicle.bPullDone = true;
+		}
+		else if (ToPlace <= PullThere && Vehicle.Speed < PullStill)
+		{
+			Vehicle.PullStage = EDreamCityPullStage::Standing;
+			Vehicle.DwellLeft = Told.Dwell;
+		}
+		break;
+	case EDreamCityPullStage::Standing:
+		Vehicle.DwellLeft -= DeltaSeconds;
+		if (Vehicle.DwellLeft <= 0.0)
+		{
+			Vehicle.PullStage = EDreamCityPullStage::Merging;
+			Vehicle.bMayMerge = false;
+		}
+		break;
+	default:
+		break;
+	}
+	// Back into its lane once whoever comes behind it, in its lane, has room to let it: braking no harder than is safe for them.
+	if (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge)
+	{
+		const int32 Behind = BehindOn(Vehicle.Place.Track, Vehicle.Place.Distance - 1.0, Slot);
+		bool bRoom = true;
+		if (Behind != INDEX_NONE)
+		{
+			const FDreamCityVehicle& Other = Vehicles[Behind];
+			FAhead Pulled;
+			Pulled.Gap = Vehicle.Place.Distance - Kinds[Vehicle.Kind].Length - Other.Place.Distance;
+			Pulled.Speed = Vehicle.Speed;
+			bRoom = Pulled.Gap >= Settings.MinGap && Accelerate(Other, Pulled) >= -Settings.SafeBraking;
+		}
+		Vehicle.bMayMerge = bRoom;
+	}
+	// Its side eased to where it is to be: to the kerb as it comes up to its place and while it stands or waits there; else as
+	// told, as far as its lane has room, and nothing on a movement through a junction.
+	const bool bToKerb = (Vehicle.PullStage == EDreamCityPullStage::Pulling && ToPlace < PullInReach) || Vehicle.PullStage == EDreamCityPullStage::Standing
+		|| (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge);
+	const double Most = MaxSide(Vehicle);
+	const double Wanted = FMath::Clamp(bToKerb ? Told.Side : Vehicle.Orders.Side, -Most, Most);
+	Vehicle.PreviousSide = Vehicle.Side;
+	Vehicle.Side = Vehicle.Side + FMath::Clamp(Wanted - Vehicle.Side, -SideRate * DeltaSeconds, SideRate * DeltaSeconds);
+	// Back in its lane: the pull over done.
+	if (Vehicle.PullStage == EDreamCityPullStage::Merging && Vehicle.bMayMerge && FMath::Abs(Vehicle.Side - Wanted) < 1.0)
+	{
+		Vehicle.PullStage = EDreamCityPullStage::None;
+		Vehicle.bPullDone = true;
+	}
 }
 
 void FDreamCityVehicleSim::LightLamps(FDreamCityVehicle& Vehicle) const
@@ -1222,6 +1381,21 @@ void FDreamCityVehicleSim::LightLamps(FDreamCityVehicle& Vehicle) const
 	if (Vehicle.Signal != 0)
 	{
 		Turn = static_cast<uint16>(Vehicle.Signal < 0 ? Bit::TurnLeft : Bit::TurnRight);
+	}
+	// Pulling over: to the kerb as it pulls in, away from it before it goes back into its lane; none standing.
+	const uint16 ToKerb = Settings.bKeepRight ? Bit::TurnRight : Bit::TurnLeft;
+	const uint16 FromKerb = Settings.bKeepRight ? Bit::TurnLeft : Bit::TurnRight;
+	if (Vehicle.PullStage == EDreamCityPullStage::Pulling && Vehicle.Side > 1.0)
+	{
+		Turn = ToKerb;
+	}
+	else if (Vehicle.PullStage == EDreamCityPullStage::Merging)
+	{
+		Turn = FromKerb;
+	}
+	else if (Vehicle.PullStage == EDreamCityPullStage::Standing)
+	{
+		Turn = 0;
 	}
 	Vehicle.Lamps = static_cast<uint16>((Vehicle.Lamps & ~Signals) | Turn);
 }
@@ -1428,7 +1602,9 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		if (!MoveOn(Vehicle, Travel))
 		{
 			Gone.Add(Vehicles.HandleOf(Slot));
+			continue;
 		}
+		TendSide(Slot, DeltaSeconds);
 	}
 	for (const FDreamCityAgentHandle& Handle : Gone)
 	{
@@ -1519,12 +1695,14 @@ FTransform FDreamCityVehicleSim::TransformOf(const int32 Slot, const double Alph
 		const FQuat Heading = FQuat(FVector::UpVector, Across) * FRotationMatrix::MakeFromX(Facing).ToQuat();
 		return FTransform(Heading, Middle + Right * Offset);
 	};
-	const FTransform Now = Stand(Vehicle.Place, Vehicle.Offset);
+	// Over towards the kerb in its lane: to the right where traffic keeps right.
+	const double Kerb = Settings.bKeepRight ? 1.0 : -1.0;
+	const FTransform Now = Stand(Vehicle.Place, Vehicle.Offset + Kerb * Vehicle.Side);
 	if (Alpha >= 1.0 || !Graph->GetTracks().IsValidIndex(Vehicle.Previous.Track))
 	{
 		return Now;
 	}
-	const FTransform Then = Stand(Vehicle.Previous, Vehicle.PreviousOffset);
+	const FTransform Then = Stand(Vehicle.Previous, Vehicle.PreviousOffset + Kerb * Vehicle.PreviousSide);
 	FTransform Between;
 	Between.Blend(Then, Now, float(FMath::Clamp(Alpha, 0.0, 1.0)));
 	return Between;
@@ -1782,6 +1960,15 @@ bool FDreamCityVehicleSim::SetOrders(const FDreamCityAgentHandle& Vehicle, const
 	{
 		return false;
 	}
+	// Told another place to pull over: to be done; told none while pulling in or standing: back into its lane.
+	if (!(Found->Orders.PullOver == Orders.PullOver))
+	{
+		Found->bPullDone = false;
+		if (Orders.PullOver.Track == INDEX_NONE && (Found->PullStage == EDreamCityPullStage::Pulling || Found->PullStage == EDreamCityPullStage::Standing))
+		{
+			Found->PullStage = EDreamCityPullStage::Merging;
+		}
+	}
 	Found->Orders = Orders;
 	return true;
 }
@@ -1939,7 +2126,7 @@ uint32 FDreamCityVehicleSim::Signature() const
 namespace DreamCityVehicleSimPrivate
 {
 	/** What a save of the traffic is: as the vehicles are written changes, so does this. */
-	constexpr int32 SavedVersion = 3;
+	constexpr int32 SavedVersion = 4;
 
 	void SerializePlace(FArchive& Ar, FDreamCityVehiclePlace& Place)
 	{
@@ -1954,11 +2141,15 @@ namespace DreamCityVehicleSimPrivate
 		Ar << Vehicle.Speed << Vehicle.Keenness << Vehicle.Acceleration << Vehicle.NextMovement << Vehicle.Standing << Vehicle.Number << Vehicle.bExternal << Vehicle.Command;
 		Ar << Vehicle.Offset << Vehicle.PreviousOffset << Vehicle.ChangeWidth << Vehicle.ChangeLeft << Vehicle.ChangedFrom << Vehicle.ChangeDelta << Vehicle.SinceChange;
 		FDreamCityVehicleOrders& Orders = Vehicle.Orders;
-		Ar << Orders.SpeedFactor << Orders.HeadwayFactor << Orders.Politeness << Orders.ChangeLanes << Orders.bHold << Orders.bLeave;
+		Ar << Orders.SpeedFactor << Orders.HeadwayFactor << Orders.Politeness << Orders.ChangeLanes << Orders.bHold << Orders.bLeave << Orders.Side;
+		Ar << Orders.PullOver.Track << Orders.PullOver.Distance << Orders.PullOver.Side << Orders.PullOver.Dwell;
 		FDreamCityTrafficOrders& Own = Vehicle.TrafficOrders;
 		Ar << Own.bStay << Own.bStopAtGoal << Own.bHold << Own.bLeave << Own.bKeepLane;
 		Ar << Vehicle.GoalTrack << Vehicle.GoalDistance << Vehicle.Route << Vehicle.bArrived << Vehicle.bStoppedAtLine << Vehicle.WaitingSince;
 		Ar << Vehicle.Lamps << Vehicle.BrakeSince << Vehicle.Signal << Vehicle.SignalSince << Vehicle.SignalTrack;
+		uint8 Stage = uint8(Vehicle.PullStage);
+		Ar << Vehicle.Side << Vehicle.PreviousSide << Stage << Vehicle.DwellLeft << Vehicle.bMayMerge << Vehicle.bPullDone;
+		Vehicle.PullStage = EDreamCityPullStage(FMath::Min<uint8>(Stage, uint8(EDreamCityPullStage::Merging)));
 	}
 }
 
