@@ -89,16 +89,16 @@ namespace DreamCityReachSubsystemPrivate
 
 namespace DreamCity::Navigation
 {
-	bool WorkOutReach(const ARecastNavMesh& Mesh, FDreamCityNavReach& Reach, const int32 Budget, const int32 Sweep)
+	bool WorkOutReach(const ARecastNavMesh& Mesh, FDreamCityNavReach& Pieces, const int32 Budget, const int32 Sweep)
 	{
 		const dtNavMesh* Detour = Mesh.GetRecastMesh();
-		return Detour && Reach.Update(DreamCityReachSubsystemPrivate::FDetourSource(*Detour), Budget, Sweep);
+		return Detour && Pieces.Update(DreamCityReachSubsystemPrivate::FDetourSource(*Detour), Budget, Sweep);
 	}
 
-	bool MayReach(const ARecastNavMesh& Mesh, const FDreamCityNavReach& Reach, const NavNodeRef From, const NavNodeRef To)
+	bool MayReach(const ARecastNavMesh& Mesh, const FDreamCityNavReach& Pieces, const NavNodeRef From, const NavNodeRef To)
 	{
 		const dtNavMesh* Detour = Mesh.GetRecastMesh();
-		return !Detour || Reach.MayReach(DreamCityReachSubsystemPrivate::FDetourSource(*Detour), From, To);
+		return !Detour || Pieces.MayReach(DreamCityReachSubsystemPrivate::FDetourSource(*Detour), From, To);
 	}
 }
 

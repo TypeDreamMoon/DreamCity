@@ -16,12 +16,12 @@ struct FPathFindingResult;
 
 namespace DreamCity::Navigation
 {
-	/** Works out what of a Recast mesh joins what into Reach, as UDreamCityReachSubsystem does a frame: at most Budget tiles
+	/** Works out what of a Recast mesh joins what into Pieces, as UDreamCityReachSubsystem does a frame: at most Budget tiles
 	 *  flooded, Sweep looked at (all, under 0). Whether it knows the whole mesh now. Any world's -- an editor's, a probe's. */
-	DREAMCITYINTERACTION_API bool WorkOutReach(const ARecastNavMesh& Mesh, FDreamCityNavReach& Reach, int32 Budget, int32 Sweep = -1);
+	DREAMCITYINTERACTION_API bool WorkOutReach(const ARecastNavMesh& Mesh, FDreamCityNavReach& Pieces, int32 Budget, int32 Sweep = -1);
 
-	/** Of a Recast mesh Reach was worked out over: false only where both polygons' pieces are known and differ. */
-	DREAMCITYINTERACTION_API bool MayReach(const ARecastNavMesh& Mesh, const FDreamCityNavReach& Reach, NavNodeRef From, NavNodeRef To);
+	/** Of a Recast mesh Pieces was worked out over: false only where both polygons' pieces are known and differ. */
+	DREAMCITYINTERACTION_API bool MayReach(const ARecastNavMesh& Mesh, const FDreamCityNavReach& Pieces, NavNodeRef From, NavNodeRef To);
 }
 
 /**
