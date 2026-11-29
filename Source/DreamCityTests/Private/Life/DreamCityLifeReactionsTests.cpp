@@ -4,7 +4,8 @@
 // world holds, over in their time; the events of the agents that are stimuli; a gunshot's crowd running from it, a panic
 // spreading as far as it goes and no further, each someone once an incident; a crash drawing as many as have room to look on
 // and letting them go as it is over; the same stimuli between the same steps the same reactions; the traffic slowing about a
-// scare; and a crash as fast as a vehicle's crash speed.
+// scare; a crash as fast as a vehicle's crash speed; those reacting far off drawn as they react; what a game's policy and a
+// behaviour asked say they do; and the rain: fewer out, most under umbrellas, the rest quicker, nobody sat out in it.
 
 #include "DreamCityAgentEvents.h"
 #include "DreamCityAgentsSubsystem.h"
@@ -17,7 +18,11 @@
 #include "DreamCityStimuli.h"
 #include "DreamCityTrafficComponent.h"
 #include "DreamCityVehicleSim.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "DreamCityCrowdPolicy.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "StateTree.h"
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
@@ -59,7 +64,7 @@ namespace DreamCityLifeReactionsTests
 		UDreamCityTrafficComponent* Traffic = nullptr;
 		UDreamCityAgentsSubsystem* Agents = nullptr;
 
-		explicit FStreets(UDreamCityData& Data, const int32 People = 150, const bool bTraffic = false)
+		explicit FStreets(UDreamCityData& Data, const int32 People = 150, const bool bTraffic = false, const TFunction<void(UDreamCityCrowdComponent&)>& Setup = nullptr)
 		{
 			FDreamCityViewer Viewer;
 			Viewer.Location = Middle + FVector(0.0, 0.0, 1000.0);
@@ -80,6 +85,10 @@ namespace DreamCityLifeReactionsTests
 				Traffic->MaxVehicles = 30;
 				Traffic->SetViewers({ Viewer });
 				Traffic->RegisterComponent();
+			}
+			if (Setup)
+			{
+				Setup(*Crowd);
 			}
 			Crowd->RegisterComponent();
 			Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
@@ -116,6 +125,64 @@ namespace DreamCityLifeReactionsTests
 			});
 			return Out;
 		}
+
+		/** The crowd's far-off figures drawn now, by the pose each is drawn in, as its third custom data float has it; and how
+		 *  many of them say they are under an umbrella. */
+		TMap<int32, int32> Poses(int32* OutUnder = nullptr) const
+		{
+			TMap<int32, int32> Out;
+			int32 Under = 0;
+			for (const UInstancedStaticMeshComponent* Mesh : Crowd->GetMeshes())
+			{
+				const int32 Floats = Mesh ? Mesh->NumCustomDataFloats : 0;
+				for (int32 Instance = 0; Floats >= 3 && Instance < Mesh->GetInstanceCount(); ++Instance)
+				{
+					FTransform At;
+					if (!Mesh->GetInstanceTransform(Instance, At, /*bWorldSpace*/ true) || At.GetLocation().Z < -1.0e6 || !Mesh->PerInstanceSMCustomData.IsValidIndex(Instance * Floats + 2))
+					{
+						continue;
+					}
+					const int32 Code = FMath::RoundToInt32(Mesh->PerInstanceSMCustomData[Instance * Floats + 2]);
+					Out.FindOrAdd(Code % 8) += 1;
+					Under += Code >= 8 ? 1 : 0;
+				}
+			}
+			if (OutUnder)
+			{
+				*OutUnder = Under;
+			}
+			return Out;
+		}
+
+		/** The instances of Mesh drawn now -- an umbrella's -- of all the instanced meshes on the crowd's actor. */
+		int32 DrawnOf(const UStaticMesh* Mesh) const
+		{
+			int32 Drawn = 0;
+			TArray<UInstancedStaticMeshComponent*> All;
+			Crowd->GetOwner()->GetComponents(All);
+			for (const UInstancedStaticMeshComponent* Each : All)
+			{
+				for (int32 Instance = 0; Each->GetStaticMesh() == Mesh && Instance < Each->GetInstanceCount(); ++Instance)
+				{
+					FTransform At;
+					Drawn += Each->GetInstanceTransform(Instance, At, /*bWorldSpace*/ true) && At.GetLocation().Z > -1.0e6 ? 1 : 0;
+				}
+			}
+			return Drawn;
+		}
+	};
+
+	/** A game's policy: everyone who feels a stimulus only hurries on. */
+	class FHurryOn final : public FDreamCityCrowdPolicy
+	{
+	public:
+		virtual EDreamCityStimulusReaction ChooseReaction(const FDreamCityReactionChoice& Choice) override
+		{
+			++Asked;
+			return EDreamCityStimulusReaction::Hurry;
+		}
+
+		int32 Asked = 0;
 	};
 }
 
@@ -595,6 +662,225 @@ bool FDreamCityLifeReactionsCostTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("%d people: a frame with none to react to %.3f ms (worst %.3f), of it reactions %.4f; the 5 s after a gunshot %.3f ms (worst %.3f), of it reactions %.3f (worst %.3f)"),
 		Streets.Crowd->NumPeople(), Quiet.Get<0>(), Quiet.Get<1>(), Quiet.Get<2>(), Shot.Get<0>(), Shot.Get<1>(), Shot.Get<2>(), Shot.Get<3>()));
 	TestTrue(TEXT("a crowd"), Streets.Crowd->NumPeople() > 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeReactionPosesTest, "DreamCity.Life.Reactions.ThoseReactingFarOffAreDrawnAsTheyReact",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeReactionPosesTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Town(*this);
+	if (!Data)
+	{
+		return false;
+	}
+	FStreets Streets(*Data);
+	if (!TestNotNull(TEXT("the world's agents"), Streets.Agents))
+	{
+		return false;
+	}
+	Streets.Run(20.0);
+	TestEqual(TEXT("before it, none drawn running"), Streets.Poses().FindRef(4), 0);
+	Streets.Agents->ReportStimulus(DreamCity::Tags::StimulusGunshot, Middle);
+	Streets.Run(1.5);
+	int32 Running = 0;
+	int32 Cowering = 0;
+	for (const TPair<uint32, TPair<FVector, EDreamCityStimulusReaction>>& Each : Streets.Who())
+	{
+		Running += Each.Value.Value == EDreamCityStimulusReaction::Run ? 1 : 0;
+		Cowering += Each.Value.Value == EDreamCityStimulusReaction::Cower ? 1 : 0;
+	}
+	const TMap<int32, int32> Drawn = Streets.Poses();
+	AddInfo(FString::Printf(TEXT("%d running and %d cowering; drawn running %d, cowering %d, with a phone up %d"), Running, Cowering, Drawn.FindRef(4), Drawn.FindRef(5),
+		Drawn.FindRef(6)));
+	// Running, 4 (test 26); cowering, 5 and then running.
+	TestTrue(TEXT("those running drawn running"), Running > 0 && Drawn.FindRef(4) >= Running && Drawn.FindRef(4) <= Running + Cowering);
+	TestTrue(TEXT("those cowering drawn so, or running on"), Drawn.FindRef(5) <= Cowering);
+	Streets.Run(60.0);
+	TestEqual(TEXT("it over, none drawn running"), Streets.Poses().FindRef(4), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeReactionPolicyTest, "DreamCity.Life.Reactions.AGamesPolicySaysWhatTheyDoAboutAStimulus",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeReactionPolicyTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Town(*this);
+	if (!Data)
+	{
+		return false;
+	}
+	FStreets Streets(*Data);
+	if (!TestNotNull(TEXT("the world's agents"), Streets.Agents))
+	{
+		return false;
+	}
+	const TSharedRef<FHurryOn> Policy = MakeShared<FHurryOn>();
+	Streets.Crowd->SetPolicy(Policy);
+	Streets.Run(20.0);
+	Streets.Agents->ReportStimulus(DreamCity::Tags::StimulusGunshot, Middle);
+	Streets.Run(1.5);
+	int32 Hurrying = 0;
+	int32 Other = 0;
+	for (const TPair<uint32, TPair<FVector, EDreamCityStimulusReaction>>& Each : Streets.Who())
+	{
+		Hurrying += Each.Value.Value == EDreamCityStimulusReaction::Hurry ? 1 : 0;
+		Other += Each.Value.Value != EDreamCityStimulusReaction::Hurry && Each.Value.Value != EDreamCityStimulusReaction::None ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("asked %d times; %d hurrying, %d otherwise"), Policy->Asked, Hurrying, Other));
+	TestTrue(TEXT("asked of each who felt it"), Policy->Asked > 30);
+	TestTrue(TEXT("all of them hurrying on, as it says"), Hurrying > 30 && Other == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeReactionAskedTest, "DreamCity.Life.Reactions.ABehaviourAskedWhatTheyDoAboutAStimulusIsDoneBy",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeReactionAskedTest::RunTest(const FString& Parameters)
+{
+	UStateTree* Unflappable = LoadObject<UStateTree>(nullptr, TEXT("/DreamCity/Behaviours/Examples/ST_Unflappable.ST_Unflappable"));
+	if (!TestTrue(TEXT("the plugin's unflappable passer-by is there, compiled"), Unflappable && Unflappable->IsReadyToRun()))
+	{
+		return true;
+	}
+	UDreamCityData* Data = Town(*this);
+	if (!Data)
+	{
+		return false;
+	}
+	FStreets Streets(*Data, 150, false, [Unflappable](UDreamCityCrowdComponent& Crowd) { Crowd.Behaviour.SetStateTree(Unflappable); });
+	if (!TestNotNull(TEXT("the world's agents"), Streets.Agents))
+	{
+		return false;
+	}
+	Streets.Run(20.0);
+	Streets.Agents->ReportStimulus(DreamCity::Tags::StimulusGunshot, Middle);
+	Streets.Run(1.5);
+	// Asked, each who felt it (test 34): those it panicked run, the rest take no notice.
+	int32 Answered = 0;
+	Streets.Crowd->GetBrains()->ForEach([&Answered](const FDreamCityBrain& Brain)
+	{
+		Answered += Brain.Mind.Asked == DreamCity::Tags::DecideReact && Brain.Mind.bAnswered ? 1 : 0;
+	});
+	int32 Panicked = 0;
+	int32 PanickedRunning = 0;
+	int32 Felt = 0;
+	int32 Shrugged = 0;
+	for (const TPair<uint32, TPair<FVector, EDreamCityStimulusReaction>>& Each : Streets.Who())
+	{
+		if (Streets.Crowd->GetReactionIncident(int32(Each.Key)) == 0)
+		{
+			continue;
+		}
+		const EDreamCityStimulusReaction Kind = Each.Value.Value;
+		const bool bPanicked = Streets.Crowd->GetReactionTier(int32(Each.Key)) == EDreamCityReactionTier::Panic;
+		Panicked += bPanicked && Kind != EDreamCityStimulusReaction::None ? 1 : 0;
+		PanickedRunning += bPanicked && Kind == EDreamCityStimulusReaction::Run ? 1 : 0;
+		++Felt;
+		Shrugged += Kind == EDreamCityStimulusReaction::None ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("answered %d; of %d who felt it, %d panicked, %d of them running; %d took no notice"), Answered, Felt, Panicked, PanickedRunning, Shrugged));
+	TestTrue(TEXT("their behaviours asked, and answering"), Answered > 0);
+	TestTrue(TEXT("those it panicked running, as answered"), Panicked > 0 && PanickedRunning == Panicked);
+	TestTrue(TEXT("the rest taking no notice"), Shrugged > 0 && Panicked + Shrugged == Felt);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeRainTest, "DreamCity.Life.Reactions.InTheRainFewerAreOutMostUnderUmbrellasTheRestQuickerAndNoneSatOutInIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeRainTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Town(*this);
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	if (!Data || !TestNotNull(TEXT("a mesh to carry"), Cone))
+	{
+		return false;
+	}
+	FStreets Streets(*Data, 150, false, [Cone](UDreamCityCrowdComponent& Crowd) { Crowd.Umbrella = Cone; });
+	UDreamCityAgentsSubsystem* Agents = Streets.Agents;
+	if (!TestNotNull(TEXT("the world's agents"), Agents))
+	{
+		return false;
+	}
+	// In the afternoon, when the idle are out at leisure -- those the rain keeps in; at noon they are home.
+	Agents->HoldHourOfDay(15.0f);
+	// Raining from 0.15, and until below 0.05 again.
+	TestFalse(TEXT("no rain said, none"), Agents->IsRaining());
+	Agents->SetRain(0.1f);
+	TestFalse(TEXT("a drizzle, none"), Agents->IsRaining());
+	Agents->SetRain(0.2f);
+	TestTrue(TEXT("rain"), Agents->IsRaining());
+	Agents->SetRain(0.1f);
+	TestTrue(TEXT("rain still, lighter"), Agents->IsRaining());
+	Agents->SetRain(0.0f);
+	TestFalse(TEXT("over"), Agents->IsRaining());
+
+	Streets.Run(60.0);
+	const float DryDensity = Streets.Crowd->GetLifeDensityNow();
+	// Those sat or stood out of doors, by the points they hold.
+	const auto SatOut = [&Streets]()
+	{
+		int32 Out = 0;
+		Streets.Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			FDreamCityHeldSpot Held;
+			if (Streets.Crowd->DescribeHeldSpot(int32(Person.Number), Held) && Held.bThere
+				&& !Held.Tags.ContainsByPredicate([](const FString& Tag) { return Tag == TEXT("sheltered") || Tag.StartsWith(TEXT("shop:")); }))
+			{
+				++Out;
+			}
+		});
+		return Out;
+	};
+	const int32 SatOutDry = SatOut();
+	Agents->SetRain(0.8f);
+	Streets.Run(30.0);
+	const float WetDensity = Streets.Crowd->GetLifeDensityNow();
+	int32 Walking = 0;
+	int32 Under = 0;
+	int32 Quicker = 0;
+	int32 Without = 0;
+	Streets.Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+	{
+		if (Person.AtSpot.Stage != EDreamCityAtSpot::None || Person.bExternal || Streets.Crowd->GetReaction(int32(Person.Number)) != EDreamCityStimulusReaction::None)
+		{
+			return;
+		}
+		++Walking;
+		const bool bUnder = Streets.Crowd->IsUnderUmbrella(int32(Person.Number));
+		Under += bUnder ? 1 : 0;
+		Without += bUnder ? 0 : 1;
+		Quicker += !bUnder && Person.Orders.PaceFactor >= 1.29 ? 1 : 0;
+	});
+	int32 DrawnUnder = 0;
+	Streets.Poses(&DrawnUnder);
+	const int32 Umbrellas = Streets.DrawnOf(Cone);
+	const int32 SatOutWet = SatOut();
+	AddInfo(FString::Printf(TEXT("density dry %.2f, wet %.2f; of %d walking, %d under umbrellas (%d drawn so, %d umbrellas drawn), %d of %d without quicker; sat out dry %d, wet %d"),
+		DryDensity, WetDensity, Walking, Under, DrawnUnder, Umbrellas, Quicker, Without, SatOutDry, SatOutWet));
+	TestTrue(TEXT("fewer out in the rain (test 30)"), WetDensity < DryDensity);
+	TestTrue(TEXT("about six in ten under an umbrella"), Walking > 30 && Under * 100 >= Walking * 45 && Under * 100 <= Walking * 75);
+	TestTrue(TEXT("each drawn under one, an umbrella drawn with each"), DrawnUnder >= Under && Umbrellas == DrawnUnder);
+	TestTrue(TEXT("those without one quicker"), Without > 0 && Quicker == Without);
+	TestEqual(TEXT("none sat or stood out in it"), SatOutWet, 0);
+
+	// Over: their umbrellas put away, and their paces as they were.
+	Agents->SetRain(0.0f);
+	Streets.Run(1.0);
+	int32 UnderAfter = 0;
+	int32 QuickerAfter = 0;
+	Streets.Crowd->GetSim()->GetPeople().ForEach([&](const int32, const FDreamCityPerson& Person)
+	{
+		UnderAfter += Streets.Crowd->IsUnderUmbrella(int32(Person.Number)) ? 1 : 0;
+		QuickerAfter += Person.Orders.PaceFactor >= 1.29 && Streets.Crowd->GetReaction(int32(Person.Number)) == EDreamCityStimulusReaction::None ? 1 : 0;
+	});
+	TestEqual(TEXT("the rain over, no umbrellas up"), UnderAfter, 0);
+	TestEqual(TEXT("nor drawn"), Streets.DrawnOf(Cone), 0);
+	TestEqual(TEXT("nobody quicker for it"), QuickerAfter, 0);
+	TestEqual(TEXT("as many as dry again"), Streets.Crowd->GetLifeDensityNow(), DryDensity);
 	return true;
 }
 
