@@ -3888,17 +3888,34 @@ namespace DreamCityGrammarVMPrivate
 			{
 				return;
 			}
-			Scope.Mass = Output.Masses.Num();
-			FDreamCityGrammarMass& Out = Output.Masses.AddDefaulted_GetRef();
-			Out.Points.Reserve(Mass.Polygon.Num());
+			FDreamCityGrammarMass Noted;
+			Noted.Points.Reserve(Mass.Polygon.Num());
 			for (const FVector2D& Point : Mass.Polygon)
 			{
-				Out.Points.Add(FVector2D(Mass.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0))));
+				Noted.Points.Add(FVector2D(Mass.Frame.ToWorld(FVector(Point.X, Point.Y, 0.0))));
 			}
-			Out.Base = Mass.Frame.Origin.Z;
-			Out.Height = Mass.Height;
-			Out.Taper = Mass.Taper;
-			Out.TaperCenter = FVector2D(Mass.Frame.ToWorld(FVector(Mass.TaperCenter.X, Mass.TaperCenter.Y, 0.0)));
+			Noted.Base = Mass.Frame.Origin.Z;
+			Noted.Height = Mass.Height;
+			Noted.Taper = Mass.Taper;
+			Noted.TaperCenter = FVector2D(Mass.Frame.ToWorld(FVector(Mass.TaperCenter.X, Mass.TaperCenter.Y, 0.0)));
+			// One the building noted already, where it stands as high on the same outline: two rules of one mass -- its storeys,
+			// and its signs laid on its faces -- that each comp it, as one, so the far view draws it once and a roof on either tops it.
+			int32 Same = INDEX_NONE;
+			for (int32 Index = 0; Index < Output.Masses.Num(); ++Index)
+			{
+				const FDreamCityGrammarMass& Was = Output.Masses[Index];
+				if (Was.Base == Noted.Base && Was.Height == Noted.Height && Was.Taper == Noted.Taper && Was.Points == Noted.Points)
+				{
+					Same = Index;
+					break;
+				}
+			}
+			if (Same != INDEX_NONE)
+			{
+				Scope.Mass = Same;
+				return;
+			}
+			Scope.Mass = Output.Masses.Add(MoveTemp(Noted));
 		}
 
 		void RunTerminal(const FDreamCityGrammarRule& Rule, FScope& Scope)

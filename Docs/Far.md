@@ -12,7 +12,9 @@ Each lot's grammar keeps the masses its building is built of as it expands (`FDr
 stands -- on the ground, on another, lifted. Its bottom is kept in world X and Y, counter-clockwise, with its base, its
 height, its taper, and what a roof on its top made of it: flat, or pitched and how high. A mass built of another -- a
 tower on a podium's top -- is kept as large as 20 m² (`LeastNestedMass`): what stands on a roof smaller than that is its
-gear. None is kept round a bend of a footprint (its frame is in the bend's straightened space; the building's pieces stand
+gear. One mass two rules build of -- `Lot -> extrude(...) Mass Signs`, its storeys and its signs each `comp(Faces)` --
+is kept once: a mass standing where one the building keeps already stands, as high, as tapered and on the same bottom, is
+that one, and a roof either lays on its top tops it. None is kept round a bend of a footprint (its frame is in the bend's straightened space; the building's pieces stand
 for it), of a street's profile, or of a room's grammar. Floors are no masses: they are cells of a face's `split(Y)`.
 
 ## What a bake keeps
@@ -288,4 +290,4 @@ alone; drawn in the editor only where asked. `DreamCity.Far.Facades.*`: a box's 
 windows; cards alike kept once; each window of a baked town lit far away as near -- its use and building always, its shop's hours
 always, its household nearly always, hour by hour; the master drawing them by the code as it is and the collection's own
 parameters; the far view drawing its city's cards. `DreamCity.Grammar.Masses.*`: the masses a building is built of, where they
-stand and how high, under what roof.
+stand and how high, under what roof; one two rules comp, once.

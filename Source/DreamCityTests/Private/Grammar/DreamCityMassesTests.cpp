@@ -2,7 +2,7 @@
 
 // The masses a building is built of, as a city's far view draws them (FDreamCityGrammarOutput::Masses): a podium and the
 // tower set back on it split from one, each where it stands and as high; a pitched roof over the tower; a mass lifted off
-// the ground; no cornice's gear; and none of the building's faces' own.
+// the ground; no cornice's gear; none of the building's faces' own; and one two rules comp, once.
 
 #include "DreamCityGrammarOutput.h"
 #include "DreamCityLayout.h"
@@ -78,6 +78,49 @@ namespace DreamCityMassesTests
 			}
 		}
 		TestTrue(TEXT("towers looked at"), Towers >= 5);
+		TestTrue(TEXT("buildings looked at"), Looked >= 10);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityMassesOnceTest, "DreamCity.Grammar.Masses.TwoRulesThatEachCompOneMassNoteItOnce",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	/** One mass two rules comp -- its signs laid on its faces, then its storeys -- as a shop's grammar writes it: the far view
+	 *  draws it once, and the roof the second lays tops it. */
+	bool FDreamCityMassesOnceTest::RunTest(const FString& Parameters)
+	{
+		DreamCityTests::FFileTable Table = DreamCityTests::SmallFiles();
+		Table.Texts[TEXT("Lib/grammars/Box.dcg")] = TEXT(R"DCG(grammar Box(Kit = "@dreamcity/kits/Box")
+{
+    Lot      -> setback(Street = 2m, Sides = 1m, Rear = 3m) extrude(12m) Signs Mass
+    Signs    -> comp(Faces) { Front: Sign }
+    Sign     -> mesh(Kit.Panel)
+    Mass     -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Top: RoofBase }
+    RoofBase -> roof(Type = Gable, Pitch = 30deg) Roof
+    Roof     -> comp(Faces) { Top: Tiles }
+    Tiles    -> poly(Material = "/Game/M_Roof")
+    Wall     -> mesh(Kit.Panel, Fit = Stretch)
+}
+)DCG");
+		const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Small.dct"), DreamCityTests::SmallSources(Table));
+		const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+		int32 Looked = 0;
+		for (int32 Index = 0; Index < Built.Layout.Lots.Num() && Index < Built.Buildings.Num(); ++Index)
+		{
+			const FDreamCityGrammarOutput& Building = Built.Buildings[Index];
+			if (Building.Instances.IsEmpty())
+			{
+				continue;
+			}
+			++Looked;
+			if (!TestEqual(TEXT("the box noted once"), Building.Masses.Num(), 1))
+			{
+				continue;
+			}
+			const FDreamCityGrammarMass& Mass = Building.Masses[0];
+			TestTrue(TEXT("on the ground, 12 m high"), FMath::IsNearlyEqual(Mass.Base, Built.Layout.Lots[Index].BaseZ, 1.0) && FMath::IsNearlyEqual(Mass.Height, 1200.0, 1.0));
+			TestTrue(TEXT("under the roof the second rule laid"), Mass.Roof == EDreamCityGrammarRoof::Pitched && Mass.RoofHeight > 1.0);
+		}
 		TestTrue(TEXT("buildings looked at"), Looked >= 10);
 		return true;
 	}

@@ -688,7 +688,7 @@ pieces on its footprint without a mass covers nothing of it.
 
 Every mass something is built of, wherever it stands -- on the ground, on another, lifted -- is kept too, whole: its
 bottom, base, height and taper, and the roof over it (`FDreamCityGrammarOutput::Masses`), what a city's far view draws its
-building as (`Far.md`).
+building as (`Far.md`). Two rules that each `comp` one mass -- its storeys, and its signs on its faces -- keep it once.
 
 ## Yard grammars
 
