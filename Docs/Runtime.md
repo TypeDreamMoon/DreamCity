@@ -36,8 +36,9 @@ drawn with, and for every point a grammar marked for someone to use (Grammar.md,
 which is then no place among `Points`. Each item keeps its identity, its transform, its kind -- a template of its slot's, in the
 frame its transform places (`FDreamCityInteractionTemplate`) -- what it is (`ItemFlags`), the lot or road it stands on, and the
 points of the city's that are its own: a lamp's light, an ad's face and a screen standing in a piece that reacts, the door
-point before a door. Kept in bulk, a column each of what items have, a few dozen bytes an item, sorted by the 16 m cell it
-stands in and then by identity. `DreamCity::Interaction::SpotsOf` lays out an item's points where they are as it stands -- one
+point before a door. Kept in bulk, a column each of what items have, sorted by the 16 m cell it stands in and then by
+identity: 81 B an item -- identities 16 B each, the transform unquantized -- and about 13 B more for the links and the cells,
+some 7 MB for a city of 80,000 items. `DreamCity::Interaction::SpotsOf` lays out an item's points where they are as it stands -- one
 laid again every so far as many times as fit along its piece, stretched as it is -- each upright, facing as someone there
 faces, with the sides it is come to from; `ItemsIn`, `FindItems` and `FindSpots` find them by cell, by what they are and by
 distance across the ground, nearest first, as finding them one by one finds them

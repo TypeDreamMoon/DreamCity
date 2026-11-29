@@ -63,8 +63,8 @@ namespace DreamCity::Interaction::ItemFlags
 /**
  * Every piece of a city that is used -- sat on, leant on, used, knocked over, carried, opened -- and every point a grammar
  * marked for someone to use, as the bake laid them: an item each, a column each of what items have, sorted by the cell of
- * CellSize they stand in and then by identity, the cells listed with where their items start. Kept in bulk, a few dozen bytes
- * an item; nothing of it runs until something asks.
+ * CellSize they stand in and then by identity, the cells listed with where their items start. Kept in bulk, 81 B an item and
+ * about 13 B more for the links and cells; nothing of it runs until something asks.
  */
 USTRUCT()
 struct DREAMCITYELEMENTS_API FDreamCityInteractionItems
