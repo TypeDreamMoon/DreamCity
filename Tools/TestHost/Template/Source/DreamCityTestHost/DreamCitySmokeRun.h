@@ -20,6 +20,12 @@ class UDreamCityRuntimeComponent;
  * -DreamCitySmokeMap=/Game/... opens that map first, from whatever map the game started in: a shipping game logs
  * nothing, so a map that cannot be opened is said in Saved/DreamCitySmoke/travel_failure.txt before the game quits.
  *
+ * -DreamCitySmokeWalk=<file> walks the view along the file's points instead -- a point a line, "X Y Z" in cm, on the ground:
+ * a way on foot, as a city's walk graph finds one -- at -DreamCitySmokeWalkSpeed= cm/s (500, a run) once warm, at an
+ * eye's height, looking the way it goes: the report's mode is then "walk", and its long frames say where the walker was.
+ * -DreamCitySmokeCsv captures the frames measured to a CSV profile as well (Saved/Profiling/CSV), the navigation's categories
+ * left out, and quits once it is written; -DreamCitySmokeMemReport writes a memreport -full as the run ends.
+ *
  * The frames a screenshot is read back in are left out of what is measured, and counted.
  *
  * Every frame over 50 ms once warm is written down with what came between it and the frame before: garbage
@@ -60,6 +66,18 @@ private:
 
 	FString Mode;
 	TWeakObjectPtr<UDreamCityRuntimeComponent> Runtime;
+
+	/** With -DreamCitySmokeWalk=<file> -- a point a line, "X Y Z" in cm, on the ground -- the view walks those points at
+	 *  -DreamCitySmokeWalkSpeed= cm/s (500, a run) once warm, at an eye's height over them, looking the way it goes; standing
+	 *  at the first through the warm-up, at the last once there. */
+	TArray<FVector> Walk;
+	TArray<double> WalkAlong;
+	double WalkSpeed = 500.0;
+	static constexpr double EyeHeight = 170.0;
+	FVector WalkedTo = FVector::ZeroVector;
+
+	/** Capturing a CSV of the frames measured (-DreamCitySmokeCsv), until it is written. */
+	bool bCsv = false;
 
 	/** The data version the city was made at, and what it lacks of this build's for being older. */
 	int32 CityVersion = 0;
