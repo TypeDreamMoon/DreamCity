@@ -139,6 +139,9 @@ other threads while the rest of the frame goes on, and taken up as the step is t
 (`FDreamCityCrowdSim::Serialize`) -- everyone in their slot, the stream where it is -- and read back into a crowd made for the
 same walkways and kinds, it goes on as it would have (`Agents.md`, Over a save).
 
+What its people do about the stimuli about them -- run, look on, keep out of the way -- the crowd works out each step,
+far off as near (Life.md, Reactions), by the orders above laid over their behaviour's.
+
 ## Near the players
 
 Within `ActorRadius` of a player a person is an actor: the kind's `Actor`, or a Dream City Person (`ADreamCityPerson`)

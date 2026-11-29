@@ -214,6 +214,8 @@ more. `OnEvent` (Blueprint) and `OnAgentEvent` (code) hear every one as it happe
 | `DreamCity.Event.Round.Reset` | a new round |
 | `DreamCity.Event.Vehicle.Honk` | a vehicle near the players sounding its horn, as its behaviour says |
 | `DreamCity.Event.Person.Fled` | someone running from something, as their behaviour says: `Location` what from |
+| `DreamCity.Event.Vehicle.Crashed` | a vehicle near the players come together hard with another or with what does not move: `Actor` the vehicle, `Other` what, `Speed` how fast across where they touch |
+| `DreamCity.Event.Person.Reacted` | someone near the players reacting to a stimulus: `Actor` the person, `Location` the incident's, `Payload` what they do (`FDreamCityStimulusEvent`) |
 
 The world's interaction tells its own among them -- a point used and lost, `DreamCity.Event.Spot.*`; a piece knocked,
 taken, moved or broken, `.Piece.*`; a door opened, shut or keeping someone out, `.Door.*` (`Interaction.md`).
@@ -223,3 +225,15 @@ The questions agents' behaviours are asked, `DreamCity.Decide.*`, are sent to th
 
 `SendToAgent` and `SendToAll` send an event to agents' behaviours, `FindAgent` finds the agent an actor is
 (`Behaviour.md`).
+
+## Stimuli
+
+What the city's people react to (Life.md, Reactions) the world's agents hold: `ReportStimulus(Tag, Location, Instigator,
+Direction, StrengthScale)` reports one of a kind under `DreamCity.Stimulus`, as far, as strong and for as long as its kind
+says, taken in by the next step that asks -- in the order reported, so the same reports between the same steps are the same
+stimuli -- and `GetStimuli` gives them, those over let go. An event told (`Tell`) that the table names is reported as the
+stimulus it is: by its tag's name and every one below it, as much of the stimulus's strength as the row says, and, where
+it names one, only where a bool of the event's payload of that name is true -- a door's `bForced`. The project's settings
+(Dream City Agents, Reactions) give kinds of their own over the library's, by tag, and rows of their own over the library's,
+by event; a game adds its own stimulus under `DreamCity.Stimulus` and a kind for it. A new round, or a save taken back, and
+there are none.

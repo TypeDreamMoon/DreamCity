@@ -123,6 +123,58 @@ the life block's `Parking`): a street of homes full at night (85 %) and emptier 
 other way about -- dealt again every ten minutes of the clock, each spot by the random it was first dealt by, only where no
 player is near (`bLifeParking`; `DreamCity.Life.Traffic.AStreetOfHomesIsParkedFullAtNightAndEmptierByDay`).
 
+## Reactions
+
+The city's people react to what happens about them by one thing, a stimulus (`DreamCityStimuli.h`): a gunshot, a crash,
+something knocked over, somewhere and for a while, as strong as it is at its middle and less out to as far as it reaches.
+A game reports its own with `UDreamCityAgentsSubsystem::ReportStimulus(Tag, Location)` -- a gunshot of its fight; the events of
+the agents that are stimuli, the world's agents report of themselves as they are told (Agents.md, Stimuli). One of a kind
+within 10 m and 3 s of another is the same, kept up: ten shots of one gunfight are one incident, not ten. A world holds 32
+at most, the weakest making way; none is kept over a save -- each is over within a minute.
+
+| Stimulus | felt within | strength | lasts | spreads |
+| --- | --- | --- | --- | --- |
+| `Gunshot` | 80 m | 1 | 5 s | three hops |
+| `Explosion` | 150 m | 1 | 10 s | three hops |
+| `Crash` (`Vehicle.Crashed`) | 40 m | 0.6 | 60 s | a hop |
+| `PersonHit` (`Person.Hit.Thrown`, `.KnockDown` at three quarters) | 25 m | 0.6 | 30 s | a hop |
+| `PieceHit` (`Piece.Knocked`, `.Broken`, `.Bent`) | 20 m | 0.4 | 10 s | |
+| `Kick` (`Piece.Kicked`) | 8 m | 0.2 | 3 s | |
+| `DoorForced` (`Door.Opened`, forced) | 12 m | 0.35 | 5 s | |
+| `SeatLost` (`Spot.Lost`) | 1.5 m | 0.5 | 2 s | |
+| `Honk` (`Vehicle.Honk`), `Siren` | 12 m, 60 m, ahead within 45 degrees | 0.25, 0.15 | 1 s, 2 s | |
+| `Panic` -- someone running from one | 8 m | 0.6 of what they felt | 3 s | |
+| `Gathering` -- three looking on at one | 20 m | 0.2 | 5 s, kept up | |
+
+Each step the crowd works out who feels each stimulus, the nearest first, as many as 64 a step and the rest the next, by
+cells of 8 m round it -- nothing at all while there are none. How strongly someone feels it says how they take it: 0.6 and
+more, they panic; 0.3, it scares them; 0.1, they notice it. Who they are says the rest: a quarter of the city's people timid,
+a quarter curious, by who they are, the same each time.
+
+| | |
+| --- | --- |
+| panic | six in ten run -- away from it, at more than twice their pace, by the ways leading away, till 40 to 80 m off; a quarter cower first, two to six seconds, at a gunshot or a blast, and run; the rest, far enough off, stop to call it in |
+| scared | the timid run; the curious go to look on -- half as many of those on their way to work or school; the rest keep out of its way, turning back and going away from it; of them all, one in seven calls it in |
+| noticing | they look a moment; half the curious go to look on |
+
+Someone sat gets up first. Looking on, they go to the walkway 6 to 15 m off it on their side and stand there 20 s to a minute,
+no longer than it lasts -- twelve at most of an incident, the nearest -- and, three of them there, the curious about it are
+drawn; standing, they are in the way, for vehicles to stop short of and people to step round (Agents.md, In the way). Calling
+it in, they stand 15 to 30 m off it ten to thirty seconds, going off that far first if they are nearer. Someone running or
+cowering spreads what they ran from a moment after, 8 m about them, as strong as six tenths of what they felt -- three hops
+of a gunshot's at most, a crash's one -- and those it reaches run from where it was, not from them. Each someone takes an
+incident once; reacting, and for a while after -- 20 s of a panic, 10 of a scare, 5 of a notice -- only to a stronger one.
+What they do is the crowd's, far off as near, by the orders it already gives -- standing, turning back, its pace -- laid
+over what their behaviour orders (`GetReaction`, `GetReactionTier`, `GetReactionIncident`, `NumReactingTo`); near the players
+it is told, `DreamCity.Event.Person.Reacted` with what they do (`FDreamCityStimulusEvent`). Kept over a save with the crowd.
+
+The traffic keeps slow about a scare: every lane within 40 m of a stimulus that scares or panics those about it no faster
+than 20 km/h till it is over, braked down to coming up to it (`SlowReach`, `SlowSpeed`). Its vehicles near the players crash:
+coming together with another, or with what does not move, as fast as 6 m/s across where they touch, told once for the two of
+them in two seconds (`CrashSpeed`, `CrashTime`; `DreamCity.Event.Vehicle.Crashed`).
+
+(`DreamCity.Life.Reactions.*`)
+
 ## As a world runs
 
 `UDreamCityShopsSubsystem` (`DreamCityShopsSubsystem.h`) is a world's, in a game and in Play In Editor.

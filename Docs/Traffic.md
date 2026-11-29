@@ -39,6 +39,8 @@ round the players at once, and keep it as they move.
 | `HitTime`, `SideReach` | how long a vehicle hit by something moving stays a body; a player this near a vehicle's side has it made one (10 s, 3 m) |
 | `SteerLookAhead`, `MinSteerLookAhead`, `ThrottleResponse`, `ThrottleBuildUp` | how a body drives itself along its lane: the point it steers for, ahead in time but no nearer than a distance, and how its throttle answers how far off its speed it is and for how long (0.6 s, 4.5 m, 0.003, 0.001) |
 | `UnparkSpeed` | what comes up against a parked car faster than this makes it a body (1 m/s) |
+| `CrashSpeed`, `CrashTime` | how fast a vehicle near the players comes together with another, or with what does not move, across where they touch, for it to be a crash, and how long after the two crash again (6 m/s, 2 s; Life.md, Reactions) |
+| `SlowReach`, `SlowSpeed` | the lanes this near a stimulus that scares go no faster than this till it is over (40 m, 20 km/h; Life.md, Reactions) |
 
 Changed in the details panel -- in Play In Editor too, on the component the game is running -- what only says how the
 vehicles there drive, change lanes and come and go, or what is near the players, is taken on at once by the traffic
