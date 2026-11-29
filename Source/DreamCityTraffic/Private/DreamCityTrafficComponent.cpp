@@ -22,6 +22,8 @@
 #include "DreamCityTransit.h"
 #include "DreamCityVehicle.h"
 #include "DreamCityVehicleBehaviour.h"
+#include "DreamCityCity.h"
+#include "DreamCityPlaces.h"
 #include "DreamCityVehicleLook.h"
 #include "DreamCityVehicleSim.h"
 #include "Engine/CollisionProfile.h"
@@ -310,6 +312,8 @@ void UDreamCityTrafficComponent::Discard()
 	Unstarted.Reset();
 	KindTypes.Reset();
 	TrackRanks.Reset();
+	SweptAt.Reset();
+	LanesWithin.Reset();
 	LineVehicles.Reset();
 	ThinkSteps = 0;
 	MadeActors.Reset();
@@ -535,10 +539,6 @@ bool UDreamCityTrafficComponent::Prepare()
 	{
 		Sim->SetKeepClear(Graphs.Crossings->KeepClear(*Graphs.Walks));
 	}
-	// The lines' buses and trams, there before any car is.
-	PlaceLines(*Data, LineKinds);
-
-	// Where each lane of a road crosses a rail line on the ground, the line it stops at while the crossing is closed: a metre
 	// Where nobody pulls over besides: at each stop of the lines', its box -- or a bus's length back from where its front stands.
 	{
 		TArray<FDreamCityTrackSpan> NoStop;
@@ -554,6 +554,10 @@ bool UDreamCityTrafficComponent::Prepare()
 		}
 		Sim->SetNoStopping(NoStop);
 	}
+	// The lines' buses and trams, there before any car is.
+	PlaceLines(*Data, LineKinds);
+
+	// Where each lane of a road crosses a rail line on the ground, the line it stops at while the crossing is closed: a metre
 	// short of the corridor's near wall, as far along the lane as the angle between them makes that. What is past it when
 	// the crossing closes goes on over.
 	CrossingStops.Reset();
@@ -2629,6 +2633,10 @@ int32 UDreamCityTrafficComponent::ChooseTurnByBehaviour(const FDreamCityVehicleS
 	{
 		return INDEX_NONE;
 	}
+	if (Rule->Mode == EDreamCityTurnMode::Sweep || Rule->Mode == EDreamCityTurnMode::Within || Rule->Mode == EDreamCityTurnMode::MinRank)
+	{
+		return ChooseTurnByRule(Choice, Random, *Rule);
+	}
 	if (Rule->Mode != EDreamCityTurnMode::Ask)
 	{
 		return DreamCity::Traffic::ChooseTurn(Traffic, Choice, Random, *Rule);
@@ -2637,6 +2645,174 @@ int32 UDreamCityTrafficComponent::ChooseTurnByBehaviour(const FDreamCityVehicleS
 	const FInstancedStruct Answer = Brains.Ask(*Brain, DreamCity::Tags::DecideTurn, FConstStructView::Make(Question), Traffic.GetTime());
 	const FDreamCityTurnAnswer* Given = Answer.GetPtr<FDreamCityTurnAnswer>();
 	return Given ? DreamCity::Traffic::TurnOfAnswer(Traffic, Choice, *Given) : INDEX_NONE;
+}
+
+int32 UDreamCityTrafficComponent::ChooseTurnByRule(const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random, const FDreamCityTurnRule& Rule)
+{
+	if (!Sim || Choice.Movements.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	const auto Onto = [&Graph](const int32 Movement)
+	{
+		const TConstArrayView<int32> Next = Graph.NextOf(Movement);
+		return Next.IsEmpty() ? INDEX_NONE : Next[0];
+	};
+	const auto Weighted = [&]()
+	{
+		FDreamCityTurnRule As = Rule;
+		As.Mode = EDreamCityTurnMode::Weighted;
+		return DreamCity::Traffic::ChooseTurn(*Sim, Choice, Random, As);
+	};
+	// Of the ways that lead somewhere -- all of them, where none does -- those the rule allows.
+	TArray<int32, TInlineAllocator<8>> Ways;
+	for (int32 Index = 0; Index < Choice.Movements.Num(); ++Index)
+	{
+		const int32 Lane = Onto(Choice.Movements[Index]);
+		const bool bNowhere = Lane != INDEX_NONE && Graph.NextOf(Lane).IsEmpty() && !Graph.GetTrack(Lane).bLeaves;
+		if (!Rule.bAvoidDeadEnds || !bNowhere)
+		{
+			Ways.Add(Index);
+		}
+	}
+	if (Ways.IsEmpty())
+	{
+		for (int32 Index = 0; Index < Choice.Movements.Num(); ++Index)
+		{
+			Ways.Add(Index);
+		}
+	}
+	switch (Rule.Mode)
+	{
+	case EDreamCityTurnMode::Sweep:
+	{
+		// The lane swept longest ago -- never before all else -- the first of those as long ago; swept from now.
+		if (SweptAt.Num() != Graph.GetTracks().Num())
+		{
+			SweptAt.Init(-1.0, Graph.GetTracks().Num());
+		}
+		int32 Best = INDEX_NONE;
+		double Oldest = TNumericLimits<double>::Max();
+		for (const int32 Index : Ways)
+		{
+			const int32 Lane = Onto(Choice.Movements[Index]);
+			const double At = Lane == INDEX_NONE ? TNumericLimits<double>::Max() - 1.0 : SweptAt[Lane];
+			if (At < Oldest)
+			{
+				Oldest = At;
+				Best = Index;
+			}
+		}
+		if (Best != INDEX_NONE && Onto(Choice.Movements[Best]) != INDEX_NONE)
+		{
+			SweptAt[Onto(Choice.Movements[Best])] = Sim->GetTime();
+		}
+		return Best;
+	}
+	case EDreamCityTurnMode::MinRank:
+	{
+		TArray<int32, TInlineAllocator<8>> High;
+		for (const int32 Index : Ways)
+		{
+			const int32 Lane = Onto(Choice.Movements[Index]);
+			if (Lane != INDEX_NONE && GetRoadRank(Lane) >= Rule.Rank)
+			{
+				High.Add(Index);
+			}
+		}
+		if (High.IsEmpty())
+		{
+			return Weighted();
+		}
+		TArray<double, TInlineAllocator<8>> Weights;
+		for (const int32 Index : High)
+		{
+			Weights.Add(Choice.Weights.IsValidIndex(Index) ? Choice.Weights[Index] : 1.0);
+		}
+		const int32 Picked = Random.Weighted(Weights);
+		return High.IsValidIndex(Picked) ? High[Picked] : High[0];
+	}
+	case EDreamCityTurnMode::Within:
+	{
+		const UDreamCityData* Data = SourceCity();
+		if (!Data || !Places || Rule.District.IsNone())
+		{
+			return Weighted();
+		}
+		// The lanes along the district, and those starting within Margin of one of them: worked out once for each.
+		const TPair<FName, int32> Key(Rule.District, FMath::RoundToInt32(Rule.Margin));
+		TBitArray<>* Allowed = LanesWithin.Find(Key);
+		if (!Allowed)
+		{
+			const FDreamCityId District = DreamCity::DistrictId(DreamCity::CityId(Data->City), Rule.District);
+			TBitArray<> In(false, Graph.NumLanes());
+			TArray<FVector> Ends;
+			for (int32 Lane = 0; Lane < Graph.NumLanes(); ++Lane)
+			{
+				if (Places->DistrictAlongLane(Lane) == District)
+				{
+					In[Lane] = true;
+					Ends.Add(Graph.GetTrack(Lane).Points[0]);
+					Ends.Add(Graph.GetTrack(Lane).Points.Last());
+				}
+			}
+			TBitArray<> Within = In;
+			for (int32 Lane = 0; Lane < Graph.NumLanes() && Rule.Margin > 0.0f; ++Lane)
+			{
+				const FVector Start = Graph.GetTrack(Lane).Points[0];
+				Within[Lane] = Within[Lane] || Ends.ContainsByPredicate([&](const FVector& End) { return FVector::DistSquared2D(End, Start) < FMath::Square(double(Rule.Margin)); });
+			}
+			Allowed = &LanesWithin.Add(Key, MoveTemp(Within));
+		}
+		TArray<int32, TInlineAllocator<8>> Inside;
+		for (const int32 Index : Ways)
+		{
+			const int32 Lane = Onto(Choice.Movements[Index]);
+			if (Lane != INDEX_NONE && Allowed->IsValidIndex(Lane) && (*Allowed)[Lane])
+			{
+				Inside.Add(Index);
+			}
+		}
+		if (Inside.IsEmpty())
+		{
+			// Out of it: back towards it, by the way whose lane ends nearest one of its.
+			int32 Best = INDEX_NONE;
+			double Nearest = TNumericLimits<double>::Max();
+			for (const int32 Index : Ways)
+			{
+				const int32 Lane = Onto(Choice.Movements[Index]);
+				if (Lane == INDEX_NONE)
+				{
+					continue;
+				}
+				const FVector End = Graph.GetTrack(Lane).Points.Last();
+				for (int32 Other = 0; Other < Allowed->Num(); ++Other)
+				{
+					if ((*Allowed)[Other])
+					{
+						const double Far = FVector::DistSquared2D(End, Graph.GetTrack(Other).Points[0]);
+						if (Far < Nearest)
+						{
+							Nearest = Far;
+							Best = Index;
+						}
+					}
+				}
+			}
+			return Best != INDEX_NONE ? Best : Weighted();
+		}
+		TArray<double, TInlineAllocator<8>> Weights;
+		for (const int32 Index : Inside)
+		{
+			Weights.Add(Choice.Weights.IsValidIndex(Index) ? Choice.Weights[Index] : 1.0);
+		}
+		const int32 Picked = Random.Weighted(Weights);
+		return Inside.IsValidIndex(Picked) ? Inside[Picked] : Inside[0];
+	}
+	default:
+		return DreamCity::Traffic::ChooseTurn(*Sim, Choice, Random, Rule);
+	}
 }
 
 void UDreamCityTrafficComponent::Think(const TConstArrayView<FDreamCityViewer> Viewers)

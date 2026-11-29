@@ -51,6 +51,15 @@ enum class EDreamCityTurnMode : uint8
 
 	/** Its behaviour is asked: DreamCity.Decide.Vehicle.Turn. */
 	Ask,
+
+	/** The way onto the lane its traffic's sweepers went along longest ago: a street sweeper's round (Traffic.md, Duties). */
+	Sweep,
+
+	/** Only onto lanes along District, or within Margin of it -- back towards it where none is: a patrol's beat. */
+	Within,
+
+	/** Never onto a road of a lower Rank than Rank, where there is another way: freight on the main roads. */
+	MinRank,
 };
 
 /**
@@ -85,6 +94,17 @@ struct DREAMCITYTRAFFIC_API FDreamCityTurnRule : public FDreamCityRule
 	/** Never onto a lane that leads nowhere, where there is another way. */
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	bool bAvoidDeadEnds = true;
+
+	/** Within: the district, by name, and how far out of it it may go, cm. */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	FName District;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "cm", ClampMin = "0"))
+	float Margin = 20000.0f;
+
+	/** MinRank: the lowest rank of road it goes onto (a road class's Rank). */
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (ClampMin = "0"))
+	int32 Rank = 2;
 };
 
 USTRUCT(meta = (DisplayName = "Turn Rule", Category = "Dream City|Vehicle", DreamStateTree = "Vehicle.TurnRule", DreamStateTreeArgs = "Mode,Target"))

@@ -26,6 +26,7 @@ class UMaterialInterface;
 class UPrimitiveComponent;
 class UStaticMesh;
 struct FHitResult;
+struct FDreamCityTurnRule;
 
 /** What a kind of vehicle is to the traffic. */
 UENUM(BlueprintType)
@@ -799,6 +800,18 @@ private:
 
 	/** The movement a vehicle's behaviour takes, by its index in the choice; INDEX_NONE where it leaves it to the traffic. */
 	int32 ChooseTurnByBehaviour(const FDreamCityVehicleSim& Traffic, const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random);
+
+public:
+	/** Which of Choice's movements a turn rule takes, by its index, with what the traffic knows of its roads: Sweep by when its
+	 *  sweepers last went along each lane, Within by the districts along them, MinRank by their roads' ranks; any other mode as
+	 *  DreamCity::Traffic::ChooseTurn has it. */
+	int32 ChooseTurnByRule(const FDreamCityTurnChoice& Choice, FDreamCityRandom& Random, const FDreamCityTurnRule& Rule);
+
+private:
+	/** When a sweeper last turned onto each lane, the sim's time; below 0 never. And the lanes along each district or within
+	 *  some way of it, by the district's name and that way, worked out as first asked. */
+	TArray<double> SweptAt;
+	TMap<TPair<FName, int32>, TBitArray<>> LanesWithin;
 
 	/** What happens to the city's agents: what happens to a vehicle near the players its behaviour hears. */
 	void HearEvent(const FDreamCityAgentEvent& Event);

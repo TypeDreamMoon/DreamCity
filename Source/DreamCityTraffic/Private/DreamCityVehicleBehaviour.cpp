@@ -318,6 +318,15 @@ int32 DreamCity::Traffic::ChooseTurn(const FDreamCityVehicleSim& Traffic, const 
 	case EDreamCityTurnMode::Left:
 	case EDreamCityTurnMode::Right:
 		return OneTurning(Graph, Choice, Random, TurnOf(Rule.Mode));
+	case EDreamCityTurnMode::Sweep:
+	case EDreamCityTurnMode::Within:
+	case EDreamCityTurnMode::MinRank:
+	{
+		// What the traffic knows of its roads chooses these (UDreamCityTrafficComponent::ChooseTurnByRule); without, as it would.
+		FDreamCityTurnRule Weighted = Rule;
+		Weighted.Mode = EDreamCityTurnMode::Weighted;
+		return ChooseTurn(Traffic, Choice, Random, Weighted);
+	}
 	case EDreamCityTurnMode::Toward:
 	{
 		// The way whose lane on ends nearest where it heads for: a way through the city by its junctions, taken one at a time.
