@@ -185,7 +185,11 @@ all; of the same piece, maybe -- a filter may still keep a search off what joins
   for one by default -- and so is every search the subsystem knows nothing of. It is set on each Recast mesh of the world
   as it finds it, any map's as it is, a mesh of the engine's own class searching as the engine's does: nothing saved, no
   class of a mesh's to choose, a map baked before it reached the same as one baked after. A game's own class of mesh that
-  searches its own way is left as it is.
+  searches its own way is left as it is. Each world's subsystem sets the meshes of its own world's navigation alone and,
+  as it goes, puts back those alone, where they still search through it: a world played in the editor and the game's, or
+  two played at once, each their own; the editor's world has none, its meshes searching as the engine's do. What it sets
+  them to is a function of the module's, there as long as it is -- a packaged game's as an editor's, the module a runtime
+  one (`DreamCityHost.Navigation.Reach.EachWorldSetsItsOwnMeshesAndLeavesTheOthersAsTheyAre`).
 - **The crowd** asks before it searches (`UDreamCityCrowdComponent::FindWay`): of no way, nothing searched, and the two ends
   kept with the ways it found none of a moment ago.
 - **What it says** it never says wrongly. Until it has worked out the mesh as it is it says nothing, and a search is made as
