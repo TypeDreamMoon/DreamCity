@@ -83,6 +83,9 @@ namespace DreamCityTrafficComponentPrivate
 	/** How far from a lane something may stand and still be in it: its height above the road and some of the lane's width, cm. */
 	constexpr double InALane = 300.0;
 
+	/** What stands in the way is stopped short of as high as this over the road, cm: a lamp's arm higher is driven under. */
+	constexpr double VehicleHeight = 400.0;
+
 	/** Parking spots are found by cells of the ground this wide, cm; and gathered again round players that moved this far. */
 	constexpr double SpotCell = 5000.0;
 	constexpr double RegatherSpots = 2000.0;
@@ -1591,27 +1594,25 @@ const TArray<FDreamCityObstacle>& UDreamCityTrafficComponent::BlockerObstacles(c
 	TArray<FDreamCityBlocker> Blockers;
 	Agents->GetBlockers(Blockers);
 	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	TArray<FDreamCityBlockedGround> Ground;
 	for (const FDreamCityBlocker& Blocker : Blockers)
 	{
-		// Along its length on the ground every metre, each lane it lies across once: as long as it lies along that lane, from
-		// where it begins on it.
-		const FDreamCityBlockerFootprint Footprint = DreamCity::Agents::FootprintOf(Blocker);
-		const double Half = Footprint.HalfLong;
-		const double Across = Footprint.HalfWide;
+		// What of it takes the ground under a vehicle's height, about every metre -- a standing lamp's post, not its arm over
+		// the road -- each lane that lies across once: as long as it lies along that lane, from where it begins on it.
+		Ground.Reset();
+		DreamCity::Agents::BlockedGround(Blocker, VehicleHeight, 100.0, Ground);
 		TMap<int32, FVector2D> Spans;
-		const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Half * 2.0 / 100.0));
-		for (int32 Step = 0; Step <= Steps; ++Step)
+		for (const FDreamCityBlockedGround& Each : Ground)
 		{
-			const FVector At = Footprint.Middle + Footprint.Along * (-Half + 2.0 * Half * Step / Steps);
-			const FDreamCityTrackPoint Found = Graph.FindNearest(At, InALane, /*bLanesOnly*/ true);
-			// On the lane, not beside it: within half a lane of its middle, as wide as it lies.
-			if (!Found.IsValid() || FVector::Dist2D(At, Graph.PointAt(Found.Track, Found.Distance)) > 180.0 + Across)
+			const FDreamCityTrackPoint Found = Graph.FindNearest(Each.At, InALane, /*bLanesOnly*/ true);
+			// On the lane, not beside it: within half a lane of its middle, as far as it reaches.
+			if (!Found.IsValid() || FVector::Dist2D(Each.At, Graph.PointAt(Found.Track, Found.Distance)) > 180.0 + Each.Radius)
 			{
 				continue;
 			}
 			FVector2D& Span = Spans.FindOrAdd(Found.Track, FVector2D(TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest()));
-			Span.X = FMath::Min(Span.X, Found.Distance - Across);
-			Span.Y = FMath::Max(Span.Y, Found.Distance + Across);
+			Span.X = FMath::Min(Span.X, Found.Distance - Each.Radius);
+			Span.Y = FMath::Max(Span.Y, Found.Distance + Each.Radius);
 		}
 		for (const TPair<int32, FVector2D>& Span : Spans)
 		{
