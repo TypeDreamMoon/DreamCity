@@ -103,9 +103,19 @@ public:
 		return TimeSource.IsValid();
 	}
 
-	/** How it rains, as the time source says: 0 to 1, -1 where it does not say or there is none. */
+	/** How it rains, as the time source says, else as the game set it (SetRain): 0 to 1, -1 where neither says. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
 	float GetRain() const;
+
+	/** How it rains where no time source says (GetRain): 0 to 1, -1 for not said -- a game's own weather. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	void SetRain(float Rain);
+
+	/** Whether it rains, as the city's people take it (Life.md, Rain): from when the rain comes to 0.15 until it is down below
+	 *  0.05 again, so that rain on the edge is not on and off; and how many times that has turned. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Clock")
+	bool IsRaining() const;
+	int32 GetRainSerial() const;
 
 	/**
 	 * Deals the city's agents again for the hour it is now: every traffic's vehicles and every crowd's people no player sees
@@ -293,6 +303,12 @@ private:
 
 	/** How the time last jumped. */
 	FDreamCityTimeJump Jump;
+
+	/** The rain as the game set it; and whether it rains, as last looked at, and its turns. */
+	float RainSet = -1.0f;
+	mutable bool bRaining = false;
+	mutable int32 RainSerial = 0;
+	void UpdateRain() const;
 
 	/** Notes a jump of Hours. */
 	void Jumped(double Hours, bool bRedeal = false, bool bEvenSeen = false);

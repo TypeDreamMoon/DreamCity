@@ -545,6 +545,38 @@ namespace DreamCity::Life
 		return Out;
 	}
 
+	float IdleStreetShare(const FDreamCityLife& Life, const FName District, const double Hour)
+	{
+		const TArray<float> Shares = SharesOf(Life, District);
+		float Out = 0.0f;
+		for (int32 Index = 0; Index < Life.Routines.Num(); ++Index)
+		{
+			const FDreamCityRoutine& Routine = Life.Routines[Index];
+			if (Routine.bStaff)
+			{
+				continue;
+			}
+			// As OutAt takes the stretches holding the hour, of those only the idle ones.
+			float Left = 1.0f;
+			for (const FDreamCityRoutineStep& Step : Routine.Day)
+			{
+				if (!DreamCityLifeRoutines::Holds(Step, Hour))
+				{
+					continue;
+				}
+				const float Share = Left * FMath::Clamp(Step.Share, 0.0f, 1.0f);
+				const bool bIdle = Step.Activity == EDreamCityActivity::Leisure || Step.Activity == EDreamCityActivity::Wander;
+				Out += bIdle ? Shares[Index] * Share : 0.0f;
+				Left -= Share;
+				if (Left <= 0.0f)
+				{
+					break;
+				}
+			}
+		}
+		return Out;
+	}
+
 	float StreetShareMean(const FDreamCityLife& Life, const FName District)
 	{
 		float All = 0.0f;

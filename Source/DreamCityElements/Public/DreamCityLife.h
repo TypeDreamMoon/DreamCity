@@ -323,6 +323,10 @@ namespace DreamCity::Life
 	DREAMCITYELEMENTS_API float StreetShare(const FDreamCityLife& Life, FName District, double Hour);
 	DREAMCITYELEMENTS_API float StreetShareMean(const FDreamCityLife& Life, FName District);
 
+	/** Of those out at Hour (StreetShare), how many are at leisure or walking about -- on their way nowhere, at no errand nor
+	 *  meal: those the rain keeps in (Life.md, Rain). */
+	DREAMCITYELEMENTS_API float IdleStreetShare(const FDreamCityLife& Life, FName District, double Hour);
+
 	/** The tide of the city's streets at Hour: how many of District's people are out to the day's mean (StreetShare), a few at
 	 *  the emptiest hour (0.1) and twice the mean at most -- what the crowd's and the traffic's density follow, and a far view's
 	 *  streams of cars. */

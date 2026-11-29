@@ -17,6 +17,10 @@ namespace DreamCityAgentsSubsystemPrivate
 	/** How many events are kept to look back on. */
 	constexpr int32 RecentEvents = 64;
 
+	/** Rain as hard as this, and it rains; as light as this, it does not again (DreamDynamicWorld's thresholds). */
+	constexpr float RainFrom = 0.15f;
+	constexpr float RainUntil = 0.05f;
+
 	/** How far off the hour has to be set, or a time source's hour be from what it was, to be a jump of the time, h. */
 	constexpr double JumpHours = 0.25;
 
@@ -107,7 +111,36 @@ void UDreamCityAgentsSubsystem::SetTimeSource(UObject* Source)
 float UDreamCityAgentsSubsystem::GetRain() const
 {
 	UObject* Source = TimeSource.Get();
-	return Source ? IDreamCityTimeSource::Execute_GetRain(Source) : -1.0f;
+	const float Said = Source ? IDreamCityTimeSource::Execute_GetRain(Source) : -1.0f;
+	return Said >= 0.0f ? Said : RainSet;
+}
+
+void UDreamCityAgentsSubsystem::SetRain(const float Rain)
+{
+	RainSet = Rain >= 0.0f ? FMath::Min(Rain, 1.0f) : -1.0f;
+}
+
+void UDreamCityAgentsSubsystem::UpdateRain() const
+{
+	using namespace DreamCityAgentsSubsystemPrivate;
+	const float Rain = GetRain();
+	if (bRaining ? Rain < RainUntil : Rain >= RainFrom)
+	{
+		bRaining = !bRaining;
+		++RainSerial;
+	}
+}
+
+bool UDreamCityAgentsSubsystem::IsRaining() const
+{
+	UpdateRain();
+	return bRaining;
+}
+
+int32 UDreamCityAgentsSubsystem::GetRainSerial() const
+{
+	UpdateRain();
+	return RainSerial;
 }
 
 void UDreamCityAgentsSubsystem::RedealCity(const bool bEvenSeen)
