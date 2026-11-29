@@ -1,7 +1,8 @@
 // Copyright DreamMoon. All Rights Reserved.
 
 // A baked city's far lights (Far.md, Its lights): each street light and shop's light a far light, each sign of raised letters
-// one; a shop's lit by its hours and a sign as its letters are, hour by hour; the far view drawing them, each in its cell;
+// one; tall buildings' aviation lights as real ones stand -- round a top no more than 45 m apart, a very tall one's levels, a
+// lower one near a lit one dark; a shop's lit by its hours and a sign as its letters are, hour by hour; the far view drawing them, each in its cell;
 // and the master lighting them by the code near lights are lit by and the collection's own parameters.
 
 #include "DreamCityActor.h"
@@ -145,6 +146,86 @@ namespace DreamCityFarLightsTests
 			Corners += Light.Kind == Far::EFarLightKind::Aviation && bCorner && Light.Location.Z > 7000.0 ? 1 : 0;
 		}
 		TestEqual(TEXT("the tower's top's corners, red, the house none"), Corners, 4);
+		return true;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFarAviationTest, "DreamCity.Far.Lights.AviationLightsStandAsRealOnesRoundTopsAndLevelsAndShielded",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityFarAviationTest::RunTest(const FString& Parameters)
+	{
+		// A long slab 100 by 20 m and 90 m high; 120 m off, a tower 80 m high; a kilometre off, one 200 m high on a podium 60 m
+		// high.
+		const TStrongObjectPtr<UDreamCityData> City(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+		const auto Box = [&City](const uint64 Lot, const FVector3f& Base, const FVector2f& Half, const float Height)
+		{
+			FDreamCityFarMass& Mass = City->FarMasses.AddDefaulted_GetRef();
+			Mass.Lot = FDreamCityId(EDreamCityIdKind::Lot, Lot);
+			Mass.Base = Base;
+			Mass.Half = Half;
+			Mass.Height = Height;
+		};
+		Box(1, FVector3f(0.0f, 0.0f, 0.0f), FVector2f(5000.0f, 1000.0f), 9000.0f);
+		Box(2, FVector3f(0.0f, 12000.0f, 0.0f), FVector2f(1200.0f, 1200.0f), 8000.0f);
+		Box(3, FVector3f(100000.0f, 0.0f, 0.0f), FVector2f(3000.0f, 3000.0f), 6000.0f);
+		Box(3, FVector3f(100000.0f, 0.0f, 6000.0f), FVector2f(1500.0f, 1500.0f), 14000.0f);
+		const auto Of = [](TConstArrayView<Far::FFarLight> Lights, const uint64 Lot)
+		{
+			TArray<Far::FFarLight> Out;
+			for (const Far::FFarLight& Light : Lights)
+			{
+				if (Light.Kind == Far::EFarLightKind::Aviation && Light.Lot == FDreamCityId(EDreamCityIdKind::Lot, Lot))
+				{
+					Out.Add(Light);
+				}
+			}
+			return Out;
+		};
+
+		const TArray<Far::FFarLight> Shielded = Far::LightsOf(*City, Far::AviationShield);
+		// The slab: round its top, its corners and along its long sides two more each, none more than 45 m from the next.
+		const TArray<Far::FFarLight> Slab = Of(Shielded, 1);
+		TestEqual(TEXT("the slab: its four corners and two more along each long side"), Slab.Num(), 8);
+		bool bNear = true;
+		bool bOnTop = true;
+		for (const Far::FFarLight& Light : Slab)
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (const Far::FFarLight& Other : Slab)
+			{
+				Nearest = &Other == &Light ? Nearest : FMath::Min(Nearest, FVector::Dist(Other.Location, Light.Location));
+			}
+			bNear &= Nearest <= Far::AviationSpacing + 1.0;
+			bOnTop &= FMath::IsNearlyEqual(Light.Location.Z, 9000.0 + Far::AviationSize, 1.0) && FMath::IsNearlyEqual(FMath::Abs(Light.Location.Y), 1000.0, 1.0);
+		}
+		TestTrue(TEXT("none more than 45 m from the next"), bNear);
+		TestTrue(TEXT("all on its top's edges"), bOnTop);
+		// The tower 120 m from the slab, lower: shielded by it; its own corners where nothing shields.
+		TestEqual(TEXT("the tower within 200 m of the higher slab: dark"), Of(Shielded, 2).Num(), 0);
+		const TArray<Far::FFarLight> Unshielded = Far::LightsOf(*City, 0.0);
+		TestEqual(TEXT("the tower where nothing shields: its corners"), Of(Unshielded, 2).Num(), 4);
+		TestEqual(TEXT("the slab the same either way"), Of(Unshielded, 1).Num(), 8);
+		// The very tall one: its top's corners, and levels under it no more than 52 m apart, at the corners of what stands there.
+		const TArray<Far::FFarLight> Tall = Of(Shielded, 3);
+		TArray<double> Levels;
+		int32 OnPodium = 0;
+		for (const Far::FFarLight& Light : Tall)
+		{
+			Levels.AddUnique(FMath::RoundToDouble(Light.Location.Z));
+			OnPodium += FMath::IsNearlyEqual(FMath::Abs(Light.Location.X - 100000.0), 3000.0, 1.0) ? 1 : 0;
+		}
+		Levels.Sort();
+		TestEqual(TEXT("200 m: its top and three levels under it"), Levels.Num(), 4);
+		TestEqual(TEXT("four lights a level"), Tall.Num(), 16);
+		bool bApart = Levels.Num() > 1 && Levels[0] - Far::AviationSize > 0.0 && Levels[0] - Far::AviationSize <= Far::AviationLevel + 1.0;
+		for (int32 Index = 1; Index < Levels.Num(); ++Index)
+		{
+			bApart &= Levels[Index] - Levels[Index - 1] <= Far::AviationLevel + 1.0;
+		}
+		TestTrue(TEXT("its levels no more than 52 m apart, from its foot"), bApart);
+		TestEqual(TEXT("its lowest level round the podium standing there"), OnPodium, 4);
+		TestTrue(TEXT("the shield the game says over the project's, m to cm; 0 or less none"), Far::AviationShieldOf(-1.0f, 200.0f) == 20000.0 && Far::AviationShieldOf(50.0f, 200.0f) == 5000.0
+			&& Far::AviationShieldOf(0.0f, 200.0f) == 0.0);
 		return true;
 	}
 
