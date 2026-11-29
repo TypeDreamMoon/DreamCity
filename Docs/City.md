@@ -1238,6 +1238,14 @@ and a table's `Territory` zone keeps the ground clear of everyone else's (`Dream
 `DreamCity.Life.Occupy.EachShopHoldsGroundBesideItsDoorAndNoTwoOverlap`). The report keeps each occupant's ground as it was
 settled (`FDreamCitySettleReport::Territories`).
 
+What the buildings laid is no dressing, and a building's grammar and the street's lay what they lay apart, the buildings'
+first, neither seeing the other's: a carton by a shop's front sees no bike the street stands there. So once the dressing is
+settled, each of the buildings' pieces to carry (`Kits.md`, carry) that stands in a piece of it as it stands now -- their
+slots' boxes meeting in plan, farther than `DreamCity::SettleTouch`, and from bottom to top -- is left out of its building,
+with what its rule said for settling it; the dressing keeps all of it, and a decal, or a piece that takes no ground, keeps
+nothing out. What was left out so, of which lot, and the piece of dressing it stood in, is the report's too
+(`FDreamCitySettleReport::Carried`), counted in its line (`DreamCity.Settle.ABuildingsPieceToCarryStandingInTheStreetsDressingIsLeftOut`).
+
 What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap, its
 occupant's ground, the piece that took its place -- how
 many were kept and moved, which anchors stand in a zone and in which, and how many a zone left out, is the build's (`FDreamCityBuiltCity::Settled`, `FDreamCitySettleReport`), said once in the

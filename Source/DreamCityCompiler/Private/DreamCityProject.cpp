@@ -2490,6 +2490,29 @@ namespace DreamCity::Project
 			Out.Settled = DreamCity::Settle(Out.Streets, Out.Layout, Settling, SlotOf);
 			DreamCity::Play::CountCover(Out.Streets, City.Definition.Rules, Out.Played);
 			DreamCity::Play::Lower(Out.Streets, City.Definition.Rules, SlotOf, Out.Played);
+			// The buildings' pieces to carry that stand in the dressing as it stands now left out of them: the two were laid
+			// apart and neither saw the other (City.md, Settling).
+			{
+				TArray<FDreamCityId> LotIds;
+				LotIds.Reserve(Out.Layout.Lots.Num());
+				for (const FDreamCityLot& Lot : Out.Layout.Lots)
+				{
+					LotIds.Add(Lot.Id);
+				}
+				const auto BuildingSlotOf = [&City, &Out](const int32 Building, const FName Slot) -> const FDreamCityKitSlot*
+				{
+					const FDreamCityGrammarIR* Grammar = Out.Layout.Lots.IsValidIndex(Building) ? City.Grammars.Find(Out.Layout.Lots[Building].Grammar) : nullptr;
+					const FDreamCityKit* Kit = Grammar ? City.Kits.Find(Grammar->Kit) : nullptr;
+					const int32 Index = Kit ? Kit->FindSlot(Slot) : INDEX_NONE;
+					return Index != INDEX_NONE ? &Kit->Slots[Index] : nullptr;
+				};
+				DreamCity::SettleCarried(Out.Buildings, LotIds, Out.Streets, BuildingSlotOf, SlotOf, Out.Settled);
+				for (const FDreamCitySettleCarried& Each : Out.Settled.Carried)
+				{
+					UE_LOG(LogDreamCity, Log, TEXT("A piece to carry of lot %s at %s left out: it stood in the dressing's %s %s"), *Each.Lot.ToString(), *Each.At.ToCompactString(),
+						*Each.OtherSlot.ToString(), *Each.Other.ToString());
+				}
+			}
 			for (int32 Index = 0; Index < City.Definition.Rules.Num(); ++Index)
 			{
 				const FDreamCityPlayRule& Rule = City.Definition.Rules[Index];

@@ -2276,6 +2276,10 @@ FString FDreamCitySettleReport::Summary() const
 	{
 		Held += FString::Printf(TEXT("; %d left out, their places taken by what found no room else"), Taken);
 	}
+	if (!Carried.IsEmpty())
+	{
+		Held += FString::Printf(TEXT("; %d of the buildings' pieces to carry left out where they stood in the dressing"), Carried.Num());
+	}
 	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d of them anchors, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept%s"),
 		Pieces, *By, Kept, Moved, Left.Num(),
 		LeftFor(EDreamCitySettleReason::Zone), Anchors, LeftFor(EDreamCitySettleReason::Overhead), LeftFor(EDreamCitySettleReason::Apart), LeftFor(EDreamCitySettleReason::Limit),
@@ -2289,6 +2293,136 @@ namespace DreamCity
 	{
 		DreamCitySettlePrivate::FSettler Settler(Streets, Layout, Inputs, SlotOf);
 		return Settler.Run();
+	}
+
+	int32 SettleCarried(TArray<FDreamCityGrammarOutput>& Buildings, const TConstArrayView<FDreamCityId> Lots, const TConstArrayView<FDreamCityDressedStreet> Streets,
+		const TFunctionRef<const FDreamCityKitSlot*(int32 Building, FName Slot)> BuildingSlotOf, const TFunctionRef<const FDreamCityKitSlot*(FName Profile, FName Slot)> SlotOf,
+		FDreamCitySettleReport& Report)
+	{
+		using DreamCitySettlePrivate::FShape;
+		// A piece by the base of its slot's box, placed as it is, from its bottom to its top.
+		struct FStands
+		{
+			FShape Base;
+			double Bottom = 0.0;
+			double Top = 0.0;
+		};
+		const auto StandsOf = [](const FDreamCityKitSlot& Slot, const FTransform& Transform)
+		{
+			FStands Stands;
+			FVector Corners[8];
+			Stands.Bottom = TNumericLimits<double>::Max();
+			Stands.Top = -TNumericLimits<double>::Max();
+			for (int32 Corner = 0; Corner < 8; ++Corner)
+			{
+				const FVector Local((Corner & 1 ? Slot.Size.X : 0.0) - Slot.Pivot.X, (Corner & 2 ? Slot.Size.Y : 0.0) - Slot.Pivot.Y, (Corner & 4 ? Slot.Size.Z : 0.0) - Slot.Pivot.Z);
+				Corners[Corner] = Transform.TransformPosition(Local);
+				Stands.Bottom = FMath::Min(Stands.Bottom, Corners[Corner].Z);
+				Stands.Top = FMath::Max(Stands.Top, Corners[Corner].Z);
+			}
+			const FVector2D Base[] = { FVector2D(Corners[0]), FVector2D(Corners[1]), FVector2D(Corners[3]), FVector2D(Corners[2]) };
+			Stands.Base = DreamCitySettlePrivate::Judged(FShape::Of(Base));
+			return Stands;
+		};
+		// The dressing as it stands, by the cells of plan its boxes reach.
+		constexpr double Cell = 400.0;
+		const auto CellsOf = [](const FBox2D& Box, TFunctionRef<void(const FIntPoint&)> Each)
+		{
+			for (int32 Y = FMath::FloorToInt32(Box.Min.Y / Cell); Y <= FMath::FloorToInt32(Box.Max.Y / Cell); ++Y)
+			{
+				for (int32 X = FMath::FloorToInt32(Box.Min.X / Cell); X <= FMath::FloorToInt32(Box.Max.X / Cell); ++X)
+				{
+					Each(FIntPoint(X, Y));
+				}
+			}
+		};
+		struct FDressing
+		{
+			FStands Stands;
+			FDreamCityId Id;
+			FName Slot;
+		};
+		TArray<FDressing> Dressing;
+		TMap<FIntPoint, TArray<int32>> Cells;
+		for (const FDreamCityDressedStreet& Street : Streets)
+		{
+			TSet<FDreamCityId> TakesNone;
+			for (const FDreamCityGrammarSettle& Said : Street.Output.Settles)
+			{
+				if (!Said.bPoint && (Said.Stage == EDreamCitySettleStage::Decal || (Said.Footprint.X == 0.0 && Said.Footprint.Y == 0.0)))
+				{
+					TakesNone.Add(Said.Of);
+				}
+			}
+			for (const FDreamCityGrammarInstance& Instance : Street.Output.Instances)
+			{
+				const FDreamCityKitSlot* Slot = SlotOf(Street.Profile, Instance.Slot);
+				if (!Slot || Slot->bDecal || TakesNone.Contains(Instance.Instance) || Slot->Size.X <= 0.0 || Slot->Size.Y <= 0.0)
+				{
+					continue;
+				}
+				const int32 Index = Dressing.Add({ StandsOf(*Slot, Instance.Transform), Instance.Instance, Instance.Slot });
+				CellsOf(Dressing[Index].Stands.Base.Box, [&Cells, Index](const FIntPoint& At) { Cells.FindOrAdd(At).Add(Index); });
+			}
+		}
+		int32 Count = 0;
+		for (int32 Building = 0; Building < Buildings.Num(); ++Building)
+		{
+			FDreamCityGrammarOutput& Output = Buildings[Building];
+			TSet<FDreamCityId> Gone;
+			TBitArray<> InstanceGone(false, Output.Instances.Num());
+			for (int32 Index = 0; Index < Output.Instances.Num(); ++Index)
+			{
+				const FDreamCityGrammarInstance& Instance = Output.Instances[Index];
+				const FDreamCityKitSlot* Slot = BuildingSlotOf(Building, Instance.Slot);
+				if (!Slot || !Slot->Interaction.Carry.bSaid)
+				{
+					continue;
+				}
+				const FStands Mine = StandsOf(*Slot, Instance.Transform);
+				int32 Stood = INDEX_NONE;
+				CellsOf(Mine.Base.Box, [&](const FIntPoint& At)
+				{
+					const TArray<int32>* There = Cells.Find(At);
+					for (int32 Each = 0; There && Each < There->Num(); ++Each)
+					{
+						const FDressing& Their = Dressing[(*There)[Each]];
+						const bool bHeight = Mine.Bottom < Their.Stands.Top - SettleTouch && Their.Stands.Bottom < Mine.Top - SettleTouch;
+						if (bHeight && (Stood == INDEX_NONE || (*There)[Each] < Stood) && DreamCitySettlePrivate::Meet(Mine.Base, Their.Stands.Base))
+						{
+							Stood = (*There)[Each];
+						}
+					}
+				});
+				if (Stood == INDEX_NONE)
+				{
+					continue;
+				}
+				InstanceGone[Index] = true;
+				Gone.Add(Instance.Instance);
+				FDreamCitySettleCarried& Said = Report.Carried.AddDefaulted_GetRef();
+				Said.Lot = Lots.IsValidIndex(Building) ? Lots[Building] : FDreamCityId();
+				Said.Id = Instance.Instance;
+				Said.At = Instance.Transform.GetLocation();
+				Said.Other = Dressing[Stood].Id;
+				Said.OtherSlot = Dressing[Stood].Slot;
+				++Count;
+			}
+			if (Gone.IsEmpty())
+			{
+				continue;
+			}
+			// What its rule said for settling it goes with it.
+			Output.Settles.RemoveAll([&Gone](const FDreamCityGrammarSettle& Settle) { return !Settle.bPoint && Gone.Contains(Settle.Of); });
+			for (int32 Index = InstanceGone.Num() - 1; Index >= 0; --Index)
+			{
+				if (InstanceGone[Index])
+				{
+					Output.Instances.RemoveAt(Index);
+				}
+			}
+		}
+		return Count;
 	}
 
 	TArray<TArray<FVector2D>> SettleZoneGround(const FDreamCityLayout& Layout, const TConstArrayView<FDreamCityDressedStreet> Streets, const FDreamCitySettleZoneRule& Zone,
