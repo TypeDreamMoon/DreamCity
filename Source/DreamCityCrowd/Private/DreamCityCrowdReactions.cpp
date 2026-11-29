@@ -1,0 +1,622 @@
+// Copyright DreamMoon. All Rights Reserved.
+
+// How the crowd's people react to the stimuli in the world (Life.md, Reactions): each step, who feels which and how strongly,
+// what each does about it by how they feel it and who they are, and what each reacting does next -- all of it the crowd's, far
+// off as near, by the orders and the ways it already has.
+
+#include "DreamCityAgentsSubsystem.h"
+#include "DreamCityCrowdComponent.h"
+#include "DreamCityPersonBehaviour.h"
+#include "DreamCityPlaces.h"
+#include "DreamCityRandom.h"
+#include "GameFramework/Actor.h"
+
+namespace DreamCityCrowdReactionsPrivate
+{
+	/** How many decide how they react a step at most: an incident's crowd decides over a few steps, not one. */
+	constexpr int32 ReactionsPerStep = 64;
+
+	/** The cells people are looked up in, cm. */
+	constexpr double Cell = 800.0;
+
+	/** How fast someone runs, and hurries, of their own pace. */
+	constexpr double RunPace = 2.2;
+	constexpr double HurryPace = 1.3;
+
+	/** Of an incident, as many look on at most; within so far of its origin, cm, those who do; and how near and far of it they
+	 *  stand, cm. */
+	constexpr int32 MostGawkers = 12;
+	constexpr double GawkReach = 1000.0;
+	constexpr double GawkNear = 600.0;
+	constexpr double GawkFar = 1500.0;
+
+	/** As many looking on as this, and the incident gathers those curious about it, every so many seconds. */
+	constexpr int32 GatheringFrom = 3;
+	constexpr double GatheringEvery = 2.0;
+
+	/** Someone calling it in, nearer than this to it, first goes off this far. */
+	constexpr double CallNear = 1500.0;
+
+	double CoolOf(const EDreamCityReactionTier Tier)
+	{
+		return Tier == EDreamCityReactionTier::Panic ? 20.0 : Tier == EDreamCityReactionTier::Scare ? 10.0 : 5.0;
+	}
+
+	bool IsLoud(const FGameplayTag& Tag)
+	{
+		return Tag == DreamCity::Tags::StimulusGunshot || Tag == DreamCity::Tags::StimulusExplosion;
+	}
+}
+
+EDreamCityStimulusReaction UDreamCityCrowdComponent::GetReaction(const int32 Number) const
+{
+	const FReaction* Reaction = Reactions.Find(uint32(Number));
+	return Reaction ? Reaction->Kind : EDreamCityStimulusReaction::None;
+}
+
+EDreamCityReactionTier UDreamCityCrowdComponent::GetReactionTier(const int32 Number) const
+{
+	const FReaction* Reaction = Reactions.Find(uint32(Number));
+	return Reaction && Reaction->Kind != EDreamCityStimulusReaction::None ? Reaction->Tier : EDreamCityReactionTier::None;
+}
+
+int32 UDreamCityCrowdComponent::GetReactionIncident(const int32 Number) const
+{
+	const FReaction* Reaction = Reactions.Find(uint32(Number));
+	return Reaction ? Reaction->Incident : 0;
+}
+
+int32 UDreamCityCrowdComponent::NumReacting() const
+{
+	int32 Count = 0;
+	for (const TPair<uint32, FReaction>& Each : Reactions)
+	{
+		Count += Each.Value.Kind != EDreamCityStimulusReaction::None ? 1 : 0;
+	}
+	return Count;
+}
+
+int32 UDreamCityCrowdComponent::NumReactingTo(const int32 Incident, const EDreamCityStimulusReaction Reaction) const
+{
+	int32 Count = 0;
+	for (const TPair<uint32, FReaction>& Each : Reactions)
+	{
+		Count += Each.Value.Kind != EDreamCityStimulusReaction::None && Each.Value.Incident == Incident && (Reaction == EDreamCityStimulusReaction::None || Each.Value.Kind == Reaction) ? 1 : 0;
+	}
+	return Count;
+}
+
+UDreamCityCrowdComponent::ETemper UDreamCityCrowdComponent::TemperOf(const uint32 Number) const
+{
+	// A quarter timid, a quarter curious, by who they are: the same draw each time.
+	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("temper/%u"), Number)));
+	const double Draw = Random.Fraction();
+	return Draw < 0.25 ? ETemper::Timid : Draw < 0.5 ? ETemper::Curious : ETemper::Plain;
+}
+
+FDreamCityPersonOrders UDreamCityCrowdComponent::OrdersWith(const uint32 Number, const FDreamCityPersonOrders& Base) const
+{
+	using namespace DreamCityCrowdReactionsPrivate;
+	FDreamCityPersonOrders Out = Base;
+	// Turned back for a reaction: not turned again by their behaviour's orders as they were then.
+	if (const TPair<uint32, uint32>* Kept = TurnsKept.Find(Number); Kept && Base.TurnBack == Kept->Key)
+	{
+		Out.TurnBack = Kept->Value;
+	}
+	const FReaction* Reaction = Reactions.Find(Number);
+	if (!Reaction)
+	{
+		return Out;
+	}
+	switch (Reaction->Kind)
+	{
+	case EDreamCityStimulusReaction::Look:
+		Out.bStand = true;
+		break;
+	case EDreamCityStimulusReaction::Avoid:
+		Out.bStand = false;
+		Out.TurnBack = Reaction->TurnBack;
+		break;
+	case EDreamCityStimulusReaction::Run:
+		Out.bStand = false;
+		Out.PaceFactor = FMath::Max(Base.PaceFactor, RunPace);
+		break;
+	case EDreamCityStimulusReaction::Cower:
+		Out.bStand = Reaction->Stage == 0;
+		Out.PaceFactor = Reaction->Stage == 0 ? Base.PaceFactor : FMath::Max(Base.PaceFactor, RunPace);
+		break;
+	case EDreamCityStimulusReaction::Gawk:
+		Out.bStand = Reaction->Stage == 1;
+		break;
+	case EDreamCityStimulusReaction::Call:
+		Out.bStand = Reaction->Stage == 1;
+		Out.PaceFactor = Reaction->Stage == 0 ? FMath::Max(Base.PaceFactor, HurryPace) : Base.PaceFactor;
+		break;
+	case EDreamCityStimulusReaction::Hurry:
+		Out.PaceFactor = FMath::Max(Base.PaceFactor, HurryPace);
+		break;
+	default:
+		break;
+	}
+	return Out;
+}
+
+void UDreamCityCrowdComponent::ApplyOrders(const FDreamCityAgentHandle& Handle, const uint32 Number)
+{
+	if (Sim)
+	{
+		const FDreamCityPersonOrders* Base = BehaviourOrders.Find(Number);
+		Sim->SetOrders(Handle, OrdersWith(Number, Base ? *Base : FDreamCityPersonOrders()));
+	}
+}
+
+bool UDreamCityCrowdComponent::ReactionWayAway(const FDreamCityWayChoice& Choice, int32& OutWay) const
+{
+	const FReaction* Reaction = Choice.Person && Sim ? Reactions.Find(Choice.Person->Number) : nullptr;
+	if (!Reaction)
+	{
+		return false;
+	}
+	const bool bAway = Reaction->Kind == EDreamCityStimulusReaction::Run || Reaction->Kind == EDreamCityStimulusReaction::Avoid
+		|| (Reaction->Kind == EDreamCityStimulusReaction::Cower && Reaction->Stage == 1) || (Reaction->Kind == EDreamCityStimulusReaction::Call && Reaction->Stage == 0);
+	if (!bAway)
+	{
+		return false;
+	}
+	OutWay = DreamCity::Crowd::ChooseWayAway(*Sim, Choice, Reaction->Origin);
+	return true;
+}
+
+int32 UDreamCityCrowdComponent::GawkersNear(const FVector& Origin) const
+{
+	using namespace DreamCityCrowdReactionsPrivate;
+	int32 Count = 0;
+	for (const TPair<uint32, FReaction>& Each : Reactions)
+	{
+		Count += Each.Value.Kind == EDreamCityStimulusReaction::Gawk && FVector::DistSquared2D(Each.Value.Origin, Origin) < FMath::Square(GawkReach) ? 1 : 0;
+	}
+	return Count;
+}
+
+void UDreamCityCrowdComponent::EndReaction(const FDreamCityAgentHandle& Handle, const uint32 Number)
+{
+	using namespace DreamCityCrowdReactionsPrivate;
+	FReaction* Reaction = Reactions.Find(Number);
+	if (!Reaction)
+	{
+		return;
+	}
+	if (Reaction->Kind == EDreamCityStimulusReaction::Avoid)
+	{
+		const FDreamCityPersonOrders* Base = BehaviourOrders.Find(Number);
+		TurnsKept.Add(Number, { Base ? Base->TurnBack : 0u, Reaction->TurnBack });
+	}
+	const bool bWent = Reaction->Kind == EDreamCityStimulusReaction::Gawk;
+	Reaction->Kind = EDreamCityStimulusReaction::None;
+	Reaction->CoolUntil = Sim ? Sim->GetTime() + CoolOf(Reaction->Tier) : 0.0;
+	Reaction->SpreadAt = -1.0;
+	if (Sim && bWent)
+	{
+		Sim->ClearGoal(Handle);
+	}
+	ApplyOrders(Handle, Number);
+}
+
+void UDreamCityCrowdComponent::React(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityStimulus& Stimulus, const float Felt,
+	const double Distance)
+{
+	using namespace DreamCityCrowdReactionsPrivate;
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Sim || !Agents)
+	{
+		return;
+	}
+	const double Now = Sim->GetTime();
+	const uint32 Number = Person.Number;
+	const EDreamCityReactionTier Tier = DreamCity::Stimuli::TierOf(Felt);
+	FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("react/%d/%d/%u"), Stimulus.Incident, Stimulus.Hop, Number)));
+	const ETemper Temper = TemperOf(Number);
+	const bool bOnTheirWay = GetActivity(int32(Number)) == EDreamCityActivity::Commute;
+	const double Draw = Random.Fraction();
+	EDreamCityStimulusReaction Kind = EDreamCityStimulusReaction::Look;
+	switch (Tier)
+	{
+	case EDreamCityReactionTier::Panic:
+		// Run, most; cower first at a gunshot or a blast; those far enough, call it in.
+		Kind = Draw < 0.6 ? EDreamCityStimulusReaction::Run : Draw < 0.85 ? (IsLoud(Stimulus.Tag) ? EDreamCityStimulusReaction::Cower : EDreamCityStimulusReaction::Run)
+			: (Distance > CallNear ? EDreamCityStimulusReaction::Call : EDreamCityStimulusReaction::Run);
+		break;
+	case EDreamCityReactionTier::Scare:
+		// The timid run, the curious go to look on -- half as many on their way somewhere -- the rest keep out of its way; of
+		// them all, some call it in.
+		Kind = Temper == ETemper::Timid ? EDreamCityStimulusReaction::Run : Temper == ETemper::Curious && (!bOnTheirWay || Draw < 0.5) ? EDreamCityStimulusReaction::Gawk
+			: EDreamCityStimulusReaction::Avoid;
+		Kind = Random.Fraction() < 0.15 ? EDreamCityStimulusReaction::Call : Kind;
+		break;
+	default:
+		// A look; half the curious -- a quarter, on their way -- go to look on.
+		Kind = Temper == ETemper::Curious && Draw < (bOnTheirWay ? 0.25 : 0.5) ? EDreamCityStimulusReaction::Gawk : EDreamCityStimulusReaction::Look;
+		break;
+	}
+	// As many look on as the incident has room for, the nearest first: the rest only look, or keep out of its way.
+	if (Kind == EDreamCityStimulusReaction::Gawk && GawkersNear(Stimulus.Origin) >= MostGawkers)
+	{
+		Kind = Tier == EDreamCityReactionTier::Scare ? EDreamCityStimulusReaction::Avoid : EDreamCityStimulusReaction::Look;
+	}
+
+	// Seated, up first.
+	if (Seated.Contains(Number))
+	{
+		Sim->GetUp(Handle);
+		Seated.Remove(Number);
+		LetGoOf(Number);
+	}
+	FReaction& Reaction = Reactions.FindOrAdd(Number);
+	const EDreamCityReactionTier WasTier = Reaction.Kind != EDreamCityStimulusReaction::None ? Reaction.Tier : EDreamCityReactionTier::None;
+	Reaction = FReaction();
+	Reaction.Incident = Stimulus.Incident;
+	Reaction.Tier = FMath::Max(Tier, WasTier);
+	Reaction.Kind = Kind;
+	Reaction.Origin = Stimulus.Origin;
+	Reaction.Felt = Felt;
+	Reaction.Hop = Stimulus.Hop;
+	Reaction.Spread = Stimulus.Spread;
+	// What they do changes where they go: their trip, but for a look or a hurry, given up -- their day sends them on after.
+	const bool bKeepsTrip = Kind == EDreamCityStimulusReaction::Look || Kind == EDreamCityStimulusReaction::Hurry;
+	if (!bKeepsTrip)
+	{
+		TripsByNumber.Remove(Number);
+		LetGoOf(Number);
+		Sim->ClearGoal(Handle);
+	}
+	switch (Kind)
+	{
+	case EDreamCityStimulusReaction::Look:
+		Reaction.Until = Now + Random.Range(1.0, 3.0);
+		break;
+	case EDreamCityStimulusReaction::Avoid:
+		Reaction.Until = Now + 15.0;
+		Reaction.TurnBack = ++TurnBacks == 0 ? ++TurnBacks : TurnBacks;
+		break;
+	case EDreamCityStimulusReaction::Run:
+		Reaction.Until = Now + 40.0;
+		Reaction.Away = FMath::Max(Random.Range(4000.0, 8000.0), Distance + 2000.0);
+		break;
+	case EDreamCityStimulusReaction::Cower:
+		Reaction.Until = Now + Random.Range(2.0, 6.0);
+		Reaction.Away = FMath::Max(Random.Range(4000.0, 8000.0), Distance + 2000.0);
+		break;
+	case EDreamCityStimulusReaction::Gawk:
+	{
+		// To the walkway 6 to 15 m off the incident on their side of it, there to stand looking on.
+		Reaction.Until = Now + 60.0;
+		const FVector Here = Sim->LocationOf(Person.Place);
+		const FVector2D Out = FVector2D(Here - Stimulus.Origin).GetSafeNormal();
+		const FVector Ring = Stimulus.Origin + FVector((Out.IsNearlyZero() ? FVector2D(1.0, 0.0) : Out) * Random.Range(GawkNear, GawkFar), 0.0);
+		int32 Edge = INDEX_NONE;
+		double Along = 0.0;
+		if (!FDreamCityPlaces::FindWalk(Sim->GetWalks(), Ring, 1000.0, Edge, Along) || !Sim->SetGoal(Handle, Edge, Along))
+		{
+			Reaction.Kind = EDreamCityStimulusReaction::Look;
+			Reaction.Until = Now + Random.Range(1.0, 3.0);
+		}
+		break;
+	}
+	case EDreamCityStimulusReaction::Call:
+		Reaction.Stage = Distance < CallNear ? 0 : 1;
+		Reaction.Away = Random.Range(CallNear, 2.0 * CallNear);
+		Reaction.Until = Now + (Reaction.Stage == 0 ? 30.0 : Random.Range(10.0, 30.0));
+		break;
+	case EDreamCityStimulusReaction::Hurry:
+		Reaction.Until = Now + 30.0;
+		break;
+	default:
+		break;
+	}
+	// Running or cowering: spread on to those about them, a moment after, as far as the stimulus spreads.
+	if ((Reaction.Kind == EDreamCityStimulusReaction::Run || Reaction.Kind == EDreamCityStimulusReaction::Cower) && Stimulus.Hop < DreamCity::Stimuli::HopsOf(Stimulus.Spread))
+	{
+		Reaction.SpreadAt = Now + Random.Range(0.3, 0.8);
+	}
+	ApplyOrders(Handle, Number);
+
+	// Told, near the players.
+	for (const FNear& Each : Near)
+	{
+		if (Each.Number == Number && Each.Actor.IsValid())
+		{
+			FDreamCityAgentEvent Event;
+			Event.Tag = DreamCity::Tags::PersonReacted;
+			Event.Actor = Each.Actor;
+			Event.Location = Stimulus.Origin;
+			FDreamCityStimulusEvent Said;
+			Said.Stimulus = Stimulus;
+			Said.Tier = Reaction.Tier;
+			Said.Reaction = Reaction.Kind;
+			Said.Distance = float(Distance);
+			Event.Payload = FInstancedStruct::Make(Said);
+			Agents->Tell(MoveTemp(Event));
+			break;
+		}
+	}
+}
+
+void UDreamCityCrowdComponent::TendReactions()
+{
+	using namespace DreamCityCrowdReactionsPrivate;
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Sim || !Agents)
+	{
+		return;
+	}
+	// What their behaviours ordered of those gone, let go of now and then.
+	if (++ReactionSteps % 600 == 0 && (!BehaviourOrders.IsEmpty() || !TurnsKept.IsEmpty()))
+	{
+		TSet<uint32> Here;
+		Sim->GetPeople().ForEach([&Here](const int32, const FDreamCityPerson& Person) { Here.Add(Person.Number); });
+		for (auto It = BehaviourOrders.CreateIterator(); It; ++It)
+		{
+			if (!Here.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		for (auto It = TurnsKept.CreateIterator(); It; ++It)
+		{
+			if (!Here.Contains(It.Key()))
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	const TConstArrayView<FDreamCityStimulus> Stimuli = Agents->GetStimuli();
+	if (Stimuli.IsEmpty() && Reactions.IsEmpty() && GawkersSaid == 0)
+	{
+		return;
+	}
+	const double Now = Sim->GetTime();
+	const double AgentsNow = Agents->GetClock().Time;
+	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
+
+	// Those reacting: on with what they do, on to its next part, or done; those gone, and those cooled, forgotten.
+	TSet<uint32> Present;
+	TArray<TPair<FDreamCityAgentHandle, uint32>> Ending;
+	TArray<TPair<FDreamCityAgentHandle, uint32>> Changed;
+	TArray<TPair<FDreamCityStimulus, FVector>> Spreading;
+	if (!Reactions.IsEmpty())
+	{
+		Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			FReaction* Reaction = Reactions.Find(Person.Number);
+			if (!Reaction)
+			{
+				return;
+			}
+			Present.Add(Person.Number);
+			if (Reaction->Kind == EDreamCityStimulusReaction::None)
+			{
+				return;
+			}
+			const FDreamCityAgentHandle Handle = Crowd.HandleOf(Slot);
+			const FVector Here = Sim->LocationOf(Person.Place);
+			if (Reaction->SpreadAt >= 0.0 && Now >= Reaction->SpreadAt)
+			{
+				Reaction->SpreadAt = -1.0;
+				FDreamCityStimulus From;
+				From.Incident = Reaction->Incident;
+				From.Origin = Reaction->Origin;
+				From.Hop = Reaction->Hop;
+				From.Spread = Reaction->Spread;
+				Spreading.Emplace(From, Here);
+				// What they spread is as strong as they felt it, less.
+				Spreading.Last().Key.Strength = Reaction->Felt * DreamCity::Stimuli::HopStrength;
+			}
+			const double From = FVector::Dist2D(Here, Reaction->Origin);
+			switch (Reaction->Kind)
+			{
+			case EDreamCityStimulusReaction::Run:
+				if (From >= Reaction->Away || Now >= Reaction->Until)
+				{
+					Ending.Emplace(Handle, Person.Number);
+				}
+				break;
+			case EDreamCityStimulusReaction::Cower:
+				if (Reaction->Stage == 0 && Now >= Reaction->Until)
+				{
+					Reaction->Stage = 1;
+					Reaction->Until = Now + 40.0;
+					Changed.Emplace(Handle, Person.Number);
+				}
+				else if (Reaction->Stage == 1 && (From >= Reaction->Away || Now >= Reaction->Until))
+				{
+					Ending.Emplace(Handle, Person.Number);
+				}
+				break;
+			case EDreamCityStimulusReaction::Gawk:
+				if (Reaction->Stage == 0 && (Person.bArrived || Person.GoalEdge == INDEX_NONE))
+				{
+					// Come to look on: there for a while, no longer than what they look at lasts.
+					const FDreamCityStimulus* Of = Stimuli.FindByPredicate([Reaction](const FDreamCityStimulus& Each) { return Each.Incident == Reaction->Incident; });
+					FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("gawk/%d/%u"), Reaction->Incident, Person.Number)));
+					Reaction->Stage = 1;
+					Reaction->Until = Now + FMath::Min(Random.Range(20.0, 60.0), Of ? FMath::Max(Of->Until - AgentsNow, 0.0) : 0.0);
+					Changed.Emplace(Handle, Person.Number);
+				}
+				else if (Now >= Reaction->Until)
+				{
+					Ending.Emplace(Handle, Person.Number);
+				}
+				break;
+			case EDreamCityStimulusReaction::Call:
+				if (Reaction->Stage == 0 && (From >= Reaction->Away || Now >= Reaction->Until))
+				{
+					FDreamCityRandom Random(DreamCity::SeedFor(TripSeed, *FString::Printf(TEXT("call/%d/%u"), Reaction->Incident, Person.Number)));
+					Reaction->Stage = 1;
+					Reaction->Until = Now + Random.Range(10.0, 30.0);
+					Changed.Emplace(Handle, Person.Number);
+				}
+				else if (Reaction->Stage == 1 && Now >= Reaction->Until)
+				{
+					Ending.Emplace(Handle, Person.Number);
+				}
+				break;
+			default:
+				if (Now >= Reaction->Until)
+				{
+					Ending.Emplace(Handle, Person.Number);
+				}
+				break;
+			}
+		});
+		for (auto It = Reactions.CreateIterator(); It; ++It)
+		{
+			if (!Present.Contains(It.Key()) || (It.Value().Kind == EDreamCityStimulusReaction::None && Now >= It.Value().CoolUntil))
+			{
+				It.RemoveCurrent();
+			}
+		}
+		for (const TPair<FDreamCityAgentHandle, uint32>& Each : Changed)
+		{
+			ApplyOrders(Each.Key, Each.Value);
+		}
+		for (const TPair<FDreamCityAgentHandle, uint32>& Each : Ending)
+		{
+			EndReaction(Each.Key, Each.Value);
+		}
+		for (const TPair<FDreamCityStimulus, FVector>& Each : Spreading)
+		{
+			Agents->SpreadStimulus(Each.Key, Each.Value, Each.Key.Strength);
+		}
+	}
+	// Those feeling a stimulus: by the cells of the crowd round it, the nearest first, as many a step as ReactionsPerStep.
+	if (!Stimuli.IsEmpty())
+	{
+		TMap<FIntPoint, TArray<int32>> Cells;
+		TArray<FVector> Where;
+		Where.SetNum(Crowd.Slots());
+		Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+		{
+			if (Person.bExternal)
+			{
+				return;
+			}
+			Where[Slot] = Sim->LocationOf(Person.Place);
+			Cells.FindOrAdd(FIntPoint(FMath::FloorToInt32(Where[Slot].X / Cell), FMath::FloorToInt32(Where[Slot].Y / Cell))).Add(Slot);
+		});
+		int32 Budget = ReactionsPerStep;
+		for (const FDreamCityStimulus& Stimulus : Stimuli)
+		{
+			if (Budget <= 0)
+			{
+				break;
+			}
+			TArray<TPair<double, int32>> Feeling;
+			const int32 Reach = FMath::CeilToInt32(Stimulus.Radius / Cell);
+			const FIntPoint Middle(FMath::FloorToInt32(Stimulus.Location.X / Cell), FMath::FloorToInt32(Stimulus.Location.Y / Cell));
+			for (int32 Y = Middle.Y - Reach; Y <= Middle.Y + Reach; ++Y)
+			{
+				for (int32 X = Middle.X - Reach; X <= Middle.X + Reach; ++X)
+				{
+					if (const TArray<int32>* In = Cells.Find(FIntPoint(X, Y)))
+					{
+						for (const int32 Slot : *In)
+						{
+							const double Distance = FVector::Dist(Where[Slot], Stimulus.Location);
+							if (Distance < Stimulus.Radius)
+							{
+								Feeling.Emplace(Distance, Slot);
+							}
+						}
+					}
+				}
+			}
+			Feeling.Sort([&Crowd](const TPair<double, int32>& A, const TPair<double, int32>& B)
+			{
+				return A.Key < B.Key || (A.Key == B.Key && Crowd[A.Value].Number < Crowd[B.Value].Number);
+			});
+			for (const TPair<double, int32>& Each : Feeling)
+			{
+				if (Budget <= 0)
+				{
+					break;
+				}
+				const FDreamCityPerson& Person = Crowd[Each.Value];
+				const float Felt = DreamCity::Stimuli::FeltAt(Stimulus, Where[Each.Value]);
+				const EDreamCityReactionTier Tier = DreamCity::Stimuli::TierOf(Felt);
+				if (Tier == EDreamCityReactionTier::None)
+				{
+					continue;
+				}
+				// Once an incident; while reacting, or cooling after, only to a stronger one.
+				if (const FReaction* Was = Reactions.Find(Person.Number))
+				{
+					if (Was->Incident == Stimulus.Incident || ((Was->Kind != EDreamCityStimulusReaction::None || Now < Was->CoolUntil) && Tier <= Was->Tier))
+					{
+						continue;
+					}
+				}
+				React(Crowd.HandleOf(Each.Value), Person, Stimulus, Felt, FVector::Dist2D(Where[Each.Value], Stimulus.Origin));
+				--Budget;
+			}
+		}
+	}
+
+	// Enough looking on at an incident: it draws the curious about it.
+	TMap<int32, TPair<FVector, int32>> Gathered;
+	for (const TPair<uint32, FReaction>& Each : Reactions)
+	{
+		if (Each.Value.Kind == EDreamCityStimulusReaction::Gawk)
+		{
+			TPair<FVector, int32>& Count = Gathered.FindOrAdd(Each.Value.Incident, { Each.Value.Origin, 0 });
+			++Count.Value;
+		}
+	}
+	for (const TPair<int32, TPair<FVector, int32>>& Each : Gathered)
+	{
+		double& Said = GatheringSaid.FindOrAdd(Each.Key, -GatheringEvery);
+		if (Each.Value.Value >= GatheringFrom && Now - Said >= GatheringEvery)
+		{
+			Said = Now;
+			Agents->ReportStimulus(DreamCity::Tags::StimulusGathering, Each.Value.Key);
+		}
+	}
+	for (auto It = GatheringSaid.CreateIterator(); It; ++It)
+	{
+		if (!Gathered.Contains(It.Key()))
+		{
+			It.RemoveCurrent();
+		}
+	}
+
+	// Those standing looking on in the way, as their ring changes: vehicles stop short of them, people step round.
+	TArray<uint32> Standing;
+	for (const TPair<uint32, FReaction>& Each : Reactions)
+	{
+		if (Each.Value.Kind == EDreamCityStimulusReaction::Gawk && Each.Value.Stage == 1)
+		{
+			Standing.Add(Each.Key);
+		}
+	}
+	Standing.Sort();
+	uint32 Said = Standing.Num();
+	for (const uint32 Number : Standing)
+	{
+		Said = HashCombineFast(Said, Number);
+	}
+	if (Said != GawkersSaid)
+	{
+		GawkersSaid = Said;
+		TArray<FDreamCityBlocker> Ring;
+		const TSet<uint32> Ones(Standing);
+		Crowd.ForEach([&](const int32, const FDreamCityPerson& Person)
+		{
+			if (Ones.Contains(Person.Number))
+			{
+				FDreamCityBlocker& Blocker = Ring.AddDefaulted_GetRef();
+				Blocker.Where = FTransform(Sim->LocationOf(Person.Place) + FVector(0.0, 0.0, 90.0));
+				Blocker.HalfSize = FVector(35.0, 35.0, 90.0);
+			}
+		});
+		Agents->SetBlockers(this, MoveTemp(Ring));
+	}
+}

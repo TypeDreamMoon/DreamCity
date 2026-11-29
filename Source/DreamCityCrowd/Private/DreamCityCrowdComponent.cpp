@@ -65,7 +65,7 @@ namespace DreamCityCrowdComponentPrivate
 	}
 
 	/** What the crowd's own part of a save is: as it is written changes, so does this. */
-	constexpr int32 MovingVersion = 2;
+	constexpr int32 MovingVersion = 3;
 
 	/** What a person is drawn with when the crowd names none: the engine's cylinder, made a figure. */
 	const TCHAR* const FigureMesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
@@ -388,6 +388,10 @@ void UDreamCityCrowdComponent::Discard()
 	Places.Reset();
 	TripsByNumber.Reset();
 	DaysByNumber.Reset();
+	Reactions.Reset();
+	BehaviourOrders.Reset();
+	TurnsKept.Reset();
+	GatheringSaid.Reset();
 	StaffAt.Reset();
 	ShopsByTag.Reset();
 	CategoryPlaces.Reset();
@@ -650,6 +654,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		TendSpotPlaces();
 		TendBlocks();
 		Think(Viewers);
+		TendReactions();
 		TendTrips();
 		TendStaff();
 		TendCast();
@@ -1611,6 +1616,11 @@ FDreamCityBrain* UDreamCityCrowdComponent::BrainFor(const FDreamCityPerson& Pers
 
 bool UDreamCityCrowdComponent::ChooseWayByBehaviour(const FDreamCityCrowdSim& Crowd, const FDreamCityWayChoice& Choice, FDreamCityRandom& Random, int32& OutWay)
 {
+	// Running from a stimulus, or keeping out of its way: away from it, whatever else would have them go.
+	if (ReactionWayAway(Choice, OutWay))
+	{
+		return true;
+	}
 	FDreamCityBrain* Brain = Choice.Person ? BrainFor(*Choice.Person) : nullptr;
 	if (!Brain)
 	{
@@ -1786,7 +1796,18 @@ void UDreamCityCrowdComponent::Think(const TConstArrayView<FDreamCityViewer> Vie
 	});
 	for (const TPair<FDreamCityAgentHandle, FDreamCityPersonOrders>& Each : Orders)
 	{
-		Sim->SetOrders(Each.Key, Each.Value);
+		// What their behaviour orders, a reaction's laid over it (Life.md, Reactions).
+		const FDreamCityPerson* Ordered = Sim->GetPeople().Find(Each.Key);
+		if (!Ordered)
+		{
+			continue;
+		}
+		if (const FDreamCityPersonOrders* Was = BehaviourOrders.Find(Ordered->Number); Was && Was->TurnBack != Each.Value.TurnBack)
+		{
+			TurnsKept.Remove(Ordered->Number);
+		}
+		BehaviourOrders.Add(Ordered->Number, Each.Value);
+		Sim->SetOrders(Each.Key, OrdersWith(Ordered->Number, Each.Value));
 	}
 	// Where their rules send them: on their way there as the rule is set, and back to walking on, or to the crowd's own trips,
 	// as it is taken away.
@@ -2862,6 +2883,42 @@ bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastSt
 		DaysRead.Add(Number, Day);
 	}
 
+	// Their reactions, by Number (Life.md, Reactions): the stimuli are over a load, what each was doing about one is not.
+	TArray<uint32> Reacting;
+	Reactions.GetKeys(Reacting);
+	Reacting.Sort();
+	int32 NumReactions = Reacting.Num();
+	Ar << NumReactions;
+	TMap<uint32, FReaction> ReactionsRead;
+	for (int32 Index = 0; Index < NumReactions && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : Reacting[Index];
+		FReaction Reaction = bLoading ? FReaction() : Reactions[Number];
+		uint8 Tier = uint8(Reaction.Tier);
+		uint8 Kind = uint8(Reaction.Kind);
+		uint8 Spread = uint8(Reaction.Spread);
+		Ar << Number << Reaction.Incident << Tier << Kind << Reaction.Stage << Reaction.Until << Reaction.CoolUntil << Reaction.SpreadAt << Reaction.Origin
+			<< Reaction.Away << Reaction.Felt << Reaction.Hop << Spread << Reaction.TurnBack;
+		Reaction.Tier = EDreamCityReactionTier(FMath::Min<uint8>(Tier, uint8(EDreamCityReactionTier::Panic)));
+		Reaction.Kind = EDreamCityStimulusReaction(FMath::Min<uint8>(Kind, uint8(EDreamCityStimulusReaction::Hurry)));
+		Reaction.Spread = EDreamCityStimulusSpread(FMath::Min<uint8>(Spread, uint8(EDreamCityStimulusSpread::Full)));
+		ReactionsRead.Add(Number, Reaction);
+	}
+	// What their behaviours order, under a reaction's.
+	TArray<uint32> Ordered;
+	BehaviourOrders.GetKeys(Ordered);
+	Ordered.Sort();
+	int32 NumOrdered = Ordered.Num();
+	Ar << NumOrdered;
+	TMap<uint32, FDreamCityPersonOrders> OrdersRead;
+	for (int32 Index = 0; Index < NumOrdered && !Ar.IsError(); ++Index)
+	{
+		uint32 Number = bLoading ? 0 : Ordered[Index];
+		FDreamCityPersonOrders Orders = bLoading ? FDreamCityPersonOrders() : BehaviourOrders[Number];
+		Ar << Number << Orders.PaceFactor << Orders.bStand << Orders.TurnBack << Orders.JaywalkShare << Orders.JaywalkGap << Orders.JaywalkMaxLanes;
+		OrdersRead.Add(Number, Orders);
+	}
+
 	// The people themselves.
 	if (!bLoading)
 	{
@@ -2880,6 +2937,10 @@ bool UDreamCityCrowdComponent::SerializeMoving(FArchive& Ar, TMap<FName, FCastSt
 	TurnBacks = Turns;
 	ResidentsByNumber = MoveTemp(Residents);
 	DaysByNumber = MoveTemp(DaysRead);
+	Reactions = MoveTemp(ReactionsRead);
+	BehaviourOrders = MoveTemp(OrdersRead);
+	TurnsKept.Reset();
+	GatheringSaid.Reset();
 	ResidentsOut.Reset();
 	for (const TPair<uint32, TPair<int32, int32>>& Each : ResidentsByNumber)
 	{
@@ -3780,6 +3841,11 @@ void UDreamCityCrowdComponent::TendTrips()
 	{
 		const FDreamCityAgentHandle Handle = Crowd.HandleOf(Slot);
 		const FTrip* Trip = TripsByNumber.Find(Person.Number);
+		// Reacting to a stimulus: theirs to do until it is done, their day after (Life.md, Reactions).
+		if (const FReaction* Reacting = Reactions.Find(Person.Number); Reacting && Reacting->Kind != EDreamCityStimulusReaction::None)
+		{
+			return;
+		}
 		if (Person.Number >= NextToSend)
 		{
 			Newest = FMath::Max(Newest, Person.Number + 1);

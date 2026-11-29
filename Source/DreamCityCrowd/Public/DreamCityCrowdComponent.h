@@ -14,6 +14,7 @@
 #include "DreamCityOccupancy.h"
 #include "DreamCityLife.h"
 #include "DreamCityShop.h"
+#include "DreamCityStimuli.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRiders.h"
 #include "DreamCitySpotUser.h"
@@ -437,6 +438,25 @@ public:
 	/** Who of the crowd stands behind the counters of the rooms drawn now, a shop's staff at work (Life.md, Routines): their
 	 *  Numbers. */
 	TArray<int32> GetStaffAtCounters() const;
+
+	/** What someone, by Number, does about a stimulus now (Life.md, Reactions), and how strongly they felt it; None for someone
+	 *  reacting to none. And how many react now, and to an incident. */
+	EDreamCityStimulusReaction GetReaction(int32 Number) const;
+	EDreamCityReactionTier GetReactionTier(int32 Number) const;
+	int32 NumReacting() const;
+
+	/** The incident someone, by Number, last reacted to, while they react to it and cool after; 0 for none. */
+	int32 GetReactionIncident(int32 Number) const;
+	int32 NumReactingTo(int32 Incident, EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::None) const;
+
+	/** Someone's temper, by Number, as who they are has it, the same each time (Life.md, Reactions): timid, curious, or neither. */
+	enum class ETemper : uint8
+	{
+		Plain,
+		Timid,
+		Curious,
+	};
+	ETemper TemperOf(uint32 Number) const;
 
 	/** How many people there are. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
@@ -937,6 +957,50 @@ private:
 
 	/** Whether someone finds their way as a keyholder does, through locked doors (Navigation.md, Doors): a shop's staff at work. */
 	bool IsKeyholder(uint32 Number) const;
+
+	/**
+	 * Someone's reaction to a stimulus (Life.md, Reactions), on the crowd's clock: the incident and how strongly they felt it,
+	 * what they do and which part of it -- a cowering one before they run, someone going to look on before they stand there --
+	 * until when, and until when only a stronger stimulus takes them; when they spread it on (below 0, not); where the incident
+	 * is, how far from it they run, and what they spread on of it.
+	 */
+	struct FReaction
+	{
+		int32 Incident = 0;
+		EDreamCityReactionTier Tier = EDreamCityReactionTier::None;
+		EDreamCityStimulusReaction Kind = EDreamCityStimulusReaction::None;
+		uint8 Stage = 0;
+		double Until = 0.0;
+		double CoolUntil = 0.0;
+		double SpreadAt = -1.0;
+		FVector Origin = FVector::ZeroVector;
+		double Away = 0.0;
+		float Felt = 0.0f;
+		int32 Hop = 0;
+		EDreamCityStimulusSpread Spread = EDreamCityStimulusSpread::None;
+		uint32 TurnBack = 0;
+	};
+	TMap<uint32, FReaction> Reactions;
+
+	/** What each one's behaviour orders, a reaction's laid over it (OrdersWith); and, after someone turned back for a reaction,
+	 *  the turn their behaviour's orders had then and the one they turned with, so that it does not turn them again. */
+	TMap<uint32, FDreamCityPersonOrders> BehaviourOrders;
+	TMap<uint32, TPair<uint32, uint32>> TurnsKept;
+	FDreamCityPersonOrders OrdersWith(uint32 Number, const FDreamCityPersonOrders& Base) const;
+	void ApplyOrders(const FDreamCityAgentHandle& Handle, uint32 Number);
+
+	/** Each step: who feels the stimuli in the world, and how they react -- as many as ReactionsPerStep, the rest the next --
+	 *  what each reacting does next, and spreading what they ran from; those done, back to their way. */
+	void TendReactions();
+	void React(const FDreamCityAgentHandle& Handle, const FDreamCityPerson& Person, const FDreamCityStimulus& Stimulus, float Felt, double Distance);
+	void EndReaction(const FDreamCityAgentHandle& Handle, uint32 Number);
+	bool ReactionWayAway(const FDreamCityWayChoice& Choice, int32& OutWay) const;
+	int32 GawkersNear(const FVector& Origin) const;
+	TMap<int32, double> GatheringSaid;
+	int64 ReactionSteps = 0;
+
+	/** Those standing to look on, said to the world's agents as what is in the way (SetBlockers): what was last said. */
+	uint32 GawkersSaid = 0;
 
 	/** The city's people out at Hour to the day's mean, for the density (bLifeDensity). */
 	float LifeDensityAt(double Hour) const;
