@@ -1042,6 +1042,11 @@ private:
 		int32 Hop = 0;
 		EDreamCityStimulusSpread Spread = EDreamCityStimulusSpread::None;
 		uint32 TurnBack = 0;
+
+		/** Looking on: the walkway off the incident they go to, its way there found in a step of its own (GawkRoutesPerStep);
+		 *  not kept over a save, as by then it was. */
+		FVector Ring = FVector::ZeroVector;
+		bool bRouted = true;
 	};
 	TMap<uint32, FReaction> Reactions;
 

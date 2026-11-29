@@ -33,6 +33,10 @@ namespace DreamCityCrowdReactionsPrivate
 	constexpr int32 GatheringFrom = 3;
 	constexpr double GatheringEvery = 2.0;
 
+	/** As many going to look on find their way there a step at most: the rest the next (a way found is the dearest of a
+	 *  reaction). */
+	constexpr int32 GawkRoutesPerStep = 4;
+
 	/** Someone calling it in, nearer than this to it, first goes off this far. */
 	constexpr double CallNear = 1500.0;
 
@@ -408,14 +412,9 @@ void UDreamCityCrowdComponent::React(const FDreamCityAgentHandle& Handle, const 
 		Reaction.Until = Now + 60.0;
 		const FVector Here = Sim->LocationOf(Person.Place);
 		const FVector2D Out = FVector2D(Here - Stimulus.Origin).GetSafeNormal();
-		const FVector Ring = Stimulus.Origin + FVector((Out.IsNearlyZero() ? FVector2D(1.0, 0.0) : Out) * Random.Range(GawkNear, GawkFar), 0.0);
-		int32 Edge = INDEX_NONE;
-		double Along = 0.0;
-		if (!FDreamCityPlaces::FindWalk(Sim->GetWalks(), Ring, 1000.0, Edge, Along) || !Sim->SetGoal(Handle, Edge, Along))
-		{
-			Reaction.Kind = EDreamCityStimulusReaction::Look;
-			Reaction.Until = Now + Random.Range(1.0, 3.0);
-		}
+		Reaction.Ring = Stimulus.Origin + FVector((Out.IsNearlyZero() ? FVector2D(1.0, 0.0) : Out) * Random.Range(GawkNear, GawkFar), 0.0);
+		// Their way there found as the step's turn comes (TendReactions).
+		Reaction.bRouted = false;
 		break;
 	}
 	case EDreamCityStimulusReaction::Call:
@@ -505,6 +504,7 @@ void UDreamCityCrowdComponent::TendReactions()
 	TArray<TPair<FDreamCityAgentHandle, uint32>> Ending;
 	TArray<TPair<FDreamCityAgentHandle, uint32>> Changed;
 	TArray<TPair<FDreamCityStimulus, FVector>> Spreading;
+	TArray<TPair<FDreamCityAgentHandle, uint32>> Unrouted;
 	if (!Reactions.IsEmpty())
 	{
 		Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
@@ -555,7 +555,11 @@ void UDreamCityCrowdComponent::TendReactions()
 				}
 				break;
 			case EDreamCityStimulusReaction::Gawk:
-				if (Reaction->Stage == 0 && (Person.bArrived || Person.GoalEdge == INDEX_NONE))
+				if (!Reaction->bRouted)
+				{
+					Unrouted.Emplace(Handle, Person.Number);
+				}
+				else if (Reaction->Stage == 0 && (Person.bArrived || Person.GoalEdge == INDEX_NONE))
 				{
 					// Come to look on: there for a while, no longer than what they look at lasts.
 					const FDreamCityStimulus* Of = Stimuli.FindByPredicate([Reaction](const FDreamCityStimulus& Each) { return Each.Incident == Reaction->Incident; });
@@ -595,6 +599,22 @@ void UDreamCityCrowdComponent::TendReactions()
 			if (!Present.Contains(It.Key()) || (It.Value().Kind == EDreamCityStimulusReaction::None && Now >= It.Value().CoolUntil))
 			{
 				It.RemoveCurrent();
+			}
+		}
+		// Those going to look on, their ways there: as many as GawkRoutesPerStep, in the crowd's order. None to be found, they
+		// only look.
+		for (int32 Index = 0; Index < FMath::Min(Unrouted.Num(), GawkRoutesPerStep); ++Index)
+		{
+			FReaction& Reaction = Reactions[Unrouted[Index].Value];
+			Reaction.bRouted = true;
+			int32 Edge = INDEX_NONE;
+			double Along = 0.0;
+			if (!FDreamCityPlaces::FindWalk(Sim->GetWalks(), Reaction.Ring, 1000.0, Edge, Along) || !Sim->SetGoal(Unrouted[Index].Key, Edge, Along))
+			{
+				FDreamCityRandom Random(SeedOf(TripSeed, Gawking, uint32(Reaction.Incident), Unrouted[Index].Value, 1));
+				Reaction.Kind = EDreamCityStimulusReaction::Look;
+				Reaction.Until = Now + Random.Range(1.0, 3.0);
+				Changed.Add(Unrouted[Index]);
 			}
 		}
 		for (const TPair<FDreamCityAgentHandle, uint32>& Each : Changed)
