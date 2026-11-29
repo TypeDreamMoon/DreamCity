@@ -671,7 +671,7 @@ private:
 	TWeakObjectPtr<AActor> MovedHolder;
 
 	/** The pieces moved of every city told to the world's agents as what stands in the way (UDreamCityAgentsSubsystem::
-	 *  SetBlockers): each as the box of its mesh where it lies. */
+	 *  SetBlockers): each as the box of its mesh where it lies, and the mesh. */
 	void TellBlockers();
 
 	/** An item's own lights (its Links that are lights) put off at the city's night, or on again; whether it has any. */

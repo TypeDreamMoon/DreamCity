@@ -294,11 +294,13 @@ void UDreamCityInteractionSubsystem::TellBlockers()
 			{
 				continue;
 			}
-			// The box of its mesh as it lies.
+			// The box of its mesh as it lies, and the mesh, to read what of it takes the ground.
 			const FBox Local = Mesh->GetBoundingBox();
 			FDreamCityBlocker& Blocker = Blockers.AddDefaulted_GetRef();
 			Blocker.Where = FTransform(State.Transform.GetRotation(), State.Transform.TransformPosition(Local.GetCenter()));
 			Blocker.HalfSize = Local.GetExtent() * State.Transform.GetScale3D().GetAbs();
+			Blocker.Mesh = Mesh;
+			Blocker.MeshWhere = State.Transform;
 		}
 	}
 	Agents->SetBlockers(this, MoveTemp(Blockers));
