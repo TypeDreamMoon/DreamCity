@@ -70,6 +70,9 @@ namespace DreamCity::Tags
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideTakeHit);
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideDodge);
 
+	/** What someone does about a stimulus they feel (Life.md, Reactions). */
+	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideReact);
+
 	/** What a train does at the station it comes to: stand longer, or not at all. */
 	DREAMCITYAGENTS_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(DecideStop);
 

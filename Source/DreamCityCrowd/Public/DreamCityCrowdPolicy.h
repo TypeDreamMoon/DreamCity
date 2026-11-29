@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityCrowdPerson.h"
+#include "DreamCityStimuli.h"
 #include "DreamCityVehicleSim.h"
 
 class AActor;
@@ -87,6 +88,19 @@ struct FDreamCityDodgeChoice
 	double Passes = 0.0;
 };
 
+/** Someone feeling a stimulus (Life.md, Reactions): what it is, how they feel it -- its tier, how strongly, 0 to 1, how far
+ *  from its origin, cm -- and what the crowd has them do about it, by that and who they are. Their actor near the players. */
+struct FDreamCityReactionChoice
+{
+	const FDreamCityPerson* Person = nullptr;
+	AActor* PersonActor = nullptr;
+	const FDreamCityStimulus* Stimulus = nullptr;
+	EDreamCityReactionTier Tier = EDreamCityReactionTier::None;
+	float Felt = 0.0f;
+	double Distance = 0.0;
+	EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::None;
+};
+
 /**
  * What people decide, answered for the crowd: by a game, or by a behaviour. The crowd asks at the moments it decides -- which
  * way someone goes on at the end of a walkway, whether they step onto a road now, how they take a hit, whether they get out
@@ -112,6 +126,12 @@ public:
 
 	/** Whether they run out of its way. */
 	virtual bool Dodge(const FDreamCityDodgeChoice& Choice) = 0;
+
+	/** What they do about a stimulus they feel, far off as near; None, they take no notice. By default, as the crowd has it. */
+	virtual EDreamCityStimulusReaction ChooseReaction(const FDreamCityReactionChoice& Choice)
+	{
+		return Choice.Reaction;
+	}
 };
 
 /** The crowd's own: a way drawn by its weight, over the road when it is clear, a hit taken as graded, out of every way. */

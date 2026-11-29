@@ -294,6 +294,117 @@ struct DREAMCITYCROWD_API FDreamCityDodgeRuleTask : public FDreamCityPersonTaskB
 	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
 };
 
+/** How someone takes a stimulus they feel (Life.md, Reactions). */
+UENUM(BlueprintType)
+enum class EDreamCityStimulusResponse : uint8
+{
+	/** As the crowd decides, by how they feel it and who they are. */
+	AsDecided,
+
+	/** As the crowd decides, felt no harder than Most: no more than a look, say, for one who has seen worse. */
+	AtMost,
+
+	/** They take no notice. */
+	Ignore,
+
+	/** Their behaviour is asked: DreamCity.Decide.Person.React. */
+	Ask,
+};
+
+/** How someone takes a stimulus they feel while their state is active, far off as near. */
+USTRUCT()
+struct DREAMCITYCROWD_API FDreamCityReactRule : public FDreamCityRule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	EDreamCityStimulusResponse Response = EDreamCityStimulusResponse::AsDecided;
+
+	/** AtMost: as hard as they feel any at most. */
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	EDreamCityReactionTier Most = EDreamCityReactionTier::Notice;
+};
+
+USTRUCT(meta = (DisplayName = "React Rule", Category = "Dream City|Person", DreamStateTree = "Person.ReactRule", DreamStateTreeArgs = "Response"))
+struct DREAMCITYCROWD_API FDreamCityReactRuleTask : public FDreamCityPersonTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityReactRule;
+
+	FDreamCityReactRuleTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
+/** DreamCity.Decide.Person.React's payload: the stimulus felt -- its tag, the incident it is of and where that began -- how
+ *  they feel it, how far from its origin they are, cm, and what the crowd would have them do. */
+USTRUCT(BlueprintType)
+struct DREAMCITYCROWD_API FDreamCityReactQuestion
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	FGameplayTag Stimulus;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	int32 Incident = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	FVector Origin = FVector::ZeroVector;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	EDreamCityReactionTier Tier = EDreamCityReactionTier::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	float Felt = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	float Distance = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::None;
+};
+
+USTRUCT(BlueprintType)
+struct DREAMCITYCROWD_API FDreamCityReactAnswer
+{
+	GENERATED_BODY()
+
+	/** What they do; None, they take no notice. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City")
+	EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::Look;
+};
+
+USTRUCT(meta = (DisplayName = "Answer React", Category = "Dream City|Person", DreamStateTree = "Person.AnswerReact", DreamStateTreeArgs = "Reaction", DreamStateTreeTags = "Instant"))
+struct DREAMCITYCROWD_API FDreamCityAnswerReactTask : public FDreamCityPersonTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityReactAnswer;
+
+	FDreamCityAnswerReactTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
 /** DreamCity.Decide.Person.Way's payload: the walkway walked and the walk node at its end, the ways on from there -- edges of
  *  the crowd's walk graph -- what each is, and how likely the crowd of its own would take each. */
 USTRUCT(BlueprintType)
@@ -951,6 +1062,147 @@ struct DREAMCITYCROWD_API FDreamCityPlayAnimationTask : public FDreamCityPersonT
 	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 
 	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+};
+
+/**
+ * Has someone near the players stand as they would reacting to a stimulus (Life.md, Reactions), for Duration -- or, with
+ * none, as long as the state is active: their kind's pose for it played (the crowd's Poses: cower, phone; standing as they
+ * stand where it has none), facing what they last heard of -- where a stimulus began -- where they look at it.
+ */
+USTRUCT()
+struct FDreamCityReactionPoseInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter", meta = (Units = "s", ClampMin = "0"))
+	float Duration = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	TObjectPtr<AActor> Actor;
+
+	float Left = 0.0f;
+	uint32 Standing = 0;
+};
+
+/** The reaction poses' base: a pose and whether it faces what they react to. */
+USTRUCT(meta = (Hidden))
+struct DREAMCITYCROWD_API FDreamCityReactionPoseTask : public FDreamCityPersonTaskBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityReactionPoseInstanceData;
+
+	FDreamCityReactionPoseTask();
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+	/** The kind of the crowd's Poses played, none for none; and whether they face what they react to. */
+	virtual FName GetPose() const
+	{
+		return NAME_None;
+	}
+
+	virtual bool Faces() const
+	{
+		return true;
+	}
+
+	TStateTreeExternalDataHandle<FDreamCityMind> MindHandle;
+	TStateTreeExternalDataHandle<UDreamCityCrowdComponent> CrowdHandle;
+};
+
+USTRUCT(meta = (DisplayName = "Cower", Category = "Dream City|Person", DreamStateTree = "Person.Cower", DreamStateTreeArgs = "Duration", DreamStateTreeTags = "NeedsActor"))
+struct DREAMCITYCROWD_API FDreamCityCowerTask : public FDreamCityReactionPoseTask
+{
+	GENERATED_BODY()
+
+	virtual FName GetPose() const override
+	{
+		return TEXT("cower");
+	}
+
+	virtual bool Faces() const override
+	{
+		return false;
+	}
+};
+
+/** What someone has their phone up for: calling someone about it, or filming it, turned to it. */
+UENUM(BlueprintType)
+enum class EDreamCityPhoneUse : uint8
+{
+	Call,
+	Film,
+};
+
+USTRUCT(meta = (DisplayName = "Phone", Category = "Dream City|Person", DreamStateTree = "Person.Phone", DreamStateTreeArgs = "Use,Duration", DreamStateTreeTags = "NeedsActor"))
+struct DREAMCITYCROWD_API FDreamCityPhoneTask : public FDreamCityReactionPoseTask
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	EDreamCityPhoneUse Use = EDreamCityPhoneUse::Call;
+
+	virtual FName GetPose() const override
+	{
+		return TEXT("phone");
+	}
+
+	virtual bool Faces() const override
+	{
+		return Use == EDreamCityPhoneUse::Film;
+	}
+};
+
+USTRUCT(meta = (DisplayName = "Look At", Category = "Dream City|Person", DreamStateTree = "Person.LookAt", DreamStateTreeArgs = "Duration", DreamStateTreeTags = "NeedsActor"))
+struct DREAMCITYCROWD_API FDreamCityLookAtTask : public FDreamCityReactionPoseTask
+{
+	GENERATED_BODY()
+};
+
+/** Whether someone is reacting to a stimulus as Reaction (Life.md, Reactions): None, not reacting to any. */
+USTRUCT()
+struct FDreamCityReactionInstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::Run;
+
+	UPROPERTY(EditAnywhere, Category = "Context")
+	FDreamCityAgent Agent;
+};
+
+USTRUCT(meta = (DisplayName = "Reaction", Category = "Dream City|Person", DreamStateTree = "Person.Reaction", DreamStateTreeArgs = "Reaction"))
+struct DREAMCITYCROWD_API FDreamCityReactionCondition : public FDreamCityPersonConditionBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FDreamCityReactionInstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bInvert = false;
+
+	TStateTreeExternalDataHandle<UDreamCityCrowdComponent> CrowdHandle;
 };
 
 /** Where on the walkways someone is. */

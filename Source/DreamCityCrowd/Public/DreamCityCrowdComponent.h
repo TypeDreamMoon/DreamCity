@@ -561,6 +561,13 @@ public:
 	/** The person of Number, as their behaviours last ran; null when gone, or behaviours do not run. */
 	const FDreamCityPerson* FindPerson(int32 Number) const;
 
+	/** The animation someone of the crowd plays near the players for a reaction, by the kind of their Poses -- cower, phone, run
+	 *  (Life.md, Reactions); null for none. */
+	UAnimSequenceBase* ReactionPoseAnimation(int32 Number, FName Kind) const;
+
+	/** Has someone near the players, standing, face Where; unset, as they would again. */
+	void FaceToward(int32 Number, const TOptional<FVector>& Where);
+
 	/**
 	 * A place for someone at From to go to, of the city's (FDreamCityPlaces): the way into the lot whose story is Story, where
 	 * Story is given; else one of the nearest few for Goal -- a lot's use or a place's tag -- within MaxDistance, drawn from
@@ -747,6 +754,10 @@ private:
 	bool CrossByBehaviour(const FDreamCityCrowdSim& Crowd, const FDreamCityCrossChoice& Choice, bool& bOutCross);
 	bool TakeHitByBehaviour(const FDreamCityHitChoice& Choice, TOptional<EDreamCityHit>& OutHit);
 	bool DodgeByBehaviour(const FDreamCityDodgeChoice& Choice, bool& bOutDodge);
+	bool ChooseReactionByBehaviour(const FDreamCityReactionChoice& Choice, EDreamCityStimulusReaction& OutReaction);
+
+	/** Where those near the players a behaviour has face something stand facing, by Number. */
+	TMap<uint32, FVector> FacingToward;
 
 	/** Whether someone hit reacts of their own, or stands held for their behaviour to have them react. */
 	bool ReactsOfTheirOwn(const FDreamCityPerson& Person);
@@ -1160,6 +1171,9 @@ private:
 	 *  or half of those looking on, filming it; 0 for none. And the kind of the Poses near the players play for it. */
 	uint8 ReactionPoseOf(uint32 Number) const;
 	static FName ReactionPoseKind(uint8 Pose);
+
+	/** Where someone reacting looks, standing: the origin of what they look at, look on at or call in; null for none. */
+	const FVector* ReactionLookedAt(uint32 Number) const;
 
 	/** Each slot's instance: the person it was drawn for, by number, and its kind and instance. */
 	struct FDrawn

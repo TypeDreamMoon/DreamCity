@@ -26,6 +26,7 @@ namespace DreamCity::Tags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideCross, "DreamCity.Decide.Person.Cross", "Whether someone steps onto the road now.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideTakeHit, "DreamCity.Decide.Person.TakeHit", "How someone takes a hit.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideDodge, "DreamCity.Decide.Person.Dodge", "Whether someone runs from what comes at them.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideReact, "DreamCity.Decide.Person.React", "What someone does about a stimulus they feel.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(DecideStop, "DreamCity.Decide.Train.Stop", "What a train does at the station it comes to.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(VehicleCrashed, "DreamCity.Event.Vehicle.Crashed", "A vehicle of the traffic crashed into another, or into something that does not move.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(PersonReacted, "DreamCity.Event.Person.Reacted", "Someone of the crowd reacting to a stimulus.");

@@ -108,6 +108,18 @@ uint8 UDreamCityCrowdComponent::ReactionPoseOf(const uint32 Number) const
 	}
 }
 
+const FVector* UDreamCityCrowdComponent::ReactionLookedAt(const uint32 Number) const
+{
+	const FReaction* Reaction = Reactions.Find(Number);
+	if (!Reaction)
+	{
+		return nullptr;
+	}
+	const bool bLooks = Reaction->Kind == EDreamCityStimulusReaction::Look || (Reaction->Kind == EDreamCityStimulusReaction::Gawk && Reaction->Stage == 1)
+		|| (Reaction->Kind == EDreamCityStimulusReaction::Call && Reaction->Stage == 1);
+	return bLooks ? &Reaction->Origin : nullptr;
+}
+
 FName UDreamCityCrowdComponent::ReactionPoseKind(const uint8 Pose)
 {
 	using namespace DreamCityCrowdReactionsPrivate;
@@ -272,7 +284,27 @@ void UDreamCityCrowdComponent::React(const FDreamCityAgentHandle& Handle, const 
 	}
 	const double Now = Sim->GetTime();
 	const uint32 Number = Person.Number;
-	const EDreamCityReactionTier Tier = DreamCity::Stimuli::TierOf(Felt);
+	EDreamCityReactionTier Tier = DreamCity::Stimuli::TierOf(Felt);
+	// Their behaviour's say first: no notice taken -- once for the incident, as though they had -- or felt no harder than it
+	// has them feel any.
+	const FDreamCityBrain* Brain = Brains.Find(int32(Number));
+	const FDreamCityReactRule* Rule = Brain ? Brain->Mind.FindRule<FDreamCityReactRule>() : nullptr;
+	if (Rule && Rule->Response == EDreamCityStimulusResponse::AtMost)
+	{
+		Tier = FMath::Min(Tier, Rule->Most);
+	}
+	const auto NoNotice = [&]
+	{
+		FReaction& Taken = Reactions.FindOrAdd(Number);
+		Taken.Incident = Stimulus.Incident;
+		Taken.Tier = FMath::Max(Taken.Tier, Tier);
+		Taken.CoolUntil = FMath::Max(Taken.CoolUntil, Now);
+	};
+	if ((Rule && Rule->Response == EDreamCityStimulusResponse::Ignore) || Tier == EDreamCityReactionTier::None)
+	{
+		NoNotice();
+		return;
+	}
 	FDreamCityRandom Random(SeedOf(TripSeed, Reacting, uint32(Stimulus.Incident), uint32(Stimulus.Hop), Number));
 	const ETemper Temper = TemperOf(Number);
 	const bool bOnTheirWay = GetActivity(int32(Number)) == EDreamCityActivity::Commute;
@@ -301,6 +333,31 @@ void UDreamCityCrowdComponent::React(const FDreamCityAgentHandle& Handle, const 
 	if (Kind == EDreamCityStimulusReaction::Gawk && GawkersNear(Stimulus.Origin) >= MostGawkers)
 	{
 		Kind = Tier == EDreamCityReactionTier::Scare ? EDreamCityStimulusReaction::Avoid : EDreamCityStimulusReaction::Look;
+	}
+	// Asked: their behaviour, where it says to, else the game's policy.
+	AActor* Actor = nullptr;
+	for (const FNear& Each : Near)
+	{
+		Actor = Each.Number == Number && Each.Actor.IsValid() ? Each.Actor.Get() : Actor;
+	}
+	FDreamCityReactionChoice Choice;
+	Choice.Person = &Person;
+	Choice.PersonActor = Actor;
+	Choice.Stimulus = &Stimulus;
+	Choice.Tier = Tier;
+	Choice.Felt = Felt;
+	Choice.Distance = Distance;
+	Choice.Reaction = Kind;
+	Kind = Sim->GetPolicy().ChooseReaction(Choice);
+	if (Kind == EDreamCityStimulusReaction::None)
+	{
+		NoNotice();
+		return;
+	}
+	// A look on given where the incident has no room for more, a look.
+	if (Kind == EDreamCityStimulusReaction::Gawk && GawkersNear(Stimulus.Origin) >= MostGawkers)
+	{
+		Kind = EDreamCityStimulusReaction::Look;
 	}
 
 	// Seated, up first.

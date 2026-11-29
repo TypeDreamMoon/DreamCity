@@ -24,6 +24,8 @@ public class DreamCityCrowd : ModuleRules
 			"StateTreeModule",
 			"PropertyBindingUtils",
 			"DreamCityTraffic",
+			// A stimulus's tag, in what a behaviour is asked of one.
+			"GameplayTags",
 		});
 
 		// The way back to the walkways from off them, over the world's navigation mesh.

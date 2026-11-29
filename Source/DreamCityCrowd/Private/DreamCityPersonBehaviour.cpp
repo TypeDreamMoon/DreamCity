@@ -96,6 +96,7 @@ DREAMCITY_RULE_TASK(FDreamCityWayRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityCrossRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityJaywalkRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityHitRuleTask)
+DREAMCITY_RULE_TASK(FDreamCityReactRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityDodgeRuleTask)
 DREAMCITY_RULE_TASK(FDreamCityPaceTask)
 DREAMCITY_RULE_TASK(FDreamCityStandTask)
@@ -127,6 +128,7 @@ DREAMCITY_ANSWER_TASK(FDreamCityAnswerWayTask, FDreamCityWayQuestion)
 DREAMCITY_ANSWER_TASK(FDreamCityAnswerCrossTask, FDreamCityCrossQuestion)
 DREAMCITY_ANSWER_TASK(FDreamCityAnswerHitTask, FDreamCityTakeHitQuestion)
 DREAMCITY_ANSWER_TASK(FDreamCityAnswerDodgeTask, FDreamCityDodgeQuestion)
+DREAMCITY_ANSWER_TASK(FDreamCityAnswerReactTask, FDreamCityReactQuestion)
 
 #undef DREAMCITY_ANSWER_TASK
 
@@ -389,6 +391,79 @@ void FDreamCityPlayAnimationTask::ExitState(FStateTreeExecutionContext& Context,
 	}
 	Context.GetExternalData(MindHandle).TakeRule(Data.Standing);
 	Data.Standing = 0;
+}
+
+FDreamCityReactionPoseTask::FDreamCityReactionPoseTask()
+{
+	bShouldCopyBoundPropertiesOnTick = false;
+}
+
+bool FDreamCityReactionPoseTask::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(MindHandle);
+	Linker.LinkExternalData(CrowdHandle);
+	return true;
+}
+
+EStateTreeRunStatus FDreamCityReactionPoseTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	IDreamCityCrowdPerson* Person = Cast<IDreamCityCrowdPerson>(Data.Actor.Get());
+	if (!Person)
+	{
+		// Far off, the crowd draws them as they react of its own.
+		return EStateTreeRunStatus::Failed;
+	}
+	UDreamCityCrowdComponent& Crowd = Context.GetExternalData(CrowdHandle);
+	FDreamCityMind& Mind = Context.GetExternalData(MindHandle);
+	const FName Pose = GetPose();
+	if (!Pose.IsNone())
+	{
+		Person->SetCrowdAnimation(Crowd.ReactionPoseAnimation(Data.Agent.Number, Pose), true);
+	}
+	// Turned to where what they last heard of began, where they look at it.
+	if (Faces() && Mind.Heard.Tag.IsValid())
+	{
+		Crowd.FaceToward(Data.Agent.Number, Mind.Heard.Location);
+	}
+	Data.Left = Data.Duration;
+	Data.Standing = Mind.SetRule(FConstStructView::Make(FDreamCityStandRule()));
+	return EStateTreeRunStatus::Running;
+}
+
+EStateTreeRunStatus FDreamCityReactionPoseTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (Data.Duration <= 0.0f)
+	{
+		return EStateTreeRunStatus::Running;
+	}
+	Data.Left -= DeltaTime;
+	return Data.Left <= 0.0f ? EStateTreeRunStatus::Succeeded : EStateTreeRunStatus::Running;
+}
+
+void FDreamCityReactionPoseTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& Data = Context.GetInstanceData(*this);
+	if (IDreamCityCrowdPerson* Person = Cast<IDreamCityCrowdPerson>(Data.Actor.Get()); Person && !GetPose().IsNone())
+	{
+		Person->SetCrowdAnimation(nullptr, true);
+	}
+	Context.GetExternalData(CrowdHandle).FaceToward(Data.Agent.Number, TOptional<FVector>());
+	Context.GetExternalData(MindHandle).TakeRule(Data.Standing);
+	Data.Standing = 0;
+}
+
+bool FDreamCityReactionCondition::Link(FStateTreeLinker& Linker)
+{
+	Linker.LinkExternalData(CrowdHandle);
+	return true;
+}
+
+bool FDreamCityReactionCondition::TestCondition(FStateTreeExecutionContext& Context) const
+{
+	const FInstanceDataType& Data = Context.GetInstanceData(*this);
+	return (Context.GetExternalData(CrowdHandle).GetReaction(Data.Agent.Number) == Data.Reaction) != bInvert;
 }
 
 bool FDreamCityWalkPlaceCondition::Link(FStateTreeLinker& Linker)

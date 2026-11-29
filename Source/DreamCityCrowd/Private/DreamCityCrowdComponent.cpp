@@ -186,6 +186,16 @@ public:
 		return Fallback().Dodge(Choice);
 	}
 
+	virtual EDreamCityStimulusReaction ChooseReaction(const FDreamCityReactionChoice& Choice) override
+	{
+		EDreamCityStimulusReaction Reaction = EDreamCityStimulusReaction::None;
+		if (UDreamCityCrowdComponent* Component = Owner.Get(); Component && Component->ChooseReactionByBehaviour(Choice, Reaction))
+		{
+			return Reaction;
+		}
+		return Fallback().ChooseReaction(Choice);
+	}
+
 private:
 	IDreamCityCrowdPolicy& Fallback()
 	{
@@ -420,6 +430,7 @@ void UDreamCityCrowdComponent::Discard()
 	Reactions.Reset();
 	BehaviourOrders.Reset();
 	TurnsKept.Reset();
+	FacingToward.Reset();
 	GatheringSaid.Reset();
 	StaffAt.Reset();
 	ShopsByTag.Reset();
@@ -1280,6 +1291,16 @@ void UDreamCityCrowdComponent::PlaceWalking(const int32 Slot, IDreamCityCrowdPer
 	UStaticMesh* Held = Carried != INDEX_NONE && IsValid(UmbrellaMeshes[Carried]) && CarriesUmbrella(Person, At ? 0 : ReactionPose) ? UmbrellaMeshes[Carried]->GetStaticMesh() : nullptr;
 	AsCrowd.SetCrowdUmbrella(Held, KindUmbrellaSockets.IsValidIndex(Person.Kind) ? KindUmbrellaSockets[Person.Kind] : NAME_None,
 		KindUmbrellaPoses.IsValidIndex(Person.Kind) ? KindUmbrellaPoses[Person.Kind].Get() : nullptr);
+	// Standing, facing what their behaviour has them look at, or what they look on at or call in.
+	const double Speed = Sim->WalkingSpeedOf(Person);
+	FTransform Feet = Sim->TransformOf(Slot, Alpha);
+	const FVector* Toward = FacingToward.Find(Person.Number);
+	Toward = Toward ? Toward : ReactionLookedAt(Person.Number);
+	if (Toward && Speed < 1.0)
+	{
+		const FVector Way = (*Toward - Feet.GetLocation()).GetSafeNormal2D();
+		Feet.SetRotation(Way.IsNearlyZero() ? Feet.GetRotation() : Way.ToOrientationQuat());
+	}
 	// At no point, reacting to a stimulus: their kind's pose for it, running, cowering or a phone up (Life.md, Reactions).
 	const FName Reacting = At ? NAME_None : ReactionPoseKind(ReactionPose);
 	if (!Reacting.IsNone())
@@ -1287,7 +1308,7 @@ void UDreamCityCrowdComponent::PlaceWalking(const int32 Slot, IDreamCityCrowdPer
 		const FDreamCityPersonPose* As = PoseOf(Person.Kind, Reacting);
 		AsCrowd.SetCrowdPose(As ? As->Loop.Get() : nullptr, true);
 		const bool bRuns = Reacting == TEXT("run");
-		AsCrowd.SetCrowdWalk(Sim->TransformOf(Slot, Alpha), bRuns ? float(Sim->WalkingSpeedOf(Person)) : 0.0f, !bRuns);
+		AsCrowd.SetCrowdWalk(Feet, bRuns ? float(Speed) : 0.0f, !bRuns);
 		return;
 	}
 	UAnimSequenceBase* Play = !Pose ? nullptr : Stage == EDreamCityAtSpot::Settling && Pose->Enter ? Pose->Enter.Get()
@@ -1299,7 +1320,7 @@ void UDreamCityCrowdComponent::PlaceWalking(const int32 Slot, IDreamCityCrowdPer
 		AsCrowd.SetCrowdWalk(FTransform(Person.AtSpot.Point.GetRotation(), Person.AtSpot.Way), 0.0f, false);
 		return;
 	}
-	AsCrowd.SetCrowdWalk(Sim->TransformOf(Slot, Alpha), float(Sim->WalkingSpeedOf(Person)), Person.bWaiting);
+	AsCrowd.SetCrowdWalk(Feet, float(Speed), Person.bWaiting);
 }
 
 bool UDreamCityCrowdComponent::CanFindWays() const
@@ -1823,6 +1844,51 @@ bool UDreamCityCrowdComponent::DodgeByBehaviour(const FDreamCityDodgeChoice& Cho
 	}
 	bOutDodge = Given->bDodge;
 	return true;
+}
+
+bool UDreamCityCrowdComponent::ChooseReactionByBehaviour(const FDreamCityReactionChoice& Choice, EDreamCityStimulusReaction& OutReaction)
+{
+	FDreamCityBrain* Brain = Choice.Person ? Brains.Find(int32(Choice.Person->Number)) : nullptr;
+	const FDreamCityReactRule* Rule = Brain ? Brain->Mind.FindRule<FDreamCityReactRule>() : nullptr;
+	if (!Rule || Rule->Response != EDreamCityStimulusResponse::Ask || !Choice.Stimulus)
+	{
+		return false;
+	}
+	FDreamCityReactQuestion Question;
+	Question.Stimulus = Choice.Stimulus->Tag;
+	Question.Incident = Choice.Stimulus->Incident;
+	Question.Origin = Choice.Stimulus->Origin;
+	Question.Tier = Choice.Tier;
+	Question.Felt = Choice.Felt;
+	Question.Distance = float(Choice.Distance);
+	Question.Reaction = Choice.Reaction;
+	const FInstancedStruct Answer = Brains.Ask(*Brain, DreamCity::Tags::DecideReact, FConstStructView::Make(Question), Sim ? Sim->GetTime() : 0.0);
+	const FDreamCityReactAnswer* Given = Answer.GetPtr<FDreamCityReactAnswer>();
+	if (!Given)
+	{
+		return false;
+	}
+	OutReaction = Given->Reaction;
+	return true;
+}
+
+UAnimSequenceBase* UDreamCityCrowdComponent::ReactionPoseAnimation(const int32 Number, const FName Kind) const
+{
+	const FDreamCityPerson* Person = FindPerson(Number);
+	const FDreamCityPersonPose* Pose = Person ? PoseOf(Person->Kind, Kind) : nullptr;
+	return Pose ? Pose->Loop.Get() : nullptr;
+}
+
+void UDreamCityCrowdComponent::FaceToward(const int32 Number, const TOptional<FVector>& Where)
+{
+	if (Where.IsSet())
+	{
+		FacingToward.Add(uint32(Number), Where.GetValue());
+	}
+	else
+	{
+		FacingToward.Remove(uint32(Number));
+	}
 }
 
 bool UDreamCityCrowdComponent::ReactsOfTheirOwn(const FDreamCityPerson& Person)
