@@ -2926,10 +2926,19 @@ namespace DreamCity::KitMeshes
 		Shown->DefaultValue = true;
 		Shown->A.Connect(0, Facade);
 		Shown->B.Connect(0, Colour);
+		// On, a box of no facade -- a landmark of meshes, a lot laid by hand -- lit at night as the light view lights it, by the
+		// share of its windows: never darker by night than the light view draws it.
+		const TPair<FName, UMaterialExpression*> UnfacedInputs[] = {
+			{ TEXT("First"), Data(Far::Data::First) },
+			{ TEXT("FacadeLit"), Facade },
+			{ TEXT("LiteLit"), LiteWindows },
+		};
+		UMaterialExpressionCustom* Unfaced = Custom(TEXT("Far unfaced at night"), CMOT_Float3, TEXT("return First < -0.5 ? LiteLit : FacadeLit;\n"), UnfacedInputs);
+		Unfaced->Inputs[1].Input.Connect(1, Facade);
 		UMaterialExpressionStaticSwitchParameter* Lit = CastChecked<UMaterialExpressionStaticSwitchParameter>(Make(UMaterialExpressionStaticSwitchParameter::StaticClass()));
 		Lit->ParameterName = Far::Parameters::Facades;
 		Lit->DefaultValue = true;
-		Lit->A.Connect(1, Facade);
+		Lit->A.Connect(0, Unfaced);
 		Lit->B.Connect(0, LiteWindows);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Shown, FString(), MP_BaseColor);
 		UMaterialEditingLibrary::ConnectMaterialProperty(Lit, FString(), MP_EmissiveColor);

@@ -389,6 +389,19 @@ namespace DreamCityFarFacadesTests
 			}
 		}
 		TestTrue(TEXT("its facades drawn by the code as it is now: made again when it changes"), bCode);
+		// A box of no facade lit at night as the light view lights it: never darker by night at full than at light.
+		bool bUnfaced = false;
+		for (const UMaterialExpression* Expression : Master->GetExpressions())
+		{
+			if (const UMaterialExpressionCustom* Custom = Cast<UMaterialExpressionCustom>(Expression); Custom && Custom->Description == TEXT("Far unfaced at night"))
+			{
+				const UMaterialExpressionCustom* Lite = Custom->Inputs.IsValidIndex(2) ? Cast<UMaterialExpressionCustom>(Custom->Inputs[2].Input.Expression) : nullptr;
+				const UMaterialExpressionCustom* Faced = Custom->Inputs.IsValidIndex(1) ? Cast<UMaterialExpressionCustom>(Custom->Inputs[1].Input.Expression) : nullptr;
+				bUnfaced = Lite && Lite->Description == TEXT("Far light windows") && Faced && Faced->Description == TEXT("Far facade") && Custom->Inputs[1].Input.OutputIndex == 1
+					&& Custom->Code.Contains(TEXT("First < -0.5 ? LiteLit"));
+			}
+		}
+		TestTrue(TEXT("a box of no facade lit at night by the share of its windows, as the light view lights it"), bUnfaced);
 		TestTrue(TEXT("a household's random worked out by the code near windows have, as it is"), !Far::HouseholdInline().IsEmpty() && Far::FacadeCode().Contains(Far::HouseholdInline()));
 		TestTrue(TEXT("by the hour, the night and the glows"), Read.Contains(DreamCity::Night::HourParameter) && Read.Contains(DreamCity::Night::Parameter)
 			&& Read.Contains(DreamCity::Night::ShopGlowParameter) && Read.Contains(DreamCity::Night::WindowGlowParameter));
