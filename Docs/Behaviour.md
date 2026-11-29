@@ -162,7 +162,7 @@ A vehicle's:
 
 | Node | | |
 | --- | --- | --- |
-| Turn Rule | rule | which way at junctions: `Weighted` (as the traffic would, by `StraightWeight`, `LeftWeight`, `RightWeight`, `UTurnWeight` times its chances), `Straight`, `Left`, `Right` (where it can), `Toward` (the way whose lane on ends nearest `Target`), `Ask`; `bAvoidDeadEnds` |
+| Turn Rule | rule | which way at junctions: `Weighted` (as the traffic would, by `StraightWeight`, `LeftWeight`, `RightWeight`, `UTurnWeight` times its chances), `Straight`, `Left`, `Right` (where it can), `Toward` (the way whose lane on ends nearest `Target`), `Ask`; with what the traffic knows of its roads, `Sweep` (onto the lane its sweepers went along longest ago: round every way on before any again), `Within` (only onto lanes along `District` or within `Margin` of it, back towards it where none is), `MinRank` (never onto a road whose rank is lower than `Rank` where there is another way); `bAvoidDeadEnds` |
 | Drive | rule | `SpeedFactor`, `HeadwayFactor` -- shares of what it would --, `Politeness` (below 0, the traffic's), `ChangeLanes` |
 | Hold | rule | stops where it is and stays stopped |
 | Leave | rule | goes the first step no player sees it |

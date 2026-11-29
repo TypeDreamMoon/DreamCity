@@ -164,6 +164,23 @@ in a game. Each step:
   lanes round the players, where none sees them, never within `MinSpawnDistance`, with room on the lane. When the
   traffic is first made, or made again, the lanes fill at once, seen or not.
 
+- **Pulling over.** A vehicle told to (`FDreamCityVehicleOrders::PullOver`: a lane, how far along it, how far over, how long)
+  drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
+  there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
+  harder than is safe -- and eases back into its lane. It changes lanes of its own choosing no more until it is back. It goes
+  as far over as its lane leaves room: half the lane's width less half its own, and 40 cm into the gutter. One told to keep
+  over (`Side`, cm towards the kerb) keeps there as it drives. One coming up behind a vehicle so far over that there is 30 cm
+  between them passes it beside it at 15 km/h at most; else it follows it, or moves over. Where it may pull over the traffic
+  says (`FDreamCityVehicleSim::FindStoppingPlace`): on a lane, not in its last 10 m before its stop line, not within 3 m of a
+  crossing, and not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands.
+- **Making way.** A vehicle with the way (`bPriority`, an emergency vehicle with its siren on) is made way for by those on its
+  way ahead of it, as far as 120 m: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
+  km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping when it comes within
+  30 m, and the one with the way goes by on the far side. They keep to it until it has gone by, or stood ten seconds. At a
+  junction it comes to within six seconds, the first coming up to any way across its own stops, green or not; it waits only for
+  what is in the junction across it or about to be, and goes through a red light at 15 km/h. Lanes and lights apart, it
+  drives as any other.
+
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
 Written (`FDreamCityVehicleSim::Serialize`) -- every vehicle in its slot, the stream where it is -- and read back into traffic
 made for the same lanes and kinds, it goes on as it would have (`Agents.md`, Over a save).
@@ -528,6 +545,9 @@ traffic keeps right, on the right where it keeps left -- `SignalLampSpacing` apa
 one above another, red at the top. `DreamCity::Signals::LampOf` says where each goes. The plugin's lamps are the street
 kit's 24 cm disc in `MI_SignalGreen`, `MI_SignalYellow` and `MI_SignalRed`, lit brightly enough to read in daylight; a
 game's own traffic lights mark their lenses the same way and name their own lamp and materials.
+
+`DreamCity.Life.Debug 1` shows a P over each vehicle pulling over, and a dark red line along the way ahead of each with the
+way as far as the others make way.
 
 ## Not yet
 
