@@ -46,10 +46,35 @@
 namespace DreamCityCrowdComponentPrivate
 {
 	/** DreamCity.Life.Debug 1: each person within DebugReach of a player with their routine and what it has them do over their
-	 *  head (Life.md, Routines). */
+	 *  head (Life.md, Routines), and a letter for what they do about a stimulus (Life.md, Reactions); and each stimulus a ring
+	 *  as far as it is felt, by how strong it is at its middle: a pale grey noticed, a dark amber scaring, a dark red panicking. */
 	TAutoConsoleVariable<int32> CVarLifeDebug(TEXT("DreamCity.Life.Debug"), 0,
-		TEXT("1: each person near a player shows their routine and what it has them do over their head."), ECVF_Cheat);
+		TEXT("1: each person near a player shows their routine, what it has them do and how they react over their head; each stimulus a ring as far as it is felt."), ECVF_Cheat);
 	constexpr double DebugReach = 3000.0;
+
+	/** The letter a reaction is shown by over someone's head. */
+	const TCHAR* ReactionLetter(const EDreamCityStimulusReaction Reaction)
+	{
+		switch (Reaction)
+		{
+		case EDreamCityStimulusReaction::Look:
+			return TEXT(" [L]");
+		case EDreamCityStimulusReaction::Avoid:
+			return TEXT(" [A]");
+		case EDreamCityStimulusReaction::Run:
+			return TEXT(" [R]");
+		case EDreamCityStimulusReaction::Cower:
+			return TEXT(" [C]");
+		case EDreamCityStimulusReaction::Gawk:
+			return TEXT(" [G]");
+		case EDreamCityStimulusReaction::Call:
+			return TEXT(" [P]");
+		case EDreamCityStimulusReaction::Hurry:
+			return TEXT(" [H]");
+		default:
+			return TEXT("");
+		}
+	}
 
 	/** What stands in the way is stepped round as high as this over the ground, cm -- a lamp's arm higher is walked under --
 	 *  in discs about BlockStep across. */
@@ -556,6 +581,10 @@ bool UDreamCityCrowdComponent::Prepare()
 	}
 	// What each kind carries in the rain (Life.md, Rain): its type's umbrella, else the crowd's -- one instanced mesh for each.
 	UStaticMesh* CrowdUmbrella = Umbrella.LoadSynchronous();
+	if (!Umbrella.IsNull() && !CrowdUmbrella)
+	{
+		UE_LOG(LogDreamCityAgents, Warning, TEXT("DCL1015: %s's umbrella %s does not load: its people carry none of their own in the rain"), *GetPathName(), *Umbrella.ToString());
+	}
 	for (int32 Kind = 0; Kind < KindMeshes.Num(); ++Kind)
 	{
 		const FDreamCityPersonType* Type = Types.IsValidIndex(KindTypes[Kind]) ? &Types[KindTypes[Kind]] : nullptr;
@@ -743,7 +772,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		Traffic->SetOtherObstacles(GatherObstacles());
 	}
 	Draw(Clock.Alpha());
-	// Their days over their heads, those near a player.
+	// Their days over their heads, those near a player, and how they react; the stimuli as far as they are felt.
 	if (DreamCityCrowdComponentPrivate::CVarLifeDebug.GetValueOnGameThread() > 0 && World)
 	{
 		Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
@@ -751,10 +780,20 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 			const FVector At = Sim->TransformOf(Slot, Clock.Alpha()).GetLocation();
 			if (DreamCity::Agents::NearestViewer(At, Viewers) < DreamCityCrowdComponentPrivate::DebugReach)
 			{
-				const FString Said = FString::Printf(TEXT("%s: %s"), *GetRoutine(int32(Person.Number)).ToString(), *UEnum::GetDisplayValueAsText(GetActivity(int32(Person.Number))).ToString());
+				const FString Said = FString::Printf(TEXT("%s: %s%s"), *GetRoutine(int32(Person.Number)).ToString(), *UEnum::GetDisplayValueAsText(GetActivity(int32(Person.Number))).ToString(),
+					DreamCityCrowdComponentPrivate::ReactionLetter(GetReaction(int32(Person.Number))));
 				DrawDebugString(World, At + FVector(0.0, 0.0, 210.0), Said, nullptr, FColor::White, 0.0f, true, 1.0f);
 			}
 		});
+		if (Agents)
+		{
+			for (const FDreamCityStimulus& Stimulus : Agents->GetStimuli())
+			{
+				const EDreamCityReactionTier Tier = DreamCity::Stimuli::TierOf(Stimulus.Strength);
+				const FColor Colour = Tier == EDreamCityReactionTier::Panic ? FColor(140, 45, 40) : Tier == EDreamCityReactionTier::Scare ? FColor(160, 115, 45) : FColor(175, 175, 170);
+				DrawDebugCircle(World, Stimulus.Location + FVector(0.0, 0.0, 30.0), Stimulus.Radius, 48, Colour, false, -1.0f, 0, 4.0f, FVector::XAxisVector, FVector::YAxisVector, false);
+			}
+		}
 	}
 	// The next step begun now, on other threads, while the rest of the frame goes on.
 	if (bStepAhead)
