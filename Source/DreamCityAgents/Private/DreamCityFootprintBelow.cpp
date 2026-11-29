@@ -72,7 +72,7 @@ namespace DreamCityFootprintBelowPrivate
 	}
 
 	/** Each mesh's parts, read the first time it is asked after. */
-	TMap<FObjectKey, FMeshParts>& Kept()
+	TMap<FObjectKey, FMeshParts>& KeptParts()
 	{
 		static TMap<FObjectKey, FMeshParts> Parts;
 		return Parts;
@@ -86,10 +86,10 @@ namespace DreamCity::Agents
 		check(IsInGameThread());
 		using namespace DreamCityFootprintBelowPrivate;
 		const FObjectKey Key(&Mesh);
-		const FMeshParts* Parts = Kept().Find(Key);
+		const FMeshParts* Parts = KeptParts().Find(Key);
 		if (!Parts)
 		{
-			Parts = &Kept().Add(Key, PartsOf(Mesh));
+			Parts = &KeptParts().Add(Key, PartsOf(Mesh));
 		}
 		const auto Under = [](const FBox& Part, const double Top) { return FBox(Part.Min, FVector(Part.Max.X, Part.Max.Y, FMath::Min(Part.Max.Z, Top))); };
 
