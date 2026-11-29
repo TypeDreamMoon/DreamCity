@@ -157,6 +157,10 @@ private:
 	double MoveSpeed = 0.0;
 	int32 Moved = INDEX_NONE;
 
+	/** -DreamCityShotReactingNear: how near the camera those reacting to a stimulus are counted apart, cm -- the ones its
+	 *  pictures show (20 m). */
+	double ReactingNear = 2000.0;
+
 	/** -DreamCityShotWalk: the points the player's pawn walks through, how fast, cm/s, the one it walks to now, and how long,
 	 *  s, it has walked -- below 0 before it sets off. */
 	TArray<FVector2D> Walk;

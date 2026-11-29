@@ -27,6 +27,7 @@
 #include "NavigationSystem.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "DreamCityCrowdSim.h"
+#include "DreamCityStimuli.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityNight.h"
 #include "DreamCityTrafficComponent.h"
@@ -81,6 +82,50 @@ namespace DreamCityShotTourPrivate
 	FString PathOf(const FString& Name)
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("DreamCityShots") / (Name + TEXT(".png")));
+	}
+
+	/** How many of the world's crowds react to a stimulus now, by what they do (Life.md, Reactions): all of them, and those
+	 *  within Near of Camera -- the ones a picture from it shows. The reactions' letters over their heads are a HUD's, which a
+	 *  picture leaves out; this is what they would say. */
+	FString ReactingReport(UWorld& World, const FVector& Camera, const double Near)
+	{
+		const UEnum* Kinds = StaticEnum<EDreamCityStimulusReaction>();
+		TMap<EDreamCityStimulusReaction, int32> All;
+		TMap<EDreamCityStimulusReaction, int32> Close;
+		for (TObjectIterator<UDreamCityCrowdComponent> It; It; ++It)
+		{
+			const FDreamCityCrowdSim* Sim = It->GetWorld() == &World ? It->GetSim() : nullptr;
+			if (!Sim)
+			{
+				continue;
+			}
+			Sim->GetPeople().ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+			{
+				const EDreamCityStimulusReaction Reaction = It->GetReaction(int32(Person.Number));
+				if (Reaction == EDreamCityStimulusReaction::None)
+				{
+					return;
+				}
+				++All.FindOrAdd(Reaction);
+				if (FVector::Dist(Sim->TransformOf(Slot, 1.0).GetLocation(), Camera) < Near)
+				{
+					++Close.FindOrAdd(Reaction);
+				}
+			});
+		}
+		const auto Said = [Kinds](const TMap<EDreamCityStimulusReaction, int32>& Counts)
+		{
+			FString Out;
+			for (int64 Value = 1; Value < Kinds->GetMaxEnumValue(); ++Value)
+			{
+				if (const int32* Count = Counts.Find(EDreamCityStimulusReaction(Value)))
+				{
+					Out += FString::Printf(TEXT(" %s %d"), *Kinds->GetNameStringByValue(Value), *Count);
+				}
+			}
+			return Out.IsEmpty() ? FString(TEXT(" none")) : Out;
+		};
+		return FString::Printf(TEXT("reacting:%s; within %.0f m of the camera:%s"), *Said(All), Near / 100.0, *Said(Close));
 	}
 
 	/** A vehicle's box in its own frame, cm: its mesh's, or a car's where it has none. */
@@ -175,6 +220,7 @@ void UDreamCityShotTour::OnWorldBeginPlay(UWorld& InWorld)
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: plates of %s"), PlateMaterial ? *PlateMaterial->GetPathName() : TEXT("nothing: it did not load"));
 	}
 	bNavMesh = FParse::Param(FCommandLine::Get(), TEXT("DreamCityShotNavMesh"));
+	FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotReactingNear="), ReactingNear);
 	FString MoveText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotMove="), MoveText, /*bShouldStopOnSeparator*/ false))
 	{
@@ -859,6 +905,7 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			}
 		}
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s after %.1f s -> %s (%d people in %d crowds)"), *Shots[Current].Name, Waited, *PathOf(Shots[Current].Name), People, Crowds);
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s %s"), *Shots[Current].Name, *ReactingReport(*Camera->GetWorld(), Camera->GetActorLocation(), ReactingNear));
 		// How each city's night stood as the picture was taken: its lights, their shadows, whether MegaLights lit them.
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: night: %s"), *DreamCity::Night::Report(*Camera->GetWorld()));
 		// Over the whole city: its vehicles, how many go at least as fast as a vehicle stirs leaves up at, and where.
@@ -1226,6 +1273,11 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			}
 		}
 		Moved = Moved == INDEX_NONE ? 0 : Moved + 1;
+		// Every tenth frame, who reacts, by what they do: the letters the frames leave out.
+		if (Moved % 10 == 0)
+		{
+			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d %s"), *Shots[Current].Name, Moved, *ReactingReport(*World, Camera->GetActorLocation(), ReactingNear));
+		}
 		const FVector Ahead = Camera->GetActorRotation().Vector().GetSafeNormal2D();
 		Camera->SetActorLocation(Camera->GetActorLocation() + Ahead * MoveSpeed * DeltaTime);
 		const FString Frame = PathOf(FString::Printf(TEXT("%s_m%03d"), *Shots[Current].Name, Moved));
