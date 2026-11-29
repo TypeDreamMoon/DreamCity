@@ -22,6 +22,7 @@
 #include "DreamCityBakeCache.h"
 #include "DreamCityBinarySchema.h"
 #include "DreamCityBuildings.h"
+#include "DreamCityCity.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityGores.h"
 #include "DreamCityGuides.h"
@@ -1903,6 +1904,23 @@ namespace DreamCityDataVersion
 const FDreamCityStreetDoors* UDreamCityData::DoorsAlong(const FDreamCityId& Road, const bool bRight) const
 {
 	return DreamCity::Doors::Along(StreetDoors, Road, bRight);
+}
+
+FName UDreamCityData::DistrictName(const FDreamCityId& District) const
+{
+	if (!District.IsValid())
+	{
+		return NAME_None;
+	}
+	const FDreamCityId Of = DreamCity::CityId(City);
+	for (const FName Name : DistrictNames)
+	{
+		if (DreamCity::DistrictId(Of, Name) == District)
+		{
+			return Name;
+		}
+	}
+	return NAME_None;
 }
 
 const TMap<FString, int32>& UDreamCityData::StreetsByName() const

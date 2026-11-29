@@ -979,6 +979,11 @@ namespace DreamCity::Project
 		Out.Shops = Built.Shops;
 		Out.StreetDoors = Layout.StreetDoors;
 		Out.Streets = Layout.NamedStreets;
+		Out.DistrictNames.Reset();
+		for (const FDreamCityDistrictRules& District : City.Definition.Districts)
+		{
+			Out.DistrictNames.Add(District.Name);
+		}
 		Out.Addresses = Layout.Addresses;
 		Out.Yards = Layout.Yards;
 		Out.FilledStreets = Layout.Filled;

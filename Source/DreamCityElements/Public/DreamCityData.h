@@ -945,6 +945,15 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityNamedStreet> Streets;
 
+	/** Its districts' names, as its .dct declares them, in order: what a lot's District -- H(District, city, name), DreamCity::
+	 *  DistrictId -- is called (DistrictName). Empty for a city baked before they were kept. */
+	UPROPERTY()
+	TArray<FName> DistrictNames;
+
+	/** What the district District is called, by DistrictNames; none for one not declared -- a patch's, an infill's -- or a city
+	 *  baked before they were kept. */
+	FName DistrictName(const FDreamCityId& District) const;
+
 	/** Its doors' addresses, and those of its lots with no door meeting a street (DreamCityAddresses.h; City.md, Addresses):
 	 *  sorted by street -- an index into Streets -- then number, then sub; each lot's is its Address. Empty for a city made
 	 *  before data version 49, whose lots have none. */
