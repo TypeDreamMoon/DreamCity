@@ -1241,10 +1241,14 @@ settled (`FDreamCitySettleReport::Territories`).
 What the buildings laid is no dressing, and a building's grammar and the street's lay what they lay apart, the buildings'
 first, neither seeing the other's: a carton by a shop's front sees no bike the street stands there. So once the dressing is
 settled, each of the buildings' pieces to carry (`Kits.md`, carry) that stands in a piece of it as it stands now -- their
-slots' boxes meeting in plan, farther than `DreamCity::SettleTouch`, and from bottom to top -- is left out of its building,
-with what its rule said for settling it; the dressing keeps all of it, and a decal, or a piece that takes no ground, keeps
-nothing out. What was left out so, of which lot, and the piece of dressing it stood in, is the report's too
-(`FDreamCitySettleReport::Carried`), counted in its line (`DreamCity.Settle.ABuildingsPieceToCarryStandingInTheStreetsDressingIsLeftOut`).
+slots' boxes meeting in plan, farther than `DreamCity::SettleTouch`, and from bottom to top -- or within
+`DreamCity::SettleDoorClear` (1.5 m) in plan of a door or an entry point any of the buildings marked, a storey up or down,
+is left out of its building, with what its rule said for settling it: one building's rule no more sees every door another
+marks, round a bend or next door, than the street's dressing. A piece's base is the face of its slot's box square to
+whichever of its scope's axes stands up -- Z in a street's profile, Y on a building's face. The dressing keeps all of it,
+and a decal, or a piece that takes no ground, keeps nothing out. What was left out so, of which lot, and the piece of
+dressing or the door it stood in the way of, is the report's too (`FDreamCitySettleReport::Carried`), counted in its line
+(`DreamCity.Settle.ABuildingsPieceToCarryStandingInTheStreetsDressingIsLeftOut`).
 
 What was left out, and why -- the zone, what is over the street, the piece it stood too near, the limit, the cap, its
 occupant's ground, the piece that took its place -- how

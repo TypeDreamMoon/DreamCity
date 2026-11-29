@@ -71,9 +71,11 @@ struct FDreamCitySettleCarried
 	FDreamCityId Id;
 	FVector At = FVector::ZeroVector;
 
-	/** The piece of dressing it stood in, by its instance identity, and its slot. */
+	/** The piece of dressing it stood in, by its instance identity, and its slot; or, bDoor, the door or the entry point it
+	 *  stood in the way of, and its tag. */
 	FDreamCityId Other;
 	FName OtherSlot;
+	bool bDoor = false;
 };
 
 /** The ground an occupant holds, as it is settled: what occupy held, less the walks, the ways out and what was held before. */
@@ -154,6 +156,9 @@ namespace DreamCity
 	/** How far a piece looks for the lot -- its block and district -- it stands by, cm. */
 	inline constexpr double SettleLotReach = 2000.0;
 
+	/** How far from a door or an entry a building marked a piece to carry it laid keeps, in plan, cm (SettleCarried). */
+	inline constexpr double SettleDoorClear = 150.0;
+
 	/** How far a piece may reach into the ground a zone keeps clear, or into a walk, and only touch it, cm: what reaches no
 	 *  farther, across or along, takes none of it -- a piece flush with a zone's edge, a walk ending where a bench begins. */
 	inline constexpr double SettleTouch = 1.0;
@@ -168,10 +173,12 @@ namespace DreamCity
 
 	/**
 	 * Of what the buildings laid, each piece to carry (its slot's carry { ... }) that stands in a piece of the dressing as it
-	 * was settled -- their boxes meeting in plan, farther than SettleTouch, and from bottom to top -- left out of its building,
-	 * with what its rule said for settling it, and said in Report.Carried: a building's grammar and the street's lay what they
-	 * lay apart, the buildings' first, and a carton by a shop's front sees no bike the street stands there. The dressing keeps
-	 * all of it; a decal, and a piece that takes no ground, keeps nothing out. Lots are the buildings' lots, one each, by index;
+	 * was settled -- their boxes meeting in plan, farther than SettleTouch, and from bottom to top -- or within SettleDoorClear
+	 * of a door or an entry any of the buildings marked, left out of its building, with what its rule said for settling it, and
+	 * said in Report.Carried: a building's grammar and the street's lay what they lay apart, the buildings' first, and a
+	 * carton by a shop's front sees no bike the street stands there, nor a building's rule every door another rule marks. A
+	 * piece's base is the face of its box square to whichever of its scope's axes stands up. The dressing keeps all of it; a
+	 * decal, and a piece that takes no ground, keeps nothing out. Lots are the buildings' lots, one each, by index;
 	 * BuildingSlotOf gives a building's piece's slot, by the building's index, SlotOf a piece of dressing's, by its profile.
 	 * How many were left out.
 	 */

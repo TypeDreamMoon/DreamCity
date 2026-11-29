@@ -7,6 +7,7 @@
 #include "Async/ParallelFor.h"
 #include "DreamCityCeilings.h"
 #include "DreamCityCity.h"
+#include "DreamCityData.h"
 #include "DreamCityConnections.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityGrammarCodes.h"
@@ -2278,7 +2279,12 @@ FString FDreamCitySettleReport::Summary() const
 	}
 	if (!Carried.IsEmpty())
 	{
-		Held += FString::Printf(TEXT("; %d of the buildings' pieces to carry left out where they stood in the dressing"), Carried.Num());
+		int32 InTheWay = 0;
+		for (const FDreamCitySettleCarried& Each : Carried)
+		{
+			InTheWay += Each.bDoor ? 1 : 0;
+		}
+		Held += FString::Printf(TEXT("; %d of the buildings' pieces to carry left out where they stood in the dressing, %d in a door's way"), Carried.Num() - InTheWay, InTheWay);
 	}
 	return FString::Printf(TEXT("Settled %d pieces of dressing by %s: %d kept where they were laid, %d moved, %d left out (%d in a zone, %d of them anchors, %d under what is over a street, %d too near another, %d over a limit, %d over a cap); %d anchors stand in a zone, kept%s"),
 		Pieces, *By, Kept, Moved, Left.Num(),
@@ -2300,7 +2306,9 @@ namespace DreamCity
 		FDreamCitySettleReport& Report)
 	{
 		using DreamCitySettlePrivate::FShape;
-		// A piece by the base of its slot's box, placed as it is, from its bottom to its top.
+		// A piece by the base of its slot's box, placed as it is, from its bottom to its top. Its base is the face square to
+		// whichever of its scope's axes stands up in the world -- Z in a street's profile, Y on a building's face, where Z runs
+		// out of it.
 		struct FStands
 		{
 			FShape Base;
@@ -2320,7 +2328,21 @@ namespace DreamCity
 				Stands.Bottom = FMath::Min(Stands.Bottom, Corners[Corner].Z);
 				Stands.Top = FMath::Max(Stands.Top, Corners[Corner].Z);
 			}
-			const FVector2D Base[] = { FVector2D(Corners[0]), FVector2D(Corners[1]), FVector2D(Corners[3]), FVector2D(Corners[2]) };
+			int32 Up = 2;
+			double Most = -1.0;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double Rise = FMath::Abs(Transform.TransformVectorNoScale(FVector(Axis == 0 ? 1.0 : 0.0, Axis == 1 ? 1.0 : 0.0, Axis == 2 ? 1.0 : 0.0)).Z);
+				if (Rise > Most)
+				{
+					Most = Rise;
+					Up = Axis;
+				}
+			}
+			// The other two axes' bits, the corners round the base in turn.
+			const int32 A = Up == 0 ? 2 : 1;
+			const int32 B = Up == 2 ? 2 : 4;
+			const FVector2D Base[] = { FVector2D(Corners[0]), FVector2D(Corners[A]), FVector2D(Corners[A | B]), FVector2D(Corners[B]) };
 			Stands.Base = DreamCitySettlePrivate::Judged(FShape::Of(Base));
 			return Stands;
 		};
@@ -2365,6 +2387,50 @@ namespace DreamCity
 				CellsOf(Dressing[Index].Stands.Base.Box, [&Cells, Index](const FIntPoint& At) { Cells.FindOrAdd(At).Add(Index); });
 			}
 		}
+		// The doors and the entries the buildings marked, by the cells of plan their clearance reaches.
+		struct FDoorWay
+		{
+			FVector At;
+			FDreamCityId Id;
+			FName Tag;
+		};
+		TArray<FDoorWay> Doors;
+		TMap<FIntPoint, TArray<int32>> DoorCells;
+		for (const FDreamCityGrammarOutput& Output : Buildings)
+		{
+			for (const FDreamCityGrammarPoint& Point : Output.Points)
+			{
+				const bool bDoor = Point.Tags.Contains(DreamCity::PointTags::Door);
+				if (bDoor || Point.Tags.Contains(DreamCity::PointTags::Entry))
+				{
+					const int32 Index = Doors.Add({ Point.Transform.GetLocation(), Point.Instance, bDoor ? DreamCity::PointTags::Door : DreamCity::PointTags::Entry });
+					const FVector2D At(Doors[Index].At);
+					CellsOf(FBox2D(At - FVector2D(SettleDoorClear), At + FVector2D(SettleDoorClear)), [&DoorCells, Index](const FIntPoint& Cell) { DoorCells.FindOrAdd(Cell).Add(Index); });
+				}
+			}
+		}
+		// How far a point in plan lies from a base, 0 within it.
+		const auto Off = [](const FShape& Base, const FVector2D& Point)
+		{
+			if (Base.IsPoint())
+			{
+				return Base.Points.IsEmpty() ? TNumericLimits<double>::Max() : FVector2D::Distance(Base.Points[0], Point);
+			}
+			if (DreamCityGeometry::PointInRing(Point, Base.View()))
+			{
+				return 0.0;
+			}
+			double Least = TNumericLimits<double>::Max();
+			for (int32 Edge = 0; Edge < Base.Points.Num(); ++Edge)
+			{
+				const FVector2D From = Base.Points[Edge];
+				const FVector2D To = Base.Points[(Edge + 1) % Base.Points.Num()];
+				const FVector2D Along = To - From;
+				const double T = Along.SizeSquared() > 0.0 ? FMath::Clamp(FVector2D::DotProduct(Point - From, Along) / Along.SizeSquared(), 0.0, 1.0) : 0.0;
+				Least = FMath::Min(Least, FVector2D::Distance(From + Along * T, Point));
+			}
+			return Least;
+		};
 		int32 Count = 0;
 		for (int32 Building = 0; Building < Buildings.Num(); ++Building)
 		{
@@ -2394,7 +2460,28 @@ namespace DreamCity
 						}
 					}
 				});
+				// Else, a door's way: the nearest door or entry within SettleDoorClear of its base, as high as it stands give or take
+				// a storey.
+				int32 Way = INDEX_NONE;
+				double Nearest = SettleDoorClear;
 				if (Stood == INDEX_NONE)
+				{
+					CellsOf(Mine.Base.Box, [&](const FIntPoint& At)
+					{
+						const TArray<int32>* There = DoorCells.Find(At);
+						for (int32 Each = 0; There && Each < There->Num(); ++Each)
+						{
+							const FDoorWay& Door = Doors[(*There)[Each]];
+							const double Here = Off(Mine.Base, FVector2D(Door.At));
+							if (FMath::Abs(Door.At.Z - Mine.Bottom) < 300.0 && (Here < Nearest || (Here == Nearest && Way != INDEX_NONE && (*There)[Each] < Way)))
+							{
+								Nearest = Here;
+								Way = (*There)[Each];
+							}
+						}
+					});
+				}
+				if (Stood == INDEX_NONE && Way == INDEX_NONE)
 				{
 					continue;
 				}
@@ -2404,8 +2491,9 @@ namespace DreamCity
 				Said.Lot = Lots.IsValidIndex(Building) ? Lots[Building] : FDreamCityId();
 				Said.Id = Instance.Instance;
 				Said.At = Instance.Transform.GetLocation();
-				Said.Other = Dressing[Stood].Id;
-				Said.OtherSlot = Dressing[Stood].Slot;
+				Said.Other = Stood != INDEX_NONE ? Dressing[Stood].Id : Doors[Way].Id;
+				Said.OtherSlot = Stood != INDEX_NONE ? Dressing[Stood].Slot : Doors[Way].Tag;
+				Said.bDoor = Stood == INDEX_NONE;
 				++Count;
 			}
 			if (Gone.IsEmpty())

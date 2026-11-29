@@ -2509,8 +2509,8 @@ namespace DreamCity::Project
 				DreamCity::SettleCarried(Out.Buildings, LotIds, Out.Streets, BuildingSlotOf, SlotOf, Out.Settled);
 				for (const FDreamCitySettleCarried& Each : Out.Settled.Carried)
 				{
-					UE_LOG(LogDreamCity, Log, TEXT("A piece to carry of lot %s at %s left out: it stood in the dressing's %s %s"), *Each.Lot.ToString(), *Each.At.ToCompactString(),
-						*Each.OtherSlot.ToString(), *Each.Other.ToString());
+					UE_LOG(LogDreamCity, Log, TEXT("A piece to carry of lot %s at %s left out: it stood %s %s %s"), *Each.Lot.ToString(), *Each.At.ToCompactString(),
+						Each.bDoor ? TEXT("in the way of the point") : TEXT("in the dressing's"), *Each.OtherSlot.ToString(), *Each.Other.ToString());
 				}
 			}
 			for (int32 Index = 0; Index < City.Definition.Rules.Num(); ++Index)
