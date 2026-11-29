@@ -1,5 +1,5 @@
 == Island
-street pieces 2958 3aaafcfb560757da
+street pieces 2969 93a5dc9cbc4fcb87
 points 3284 42c47876dd433286
 surfaces 21 66880 19473ba2cbd7c24f
 items 519 a69a7e7693ea047c
