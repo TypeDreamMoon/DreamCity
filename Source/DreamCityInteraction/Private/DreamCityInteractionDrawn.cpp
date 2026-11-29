@@ -11,6 +11,8 @@
 #include "DreamCityInteractionSubsystem.h"
 #include "DreamCityLotCollision.h"
 #include "Engine/HitResult.h"
+#include "Engine/World.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 
 void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 {
@@ -45,17 +47,44 @@ void UDreamCityInteractionSubsystem::CellDrawn(const FDreamCityDrawnCell& Cell)
 			MoversDrawn.Add(FPieceKey(TObjectKey<UDreamCityData>(Cell.City), Piece), { Group.Component, Instance, Key });
 			Drawn.Movers.Add(Piece);
 		}
-		// Its instances just added: its bounds as they are now, not as it last said. Of pieces that move, heard hit.
+		// Its instances just added: its bounds as they are now, not as it last said. Of pieces that move, heard hit -- registered
+		// for the hits as their bodies are now, and again as they are made again.
 		Group.Component->UpdateBounds();
 		if (Group.bMoves)
 		{
 			Group.Component->OnComponentHit.AddUniqueDynamic(this, &UDreamCityInteractionSubsystem::OnMovingHit);
+			Group.Component->OnComponentPhysicsStateChanged.AddUniqueDynamic(this, &UDreamCityInteractionSubsystem::MovingBodiesChanged);
+			HearHits(*Group.Component);
 		}
 		Drawn.Bounds += Group.Component->Bounds.GetBox();
 	}
 	// What of it stands other than as it was baked, so again.
 	ApplyToCell(Drawn);
 	OnCellDrawn.Broadcast(Cell, Drawn.Bounds);
+}
+
+void UDreamCityInteractionSubsystem::HearHits(UPrimitiveComponent& Component) const
+{
+	const UWorld* World = GetWorld();
+	FPhysScene* Scene = World ? World->GetPhysicsScene() : nullptr;
+	if (Scene && Component.IsPhysicsStateCreated() && Component.BodyInstance.bNotifyRigidBodyCollision)
+	{
+		Scene->RegisterForCollisionEvents(&Component);
+	}
+}
+
+void UDreamCityInteractionSubsystem::Redraw(UInstancedStaticMeshComponent& Component, const int32 Instance, const FTransform& Where) const
+{
+	Component.UpdateInstanceTransform(Instance, Where, /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+	HearHits(Component);
+}
+
+void UDreamCityInteractionSubsystem::MovingBodiesChanged(UPrimitiveComponent* Component, const EComponentPhysicsStateChange Change)
+{
+	if (Component && Change == EComponentPhysicsStateChange::Created)
+	{
+		HearHits(*Component);
+	}
 }
 
 void UDreamCityInteractionSubsystem::CellGone(const UObject& Owner, const FIntPoint& Cell)

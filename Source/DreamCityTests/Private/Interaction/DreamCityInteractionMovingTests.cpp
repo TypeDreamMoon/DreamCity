@@ -3,7 +3,9 @@
 // A city's pieces that move, as they are hit: knocked over, a bench is given a body, set going, its seats put off, and comes
 // to rest where it falls, drawn there; too slow for a lamp's Speed, nothing; a piece ahead of something fast is made ready, a
 // body still in the way, and put back once nothing comes; hit unawares by a body, it goes all the same; bent, it is drawn with
-// its bent mesh where it stands. Each told among the agents' events.
+// its bent mesh where it stands. Hit by how fast what hit it came, not by its bounce, at any frame's length, standing or made
+// ready; and heard hit in a cell whose bodies were made on another thread, or with a piece drawn with it taken up. Each told
+// among the agents' events.
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -22,6 +24,7 @@
 #include "Fixtures/DreamCityPhysicsWorld.h"
 #include "GameFramework/Actor.h"
 #include "Misc/AutomationTest.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -87,6 +90,22 @@ namespace DreamCityInteractionMovingTests
 			{
 				World.Tick(1.0f / 60.0f);
 			}
+		}
+
+		/** A heavy box a car's length -- 1400 kg, 380 by 30 by 120 cm -- from Start, going Going, as nothing holds it down. */
+		AStaticMeshActor* Throw(const FVector& Start, const FVector& Going) const
+		{
+			AStaticMeshActor* Thrown = World.Get().SpawnActor<AStaticMeshActor>(Start, FRotator::ZeroRotator);
+			UStaticMeshComponent* Mesh = Thrown->GetStaticMeshComponent();
+			Mesh->SetMobility(EComponentMobility::Movable);
+			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Thrown->SetActorScale3D(FVector(3.8, 0.3, 1.2));
+			Mesh->SetSimulatePhysics(true);
+			Mesh->SetEnableGravity(false);
+			Mesh->SetMassOverrideInKg(NAME_None, 1400.0f, true);
+			Mesh->SetNotifyRigidBodyCollision(true);
+			Mesh->SetPhysicsLinearVelocity(Going);
+			return Thrown;
 		}
 
 		bool IsHidden(const UDreamCityData& City, const FDreamCityId& Piece) const
@@ -438,16 +457,8 @@ bool FDreamCityInteractFrameLengthTest::RunTest(const FString& Parameters)
 			{
 				return false;
 			}
-			AStaticMeshActor* Thrown = Town.World.Get().SpawnActor<AStaticMeshActor>(Start, FRotator::ZeroRotator);
+			AStaticMeshActor* Thrown = Town.Throw(Start, Going);
 			UStaticMeshComponent* Mesh = Thrown->GetStaticMeshComponent();
-			Mesh->SetMobility(EComponentMobility::Movable);
-			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
-			Thrown->SetActorScale3D(FVector(3.8, 0.3, 1.2));
-			Mesh->SetSimulatePhysics(true);
-			Mesh->SetEnableGravity(false);
-			Mesh->SetMassOverrideInKg(NAME_None, 1400.0f, true);
-			Mesh->SetNotifyRigidBodyCollision(true);
-			Mesh->SetPhysicsLinearVelocity(Going);
 			bool bWasReady = false;
 			for (float Done = 0.0f; Done < 1.2f; Done += Step)
 			{
@@ -476,6 +487,85 @@ bool FDreamCityInteractFrameLengthTest::RunTest(const FString& Parameters)
 			Town.Agents->SetMovers(Thrown, {});
 		}
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractStreamedTest, "DreamCity.Interact.Moving.PiecesWhoseBodiesWereMadeOnAnotherThreadAreHeardHitAllTheSame",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractStreamedTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Lamp = Data ? FirstOf(*Data, TEXT("Lamp")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a lamp of the town's"), Lamp != INDEX_NONE))
+	{
+		return false;
+	}
+	FDreamCityKitReact& React = Data->Interaction.Templates[Data->Interaction.Items.Templates[Lamp]].Interaction.React;
+	React.Knock = EDreamCityPieceReaction::Tip;
+	React.Speed = 30.0 * 100000.0 / 3600.0;
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Lamp];
+	const FBox Lit = DreamCity::Interaction::WorldBox(Data->Interaction, Lamp);
+	const FVector Start(Lit.Max.X + 300.0, Lit.GetCenter().Y, Lit.Min.Z + 300.0);
+	const FVector Going(-2500.0, 0.0, 0.0);
+	FTown Town(*Data);
+	UInstancedStaticMeshComponent* Drawn = nullptr;
+	int32 Instance = INDEX_NONE;
+	FPhysScene* Scene = Town.World.Get().GetPhysicsScene();
+	if (!TestTrue(TEXT("the lamp drawn among the pieces that move, colliding"), Scene && Town.Interaction->FindDrawn(*Data, Piece, Drawn, Instance) && Drawn->IsPhysicsStateCreated()))
+	{
+		return false;
+	}
+	// Its cell streamed in, its bodies made on another thread: registered by the engine for none of its hits.
+	Scene->UnRegisterForCollisionEvents(Drawn);
+	AStaticMeshActor* First = Town.Throw(Start, Going);
+	Town.Tick(0.3);
+	TestFalse(TEXT("unregistered, a hit on it unheard"), Town.Told.Contains(DreamCity::Tags::PieceKnocked));
+	First->Destroy();
+	Town.Tick(0.1);
+	// Its bodies made, as the engine says at the end of making them on another thread: heard again, and knocked over.
+	Drawn->OnComponentPhysicsStateChanged.Broadcast(Drawn, EComponentPhysicsStateChange::Created);
+	Town.Throw(Start, Going);
+	Town.Tick(0.3);
+	const ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, Piece);
+	TestTrue(TEXT("its bodies made: hit, heard and knocked over"), Body && Body->IsLoose() && Town.Told.Contains(DreamCity::Tags::PieceKnocked));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractGroupHeardTest, "DreamCity.Interact.Moving.APieceTakenUpLeavesTheOthersDrawnWithItHeardHit",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractGroupHeardTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Lamp = Data ? FirstOf(*Data, TEXT("Lamp")) : INDEX_NONE;
+	const int32 Bench = Data ? FirstOf(*Data, TEXT("Bench")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a lamp and a bench of the town's"), Lamp != INDEX_NONE && Bench != INDEX_NONE))
+	{
+		return false;
+	}
+	FDreamCityKitReact& React = Data->Interaction.Templates[Data->Interaction.Items.Templates[Lamp]].Interaction.React;
+	React.Knock = EDreamCityPieceReaction::Tip;
+	React.Speed = 30.0 * 100000.0 / 3600.0;
+	const FDreamCityId LampPiece = Data->Interaction.Items.Pieces[Lamp];
+	const FDreamCityId BenchPiece = Data->Interaction.Items.Pieces[Bench];
+	const FBox Lit = DreamCity::Interaction::WorldBox(Data->Interaction, Lamp);
+	FTown Town(*Data);
+	UInstancedStaticMeshComponent* LampDrawn = nullptr;
+	UInstancedStaticMeshComponent* BenchDrawn = nullptr;
+	int32 Instance = INDEX_NONE;
+	if (!TestTrue(TEXT("the two drawn by one group of pieces that move"), Town.Interaction->FindDrawn(*Data, LampPiece, LampDrawn, Instance)
+		&& Town.Interaction->FindDrawn(*Data, BenchPiece, BenchDrawn, Instance) && LampDrawn == BenchDrawn))
+	{
+		return false;
+	}
+	// The bench knocked over, given a body: its instance in the group drawn as nothing, its body let go by the engine.
+	TestTrue(TEXT("the bench knocked over"), Town.Interaction->Knock(*Data, BenchPiece, FVector(0.0, 1500.0, 0.0)) && Town.IsHidden(*Data, BenchPiece));
+	// The lamp drawn with it hit hard: heard all the same, and knocked over.
+	Town.Throw(FVector(Lit.Max.X + 300.0, Lit.GetCenter().Y, Lit.Min.Z + 300.0), FVector(-2500.0, 0.0, 0.0));
+	Town.Tick(0.3);
+	const ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, LampPiece);
+	TestTrue(TEXT("the lamp hit, heard and knocked over"), Body && Body->IsLoose());
 	return true;
 }
 }

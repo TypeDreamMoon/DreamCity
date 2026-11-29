@@ -321,7 +321,7 @@ void UDreamCityInteractionSubsystem::ApplyToOriginal(const UDreamCityData& City,
 		const FDreamCityPieceState* Known = State && State->bBakedKnown ? State : Was && Was->bBakedKnown ? Was : nullptr;
 		if (Known)
 		{
-			Component->UpdateInstanceTransform(Instance, Known->Baked, /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+			Redraw(*Component, Instance, Known->Baked);
 		}
 		return;
 	}
@@ -349,7 +349,7 @@ void UDreamCityInteractionSubsystem::ApplyToOriginal(const UDreamCityData& City,
 	}
 	if (!Drawn.GetScale3D().IsNearlyZero())
 	{
-		Component->UpdateInstanceTransform(Instance, Nothing(Drawn), /*bWorldSpace*/ true, /*bMarkRenderStateDirty*/ true, /*bTeleport*/ true);
+		Redraw(*Component, Instance, Nothing(Drawn));
 	}
 }
 
@@ -370,7 +370,7 @@ void UDreamCityInteractionSubsystem::ApplyToCell(FDrawnCell& Cell)
 		if (Each.Key.Key == TObjectKey<UDreamCityData>(City) && Each.Value.bFromOriginal && FindIn(Cell, Each.Key.Value, Group, Instance))
 		{
 			UInstancedStaticMeshComponent* Original = Cell.Groups[Group].Component.Get();
-			Original->UpdateInstanceTransform(Instance, FTransform(Each.Value.From.GetRotation(), Each.Value.From.GetLocation(), FVector::ZeroVector), true, true, true);
+			Redraw(*Original, Instance, FTransform(Each.Value.From.GetRotation(), Each.Value.From.GetLocation(), FVector::ZeroVector));
 		}
 	}
 	if (!Of || Of->States.Num() == 0)

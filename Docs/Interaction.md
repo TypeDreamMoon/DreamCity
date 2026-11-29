@@ -222,7 +222,12 @@ Ahead of whatever moves fast -- a player a second's way, a vehicle half a second
 the world's agents gather as moving (`UDreamCityAgentsSubsystem::GetMovers`) -- the pieces that react are made ready, four
 times a second: a body, still and in the way as the piece was, set going only when what comes hits it fast enough, and put
 back as it was once nothing comes for a second. A piece hit unawares, drawn with the city's or moved, goes all the same: the
-meshes of the pieces that move are told what hits them, how fast what hit them came worked out from the hit.
+meshes of the pieces that move are told what hits them, how fast what hit them came worked out from the hit -- as it goes
+after it, less what the hit gave it: how it came, not how it bounced, whatever the frame's length, standing or made ready
+(`DreamCity.Interact.Moving.ALampHitAsHardKnocksOverAtAnyFrameLength`). A cell's meshes are kept told of their hits as their
+bodies are made on another thread -- a cell streamed in -- and as a piece of theirs is taken up or put back: the engine, letting
+one instance's body go, would leave the rest of the mesh told of none. None of a city's pieces set going -- knocked over,
+kicked, flung as one broke, thrown from a hand -- knocks over another: no piece falls on the next and down the street they go.
 
 Each is told among the agents' events (`DreamCity.Event.Piece.Knocked`, `.Kicked`, `.Bent`), with what did it, how fast and
 how it went (`FDreamCityPieceEvent`). A lamp knocked over, moved, bent or hidden has its own lights -- its item's links that

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Components/PrimitiveComponent.h"
 #include "DreamCityAgents.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityKit.h"
@@ -803,6 +804,19 @@ private:
 	UFUNCTION()
 	void OnMovingHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
 	void PieceHit(class ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FVector& NormalImpulse, const FHitResult& Hit);
+
+	/**
+	 * A drawn group of pieces that move heard hit, as its bodies are made: registered for its hits with the world's physics
+	 * now, and each time its bodies are made again. A cell streamed in has them made on another thread, and the engine then
+	 * leaves it registered for nothing: every hit on its pieces unheard, nothing of it knocked over.
+	 */
+	void HearHits(UPrimitiveComponent& Component) const;
+
+	/** An instance of a cell's group of pieces drawn moved, or hidden -- shrunk to nothing -- and the group heard hit still:
+	 *  the engine, letting an instance's body go, lets go of every hit on the group. */
+	void Redraw(UInstancedStaticMeshComponent& Component, int32 Instance, const FTransform& Where) const;
+	UFUNCTION()
+	void MovingBodiesChanged(UPrimitiveComponent* Component, EComponentPhysicsStateChange Change);
 
 	/** Whether Actor is the body of a city's piece -- knocked over, kicked, flung as one broke, in a hand or thrown from one:
 	 *  none of them knocks over another of its pieces, nor does one fall on the next and down the street they go. */

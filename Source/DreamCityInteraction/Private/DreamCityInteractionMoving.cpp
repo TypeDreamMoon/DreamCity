@@ -111,7 +111,7 @@ ADreamCityPieceActor* UDreamCityInteractionSubsystem::Promote(const UDreamCityDa
 	// What drew it hidden: its original, its instance taken from the interaction's.
 	if (Actor && bFromOriginal)
 	{
-		Original->UpdateInstanceTransform(Instance, FTransform(From.GetRotation(), From.GetLocation(), FVector::ZeroVector), true, true, true);
+		Redraw(*Original, Instance, FTransform(From.GetRotation(), From.GetLocation(), FVector::ZeroVector));
 	}
 	return Actor;
 }
@@ -228,7 +228,7 @@ void UDreamCityInteractionSubsystem::Demote(const FPieceKey& Key, const bool bMo
 			int32 Instance = INDEX_NONE;
 			if (FindDrawn(*City, Key.Value, Original, Instance))
 			{
-				Original->UpdateInstanceTransform(Instance, Was.From, true, true, true);
+				Redraw(*Original, Instance, Was.From);
 			}
 		}
 		return;
