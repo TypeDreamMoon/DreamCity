@@ -4028,14 +4028,16 @@ bool UDreamCityTrafficComponent::ChooseStoppingPlace(FDreamCityStopAtRule& Rule,
 	const int32 On = StoppingLaneOf(Lane);
 	const double Length = Sim->GetKinds()[Vehicle->Kind].Length;
 	double At = 0.0;
-	if (Sim->FindStoppingPlace(On, Door, Length, Rule.Reach, At))
+	// One sent there that finds no room as the others leave it -- a short stretch between a crossing and a junction, say --
+	// stands where it must, only off the crossings and short of the line.
+	if (Sim->FindStoppingPlace(On, Door, Length, Rule.Reach, At) || (Rule.bCall && Sim->FindStoppingPlace(On, Door, Length, Rule.Reach, At, true)))
 	{
 		Rule.Track = On;
 		Rule.Distance = float(At);
 		return true;
 	}
-	// Nowhere there -- a short stretch between a crossing and a junction, say: the nearest place within twice Reach on another
-	// kerb lane going the same way, across the crossing or the junction, that it can get to.
+	// Nowhere there at all -- the lane's stop's box, say: the nearest place within twice Reach on another kerb lane going the
+	// same way, across the crossing or the junction, that it can get to.
 	FVector Way;
 	const FVector Point = Graph.PointAt(On, Door, &Way);
 	double Least = Rule.Reach * 2.0;

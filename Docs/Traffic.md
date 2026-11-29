@@ -179,7 +179,9 @@ in a game. Each step:
   over (`Side`, cm towards the kerb) keeps there as it drives. One coming up behind a vehicle so far over that there is 30 cm
   between them passes it beside it at 15 km/h at most; else it follows it, or moves over. Where it may pull over the traffic
   says (`FDreamCityVehicleSim::FindStoppingPlace`): on a lane, not in its last 10 m before its stop line, not within 3 m of a
-  crossing, and not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands.
+  crossing, and not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands. One sent
+  somewhere (Duties) that finds no such place near it -- a short stretch of road between a crossing and a junction has none --
+  stands where it must: off the crossings and short of the line, without the room the others leave before them.
 - **Making way.** A vehicle with the way (`bPriority`, an emergency vehicle with its siren on) is made way for by those on its
   way ahead of it, as far as 120 m: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
   km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the

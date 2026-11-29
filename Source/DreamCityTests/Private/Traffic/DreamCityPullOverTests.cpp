@@ -203,6 +203,14 @@ bool FDreamCityStoppingPlaceTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("10 m short of it at least"), At <= Line - 1000.0 + 1.0);
 	}
 	TestFalse(TEXT("none within a metre of the middle of the crossing"), Sim.FindStoppingPlace(Kerb, 5200.0, Length, 100.0, At));
+	// Between two crossings 10 m apart: no room as the others leave it; one that has to stands there all the same, off both.
+	const FDreamCityTrackSpan Next{ Kerb, 6400.0, 6800.0 };
+	Sim.SetKeepClear({ Crossing, Next });
+	TestFalse(TEXT("no place between crossings 10 m apart"), Sim.FindStoppingPlace(Kerb, 5900.0, Length, 300.0, At));
+	if (TestTrue(TEXT("but where it must"), Sim.FindStoppingPlace(Kerb, 5900.0, Length, 300.0, At, true)))
+	{
+		TestTrue(FString::Printf(TEXT("off both crossings: %.0f"), At), Clear(At, Crossing, 0.0) && Clear(At, Next, 0.0));
+	}
 	return true;
 }
 }
