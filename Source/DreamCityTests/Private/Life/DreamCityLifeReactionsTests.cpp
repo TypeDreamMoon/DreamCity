@@ -523,6 +523,50 @@ bool FDreamCityLifeSlowTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeReactionsCostTest, "DreamCity.Life.Reactions.WhatAnIncidentCostsTheCrowdAStep",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLifeReactionsCostTest::RunTest(const FString& Parameters)
+{
+	UDreamCityData* Data = Town(*this);
+	if (!Data)
+	{
+		return false;
+	}
+	// The crowd's frames of a tenth of a second each, timed: none to react to, then a gunfight among them. Said, not held to:
+	// what a machine takes is no test's to judge (Life.md, Reactions; design 9).
+	FStreets Streets(*Data, 600);
+	Streets.Run(20.0);
+	const auto Time = [&Streets](const int32 Frames)
+	{
+		double Worst = 0.0;
+		double Sum = 0.0;
+		double Reacting = 0.0;
+		double ReactingWorst = 0.0;
+		for (int32 Frame = 0; Frame < Frames; ++Frame)
+		{
+			Streets.Agents->Tick(0.1f);
+			const double Began = FPlatformTime::Seconds();
+			const double Was = Streets.Crowd->GetReactionsTime();
+			Streets.Crowd->TickComponent(0.1f, LEVELTICK_All, nullptr);
+			const double Took = (FPlatformTime::Seconds() - Began) * 1000.0;
+			const double Reacted = (Streets.Crowd->GetReactionsTime() - Was) * 1000.0;
+			Sum += Took;
+			Worst = FMath::Max(Worst, Took);
+			Reacting += Reacted;
+			ReactingWorst = FMath::Max(ReactingWorst, Reacted);
+		}
+		return TTuple<double, double, double, double>(Sum / Frames, Worst, Reacting / Frames, ReactingWorst);
+	};
+	const TTuple<double, double, double, double> Quiet = Time(50);
+	Streets.Agents->ReportStimulus(DreamCity::Tags::StimulusGunshot, Middle);
+	const TTuple<double, double, double, double> Shot = Time(50);
+	AddInfo(FString::Printf(TEXT("%d people: a frame with none to react to %.3f ms (worst %.3f), of it reactions %.4f; the 5 s after a gunshot %.3f ms (worst %.3f), of it reactions %.3f (worst %.3f)"),
+		Streets.Crowd->NumPeople(), Quiet.Get<0>(), Quiet.Get<1>(), Quiet.Get<2>(), Shot.Get<0>(), Shot.Get<1>(), Shot.Get<2>(), Shot.Get<3>()));
+	TestTrue(TEXT("a crowd"), Streets.Crowd->NumPeople() > 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLifeCrashTest, "DreamCity.Life.Reactions.AVehicleCrashesComingTogetherAsFastAsItsCrashSpeed",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
