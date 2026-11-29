@@ -100,7 +100,9 @@ every mark of its elements as it is made.
   the walkway is, a mark each straight piece of it -- not its painted bars, between which the road would stay at ten times
   the cost and the crossing be cut into a row of slivers that a search has to open one by one.
 - **Closed**, the engine's null area -- no way at all:
-  - railways' tracks, their trackbeds and rails;
+  - railways' tracks, their trackbeds -- and the rails on them. Rails with no bed under them, a tram line's in the road
+    or a railway's flush across an avenue, close nothing: they are walked as the road or the crossing they lie in, or a
+    tram line round a ring road -- Xindu's Toden round its Inner Ring -- would cut the city in two, inside and out;
   - each lot with merged bodies in the cell (`Runtime.md`, A lot's collision), the part of it in the cell from 2.5 m over
     its base (`GroundFloor`) to 3 m over its bodies' top (`ClosedOverTop`): its roofs and terraces, and its building's
     floors over the ground floor, which nothing goes up to. Its ground floor stays, for the rooms a shop may open there.

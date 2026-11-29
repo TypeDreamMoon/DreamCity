@@ -193,9 +193,12 @@ namespace DreamCityNavMarksPrivate
 			|| Kind == EDreamCitySurfaceKind::ColourPaving;
 	}
 
-	bool IsRailway(const EDreamCitySurfaceKind Kind)
+	/** A railway's track: its bed, which keeps people off it -- its rails on it with it. Rails with no bed under them, a tram
+	 *  line's in the road or a railway's flush across an avenue, are walked over as what they lie in: they close nothing,
+	 *  or a tram line round a ring road would cut the city in two, inside and out. */
+	bool IsTrackbed(const EDreamCitySurfaceKind Kind)
 	{
-		return Kind == EDreamCitySurfaceKind::Trackbed || Kind == EDreamCitySurfaceKind::Rail;
+		return Kind == EDreamCitySurfaceKind::Trackbed;
 	}
 
 	void AddPieces(TConstArrayView<FVector> Corners, const double Under, const double Over, TArray<FDreamCityNavMark>& Out)
@@ -449,7 +452,7 @@ namespace DreamCity::Navigation
 			{
 				CornersOf(Surface, Roads);
 			}
-			else if (IsRailway(Surface.Kind))
+			else if (IsTrackbed(Surface.Kind))
 			{
 				CornersOf(Surface, Railways);
 			}

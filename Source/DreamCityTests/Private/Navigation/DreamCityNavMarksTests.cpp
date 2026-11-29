@@ -186,6 +186,12 @@ namespace DreamCityNavMarksTests
 		OverNext.Width = 400.0f;
 		OverNext.Points = { FVector(13400, -100, 15), FVector(13400, 900, 15) };
 		Cell.Surfaces.Add(SurfaceOf(EDreamCitySurfaceKind::Trackbed, Moved(Strip(4, 800.0, 0.0), FVector(0.0, 1000.0, 0.0))));
+		// A tram line's rails along the road and over the crossing, 7 cm wide, 2.5 cm over it, 1.435 m apart: no bed under them.
+		for (const double Y : { 328.25, 471.75 })
+		{
+			Cell.Surfaces.Add(SurfaceOf(EDreamCitySurfaceKind::Rail, { FVector(0.0, Y, 2.5), FVector(6400.0, Y, 2.5), FVector(6400.0, Y + 7.0, 2.5),
+				FVector(0.0, Y, 2.5), FVector(6400.0, Y + 7.0, 2.5), FVector(0.0, Y + 7.0, 2.5) }));
+		}
 		// A lot to the north, built ten metres high, a deck over it at 6 m.
 		FDreamCityLot& Lot = City->Lots.AddDefaulted_GetRef();
 		Lot.Id = FDreamCityId(EDreamCityIdKind::Lot, 7);
@@ -219,13 +225,19 @@ namespace DreamCityNavMarksTests
 			TestTrue(TEXT("a metre over and under its line"), FMath::IsNearlyEqual(Crossings[0].MinZ, 15.0 - Reach) && FMath::IsNearlyEqual(Crossings[0].MaxZ, 15.0 + Reach));
 		}
 
-		// Closed: the track, and the lot from 2.5 m to 6 m less a metre, and from 6 m and 2.5 m to 10 m and 3 m.
+		// Closed: the track, and the lot from 2.5 m to 6 m less a metre, and from 6 m and 2.5 m to 10 m and 3 m -- not the
+		// tram's rails in the road.
 		int32 Tracks = 0;
+		int32 InTheRoad = 0;
 		TArray<TPair<double, double>> Spans;
 		for (const FDreamCityNavMark& Mark : Marks.Of(EDreamCityNavMarkKind::Closed))
 		{
 			const FBox2D Box(Mark.Points);
-			if (Box.Min.Y >= 999.0 && Box.Max.Y <= 1801.0)
+			if (Box.Max.Y <= 801.0)
+			{
+				++InTheRoad;
+			}
+			else if (Box.Min.Y >= 999.0 && Box.Max.Y <= 1801.0)
 			{
 				++Tracks;
 			}
@@ -236,6 +248,7 @@ namespace DreamCityNavMarksTests
 			}
 		}
 		TestEqual(TEXT("the track closed, one mark"), Tracks, 1);
+		TestEqual(TEXT("the tram's rails, no bed under them, closing nothing of the road or the crossing"), InTheRoad, 0);
 		Spans.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
 		if (TestEqual(TEXT("the lot closed twice, round the deck"), Spans.Num(), 2))
 		{
