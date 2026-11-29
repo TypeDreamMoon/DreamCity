@@ -469,6 +469,19 @@ public:
 	 */
 	void SetKeepClear(TConstArrayView<FDreamCityTrackSpan> Spans);
 
+	/** The stretches of lane nobody stops on besides (Traffic.md, Pulling over): a stop's box, the lines' buses and trams'. */
+	void SetNoStopping(TConstArrayView<FDreamCityTrackSpan> Spans);
+
+	/**
+	 * Where on Track a vehicle Length long may pull over and stand nearest Near, its front's distance along the lane: not in a
+	 * junction, not within 3 m of a place kept clear -- a crossing -- nor in the last NoStopBeforeLine of its lane before its
+	 * stop line, nor on what SetNoStopping says. False where there is no such place within Reach of Near.
+	 */
+	bool FindStoppingPlace(int32 Track, double Near, double Length, double Reach, double& OutDistance) const;
+
+	/** The lane by the kerb beside Track, going its way: Track where it is that lane; INDEX_NONE for a movement. */
+	int32 KerbLaneOf(int32 Track) const;
+
 	/** Where vehicles go no faster than Speed, cm/s, until told again -- the lanes about a scare (Life.md, Reactions) -- braking
 	 *  for it as they come up to it as they do for a turn; none, none. And whether one is so now. */
 	void SetSlowSpans(TConstArrayView<FDreamCityTrackSpan> Spans, double Speed);
@@ -725,6 +738,7 @@ private:
 
 	/** The places to keep clear, by track, nearest its start first: from and to, cm along it. */
 	TMap<int32, TArray<TPair<double, double>>> KeepClear;
+	TMap<int32, TArray<TPair<double, double>>> NoStopping;
 	TMap<int32, TArray<TPair<double, double>>> Slow;
 	double SlowSpeed = 0.0;
 

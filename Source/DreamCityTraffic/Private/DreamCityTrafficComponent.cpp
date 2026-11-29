@@ -10,6 +10,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
+#include "DreamCityHatching.h"
 #include "DreamCityLife.h"
 #include "DreamCityLayout.h"
 #include "DreamCityCrossings.h"
@@ -538,6 +539,21 @@ bool UDreamCityTrafficComponent::Prepare()
 	PlaceLines(*Data, LineKinds);
 
 	// Where each lane of a road crosses a rail line on the ground, the line it stops at while the crossing is closed: a metre
+	// Where nobody pulls over besides: at each stop of the lines', its box -- or a bus's length back from where its front stands.
+	{
+		TArray<FDreamCityTrackSpan> NoStop;
+		for (const FDreamCityLine& Line : Data->Traffic.Lines)
+		{
+			for (const FDreamCityLineStop& Stop : Line.Stops)
+			{
+				if (Graphs.Lanes->GetTracks().IsValidIndex(Stop.Lane))
+				{
+					NoStop.Add({ Stop.Lane, Stop.Distance - FMath::Max(double(Line.StopBox), 1200.0), Stop.Distance + DreamCity::Hatching::StopBoxAhead });
+				}
+			}
+		}
+		Sim->SetNoStopping(NoStop);
+	}
 	// short of the corridor's near wall, as far along the lane as the angle between them makes that. What is past it when
 	// the crossing closes goes on over.
 	CrossingStops.Reset();

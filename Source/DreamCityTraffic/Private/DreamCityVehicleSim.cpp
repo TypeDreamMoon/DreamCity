@@ -36,6 +36,12 @@ namespace DreamCityVehicleSimPrivate
 	constexpr double PullThere = 60.0;
 	constexpr double PullStill = 30.0;
 
+	/** Where nobody pulls over: within this of a place kept clear, cm; in this much of a lane before its stop line, cm; nor so
+	 *  near its start a vehicle's back would stand in the junction behind. And the step a place to stop is looked for by, cm. */
+	constexpr double StopClearOf = 300.0;
+	constexpr double NoStopBeforeLine = 1000.0;
+	constexpr double StopSearchStep = 50.0;
+
 	/** A limit for a track with none given: 50 km/h, in cm/s. */
 	constexpr double DefaultLimit = 50.0 / 3.6 * 100.0;
 
@@ -2100,6 +2106,86 @@ void FDreamCityVehicleSim::SetKeepClear(const TConstArrayView<FDreamCityTrackSpa
 	{
 		On.Value.Sort([](const TPair<double, double>& A, const TPair<double, double>& B) { return A.Key < B.Key; });
 	}
+}
+
+void FDreamCityVehicleSim::SetNoStopping(const TConstArrayView<FDreamCityTrackSpan> Spans)
+{
+	NoStopping.Reset();
+	for (const FDreamCityTrackSpan& Span : Spans)
+	{
+		if (Graph->GetTracks().IsValidIndex(Span.Track) && Span.To > Span.From)
+		{
+			NoStopping.FindOrAdd(Span.Track).Emplace(Span.From, Span.To);
+		}
+	}
+}
+
+int32 FDreamCityVehicleSim::KerbLaneOf(const int32 Track) const
+{
+	if (!Graph->GetTracks().IsValidIndex(Track) || !Graph->GetTrack(Track).IsLane())
+	{
+		return INDEX_NONE;
+	}
+	int32 Lane = Track;
+	for (int32 Guard = 0; Guard < 16; ++Guard)
+	{
+		const FDreamCityTrack& On = Graph->GetTrack(Lane);
+		const int32 Next = Settings.bKeepRight ? On.Right : On.Left;
+		if (Next == INDEX_NONE)
+		{
+			break;
+		}
+		Lane = Next;
+	}
+	return Lane;
+}
+
+bool FDreamCityVehicleSim::FindStoppingPlace(const int32 Track, const double Near, const double Length, const double Reach, double& OutDistance) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	if (!Graph->GetTracks().IsValidIndex(Track) || !Graph->GetTrack(Track).IsLane())
+	{
+		return false;
+	}
+	const FDreamCityTrack& Lane = Graph->GetTrack(Track);
+	const double Last = (Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length) - NoStopBeforeLine;
+	const double First = Length + Settings.MinGap;
+	// Whether its body from Front back would stand clear of what nobody stops on.
+	const auto Clear = [&](const double Front)
+	{
+		if (Front < First || Front > Last)
+		{
+			return false;
+		}
+		for (const TMap<int32, TArray<TPair<double, double>>>* Of : { &KeepClear, &NoStopping })
+		{
+			const double Margin = Of == &KeepClear ? StopClearOf : 0.0;
+			if (const TArray<TPair<double, double>>* On = Of->Find(Track))
+			{
+				for (const TPair<double, double>& Span : *On)
+				{
+					if (Front - Length < Span.Value + Margin && Front > Span.Key - Margin)
+					{
+						return false;
+					}
+				}
+			}
+		}
+		return true;
+	};
+	// Nearest Near first, either way.
+	for (double Off = 0.0; Off <= Reach; Off += StopSearchStep)
+	{
+		for (const double Front : { Near + Off, Near - Off })
+		{
+			if (Clear(Front))
+			{
+				OutDistance = Front;
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 double FDreamCityVehicleSim::ClearAtStart(const int32 Track) const
