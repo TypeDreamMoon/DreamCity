@@ -1,14 +1,17 @@
 // How someone of the crowd takes a hit, step by step, as they take it of their own: staggered, knocked down to lie and get
-// up, or thrown limp. A person's behaviour to start from; with none, people react as the crowd has them, the same way.
+// up, or thrown limp -- and how, near the players, they play what they do about a stimulus (Life.md, Reactions): cowering,
+// their phone up to call it in or to film it, looking at it. A person's behaviour to start from; with none, people react as
+// the crowd has them, the same way.
 StateTree(Name="Behaviours/ST_PersonReactions", Root="Plugin.DreamCity", Schema=Person)
 {
-    Tags = { DreamCity.Event.Person.Hit; }
+    Tags = { DreamCity.Event.Person.Hit; DreamCity.Event.Person; }
 
     State Root {
         do HitRule(AsGraded, ReactOfTheirOwn = false)
         -> Staggering on Stagger
         -> Falling on KnockDown
         -> Limping on Thrown
+        -> Reacting on Reacted
 
         State Walking { do Wait(Forever = true) }
 
@@ -30,6 +33,30 @@ StateTree(Name="Behaviours/ST_PersonReactions", Root="Plugin.DreamCity", Schema=
             if Tier(Near)
             do Limp
             -> Walking
+        }
+
+        // A stimulus felt near the players: what the crowd has them do about it, played -- running, the crowd's own.
+        State Reacting {
+            on Reacted
+            if Tier(Near)
+            -> Walking
+
+            State Cowering {
+                if Reaction(Cower)
+                do Cower(3)
+            }
+            State Calling {
+                if Reaction(Call)
+                do Phone(Call, 15)
+            }
+            State Filming {
+                if Reaction(Gawk)
+                do Phone(Film, 20)
+            }
+            State Looking {
+                if Reaction(Look)
+                do LookAt(2)
+            }
         }
     }
 }

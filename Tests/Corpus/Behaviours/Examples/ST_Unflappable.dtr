@@ -1,0 +1,13 @@
+{
+    State Root {
+        do ReactRule(Ask)
+        -> Answer on DreamCity.Decide.Person.React(DreamCityReactQuestion)
+        State Walking { do Wait(Forever = true) }
+        State Answer {
+            on DreamCity.Decide.Person.React(DreamCityReactQuestion)
+            -> Walking
+            State Flee  { if Event.Tier == Panic  do AnswerReact(Run) }
+            State Shrug { do AnswerReact(None) }
+        }
+    }
+}

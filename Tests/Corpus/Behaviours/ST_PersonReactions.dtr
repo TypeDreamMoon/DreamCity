@@ -4,6 +4,7 @@
         -> Staggering on DreamCity.Event.Person.Hit.Stagger(DreamCityAgentEvent)
         -> Falling on DreamCity.Event.Person.Hit.KnockDown(DreamCityAgentEvent)
         -> Limping on DreamCity.Event.Person.Hit.Thrown(DreamCityAgentEvent)
+        -> Reacting on DreamCity.Event.Person.Reacted(DreamCityAgentEvent)
         State Walking { do Wait(Forever = true) }
         State Staggering {
             on DreamCity.Event.Person.Hit.Stagger(DreamCityAgentEvent)
@@ -22,6 +23,15 @@
             if Tier()
             do Limp()
             -> Walking
+        }
+        State Reacting {
+            on DreamCity.Event.Person.Reacted(DreamCityAgentEvent)
+            if Tier()
+            -> Walking
+            State Cowering { if Reaction(Cower)  do Cower(3) }
+            State Calling  { if Reaction(Call)  do Phone(Duration = 15) }
+            State Filming  { if Reaction(Gawk)  do Phone(Film, 20) }
+            State Looking  { if Reaction(Look)  do LookAt(2) }
         }
     }
 }
