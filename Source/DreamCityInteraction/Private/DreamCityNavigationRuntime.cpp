@@ -25,6 +25,17 @@ namespace DreamCityNavigationRuntimePrivate
 		return Point.X >= Box.Min.X && Point.X <= Box.Max.X && Point.Y >= Box.Min.Y && Point.Y <= Box.Max.Y;
 	}
 
+	/** The middle of a mark: of its outline's points, halfway up. */
+	FVector MiddleOf(const FDreamCityRuntimeNavMark& Mark)
+	{
+		FVector2D Sum = FVector2D::ZeroVector;
+		for (const FVector2D& Point : Mark.Points)
+		{
+			Sum += Point;
+		}
+		return FVector(Mark.Points.IsEmpty() ? Sum : Sum / Mark.Points.Num(), (Mark.MinZ + Mark.MaxZ) * 0.5);
+	}
+
 	/** Whether two lists of marks mark the same, in the same order. */
 	bool Same(TConstArrayView<FDreamCityRuntimeNavMark> A, TConstArrayView<FDreamCityRuntimeNavMark> B)
 	{
@@ -117,6 +128,23 @@ namespace DreamCity::Navigation
 		Mark.MinZ = Box.Min.Z - ObstacleDown;
 		Mark.MaxZ = Box.Max.Z;
 		Mark.Area = UNavArea_Null::StaticClass();
+		return Mark;
+	}
+
+	FDreamCityRuntimeNavMark BlockadeMark(const FVector& Location, const FVector& Across, const double Width, const double MinZ, const double MaxZ,
+		const TSubclassOf<UNavAreaBase> Area)
+	{
+		const FVector2D Out = FVector2D(Across).GetSafeNormal().IsNearlyZero() ? FVector2D(1.0, 0.0) : FVector2D(Across).GetSafeNormal();
+		const FVector2D Along(-Out.Y, Out.X);
+		const FVector2D Middle(Location);
+		const FVector2D Deep = Out * (BlockadeDepth * 0.5);
+		const FVector2D Wide = Along * (Width * 0.5);
+		FDreamCityRuntimeNavMark Mark;
+		// Counter-clockwise.
+		Mark.Points = { Middle - Deep - Wide, Middle + Deep - Wide, Middle + Deep + Wide, Middle - Deep + Wide };
+		Mark.MinZ = MinZ;
+		Mark.MaxZ = MaxZ;
+		Mark.Area = Area ? Area : TSubclassOf<UNavAreaBase>(UDreamCityNavAreaBlockade::StaticClass());
 		return Mark;
 	}
 }
@@ -355,6 +383,17 @@ FBox UDreamCityNavigationSubsystem::Remark(FCell& Cell)
 			Marks[Slot].Add(DreamCity::Navigation::DoorwayMark(Way.Outside, Way.Inside, Way.Width, Area));
 		}
 	}
+	// What is shut over the world: each by the cell its middle stands in.
+	for (const TPair<TObjectKey<UObject>, TArray<FDreamCityRuntimeNavMark>>& Source : ShutMarks)
+	{
+		for (const FDreamCityRuntimeNavMark& Mark : Source.Value)
+		{
+			if (InPlan(Cell.Bounds, MiddleOf(Mark)))
+			{
+				Marks[SlotOf(Mark.Area.Get())].Add(Mark);
+			}
+		}
+	}
 	for (int32 Slot = 0; Slot < NumAreas; ++Slot)
 	{
 		UDreamCityRuntimeNavComponent* Component = Cell.Components[Slot].Get();
@@ -391,6 +430,56 @@ FBox UDreamCityNavigationSubsystem::Remark(FCell& Cell)
 		}
 	}
 	return Changed;
+}
+
+int32 UDreamCityNavigationSubsystem::SlotOf(const UClass* Area)
+{
+	return Area == UDreamCityNavAreaDoor::StaticClass() ? 1 : Area == UDreamCityNavAreaDoorLocked::StaticClass() ? 2
+		: Area == UDreamCityNavAreaBlockade::StaticClass() ? 3 : 0;
+}
+
+void UDreamCityNavigationSubsystem::SetShutMarks(const UObject* Source, TArray<FDreamCityRuntimeNavMark> Marks)
+{
+	using namespace DreamCityNavigationRuntimePrivate;
+	// Where it marked, and where it marks now: every cell there marked again.
+	FBox Where(ForceInit);
+	const auto Cover = [&Where](TConstArrayView<FDreamCityRuntimeNavMark> Of)
+	{
+		for (const FDreamCityRuntimeNavMark& Mark : Of)
+		{
+			Where += MiddleOf(Mark);
+		}
+	};
+	if (const TArray<FDreamCityRuntimeNavMark>* Before = ShutMarks.Find(Source))
+	{
+		Cover(*Before);
+	}
+	Cover(Marks);
+	if (Marks.IsEmpty())
+	{
+		ShutMarks.Remove(Source);
+	}
+	else
+	{
+		ShutMarks.Add(Source, MoveTemp(Marks));
+	}
+	if (!Where.IsValid)
+	{
+		return;
+	}
+	for (TPair<FCellKey, FCell>& Each : Cells)
+	{
+		FCell& Cell = Each.Value;
+		if (!Cell.Bounds.Intersect(Where))
+		{
+			continue;
+		}
+		const FBox Changed = Remark(Cell);
+		if (Changed.IsValid)
+		{
+			OnMarksChanged.Broadcast(Changed);
+		}
+	}
 }
 
 void UDreamCityNavigationSubsystem::AreaChanged(const UDreamCityData& City, const FBox& Before, const FBox& After)

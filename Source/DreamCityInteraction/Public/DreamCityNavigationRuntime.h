@@ -86,6 +86,12 @@ namespace DreamCity::Navigation
 	 *  (UDreamCityInteractionSubsystem::GroundOf, DreamCity::Agents::FootprintBelow). */
 	inline constexpr double ObstacleHeadroom = 210.0;
 	DREAMCITYINTERACTION_API FDreamCityRuntimeNavMark ObstacleMark(const FBox& Box);
+
+	/** A blockade's mark (Navigation.md, Blockades): across the way at Location, Width wide -- its line square to Across -- and
+	 *  BlockadeDepth deep along Across, from MinZ to MaxZ, marked with Area (UDreamCityNavAreaBlockade, where none is given). */
+	inline constexpr double BlockadeDepth = 100.0;
+	DREAMCITYINTERACTION_API FDreamCityRuntimeNavMark BlockadeMark(const FVector& Location, const FVector& Across, double Width, double MinZ, double MaxZ,
+		TSubclassOf<UNavAreaBase> Area = nullptr);
 }
 
 /**
@@ -115,6 +121,14 @@ public:
 	 *  -- as it is told the navigation: what a way found or not found there before may no longer be. */
 	TMulticastDelegate<void(const FBox& Where)> OnMarksChanged;
 
+	/**
+	 * Marks the world's navigation as the game runs with Marks for Source, in place of what it marked before (Navigation.md,
+	 * Blockades): a blockade shut (UDreamCityNavAreaBlockade), an opening locked with no door to lock it
+	 * (UDreamCityNavAreaDoorLocked), what is no way at all (the engine's null area) -- each by every drawn cell its middle
+	 * stands in, as it is drawn. None given, Source's taken away.
+	 */
+	void SetShutMarks(const UObject* Source, TArray<FDreamCityRuntimeNavMark> Marks);
+
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 	virtual void Tick(float DeltaTime) override;
@@ -127,8 +141,15 @@ private:
 	using FCellKey = TPair<FObjectKey, FIntPoint>;
 	using FDoorKey = TPair<FObjectKey, int32>;
 
-	/** The areas a cell marks with, an element each: nothing (its obstacles, its doors not ready), a door's, a locked door's. */
-	static constexpr int32 NumAreas = 3;
+	/** The areas a cell marks with, an element each: nothing (its obstacles, its doors not ready), a door's, a locked door's, a
+	 *  blockade's. */
+	static constexpr int32 NumAreas = 4;
+
+	/** Which of a cell's elements marks with Area. */
+	static int32 SlotOf(const UClass* Area);
+
+	/** What each source shuts (SetShutMarks). */
+	TMap<TObjectKey<UObject>, TArray<FDreamCityRuntimeNavMark>> ShutMarks;
 
 	struct FCell
 	{

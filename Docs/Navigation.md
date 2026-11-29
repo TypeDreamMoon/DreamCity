@@ -209,3 +209,25 @@ Tested over a mesh of a test's own -- pieces apart and joined by a lift, a tile 
 never said to part them before it is worked out (`DreamCity.Navigation.Reach.*`) -- and over one the engine builds in the
 test host: two platforms apart, a search that must reach its end failed at once and one that may end partway made as ever,
 a bridge laid between them never said apart while the mesh is made again (`DreamCityHost.Navigation.Reach.*`).
+
+## Blockades
+
+A way between regions shut for a while -- a blockade -- is marked over the mesh as the game runs
+(`UDreamCityNavigationSubsystem::SetShutMarks(Source, Marks)`, each source its own, in place of what it marked before): a
+blockade's mark across its way (`DreamCity::Navigation::BlockadeMark`), as wide as the way, `BlockadeDepth` (1 m) deep, from
+under its ground to over a head; each by the drawn cell its middle stands in, an element of its own, and by every cell that
+draws it again. So are other openings shut with no door to lock them, as locked doorways (`UDreamCityNavAreaDoorLocked`).
+
+- **Its area**, `UDreamCityNavAreaBlockade`, costs what is unwalkable: a search asked as the mesh does by default -- the
+  public's (`UDreamCityNavFilterPublic`), a keyholder's, a game's enemy's -- goes over it by no way. It is not the engine's
+  null area: its polygons are kept, so a filter that lets someone through goes over it as over the ground
+  (`UDreamCityNavFilterThroughBlockades`, or a game's own filter that gives the area a cost).
+- **What reaches what** cuts the mesh at it: a blockade's polygons are joined to none, so the two sides of a blockade shut
+  are pieces apart, and a search between them that must reach its end fails at once. A search asked with a filter that
+  goes over a blockade is made as ever, whatever the pieces say.
+
+Tested over a mesh the engine builds in the test host: two platforms a bridge joins, the bridge shut across its middle --
+no way by default, failed at once; a way over it let through; joined again once it is taken away
+(`DreamCityHost.Navigation.Blockade.*`) -- and over a city's drawn cells: each mark by the cell its middle stands in,
+marked again as the cell is drawn again, each source's taken away alone
+(`DreamCity.Navigation.Runtime.WhatIsShutIsMarkedByTheCellItsMiddleStandsInEachSourceItsOwn`).
