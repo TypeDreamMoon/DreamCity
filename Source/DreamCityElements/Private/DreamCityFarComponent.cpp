@@ -60,6 +60,16 @@ namespace DreamCityFarComponentPrivate
 		return Variable ? Variable->GetInt() : 3;
 	}
 
+	/** Out's one slot, of texel density a metre to a unit of its texture coordinates, as every mesh here lays them. Texture
+	 *  streaming asks it of every slot of a mesh drawn, and a mesh built at runtime is given none: the editor sets one as its
+	 *  resources start, of zero for a fast build; a cooked game leaves it unset, and ensures as it streams. */
+	void AddSlot(UStaticMesh& Out)
+	{
+		FStaticMaterial Slot;
+		Slot.UVChannelData = FMeshUVChannelInfo(100.0f);
+		Out.GetStaticMaterials().Add(Slot);
+	}
+
 	/** A mesh of flat faces, each a polygon round its middle, every face's normal pointing away from Inside: a box's or a
 	 *  roof's, drawn two-sided, so their winding is nothing to it. */
 	UStaticMesh* MakeMesh(UObject* Outer, const TCHAR* Name, TConstArrayView<TArray<FVector3f>> Faces, const FVector3f& Inside)
@@ -98,7 +108,7 @@ namespace DreamCityFarComponentPrivate
 			Mesh.CreatePolygon(Group, Corners);
 		}
 		UStaticMesh* Out = NewObject<UStaticMesh>(Outer, Name, RF_Transient);
-		Out->GetStaticMaterials().Add(FStaticMaterial());
+		AddSlot(*Out);
 		UStaticMesh::FBuildMeshDescriptionsParams Params;
 		Params.bBuildSimpleCollision = false;
 		Params.bFastBuild = true;
@@ -169,7 +179,7 @@ namespace DreamCityFarComponentPrivate
 			}
 		}
 		UStaticMesh* Out = NewObject<UStaticMesh>(Outer, TEXT("FarGroundPatch"), RF_Transient);
-		Out->GetStaticMaterials().Add(FStaticMaterial());
+		AddSlot(*Out);
 		UStaticMesh::FBuildMeshDescriptionsParams Params;
 		Params.bBuildSimpleCollision = false;
 		Params.bFastBuild = true;
