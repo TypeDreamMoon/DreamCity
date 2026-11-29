@@ -407,6 +407,11 @@ public:
 	 */
 	void SetKeepClear(TConstArrayView<FDreamCityTrackSpan> Spans);
 
+	/** Where vehicles go no faster than Speed, cm/s, until told again -- the lanes about a scare (Life.md, Reactions) -- braking
+	 *  for it as they come up to it as they do for a turn; none, none. And whether one is so now. */
+	void SetSlowSpans(TConstArrayView<FDreamCityTrackSpan> Spans, double Speed);
+	bool IsSlowAt(int32 Track, double Distance) const;
+
 	const TDreamCityAgentPool<FDreamCityVehicle>& GetVehicles() const
 	{
 		return Vehicles;
@@ -629,6 +634,8 @@ private:
 
 	/** The places to keep clear, by track, nearest its start first: from and to, cm along it. */
 	TMap<int32, TArray<TPair<double, double>>> KeepClear;
+	TMap<int32, TArray<TPair<double, double>>> Slow;
+	double SlowSpeed = 0.0;
 
 	/** Where vehicles moving over still are, half in the lane they left, by track, front first: made with the step's order. */
 	TMap<int32, TArray<FDreamCityObstacle>> Ghosts;

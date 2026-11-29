@@ -382,6 +382,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
 	float HitTime = 10.0f;
 
+	/** How fast a vehicle near the players has to come together with another, or with what does not move, for it to be a
+	 *  crash (DreamCity.Event.Vehicle.Crashed; Life.md, Reactions), and how long after one the same vehicle crashes again, s. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm/s", ClampMin = "0"))
+	float CrashSpeed = 600.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "s", ClampMin = "0"))
+	float CrashTime = 2.0f;
+
+	/** Whether two things moving at Mine and Theirs, cm/s, touching across Normal, come together as fast as Speed or faster. */
+	static bool IsCrash(const FVector& Mine, const FVector& Theirs, const FVector& Normal, double Speed);
+
 	/** A player this near a vehicle's side, beyond half its length, has it made a body. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Near", meta = (Units = "cm", ClampMin = "0"))
 	float SideReach = 300.0f;
@@ -863,6 +874,21 @@ private:
 	float ParkedShareAt(int32 Spot, double Hour) const;
 	void TendParkedHours();
 
+	/** The lanes within SlowReach of a stimulus that scares, or makes panic -- the vehicles there no faster than SlowSpeed
+	 *  until it is over (Life.md, Reactions) -- worked out again every half a second while there are any. */
+	void TendSlowSpans();
+	double SlowAt = -1.0;
+	bool bSlowing = false;
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "cm", ClampMin = "0"))
+	float SlowReach = 4000.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Reactions", meta = (Units = "km/h", ClampMin = "1"))
+	float SlowSpeed = 20.0f;
+
+private:
+
 	/** The density rules that hold now, told to the traffic as they change. */
 	void TendDensity();
 
@@ -974,8 +1000,9 @@ private:
 		TWeakObjectPtr<AActor> Actor;
 		EDreamCityVehicleMode Mode = EDreamCityVehicleMode::Stored;
 
-		/** Until when, in the traffic's time, it stays a body whatever its distance. */
+		/** Until when, in the traffic's time, it stays a body whatever its distance; and until when it crashes no more. */
 		double ForcedUntil = -1.0;
+		double CrashedUntil = -1.0;
 
 		FDreamCityPID Speed;
 

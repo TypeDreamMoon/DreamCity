@@ -1141,6 +1141,18 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 		const double Turning = SpeedLimits[Vehicle.NextMovement] * Keen;
 		Desired = FMath::Min(Desired, FMath::Sqrt(FMath::Square(Turning) + 2.0 * Settings.ComfortableBraking * FMath::Max(Track.Length - Vehicle.Place.Distance, 0.0)));
 	}
+	// Slow about a scare: no faster there, braked down to it coming up to it.
+	if (const TArray<TPair<double, double>>* On = Slow.Find(Vehicle.Place.Track))
+	{
+		for (const TPair<double, double>& Span : *On)
+		{
+			if (Span.Value >= Vehicle.Place.Distance)
+			{
+				const double Ahead = FMath::Max(Span.Key - Vehicle.Place.Distance, 0.0);
+				Desired = FMath::Min(Desired, FMath::Sqrt(FMath::Square(SlowSpeed) + 2.0 * Settings.ComfortableBraking * Ahead));
+			}
+		}
+	}
 	Desired = FMath::Max(Desired, 1.0);
 	const double Speed = Vehicle.Speed;
 	double Acceleration = Settings.Acceleration * (1.0 - FMath::Pow(Speed / Desired, 4.0));
@@ -1691,6 +1703,25 @@ void FDreamCityVehicleSim::SetObstacles(TArray<FDreamCityObstacle> InObstacles)
 	{
 		On.Value.Sort([](const FDreamCityObstacle& A, const FDreamCityObstacle& B) { return A.Distance > B.Distance; });
 	}
+}
+
+void FDreamCityVehicleSim::SetSlowSpans(const TConstArrayView<FDreamCityTrackSpan> Spans, const double Speed)
+{
+	Slow.Reset();
+	SlowSpeed = FMath::Max(Speed, 1.0);
+	for (const FDreamCityTrackSpan& Span : Spans)
+	{
+		if (Graph->GetTracks().IsValidIndex(Span.Track) && Span.To > Span.From)
+		{
+			Slow.FindOrAdd(Span.Track).Emplace(Span.From, Span.To);
+		}
+	}
+}
+
+bool FDreamCityVehicleSim::IsSlowAt(const int32 Track, const double Distance) const
+{
+	const TArray<TPair<double, double>>* On = Slow.Find(Track);
+	return On && On->ContainsByPredicate([Distance](const TPair<double, double>& Span) { return Distance >= Span.Key && Distance <= Span.Value; });
 }
 
 void FDreamCityVehicleSim::SetKeepClear(const TConstArrayView<FDreamCityTrackSpan> Spans)

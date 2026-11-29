@@ -30,6 +30,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/ScopeExit.h"
 #include "VisualLogger/VisualLogger.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Serialization/MemoryReader.h"
@@ -1292,6 +1293,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	}
 	TendParked(Viewers);
 	TendParkedHours();
+	TendSlowSpans();
 	INC_DWORD_STAT_BY(STAT_DreamCityVehicles, NumVehicles());
 	INC_DWORD_STAT_BY(STAT_DreamCityBrains, Brains.Num());
 #if ENABLE_VISUAL_LOG
@@ -1902,9 +1904,95 @@ void UDreamCityTrafficComponent::TendLoose(const TConstArrayView<FDreamCityViewe
 	}
 }
 
+void UDreamCityTrafficComponent::TendSlowSpans()
+{
+	UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+	if (!Sim || !Agents || Sim->GetTime() < SlowAt)
+	{
+		return;
+	}
+	SlowAt = Sim->GetTime() + 0.5;
+	TArray<FDreamCityTrackSpan> Spans;
+	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+	for (const FDreamCityStimulus& Stimulus : Agents->GetStimuli())
+	{
+		if (DreamCity::Stimuli::TierOf(Stimulus.Strength) < EDreamCityReactionTier::Scare)
+		{
+			continue;
+		}
+		// Of each lane near it, the stretch within reach of it, a step of 2 m at a time.
+		for (const int32 Track : Graph.TracksNear(Stimulus.Location, SlowReach))
+		{
+			const FDreamCityTrack& Of = Graph.GetTrack(Track);
+			double From = -1.0;
+			double To = -1.0;
+			for (double Along = 0.0; Along <= Of.Length; Along += 200.0)
+			{
+				if (FVector::DistSquared2D(Graph.PointAt(Track, Along), Stimulus.Location) <= FMath::Square(double(SlowReach)))
+				{
+					From = From < 0.0 ? Along : From;
+					To = Along;
+				}
+			}
+			if (From >= 0.0)
+			{
+				Spans.Add({ Track, From, FMath::Min(To + 200.0, Of.Length) });
+			}
+		}
+	}
+	if (Spans.IsEmpty() && !bSlowing)
+	{
+		return;
+	}
+	bSlowing = !Spans.IsEmpty();
+	Sim->SetSlowSpans(Spans, SlowSpeed / 0.036);
+}
+
+bool UDreamCityTrafficComponent::IsCrash(const FVector& Mine, const FVector& Theirs, const FVector& Normal, const double Speed)
+{
+	const FVector Across = Normal.GetSafeNormal();
+	return !Across.IsNearlyZero() && FMath::Abs(FVector::DotProduct(Mine - Theirs, Across)) >= Speed;
+}
+
 void UDreamCityTrafficComponent::OnVehicleHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComponent, FVector NormalImpulse, const FHitResult& Hit)
 {
 	using namespace DreamCityTrafficComponentPrivate;
+	// Come together hard with another vehicle, or with what does not move -- not someone, whose being hit is the crowd's to tell:
+	// a crash, told once for the two of them a while (Life.md, Reactions).
+	if (Sim && HitComponent && HitComponent->GetOwner() && !ParkedActors.Contains(HitComponent->GetOwner()))
+	{
+		const bool bPerson = OtherActor && OtherActor->IsA<ACharacter>();
+		const FVector Mine = HitComponent->IsSimulatingPhysics() ? HitComponent->GetPhysicsLinearVelocity() : HitComponent->GetOwner()->GetVelocity();
+		const FVector Theirs = OtherComponent && OtherComponent->IsSimulatingPhysics() ? OtherComponent->GetPhysicsLinearVelocity()
+			: OtherActor ? OtherActor->GetVelocity() : FVector::ZeroVector;
+		if (!bPerson && IsCrash(Mine, Theirs, Hit.ImpactNormal, CrashSpeed))
+		{
+			FNear* Mine_ = Near.FindByPredicate([HitComponent](const FNear& Each) { return Each.Actor.Get() == HitComponent->GetOwner(); });
+			FNear* Other = OtherActor ? Near.FindByPredicate([OtherActor](const FNear& Each) { return Each.Actor.Get() == OtherActor; }) : nullptr;
+			const double Now = Sim->GetTime();
+			if (Mine_ && Mine_->CrashedUntil <= Now && (!Other || Other->CrashedUntil <= Now))
+			{
+				UDreamCityAgentsSubsystem* Agents = UDreamCityAgentsSubsystem::Get(this);
+				if (Agents)
+				{
+					FDreamCityAgentEvent Event;
+					Event.Tag = DreamCity::Tags::VehicleCrashed;
+					Event.Location = Hit.ImpactPoint.IsNearlyZero() ? HitComponent->GetOwner()->GetActorLocation() : FVector(Hit.ImpactPoint);
+					Event.Actor = HitComponent->GetOwner();
+					Event.Other = OtherActor;
+					Event.Speed = float(FMath::Abs(FVector::DotProduct(Mine - Theirs, Hit.ImpactNormal.GetSafeNormal())));
+					Agents->Tell(MoveTemp(Event));
+				}
+			}
+			for (FNear* Body : { Mine_, Other })
+			{
+				if (Body)
+				{
+					Body->CrashedUntil = Now + CrashTime;
+				}
+			}
+		}
+	}
 	// Hit by something that moves -- a body, a pawn -- it becomes a body for a while; what stands does not count.
 	const bool bMoving = Cast<APawn>(OtherActor) || (OtherComponent && OtherComponent->IsSimulatingPhysics());
 	if (!Sim || !HitComponent || !bMoving)
