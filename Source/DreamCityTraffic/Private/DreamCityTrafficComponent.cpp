@@ -4020,16 +4020,48 @@ bool UDreamCityTrafficComponent::ChooseStoppingPlace(FDreamCityStopAtRule& Rule,
 		return false;
 	}
 	// By the kerb of that road, its way, as near as it may stop: in the lane beside where the kerb's is no lane for cars.
-	const int32 Kerb = Sim->KerbLaneOf(Lane);
-	const int32 On = Kerb != INDEX_NONE && !Graph.GetTrack(Kerb).bBus ? Kerb : Lane;
-	double At = 0.0;
-	if (!Sim->FindStoppingPlace(On, Door, Sim->GetKinds()[Vehicle->Kind].Length, Rule.Reach, At))
+	const auto StoppingLaneOf = [&](const int32 Of)
 	{
-		return false;
+		const int32 Kerb = Sim->KerbLaneOf(Of);
+		return Kerb != INDEX_NONE && !Graph.GetTrack(Kerb).bBus ? Kerb : Of;
+	};
+	const int32 On = StoppingLaneOf(Lane);
+	const double Length = Sim->GetKinds()[Vehicle->Kind].Length;
+	double At = 0.0;
+	if (Sim->FindStoppingPlace(On, Door, Length, Rule.Reach, At))
+	{
+		Rule.Track = On;
+		Rule.Distance = float(At);
+		return true;
 	}
-	Rule.Track = On;
-	Rule.Distance = float(At);
-	return true;
+	// Nowhere there -- a short stretch between a crossing and a junction, say: the nearest place within twice Reach on another
+	// kerb lane going the same way, across the crossing or the junction, that it can get to.
+	FVector Way;
+	const FVector Point = Graph.PointAt(On, Door, &Way);
+	double Least = Rule.Reach * 2.0;
+	for (const int32 Track : Graph.TracksNear(Point, Least))
+	{
+		if (Track == On || Track >= Graph.NumLanes() || StoppingLaneOf(Track) != Track || Graph.GetTrack(Track).bBus)
+		{
+			continue;
+		}
+		const double Along = Sim->AlongTrack(Track, Point);
+		FVector Its;
+		Graph.PointAt(Track, Along, &Its);
+		double Here = 0.0;
+		if (FVector::DotProduct(Its.GetSafeNormal2D(), Way.GetSafeNormal2D()) < 0.8 || !Sim->FindStoppingPlace(Track, Along, Length, Rule.Reach, Here))
+		{
+			continue;
+		}
+		const double Far = FVector::Dist2D(Graph.PointAt(Track, Here), Point);
+		if (Far <= Least && (Track == Vehicle->Place.Track || !Graph.FindRoute(Vehicle->Place.Track, Track).IsEmpty()))
+		{
+			Least = Far;
+			Rule.Track = Track;
+			Rule.Distance = float(Here);
+		}
+	}
+	return Rule.Track != INDEX_NONE;
 }
 
 FDreamCityAgentHandle UDreamCityTrafficComponent::AddUnseen(const int32 Kind, const FVector& From, const double Nearest, const double Farthest, const TBitArray<>* Lanes,

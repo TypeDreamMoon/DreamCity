@@ -168,7 +168,7 @@ A vehicle's:
 | Siren | rule | it has the way, its extra lamps on, `DreamCity.Event.Vehicle.Siren` told and the siren heard; off while it stands pulled over (Traffic.md, Duties) |
 | Hazards | rule | its hazard lights on |
 | Beacon | rule | its extra lamps on |
-| Stop At | rule and task | it pulls over and stands, `Dwell` s give or take `Deviation`, as near as it may stop to the way into one of the nearest few places for `Goal` (`bOpenShops`: of a shop open now or within the hour), the lot whose story is `Story`, or where it was sent (`bCall`, as long as it was sent for); `Side`, `bHazards` (on as it stands), `Reach`, `Tag` (told as it stands and goes). Done once back in its lane; failed where there is nowhere to stop |
+| Stop At | rule and task | it pulls over and stands, `Dwell` s give or take `Deviation`, as near as it may stop to the way into one of the nearest few places for `Goal` (`bOpenShops`: of a shop open now or within the hour), the lot whose story is `Story`, or where it was sent (`bCall`, as long as it was sent for); `Side`, `bHazards` (on as it stands), `Reach` (where its lane has no room within it -- a short stretch between a crossing and a junction -- on another kerb lane going the same way within twice it), `Tag` (told as it stands and goes). Done once back in its lane; failed where there is nowhere to stop |
 | On Call | condition | it was sent somewhere (`Dispatch`) and is not done there yet |
 | Swept | condition | it has swept `Least` lanes or more (`Sweep`) |
 | Hold | rule | stops where it is and stays stopped |

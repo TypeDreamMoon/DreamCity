@@ -635,7 +635,8 @@ struct DREAMCITYTRAFFIC_API FDreamCityBeaconTask : public FDreamCityVehicleTaskB
  * the hour -- or of the lot whose story is Story; with bCall, nearest where it was sent (UDreamCityTrafficComponent::Dispatch),
  * for as long as it was sent for. It drives there, pulls over, stands Dwell seconds give or take Deviation, and goes back into
  * its lane; Tag, where given, is told as it stands and as it goes. Done when it is back in its lane; failed where there is no
- * such place within MaxDistance, or nowhere to stop within Reach of it.
+ * such place within MaxDistance, or nowhere to stop within Reach of it on its lane nor within twice Reach on another kerb lane
+ * going the same way, across a crossing or a junction.
  */
 USTRUCT()
 struct DREAMCITYTRAFFIC_API FDreamCityStopAtRule : public FDreamCityRule

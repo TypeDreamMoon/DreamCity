@@ -10,6 +10,7 @@
 
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCity.h"
+#include "DreamCityCrossings.h"
 #include "DreamCityData.h"
 #include "DreamCityLaneGraph.h"
 #include "DreamCityLife.h"
@@ -392,6 +393,52 @@ bool FDreamCityDispatchStreetsTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("it gets there and stands: after %.0f s"), StoodAfter), StoodAfter >= 0.0);
 	TestTrue(FString::Printf(TEXT("never standing long on its way: %.0f s at most"), LongestStill), LongestStill <= 8.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDispatchNoRoomTest, "DreamCity.Life.Traffic.Duties.AnEmergencyVehicleSentWhereItsLaneHasNoRoomStandsAcrossTheJunction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDispatchNoRoomTest::RunTest(const FString& Parameters)
+{
+	// Sent just past a junction, to a kerb lane with nowhere it may stop -- as a short stretch between a crossing and a junction
+	// is: it stands on the kerb lane across the junction going the same way, within reach, and does not go off.
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentAvenue(*this));
+	FTown Town(*City, { TypeOf(EDreamCityDuty::None), TypeOf(EDreamCityDuty::Emergency, 0.0f) }, 12, 12.0f);
+	Town.Tick(60);
+	FDreamCityVehicleSim* Sim = const_cast<FDreamCityVehicleSim*>(Town.Traffic->GetSim());
+	const FVector To(1500.0, -400.0, 0.0);
+	const FDreamCityTrackPoint There = Sim->GetGraph().FindNearest(To, 5000.0, true, true);
+	const int32 Kerb = There.Track != INDEX_NONE ? Sim->KerbLaneOf(There.Track) : INDEX_NONE;
+	if (!TestTrue(TEXT("the kerb lane there"), Kerb != INDEX_NONE))
+	{
+		return true;
+	}
+	const FDreamCityTrackSpan Whole{ Kerb, 0.0, Sim->GetGraph().GetTrack(Kerb).Length };
+	Sim->SetNoStopping({ Whole });
+	const int32 Number = Town.Traffic->Dispatch(EDreamCityDuty::Emergency, To, 20.0f);
+	if (!TestTrue(TEXT("one is sent"), Number != INDEX_NONE))
+	{
+		return true;
+	}
+	int32 StoodOn = INDEX_NONE;
+	double StoodAway = 0.0;
+	bool bWent = false;
+	for (int32 Second = 0; Second < 180 && StoodOn == INDEX_NONE && !bWent; ++Second)
+	{
+		Town.Tick(30);
+		const FDreamCityVehicle* Vehicle = Town.Traffic->FindVehicle(Number);
+		bWent = !Vehicle || Vehicle->Leaves();
+		if (Vehicle && Vehicle->PullStage == EDreamCityPullStage::Standing)
+		{
+			StoodOn = Vehicle->Place.Track;
+			StoodAway = FVector::Dist2D(Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance), To);
+		}
+	}
+	TestFalse(TEXT("it does not go off"), bWent);
+	TestTrue(TEXT("it stands"), StoodOn != INDEX_NONE);
+	TestTrue(FString::Printf(TEXT("on another lane than the one with no room: %d, not %d"), StoodOn, Kerb), StoodOn != Kerb);
+	TestTrue(FString::Printf(TEXT("near where it was sent: %.1f m"), StoodAway / 100.0), StoodAway < 6500.0);
 	return true;
 }
 
