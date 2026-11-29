@@ -122,6 +122,8 @@ private:
 	};
 	TArray<FDispatchAt> Dispatches;
 	TArray<int32> Dispatched;
+	/** The move frame the last was sent on: each frame told of for a while after. */
+	int32 SentOnFrame = INDEX_NONE;
 
 	/** -DreamCityShotPark=<In|Out>@X,Y,Z,Seconds;...: so far into the tour, the nearest vehicle coming to a free spot by its
 	 *  lane near there parks in it, or the car parked in the spot nearest there leaves it (UDreamCityTrafficComponent::

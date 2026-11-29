@@ -895,6 +895,7 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 		if (Number != INDEX_NONE)
 		{
 			Dispatched.Add(Number);
+			SentOnFrame = FMath::Max(Moved, 0);
 		}
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s sent to %s, %.1f s in: %s"), *Dispatch.Duty, *Dispatch.Location.ToString(), TourTime,
 			Number != INDEX_NONE ? *FString::Printf(TEXT("vehicle #%d"), Number) : TEXT("none sent"));
@@ -933,6 +934,7 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 					if (It->ParkVehicle(Each.Value, Park.Location))
 					{
 						Dispatched.Add(Each.Value);
+						SentOnFrame = FMath::Max(Moved, 0);
 						Told = FString::Printf(TEXT("vehicle #%d, %.0f m off, parks"), Each.Value, Each.Key / 100.0);
 						break;
 					}
@@ -1406,23 +1408,37 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			}
 		}
 		Moved = Moved == INDEX_NONE ? 0 : Moved + 1;
-		// Every tenth frame, who reacts, by what they do: the letters the frames leave out; and where each vehicle sent is.
+		// Every tenth frame, who reacts, by what they do: the letters the frames leave out; and where each vehicle sent is --
+		// each frame for fifteen after one is sent.
 		if (Moved % 10 == 0)
 		{
 			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d %s"), *Shots[Current].Name, Moved, *ReactingReport(*World, Camera->GetActorLocation(), ReactingNear));
+		}
+		if (Moved % 10 == 0 || (SentOnFrame != INDEX_NONE && Moved - SentOnFrame < 15))
+		{
 			for (const int32 Number : Dispatched)
 			{
+				bool bThere = false;
 				for (TObjectIterator<UDreamCityTrafficComponent> It; It; ++It)
 				{
-					const FDreamCityVehicle* Vehicle = It->GetWorld() == World ? It->FindVehicle(Number) : nullptr;
-					const FDreamCityVehicleSim* Sim = It->GetSim();
-					if (Vehicle && Sim)
+					const FDreamCityVehicleSim* Sim = It->GetWorld() == World ? It->GetSim() : nullptr;
+					const FDreamCityVehicle* Vehicle = nullptr;
+					if (Sim)
 					{
-						UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d at %s, %.0f km/h, siren %s, pulled over %d, %.0f m from the camera"),
+						Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Each) { Vehicle = int32(Each.Number) == Number ? &Each : Vehicle; });
+					}
+					bThere |= Vehicle != nullptr;
+					if (Vehicle)
+					{
+						UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d at %s, %.0f km/h, siren %s, pulled over %d, called %d, leaving %d, %.0f m from the camera"),
 							*Shots[Current].Name, Moved, Number, *Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance).ToCompactString(), Vehicle->Speed * 0.036,
-							Vehicle->HasWay() ? TEXT("on") : TEXT("off"), int32(Vehicle->PullStage),
+							Vehicle->HasWay() ? TEXT("on") : TEXT("off"), int32(Vehicle->PullStage), It->HasCall(Number), Vehicle->Leaves(),
 							FVector::Dist(Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance), Camera->GetActorLocation()) / 100.0);
 					}
+				}
+				if (!bThere)
+				{
+					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d gone"), *Shots[Current].Name, Moved, Number);
 				}
 			}
 		}
