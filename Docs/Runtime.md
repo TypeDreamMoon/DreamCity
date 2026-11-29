@@ -504,6 +504,17 @@ is let go at once, all of it undone and its going told -- but not while someone 
 a new round lets every room go (`DreamCity.Interior.Runtime.ANewRoundLetsEveryRoomGo`). A room no room grammar of its
 city's furnishes stays empty, said once. Its furniture stands where it grew: none of it is moved by the interaction yet.
 
+## Measuring it
+
+A partitioned city played from the editor (`UnrealEditor -game`, uncooked) is not what a packaged game plays. Each of its
+cells streamed in, the engine makes its level there and then from the map's actors and goes over the whole of it to point
+its soft object paths at the cell's package (`UWorldPartitionLevelStreamingDynamic::FinalizeRuntimeLevel`, `FixupIDs`,
+`FWorldPartitionLevelHelper::RemapLevelSoftObjectPaths` -- the editor's alone, `WITH_EDITOR`): 100-120 ms of the game thread
+for a cell of Xindu, once every ten seconds or so walking its streets. A cooked game loads the cell's package as it was cooked,
+and does none of it. Walked from Rin's flat to the clock tower's plaza at 5 m/s, twice, 1080p, quality 2, Xindu as the
+editor plays it had 12-15 frames over 50 ms in 200 s; packaged, none over 33 ms, the longest 19 ms. Judge a city's streaming
+by a packaged game; the editor's frames over 50 ms as cells come in are its own.
+
 ## Not yet
 
 - Far cells are made whole, every cell, and a bake empties them all: one lot changed is every cell made again.
