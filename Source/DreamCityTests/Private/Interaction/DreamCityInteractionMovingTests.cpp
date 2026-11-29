@@ -52,7 +52,8 @@ namespace DreamCityInteractionMovingTests
 		TArray<FGameplayTag> Told;
 		FDelegateHandle Hearing;
 
-		explicit FTown(UDreamCityData& Data)
+		explicit FTown(UDreamCityData& Data, const bool bPlayed = false)
+			: World(bPlayed)
 		{
 			Interaction = UDreamCityInteractionSubsystem::Get(&World.Get());
 			Agents = UDreamCityAgentsSubsystem::Get(&World.Get());
@@ -390,6 +391,91 @@ bool FDreamCityInteractLampGoingTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("lit again"), Night->IsPointOff(Light));
 	Town.Tick(1.0);
 	TestTrue(TEXT("and stays so"), Town.Interaction->NumPromoted() == 0 && !Town.Interaction->PieceStateOf(*Data, Piece) && !Night->IsPointOff(Light));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityInteractFrameLengthTest, "DreamCity.Interact.Moving.ALampHitAsHardKnocksOverAtAnyFrameLength",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityInteractFrameLengthTest::RunTest(const FString& Parameters)
+{
+	const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Interaction::BakeUsedTown(*this, /*bBoxes*/ true));
+	const int32 Lamp = Data ? FirstOf(*Data, TEXT("Lamp")) : INDEX_NONE;
+	if (!TestTrue(TEXT("a lamp of the town's"), Lamp != INDEX_NONE))
+	{
+		return false;
+	}
+	// A street lamp's: tipped over by what drives into it at 30 km/h or more.
+	FDreamCityKitReact& React = Data->Interaction.Templates[Data->Interaction.Items.Templates[Lamp]].Interaction.React;
+	React.Knock = EDreamCityPieceReaction::Tip;
+	React.Mass = 250.0;
+	React.Speed = 30.0 * 100000.0 / 3600.0;
+	const FDreamCityId Piece = Data->Interaction.Items.Pieces[Lamp];
+	const FBox Lit = DreamCity::Interaction::WorldBox(Data->Interaction, Lamp);
+	// A heavy box a car's length driven into it at 90 km/h, its middle 80 cm up: what it is going as it leaves the lamp, its
+	// bounce, is the frame's to say; the lamp goes over all the same, standing as it was baked or made ready for it.
+	for (const bool bReady : { false, true })
+	{
+		for (const float Step : { 1.0f / 120.0f, 1.0f / 60.0f, 1.0f / 30.0f, 1.0f / 15.0f })
+		{
+			// Played: a body made ready is an actor of its own, told of its hits only in a world whose actors are begun.
+			FTown Town(*Data, /*bPlayed*/ true);
+			// Over what else stands by the street, its middle 3 m up: the first thing in its way, top to bottom, the lamp.
+			// Made ready: from far enough off that half a second's way, as a car's, reaches the lamp before the box does.
+			const FVector Start(Lit.Max.X + (bReady ? 1500.0 : 300.0), Lit.GetCenter().Y, Lit.Min.Z + 300.0);
+			const FVector Going(-2500.0, 0.0, 0.0);
+			bool bAhead = true;
+			for (const double Up : { -55.0, 0.0, 55.0 })
+			{
+				FHitResult Ahead;
+				const UDreamCityData* AheadCity = nullptr;
+				FDreamCityId AheadPiece;
+				const FVector From = Start + FVector(0.0, 0.0, Up);
+				bAhead &= Town.World.Get().LineTraceSingleByChannel(Ahead, From, From + Going.GetSafeNormal() * 2000.0, ECC_WorldDynamic)
+					&& Town.Interaction->ResolveHit(Ahead, AheadCity, AheadPiece) && AheadPiece == Piece;
+			}
+			if (!TestTrue(TEXT("the lamp the first thing in the box's way"), bAhead))
+			{
+				return false;
+			}
+			AStaticMeshActor* Thrown = Town.World.Get().SpawnActor<AStaticMeshActor>(Start, FRotator::ZeroRotator);
+			UStaticMeshComponent* Mesh = Thrown->GetStaticMeshComponent();
+			Mesh->SetMobility(EComponentMobility::Movable);
+			Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Thrown->SetActorScale3D(FVector(3.8, 0.3, 1.2));
+			Mesh->SetSimulatePhysics(true);
+			Mesh->SetEnableGravity(false);
+			Mesh->SetMassOverrideInKg(NAME_None, 1400.0f, true);
+			Mesh->SetNotifyRigidBodyCollision(true);
+			Mesh->SetPhysicsLinearVelocity(Going);
+			bool bWasReady = false;
+			for (float Done = 0.0f; Done < 1.2f; Done += Step)
+			{
+				if (bReady)
+				{
+					// Said among the city's movers where it is each frame, as a car of its traffic is: the lamp ahead made ready, a
+					// body still, before it is hit.
+					FDreamCityMover Coming;
+					Coming.Actor = Thrown;
+					Coming.Ground = FTransform(FVector(Thrown->GetActorLocation().X, Thrown->GetActorLocation().Y, Lit.Min.Z));
+					Coming.HalfSize = FVector(190.0, 15.0, 60.0);
+					Coming.Velocity = Mesh->GetPhysicsLinearVelocity();
+					Town.Agents->SetMovers(Thrown, { Coming });
+				}
+				const ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, Piece);
+				bWasReady |= Body && Body->IsTakenUp() && !Body->IsLoose();
+				Town.World.Tick(Step);
+			}
+			const ADreamCityPieceActor* Body = Town.Interaction->FindPromoted(*Data, Piece);
+			const FString Case = FString::Printf(TEXT("%s, a frame of 1/%.0f s"), bReady ? TEXT("made ready") : TEXT("as baked"), 1.0f / Step);
+			if (bReady)
+			{
+				TestTrue(FString::Printf(TEXT("%s: made ready before it is hit"), *Case), bWasReady);
+			}
+			TestTrue(FString::Printf(TEXT("%s: knocked over, going"), *Case), Body && Body->IsLoose() && Town.Told.Contains(DreamCity::Tags::PieceKnocked));
+			Town.Agents->SetMovers(Thrown, {});
+		}
+	}
 	return true;
 }
 }

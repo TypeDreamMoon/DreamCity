@@ -802,10 +802,17 @@ private:
 	/** Something hit a piece that moves -- drawn with the city's, or moved -- or a piece's body made ready. */
 	UFUNCTION()
 	void OnMovingHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit);
-	void PieceHit(class ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FHitResult& Hit);
+	void PieceHit(class ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FVector& NormalImpulse, const FHitResult& Hit);
 
-	/** What came at a piece, cm/s. */
+	/** What came at a piece, cm/s: as it goes now. */
 	static FVector VelocityOf(const AActor* Other, const UPrimitiveComponent* OtherComp);
+
+	/**
+	 * How fast what hit a piece at At came at it, cm/s, the hit's NormalImpulse on either of them: a body as it goes now, less
+	 * what the hit gave it -- as it was before the hit, whatever the frame's length made of its bounce -- or as it goes now
+	 * where that is more, or where it is no body.
+	 */
+	static FVector ApproachOf(const AActor* Other, const UPrimitiveComponent* OtherComp, const FVector& NormalImpulse, const FVector& At);
 
 	void TellPiece(const FGameplayTag& Tag, const UDreamCityData& City, const FDreamCityId& Piece, int32 Item, AActor* By, const FVector& Velocity,
 		EDreamCityPieceReaction Reaction, const FVector& Location);

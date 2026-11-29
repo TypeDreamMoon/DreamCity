@@ -154,7 +154,10 @@ ADreamCityPieceActor* UDreamCityInteractionSubsystem::TakeBody(const FPieceKey& 
 		{
 			return nullptr;
 		}
-		Actor->OnHit = [this](ADreamCityPieceActor& Hit, UPrimitiveComponent* Other, const FHitResult& Result) { PieceHit(Hit, Other, Result); };
+		Actor->OnHit = [this](ADreamCityPieceActor& Hit, UPrimitiveComponent* Other, const FVector& NormalImpulse, const FHitResult& Result)
+		{
+			PieceHit(Hit, Other, NormalImpulse, Result);
+		};
 		Pool.Add(Actor);
 	}
 	TArray<UMaterialInterface*> Materials;
@@ -547,6 +550,21 @@ FVector UDreamCityInteractionSubsystem::VelocityOf(const AActor* Other, const UP
 	return Other ? Other->GetVelocity() : FVector::ZeroVector;
 }
 
+FVector UDreamCityInteractionSubsystem::ApproachOf(const AActor* Other, const UPrimitiveComponent* OtherComp, const FVector& NormalImpulse, const FVector& At)
+{
+	const FVector Now = VelocityOf(Other, OtherComp);
+	if (!OtherComp || !OtherComp->IsSimulatingPhysics() || NormalImpulse.IsNearlyZero())
+	{
+		return Now;
+	}
+	// What the hit gave it -- the engine says the impulse on either of the two -- pushes it away from where it hit, toward its
+	// own middle: taken off how it goes now, how it came.
+	const double Mass = FMath::Max(double(OtherComp->GetMass()), 1.0);
+	const FVector Given = FVector::DotProduct(NormalImpulse, OtherComp->GetComponentLocation() - At) >= 0.0 ? NormalImpulse : -NormalImpulse;
+	const FVector Came = Now - Given / Mass;
+	return Came.SizeSquared() > Now.SizeSquared() ? Came : Now;
+}
+
 void UDreamCityInteractionSubsystem::OnMovingHit(UPrimitiveComponent* HitComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
 	// The hit as it was on the city's instance, whichever of the two the engine says was hit.
@@ -562,19 +580,12 @@ void UDreamCityInteractionSubsystem::OnMovingHit(UPrimitiveComponent* HitCompone
 	{
 		return;
 	}
-	// How fast it came: as it comes away now, or as much as the hit took from it, whichever is more -- a heavy thing bounced
-	// back off a piece still in the way came at it faster than it goes now.
-	FVector Came = VelocityOf(OtherActor, OtherComp);
-	const double Mass = OtherComp && OtherComp->IsSimulatingPhysics() ? FMath::Max(double(OtherComp->GetMass()), 1.0) : 0.0;
-	if (Mass > 0.0 && NormalImpulse.Size() / Mass > Came.Size())
-	{
-		const FVector Toward = (FVector(Hit.ImpactPoint) - (OtherComp ? OtherComp->GetComponentLocation() : FVector(Hit.ImpactPoint))).GetSafeNormal2D();
-		Came = Toward * (NormalImpulse.Size() / Mass);
-	}
-	Knock(*City, Piece, Came, OtherActor);
+	// How fast it came, not how it bounced: a heavy thing thrown back off a piece still in the way came at it faster than it
+	// goes now, by as much as the frame's length had it bounce.
+	Knock(*City, Piece, ApproachOf(OtherActor, OtherComp, NormalImpulse, FVector(Hit.ImpactPoint)), OtherActor);
 }
 
-void UDreamCityInteractionSubsystem::PieceHit(ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FHitResult& Hit)
+void UDreamCityInteractionSubsystem::PieceHit(ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FVector& NormalImpulse, const FHitResult& Hit)
 {
 	if (Piece.IsLoose())
 	{
@@ -586,8 +597,10 @@ void UDreamCityInteractionSubsystem::PieceHit(ADreamCityPieceActor& Piece, UPrim
 		{
 			if (const UDreamCityData* City = Each.Value.City.Get())
 			{
+				// Made ready and hit, as hit standing where it was baked: by how fast it came.
 				const FPieceKey Key = Each.Key;
-				Knock(*City, Key.Value, VelocityOf(Other ? Other->GetOwner() : nullptr, Other), Other ? Other->GetOwner() : nullptr);
+				AActor* By = Other ? Other->GetOwner() : nullptr;
+				Knock(*City, Key.Value, ApproachOf(By, Other, NormalImpulse, FVector(Hit.ImpactPoint)), By);
 			}
 			return;
 		}

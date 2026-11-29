@@ -90,8 +90,8 @@ public:
 	/** Lets its foot go once it leans far enough. Each frame it is loose. */
 	void TendFoot();
 
-	/** Told as something hits its body: the world's interaction, which decides whether that moves it. */
-	TFunction<void(ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FHitResult& Hit)> OnHit;
+	/** Told as something hits its body, and the hit's impulse: the world's interaction, which decides whether that moves it. */
+	TFunction<void(ADreamCityPieceActor& Piece, UPrimitiveComponent* Other, const FVector& NormalImpulse, const FHitResult& Hit)> OnHit;
 
 private:
 	UFUNCTION()

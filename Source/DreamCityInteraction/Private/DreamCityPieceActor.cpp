@@ -210,6 +210,6 @@ void ADreamCityPieceActor::BodyHit(UPrimitiveComponent* HitComponent, AActor* Ot
 {
 	if (OnHit && bTakenUp)
 	{
-		OnHit(*this, OtherComp, Hit);
+		OnHit(*this, OtherComp, NormalImpulse, Hit);
 	}
 }
