@@ -26,5 +26,7 @@ public class DreamCityInteraction : ModuleRules
 			// What moves marked on the navigation as the game runs (DreamCityNavigationRuntime.h).
 			"NavigationSystem",
 		});
+		// The Detour mesh a city's navigation mesh reads its pieces from (DreamCityRecastNavMesh.h).
+		PrivateDependencyModuleNames.Add("Navmesh");
 	}
 }
