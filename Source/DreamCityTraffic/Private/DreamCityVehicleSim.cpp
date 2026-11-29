@@ -1019,8 +1019,8 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 				Consider(ToEnd, 0.0);
 			}
 		}
-		else if (const double Line = Track.StopAt >= 0.0 ? Track.StopAt : Ruled(Vehicle.NextMovement) ? Track.Length : -1.0;
-			Line >= 0.0 && (Here <= Line + 1.0 || (bFront && Ruled(Vehicle.NextMovement))))
+		else if (const double Line = Track.StopAt >= 0.0 ? Track.StopAt : Ruled(Vehicle.NextMovement) || bAcrossPriority ? Track.Length : -1.0;
+			Line >= 0.0 && (Here <= Line + 1.0 || (bFront && (Ruled(Vehicle.NextMovement) || bAcrossPriority))))
 		{
 			// Short of a stop line -- or where no lights run the junction and none is drawn, the lane's end: stop at it for a
 			// red light, for a yellow one it can stop for, where no lights stand to give way -- the first of the lane even a little
@@ -1035,15 +1035,24 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 			if (Vehicle.Orders.bPriority)
 			{
 				bStop = PriorityWaits(Slot, ToLine);
+		// Coming up to a junction one with the way is about to cross its way at: stopped short of it, at the lane's end where
+		// no line is drawn -- on a road with the way over the others as on any (Traffic.md, Emergency).
+		bool bAcrossPriority = false;
+		if (bFront && !Vehicle.Orders.bPriority && Crossings.IsValidIndex(Vehicle.NextMovement))
+		{
+			for (const int32 Theirs : PriorityMovements)
+			{
+				bAcrossPriority |= Theirs != Vehicle.NextMovement && Crossings[Vehicle.NextMovement].Contains(Theirs);
+			}
+		}
 			}
 			else if (bFront && !bStop)
 			{
-				for (const int32 Theirs : PriorityMovements)
-				{
-					bStop |= Theirs != Vehicle.NextMovement && Crossings.IsValidIndex(Vehicle.NextMovement) && Crossings[Vehicle.NextMovement].Contains(Theirs);
-				}
+				bStop |= bAcrossPriority;
 			}
-			if (!bStop)
+			// With the way, it goes in whatever stands on the way out: those there make way for it, and it passes them beside them
+			// or follows them; else it would wait on them as they wait on it.
+			if (!bStop && !Vehicle.Orders.bPriority)
 			{
 				const TConstArrayView<int32> Onto = Graph->NextOf(Vehicle.NextMovement);
 				if (!Onto.IsEmpty() && !Graph->GetTrack(Onto[0]).bLeaves)
@@ -1401,7 +1410,26 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 	const double Most = MaxSide(Vehicle);
 	const bool bAside = Vehicle.Yield == EDreamCityYield::Aside || Vehicle.Yield == EDreamCityYield::Stop;
 	const double Asked = bToKerb ? Told.Side : bAside ? Most : Vehicle.Orders.bPriority && Vehicle.bByCentre ? -Most : Vehicle.Orders.Side;
-	const double Wanted = FMath::Clamp(Asked, -Most, Most);
+	double Wanted = FMath::Clamp(Asked, -Most, Most);
+	// Going over towards the kerb with one beside it in its lane, or just ahead, nearer the kerb than it -- passed, or made way
+	// by: kept where it is until that one is behind it or well ahead, never into it.
+	if (Wanted > Vehicle.Side)
+	{
+		if (const TPair<int32, int32>* Range = Ranges.Find(Vehicle.Place.Track))
+		{
+			const double Length = Kinds[Vehicle.Kind].Length;
+			for (int32 Index = Range->Key; Index < Range->Key + Range->Value; ++Index)
+			{
+				const FDreamCityVehicle& Other = Vehicles[Order[Index]];
+				const bool bAbreast = Other.Place.Distance > Vehicle.Place.Distance - Length && Other.Place.Distance - Kinds[Other.Kind].Length < Vehicle.Place.Distance + Length;
+				if (Order[Index] != Slot && bAbreast && Other.Side > Vehicle.Side)
+				{
+					Wanted = Vehicle.Side;
+					break;
+				}
+			}
+		}
+	}
 	Vehicle.PreviousSide = Vehicle.Side;
 	Vehicle.Side = Vehicle.Side + FMath::Clamp(Wanted - Vehicle.Side, -SideRate * DeltaSeconds, SideRate * DeltaSeconds);
 	// Back in its lane: the pull over done.
@@ -1473,7 +1501,15 @@ void FDreamCityVehicleSim::TendYield()
 				EDreamCityYield How = EDreamCityYield::Slow;
 				if (bOnWay && Lane.IsLane())
 				{
-					How = KerbSide != INDEX_NONE && !Graph->GetTrack(KerbSide).bBus ? EDreamCityYield::MoveOver : Ahead < YieldStopNear ? EDreamCityYield::Stop : EDreamCityYield::Aside;
+					// Pulled aside, room beside it for the one with the way to go by on the far side -- else it goes on ahead of it,
+					// slowly, rather than stand where it cannot be passed.
+					const double Apart = MaxSide(Other) + FMath::Max(Lane.Width * 0.5 - Kinds[Priority.Kind].Width * 0.5 + KerbOverhang, 0.0);
+					const bool bPassable = Apart - 0.5 * (Kinds[Other.Kind].Width + Kinds[Priority.Kind].Width) >= PassRoom;
+					// Stopped only once it comes on behind in the same lane, where it can go by: from a junction, or the lane before,
+					// it could not, and the one stopped would stand in its way.
+					const bool bSameLane = Track == Priority.Place.Track;
+					How = KerbSide != INDEX_NONE && !Graph->GetTrack(KerbSide).bBus ? EDreamCityYield::MoveOver
+						: !bPassable ? EDreamCityYield::Slow : Ahead < YieldStopNear && bSameLane ? EDreamCityYield::Stop : EDreamCityYield::Aside;
 					Priority.bByCentre |= How == EDreamCityYield::Aside || How == EDreamCityYield::Stop;
 				}
 				Other.Yield = FMath::Max(Other.Yield, How);

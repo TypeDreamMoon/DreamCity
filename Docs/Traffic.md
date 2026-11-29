@@ -175,11 +175,14 @@ in a game. Each step:
   crossing, and not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands.
 - **Making way.** A vehicle with the way (`bPriority`, an emergency vehicle with its siren on) is made way for by those on its
   way ahead of it, as far as 120 m: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
-  km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping when it comes within
-  30 m, and the one with the way goes by on the far side. They keep to it until it has gone by, or stood ten seconds. At a
-  junction it comes to within six seconds, the first coming up to any way across its own stops, green or not; it waits only for
-  what is in the junction across it or about to be, and goes through a red light at 15 km/h. Lanes and lights apart, it
-  drives as any other.
+  km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the
+  way comes on behind it in the same lane within 30 m, and the one with the way goes by on the far side -- where the lane is
+  too narrow for that, it goes on ahead of it at 30 km/h rather than stand where it cannot be passed. They keep to it until it
+  has gone by, or stood ten seconds. At a junction it comes to within six seconds, the first coming up to any way across its
+  own stops, green or not, on a road with the way over the others as on any; it waits only for what is in the junction across
+  it or about to be -- not for room on the way out, where those make way for it -- and goes through a red light at 15 km/h.
+  Lanes and lights apart, it drives as any other; pulling over near where it was sent, it keeps off the kerb while one made
+  way by stands beside it.
 
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
 Written (`FDreamCityVehicleSim::Serialize`) -- every vehicle in its slot, the stream where it is -- and read back into traffic
