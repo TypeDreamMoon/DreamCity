@@ -31,8 +31,16 @@ struct FDreamCityWalkBakeSettings
 
 	/** The ways of being someone at a point is in, a frame each after standing, as the crowd's instances number them: sitting,
 	 *  leaning, lying -- each the first frame of its animation, its root at the point's reference, facing +X as the body is
-	 *  turned to. Null for one not baked, its frame standing's; none after the last given. */
+	 *  turned to -- then, of a reaction (Life.md, Reactions), 4 a frame standing (running is a cycle of its own, below),
+	 *  cowering and a phone up. Null for one not baked, its frame standing's; none after the last given. */
 	TArray<UAnimSequence*> Poses;
+
+	/** Running, a cycle of its own after the poses, in RunFrames frames: what someone running from a stimulus is drawn with far
+	 *  off, by how far they have run. None, they walk faster. How fast it goes played at its own rate, cm/s, where its root
+	 *  stays where it is. */
+	UAnimSequence* Run = nullptr;
+	int32 RunFrames = 16;
+	double RunSpeed = 330.0;
 };
 
 /**
@@ -57,6 +65,10 @@ struct FDreamCityBakedWalk
 
 	/** cm walked in a cycle of the walk. */
 	double Stride = 0.0;
+
+	/** The frames of running after the poses, and how far a cycle of it runs, cm; none, 0. */
+	int32 RunFrames = 0;
+	double RunStride = 0.0;
 };
 
 namespace DreamCity::Crowd
@@ -76,8 +88,12 @@ namespace DreamCity::Crowd
 		inline const FName Colour = TEXT("Colour");
 
 		/** How many poses it has frames for after the frame standing: sitting, leaning, lying, as the instance's third custom data
-		 *  float numbers them (FDreamCityPersonType::Mesh). */
+		 *  float numbers them (FDreamCityPersonType::Mesh) -- the fourth, running, never one, a cycle of its own. */
 		inline const FName Poses = TEXT("Poses");
+
+		/** Running's cycle after the poses' frames: how many frames, none for none, and how far it runs, cm. */
+		inline const FName RunFrames = TEXT("RunFrames");
+		inline const FName RunStride = TEXT("RunStride");
 	}
 
 	/**

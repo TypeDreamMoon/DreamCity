@@ -137,7 +137,8 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	{
 		Poses = Settings.Poses[Index] ? Index + 1 : Poses;
 	}
-	const int32 Height = Rows * (Frames + 1 + Poses);
+	const int32 RunFrames = Settings.Run ? FMath::Clamp(Settings.RunFrames, 2, 256) : 0;
+	const int32 Height = Rows * (Frames + 1 + Poses + RunFrames);
 	if (Height > MaxHeight)
 	{
 		OutError = FString::Printf(TEXT("%s's level of detail %d has too many vertices for %d frames and %d poses: %d"), *Body.GetName(), Lod, Frames, Poses, Vertices.Num());
@@ -198,6 +199,10 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	const double Length = Walk.GetPlayLength();
 	const FVector Moved = RootAt(Walk, Length) - RootAt(Walk, 0.0);
 	const double Stride = Moved.Size2D() > 10.0 ? Moved.Size2D() : FMath::Max(Settings.Speed, 1.0) * Length;
+	// Running's, the same way.
+	const double RunLength = Settings.Run ? Settings.Run->GetPlayLength() : 0.0;
+	const FVector RunMoved = Settings.Run ? RootAt(*Settings.Run, RunLength) - RootAt(*Settings.Run, 0.0) : FVector::ZeroVector;
+	const double RunStride = !Settings.Run ? 0.0 : RunMoved.Size2D() > 10.0 ? RunMoved.Size2D() : FMath::Max(Settings.RunSpeed, 1.0) * RunLength;
 
 	// Each vertex's offset at each frame of the cycle, then standing: turned to face +X with the body.
 	const FQuat4f Turn(FRotator3f(0.0f, float(Settings.Facing), 0.0f).Quaternion());
@@ -205,12 +210,17 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	Texels.SetNumZeroed(Width * Height);
 	TArray<FMatrix44f> RefToLocal;
 	float Farthest = 0.0f;
-	for (int32 Frame = 0; Frame <= Frames + Poses; ++Frame)
+	for (int32 Frame = 0; Frame <= Frames + Poses + RunFrames; ++Frame)
 	{
-		const UAnimSequence* Pose = Frame > Frames ? Settings.Poses[Frame - Frames - 1] : nullptr;
+		const UAnimSequence* Pose = Frame > Frames && Frame <= Frames + Poses ? Settings.Poses[Frame - Frames - 1] : nullptr;
 		if (Frame < Frames)
 		{
 			PoseAt(Walk, Length * Frame / Frames, RefToLocal);
+		}
+		else if (Frame > Frames + Poses)
+		{
+			// Running, its cycle.
+			PoseAt(*Settings.Run, RunLength * (Frame - Frames - Poses - 1) / RunFrames, RefToLocal);
 		}
 		else if (Pose)
 		{
@@ -253,6 +263,8 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Frames), float(Frames));
 	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Stride), float(Stride));
 	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Poses), float(Poses));
+	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::RunFrames), float(RunFrames));
+	Material->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::RunStride), float(FMath::Max(RunStride, 1.0)));
 	Material->SetVectorParameterValueEditorOnly(FMaterialParameterInfo(WalkParameters::Colour), Settings.Colour);
 	Material->PostEditChange();
 
@@ -337,6 +349,8 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 	Out.Frames = Frames;
 	Out.Poses = Poses;
 	Out.Stride = Stride;
+	Out.RunFrames = RunFrames;
+	Out.RunStride = RunStride;
 	return true;
 #else
 	OutError = TEXT("walks are baked in the editor");
@@ -347,7 +361,7 @@ bool DreamCity::Crowd::BakeWalk(USkeletalMesh& Body, UAnimSequence& Walk, UAnimS
 FVector3f DreamCity::Crowd::WalkOffset(const FDreamCityBakedWalk& Walk, const int32 Vertex, const int32 Frame)
 {
 #if WITH_EDITOR
-	if (!Walk.Offsets || Walk.Width <= 0 || Vertex < 0 || Vertex >= Walk.Vertices || Frame < 0 || Frame > Walk.Frames + Walk.Poses)
+	if (!Walk.Offsets || Walk.Width <= 0 || Vertex < 0 || Vertex >= Walk.Vertices || Frame < 0 || Frame > Walk.Frames + Walk.Poses + Walk.RunFrames)
 	{
 		return FVector3f::ZeroVector;
 	}

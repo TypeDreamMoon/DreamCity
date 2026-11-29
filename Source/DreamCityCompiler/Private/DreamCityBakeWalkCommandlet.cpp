@@ -29,7 +29,7 @@ int32 UDreamCityBakeWalkCommandlet::Main(const FString& Params)
 	FString Out;
 	if (!FParse::Value(*Params, TEXT("Body="), BodyPath) || !FParse::Value(*Params, TEXT("Walk="), WalkPath) || !FParse::Value(*Params, TEXT("Out="), Out))
 	{
-		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityBakeWalk -Body=<skeletal mesh> -Walk=<animation> [-Idle=<animation>] [-Sit=<animation>] [-Lean=<animation>] [-Lie=<animation>] -Out=/Game/... [-Name=] [-Frames=] [-LOD=] [-Speed=] [-Facing=]"));
+		UE_LOG(LogDreamCity, Error, TEXT("Usage: -run=DreamCityBakeWalk -Body=<skeletal mesh> -Walk=<animation> [-Idle=<animation>] [-Sit=<animation>] [-Lean=<animation>] [-Lie=<animation>] [-Cower=<animation>] [-Phone=<animation>] [-Run=<animation>] -Out=/Game/... [-Name=] [-Frames=] [-RunFrames=] [-LOD=] [-Speed=] [-RunSpeed=] [-Facing=]"));
 		return 1;
 	}
 	FParse::Value(*Params, TEXT("Idle="), IdlePath);
@@ -48,8 +48,17 @@ int32 UDreamCityBakeWalkCommandlet::Main(const FString& Params)
 	FParse::Value(*Params, TEXT("LOD="), Settings.LOD);
 	FParse::Value(*Params, TEXT("Speed="), Settings.Speed);
 	FParse::Value(*Params, TEXT("Facing="), Settings.Facing);
-	// Sitting, leaning and lying, a frame each, as far as the last given.
-	for (const TCHAR* Way : { TEXT("Sit="), TEXT("Lean="), TEXT("Lie=") })
+	FParse::Value(*Params, TEXT("RunFrames="), Settings.RunFrames);
+	FParse::Value(*Params, TEXT("RunSpeed="), Settings.RunSpeed);
+	FString RunPath;
+	Settings.Run = FParse::Value(*Params, TEXT("Run="), RunPath) ? LoadObject<UAnimSequence>(nullptr, *RunPath) : nullptr;
+	if (!RunPath.IsEmpty() && !Settings.Run)
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("No %s"), *RunPath);
+		return 1;
+	}
+	// Sitting, leaning and lying, a frame each; the fourth, running's, standing; cowering and a phone up -- as far as the last given.
+	for (const TCHAR* Way : { TEXT("Sit="), TEXT("Lean="), TEXT("Lie="), TEXT("-Standing-"), TEXT("Cower="), TEXT("Phone=") })
 	{
 		FString PosePath;
 		UAnimSequence* Pose = FParse::Value(*Params, Way, PosePath) ? LoadObject<UAnimSequence>(nullptr, *PosePath) : nullptr;
@@ -81,7 +90,7 @@ int32 UDreamCityBakeWalkCommandlet::Main(const FString& Params)
 		UE_LOG(LogDreamCity, Display, TEXT("%s %s"), bSaved ? TEXT("Saved") : TEXT("Could not save"), *Filename);
 		Failed += bSaved ? 0 : 1;
 	}
-	UE_LOG(LogDreamCity, Display, TEXT("%s: %d vertices, %d frames and %d poses, %d by %d, a stride of %.0f cm"), *Name, Baked.Vertices, Baked.Frames, Baked.Poses, Baked.Width,
-		Baked.Rows * (Baked.Frames + 1 + Baked.Poses), Baked.Stride);
+	UE_LOG(LogDreamCity, Display, TEXT("%s: %d vertices, %d frames, %d poses and %d of running, %d by %d, a stride of %.0f cm, running %.0f"), *Name, Baked.Vertices,
+		Baked.Frames, Baked.Poses, Baked.RunFrames, Baked.Width, Baked.Rows * (Baked.Frames + 1 + Baked.Poses + Baked.RunFrames), Baked.Stride, Baked.RunStride);
 	return Failed;
 }
