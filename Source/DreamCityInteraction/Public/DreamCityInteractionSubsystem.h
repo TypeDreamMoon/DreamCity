@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/PrimitiveComponent.h"
 #include "DreamCityAgents.h"
+#include "DreamCityBlockedOpenings.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityKit.h"
 #include "DreamCityOccupancy.h"
@@ -16,6 +17,8 @@
 #include "UObject/ObjectKey.h"
 #include "DreamCityInteractionSubsystem.generated.h"
 
+class AActor;
+class UBoxComponent;
 class UDreamCityData;
 class UDreamCitySpotComponent;
 class UInstancedStaticMeshComponent;
@@ -514,6 +517,47 @@ private:
 
 	/** The interaction's own rule (EDreamCityDoorLayer::Default). */
 	EDreamCityDoorAccess DefaultDoorAccess(const FDreamCityDoorQuery& Query) const;
+
+	/** The region a lot of City is of (FDreamCityLot::Region); None for one of none. */
+	FName RegionOfLot(const UDreamCityData& City, const FDreamCityId& Lot) const;
+
+	/** Whether the door Query asks of is locked to its user by the region its lot is of, shut (EDreamCityDoorLayer::Region). */
+	bool IsShutByRegion(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const;
+
+	/** Each city's lots' regions, by lot, made as a door of it is first asked of; Lots its lots' number then. */
+	struct FLotRegions
+	{
+		int32 Lots = INDEX_NONE;
+		TMap<FDreamCityId, FName> Of;
+	};
+	mutable TMap<TObjectKey<UDreamCityData>, FLotRegions> LotRegions;
+
+	/** Hearing of the world's regions opening and shutting (DreamCity::Regions::OnChanged). */
+	FDelegateHandle RegionsHearing;
+
+	/** The world's regions opened or shut: every door asked of again, the openings stopped up made again, told. */
+	void RegionsChanged();
+
+	/** The ways out of the lots of a region shut, facing a region open, that nothing of the city closes (BlockedOpenings), and
+	 *  their boxes (MakeOpeningBoxes). */
+	void StopUpOpenings();
+	void MakeOpeningBoxes();
+
+	TArray<FDreamCityBlockedOpening> BlockedOpenings;
+	TWeakObjectPtr<AActor> OpeningsHolder;
+	TArray<TWeakObjectPtr<UBoxComponent>> OpeningBoxes;
+
+	/** The cities whose openings were looked at as the regions last changed: one drawn after, looked at as it is. */
+	TSet<TObjectKey<UDreamCityData>> OpeningCities;
+
+public:
+	/** The world's openings stopped up now (DreamCity::Interaction::ForEachBlockedOpening). */
+	const TArray<FDreamCityBlockedOpening>& GetBlockedOpenings() const
+	{
+		return BlockedOpenings;
+	}
+
+private:
 
 	/** A door told changed (OnDoorAccessChanged) as its state goes from Was to Is: its lock set or let go, or it open where it
 	 *  was shut or shut where it was open. */

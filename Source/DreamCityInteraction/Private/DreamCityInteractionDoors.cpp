@@ -9,6 +9,9 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityInteractionSubsystem.h"
+
+#include "DreamCityLot.h"
+#include "DreamCityRegionState.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
 
@@ -146,6 +149,12 @@ EDreamCityDoorAccess UDreamCityInteractionSubsystem::IsDoorLocked(const UDreamCi
 	{
 		return Said(EDreamCityDoorLayer::Game, static_cast<EDreamCityDoorAccess>(State->DoorAccess - 1));
 	}
+	// The region its lot is of, shut: locked to the player, a game's characters and the navigation, to the city's crowd too
+	// where the project keeps it out.
+	if (IsShutByRegion(City, Query))
+	{
+		return Said(EDreamCityDoorLayer::Region, EDreamCityDoorAccess::Locked);
+	}
 	for (const EDreamCityDoorLayer Layer : { EDreamCityDoorLayer::Interior, EDreamCityDoorLayer::Shop })
 	{
 		const TSharedPtr<IDreamCityDoorRule>& Rule = DoorRules[Layer == EDreamCityDoorLayer::Interior ? 0 : 1];
@@ -155,6 +164,44 @@ EDreamCityDoorAccess UDreamCityInteractionSubsystem::IsDoorLocked(const UDreamCi
 		}
 	}
 	return Said(EDreamCityDoorLayer::Default, DefaultDoorAccess(Query));
+}
+
+FName UDreamCityInteractionSubsystem::RegionOfLot(const UDreamCityData& City, const FDreamCityId& Lot) const
+{
+	if (!Lot.IsValid())
+	{
+		return NAME_None;
+	}
+	FLotRegions& Regions = LotRegions.FindOrAdd(TObjectKey<UDreamCityData>(&City));
+	if (Regions.Lots != City.Lots.Num())
+	{
+		Regions.Lots = City.Lots.Num();
+		Regions.Of.Reset();
+		for (const FDreamCityLot& Each : City.Lots)
+		{
+			if (!Each.Region.IsNone())
+			{
+				Regions.Of.Add(Each.Id, Each.Region);
+			}
+		}
+	}
+	const FName* Region = Regions.Of.Find(Lot);
+	return Region ? *Region : NAME_None;
+}
+
+bool UDreamCityInteractionSubsystem::IsShutByRegion(const UDreamCityData& City, const FDreamCityDoorQuery& Query) const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !DreamCity::Regions::StateOf(*World))
+	{
+		return false;
+	}
+	if (Query.User.Kind == EDreamCitySpotUserKind::Person && !GetDefault<UDreamCityRegionSettings>()->bBlockadesStopCrowd)
+	{
+		return false;
+	}
+	const FName Region = RegionOfLot(City, Query.Lot);
+	return !Region.IsNone() && !DreamCity::Regions::IsOpen(*World, Region);
 }
 
 EDreamCityDoorAccess UDreamCityInteractionSubsystem::DefaultDoorAccess(const FDreamCityDoorQuery& Query) const

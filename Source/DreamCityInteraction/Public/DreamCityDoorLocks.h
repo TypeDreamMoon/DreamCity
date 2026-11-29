@@ -32,13 +32,14 @@ enum class EDreamCityDoorSide : uint8
 
 /**
  * Who says whether a door lets someone through, in the order they are asked, the first that says anything having its way: a
- * game for one door (UDreamCityInteractionSubsystem::SetDoorAccess); a shop's room, as the interiors say; a shop's hours, as the
- * city's life says; and the interaction's own rule.
+ * game for one door (UDreamCityInteractionSubsystem::SetDoorAccess); the region its lot is of, shut (DreamCity::Regions); a
+ * shop's room, as the interiors say; a shop's hours, as the city's life says; and the interaction's own rule.
  */
 UENUM(BlueprintType)
 enum class EDreamCityDoorLayer : uint8
 {
 	Game,
+	Region,
 	Interior,
 	Shop,
 	Default,

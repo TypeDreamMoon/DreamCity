@@ -9,6 +9,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityInteractionEvents.h"
 #include "DreamCityNight.h"
+#include "DreamCityRegionState.h"
 #include "DreamCitySpotComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -58,6 +59,7 @@ bool UDreamCityInteractionSubsystem::DoesSupportWorldType(const EWorldType::Type
 
 void UDreamCityInteractionSubsystem::Deinitialize()
 {
+	DreamCity::Regions::OnChanged().Remove(RegionsHearing);
 	Occupancy.Reset();
 	Cities.Reset();
 	for (const TPair<int32, TWeakObjectPtr<UDreamCitySpotComponent>>& Each : Components)
