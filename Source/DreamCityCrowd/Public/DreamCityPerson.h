@@ -153,6 +153,12 @@ public:
 	virtual bool React(const FDreamCityReaction& Reaction) override;
 	virtual void SetCrowdAnimation(UAnimSequenceBase* Animation, bool bLoop) override;
 	virtual void SetCrowdPose(UAnimSequenceBase* Animation, bool bLoop) override;
+	virtual void SetCrowdUmbrella(UStaticMesh* Mesh, FName Socket, UAnimSequenceBase* Pose) override;
+
+	/** What it plays over its walk under its umbrella, while it carries one open: for an animation Blueprint to layer over the
+	 *  walk; none for none. With none of its own the body plays the walk as it does, the umbrella in its hand. */
+	UFUNCTION(BlueprintPure, Category = "Dream City")
+	UAnimSequenceBase* GetUmbrellaPose() const;
 
 	virtual void PostInitializeComponents() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -214,6 +220,15 @@ private:
 	TObjectPtr<UAnimSequenceBase> Standing;
 
 	bool bStandingLoops = true;
+
+	/** Its umbrella, made as it first carries one; and what it plays under it. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> UmbrellaHeld;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimSequenceBase> UmbrellaPlays;
+
+	FName UmbrellaSocket;
 
 	/** How it is at a point someone uses, over what it plays standing; none walking. */
 	UPROPERTY(Transient)

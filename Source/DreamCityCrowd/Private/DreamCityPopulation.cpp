@@ -140,6 +140,10 @@ namespace DreamCity
 		UPhysicsAsset* Physics = ObjectNamed<UPhysicsAsset>(Class, Population, TEXT("PhysicsAsset"));
 		UAnimSequenceBase* Walk = ObjectNamed<UAnimSequenceBase>(Class, Population, TEXT("WalkAnimation"));
 		UAnimSequenceBase* Idle = ObjectNamed<UAnimSequenceBase>(Class, Population, TEXT("IdleAnimation"));
+		// What they carry in the rain, in which hand, and played under it.
+		UStaticMesh* Umbrella = ObjectNamed<UStaticMesh>(Class, Population, TEXT("Umbrella"));
+		const FName UmbrellaSocket = NameNamed(Class, Population, TEXT("UmbrellaSocket"));
+		UAnimSequenceBase* UmbrellaPose = ObjectNamed<UAnimSequenceBase>(Class, Population, TEXT("UmbrellaPose"));
 		// How its people are at the points someone uses: each a kind, a loop, and sitting down and getting up where given.
 		TArray<FDreamCityPersonPose> Poses;
 		const FArrayProperty* PoseArray = CastField<FArrayProperty>(Class->FindPropertyByName(TEXT("Poses")));
@@ -193,6 +197,9 @@ namespace DreamCity
 			Type.WalkAnimation = Walk;
 			Type.IdleAnimation = Idle;
 			Type.Poses = Poses;
+			Type.Umbrella = Umbrella;
+			Type.UmbrellaSocket = UmbrellaSocket;
+			Type.UmbrellaPose = UmbrellaPose;
 		}
 		return Types;
 	}

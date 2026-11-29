@@ -7,8 +7,8 @@
 
 // People another tool made, read from its asset by its properties' names, so neither depends on the other: DreamVEd's
 // population (UDreamVEdPopulation, DA_<crowd>), whose names are a contract between the two. Of the asset: Variants, each
-// with Id, SkeletalMesh, FarMesh, Weight and OverBudgetPlatforms; and PhysicsAsset, WalkAnimation and IdleAnimation, all
-// its variants'. A reference may be hard or soft; a soft one is loaded as it is read. What the asset has not is unset.
+// with Id, SkeletalMesh, FarMesh, Weight and OverBudgetPlatforms; and PhysicsAsset, WalkAnimation, IdleAnimation, Poses,
+// Umbrella, UmbrellaSocket and UmbrellaPose, all its variants'. A reference may be hard or soft; a soft one is loaded as it is read. What the asset has not is unset.
 
 namespace DreamCity
 {

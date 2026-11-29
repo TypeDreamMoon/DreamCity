@@ -67,6 +67,14 @@ namespace DreamCityCrowdComponentPrivate
 	/** What the crowd's own part of a save is: as it is written changes, so does this. */
 	constexpr int32 MovingVersion = 3;
 
+	/** What its people carry in the rain unless it says otherwise: the library's, the street kit's (DreamCityKitMeshes). */
+	const TCHAR* const UmbrellaMesh = TEXT("/DreamCity/Kits/Street/SM_Umbrella.SM_Umbrella");
+
+	/** Where an umbrella is held from someone's feet, facing the way they do: before them and a little to the right, as high as
+	 *  this of how tall they are -- its canopy over their head. */
+	const FVector UmbrellaHeld(14.0, 16.0, 0.0);
+	constexpr double UmbrellaHeight = 0.6;
+
 	/** What a person is drawn with when the crowd names none: the engine's cylinder, made a figure. */
 	const TCHAR* const FigureMesh = TEXT("/Engine/BasicShapes/Cylinder.Cylinder");
 
@@ -79,6 +87,9 @@ namespace DreamCityCrowdComponentPrivate
 
 	/** How far someone walked, as drawn: kept to this, so a float holds it to the millimetre, cm. */
 	constexpr double WalkedWraps = 100000.0;
+
+	/** What someone under an umbrella has added to their pose, the instance's third custom data float (FDreamCityPersonType::Mesh). */
+	constexpr uint8 UmbrellaPoseCode = 8;
 
 	/** The custom data floats of each instance: how far they have walked, how fast, and how they are (FDreamCityPersonType::Mesh). */
 	constexpr int32 CustomFloats = 3;
@@ -191,6 +202,7 @@ UDreamCityCrowdComponent::UDreamCityCrowdComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	bTickInEditor = false;
+	Umbrella = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(DreamCityCrowdComponentPrivate::UmbrellaMesh));
 
 	// Fewer about at night. More by the shops and offices by day, fewer among the homes, and fewer by works at any hour.
 	{
@@ -376,6 +388,23 @@ void UDreamCityCrowdComponent::Discard()
 		}
 	}
 	Meshes.Reset();
+	for (UInstancedStaticMeshComponent* Mesh : UmbrellaMeshes)
+	{
+		if (IsValid(Mesh))
+		{
+			Mesh->DestroyComponent();
+		}
+	}
+	UmbrellaMeshes.Reset();
+	UmbrellaPlaced.Reset();
+	UmbrellaSent.Reset();
+	UmbrellaSpare.Reset();
+	KindUmbrellas.Reset();
+	KindUmbrellaSockets.Reset();
+	KindUmbrellaPoses.Reset();
+	bRaining = false;
+	Rain = 0.0f;
+	RainPacedFrom = 0;
 	MeshPlacements.Reset();
 	MeshHeights.Reset();
 	MeshPoses.Reset();
@@ -493,7 +522,7 @@ bool UDreamCityCrowdComponent::Prepare()
 		const UMaterialInterface* Material = KindMesh ? KindMesh->GetMaterial(0) : nullptr;
 		MeshPoses.Add(Material && Material->GetScalarParameterValue(FHashedMaterialParameterInfo(PosesParameter), PoseFrames) ? FMath::RoundToInt32(PoseFrames) : 0);
 	}
-	for (UStaticMesh* KindMesh : KindMeshes)
+	const auto MakeInstances = [this](UStaticMesh* Of, const int32 Floats)
 	{
 		UInstancedStaticMeshComponent* Mesh = NewObject<UInstancedStaticMeshComponent>(GetOwner() ? static_cast<UObject*>(GetOwner()) : this, NAME_None, RF_Transient);
 		Mesh->SetupAttachment(this);
@@ -504,12 +533,34 @@ bool UDreamCityCrowdComponent::Prepare()
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Mesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
 		Mesh->SetCanEverAffectNavigation(false);
-		Mesh->SetStaticMesh(KindMesh);
-		// How far each has walked and how fast it walks: for a material that animates them.
-		Mesh->SetNumCustomDataFloats(CustomFloats);
+		Mesh->SetStaticMesh(Of);
+		Mesh->SetNumCustomDataFloats(Floats);
 		Mesh->RegisterComponent();
-		Meshes.Add(Mesh);
+		return Mesh;
+	};
+	for (UStaticMesh* KindMesh : KindMeshes)
+	{
+		// How far each has walked and how fast it walks: for a material that animates them.
+		Meshes.Add(MakeInstances(KindMesh, CustomFloats));
 	}
+	// What each kind carries in the rain (Life.md, Rain): its type's umbrella, else the crowd's -- one instanced mesh for each.
+	UStaticMesh* CrowdUmbrella = Umbrella.LoadSynchronous();
+	for (int32 Kind = 0; Kind < KindMeshes.Num(); ++Kind)
+	{
+		const FDreamCityPersonType* Type = Types.IsValidIndex(KindTypes[Kind]) ? &Types[KindTypes[Kind]] : nullptr;
+		UStaticMesh* Carried = Type && Type->Umbrella ? Type->Umbrella.Get() : CrowdUmbrella;
+		KindUmbrellaSockets.Add(Type && !Type->UmbrellaSocket.IsNone() ? Type->UmbrellaSocket : UmbrellaSocket);
+		KindUmbrellaPoses.Add(Type && Type->UmbrellaPose ? Type->UmbrellaPose.Get() : UmbrellaPose.Get());
+		int32 Index = !Carried ? INDEX_NONE : UmbrellaMeshes.IndexOfByPredicate([Carried](const UInstancedStaticMeshComponent* Each) { return Each->GetStaticMesh() == Carried; });
+		if (Carried && Index == INDEX_NONE)
+		{
+			Index = UmbrellaMeshes.Add(MakeInstances(Carried, 0));
+		}
+		KindUmbrellas.Add(Index);
+	}
+	UmbrellaPlaced.SetNum(UmbrellaMeshes.Num());
+	UmbrellaSent.SetNum(UmbrellaMeshes.Num());
+	UmbrellaSpare.SetNum(UmbrellaMeshes.Num());
 	Placed.SetNum(Meshes.Num());
 	PlacedData.SetNum(Meshes.Num());
 	Sent.Reset();
@@ -655,6 +706,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		TendBlocks();
 		Think(Viewers);
 		TendReactions();
+		TendRain();
 		TendTrips();
 		TendStaff();
 		TendCast();
@@ -853,6 +905,7 @@ void UDreamCityCrowdComponent::Store(AActor* Actor, const int32 Kind)
 	if (IDreamCityCrowdPerson* Person = DreamCityCrowdComponentPrivate::AsPerson(Actor))
 	{
 		Person->SetCrowdPose(nullptr, false);
+		Person->SetCrowdUmbrella(nullptr, NAME_None, nullptr);
 		Person->SetCrowdMode(EDreamCityPersonMode::Stored);
 		Pool[Kind].Add(Actor);
 	}
@@ -1221,8 +1274,14 @@ void UDreamCityCrowdComponent::PlaceWalking(const int32 Slot, IDreamCityCrowdPer
 	const EDreamCityAtSpot Stage = Person.AtSpot.Stage;
 	const FSeat* At = Stage == EDreamCityAtSpot::Settling || Stage == EDreamCityAtSpot::There || Stage == EDreamCityAtSpot::Rising ? Seated.Find(Person.Number) : nullptr;
 	const FDreamCityPersonPose* Pose = At ? PoseOf(Person.Kind, At->Kind) : nullptr;
+	const uint8 ReactionPose = ReactionPoseOf(Person.Number);
+	// In the rain, their umbrella open in their hand where they carry one (Life.md, Rain).
+	const int32 Carried = KindUmbrellas.IsValidIndex(Person.Kind) ? KindUmbrellas[Person.Kind] : INDEX_NONE;
+	UStaticMesh* Held = Carried != INDEX_NONE && IsValid(UmbrellaMeshes[Carried]) && CarriesUmbrella(Person, At ? 0 : ReactionPose) ? UmbrellaMeshes[Carried]->GetStaticMesh() : nullptr;
+	AsCrowd.SetCrowdUmbrella(Held, KindUmbrellaSockets.IsValidIndex(Person.Kind) ? KindUmbrellaSockets[Person.Kind] : NAME_None,
+		KindUmbrellaPoses.IsValidIndex(Person.Kind) ? KindUmbrellaPoses[Person.Kind].Get() : nullptr);
 	// At no point, reacting to a stimulus: their kind's pose for it, running, cowering or a phone up (Life.md, Reactions).
-	const FName Reacting = At ? NAME_None : ReactionPoseKind(ReactionPoseOf(Person.Number));
+	const FName Reacting = At ? NAME_None : ReactionPoseKind(ReactionPose);
 	if (!Reacting.IsNone())
 	{
 		const FDreamCityPersonPose* As = PoseOf(Person.Kind, Reacting);
@@ -1309,6 +1368,7 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		{
 			Placed[Instance.Kind][Instance.Instance] = Hidden;
 			Spare[Instance.Kind].Add(Instance.Instance);
+			PutUmbrellaAway(Instance);
 			Instance = FDrawn();
 		}
 	}
@@ -1340,11 +1400,43 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		const bool bMoving = Pose == 0 || ReactionPoseKind(Pose) == TEXT("run");
 		const FTransform At = Sim->TransformOf(Slot, Alpha);
 		Placed[Instance.Kind][Instance.Instance] = Pose > MeshPoses[Instance.Kind] ? PlaceholderPose(Instance.Kind, Pose, At, Person) : MeshPlacements[Instance.Kind] * At;
+		// In the rain, their umbrella held up with them, and their pose said to be under it (Life.md, Rain).
+		const bool bUmbrella = CarriesUmbrella(Person, Pose);
 		float* Data = PlacedData[Instance.Kind].GetData() + Instance.Instance * CustomFloats;
 		Data[0] = float(FMath::Fmod(Person.Walked, WalkedWraps));
 		Data[1] = bMoving ? float(Sim->WalkingSpeedOf(Person)) : 0.0f;
-		Data[2] = float(Pose);
+		Data[2] = float(Pose + (bUmbrella ? UmbrellaPoseCode : 0));
+		if (!bUmbrella)
+		{
+			PutUmbrellaAway(Instance);
+			return;
+		}
+		const int32 Carried = KindUmbrellas[Instance.Kind];
+		if (Instance.Umbrella == INDEX_NONE)
+		{
+			Instance.Umbrella = UmbrellaSpare[Carried].IsEmpty() ? UmbrellaPlaced[Carried].Add(Hidden) : UmbrellaSpare[Carried].Pop(EAllowShrinking::No);
+		}
+		UmbrellaPlaced[Carried][Instance.Umbrella] = FTransform(UmbrellaHeld + FVector(0.0, 0.0, MeshHeights[Instance.Kind] * UmbrellaHeight)) * At;
 	});
+	for (int32 Carried = 0; Carried < UmbrellaMeshes.Num(); ++Carried)
+	{
+		UInstancedStaticMeshComponent* Mesh = UmbrellaMeshes[Carried];
+		if (!IsValid(Mesh))
+		{
+			continue;
+		}
+		while (Mesh->GetInstanceCount() < UmbrellaPlaced[Carried].Num())
+		{
+			Mesh->AddInstance(Hidden, /*bWorldSpace*/ true);
+		}
+		int32 First = INDEX_NONE;
+		int32 Last = INDEX_NONE;
+		if (DreamCity::Agents::ChangedRange(UmbrellaPlaced[Carried], UmbrellaSent[Carried], First, Last))
+		{
+			Mesh->BatchUpdateInstancesTransforms(First, TArrayView<const FTransform>(UmbrellaPlaced[Carried].GetData() + First, Last - First + 1), /*bWorldSpace*/ true,
+				/*bMarkRenderStateDirty*/ true, /*bTeleport*/ false);
+		}
+	}
 	for (int32 Kind = 0; Kind < Meshes.Num(); ++Kind)
 	{
 		UInstancedStaticMeshComponent* Mesh = Meshes[Kind];
@@ -2061,7 +2153,7 @@ void UDreamCityCrowdComponent::TendDensity()
 			DensityHour = Hour;
 			bDensityTask = true;
 			DensityTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-				[Places = Places, Rules = DensityRules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City), Out = LifeDensityAt(Hour)]
+				[Places = Places, Rules = DensityRules, Hour, Weights, Types = KindTypes, City = DreamCity::CityId(Data->City), Out = LifeDensityAt(Hour) * RainDensityAt(Hour)]
 				{
 					FDreamCityDensity Density = Places->Density(Rules, Hour, false, Weights, Types, City);
 					for (float& Scale : Density.Scale)
@@ -2078,7 +2170,7 @@ void UDreamCityCrowdComponent::TendDensity()
 	bDensityMade = true;
 	DensityHour = Hour;
 	FDreamCityDensity Made = Places->Density(DensityRules, Hour, false, Weights, KindTypes, DreamCity::CityId(Data->City));
-	const float Out = LifeDensityAt(Hour);
+	const float Out = LifeDensityAt(Hour) * RainDensityAt(Hour);
 	for (float& Scale : Made.Scale)
 	{
 		Scale *= Out;
@@ -3182,6 +3274,11 @@ void UDreamCityCrowdComponent::SitToWait(const FDreamCityAgentHandle& Handle, co
 	{
 		Stands.Append(*Theirs);
 	}
+	// In the rain, standing under a shelter only (Life.md, Rain).
+	if (bRaining)
+	{
+		Stands.RemoveAll([this](const int32 Place) { return IsOpenToRain(Place); });
+	}
 	if (Seats.IsEmpty() && Stands.IsEmpty())
 	{
 		return;
@@ -3640,6 +3737,7 @@ bool UDreamCityCrowdComponent::SendSomewhere(const FDreamCityAgentHandle& Handle
 	// What their day has them do now (Life.md, Routines), and where: a shop's staff to their shop through its hours, home after.
 	TArray<int32> Candidates;
 	bool bHome = false;
+	bool bRainedOff = false;
 	double Least = MinTripDistance;
 	const FDreamCityRoutine* Routine = Life.Routines.IsValidIndex(Day.Routine) ? &Life.Routines[Day.Routine] : nullptr;
 	const TConstArrayView<FDreamCityShop> Shops = DreamCity::Life::ShopsOf(*Data);
@@ -3690,7 +3788,11 @@ bool UDreamCityCrowdComponent::SendSomewhere(const FDreamCityAgentHandle& Handle
 			{
 				PlacesForGoal(Goal, Candidates);
 			}
+			// In the rain, nowhere out in it (Life.md, Rain).
+			bRainedOff |= bRaining && Candidates.RemoveAll([this](const int32 Place) { return IsOpenToRain(Place); }) > 0;
 		}
+		// Nowhere dry to go: home out of it.
+		bHome = bHome || (bRainedOff && Candidates.IsEmpty());
 	}
 	else
 	{
@@ -3750,6 +3852,10 @@ void UDreamCityCrowdComponent::TendPassUse(const FDreamCityAgentHandle& Handle, 
 				Candidates.AddUnique(Each);
 			}
 		}
+	}
+	if (bRaining)
+	{
+		Candidates.RemoveAll([this](const int32 Place) { return IsOpenToRain(Place); });
 	}
 	const FVector From = Sim->LocationOf(Person.Place);
 	const int32 Place = ChooseFree(Candidates, UserOf(Person.Number), From, Random, 0.0, PassUseReach, 4);

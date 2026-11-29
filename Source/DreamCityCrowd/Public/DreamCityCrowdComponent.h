@@ -105,6 +105,17 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 	 *  At a kind of point none is given for they stand by it, holding it all the same (DCI1007). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Body")
 	TArray<FDreamCityPersonPose> Poses;
+
+	/** What they carry open in the rain, at which socket of their body, and what they play under it near the players (the
+	 *  crowd's Umbrella): each unset, the crowd's. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rain")
+	TObjectPtr<UStaticMesh> Umbrella;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rain")
+	FName UmbrellaSocket;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|Rain")
+	TObjectPtr<UAnimSequenceBase> UmbrellaPose;
 };
 
 /** Where someone of the cast was, kept over a save: in a place (FDreamCityPlaces), or out walking at Location. */
@@ -188,6 +199,36 @@ public:
 	 *  every body of one skeleton, say. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dream City|People")
 	TArray<FDreamCityPersonPose> Poses;
+
+	/**
+	 * What its people carry open in the rain (Life.md, Rain), a type's own first: a mesh whose origin is its grip's foot, +Z
+	 * up its shaft, its canopy a metre across about 90 cm up. Far off, one instance of it held up with each who carries one;
+	 * near, held at UmbrellaSocket of their body, UmbrellaPose played over their walk where it is given and they can
+	 * (IDreamCityCrowdPerson::SetCrowdUmbrella). Unset, none is drawn; by default, the library's.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain")
+	TSoftObjectPtr<UStaticMesh> Umbrella;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain")
+	FName UmbrellaSocket = TEXT("hand_r");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain")
+	TObjectPtr<UAnimSequenceBase> UmbrellaPose;
+
+	/** How many of its people have an umbrella, each by who they are; the rest go faster in the rain, RainPace of their pace. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain", meta = (ClampMin = "0", ClampMax = "1"))
+	float UmbrellaShare = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain", meta = (ClampMin = "1", ClampMax = "3"))
+	float RainPace = 1.3f;
+
+	/** Of those out at leisure or walking about, how many the rain keeps in, as hard as it rains: half this in a rain of 0.5. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Rain", meta = (ClampMin = "0", ClampMax = "1"))
+	float RainStayIn = 0.5f;
+
+	/** Whether one of its people, by their Number, carries their umbrella open now. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Rain")
+	bool IsUnderUmbrella(int32 Number) const;
 
 	/** How many people there may be at once, round all players together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|People", meta = (ClampMin = "0"))
@@ -1016,6 +1057,41 @@ private:
 
 	/** The city's people out at Hour to the day's mean, for the density (bLifeDensity). */
 	float LifeDensityAt(double Hour) const;
+
+	/** The rain as the crowd last took it (Life.md, Rain): whether it rains, and how hard, 0 to 1. */
+	bool bRaining = false;
+	float Rain = 0.0f;
+
+	/** Those new since the rain's paces were last laid over their orders: from this Number on. */
+	uint32 RainPacedFrom = 0;
+
+	/** Each step: the rain as it is now; as it starts or stops, the crowd's density and paces again, and those sat or stood out
+	 *  in it, on their way to such a place, or looking on, gone somewhere dry. */
+	void TendRain();
+
+	/** Whether someone has an umbrella, by who they are; whether they carry it open now, as they are drawn at Pose; and whether
+	 *  a place is out in the rain: a point someone uses not under a shelter nor a shop's. */
+	bool HasUmbrella(uint32 Number) const;
+	bool CarriesUmbrella(const FDreamCityPerson& Person, uint8 Pose) const;
+	bool IsOpenToRain(int32 Place) const;
+
+	/** How many of the crowd's people are out in the rain to as many as would be dry, at Hour. */
+	float RainDensityAt(double Hour) const;
+
+	/** Each kind's umbrella: far off, an index into UmbrellaMeshes, INDEX_NONE for none; near, its socket and pose. And each
+	 *  umbrella's instances as placed, as last sent, and free. */
+	TArray<int32> KindUmbrellas;
+	TArray<FName> KindUmbrellaSockets;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UAnimSequenceBase>> KindUmbrellaPoses;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> UmbrellaMeshes;
+
+	TArray<TArray<FTransform>> UmbrellaPlaced;
+	TArray<TArray<FTransform>> UmbrellaSent;
+	TArray<TArray<int32>> UmbrellaSpare;
 	mutable float LifeMean = -1.0f;
 
 	/** The residents out, by Number, as their lot and which of its residents; and those out, by lot and resident. */
@@ -1091,9 +1167,15 @@ private:
 		uint32 Number = MAX_uint32;
 		int32 Kind = INDEX_NONE;
 		int32 Instance = INDEX_NONE;
+
+		/** The instance of their kind's umbrella held up with them; INDEX_NONE for none. */
+		int32 Umbrella = INDEX_NONE;
 	};
 	TArray<FDrawn> Drawn;
 	TArray<TArray<int32>> Spare;
+
+	/** The umbrella drawn with someone, put away: its instance hidden, for the next. */
+	void PutUmbrellaAway(FDrawn& Instance);
 	TArray<TArray<FTransform>> Placed;
 
 	/** What each kind's instances, and their custom data, were last sent as: only what changed is sent again. */

@@ -151,4 +151,10 @@ public:
 	{
 		SetCrowdAnimation(Animation, bLoop);
 	}
+
+	/** In the rain: Mesh held open at Socket of its body, Pose played over its walk under it where it can; none, put away. Told
+	 *  every step it is near; one that draws no umbrella has nothing to do. */
+	virtual void SetCrowdUmbrella(UStaticMesh* Mesh, FName Socket, UAnimSequenceBase* Pose)
+	{
+	}
 };

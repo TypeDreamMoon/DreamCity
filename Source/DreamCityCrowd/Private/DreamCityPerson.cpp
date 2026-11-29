@@ -191,6 +191,52 @@ void ADreamCityPerson::SetCrowdPose(UAnimSequenceBase* Animation, const bool bLo
 	bPosedLoops = bLoop;
 }
 
+void ADreamCityPerson::SetCrowdUmbrella(UStaticMesh* Mesh, const FName Socket, UAnimSequenceBase* Pose)
+{
+	// Down or knocked about, it lets go of it.
+	const bool bHeld = Mesh && !IsReacting() && State != EDreamCityPersonState::Limp;
+	if (!bHeld)
+	{
+		if (UmbrellaHeld && UmbrellaHeld->IsVisible())
+		{
+			UmbrellaHeld->SetVisibility(false);
+		}
+		return;
+	}
+	if (!UmbrellaHeld)
+	{
+		UmbrellaHeld = NewObject<UStaticMeshComponent>(this, TEXT("Umbrella"), RF_Transient);
+		UmbrellaHeld->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		UmbrellaHeld->SetGenerateOverlapEvents(false);
+		UmbrellaHeld->SetCanEverAffectNavigation(false);
+		UmbrellaHeld->RegisterComponent();
+	}
+	// In its body's hand where it has the socket; else held up before it, from its feet as the crowd holds it far off.
+	const bool bSocket = HasBody() && !Socket.IsNone() && Body->DoesSocketExist(Socket);
+	USceneComponent* Hand = bSocket ? static_cast<USceneComponent*>(Body) : static_cast<USceneComponent*>(Capsule);
+	if (UmbrellaHeld->GetAttachParent() != Hand || UmbrellaSocket != Socket)
+	{
+		UmbrellaHeld->AttachToComponent(Hand, FAttachmentTransformRules::SnapToTargetNotIncludingScale, bSocket ? Socket : NAME_None);
+		UmbrellaHeld->SetRelativeTransform(bSocket ? FTransform::Identity
+			: FTransform(FVector(14.0, 16.0, Capsule->GetScaledCapsuleHalfHeight() * (2.0 * 0.6 - 1.0))));
+		UmbrellaSocket = Socket;
+	}
+	if (UmbrellaHeld->GetStaticMesh() != Mesh)
+	{
+		UmbrellaHeld->SetStaticMesh(Mesh);
+	}
+	UmbrellaPlays = Pose;
+	if (!UmbrellaHeld->IsVisible())
+	{
+		UmbrellaHeld->SetVisibility(true);
+	}
+}
+
+UAnimSequenceBase* ADreamCityPerson::GetUmbrellaPose() const
+{
+	return UmbrellaHeld && UmbrellaHeld->IsVisible() ? UmbrellaPlays.Get() : nullptr;
+}
+
 void ADreamCityPerson::ReactToHit(const EDreamCityHit Hit, const FVector& Velocity)
 {
 	using namespace DreamCityPersonPrivate;

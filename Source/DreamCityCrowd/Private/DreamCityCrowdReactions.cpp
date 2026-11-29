@@ -152,6 +152,11 @@ FDreamCityPersonOrders UDreamCityCrowdComponent::OrdersWith(const uint32 Number,
 {
 	using namespace DreamCityCrowdReactionsPrivate;
 	FDreamCityPersonOrders Out = Base;
+	// In the rain with no umbrella: quicker, out of it (Life.md, Rain).
+	if (bRaining && !HasUmbrella(Number))
+	{
+		Out.PaceFactor = FMath::Max(Out.PaceFactor, double(RainPace));
+	}
 	// Turned back for a reaction: not turned again by their behaviour's orders as they were then.
 	if (const TPair<uint32, uint32>* Kept = TurnsKept.Find(Number); Kept && Base.TurnBack == Kept->Key)
 	{
