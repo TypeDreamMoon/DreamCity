@@ -390,7 +390,10 @@ void UDreamCityCrowdComponent::TendReactions()
 			}
 		}
 	}
-	const TConstArrayView<FDreamCityStimulus> Stimuli = Agents->GetStimuli();
+	// The stimuli as they are now, kept aside: what this step spreads or reports is taken in by the world's agents as it next
+	// looks, which may move them in memory -- not under this step's feet.
+	const int32 Revision = Agents->GetStimuliRevision();
+	const TArray<FDreamCityStimulus> Stimuli(Agents->GetStimuli());
 	if (Stimuli.IsEmpty() && Reactions.IsEmpty() && GawkersSaid == 0)
 	{
 		return;
@@ -511,7 +514,6 @@ void UDreamCityCrowdComponent::TendReactions()
 	}
 	// Those feeling a stimulus: by the cells of the crowd round it, the nearest first, as many a step as ReactionsPerStep -- as
 	// the stimuli change, while some were left over, else every half a second, for those come into their reach.
-	const int32 Revision = Agents->GetStimuliRevision();
 	const bool bLook = !Stimuli.IsEmpty() && (Revision != FeltRevision || bFeltLeft || ReactionSteps % 5 == 0);
 	if (bLook)
 	{
