@@ -6,6 +6,7 @@
 #include "DreamCityRandom.h"
 #include "DreamCityRoof.h"
 #include "DreamCityScatter.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Optional.h"
 
 // Scopes. A scope is a frame (origin and three unit axes in world space, a proper rotation) plus geometry in that
@@ -17,6 +18,13 @@
 //   - a roof: a set of faces, from the roof operator.
 // Every planar scope has its normal on local Z, so extrude always pushes along Z. A street profile's piece of road is a
 // footprint too: a rectangle, X across the road and Y along it.
+
+/** How narrow a part of a building's footprint may be, cm (Grammar.md, Lot): a part narrower -- an arm of its lot that its
+ *  setbacks did not take -- is cut away before its grammar builds; 0 cuts nothing. With .Cut 0 it is said, not cut. */
+static TAutoConsoleVariable<float> CVarDreamCityGrammarLeastPart(TEXT("DreamCity.Grammar.LeastPart"), 400.0f,
+	TEXT("How narrow a part of a building's footprint may be, cm: narrower parts are cut away before its grammar builds (0: none)."));
+static TAutoConsoleVariable<int32> CVarDreamCityGrammarLeastPartCut(TEXT("DreamCity.Grammar.LeastPart.Cut"), 1,
+	TEXT("1 cuts a footprint's parts narrower than DreamCity.Grammar.LeastPart away; 0 only says where they are (DCG5104)."));
 
 namespace DreamCityGrammarVMPrivate
 {
@@ -573,6 +581,10 @@ namespace DreamCityGrammarVMPrivate
 			{
 				// A lot its district placed a building on too narrow to hold one: left open.
 				return MoveTemp(Output);
+			}
+			if (!Section && !Grammar.bYard && !Grammar.bRoom)
+			{
+				CutNarrowParts(Root.Geo);
 			}
 
 			if (Section && Grammar.MinWidth > 0 && Section->Width < Grammar.MinWidth)
@@ -1198,6 +1210,83 @@ namespace DreamCityGrammarVMPrivate
 			Geo.Edges = MoveTemp(Placed.Edges);
 			NormalizeBounds(Geo);
 			return true;
+		}
+
+		/** The most of a footprint cutting its narrow parts may take, of its area: more is no arm but a part of the building
+		 *  joined to the rest by a neck -- Offset keeps the largest piece -- and is left as it is. */
+		static constexpr double MostCutAway = 0.25;
+
+		/**
+		 * A building's footprint less its parts narrower than DreamCity.Grammar.LeastPart: an arm its lot's outline left between
+		 * two of its edges -- running almost alongside each other, its setbacks taking less than the arm's width, as on a lot
+		 * too small for all of them -- that the building would fill, a front along each side, back to back. Opened: each edge
+		 * moved in by half that and out again, the edges coming back to their lines, tags and all, and the arm gone; its ground
+		 * is the lot's yard. Kept only where what it leaves lies within the footprint and takes no more than MostCutAway of it;
+		 * a landmark's footprint, drawn by hand, is its own. Said, DCG5104, with how much went.
+		 */
+		void CutNarrowParts(FGeometry& Geo)
+		{
+			const double Least = CVarDreamCityGrammarLeastPart.GetValueOnAnyThread();
+			// A landmark's footprint is drawn by hand, and a plaza's, a park's or a square's is open ground, dressed whole.
+			const bool bOpenGround = Lot.Use == TEXT("Plaza") || Lot.Use == TEXT("Park") || Lot.Use == TEXT("Square");
+			if (Least <= 0.0 || bOpenGround || Lot.Values.Contains(DreamCity::LotValues::Landmark) || Geo.Polygon.Num() < 3)
+			{
+				return;
+			}
+			FDreamCityTrackedPolygon Footprint;
+			Footprint.Points = Geo.Polygon;
+			Footprint.Edges = Geo.Edges;
+			TArray<double> In;
+			In.Init(Least * 0.5, Footprint.Num());
+			FDreamCityTrackedPolygon Core;
+			if (!DreamCity::Polygon::Offset(Footprint, In, Core) || Core.Num() < 3)
+			{
+				return;
+			}
+			TArray<double> Out;
+			Out.Init(-Least * 0.5, Core.Num());
+			FDreamCityTrackedPolygon Opened;
+			if (!DreamCity::Polygon::Offset(Core, Out, Opened) || Opened.Num() < 3)
+			{
+				return;
+			}
+			const double Whole = DreamCity::Polygon::SignedArea(Footprint.Points);
+			const double Cut = Whole - DreamCity::Polygon::SignedArea(Opened.Points);
+			// Less than a square metre: the mitres of a corner, nothing narrow.
+			if (Cut < 1.0e4 || Cut > Whole * MostCutAway)
+			{
+				return;
+			}
+			for (const FVector2D& Point : Opened.Points)
+			{
+				if (!DreamCity::Polygon::Contains(Footprint.Points, Point) && DistanceToRing(Footprint.Points, Point) > 1.0)
+				{
+					return;
+				}
+			}
+			const bool bCut = CVarDreamCityGrammarLeastPartCut.GetValueOnAnyThread() != 0;
+			Report(Codes::NarrowPartCut, EDreamCityDiagnosticSeverity::Info, 0, 0, FString::Printf(
+				TEXT("lot %s: %.0f m2 of its footprint narrower than %.1f m %s"), *Lot.Id.ToString(), Cut * 1.0e-4, Least * 0.01,
+				bCut ? TEXT("cut away before its building grows") : TEXT("found, left (DreamCity.Grammar.LeastPart.Cut 0)")));
+			if (!bCut)
+			{
+				return;
+			}
+			DreamCity::Polygon::Clean(Opened);
+			DreamCity::Polygon::StartAtSmallestTag(Opened);
+			Geo.Polygon = MoveTemp(Opened.Points);
+			Geo.Edges = MoveTemp(Opened.Edges);
+			NormalizeBounds(Geo);
+		}
+
+		static double DistanceToRing(const TArray<FVector2D>& Ring, const FVector2D& Point)
+		{
+			double Nearest = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index < Ring.Num(); ++Index)
+			{
+				Nearest = FMath::Min(Nearest, FMath::PointDistToSegment(FVector(Point, 0.0), FVector(Ring[Index], 0.0), FVector(Ring[(Index + 1) % Ring.Num()], 0.0)));
+			}
+			return Nearest;
 		}
 
 		EDreamCityFaceCategory CategoryOfLotEdge(const int32 LotEdge) const

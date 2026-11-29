@@ -110,4 +110,7 @@ namespace DreamCity::GrammarCodes
 	inline const TCHAR* const RoomOnlyOutside = TEXT("DCG5102");
 	/** keep's Door or Aisle other than a length up to 5 m (error written, clamped and said read). */
 	inline const TCHAR* const KeepOutOfRange = TEXT("DCG5103");
+	/** A footprint's parts narrower than the least a building is built across, cut away before its grammar builds: an arm
+	 *  of the lot that its setbacks did not take (info, with how much). */
+	inline const TCHAR* const NarrowPartCut = TEXT("DCG5104");
 }

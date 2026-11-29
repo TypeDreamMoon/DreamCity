@@ -736,8 +736,13 @@ back (`DreamCity.City.LevelEdits.ARoadDrawnAgainTakesTheOldOnesIdentity`).
   A building is never narrower than 5 m: its footprint holds a circle that wide, setbacks and coverage stopping short of
   less. A lot too small for its setbacks takes half of them, then a quarter, and one too small even for that is built to
   its lines -- or, narrower than 5 m itself, not built on at all, a sliver left by a raised road's clearance or a lot as
-  deep as its setbacks being no place for a building; what the building leaves of the lot stays open ground. A grammar's
-  own `setback()` comes on top.
+  deep as its setbacks being no place for a building; what the building leaves of the lot stays open ground. Nor is any
+  part of it narrower than 4 m (`DreamCity.Grammar.LeastPart`, cm; 0 for none): an arm of the lot its setbacks did not take
+  -- two of its edges running almost alongside each other, as where the lot is too small for all of them -- is cut away
+  before the grammar builds, opened off it (each edge moved in by half that and out again, back to its line), and is the
+  lot's open ground; said, `DCG5104` (info), with how much. Not where that would take more than a quarter of the
+  footprint -- a part joined by a neck is no arm -- nor a landmark's footprint, drawn by hand, nor a plaza's, a park's or
+  a square's ground. A grammar's own `setback()` comes on top.
 - **Grammar** is a name or a weighted set, `{ A: 3, B: 1 }`.
 - **Yard** is the yard grammar the ground round its buildings is dressed with, by name, or `none` (a patch that keeps none
   of its district's): every yard and way out of its lots, and the courtyards and spare land of its blocks ([Yards](#yards)).

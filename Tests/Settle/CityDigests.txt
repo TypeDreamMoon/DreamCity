@@ -1,13 +1,13 @@
 == Island
-street pieces 2969 93a5dc9cbc4fcb87
-points 3284 42c47876dd433286
-surfaces 21 66880 19473ba2cbd7c24f
-items 519 a69a7e7693ea047c
+street pieces 2971 bf765404793543a2
+points 3281 f98e0dd9935d4822
+surfaces 21 66734 152e0c82e9f5e0e7
+items 519 39b81bb96df99bc9
 == Medieval
-street pieces 2754 ba1660992d7a5976
-points 3620 52e6f0d20befedda
-surfaces 18 242129 aaea9593aad2229b
-items 2167 176c8636ea09b989
+street pieces 3071 3a64630b7e4fe8c9
+points 3609 d20ea49017a6e59c
+surfaces 18 241400 8ab9312fb5096d44
+items 2158 174344d6cc5aa449
 == Terraced
 street pieces 40 0449f4812dd364f6
 points 19 31bafae168b24649

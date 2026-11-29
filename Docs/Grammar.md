@@ -1426,6 +1426,7 @@ rule, operator or tail that met the problem, once per position with a `Count`).
 | | | DCG5097 / 5098 / 5099 | `interior()` on a scope that is not level, no room kept (warning) / its kind no word, or a `Height` or `Wall` out of its range (error written, warning read) / a second room of a kind on one building, the first kept (warning) |
 | | | DCG5100 / 5101 | `room.*` in a grammar that furnishes no room / a room grammar with no `Room` (errors) |
 | | | DCG5102 / 5103 | `lining` or `keep` in a grammar that furnishes no room / `keep`'s `Door` or `Aisle` not a length of nothing to 5 m (errors) |
+| | | DCG5104 | parts of a building's footprint narrower than `DreamCity.Grammar.LeastPart` (4 m) cut away before it grows: an arm of its lot (info; `City.md`, Setback) |
 
 Some warnings are a grammar falling back as it was written to on a lot it does not fit, not a fault: a split
 that leaves a gap or has no room (DCG5020 / 5021) on a face narrower than its string, a lot set back to nothing

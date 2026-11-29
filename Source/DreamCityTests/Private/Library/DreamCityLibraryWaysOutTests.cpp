@@ -134,7 +134,8 @@ bool FDreamCityLibraryMedievalDoorsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("the town has houses"), Houses.Lots >= 300);
 	TestTrue(TEXT("nearly every house on a street has a door"), Houses.WithDoor >= Houses.OnStreets * 0.9);
 	TestTrue(TEXT("met to its street"), Houses.Met >= Houses.Lots * 0.8);
-	TestTrue(TEXT("and a door onto the yard behind it, its landing laid out"), Landings >= Houses.Lots / 3);
+	// Some three in ten: a back door on an arm of its lot narrower than a building goes with the arm (City.md, Setback).
+	TestTrue(TEXT("and a door onto the yard behind it, its landing laid out"), Landings >= Houses.Lots * 3 / 10);
 	TestTrue(TEXT("dressed with a bed either side"), Beds >= Landings);
 	TestEqual(TEXT("no garages in a medieval town"), Houses.Drives, 0);
 	TestEqual(TEXT("every doorway fits where it is put"), TooShort(Built), 0);

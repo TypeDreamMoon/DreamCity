@@ -214,6 +214,54 @@ bool FDreamCityEnvelopePlaceTest::RunTest(const FString& Parameters)
 	TestTrue(FString::Printf(TEXT("a building on it is no thinner than 5 m (%s)"), *Box.ToString()), Box.bIsValid && Box.GetSize().GetMin() >= 500.0 - 0.01);
 	return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityEnvelopeNarrowPartsTest, "DreamCity.Grammar.VM.ANarrowArmOfALotIsNoPartOfItsBuilding",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityEnvelopeNarrowPartsTest::RunTest(const FString& Parameters)
+{
+	using ECategory = EDreamCityEdgeCategory;
+	FDreamCityGrammarIR Foot;
+	if (!CompileGrammar(*this, TEXT("grammar Foot { Lot -> poly(Material = \"foot\") }"), TEXT("Foot"), Foot))
+	{
+		return false;
+	}
+	FDreamCityKit Kit;
+	Kit.Name = TEXT("Empty");
+	double Built = 0;
+	const auto Said = [](const FDreamCityGrammarOutput& Output)
+	{
+		return Output.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Code == TEXT("DCG5104"); });
+	};
+
+	// A 20 m square lot with an arm 15 m long and 1.6 m wide along its street, its back the arm's other side -- as an outline
+	// cut leaves two of a lot's edges running almost alongside each other: two fronts back to back, were it built on.
+	const FDreamCityLot Arm = MakeLot(TEXT("Arm"), { FVector2D(-1500, 0), FVector2D(2000, 0), FVector2D(2000, 2000), FVector2D(0, 2000), FVector2D(0, 160), FVector2D(-1500, 160) },
+		{ ECategory::Front, ECategory::Side, ECategory::Back, ECategory::Side, ECategory::Back, ECategory::Side }, 900);
+	const FDreamCityGrammarOutput ArmBuilt = ExpandForTest(Arm, Foot, Kit);
+	FBox2D Box = FootprintOf(ArmBuilt, Built);
+	TestTrue(FString::Printf(TEXT("its building stands on the square alone (%s, %.0f m2)"), *Box.ToString(), Built * 1e-4), BoxIs(Box, FVector2D(0, 0), FVector2D(2000, 2000)) && FMath::IsNearlyEqual(Built, 4.0e6, 1.0));
+	TestTrue(TEXT("and says it cut the arm away"), Said(ArmBuilt));
+
+	// Two 20 m squares joined by a neck 3 m wide: the neck is no arm -- cutting it would take a whole square -- so it is left.
+	const FDreamCityLot Neck = MakeLot(TEXT("Neck"), { FVector2D(0, 0), FVector2D(2000, 0), FVector2D(2000, 850), FVector2D(2500, 850), FVector2D(2500, 0), FVector2D(4500, 0),
+		FVector2D(4500, 2000), FVector2D(2500, 2000), FVector2D(2500, 1150), FVector2D(2000, 1150), FVector2D(2000, 2000), FVector2D(0, 2000) },
+		{ ECategory::Front, ECategory::Side, ECategory::Side, ECategory::Side, ECategory::Front, ECategory::Side, ECategory::Back, ECategory::Side, ECategory::Side, ECategory::Side,
+		  ECategory::Back, ECategory::Side }, 900);
+	const FDreamCityGrammarOutput NeckBuilt = ExpandForTest(Neck, Foot, Kit);
+	FootprintOf(NeckBuilt, Built);
+	TestTrue(FString::Printf(TEXT("two squares and a neck stay one building (%.0f m2)"), Built * 1e-4), FMath::IsNearlyEqual(Built, 8.15e6, 1.0));
+	TestFalse(TEXT("and nothing is said"), Said(NeckBuilt));
+
+	// A wing 6 m wide is a wing, built on.
+	const FDreamCityLot Wing = MakeLot(TEXT("Wing"), { FVector2D(-1500, 0), FVector2D(2000, 0), FVector2D(2000, 2000), FVector2D(0, 2000), FVector2D(0, 600), FVector2D(-1500, 600) },
+		{ ECategory::Front, ECategory::Side, ECategory::Back, ECategory::Side, ECategory::Back, ECategory::Side }, 900);
+	const FDreamCityGrammarOutput WingBuilt = ExpandForTest(Wing, Foot, Kit);
+	FootprintOf(WingBuilt, Built);
+	TestTrue(FString::Printf(TEXT("a wing 6 m wide is kept (%.0f m2)"), Built * 1e-4), FMath::IsNearlyEqual(Built, 4.9e6, 1.0));
+	TestFalse(TEXT("and nothing is said of it"), Said(WingBuilt));
+	return true;
+}
 }
 
 #endif // WITH_DEV_AUTOMATION_TESTS
