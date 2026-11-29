@@ -133,6 +133,11 @@ public:
 	 *  (DreamCity.Far.NearRange): 0 as far as the map loads them. More costs memory and loading as the player moves (Far.md). */
 	UPROPERTY(Config, EditAnywhere, Category = "Far View", meta = (ClampMin = "0", Units = "Meters"))
 	float NearRange = 0.0f;
+
+	/** How near a tall building leaves its aviation lights dark to a taller one lit, m, where the game does not say
+	 *  (DreamCity.Far.AviationShield): a cluster of tall ones lit at its tallest, as real ones are; 0 lights every one. */
+	UPROPERTY(Config, EditAnywhere, Category = "Far View", meta = (ClampMin = "0", Units = "Meters"))
+	float AviationShield = 200.0f;
 };
 
 /**

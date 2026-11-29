@@ -49,6 +49,9 @@ namespace DreamCityFarComponentPrivate
 	TAutoConsoleVariable<int32> CVarQuality(TEXT("DreamCity.Far.Quality"), DreamCity::Far::Auto,
 		TEXT("How much of a city's far view is drawn (Far.md, Its settings): 0 none; 1 light (its boxes in bands, lit by the share of their windows; its ground; its street and aviation lights); 2 full; 3 graded (as full: its grades far away are not made yet); -1 as the project says (Dream City Far View), else as sg.ViewDistanceQuality (0 and 1 light, 2 full, 3 graded). No higher than its city's actor allows."),
 		ECVF_Scalability);
+	TAutoConsoleVariable<float> CVarAviationShield(TEXT("DreamCity.Far.AviationShield"), -1.0f,
+		TEXT("How near a tall building leaves its aviation lights dark to a taller one lit, m (Far.md, Its lights): 0 lights every one; under 0 as the project says (Dream City Far View). Taken as a city's far view is built."),
+		ECVF_Default);
 
 	/** The engine's view distance quality now: Epic's where it has none. */
 	int32 ViewDistanceQuality()
@@ -703,7 +706,9 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 			}
 		}
 	}
-	// Its lights, from what its bake kept: a flat sign's in the colour its words' material lights them in at night.
+	// Its lights, from what its bake kept: a flat sign's in the colour its words' material lights them in at night; its tall
+	// buildings' aviation lights shielded as the game or the project says.
+	const double Shield = DreamCity::Far::AviationShieldOf(DreamCityFarComponentPrivate::CVarAviationShield.GetValueOnGameThread(), GetDefault<UDreamCityFarSettings>()->AviationShield);
 	const TArray<DreamCity::Far::FFarLight> FarLights = DreamCity::Far::LightsOf(City, [](const FString& Path)
 	{
 		FLinearColor Ink = FLinearColor::White;
@@ -713,7 +718,7 @@ void UDreamCityFarComponent::Build(const UDreamCityData& City, const TConstArray
 			Words->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("NightColour")), Ink);
 		}
 		return Ink;
-	});
+	}, Shield);
 	if (Masses.IsEmpty() && GroundCells.IsEmpty() && FarLights.IsEmpty())
 	{
 		return;

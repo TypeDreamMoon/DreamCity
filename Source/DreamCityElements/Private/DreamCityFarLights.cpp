@@ -32,16 +32,149 @@ namespace DreamCityFarLightsPrivate
 
 	/** How large a street or shop light is drawn where its point says no source, cm. */
 	constexpr float LampSize = 40.0f;
+
+	/** A box's corners round its footprint, in turn: each next along an edge. */
+	void CornersOf(const FDreamCityFarMass& Mass, FVector2D (&Out)[4])
+	{
+		const double Radians = FMath::DegreesToRadians(static_cast<double>(Mass.Yaw));
+		const FVector2D X(FMath::Cos(Radians), FMath::Sin(Radians));
+		const FVector2D Y(-X.Y, X.X);
+		const FVector2D Middle(Mass.Base.X, Mass.Base.Y);
+		Out[0] = Middle - X * Mass.Half.X - Y * Mass.Half.Y;
+		Out[1] = Middle + X * Mass.Half.X - Y * Mass.Half.Y;
+		Out[2] = Middle + X * Mass.Half.X + Y * Mass.Half.Y;
+		Out[3] = Middle - X * Mass.Half.X + Y * Mass.Half.Y;
+	}
+
+	/** A tall building's: its lot, its highest box, the lowest bottom of its boxes and all of them. */
+	struct FTall
+	{
+		FDreamCityId Lot;
+		const FDreamCityFarMass* Top = nullptr;
+		double Foot = 0.0;
+		double Height = 0.0;
+		TArray<const FDreamCityFarMass*, TInlineAllocator<4>> Masses;
+	};
+
+	/** City's tall buildings' aviation lights (DreamCity::Far::LightsOf), into Out. */
+	void AddAviationLights(const UDreamCityData& City, const double Shield, TArray<DreamCity::Far::FFarLight>& Out)
+	{
+		using namespace DreamCity::Far;
+		TMap<FDreamCityId, FTall> Lots;
+		for (const FDreamCityFarMass& Mass : City.FarMasses)
+		{
+			FTall& Lot = Lots.FindOrAdd(Mass.Lot);
+			if (Lot.Masses.IsEmpty())
+			{
+				Lot.Lot = Mass.Lot;
+				Lot.Foot = Mass.Base.Z;
+			}
+			Lot.Masses.Add(&Mass);
+			Lot.Foot = FMath::Min(Lot.Foot, static_cast<double>(Mass.Base.Z));
+			if (!Lot.Top || Mass.Base.Z + Mass.Height > Lot.Top->Base.Z + Lot.Top->Height)
+			{
+				Lot.Top = &Mass;
+			}
+		}
+		TArray<FTall*> Tall;
+		for (TPair<FDreamCityId, FTall>& Each : Lots)
+		{
+			Each.Value.Height = Each.Value.Top->Base.Z + Each.Value.Top->Height - Each.Value.Foot;
+			if (Each.Value.Height >= AviationHeight)
+			{
+				Tall.Add(&Each.Value);
+			}
+		}
+		// The highest first: each left dark within Shield of one lit before it.
+		Tall.Sort([](const FTall& A, const FTall& B)
+		{
+			const double ATop = A.Foot + A.Height;
+			const double BTop = B.Foot + B.Height;
+			return ATop != BTop ? ATop > BTop : A.Lot < B.Lot;
+		});
+		TArray<const FTall*> Lit;
+		for (const FTall* Each : Tall)
+		{
+			const FVector2D Middle(Each->Top->Base.X, Each->Top->Base.Y);
+			const bool bShielded = Shield > 0.0 && Lit.ContainsByPredicate([&Middle, Shield](const FTall* Other)
+			{
+				return FVector2D::DistSquared(FVector2D(Other->Top->Base.X, Other->Top->Base.Y), Middle) <= Shield * Shield;
+			});
+			if (!bShielded)
+			{
+				Lit.Add(Each);
+			}
+		}
+		Lit.Sort([](const FTall& A, const FTall& B) { return A.Lot < B.Lot; });
+
+		for (const FTall* Each : Lit)
+		{
+			const float Random = static_cast<float>(GetTypeHash(Each->Lot) >> 8) / 16777216.0f;
+			const auto Add = [&Out, Each, Random](const FVector2D& At, const double Z)
+			{
+				FFarLight& Light = Out.AddDefaulted_GetRef();
+				Light.Location = FVector(At, Z + AviationSize);
+				Light.Kind = EFarLightKind::Aviation;
+				Light.Lot = Each->Lot;
+				Light.Colour = FLinearColor(1.0f, 0.05f, 0.02f);
+				Light.Size = AviationSize;
+				Light.Random = Random;
+			};
+			// Round its top: each corner, and along each edge as many more as leave none more than AviationSpacing apart.
+			const double Top = Each->Foot + Each->Height;
+			FVector2D Corners[4];
+			CornersOf(*Each->Top, Corners);
+			for (int32 Side = 0; Side < 4; ++Side)
+			{
+				const FVector2D& From = Corners[Side];
+				const FVector2D& To = Corners[(Side + 1) % 4];
+				const int32 Spans = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(From, To) / AviationSpacing - UE_KINDA_SMALL_NUMBER));
+				for (int32 Step = 0; Step < Spans; ++Step)
+				{
+					Add(FMath::Lerp(From, To, static_cast<double>(Step) / Spans), Top);
+				}
+			}
+			// Under the top of a very tall one: levels shared evenly down to its foot, at the corners of the widest box
+			// standing at each.
+			if (Each->Height >= AviationLevelsFrom)
+			{
+				const int32 Levels = FMath::CeilToInt32(Each->Height / AviationLevel - UE_KINDA_SMALL_NUMBER) - 1;
+				for (int32 Level = 1; Level <= Levels; ++Level)
+				{
+					const double Z = Top - Each->Height * Level / (Levels + 1);
+					const FDreamCityFarMass* At = nullptr;
+					for (const FDreamCityFarMass* Mass : Each->Masses)
+					{
+						if (Mass->Base.Z <= Z && Mass->Base.Z + Mass->Height >= Z && (!At || Mass->Half.X * Mass->Half.Y > At->Half.X * At->Half.Y))
+						{
+							At = Mass;
+						}
+					}
+					FVector2D Round[4];
+					CornersOf(At ? *At : *Each->Top, Round);
+					for (const FVector2D& Corner : Round)
+					{
+						Add(Corner, Z);
+					}
+				}
+			}
+		}
+	}
 }
 
 namespace DreamCity::Far
 {
-	TArray<FFarLight> LightsOf(const UDreamCityData& City)
+	TArray<FFarLight> LightsOf(const UDreamCityData& City, const double Shield)
 	{
-		return LightsOf(City, [](const FString&) { return FLinearColor::White; });
+		return LightsOf(City, [](const FString&) { return FLinearColor::White; }, Shield);
 	}
 
-	TArray<FFarLight> LightsOf(const UDreamCityData& City, const TFunctionRef<FLinearColor(const FString& Material)> InkOf)
+	double AviationShieldOf(const float Game, const float Project)
+	{
+		return FMath::Max(static_cast<double>(Game >= 0.0f ? Game : Project), 0.0) * 100.0;
+	}
+
+	TArray<FFarLight> LightsOf(const UDreamCityData& City, const TFunctionRef<FLinearColor(const FString& Material)> InkOf, const double Shield)
 	{
 		using namespace DreamCityFarLightsPrivate;
 		TArray<FFarLight> Out;
@@ -183,47 +316,7 @@ namespace DreamCity::Far
 			Light.Lot = Root < Raised ? Letters[Root].Lot : FDreamCityId();
 		}
 
-		// Its tall buildings' aviation lights: the corners of the top of each lot's highest box, where it stands AviationHeight
-		// over the lowest bottom of its boxes, its foot.
-		TMap<FDreamCityId, const FDreamCityFarMass*> Highest;
-		TMap<FDreamCityId, float> Foot;
-		for (const FDreamCityFarMass& Mass : City.FarMasses)
-		{
-			const FDreamCityFarMass*& Top = Highest.FindOrAdd(Mass.Lot);
-			if (!Top || Mass.Base.Z + Mass.Height > Top->Base.Z + Top->Height)
-			{
-				Top = &Mass;
-			}
-			float& Lowest = Foot.FindOrAdd(Mass.Lot, Mass.Base.Z);
-			Lowest = FMath::Min(Lowest, Mass.Base.Z);
-		}
-		TArray<const FDreamCityFarMass*> Tall;
-		for (const TPair<FDreamCityId, const FDreamCityFarMass*>& Each : Highest)
-		{
-			if (Each.Value->Base.Z + Each.Value->Height - Foot[Each.Key] >= AviationHeight)
-			{
-				Tall.Add(Each.Value);
-			}
-		}
-		Tall.Sort([](const FDreamCityFarMass& A, const FDreamCityFarMass& B) { return A.Lot < B.Lot; });
-		for (const FDreamCityFarMass* Mass : Tall)
-		{
-			const double Radians = FMath::DegreesToRadians(static_cast<double>(Mass->Yaw));
-			const FVector2D X(FMath::Cos(Radians), FMath::Sin(Radians));
-			const FVector2D Y(-X.Y, X.X);
-			const float Random = static_cast<float>(GetTypeHash(Mass->Lot) >> 8) / 16777216.0f;
-			for (int32 Corner = 0; Corner < 4; ++Corner)
-			{
-				const FVector2D At = FVector2D(Mass->Base.X, Mass->Base.Y) + X * (Corner & 1 ? Mass->Half.X : -Mass->Half.X) + Y * (Corner & 2 ? Mass->Half.Y : -Mass->Half.Y);
-				FFarLight& Light = Out.AddDefaulted_GetRef();
-				Light.Location = FVector(At, Mass->Base.Z + Mass->Height + AviationSize);
-				Light.Kind = EFarLightKind::Aviation;
-				Light.Lot = Mass->Lot;
-				Light.Colour = FLinearColor(1.0f, 0.05f, 0.02f);
-				Light.Size = AviationSize;
-				Light.Random = Random;
-			}
-		}
+		AddAviationLights(City, Shield, Out);
 		return Out;
 	}
 

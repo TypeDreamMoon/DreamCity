@@ -86,9 +86,14 @@ loaded from what its bake kept -- nothing more, so a city baked before draws the
   large as they reach, in their tint, lit as they are near (`DreamCity::Night::WindowLitCode`); and each sign of flat
   letters -- the glyphs of a surface of letters, no street name's plate -- one light, in its words' material's night
   colour, lit all night, as it is near.
-- **Its tall buildings' aviation lights**: the corners of the top of each lot's highest box, where it stands 60 m over its
-  foot (`AviationHeight`), red, blinking a second apart from a phase of its own. They are drawn near too -- nothing near
-  stands for them -- never hidden.
+- **Its tall buildings' aviation lights**, as real ones are laid (Japan's Civil Aeronautics Act, article 51; ICAO Annex 14,
+  chapter 6): of each lot whose highest box's top stands 60 m over its foot (`AviationHeight`), round that top -- its
+  corners, and along an edge longer than 45 m as many more as leave none further apart (`AviationSpacing`); of one 150 m
+  high (`AviationLevelsFrom`), levels under its top too, no more than 52 m apart (`AviationLevel`), at the corners of the
+  widest box standing at each. A tall one within 200 m of one lit already as high or higher is left dark, shielded by it
+  (`DreamCity.Far.AviationShield`, m, else the project's `AviationShield`; 0 lights every one): a cluster of tall ones
+  lit at its tallest. Red, blinking a second apart from a phase of its own. They are drawn near too -- nothing near stands
+  for them -- never hidden.
 
 Each is a quad turned to face the view in the vertex shader, as large as its light and no smaller than one and a half
 pixels nor larger than six on screen (`LeastPixels`, `MostPixels`), round and fading to its edge, unlit, added over what is
@@ -217,6 +222,11 @@ says -1, its default, the project's (**Near Range**, 0). Over 0, `UDreamCityFarN
 a streaming source, a sphere as wide, so that world partition loads every cell within it as well as all it loads of itself
 (in a packaged game too); the far view hides its buildings in those cells as in any drawn. It costs memory -- about 3 GB at
 1 km on a city of Xindu's size -- and loading as the player moves, which already stutters high up: 0 unless a game chooses.
+
+**Its aviation lights' shield**, `DreamCity.Far.AviationShield`, m: how near a tall building leaves its aviation lights dark
+to one lit already as high or higher. Where it says -1, its default, the project's (**Aviation Shield**, 200 m); 0 lights
+every building 60 m high. Taken as a city's far view is built. Xindu's 1067 buildings 60 m high: 4268 lights at their
+corners alone; as real ones are laid, 4689 unshielded, 506 within 100 m, 211 within 200 m, 118 within 300 m.
 A world with no partition loads nothing more for it, and says so once (`DCF1012`).
 
 ## What it costs
@@ -280,7 +290,8 @@ and its budgets.
 at the tide, moving on, closer before a stop line; the tide of its day the vehicles' own; the far view drawing a band each,
 faded in where its world's traffic says; the master lighting its cars as the vehicles' lamps.
 `DreamCity.Far.Lights.*`: each street and shop light a far light and each sign one, flat or raised, no plate's, a tall
-building's corners its aviation lights; a shop's lit by its hours, a sign as its letters, an aviation light blinking; the far
+building's corners its aviation lights; aviation lights round a long top no more than 45 m apart, a very tall one's levels
+under its top, a lower one within the shield of a lit one dark; a shop's lit by its hours, a sign as its letters, an aviation light blinking; the far
 view drawing them, each in its cell but aviation lights; the master lighting them by the code near lights are lit by.
 `DreamCity.Far.*`: a footprint as few boxes holding it and standing out of it little, a crooked lot's no slivers and its
 roofs no steeper than its mass's; the cells each lies in; every
