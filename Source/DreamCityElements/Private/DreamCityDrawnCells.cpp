@@ -8,6 +8,7 @@
 #include "DreamCityInteraction.h"
 #include "DreamCityLotCollision.h"
 #include "Engine/World.h"
+#include "UObject/ObjectKey.h"
 
 namespace DreamCityDrawnCellsPrivate
 {
@@ -26,6 +27,21 @@ namespace DreamCityDrawnCellsPrivate
 	DreamCity::Drawn::FPieceCollisionHook& Collision()
 	{
 		static DreamCity::Drawn::FPieceCollisionHook Kept;
+		return Kept;
+	}
+
+	/** A cell drawn now, as its drawer told it (DreamCity::Drawn::ForEachDrawnNow). */
+	struct FDrawnNow
+	{
+		TWeakObjectPtr<const UObject> Owner;
+		TWeakObjectPtr<const UDreamCityData> City;
+		FIntPoint Cell = FIntPoint::ZeroValue;
+	};
+
+	/** The cells drawn now, by drawer and cell. */
+	TMap<TPair<FObjectKey, FIntPoint>, FDrawnNow>& DrawnNow()
+	{
+		static TMap<TPair<FObjectKey, FIntPoint>, FDrawnNow> Kept;
 		return Kept;
 	}
 
@@ -82,6 +98,7 @@ namespace DreamCity::Drawn
 		{
 			return;
 		}
+		DreamCityDrawnCellsPrivate::DrawnNow().Add({ FObjectKey(Cell.Owner), Cell.Cell }, { Cell.Owner, Cell.City, Cell.Cell });
 		const UWorld* World = Cell.Owner->GetWorld();
 		if (const FDrawnHook& Hook = DreamCityDrawnCellsPrivate::Drawn(); Hook && World && World->IsGameWorld())
 		{
@@ -90,8 +107,34 @@ namespace DreamCity::Drawn
 		OnDrawn().Broadcast(Cell);
 	}
 
+	void ForEachDrawnNow(const TFunctionRef<void(const FDreamCityDrawnCell& Cell)> Each)
+	{
+		check(IsInGameThread());
+		// Those whose drawers or cities are gone forgotten first; the rest told from a copy, so that what hears may tell.
+		TArray<FDreamCityDrawnCell> Now;
+		for (auto It = DreamCityDrawnCellsPrivate::DrawnNow().CreateIterator(); It; ++It)
+		{
+			const UObject* Owner = It.Value().Owner.Get();
+			const UDreamCityData* City = It.Value().City.Get();
+			if (!Owner || !City)
+			{
+				It.RemoveCurrent();
+				continue;
+			}
+			FDreamCityDrawnCell& Cell = Now.AddDefaulted_GetRef();
+			Cell.City = City;
+			Cell.Owner = Owner;
+			Cell.Cell = It.Value().Cell;
+		}
+		for (const FDreamCityDrawnCell& Cell : Now)
+		{
+			Each(Cell);
+		}
+	}
+
 	void TellGone(const UObject& Owner, const FIntPoint& Cell)
 	{
+		DreamCityDrawnCellsPrivate::DrawnNow().Remove({ FObjectKey(&Owner), Cell });
 		if (const FGoneHook& Hook = DreamCityDrawnCellsPrivate::Gone())
 		{
 			Hook(Owner, Cell);

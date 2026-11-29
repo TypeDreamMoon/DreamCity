@@ -153,7 +153,9 @@ It is made again as its city changes or is baked again.
   it hides nothing, `DCF1010`). A cell of its city's baked cells (`ADreamCityCellActor`), told drawn
   (`DreamCity::Drawn::OnDrawn`), is set half a second later (`Warmup`), as Nanite streams in what it draws; told gone
   (`OnGone`), at once, as nothing may stand where its pieces stood. A cell two drawers draw is drawn until both are gone.
-  Only that texel is sent to the GPU.
+  Only that texel is sent to the GPU. As it begins -- built after the cells round the players were drawn as the map loaded,
+  or built again -- it hears of every cell drawn already (`DreamCity::Drawn::ForEachDrawnNow`, what was told drawn and not
+  gone since), or a game's first place keeps its boxes over the buildings there.
 - **Its master** (`DreamCity::Far::MasterPath`, made by the kit meshes commandlet, `-FarOnly` for the far view's alone): a
   box whose every cell is drawn folds into its own origin in the vertex shader, as the texture says, so the CPU touches no
   instance; else a muted tint by its building's random, its facade's cells over it -- or, of a box with none, darker in a band

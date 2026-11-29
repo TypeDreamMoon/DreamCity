@@ -639,6 +639,9 @@ void UDreamCityFarComponent::Start()
 	}
 	DrawnHandle = DreamCity::Drawn::OnDrawn().AddUObject(this, &UDreamCityFarComponent::HearDrawn);
 	GoneHandle = DreamCity::Drawn::OnGone().AddUObject(this, &UDreamCityFarComponent::HearGone);
+	// The cells drawn before it began to listen -- those round the players as the map loaded, or before it was built again --
+	// heard of now, as they would have been told.
+	DreamCity::Drawn::ForEachDrawnNow([this](const FDreamCityDrawnCell& Cell) { HearDrawn(Cell); });
 	if (!City->FarMasses.IsEmpty())
 	{
 		if (City->FarMassCellSize > 0.0 && City->FarMassCellSize == CellSize && LotCells.IsEmpty())

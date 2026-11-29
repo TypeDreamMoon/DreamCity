@@ -52,6 +52,12 @@ namespace DreamCity::Drawn
 	DREAMCITYELEMENTS_API TMulticastDelegate<void(const FDreamCityDrawnCell& Cell)>& OnDrawn();
 	DREAMCITYELEMENTS_API TMulticastDelegate<void(const UObject& Owner, const FIntPoint& Cell)>& OnGone();
 
+	/** The cells drawn now -- told drawn and not gone since, their drawers still there -- each with its city, its drawer and
+	 *  its cell, not its groups, which hold no longer than its drawer's telling: what a listener that begins after them
+	 *  hears of them by (a city's far view, built after the cells round the players were drawn as its map loaded). A drawer
+	 *  gone without a word is forgotten. Game thread. */
+	DREAMCITYELEMENTS_API void ForEachDrawnNow(TFunctionRef<void(const FDreamCityDrawnCell& Cell)> Each);
+
 	/** The groups of what a baked or grown cell keeps (FDreamCityCellPieces): its Pieces, then its StreetPieces; appended to
 	 *  Out. */
 	DREAMCITYELEMENTS_API void GroupsOf(TConstArrayView<FDreamCityCellPieces> Pieces, TConstArrayView<FDreamCityCellPieces> StreetPieces,

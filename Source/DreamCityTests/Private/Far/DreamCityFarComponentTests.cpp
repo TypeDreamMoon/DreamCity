@@ -119,6 +119,34 @@ namespace DreamCityFarComponentTests
 		return true;
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFarDrawnBeforeTest, "DreamCity.Far.Component.ACellDrawnBeforeTheFarViewBeganIsHiddenToo",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityFarDrawnBeforeTest::RunTest(const FString& Parameters)
+	{
+		const TStrongObjectPtr<UDreamCityData> Data(DreamCityTests::Doors::BakeDoorTown(*this));
+		if (!Data || !TestTrue(TEXT("its masses kept"), !Data->FarMasses.IsEmpty()))
+		{
+			return false;
+		}
+		// The cell round the player drawn as the map loads, before the city's actor -- and its far view -- begins.
+		DreamCityTests::FPhysicsWorld World;
+		const FIntPoint Cell = UDreamCityData::CellOf(FVector(Data->FarMasses[0].Base), DreamCity::Far::BakedCellSize);
+		ADreamCityCellActor* Early = DrawCell(World.Get(), *Data, Cell);
+		ADreamCityActor* CityActor = World.Get().SpawnActor<ADreamCityActor>();
+		CityActor->City = Data.Get();
+		UDreamCityFarComponent* Far = CityActor->Far;
+		if (!TestNotNull(TEXT("the city's far view"), Far) || !TestTrue(TEXT("built"), Built(World, *Far)))
+		{
+			return false;
+		}
+		Tick(World, *Far, DreamCity::Far::Warmup + 0.2);
+		TestTrue(TEXT("the cell drawn before it began: hidden"), Far->IsCellHidden(Cell));
+		DreamCity::Drawn::TellGone(*Early, Cell);
+		TestFalse(TEXT("and shown again the moment it is gone"), Far->IsCellHidden(Cell));
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityFarEditorTest, "DreamCity.Far.Component.TheEditorDrawsItOnlyWhereAsked",
 		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

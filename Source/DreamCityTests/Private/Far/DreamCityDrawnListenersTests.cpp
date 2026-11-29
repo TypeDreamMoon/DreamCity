@@ -82,6 +82,49 @@ namespace DreamCityDrawnListenersTests
 		Editor->DestroyWorld(false);
 		return true;
 	}
+
+	/** The cells ForEachDrawnNow tells of now that Owner draws, by cell. */
+	TArray<FIntPoint> DrawnNowBy(const UObject* Owner)
+	{
+		TArray<FIntPoint> Out;
+		DreamCity::Drawn::ForEachDrawnNow([&Out, Owner](const FDreamCityDrawnCell& Cell)
+		{
+			if (Cell.Owner == Owner)
+			{
+				Out.Add(Cell.Cell);
+			}
+		});
+		return Out;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDrawnNowTest, "DreamCity.Far.Drawn.ACellDrawnBeforeAListenerBeganIsToldToItNow",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityDrawnNowTest::RunTest(const FString& Parameters)
+	{
+		const TStrongObjectPtr<UDreamCityData> City(NewObject<UDreamCityData>());
+		DreamCityTests::FPhysicsWorld Game;
+		AActor* Drawer = Game.Get().SpawnActor<AActor>();
+		FDreamCityDrawnCell Cell;
+		Cell.City = City.Get();
+		Cell.Owner = Drawer;
+		Cell.Cell = FIntPoint(3, 4);
+		DreamCity::Drawn::TellDrawn(Cell);
+		Cell.Cell = FIntPoint(3, 5);
+		DreamCity::Drawn::TellDrawn(Cell);
+		DreamCity::Drawn::TellDrawn(Cell);
+		TArray<FIntPoint> Now = DrawnNowBy(Drawer);
+		Now.Sort([](const FIntPoint& A, const FIntPoint& B) { return A.Y < B.Y; });
+		TestTrue(TEXT("both cells it drew, each once however often told"), Now == TArray<FIntPoint>({ FIntPoint(3, 4), FIntPoint(3, 5) }));
+		DreamCity::Drawn::TellGone(*Drawer, FIntPoint(3, 4));
+		TestTrue(TEXT("one gone: the other"), DrawnNowBy(Drawer) == TArray<FIntPoint>({ FIntPoint(3, 5) }));
+		// Its drawer gone without a word: forgotten.
+		const TWeakObjectPtr<AActor> Was(Drawer);
+		Drawer->Destroy();
+		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		TestTrue(TEXT("its drawer gone, nothing of it"), !Was.IsValid() && DrawnNowBy(Was.Get()).IsEmpty());
+		return true;
+	}
 }
 
 #endif
