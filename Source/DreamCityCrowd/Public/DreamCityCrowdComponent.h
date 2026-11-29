@@ -570,6 +570,27 @@ public:
 	void SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy);
 
 	/**
+	 * Shuts these walk edges -- of its city's walk graph as it is baked -- to its people for Source, in place of what Source shut
+	 * before (Crowd.md, Ways shut): a blockade's, a stage kept clear. What any source shuts is shut; none given, Source's opened.
+	 * Kept when the crowd is made again; a source tells its own again after a bake, whose edges are others.
+	 */
+	void SetClosedWalkEdges(const UObject* Source, TArray<FDreamCityShutEdge> Edges);
+
+	void ClearClosedWalkEdges(const UObject* Source)
+	{
+		SetClosedWalkEdges(Source, {});
+	}
+
+	/** Every walk edge shut now, by any source, by edge. */
+	const TBitArray<>& GetClosedWalkEdges() const
+	{
+		return ShutNow;
+	}
+
+	/** Told after the walk edges shut change. */
+	FSimpleMulticastDelegate OnClosedWalkEdgesChanged;
+
+	/**
 	 * How someone off the walkways near the players -- knocked into a park, run from a car -- finds the way back to the walkway
 	 * nearest them: the points of a way from From to To, To last; false where there is none. Unset, the world's navigation
 	 * mesh, where it has one; with neither, they walk straight back from no further than 30 m.
@@ -738,6 +759,11 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> Meshes;
 
 	TUniquePtr<FDreamCityCrowdSim> Sim;
+
+	/** The walk edges each source shuts, and all of them; told to the crowd as it is made, and as they change. */
+	TMap<TObjectKey<UObject>, TArray<FDreamCityShutEdge>> ShutBySource;
+	TBitArray<> ShutNow;
+	void ApplyShut();
 	TSharedPtr<IDreamCityCrowdPolicy> Policy;
 	FDreamCityFixedStep Clock;
 	bool bPopulated = false;

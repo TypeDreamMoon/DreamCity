@@ -383,6 +383,49 @@ void UDreamCityCrowdComponent::SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPol
 	}
 }
 
+void UDreamCityCrowdComponent::SetClosedWalkEdges(const UObject* Source, TArray<FDreamCityShutEdge> Edges)
+{
+	if (Edges.IsEmpty())
+	{
+		if (ShutBySource.Remove(Source) == 0)
+		{
+			return;
+		}
+	}
+	else
+	{
+		ShutBySource.Add(Source, MoveTemp(Edges));
+	}
+	ApplyShut();
+	OnClosedWalkEdgesChanged.Broadcast();
+}
+
+void UDreamCityCrowdComponent::ApplyShut()
+{
+	TArray<FDreamCityShutEdge> All;
+	int32 Most = 0;
+	for (const TPair<TObjectKey<UObject>, TArray<FDreamCityShutEdge>>& Each : ShutBySource)
+	{
+		All.Append(Each.Value);
+		for (const FDreamCityShutEdge& Edge : Each.Value)
+		{
+			Most = FMath::Max(Most, Edge.Edge + 1);
+		}
+	}
+	ShutNow.Init(false, Most);
+	for (const FDreamCityShutEdge& Edge : All)
+	{
+		if (Edge.Edge >= 0)
+		{
+			ShutNow[Edge.Edge] = true;
+		}
+	}
+	if (Sim)
+	{
+		Sim->SetShut(All);
+	}
+}
+
 void UDreamCityCrowdComponent::SetTraffic(UDreamCityTrafficComponent* InTraffic)
 {
 	GivenTraffic = InTraffic;
@@ -628,6 +671,10 @@ bool UDreamCityCrowdComponent::Prepare()
 		Brains.Begin(*this, EDreamCityAgentKind::Person, Data, Agents, CrowdSeed);
 	}
 	InstallPolicy();
+	if (!ShutBySource.IsEmpty())
+	{
+		ApplyShut();
+	}
 	Clock = FDreamCityFixedStep();
 	Clock.Step = 1.0 / FMath::Clamp(StepRate, 5.0f, 120.0f);
 	PreparedCity = Data;

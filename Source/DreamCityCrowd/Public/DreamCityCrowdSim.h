@@ -235,6 +235,14 @@ struct FDreamCityPerson
 	FDreamCityPersonAtSpot AtSpot;
 };
 
+/** A walk edge shut to people (Crowd.md, Ways shut): none walks onto it, none is routed over it, none comes on it. At, how far
+ *  along it from its Start the way is shut -- a blockade's line, which whoever is on it does not pass -- under 0 for all of it. */
+struct FDreamCityShutEdge
+{
+	int32 Edge = INDEX_NONE;
+	double At = -1.0;
+};
+
 /**
  * A city's people, moved a fixed step at a time. Each step: every person finds how fast to walk and which side to keep from
  * where everyone was at the step's start -- someone ahead going their way, someone coming the other way, a road to wait at
@@ -374,6 +382,21 @@ public:
 	/** Who answers for people where they decide (DreamCityCrowdPolicy.h); none puts back the crowd's own. */
 	void SetPolicy(TSharedPtr<IDreamCityCrowdPolicy> InPolicy);
 
+	/**
+	 * Shuts these walk edges, and opens every other (Crowd.md, Ways shut). Whoever is on one leaves it away from where it is
+	 * shut -- by its nearer end, where all of it is -- never past it; whoever is going somewhere finds their way again round
+	 * them, and goes on as they will where there is none; whoever was to walk onto one goes on another; and none comes on one.
+	 * Someone over a road away from its crossings, or at a point someone uses, is left to it. Told from outside, like the
+	 * density: not written with the crowd.
+	 */
+	void SetShut(TConstArrayView<FDreamCityShutEdge> InShut);
+
+	/** The walk edges shut now, by edge. */
+	const TBitArray<>& GetShut() const
+	{
+		return Shut;
+	}
+
 	IDreamCityCrowdPolicy& GetPolicy() const
 	{
 		return *Policy;
@@ -511,6 +534,9 @@ private:
 	 *  going on another way than before, no longer waiting to cross, nor let over. */
 	void ChooseOnward(FDreamCityPerson& Person);
 
+	/** Of someone on a shut edge, the way they leave it: true by its End. Unset where their edge is open. */
+	TOptional<bool> WayOffShut(const FDreamCityPerson& Person) const;
+
 	/** Off the sidewalk onto their way over the road, where they stand; and off it onto the far sidewalk, walking on the way
 	 *  they walked, or on their way where they are going somewhere. JaywalkStartPlace is where on it, for someone of Kind
 	 *  stepping off From. */
@@ -602,6 +628,10 @@ private:
 
 	/** The walk nodes a crossing begins or ends at. */
 	TBitArray<> Kerbs;
+
+	/** The walk edges shut (SetShut), and how far along each its way is shut, where not all of it. */
+	TBitArray<> Shut;
+	TMap<int32, double> ShutAt;
 
 	/** What stands in the way, and in which of the cells each stands. */
 	TArray<FDreamCityWalkBlock> Blocks;
