@@ -69,6 +69,29 @@ public:
 	static constexpr float LockedCost = 1000.0f;
 };
 
+/** A blockade shut between regions (Navigation.md, Blockades): no way at all for whoever asks as the mesh does by default --
+ *  its cost unwalkable, as an area excluded is -- but its polygons kept, so that a filter that lets someone through
+ *  (UDreamCityNavFilterThroughBlockades) finds the way over it. */
+UCLASS(Config = Engine)
+class DREAMCITYAGENTS_API UDreamCityNavAreaBlockade : public UNavArea
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityNavAreaBlockade();
+};
+
+/** How whoever a blockade does not stop finds their way: over a blockade shut as over the ground, through no locked door.
+ *  A game's own filter may do as it does (its Areas). */
+UCLASS()
+class DREAMCITYAGENTS_API UDreamCityNavFilterThroughBlockades : public UNavigationQueryFilter
+{
+	GENERATED_BODY()
+
+public:
+	UDreamCityNavFilterThroughBlockades();
+};
+
 /** How the public finds its way: through no locked door. What a city's crowd asks with but for those with keys. */
 UCLASS()
 class DREAMCITYAGENTS_API UDreamCityNavFilterPublic : public UNavigationQueryFilter

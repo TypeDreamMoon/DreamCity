@@ -3,17 +3,32 @@
 #include "DreamCityReachSubsystem.h"
 
 #include "Detour/DetourNavMesh.h"
+#include "Detour/DetourNavMeshQuery.h"
+#include "DreamCityNavigation.h"
 #include "Engine/World.h"
 #include "NavMesh/RecastNavMesh.h"
+#include "NavMesh/RecastQueryFilter.h"
 #include "NavigationSystem.h"
 
 namespace DreamCityReachSubsystemPrivate
 {
-	/** A Detour mesh as FDreamCityNavReach reads it. */
+	/** No area of a mesh's: the mesh knows of no blockade area. */
+	constexpr uint8 NoArea = 0xFF;
+
+	/** The area a Recast mesh marks a blockade shut with (UDreamCityNavAreaBlockade); NoArea where it has none. */
+	uint8 BlockadeAreaOf(const ARecastNavMesh& Mesh)
+	{
+		const int32 Area = Mesh.GetAreaID(UDreamCityNavAreaBlockade::StaticClass());
+		return Area >= 0 && Area < NoArea ? static_cast<uint8>(Area) : NoArea;
+	}
+
+	/** A Detour mesh as FDreamCityNavReach reads it: a polygon of Shut, a blockade shut, joined to none. */
 	class FDetourSource final : public IDreamCityNavReachSource
 	{
 	public:
-		explicit FDetourSource(const dtNavMesh& InMesh) : Mesh(InMesh) {}
+		explicit FDetourSource(const dtNavMesh& InMesh, const uint8 InShut = NoArea) : Mesh(InMesh), Shut(InShut) {}
+
+		FDetourSource(const ARecastNavMesh& Of, const dtNavMesh& InMesh) : FDetourSource(InMesh, BlockadeAreaOf(Of)) {}
 
 		virtual int32 MaxTiles() const override
 		{
@@ -35,7 +50,7 @@ namespace DreamCityReachSubsystemPrivate
 		virtual void LinksOf(const int32 Tile, const int32 Poly, TArray<FDreamCityNavReachLink>& Out) const override
 		{
 			const dtMeshTile* At = Mesh.getTile(Tile);
-			if (!At || !At->header || Poly < 0 || Poly >= At->header->polyCount)
+			if (!At || !At->header || Poly < 0 || Poly >= At->header->polyCount || IsShut(At->polys[Poly]))
 			{
 				return;
 			}
@@ -47,6 +62,16 @@ namespace DreamCityReachSubsystemPrivate
 				if (Ref == 0)
 				{
 					continue;
+				}
+				if (Shut != NoArea)
+				{
+					const dtMeshTile* OtherAt = nullptr;
+					const dtPoly* Other = nullptr;
+					Mesh.getTileAndPolyByRefUnsafe(Ref, &OtherAt, &Other);
+					if (Other && IsShut(*Other))
+					{
+						continue;
+					}
 				}
 				unsigned int Salt = 0;
 				unsigned int OtherTile = 0;
@@ -73,7 +98,13 @@ namespace DreamCityReachSubsystemPrivate
 		}
 
 	private:
+		bool IsShut(const dtPoly& Poly) const
+		{
+			return Shut != NoArea && Poly.getArea() == Shut;
+		}
+
 		const dtNavMesh& Mesh;
+		uint8 Shut = NoArea;
 	};
 
 	/** What a navigation's search is made by, which it keeps to itself and those made from it: reached through one made from it,
@@ -92,13 +123,13 @@ namespace DreamCity::Navigation
 	bool WorkOutReach(const ARecastNavMesh& Mesh, FDreamCityNavReach& Pieces, const int32 Budget, const int32 Sweep)
 	{
 		const dtNavMesh* Detour = Mesh.GetRecastMesh();
-		return Detour && Pieces.Update(DreamCityReachSubsystemPrivate::FDetourSource(*Detour), Budget, Sweep);
+		return Detour && Pieces.Update(DreamCityReachSubsystemPrivate::FDetourSource(Mesh, *Detour), Budget, Sweep);
 	}
 
 	bool MayReach(const ARecastNavMesh& Mesh, const FDreamCityNavReach& Pieces, const NavNodeRef From, const NavNodeRef To)
 	{
 		const dtNavMesh* Detour = Mesh.GetRecastMesh();
-		return !Detour || Pieces.MayReach(DreamCityReachSubsystemPrivate::FDetourSource(*Detour), From, To);
+		return !Detour || Pieces.MayReach(DreamCityReachSubsystemPrivate::FDetourSource(Mesh, *Detour), From, To);
 	}
 }
 
@@ -230,7 +261,7 @@ void UDreamCityReachSubsystem::Tick(const float DeltaTime)
 			Each->Reach.Changed();
 			continue;
 		}
-		Each->Reach.Update(FDetourSource(*Detour), TilesPerFrame, SweepPerFrame, CatchUpPerFrame);
+		Each->Reach.Update(FDetourSource(*Each->Mesh, *Detour), TilesPerFrame, SweepPerFrame, CatchUpPerFrame);
 	}
 }
 
@@ -244,14 +275,14 @@ int32 UDreamCityReachSubsystem::PieceOf(const ANavigationData& Mesh, const NavNo
 {
 	const FMesh* Of = Find(Mesh);
 	const dtNavMesh* Detour = Of && Of->Mesh.IsValid() ? Of->Mesh->GetRecastMesh() : nullptr;
-	return Detour ? Of->Reach.PieceOf(DreamCityReachSubsystemPrivate::FDetourSource(*Detour), Poly) : INDEX_NONE;
+	return Detour ? Of->Reach.PieceOf(DreamCityReachSubsystemPrivate::FDetourSource(*Of->Mesh, *Detour), Poly) : INDEX_NONE;
 }
 
 bool UDreamCityReachSubsystem::MayReach(const ANavigationData& Mesh, const NavNodeRef From, const NavNodeRef To) const
 {
 	const FMesh* Of = Find(Mesh);
 	const dtNavMesh* Detour = Of && Of->Mesh.IsValid() ? Of->Mesh->GetRecastMesh() : nullptr;
-	return !Detour || Of->Reach.MayReach(DreamCityReachSubsystemPrivate::FDetourSource(*Detour), From, To);
+	return !Detour || Of->Reach.MayReach(DreamCityReachSubsystemPrivate::FDetourSource(*Of->Mesh, *Detour), From, To);
 }
 
 bool UDreamCityReachSubsystem::IsWhole(const ANavigationData& Mesh) const
@@ -278,6 +309,14 @@ bool UDreamCityReachSubsystem::NoWay(const ANavigationData& Data, const FPathFin
 {
 	const ARecastNavMesh* Mesh = Cast<const ARecastNavMesh>(&Data);
 	if (Query.bAllowPartialPaths || !Mesh || !IsWhole(*Mesh))
+	{
+		return false;
+	}
+	// The pieces are of a mesh cut at its blockades: of one asked with a filter that goes over them, nothing is said.
+	const uint8 Blockade = DreamCityReachSubsystemPrivate::BlockadeAreaOf(*Mesh);
+	const FSharedConstNavQueryFilter& Filter = Query.QueryFilter.IsValid() ? Query.QueryFilter : Mesh->GetDefaultQueryFilter();
+	const FRecastQueryFilter* Costs = Filter.IsValid() ? static_cast<const FRecastQueryFilter*>(Filter->GetImplementation()) : nullptr;
+	if (Blockade != DreamCityReachSubsystemPrivate::NoArea && Costs && Costs->getAreaCost(Blockade) < DT_UNWALKABLE_POLY_COST)
 	{
 		return false;
 	}

@@ -43,6 +43,23 @@ UDreamCityNavAreaDoorLocked::UDreamCityNavAreaDoorLocked()
 	DrawColor = FColor(150, 70, 60);
 }
 
+UDreamCityNavAreaBlockade::UDreamCityNavAreaBlockade()
+{
+	DefaultCost = TNumericLimits<float>::Max();
+	DrawColor = FColor(170, 40, 150);
+}
+
+UDreamCityNavFilterThroughBlockades::UDreamCityNavFilterThroughBlockades()
+{
+	FNavigationFilterArea& Blockade = Areas.AddDefaulted_GetRef();
+	Blockade.AreaClass = UDreamCityNavAreaBlockade::StaticClass();
+	Blockade.bOverrideTravelCost = true;
+	Blockade.TravelCostOverride = 1.0f;
+	FNavigationFilterArea& Locked = Areas.AddDefaulted_GetRef();
+	Locked.AreaClass = UDreamCityNavAreaDoorLocked::StaticClass();
+	Locked.bIsExcluded = true;
+}
+
 UDreamCityNavFilterPublic::UDreamCityNavFilterPublic()
 {
 	FNavigationFilterArea& Locked = Areas.AddDefaulted_GetRef();
