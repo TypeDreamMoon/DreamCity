@@ -35,13 +35,14 @@ namespace DreamCity::CrowdTrails
 				{
 					return;
 				}
-				const FTransform Place = Sim->TransformOf(Slot, 1.0);
-				const FVector2D At(Place.GetLocation());
-				if (FMath::Abs(At.X - Centre.X) > Half || FMath::Abs(At.Y - Centre.Y) > Half)
+				// Where they stand first, which is where their transform puts one on their way: only those over the map turned to
+				// face it, the rest of the crowd -- most of it, out of 64 m -- left without.
+				const FVector2D Near(Person.AtSpot.Stage == EDreamCityAtSpot::None ? Sim->LocationOf(Person.Place) : Sim->TransformOf(Slot, 1.0).GetLocation());
+				if (FMath::Abs(Near.X - Centre.X) > Half || FMath::Abs(Near.Y - Centre.Y) > Half)
 				{
 					return;
 				}
-				People.Add(DreamCity::Trails::WalkerStamp(Place, Person.Speed, Dt));
+				People.Add(DreamCity::Trails::WalkerStamp(Sim->TransformOf(Slot, 1.0), Person.Speed, Dt));
 			});
 			DreamCity::Trails::KeepNearest(People, Centre, FMath::DivideAndRoundUp(DreamCity::Trails::MaxPeople(), Every));
 			Out.Append(People);
