@@ -122,6 +122,18 @@ private:
 	};
 	TArray<FDispatchAt> Dispatches;
 	TArray<int32> Dispatched;
+
+	/** -DreamCityShotPark=<In|Out>@X,Y,Z,Seconds;...: so far into the tour, the nearest vehicle coming to a free spot by its
+	 *  lane near there parks in it, or the car parked in the spot nearest there leaves it (UDreamCityTrafficComponent::
+	 *  ParkVehicle, LeaveSpot) -- both sliding where the camera sees them. */
+	struct FParkAt
+	{
+		bool bIn = true;
+		FVector Location = FVector::ZeroVector;
+		double At = 0.0;
+		bool bDone = false;
+	};
+	TArray<FParkAt> Parks;
 	void TendStimuli(UWorld& World, float DeltaTime);
 
 	/** Seconds at the current place, and since its cells all streamed in; frames since a picture was asked for. */

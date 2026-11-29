@@ -569,6 +569,25 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			}
 		}
 	}
+	FString ParkText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotPark="), ParkText, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Entries;
+		ParkText.ParseIntoArray(Entries, TEXT(";"));
+		for (const FString& Entry : Entries)
+		{
+			FString Kind;
+			FString Where;
+			TArray<FString> Numbers;
+			if (Entry.Split(TEXT("@"), &Kind, &Where) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 4)
+			{
+				FParkAt& Park = Parks.AddDefaulted_GetRef();
+				Park.bIn = !Kind.Equals(TEXT("Out"), ESearchCase::IgnoreCase);
+				Park.Location = FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
+				Park.At = FCString::Atod(*Numbers[3]);
+			}
+		}
+	}
 	float RainSet = -1.0f;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotRain="), RainSet))
 	{
@@ -879,6 +898,66 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 		}
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s sent to %s, %.1f s in: %s"), *Dispatch.Duty, *Dispatch.Location.ToString(), TourTime,
 			Number != INDEX_NONE ? *FString::Printf(TEXT("vehicle #%d"), Number) : TEXT("none sent"));
+	}
+	for (FParkAt& Park : Parks)
+	{
+		if (Park.bDone || Park.At > TourTime)
+		{
+			continue;
+		}
+		Park.bDone = true;
+		FString Told = TEXT("none there");
+		for (TObjectIterator<UDreamCityTrafficComponent> It; It && Told == TEXT("none there"); ++It)
+		{
+			const FDreamCityVehicleSim* Sim = It->GetWorld() == &World ? It->GetSim() : nullptr;
+			const UDreamCityData* City = It->GetCity();
+			if (!Sim || !City)
+			{
+				continue;
+			}
+			if (Park.bIn)
+			{
+				// The vehicles 30 to 150 m from there, nearest first, until one has a free spot by its way near there.
+				TArray<TPair<double, int32>> Near;
+				Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+				{
+					const double Far = FVector::Dist2D(Sim->GetGraph().PointAt(Vehicle.Place.Track, Vehicle.Place.Distance), Park.Location);
+					if (Far > 3000.0 && Far < 15000.0 && Vehicle.PullStage == EDreamCityPullStage::None)
+					{
+						Near.Emplace(Far, int32(Vehicle.Number));
+					}
+				});
+				Near.Sort([](const TPair<double, int32>& A, const TPair<double, int32>& B) { return A.Key < B.Key; });
+				for (const TPair<double, int32>& Each : Near)
+				{
+					if (It->ParkVehicle(Each.Value, Park.Location))
+					{
+						Dispatched.Add(Each.Value);
+						Told = FString::Printf(TEXT("vehicle #%d, %.0f m off, parks"), Each.Value, Each.Key / 100.0);
+						break;
+					}
+				}
+			}
+			else
+			{
+				int32 Nearest = INDEX_NONE;
+				double NearestFar = 3000.0;
+				for (int32 Spot = 0; Spot < City->Traffic.Parking.Num(); ++Spot)
+				{
+					const double Far = FVector::Dist2D(City->Traffic.Parking[Spot].Location, Park.Location);
+					if (Far < NearestFar && It->IsParked(Spot) && !It->IsSliding(Spot) && It->GetSpotLane(Spot) != INDEX_NONE)
+					{
+						Nearest = Spot;
+						NearestFar = Far;
+					}
+				}
+				if (Nearest != INDEX_NONE && It->LeaveSpot(Nearest))
+				{
+					Told = FString::Printf(TEXT("spot %d at %s leaves"), Nearest, *City->Traffic.Parking[Nearest].Location.ToCompactString());
+				}
+			}
+		}
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: park %s at %s, %.1f s in: %s"), Park.bIn ? TEXT("in") : TEXT("out"), *Park.Location.ToString(), TourTime, *Told);
 	}
 }
 
