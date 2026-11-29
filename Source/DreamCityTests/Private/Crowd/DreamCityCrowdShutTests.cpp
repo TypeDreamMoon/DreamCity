@@ -75,6 +75,34 @@ namespace DreamCityCrowdShutTests
 		return true;
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityWalkAcrossTest, "DreamCity.Crowd.Shut.ALineAcrossTheWaysShutsEachEdgeItCrossesWhereItCrossesIt",
+		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityWalkAcrossTest::RunTest(const FString& Parameters)
+	{
+		const FTown Town(*this);
+		const FDreamCityWalkGraph& Walks = *Town.Walks;
+		const int32 Sidewalk = Town.LongSidewalk(6000.0);
+		if (!TestTrue(TEXT("a long sidewalk"), Sidewalk != INDEX_NONE))
+		{
+			return false;
+		}
+		FVector Way;
+		const FVector At = Walks.PointAt(Sidewalk, 2500.0, &Way);
+		const TArray<FDreamCityShutEdge> Shut = Walks.EdgesAcross(At, Way, 300.0, At.Z - 100.0, At.Z + 300.0);
+		const FDreamCityShutEdge* Found = Shut.FindByPredicate([Sidewalk](const FDreamCityShutEdge& Each) { return Each.Edge == Sidewalk; });
+		TestTrue(TEXT("the sidewalk it crosses, where it crosses it"), Found && FMath::IsNearlyEqual(Found->At, 2500.0, 5.0));
+		TSet<int32> Once;
+		for (const FDreamCityShutEdge& Each : Shut)
+		{
+			Once.Add(Each.Edge);
+		}
+		TestEqual(TEXT("each edge once"), Once.Num(), Shut.Num());
+		TestTrue(TEXT("over it, nothing"), Walks.EdgesAcross(At, Way, 300.0, At.Z + 500.0, At.Z + 900.0).IsEmpty());
+		TestTrue(TEXT("far off, nothing"), Walks.EdgesAcross(At + FVector(1.0e6, 0.0, 0.0), Way, 300.0, At.Z - 100.0, At.Z + 300.0).IsEmpty());
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityCrowdShutOnItTest, "DreamCity.Crowd.Shut.SomeoneOnAWayShutLeavesItAwayFromWhereItIsShutNeverPastIt",
 		EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

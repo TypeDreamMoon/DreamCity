@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DreamCityAgentPool.h"
 #include "DreamCityAgents.h"
+#include "DreamCityLaneGraph.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityCrowdPolicy.h"
 #include "DreamCityRandom.h"
@@ -233,14 +234,6 @@ struct FDreamCityPerson
 
 	/** At a point someone uses, off the walkway: none of the walkway's to move, nor in anyone's way there. */
 	FDreamCityPersonAtSpot AtSpot;
-};
-
-/** A walk edge shut to people (Crowd.md, Ways shut): none walks onto it, none is routed over it, none comes on it. At, how far
- *  along it from its Start the way is shut -- a blockade's line, which whoever is on it does not pass -- under 0 for all of it. */
-struct FDreamCityShutEdge
-{
-	int32 Edge = INDEX_NONE;
-	double At = -1.0;
 };
 
 /**
