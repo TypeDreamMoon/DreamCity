@@ -145,6 +145,17 @@ enum class EDreamCityPullStage : uint8
 	Merging,
 };
 
+/** How a vehicle makes way for one with the way (Traffic.md, Emergency): none; moving over out of its lane to the one by the
+ *  kerb; slower, beside its way; pulled aside in a lane with none to move over to; or that, and stopped, as it comes near. */
+enum class EDreamCityYield : uint8
+{
+	None,
+	MoveOver,
+	Slow,
+	Aside,
+	Stop,
+};
+
 /** What a vehicle is told of how it drives, over what the traffic's settings say: by its behaviour, say. Telling it again
  *  leaves what the traffic told it itself (FDreamCityTrafficOrders) as it is. */
 struct FDreamCityVehicleOrders
@@ -172,6 +183,10 @@ struct FDreamCityVehicleOrders
 	/** Pull over and stand, then back into its lane once there is room behind it: one done is not done again until it is told
 	 *  another. */
 	FDreamCityPullOver PullOver;
+
+	/** It has the way -- an emergency vehicle with its siren on (Traffic.md, Emergency): the others on its way ahead make way,
+	 *  those coming up to a junction it comes to stop for it, and it goes through a red light slowly once nothing is coming. */
+	bool bPriority = false;
 
 	bool operator==(const FDreamCityVehicleOrders& Other) const = default;
 };
@@ -312,6 +327,12 @@ struct FDreamCityVehicle
 	double DwellLeft = 0.0;
 	bool bMayMerge = false;
 	bool bPullDone = false;
+
+	/** Making way for one with the way, as this step has it: how, and into which lane moving over. And of one with the way,
+	 *  whether those ahead of it pulled aside in their lane leave it to go by on the far side. */
+	EDreamCityYield Yield = EDreamCityYield::None;
+	int32 YieldOnto = INDEX_NONE;
+	bool bByCentre = false;
 };
 
 namespace DreamCity::Traffic
@@ -529,6 +550,12 @@ public:
 	 */
 	bool Serialize(FArchive& Ar);
 
+	/** The movements through the same junction whose ways cross Movement's. */
+	TConstArrayView<int32> ConflictsOf(const int32 Movement) const
+	{
+		return Crossings.IsValidIndex(Movement) ? TConstArrayView<int32>(Crossings[Movement]) : TConstArrayView<int32>();
+	}
+
 	/** The junctions run by lights and the roads into each, in the order they get green: track lanes' FromNode. */
 	const TMap<int32, TArray<int32>>& GetSignalled() const
 	{
@@ -563,6 +590,14 @@ private:
 
 	/** A step on with pulling over, and with its side in the lane: where it is at, and whether there is room to go back. */
 	void TendSide(int32 Slot, double DeltaSeconds);
+
+	/** Who makes way, as the step begins, for the vehicles with the way: those on their way ahead of them, as near as YieldReach
+	 *  (Traffic.md, Emergency); and the movements they take through a junction they are about to come to. */
+	void TendYield();
+	TArray<int32> PriorityMovements;
+
+	/** Whether one with the way has to stop for what is in, or about to be in, the junction it comes to. */
+	bool PriorityWaits(int32 Slot, double ToLine) const;
 
 	/** Whether the vehicle in Slot, first of its lane and ToLine short of its stop line, waits there where no lights stand: for
 	 *  a stop sign, until it has stood at the line; for whoever is on a way through the junction that crosses its own; for
@@ -669,6 +704,9 @@ private:
 	TArray<uint8> Approach;
 	TArray<bool> TurnsAcross;
 	TArray<TArray<int32>> Conflicts;
+
+	/** The same, of every junction, lights or not: what one with the way waits for, and who stops for it. */
+	TArray<TArray<int32>> Crossings;
 
 	/** Signalled junctions: their roads in, in turn; the turn each movement's road has; each junction's offset in the cycle. */
 	TMap<int32, TArray<int32>> Legs;

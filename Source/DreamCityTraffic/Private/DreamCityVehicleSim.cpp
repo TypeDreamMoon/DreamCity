@@ -18,6 +18,18 @@ namespace DreamCityVehicleSimPrivate
 	constexpr double PassSpeed = 15.0 / 3.6 * 100.0;
 	constexpr double PassClear = 300.0;
 
+	/** Making way for one with the way (Traffic.md, Emergency): as far ahead of it, along its way, cm; how fast those beside
+	 *  its way go then, cm/s (30 km/h); how near behind one pulled aside in its lane it stops, cm; how long one with the way
+	 *  may stand still and still be made way for, s; how soon before one with the way comes to a junction those coming up to
+	 *  it stop for it, s, and how soon it waits for what comes across; and how fast it goes through a red light, cm/s. */
+	constexpr double YieldReach = 12000.0;
+	constexpr double YieldSpeed = 30.0 / 3.6 * 100.0;
+	constexpr double YieldStopNear = 3000.0;
+	constexpr double YieldLasts = 10.0;
+	constexpr double PriorityAhead = 6.0;
+	constexpr double PriorityClear = 2.0;
+	constexpr double PriorityThroughRed = 15.0 / 3.6 * 100.0;
+
 	/** Pulling over: from how far short of its place it eases over and signals, cm; how near and slow it has to be there to
 	 *  stand, cm and cm/s. */
 	constexpr double PullInReach = 3000.0;
@@ -190,9 +202,21 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 		TurnsAcross[Track] = Movement.Turn == EDreamCityTurn::UTurn || Movement.Turn == (Settings.bKeepRight ? EDreamCityTurn::Left : EDreamCityTurn::Right);
 		RuledAt.FindOrAdd(Movement.Node).Add(Track);
 	}
-	// Two movements of a junction from different roads conflict where their ways cross, or end on one lane.
-	for (const TPair<int32, TArray<int32>>& Junction : RuledAt)
+	// Two movements of a junction from different roads conflict where their ways cross, or end on one lane: of the junctions no
+	// lights run, for who gives way; of every junction, lights or not, for whoever comes to it with the way (Traffic.md,
+	// Emergency).
+	TMap<int32, TArray<int32>> AllAt;
+	for (int32 Track = Graph->NumLanes(); Track < Tracks.Num(); ++Track)
 	{
+		if (!Graph->PreviousOf(Track).IsEmpty())
+		{
+			AllAt.FindOrAdd(Tracks[Track].Node).Add(Track);
+		}
+	}
+	Crossings.SetNum(Tracks.Num());
+	for (const TPair<int32, TArray<int32>>& Junction : AllAt)
+	{
+		const bool bRuled = RuledAt.Contains(Junction.Key);
 		for (const int32 A : Junction.Value)
 		{
 			for (const int32 B : Junction.Value)
@@ -205,7 +229,11 @@ FDreamCityVehicleSim::FDreamCityVehicleSim(TSharedRef<const FDreamCityLaneGraph>
 				const TConstArrayView<int32> OntoB = Graph->NextOf(B);
 				if ((!OntoA.IsEmpty() && !OntoB.IsEmpty() && OntoA[0] == OntoB[0]) || Cross(Tracks[A].Points, Tracks[B].Points))
 				{
-					Conflicts[A].Add(B);
+					Crossings[A].Add(B);
+					if (bRuled && Approach[A] != 0 && Approach[B] != 0)
+					{
+						Conflicts[A].Add(B);
+					}
 				}
 			}
 		}
@@ -621,7 +649,9 @@ int32 FDreamCityVehicleSim::ChooseLane(const int32 Slot, const TConstArrayView<d
 	const auto EndOf = [](const FDreamCityTrack& Lane) { return Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length; };
 	// Its way going on along the lane beside: it moves over as soon as there is room, whatever it gains, told to or not, until
 	// a little before the lane's end.
-	const int32 Must = Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]) ? Vehicle.Route[1] : INDEX_NONE;
+	// Or making way: over to the lane by the kerb.
+	const int32 Must = Vehicle.Yield == EDreamCityYield::MoveOver && Vehicle.YieldOnto != INDEX_NONE && IsBeside(Vehicle.Place.Track, Vehicle.YieldOnto) ? Vehicle.YieldOnto
+		: Vehicle.Route.Num() >= 2 && Vehicle.Route[0] == Vehicle.Place.Track && IsBeside(Vehicle.Place.Track, Vehicle.Route[1]) ? Vehicle.Route[1] : INDEX_NONE;
 	const double KeepBeforeEnd = Must != INDEX_NONE ? MustChangeBeforeEnd : Settings.NoChangeBeforeEnd;
 	// Told to pull over, or pulling over: none of its own choosing until it is back in its lane.
 	const bool bPulling = Vehicle.PullStage != EDreamCityPullStage::None || (Vehicle.Orders.PullOver.Track != INDEX_NONE && !Vehicle.bPullDone);
@@ -988,6 +1018,19 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 			bool bStop = Signal == EDreamCitySignal::Red
 				|| (Signal == EDreamCitySignal::Yellow && ToLine > FMath::Square(Vehicle.Speed) / (2.0 * Settings.ComfortableBraking))
 				|| (bFront && WaitsForWay(Slot, ToLine));
+			// With the way: through a red light, slowly, once nothing is in or coming into the junction across it; and else it is
+			// stopped for, green or not, by the first coming up to a way across its own (Traffic.md, Emergency).
+			if (Vehicle.Orders.bPriority)
+			{
+				bStop = PriorityWaits(Slot, ToLine);
+			}
+			else if (bFront && !bStop)
+			{
+				for (const int32 Theirs : PriorityMovements)
+				{
+					bStop |= Theirs != Vehicle.NextMovement && Crossings.IsValidIndex(Vehicle.NextMovement) && Crossings[Vehicle.NextMovement].Contains(Theirs);
+				}
+			}
 			if (!bStop)
 			{
 				const TConstArrayView<int32> Onto = Graph->NextOf(Vehicle.NextMovement);
@@ -1190,6 +1233,22 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 			}
 		}
 	}
+	// Making way: slower; stopped where it comes near behind.
+	if (Vehicle.Yield != EDreamCityYield::None)
+	{
+		Desired = FMath::Min(Desired, DreamCityVehicleSimPrivate::YieldSpeed);
+	}
+	// With the way against its light: braked down to come to the line slowly, and slowly all through the junction.
+	if (Vehicle.Orders.bPriority)
+	{
+		const int32 Movement = Track.IsLane() ? Vehicle.NextMovement : Vehicle.Place.Track;
+		const EDreamCitySignal Light = Movement != INDEX_NONE ? SignalOf(Movement) : EDreamCitySignal::None;
+		if (Light == EDreamCitySignal::Red || Light == EDreamCitySignal::Yellow)
+		{
+			const double ToLine = Track.IsLane() ? FMath::Max((Track.StopAt >= 0.0 ? Track.StopAt : Track.Length) - Vehicle.Place.Distance, 0.0) : 0.0;
+			Desired = FMath::Min(Desired, FMath::Sqrt(FMath::Square(DreamCityVehicleSimPrivate::PriorityThroughRed) + 2.0 * Settings.ComfortableBraking * ToLine));
+		}
+	}
 	Desired = FMath::Max(Desired, 1.0);
 	const double Speed = Vehicle.Speed;
 	double Acceleration = Settings.Acceleration * (1.0 - FMath::Pow(Speed / Desired, 4.0));
@@ -1205,7 +1264,8 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 	}
 	// Told to stop where it is, or standing pulled over, or waiting for room to go back into its lane: it brakes as it means
 	// to, harder only for what is ahead.
-	const bool bPulledOver = Vehicle.PullStage == EDreamCityPullStage::Standing || (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge);
+	const bool bPulledOver = Vehicle.PullStage == EDreamCityPullStage::Standing || (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge)
+		|| Vehicle.Yield == EDreamCityYield::Stop;
 	if (Vehicle.Holds() || bPulledOver)
 	{
 		Acceleration = FMath::Min(Acceleration, Speed > 0.0 ? -Settings.ComfortableBraking : 0.0);
@@ -1322,7 +1382,9 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 	const bool bToKerb = (Vehicle.PullStage == EDreamCityPullStage::Pulling && ToPlace < PullInReach) || Vehicle.PullStage == EDreamCityPullStage::Standing
 		|| (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge);
 	const double Most = MaxSide(Vehicle);
-	const double Wanted = FMath::Clamp(bToKerb ? Told.Side : Vehicle.Orders.Side, -Most, Most);
+	const bool bAside = Vehicle.Yield == EDreamCityYield::Aside || Vehicle.Yield == EDreamCityYield::Stop;
+	const double Asked = bToKerb ? Told.Side : bAside ? Most : Vehicle.Orders.bPriority && Vehicle.bByCentre ? -Most : Vehicle.Orders.Side;
+	const double Wanted = FMath::Clamp(Asked, -Most, Most);
 	Vehicle.PreviousSide = Vehicle.Side;
 	Vehicle.Side = Vehicle.Side + FMath::Clamp(Wanted - Vehicle.Side, -SideRate * DeltaSeconds, SideRate * DeltaSeconds);
 	// Back in its lane: the pull over done.
@@ -1331,6 +1393,127 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 		Vehicle.PullStage = EDreamCityPullStage::None;
 		Vehicle.bPullDone = true;
 	}
+}
+
+void FDreamCityVehicleSim::TendYield()
+{
+	using namespace DreamCityVehicleSimPrivate;
+	PriorityMovements.Reset();
+	// Made way for as long as one with the way comes on behind: gone by, or standing a while, back as it was.
+	TArray<int32> WithWay;
+	Vehicles.ForEach([&WithWay](const int32 Slot, FDreamCityVehicle& Vehicle)
+	{
+		Vehicle.bByCentre = false;
+		Vehicle.Yield = EDreamCityYield::None;
+		Vehicle.YieldOnto = INDEX_NONE;
+		if (Vehicle.Orders.bPriority && Vehicle.Standing < YieldLasts)
+		{
+			WithWay.Add(Slot);
+		}
+	});
+	for (const int32 Slot : WithWay)
+	{
+		FDreamCityVehicle& Priority = Vehicles[Slot];
+		const FDreamCityTrack& On = Graph->GetTrack(Priority.Place.Track);
+		// The junction it comes to, within PriorityAhead -- or is in.
+		if (!On.IsLane())
+		{
+			PriorityMovements.AddUnique(Priority.Place.Track);
+		}
+		else if (Priority.NextMovement != INDEX_NONE)
+		{
+			const double ToLine = FMath::Max((On.StopAt >= 0.0 ? On.StopAt : On.Length) - Priority.Place.Distance, 0.0);
+			if (ToLine / FMath::Max(Priority.Speed, 300.0) < PriorityAhead)
+			{
+				PriorityMovements.AddUnique(Priority.NextMovement);
+			}
+		}
+		// Those on its way ahead, as near as YieldReach: in its lane, over to the one by the kerb where there is one, else aside
+		// -- and stopped near -- leaving it the centre; beside its way, or in a junction on it, slower.
+		TArray<int32, TInlineAllocator<4>> Way;
+		WayOf(Priority, Way);
+		const auto Mark = [&](const int32 Track, const double Offset)
+		{
+			const TPair<int32, int32>* Range = Ranges.Find(Track);
+			if (!Range)
+			{
+				return;
+			}
+			const FDreamCityTrack& Lane = Graph->GetTrack(Track);
+			const int32 KerbSide = !Lane.IsLane() ? INDEX_NONE : Settings.bKeepRight ? Lane.Right : Lane.Left;
+			const bool bOnWay = Way.Contains(Track);
+			for (int32 Index = Range->Key; Index < Range->Key + Range->Value; ++Index)
+			{
+				const int32 OtherSlot = Order[Index];
+				FDreamCityVehicle& Other = Vehicles[OtherSlot];
+				// Ahead of it, or still beside it as it goes by.
+				const double Ahead = Offset + Other.Place.Distance - Kinds[Other.Kind].Length;
+				if (OtherSlot == Slot || Other.Orders.bPriority || Offset + Other.Place.Distance <= -Kinds[Priority.Kind].Length || Ahead > YieldReach)
+				{
+					continue;
+				}
+				EDreamCityYield How = EDreamCityYield::Slow;
+				if (bOnWay && Lane.IsLane())
+				{
+					How = KerbSide != INDEX_NONE && !Graph->GetTrack(KerbSide).bBus ? EDreamCityYield::MoveOver : Ahead < YieldStopNear ? EDreamCityYield::Stop : EDreamCityYield::Aside;
+					Priority.bByCentre |= How == EDreamCityYield::Aside || How == EDreamCityYield::Stop;
+				}
+				Other.Yield = FMath::Max(Other.Yield, How);
+				Other.YieldOnto = How == EDreamCityYield::MoveOver ? KerbSide : Other.YieldOnto;
+			}
+		};
+		double Offset = -Priority.Place.Distance;
+		for (int32 Index = 0; Index < Way.Num() && Offset < YieldReach; ++Index)
+		{
+			Mark(Way[Index], Offset);
+			// The lanes beside its own, going its way.
+			const FDreamCityTrack& Track = Graph->GetTrack(Way[Index]);
+			for (const int32 Beside : { Track.Left, Track.Right })
+			{
+				if (Beside != INDEX_NONE)
+				{
+					Mark(Beside, Offset);
+				}
+			}
+			Offset += Track.Length;
+		}
+	}
+}
+
+bool FDreamCityVehicleSim::PriorityWaits(const int32 Slot, const double ToLine) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	const FDreamCityVehicle& Vehicle = Vehicles[Slot];
+	const int32 Movement = Vehicle.NextMovement;
+	if (!Crossings.IsValidIndex(Movement))
+	{
+		return false;
+	}
+	const double OursAt = FMath::Max(ToLine, 0.0) / FMath::Max(Vehicle.Speed, 300.0);
+	for (const int32 Other : Crossings[Movement])
+	{
+		// Something in the junction across its way, or coming into it so soon it could not stop.
+		if (const TPair<int32, int32>* Inside = Ranges.Find(Other); Inside && Inside->Value > 0)
+		{
+			return true;
+		}
+		for (const int32 Before : Graph->PreviousOf(Other))
+		{
+			const TPair<int32, int32>* OnLane = Ranges.Find(Before);
+			if (!OnLane || OnLane->Value == 0)
+			{
+				continue;
+			}
+			const FDreamCityVehicle& First = Vehicles[Order[OnLane->Key]];
+			const FDreamCityTrack& Lane = Graph->GetTrack(Before);
+			const double TheirsAt = FMath::Max((Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length) - First.Place.Distance, 0.0) / FMath::Max(First.Speed, 1.0);
+			if (First.NextMovement == Other && First.Speed > 100.0 && TheirsAt < OursAt + PriorityClear)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void FDreamCityVehicleSim::LightLamps(FDreamCityVehicle& Vehicle) const
@@ -1475,6 +1658,7 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 		return;
 	}
 	Sort();
+	TendYield();
 
 	// Every vehicle's speed from where everything was at the step's start, then every one moved: none sees another half-moved.
 	TArray<TPair<int32, double>> Accelerations;
@@ -2149,6 +2333,9 @@ namespace DreamCityVehicleSimPrivate
 		Ar << Vehicle.Lamps << Vehicle.BrakeSince << Vehicle.Signal << Vehicle.SignalSince << Vehicle.SignalTrack;
 		uint8 Stage = uint8(Vehicle.PullStage);
 		Ar << Vehicle.Side << Vehicle.PreviousSide << Stage << Vehicle.DwellLeft << Vehicle.bMayMerge << Vehicle.bPullDone;
+		uint8 Yield = uint8(Vehicle.Yield);
+		Ar << Orders.bPriority << Yield << Vehicle.YieldOnto;
+		Vehicle.Yield = EDreamCityYield(FMath::Min<uint8>(Yield, uint8(EDreamCityYield::Stop)));
 		Vehicle.PullStage = EDreamCityPullStage(FMath::Min<uint8>(Stage, uint8(EDreamCityPullStage::Merging)));
 	}
 }
