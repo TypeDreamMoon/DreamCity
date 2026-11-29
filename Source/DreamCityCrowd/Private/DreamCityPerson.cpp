@@ -211,8 +211,9 @@ void ADreamCityPerson::SetCrowdUmbrella(UStaticMesh* Mesh, const FName Socket, U
 		UmbrellaHeld->SetCanEverAffectNavigation(false);
 		UmbrellaHeld->RegisterComponent();
 	}
-	// In its body's hand where it has the socket; else held up before it, from its feet as the crowd holds it far off.
-	const bool bSocket = HasBody() && !Socket.IsNone() && Body->DoesSocketExist(Socket);
+	// In its body's hand where it has the socket and an animation Blueprint to raise the arm by (GetUmbrellaPose); else held up
+	// before it, from its feet, as the crowd holds it far off -- a hand hanging at its side would hold it sideways at its hip.
+	const bool bSocket = HasBody() && !DrivesItsAnimation() && !Socket.IsNone() && Body->DoesSocketExist(Socket);
 	USceneComponent* Hand = bSocket ? static_cast<USceneComponent*>(Body) : static_cast<USceneComponent*>(Capsule);
 	if (UmbrellaHeld->GetAttachParent() != Hand || UmbrellaSocket != Socket)
 	{

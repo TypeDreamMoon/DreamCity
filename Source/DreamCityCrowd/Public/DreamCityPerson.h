@@ -156,7 +156,8 @@ public:
 	virtual void SetCrowdUmbrella(UStaticMesh* Mesh, FName Socket, UAnimSequenceBase* Pose) override;
 
 	/** What it plays over its walk under its umbrella, while it carries one open: for an animation Blueprint to layer over the
-	 *  walk; none for none. With none of its own the body plays the walk as it does, the umbrella in its hand. */
+	 *  walk, the umbrella in its hand at the socket; none for none. A body with no animation Blueprint plays the walk as it does,
+	 *  the umbrella held up over it as the crowd holds one far off. */
 	UFUNCTION(BlueprintPure, Category = "Dream City")
 	UAnimSequenceBase* GetUmbrellaPose() const;
 
