@@ -407,8 +407,17 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			{
 				CarsText.ParseIntoArray(Entries, TEXT(","));
 			}
-			for (const FString& Given : Entries)
+			for (const FString& Written : Entries)
 			{
+				// A duty after a caret: ^Duty, ^Patrol:Zone:Stay (Traffic.md, Duties).
+				FString Given = Written;
+				FString DutyText;
+				if (Written.Contains(TEXT("^")))
+				{
+					Written.Split(TEXT("^"), &Given, &DutyText);
+				}
+				TArray<FString> DutyParts;
+				DutyText.ParseIntoArray(DutyParts, TEXT(":"));
 				FString Painted = Given;
 				FString PaintText;
 				if (Given.Contains(TEXT("!")))
@@ -443,9 +452,14 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 					Vehicle.Actor = ActorPath.IsEmpty() ? nullptr : LoadObject<UClass>(nullptr, *ActorPath);
 					Vehicle.Weight = WeightText.IsEmpty() ? 1.0f : FMath::Max(FCString::Atof(*WeightText), 0.0f);
 					Vehicle.Paint = static_cast<EDreamCityVehiclePaintRule>(Paint);
-					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: car %s, near the players %s, weight %g, painted %s"), *Mesh->GetPathName(),
+					const int64 Duty = DutyParts.IsEmpty() ? 0 : StaticEnum<EDreamCityDuty>()->GetValueByNameString(DutyParts[0]);
+					Vehicle.Duty = Duty == INDEX_NONE ? EDreamCityDuty::None : static_cast<EDreamCityDuty>(Duty);
+					Vehicle.Zone = DutyParts.IsValidIndex(1) ? FName(*DutyParts[1]) : NAME_None;
+					Vehicle.Stay = DutyParts.IsValidIndex(2) ? FCString::Atoi(*DutyParts[2]) : Vehicle.Stay;
+					UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: car %s, near the players %s, weight %g, painted %s, on duty %s%s"), *Mesh->GetPathName(),
 						Vehicle.Actor ? *Vehicle.Actor->GetPathName() : TEXT("the traffic's own"), Vehicle.Weight,
-						*StaticEnum<EDreamCityVehiclePaintRule>()->GetNameStringByValue(Paint));
+						*StaticEnum<EDreamCityVehiclePaintRule>()->GetNameStringByValue(Paint), *StaticEnum<EDreamCityDuty>()->GetNameStringByValue(int64(Vehicle.Duty)),
+						Vehicle.Duty == EDreamCityDuty::Patrol ? *FString::Printf(TEXT(" in %s, %d kept"), *Vehicle.Zone.ToString(), Vehicle.Stay) : TEXT(""));
 				}
 			}
 		}
@@ -532,6 +546,26 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 				Stimulus.Tag = Tag.Contains(TEXT(".")) ? Tag : TEXT("DreamCity.Stimulus.") + Tag;
 				Stimulus.Location = FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
 				Stimulus.At = FCString::Atod(*Numbers[3]);
+			}
+		}
+	}
+	FString DispatchText;
+	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotDispatch="), DispatchText, /*bShouldStopOnSeparator*/ false))
+	{
+		TArray<FString> Entries;
+		DispatchText.ParseIntoArray(Entries, TEXT(";"));
+		for (const FString& Entry : Entries)
+		{
+			FString Duty;
+			FString Where;
+			TArray<FString> Numbers;
+			if (Entry.Split(TEXT("@"), &Duty, &Where) && Where.ParseIntoArray(Numbers, TEXT(",")) >= 4)
+			{
+				FDispatchAt& Dispatch = Dispatches.AddDefaulted_GetRef();
+				Dispatch.Duty = Duty;
+				Dispatch.Location = FVector(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
+				Dispatch.At = FCString::Atod(*Numbers[3]);
+				Dispatch.Dwell = Numbers.IsValidIndex(4) ? FCString::Atod(*Numbers[4]) : Dispatch.Dwell;
 			}
 		}
 	}
@@ -825,6 +859,26 @@ void UDreamCityShotTour::TendStimuli(UWorld& World, const float DeltaTime)
 		const bool bReported = Tag.IsValid() && Agents->ReportStimulus(Tag, Stimulus.Location);
 		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s at %s, %.1f s in: %s"), *Stimulus.Tag, *Stimulus.Location.ToString(), TourTime,
 			bReported ? TEXT("reported") : TEXT("no such stimulus"));
+	}
+	for (FDispatchAt& Dispatch : Dispatches)
+	{
+		if (Dispatch.bSent || Dispatch.At > TourTime)
+		{
+			continue;
+		}
+		Dispatch.bSent = true;
+		const int64 Duty = StaticEnum<EDreamCityDuty>()->GetValueByNameString(Dispatch.Duty);
+		int32 Number = INDEX_NONE;
+		for (TObjectIterator<UDreamCityTrafficComponent> It; It && Duty != INDEX_NONE && Number == INDEX_NONE; ++It)
+		{
+			Number = It->GetWorld() == &World ? It->Dispatch(static_cast<EDreamCityDuty>(Duty), Dispatch.Location, float(Dispatch.Dwell)) : INDEX_NONE;
+		}
+		if (Number != INDEX_NONE)
+		{
+			Dispatched.Add(Number);
+		}
+		UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s sent to %s, %.1f s in: %s"), *Dispatch.Duty, *Dispatch.Location.ToString(), TourTime,
+			Number != INDEX_NONE ? *FString::Printf(TEXT("vehicle #%d"), Number) : TEXT("none sent"));
 	}
 }
 
@@ -1273,10 +1327,25 @@ void UDreamCityShotTour::Tick(const float DeltaTime)
 			}
 		}
 		Moved = Moved == INDEX_NONE ? 0 : Moved + 1;
-		// Every tenth frame, who reacts, by what they do: the letters the frames leave out.
+		// Every tenth frame, who reacts, by what they do: the letters the frames leave out; and where each vehicle sent is.
 		if (Moved % 10 == 0)
 		{
 			UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d %s"), *Shots[Current].Name, Moved, *ReactingReport(*World, Camera->GetActorLocation(), ReactingNear));
+			for (const int32 Number : Dispatched)
+			{
+				for (TObjectIterator<UDreamCityTrafficComponent> It; It; ++It)
+				{
+					const FDreamCityVehicle* Vehicle = It->GetWorld() == World ? It->FindVehicle(Number) : nullptr;
+					const FDreamCityVehicleSim* Sim = It->GetSim();
+					if (Vehicle && Sim)
+					{
+						UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s_m%03d vehicle #%d at %s, %.0f km/h, siren %s, pulled over %d, %.0f m from the camera"),
+							*Shots[Current].Name, Moved, Number, *Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance).ToCompactString(), Vehicle->Speed * 0.036,
+							Vehicle->HasWay() ? TEXT("on") : TEXT("off"), int32(Vehicle->PullStage),
+							FVector::Dist(Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance), Camera->GetActorLocation()) / 100.0);
+					}
+				}
+			}
 		}
 		const FVector Ahead = Camera->GetActorRotation().Vector().GetSafeNormal2D();
 		Camera->SetActorLocation(Camera->GetActorLocation() + Ahead * MoveSpeed * DeltaTime);

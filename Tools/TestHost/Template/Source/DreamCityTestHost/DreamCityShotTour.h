@@ -109,6 +109,19 @@ private:
 	};
 	TArray<FStimulusAt> Stimuli;
 	double TourTime = 0.0;
+
+	/** -DreamCityShotDispatch=<Duty>@X,Y,Z,Seconds[,Dwell];...: vehicles of a duty sent somewhere so far into the tour
+	 *  (UDreamCityTrafficComponent::Dispatch), standing there Dwell seconds; and the numbers of those sent, to tell of. */
+	struct FDispatchAt
+	{
+		FString Duty;
+		FVector Location = FVector::ZeroVector;
+		double At = 0.0;
+		double Dwell = 90.0;
+		bool bSent = false;
+	};
+	TArray<FDispatchAt> Dispatches;
+	TArray<int32> Dispatched;
 	void TendStimuli(UWorld& World, float DeltaTime);
 
 	/** Seconds at the current place, and since its cells all streamed in; frames since a picture was asked for. */
