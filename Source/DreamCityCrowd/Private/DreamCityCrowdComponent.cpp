@@ -51,6 +51,11 @@ namespace DreamCityCrowdComponentPrivate
 		TEXT("1: each person near a player shows their routine and what it has them do over their head."), ECVF_Cheat);
 	constexpr double DebugReach = 3000.0;
 
+	/** What stands in the way is stepped round as high as this over the ground, cm -- a lamp's arm higher is walked under --
+	 *  in discs about BlockStep across. */
+	constexpr double PersonHeight = 210.0;
+	constexpr double BlockStep = 60.0;
+
 	/** A mesh's box as it was built: its bounds less what they are stretched by to be drawn wherever its vertices go -- a baked
 	 *  walk's, its poses reaching beyond it -- which is what its person stands on and takes room by. */
 	FBox BuiltBox(const UStaticMesh& Mesh)
@@ -1889,19 +1894,15 @@ void UDreamCityCrowdComponent::TendBlocks()
 	TArray<FDreamCityBlocker> Blockers;
 	Agents->GetBlockers(Blockers);
 	TArray<FDreamCityWalkBlock> Blocks;
+	// Discs over what of each takes the ground under a person's height -- a standing lamp's post, not its arm over the walk.
+	TArray<FDreamCityBlockedGround> Ground;
 	for (const FDreamCityBlocker& Blocker : Blockers)
 	{
-		// A row of discs along where it lies on the ground, as wide as it lies.
-		const FDreamCityBlockerFootprint Footprint = DreamCity::Agents::FootprintOf(Blocker);
-		const double Wide = FMath::Max(Footprint.HalfWide, 10.0);
-		const double Long = FMath::Max(Footprint.HalfLong, Wide);
-		const FVector& Along = Footprint.Along;
-		const FVector Foot(Footprint.Middle.X, Footprint.Middle.Y, Footprint.FootZ);
-		const int32 Count = FMath::Max(1, FMath::RoundToInt32(Long / Wide));
-		for (int32 Index = 0; Index < Count; ++Index)
+		Ground.Reset();
+		DreamCity::Agents::BlockedGround(Blocker, DreamCityCrowdComponentPrivate::PersonHeight, DreamCityCrowdComponentPrivate::BlockStep, Ground);
+		for (const FDreamCityBlockedGround& Each : Ground)
 		{
-			const double At = Count == 1 ? 0.0 : -Long + Wide + (2.0 * (Long - Wide)) * Index / (Count - 1);
-			Blocks.Add({ Foot + Along * At, Wide * 1.1 });
+			Blocks.Add({ Each.At, FMath::Max(Each.Radius, 10.0) });
 		}
 	}
 	Sim->SetBlocks(MoveTemp(Blocks));
