@@ -968,6 +968,59 @@ FIntPoint FDreamCityCrowdSim::CellOf(const FVector& Location) const
 	return FIntPoint(FMath::FloorToInt32(Location.X / Size), FMath::FloorToInt32(Location.Y / Size));
 }
 
+void FDreamCityCrowdSim::PeopleAbout(const FVector& Center, const double Radius, TArray<int32>& OutSlots) const
+{
+	OutSlots.Reset();
+	// A step's moves on from where they stood: a little more.
+	const double Reach = Radius + 300.0;
+	const FIntPoint Low = CellOf(Center - FVector(Reach, Reach, 0.0));
+	const FIntPoint High = CellOf(Center + FVector(Reach, Reach, 0.0));
+	const auto Take = [&](const TArray<int32>& InCell)
+	{
+		for (const int32 Slot : InCell)
+		{
+			if (People.IsAlive(Slot) && Spots.IsValidIndex(Slot) && FVector::DistSquared2D(Spots[Slot].Location, Center) < FMath::Square(Reach))
+			{
+				OutSlots.Add(Slot);
+			}
+		}
+	};
+	// The cells under the reach, or, where there are fewer cells with anyone in them than that, every one of those.
+	const int64 Under = int64(High.X - Low.X + 1) * int64(High.Y - Low.Y + 1);
+	if (Under <= Cells.Num())
+	{
+		for (int32 Y = Low.Y; Y <= High.Y; ++Y)
+		{
+			for (int32 X = Low.X; X <= High.X; ++X)
+			{
+				if (const TArray<int32>* InCell = Cells.Find(FIntPoint(X, Y)))
+				{
+					Take(*InCell);
+				}
+			}
+		}
+	}
+	else
+	{
+		for (const TPair<FIntPoint, TArray<int32>>& Cell : Cells)
+		{
+			if (Cell.Key.X >= Low.X && Cell.Key.X <= High.X && Cell.Key.Y >= Low.Y && Cell.Key.Y <= High.Y)
+			{
+				Take(Cell.Value);
+			}
+		}
+	}
+	// Those at a point, not in the cells: by where it is.
+	People.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
+	{
+		if (!Person.bExternal && Person.AtSpot.Stage != EDreamCityAtSpot::None && FVector::DistSquared2D(Person.AtSpot.Point.GetLocation(), Center) < FMath::Square(Reach))
+		{
+			OutSlots.Add(Slot);
+		}
+	});
+	OutSlots.Sort();
+}
+
 void FDreamCityCrowdSim::Locate()
 {
 	Spots.SetNum(People.Slots());

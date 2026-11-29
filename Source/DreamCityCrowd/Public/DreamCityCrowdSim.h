@@ -517,6 +517,16 @@ private:
 		TOptional<double> LandSide = {}) const;
 	void EndJaywalk(FDreamCityPerson& Person, TOptional<double> LandSide = {});
 
+public:
+	/**
+	 * The slots of those about Center, within Radius and a little more: those walking or standing as they stood at the step's
+	 * start, by the cells they stood in then, and those at a point someone uses, by the point -- none told from outside. Read
+	 * only, for what goes on about them (a stimulus they feel): where each is now is the caller's to say. Someone come since
+	 * the step began is not among them till the next.
+	 */
+	void PeopleAbout(const FVector& Center, double Radius, TArray<int32>& OutSlots) const;
+
+private:
 	/** Where everyone not told from outside stands and faces, and the cells they stand in, made afresh at the start of a step. */
 	void Locate();
 	FIntPoint CellOf(const FVector& Location) const;

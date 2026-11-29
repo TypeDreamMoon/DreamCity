@@ -18,9 +18,6 @@ namespace DreamCityCrowdReactionsPrivate
 	/** How many decide how they react a step at most: an incident's crowd decides over a few steps, not one. */
 	constexpr int32 ReactionsPerStep = 64;
 
-	/** The cells people are looked up in, cm. */
-	constexpr double Cell = 800.0;
-
 	/** How fast someone runs, and hurries, of their own pace. */
 	constexpr double RunPace = 2.2;
 	constexpr double HurryPace = 1.3;
@@ -519,18 +516,9 @@ void UDreamCityCrowdComponent::TendReactions()
 	{
 		FeltRevision = Revision;
 		bFeltLeft = false;
-		TMap<FIntPoint, TArray<int32>> Cells;
-		TArray<FVector> Where;
-		Where.SetNum(Crowd.Slots());
-		Crowd.ForEach([&](const int32 Slot, const FDreamCityPerson& Person)
-		{
-			if (Person.bExternal)
-			{
-				return;
-			}
-			Where[Slot] = Sim->LocationOf(Person.Place);
-			Cells.FindOrAdd(FIntPoint(FMath::FloorToInt32(Where[Slot].X / Cell), FMath::FloorToInt32(Where[Slot].Y / Cell))).Add(Slot);
-		});
+		// Of each stimulus, those about it as the crowd's own cells have them, each where they are now.
+		TArray<int32> About;
+		TMap<int32, FVector> Where;
 		int32 Budget = ReactionsPerStep;
 		for (const FDreamCityStimulus& Stimulus : Stimuli)
 		{
@@ -540,23 +528,15 @@ void UDreamCityCrowdComponent::TendReactions()
 				break;
 			}
 			TArray<TPair<double, int32>> Feeling;
-			const int32 Reach = FMath::CeilToInt32(Stimulus.Radius / Cell);
-			const FIntPoint Middle(FMath::FloorToInt32(Stimulus.Location.X / Cell), FMath::FloorToInt32(Stimulus.Location.Y / Cell));
-			for (int32 Y = Middle.Y - Reach; Y <= Middle.Y + Reach; ++Y)
+			Sim->PeopleAbout(Stimulus.Location, Stimulus.Radius, About);
+			for (const int32 Slot : About)
 			{
-				for (int32 X = Middle.X - Reach; X <= Middle.X + Reach; ++X)
+				const FVector* Known = Where.Find(Slot);
+				const FVector Here = Known ? *Known : Where.Add(Slot, Sim->LocationOf(Crowd[Slot].Place));
+				const double Distance = FVector::Dist(Here, Stimulus.Location);
+				if (Distance < Stimulus.Radius)
 				{
-					if (const TArray<int32>* In = Cells.Find(FIntPoint(X, Y)))
-					{
-						for (const int32 Slot : *In)
-						{
-							const double Distance = FVector::Dist(Where[Slot], Stimulus.Location);
-							if (Distance < Stimulus.Radius)
-							{
-								Feeling.Emplace(Distance, Slot);
-							}
-						}
-					}
+					Feeling.Emplace(Distance, Slot);
 				}
 			}
 			Feeling.Sort([&Crowd](const TPair<double, int32>& A, const TPair<double, int32>& B)
