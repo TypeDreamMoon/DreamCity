@@ -1074,6 +1074,11 @@ private:
 	 *  second: the stimuli as last looked at, and whether some were left over. */
 	int32 FeltRevision = -1;
 	bool bFeltLeft = false;
+
+	/** Each stimulus as it was last looked at all through -- where, how far, how strong -- and who about it had not yet taken
+	 *  its incident, by its incident, hop and tag: one the same, with the same about it, is passed over till the every half a
+	 *  second look. */
+	TMap<uint32, uint32> LookedAt;
 	double ReactionsTime = 0.0;
 
 	/** The city's people out at Hour to the day's mean, for the density (bLifeDensity). */

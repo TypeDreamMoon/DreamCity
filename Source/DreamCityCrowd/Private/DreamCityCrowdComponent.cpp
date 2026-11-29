@@ -454,6 +454,7 @@ void UDreamCityCrowdComponent::Discard()
 	TripsByNumber.Reset();
 	DaysByNumber.Reset();
 	Reactions.Reset();
+	LookedAt.Reset();
 	BehaviourOrders.Reset();
 	TurnsKept.Reset();
 	FacingToward.Reset();

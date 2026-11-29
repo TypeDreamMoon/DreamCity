@@ -649,6 +649,8 @@ void UDreamCityCrowdComponent::TendReactions()
 			}
 		});
 		TMap<int32, FVector> Where;
+		TMap<uint32, uint32> Looked;
+		const bool bAll = ReactionSteps % 5 == 0;
 		int32 Budget = ReactionsPerStep;
 		for (const FDreamCityStimulus& Stimulus : Stimuli)
 		{
@@ -660,13 +662,26 @@ void UDreamCityCrowdComponent::TendReactions()
 			TArray<TPair<double, int32>> Feeling;
 			Sim->PeopleAbout(Stimulus.Location, Stimulus.Radius, About);
 			About.Append(AtSpots);
+			// Who took its incident already, not again: no need to know where they are.
+			About.RemoveAll([&](const int32 Slot)
+			{
+				const FReaction* Was = Reactions.Find(Crowd[Slot].Number);
+				return Was && Was->Incident == Stimulus.Incident;
+			});
+			// The same as it was, with the same about it: nothing to look at again, but every half a second.
+			const uint32 Key = HashCombineFast(GetTypeHash(Stimulus.Tag), HashCombineFast(uint32(Stimulus.Incident), uint32(Stimulus.Hop)));
+			uint32 Seen = HashCombineFast(GetTypeHash(Stimulus.Location), HashCombineFast(GetTypeHash(Stimulus.Radius), GetTypeHash(Stimulus.Strength)));
 			for (const int32 Slot : About)
 			{
-				// Who took its incident already, not again: no need to know where they are.
-				if (const FReaction* Was = Reactions.Find(Crowd[Slot].Number); Was && Was->Incident == Stimulus.Incident)
-				{
-					continue;
-				}
+				Seen = HashCombineFast(Seen, Crowd[Slot].Number);
+			}
+			if (const uint32* Was = LookedAt.Find(Key); Was && *Was == Seen && !bAll)
+			{
+				Looked.Add(Key, Seen);
+				continue;
+			}
+			for (const int32 Slot : About)
+			{
 				const FVector* Known = Where.Find(Slot);
 				const FVector Here = Known ? *Known : Where.Add(Slot, Sim->LocationOf(Crowd[Slot].Place));
 				const double Distance = FVector::Dist(Here, Stimulus.Location);
@@ -704,7 +719,13 @@ void UDreamCityCrowdComponent::TendReactions()
 				React(Crowd.HandleOf(Each.Value), Person, Stimulus, Felt, FVector::Dist2D(Where[Each.Value], Stimulus.Origin));
 				--Budget;
 			}
+			// Looked at all through: as it was, for the next look.
+			if (!bFeltLeft)
+			{
+				Looked.Add(Key, Seen);
+			}
 		}
+		LookedAt = MoveTemp(Looked);
 	}
 
 	// Enough looking on at an incident: it draws the curious about it.
