@@ -675,8 +675,11 @@ private:
 	/** How far along a track the place to keep clear where it begins reaches, cm: 0 where none begins there. */
 	double ClearAtStart(int32 Track) const;
 
+public:
 	/** The tracks a vehicle's way goes along from its place: its track, the movement it takes, the lane that joins. */
 	void WayOf(const FDreamCityVehicle& Vehicle, TArray<int32, TInlineAllocator<4>>& OutTracks) const;
+
+private:
 
 	/** Takes away what has gone too far or stood stuck unseen, and adds vehicles round the viewers, seen or not. */
 	void Despawn(TConstArrayView<FDreamCityViewer> Viewers);

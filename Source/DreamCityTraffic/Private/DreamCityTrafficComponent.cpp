@@ -11,6 +11,7 @@
 #include "DreamCityActor.h"
 #include "DreamCityData.h"
 #include "DreamCityHatching.h"
+#include "DrawDebugHelpers.h"
 #include "DreamCityLife.h"
 #include "DreamCityLayout.h"
 #include "DreamCityCrossings.h"
@@ -1349,6 +1350,44 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	}
 	Draw(Clock.Alpha());
 	DrawSignals();
+	// DreamCity.Life.Debug 1: those pulled over, a P over them; and the way ahead of each with the way, a dark red line as far as
+	// those on it make way (Traffic.md, Emergency).
+	static IConsoleVariable* const LifeDebug = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamCity.Life.Debug"));
+	if (LifeDebug && LifeDebug->GetInt() > 0 && GetWorld())
+	{
+		const FDreamCityLaneGraph& Graph = Sim->GetGraph();
+		Sim->GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle)
+		{
+			const FVector At = Sim->TransformOf(Slot, Clock.Alpha()).GetLocation();
+			if (Vehicle.PullStage != EDreamCityPullStage::None)
+			{
+				DrawDebugString(GetWorld(), At + FVector(0.0, 0.0, 250.0), TEXT("P"), nullptr, FColor::White, 0.0f, true, 1.2f);
+			}
+			if (!Vehicle.Orders.bPriority)
+			{
+				return;
+			}
+			double Left = 12000.0;
+			double From = Vehicle.Place.Distance;
+			TArray<int32, TInlineAllocator<4>> Way;
+			Sim->WayOf(Vehicle, Way);
+			for (const int32 Track : Way)
+			{
+				const double To = FMath::Min(Graph.GetTrack(Track).Length, From + Left);
+				for (double D = From; D < To; D += 500.0)
+				{
+					DrawDebugLine(GetWorld(), Graph.PointAt(Track, D) + FVector(0.0, 0.0, 40.0), Graph.PointAt(Track, FMath::Min(D + 500.0, To)) + FVector(0.0, 0.0, 40.0),
+						FColor(140, 45, 40), false, -1.0f, 0, 6.0f);
+				}
+				Left -= To - From;
+				From = 0.0;
+				if (Left <= 0.0)
+				{
+					break;
+				}
+			}
+		});
+	}
 }
 
 void UDreamCityTrafficComponent::PrepareSignals(const UDreamCityData& Data)
