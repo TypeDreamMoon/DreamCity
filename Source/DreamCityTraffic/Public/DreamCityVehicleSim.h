@@ -745,6 +745,10 @@ public:
 	 */
 	FDreamCityAgentHandle AddPulledOver(int32 Track, double Distance, int32 Kind);
 
+	/** Whether one Length long may come out onto a lane with its front at Front: none on it beside there or just ahead, and
+	 *  whoever comes up behind it, on it or on the way onto it, able to stop short of it braking no harder than is safe. */
+	bool HasRoomToPullOut(int32 Track, double Front, double Length) const;
+
 	/** How far along Track the point on it nearest Point is, cm; and how far over towards its kerb a vehicle of Kind on it can
 	 *  stand, cm, as far as its width leaves room. */
 	double AlongTrack(const int32 Track, const FVector& Point) const

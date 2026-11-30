@@ -71,8 +71,9 @@ by the hour as the lots beside them are used (`bLifeParking`, on; `Life.md`, Tra
 **Parking where a player sees it.** Each spot is by the lane beside it going its way. A vehicle parking in one near a player
 (`ParkVehicle`, or come where it was going) signals to the kerb, pulls over beside the spot and slides into it over `SlideTime`
 (3 s), a parked car in its own paint from then on; one leaving a spot near a player (`LeaveSpot`, or its spot dealt away by
-the hour) slides out beside its lane over as long, signalling away from the kerb, and is on the road again, pulled over,
-going back into its lane once whoever comes behind has room. Where no player is near, cars come and go from the spots at once.
+the hour) waits until the lane beside it has room -- none alongside, whoever comes behind able to stop short of it -- then
+slides out beside its lane over as long, signalling away from the kerb, the lane's traffic stopping behind it as it does,
+and is on the road again, pulled over, going back into its lane once whoever comes behind has room. Where no player is near, cars come and go from the spots at once.
 Hit while it slides, a car is let go of as any parked car is.
 
 **Buses and trams.** The city's lines (`Transit.md`, Buses and trams) are run by the types whose `Role` is `Bus` or `Tram`,

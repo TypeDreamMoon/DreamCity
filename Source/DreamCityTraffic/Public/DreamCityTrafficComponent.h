@@ -605,8 +605,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	bool ParkVehicle(int32 Number, FVector Where);
 
-	/** The car parked in a spot, by its index in the city's parking, drives off: it slides out beside its lane, signalling, and
-	 *  goes back into it once there is room. False where none stands there, or its spot is by no lane. */
+	/** The car parked in a spot, by its index in the city's parking, drives off: once the lane beside it has room -- whoever comes
+	 *  behind able to stop short of it -- it slides out beside it, signalling, the lane's traffic stopping for it, and goes back
+	 *  into it once there is room. False where none stands there, or its spot is by no lane. */
 	UFUNCTION(BlueprintCallable, Category = "Dream City")
 	bool LeaveSpot(int32 Spot);
 
@@ -1280,6 +1281,13 @@ private:
 		bool bIn = true;
 	};
 	TMap<int32, FSlide> Slides;
+
+	/** Spots whose cars are to leave as soon as the lane beside them has room; starting one's slide out. */
+	TSet<int32> Leaving;
+	void StartLeaving(int32 Spot);
+
+	/** The cars sliding out of their spots, as obstacles where they come out onto their lanes. */
+	TArray<FDreamCityObstacle> SlideObstacles() const;
 
 	/** Vehicles on their way to park in a spot: who, and the spot. */
 	TMap<uint32, int32> Parkings;

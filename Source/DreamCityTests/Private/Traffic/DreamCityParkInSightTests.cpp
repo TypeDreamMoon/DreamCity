@@ -129,7 +129,11 @@ bool FDreamCityParkInSightTest::RunTest(const FString& Parameters)
 	// The same car leaves: slides out, signalling away from the kerb, and is on the road, back into its lane once it may.
 	const int32 Made = Sim->GetVehicles().Num();
 	TestTrue(TEXT("told to leave"), Traffic->LeaveSpot(Spot));
-	TestTrue(TEXT("it slides out"), Traffic->IsSliding(Spot));
+	for (int32 Round = 0; Round < 30 * 10 && !Traffic->IsSliding(Spot); ++Round)
+	{
+		Tick(*Traffic, 1);
+	}
+	TestTrue(TEXT("it slides out once its lane has room"), Traffic->IsSliding(Spot));
 	Tick(*Traffic, FMath::CeilToInt32(Traffic->SlideTime * 30.0f) + 2);
 	TestFalse(TEXT("slid out, the spot stands empty"), Traffic->IsParked(Spot) || Traffic->IsSliding(Spot));
 	const FDreamCityVehicle* Out = nullptr;
@@ -154,6 +158,76 @@ bool FDreamCityParkInSightTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("back in its lane"), bBack);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeaveIntoTrafficTest, "DreamCity.Life.Traffic.ACarLeavingASpotByABusyLaneWaitsForRoomAndTheLaneStopsForIt",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityLeaveIntoTrafficTest::RunTest(const FString& Parameters)
+{
+	// A parked car told to leave as one comes up its lane at 40 km/h 12 m behind where it comes out -- too near to stop -- and
+	// another 40 m behind: it goes out only once the first has gone by, the second stops for it as it slides, nobody in the
+	// lane drives into where it comes out while it does, and it is back in the lane in the end.
+	const TStrongObjectPtr<UDreamCityData> City(DreamCityTests::BakeAgentAvenue(*this));
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	ON_SCOPE_EXIT { World->DestroyWorld(false); };
+	UDreamCityTrafficComponent* Traffic = TrafficIn(*World, *City);
+	Tick(*Traffic, 60);
+	FDreamCityVehicleSim* Sim = const_cast<FDreamCityVehicleSim*>(Traffic->GetSim());
+	if (!TestNotNull(TEXT("the traffic is made"), Sim))
+	{
+		return true;
+	}
+	const double Half = Sim->GetKinds()[0].Length * 0.5;
+	// A parked car by a lane, far enough along it for the two to come up behind, with nobody near on the lane.
+	int32 Spot = INDEX_NONE;
+	for (int32 Each = 0; Each < City->Traffic.Parking.Num() && Spot == INDEX_NONE; ++Each)
+	{
+		const int32 Lane = Traffic->GetSpotLane(Each);
+		const double At = Traffic->GetSpotAlong(Each);
+		bool bClear = true;
+		Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle) { bClear &= Vehicle.Place.Track != Lane || FMath::Abs(Vehicle.Place.Distance - At) > 8000.0; });
+		Spot = Lane != INDEX_NONE && At > 6000.0 && Traffic->IsParked(Each) && !Traffic->IsSliding(Each) && bClear ? Each : INDEX_NONE;
+	}
+	if (!TestTrue(TEXT("a parked car by a clear stretch of lane"), Spot != INDEX_NONE))
+	{
+		return true;
+	}
+	const int32 Lane = Traffic->GetSpotLane(Spot);
+	const double Middle = Traffic->GetSpotAlong(Spot);
+	FDreamCityVehicleOrders Keep;
+	Keep.ChangeLanes = -1;
+	Sim->SetOrders(Sim->Add(Lane, Middle - Half - 1200.0, 1100.0, 0), Keep);
+	Sim->SetOrders(Sim->Add(Lane, Middle - Half - 4000.0, 1100.0, 0), Keep);
+	TestTrue(TEXT("told to leave"), Traffic->LeaveSpot(Spot));
+	bool bSlid = false;
+	bool bIntoIt = false;
+	bool bBack = false;
+	TSet<uint32> Known;
+	Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle) { Known.Add(Vehicle.Number); });
+	uint32 Out = 0;
+	for (int32 Round = 0; Round < 30 * 60 && !bBack; ++Round)
+	{
+		Tick(*Traffic, 1);
+		const bool bSliding = Traffic->IsSliding(Spot);
+		bSlid |= bSliding;
+		Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+		{
+			const bool bOver = Vehicle.Place.Track == Lane && Vehicle.Place.Distance > Middle - Half && Vehicle.Place.Distance - Sim->GetKinds()[Vehicle.Kind].Length < Middle + Half;
+			bIntoIt |= bSliding && bOver;
+			// The car come out: new, beside its spot, waiting to go back in.
+			if (bSlid && !bSliding && Out == 0 && !Known.Contains(Vehicle.Number) && bOver && Vehicle.PullStage == EDreamCityPullStage::Merging)
+			{
+				Out = Vehicle.Number;
+			}
+			bBack |= Out != 0 && Vehicle.Number == Out && Vehicle.PullStage == EDreamCityPullStage::None;
+			Known.Add(Vehicle.Number);
+		});
+	}
+	TestTrue(TEXT("it slides out"), bSlid);
+	TestFalse(TEXT("nobody in its lane drives into where it comes out while it slides"), bIntoIt);
+	TestTrue(TEXT("and it is back in its lane"), bBack);
 	return true;
 }
 }

@@ -655,6 +655,48 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::AheadOn(const int32 Track, co
 	return Best;
 }
 
+bool FDreamCityVehicleSim::HasRoomToPullOut(const int32 Track, const double Front, const double Length) const
+{
+	if (!Graph->GetTracks().IsValidIndex(Track))
+	{
+		return false;
+	}
+	const double Back = Front - Length;
+	// None beside where it comes out, nor just ahead or behind it.
+	if (const TPair<int32, int32>* Range = Ranges.Find(Track))
+	{
+		for (int32 Index = Range->Key; Index < Range->Key + Range->Value; ++Index)
+		{
+			const FDreamCityVehicle& Other = Vehicles[Order[Index]];
+			if (Other.Place.Distance > Back - Settings.MinGap && Other.Place.Distance - Kinds[Other.Kind].Length < Front + Settings.MinGap)
+			{
+				return false;
+			}
+		}
+	}
+	// Whoever comes up behind it able to stop short of it.
+	const auto Stops = [&](const FDreamCityVehicle& Other, const double Gap)
+	{
+		FAhead Standing;
+		Standing.Gap = Gap;
+		Standing.Speed = 0.0;
+		return Gap >= Settings.MinGap && Accelerate(Other, Standing) >= -Settings.SafeBraking;
+	};
+	if (const int32 Behind = BehindOn(Track, Back, INDEX_NONE); Behind != INDEX_NONE)
+	{
+		return Stops(Vehicles[Behind], Back - Vehicles[Behind].Place.Distance);
+	}
+	for (const int32 Before : Graph->PreviousOf(Track))
+	{
+		const double Onto = Graph->GetTrack(Before).Length;
+		if (const int32 Last = BehindOn(Before, Onto, INDEX_NONE); Last != INDEX_NONE && !Stops(Vehicles[Last], Back + Onto - Vehicles[Last].Place.Distance))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 int32 FDreamCityVehicleSim::BehindOn(const int32 Track, const double Here, const int32 Skip) const
 {
 	int32 Found = INDEX_NONE;

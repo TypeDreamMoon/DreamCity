@@ -370,6 +370,7 @@ void UDreamCityTrafficComponent::Discard()
 	SpotLanes.Reset();
 	SpotAlongs.Reset();
 	Slides.Reset();
+	Leaving.Reset();
 	Parkings.Reset();
 	OnDuty.Reset();
 	NextEmergency = -1.0;
@@ -1340,6 +1341,7 @@ void UDreamCityTrafficComponent::Unpark(const int32 Spot, const bool bTaken)
 {
 	using namespace DreamCityTrafficComponentPrivate;
 	Slides.Remove(Spot);
+	Leaving.Remove(Spot);
 	FParked& Car = Parked[Spot];
 	AActor* Actor = Car.Actor.Get();
 	ParkedActors.Remove(Car.Actor);
@@ -1435,6 +1437,7 @@ void UDreamCityTrafficComponent::TickComponent(const float DeltaTime, const ELev
 	}
 	Obstacles.Append(OtherObstacles);
 	Obstacles.Append(CrossingObstacles());
+	Obstacles.Append(SlideObstacles());
 	Obstacles.Append(BlockerObstacles(Agents));
 	Sim->SetObstacles(MoveTemp(Obstacles));
 	// On the city's clock: as it runs faster or slower than the world, or stands.
@@ -3881,20 +3884,68 @@ bool UDreamCityTrafficComponent::LeaveSpot(const int32 Spot)
 	{
 		return false;
 	}
+	// Out at once where the lane has room; else as soon as it has.
+	const double Length = Sim->GetKinds()[Parked[Spot].Kind].Length;
+	if (Sim->HasRoomToPullOut(SpotLanes[Spot], SpotAlongs[Spot] + Length * 0.5, Length))
+	{
+		StartLeaving(Spot);
+	}
+	else
+	{
+		Leaving.Add(Spot);
+	}
+	return true;
+}
+
+void UDreamCityTrafficComponent::StartLeaving(const int32 Spot)
+{
 	FSlide& Slide = Slides.Add(Spot);
 	Slide.Lane = BesideSpot(Spot, Parked[Spot].Kind);
 	Slide.Start = Sim->GetTime();
 	Slide.bIn = false;
-	return true;
+}
+
+TArray<FDreamCityObstacle> UDreamCityTrafficComponent::SlideObstacles() const
+{
+	TArray<FDreamCityObstacle> Out;
+	for (const TPair<int32, FSlide>& Slide : Slides)
+	{
+		if (!Slide.Value.bIn && Parked.IsValidIndex(Slide.Key) && Parked[Slide.Key].Kind != INDEX_NONE && SpotLanes.IsValidIndex(Slide.Key))
+		{
+			const double Length = Sim->GetKinds()[Parked[Slide.Key].Kind].Length;
+			FDreamCityObstacle& Obstacle = Out.AddDefaulted_GetRef();
+			Obstacle.Track = SpotLanes[Slide.Key];
+			Obstacle.Distance = SpotAlongs[Slide.Key] + Length * 0.5;
+			Obstacle.Length = Length;
+			Obstacle.Speed = 0.0;
+		}
+	}
+	return Out;
 }
 
 void UDreamCityTrafficComponent::TendSlides()
 {
-	if (!Sim || (Parkings.IsEmpty() && Slides.IsEmpty()))
+	if (!Sim || (Parkings.IsEmpty() && Slides.IsEmpty() && Leaving.IsEmpty()))
 	{
 		return;
 	}
 	const double Now = Sim->GetTime();
+	// Those to leave: out once the lane beside them has room; the spot gone meanwhile, never.
+	for (auto It = Leaving.CreateIterator(); It; ++It)
+	{
+		const int32 Spot = *It;
+		if (!Parked.IsValidIndex(Spot) || Parked[Spot].Kind == INDEX_NONE || Parked[Spot].bGone || Slides.Contains(Spot))
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		const double Length = Sim->GetKinds()[Parked[Spot].Kind].Length;
+		if (Sim->HasRoomToPullOut(SpotLanes[Spot], SpotAlongs[Spot] + Length * 0.5, Length))
+		{
+			It.RemoveCurrent();
+			StartLeaving(Spot);
+		}
+	}
 	// Those come to stand beside their spot: out of the road, sliding in, the same car in its own paint.
 	TMap<uint32, TPair<int32, FDreamCityAgentHandle>> Here;
 	Sim->GetVehicles().ForEach([&](const int32 Slot, const FDreamCityVehicle& Vehicle) { Here.Add(Vehicle.Number, { Slot, Sim->GetVehicles().HandleOf(Slot) }); });
