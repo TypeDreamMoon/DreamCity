@@ -277,7 +277,18 @@ bool FDreamCityKerbRoomTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-	/** One 5 m long driven to a place by the kerb, its lane's crossings kept clear as Crossings says: whether it comes to stand
+	/** How long and wide one to come to stand is: a patrol car, which is what is sent as an ambulance where there is none, and
+	 *  an ambulance's own mesh, by its bounds -- as the traffic sizes them. At the ends of where it may stand too, or not. */
+	struct FStoppingSize
+	{
+		const TCHAR* Name;
+		double Length;
+		double Width;
+		bool bEnds;
+	};
+	const FStoppingSize StoppingSizes[] = { { TEXT("500 by 185 cm"), 500.0, 185.0, false }, { TEXT("570 by 200 cm"), 570.0, 200.0, true } };
+
+	/** One of Size driven to a place by the kerb, its lane's crossings kept clear as Crossings says: whether it comes to stand
 	 *  there, after how long, and where its front was in the end, 90 s at most. */
 	struct FSettled
 	{
@@ -287,13 +298,13 @@ bool FDreamCityKerbRoomTest::RunTest(const FString& Parameters)
 		EDreamCityPullStage Stage = EDreamCityPullStage::None;
 	};
 
-	TUniquePtr<FDreamCityVehicleSim> ShortStretchSim(const FDreamCityLayout& Layout)
+	TUniquePtr<FDreamCityVehicleSim> ShortStretchSim(const FDreamCityLayout& Layout, const FStoppingSize& Size)
 	{
-		// As long as a van, and the avenue over the street: no lights to wait at.
+		// The avenue over the street: no lights to wait at.
 		const TSharedRef<const FDreamCityLaneGraph> Graph = MakeShared<const FDreamCityLaneGraph>(Layout.Traffic);
 		FDreamCityVehicleKind Van;
-		Van.Length = 500.0;
-		Van.Width = 185.0;
+		Van.Length = Size.Length;
+		Van.Width = Size.Width;
 		TArray<FDreamCityLaneRule> Rules;
 		Rules.SetNum(Graph->NumLanes());
 		for (int32 Track = 0; Track < Graph->NumLanes(); ++Track)
@@ -307,9 +318,9 @@ bool FDreamCityKerbRoomTest::RunTest(const FString& Parameters)
 		return MakeUnique<FDreamCityVehicleSim>(Graph, TArray<double>(), TArray<FDreamCityVehicleKind>{ Van }, Settings(), 5, TArray<bool>(), Rules);
 	}
 
-	FSettled Settle(const FDreamCityLayout& Layout, const int32 Lane, const double Place, const TArray<FDreamCityTrackSpan>& Crossings, const bool bSiren)
+	FSettled Settle(const FDreamCityLayout& Layout, const int32 Lane, const double Place, const TArray<FDreamCityTrackSpan>& Crossings, const bool bSiren, const FStoppingSize& Size)
 	{
-		const TUniquePtr<FDreamCityVehicleSim> Sim = ShortStretchSim(Layout);
+		const TUniquePtr<FDreamCityVehicleSim> Sim = ShortStretchSim(Layout, Size);
 		Sim->SetKeepClear(Crossings);
 		const FDreamCityAgentHandle Handle = Sim->Add(Lane, Place - 8000.0, 800.0, 0);
 		FDreamCityVehicleOrders Orders;
@@ -347,46 +358,49 @@ bool FDreamCityPullOverShortStretchTest::RunTest(const FString& Parameters)
 	// ahead, called to 1 m short of the line. No place there as the others leave room; where it must, there is one -- and one
 	// sent there drives to it and comes to stand, its siren on or not.
 	const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(*this);
-	const TUniquePtr<FDreamCityVehicleSim> Sim = ShortStretchSim(Layout);
-	const int32 Lane = KerbLane(Sim->GetGraph());
-	if (!TestTrue(TEXT("the avenue has a lane by the kerb"), Lane != INDEX_NONE) || !TestTrue(TEXT("with a stop line"), Sim->GetGraph().GetTrack(Lane).StopAt > 10000.0))
+	for (const FStoppingSize& Size : StoppingSizes)
 	{
-		return true;
-	}
-	const double Line = Sim->GetGraph().GetTrack(Lane).StopAt;
-	const FDreamCityTrackSpan Behind{ Lane, Line - 1950.0, Line - 1450.0 };
-	const FDreamCityTrackSpan Ahead{ Lane, Line + 50.0, Line + 550.0 };
-	Sim->SetKeepClear({ Behind, Ahead });
-	double Place = 0.0;
-	TestFalse(TEXT("no place there as the others leave room"), Sim->FindStoppingPlace(Lane, Line - 100.0, 500.0, 600.0, Place));
-	if (!TestTrue(TEXT("one where it must"), Sim->FindStoppingPlace(Lane, Line - 100.0, 500.0, 600.0, Place, true)))
-	{
-		return true;
-	}
-	struct FCase
-	{
-		const TCHAR* Name;
-		TArray<FDreamCityTrackSpan> Crossings;
-	};
-	const FCase Cases[] = {
-		{ TEXT("both crossings"), { Behind, Ahead } }, { TEXT("only the one ahead"), { Ahead } }, { TEXT("only the one behind"), { Behind } }, { TEXT("no crossing"), {} } };
-	for (const bool bSiren : { true, false })
-	{
-		for (const FCase& Case : Cases)
+		const TUniquePtr<FDreamCityVehicleSim> Sim = ShortStretchSim(Layout, Size);
+		const int32 Lane = KerbLane(Sim->GetGraph());
+		if (!TestTrue(TEXT("the avenue has a lane by the kerb"), Lane != INDEX_NONE) || !TestTrue(TEXT("with a stop line"), Sim->GetGraph().GetTrack(Lane).StopAt > 10000.0))
 		{
-			const FSettled Got = Settle(Layout, Lane, Place, Case.Crossings, bSiren);
-			const FString What = FString::Printf(TEXT("%s, siren %s: stood after %.1f s, its front %.1f cm short of its place (%.1f short of the line, %.1f short of the crossing ahead), %.2f cm/s, stage %d"),
-				Case.Name, bSiren ? TEXT("on") : TEXT("off"), Got.After, Place - Got.Front, Line - Got.Front, Ahead.From - Got.Front, Got.Speed, int32(Got.Stage));
-			AddInfo(What);
-			TestTrue(What, Got.After >= 0.0);
+			return true;
 		}
-	}
-	// Right where a crossing begins, and a hundredth of a centimetre past it, as a float may keep it: it stands there too.
-	const FDreamCityTrackSpan Middle{ Lane, Line * 0.8, Line * 0.8 + 400.0 };
-	for (const double Past : { 0.0, 0.01 })
-	{
-		const FSettled Got = Settle(Layout, Lane, Middle.From + Past, { Middle }, true);
-		TestTrue(FString::Printf(TEXT("%.2f cm past where a crossing begins: stood after %.1f s, %.1f cm short of it"), Past, Got.After, Middle.From - Got.Front), Got.After >= 0.0);
+		const double Line = Sim->GetGraph().GetTrack(Lane).StopAt;
+		const FDreamCityTrackSpan Behind{ Lane, Line - 1950.0, Line - 1450.0 };
+		const FDreamCityTrackSpan Ahead{ Lane, Line + 50.0, Line + 550.0 };
+		Sim->SetKeepClear({ Behind, Ahead });
+		double Place = 0.0;
+		TestFalse(TEXT("no place there as the others leave room"), Sim->FindStoppingPlace(Lane, Line - 100.0, Size.Length, 600.0, Place));
+		if (!TestTrue(TEXT("one where it must"), Sim->FindStoppingPlace(Lane, Line - 100.0, Size.Length, 600.0, Place, true)))
+		{
+			return true;
+		}
+		struct FCase
+		{
+			const TCHAR* Name;
+			TArray<FDreamCityTrackSpan> Crossings;
+		};
+		const FCase Cases[] = {
+			{ TEXT("both crossings"), { Behind, Ahead } }, { TEXT("only the one ahead"), { Ahead } }, { TEXT("only the one behind"), { Behind } }, { TEXT("no crossing"), {} } };
+		for (const bool bSiren : { true, false })
+		{
+			for (const FCase& Case : Cases)
+			{
+				const FSettled Got = Settle(Layout, Lane, Place, Case.Crossings, bSiren, Size);
+				const FString What = FString::Printf(TEXT("%s: %s, siren %s: stood after %.1f s, its front %.1f cm short of its place (%.1f short of the line, %.1f short of the crossing ahead, its back %.1f past the one behind), %.2f cm/s, stage %d"),
+					Size.Name, Case.Name, bSiren ? TEXT("on") : TEXT("off"), Got.After, Place - Got.Front, Line - Got.Front, Ahead.From - Got.Front, Got.Front - Size.Length - Behind.To, Got.Speed, int32(Got.Stage));
+				AddInfo(What);
+				TestTrue(What, Got.After >= 0.0);
+			}
+		}
+		// Right where a crossing begins, and a hundredth of a centimetre past it, as a float may keep it: it stands there too.
+		const FDreamCityTrackSpan Middle{ Lane, Line * 0.8, Line * 0.8 + 400.0 };
+		for (const double Past : { 0.0, 0.01 })
+		{
+			const FSettled Got = Settle(Layout, Lane, Middle.From + Past, { Middle }, true, Size);
+			TestTrue(FString::Printf(TEXT("%s: %.2f cm past where a crossing begins: stood after %.1f s, %.1f cm short of it"), Size.Name, Past, Got.After, Middle.From - Got.Front), Got.After >= 0.0);
+		}
 	}
 	return true;
 }
@@ -414,12 +428,13 @@ bool FDreamCityPullOverShortStretchTest::RunTest(const FString& Parameters)
 
 	/**
 	 * A block between streets Half m either way, its crossings the city's own: to every half metre along its lane by the kerb
-	 * that one 5 m long finds a place to stop at -- as the others leave room, and with bSent, where there is none, where it
+	 * that one of Size finds a place to stop at -- as the others leave room, and with bSent, where there is none, where it
 	 * must -- one driving up to it comes to stand there, off both crossings and short of the line, whether nothing, lights or
 	 * a stop sign stand at the junction ahead: with those as soon as with nothing, or within a second of it. That second is
-	 * only a limit against going back, set once the times were known (34.2 s and 10.3 s before): nothing asks for it.
+	 * only a limit against going back, set once the times were known (34.2 s and 10.3 s before): nothing asks for it. Where it
+	 * finds it may stand, centimetre by centimetre, is as the distances have it; with bEnds, to either end of that as well.
 	 */
-	void StandAllAlongABlock(FAutomationTestBase& Test, const int32 Half, const bool bSent)
+	void StandAllAlongABlock(FAutomationTestBase& Test, const int32 Half, const bool bSent, const FStoppingSize& Size)
 	{
 		DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
 		Files.Texts.Add(TEXT("Cities/Block.dct"), FString(BlockCity).Replace(TEXT("HALF"), *FString::FromInt(Half)));
@@ -463,13 +478,13 @@ bool FDreamCityPullOverShortStretchTest::RunTest(const FString& Parameters)
 				++On;
 			}
 		}
-		Test.AddInfo(FString::Printf(TEXT("the block's lane: %.1f cm long, its line at %.1f, crossings%s"), Block.Length, Block.StopAt, *Spans));
+		Test.AddInfo(FString::Printf(TEXT("%s: the block's lane: %.1f cm long, its line at %.1f, crossings%s"), Size.Name, Block.Length, Block.StopAt, *Spans));
 		Test.TestTrue(FString::Printf(TEXT("its junctions take 6 m of either end: %.1f cm"), Block.Length), FMath::Abs(Block.Length - (Half * 200.0 - 1200.0)) < 50.0);
 		Test.TestEqual(TEXT("a crossing at either end"), On, 2);
 
 		FDreamCityVehicleKind Van;
-		Van.Length = 500.0;
-		Van.Width = 185.0;
+		Van.Length = Size.Length;
+		Van.Width = Size.Width;
 		const FDreamCityViewer Viewer = [] { FDreamCityViewer V; V.Location = FVector(0.0, 0.0, 1000.0); V.Forward = FVector::ForwardVector; return V; }();
 		struct FJunctions
 		{
@@ -513,12 +528,51 @@ bool FDreamCityPullOverShortStretchTest::RunTest(const FString& Parameters)
 					Musts.Add(!bRoom);
 				}
 			}
-			Test.TestTrue(FString::Printf(TEXT("with %s ahead, there are places to stop"), Way.Name), !Places.IsEmpty());
+			// Where its front may be, centimetre by centimetre: clear of the crossing behind -- by how far short of its place it
+			// may stand, sent there -- and short of the line.
+			double FirstFront = -1.0;
+			double LastFront = -1.0;
+			for (int32 Front = 0; Front <= FMath::FloorToInt32(Block.Length); ++Front)
+			{
+				double At = 0.0;
+				if (Looked->FindStoppingPlace(Lane, Front, Van.Length, 0.0, At, bSent))
+				{
+					FirstFront = FirstFront < 0.0 ? Front : FirstFront;
+					LastFront = Front;
+				}
+			}
+			double Behind = 0.0;
+			double AheadFrom = Block.Length;
+			for (const FDreamCityTrackSpan& Span : Crossings)
+			{
+				if (Span.Track == Lane)
+				{
+					(Span.From < Block.Length * 0.5 ? Behind : AheadFrom) = Span.From < Block.Length * 0.5 ? Span.To : Span.From;
+				}
+			}
+			const double FirstWanted = Behind + (bSent ? 60.0 : 300.0) + Van.Length;
+			const double LastWanted = bSent ? Block.StopAt : Block.StopAt - 1000.0;
+			const FString Range = FString::Printf(TEXT("%s: with %s ahead: its front may be from %.0f to %.0f, %.0f to %.0f by the distances"), Size.Name, Way.Name, FirstFront, LastFront, FirstWanted, LastWanted);
+			Test.AddInfo(Range);
+			Test.TestTrue(Range, FMath::IsNearlyEqual(FirstFront, FirstWanted, 0.5) && FMath::IsNearlyEqual(LastFront, LastWanted, 0.5));
+			if (Size.bEnds)
+			{
+				for (const double End : { FirstFront, LastFront })
+				{
+					if (End >= 0.0 && !Places.ContainsByPredicate([End](const double Had) { return FMath::IsNearlyEqual(Had, End, 1.0); }))
+					{
+						Places.Add(End);
+						Musts.Add(bSent);
+					}
+				}
+			}
+			Test.TestTrue(FString::Printf(TEXT("%s: with %s ahead, there are places to stop"), Size.Name, Way.Name), !Places.IsEmpty());
 			int32 Stood = 0;
 			double Slowest = 0.0;
 			FString Tried;
 			FString Not;
 			FString Over;
+			FString AtRest;
 			for (int32 Index = 0; Index < Places.Num(); ++Index)
 			{
 				const double Place = Places[Index];
@@ -556,6 +610,19 @@ bool FDreamCityPullOverShortStretchTest::RunTest(const FString& Parameters)
 				}
 				++Stood;
 				Slowest = FMath::Max(Slowest, After);
+				// A second on, come to rest: how far it is from its place, the line and either crossing.
+				for (int32 Round = 0; Round < 30; ++Round)
+				{
+					Sim->Step(Step, { Viewer });
+				}
+				const FDreamCityVehicle* Rests = Sim->GetVehicles().Find(Handle);
+				const double Rest = Rests && Rests->Place.Track == Lane ? Rests->Place.Distance : -1.0;
+				Test.AddInfo(FString::Printf(TEXT("%s: with %s ahead: to %.0f%s: stood %.2f s once on the lane; at rest its front at %.1f, %.1f short of its place, %.1f short of the line, %.1f short of the crossing ahead, its back %.1f past the one behind, %.1f cm/s"),
+					Size.Name, Way.Name, Place, Musts[Index] ? TEXT("!") : TEXT(""), After, Rest, Place - Rest, Block.StopAt - Rest, AheadFrom - Rest, Rest - Van.Length - Behind, Rests ? Rests->Speed : -1.0));
+				if (Rest > Block.StopAt || Rest > AheadFrom || Rest - Van.Length < Behind || FMath::Abs(Place - Rest) > 60.0 || !Rests || Rests->Speed > 1.0)
+				{
+					AtRest += FString::Printf(TEXT(" [%.0f: from %.1f to %.1f]"), Place, Rest - Van.Length, Rest);
+				}
 				bool bOver = Front > Block.StopAt;
 				for (const FDreamCityTrackSpan& Span : Crossings)
 				{
@@ -566,14 +633,15 @@ bool FDreamCityPullOverShortStretchTest::RunTest(const FString& Parameters)
 					Over += FString::Printf(TEXT(" [%.0f: from %.1f to %.1f]"), Place, Front - Van.Length, Front);
 				}
 			}
-			Test.AddInfo(FString::Printf(TEXT("with %s ahead: places (! where it must)%s"), Way.Name, *Tried));
-			const FString What = FString::Printf(TEXT("with %s ahead: stood at %d of %d places, %.1f s once on the lane at the slowest; never in 90 s:%s"),
-				Way.Name, Stood, Places.Num(), Slowest, Not.IsEmpty() ? TEXT(" none") : *Not);
+			Test.AddInfo(FString::Printf(TEXT("%s: with %s ahead: places (! where it must)%s"), Size.Name, Way.Name, *Tried));
+			const FString What = FString::Printf(TEXT("%s: with %s ahead: stood at %d of %d places, %.1f s once on the lane at the slowest; never in 90 s:%s"),
+				Size.Name, Way.Name, Stood, Places.Num(), Slowest, Not.IsEmpty() ? TEXT(" none") : *Not);
 			Test.AddInfo(What);
 			Test.TestTrue(What, Not.IsEmpty());
 			SlowestFree = SlowestFree < 0.0 ? Slowest : SlowestFree;
-			Test.TestTrue(FString::Printf(TEXT("with %s ahead: %.1f s at the slowest, with nothing %.1f s"), Way.Name, Slowest, SlowestFree), Slowest <= SlowestFree + 1.0);
-			Test.TestTrue(FString::Printf(TEXT("with %s ahead: none stands on a crossing or past the line:%s"), Way.Name, *Over), Over.IsEmpty());
+			Test.TestTrue(FString::Printf(TEXT("%s: with %s ahead: %.1f s at the slowest, with nothing %.1f s"), Size.Name, Way.Name, Slowest, SlowestFree), Slowest <= SlowestFree + 1.0);
+			Test.TestTrue(FString::Printf(TEXT("%s: with %s ahead: none stands on a crossing or past the line:%s"), Size.Name, Way.Name, *Over), Over.IsEmpty());
+			Test.TestTrue(FString::Printf(TEXT("%s: with %s ahead: each rests within 60 cm of its place, off both crossings and short of the line:%s"), Size.Name, Way.Name, *AtRest), AtRest.IsEmpty());
 		}
 	}
 
@@ -583,7 +651,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPullOverShortBlockTest, "DreamCity.Li
 bool FDreamCityPullOverShortBlockTest::RunTest(const FString& Parameters)
 {
 	// As short as a close grid's: no room anywhere on it as the others leave it.
-	StandAllAlongABlock(*this, 18, true);
+	for (const FStoppingSize& Size : StoppingSizes)
+	{
+		StandAllAlongABlock(*this, 18, true, Size);
+	}
 	return true;
 }
 
@@ -593,7 +664,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPullOverBlockTest, "DreamCity.Life.Tr
 bool FDreamCityPullOverBlockTest::RunTest(const FString& Parameters)
 {
 	// As deliveries and patrols stop: only where the others leave room, 3 m off the crossings and 10 m short of the line.
-	StandAllAlongABlock(*this, 30, false);
+	for (const FStoppingSize& Size : StoppingSizes)
+	{
+		StandAllAlongABlock(*this, 30, false, Size);
+	}
 	return true;
 }
 
