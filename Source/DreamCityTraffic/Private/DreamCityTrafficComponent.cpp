@@ -1084,6 +1084,7 @@ void UDreamCityTrafficComponent::PrepareParked(const UDreamCityData& Data)
 	// The lane beside each spot going its way, nearest it, and how far along it the spot's middle is.
 	SpotLanes.Init(INDEX_NONE, Spots.Num());
 	SpotAlongs.Init(0.0, Spots.Num());
+	TMap<int32, double> KerbRooms;
 	const FDreamCityLaneGraph& LaneGraph = Sim->GetGraph();
 	for (int32 Spot = 0; Spot < Spots.Num(); ++Spot)
 	{
@@ -1107,6 +1108,17 @@ void UDreamCityTrafficComponent::PrepareParked(const UDreamCityData& Data)
 			}
 		}
 	}
+	// The room on each lane towards the row of parking beside it: as far as its nearest spot's near edge.
+	for (int32 Spot = 0; Spot < Spots.Num(); ++Spot)
+	{
+		if (SpotLanes[Spot] != INDEX_NONE)
+		{
+			const double Away = FVector::Dist2D(LaneGraph.PointAt(SpotLanes[Spot], SpotAlongs[Spot]), Spots[Spot].Location) - Spots[Spot].Width * 0.5;
+			double& Room = KerbRooms.FindOrAdd(SpotLanes[Spot], Away);
+			Room = FMath::Min(Room, Away);
+		}
+	}
+	Sim->SetKerbRooms(MoveTemp(KerbRooms));
 	SpotLooks.Init(DreamCity::Traffic::FDreamCityVehicleLook(), Spots.Num());
 	// A kind longer than a spot parks in none.
 	const uint64 Root = DreamCity::SeedFor(Data.SeedRoot, *FString::Printf(TEXT("parked/%d"), Seed));
@@ -1850,7 +1862,9 @@ TArray<FDreamCityObstacle> UDreamCityTrafficComponent::GatherObstacles() const
 	using namespace DreamCityTrafficComponentPrivate;
 	TArray<FDreamCityObstacle> Obstacles;
 	const FDreamCityLaneGraph& Graph = Sim->GetGraph();
-	const auto Add = [&](const FVector& Where, const double Length, const FVector& Velocity)
+	// In the way of the lane or movement nearest it: on a lane only as far as it reaches into it -- not one standing in the row
+	// of parking beside it, or on the pavement.
+	const auto Add = [&](const FVector& Where, const double Length, const double HalfWidth, const FVector& Velocity)
 	{
 		const FDreamCityTrackPoint Found = Graph.FindNearest(Where, InALane, /*bLanesOnly*/ false);
 		if (!Found.IsValid())
@@ -1858,7 +1872,12 @@ TArray<FDreamCityObstacle> UDreamCityTrafficComponent::GatherObstacles() const
 			return;
 		}
 		FVector Along;
-		Graph.PointAt(Found.Track, Found.Distance, &Along);
+		const FVector On = Graph.PointAt(Found.Track, Found.Distance, &Along);
+		const FDreamCityTrack& Track = Graph.GetTrack(Found.Track);
+		if (Track.IsLane() && Track.Width > 0.0 && FVector::Dist2D(Where, On) - HalfWidth > Track.Width * 0.5)
+		{
+			return;
+		}
 		FDreamCityObstacle& Obstacle = Obstacles.AddDefaulted_GetRef();
 		Obstacle.Track = Found.Track;
 		Obstacle.Distance = Found.Distance + Length * 0.5;
@@ -1869,7 +1888,7 @@ TArray<FDreamCityObstacle> UDreamCityTrafficComponent::GatherObstacles() const
 	{
 		if (AActor* Actor = Body.Actor.Get())
 		{
-			Add(GroundOf(*Actor).GetLocation(), KindSizes[Body.Kind].X, BodyVelocity(Actor));
+			Add(GroundOf(*Actor).GetLocation(), KindSizes[Body.Kind].X, KindSizes[Body.Kind].Y * 0.5, BodyVelocity(Actor));
 		}
 	}
 	for (APawn* Pawn : PlayerPawns())
@@ -1881,7 +1900,7 @@ TArray<FDreamCityObstacle> UDreamCityTrafficComponent::GatherObstacles() const
 		}
 		const FBox Extent = Pawn->GetComponentsBoundingBox();
 		const double Length = Extent.IsValid ? FMath::Clamp(FMath::Max(Extent.GetSize().X, Extent.GetSize().Y), 80.0, 1500.0) : 100.0;
-		Add(Pawn->GetActorLocation(), Length, Pawn->GetVelocity());
+		Add(Pawn->GetActorLocation(), Length, Length * 0.5, Pawn->GetVelocity());
 	}
 	return Obstacles;
 }

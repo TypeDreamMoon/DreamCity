@@ -180,7 +180,8 @@ in a game. Each step:
   drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
   there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
   harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back. It goes
-  as far over as its lane leaves room: half the lane's width less half its own, and 40 cm into the gutter. One told to keep
+  as far over as its lane leaves room: half the lane's width less half its own, and 40 cm into the gutter -- beside a row of
+  parking, no nearer the cars parked in it than 15 cm, so that a body in the physics scene never touches them. One told to keep
   over (`Side`, cm towards the kerb) keeps there as it drives. One coming up behind a vehicle so far over that there is 30 cm
   between them passes it beside it at 15 km/h at most; else it follows it, or moves over. Where it may pull over the traffic
   says (`FDreamCityVehicleSim::FindStoppingPlace`): on a lane, not in its last 10 m before its stop line, not within 3 m of a
@@ -265,8 +266,9 @@ spot, `GetParkedActor` its actor, `NumParked` and `NumParkedActors` how many the
 **A player's car.** `FindVehicleNear` gives the traffic's vehicle nearest a point, parked or not; `TakeVehicle` takes it
 out of the traffic for a player -- a body from then on, driven by whatever drives it, never put away, and stopped behind
 in a lane -- and `ReleaseVehicle` gives it back, to be taken up again or put away as any body let go of. The players'
-pawns are stopped behind in a lane too -- not one that collides with nothing (hidden, a spectator's), which the traffic
-goes through as if it were not there.
+pawns are stopped behind in a lane too, as are the bodies it let go of -- each in a lane it reaches into, not one standing
+in the row of parking beside it or on the pavement; and not a pawn that collides with nothing (hidden, a spectator's),
+which the traffic goes through as if it were not there.
 
 **Vehicles of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityTrafficVehicle`
 (`DreamCityTrafficVehicle.h`): it is told what it is -- put away, moved along, a body -- and, as a body, its throttle,

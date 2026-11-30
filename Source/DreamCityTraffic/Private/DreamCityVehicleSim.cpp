@@ -14,6 +14,9 @@ namespace DreamCityVehicleSimPrivate
 	 *  cm/s (15 km/h); and how far beyond its front another keeps that speed. */
 	constexpr double SideRate = 100.0;
 	constexpr double KerbOverhang = 40.0;
+
+	/** How far one pulled over keeps from the cars parked beside its lane, cm. */
+	constexpr double ParkedClearance = 15.0;
 	constexpr double PassRoom = 30.0;
 	constexpr double PassSpeed = 15.0 / 3.6 * 100.0;
 	constexpr double PassClear = 300.0;
@@ -385,8 +388,19 @@ FDreamCityAgentHandle FDreamCityVehicleSim::AddPulledOver(const int32 Track, con
 
 double FDreamCityVehicleSim::MaxSideOf(const int32 Track, const int32 Kind) const
 {
+	using namespace DreamCityVehicleSimPrivate;
 	const FDreamCityTrack* Lane = Graph->GetTracks().IsValidIndex(Track) ? &Graph->GetTrack(Track) : nullptr;
-	return Lane && Lane->IsLane() && Kinds.IsValidIndex(Kind) ? FMath::Max(Lane->Width * 0.5 - Kinds[Kind].Width * 0.5 + DreamCityVehicleSimPrivate::KerbOverhang, 0.0) : 0.0;
+	if (!Lane || !Lane->IsLane() || !Kinds.IsValidIndex(Kind))
+	{
+		return 0.0;
+	}
+	// Into the gutter a little; beside a row of parking, no nearer the cars parked in it than ParkedClearance.
+	double Most = Lane->Width * 0.5 - Kinds[Kind].Width * 0.5 + KerbOverhang;
+	if (const double* Room = KerbRooms.Find(Track))
+	{
+		Most = FMath::Min(Most, *Room - Kinds[Kind].Width * 0.5 - ParkedClearance);
+	}
+	return FMath::Max(Most, 0.0);
 }
 
 bool FDreamCityVehicleSim::Remove(const FDreamCityAgentHandle& Vehicle)
@@ -1383,8 +1397,7 @@ double FDreamCityVehicleSim::Accelerate(const FDreamCityVehicle& Vehicle, const 
 
 double FDreamCityVehicleSim::MaxSide(const FDreamCityVehicle& Vehicle) const
 {
-	const FDreamCityTrack& Track = Graph->GetTrack(Vehicle.Place.Track);
-	return Track.IsLane() ? FMath::Max(Track.Width * 0.5 - Kinds[Vehicle.Kind].Width * 0.5 + DreamCityVehicleSimPrivate::KerbOverhang, 0.0) : 0.0;
+	return MaxSideOf(Vehicle.Place.Track, Vehicle.Kind);
 }
 
 bool FDreamCityVehicleSim::CanPass(const FDreamCityVehicle& Passing, const FDreamCityVehicle& Ahead) const

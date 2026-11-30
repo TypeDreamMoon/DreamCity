@@ -248,6 +248,32 @@ bool FDreamCityPullOverBodyTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityKerbRoomTest, "DreamCity.Life.Traffic.BesideARowOfParkingOnePulledOverKeepsClearOfTheParkedCars",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityKerbRoomTest::RunTest(const FString& Parameters)
+{
+	// Told the lane by the kerb has a row of parking 2 m from its middle: one pulled over there goes no nearer it than 15 cm,
+	// however far into the gutter it would go elsewhere; the lane beside it is as it was.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(*this);
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings(), 5);
+	const int32 Kerb = KerbLane(Sim.GetGraph());
+	if (!TestTrue(TEXT("the avenue has a lane by the kerb"), Kerb != INDEX_NONE))
+	{
+		return true;
+	}
+	const int32 Beside = Sim.GetGraph().GetTrack(Kerb).Left;
+	const double Width = Sim.GetKinds()[0].Width;
+	const double Free = Sim.MaxSideOf(Kerb, 0);
+	const double BesideFree = Sim.MaxSideOf(Beside, 0);
+	TMap<int32, double> Rooms;
+	Rooms.Add(Kerb, 200.0);
+	Sim.SetKerbRooms(Rooms);
+	TestEqual(TEXT("clear of the row by 15 cm"), Sim.MaxSideOf(Kerb, 0), FMath::Min(Free, 200.0 - Width * 0.5 - 15.0), 0.5);
+	TestEqual(TEXT("the lane beside it as it was"), Sim.MaxSideOf(Beside, 0), BesideFree, 0.5);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStoppingPlaceTest, "DreamCity.Life.Traffic.APlaceToPullOverIsClearOfCrossingsStopsAndTheLine",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
