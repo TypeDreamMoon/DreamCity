@@ -509,8 +509,9 @@ public:
 	 * Where on Track a vehicle Length long may pull over and stand nearest Near, its front's distance along the lane: not in a
 	 * junction, not within 3 m of a place kept clear -- a crossing -- nor in the last NoStopBeforeLine of its lane before its
 	 * stop line, nor on what SetNoStopping says. bWhereItMust, for one that has to stand there (sent to it): only off the
-	 * crossings, short of the stop line and off what SetNoStopping says, without the room the others leave before them. False
-	 * where there is no such place within Reach of Near.
+	 * crossings, short of the stop line and off what SetNoStopping says, without the room the others leave before them, its back
+	 * as far clear of them as it may stand short of its place. Told to pull over at one, it stops there by the same distances.
+	 * False where there is no such place within Reach of Near.
 	 */
 	bool FindStoppingPlace(int32 Track, double Near, double Length, double Reach, double& OutDistance, bool bWhereItMust = false) const;
 

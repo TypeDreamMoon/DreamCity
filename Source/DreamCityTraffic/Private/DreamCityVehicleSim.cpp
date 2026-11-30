@@ -48,6 +48,16 @@ namespace DreamCityVehicleSimPrivate
 	constexpr double NoStopBeforeLine = 1000.0;
 	constexpr double StopSearchStep = 50.0;
 
+	/** How far off a place found may be once kept: a float's worth, and what adding up its way leaves, cm. */
+	constexpr double StopRounding = 0.1;
+
+	/** Whether one Length long with its front at Front would stand on a place kept clear, or in what nobody stops on: in
+	 *  finding a place to stop and in driving up to it alike. */
+	bool StandsOn(const double Front, const double Length, const double From, const double To)
+	{
+		return Front > From && Front - Length < To;
+	}
+
 	/** A limit for a track with none given: 50 km/h, in cm/s. */
 	constexpr double DefaultLimit = 50.0 / 3.6 * 100.0;
 
@@ -1063,13 +1073,15 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 		}
 	}
 
-	// Pulling over: its front at its place, as at a stop line.
+	// Pulling over: its front at its place, as at a stop line. Short of it yet, it goes no further on than there.
+	double ToStand = TNumericLimits<double>::Max();
 	if (Vehicle.PullStage == EDreamCityPullStage::Pulling)
 	{
 		double ToPlace = 0.0;
 		if (DistanceOnWay(Vehicle, Vehicle.Orders.PullOver.Track, Vehicle.Orders.PullOver.Distance, ToPlace))
 		{
 			Consider(FMath::Max(ToPlace, 0.0) + Settings.MinGap, 0.0);
+			ToStand = ToPlace >= 0.0 ? ToPlace : ToStand;
 		}
 	}
 
@@ -1160,7 +1172,9 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 					bStop = Room < Length + Settings.MinGap;
 				}
 			}
-			if (bStop)
+			// Pulling over no further on than the line, it stops at its place: to stop for the line as well would hold it short
+			// of a place near the line.
+			if (bStop && ToStand > ToLine + DreamCityVehicleSimPrivate::StopRounding)
 			{
 				Consider(ToLine, 0.0);
 			}
@@ -1172,11 +1186,15 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 	}
 
 	// Where what it must stop for stands too near past a place to keep clear -- a crossing -- for it to get over the place: it
-	// waits short of it, rather than stand on it. Moving on, what is ahead takes it over.
+	// waits short of it, rather than stand on it. Moving on, what is ahead takes it over. Pulling over short of what is ahead,
+	// its place is where it stands: one found off the place to keep clear is off it here.
 	if (Best.Gap < TNumericLimits<double>::Max() && Best.Speed < DreamCityVehicleSimPrivate::KeepClearSpeed && !KeepClear.IsEmpty())
 	{
 		TArray<int32, TInlineAllocator<4>> Way;
 		WayOf(Vehicle, Way);
+		const bool bAtPlace = ToStand < Best.Gap;
+		const double Stand = bAtPlace ? ToStand : Best.Gap;
+		const double Rounding = bAtPlace ? DreamCityVehicleSimPrivate::StopRounding : 0.0;
 		double Short = TNumericLimits<double>::Max();
 		double Offset = -Here;
 		for (int32 Index = 0; Index < Way.Num() && Offset < Best.Gap; ++Index)
@@ -1188,7 +1206,7 @@ FDreamCityVehicleSim::FAhead FDreamCityVehicleSim::Ahead(const int32 Slot) const
 					const double From = Offset + Span.Key;
 					const double To = Offset + Span.Value;
 					// Ahead of its front, and it would stand on it: its front past where the place begins, its back short of its end.
-					if (From > 0.0 && Best.Gap > From && Best.Gap - Length < To)
+					if (From > 0.0 && DreamCityVehicleSimPrivate::StandsOn(Stand, Length, From + Rounding, To - Rounding))
 					{
 						Short = FMath::Min(Short, From);
 					}
@@ -2329,7 +2347,8 @@ bool FDreamCityVehicleSim::FindStoppingPlace(const int32 Track, const double Nea
 	const FDreamCityTrack& Lane = Graph->GetTrack(Track);
 	const double Last = (Lane.StopAt >= 0.0 ? Lane.StopAt : Lane.Length) - (bWhereItMust ? 0.0 : NoStopBeforeLine);
 	const double First = Length + Settings.MinGap;
-	// Whether its body from Front back would stand clear of what nobody stops on.
+	// Whether its body from Front back would stand clear of what nobody stops on -- where it must, its back too once it stands
+	// as far short of its place as it may (PullThere).
 	const auto Clear = [&](const double Front)
 	{
 		if (Front < First || Front > Last)
@@ -2339,11 +2358,12 @@ bool FDreamCityVehicleSim::FindStoppingPlace(const int32 Track, const double Nea
 		for (const TMap<int32, TArray<TPair<double, double>>>* Of : { &KeepClear, &NoStopping })
 		{
 			const double Margin = Of == &KeepClear && !bWhereItMust ? StopClearOf : 0.0;
+			const double Behind = bWhereItMust ? PullThere : Margin;
 			if (const TArray<TPair<double, double>>* On = Of->Find(Track))
 			{
 				for (const TPair<double, double>& Span : *On)
 				{
-					if (Front - Length < Span.Value + Margin && Front > Span.Key - Margin)
+					if (StandsOn(Front, Length, Span.Key - Margin, Span.Value + Behind))
 					{
 						return false;
 					}

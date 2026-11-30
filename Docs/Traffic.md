@@ -187,7 +187,10 @@ in a game. Each step:
   says (`FDreamCityVehicleSim::FindStoppingPlace`): on a lane, not in its last 10 m before its stop line, not within 3 m of a
   crossing, and not in the box of a line's stop -- its `StopBox`, or a bus's length back from where its front stands. One sent
   somewhere (Duties) that finds no such place near it -- a short stretch of road between a crossing and a junction has none --
-  stands where it must: off the crossings and short of the line, without the room the others leave before them.
+  stands where it must: off the crossings and short of the line, without the room the others leave before them, its back 60
+  cm clear of what is behind it -- as far short of its place as it may stand. Driving up to its place it goes by the same
+  distances: it stops there, not short of the crossing past it, nor first for the line it is to stand short of, red light or
+  not.
 - **Making way.** A vehicle with the way (`bPriority`, an emergency vehicle with its siren on) is made way for by those on its
   way ahead of it, as far as 120 m: one in its lane moves over to the lane by the kerb where there is one, and slows to 30
   km/h; one beside its way slows; one in a lane with none to move over to pulls aside and slows, stopping once the one with the
