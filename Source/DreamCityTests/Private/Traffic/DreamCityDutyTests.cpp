@@ -156,7 +156,7 @@ city Duties(Seed = 21)
 	FDreamCityVehicleType TypeOf(const EDreamCityDuty Duty, const float Weight = 1.0f)
 	{
 		FDreamCityVehicleType Type;
-		Type.Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+		Type.Mesh = DreamCityTests::MakeCarMesh();
 		Type.Duty = Duty;
 		Type.Weight = Weight;
 		return Type;
@@ -300,6 +300,7 @@ bool FDreamCityDispatchTest::RunTest(const FString& Parameters)
 	{
 		FTown Town(*City, { TypeOf(EDreamCityDuty::None), TypeOf(EDreamCityDuty::Emergency) }, 12, 12.0f);
 		Town.Tick(60);
+		TestEqual(TEXT("as long as a car"), Town.Traffic->GetSim()->GetKinds()[0].Length, 500.0);
 		int32 SirenOn = 0;
 		int32 SirenOff = 0;
 		const FDelegateHandle Hearing = Town.Agents->OnAgentEvent.AddLambda([&](const FDreamCityAgentEvent& Event)
@@ -577,6 +578,64 @@ bool FDreamCityPatrolTest::RunTest(const FString& Parameters)
 	}
 	TestTrue(FString::Printf(TEXT("as many as its type says: %d to %d"), Least, Most), Least == 2 && Most == 2);
 	TestTrue(FString::Printf(TEXT("round its zone: %d of %d times out of it"), Out, Seen), Seen > 0 && Out == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDutyStandsTest, "DreamCity.Life.Traffic.Duties.DeliveriesAndPatrolsPullingOverAreNotHeldShortOfTheirPlaces",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDutyStandsTest::RunTest(const FString& Parameters)
+{
+	// Delivery vans stopping at the shops, and patrols at gates -- the shops' doors, here: one within 10 m of its place, on its
+	// lane, with nobody between, comes to stand there, never still short of it. How long one waits on its way there, at a red
+	// light or behind another standing, is not looked at.
+	const TStrongObjectPtr<UDreamCityData> City(BakeDutyTown(*this));
+	for (FDreamCityPoint& Point : City->Points)
+	{
+		Point.Tags.AddUnique(TEXT("gate"));
+	}
+	FDreamCityVehicleType Patrol = TypeOf(EDreamCityDuty::Patrol, 0.0f);
+	Patrol.Zone = TEXT("Restricted");
+	Patrol.Stay = 2;
+	for (const bool bPatrols : { false, true })
+	{
+		FTown Town(*City, bPatrols ? TArray<FDreamCityVehicleType>{ TypeOf(EDreamCityDuty::None), Patrol } : TArray<FDreamCityVehicleType>{ TypeOf(EDreamCityDuty::Delivery) }, 6, 10.0f);
+		TMap<uint32, double> Still;
+		TSet<uint32> Standing;
+		int32 Stood = 0;
+		double Longest = 0.0;
+		for (int32 Round = 0; Round < 30 * 900; ++Round)
+		{
+			Town.Tick(1);
+			Town.Traffic->GetSim()->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+			{
+				const FDreamCityPullOver& Told = Vehicle.Orders.PullOver;
+				bool bThere = Vehicle.PullStage == EDreamCityPullStage::Pulling && Vehicle.Speed < 10.0 && Told.Track == Vehicle.Place.Track
+					&& Told.Distance - Vehicle.Place.Distance < 1000.0;
+				Town.Traffic->GetSim()->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Other)
+				{
+					bThere &= Other.Number == Vehicle.Number || Other.Place.Track != Vehicle.Place.Track || Other.Place.Distance <= Vehicle.Place.Distance
+						|| Other.Place.Distance - Town.Traffic->GetSim()->GetKinds()[Other.Kind].Length > Told.Distance + Town.Traffic->GetSim()->GetSettings().MinGap;
+				});
+				double& Its = Still.FindOrAdd(Vehicle.Number);
+				Its = bThere ? Its + Frame : 0.0;
+				Longest = FMath::Max(Longest, Its);
+				if (Vehicle.PullStage != EDreamCityPullStage::Standing)
+				{
+					Standing.Remove(Vehicle.Number);
+				}
+				else if (!Standing.Contains(Vehicle.Number))
+				{
+					Standing.Add(Vehicle.Number);
+					++Stood;
+				}
+			});
+		}
+		const TCHAR* const What = bPatrols ? TEXT("patrols") : TEXT("delivery vans");
+		AddInfo(FString::Printf(TEXT("%s: stood %d times, still %.1f s at the longest before standing"), What, Stood, Longest));
+		TestTrue(FString::Printf(TEXT("%s stand: %d times"), What, Stood), Stood > 0);
+		TestTrue(FString::Printf(TEXT("%s: none held short of its place, still %.1f s at the longest"), What, Longest), Longest <= 8.0);
+	}
 	return true;
 }
 

@@ -7,6 +7,7 @@
 
 class FAutomationTestBase;
 class UDreamCityData;
+class UStaticMesh;
 
 namespace DreamCityTests
 {
@@ -29,4 +30,8 @@ namespace DreamCityTests
 
 	/** The avenue city baked into a transient asset. */
 	UDreamCityData* BakeAgentAvenue(FAutomationTestBase& Test);
+
+	/** A mesh as long and wide as a car by its bounds, 5 m by 1.85 m: the traffic sizes its vehicles by them, and the engine's
+	 *  cube alone is a metre. */
+	UStaticMesh* MakeCarMesh();
 }

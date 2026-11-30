@@ -5,6 +5,7 @@
 #include "DreamCityCity.h"
 #include "DreamCityData.h"
 #include "DreamCityProject.h"
+#include "Engine/StaticMesh.h"
 #include "Fixtures/DreamCityProjectFixture.h"
 #include "Misc/AutomationTest.h"
 
@@ -100,5 +101,15 @@ namespace DreamCityTests
 	UDreamCityData* BakeAgentAvenue(FAutomationTestBase& Test)
 	{
 		return Bake(CompileAgentCity(Test, TEXT("Cities/Avenue.dct"), AgentAvenueCity));
+	}
+
+	UStaticMesh* MakeCarMesh()
+	{
+		UStaticMesh* Mesh = DuplicateObject<UStaticMesh>(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")), GetTransientPackage());
+		const FVector More(200.0, 42.5, 0.0);
+		Mesh->SetNegativeBoundsExtension(More);
+		Mesh->SetPositiveBoundsExtension(More);
+		Mesh->CalculateExtendedBounds();
+		return Mesh;
 	}
 }
