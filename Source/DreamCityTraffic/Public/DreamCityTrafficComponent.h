@@ -897,7 +897,7 @@ private:
 	/** Lets go of a slot's body: the traffic drives it no more. */
 	void Lose(int32 Slot);
 
-	/** The pawns the local players control. */
+	/** The pawns the local players control that collide: one that collides with nothing the traffic goes through. */
 	TArray<APawn*> PlayerPawns() const;
 
 	/** The frame the traffic places a vehicle in -- its middle on the road, facing its way -- of an actor. */

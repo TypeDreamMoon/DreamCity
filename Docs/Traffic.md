@@ -264,7 +264,8 @@ spot, `GetParkedActor` its actor, `NumParked` and `NumParkedActors` how many the
 **A player's car.** `FindVehicleNear` gives the traffic's vehicle nearest a point, parked or not; `TakeVehicle` takes it
 out of the traffic for a player -- a body from then on, driven by whatever drives it, never put away, and stopped behind
 in a lane -- and `ReleaseVehicle` gives it back, to be taken up again or put away as any body let go of. The players'
-pawns are stopped behind in a lane too.
+pawns are stopped behind in a lane too -- not one that collides with nothing (hidden, a spectator's), which the traffic
+goes through as if it were not there.
 
 **Vehicles of a game's own.** A kind's `Actor` is any actor that is an `IDreamCityTrafficVehicle`
 (`DreamCityTrafficVehicle.h`): it is told what it is -- put away, moved along, a body -- and, as a body, its throttle,

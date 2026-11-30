@@ -1643,8 +1643,9 @@ TArray<APawn*> UDreamCityTrafficComponent::PlayerPawns() const
 	{
 		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 		{
+			// Not one that collides with nothing -- hidden, a spectator's, a camera's stand-in: the traffic goes through it.
 			const APlayerController* Controller = It->Get();
-			if (Controller && Controller->IsLocalController() && Controller->GetPawn())
+			if (Controller && Controller->IsLocalController() && Controller->GetPawn() && Controller->GetPawn()->GetActorEnableCollision())
 			{
 				Pawns.Add(Controller->GetPawn());
 			}
