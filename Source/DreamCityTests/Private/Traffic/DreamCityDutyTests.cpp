@@ -588,7 +588,7 @@ bool FDreamCityDutyStandsTest::RunTest(const FString& Parameters)
 {
 	// Delivery vans stopping at the shops, and patrols at gates -- the shops' doors, here: one within 10 m of its place, on its
 	// lane, with nobody between, comes to stand there, never still short of it. How long one waits on its way there, at a red
-	// light or behind another standing, is not looked at.
+	// light or behind another standing at its delivery, this does not look at and says nothing of.
 	const TStrongObjectPtr<UDreamCityData> City(BakeDutyTown(*this));
 	for (FDreamCityPoint& Point : City->Points)
 	{

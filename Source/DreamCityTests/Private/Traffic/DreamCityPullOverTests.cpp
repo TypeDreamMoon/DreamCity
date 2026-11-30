@@ -416,7 +416,8 @@ bool FDreamCityPullOverShortStretchTest::RunTest(const FString& Parameters)
 	 * A block between streets Half m either way, its crossings the city's own: to every half metre along its lane by the kerb
 	 * that one 5 m long finds a place to stop at -- as the others leave room, and with bSent, where there is none, where it
 	 * must -- one driving up to it comes to stand there, off both crossings and short of the line, whether nothing, lights or
-	 * a stop sign stand at the junction ahead: with those as soon as with nothing, or within a second of it.
+	 * a stop sign stand at the junction ahead: with those as soon as with nothing, or within a second of it. That second is
+	 * only a limit against going back, set once the times were known (34.2 s and 10.3 s before): nothing asks for it.
 	 */
 	void StandAllAlongABlock(FAutomationTestBase& Test, const int32 Half, const bool bSent)
 	{
