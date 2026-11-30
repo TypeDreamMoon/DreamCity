@@ -28,7 +28,7 @@ round the players at once, and keep it as they move.
 | `YieldPatience` | where no lights stand, how long one waits at its line before those with the way over it let it go (12 s) |
 | `bSignalLamps`, `SignalLamp`, `GreenLamp`, `YellowLamp`, `RedLamp`, `SignalLampSpacing` | whether the city's traffic lights' lamps are lit as their lights change, what a lamp lit is drawn with, in what for each colour, and how far apart a head's lamps are (on, the street kit's disc, the plugin's lit materials, 32 cm: below) |
 | `Seed` | with the city's seed, what the traffic's randomness is drawn from |
-| `StepRate` | steps a second (30) |
+| `StepRate` | steps a second (30); at most four a frame, what is left over dropped: below a quarter as many frames a second (7.5) the traffic loses time, going slower than the world -- as do a crowd at its own `StepRate` and the trains, but not the world's stimuli, which so run out sooner beside them |
 | `bActors`, `ActorRadius`, `MaxActors`, `PhysicsRadius`, `MaxBodies` | whether vehicles near the players are actors; within `ActorRadius` of a player at most `MaxActors` are, the nearest, and within `PhysicsRadius` at most `MaxBodies` of those are bodies in the physics scene (on, 120 m, 40, 25 m, 12) |
 | `LoseDistance`, `RejoinTime` | a body further off its way than this has lost it; one that lost it takes up its lane again once it has stood still this long (3 m, 3 s) |
 | `ParkedShare`, `MaxParkedActors` | the share of the city's parking spots a car stands parked in, and how many parked cars within `ActorRadius` of a player are actors at most, the nearest (0.6, 30) |
