@@ -3688,7 +3688,7 @@ void UDreamCityTrafficComponent::TendTrips(const TConstArrayView<FDreamCityViewe
 			}
 			return;
 		}
-		if (!Trip || Vehicle.bExternal)
+		if (!Trip)
 		{
 			return;
 		}
@@ -3837,7 +3837,7 @@ bool UDreamCityTrafficComponent::ParkVehicle(const int32 Number, const FVector W
 		});
 	}
 	const UDreamCityData* Data = PreparedCity.Get();
-	if (!Vehicle || Vehicle->bExternal || Sim->GetKinds()[Vehicle->Kind].bBus || !Data || Data->Traffic.Parking.Num() != Parked.Num() || Parkings.Contains(Vehicle->Number))
+	if (!Vehicle || Sim->GetKinds()[Vehicle->Kind].bBus || !Data || Data->Traffic.Parking.Num() != Parked.Num() || Parkings.Contains(Vehicle->Number))
 	{
 		return false;
 	}
@@ -3955,7 +3955,7 @@ void UDreamCityTrafficComponent::TendSlides()
 		const FDreamCityVehicle* Vehicle = Found ? Sim->GetVehicles().Find(Found->Value) : nullptr;
 		FParked& Car = Parked[It.Value()];
 		// Gone, or gone past it: the spot free again.
-		if (!Vehicle || Vehicle->bExternal || (Vehicle->bPullDone && Vehicle->PullStage == EDreamCityPullStage::None) || Vehicle->Orders.PullOver.Track != SpotLanes[It.Value()])
+		if (!Vehicle || (Vehicle->bPullDone && Vehicle->PullStage == EDreamCityPullStage::None) || Vehicle->Orders.PullOver.Track != SpotLanes[It.Value()])
 		{
 			Car.bComing = false;
 			It.RemoveCurrent();

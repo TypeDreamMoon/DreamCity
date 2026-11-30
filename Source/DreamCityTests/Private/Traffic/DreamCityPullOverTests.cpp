@@ -198,6 +198,56 @@ bool FDreamCityMergeAheadOfStandingTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityPullOverBodyTest, "DreamCity.Life.Traffic.OneWhoseBodyIsDrivenPullsOverStandsAndGoesBackIntoItsLane",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityPullOverBodyTest::RunTest(const FString& Parameters)
+{
+	// Its place told from outside -- a body in the physics scene near a player, driven after what the traffic asks of it: told to
+	// pull over, it comes to stand by the kerb, stands as long as it was told, and goes back into its lane, as any does.
+	const FDreamCityLayout Layout = DreamCityTests::LayAgentAvenue(*this);
+	FDreamCityVehicleSim Sim(MakeShared<const FDreamCityLaneGraph>(Layout.Traffic), {}, {}, Settings(), 5);
+	const int32 Kerb = KerbLane(Sim.GetGraph());
+	if (!TestTrue(TEXT("the avenue has a lane by the kerb"), Kerb != INDEX_NONE))
+	{
+		return true;
+	}
+	const FDreamCityAgentHandle Handle = Sim.Add(Kerb, 1500.0, 800.0, 0);
+	FDreamCityVehicleOrders Pull;
+	Pull.PullOver.Track = Kerb;
+	Pull.PullOver.Distance = 6000.0;
+	Pull.PullOver.Dwell = 5.0;
+	Sim.SetOrders(Handle, Pull);
+	Sim.SetExternal(Handle, true);
+	const FDreamCityViewer Viewer = [] { FDreamCityViewer V; V.Location = FVector(0.0, 0.0, 1000.0); V.Forward = FVector::ForwardVector; return V; }();
+	// Its body: towards the speed asked of it, 2 m/s² either way, along its lane.
+	double Speed = 800.0;
+	bool bStood = false;
+	bool bMerging = false;
+	bool bBack = false;
+	double SideAtMost = 0.0;
+	for (int32 Round = 0; Round < 30 * 40 && !bBack; ++Round)
+	{
+		Sim.Step(Step, { Viewer });
+		const FDreamCityVehicle* Vehicle = Sim.GetVehicles().Find(Handle);
+		if (!Vehicle)
+		{
+			break;
+		}
+		Speed = FMath::Clamp(Vehicle->Command, Speed - 200.0 * Step, Speed + 200.0 * Step);
+		Sim.Advance(Handle, Speed * Step, Speed);
+		bStood |= Vehicle->PullStage == EDreamCityPullStage::Standing;
+		bMerging |= Vehicle->PullStage == EDreamCityPullStage::Merging;
+		SideAtMost = FMath::Max(SideAtMost, Vehicle->Side);
+		bBack |= bStood && Vehicle->bPullDone && Vehicle->PullStage == EDreamCityPullStage::None;
+	}
+	TestTrue(FString::Printf(TEXT("over to the kerb: %.0f cm at most"), SideAtMost), SideAtMost > 50.0);
+	TestTrue(TEXT("it comes to stand"), bStood);
+	TestTrue(TEXT("then waits to go back"), bMerging);
+	TestTrue(TEXT("and is back in its lane"), bBack);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityStoppingPlaceTest, "DreamCity.Life.Traffic.APlaceToPullOverIsClearOfCrossingsStopsAndTheLine",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 

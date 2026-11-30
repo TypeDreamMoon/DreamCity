@@ -179,7 +179,7 @@ in a game. Each step:
 - **Pulling over.** A vehicle told to (`FDreamCityVehicleOrders::PullOver`: a lane, how far along it, how far over, how long)
   drives up to its place as to a stop line, easing over towards the kerb over its last 30 m, signalling to the kerb, and stands
   there `Dwell` seconds; then it signals away from the kerb, waits for room behind it -- whoever comes there need brake no
-  harder than is safe; one standing close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back. It goes
+  harder than is safe; one standing or creeping close behind it, waiting on it, it goes ahead of -- and eases back into its lane. It changes lanes of its own choosing no more until it is back. It goes
   as far over as its lane leaves room: half the lane's width less half its own, and 40 cm into the gutter. One told to keep
   over (`Side`, cm towards the kerb) keeps there as it drives. One coming up behind a vehicle so far over that there is 30 cm
   between them passes it beside it at 15 km/h at most; else it follows it, or moves over. Where it may pull over the traffic

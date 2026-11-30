@@ -58,6 +58,9 @@ namespace DreamCityVehicleSimPrivate
 	/** Slower than this is standing, cm/s. */
 	constexpr double StandingSpeed = 10.0;
 
+	/** Slower than this, cm/s, one close behind a vehicle waiting to go back into its lane is waiting on it: it goes ahead. */
+	constexpr double CreepingSpeed = 150.0;
+
 	/** How near its stop line a vehicle stands to have stopped at it, cm. */
 	constexpr double StopReach = 400.0;
 
@@ -1468,12 +1471,12 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 		break;
 	}
 	// Back into its lane once whoever comes behind it, in its lane, has room to let it: braking no harder than is safe for them.
-	// One standing behind it -- waiting on it, pulled up close -- it goes ahead of, else each would wait on the other.
+	// One standing or creeping behind it -- waiting on it, pulled up close -- it goes ahead of, else each would wait on the other.
 	if (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge)
 	{
 		const int32 Behind = BehindOn(Vehicle.Place.Track, Vehicle.Place.Distance - 1.0, Slot);
 		bool bRoom = true;
-		if (Behind != INDEX_NONE && Vehicles[Behind].Speed >= StandingSpeed)
+		if (Behind != INDEX_NONE && Vehicles[Behind].Speed >= CreepingSpeed)
 		{
 			const FDreamCityVehicle& Other = Vehicles[Behind];
 			FAhead Pulled;
@@ -1932,6 +1935,8 @@ void FDreamCityVehicleSim::Step(const double DeltaSeconds, const TConstArrayView
 			Vehicle.Previous = Vehicle.Place;
 			Vehicle.Standing = Vehicle.Speed < StandingSpeed ? Vehicle.Standing + DeltaSeconds : 0.0;
 			NoteStop(Vehicle);
+			// Pulling over, standing, going back into its lane, and how far over it is, the traffic's to say as for any.
+			TendSide(Slot, DeltaSeconds);
 			continue;
 		}
 		double Travel = (Vehicle.Speed + NewSpeed) * 0.5 * DeltaSeconds;
