@@ -333,6 +333,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
 	float YieldTime = 3.0f;
 
+	/** Where no lights stand, one that has waited at its line this long is let go by those with the way over it: a stream of
+	 *  traffic never keeps one turning across it, or one on a side street, waiting for ever (Traffic.md, Junctions without
+	 *  lights). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
+	float YieldPatience = 12.0f;
+
 	/** At a stop sign, how long a vehicle stands at the line before it goes on when the way is clear. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Dream City|Driving", meta = (Units = "s", ClampMin = "0"))
 	float StopTime = 1.0f;

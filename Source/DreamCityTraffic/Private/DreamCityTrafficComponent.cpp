@@ -1048,6 +1048,7 @@ FDreamCityTrafficSettings UDreamCityTrafficComponent::MakeSettings(const UDreamC
 	Settings.Yellow = Yellow;
 	Settings.AllRed = AllRed;
 	Settings.YieldTime = YieldTime;
+	Settings.YieldPatience = YieldPatience;
 	Settings.StopTime = StopTime;
 	Settings.MaxVehicles = MaxVehicles;
 	Settings.Density = Density;

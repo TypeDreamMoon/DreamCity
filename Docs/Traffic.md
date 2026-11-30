@@ -25,6 +25,7 @@ round the players at once, and keep it as they move.
 | `SpeedLimits` | a road's limit, km/h, by its class's rank: the first for rank 0 and 1, the next for 2, and so on, the last for every rank beyond (30, 30, 40, 50, 60) |
 | `Green`, `Yellow`, `AllRed` | how long each road into a junction with lights has green and then yellow, and how long all wait between one road and the next (15 s, 3 s, 2 s) |
 | `YieldTime` | merging onto a freeway, how long after it whoever on the freeway would reach the join still has the way (3 s) |
+| `YieldPatience` | where no lights stand, how long one waits at its line before those with the way over it let it go (12 s) |
 | `bSignalLamps`, `SignalLamp`, `GreenLamp`, `YellowLamp`, `RedLamp`, `SignalLampSpacing` | whether the city's traffic lights' lamps are lit as their lights change, what a lamp lit is drawn with, in what for each colour, and how far apart a head's lamps are (on, the street kit's disc, the plugin's lit materials, 32 cm: below) |
 | `Seed` | with the city's seed, what the traffic's randomness is drawn from |
 | `StepRate` | steps a second (30) |
@@ -137,7 +138,10 @@ in a game. Each step:
   the other's -- and would be there before it or within `YieldTime` (3 s) after; and, of those with no more way than its
   own, for one that came to wait at its line first -- however it has crept on since -- or is there sooner, or was made
   first. A vehicle from a stop sign that has still to stop comes after. Who waits for whom is so an order -- the road,
-  then the turn, then who came first -- and nobody waits round in a circle.
+  then the turn, then who came first -- and nobody waits round in a circle. One that has waited at its line
+  `YieldPatience` (12 s) is let go: whoever has the way over it and can still stop comfortably stops at its own line for
+  it, and it goes past one with the way standing so. A stream of traffic never keeps one turning across it, or one on a
+  side street, waiting for ever.
 - **Following.** Every vehicle's acceleration is the intelligent driver model's, from where everything was at the step's
   start: what is ahead -- the vehicle in front on its lane, the back of one still coming off it into the junction,
   whoever is first onto the lane its movement joins -- the speed it likes, a share either side of its road's limit, and

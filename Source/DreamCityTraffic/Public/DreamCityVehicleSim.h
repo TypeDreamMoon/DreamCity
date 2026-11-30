@@ -97,6 +97,11 @@ struct FDreamCityTrafficSettings
 	 *  many seconds after; and so where no lights stand, to whoever has the way over it (DreamCity::JunctionRules). */
 	double YieldTime = 3.0;
 
+	/** Where no lights stand, one that has waited at its line this long, s, is let go: whoever with the way over it comes and
+	 *  can still stop comfortably stops for it, and one with the way standing at its line it waits for no more. A stream of
+	 *  traffic so never keeps one turning across it, or one on a side street, waiting for ever. */
+	double YieldPatience = 12.0;
+
 	/** At a stop sign, how long a vehicle stands at the line before it goes on when the way is clear, s. */
 	double StopTime = 1.0;
 
@@ -653,8 +658,10 @@ private:
 
 	/** Whether the vehicle in Slot, first of its lane and ToLine short of its stop line, waits there where no lights stand: for
 	 *  a stop sign, until it has stood at the line; for whoever is on a way through the junction that crosses its own; for
-	 *  whoever comes up to such a way with the way over its own, as YieldTime asks; and for one with no more way than its own
-	 *  that came to wait first -- an order none can wait round in a circle in. */
+	 *  whoever comes up to such a way with the way over its own, as YieldTime asks -- unless that one stands at its line, and
+	 *  this has waited YieldPatience; for one without the way over it that has waited YieldPatience, where it can still stop
+	 *  comfortably; and for one with no more way than its own that came to wait first -- an order none can wait round in a
+	 *  circle in. */
 	bool WaitsForWay(int32 Slot, double ToLine) const;
 
 	/** What a vehicle would have ahead on Track at Here, other than Skip: whatever is in front on the track, and what is in

@@ -1187,6 +1187,9 @@ bool FDreamCityVehicleSim::WaitsForWay(const int32 Slot, const double ToLine) co
 		return Is(Track, EDreamCityApproach::Free) && (!Is(Over, EDreamCityApproach::Free) || !TurnsAcross[Track] || TurnsAcross[Over]);
 	};
 	const double OursAt = FMath::Max(ToLine, 0.0) / FMath::Max(Vehicle.Speed, 300.0);
+	// Waited long enough at its line to be let go; and whether it can still stop comfortably short of its line.
+	const auto Patient = [this](const FDreamCityVehicle& Of) { return Of.WaitingSince >= 0.0 && Time - Of.WaitingSince >= Settings.YieldPatience; };
+	const bool bCanStop = FMath::Max(ToLine, 0.0) >= FMath::Square(Vehicle.Speed) / (2.0 * Settings.ComfortableBraking);
 	for (const int32 Other : Conflicts[Movement])
 	{
 		// Whoever is in the junction on a way that crosses ours goes first.
@@ -1228,10 +1231,20 @@ bool FDreamCityVehicleSim::WaitsForWay(const int32 Slot, const double ToLine) co
 		const bool bTheirs = HasWayOver(Other, Movement);
 		if (bOurs && !bTheirs)
 		{
+			// The way over one that has waited long enough: let it go, where it can still stop comfortably.
+			if (Patient(*Coming) && bCanStop)
+			{
+				return true;
+			}
 			continue;
 		}
 		if (bTheirs && !bOurs)
 		{
+			// Waited long enough, it goes past one with the way over it standing at its line -- letting it go.
+			if (Patient(Vehicle) && Coming->WaitingSince >= 0.0 && Coming->Speed < DreamCityVehicleSimPrivate::StandingSpeed)
+			{
+				continue;
+			}
 			if (TheirsAt < OursAt + Settings.YieldTime)
 			{
 				return true;
