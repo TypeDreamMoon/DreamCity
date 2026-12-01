@@ -200,7 +200,15 @@ in a game. Each step:
   own stops, green or not, on a road with the way over the others as on any; it waits only for what is in the junction across
   it or about to be -- not for room on the way out, where those make way for it -- and goes through a red light at 15 km/h.
   Lanes and lights apart, it drives as any other; pulling over near where it was sent, it keeps off the kerb while one made
-  way by stands beside it.
+  way by stands beside it. Whether it can go by one ahead goes by the side it is really to be on: up to 30 m from its place
+  the far side, and from there the side it was told to stand at, as far as the lane has room -- or where it is, while one
+  beside it or just ahead, nearer the kerb than it, keeps it from going over to the kerb. Where that leaves less than 30 cm
+  between them, the one ahead neither pulls aside nor stops, but goes on slowly ahead of it. Going over to the kerb as far as
+  it can, it cannot go by one pulled aside there, however wide the lane, unless so kept from it. That goes for those ahead in
+  the lanes further along its way as well, not only those in its own; one with a lane by the kerb to move over to still does.
+  Three things it does not do: it goes round no one waiting at a junction ahead of it -- it waits behind -- ; it does not
+  free vehicles waiting for each other at a junction, itself among them; and what it goes by are the sides the traffic has
+  the vehicles at, where a body near a player may not be.
 
 The same seed and the same players make the same traffic: everything is done in slot order, from one random stream.
 Written (`FDreamCityVehicleSim::Serialize`) -- every vehicle in its slot, the stream where it is -- and read back into traffic

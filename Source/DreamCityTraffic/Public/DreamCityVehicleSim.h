@@ -643,6 +643,14 @@ private:
 	/** How far on along its way a vehicle's front is from Distance along Track, cm: false where Track is not on it, near. */
 	bool DistanceOnWay(const FDreamCityVehicle& Vehicle, int32 Track, double Distance, double& OutDistance) const;
 
+	/** Whether a vehicle goes over to the side it was told to pull over at: near its place, standing there, or waiting there for
+	 *  room to go back. */
+	bool IsBoundForItsPlacesSide(const FDreamCityVehicle& Vehicle) const;
+
+	/** The side a vehicle wanting to be at Wanted goes for: the one it is at, where one beside it in its lane or just ahead
+	 *  keeps it from going over towards the kerb. */
+	double SideHeldBy(int32 Slot, double Wanted) const;
+
 	/** A step on with pulling over, and with its side in the lane: where it is at, and whether there is room to go back. */
 	void TendSide(int32 Slot, double DeltaSeconds);
 

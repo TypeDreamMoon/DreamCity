@@ -1462,6 +1462,40 @@ bool FDreamCityVehicleSim::DistanceOnWay(const FDreamCityVehicle& Vehicle, const
 	return false;
 }
 
+bool FDreamCityVehicleSim::IsBoundForItsPlacesSide(const FDreamCityVehicle& Vehicle) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	const FDreamCityPullOver& Told = Vehicle.Orders.PullOver;
+	double ToPlace = 0.0;
+	return (Vehicle.PullStage == EDreamCityPullStage::Pulling && DistanceOnWay(Vehicle, Told.Track, Told.Distance, ToPlace) && ToPlace < PullInReach)
+		|| Vehicle.PullStage == EDreamCityPullStage::Standing || (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge);
+}
+
+double FDreamCityVehicleSim::SideHeldBy(const int32 Slot, double Wanted) const
+{
+	const FDreamCityVehicle& Vehicle = Vehicles[Slot];
+	// Going over towards the kerb with one beside it in its lane, or just ahead, nearer the kerb than it -- passed, or made way
+	// by: kept where it is until that one is behind it or well ahead, never into it.
+	if (Wanted > Vehicle.Side)
+	{
+		if (const TPair<int32, int32>* Range = Ranges.Find(Vehicle.Place.Track))
+		{
+			const double Length = Kinds[Vehicle.Kind].Length;
+			for (int32 Index = Range->Key; Index < Range->Key + Range->Value; ++Index)
+			{
+				const FDreamCityVehicle& Other = Vehicles[Order[Index]];
+				const bool bAbreast = Other.Place.Distance > Vehicle.Place.Distance - Length && Other.Place.Distance - Kinds[Other.Kind].Length < Vehicle.Place.Distance + Length;
+				if (Order[Index] != Slot && bAbreast && Other.Side > Vehicle.Side)
+				{
+					Wanted = Vehicle.Side;
+					break;
+				}
+			}
+		}
+	}
+	return Wanted;
+}
+
 void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 {
 	using namespace DreamCityVehicleSimPrivate;
@@ -1519,31 +1553,11 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 	}
 	// Its side eased to where it is to be: to the kerb as it comes up to its place and while it stands or waits there; else as
 	// told, as far as its lane has room, and nothing on a movement through a junction.
-	const bool bToKerb = (Vehicle.PullStage == EDreamCityPullStage::Pulling && ToPlace < PullInReach) || Vehicle.PullStage == EDreamCityPullStage::Standing
-		|| (Vehicle.PullStage == EDreamCityPullStage::Merging && !Vehicle.bMayMerge);
+	const bool bToKerb = IsBoundForItsPlacesSide(Vehicle);
 	const double Most = MaxSide(Vehicle);
 	const bool bAside = Vehicle.Yield == EDreamCityYield::Aside || Vehicle.Yield == EDreamCityYield::Stop;
 	const double Asked = bToKerb ? Told.Side : bAside ? Most : Vehicle.Orders.bPriority && Vehicle.bByCentre ? -Most : Vehicle.Orders.Side;
-	double Wanted = FMath::Clamp(Asked, -Most, Most);
-	// Going over towards the kerb with one beside it in its lane, or just ahead, nearer the kerb than it -- passed, or made way
-	// by: kept where it is until that one is behind it or well ahead, never into it.
-	if (Wanted > Vehicle.Side)
-	{
-		if (const TPair<int32, int32>* Range = Ranges.Find(Vehicle.Place.Track))
-		{
-			const double Length = Kinds[Vehicle.Kind].Length;
-			for (int32 Index = Range->Key; Index < Range->Key + Range->Value; ++Index)
-			{
-				const FDreamCityVehicle& Other = Vehicles[Order[Index]];
-				const bool bAbreast = Other.Place.Distance > Vehicle.Place.Distance - Length && Other.Place.Distance - Kinds[Other.Kind].Length < Vehicle.Place.Distance + Length;
-				if (Order[Index] != Slot && bAbreast && Other.Side > Vehicle.Side)
-				{
-					Wanted = Vehicle.Side;
-					break;
-				}
-			}
-		}
-	}
+	const double Wanted = SideHeldBy(Slot, FMath::Clamp(Asked, -Most, Most));
 	Vehicle.PreviousSide = Vehicle.Side;
 	Vehicle.Side = Vehicle.Side + FMath::Clamp(Wanted - Vehicle.Side, -SideRate * DeltaSeconds, SideRate * DeltaSeconds);
 	// Back in its lane: the pull over done.
@@ -1615,9 +1629,15 @@ void FDreamCityVehicleSim::TendYield()
 				EDreamCityYield How = EDreamCityYield::Slow;
 				if (bOnWay && Lane.IsLane())
 				{
-					// Pulled aside, room beside it for the one with the way to go by on the far side -- else it goes on ahead of it,
-					// slowly, rather than stand where it cannot be passed.
-					const double Apart = MaxSide(Other) + FMath::Max(Lane.Width * 0.5 - Kinds[Priority.Kind].Width * 0.5 + KerbOverhang, 0.0);
+					// Pulled aside, room beside it for the one with the way to go by -- on the far side, or, going over to where it
+					// pulls over, on the side it is to be on there -- else it goes on ahead of it, slowly, rather than stand where it
+					// cannot be passed.
+					double Apart = MaxSide(Other) + FMath::Max(Lane.Width * 0.5 - Kinds[Priority.Kind].Width * 0.5 + KerbOverhang, 0.0);
+					if (IsBoundForItsPlacesSide(Priority))
+					{
+						const double Most = MaxSideOf(Track, Priority.Kind);
+						Apart = MaxSide(Other) - SideHeldBy(Slot, FMath::Clamp(Priority.Orders.PullOver.Side, -Most, Most));
+					}
 					const bool bPassable = Apart - 0.5 * (Kinds[Other.Kind].Width + Kinds[Priority.Kind].Width) >= PassRoom;
 					// Stopped only once it comes on behind in the same lane, where it can go by: from a junction, or the lane before,
 					// it could not, and the one stopped would stand in its way.
