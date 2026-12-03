@@ -275,6 +275,11 @@ struct FDreamCityVehicle
 	/** The speed it should be going a second from now, cm/s: what the driver of its body aims for. */
 	double Command = 0.0;
 
+	/** Its place told from outside: how far to the right of its lane's middle its body's middle is, cm, once told (bBodyAcross).
+	 *  Never saved: forgotten whenever its place is made the traffic's, or told from outside, anew. */
+	double BodyAcross = 0.0;
+	bool bBodyAcross = false;
+
 	/** Moving over from another lane: how far to the right of its lane it is drawn, cm, now and a step ago, easing to
 	 *  nothing; how far over it started; and seconds left. */
 	double Offset = 0.0;
@@ -477,8 +482,17 @@ public:
 	 *  of the city: it is gone. */
 	bool Advance(const FDreamCityAgentHandle& Vehicle, double Distance, double Speed);
 
+	/** Tells a vehicle whose place is told from outside where its body's middle is: how far across its lane that is, by which
+	 *  it stands where it pulls over only once its body is there too (or it has stood a while). False when it is gone. */
+	bool TellBody(const FDreamCityAgentHandle& Vehicle, const FVector& BodyMiddle);
+
+	/** How far, and which way, a vehicle is drawn off its lane's middle at its front, as TransformOf draws it: moving over from
+	 *  another lane, and over towards the kerb. Zero when it is gone. */
+	FVector AcrossAt(const FDreamCityAgentHandle& Vehicle) const;
+
 	/** Points along a vehicle's way from its front, every Spacing cm for Reach cm, over the junction it will cross: what a
-	 *  driver steers by. */
+	 *  driver steers by. Each lies as far across its lane as the vehicle is drawn now (TransformOf) -- over towards the kerb,
+	 *  or moving over from another lane -- so that a body driven along them goes where the traffic has it. */
 	void WayAhead(const FDreamCityAgentHandle& Vehicle, double Reach, double Spacing, TArray<FVector>& OutPoints) const;
 
 	/** What is in the lanes besides the traffic's vehicles, until told again; and what of it is on a track, front first. */
@@ -650,6 +664,14 @@ private:
 	/** The side a vehicle wanting to be at Wanted goes for: the one it is at, where one beside it in its lane or just ahead
 	 *  keeps it from going over towards the kerb. */
 	double SideHeldBy(int32 Slot, double Wanted) const;
+
+	/** How far to the right of its lane's middle a vehicle is drawn, cm: moving over from another lane and over towards the
+	 *  kerb. The one value TransformOf and WayAhead both put it at. */
+	double AcrossOf(const FDreamCityVehicle& Vehicle) const;
+
+	/** Whether a vehicle pulling over may stand: its body, where it has one and has told where, as near the side it goes for as
+	 *  leaves another room to pass it -- or it has stood still long enough that waiting longer would not bring it nearer. */
+	bool StandsWhereTold(int32 Slot) const;
 
 	/** A step on with pulling over, and with its side in the lane: where it is at, and whether there is room to go back. */
 	void TendSide(int32 Slot, double DeltaSeconds);

@@ -225,9 +225,14 @@ further one, the nearest first within each budget).
   The traffic moves it along its lane each frame, its body kinematic: it pushes what it meets and is not pushed.
 - **Within `PhysicsRadius`**, **hit by something moving** -- a body, a pawn -- for ten seconds after, or **with a player at
   its side**, a body of its own in the physics scene. The traffic still says where it should be and how fast, and drives
-  it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). The
-  body tells the traffic where it got to, and the vehicles behind keep their distance from it.
-- **Off its way** -- further than `LoseDistance` from it, turned half round, or on its side -- a body is let go of: the
+  it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). Its
+  way lies as far across its lane as the traffic draws it -- over towards the kerb, making way, moving over from another
+  lane -- so the body goes over too (`FDreamCityVehicleSim::WayAhead`; a point of a lane's middle is no longer what it
+  gives). The body tells the traffic where it got to, and the vehicles behind keep their distance from it. Pulling over, it
+  stands once its body is within 30 cm of the side it goes for, or has stood still 3 s there, as a body standing still goes
+  over no further.
+- **Off its way** -- further than `LoseDistance` from where the traffic draws it, turned half round, or on its side -- a
+  body is let go of: the
   traffic drives it no more and the vehicles in its lane stop behind it. Once it has stood still `RejoinTime` upright in a
   lane, facing along it, with room, it takes the lane up again; where no player sees it, beyond `ActorRadius`, it is put
   away.

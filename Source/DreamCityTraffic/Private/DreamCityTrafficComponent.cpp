@@ -1754,9 +1754,14 @@ void UDreamCityTrafficComponent::SyncBodies()
 		const FVector Forward = Ground.GetUnitAxis(EAxis::X);
 		const FDreamCityAgentHandle Handle = Sim->GetVehicles().HandleOf(Slot);
 		const IDreamCityTrafficVehicle* AsTraffic = AsVehicle(Actor);
+		// How far along its way, by its lane's middle; how far off it, by where the traffic draws it -- over towards the kerb, or
+		// still moving over from the lane it left -- so that one only now a body, half across, is not taken as knocked off it.
+		const FVector Front = Ground.GetLocation() + Forward * (Length * 0.5);
 		double Along = 0.0;
 		double Off = 0.0;
-		if ((AsTraffic && AsTraffic->IsWrecked()) || !Sim->Measure(Handle, Ground.GetLocation() + Forward * (Length * 0.5), Length + 500.0, 1500.0, Along, Off)
+		double Ignored = 0.0;
+		if ((AsTraffic && AsTraffic->IsWrecked()) || !Sim->Measure(Handle, Front, Length + 500.0, 1500.0, Along, Ignored)
+			|| !Sim->Measure(Handle, Front - Sim->AcrossAt(Handle), Length + 500.0, 1500.0, Ignored, Off)
 			|| Off > LoseDistance || Ground.GetUnitAxis(EAxis::Z).Z < 0.7)
 		{
 			Lose(Slot);
@@ -1769,6 +1774,7 @@ void UDreamCityTrafficComponent::SyncBodies()
 			Body = FNear();
 			continue;
 		}
+		Sim->TellBody(Handle, Ground.GetLocation());
 		if (FVector::DotProduct(Sim->TransformOf(Slot, 1.0).GetUnitAxis(EAxis::X), Forward) < TurnedFromItsWay)
 		{
 			Lose(Slot);

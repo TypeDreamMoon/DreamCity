@@ -71,6 +71,10 @@ namespace DreamCityVehicleSimPrivate
 	/** Slower than this is standing, cm/s. */
 	constexpr double StandingSpeed = 10.0;
 
+	/** Seconds a vehicle with a body, pulling over, stands still before it stands where its body is, however far off the side it
+	 *  goes for: a body standing still goes over no further. As long as one let go of waits to be taken back (RejoinTime). */
+	constexpr double BodyStandWait = 3.0;
+
 	/** Slower than this, cm/s, one close behind a vehicle waiting to go back into its lane is waiting on it: it goes ahead. */
 	constexpr double CreepingSpeed = 150.0;
 
@@ -1496,6 +1500,31 @@ double FDreamCityVehicleSim::SideHeldBy(const int32 Slot, double Wanted) const
 	return Wanted;
 }
 
+double FDreamCityVehicleSim::AcrossOf(const FDreamCityVehicle& Vehicle) const
+{
+	// Over towards the kerb in its lane: to the right where traffic keeps right.
+	const double Kerb = Settings.bKeepRight ? 1.0 : -1.0;
+	return Vehicle.Offset + Kerb * Vehicle.Side;
+}
+
+bool FDreamCityVehicleSim::StandsWhereTold(const int32 Slot) const
+{
+	using namespace DreamCityVehicleSimPrivate;
+	const FDreamCityVehicle& Vehicle = Vehicles[Slot];
+	if (!Vehicle.bExternal || !Vehicle.bBodyAcross)
+	{
+		return true;
+	}
+	// Held to the side it goes for (where one beside it keeps it, that is where it is), not to the side drawn now: told to pull
+	// over standing, both are where it stands, and it would stand before it had gone over at all. Room for another to pass, the
+	// most it may be off; a body standing still goes over no further, so after a while it stands where it is.
+	const double Kerb = Settings.bKeepRight ? 1.0 : -1.0;
+	const double Most = MaxSide(Vehicle);
+	const double Wanted = SideHeldBy(Slot, FMath::Clamp(Vehicle.Orders.PullOver.Side, -Most, Most));
+	const double BodySide = Kerb * (Vehicle.BodyAcross - Vehicle.Offset);
+	return FMath::Abs(BodySide - Wanted) <= PassRoom || Vehicle.Standing >= BodyStandWait;
+}
+
 void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 {
 	using namespace DreamCityVehicleSimPrivate;
@@ -1518,7 +1547,7 @@ void FDreamCityVehicleSim::TendSide(const int32 Slot, const double DeltaSeconds)
 			Vehicle.PullStage = EDreamCityPullStage::None;
 			Vehicle.bPullDone = true;
 		}
-		else if (ToPlace <= PullThere && Vehicle.Speed < PullStill)
+		else if (ToPlace <= PullThere && Vehicle.Speed < PullStill && StandsWhereTold(Slot))
 		{
 			Vehicle.PullStage = EDreamCityPullStage::Standing;
 			Vehicle.DwellLeft = Told.Dwell;
@@ -2099,13 +2128,12 @@ FTransform FDreamCityVehicleSim::TransformOf(const int32 Slot, const double Alph
 		const FQuat Heading = FQuat(FVector::UpVector, Across) * FRotationMatrix::MakeFromX(Facing).ToQuat();
 		return FTransform(Heading, Middle + Right * Offset);
 	};
-	// Over towards the kerb in its lane: to the right where traffic keeps right.
-	const double Kerb = Settings.bKeepRight ? 1.0 : -1.0;
-	const FTransform Now = Stand(Vehicle.Place, Vehicle.Offset + Kerb * Vehicle.Side);
+	const FTransform Now = Stand(Vehicle.Place, AcrossOf(Vehicle));
 	if (Alpha >= 1.0 || !Graph->GetTracks().IsValidIndex(Vehicle.Previous.Track))
 	{
 		return Now;
 	}
+	const double Kerb = Settings.bKeepRight ? 1.0 : -1.0;
 	const FTransform Then = Stand(Vehicle.Previous, Vehicle.PreviousOffset + Kerb * Vehicle.PreviousSide);
 	FTransform Between;
 	Between.Blend(Then, Now, float(FMath::Clamp(Alpha, 0.0, 1.0)));
@@ -2482,7 +2510,35 @@ bool FDreamCityVehicleSim::SetExternal(const FDreamCityAgentHandle& Vehicle, con
 	}
 	Found->bExternal = bExternal;
 	Found->Command = Found->Speed;
+	Found->bBodyAcross = false;
 	return true;
+}
+
+bool FDreamCityVehicleSim::TellBody(const FDreamCityAgentHandle& Vehicle, const FVector& BodyMiddle)
+{
+	FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
+	if (!Found || !Found->bExternal)
+	{
+		return false;
+	}
+	FVector Along;
+	const FVector Middle = PointBehind(Found->Place, Kinds[Found->Kind].Length * 0.5, &Along);
+	const FVector Right = FVector(-Along.Y, Along.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector);
+	Found->BodyAcross = FVector::DotProduct(BodyMiddle - Middle, Right);
+	Found->bBodyAcross = true;
+	return true;
+}
+
+FVector FDreamCityVehicleSim::AcrossAt(const FDreamCityAgentHandle& Vehicle) const
+{
+	const FDreamCityVehicle* Found = Vehicles.Find(Vehicle);
+	if (!Found)
+	{
+		return FVector::ZeroVector;
+	}
+	FVector Along;
+	PointBehind(Found->Place, 0.0, &Along);
+	return FVector(-Along.Y, Along.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector) * AcrossOf(*Found);
 }
 
 bool FDreamCityVehicleSim::Measure(const FDreamCityAgentHandle& Vehicle, const FVector& Location, const double Back, const double Reach, double& OutAlong, double& OutOff) const
@@ -2567,6 +2623,8 @@ void FDreamCityVehicleSim::WayAhead(const FDreamCityAgentHandle& Vehicle, const 
 	}
 	TArray<int32, TInlineAllocator<4>> Way;
 	WayOf(*Found, Way);
+	// As far across as it is drawn now, the whole way on: each point to the right of its track as the track runs there.
+	const double Across = AcrossOf(*Found);
 	int32 Index = 0;
 	double Start = -Found->Place.Distance;
 	for (double At = 0.0; At <= Reach; At += Spacing)
@@ -2580,7 +2638,9 @@ void FDreamCityVehicleSim::WayAhead(const FDreamCityAgentHandle& Vehicle, const 
 		{
 			break;
 		}
-		OutPoints.Add(Graph->PointAt(Way[Index], At - Start));
+		FVector Along = FVector::ForwardVector;
+		const FVector Point = Graph->PointAt(Way[Index], At - Start, &Along);
+		OutPoints.Add(Point + FVector(-Along.Y, Along.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector) * Across);
 	}
 }
 
