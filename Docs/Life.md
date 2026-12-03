@@ -197,7 +197,10 @@ them in two seconds (`CrashSpeed`, `CrashTime`; `DreamCity.Event.Vehicle.Crashed
 
 The city's people take the rain as the world's agents say it falls: from when it comes to 0.15 until it is down below 0.05
 again, so that rain on the edge is not on and off (`UDreamCityAgentsSubsystem::IsRaining`) -- as a game's time source says
-(`IDreamCityTimeSource::GetRain`), else as the game sets it (`SetRain`). Snow is no rain of theirs.
+(`IDreamCityTimeSource::GetRain`), else as the game sets it (`SetRain`). Snow is no rain of theirs. This rain is only how the
+people take it: DreamCity draws none falling and wets no street of its own. The rain and the sky are the game's to draw, and
+the streets' wetness and puddles its weather's to set (Environment.md, The weather it is drawn in: `Wetness`, `Puddles`,
+`SetWeather`, the console's `DreamCity.Weather`).
 
 | | |
 | --- | --- |
