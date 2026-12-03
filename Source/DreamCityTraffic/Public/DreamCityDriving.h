@@ -5,7 +5,8 @@
 #include "CoreMinimal.h"
 #include "DreamCityDriving.generated.h"
 
-/** What a driver does with a vehicle: throttle and brake from 0 to 1, steering from -1, full left, to 1, full right. */
+/** What a driver does with a vehicle: throttle and brake from 0 to 1, steering from -1, full left, to 1, full right -- the
+ *  part of the furthest its front wheels turn that they are asked to be turned by. */
 USTRUCT(BlueprintType)
 struct DREAMCITYTRAFFIC_API FDreamCityDriveInputs
 {

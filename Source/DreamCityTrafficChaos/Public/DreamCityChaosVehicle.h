@@ -4,12 +4,19 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityTrafficVehicle.h"
+#include "Templates/PimplPtr.h"
 #include "WheeledVehiclePawn.h"
 #include "DreamCityChaosVehicle.generated.h"
 
+class UChaosVehicleWheel;
 class UChaosWheeledVehicleMovementComponent;
 class UPhysicsAsset;
 class USkeletalMeshComponent;
+
+namespace DreamCity::Traffic::ChaosSteering
+{
+	class FSteering;
+}
 
 /**
  * A wheeled vehicle of the engine's, Chaos, as the traffic's: a kind's Actor. Make a Blueprint of it for each car -- its
@@ -90,6 +97,15 @@ public:
 	virtual void EndPlay(EEndPlayReason::Type Reason) override;
 
 	virtual void SetTrafficMode(EDreamCityVehicleMode InMode, const FVector& Velocity) override;
+
+	/**
+	 * Its front wheels are turned, as the mean of them, by the part Steering says of GetTrafficMaxSteerAngle, as fast as its
+	 * input goes and as far as they turn at its speed: what its input's function, its SteeringCurve and its AngleRatio make of
+	 * what it is given is taken back first. Not for a car that is not set so it can be -- its input by a curve of its own,
+	 * Ackermann, steered by others than two wheels at its front -- which is given Steering as it is, as a player would, and
+	 * says so once. What a player gives it goes another way, as it is. How it is set is read as its physics is made of it:
+	 * set it before, and not by SetWheelMaxSteerAngle or SetAffectedBySteering, which set its physics alone.
+	 */
 	virtual void SetDriveInputs(const FDreamCityDriveInputs& Inputs) override;
 	virtual UPrimitiveComponent* GetTrafficBody() const override;
 	virtual FTransform GetTrafficOffset() const override;
@@ -118,7 +134,21 @@ private:
 	/** Logs an error if its world's physics step may be running: What, done now, may make its physics again. */
 	void SayIfInStep(const TCHAR* What) const;
 
+	/** How it is steered, worked out of how it is set since its physics was last made; null while it is not made. */
+	const DreamCity::Traffic::ChaosSteering::FSteering* HowSteered();
+
+	/** What to give its steering for its driver's; why it is not worked out said once of each. */
+	float SteeringFor(float Asked);
+
 	EDreamCityVehicleMode Mode = EDreamCityVehicleMode::Kinematic;
+
+	TPimplPtr<DreamCity::Traffic::ChaosSteering::FSteering> Steered;
+
+	/** Its first wheel as Steered was worked out: another once its physics has been made again. */
+	TWeakObjectPtr<const UChaosVehicleWheel> SteeredWheel;
+
+	/** A bit for each of why its steering was not worked out (EWhy) said already. */
+	uint32 SteeringSaid = 0;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPhysicsAsset> Whole;

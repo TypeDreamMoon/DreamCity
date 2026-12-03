@@ -16,6 +16,7 @@ public class DreamCityTrafficChaos : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"ChaosVehicles",
+			"ChaosVehiclesCore",
 			"DreamCityTraffic",
 		});
 

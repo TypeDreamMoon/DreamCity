@@ -285,6 +285,9 @@ which the traffic goes through as if it were not there.
 (`DreamCityTrafficVehicle.h`): it is told what it is -- put away, moved along, a body -- and, as a body, its throttle,
 brake and steering; it gives the body its hits are told by, where it stands in the traffic's frame, and its wheelbase;
 and it is told when a player takes it and gives it back (`SetTaken`), to be driven as the player drives it meanwhile.
+Its steering, -1 to 1, right more than 0, is an angle: the part of `GetTrafficMaxSteerAngle` its front wheels are to be
+turned by, the mean of them where they turn by different angles. The driver works out that angle from the way and the
+wheelbase, so a vehicle whose physics makes something else of what it is given is to take that back.
 `ADreamCityVehicle` is one that needs nothing but a mesh: a box gliding on the road, driven by forces -- sped up and braked
 along it, held across it by its grip, turned as its wheels' angle and its speed say -- so that hit hard it slides and
 spins. A player drives it by `SetInputs`. As a body it is driven each step of the physics scene, on whichever thread that
@@ -302,6 +305,23 @@ the actor stands from the car's middle on the road, for a mesh whose origin is e
 - Its wheels are drawn as Chaos has them -- turned as they have turned, the front ones steered, each moved on its
   suspension -- by `UDreamCityChaosWheels`, its mesh's animation unless its Blueprint gives it an animation Blueprint of its
   own (one with the engine's Wheel Controller node does the same).
+- Its front wheels are turned by the angle its driver asks for. A Chaos vehicle by itself turns them by less, and not in
+  proportion: it squares its steering input (`SteeringInputRate`), takes a share of it by speed (`SteeringCurve`), and
+  turns one of them by `AngleRatio` of the other. `SetDriveInputs` takes all three back, as the car is set, so that the
+  mean of the two is `Steering` times `GetTrafficMaxSteerAngle` (35 degrees unless overridden), whatever each wheel's own
+  `MaxSteerAngle`, or as far as they turn at its speed where that is less. Its input still rises and falls no faster than
+  `SteeringInputRate` lets it, so the wheels come to the angle over a few frames. A game that gives a Chaos vehicle
+  `SetDriveInputs` itself finds that the same `Steering` turns it further than before; what a player gives its movement
+  component is as it was.
+  - Worked out for an input that is linear or squared, for `SingleAngle` and `AngleRatio`, and for a car steered by two
+    wheels alone, one on each side, ahead of all the others. Any other car -- its input by a curve of its own, `Ackermann`,
+    steered at its back or by more than two wheels -- and one with an `AngleRatio`, a steering wheel's `MaxSteerAngle` or
+    `GetTrafficMaxSteerAngle` of 0 or less, or a `SteeringCurve` with no key, none after 0 or nothing more than 0, is given
+    `Steering` as it is, and logs a warning saying why, once. So is one whose share by speed is 0 or less, or whose speed is
+    no number, while it is so. `Steering` that is no number is given as 0, and said so once.
+  - How it is set is read as its physics is made, and again each time it is made again. Set it before then, or have its
+    physics made again after (`RecreatePhysicsState`); `SetWheelMaxSteerAngle` and `SetAffectedBySteering`, which change
+    the physics' own wheels and not the component's, are not seen.
 - Driven by the traffic, its brake is only a brake: a Chaos vehicle's brake held at a standstill backs it, as its
   `bReverseAsBrake` has it, and the traffic stops a car, and holds one it lets go of, by braking. Taken by a player
   (`TakeVehicle`) it is as its Blueprint has it again, and given back the traffic's.
