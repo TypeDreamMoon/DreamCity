@@ -66,6 +66,7 @@ public class DreamCityEditor : ModuleRules
 			"Projects",
 			"DreamCityTrafficChaos",
 			"ChaosVehicles",
+			"ChaosVehiclesCore",
 			"PhysicsCore",
 			"GeometryCore",
 			"DynamicMesh",
