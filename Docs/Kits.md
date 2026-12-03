@@ -163,6 +163,22 @@ Building node writes each piece's materials as `DC/Material0`, `DC/Material1` an
 material overrides by attribute. A material that is not there is an error with something to look it up in
 (`DCK8003`); without, it is drawn with the mesh's own.
 
+### A pack's material on a Nanite mesh
+
+The library's meshes are Nanite (The library's meshes below). A material a kit puts on one must be made to be used with
+Nanite, or the game says it lacks it -- `missing usage flag Nanite! Default Material will be used in game` in its log, not
+in the editor's, which sets the usage in memory -- and draws the whole instanced mesh without Nanite: a mirrored piece then
+inside out. A pack's materials are seldom made so, and the pack is not the city's to change. Make the city its own:
+
+```text
+UnrealEditor-Cmd <project> -run=DreamCityNaniteMaterials -Materials=/Game/Pack/MI_Panel_White,/Game/Pack/M_Glass [-Out=/Game/DreamCity/Nanite] [-DryRun]
+```
+
+makes, for each, `<name>_Nanite` in `Out`, an instance of it the same but for its usage, Nanite as well as its parent's --
+its own shaders, the pack left as it is (`UDreamCityNaniteMaterialsCommandlet`). The kit names the instance where it named
+the material; the cities drawn with the kit are baked again to take it, as for any change of a kit's materials. Only the
+slots on the library's meshes need it: a pack's own meshes that are not Nanite take the pack's materials as they are.
+
 ## Colours
 
 A palette changes what a building is made of; a **colour** tints its pieces one by one, so a row of the same shutters
