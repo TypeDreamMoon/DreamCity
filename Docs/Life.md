@@ -153,7 +153,7 @@ a quarter curious, by who they are, the same each time.
 
 | | |
 | --- | --- |
-| panic | six in ten run -- away from it, at more than twice their pace, by the ways leading away, till 40 to 80 m off; a quarter cower first, two to six seconds, at a gunshot or a blast, and run; the rest, far enough off, stop to call it in |
+| panic | six in ten run -- away from it, at more than twice their pace: back the way they came first where they were walking towards it, then by the ways leading away, till 40 to 80 m off; a quarter cower first, two to six seconds, at a gunshot or a blast, and run; the rest, far enough off, stop to call it in |
 | scared | the timid run; the curious go to look on -- half as many of those on their way to work or school; the rest keep out of its way, turning back and going away from it; of them all, one in seven calls it in |
 | noticing | they look a moment; half the curious go to look on |
 

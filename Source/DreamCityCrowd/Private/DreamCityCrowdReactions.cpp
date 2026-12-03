@@ -6,6 +6,7 @@
 
 #include "DreamCityAgentsSubsystem.h"
 #include "DreamCityCrowdComponent.h"
+#include "DreamCityLaneGraph.h"
 #include "DreamCityPersonBehaviour.h"
 #include "DreamCityPlaces.h"
 #include "DreamCityRandom.h"
@@ -70,6 +71,20 @@ namespace DreamCityCrowdReactionsPrivate
 	bool IsLoud(const FGameplayTag& Tag)
 	{
 		return Tag == DreamCity::Tags::StimulusGunshot || Tag == DreamCity::Tags::StimulusExplosion;
+	}
+
+	/** Whether Person walks towards Origin: the end of their walk edge ahead nearer it than where they stand. */
+	bool WalksTowards(const FDreamCityCrowdSim& Crowd, const FDreamCityPerson& Person, const FVector& Origin)
+	{
+		const TArray<FDreamCityWalkEdge>& Edges = Crowd.GetWalks().GetEdges();
+		const TArray<FVector>& Nodes = Crowd.GetWalks().GetNodes();
+		if (!Edges.IsValidIndex(Person.Place.Edge))
+		{
+			return false;
+		}
+		const FDreamCityWalkEdge& Edge = Edges[Person.Place.Edge];
+		const int32 Ahead = Person.Place.bForward ? Edge.End : Edge.Start;
+		return Nodes.IsValidIndex(Ahead) && FVector::Dist2D(Nodes[Ahead], Origin) < FVector::Dist2D(Crowd.LocationOf(Person.Place), Origin);
 	}
 }
 
@@ -195,6 +210,7 @@ FDreamCityPersonOrders UDreamCityCrowdComponent::OrdersWith(const uint32 Number,
 	case EDreamCityStimulusReaction::Run:
 		Out.bStand = false;
 		Out.PaceFactor = FMath::Max(Base.PaceFactor, RunPace);
+		Out.TurnBack = Reaction->TurnBack != 0 ? Reaction->TurnBack : Out.TurnBack;
 		break;
 	case EDreamCityStimulusReaction::Cower:
 		Out.bStand = Reaction->Stage == 0;
@@ -261,7 +277,7 @@ void UDreamCityCrowdComponent::EndReaction(const FDreamCityAgentHandle& Handle, 
 	{
 		return;
 	}
-	if (Reaction->Kind == EDreamCityStimulusReaction::Avoid)
+	if (Reaction->Kind == EDreamCityStimulusReaction::Avoid || (Reaction->Kind == EDreamCityStimulusReaction::Run && Reaction->TurnBack != 0))
 	{
 		const FDreamCityPersonOrders* Base = BehaviourOrders.Find(Number);
 		TurnsKept.Add(Number, { Base ? Base->TurnBack : 0u, Reaction->TurnBack });
@@ -401,6 +417,11 @@ void UDreamCityCrowdComponent::React(const FDreamCityAgentHandle& Handle, const 
 	case EDreamCityStimulusReaction::Run:
 		Reaction.Until = Now + 40.0;
 		Reaction.Away = FMath::Max(Random.Range(4000.0, 8000.0), Distance + 2000.0);
+		// Walking towards it, back the way they came first, not on to the next corner.
+		if (DreamCityCrowdReactionsPrivate::WalksTowards(*Sim, Person, Stimulus.Origin))
+		{
+			Reaction.TurnBack = ++TurnBacks == 0 ? ++TurnBacks : TurnBacks;
+		}
 		break;
 	case EDreamCityStimulusReaction::Cower:
 		Reaction.Until = Now + Random.Range(2.0, 6.0);
