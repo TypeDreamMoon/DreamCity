@@ -219,10 +219,16 @@ further one, the nearest first within each budget).
   its side**, a body of its own in the physics scene. The traffic still says where it should be and how fast, and drives
   it there: pure pursuit of its way a look-ahead off, a speed controller on throttle and brake (`DreamCityDriving.h`). The
   body tells the traffic where it got to, and the vehicles behind keep their distance from it.
-- **Off its way** -- further than `LoseDistance` from it, turned half round, or on its side -- a body is let go of: the
-  traffic drives it no more and the vehicles in its lane stop behind it. Once it has stood still `RejoinTime` upright in a
-  lane, facing along it, with room, it takes the lane up again; where no player sees it, beyond `ActorRadius`, it is put
-  away.
+- **Off its way** -- further than `LoseDistance` from it, turned more than 60 degrees from it, or on its side -- a body is let
+  go of: the traffic drives it no more and the vehicles in its lane stop behind it. Once it has stood still `RejoinTime`
+  upright in a lane, facing along it, with room, it takes the lane up again; where no player sees it, beyond `ActorRadius`, it
+  is put away.
+
+The traffic keeps off only what it is told of: its own vehicles, those it let go of, what it is given to stop behind
+(`SetOtherObstacles`, and what the world's agents say stands in the way, above) and the trains' crossings. A pole, a wall or
+anything else of the level's that only collides it knows nothing of, and drives a vehicle on its way as if it were not
+there: a body in the physics scene runs into it, as a body would, and, knocked off its way or turned from it so, is let go
+of as above.
 
 A body goes back to being moved along its lane, or to an instance, only on its way and facing along it, and never to an
 instance where a player sees it: nothing jumps in front of a player. Actors are kept when put away, hidden and colliding
