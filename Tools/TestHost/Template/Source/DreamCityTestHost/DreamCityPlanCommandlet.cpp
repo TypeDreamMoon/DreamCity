@@ -543,10 +543,43 @@ int32 UDreamCityPlanCommandlet::Main(const FString& Params)
 		return 1;
 	}
 
-	// -Pieces=<mesh name part>: where the street profiles placed each piece whose mesh names it.
+	// -Pieces=<mesh name part>: where the street profiles placed each piece whose mesh names it; with -Lots, the lots' pieces
+	// too, each with its materials, which way it faces and whether it is mirrored.
 	FString PieceName;
 	if (FParse::Value(*Params, TEXT("Pieces="), PieceName))
 	{
+		if (FParse::Param(*Params, TEXT("Lots")))
+		{
+			for (const TArray<FDreamCityInstanceGroup>* Groups : { &Data->StreetPieces, &Data->Instances })
+			{
+				for (const FDreamCityInstanceGroup& Group : *Groups)
+				{
+					if (!Group.Mesh.Contains(PieceName))
+					{
+						continue;
+					}
+					TArray<FString> Names;
+					for (const FString& Material : Group.Materials)
+					{
+						Names.Add(Material.IsEmpty() ? TEXT("(mesh's own)") : FPackageName::GetShortName(Material));
+					}
+					int32 Mirrored = 0;
+					for (const FTransform& Transform : Group.Transforms)
+					{
+						Mirrored += Transform.GetDeterminant() < 0.0f ? 1 : 0;
+					}
+					UE_LOG(LogTemp, Display, TEXT("Pieces %s of the %s, %s: %d, %d mirrored"), *FPackageName::GetShortName(Group.Mesh),
+						Groups == &Data->StreetPieces ? TEXT("streets") : TEXT("lots"), *FString::Join(Names, TEXT(",")), Group.Transforms.Num(), Mirrored);
+					for (const FTransform& Transform : Group.Transforms)
+					{
+						UE_LOG(LogTemp, Display, TEXT("Piece %s at %s yaw %.1f scale %s%s, %s"), *FPackageName::GetShortName(Group.Mesh), *Transform.GetLocation().ToString(),
+							Transform.Rotator().Yaw, *Transform.GetScale3D().ToString(), Transform.GetDeterminant() < 0.0f ? TEXT(" mirrored") : TEXT(""),
+							*FString::Join(Names, TEXT(",")));
+					}
+				}
+			}
+			return 0;
+		}
 		for (const FDreamCityInstanceGroup& Group : Data->StreetPieces)
 		{
 			if (Group.Mesh.Contains(PieceName))
