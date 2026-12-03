@@ -157,8 +157,9 @@ a quarter curious, by who they are, the same each time.
 | scared | the timid run; the curious go to look on -- half as many of those on their way to work or school; the rest keep out of its way, turning back and going away from it; of them all, one in seven calls it in |
 | noticing | they look a moment; half the curious go to look on |
 
-Someone sat gets up first. Looking on, they go to the walkway 6 to 15 m off it on their side and stand there 20 s to a minute,
-no longer than it lasts -- twelve at most of an incident, the nearest -- and, three of them there, the curious about it are
+Someone sat gets up first. Looking on, they make for the walkway by a point 6 to 15 m off it on their side -- only what they
+make for: the walkway's lie, others and those making way may leave them standing a few metres nearer or further -- and stand
+there 20 s to a minute, no longer than it lasts -- twelve at most of an incident, the nearest -- and, three of them there, the curious about it are
 drawn; standing, they are in the way, for vehicles to stop short of and people to step round (Agents.md, In the way). Calling
 it in, they stand 15 to 30 m off it ten to thirty seconds, going off that far first if they are nearer. Someone running or
 cowering spreads what they ran from a moment after, 8 m about them, as strong as six tenths of what they felt -- three hops
