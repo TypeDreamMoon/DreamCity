@@ -600,6 +600,11 @@ vehicles nor patrols come of the traffic's own choosing; nor do vehicles on duty
   stands pulled over, `Stop At`'s `bHazards`) and its extra lamps (`Beacon`: the colour its mesh gives them -- a light bar's
   amber, a patrol's blue).
 - One standing pulled over is not stuck: it stands as long as it was told, wherever the players are.
+- One pulling over is not there yet. It is pulling over (`EDreamCityPullStage::Pulling`) from when its place is on its way --
+  anywhere on the lane it is in, or up to 200 m on along its way -- though it drives on as any other until its last 30 m,
+  where it eases over and signals; it is standing (`Standing`) only once its front is within 60 cm of its place and it all
+  but still. `DreamCity.Life.Debug 1`'s P is over it from the first of these till it is back in its lane. So those counted
+  pulling over are most of them still on their way there.
 - A save keeps how each vehicle drives and stands, but not where one was sent: a vehicle sent somewhere and saved goes, the
   first step no player sees it, as it is read again.
 
