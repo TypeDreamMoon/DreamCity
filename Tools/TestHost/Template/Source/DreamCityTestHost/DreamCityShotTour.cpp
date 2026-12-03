@@ -48,6 +48,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "PhysicsEngine/ConstraintInstance.h"
+#include "PrimitiveSceneProxy.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 #include "EngineUtils.h"
 #include "Engine/Engine.h"
@@ -606,7 +607,9 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 		}
 	}
 
-	// The meshes the tour stands in the world: -DreamCityShotSpawn=<mesh>@X,Y,Z,Yaw;...
+	// The meshes the tour stands in the world: -DreamCityShotSpawn=<mesh>[|<material>,...]@X,Y,Z,Yaw[,ScaleX,ScaleY,ScaleZ];...
+	// -- with materials or a scale, a static mesh drawn as one instance of an instanced mesh, as a city draws its pieces, each
+	// slot the material given for it (none, or an empty one, the mesh's own), a scale below 0 mirroring it.
 	FString SpawnText;
 	if (FParse::Value(FCommandLine::Get(), TEXT("DreamCityShotSpawn="), SpawnText, /*bShouldStopOnSeparator*/ false))
 	{
@@ -621,9 +624,40 @@ bool UDreamCityShotTour::SetUp(UWorld& World)
 			{
 				continue;
 			}
+			TArray<FString> MaterialPaths;
+			FString MeshOnly;
+			FString MaterialsText;
+			if (MeshPath.Split(TEXT("|"), &MeshOnly, &MaterialsText))
+			{
+				MeshPath = MeshOnly;
+				MaterialsText.ParseIntoArray(MaterialPaths, TEXT(","), /*InCullEmpty*/ false);
+			}
 			const FVector At(FCString::Atod(*Numbers[0]), FCString::Atod(*Numbers[1]), FCString::Atod(*Numbers[2]));
 			const FRotator Facing(0.0, FCString::Atod(*Numbers[3]), 0.0);
 			const FString Object = MeshPath.Contains(TEXT(".")) ? MeshPath : MeshPath + TEXT(".") + FPackageName::GetShortName(MeshPath);
+			if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Object); Mesh && (Numbers.Num() >= 7 || !MaterialPaths.IsEmpty()))
+			{
+				const FVector Scale = Numbers.Num() >= 7 ? FVector(FCString::Atod(*Numbers[4]), FCString::Atod(*Numbers[5]), FCString::Atod(*Numbers[6])) : FVector::OneVector;
+				AActor* Actor = World.SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Spawn);
+				UInstancedStaticMeshComponent* Instances = NewObject<UInstancedStaticMeshComponent>(Actor);
+				Instances->SetMobility(EComponentMobility::Movable);
+				Instances->SetStaticMesh(Mesh);
+				for (int32 Slot = 0; Slot < MaterialPaths.Num(); ++Slot)
+				{
+					const FString Material = MaterialPaths[Slot].TrimStartAndEnd();
+					if (!Material.IsEmpty())
+					{
+						const FString MaterialObject = Material.Contains(TEXT(".")) ? Material : Material + TEXT(".") + FPackageName::GetShortName(Material);
+						Instances->SetMaterial(Slot, LoadObject<UMaterialInterface>(nullptr, *MaterialObject));
+					}
+				}
+				Actor->SetRootComponent(Instances);
+				Instances->RegisterComponent();
+				Instances->AddInstance(FTransform(Facing, At, Scale), /*bWorldSpace*/ true);
+				UE_LOG(LogTemp, Display, TEXT("DreamCity shot tour: %s instanced at %s scale %s, materials %s, Nanite %s"), *MeshPath, *At.ToString(), *Scale.ToString(),
+					*FString::Join(MaterialPaths, TEXT(",")), Instances->SceneProxy && Instances->SceneProxy->IsNaniteMesh() ? TEXT("yes") : TEXT("no"));
+				continue;
+			}
 			if (UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *Object))
 			{
 				AStaticMeshActor* Actor = World.SpawnActor<AStaticMeshActor>(At, Facing, Spawn);
