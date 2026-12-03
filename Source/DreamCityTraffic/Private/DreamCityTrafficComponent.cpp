@@ -3995,6 +3995,15 @@ void UDreamCityTrafficComponent::TendSlides()
 		SpotLooks[Spot].Flags &= ~(DreamCity::Traffic::VehicleFlags::TurnLeft | DreamCity::Traffic::VehicleFlags::TurnRight | DreamCity::Traffic::VehicleFlags::Brake);
 		FSlide& Slide = Slides.Add(Spot);
 		Slide.Lane = Sim->TransformOf(Found->Key, 1.0);
+		// A body slides in from where it stands -- its place on the ground and the way it faces, level -- not from where the
+		// traffic draws it, which it may not have come to.
+		const FNear* Body = Near.IsValidIndex(Found->Key) ? &Near[Found->Key] : nullptr;
+		if (const AActor* Actor = Body && Body->Mode == EDreamCityVehicleMode::Physics && Body->Number == Vehicle->Number ? Body->Actor.Get() : nullptr)
+		{
+			const FTransform Ground = GroundOf(*Actor);
+			const FVector At = Ground.GetLocation();
+			Slide.Lane = FTransform(FRotator(0.0, Ground.Rotator().Yaw, 0.0), FVector(At.X, At.Y, Slide.Lane.GetLocation().Z));
+		}
 		Slide.Start = Now;
 		Slide.bIn = true;
 		Car = FParked();
