@@ -211,6 +211,27 @@ the streets' wetness and puddles its weather's to set (Environment.md, The weath
 
 (`DreamCity.Life.Reactions.InTheRain...`)
 
+## Ambience
+
+What of the city's own ambience a game keeps: one `FDreamCityAmbience` a world (`DreamCityAmbience.h`, the elements'), the
+project's to start with (Project Settings, Dream City Ambience: `Default`, `GameClockHour`), the game's to set at any time
+(`UDreamCityAmbienceSubsystem::SetAmbience`, Blueprint too; `OnChanged` after the city's parts took it). Each part turned off
+is the city's own part standing: the city neither reads nor writes it, nor makes the game's sky anything. As v3 unless said.
+
+| | |
+| --- | --- |
+| `Clock` | `City`, the city's own, as before; `Game`, the game's: held at `GameClockHour` (9:17 unless said) -- from the start without a jump where the project says so, else with one where that is a quarter of an hour or more off -- and moved only by the game: `SetHourOfDay`, `ReleaseHourOfDay` to let it run (at `SetTimeScale`'s pace; the agents move on whatever the hour does), a time source. The night follows it, not the level's sun, and sets nothing back on it (`IsClockDriven`, `IsGameClock`) |
+| `bDayNight` | off, day at every hour: the collection's `Night` 0, no light of the city's own lit near the view, nothing packed away for the night (`UDreamCityShownSubsystem`), no MegaLights post-process of the city's. `Hour` is still the clock's: the routines and the far traffic go by it |
+| `bSeasons` | off, the collection's `Season` stands at `FixedSeason` (summer, 1) and `Litter` at 0: `SetSeason`, `SetLitter` and the console's `DreamCity.Season` are kept, said once, and given as it is on again |
+| `bWeather` | off, no rain for the city's people (`GetRain` 0) and dry and clear (`Wetness`, `Snow`, `Puddles` 0): `SetRain`, `SetWeather` kept the same way |
+| `bWind` | off, still air everywhere (`DreamCity::Wind::At`), whatever the world's source or the collection says; the collection's `Wind` 0, so the trees stand still: `SetWind` kept the same way |
+| `bLeaves` | off, none falling, stirred or whirled, those out put away at once (`UDreamCityLeavesComponent`), no trees nor places looked at |
+| `bTrails` | off, nothing stamped and the collection's `Trails` W 0, as the console's `DreamCity.Trails 0`: on only where both are |
+| `bShopsAlwaysOpen` | every shop open at every hour (`DreamCity::Life::IsOpen`), but one a game set shut (`SetShopState`): its doors, the light over its front, its staff and the crowd going to it as open. Its signs and fronts lit and its shutters up are its material's (Windows and signs; Shutters): a material made with the collection's `ShopsAlwaysOpen` (`WindowLitCode(true)`, `ShownCode(true)`) draws it so; where the collection has no such parameter, the shops' shutters are hidden over their material instead (`UDreamCityShopsSubsystem`) |
+
+The city brings no sky of its own: no atmosphere, sky light, sun, fog nor clouds, and with no night no post-process either
+(`DreamCity.Life.Ambience...`).
+
 ## As a world runs
 
 `UDreamCityShopsSubsystem` (`DreamCityShopsSubsystem.h`) is a world's, in a game and in Play In Editor.
