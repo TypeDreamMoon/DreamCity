@@ -90,6 +90,17 @@ struct DREAMCITYCORE_API FDreamCityLot
 	UPROPERTY()
 	FDreamCityId District;
 
+	/** The region its block is of (City.md, Regions): what keeps its doors locked to the player while the region is shut
+	 *  (DreamCity::Regions). None for a lot of no region, a landmark's. */
+	UPROPERTY()
+	FName Region;
+
+	/** The regions of the roads its front edges face, each once, as the stretch of road it faces is of: where one of them is
+	 *  open while its own is shut, its ways out are stopped up (DreamCity::Interaction::ForEachBlockedOpening). None for a
+	 *  landmark's lot, or one facing no road. */
+	UPROPERTY()
+	TArray<FName> FacesRegions;
+
 	/** The parent road edge the ordinal counts along; invalid for an inner lot. */
 	UPROPERTY()
 	FDreamCityId FrontageEdge;

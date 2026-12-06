@@ -70,6 +70,10 @@ struct DREAMCITYELEMENTS_API FDreamCityBlock
 
 	UPROPERTY()
 	FVector2D Centroid = FVector2D::ZeroVector;
+
+	/** The region it is of, by where its middle lies (FDreamCityRegion; City.md, Regions), or None. */
+	UPROPERTY()
+	FName Region;
 };
 
 struct DREAMCITYELEMENTS_API FDreamCityBlocksResult

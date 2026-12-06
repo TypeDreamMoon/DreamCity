@@ -368,7 +368,8 @@ namespace DreamCityProjectPrivate
 		Fingerprint.Put(Lot.Use);
 		Fingerprint.Put(Lot.Story);
 		// Not its Address: a lot is numbered once its building's doors meet their streets, after it has grown, and no grammar
-		// reads it.
+		// reads it. Nor its Region or FacesRegions: what keeps its doors locked while its region is shut, and no grammar reads
+		// them -- a region drawn anew grows nothing again. A grammar that comes to read them puts them here.
 		Fingerprint.Put(Grammar);
 		Fingerprint.Put(bOffline);
 		return Fingerprint.Finish();

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityAddresses.h"
+#include "DreamCityAnchors.h"
 #include "DreamCityBlocks.h"
 #include "DreamCityConnections.h"
 #include "DreamCityCrowdLevels.h"
@@ -21,6 +22,7 @@
 #include "DreamCityNightLight.h"
 #include "DreamCityOverrides.h"
 #include "DreamCityRaised.h"
+#include "DreamCityRegions.h"
 #include "DreamCityRoadNetwork.h"
 #include "DreamCityRooms.h"
 #include "DreamCityTraffic.h"
@@ -823,6 +825,22 @@ public:
 
 	UPROPERTY()
 	TArray<FDreamCityLot> Lots;
+
+	/** The places its .dct names for a game to find, each bound to a lot (City.md, Anchors; DreamCity::Anchors::Find). */
+	UPROPERTY()
+	TArray<FDreamCityAnchor> Anchors;
+
+	/** Its regions, as a game opens them to the player one after another, and the blockades where a way crosses from one
+	 *  into another (City.md, Regions). None where its .dct names no region. */
+	UPROPERTY()
+	TArray<FDreamCityRegion> Regions;
+
+	UPROPERTY()
+	TArray<FDreamCityBlockade> Blockades;
+
+	/** The region each road's sub-edge is of, by identity: of a road between two regions, the one opening first. */
+	UPROPERTY()
+	TMap<FDreamCityId, FName> RoadRegions;
 
 	UPROPERTY()
 	TArray<FDreamCitySurfaceMesh> Surfaces;
