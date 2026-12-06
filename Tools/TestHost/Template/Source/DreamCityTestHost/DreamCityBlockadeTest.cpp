@@ -7,7 +7,9 @@
 
 #include "ActorFactories/ActorFactory.h"
 #include "Builders/CubeBuilder.h"
+#include "DreamCityData.h"
 #include "DreamCityNavigation.h"
+#include "DreamCityNavLeaks.h"
 #include "DreamCityReachSubsystem.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -170,6 +172,77 @@ namespace DreamCityBlockadeTest
 			Played.Tick();
 		}
 		TestTrue(TEXT("taken away: joined, and a way by default"), Reach->MayReach(OnWest, OnEast) && Navigation->TestPathSync(Default));
+		return true;
+	}
+
+	/** A lot over Area, its ground at 0, of Region. */
+	FDreamCityLot LotOver(const FBox2D& Area, const FName Region, const int32 Number)
+	{
+		FDreamCityLot Lot;
+		Lot.Id = FDreamCityIdBuilder(EDreamCityIdKind::Lot).Int(Number).Build();
+		Lot.Polygon = { Area.Min, FVector2D(Area.Max.X, Area.Min.Y), Area.Max, FVector2D(Area.Min.X, Area.Max.Y) };
+		Lot.Region = Region;
+		return Lot;
+	}
+
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityLeaksTest, "DreamCityHost.Navigation.Leaks.AWayOutOfARegionOpenIntoOneShutIsFoundAndNoneWhereABlockadeStopsIt",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamCityLeaksTest::RunTest(const FString& Parameters)
+	{
+		FPlayed Played;
+		UWorld& World = *Played.World;
+		const FBox2D West(FVector2D(0.0, 0.0), FVector2D(2000.0, 2000.0));
+		const FBox2D East(FVector2D(3000.0, 0.0), FVector2D(5000.0, 2000.0));
+		Slab(World, West);
+		Slab(World, East);
+		Slab(World, FBox2D(FVector2D(1800.0, 800.0), FVector2D(3200.0, 1200.0)));
+		UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(&World);
+		if (!TestNotNull(TEXT("the world's navigation"), Navigation))
+		{
+			return false;
+		}
+		ANavMeshBoundsVolume* Bounds = Volume<ANavMeshBoundsVolume>(World, FBox(FVector(-500.0, -500.0, -300.0), FVector(5500.0, 2500.0, 500.0)));
+		Navigation->OnNavigationBoundsUpdated(Bounds);
+		FActorSpawnParameters Spawn;
+		Spawn.bDeferConstruction = true;
+		ARecastNavMesh* Mesh = World.SpawnActor<ARecastNavMesh>(Spawn);
+		const FProperty* Generation = ANavigationData::StaticClass()->FindPropertyByName(TEXT("RuntimeGeneration"));
+		if (Generation && Generation->GetElementSize() == sizeof(ERuntimeGenerationType))
+		{
+			*Generation->ContainerPtrToValuePtr<ERuntimeGenerationType>(Mesh) = ERuntimeGenerationType::Dynamic;
+		}
+		Mesh->TileSizeUU = 800.0f;
+		Mesh->FinishSpawning(FTransform::Identity);
+		ANavModifierVolume* Blockade = Volume<ANavModifierVolume>(World, FBox(FVector(2450.0, 700.0, -100.0), FVector(2550.0, 1300.0, 300.0)));
+		Blockade->SetAreaClass(UDreamCityNavAreaBlockade::StaticClass());
+		Navigation->Build();
+		Mesh->EnsureBuildCompletion();
+		Played.Play();
+
+		// The west a region open, the east one shut: each platform a lot of its region; the bridge no lot's, as a street.
+		UDreamCityData* City = NewObject<UDreamCityData>(GetTransientPackage());
+		City->Lots = { LotOver(West, TEXT("West"), 1), LotOver(East, TEXT("East"), 2) };
+		const auto IsOpen = [](const FName Region) { return Region == TEXT("West"); };
+		TestEqual(TEXT("the blockade across the bridge: no leak"), DreamCity::Navigation::FindLeaks(*Mesh, *City, IsOpen).Num(), 0);
+
+		// Taken away: the bridge a way out of the west into the east, found, the gap on the east's ground.
+		Blockade->Destroy();
+		Navigation->OnNavigationBoundsUpdated(Bounds);
+		for (int32 Frame = 0; Frame < 600 && (Navigation->IsNavigationBuildInProgress() || Frame < 5); ++Frame)
+		{
+			Played.Tick();
+		}
+		const TArray<FDreamCityNavLeak> Leaks = DreamCity::Navigation::FindLeaks(*Mesh, *City, IsOpen);
+		if (!TestEqual(TEXT("no blockade: one leak"), Leaks.Num(), 1))
+		{
+			return false;
+		}
+		TestTrue(TEXT("from the west into the east"), Leaks[0].FromRegion == TEXT("West") && Leaks[0].ToRegion == TEXT("East"));
+		TestTrue(TEXT("a way found between them"), Leaks[0].Way.Num() >= 2);
+		TestTrue(TEXT("the gap where the way comes onto the east"), Leaks[0].Gap.X >= 2990.0 && Leaks[0].Gap.X <= 5000.0);
+		// Every region open: nothing leaks out of what is shut.
+		TestEqual(TEXT("all open: none"), DreamCity::Navigation::FindLeaks(*Mesh, *City, [](FName) { return true; }).Num(), 0);
 		return true;
 	}
 }

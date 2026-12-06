@@ -4,8 +4,13 @@
 
 #include "Detour/DetourNavMesh.h"
 #include "Detour/DetourNavMeshQuery.h"
+#include "DreamCityData.h"
 #include "DreamCityNavigation.h"
+#include "DreamCityNavLeaks.h"
+#include "DreamCityWhereIndex.h"
 #include "Engine/World.h"
+#include "NavFilters/NavigationQueryFilter.h"
+#include "NavMesh/RecastHelpers.h"
 #include "NavMesh/RecastNavMesh.h"
 #include "NavMesh/RecastQueryFilter.h"
 #include "NavigationSystem.h"
@@ -22,13 +27,20 @@ namespace DreamCityReachSubsystemPrivate
 		return Area >= 0 && Area < NoArea ? static_cast<uint8>(Area) : NoArea;
 	}
 
-	/** A Detour mesh as FDreamCityNavReach reads it: a polygon of Shut, a blockade shut, joined to none. */
+	/** The bit of an area of a mesh's in a mask of areas; none for NoArea. */
+	uint64 BitOf(const uint8 Area)
+	{
+		return Area < 64 ? (uint64(1) << Area) : 0;
+	}
+
+	/** A Detour mesh as FDreamCityNavReach reads it: a polygon of an area of Shut -- a blockade shut, a locked door -- joined to
+	 *  none. */
 	class FDetourSource final : public IDreamCityNavReachSource
 	{
 	public:
-		explicit FDetourSource(const dtNavMesh& InMesh, const uint8 InShut = NoArea) : Mesh(InMesh), Shut(InShut) {}
+		explicit FDetourSource(const dtNavMesh& InMesh, const uint64 InShut = 0) : Mesh(InMesh), Shut(InShut) {}
 
-		FDetourSource(const ARecastNavMesh& Of, const dtNavMesh& InMesh) : FDetourSource(InMesh, BlockadeAreaOf(Of)) {}
+		FDetourSource(const ARecastNavMesh& Of, const dtNavMesh& InMesh) : FDetourSource(InMesh, BitOf(BlockadeAreaOf(Of))) {}
 
 		virtual int32 MaxTiles() const override
 		{
@@ -63,7 +75,7 @@ namespace DreamCityReachSubsystemPrivate
 				{
 					continue;
 				}
-				if (Shut != NoArea)
+				if (Shut != 0)
 				{
 					const dtMeshTile* OtherAt = nullptr;
 					const dtPoly* Other = nullptr;
@@ -97,14 +109,14 @@ namespace DreamCityReachSubsystemPrivate
 			return true;
 		}
 
-	private:
 		bool IsShut(const dtPoly& Poly) const
 		{
-			return Shut != NoArea && Poly.getArea() == Shut;
+			return (Shut & BitOf(Poly.getArea())) != 0;
 		}
 
+	private:
 		const dtNavMesh& Mesh;
-		uint8 Shut = NoArea;
+		uint64 Shut = 0;
 	};
 
 	/** What a navigation's search is made by, which it keeps to itself and those made from it: reached through one made from it,
@@ -130,6 +142,126 @@ namespace DreamCity::Navigation
 	{
 		const dtNavMesh* Detour = Mesh.GetRecastMesh();
 		return !Detour || Pieces.MayReach(DreamCityReachSubsystemPrivate::FDetourSource(Mesh, *Detour), From, To);
+	}
+
+	TArray<FDreamCityNavLeak> FindLeaks(const ARecastNavMesh& Mesh, const UDreamCityData& City, const TFunctionRef<bool(FName Region)> IsOpen, const int32 Most)
+	{
+		using namespace DreamCityReachSubsystemPrivate;
+		TArray<FDreamCityNavLeak> Out;
+		const dtNavMesh* Detour = Mesh.GetRecastMesh();
+		if (!Detour)
+		{
+			return Out;
+		}
+		// A blockade's and a locked door's polygons joined to none: what they stop is apart.
+		const int32 Locked = Mesh.GetAreaID(UDreamCityNavAreaDoorLocked::StaticClass());
+		const uint64 Shut = BitOf(BlockadeAreaOf(Mesh)) | (Locked >= 0 && Locked < NoArea ? BitOf(static_cast<uint8>(Locked)) : 0);
+		const FDetourSource Source(*Detour, Shut);
+		FDreamCityNavReach Pieces;
+		for (int32 Pass = 0; Pass < 8 && !Pieces.Update(Source, TNumericLimits<int32>::Max(), -1, -1); ++Pass)
+		{
+		}
+
+		// Each piece's first polygon on the ground of a lot of a region open, and of one shut.
+		struct FSeen
+		{
+			FVector Open = FVector::ZeroVector;
+			FVector Closed = FVector::ZeroVector;
+			FName OpenRegion;
+			FName ClosedRegion;
+			bool bOpen = false;
+			bool bClosed = false;
+		};
+		TMap<int32, FSeen> ByPiece;
+		const FDreamCityWhereIndex Lots(City);
+		for (int32 Tile = 0; Tile < Detour->getMaxTiles(); ++Tile)
+		{
+			const dtMeshTile* At = Detour->getTile(Tile);
+			if (!At || !At->header)
+			{
+				continue;
+			}
+			const dtPolyRef Base = Detour->getPolyRefBase(At);
+			for (int32 Poly = 0; Poly < At->header->polyCount; ++Poly)
+			{
+				const dtPoly& Of = At->polys[Poly];
+				if (Of.getType() != DT_POLYTYPE_GROUND || Source.IsShut(Of) || Of.vertCount == 0)
+				{
+					continue;
+				}
+				FVector Middle = FVector::ZeroVector;
+				for (int32 Vert = 0; Vert < Of.vertCount; ++Vert)
+				{
+					// A tile's vertices are kept from its corner.
+					dtReal World[3];
+					At->verts[Of.verts[Vert]].toWorld(At->header->bmin, World);
+					Middle += Recast2UnrealPoint(FVector(World[0], World[1], World[2]));
+				}
+				Middle /= Of.vertCount;
+				const int32 Lot = Lots.LotAt(Middle);
+				const FName Region = Lot != INDEX_NONE ? City.Lots[Lot].Region : NAME_None;
+				if (Region.IsNone())
+				{
+					continue;
+				}
+				const int32 Piece = Pieces.PieceOf(Source, static_cast<NavNodeRef>(Base | static_cast<dtPolyRef>(Poly)));
+				if (Piece == INDEX_NONE)
+				{
+					continue;
+				}
+				FSeen& Seen = ByPiece.FindOrAdd(Piece);
+				if (IsOpen(Region) && !Seen.bOpen)
+				{
+					Seen.bOpen = true;
+					Seen.Open = Middle;
+					Seen.OpenRegion = Region;
+				}
+				else if (!IsOpen(Region) && !Seen.bClosed)
+				{
+					Seen.bClosed = true;
+					Seen.Closed = Middle;
+					Seen.ClosedRegion = Region;
+				}
+			}
+		}
+
+		// Of each piece joining both, the way between them, as the public goes: by no locked door, no blockade.
+		const FSharedConstNavQueryFilter Filter = UNavigationQueryFilter::GetQueryFilter(Mesh, nullptr, UDreamCityNavFilterPublic::StaticClass());
+		for (const TPair<int32, FSeen>& Each : ByPiece)
+		{
+			const FSeen& Seen = Each.Value;
+			if (!Seen.bOpen || !Seen.bClosed || Out.Num() >= Most)
+			{
+				continue;
+			}
+			FDreamCityNavLeak& Leak = Out.AddDefaulted_GetRef();
+			Leak.From = Seen.Open;
+			Leak.To = Seen.Closed;
+			Leak.FromRegion = Seen.OpenRegion;
+			Leak.ToRegion = Seen.ClosedRegion;
+			FPathFindingQuery Query(nullptr, Mesh, Seen.Open, Seen.Closed, Filter);
+			Query.SetAllowPartialPaths(false);
+			const FPathFindingResult Found = ARecastNavMesh::FindPath(Mesh.GetConfig(), Query);
+			if (Found.IsSuccessful() && Found.Path.IsValid())
+			{
+				for (const FNavPathPoint& Point : Found.Path->GetPathPoints())
+				{
+					Leak.Way.Add(Point.Location);
+				}
+			}
+			// Where the way first comes onto a lot of a region shut: through the gap, the street before it no lot's.
+			Leak.Gap = Leak.To;
+			for (const FVector& Point : Leak.Way)
+			{
+				const int32 Lot = Lots.LotAt(Point);
+				if (Lot != INDEX_NONE && !City.Lots[Lot].Region.IsNone() && !IsOpen(City.Lots[Lot].Region))
+				{
+					Leak.Gap = Point;
+					break;
+				}
+			}
+		}
+		return Out;
 	}
 }
 
