@@ -9,6 +9,7 @@
 #include "DreamCityBehaviour.h"
 #include "DreamCityCrowdPerson.h"
 #include "DreamCityCrowdSim.h"
+#include "DreamCityDirection.h"
 #include "DreamCityDoorLocks.h"
 #include "DreamCityNoWays.h"
 #include "DreamCityOccupancy.h"
@@ -60,9 +61,9 @@ struct DREAMCITYCROWD_API FDreamCityPersonType
 
 	/**
 	 * What they look like far off: one mesh, facing +X, standing on the bottom of its bounds; its width is the room they
-	 * take. Drawn by instances, each with three custom data floats -- how far they have walked, cm; how fast they walk, cm/s,
+	 * take. Drawn by instances, each with six custom data floats -- how far they have walked, cm; how fast they walk, cm/s,
 	 * 0 sitting, leaning or lying; and how they are, 0 walking or standing, 1 sitting, 2 leaning, 3 lying (4 to 6 and 8 on
-	 * kept for other ways of being) -- for a material that animates the mesh in step with them. At a point someone uses,
+	 * kept for other ways of being); then whitened, faded and dropping frames, a game's (Life.md, Profiles) -- for a material that animates the mesh in step with them. At a point someone uses,
 	 * sitting, leaning or lying, an instance stands at the point, the point's reference its origin: a material's frame of
 	 * that pose is the body so, its root there. A material that says it has fewer pose frames than that -- its scalar Poses,
 	 * as a baked walk's does -- has the mesh made to look so: a little lower sat, laid flat lying.
@@ -704,6 +705,47 @@ public:
 		return Meshes;
 	}
 
+	/** This crowd's people as Profile has them, over the world's (UDreamCityDirectionSubsystem::SetCrowdProfile; Life.md,
+	 *  Profiles): at once, as the world's would be. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Crowd")
+	void SetProfile(const FDreamCityCrowdProfile& Profile);
+
+	/** Back to the world's profile. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Crowd")
+	void ClearProfile();
+
+	/** The profile its people go by now: its own, else the world's, else as v3. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Crowd")
+	FDreamCityCrowdProfile GetProfile() const;
+
+	/** How many dropped frames have begun since the crowd was made (FDreamCityCrowdProfile::GlitchEvery), and how many of its
+	 *  people drop frames now, fade from sight now (UDreamCityDirectionSubsystem::FadeOut), and have faded and are gone. */
+	int32 GetGlitchesBegun() const
+	{
+		return GlitchesBegun;
+	}
+
+	int32 NumGlitching() const
+	{
+		return Glitching.Num();
+	}
+
+	int32 NumFading() const
+	{
+		return Fading.Num();
+	}
+
+	int32 GetFadedAway() const
+	{
+		return FadedAway;
+	}
+
+	/** Of someone by Number, how white and how faded they are drawn, 0 to 1 each; 0 for anyone not fading. */
+	FVector2f FadeOf(uint32 Number) const;
+
+	/** The shared walk clock with the gait synced: how far anyone walking has walked on it, cm; under 0 otherwise. */
+	double GaitDistance() const;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
@@ -713,6 +755,64 @@ public:
 #endif
 
 private:
+	/** The profile given this crowd over the world's; what of the world's direction was last taken, by its revision. */
+	TOptional<FDreamCityCrowdProfile> OwnProfile;
+	int32 DirectionSeen = INDEX_NONE;
+	bool bProfileNew = false;
+
+	/** The profile as last taken, and whether the world had stimuli off then; whether the sim has players to go round. */
+	FDreamCityCrowdProfile ProfileNow;
+	bool bReactionsOff = false;
+	bool bPassersTold = false;
+
+	/** Takes the world's direction as it changes: the profile's pace, jaywalking and stimuli; where none is to come, and where
+	 *  people fade (TendFades). */
+	void TendDirection();
+
+	/** The stimuli's incidents not taken as they came, while the profile or the world had them off: never taken. */
+	TSet<int32> Untaken;
+
+	/** Whether the people take stimuli now, the profile's and the world's say. */
+	bool TakesStimuli() const;
+
+	/** Where none comes, by walk edge (UDreamCityDirectionSubsystem's areas and fade-outs). */
+	TBitArray<> NoneCome;
+	bool NoneComesOn(int32 Edge) const
+	{
+		return NoneCome.IsValidIndex(Edge) && NoneCome[Edge];
+	}
+
+	/** The fade-outs as told, and the areas cleared now as fade-outs of their own. */
+	TArray<FDreamCityFadeOut> FadeOuts;
+
+	/** Those fading, by number: since when, by the crowd's clock, as which fade-out had them. */
+	struct FFading
+	{
+		double From = 0.0;
+		float WhitenTime = 0.0f;
+		float FadeTime = 0.5f;
+	};
+	TMap<uint32, FFading> Fading;
+	int32 FadedAway = 0;
+
+	/** Those in a fade-out, fading, and those faded, gone: out of the crowd, nothing told of it. */
+	void TendFades();
+
+	/** Dropped frames (FDreamCityCrowdProfile::GlitchEvery): how many are owed, and those dropping now -- till when, by the
+	 *  crowd's clock, drawn where they were as they began. */
+	double GlitchOwed = 0.0;
+	int32 GlitchesBegun = 0;
+	struct FGlitch
+	{
+		double Until = 0.0;
+		FTransform At;
+	};
+	TMap<uint32, FGlitch> Glitching;
+	void TendGlitches(TConstArrayView<FDreamCityViewer> Viewers);
+
+	/** The players as things to go round, with the profile's StepAround: told the sim each step. */
+	void TendPlayersMet();
+
 	UDreamCityData* SourceCity() const;
 	UDreamCityTrafficComponent* FindTraffic() const;
 

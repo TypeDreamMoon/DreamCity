@@ -118,8 +118,9 @@ namespace DreamCityCrowdComponentPrivate
 	/** What someone under an umbrella has added to their pose, the instance's third custom data float (FDreamCityPersonType::Mesh). */
 	constexpr uint8 UmbrellaPoseCode = 8;
 
-	/** The custom data floats of each instance: how far they have walked, how fast, and how they are (FDreamCityPersonType::Mesh). */
-	constexpr int32 CustomFloats = 3;
+	/** The custom data floats of each instance: how far they have walked, how fast, and how they are (FDreamCityPersonType::Mesh);
+	 *  how white and how faded they are, and whether they drop frames (Life.md, Profiles). */
+	constexpr int32 CustomFloats = 6;
 
 	/** The scalar of a far mesh's material that says how many poses it has frames for: as a baked walk's master names it
 	 *  (DreamCity::Crowd::WalkParameters::Poses). */
@@ -745,8 +746,9 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	}
 	const UWorld* World = GetWorld();
 	const TArray<FDreamCityViewer> Viewers = GivenViewers ? *GivenViewers : Agents ? Agents->GetViewers() : World ? DreamCity::Agents::ViewersOf(*World) : TArray<FDreamCityViewer>();
-	// As many as the hour and the place say, from the first of them on.
+	// As many as the hour and the place say, from the first of them on; as the game directs them (Life.md, Profiles).
 	TendDensity();
+	TendDirection();
 	if (!bPopulated && !Viewers.IsEmpty())
 	{
 		Sim->Populate(Viewers);
@@ -792,6 +794,7 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 	const double CityDelta = Agents ? Agents->CityDelta(DeltaTime) : DeltaTime;
 	for (int32 Steps = Clock.Advance(CityDelta); Steps > 0; --Steps)
 	{
+		TendPlayersMet();
 		{
 			DREAMCITY_SCOPE(STAT_DreamCityCrowdSteps);
 			Sim->Step(Clock.Step, Viewers, Vehicles);
@@ -800,6 +803,8 @@ void UDreamCityCrowdComponent::TickComponent(const float DeltaTime, const ELevel
 		TendBlocks();
 		Think(Viewers);
 		TendReactions();
+		TendFades();
+		TendGlitches(Viewers);
 		TendRain();
 		TendTrips();
 		TendStaff();
@@ -1099,7 +1104,16 @@ void UDreamCityCrowdComponent::TendNear(const TConstArrayView<FDreamCityViewer> 
 	DREAMCITY_SCOPE(STAT_DreamCityCrowdNear);
 	using namespace DreamCityCrowdComponentPrivate;
 	const double DeltaTime = Clock.Step;
-	const TArray<FDreamCityMover> Movers = GatherMovers();
+	TArray<FDreamCityMover> Movers = GatherMovers();
+	// The players on foot, stepped round in the sim, not run into nor dodged here (Life.md, Profiles); driving, as ever.
+	if (ProfileNow.PlayerContact == EDreamCityPlayerContact::StepAround)
+	{
+		Movers.RemoveAll([](const FDreamCityMover& Mover)
+		{
+			const ACharacter* OnFoot = Cast<ACharacter>(Mover.Actor.Get());
+			return OnFoot && OnFoot->IsPlayerControlled();
+		});
+	}
 	const TDreamCityAgentPool<FDreamCityPerson>& Crowd = Sim->GetPeople();
 	const FDreamCityWalkGraph& Walks = Sim->GetWalks();
 	TArray<int32> Gone;
@@ -1364,6 +1378,16 @@ void UDreamCityCrowdComponent::PlaceNear(const double Alpha)
 		{
 			continue;
 		}
+		// Fading, dropping frames -- drawn as they stood, not moved -- and in step with everyone (Life.md, Profiles).
+		const FVector2f Faded = FadeOf(Entry.Number);
+		AsCrowd->SetCrowdFade(Faded.X, Faded.Y);
+		const bool bGlitch = Glitching.Contains(Entry.Number);
+		AsCrowd->SetCrowdGlitch(bGlitch);
+		if (bGlitch)
+		{
+			continue;
+		}
+		AsCrowd->SetCrowdGait(GaitDistance());
 		if (Entry.State == ENearState::Walking)
 		{
 			PlaceWalking(Slot, *AsCrowd, Alpha);
@@ -1514,6 +1538,17 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 				Instance.Instance = Spare[Person.Kind].Pop(EAllowShrinking::No);
 			}
 		}
+		// Dropping frames: drawn as they stood as it began, and said to (Life.md, Profiles).
+		float* Data = PlacedData[Instance.Kind].GetData() + Instance.Instance * CustomFloats;
+		if (Glitching.Contains(Person.Number) && Placed[Instance.Kind][Instance.Instance].GetLocation().Z > Hidden.GetLocation().Z * 0.5)
+		{
+			Data[5] = 1.0f;
+			return;
+		}
+		const FVector2f Faded = FadeOf(Person.Number);
+		Data[3] = Faded.X;
+		Data[4] = Faded.Y;
+		Data[5] = 0.0f;
 		// At a point, sitting, leaning or lying: at it, as its material's frame for that has the body, else made to look so.
 		// Reacting to a stimulus and at no point: as they react -- running, cowering, a phone up (Life.md, Reactions).
 		const uint8 AtPose = FDreamCityCrowdSim::PoseOf(Person);
@@ -1523,8 +1558,9 @@ void UDreamCityCrowdComponent::Draw(const double Alpha)
 		Placed[Instance.Kind][Instance.Instance] = Pose > MeshPoses[Instance.Kind] ? PlaceholderPose(Instance.Kind, Pose, At, Person) : MeshPlacements[Instance.Kind] * At;
 		// In the rain, their umbrella held up with them, and their pose said to be under it (Life.md, Rain).
 		const bool bUmbrella = CarriesUmbrella(Person, Pose);
-		float* Data = PlacedData[Instance.Kind].GetData() + Instance.Instance * CustomFloats;
-		Data[0] = float(FMath::Fmod(Person.Walked, WalkedWraps));
+		// How far they walked, for the walk their material plays; with the gait synced, by the crowd's one walk clock.
+		const double Gait = GaitDistance();
+		Data[0] = float(FMath::Fmod(Gait >= 0.0 ? Gait : Person.Walked, WalkedWraps));
 		Data[1] = bMoving ? float(Sim->WalkingSpeedOf(Person)) : 0.0f;
 		Data[2] = float(Pose + (bUmbrella ? UmbrellaPoseCode : 0));
 		if (!bUmbrella)
@@ -2624,7 +2660,7 @@ void UDreamCityCrowdComponent::TendStaff()
 			continue;
 		}
 		const FDreamCityPlace& At = PlaceAt(Place);
-		if (At.WalkEdge == INDEX_NONE)
+		if (At.WalkEdge == INDEX_NONE || NoneComesOn(At.WalkEdge))
 		{
 			continue;
 		}
@@ -2688,7 +2724,7 @@ void UDreamCityCrowdComponent::TendFetches(const TConstArrayView<FDreamCityViewe
 		const FDreamCityPoint* Way = Data->Points.FindByPredicate([&Door](const FDreamCityPoint& Each) { return Each.Id == Door.Source; });
 		FFetch Fetch;
 		if (!Way || !FDreamCityPlaces::FindWalk(Walks, Way->Location, 1000.0, Fetch.DoorEdge, Fetch.DoorDistance)
-			|| !FDreamCityPlaces::FindWalk(Walks, Call.Key, 1500.0, Fetch.VanEdge, Fetch.VanDistance))
+			|| !FDreamCityPlaces::FindWalk(Walks, Call.Key, 1500.0, Fetch.VanEdge, Fetch.VanDistance) || NoneComesOn(Fetch.DoorEdge))
 		{
 			continue;
 		}
