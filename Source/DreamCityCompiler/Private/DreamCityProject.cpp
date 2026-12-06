@@ -1948,7 +1948,17 @@ namespace DreamCity::Project
 			}
 		}
 
-		// What the lots plots claimed are for, and are in a story: the plots'.
+		// The places the .dct names, each bound to a lot and held to where the bake before put it (City.md, Anchors); the lots
+		// it reserves for levels made by hand on them, and the lots its sightlines hold down -- before the lots' heights are
+		// shared between their walls and their buildings grow.
+		Out.Anchors = BindAnchors(City, Out.Layout, Out.Diagnostics);
+		if (!City.Definition.AnchorsBefore.IsEmpty())
+		{
+			KeepAnchors(City, City.Definition.AnchorsBefore, Out);
+		}
+		StageReserves(City, Out);
+		HoldSightlines(City, Out);
+
 		if (!City.Definition.ClaimedPlaces.IsEmpty())
 		{
 			for (FDreamCityLot& Lot : Out.Layout.Lots)
@@ -2009,9 +2019,6 @@ namespace DreamCity::Project
 
 		// Ground placement and hand-edited heights change the shared interval both neighbours build against.
 		ResolvePartyTops(Out.Layout.Lots);
-
-		// The places the .dct names, each bound to a lot (City.md, Anchors).
-		Out.Anchors = BindAnchors(City, Out.Layout, Out.Diagnostics);
 
 		// The city's fields, each lot given those its grammar reads before it grows, as it has them: a pure function of the
 		// lot, so a city grown at run time reads what the bake read. The streets read them later, with what the buildings'

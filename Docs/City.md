@@ -174,6 +174,48 @@ KeepAnchors`, the compile commandlet and the editor alike):
 An anchor whose statement changed is bound as it says now, not held. One bound to no lot -- `At` with no lot near, a landmark
 the city does not make, a road no lot fronts near `Near` -- is an error (`DCT6103`).
 
+## Reserves
+
+A lot kept for a level made by hand -- the apartment of a story, a bar, a lab's inside -- is a reserve: the lot an anchor is
+bound to, nothing grown on it, and a level instance of the level standing on it (`FDreamCityReserve`,
+`UDreamCityData::Reserves`). It is in the `.dct`, not in the overrides, so that a story's places are in the sources and
+show in their history.
+
+```
+reserve RIN_APARTMENT {
+    Anchor = RIN_APARTMENT;                   // whose lot
+    Height = 26m;                             // how tall what stands there is
+    Level  = "/Game/Ring/Levels/LI_RinApartment";
+    Offset = (0m, 0m, 0m);                    // where the level instance stands in the lot's frame
+    Facing = 0deg;
+}
+```
+
+- Its lot grows nothing (`lot.staged` is 1) and is `Height` tall to the lots beside it, their shared walls, the far view and
+  the sightlines: as tall as the building in the level. It keeps its ground, its roads and its door numbers.
+- The bake stands a level instance of `Level` on it, in the lot's frame (`DreamCity::Anchors::LotFrame`) times `Offset` and
+  `Facing`, in the city's map -- the compile commandlet and the editor alike. It is tagged for the city and the reserve, and
+  found by the tag again, loaded first in a partitioned map: baked again, it is moved where its lot puts it now, and nothing
+  else of it is touched, not the level it is an instance of, not what is in that.
+- None is ever deleted. One whose reserve the `.dct` no longer says is left where it stands, said (`DCT6106`): delete it by
+  hand if it is not wanted. A `Level` that is not there stands nothing on the lot, said (`DCT6105`).
+- A reserve whose anchor is bound to no lot, or to a landmark's, is an error (`DCT6104`); two reserves of one anchor's lot are
+  too.
+
+## Sightlines
+
+A line of sight a story needs kept clear -- from an apartment's window to a clock tower's crown -- is a sightline: every lot
+it crosses is held below it.
+
+```
+sightline RIN_WINDOW_TO_TOWER { From = RIN_WINDOW; To = CLOCK_TOWER_TOP; Down = 20m; Width = 6m; Margin = 1m; }
+```
+
+The line runs from where `From` stands to `Down` below where `To` stands, `Width` wide. Every lot it crosses but those of its
+two ends and the landmarks' is held `Margin` below it where it runs lowest over the lot -- its height cut, `lot.capped` 1 --
+each time the city is laid out, before the lots' shared walls are found and their buildings grow. What it held is said, an
+info (`DCT6111`): how many lots, and the most any was cut by. One from or to an anchor bound to no lot is an error (`DCT6112`).
+
 ## Zones
 
 A **zone** (`FDreamCityZone`) is an area laid over a city that says, where it lies, what a district says: which district a
@@ -2046,6 +2088,11 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT6101 | an anchor's lot the city no longer makes: it stands on the lot it is bound to now (warning; Anchors) |
 | | | DCT6102 | an anchor farther than its `Tolerance` from where the bake before put it (Anchors) |
 | | | DCT6103 | an anchor bound to no lot (Anchors) |
+| | | DCT6104 | a reserve whose anchor is bound to no lot, or to a landmark's (Reserves) |
+| | | DCT6105 | a reserve's level that is not there: no level instance stands on its lot (warning; the bake; Reserves) |
+| | | DCT6106 | a level instance of a reserve the `.dct` no longer says, left where it stands (warning; the bake; Reserves) |
+| | | DCT6111 | the lots a sightline held below it, and the most it cut (info; Sightlines) |
+| | | DCT6112 | a sightline from or to an anchor bound to no lot (Sightlines) |
 | | | DCT5210 | an edit whose road or junction the city no longer makes, and that follows none, kept (warning; build; `Overrides.md`) |
 | | | DCT5211 | an edit whose road or junction is gone follows the one that stands where it stood (info; build; `Overrides.md`) |
 | | | DCT5212 | an edit left out: it would make a road cross another, leave its block, cross itself, or run less than a metre to its next junction, or it moves a junction only roads drawn by hand meet at (warning; build; `Overrides.md`) |

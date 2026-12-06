@@ -444,12 +444,7 @@ namespace DreamCityEditor
 		{
 			Cache = MakeUnique<FDreamCityBuildCache>();
 		}
-		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get(), &Actor);
-		// Each anchor held to where the bake before put it.
-		if (bBuilt && Actor.City)
-		{
-			DreamCity::Project::KeepAnchors(City, Actor.City->Anchors, Built);
-		}
+		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get(), &Actor, Actor.City);
 		if (!bQuiet)
 		{
 			Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));

@@ -830,6 +830,10 @@ public:
 	UPROPERTY()
 	TArray<FDreamCityAnchor> Anchors;
 
+	/** The lots it reserves for levels made by hand, each with where its level instance stands (City.md, Reserves). */
+	UPROPERTY()
+	TArray<FDreamCityReserve> Reserves;
+
 	/** Its regions, as a game opens them to the player one after another, and the blockades where a way crosses from one
 	 *  into another (City.md, Regions). None where its .dct names no region. */
 	UPROPERTY()

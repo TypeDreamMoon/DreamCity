@@ -283,7 +283,9 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 			Atlas->Set(false);
 		}
 	}
-	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline, nullptr, Placed))
+	// The bake before, for its anchors to be held to where it put them.
+	const UDreamCityData* Before = FPackageName::DoesPackageExist(AssetPath) ? DreamCity::Project::LoadOrCreateData(AssetPath) : nullptr;
+	if (!DreamCity::Project::CompileAndBuild(File, World, Overrides, City, Built, bOffline, nullptr, Placed, Before))
 	{
 		for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
 		{
@@ -316,7 +318,7 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 				Styled->FindOrAddLot(Lot.Id).Grammar = StyleName;
 			}
 		}
-		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built, bOffline, nullptr, Placed))
+		if (!DreamCity::Project::CompileAndBuild(File, World, Styled, City, Built, bOffline, nullptr, Placed, Before))
 		{
 			return 1;
 		}
@@ -325,11 +327,6 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s: laid out in %.1f s, buildings grown in %.1f s, streets dressed in %.1f s"),
 		Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started, Built.LayoutSeconds, Built.BuildingsSeconds, Built.StreetsSeconds);
-	// Each anchor held to where the bake before put it.
-	if (const UDreamCityData* Before = FPackageName::DoesPackageExist(AssetPath) ? DreamCity::Project::LoadOrCreateData(AssetPath) : nullptr)
-	{
-		DreamCity::Project::KeepAnchors(City, Before->Anchors, Built);
-	}
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);

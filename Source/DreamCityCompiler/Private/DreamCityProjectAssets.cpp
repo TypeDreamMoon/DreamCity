@@ -190,7 +190,7 @@ namespace DreamCity::Project
 	}
 
 	bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
-		const bool bOffline, FDreamCityBuildCache* Cache, const ADreamCityActor* For)
+		const bool bOffline, FDreamCityBuildCache* Cache, const ADreamCityActor* For, const UDreamCityData* Before)
 	{
 		TUniquePtr<FDreamCityLevelSplines> Splines;
 		TUniquePtr<FDreamCityLevelZones> Zones;
@@ -224,6 +224,10 @@ namespace DreamCity::Project
 		if (OutCity.HasErrors())
 		{
 			return false;
+		}
+		if (Before)
+		{
+			OutCity.Definition.AnchorsBefore = Before->Anchors;
 		}
 		const FString& Path = OutCity.Definition.Ground;
 		if (Path.IsEmpty())

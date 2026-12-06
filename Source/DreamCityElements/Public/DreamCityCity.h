@@ -642,6 +642,40 @@ struct FDreamCityAnchorDefinition
 	FDreamCitySourcePosition Position;
 };
 
+/** A lot reserved for a level made by hand (reserve <Name> { ... }; City.md, Reserves), as the .dct says it. */
+struct FDreamCityReserveDefinition
+{
+	FName Id;
+
+	/** The anchor whose lot it is. */
+	FName Anchor;
+
+	/** How tall what stands there is, cm: the lot's height, as the lots beside it and the far view take it. */
+	double Height = 0;
+
+	/** The level, a package path; empty for none. */
+	FString Level;
+
+	/** Where its level instance stands in the lot's frame, cm, and which way it faces there, degrees. */
+	FVector Offset = FVector::ZeroVector;
+	double Yaw = 0;
+
+	FDreamCitySourcePosition Position;
+};
+
+/** A line of sight a .dct keeps clear (sightline <Name> { ... }; City.md, Sightlines): from one anchor to Down below another,
+ *  Width wide, every lot it crosses held Margin below it. */
+struct FDreamCitySightlineDefinition
+{
+	FName Id;
+	FName From;
+	FName To;
+	double Down = 0;
+	double Width = 600.0;
+	double Margin = 100.0;
+	FDreamCitySourcePosition Position;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -820,6 +854,14 @@ struct FDreamCityDefinition
 
 	/** The places it names for a game to find, in the order it names them. */
 	TArray<FDreamCityAnchorDefinition> Anchors;
+
+	/** Where the bake before put them, by the project compile from the city's asset: what the build holds them to
+	 *  (DreamCity::Project::KeepAnchors). */
+	TArray<FDreamCityAnchor> AnchorsBefore;
+
+	/** The lots it reserves for levels made by hand, and the lines of sight it keeps clear. */
+	TArray<FDreamCityReserveDefinition> Reserves;
+	TArray<FDreamCitySightlineDefinition> Sightlines;
 
 	/** Raised floors for people on foot. */
 	TArray<FDreamCityDeckDefinition> Decks;

@@ -169,6 +169,9 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	 *  held to the bake before by the compile baking it (KeepAnchors). */
 	TArray<FDreamCityAnchor> Anchors;
 
+	/** The lots its .dct reserves for levels made by hand, each with where its level instance stands (City.md, Reserves). */
+	TArray<FDreamCityReserve> Reserves;
+
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
 	 *  grammar or a profile, however many lots or roads met it: Count counts every time, Ids names every lot and road. */
@@ -395,6 +398,19 @@ namespace DreamCity::Project
 	 */
 	DREAMCITYCOMPILER_API void KeepAnchors(const FDreamCityCompiledCity& City, TConstArrayView<FDreamCityAnchor> Before, FDreamCityBuiltCity& Built);
 
+	/**
+	 * Reserves for levels made by hand the lots of the anchors City's reserves name (City.md, Reserves): nothing grown on each,
+	 * its height the reserve's, and where its level instance stands, into Built's Reserves. One whose anchor is bound to no
+	 * lot, or to a landmark's, is said (DCT6104).
+	 */
+	DREAMCITYCOMPILER_API void StageReserves(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built);
+
+	/**
+	 * Holds every lot City's sightlines cross below them, Margin under the line where it comes nearest the line's start
+	 * (City.md, Sightlines): its height cut, the lot marked capped, and how many and by how much said (DCT6111).
+	 */
+	DREAMCITYCOMPILER_API void HoldSightlines(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built);
+
 	/** A city as a tool names it: a package ("@scope/rest", "/Game/rest") through the package roots, anything else a
 	 *  file relative to the project. */
 	DREAMCITYCOMPILER_API FString ResolveCity(const FString& City, const FDreamCityPackages& Packages = FDreamCityPackages::Default());
@@ -412,9 +428,10 @@ namespace DreamCity::Project
 	/** Compiles the city at File with the splines of World (none when null) and the meshes' own bounds, and builds it
 	 *  when it compiles -- on the ground it names in World, if it names one (DCT8005 when World has none). The plots of World
 	 *  that are for the city actor For, or for any city when it is null, are landmarks of it (FDreamCityLevelPlots), and the zones
-	 *  that are for it lie over it (FDreamCityLevelZones). False, with the diagnostics in City, when it does not compile. */
+	 *  that are for it lie over it (FDreamCityLevelZones). Its anchors are held to where Before, the bake before, put them
+	 *  (KeepAnchors). False, with the diagnostics in City, when it does not compile. */
 	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
-		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr, const ADreamCityActor* For = nullptr);
+		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr, const ADreamCityActor* For = nullptr, const UDreamCityData* Before = nullptr);
 
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);

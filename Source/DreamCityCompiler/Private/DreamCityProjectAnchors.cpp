@@ -5,6 +5,7 @@
 #include "DreamCityDctCodes.h"
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
+#include "Misc/PackageName.h"
 
 namespace DreamCityProjectAnchorsPrivate
 {
@@ -303,6 +304,120 @@ namespace DreamCity::Project
 					FString::Printf(TEXT("anchor %s stands %.1f m from where the bake before put it, farther than its Tolerance of %.1f m"), *Anchor.Id.ToString(),
 						Moved / 100.0, Anchor.Tolerance / 100.0));
 			}
+		}
+	}
+}
+
+namespace DreamCityProjectReservesPrivate
+{
+	/** Where along From -> To, as a part of the way, a lot comes into a corridor HalfWidth either side of it, and how high the
+	 *  line runs there at the lowest: false where it does not come into it. Its outline is walked every half metre. */
+	bool LowestOver(const FDreamCityLot& Lot, const FVector& From, const FVector& To, const double HalfWidth, double& OutZ)
+	{
+		const FVector2D Start(From);
+		const FVector2D Way = FVector2D(To) - Start;
+		const double Squared = Way.SizeSquared();
+		if (Squared < 1.0 || Lot.Polygon.Num() < 3)
+		{
+			return false;
+		}
+		const double Length = FMath::Sqrt(Squared);
+		bool bIn = false;
+		OutZ = TNumericLimits<double>::Max();
+		for (int32 Index = 0; Index < Lot.Polygon.Num(); ++Index)
+		{
+			const FVector2D& A = Lot.Polygon[Index];
+			const FVector2D& B = Lot.Polygon[(Index + 1) % Lot.Polygon.Num()];
+			const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector2D::Distance(A, B) / 50.0));
+			for (int32 Step = 0; Step <= Steps; ++Step)
+			{
+				const FVector2D Point = FMath::Lerp(A, B, double(Step) / Steps);
+				const double Along = FVector2D::DotProduct(Point - Start, Way) / Squared;
+				if (Along < 0.0 || Along > 1.0 || FMath::Abs(FVector2D::CrossProduct(Way, Point - Start)) / Length > HalfWidth)
+				{
+					continue;
+				}
+				bIn = true;
+				OutZ = FMath::Min(OutZ, FMath::Lerp(From.Z, To.Z, Along));
+			}
+		}
+		return bIn;
+	}
+}
+
+namespace DreamCity::Project
+{
+	void StageReserves(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built)
+	{
+		using namespace DreamCityProjectAnchorsPrivate;
+
+		for (const FDreamCityReserveDefinition& Said : City.Definition.Reserves)
+		{
+			const FDreamCityAnchor* Anchor = DreamCity::Anchors::Find(Built.Anchors, Said.Anchor);
+			const int32 Index = Anchor ? Built.Layout.FindLot(Anchor->Lot) : INDEX_NONE;
+			if (Index == INDEX_NONE || Built.Layout.Lots[Index].Values.FindRef(DreamCity::LotValues::Landmark) == 1.0)
+			{
+				Say(Built.Diagnostics, EDreamCityDiagnosticSeverity::Error, DreamCity::DctCodes::ReserveUnbound, City.File, Said.Position,
+					FString::Printf(TEXT("reserve %s reserves no lot: anchor %s is bound %s"), *Said.Id.ToString(), *Said.Anchor.ToString(),
+						Index == INDEX_NONE ? TEXT("to none") : TEXT("to a landmark's, which stands as the city places it")));
+				continue;
+			}
+			// Nothing grows on it; as tall as what stands there, to the lots beside it and the far view.
+			FDreamCityLot& Lot = Built.Layout.Lots[Index];
+			Lot.Grammar = NAME_None;
+			Lot.Values.Add(DreamCity::LotValues::Staged, 1.0);
+			Lot.Values.Add(DreamCity::LotValues::Height, Said.Height);
+			FDreamCityReserve& Reserve = Built.Reserves.AddDefaulted_GetRef();
+			Reserve.Id = Said.Id;
+			Reserve.Lot = Lot.Id;
+			// A level's package, as the .dct names it, is the world of its name in it.
+			Reserve.Level = FSoftObjectPath(Said.Level.IsEmpty() || Said.Level.Contains(TEXT(".")) ? Said.Level : Said.Level + TEXT(".") + FPackageName::GetShortName(Said.Level));
+			Reserve.Height = Said.Height;
+			Reserve.Transform = FTransform(FRotator(0.0, Said.Yaw, 0.0), Said.Offset) * DreamCity::Anchors::LotFrame(Lot);
+		}
+	}
+
+	void HoldSightlines(const FDreamCityCompiledCity& City, FDreamCityBuiltCity& Built)
+	{
+		using namespace DreamCityProjectAnchorsPrivate;
+		using namespace DreamCityProjectReservesPrivate;
+
+		for (const FDreamCitySightlineDefinition& Said : City.Definition.Sightlines)
+		{
+			const FDreamCityAnchor* From = DreamCity::Anchors::Find(Built.Anchors, Said.From);
+			const FDreamCityAnchor* To = DreamCity::Anchors::Find(Built.Anchors, Said.To);
+			if (!From || !To)
+			{
+				Say(Built.Diagnostics, EDreamCityDiagnosticSeverity::Error, DreamCity::DctCodes::SightlineUnbound, City.File, Said.Position,
+					FString::Printf(TEXT("sightline %s runs from or to an anchor bound to no lot: %s"), *Said.Id.ToString(), *(!From ? Said.From : Said.To).ToString()));
+				continue;
+			}
+			const FVector Start = From->World.GetLocation();
+			const FVector End = To->World.GetLocation() - FVector(0.0, 0.0, Said.Down);
+			int32 Held = 0;
+			double Most = 0.0;
+			for (FDreamCityLot& Lot : Built.Layout.Lots)
+			{
+				// Not the lots the line runs from and to, nor a landmark's: those stand as they are.
+				double* Height = Lot.Values.Find(DreamCity::LotValues::Height);
+				double Lowest = 0.0;
+				if (!Height || Lot.Id == From->Lot || Lot.Id == To->Lot || Lot.Values.FindRef(DreamCity::LotValues::Landmark) == 1.0
+					|| !LowestOver(Lot, Start, End, Said.Width * 0.5, Lowest))
+				{
+					continue;
+				}
+				const double Under = FMath::Max(0.0, Lowest - Lot.BaseZ - Said.Margin);
+				if (*Height > Under)
+				{
+					Most = FMath::Max(Most, *Height - Under);
+					*Height = Under;
+					Lot.Values.Add(DreamCity::LotValues::Capped, 1.0);
+					++Held;
+				}
+			}
+			Say(Built.Diagnostics, EDreamCityDiagnosticSeverity::Info, DreamCity::DctCodes::SightlineCapped, City.File, Said.Position,
+				Held == 0 ? FString::Printf(TEXT("sightline %s: no lot stands in its way"), *Said.Id.ToString())
+					: FString::Printf(TEXT("sightline %s holds %d lots below it, the most by %.1f m"), *Said.Id.ToString(), Held, Most / 100.0));
 		}
 	}
 }

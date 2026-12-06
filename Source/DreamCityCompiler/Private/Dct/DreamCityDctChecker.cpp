@@ -130,6 +130,8 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> RoadNames;
 			TMap<FString, FSourcePos> LandmarkNames;
 			TMap<FString, FSourcePos> AnchorNames;
+			TMap<FString, FSourcePos> ReserveNames;
+			TMap<FString, FSourcePos> SightlineNames;
 			TMap<FString, FSourcePos> DeckNames;
 			TMap<FString, FSourcePos> SkybridgeNames;
 			TMap<FString, FSourcePos> RailClassNames;
@@ -730,6 +732,14 @@ namespace DreamCity::Dct
 					{
 						DeclareName(AnchorNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("anchor"));
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("reserve"))
+					{
+						DeclareName(ReserveNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("reserve"));
+					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("sightline"))
+					{
+						DeclareName(SightlineNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("sightline"));
+					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("skybridge"))
 					{
 						DeclareName(SkybridgeNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("skybridge"));
@@ -1141,6 +1151,14 @@ namespace DreamCity::Dct
 						{
 							CompileAnchor(Statement);
 						}
+						else if (Statement.Keyword == TEXT("reserve"))
+						{
+							CompileReserve(Statement);
+						}
+						else if (Statement.Keyword == TEXT("sightline"))
+						{
+							CompileSightline(Statement);
+						}
 						else if (Statement.Keyword == TEXT("deck"))
 						{
 							CompileDeck(Statement);
@@ -1205,7 +1223,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, anchors, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, anchors, reserves, sightlines, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -5662,6 +5680,166 @@ namespace DreamCity::Dct
 					Anchor.Offset.X, Anchor.Offset.Y, Anchor.Offset.Z, *Anchor.FacingTarget.ToString(), Anchor.Yaw);
 				Anchor.Definition = FXxHash64::HashBuffer(*Said, Said.Len() * sizeof(TCHAR)).Hash;
 				City->Anchors.Add(MoveTemp(Anchor));
+			}
+
+			/** The anchor a reserve or a sightline names, said by its property Name: its name, or empty where it names none the
+			 *  city has. */
+			FString AnchorOf(const FDctStatement& Statement, const TCHAR* Of)
+			{
+				const FString Word = WordOf(Statement);
+				if (Word.IsEmpty())
+				{
+					Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s's %s is an anchor's name, as in %s = RIN_WINDOW"), Of, *Statement.Name, *Statement.Name));
+					return FString();
+				}
+				if (!AnchorNames.Contains(Word))
+				{
+					Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the city has no anchor %s"), *Word));
+					return FString();
+				}
+				return Word;
+			}
+
+			/** reserve Name { Anchor = A; Height; Level = "/Game/..."; Offset = (x, y, z); Facing; } */
+			void CompileReserve(const FDctStatement& Block)
+			{
+				if (Block.Name.IsEmpty())
+				{
+					return;
+				}
+				FDreamCityReserveDefinition Reserve;
+				Reserve.Id = FName(Block.Name);
+				Reserve.Position = PositionOf(Block.Pos);
+				const TCHAR* const Usage = TEXT("a reserve names its Anchor, and takes Height, Level, Offset and Facing");
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("reserve %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("%s, not %s"), Usage, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("Anchor"))
+					{
+						Reserve.Anchor = FName(AnchorOf(Statement, TEXT("a reserve")));
+					}
+					else if (Name == TEXT("Height"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Height"), 0.0, Reserve.Height);
+					}
+					else if (Name == TEXT("Level"))
+					{
+						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+						if (Value && Value->Kind == EAstExpr::String && Value->Text.StartsWith(TEXT("/")))
+						{
+							Reserve.Level = Value->Text.TrimStartAndEnd();
+						}
+						else
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("a reserve's Level is a level's package, as in Level = \"/Game/Levels/LI_Apartment\""));
+						}
+					}
+					else if (Name == TEXT("Offset"))
+					{
+						ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("Offset"), Reserve.Offset);
+					}
+					else if (Name == TEXT("Facing"))
+					{
+						ReadFixed(ExprOf(Statement, TEXT("an angle")), EDim::Angle, TEXT("Facing"), Reserve.Yaw);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a reserve has no %s: %s"), *Name, Usage));
+					}
+				}
+				if (!Given.Contains(TEXT("Anchor")))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("reserve %s names the anchor whose lot it is: Anchor = <anchor>"), *Block.Name));
+				}
+				else if (!Reserve.Anchor.IsNone())
+				{
+					if (const FDreamCityReserveDefinition* Other = City->Reserves.FindByPredicate([&Reserve](const FDreamCityReserveDefinition& Each) { return Each.Anchor == Reserve.Anchor; }))
+					{
+						Error(Codes::DuplicateName, Block.Pos, FString::Printf(TEXT("reserve %s: reserve %s already reserves anchor %s's lot"), *Block.Name, *Other->Id.ToString(),
+							*Reserve.Anchor.ToString()));
+					}
+				}
+				City->Reserves.Add(MoveTemp(Reserve));
+			}
+
+			/** sightline Name { From = A; To = B; Down; Width; Margin; } */
+			void CompileSightline(const FDctStatement& Block)
+			{
+				if (Block.Name.IsEmpty())
+				{
+					return;
+				}
+				FDreamCitySightlineDefinition Sightline;
+				Sightline.Id = FName(Block.Name);
+				Sightline.Position = PositionOf(Block.Pos);
+				const TCHAR* const Usage = TEXT("a sightline runs From one anchor To another, and takes Down, Width and Margin");
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("sightline %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("%s, not %s"), Usage, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("From"))
+					{
+						Sightline.From = FName(AnchorOf(Statement, TEXT("a sightline")));
+					}
+					else if (Name == TEXT("To"))
+					{
+						Sightline.To = FName(AnchorOf(Statement, TEXT("a sightline")));
+					}
+					else if (Name == TEXT("Down"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Down"), 0.0, Sightline.Down);
+					}
+					else if (Name == TEXT("Width"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Width"), 0.0, Sightline.Width);
+					}
+					else if (Name == TEXT("Margin"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Margin"), 0.0, Sightline.Margin);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a sightline has no %s: %s"), *Name, Usage));
+					}
+				}
+				if (!Given.Contains(TEXT("From")) || !Given.Contains(TEXT("To")))
+				{
+					Error(Codes::MissingArgument, Block.Pos, FString::Printf(TEXT("sightline %s runs From one anchor To another"), *Block.Name));
+				}
+				else if (!Sightline.From.IsNone() && Sightline.From == Sightline.To)
+				{
+					Error(Codes::WrongArgument, Block.Pos, FString::Printf(TEXT("sightline %s runs from one anchor to another, not to itself"), *Block.Name));
+				}
+				City->Sightlines.Add(MoveTemp(Sightline));
 			}
 
 			// -------------------------------------------------------------- landmarks

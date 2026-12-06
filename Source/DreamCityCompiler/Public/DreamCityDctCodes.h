@@ -94,6 +94,16 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const AnchorMoved = TEXT("DCT6102");
 	/** An anchor bound to no lot (error). */
 	inline const TCHAR* const AnchorUnbound = TEXT("DCT6103");
+	/** A reserve whose anchor is bound to no lot, or to a landmark's (error). */
+	inline const TCHAR* const ReserveUnbound = TEXT("DCT6104");
+	/** A reserve's level that is not there to stand on its lot (warning; the bake). */
+	inline const TCHAR* const ReserveLevelMissing = TEXT("DCT6105");
+	/** A level instance standing for a reserve the .dct no longer says: left where it is (warning; the bake). */
+	inline const TCHAR* const ReserveGone = TEXT("DCT6106");
+	/** The lots a sightline held down below it (info). */
+	inline const TCHAR* const SightlineCapped = TEXT("DCT6111");
+	/** A sightline from or to an anchor bound to no lot (error). */
+	inline const TCHAR* const SightlineUnbound = TEXT("DCT6112");
 	/** A road or a junction a city's edits name twice: the first edit of it is kept (warning). What applying the edits says --
 	 *  DCT5210 to DCT5212 -- the build says (DreamCityRoadEdits.h). */
 	inline const TCHAR* const EditTwice = TEXT("DCT5213");

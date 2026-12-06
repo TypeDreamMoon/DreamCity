@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "DreamCityId.h"
+#include "UObject/SoftObjectPath.h"
 #include "DreamCityAnchors.generated.h"
 
 class UDreamCityData;
@@ -70,6 +71,36 @@ struct DREAMCITYELEMENTS_API FDreamCityAnchor
 	 *  being held to where it stood. */
 	UPROPERTY()
 	uint64 Definition = 0;
+};
+
+/**
+ * A lot a .dct reserves for a level made by hand (reserve <Id> { ... }; City.md, Reserves): the lot an anchor is bound to,
+ * nothing grown on it, and the level instance standing on it where the bake puts it.
+ */
+USTRUCT()
+struct DREAMCITYELEMENTS_API FDreamCityReserve
+{
+	GENERATED_BODY()
+
+	/** Its name in the .dct: what its level instance in the city's map is found by. */
+	UPROPERTY()
+	FName Id;
+
+	/** The lot, its anchor's. */
+	UPROPERTY()
+	FDreamCityId Lot;
+
+	/** The level made by hand, and where its level instance stands in the world: the lot's frame, times its Offset and
+	 *  Facing. */
+	UPROPERTY()
+	FSoftObjectPath Level;
+
+	UPROPERTY()
+	FTransform Transform;
+
+	/** How tall what stands there is, cm, as the lots beside it and the far view take it. */
+	UPROPERTY()
+	double Height = 0.0;
 };
 
 namespace DreamCity::Anchors

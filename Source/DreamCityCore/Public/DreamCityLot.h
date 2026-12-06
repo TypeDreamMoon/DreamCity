@@ -227,6 +227,14 @@ namespace DreamCity::LotValues
 	 *  nothing. Written by the project build, from the overrides. */
 	inline const FName Claimed = TEXT("claimed");
 
+	/** 1 for a lot a .dct reserves for a level made by hand (reserve; City.md, Reserves): it keeps its place and grows nothing,
+	 *  its height the reserve's. Written by the project build. */
+	inline const FName Staged = TEXT("staged");
+
+	/** 1 for a lot whose height a sightline held down below it (sightline; City.md, Sightlines). Written by the project
+	 *  build. */
+	inline const FName Capped = TEXT("capped");
+
 	/** 1 for a field: a lot of farmland a fields() fill made. Written by zoning. */
 	inline const FName Field = TEXT("field");
 
