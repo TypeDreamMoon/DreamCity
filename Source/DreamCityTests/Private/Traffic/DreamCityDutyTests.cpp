@@ -715,4 +715,268 @@ bool FDreamCityTurnRuleTownTest::RunTest(const FString& Parameters)
 }
 }
 
+// The same duties driven by vehicles as large as a game's are, not one 5 m by 1.85 m for all: an ambulance among family cars,
+// a street sweeper and delivery vans by their own sizes.
+namespace DreamCityDutyTests
+{
+	FDreamCityVehicleType TypeSized(const EDreamCityDuty Duty, const DreamCityTests::FVehicleSize& Size, const float Weight = 1.0f)
+	{
+		FDreamCityVehicleType Type;
+		Type.Mesh = DreamCityTests::MakeCarMesh(Size.Length, Size.Width);
+		Type.Duty = Duty;
+		Type.Weight = Weight;
+		return Type;
+	}
+
+	/** Each kind of the traffic as long and wide as its mesh was made, within a millimetre. */
+	void TestSized(FAutomationTestBase& Test, const UDreamCityTrafficComponent& Traffic, const TArray<DreamCityTests::FVehicleSize>& Sizes)
+	{
+		const TConstArrayView<FDreamCityVehicleKind> Kinds = Traffic.GetSim()->GetKinds();
+		for (int32 Kind = 0; Kind < Sizes.Num(); ++Kind)
+		{
+			Test.TestTrue(FString::Printf(TEXT("%s: sized %.1f by %.1f"), Sizes[Kind].Name, Kinds.IsValidIndex(Kind) ? Kinds[Kind].Length : 0.0, Kinds.IsValidIndex(Kind) ? Kinds[Kind].Width : 0.0),
+				Kinds.IsValidIndex(Kind) && FMath::Abs(Kinds[Kind].Length - Sizes[Kind].Length) < 0.1 && FMath::Abs(Kinds[Kind].Width - Sizes[Kind].Width) < 0.1);
+		}
+	}
+}
+
+namespace DreamCityDutyTests
+{
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDispatchSizedTest, "DreamCity.Life.Traffic.RealSizes.AnAmbulanceSentAmongFamilyCarsGoesThereStandsAndGoes",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDispatchSizedTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+	const TStrongObjectPtr<UDreamCityData> City(BakeAgentAvenue(*this));
+	FTown Town(*City, { TypeSized(EDreamCityDuty::None, FamilyCarSize), TypeSized(EDreamCityDuty::Emergency, AmbulanceSize) }, 12, 12.0f);
+	Town.Tick(60);
+	TestSized(*this, *Town.Traffic, { FamilyCarSize, AmbulanceSize });
+	int32 SirenOn = 0;
+	int32 SirenOff = 0;
+	const FDelegateHandle Hearing = Town.Agents->OnAgentEvent.AddLambda([&](const FDreamCityAgentEvent& Event)
+	{
+		const FDreamCityDutyEvent* Told = Event.Payload.GetPtr<FDreamCityDutyEvent>();
+		if (Event.Tag == DreamCity::Tags::VehicleSiren && Told)
+		{
+			(Told->bEnd ? SirenOff : SirenOn) += 1;
+		}
+	});
+	const FVector To(6000.0, -400.0, 0.0);
+	const int32 Number = Town.Traffic->Dispatch(EDreamCityDuty::Emergency, To, 20.0f);
+	if (!TestTrue(TEXT("one is sent"), Number != INDEX_NONE))
+	{
+		Town.Agents->OnAgentEvent.Remove(Hearing);
+		return true;
+	}
+	bool bStood = false;
+	bool bSirenWhileStanding = false;
+	double Nearest = TNumericLimits<double>::Max();
+	double StoodFor = 0.0;
+	bool bDone = false;
+	for (int32 Second = 0; Second < 180 && !bDone; ++Second)
+	{
+		Town.Tick(30);
+		const FDreamCityVehicle* Vehicle = Town.Traffic->FindVehicle(Number);
+		if (!Vehicle)
+		{
+			bDone = true;
+			break;
+		}
+		if (Vehicle->PullStage == EDreamCityPullStage::Standing)
+		{
+			bStood = true;
+			StoodFor += 1.0;
+			bSirenWhileStanding |= Vehicle->HasWay();
+			const FDreamCityLaneGraph& Graph = Town.Traffic->GetSim()->GetGraph();
+			Nearest = FMath::Min(Nearest, FVector::Dist2D(Graph.PointAt(Vehicle->Place.Track, Vehicle->Place.Distance), To));
+		}
+		bDone = bStood && !Town.Traffic->HasCall(Number) && Vehicle->Leaves();
+	}
+	Town.Agents->OnAgentEvent.Remove(Hearing);
+	TestTrue(TEXT("it pulls over and stands where it was sent"), bStood);
+	TestTrue(FString::Printf(TEXT("near it: %.0f cm"), Nearest), Nearest < 4500.0);
+	TestTrue(FString::Printf(TEXT("as long as it was sent for, or near: %.0f s"), StoodFor), StoodFor >= 18.0 && StoodFor <= 24.0);
+	TestFalse(TEXT("its siren off while it stands"), bSirenWhileStanding);
+	TestTrue(FString::Printf(TEXT("its siren told on and off: %d on, %d off"), SirenOn, SirenOff), SirenOn >= 1 && SirenOff >= 1);
+	TestTrue(TEXT("then done there, and going"), bDone);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDispatchStreetsSizedTest, "DreamCity.Life.Traffic.RealSizes.AnAmbulanceSentUpASideStreetAmongFamilyCarsGetsThere",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDispatchStreetsSizedTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+	const TStrongObjectPtr<UDreamCityData> City(BakeDutyTown(*this));
+	FTown Town(*City, { TypeSized(EDreamCityDuty::None, FamilyCarSize), TypeSized(EDreamCityDuty::Emergency, AmbulanceSize, 0.0f) }, 16, 12.0f);
+	Town.Tick(60);
+	TestSized(*this, *Town.Traffic, { FamilyCarSize, AmbulanceSize });
+	const FVector To(-10000.0, 9000.0, 0.0);
+	const int32 Number = Town.Traffic->Dispatch(EDreamCityDuty::Emergency, To, 10.0f);
+	if (!TestTrue(TEXT("one is sent"), Number != INDEX_NONE))
+	{
+		return true;
+	}
+	double StoodAfter = -1.0;
+	double LongestStill = 0.0;
+	double Still = 0.0;
+	for (int32 Second = 0; Second < 150 && StoodAfter < 0.0; ++Second)
+	{
+		Town.Tick(30);
+		const FDreamCityVehicle* Vehicle = Town.Traffic->FindVehicle(Number);
+		if (!Vehicle)
+		{
+			break;
+		}
+		Still = Vehicle->Speed < 30.0 && Vehicle->PullStage == EDreamCityPullStage::None ? Still + 1.0 : 0.0;
+		LongestStill = FMath::Max(LongestStill, Still);
+		StoodAfter = Vehicle->PullStage == EDreamCityPullStage::Standing ? double(Second) : -1.0;
+	}
+	TestTrue(FString::Printf(TEXT("it gets there and stands: after %.0f s"), StoodAfter), StoodAfter >= 0.0);
+	TestTrue(FString::Printf(TEXT("never standing long on its way: %.0f s at most"), LongestStill), LongestStill <= 8.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDispatchNoRoomSizedTest, "DreamCity.Life.Traffic.RealSizes.AnAmbulanceSentWhereItsLaneHasNoRoomStandsAcrossTheJunction",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDispatchNoRoomSizedTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+	const TStrongObjectPtr<UDreamCityData> City(BakeAgentAvenue(*this));
+	FTown Town(*City, { TypeSized(EDreamCityDuty::None, FamilyCarSize), TypeSized(EDreamCityDuty::Emergency, AmbulanceSize, 0.0f) }, 12, 12.0f);
+	Town.Tick(60);
+	TestSized(*this, *Town.Traffic, { FamilyCarSize, AmbulanceSize });
+	FDreamCityVehicleSim* Sim = const_cast<FDreamCityVehicleSim*>(Town.Traffic->GetSim());
+	const FVector To(1500.0, -400.0, 0.0);
+	const FDreamCityTrackPoint There = Sim->GetGraph().FindNearest(To, 5000.0, true, true);
+	const int32 Kerb = There.Track != INDEX_NONE ? Sim->KerbLaneOf(There.Track) : INDEX_NONE;
+	if (!TestTrue(TEXT("the kerb lane there"), Kerb != INDEX_NONE))
+	{
+		return true;
+	}
+	const FDreamCityTrackSpan Whole{ Kerb, 0.0, Sim->GetGraph().GetTrack(Kerb).Length };
+	Sim->SetNoStopping({ Whole });
+	const int32 Number = Town.Traffic->Dispatch(EDreamCityDuty::Emergency, To, 20.0f);
+	if (!TestTrue(TEXT("one is sent"), Number != INDEX_NONE))
+	{
+		return true;
+	}
+	int32 StoodOn = INDEX_NONE;
+	double StoodAway = 0.0;
+	bool bWent = false;
+	for (int32 Second = 0; Second < 180 && StoodOn == INDEX_NONE && !bWent; ++Second)
+	{
+		Town.Tick(30);
+		const FDreamCityVehicle* Vehicle = Town.Traffic->FindVehicle(Number);
+		bWent = !Vehicle || Vehicle->Leaves();
+		if (Vehicle && Vehicle->PullStage == EDreamCityPullStage::Standing)
+		{
+			StoodOn = Vehicle->Place.Track;
+			StoodAway = FVector::Dist2D(Sim->GetGraph().PointAt(Vehicle->Place.Track, Vehicle->Place.Distance), To);
+		}
+	}
+	TestFalse(TEXT("it does not go off"), bWent);
+	TestTrue(TEXT("it stands"), StoodOn != INDEX_NONE);
+	TestTrue(FString::Printf(TEXT("on another lane than the one with no room: %d, not %d"), StoodOn, Kerb), StoodOn != Kerb);
+	TestTrue(FString::Printf(TEXT("near where it was sent: %.1f m"), StoodAway / 100.0), StoodAway < 6500.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCitySweeperSizedTest, "DreamCity.Life.Traffic.RealSizes.AStreetSweeperItsOwnSizeKeepsToTheKerbsLaneSweepingLaneAfterLane",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCitySweeperSizedTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+	const TStrongObjectPtr<UDreamCityData> City(BakeDutyTown(*this));
+	FTown Town(*City, { TypeSized(EDreamCityDuty::Sweeper, SweeperSize) }, 3, 5.0f);
+	Town.Tick(1);
+	TestSized(*this, *Town.Traffic, { SweeperSize });
+	int32 Swept = 0;
+	TSet<int32> Lanes;
+	const FDelegateHandle Hearing = Town.Agents->OnAgentEvent.AddLambda([&](const FDreamCityAgentEvent& Event)
+	{
+		if (const FDreamCityDutyEvent* Told = Event.Payload.GetPtr<FDreamCityDutyEvent>(); Told && Event.Tag == DreamCity::Tags::VehicleSwept)
+		{
+			++Swept;
+			Lanes.Add(Told->Track);
+		}
+	});
+	double Fastest = 0.0;
+	int32 OffKerb = 0;
+	int32 OnLanes = 0;
+	for (int32 Second = 0; Second < 300; ++Second)
+	{
+		Town.Tick(30);
+		const FDreamCityVehicleSim* Sim = Town.Traffic->GetSim();
+		Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+		{
+			const FDreamCityTrack& Track = Sim->GetGraph().GetTrack(Vehicle.Place.Track);
+			if (Second > 60 && Track.IsLane() && Vehicle.ChangeLeft <= 0.0 && Vehicle.Place.Distance > 3000.0)
+			{
+				++OnLanes;
+				OffKerb += Sim->KerbLaneOf(Vehicle.Place.Track) == Vehicle.Place.Track ? 0 : 1;
+				Fastest = FMath::Max(Fastest, Vehicle.Speed);
+			}
+		});
+	}
+	Town.Agents->OnAgentEvent.Remove(Hearing);
+	TestTrue(FString::Printf(TEXT("slowly: %.0f cm/s at most"), Fastest), OnLanes > 0 && Fastest <= 10.0 / 3.6 * 100.0 + 5.0);
+	TestTrue(FString::Printf(TEXT("in the kerb's lane: %d of %d times off it"), OffKerb, OnLanes), OnLanes > 0 && OffKerb * 20 <= OnLanes);
+	TestTrue(FString::Printf(TEXT("sweeping lane after lane: %d swept, %d lanes"), Swept, Lanes.Num()), Swept >= 3 && Lanes.Num() >= 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityDeliverySizedTest, "DreamCity.Life.Traffic.RealSizes.DeliveryVansTheirOwnSizePullingOverAreNotHeldShortOfTheirPlaces",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityDeliverySizedTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamCityTests;
+	const TStrongObjectPtr<UDreamCityData> City(BakeDutyTown(*this));
+	FTown Town(*City, { TypeSized(EDreamCityDuty::Delivery, DeliveryVanSize) }, 6, 10.0f);
+	Town.Tick(1);
+	TestSized(*this, *Town.Traffic, { DeliveryVanSize });
+	TMap<uint32, double> Still;
+	TSet<uint32> Standing;
+	int32 Stood = 0;
+	double Longest = 0.0;
+	for (int32 Round = 0; Round < 30 * 900; ++Round)
+	{
+		Town.Tick(1);
+		const FDreamCityVehicleSim* Sim = Town.Traffic->GetSim();
+		Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Vehicle)
+		{
+			const FDreamCityPullOver& Told = Vehicle.Orders.PullOver;
+			bool bThere = Vehicle.PullStage == EDreamCityPullStage::Pulling && Vehicle.Speed < 10.0 && Told.Track == Vehicle.Place.Track
+				&& Told.Distance - Vehicle.Place.Distance < 1000.0;
+			Sim->GetVehicles().ForEach([&](const int32, const FDreamCityVehicle& Other)
+			{
+				bThere &= Other.Number == Vehicle.Number || Other.Place.Track != Vehicle.Place.Track || Other.Place.Distance <= Vehicle.Place.Distance
+					|| Other.Place.Distance - Sim->GetKinds()[Other.Kind].Length > Told.Distance + Sim->GetSettings().MinGap;
+			});
+			double& Its = Still.FindOrAdd(Vehicle.Number);
+			Its = bThere ? Its + Frame : 0.0;
+			Longest = FMath::Max(Longest, Its);
+			if (Vehicle.PullStage != EDreamCityPullStage::Standing)
+			{
+				Standing.Remove(Vehicle.Number);
+			}
+			else if (!Standing.Contains(Vehicle.Number))
+			{
+				Standing.Add(Vehicle.Number);
+				++Stood;
+			}
+		});
+	}
+	AddInfo(FString::Printf(TEXT("delivery vans: stood %d times, still %.1f s at the longest before standing"), Stood, Longest));
+	TestTrue(FString::Printf(TEXT("delivery vans stand: %d times"), Stood), Stood > 0);
+	TestTrue(FString::Printf(TEXT("delivery vans: none held short of its place, still %.1f s at the longest"), Longest), Longest <= 8.0);
+	return true;
+}
+}
+
 #endif
