@@ -2166,7 +2166,21 @@ FTransform FDreamCityVehicleSim::TransformOf(const int32 Slot, const double Alph
 		const FVector Facing = (Front - Rear).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, Along);
 		const FVector Right = FVector(-Facing.Y, Facing.X, 0.0).GetSafeNormal(UE_DOUBLE_SMALL_NUMBER, FVector::RightVector);
 		const FQuat Heading = FQuat(FVector::UpVector, Across) * FRotationMatrix::MakeFromX(Facing).ToQuat();
-		return FTransform(Heading, Middle + Right * Offset);
+		// Drawn between its front and its back, as high as its way is half its length back: round a bend that point lies out
+		// on the bend's outside, by its length squared over eight times the bend's radius -- a bus's 2 m on a tight corner,
+		// into the next lane over. Its back, past the start of the way it came on, lies on along the way that began there,
+		// not at its start, as the way runs on before it.
+		double TailAt = Place.Distance - Length;
+		int32 TailOn = Place.Track;
+		if (TailAt < 0.0 && Graph->GetTracks().IsValidIndex(Place.Behind))
+		{
+			TailOn = Place.Behind;
+			TailAt += Graph->GetTrack(TailOn).Length;
+		}
+		FVector Started = FVector::ZeroVector;
+		const FVector Tail = TailAt >= 0.0 ? Rear : Graph->PointAt(TailOn, 0.0, &Started) + Started * TailAt;
+		const FVector Drawn(0.5 * (Front.X + Tail.X), 0.5 * (Front.Y + Tail.Y), Middle.Z);
+		return FTransform(Heading, Drawn + Right * Offset);
 	};
 	const FTransform Now = Stand(Vehicle.Place, AcrossOf(Vehicle));
 	if (Alpha >= 1.0 || !Graph->GetTracks().IsValidIndex(Vehicle.Previous.Track))
