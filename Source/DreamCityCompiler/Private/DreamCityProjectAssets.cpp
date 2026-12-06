@@ -229,6 +229,7 @@ namespace DreamCity::Project
 		{
 			OutCity.Definition.AnchorsBefore = Before->Anchors;
 		}
+		CheckDecals(File, OutCity);
 		const FString& Path = OutCity.Definition.Ground;
 		if (Path.IsEmpty())
 		{

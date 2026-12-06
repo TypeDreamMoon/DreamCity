@@ -24,7 +24,9 @@ struct FDreamCityPlacedPiece;
 class UDreamCityData;
 class UDreamCityOverrides;
 class UTexture2D;
+class UMaterialInterface;
 class UWorld;
+enum class EDreamCitySurfaceKind : uint8;
 
 // A city and everything it names, compiled together: the .dct, the .dcg grammars it imports, the .dck kits those name.
 // Text is read through IDreamCityTextFiles, packages are found through FDreamCityPackages, splines and mesh bounds come
@@ -432,6 +434,16 @@ namespace DreamCity::Project
 	 *  (KeepAnchors). False, with the diagnostics in City, when it does not compile. */
 	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
 		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr, const ADreamCityActor* For = nullptr, const UDreamCityData* Before = nullptr);
+
+	/** What is wrong with drawing a kind of street surface with Material, as the decals a game lays over the ground go
+	 *  (DreamCity::Decals::OfKind): DCT8008 for one that should take them and whose master answers no DBuffer decal, or that
+	 *  is not opaque or masked; DCT8009 for a face that should not and whose master answers them; null when nothing is. A
+	 *  decal -- the streets' paint -- is never wrong. */
+	DREAMCITYCOMPILER_API const TCHAR* DecalProblem(EDreamCitySurfaceKind Kind, const UMaterialInterface& Material);
+
+	/** Each kind of street surface's material as City draws it -- its surfaces' own, else the plugin's -- loaded and looked
+	 *  at by DecalProblem: a warning in City's diagnostics for each that is wrong. One not there is passed over. */
+	DREAMCITYCOMPILER_API void CheckDecals(const FString& File, FDreamCityCompiledCity& City);
 
 	/** Whether a bake of Built would put a story's places where nobody meant them: an anchor farther than its Tolerance from
 	 *  where the bake before put it (DCT6102) or bound to no lot (DCT6103), and a reserve or a sightline of one bound to none

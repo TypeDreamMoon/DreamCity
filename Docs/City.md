@@ -592,6 +592,18 @@ those kinds with the city's own materials; the others keep the plugin's, `/Dream
 street surface's texture coordinates are its position over `Tile` (1 m when not given), along the road for its strips,
 so a material made for the pack's own floors, one texture repeat per tile, lies as it does on them.
 
+The decals a game lays over the ground -- frost, puddles, tracks -- are DBuffer decals, drawn on what answers them
+(`DreamCity::Decals::OfKind`, `DreamCityDecals.h`). What is walked and driven on takes them: `Ground`, `Carriageway`,
+`Sidewalk` (the platforms' floors are of it), `Plaza`, `Park`, `ColourPaving`, `Tactile`, the humps, and the kinds of paint.
+A face standing up from the ground or hanging over it refuses them, so one laid over the ground does not run down it:
+`Kerb` (a kerb's face; its top is the sidewalk's), `Viaduct`, `Retaining`, `Tunnel`. The rest are neither. The plugin's own
+are so -- those that refuse them are of `/DreamCity/Materials/M_SurfaceFaces`, the master as `M_Surface` is but answering
+none, a retaining wall's stone of `M_RoofTilesFaces` as `M_RoofTiles` is -- and a city's own material for a kind that does the
+other is said when the city is compiled: one that should take
+them whose master answers no DBuffer decal (its `MaterialDecalResponse` None) or that is not opaque or masked (`DCT8008`),
+a face whose master answers them (`DCT8009`); warnings. The streets' paint is itself drawn as mesh decals, which the engine
+draws before any decal of a game's in the same pass: a game's frost lies over the lines, whatever its decals' sort order.
+
 Open public ground (`Layout.md`, Open ground) is drawn as surfaces of its own over the ground of its block, a centimetre
 above it as back alleys are: `Plaza`, paving, where a landmark's `Setback` keeps ground clear round it and over a block
 reserved as `Plaza` or `Square`; `Park`, a lawn, over a block reserved as `Park`. Everything else of a block is `Ground`,
@@ -2088,6 +2100,8 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT8005 | no ground to stand on (project compile) |
 | | | DCT8006 | no paint where the city names it, or no level to read it from |
 | | | DCT8007 | a small road drawn by hand whose spline gives it a width, lanes, a median or a level: as wide as its class, on the ground (warning) |
+| | | DCT8008 | a kind of street surface that takes decals, drawn with a material that answers none or is not opaque or masked (warning) |
+| | | DCT8009 | a face that refuses decals, drawn with a material whose master answers them (warning) |
 | | | DCT6001 / 6002 | an overridden lot / piece the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |
