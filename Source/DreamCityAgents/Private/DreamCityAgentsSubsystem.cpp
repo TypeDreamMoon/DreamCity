@@ -145,6 +145,11 @@ void UDreamCityAgentsSubsystem::SetTimeSource(UObject* Source)
 
 float UDreamCityAgentsSubsystem::GetRain() const
 {
+	// No rain where the ambience keeps the weather off, whatever the source or the game says.
+	if (!DreamCity::Ambience::Of(GetWorld()).bWeather)
+	{
+		return 0.0f;
+	}
 	UObject* Source = TimeSource.Get();
 	const float Said = Source ? IDreamCityTimeSource::Execute_GetRain(Source) : -1.0f;
 	return Said >= 0.0f ? Said : RainSet;
