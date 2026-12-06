@@ -13,6 +13,7 @@
 #include "DreamCityDctCodes.h"
 #include "DreamCityLog.h"
 #include "DreamCityOverrides.h"
+#include "DreamCityReserves.h"
 #include "DreamCityProject.h"
 #include "DreamCityZoneActor.h"
 #include "Engine/DirectionalLight.h"
@@ -43,6 +44,10 @@ namespace DreamCityWorldCompilePrivate
 	/** What each city's builds keep for the next: compiled again as its level or sources change, it does again only
 	 *  what changed. A compile asked for by hand starts afresh. */
 	TMap<TObjectKey<ADreamCityActor>, TUniquePtr<FDreamCityBuildCache>> Caches;
+
+	/** The level instances of each city's reserves a partitioned map loaded to stand them where the bake puts them: kept loaded
+	 *  till the next compile, so that they are saved as moved. */
+	TMap<TObjectKey<ADreamCityActor>, TArray<FWorldPartitionReference>> ReservesLoaded;
 
 	/** How many warnings the message log lists before it only counts them. */
 	constexpr int32 WarningsListed = 500;
@@ -504,6 +509,16 @@ namespace DreamCityEditor
 		if (Actor.Overrides && DreamCity::Project::AnchorOverrides(Built, *Actor.Overrides) > 0)
 		{
 			Actor.Overrides->MarkPackageDirty();
+		}
+		// The level instances of the lots it reserves, where the bake puts them.
+		if (UWorld* World = Actor.GetWorld())
+		{
+			FDreamCityReservesPlaced Reserves = PlaceReserves(*World, *Data);
+			ReservesLoaded.FindOrAdd(&Actor) = MoveTemp(Reserves.Loaded);
+			if (!bQuiet && Reserves.Placed + Reserves.Moved > 0)
+			{
+				Log.Info(FText::Format(LOCTEXT("Reserves", "Level instances of its reserves: {0} put in, {1} moved"), Reserves.Placed, Reserves.Moved));
+			}
 		}
 		Actor.Modify();
 		Actor.City = Data;

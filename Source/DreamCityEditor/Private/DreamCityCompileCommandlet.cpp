@@ -12,6 +12,7 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityPolygon.h"
 #include "DreamCityProject.h"
+#include "DreamCityReserves.h"
 #include "DreamCityWorldCompile.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
@@ -416,6 +417,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	UWorld* NewWorld = World ? nullptr : CreateMap(MapPath, *Data);
 	UWorld& Target = World ? *World : *NewWorld;
 	ADreamCityActor& Actor = DreamCityEditor::PlaceCity(Target, *Data, CityArgument);
+	// The level instances of the lots it reserves, where the bake puts them: held loaded till the map is saved.
+	const FDreamCityReservesPlaced Reserves = DreamCityEditor::PlaceReserves(Target, *Data);
+	if (Reserves.Placed + Reserves.Moved > 0)
+	{
+		UE_LOG(LogDreamCity, Display, TEXT("Level instances of its reserves: %d put in, %d moved"), Reserves.Placed, Reserves.Moved);
+	}
 	Actor.bOffline = bOffline;
 	FDreamCityBakeResult Baked;
 	if (bPreview)
