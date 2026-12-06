@@ -129,6 +129,7 @@ namespace DreamCity::Dct
 			TMap<FString, FSourcePos> DistrictNames;
 			TMap<FString, FSourcePos> RoadNames;
 			TMap<FString, FSourcePos> LandmarkNames;
+			TMap<FString, FSourcePos> AnchorNames;
 			TMap<FString, FSourcePos> DeckNames;
 			TMap<FString, FSourcePos> SkybridgeNames;
 			TMap<FString, FSourcePos> RailClassNames;
@@ -725,6 +726,10 @@ namespace DreamCity::Dct
 					{
 						DeclareName(LandmarkNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("landmark"));
 					}
+					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("anchor"))
+					{
+						DeclareName(AnchorNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("anchor"));
+					}
 					else if (Statement.Kind == EDctStatement::Block && Statement.Keyword == TEXT("skybridge"))
 					{
 						DeclareName(SkybridgeNames, Statement.Name, Statement.Name.IsEmpty() ? Statement.Pos : Statement.NamePos, TEXT("skybridge"));
@@ -1132,6 +1137,10 @@ namespace DreamCity::Dct
 						{
 							CompileLandmark(Statement);
 						}
+						else if (Statement.Keyword == TEXT("anchor"))
+						{
+							CompileAnchor(Statement);
+						}
 						else if (Statement.Keyword == TEXT("deck"))
 						{
 							CompileDeck(Statement);
@@ -1196,7 +1205,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
+							Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("a city holds a network, districts, areas, landmarks, anchors, decks, megastructures, skybridges, its surfaces, its rules of play, its edits and its streets, not %s"), *Describe(Statement)));
 						}
 						break;
 
@@ -5493,6 +5502,166 @@ namespace DreamCity::Dct
 				}
 				OutYard = Word == TEXT("none") ? NAME_None : FName(Word);
 				OutPosition = PositionOf(Statement.Pos);
+			}
+
+			// -------------------------------------------------------------- anchors
+
+			/** anchor Name { At = (x, y); | Landmark = L; | Lot = A; | Street = S; Near = (x, y); Offset; Facing; Tags; Tolerance; } */
+			void CompileAnchor(const FDctStatement& Block)
+			{
+				if (Block.Name.IsEmpty())
+				{
+					return;
+				}
+				FDreamCityAnchorDefinition Anchor;
+				Anchor.Id = FName(Block.Name);
+				Anchor.Position = PositionOf(Block.Pos);
+				const TCHAR* const Usage = TEXT("an anchor is bound by At = (x, y), Landmark = <landmark>, Lot = <anchor> or Street = <road> with Near = (x, y), and takes Offset, Facing, Tags and Tolerance");
+				if (Block.Call != INDEX_NONE)
+				{
+					Error(Codes::WrongArgument, Block.NamePos, FString::Printf(TEXT("anchor %s takes its values in braces"), *Block.Name));
+				}
+				TSet<FString> Given;
+				int32 Bound = 0;
+				bool bNear = false;
+				FString Facing;
+				for (const int32 Child : Block.Children)
+				{
+					const FDctStatement& Statement = StatementAt(Child);
+					if (Statement.Kind != EDctStatement::Property)
+					{
+						Error(Codes::UnknownArgument, Statement.Pos, FString::Printf(TEXT("%s, not %s"), Usage, *Describe(Statement)));
+						continue;
+					}
+					if (!Once(Given, Statement))
+					{
+						continue;
+					}
+					const FString& Name = Statement.Name;
+					if (Name == TEXT("At") || Name == TEXT("Near"))
+					{
+						FVector Point;
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), *Name, Point))
+						{
+							Anchor.At = FVector2D(Point);
+						}
+						if (Name == TEXT("At"))
+						{
+							Anchor.Kind = EDreamCityAnchorKind::Lot;
+							++Bound;
+						}
+						bNear = bNear || Name == TEXT("Near");
+					}
+					else if (Name == TEXT("Landmark") || Name == TEXT("Lot") || Name == TEXT("Street"))
+					{
+						const FString Word = WordOf(Statement);
+						if (Word.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("an anchor's %s is a name, as in %s = Plaza"), *Name, *Name));
+							continue;
+						}
+						Anchor.Of = FName(Word);
+						Anchor.Kind = Name == TEXT("Landmark") ? EDreamCityAnchorKind::Landmark : Name == TEXT("Lot") ? EDreamCityAnchorKind::Shared : EDreamCityAnchorKind::Street;
+						++Bound;
+						if (Anchor.Kind == EDreamCityAnchorKind::Shared && !AnchorNames.Contains(Word))
+						{
+							Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the city has no anchor %s to share a lot with"), *Word));
+						}
+						else if (Anchor.Kind == EDreamCityAnchorKind::Shared && Word == Block.Name)
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("an anchor shares the lot of another anchor, not its own"));
+						}
+						else if (Anchor.Kind == EDreamCityAnchorKind::Street && !RoadNames.Contains(Word))
+						{
+							Error(Codes::UnknownName, Statement.ValuePos, FString::Printf(TEXT("the city's network has no road %s"), *Word));
+						}
+					}
+					else if (Name == TEXT("Offset"))
+					{
+						FVector Point;
+						if (ReadPoint(ExprOf(Statement, TEXT("a point")), TEXT("Offset"), Point))
+						{
+							Anchor.Offset = Point;
+						}
+					}
+					else if (Name == TEXT("Facing"))
+					{
+						const FAstCall* Toward = CallOf(Statement);
+						if (Toward && Toward->Name == TEXT("toward") && Toward->Args.Num() == 1 && Toward->Args[0].Name.IsEmpty() && !Toward->Args[0].bBraced
+							&& ExprAt(Toward->Args[0].Expr).Kind == EAstExpr::Name)
+						{
+							Facing = ExprAt(Toward->Args[0].Expr).Text;
+							Anchor.FacingTarget = FName(Facing);
+							if (!AnchorNames.Contains(Facing))
+							{
+								Error(Codes::UnknownName, Toward->Args[0].Pos, FString::Printf(TEXT("the city has no anchor %s to face"), *Facing));
+							}
+							else if (Facing == Block.Name)
+							{
+								Error(Codes::WrongArgument, Toward->Args[0].Pos, TEXT("an anchor faces another anchor, not itself"));
+							}
+						}
+						else
+						{
+							double Yaw = 0;
+							if (ReadFixed(ExprOf(Statement, TEXT("an angle")), EDim::Angle, TEXT("Facing"), Yaw))
+							{
+								Anchor.Yaw = Yaw;
+							}
+						}
+					}
+					else if (Name == TEXT("Tags"))
+					{
+						const FAstExpr* Value = !Statement.bSet && Tree.Exprs.IsValidIndex(Statement.Value) ? &ExprAt(Statement.Value) : nullptr;
+						TArray<int32> Items;
+						if (Value && (Value->Kind == EAstExpr::Name || Value->Kind == EAstExpr::String))
+						{
+							Items.Add(Statement.Value);
+						}
+						else if (Value && Value->Kind == EAstExpr::Tuple)
+						{
+							Items = Value->Children;
+						}
+						for (const int32 Item : Items)
+						{
+							const FAstExpr& Each = ExprAt(Item);
+							if ((Each.Kind == EAstExpr::Name || Each.Kind == EAstExpr::String) && !Each.Text.TrimStartAndEnd().IsEmpty())
+							{
+								Anchor.Tags.AddUnique(FName(Each.Text));
+							}
+							else
+							{
+								Error(Codes::WrongArgument, Each.Pos, TEXT("an anchor's Tags are words, as in Tags = (Story, Shop)"));
+							}
+						}
+						if (Items.IsEmpty())
+						{
+							Error(Codes::WrongArgument, Statement.ValuePos, TEXT("an anchor's Tags are words, as in Tags = (Story, Shop)"));
+						}
+					}
+					else if (Name == TEXT("Tolerance"))
+					{
+						ReadAtLeast(ExprOf(Statement, TEXT("a length")), EDim::Length, TEXT("Tolerance"), 0.0, Anchor.Tolerance);
+					}
+					else
+					{
+						Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("an anchor has no %s: %s"), *Name, Usage));
+					}
+				}
+				if (Bound != 1)
+				{
+					Error(Bound == 0 ? Codes::MissingArgument : Codes::WrongArgument, Block.Pos, FString::Printf(TEXT("anchor %s is bound one way: %s"), *Block.Name, Usage));
+				}
+				if (Anchor.Kind == EDreamCityAnchorKind::Street ? !bNear : bNear)
+				{
+					Error(Anchor.Kind == EDreamCityAnchorKind::Street ? Codes::MissingArgument : Codes::UnknownArgument, Block.Pos,
+						FString::Printf(TEXT("anchor %s: a street's anchor, and only one, says Near = (x, y), where along the street it stands"), *Block.Name));
+				}
+				// What it says, as one number: written anew, it stands where it says now, not held to where it stood.
+				const FString Said = FString::Printf(TEXT("%d|%.3f|%.3f|%s|%.3f|%.3f|%.3f|%s|%.6f"), static_cast<int32>(Anchor.Kind), Anchor.At.X, Anchor.At.Y, *Anchor.Of.ToString(),
+					Anchor.Offset.X, Anchor.Offset.Y, Anchor.Offset.Z, *Anchor.FacingTarget.ToString(), Anchor.Yaw);
+				Anchor.Definition = FXxHash64::HashBuffer(*Said, Said.Len() * sizeof(TCHAR)).Hash;
+				City->Anchors.Add(MoveTemp(Anchor));
 			}
 
 			// -------------------------------------------------------------- landmarks

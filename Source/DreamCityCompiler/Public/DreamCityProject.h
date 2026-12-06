@@ -165,6 +165,10 @@ struct DREAMCITYCOMPILER_API FDreamCityBuiltCity
 	FDreamCityLife Life;
 	TArray<FDreamCityShop> Shops;
 
+	/** The places its .dct names, each bound to a lot, in the order it names them (City.md, Anchors): bound as it says, then
+	 *  held to the bake before by the compile baking it (KeepAnchors). */
+	TArray<FDreamCityAnchor> Anchors;
+
 	/** The layout's and the expansions'. The layout's are said against the .dct, each at the statement making the first
 	 *  of the things it is about that the .dct makes (Docs/Project.md). An expansion's are said once per place in a
 	 *  grammar or a profile, however many lots or roads met it: Count counts every time, Ids names every lot and road. */
@@ -377,6 +381,19 @@ namespace DreamCity::Project
 	 * like it there. Returns how many anchors it wrote: an override asset to be saved again where any.
 	 */
 	DREAMCITYCOMPILER_API int32 AnchorOverrides(const FDreamCityBuiltCity& Built, UDreamCityOverrides& Overrides);
+
+	/** Each anchor where its lot's frame puts it now (FDreamCityAnchor::World), and one facing another turned to it. */
+	DREAMCITYCOMPILER_API void PlaceAnchors(const FDreamCityLayout& Layout, TArray<FDreamCityAnchor>& Anchors);
+
+	/** The anchors City names, each bound to a lot of Layout as it says; one bound to none is said (DCT6103) and left out. */
+	DREAMCITYCOMPILER_API TArray<FDreamCityAnchor> BindAnchors(const FDreamCityCompiledCity& City, const FDreamCityLayout& Layout, TArray<FDreamCityDiagnostic>& OutDiagnostics);
+
+	/**
+	 * Holds each of Built's anchors that Before has, said as it was, to where the bake before put it: on its lot where it stood
+	 * in it while the lot is made, said where its lot is gone (DCT6101) or where it stands farther than its Tolerance from
+	 * there (DCT6102), into Built's diagnostics.
+	 */
+	DREAMCITYCOMPILER_API void KeepAnchors(const FDreamCityCompiledCity& City, TConstArrayView<FDreamCityAnchor> Before, FDreamCityBuiltCity& Built);
 
 	/** A city as a tool names it: a package ("@scope/rest", "/Game/rest") through the package roots, anything else a
 	 *  file relative to the project. */

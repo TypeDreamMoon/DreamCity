@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DreamCityAnchors.h"
 #include "DreamCityExpr.h"
 #include "DreamCityFills.h"
 #include "DreamCityLayout.h"
@@ -610,6 +611,37 @@ struct FDreamCityStreetPin
 	FDreamCitySourcePosition Position;
 };
 
+/** A place a .dct names for a game to find (anchor <Name> { ... }; City.md, Anchors), as it says it: what it is bound by, and
+ *  where in its lot's frame it stands (FDreamCityAnchor). */
+struct FDreamCityAnchorDefinition
+{
+	FName Id;
+	EDreamCityAnchorKind Kind = EDreamCityAnchorKind::Lot;
+
+	/** At, or a street's Near: world cm. */
+	FVector2D At = FVector2D::ZeroVector;
+
+	/** The landmark, the road, or the anchor whose lot it shares. */
+	FName Of;
+
+	/** From where it is bound, in its lot's frame, cm. */
+	FVector Offset = FVector::ZeroVector;
+
+	/** Which way it faces in its lot's frame, degrees from along its front; or the anchor it is turned to face. */
+	double Yaw = 0;
+	FName FacingTarget;
+
+	TArray<FName> Tags;
+
+	/** How far it may stand from where the bake before put it, cm (DCT6102). */
+	double Tolerance = 200.0;
+
+	/** What its statement says, as one number (FDreamCityAnchor::Definition). */
+	uint64 Definition = 0;
+
+	FDreamCitySourcePosition Position;
+};
+
 /** Everything a city is made from: what a .dct compiles to. */
 struct FDreamCityDefinition
 {
@@ -785,6 +817,9 @@ struct FDreamCityDefinition
 	TArray<FDreamCityDistrictRules> Districts;
 
 	TArray<FDreamCityLandmark> Landmarks;
+
+	/** The places it names for a game to find, in the order it names them. */
+	TArray<FDreamCityAnchorDefinition> Anchors;
 
 	/** Raised floors for people on foot. */
 	TArray<FDreamCityDeckDefinition> Decks;

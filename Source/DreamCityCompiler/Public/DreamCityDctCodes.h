@@ -88,6 +88,12 @@ namespace DreamCity::DctCodes
 	inline const TCHAR* const ClaimedLotGone = TEXT("DCT6003");
 	inline const TCHAR* const MovedStationGone = TEXT("DCT6004");
 	inline const TCHAR* const OverrideFollows = TEXT("DCT6005");
+	/** An anchor's lot the city no longer makes: it stands on the lot it is bound to now (warning). */
+	inline const TCHAR* const AnchorLotGone = TEXT("DCT6101");
+	/** An anchor farther than its Tolerance from where the bake before put it (error). */
+	inline const TCHAR* const AnchorMoved = TEXT("DCT6102");
+	/** An anchor bound to no lot (error). */
+	inline const TCHAR* const AnchorUnbound = TEXT("DCT6103");
 	/** A road or a junction a city's edits name twice: the first edit of it is kept (warning). What applying the edits says --
 	 *  DCT5210 to DCT5212 -- the build says (DreamCityRoadEdits.h). */
 	inline const TCHAR* const EditTwice = TEXT("DCT5213");

@@ -325,6 +325,11 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s: laid out in %.1f s, buildings grown in %.1f s, streets dressed in %.1f s"),
 		Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started, Built.LayoutSeconds, Built.BuildingsSeconds, Built.StreetsSeconds);
+	// Each anchor held to where the bake before put it.
+	if (const UDreamCityData* Before = FPackageName::DoesPackageExist(AssetPath) ? DreamCity::Project::LoadOrCreateData(AssetPath) : nullptr)
+	{
+		DreamCity::Project::KeepAnchors(City, Before->Anchors, Built);
+	}
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);

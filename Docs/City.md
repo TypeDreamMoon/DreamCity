@@ -127,6 +127,53 @@ moving the plot moves the building it holds and the city is made again round it 
 editor a plot is drawn as an outline, a light fill, the ground its `Setback` keeps clear and its label with its story; none
 of it is in a game.
 
+## Anchors
+
+A place a game finds by name -- the apartment of a story, the top of a clock tower, where a round starts -- is an anchor,
+named in the `.dct` and bound to a lot by the lot's identity (`FDreamCityAnchor`, `UDreamCityData::Anchors`). The lot is
+found again by its identity each time the city is made, so the anchor stays with it as the city round it changes.
+
+```
+anchor RIN_APARTMENT   { At = (-762m, 440m); Tags = (Story, Home); }
+anchor RIN_WINDOW      { Lot = RIN_APARTMENT; Offset = (0m, 6m, 15m); Facing = toward(CLOCK_TOWER_TOP); }
+anchor CLOCK_TOWER_TOP { Landmark = ClockTower; Offset = (0m, 0m, 96m); }
+anchor STREET_START    { Street = InnerRing; Near = (-433m, 250m); Facing = toward(CLOCK_TOWER_TOP); }
+```
+
+Each is bound one way:
+
+| Property | Bound to |
+| --- | --- |
+| `At = (x, y)` | the lot the point falls in; a point on a street, the lot nearest it within 30 m |
+| `Landmark = <name>` | a landmark's lot, the anchor at the middle of its footprint; a plot drawn in the level is `Plot-<its PlotId>` |
+| `Lot = <anchor>` | the lot another anchor is bound to, where that one stands in it |
+| `Street = <road>; Near = (x, y)` | the lot fronting the road where it comes nearest the point, the anchor on that lot's front |
+
+| Property | |
+| --- | --- |
+| `Offset = (x, y, z)` | from where it is bound, in the lot's frame |
+| `Facing` | an angle in the lot's frame, or `toward(<anchor>)`: turned each time the city is made to face where that one stands |
+| `Tags = (...)` | words a game finds it by besides its name |
+| `Tolerance` | how far it may stand from where the bake before put it, 2 m unless it says |
+
+A lot's frame has its origin at the middle of its first edge -- its front, where it fronts a street -- on its ground, X along
+that edge, Y into the lot, Z up: a lot cut again a little differently keeps its anchors against its front. An anchor keeps
+where it stands in its lot's frame (`InLot`) and where the bake put it in the world (`World`).
+
+A game asks for one by name, `DreamCity::Anchors::Find(Data, Name)`: its lot (`Lot`) and where it stands (`World`).
+
+Made again, a city binds each anchor anew from what the `.dct` says, then holds it to the bake before (`DreamCity::Project::
+KeepAnchors`, the compile commandlet and the editor alike):
+
+- its lot still made, it stays on that lot where it stood in it, wherever the point it was bound by falls now;
+- its lot gone, it stands on the lot it is bound to now, said (`DCT6101`, a warning) with the lot it left, the one it is on
+  and how far it moved;
+- farther than its `Tolerance` from where the bake before put it, it is an error (`DCT6102`): a place in a story does not
+  drift quietly.
+
+An anchor whose statement changed is bound as it says now, not held. One bound to no lot -- `At` with no lot near, a landmark
+the city does not make, a road no lot fronts near `Near` -- is an error (`DCT6103`).
+
 ## Zones
 
 A **zone** (`FDreamCityZone`) is an area laid over a city that says, where it lies, what a district says: which district a
@@ -1996,6 +2043,9 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT6003 | a lot claimed for a building made by hand that the city no longer makes (warning; `Overrides.md`) |
 | | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |
 | | | DCT6005 | an override whose lot or piece is gone follows one like it where it stood (info; `Overrides.md`) |
+| | | DCT6101 | an anchor's lot the city no longer makes: it stands on the lot it is bound to now (warning; Anchors) |
+| | | DCT6102 | an anchor farther than its `Tolerance` from where the bake before put it (Anchors) |
+| | | DCT6103 | an anchor bound to no lot (Anchors) |
 | | | DCT5210 | an edit whose road or junction the city no longer makes, and that follows none, kept (warning; build; `Overrides.md`) |
 | | | DCT5211 | an edit whose road or junction is gone follows the one that stands where it stood (info; build; `Overrides.md`) |
 | | | DCT5212 | an edit left out: it would make a road cross another, leave its block, cross itself, or run less than a metre to its next junction, or it moves a junction only roads drawn by hand meet at (warning; build; `Overrides.md`) |

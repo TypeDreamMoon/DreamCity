@@ -961,6 +961,7 @@ namespace DreamCity::Project
 		Out.Transit = Layout.Transit;
 		Out.Blocks = Layout.Blocks;
 		Out.Lots = Layout.Lots;
+		Out.Anchors = Built.Anchors;
 		Out.Sources = City.Sources;
 		Out.LevelPaths = City.LevelPaths;
 		Out.LevelFingerprint = City.LevelFingerprint;

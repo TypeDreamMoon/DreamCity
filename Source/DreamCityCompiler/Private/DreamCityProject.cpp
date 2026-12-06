@@ -2010,6 +2010,9 @@ namespace DreamCity::Project
 		// Ground placement and hand-edited heights change the shared interval both neighbours build against.
 		ResolvePartyTops(Out.Layout.Lots);
 
+		// The places the .dct names, each bound to a lot (City.md, Anchors).
+		Out.Anchors = BindAnchors(City, Out.Layout, Out.Diagnostics);
+
 		// The city's fields, each lot given those its grammar reads before it grows, as it has them: a pure function of the
 		// lot, so a city grown at run time reads what the bake read. The streets read them later, with what the buildings'
 		// ways out open among them.
