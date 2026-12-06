@@ -51,11 +51,21 @@ public:
 		return bAllOpen;
 	}
 
+	/** Shuts a blockade of a city's by its identity, whatever its regions -- a station's gates, which stand between its region
+	 *  and none (Navigation.md, Blockades) -- or lets it be as its regions say again. What is kept shut by it told. */
+	void SetBlockadeShut(const FDreamCityId& Blockade, bool bShut);
+
+	/** Shuts each blockade of the station named Station -- its gates, or with none the foot of each of its ways out -- or
+	 *  lets them be as their region says again. */
+	UFUNCTION(BlueprintCallable, Category = "Dream City|Regions")
+	void SetStationShut(FName Station, bool bShut);
+
 	/** The world's cities' blockades closed now. */
 	UFUNCTION(BlueprintPure, Category = "Dream City|Regions")
 	TArray<FDreamCityBlockade> GetClosedBlockades() const;
 
-	/** Whether Blockade, of a city's, is closed now: not between two regions both open. */
+	/** Whether Blockade, of a city's, is closed now: not between two regions both open, or shut by its identity. A gate's,
+	 *  between its station's region and none, closed only with its region or shut so. */
 	bool IsClosed(const FDreamCityBlockade& Blockade) const;
 
 	/** Each of City's blockades closed now. */
@@ -99,6 +109,7 @@ private:
 	TArray<const UDreamCityData*> Cities() const;
 
 	TSet<FName> Open;
+	TSet<FDreamCityId> Shut;
 	bool bAllOpen = true;
 	uint32 Version = 0;
 };

@@ -225,7 +225,9 @@ lest a way round goes through them -- as `IsBlockadeClosed(Id)` says, which a bl
 crowd ask (`DreamCity::Regions::IsBlockadeClosed`; `GetClosedBlockades` lists them). Each closed is marked on the world's
 navigation (below), marked anew as the regions change and as the world begins (`Remark` for a city come later); and its city's
 crowd shuts the walk edges across its line where they cross it (Crowd.md, Ways shut), unless the project lets the city's people
-through what stops the player (`UDreamCityRegionSettings::bBlockadesStopCrowd`, on by default).
+through what stops the player (`UDreamCityRegionSettings::bBlockadesStopCrowd`, on by default). A station's blockades -- its gates, or
+with none the foot of each of its ways out -- stand between its region and none: closed with its region, and shut by the
+game by its name (`SetStationShut(Station, bShut)`) or any blockade by its identity (`SetBlockadeShut`), whatever the regions.
 
 **How far is open.** `GetOpenOutline` is the ground open: the outlines of the regions open, each as its city keeps it, two
 regions next to each other apart. `FarthestOpenFrom(Point)` is how far the farthest of it lies from a place, level: where a

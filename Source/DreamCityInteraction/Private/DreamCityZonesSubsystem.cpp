@@ -92,12 +92,12 @@ TArray<const UDreamCityData*> UDreamCityZonesSubsystem::Cities() const
 
 bool UDreamCityZonesSubsystem::IsClosed(const FDreamCityBlockade& Blockade) const
 {
-	return !(IsRegionOpen(Blockade.Inside) && IsRegionOpen(Blockade.Outside));
+	return Shut.Contains(Blockade.Id) || !(IsRegionOpen(Blockade.Inside) && IsRegionOpen(Blockade.Outside));
 }
 
 void UDreamCityZonesSubsystem::ForEachClosedBlockade(const UDreamCityData& City, const TFunctionRef<void(const FDreamCityBlockade&)> Visit) const
 {
-	if (bAllOpen)
+	if (bAllOpen && Shut.IsEmpty())
 	{
 		return;
 	}
@@ -122,7 +122,7 @@ TArray<FDreamCityBlockade> UDreamCityZonesSubsystem::GetClosedBlockades() const
 
 bool UDreamCityZonesSubsystem::IsBlockadeClosed(const FDreamCityId& Id) const
 {
-	if (bAllOpen || !Id.IsValid())
+	if ((bAllOpen && Shut.IsEmpty()) || !Id.IsValid())
 	{
 		return false;
 	}
@@ -210,5 +210,42 @@ void UDreamCityZonesSubsystem::Changed()
 	if (const UWorld* World = GetWorld())
 	{
 		DreamCity::Regions::TellChanged(*World);
+	}
+}
+
+void UDreamCityZonesSubsystem::SetBlockadeShut(const FDreamCityId& Blockade, const bool bShut)
+{
+	if (Blockade.IsValid() && (bShut ? !Shut.Contains(Blockade) : Shut.Remove(Blockade) > 0))
+	{
+		if (bShut)
+		{
+			Shut.Add(Blockade);
+		}
+		Changed();
+	}
+}
+
+void UDreamCityZonesSubsystem::SetStationShut(const FName Station, const bool bShut)
+{
+	bool bChanged = false;
+	for (const UDreamCityData* City : Cities())
+	{
+		const FDreamCityStation* Of = City->Transit.Stations.FindByPredicate([Station](const FDreamCityStation& Each) { return Each.Name == Station; });
+		for (const FDreamCityBlockade& Blockade : City->Blockades)
+		{
+			if (Of && Blockade.Kind == EDreamCityBlockadeKind::Gate && Blockade.Way == Of->Id)
+			{
+				bool bWas = false;
+				if (bShut)
+				{
+					Shut.Add(Blockade.Id, &bWas);
+				}
+				bChanged |= bShut ? !bWas : Shut.Remove(Blockade.Id) > 0;
+			}
+		}
+	}
+	if (bChanged)
+	{
+		Changed();
 	}
 }
