@@ -11,6 +11,7 @@
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "DreamCityActor.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityData.h"
 #include "DreamCityLife.h"
 #include "DreamCityRooms.h"
@@ -2476,7 +2477,7 @@ bool UDreamCityCrowdComponent::AreShopsOpen(const FName Category) const
 {
 	const UDreamCityData* Data = SourceCity();
 	const FDreamCityOpenHours* Hours = Data ? DreamCity::Life::HoursOf(DreamCity::Life::LifeOf(*Data), Category) : nullptr;
-	return Hours && DreamCity::Life::IsOpenAt(DreamCity::Life::HoursCode(Hours->Spans), HourNow());
+	return Hours && (DreamCity::Ambience::ShopsAlwaysOpen(GetWorld()) || DreamCity::Life::IsOpenAt(DreamCity::Life::HoursCode(Hours->Spans), HourNow()));
 }
 
 bool UDreamCityCrowdComponent::IsOnShift(const int32 Number, const FDreamCityShopId& Shop, const double Hour) const

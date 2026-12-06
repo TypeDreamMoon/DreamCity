@@ -326,13 +326,13 @@ namespace DreamCity::Night
 		return DreamCityNightPrivate::HomeRoutineShares;
 	}
 
-	bool WindowLit(const FVector3f& Light, const float Rise, const double Hour)
+	bool WindowLit(const FVector3f& Light, const float Rise, const double Hour, const bool bShopsAlwaysOpen)
 	{
 		using namespace DreamCityNightPrivate;
-		// A shop's sign keeping its shop's hours: lit while it is open, and some all night.
+		// A shop's sign keeping its shop's hours: lit while it is open -- at every hour where every shop is -- and some all night.
 		if (Light.X < 0.5f)
 		{
-			return Light.Z >= 1.0f && (DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || Light.Y < SignsLitShut);
+			return Light.Z >= 1.0f && (bShopsAlwaysOpen || DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || Light.Y < SignsLitShut);
 		}
 		// A piece shown by its shop's hours is no window (DreamCity::Life::ShownAt).
 		if (Light.X >= 4.5f)
@@ -348,7 +348,7 @@ namespace DreamCity::Night
 		// A shop's front keeping its shop's hours: all of it while it is open, some of the shut ones' still.
 		if (Light.X < 2.5f && Light.Z >= 1.0f)
 		{
-			return DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || FMath::Frac(Light.Y * 97.0f) < FrontsLitShut;
+			return bShopsAlwaysOpen || DreamCity::Life::IsOpenAt(static_cast<uint32>(Light.Z + 0.5f), Hour) || FMath::Frac(Light.Y * 97.0f) < FrontsLitShut;
 		}
 		if (Light.Z < WindowShare(Light.X, Hour))
 		{
@@ -377,10 +377,11 @@ namespace DreamCity::Night
 			: FMath::Lerp(Warm, White, Lean);
 	}
 
-	FString WindowLitCode()
+	FString WindowLitCode(const bool bAlwaysOpenInput)
 	{
 		using namespace DreamCityNightPrivate;
-		// As WindowLit: the same tables, the same hash, in floats and 32-bit integers.
+		// As WindowLit: the same tables, the same hash, in floats and 32-bit integers; a shop open at every hour where every
+		// shop is.
 		FString Code = TEXT(
 			"float WindowLit = -1.0;\n"
 			"float wlHour = fmod(Hour, 24.0);\n"
@@ -401,7 +402,12 @@ namespace DreamCity::Night
 			"            wlSince -= floor(wlSince / 24.0) * 24.0;\n"
 			"            wlOpen = wlSince < wlLength ? true : wlOpen;\n"
 			"        }\n"
-			"    }\n"
+			"    }\n");
+		if (bAlwaysOpenInput)
+		{
+			Code += TEXT("    wlOpen = wlOpen || ShopsAlwaysOpen > 0.5;\n");
+		}
+		Code += TEXT(
 			"}\n"
 			"if (Light.x < 0.5 && Light.z >= 1.0)\n"
 			"{\n");
