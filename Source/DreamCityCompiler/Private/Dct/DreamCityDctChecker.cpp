@@ -926,6 +926,21 @@ namespace DreamCity::Dct
 								City->ParkGrammarPosition = PositionOf(Statement.ValuePos);
 							}
 						}
+						else if (Statement.Name == TEXT("RoadBlockade") || Statement.Name == TEXT("WalkwayBlockade") || Statement.Name == TEXT("FenceBlockade") || Statement.Name == TEXT("GateBlockade"))
+						{
+							// The street profile each kind of blockade is dressed with, in EDreamCityBlockadeKind's order.
+							const int32 Kind = Statement.Name == TEXT("RoadBlockade") ? 0 : Statement.Name == TEXT("WalkwayBlockade") ? 1 : Statement.Name == TEXT("FenceBlockade") ? 2 : 3;
+							const FString Word = WordOf(Statement);
+							if (Word.IsEmpty())
+							{
+								Error(Codes::WrongArgument, Statement.ValuePos, FString::Printf(TEXT("%s is the name of the street profile its blockades are dressed with, as in %s = %s"), *Statement.Name, *Statement.Name, *Statement.Name));
+							}
+							else
+							{
+								City->BlockadeProfiles[Kind] = FName(Word);
+								City->BlockadeProfilePositions[Kind] = PositionOf(Statement.ValuePos);
+							}
+						}
 						else if (Statement.Name == TEXT("Settle"))
 						{
 							// The settle table the city's dressing is settled by.
@@ -1118,7 +1133,7 @@ namespace DreamCity::Dct
 						}
 						else
 						{
-							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, RaisedSigns, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, Settle, Brands, Adverts, Names, AddressFrom, Preset, Season and DropHidden"), *Statement.Name));
+							Error(Codes::UnknownArgument, Statement.NamePos, FString::Printf(TEXT("a city has no property %s; it takes Ground, Boundary, Outskirts, Drive, Kerb, StopWord, BusWord, SignWords, SignFont, SignInk, RaisedSigns, DistanceFields, Night, Crowd, PierLights, ParkTerraces, PlazaGrammar, ParkGrammar, RoadBlockade, WalkwayBlockade, FenceBlockade, GateBlockade, Settle, Brands, Adverts, Names, AddressFrom, Preset, Season and DropHidden"), *Statement.Name));
 						}
 						break;
 

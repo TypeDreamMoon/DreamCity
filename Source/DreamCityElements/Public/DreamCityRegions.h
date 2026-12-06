@@ -12,6 +12,7 @@ struct FDreamCityLayout;
 struct FDreamCityRegionDefinition;
 struct FDreamCityRoadClass;
 struct FDreamCityStationGate;
+struct FDreamCityStreetPiece;
 struct FDreamCityTransit;
 
 /**
@@ -158,4 +159,16 @@ namespace DreamCity::Regions
 	 */
 	DREAMCITYELEMENTS_API void StationBlockades(const FDreamCityTransit& Transit, TConstArrayView<FDreamCityRegion> Regions,
 		TFunctionRef<TArray<FDreamCityId>(const FDreamCityStationGate&)> FlapsOf, TArray<FDreamCityBlockade>& OutBlockades);
+
+	/** How far along its way the piece of street a blockade is dressed on runs, its middle at the blockade, cm. */
+	inline constexpr double BlockadeDepth = 100.0;
+
+	/**
+	 * The piece of street a blockade's profile dresses (City.md, Regions; DreamCity::DressStreet): straight along its way
+	 * through its Location, BlockadeDepth long, from the region open first, out along Across; the section as wide as it, X
+	 * from its right to its left as one goes out. Its identity is the blockade's, its seed H(seed, SeedRoot, blockade); a
+	 * profile reads road.width, its Width, road.length, BlockadeDepth, road.layer, 0 on the ground, and road.lanes, the ways
+	 * through a Gate's row of fare gates -- Gates -- 0 for any other. False where it has no width or no way across.
+	 */
+	DREAMCITYELEMENTS_API bool BlockadePiece(const FDreamCityBlockade& Blockade, int32 Gates, uint64 SeedRoot, FDreamCityStreetPiece& OutPiece);
 }

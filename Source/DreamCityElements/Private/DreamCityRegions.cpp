@@ -6,6 +6,9 @@
 #include "DreamCityDiagnostic.h"
 #include "DreamCityGeometry.h"
 #include "DreamCityLayout.h"
+#include "DreamCityRandom.h"
+#include "DreamCityStreetProfiles.h"
+#include "DreamCityTransit.h"
 
 namespace DreamCityRegionsPrivate
 {
@@ -251,11 +254,12 @@ namespace DreamCity::Regions
 		{
 			IndexOf.Add(Regions[Index].Id, Index);
 		}
+		// A region opening in a round before another's: two of one round are open together, nothing between them stopped up.
 		const auto Earlier = [&IndexOf, Regions](const FName A, const FName B)
 		{
 			const int32* IndexA = IndexOf.Find(A);
 			const int32* IndexB = IndexOf.Find(B);
-			return IndexA && IndexB && *IndexA != *IndexB && OpensBefore(Regions, *IndexA, *IndexB);
+			return IndexA && IndexB && RoundOf(Regions[*IndexA]) < RoundOf(Regions[*IndexB]);
 		};
 		const FDreamCityNetwork& Network = Layout.Network;
 		const auto RoadOf = [&Layout, &Network](const int32 SubEdge)
@@ -375,7 +379,9 @@ namespace DreamCity::Regions
 					const FVector2D Right(-Away.Y, Away.X);
 					const FVector2D Out = Side.bRight ? Right : -Right;
 					const FVector Location(FVector2D(OnRoad) + Out * StreetLine, OnRoad.Z);
-					const int64 Which = int64(GetTypeHash(Before ? Before->Id : FDreamCityId())) ^ (int64(GetTypeHash(After ? After->Id : FDreamCityId())) << 32);
+					// The lots either side of it and where along the road it starts, to the metre: one of its own.
+					const int64 Which = (int64(GetTypeHash(Before ? Before->Id : FDreamCityId())) ^ (int64(GetTypeHash(After ? After->Id : FDreamCityId())) << 32))
+						+ FMath::RoundToInt64(From / 100.0);
 					Add(Layout.Blockades, EDreamCityBlockadeKind::Fence, Way.Id, Road, Block.Region, Which, Location, Out.IsNearlyZero() ? Into : Out, To - From);
 				};
 				for (int32 Index = 0; Index + 1 < Fronts.Num(); ++Index)
@@ -386,7 +392,8 @@ namespace DreamCity::Regions
 					{
 						Reached = FMath::Max(Reached, Fronts[Before].To);
 					}
-					if (Fronts[Index + 1].From - Reached >= LeastGap)
+					// A gap between two lots': a lot's own fronts round a bend are no way in.
+					if (Fronts[Index + 1].From - Reached >= LeastGap && Fronts[Index].Lot != Fronts[Index + 1].Lot)
 					{
 						FenceAt(Reached, Fronts[Index + 1].From, Fronts[Index].Lot, Fronts[Index + 1].Lot);
 					}
@@ -441,7 +448,7 @@ namespace DreamCity::Regions
 			{
 				const FVector At = PointAlong(Way.Points, Length * Step / Steps, false, Away);
 				const FName Now = RegionUnder(FVector2D(At));
-				if (!Was.IsNone() && !Now.IsNone() && Was != Now)
+				if (!Was.IsNone() && !Now.IsNone() && (Earlier(Was, Now) || Earlier(Now, Was)))
 				{
 					const bool bInto = Earlier(Was, Now);
 					Add(Layout.Blockades, EDreamCityBlockadeKind::Walkway, Way.Id, bInto ? Was : Now, bInto ? Now : Was, Crossings++, At, bInto ? Away : -Away, Way.Width);
@@ -513,5 +520,32 @@ namespace DreamCity::Regions
 				Add(OutBlockades, EDreamCityBlockadeKind::Gate, Station.Id, Inside, NAME_None, 100 + Index, Exit.Ground, -FVector2D(Exit.Facing), Exit.Width);
 			}
 		}
+	}
+
+	bool BlockadePiece(const FDreamCityBlockade& Blockade, const int32 Gates, const uint64 SeedRoot, FDreamCityStreetPiece& OutPiece)
+	{
+		const FVector Along(Blockade.Across.GetSafeNormal(), 0.0);
+		if (Blockade.Width <= 0.0f || Along.IsNearlyZero())
+		{
+			return false;
+		}
+		FDreamCityStreetPiece Piece;
+		Piece.Points = { Blockade.Location - Along * (BlockadeDepth * 0.5), Blockade.Location + Along * (BlockadeDepth * 0.5) };
+		Piece.Stations = { 0.0, BlockadeDepth };
+		Piece.Right = Blockade.Width * 0.5;
+		FDreamCityRoadSection& Section = Piece.Section;
+		Section.Id = Blockade.Id;
+		Section.Seed = DreamCity::SeedFor(SeedRoot, Blockade.Id);
+		Section.Width = Blockade.Width;
+		Section.Length = BlockadeDepth;
+		Section.Road = FDreamCityDeformCurve::Through(Piece.Points, Piece.Stations);
+		Section.Right = Piece.Right;
+		Section.Layer = Blockade.Kind == EDreamCityBlockadeKind::Walkway ? 1 : 0;
+		Section.Values.Add(DreamCity::RoadValues::Width, Blockade.Width);
+		Section.Values.Add(DreamCity::RoadValues::Length, BlockadeDepth);
+		Section.Values.Add(DreamCity::RoadValues::Layer, Section.Layer);
+		Section.Values.Add(DreamCity::RoadValues::Lanes, Gates);
+		OutPiece = MoveTemp(Piece);
+		return true;
 	}
 }

@@ -10,9 +10,13 @@
 #include "DreamCityLayout.h"
 #include "DreamCityProject.h"
 #include "DreamCityRegions.h"
+#include "DreamCityStreetProfiles.h"
 #include "DreamCityTransit.h"
 #include "Fixtures/DreamCityProjectFixture.h"
+#include "Interfaces/IPluginManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "UObject/StrongObjectPtr.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -144,10 +148,145 @@ bool FDreamCityBlockadeTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("the park's front is fenced"), ParkFences, 1);
 	TestEqual(TEXT("the walkway crosses into New once"), Walkways, 1);
 
-	// Kept in the asset.
+	// Kept in the asset; undressed, a city naming no profile for them.
 	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
 	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
 	TestEqual(TEXT("baked: the blockades"), Data->Blockades.Num(), Layout.Blockades.Num());
+	TestFalse(TEXT("baked: no pieces where the city names no profile"), Data->Blockades.ContainsByPredicate([](const FDreamCityBlockade& Blockade) { return !Blockade.Pieces.IsEmpty(); }));
+
+	// Two regions opening in one round are open together: nothing between them stopped up.
+	DreamCityTests::FFileTable Together = DreamCityTests::SmallFiles();
+	Together.Texts.Add(TEXT("Cities/Blockaded.dct"), FString(BlockadeTown).Replace(TEXT("Opens = 2;"), TEXT("Opens = 1;")));
+	const FDreamCityCompiledCity Same = DreamCity::Project::CompileCity(TEXT("Cities/Blockaded.dct"), DreamCityTests::SmallSources(Together));
+	if (TestFalse(TEXT("one round's town compiles"), Same.HasErrors()))
+	{
+		const FDreamCityBuiltCity SameBuilt = DreamCity::Project::BuildCity(Same);
+		TestEqual(TEXT("no blockade between two regions of one round"), SameBuilt.Layout.Blockades.Num(), 0);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCityBlockadeDressingTest, "DreamCity.Regions.Blockades.EachIsDressedByTheProfileItsCityNamesForItsKind",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCityBlockadeDressingTest::RunTest(const FString& Parameters)
+{
+	// The town, its blockades dressed with the library's profiles.
+	DreamCityTests::FFileTable Files = DreamCityTests::SmallFiles();
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamCity"));
+	for (const TCHAR* Library : { TEXT("grammars/Blockades.dcg"), TEXT("kits/Blockade.dck") })
+	{
+		FString Read;
+		if (!TestTrue(FString::Printf(TEXT("the library's %s"), Library), Plugin.IsValid()
+			&& FFileHelper::LoadFileToString(Read, *FPaths::Combine(Plugin->GetBaseDir(), TEXT("Library"), Library))))
+		{
+			return false;
+		}
+		Files.Texts.Add(FString(TEXT("Lib/")) + Library, Read);
+	}
+	FString Town = FString(TEXT("import \"@dreamcity/grammars/Blockades.dcg\";\n")) + BlockadeTown;
+	Town.ReplaceInline(TEXT("    Boundary = rect"),
+		TEXT("    RoadBlockade = RoadBlockade;\n    WalkwayBlockade = RoadBlockade;\n    FenceBlockade = FenceBlockade;\n    GateBlockade = GateBlockade;\n    Boundary = rect"));
+	Files.Texts.Add(TEXT("Cities/Blockaded.dct"), Town);
+	const FDreamCityCompiledCity City = DreamCity::Project::CompileCity(TEXT("Cities/Blockaded.dct"), DreamCityTests::SmallSources(Files));
+	for (const FDreamCityDiagnostic& Diagnostic : City.Diagnostics)
+	{
+		if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error || Diagnostic.Message.Contains(TEXT("Blockade")))
+		{
+			AddError(Diagnostic.ToString());
+		}
+	}
+	if (City.HasErrors())
+	{
+		return false;
+	}
+	const FDreamCityBuiltCity Built = DreamCity::Project::BuildCity(City);
+	const TStrongObjectPtr<UDreamCityData> Data(NewObject<UDreamCityData>(GetTransientPackage(), NAME_None, RF_Transient));
+	DreamCity::Project::Bake(City, Built, *Data, [](const FString&) { return false; });
+
+	// Where each street piece went, and under what.
+	TMap<FDreamCityId, TPair<FDreamCityId, FVector>> Placed;
+	for (const FDreamCityInstanceGroup& Group : Data->StreetPieces)
+	{
+		for (int32 Index = 0; Index < Group.Instances.Num() && Index < Group.Transforms.Num(); ++Index)
+		{
+			Placed.Add(Group.Instances[Index], { Group.Lots.IsValidIndex(Index) ? Group.Lots[Index] : FDreamCityId(), Group.Transforms[Index].GetLocation() });
+		}
+	}
+	TSet<EDreamCityBlockadeKind> Kinds;
+	for (const FDreamCityBlockade& Blockade : Data->Blockades)
+	{
+		const FString What = FString::Printf(TEXT("the blockade at %s"), *Blockade.Location.ToString());
+		if (!TestTrue(*(What + TEXT(" is dressed")), Blockade.Pieces.Num() > 0))
+		{
+			continue;
+		}
+		Kinds.Add(Blockade.Kind);
+		const FVector2D Along = Blockade.Across;
+		const FVector2D Side(-Along.Y, Along.X);
+		bool bInGap = false;
+		for (const FDreamCityId& Piece : Blockade.Pieces)
+		{
+			const TPair<FDreamCityId, FVector>* Where = Placed.Find(Piece);
+			if (!TestNotNull(*(What + TEXT("'s piece is among the street pieces")), Where))
+			{
+				continue;
+			}
+			TestTrue(*(What + TEXT("'s piece is kept under it")), Where->Key == Blockade.Id);
+			const FVector2D Off(Where->Value - Blockade.Location);
+			TestTrue(FString::Printf(TEXT("%s's piece stands across it (%s off)"), *What, *Off.ToString()),
+				FMath::Abs(FVector2D::DotProduct(Off, Along)) <= DreamCity::Regions::BlockadeDepth * 0.5 + 1.0
+				&& FMath::Abs(FVector2D::DotProduct(Off, Side)) <= Blockade.Width * 0.5 + 1.0);
+			bInGap |= FMath::Abs(FVector2D::DotProduct(Off, Side)) < 40.0;
+		}
+		if (Blockade.Kind == EDreamCityBlockadeKind::Road || Blockade.Kind == EDreamCityBlockadeKind::Walkway)
+		{
+			TestFalse(*(What + TEXT(" leaves a gap a person wide in its middle")), bInGap);
+			TestTrue(FString::Printf(TEXT("%s has barriers all across (%d pieces)"), *What, Blockade.Pieces.Num()), Blockade.Pieces.Num() >= 3);
+		}
+	}
+	TestTrue(TEXT("a road's, a fence's and a walkway's dressed"), Kinds.Contains(EDreamCityBlockadeKind::Road) && Kinds.Contains(EDreamCityBlockadeKind::Fence)
+		&& Kinds.Contains(EDreamCityBlockadeKind::Walkway));
+
+	// A station's: on a row of four fare gates a board over its middle cabinet; at the foot of a way out, barriers across it.
+	const FDreamCityGrammarIR* Gate = City.Grammars.Find(TEXT("GateBlockade"));
+	const FDreamCityKit* Kit = Gate ? City.Kits.Find(Gate->Kit) : nullptr;
+	if (!TestNotNull(TEXT("the gate's profile"), Gate) || !TestNotNull(TEXT("the blockade kit"), Kit))
+	{
+		return false;
+	}
+	FDreamCityBlockade Row;
+	Row.Id = FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Text(TEXT("row")).Build();
+	Row.Kind = EDreamCityBlockadeKind::Gate;
+	Row.Location = FVector(1000.0, 2000.0, 50.0);
+	Row.Across = FVector2D(0.0, 1.0);
+	Row.Width = 390.0f;
+	FDreamCityStreetPiece Piece;
+	if (TestTrue(TEXT("a row's piece"), DreamCity::Regions::BlockadePiece(Row, 4, 1, Piece)))
+	{
+		const FDreamCityGrammarOutput Dressed = DreamCity::DressStreet(Piece, *Gate, *Kit);
+		if (TestEqual(TEXT("one board on a row of gates"), Dressed.Instances.Num(), 1))
+		{
+			const FVector At = Dressed.Instances[0].Transform.GetLocation();
+			TestEqual(TEXT("the board is the gates'"), Dressed.Instances[0].Slot, FName(TEXT("GateBoard")));
+			TestTrue(FString::Printf(TEXT("the board stands over the middle cabinet (%s)"), *At.ToString()), FVector2D::Distance(FVector2D(At), FVector2D(Row.Location)) < 5.0 && FMath::IsNearlyEqual(At.Z, Row.Location.Z + 100.0, 5.0));
+		}
+	}
+	FDreamCityBlockade Foot = Row;
+	Foot.Id = FDreamCityIdBuilder(EDreamCityIdKind::Blockade).Text(TEXT("foot")).Build();
+	Foot.Width = 240.0f;
+	if (TestTrue(TEXT("a way out's piece"), DreamCity::Regions::BlockadePiece(Foot, 0, 1, Piece)))
+	{
+		const FDreamCityGrammarOutput Dressed = DreamCity::DressStreet(Piece, *Gate, *Kit);
+		int32 Barriers = 0;
+		int32 Boards = 0;
+		for (const FDreamCityGrammarInstance& Instance : Dressed.Instances)
+		{
+			Barriers += Instance.Slot == TEXT("Barrier") ? 1 : 0;
+			Boards += Instance.Slot == TEXT("Board") ? 1 : 0;
+		}
+		TestTrue(FString::Printf(TEXT("barriers either side of the gap across a way out (%d) and a board (%d)"), Barriers, Boards), Barriers >= 2 && Boards == 1);
+	}
 	return true;
 }
 

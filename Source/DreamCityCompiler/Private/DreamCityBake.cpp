@@ -21,9 +21,11 @@
 #include "DreamCityOverrides.h"
 #include "DreamCityParks.h"
 #include "DreamCityProject.h"
+#include "DreamCityRegions.h"
 #include "DreamCityRoadPaint.h"
 #include "DreamCitySkybridges.h"
 #include "DreamCityStationHalls.h"
+#include "DreamCityStreetProfiles.h"
 #include "DreamCityTerrain.h"
 #include "DreamCityWeather.h"
 #include "Algo/Reverse.h"
@@ -1686,6 +1688,38 @@ namespace DreamCity::Project
 			}
 		}
 		Lap(TEXT("open ground"));
+		// The blockades dressed with the city's profiles for their kinds (City.md, Regions): each laid across its way, every
+		// piece it places one of its Pieces, under it. A Gate's row of fare gates holds their flaps already: as many ways through.
+		{
+			static const FDreamCityKit NoKit;
+			for (FDreamCityBlockade& Blockade : Out.Blockades)
+			{
+				const int32 Kind = int32(Blockade.Kind);
+				const FName Named = Kind < UE_ARRAY_COUNT(City.Definition.BlockadeProfiles) ? City.Definition.BlockadeProfiles[Kind] : NAME_None;
+				const FDreamCityGrammarIR* Profile = Named.IsNone() ? nullptr : City.Grammars.Find(Named);
+				FDreamCityStreetPiece Piece;
+				if (!Profile || !Profile->bProfile || Profile->bCorner
+					|| !DreamCity::Regions::BlockadePiece(Blockade, Blockade.Kind == EDreamCityBlockadeKind::Gate ? Blockade.Pieces.Num() : 0, Layout.SeedRoot, Piece))
+				{
+					continue;
+				}
+				const FDreamCityKit* Kit = City.Kits.Find(Profile->Kit);
+				const FDreamCityGrammarOutput Dressed = DreamCity::DressStreet(Piece, *Profile, Kit ? *Kit : NoKit);
+				for (const FDreamCityGrammarPolygon& Polygon : Dressed.Polygons)
+				{
+					Streets.AddPolygon(Polygon);
+				}
+				for (const FDreamCityPlacedPiece& Placed : DreamCity::PlacePieces(Dressed.Instances, Kit, [](const FDreamCityId&) { return nullptr; }, Exists, Dressed.Deforms))
+				{
+					Streets.AddPiece(Placed, Blockade.Id);
+				}
+				for (const FDreamCityGrammarInstance& Instance : Dressed.Instances)
+				{
+					Blockade.Pieces.AddUnique(Instance.Instance);
+				}
+			}
+		}
+		Lap(TEXT("blockades"));
 		Out.Surfaces.Append(MoveTemp(StreetSurfaces));
 		if (!bFontRead)
 		{

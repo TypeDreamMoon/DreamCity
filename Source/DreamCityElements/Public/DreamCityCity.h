@@ -793,6 +793,11 @@ struct FDreamCityDefinition
 	FDreamCitySourcePosition PlazaGrammarPosition;
 	FDreamCitySourcePosition ParkGrammarPosition;
 
+	/** The street profiles its blockades are dressed with, by kind -- Road, Walkway, Fence, Gate, in EDreamCityBlockadeKind's
+	 *  order (RoadBlockade, WalkwayBlockade, FenceBlockade, GateBlockade; City.md, Regions); none for none. */
+	FName BlockadeProfiles[4];
+	FDreamCitySourcePosition BlockadeProfilePositions[4];
+
 	/** The settle table the city's dressing is settled by (Settle; City.md, Settling): a table its imports hold; none for the
 	 *  built-in one. */
 	FName Settle;

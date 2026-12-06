@@ -1748,6 +1748,12 @@ namespace DreamCity::Project
 		{
 			BridgeProfile(Line.Stop, Line.StopPosition, FString::Printf(TEXT("the stops of line %s"), *Line.Name.ToString()));
 		}
+		// And the blockades of each kind theirs.
+		for (int32 Kind = 0; Kind < UE_ARRAY_COUNT(Out.Definition.BlockadeProfiles); ++Kind)
+		{
+			static const TCHAR* const Kinds[] = { TEXT("road"), TEXT("walkway"), TEXT("fence"), TEXT("gate") };
+			BridgeProfile(Out.Definition.BlockadeProfiles[Kind], Out.Definition.BlockadeProfilePositions[Kind], FString::Printf(TEXT("the %s blockades"), Kinds[Kind]));
+		}
 
 		// The zones the level lays over it.
 		if (Sources.Zones)
