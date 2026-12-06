@@ -1,23 +1,41 @@
 // Stations: the hall a raised station stands over, on the ground under its platforms (Transit.md, Stations' halls).
 
-// A hall: the tower kit's ground floor fronts round it, as tall as theirs; over them, where it is tall enough, the concourse's
-// windows, a storey of the tower kit's; an aluminium fascia up to its roof; and a flat roof under the line's deck. A face too
-// narrow for a front, or a hall too low for one, is glazed.
-grammar StationHall(Kit = "@dreamcity/kits/Tower")
+// A hall: ground floor fronts round it, as tall as a tower's; over them, where it is tall enough, the concourse's windows, a
+// storey of a tower's; an aluminium fascia up to its roof; and a flat roof under the line's deck. A face too narrow for a
+// front, or a hall too low for one, is glazed. Behind each front facing a street, GateIn in, a row of fare gates across the
+// middle of it, Lanes ways through between cabinets, each way's flap sliding and its way through a point("gate") the station
+// keeps (Transit.md, Stations' halls); none where the front is too narrow for the row or the hall too shallow behind it.
+grammar StationHall(Kit = "@dreamcity/kits/Transit")
 {
-    const Front = Kit.L00_Foundation_02.Size.y;
-    const Storey = Kit.L01_Window_01.Size.y;
+    const Front = Kit.HallFront.Size.y;
+    const Storey = Kit.HallWindow.Size.y;
+    const Cabinet = Kit.FareGateCabinet.Size.x;
+    const Lane = Kit.FareGateFlap.Size.x;
+    const Lanes = 4;
+    const GateIn = 4m;
 
     Lot  -> extrude(lot.height) Mass
-    Mass -> comp(Faces) { Front: Wall  Side: Wall  Back: Wall  Party: Wall  Top: Roof }
+    Mass -> comp(Faces) { Front: Entrance  Side: Wall  Back: Wall  Party: Wall  Top: Roof }
+    Entrance -> Wall Gates
 
-    Wall when scope.size.y < Front || scope.size.x < Kit.L00_Foundation_02.Size.x -> poly(Material = "/DreamCity/Kits/Materials/MI_PaleGlass")
+    Wall when scope.size.y < Front || scope.size.x < Kit.HallFront.Size.x -> poly(Material = "/DreamCity/Kits/Materials/MI_PaleGlass")
     Wall when scope.size.y < Front + Storey + 50cm -> split(Y) "[Fronts][Fascia]"
     Wall -> split(Y) "[Fronts][Concourse][Fascia]"
     Fronts(Size = Front) -> split(X) "[Bay]+"
-    Bay(Size = Kit.L00_Foundation_02.Size.x, Scalable) -> mesh(Kit.L00_Foundation_02)
+    Bay(Size = Kit.HallFront.Size.x, Scalable) -> mesh(Kit.HallFront)
     Concourse(Size = Storey) -> split(X) "[Pane]+"
-    Pane(Size = Kit.L01_Window_01.Size.x, Scalable) -> mesh(Kit.L01_Window_01)
+    Pane(Size = Kit.HallWindow.Size.x, Scalable) -> mesh(Kit.HallWindow)
     Fascia(Size = 50cm, Scalable) -> poly(Material = "/DreamCity/Kits/Materials/MI_Aluminium")
     Roof -> poly(Material = "/DreamCity/Kits/Materials/MI_Metal")
+
+    Gates when scope.size.x < Cabinet + Lanes * (Lane + Cabinet) + 2m || scope.size.y < Front || lot.depth < GateIn + 3m -> nil
+    Gates -> translate(0, 0, -GateIn) split(Y) "[GateBand][OverGates]"
+    GateBand(Size = Kit.FareGateCabinet.Size.y) -> split(X) "[BesideGates][GateRow][BesideGates]"
+    OverGates(Size = 10cm, Scalable) -> nil
+    BesideGates(Size = 10cm, Scalable) -> nil
+    GateRow(Size = Cabinet + Lanes * (Lane + Cabinet)) -> split(X) "[GateCabinet][GateLane, GateCabinet]*"
+    GateCabinet(Size = Cabinet) -> mesh(Kit.FareGateCabinet)
+    GateLane(Size = Lane) -> GateFlap GateWay
+    GateFlap -> mesh(Kit.FareGateFlap)
+    GateWay -> point("gate", Size = (Lane, Kit.FareGateFlap.Size.y))
 }

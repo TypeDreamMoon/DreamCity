@@ -1,10 +1,13 @@
-// The transit kit: what a station's hall is fitted with. Its fare gates, a row across the hall: a cabinet that stands, and
-// between two cabinets a flap that slides shut of itself a moment after someone goes through, locked while the station's Gate
-// blockade is closed (Interaction.md, Regions shut). Its meshes (/DreamCity/Kits/Transit) are placeholders, plain boxes filling
-// exactly the sizes given here, until the art is made. A gate's piece is measured as a wall's is: X along the row, Y up, Z
-// across it, the way through.
+// The transit kit: what a station's hall is built of and fitted with. Its fronts and its concourse's windows, the tower kit's
+// ground floor front and window, the same meshes. Its fare gates, a row across the hall: a cabinet that stands, and between
+// two cabinets a flap that slides shut of itself a moment after someone goes through, locked while the station's Gate
+// blockade is closed (Interaction.md, Regions shut). The gates' meshes (/DreamCity/Kits/Transit) are placeholders, plain
+// boxes filling exactly the sizes given here, until the art is made. A gate's piece is measured as a wall's is: X along the
+// row, Y up, Z across it, the way through.
 kit "@dreamcity/kits/Transit"
 {
+    HallFront       { Mesh = "/DreamCity/Kits/Tower/SM_L00_Foundation_02"; Size = (300cm, 480cm, 30cm); Tags = "window"; Collision = Apart; }
+    HallWindow      { Mesh = "/DreamCity/Kits/Tower/SM_L01_Window_01"; Size = (300cm, 420cm, 30cm); Tags = "window"; }
     FareGateCabinet { Mesh = "/DreamCity/Kits/Transit/SM_FareGateCabinet"; Size = (30cm, 100cm, 160cm); Pivot = (15cm, 0, 80cm); }
     FareGateFlap    { Mesh = "/DreamCity/Kits/Transit/SM_FareGateFlap";    Size = (60cm, 100cm, 5cm);   Pivot = (0, 0, 2.5cm);
                       door { Kind = Slide; Time = 0.3s; Close = 1s; } }
