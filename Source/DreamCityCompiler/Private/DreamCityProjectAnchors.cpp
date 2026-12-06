@@ -421,3 +421,39 @@ namespace DreamCity::Project
 		}
 	}
 }
+
+namespace DreamCityProjectAnchorGatePrivate
+{
+	bool IsGated(const FDreamCityDiagnostic& Diagnostic)
+	{
+		namespace Codes = DreamCity::DctCodes;
+		return Diagnostic.Code == Codes::AnchorMoved || Diagnostic.Code == Codes::AnchorUnbound || Diagnostic.Code == Codes::ReserveUnbound
+			|| Diagnostic.Code == Codes::SightlineUnbound;
+	}
+}
+
+namespace DreamCity::Project
+{
+	bool AnchorsStopTheBake(const FDreamCityBuiltCity& Built)
+	{
+		return Built.Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic)
+		{
+			return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && DreamCityProjectAnchorGatePrivate::IsGated(Diagnostic);
+		});
+	}
+
+	int32 AcceptAnchorMoves(FDreamCityBuiltCity& Built)
+	{
+		int32 Accepted = 0;
+		for (FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+		{
+			if (Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error && DreamCityProjectAnchorGatePrivate::IsGated(Diagnostic))
+			{
+				Diagnostic.Severity = EDreamCityDiagnosticSeverity::Warning;
+				Diagnostic.Message += TEXT(" (accepted: baked where it stands now)");
+				++Accepted;
+			}
+		}
+		return Accepted;
+	}
+}

@@ -449,7 +449,13 @@ namespace DreamCityEditor
 		{
 			Cache = MakeUnique<FDreamCityBuildCache>();
 		}
-		const bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get(), &Actor, Actor.City);
+		bool bBuilt = DreamCity::Project::CompileAndBuild(File, Actor.GetWorld(), Actor.Overrides, City, Built, Actor.bOffline, Cache.Get(), &Actor, Actor.City);
+		// Anchors that moved too far or are bound to nothing stop it, the city left as it was, unless the actor accepts them.
+		if (bBuilt && Actor.bAcceptAnchorMoves)
+		{
+			DreamCity::Project::AcceptAnchorMoves(Built);
+		}
+		const bool bAnchorsStop = bBuilt && DreamCity::Project::AnchorsStopTheBake(Built);
 		if (!bQuiet)
 		{
 			Log.NewPage(FText::Format(LOCTEXT("Page", "{0}"), FText::FromString(Actor.Source)));
@@ -473,6 +479,23 @@ namespace DreamCityEditor
 		}
 		TellZones(Actor, Record.Diagnostics);
 		WriteReport(ReportPathOf(Actor.Source), Actor.Source, File, City.Sources, Record.Diagnostics, bBuilt ? &Built : nullptr);
+		if (bAnchorsStop)
+		{
+			if (!bQuiet)
+			{
+				ToMessageLog(Log, Built.Diagnostics);
+				Log.Error(LOCTEXT("AnchorsStop", "Not baked: its anchors moved farther than their Tolerance or are bound to no lot, as said above. To bake them where they stand now, tick Accept Anchor Moves on the city actor and compile again."));
+			}
+			for (const FDreamCityDiagnostic& Diagnostic : Built.Diagnostics)
+			{
+				if (bQuiet && Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error)
+				{
+					UE_LOG(LogDreamCity, Error, TEXT("%s: %s"), *Diagnostic.Code, *Diagnostic.Message);
+				}
+			}
+			bBuilt = false;
+			Record.bBuilt = false;
+		}
 		if (!bBuilt)
 		{
 			Record.Seconds = FPlatformTime::Seconds() - Started;

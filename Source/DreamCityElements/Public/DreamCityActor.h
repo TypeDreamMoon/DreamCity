@@ -146,6 +146,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Dream City")
 	bool bOffline = false;
 
+	/** Compiles the city even where its anchors moved farther than their Tolerance from where the bake before put them, or
+	 *  are bound to no lot: they are baked where they stand now, said as warnings. Off, such a compile stops, the city left
+	 *  as it was (DreamCity::Project::AnchorsStopTheBake). For the one compile that should move them; off again after. */
+	UPROPERTY(EditAnywhere, Category = "Dream City")
+	bool bAcceptAnchorMoves = false;
+
 	/** How wide the squares are that the preview is drawn in: compiled again, the city draws again only the squares
 	 *  whose contents changed. Smaller squares redraw less round a change, larger ones make fewer meshes. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "Dream City", meta = (ClampMin = 1000, Units = "cm"))

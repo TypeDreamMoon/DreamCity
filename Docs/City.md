@@ -174,6 +174,13 @@ KeepAnchors`, the compile commandlet and the editor alike):
 An anchor whose statement changed is bound as it says now, not held. One bound to no lot -- `At` with no lot near, a landmark
 the city does not make, a road no lot fronts near `Near` -- is an error (`DCT6103`).
 
+Either error stops the bake, and so does a reserve's or a sightline's of an anchor bound to none (`DCT6104`, `DCT6112`):
+nothing is written, the city's asset and its map left as they were (`DreamCity::Project::AnchorsStopTheBake`), the compile
+commandlet exiting 1, the editor's compile saying so. To bake them where they stand now -- the move meant -- accept it: the
+commandlet's `-AcceptAnchorMoves`, or **Accept Anchor Moves** ticked on the city actor (`bAcceptAnchorMoves`) for the one
+compile; each is then a warning (`DreamCity::Project::AcceptAnchorMoves`)
+(`DreamCity.Editor.Anchors.ACompileWhoseAnchorMovedTooFarWritesNothingUnlessTheMoveIsAccepted`).
+
 ## Reserves
 
 A lot kept for a level made by hand -- the apartment of a story, a bar, a lab's inside -- is a reserve: the lot an anchor is
@@ -2086,8 +2093,8 @@ In expressions, `palette()` is a grammar's, a mesh's `Tint` (`Grammar.md`), and 
 | | | DCT6004 | a station moved by hand that the city no longer has (warning; `Transit.md`) |
 | | | DCT6005 | an override whose lot or piece is gone follows one like it where it stood (info; `Overrides.md`) |
 | | | DCT6101 | an anchor's lot the city no longer makes: it stands on the lot it is bound to now (warning; Anchors) |
-| | | DCT6102 | an anchor farther than its `Tolerance` from where the bake before put it (Anchors) |
-| | | DCT6103 | an anchor bound to no lot (Anchors) |
+| | | DCT6102 | an anchor farther than its `Tolerance` from where the bake before put it: nothing baked unless accepted (Anchors) |
+| | | DCT6103 | an anchor bound to no lot: nothing baked unless accepted (Anchors) |
 | | | DCT6104 | a reserve whose anchor is bound to no lot, or to a landmark's (Reserves) |
 | | | DCT6105 | a reserve's level that is not there: no level instance stands on its lot (warning; the bake; Reserves) |
 | | | DCT6106 | a level instance of a reserve the `.dct` no longer says, left where it stands (warning; the bake; Reserves) |

@@ -328,6 +328,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 	}
 	UE_LOG(LogDreamCity, Display, TEXT("Built %d blocks and %d lots in %.1f s: laid out in %.1f s, buildings grown in %.1f s, streets dressed in %.1f s"),
 		Built.Layout.Blocks.Num(), Built.Layout.Lots.Num(), FPlatformTime::Seconds() - Started, Built.LayoutSeconds, Built.BuildingsSeconds, Built.StreetsSeconds);
+	// -AcceptAnchorMoves: anchors that moved farther than their Tolerance, or are bound to no lot, baked where they stand now,
+	// said as warnings; without it they are errors and nothing is written.
+	if (FParse::Param(*Params, TEXT("AcceptAnchorMoves")))
+	{
+		DreamCity::Project::AcceptAnchorMoves(Built);
+	}
 	TArray<FDreamCityDiagnostic> Diagnostics = City.Diagnostics;
 	Diagnostics.Append(Built.Diagnostics);
 	DreamCityEditor::LogDiagnostics(Diagnostics, WarningsShown);
@@ -348,6 +354,12 @@ int32 UDreamCityCompileCommandlet::Main(const FString& Params)
 		const bool bErrors = Diagnostics.ContainsByPredicate([](const FDreamCityDiagnostic& Diagnostic) { return Diagnostic.Severity == EDreamCityDiagnosticSeverity::Error; });
 		UE_LOG(LogDreamCity, Display, TEXT("Verified %s: %s"), *File, bErrors ? TEXT("it has errors") : TEXT("it builds"));
 		return bErrors ? 1 : 0;
+	}
+
+	if (DreamCity::Project::AnchorsStopTheBake(Built))
+	{
+		UE_LOG(LogDreamCity, Error, TEXT("Not baked, nothing written: its anchors moved farther than their Tolerance or are bound to no lot, as said above. Pass -AcceptAnchorMoves to bake them where they stand now."));
+		return 1;
 	}
 
 	// Bake into the asset, and draw it in the map.

@@ -433,6 +433,15 @@ namespace DreamCity::Project
 	DREAMCITYCOMPILER_API bool CompileAndBuild(const FString& File, const UWorld* World, const UDreamCityOverrides* Overrides, FDreamCityCompiledCity& OutCity, FDreamCityBuiltCity& OutBuilt,
 		bool bOffline = false, FDreamCityBuildCache* Cache = nullptr, const ADreamCityActor* For = nullptr, const UDreamCityData* Before = nullptr);
 
+	/** Whether a bake of Built would put a story's places where nobody meant them: an anchor farther than its Tolerance from
+	 *  where the bake before put it (DCT6102) or bound to no lot (DCT6103), and a reserve or a sightline of one bound to none
+	 *  (DCT6104, DCT6112). Errors: the bake stops, its asset and its map left as they were, unless they are accepted. */
+	DREAMCITYCOMPILER_API bool AnchorsStopTheBake(const FDreamCityBuiltCity& Built);
+
+	/** Accepts what AnchorsStopTheBake stops at: each of those errors a warning, the anchors standing where they are bound now.
+	 *  How many it accepted. */
+	DREAMCITYCOMPILER_API int32 AcceptAnchorMoves(FDreamCityBuiltCity& Built);
+
 	/** The city's asset at a package path: the one saved there, or a new one. */
 	DREAMCITYCOMPILER_API UDreamCityData* LoadOrCreateData(const FString& Path);
 
