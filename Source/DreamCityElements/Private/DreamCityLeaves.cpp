@@ -4,6 +4,7 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "DreamCityActor.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityData.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
@@ -746,6 +747,47 @@ int32 UDreamCityLeavesComponent::Whirling() const
 	return WhirlPool.FilterByPredicate([](const UNiagaraComponent* System) { return System && System->IsActive(); }).Num();
 }
 
+int32 UDreamCityLeavesComponent::SystemsActive() const
+{
+	int32 Count = 0;
+	for (const TArray<TObjectPtr<UNiagaraComponent>>* Systems : { &Pool, &StirPool, &WhirlPool })
+	{
+		for (const UNiagaraComponent* System : *Systems)
+		{
+			Count += System && System->IsActive() ? 1 : 0;
+		}
+	}
+	return Count;
+}
+
+void UDreamCityLeavesComponent::PutAway()
+{
+	for (TArray<TObjectPtr<UNiagaraComponent>>* Systems : { &Pool, &StirPool, &WhirlPool })
+	{
+		for (UNiagaraComponent* System : *Systems)
+		{
+			if (System && System->IsActive())
+			{
+				System->DeactivateImmediate();
+			}
+		}
+	}
+	for (int32& Tree : PoolTree)
+	{
+		Tree = INDEX_NONE;
+	}
+	for (double& Until : StirAirUntil)
+	{
+		Until = 0.0;
+	}
+	Lately.Reset();
+	StirredLastSecond.Reset();
+	Front.bOn = false;
+	Falling = 0;
+	Losing = 0;
+	bPutAway = true;
+}
+
 int32 UDreamCityLeavesComponent::StirredLying() const
 {
 	int32 Count = 0;
@@ -1408,6 +1450,22 @@ void UDreamCityLeavesComponent::TickComponent(const float DeltaTime, const ELeve
 	if (!World)
 	{
 		return;
+	}
+	// None falling, stirred or whirled while the ambience keeps the leaves off: put away at once, no trees nor places looked
+	// at; all looked at afresh as they are on again.
+	if (!DreamCity::Ambience::Of(World).bLeaves)
+	{
+		if (!bPutAway)
+		{
+			PutAway();
+		}
+		return;
+	}
+	if (bPutAway)
+	{
+		bPutAway = false;
+		bRefreshed = false;
+		SinceStir = StirInterval;
 	}
 	// The view: the first player's camera, the way it looks and how wide, or in the editor the location the last view was
 	// drawn from, every way alike.

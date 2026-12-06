@@ -413,6 +413,9 @@ public:
 	int32 WhirlsLately() const;
 	int32 Whirling() const;
 
+	/** How many of its particle systems are active now, of every kind: none while the ambience keeps the leaves off. */
+	int32 SystemsActive() const;
+
 	/** The ground's maps read now, by cell, and how many are being read; the cell the window round the view starts at. */
 	const TMap<FIntPoint, FDreamCityGroundLeavesMap>& GroundMaps() const { return MapsRead; }
 	int32 GroundMapsReading() const { return Reading.Num(); }
@@ -442,6 +445,10 @@ protected:
 	virtual void OnUnregister() override;
 
 private:
+	/** Puts away every system at once and what stirred, the ambience keeping the leaves off; whether it has, until on again. */
+	void PutAway();
+	bool bPutAway = false;
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UNiagaraComponent>> Pool;
 

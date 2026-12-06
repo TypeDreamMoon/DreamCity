@@ -4,6 +4,7 @@
 
 #include "Components/CapsuleComponent.h"
 #include "Debug/DebugDrawService.h"
+#include "DreamCityAmbience.h"
 #include "DreamCityLog.h"
 #include "DreamCityNight.h"
 #include "Engine/Canvas.h"
@@ -747,8 +748,10 @@ void UDreamCityTrailsSubsystem::Tick(const float DeltaTime)
 	}
 	const float Was = Now;
 	Now = static_cast<float>(World->GetTimeSeconds());
-	if (DreamCityTrailsPrivate::CVarTrails.GetValueOnGameThread() == 0 || !Ready())
+	// Off by the console or where the ambience keeps the trodden ground off: nothing stamped, nothing drawn.
+	if (DreamCityTrailsPrivate::CVarTrails.GetValueOnGameThread() == 0 || !DreamCity::Ambience::Of(World).bTrails || !Ready())
 	{
+		LastStamps.Reset();
 		SetCollection(false);
 		return;
 	}
