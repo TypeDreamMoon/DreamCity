@@ -158,6 +158,9 @@ namespace DreamCityPlayInEditorTest
 		TOptional<FVector> BodyFrom;
 		double Furthest = 0.0;
 		double LeastUp = 1.0;
+
+		/** The play world's clock when last looked at: what is followed is counted on it, frames that played no time adding none. */
+		double LastAt = -1.0;
 	};
 
 	/** The play world's city traffic with a car of Class the traffic has made an actor; that car's slot. */
@@ -348,7 +351,14 @@ bool FDreamCityFollowCar::Update()
 	const FVector View = Frame.GetLocation() + Frame.GetUnitAxis(EAxis::Y) * 800.0 + FVector(0.0, 0.0, 300.0);
 	Pawn->SetActorLocation(View, false, nullptr, ETeleportType::TeleportPhysics);
 	Player->SetControlRotation((Frame.GetLocation() - View).Rotation());
-	const double Step = Play->GetDeltaSeconds();
+	// By the play world's own clock: a world not ticking keeps its last step, which counted each frame would follow nothing.
+	const double Step = Followed->LastAt < 0.0 ? 0.0 : Play->GetTimeSeconds() - Followed->LastAt;
+	Followed->LastAt = Play->GetTimeSeconds();
+	if (FPlatformTime::Seconds() - StartTime > WaitAtMost)
+	{
+		Test->AddError(FString::Printf(TEXT("the play world's clock ran %.1f s of %.0f following a car in %.0f s"), Followed->Followed, Seconds, WaitAtMost));
+		return true;
+	}
 	Followed->Followed += Step;
 	if (Traffic->GetVehicleMode(Followed->Slot) == EDreamCityVehicleMode::Physics)
 	{

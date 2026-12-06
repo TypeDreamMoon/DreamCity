@@ -15,7 +15,8 @@ using UnrealBuildTool;
  *     that gives a city's map the host's look -- fog, clouds, grading (DreamCityLookCommandlet.h), one that takes a
  *     machine's paths out of assets' metadata (DreamCityScrubPathsCommandlet.h), and one that lays a landscape of hills
  *     under a city's map and writes the city into it (DreamCityLandscapeCommandlet.h);
- *   - a test that plays a city in the editor (DreamCityPlayInEditorTest.cpp);
+ *   - tests that play a city in the editor (DreamCityPlayInEditorTest.cpp), one of them an ambulance with a body sent where
+ *     one once stuck (DreamCityStuckPlaceBodyTest.cpp);
  *   - a placeholder player that sits on what is before it, and poses of the mannequins made by code for it and for the
  *     crowd's people near the players (DreamCityTestPlayer.h, DreamCityTestPoses.h), which only -DreamCityPoses or
  *     -DreamCitySitDemo= puts to work.
